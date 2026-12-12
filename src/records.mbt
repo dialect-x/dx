@@ -618,6 +618,15 @@ fn Form::is_binding_pattern(self : Form) -> Bool {
 }
 
 ///|
+fn Form::annotated_pattern(self : Form) -> (Form, Form)? {
+  if self is List([pattern, annotation]) && pattern.is_binding_pattern() {
+    Some((pattern, annotation))
+  } else {
+    None
+  }
+}
+
+///|
 // Interpret keywords only in field position. Keep the original token for
 // diagnostics on unknown fields and incompatible alternative bindings.
 fn pattern_field(

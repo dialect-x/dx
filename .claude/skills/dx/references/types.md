@@ -465,6 +465,19 @@ Use `_` in a local type to leave a component to the initializer. The fixed compo
     (r/value-or value 0)))
 ```
 
+A known part of a generic call’s result can guide its arguments. Here the first component supplies the empty array’s element type. The second argument determines the missing type of `n`. This works in a named binding, a pattern or an [ascription](#partial-type-ascriptions).
+
+```dx
+(import std/pair)
+
+(test "a pattern annotation guides an empty array"
+  (let/* [(([items n] (pair/T (array/T i32/T) _))
+    (pair/make (array/literal _) 42))]
+    (= (+ (array/length items) n) 42)))
+```
+
+The annotation describes the whole value. For example, `({first items second n} (pair/T (array/T i32/T) _))` binds the same fields by name. Explicit call arguments retain their written types, and the compiler checks the final result against every fixed part of the annotation.
+
 Each initializer runs once in the scope of the preceding bindings. The new name becomes visible after its type is complete. Ordinary uses in the body cannot fill a hole. For example, `(let (xs (array/T _)) (array/literal _) (array/length xs))` needs an explicit element type on either the binding or the literal. An initializer that always exits supplies no type evidence. Use a complete annotation in that case.
 
 A lambda used once in a final call can also use the call arguments to fill missing input types, even across independent bindings. This works with either call spelling. Each argument is checked once. The compiler checks the completed signature against both the binding and the lambda annotations.

@@ -67,3 +67,35 @@
       (lambda [x] (r/T i32/T _) (variant _ Ok x))
       (wrap 42))
     (= (r/value-or value 0) 42)))
+
+(test "an annotated pair supplies a generic call's missing array element"
+  (let ([items n] (p/T (array/T i32/T) _)) (p/make (array/literal _) 42)
+    (= (+ n (array/length items)) 42)))
+
+(test "a typed record pattern shadows after one evaluation"
+  (let/* [(count (array/literal _ 0))
+    (n 41)
+    (({first n :second} (p/T _ bool/T))
+      (do
+        (array/set count 0 (+ 1 (array/get count 0)))
+        (p/make (+ n 1) true)))]
+    (and second (= n 42) (= (array/get count 0) 1))))
+
+(type/alias (Reversed B A) (p/T A B))
+
+(fn/private (collect A) [(x A)] i32/T
+  (let/* [(([n items] (Reversed (array/T A) _))
+    (p/make 42 (array/literal _)))
+    (more (as (p/T _ (array/T A)) (p/make x (array/literal _))))]
+    (+ n (+ (array/length items) (array/length (get more second))))))
+
+(test "a reordered alias keeps the caller type variable in a call hint"
+  (and (= (collect 1) 42) (= (collect true) 42)))
+
+(test "nested fixed components guide a generic call through a local"
+  (let (row (p/T (p/T (array/T i32/T) _) _))
+    (nested (array/literal _) 42 true)
+    (and (get row second) (= (get (get row first) second) 42))))
+
+(fn/private (nested A B C) [(x A) (y B) (z C)] (p/T (p/T A B) C)
+  (p/make (p/make x y) z))

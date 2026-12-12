@@ -15251,6 +15251,105 @@ test "empty array defaults report missing element types at the use site" {
 }
 
 ///|
+test "annotated patterns use partial call results through imported aliases" {
+  let library =
+    #|(struct (Row A B) [(x A) (y B)])
+    #|(type/alias (Swap B A) (Row A B))
+    #|(fn (make X Y) [(xs X) (n Y)] (Swap Y X) (new Row xs n))
+  let source =
+    #|(import dep :as d)
+    #|(fn run [] i32/T
+    #|  (let/* [(({x items :y} (d/Swap _ (array/T bool/T)))
+    #|      (d/make (array/literal _) 42))]
+    #|    (+ (array/length items) y)))
+  let explicit =
+    #|(import dep :as d)
+    #|(fn run [] i32/T
+    #|  (let {x items :y} (d/make (array/literal bool/T) 42)
+    #|    (+ (array/length items) y)))
+  assert_eq(
+    @dx.compile_source_with_loader(source, _ => library),
+    @dx.compile_source_with_loader(explicit, _ => library),
+  )
+  assert_eq(
+    @dx.compile_wat_with_modules(@dx.read(source), { "dep": library }),
+    @dx.compile_wat_with_modules(@dx.read(explicit), { "dep": library }),
+  )
+}
+
+///|
+test "annotated patterns retain separate hole queries after specialization" {
+  let source =
+    #|(import std/pair :as p)
+    #|(fn (keep A) [(x A)] A
+    #|  (let ([value flag] (p/T
+    #|    _
+    #|    _)) (p/make x true) value))
+    #|(fn one [] i32/T (keep 1))
+    #|(fn two [] bool/T (keep true))
+  let session = @dx.CompileSession::new()
+  let wat = @dx.compile_source_with_loader(source, _ => "", session~)
+  let answers = []
+  for line in [4, 5] {
+    assert_eq(
+      @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        session~,
+        type_at=(line, 5, fn(ty) { answers.push(ty) }),
+      ),
+      wat,
+    )
+  }
+  assert_eq(answers, ["A", "bool/T"])
+}
+
+///|
+test "annotated patterns preserve imported error locations and reject conflicts" {
+  for
+    (before, after, expected) in [
+      (
+        "(let ([x ",
+        "x] (p/T _ _)) (p/make 1 2) 0)",
+        @dx.DuplicateBindingAt("dep", 4, 5, "x"),
+      ),
+      (
+        "(let (",
+        "[a b] i32/T) 42 a)",
+        @dx.PatternShapeAt("dep", 4, 5, "pair/T", "i32/T"),
+      ),
+      (
+        "(let/* [(([a b] (p/T ",
+        "bool/T _)) (p/make 1 2))] b)",
+        @dx.TypeArgumentMismatchAt("dep", 4, 5, "bool/T", "bool/T", "i32/T"),
+      ),
+      (
+        "(let ([a b] (p/T (array/T ",
+        "i32/T) _)) ((p/make (array/T bool/T) _) (array/literal _) 2) b)",
+        @dx.TypeArgumentMismatchAt("dep", 4, 5, "i32/T", "i32/T", "bool/T"),
+      ),
+      (
+        "(let ([a b] (p/T _ _)) (p/make (array/literal ",
+        "_) 2) b)",
+        @dx.CannotInferArrayAt("dep", 4, 5),
+      ),
+    ] {
+    let dep = "(import std/pair :as p)\n(fn run [] i32/T\n  " +
+      before +
+      "\n    " +
+      after +
+      ")"
+    let error = try {
+      ignore(@dx.compile_source_with_loader("(import dep)", _ => dep))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=after)
+  }
+}
+
+///|
 test "partial locals lower like complete annotations through reordered aliases" {
   let library =
     #|(struct (Entry A B) [(a A) (b B)])

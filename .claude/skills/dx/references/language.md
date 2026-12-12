@@ -147,7 +147,7 @@ Host calls, recursive calls and potentially trapping operations such as integer 
 
 Use `let/*` for sequential local bindings. In `(let/* [(x 20) (y (+ x 2))] (+ x y))`, the result is 42. Each initializer runs once in source order and sees the preceding bindings. A later binding may shadow an earlier one, and `(let/* [] body)` evaluates the body directly. A pair binding uses the same pattern as `let`, for example `([left right] (pair/make 19 23))`.
 
-Write each binding as `(name value)`, `((name type) value)` or `(pattern value)`. In `(let/* [(x 1) (y)] x)`, the compiler points to `(y)` and suggests `(name value)`. In `(let/* [(42 1)] 0)`, it points to `42` and lists valid binders. When multiple entries are malformed, the first in source order takes priority. A missing body points to `let/*` itself.
+Write each binding as `(binder value)` or `((binder type) value)`. A binder can be a name, a pair pattern or a record pattern. In `(let/* [(x 1) (y)] x)`, the compiler points to `(y)` and suggests `(name value)`. In `(let/* [(42 1)] 0)`, it points to `42` and lists valid binders. When multiple entries are malformed, the first in source order takes priority. A missing body points to `let/*` itself.
 
 Use `_` for a value you do not need. A discard creates no variable to read or capture. It can occur any number of times in a function or lambda parameter list, a pattern, `let` or `let/*`. Discarded arguments still occupy their positions, participate in type inference and run in written order. A discarded initializer can also have effects or exit early. Type queries on a discard show the type of that position.
 
@@ -159,6 +159,8 @@ Use `_` for a value you do not need. A discard creates no variable to read or ca
 ```
 
 See the [discard tests](../../../../tests/discards_test.dx) for captured values, sequential bindings and early exits.
+
+Annotate an entire pattern with `(let (pattern type) value body)`. The annotation guides the initializer before the new names enter scope. For example, `(let ([a b] (pair/T i32/T i32/T)) point (+ a b))` checks both coordinates. In `let/*`, write the same binder inside its entry. [Partial annotations](types.md#partial-local-annotations) work for both pair and record patterns.
 
 A bracketed local binder can nest on either side of a pair. For example, `(let [item [left right]] packet (+ item (+ left right)))` binds three fields from one evaluation of `packet`. Every bracket must correspond to a `pair/T`. A named leaf may occur once per binder, while `_` may occur any number of times. These rules also apply to each binding in `let/*`. A later binding may reuse an earlier name.
 

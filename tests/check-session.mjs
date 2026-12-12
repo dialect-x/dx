@@ -564,6 +564,23 @@ ${binding}
 async function checkPatterns() {
   writeFileSync(file, '(import dep)')
   {
+    const header = '(import std/pair :as p)\n(fn f [] i32/T\n'
+    for (const [pattern, item, reason] of [
+      ['[xs n]', 'i32/T', null],
+      ['[xs n]', '_', "cannot infer array element type, replace '_' with an element type"],
+      ['[n n]', 'bool/T', "duplicate binding 'n'"],
+      ['{first xs second n}', 'bool/T', null],
+    ]) {
+      const line = `  (let/* [((${pattern} (p/T (array/T ${item}) _)) (p/make (array/literal _) 42))] n))`
+      writeFileSync(dep, header + line)
+      await compare(!reason)
+      if (reason) {
+        const column = (item === '_' ? line.lastIndexOf('_') : line.indexOf('n]')) + 1
+        assert.deepEqual(await request(), {ok: false, diagnostic: `${dep}:3:${column}: ${reason}`})
+      }
+    }
+  }
+  {
     const entry = 'let/* entry expects a binding and a value. Use (name value)'
     for (const [bindings, token, reason] of [
       ['[]', null, null],

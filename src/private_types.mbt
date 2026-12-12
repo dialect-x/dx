@@ -365,7 +365,12 @@ fn NominalScope::expression(
         pending.push((out, 2))
       }
       (Symbol("let"), [binder, _, _]) => {
-        if binder is List([Symbol(_) as token, annotation]) &&
+        if binder.annotated_pattern() is Some((pattern, annotation)) {
+          // Keep the original pattern and hole tokens. The ordinary ascription
+          // path resolves the type and checks the initializer exactly once.
+          out[1] = pattern
+          out[2] = List([Symbol("as"), annotation, out[2]])
+        } else if binder is List([Symbol(_) as token, annotation]) &&
           !binder.is_binding_pattern() {
           out[1] = List([token, self.expression_type(annotation)])
         }

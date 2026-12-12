@@ -276,7 +276,62 @@ fn Scope::partial_operand_step(
       return Branch(context, context.check_arm(self, arg))
     }
   }
-  return self.generic_operand_step(arg, slot, ["_"], self.decl.bindings)
+  let step = self.generic_operand_step(arg, slot, ["_"], self.decl.bindings)
+  guard step is Expression(_, None) && slot is List(_) else { return step }
+  let next = self.check_expression(arg)
+  guard next is Call(call) && !call.template.type_params.is_empty() else {
+    return next
+  }
+  self.predict_partial_call(call, slot)
+}
+
+///|
+/// Align the result and the written type in their own alias scopes. Only
+/// complete subtrees predict type arguments. Actual operands still constrain
+/// the call, and the final result is checked against every written slot.
+fn Scope::predict_partial_call(
+  self : Scope,
+  call : PendingCall,
+  slot : Form,
+) -> CheckStep raise CompileError {
+  let template = call.template
+  let params = self.partial_params()
+  let predicted = Map([])
+  let pending = [(template.result, slot)]
+  while pending.pop() is Some((result, expected)) {
+    if expected is Symbol("_") {
+      continue
+    }
+    if self.records.argument_hint(expected, params, self.decl.bindings)
+      is Some(ty) {
+      self.records.unify_argument(result, ty, template.type_params, predicted) catch {
+        TypeMismatch(_, _)
+        | ExpectedArray(_)
+        | ExpectedNullable(_)
+        | ExpectedCallable(_)
+        | WrongArity(_, _) => return Call(call)
+        error => raise error
+      }
+      continue
+    }
+    if self.records.expand_outer_aliases(result, template.type_params)
+      is List([Symbol(name), .. parts]) &&
+      self.records.expand_outer_aliases(expected, params)
+      is List([Symbol(owner), .. slots]) &&
+      name == owner &&
+      parts.length() == slots.length() {
+      for i, part in parts {
+        pending.push((part, slots[i]))
+      }
+    }
+  }
+  if predicted.is_empty() {
+    return Call(call)
+  }
+  for name, ty in call.contextual {
+    predicted[name] = ty
+  }
+  Call({ ..call, contextual: predicted, predicted: true, })
 }
 
 ///|

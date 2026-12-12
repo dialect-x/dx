@@ -58,11 +58,11 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Sequential binding diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) identify malformed `let/*` entries in source order before expansion. The compiler distinguishes a missing list, an incomplete entry and an invalid binder.
 
+[Whole-pattern annotations](.claude/skills/dx/references/types.md#partial-local-annotations) guide pair and record initializers in `let` and `let/*`. Named locals, pattern annotations and `as` share inference for generic calls. A known component of the result can supply the element type of an empty array.
+
 ## Next small milestone
 
-Allow a whole-pattern type annotation in `let` and `let/*`, as in `(let ([a b] (pair/T i32/T i32/T)) value (+ a b))`. Reuse [type ascription](.claude/skills/dx/references/types.md#partial-type-ascriptions) to guide the initializer. Check pair and record patterns, partial types, shadowing, single evaluation and a mismatched annotation. Preserve the original pattern locations in diagnostics.
-
-Test inference through `(pair/make (array/literal _) 2)`. A complete ascription of `(pair/T (array/T i32/T) i32/T)` works today. With `(pair/T (array/T i32/T) _)`, the checker loses the array hint. Fix this in shared inference so both forms benefit.
+Carry a partially known type through a generic parameter to an inner call. In `(let ([[xs n] ok] (pair/T (pair/T (array/T i32/T) _) _)) (pair/make (pair/make (array/literal _) 42) true) n)`, the outer call still loses the element type. Writing `i32/T` for the first hole succeeds. Check nested calls through aliases, repeated parameters, explicit conflicts and evaluation order. Keep the type holes independent and report unresolved arguments at their written locations.
 
 ## Design goals
 

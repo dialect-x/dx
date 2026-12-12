@@ -1499,7 +1499,8 @@ fn expand_let_sequence(
       continue
     }
     guard binder is (Symbol(_) | List([Symbol(_), _])) ||
-      binder.is_binding_pattern() else {
+      binder.is_binding_pattern() ||
+      binder.annotated_pattern() is Some(_) else {
       problem = Some(Binder(i))
       continue
     }
