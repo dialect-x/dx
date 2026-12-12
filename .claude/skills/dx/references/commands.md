@@ -230,7 +230,7 @@ Use `tests/commands.sh` for portable command checks and `tests/commands.sh --nat
 | Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
 | Compiler cache or diagnostics | `tests/commands.sh check-session command-cache run-cache` |
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
-| Typed integer, text and choice options | `tests/commands.sh integer-options text-options choice-options` |
+| Typed numeric, text and choice options | `tests/commands.sh integer-options decimal-options text-options choice-options` |
 | Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
 | Files, environment or process grants | `tests/commands.sh --native files environment process-host` |
 | Generated source positions | `tests/commands.sh source-map packaging` |
@@ -276,6 +276,9 @@ Use `cli/parse-as` to receive a typed value with no name lookup. A single field 
 | `(cli/option-or "format" "csv" "f")` | `text/T` with a fallback of `"csv"` |
 | `(cli/optional-or "root" ".")` | A positional `text/T` with a fallback of `"."` |
 | `cli/option`, `cli/optional` | `(option/T text/T)` |
+| `(cli/decimal "max" "M")` | `(option/T f64/T)` with `None` for omission |
+| `(cli/required-decimal-option "min" "m")` | A required finite `f64/T`, as in [in-range](../../../../examples/in-range.dx) |
+| `(cli/decimals "limit" "l" :required true)` | An `(array/T f64/T)` of one or more values in input order |
 | `(cli/integer "lines" "n" :min 0)` | `(option/T i32/T)` with `None` for omission and `Some 0` for `-n0` |
 | `(cli/integers "column" "c" "INDEX" :min 0 :required true)` | `(array/T i32/T)` of one or more explicit values, as in [csv-columns](../../../../examples/csv-columns.dx) |
 | `(cli/integer-or "jobs" 4 "j" :min 1)` | `i32/T` with a fallback of 4 |
@@ -333,6 +336,8 @@ Match `(UnknownOption key hint)` or `(UnknownCommand key hint)` in a pure parser
 | `(args/option "tag" "t" :help "Add a tag.")` | Read optional text with `args/value` or all explicit occurrences with `args/values` in input order. |
 | `(args/option "output" "o" "FILE" :required true)` | Require `--output FILE` or `-o FILE`. Read the supplied text with `(args/expect-value opts "output")`. |
 | `(args/option "format" "f" :fallback "csv")` | Use the last explicit value or the declared default. Help shows the default. |
+| `(args/decimal "max" "M")` | Read the last occurrence with `(args/decimal-value opts "max")`. Omission gives `None`. With `:required true` use `args/expect-decimal`. |
+| `(args/decimals "limit" "l")` | Read all explicit values with `(args/decimal-values opts "limit")`. Each call returns a fresh array. |
 | `(args/integer "count" "n" :min 1 :required true)` | Generated usage includes `--count <N>`. Omission produces `MissingOption`. Read the value with `args/expect-number`. Combining `:required true` and `:fallback` produces `BadSpec`. |
 | `(args/integer "lines" "n" :min 0)` | `(args/number opts "lines")` returns `None` when omitted. Every occurrence must be in range. The last one wins. |
 | `(args/integers "offset" "o" :min -5 :max 5)` | Help marks the option repeatable. Read all validated values with `(args/numbers opts "offset")`. Add `:required true` to require at least one occurrence. |
@@ -345,7 +350,13 @@ Match `(UnknownOption key hint)` or `(UnknownCommand key hint)` in a pure parser
 | `(args/rest-integers "delta" :min -5 :max 5)` | Validate each positional against inclusive bounds. Read the numbers with `args/numbers` and the original spellings with `args/values`. Both preserve duplicates. An omitted required list yields `MissingArgument`. |
 | `(args/one-of spec (array/literal text/T "csv" "json"))` | Restrict a text declaration to listed choices and show them in help. |
 
-The only required parameter of `args/flag`, `args/option`, `args/integer`, `args/integers`, `args/required-integer`, `args/optional-integer`, `args/required`, `args/optional`, `args/rest` and `args/rest-integers` is the name. The default help string and short alias are empty. An option displays `TEXT` by default. An integer option displays `N` and accepts the full signed i32 range unless you narrow it with inclusive bounds. Only an explicit `:fallback` supplies a default and displays it in help. The fallback must be in range. Use `args/expect-number` only when the value is guaranteed.
+The only required parameter of `args/flag`, `args/option`, `args/integer`, `args/integers`, `args/decimal`, `args/decimals`, `args/required-integer`, `args/optional-integer`, `args/required`, `args/optional`, `args/rest` and `args/rest-integers` is the name. The default help string and short alias are empty. An option displays `TEXT` by default. An integer option displays `N` and accepts the full signed i32 range unless you narrow it with inclusive bounds. Only an explicit `:fallback` supplies a default and displays it in help. The fallback must be in range. Use `args/expect-number` only when the value is guaranteed.
+
+Decimal options display `DECIMAL` by default. The parser checks every occurrence with [`f64/of-text`](numerics.md#floating-point-values), including values later overridden. A malformed value or overflow gives `(InvalidDecimal key raw)`. Use `args/values` for the original spellings. Negative values work as separate arguments and attached to a short or long option. For example, the following command prints `-1.20` and `.125` on separate lines.
+
+```sh
+printf '%s\n' -2 -1.20 .125 5e2 | ./dx run examples/in-range.dx --min -1.2 --max=1.25e-1
+```
 
 Use `args/required-integer` for a positional number with no fallback. Its optional `:min` and `:max` default to the signed i32 limits. To pass a negative positional, use `--` before it so the parser treats it as data. The parser preserves the original spelling in `args/value`.
 

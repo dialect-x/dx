@@ -30,6 +30,8 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [Runtime decimal parsing](.claude/skills/dx/references/numerics.md#floating-point-values) uses `f64/of-text` for finite binary64 values. Short decimals with exact operands use one rounding operation. Longer inputs use bounded integer arithmetic. `json/decode-f64` and derived record decoders enforce JSON number syntax and retain the original token on overflow.
 
+[Decimal options](.claude/skills/dx/references/commands.md#declaring-a-cli) support optional, required and repeated finite `f64/T` values. The [in-range command](examples/in-range.dx) reads inclusive bounds, filters standard input and keeps the original spelling of each matching number. Run `tests/commands.sh decimal-options` to check parsing, completion, help and tree shaking.
+
 [Typed JSON decoders](.claude/skills/dx/references/standard-library.md#typed-json-decoding) are ordinary dX functions. Compose text, boolean, signed integer, nullable and array decoders with record constructors. Structural errors preserve the field names and array indices leading to the problem.
 
 The [JSON Lines totals command](examples/json-total.dx) displays typed decoding errors through `text/Display`. It distinguishes syntax positions from paths through parsed values and reports the input line.
@@ -130,7 +132,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Support a typed decimal option in `std/args` and `std/cli` using `f64/of-text`. Keep validation in the pure argument parser. Exercise negative values, exponents, invalid input and overflow through a real command, including generated help and completion.
+Implement `text/of-f64` in dX. Produce a shortest decimal that reads back to the same binary64 bits for every finite value, including signed zero. Check exact boundaries and randomized bit patterns against an independent formatter. Define display spellings for infinities and NaN separately from JSON number handling.
 
 ## Design goals
 

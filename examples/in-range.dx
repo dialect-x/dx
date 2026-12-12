@@ -1,0 +1,30 @@
+(import std/cli)
+(import std/f64)
+(import std/iter)
+(import std/option)
+
+(fn/private within [(value f64/T) (low f64/T) (high (option/T f64/T))] bool/T
+  (and (f64/>= value low)
+    (match high ((None) true) ((Some limit) (f64/<= value limit)))))
+
+(fn/private run [(low f64/T) (high (option/T f64/T))] unit/T
+  (do
+    (match high
+      ((Some limit) :when (f64/< limit low)
+        (do (cli/eprintln "in-range: --max must be at least --min") (cli/exit 2)))
+      (_ ()))
+    (iter/for-each (cli/stdin-lines)
+      (lambda [line]
+        (match line
+          ((Err _) (do (cli/eprintln "in-range: could not read UTF-8 input") (cli/exit 1)))
+          ((Ok raw)
+            (match (f64/of-text raw)
+              ((None) (do (cli/eprintln "in-range: expected one finite decimal per line") (cli/exit 1)))
+              ((Some n) (if (within n low high) (cli/println raw) ())))))))))
+
+(fn main [] unit/T
+  (cli/parse-as "in-range" "Keep decimal lines within inclusive bounds."
+    (cli/combine
+      (cli/required-decimal-option "min" "m" :help "Lower bound.")
+      (cli/decimal "max" "M" :help "Upper bound.")
+      run)))

@@ -388,6 +388,20 @@
   (let choices (args/choice-or name fallback alternatives spelling short label help)
     (field (args/choice-spec choices) (lambda [opts] (args/expect-choice opts choices)))))
 
+(fn decimal [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
+  (help text/T :default "")] (Parser (option/T f64/T))
+  (field (args/decimal name short label help) (lambda [opts] (args/decimal-value opts name))))
+
+(fn decimals [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
+  (help text/T :default "") (required bool/T :default false)] (Parser (array/T f64/T))
+  (field (args/decimals name short label help required)
+    (lambda [opts] (args/decimal-values opts name))))
+
+(fn required-decimal-option [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
+  (help text/T :default "")] (Parser f64/T)
+  (field (args/decimal name short label help :required true)
+    (lambda [opts] (args/expect-decimal opts name))))
+
 (fn integer [(name text/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (help text/T :default "")] (Parser (option/T i32/T))

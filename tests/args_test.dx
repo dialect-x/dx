@@ -614,3 +614,50 @@
       ((Err (UnknownCommand key (Some hint)))
         (and (text/= key "biuld") (text/= hint "build")))
       (_ false))))
+
+(test "decimal options preserve raw spelling, order, signed zero and the last value"
+  (let specs (array/literal _ (args/decimals "limit" "l" :required true) (args/decimal "base"))
+    (match (args/parse "demo" "" specs (array/literal _ "-l-0" "--limit=+.5" "-l" "-12e-1"))
+      ((Ok (Run opts))
+        (let values (args/decimal-values opts "limit")
+          (and
+            (= (array/length values) 3)
+            (i64/= (i64/reinterpret-f64 (array/get values 0)) (i64/literal "-9223372036854775808"))
+            (f64/= (array/get values 1) (f64/literal 0.5))
+            (f64/= (args/expect-decimal opts "limit") (f64/literal -1.2))
+            (equal/same (args/values opts "limit") (array/literal _ "-0" "+.5" "-12e-1"))
+            (match (args/decimal-value opts "base") ((None) true) (_ false))
+            (= (array/length (args/decimal-values opts "base")) 0)
+            (do
+              (array/set values 2 (f64/literal 0))
+              (f64/= (args/expect-decimal opts "limit") (f64/literal -1.2))))))
+      (_ false))))
+
+(test "every decimal occurrence is checked before the handler runs"
+  (let specs (array/literal _ (args/decimals "limit" "l" "VALUE" :required true))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _ "-l1" "-l2e500" "-l3"))
+        ((Err (InvalidDecimal "--limit" "2e500")) true) (_ false))
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Err (MissingOption "--limit")) true) (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "-h"))
+        ((Ok (Help msg)) (text/contains msg "--limit <VALUE> (repeatable) (required)")) (_ false))
+      (equal/same (args/complete specs (array/literal _ "-l" "-1.5" "--li")) (array/literal _ "--limit")))))
+
+(test "decimal declarations reject empty labels and text choices"
+  (let/* [(empty (args/decimal "x" :label ""))
+    (choice (args/one-of (args/decimal "x") (array/literal _ "1")))]
+    (and
+      (match (args/parse "demo" "" (array/literal _ empty) (array/literal _))
+        ((Err (BadSpec "x")) true) (_ false))
+      (match (args/parse "demo" "" (array/literal _ choice) (array/literal _))
+        ((Err (BadSpec "x")) true) (_ false)))))
+
+(test "shared decimal options on both sides of a command use the same store"
+  (let/* [(shared (array/literal _ (args/decimals "scale" "s" :required true)))
+    (commands (array/literal _ (args/command 1 "run" "")))]
+    (match (args/dispatch "demo" "" shared commands (array/literal _ "-s1" "run" "--scale" "-.5"))
+      ((Ok (Selected 1 opts))
+        (and (= (args/count opts "scale") 2)
+          (f64/= (args/expect-decimal opts "scale") (f64/literal -0.5))))
+      (_ false))))
