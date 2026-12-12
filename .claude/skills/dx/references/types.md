@@ -1600,7 +1600,26 @@ The signatures `(FnRef A [A B])` and `(FnRef A A B)` have different arities. The
 
 Continuation patterns use the same input and result rules. A receiver containing `(cont/T A [A B])` can project `B` after resuming with an `A`. It can coexist with a receiver containing `(FnRef A [A B])` in the same trait. See the [executable continuation tests](../../../../tests/continuation-recovery.mjs).
 
-The outer implementation family must still be an array or a nominal type. Nested `Nullable` types can be fixed but cannot introduce receiver parameters. See the [ordinary](../../../../tests/callback_impl_test.dx) and [native](../../../../tests/native_impl_test.dx) callback tests.
+The outer implementation family must still be an array or a nominal type. See the [ordinary](../../../../tests/callback_impl_test.dx) and [native](../../../../tests/native_impl_test.dx) callback tests.
+
+### Nullable reference patterns
+
+In `(array/T (Nullable (array/T A)))`, a row can be null and `A` is the element type inside a present row. An implementation for this pattern can coexist with one for `(array/T (array/T A))`. The receiver's static type selects the implementation even when the array is empty.
+
+```dx
+(type/alias (Row A) (Nullable (array/T A)))
+(trait Rows (type Item))
+(impl Rows (array/T (Row A)) :params [A] (type Item A))
+
+(fn first [(rows (array/T (Row i32/T)))] (type/of Rows Item (array/T (Row i32/T)))
+  (let row (array/get rows 0)
+    (if (ref/is-null row) 0 (array/get (ref/require-non-null row) 0))))
+
+(test "a missing row still determines its element type"
+  (= (first (array/new-default (Row i32/T) 1)) 0))
+```
+
+The compiler checks the argument of `Nullable` when it reads the implementation. It must be a non-null reference type after alias expansion. A bare parameter `A` could be a scalar, so `(Nullable A)` is invalid. See [method dispatch on nullable rows](../../../../tests/nullable_impl_test.dx).
 
 ### Option propagation
 

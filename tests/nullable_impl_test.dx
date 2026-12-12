@@ -1,0 +1,31 @@
+(type/alias (Row A) (Nullable (array/T A)))
+(trait Lookup
+  (type Item)
+  (first [Self Item] Item))
+
+(fn/private (read-row A) [(rows (array/T (Row A))) (fallback A)] A
+  (let row (array/get rows 0)
+    (if (ref/is-null row)
+      fallback
+      (array/get (ref/require-non-null row) 0))))
+
+(impl Lookup (array/T (Row A)) :params [A]
+  (type Item A)
+  (first read-row))
+
+(fn/private (read-dense A) [(rows (array/T (array/T A))) (_fallback A)] A
+  (array/get (array/get rows 0) 0))
+
+(impl Lookup (array/T (array/T A)) :params [A]
+  (type Item A)
+  (first read-dense))
+
+(test "nullable receiver projects the element type before and after filling a row"
+  (let/* [(rows (array/new-default (Row i32/T) 1))
+    (missing (method Lookup first rows 7))
+    (row (array/literal i32/T 42))]
+    (do
+      (array/set rows 0 (ref/nullable row))
+      (and (= missing 7)
+        (= (method Lookup first rows 0) 42)
+        (method Lookup first (array/literal _ (array/literal bool/T true)) false)))))

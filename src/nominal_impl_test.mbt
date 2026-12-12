@@ -24,6 +24,7 @@ test "nominal receiver overlap sees repeated parameters through aliases" {
     #|(enum (Other A) (Some A) (None))
     #|(type/alias (Duo X) (Pair X X))
     #|(type/alias Cell (Maybe i32/T))
+    #|(type/alias Slot (Nullable Cell))
     #|(trait Read (type Item))
   let first = "(impl Read (array/T (Duo A)) :params [A] (type Item A))"
   for
@@ -31,6 +32,9 @@ test "nominal receiver overlap sees repeated parameters through aliases" {
       ("(Pair X Y)", "X Y", true),
       ("(Pair (Maybe X) Cell)", "X", true),
       ("(Pair (Other X) Cell)", "X", false),
+      ("(Pair (Nullable (Maybe X)) Slot)", "X", true),
+      ("(Pair (Maybe X) Slot)", "X", false),
+      ("(Pair (Nullable (Maybe X)) Cell)", "X", false),
       ("(Pair X (Maybe X))", "X", false),
       ("(Pair (array/T X) (array/T (Maybe X)))", "X", false),
       ("(Pair (Maybe X) (Maybe (array/T Y)))", "X Y", true),
@@ -89,6 +93,7 @@ test "nominal receiver checks nested constructor arity and unused parameters" {
   let prefix =
     #|(struct (Pair K V) [])
     #|(type/alias (Ignore A) (Pair bool/T i32/T))
+    #|(type/alias (Id A) A)
     #|(trait Items (type Item))
   for
     (pattern, expected) in [
@@ -99,12 +104,11 @@ test "nominal receiver checks nested constructor arity and unused parameters" {
           "expected receiver parameter 'K' in the pattern",
         ),
       ),
-      (
-        "(Pair (array/T K) (Nullable (array/T K)))",
-        @dx.InvalidAssociatedType(
-          "receiver parameters can only be nested in arrays, structs, enums, ordinary functions, FnRef or cont/T signatures",
-        ),
-      ),
+      ("(Nullable K)", @dx.ExpectedGCReference("K")),
+      ("(Nullable (Id K))", @dx.ExpectedGCReference("K")),
+      ("(Nullable i32/T)", @dx.ExpectedGCReference("i32/T")),
+      ("(Nullable (Nullable (array/T K)))", @dx.ExpectedGCReference("Nullable")),
+      ("(Nullable)", @dx.WrongArity("Nullable", 1)),
     ] {
     let forms = @dx.read(
       prefix +

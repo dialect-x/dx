@@ -25,6 +25,9 @@ test "native receiver overlap respects input and result boundaries in either ord
   for
     (left, right, overlap) in [
       ("(Split A B)", "(FnRef X [X X])", true),
+      ("(Nullable (Split A B))", "(Nullable (FnRef X [X X]))", true),
+      ("(Nullable (Split A B))", "(FnRef X [X X])", false),
+      ("(Nullable (Split A B))", "(Nullable (cont/T X [X X]))", false),
       ("(Split A B)", "(FnRef X X X)", false),
       ("(Split A B)", "(-> X X X)", false),
       ("(Split A B)", "(FnRef [X X X])", false),

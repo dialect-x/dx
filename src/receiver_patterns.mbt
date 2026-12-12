@@ -5,6 +5,7 @@
 priv enum ReceiverHead {
   Named(String)
   Callback
+  NullableRef
   // Results follow inputs in the child list. Keep their count in the
   // head so a value parameter can never bind an entire result vector.
   Native(NativeReceiver, Int32)
@@ -47,6 +48,7 @@ fn TypeEnv::receiver_parts(
   ty : ValueType,
 ) -> (ReceiverHead, Array[ValueType])? {
   match ty {
+    Nullable(inner) => Some((NullableRef, [inner]))
     ClosureType(i, _) => Some((Callback, self.signatures[i]))
     NativeRef(i, _) | Continuation(i, _) => {
       let kind : NativeReceiver = if ty is NativeRef(_, _) {
@@ -83,6 +85,7 @@ fn TypeEnv::receiver_application(
   args : Array[ValueType],
 ) -> ValueType raise CompileError {
   match head {
+    NullableRef => args[0].nullable_type()
     Callback => self.closure_type(args)
     Native(kind, count) => {
       let parts = if count == 1 {
@@ -319,6 +322,11 @@ fn TypeEnv::impl_pattern(
         }
         return Apply(Native(kind, 1), args.map(parse))
       }
+      if name == "Nullable" {
+        // Require a reference constructor even in marker-only implementations.
+        self.validate_annotation(arg, names)
+        return Apply(NullableRef, [parse(args[0])])
+      }
       if name == "array/T" {
         guard args.length() == 1 else { raise WrongArity(name, 1) }
         return Apply(Named(name), [parse(args[0])])
@@ -349,7 +357,7 @@ fn TypeEnv::impl_pattern(
         raise associated_type_error(
           self.privacy.documents,
           arg,
-          "receiver parameters can only be nested in arrays, structs, enums, ordinary functions, FnRef or cont/T signatures",
+          "unsupported type constructor around a receiver parameter",
         )
       }
       self.closed_receiver(self.parse_type(arg))

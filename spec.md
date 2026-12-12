@@ -172,9 +172,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Callback receiver patterns](.claude/skills/dx/references/types.md#function-patterns-in-trait-implementations) bind generic parameters inside `->`, `FnRef` and `cont/T` signatures nested in an array, struct or enum. Inputs and results can supply associated types. Matching and overlap checks distinguish closures, native functions and continuations, count inputs and results separately, and enforce repeated parameters.
 
+[Nullable receiver patterns](.claude/skills/dx/references/types.md#nullable-reference-patterns) bind parameters inside known reference constructors. A nullable row and a non-null row can have separate implementations. This distinction survives alias expansion.
+
 ## Next small milestone
 
-Support receiver parameters inside `Nullable` when its argument is a known reference type. Reject unconstrained parameters, scalars and repeated nullability. Check aliases, overlap and execution with both null and populated slots.
+Measure the file-based CLI and recovery checks in the full WasmGC suite. Separate independent fixtures where this reduces wall time, keeping each file-based invocation in a fresh process. Compare elapsed times, verify failure propagation and preserve all assertions. Use the shorter cycle for the next compiler milestone.
 
 ## Design goals
 
