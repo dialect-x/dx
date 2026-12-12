@@ -1424,6 +1424,20 @@ async function checkAll() {
     writeFileSync(dep, '(import std/equal) (struct Key [] :derive [equal/Eq])')
     await compare(true)
   }
+  // A child signature must follow the current parent across dependency edits.
+  {
+    writeFileSync(file, [
+      '(import dep :as d)',
+      '(trait Child :extends d/Base (get [Self] Item))',
+      '(fn read [(x i32/T)] i32/T x)',
+      '(impl Child i32/T (get read))',
+      '(fn run [] i32/T (method Child get 42))',
+    ].join('\n'))
+    for (const item of ['i32/T', 'bool/T', 'i32/T']) {
+      writeFileSync(dep, `(trait Base (type Item))\n(impl Base i32/T (type Item ${item}))`)
+      await compare(item === 'i32/T')
+    }
+  }
   // Changing only the associated definition invalidates a constrained call.
   {
     writeFileSync(file, [

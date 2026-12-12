@@ -163,6 +163,11 @@ fn TypeEnv::method_bindings(
     let (family, args) = self.impl_application(receiver).unwrap()
     self.conditional_impls[(owner, family)].items.resolve(self, args)
   }
+  if self.privacy.inherited_items.get(owner) is Some(items) {
+    for (name, token) in items {
+      bindings[name] = self.project(owner, token, receiver)
+    }
+  }
   bindings["Self"] = receiver
   bindings
 }

@@ -20,6 +20,7 @@ fn TypeEnv::family_params(self : TypeEnv, family : String) -> Array[String] {
 
 ///|
 priv struct MethodSig {
+  items : Array[String]
   equalities : Array[ItemEquality]
   params : Array[String]
   bounds : Map[String, Array[String]]
@@ -122,6 +123,10 @@ fn TypeEnv::collect_traits(
       let methods : Map[String, MethodSig] = Map([])
       let items = associated_names(declarations, registry.documents)
       self.trait_items[owner] = items
+      let items = items.copy()
+      for (name, _) in registry.privacy.inherited_items.get(owner).unwrap_or([]) {
+        items.push(name)
+      }
       for declaration in declarations {
         if declaration is List([Symbol("type"), Symbol(_)]) {
           continue
@@ -162,6 +167,7 @@ fn TypeEnv::collect_traits(
           _ => raise InvalidTrait
         }
         methods[label] = {
+          items,
           params,
           bounds,
           equalities,
@@ -175,6 +181,11 @@ fn TypeEnv::collect_traits(
     }
   }
   self.validate_parents()
+  for owner, inherited in registry.privacy.inherited_items {
+    for (_, token) in inherited {
+      ignore(self.item_owner(owner, token))
+    }
+  }
   for _, template in registry.templates {
     self.validate_equalities(template.equalities, template.type_params)
     for _, bounds in template.bounds {
@@ -192,7 +203,7 @@ fn TypeEnv::collect_traits(
       self.validate_equalities(
         sig.equalities,
         sig.params,
-        outer=["Self", ..self.trait_items[owner]],
+        outer=["Self", ..sig.items],
       )
       for _, bounds in sig.bounds {
         for bound in bounds {
@@ -327,7 +338,7 @@ fn TypeEnv::collect_traits(
               registry.privacy,
               binding,
               params,
-              resolved.copy(),
+              self.method_bindings(owner, ty),
             )
           })
         }
@@ -363,9 +374,6 @@ fn TypeEnv::collect_traits(
     self.infer_derived_bounds(registry)
   }
   self.check_projections(registry, symbolic~)
-  for check in checks {
-    check()
-  }
   for key, _ in self.impls {
     let (owner, ty) = key
     if self.impl_application(ty) is Some((name, _)) &&
@@ -399,6 +407,9 @@ fn TypeEnv::collect_traits(
         }
       }
     }
+  }
+  for check in checks {
+    check()
   }
 }
 
@@ -804,13 +815,13 @@ fn Scope::method_call(
     value.ty
   }
   self.require_impl(owner, receiver, callee)
-  if !sig.params.is_empty() || !self.records.trait_items[declaring].is_empty() {
+  if !sig.params.is_empty() || !sig.items.is_empty() {
     // Use the trait contract while checking operands. The selected target
     // can have different parameter names and additional receiver arguments.
     let template = FunctionTemplate::{
       keyword: head,
       name: label,
-      type_params: ["Self", ..self.records.trait_items[declaring], ..sig.params],
+      type_params: ["Self", ..sig.items, ..sig.params],
       bounds: sig.bounds,
       equalities: sig.equalities,
       params: sig.args.map(ty => (Symbol("_"), ty)),

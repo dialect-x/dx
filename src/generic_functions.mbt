@@ -2033,11 +2033,12 @@ fn Scope::finish_call(
     if query is Some(probe) {
       probe.signature(self.registry, template.instantiate(types, self.records))
     }
+    let count = self.records.traits[owner][template.name].params.length()
     return self.dispatch_method(
       owner,
       template.name,
       types[0],
-      types[1 + self.records.trait_items[owner].length():].to_owned(),
+      types[types.length() - count:].to_owned(),
       operands,
     )
   }

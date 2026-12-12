@@ -1,6 +1,8 @@
 ///|
 priv struct PrivateFunctions {
   nominal_identities : Map[String, NominalIdentity]
+  child_scopes : Map[String, (NominalScope, Bool)]
+  inherited_items : Map[String, Array[(String, Form)]]
   inherited_objects : Array[InheritedObject]
   derive_sources : Map[String, Form]
   derivations : Array[(String, String, String)]

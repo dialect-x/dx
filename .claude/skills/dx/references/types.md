@@ -863,7 +863,7 @@ For a whole constructor, `:params [E]` names its type arguments in order and sco
 
 The trait may declare several associated types. Each implementation must define each one exactly once. Method signatures can use them before their declaration. Inherited methods use the definitions of their declaring trait. A public trait on a public receiver cannot expose a private type.
 
-In a generic body, two receivers with independent type parameters can have different item types even if both implement `Fold`. The short name `Item` is local to the trait. Packed trait objects and views currently reject associated types.
+In a generic body, two receivers with independent type parameters can have different item types even if both implement `Fold`. A child trait may use an inherited `Item` in its own method signatures, including inside callback types. Define the item once in the parent's implementation. Two paths to the same declaration agree. If unrelated parents each define `Item`, using that name in a child signature is ambiguous. See [fallible traversal](standard-library.md#shared-folds) for an example. Packed trait objects and views currently reject associated types.
 
 ### Naming an associated type
 

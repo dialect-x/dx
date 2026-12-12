@@ -662,6 +662,7 @@ fn NominalScope::declaration(
   self : NominalScope,
   form : Form,
   exported : Set[String],
+  privacy : PrivateFunctions,
 ) -> Form raise CompileError {
   match form {
     List([Symbol("test") as token, Text(_) as name, seed, body]) =>
@@ -809,39 +810,23 @@ fn NominalScope::declaration(
       for item in associated_names(methods, self.documents) {
         scope.params.insert(item)
       }
+      if !parents.is_empty() && !methods.is_empty() {
+        guard out[1] is Symbol(owner) else { raise InvalidTrait }
+        privacy.child_scopes[owner] = (scope, public_api)
+      }
       for entry in methods {
-        if entry is List([label, List([tag, .. args]), result, .. options]) {
-          let scope = if label is List(_) {
-            let method_scope = scope.with_header(label)
-            for name in scope.params {
-              method_scope.params.insert(name)
-            }
-            method_scope
-          } else {
-            scope
-          }
-          let label = scope.function_header(label, public_api)
-          let types = [tag]
-          for arg in args {
-            types.push(scope.annotation(arg, public_api))
-          }
-          let declaration = [
-            label,
-            List(types),
-            scope.annotation(result, public_api),
-          ]
-          match options {
-            [.. prefix, Keyword("default") as marker, target] => {
-              declaration.append(prefix)
-              declaration.push(marker)
-              declaration.push(self.import_name(target))
-            }
-            _ => declaration.append(options)
-          }
-          out.push(List(declaration))
-        } else {
-          out.push(entry)
+        let entry_form = match entry {
+          List([.. prefix, Keyword("default") as marker, target]) =>
+            List([..prefix, marker, self.import_name(target)])
+          _ => entry
         }
+        out.push(
+          if parents.is_empty() {
+            scope.method_signature(entry_form, public_api)
+          } else {
+            entry_form
+          },
+        )
       }
       List(out)
     }
@@ -1261,7 +1246,7 @@ fn scope_private_types(
       exported.insert(name)
     }
   }
-  forms.map(f => scope.declaration(f, exported))
+  forms.map(f => scope.declaration(f, exported, privacy))
 }
 
 ///|

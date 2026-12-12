@@ -3543,6 +3543,8 @@ fn compile_with_sources(
 ) -> String raise CompileError {
   let privacy = PrivateFunctions::{
     nominal_identities: Map([]),
+    child_scopes: Map([]),
+    inherited_items: Map([]),
     inherited_objects: [],
     derive_sources: Map([]),
     derivations: [],

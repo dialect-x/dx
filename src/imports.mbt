@@ -377,6 +377,15 @@ fn resolve_imports(
       }
     }
   }
+  if !privacy.child_scopes.is_empty() {
+    privacy.resolve_child_signatures(
+      if loaded.is_empty() {
+        [forms]
+      } else {
+        [declarations, program]
+      },
+    )
+  }
   for i = declarations.length() - 1; i >= 0; i = i - 1 {
     guard declarations[i] is List([Symbol(tag), head, ..]) else { continue }
     let kind = match tag {
