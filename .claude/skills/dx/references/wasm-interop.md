@@ -254,7 +254,7 @@ When `ref/func` or `ref/values` is the immediate callee of `apply`, the operands
   (= (apply (ref/func identity) 42) 42))
 ```
 
-For `ref/values`, match the expected native results against the function’s dX return type. An empty list implies `unit/T`. Two or more slots imply a right-nested pair. A type argument can come entirely from those slots. Every occurrence of a repeated parameter must agree.
+For `ref/values`, match the expected native results against the function’s dX return type. An empty list implies `unit/T`. Two or more slots imply a right-nested pair. A type argument can come entirely from [one known result slot](types.md#partially-known-callback-results), even inside a choice of callbacks. Every occurrence of a repeated parameter must agree.
 
 ```dx
 (import std/pair)

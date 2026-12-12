@@ -81,6 +81,7 @@ priv struct ArmContext {
   mut pending_array : Bool
   mut array_hint : ValueType?
   mut siblings : SiblingCallbacks?
+  native : NativeHints?
   callback : (Array[ValueType?], CallbackResultHint?)?
   raises : Array[RaisedPayload]?
   slot : Form?
@@ -98,6 +99,7 @@ fn ArmContext::new(
   record~ : RecordHint? = None,
   slot~ : Form? = None,
   raises~ : Array[RaisedPayload]? = None,
+  native~ : NativeHints? = None,
   callback~ : (Array[ValueType?], CallbackResultHint?)? = None,
 ) -> ArmContext {
   let nominal_arguments = Map([])
@@ -107,6 +109,7 @@ fn ArmContext::new(
   {
     hint,
     propagated,
+    native,
     callback,
     record,
     slot,
@@ -362,6 +365,7 @@ fn Scope::check_sequence_tail(
       context.propagated,
       record=context.record,
       callback=context.callback,
+      native=context.native,
     )
   } else {
     context

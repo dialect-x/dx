@@ -2744,7 +2744,12 @@ fn Scope::check_expression(
       [Symbol("cont/resume" | "cont/bind" | "cont/resume-throw-ref" as name)],
     ) => raise WrongArity(name, 1)
     List([Symbol("ref/func" | "ref/values" as kind), .. args]) =>
-      self.native_reference(kind, args, hint)
+      self.native_reference(
+        kind,
+        args,
+        hint,
+        partial=shared.bind(ctx => ctx.native),
+      )
     List([Symbol("ref/null"), .. args]) => {
       guard args is [annotation] else { raise WrongArity("ref/null", 1) }
       let ty = self.records.resolve_type(annotation, self.decl.bindings)
@@ -3181,7 +3186,9 @@ fn Scope::check_select(
     raise self.registry.call_arity(head, "select", 3, args.length())
   }
   let (context, partial) = match shared {
-    Some(ctx) if ctx.record is Some(_) || ctx.callback is Some(_) => (ctx, true)
+    Some(ctx) if ctx.record is Some(_) ||
+      ctx.callback is Some(_) ||
+      ctx.native is Some(_) => (ctx, true)
     Some(ctx) => (ArmContext::new(hint, None, slot=ctx.slot), false)
     None => (ArmContext::new(hint, None), false)
   }
@@ -4420,7 +4427,7 @@ fn Scope::native_reference(
   kind : String,
   args : ArrayView[Form],
   hint : ValueType?,
-  partial~ : Array[ValueType?]? = None,
+  partial~ : NativeHints? = None,
 ) -> CheckedExpr raise CompileError {
   guard args is [target] else { raise WrongArity(kind, 1) }
   guard target is Symbol(name) else { raise UnknownExpression }
@@ -4433,16 +4440,15 @@ fn Scope::native_reference(
     !template.type_params.is_empty() {
     let signature = if hint is Some(ty) &&
       ty.table_signature() is Some(NativeRef(sig, _)) {
-      Some(self.records.native_signatures[sig].map(t => Some(t)))
+      Some(NativeHints::{
+        parts: self.records.native_signatures[sig].map(t => Some(t)),
+        slots: [],
+      })
     } else {
       partial
     }
-    if signature is Some(parts) {
-      let bindings = if values {
-        self.records.values_bindings(self.registry.privacy, template, parts)
-      } else {
-        self.records.callback_bindings(template, name, signature)
-      }
+    if signature is Some(hints) {
+      let bindings = self.reference_bindings(template, hints, values)
       let types = self.function_type_arguments(template, bindings, target)
       return self.specialized_reference(target, template, types, values~)
     }

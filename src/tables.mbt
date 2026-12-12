@@ -593,6 +593,98 @@ fn FunctionTemplate::initializer_arguments(
 }
 
 ///|
+// Only incomplete result vectors need per-slot hints. Keep them out of
+// ValueType so no unresolved slot can enter a concrete Wasm signature.
+priv struct NativeHints {
+  parts : Array[ValueType?]
+  slots : Array[ValueType?]
+}
+
+///|
+fn TypeEnv::native_hints(
+  self : TypeEnv,
+  pattern : Form,
+  params : Array[String],
+  bindings : Map[String, ValueType],
+) -> NativeHints? raise CompileError {
+  guard self.expand_outer_aliases(pattern, params)
+    is List([Symbol("FnRef"), .. inputs, result]) else {
+    return None
+  }
+  let parts = inputs.map(input => self.argument_hint(input, params, bindings))
+  if result.native_results_slot("FnRef", inputs.length(), inputs.length() + 1)
+    is Some(results) {
+    let slots = results.map(slot => self.argument_hint(slot, params, bindings))
+    if slots.any(slot => slot is None) {
+      parts.push(None)
+      return Some({ parts, slots, })
+    }
+    parts.push(Some(ResultVector(slots.map(slot => slot.unwrap()))))
+  } else {
+    parts.push(self.argument_hint(result, params, bindings))
+  }
+  Some({ parts, slots: [], })
+}
+
+///|
+// Scheduling and specialization must see the same constraints. Walk the
+// right spine only. A pair in a left field is one native reference.
+fn Scope::reference_bindings(
+  self : Scope,
+  template : FunctionTemplate,
+  hints : NativeHints,
+  values : Bool,
+) -> Map[String, ValueType] raise CompileError {
+  if !values {
+    return self.records.callback_bindings(
+      template,
+      template.name,
+      Some(hints.parts),
+    )
+  }
+  let bindings = self.records.values_bindings(
+    self.registry.privacy,
+    template,
+    hints.parts,
+  )
+  if hints.slots.is_empty() {
+    return bindings
+  }
+  let params = template.type_params
+  let mut rest = template.result
+  for i, slot in hints.slots {
+    if i + 1 == hints.slots.length() {
+      if slot is Some(ty) {
+        self.records.unify_argument(rest, ty, params, bindings)
+      }
+      break
+    }
+    guard self.records.expand_outer_aliases(rest, params)
+      is List([Symbol("pair/T"), left, right]) else {
+      // A parameter may stand for a whole pair suffix. Only a complete
+      // suffix can determine that parameter.
+      let suffix = hints.slots[i:]
+      if suffix.iter().all(t => t is Some(_)) {
+        let types = suffix.map(t => t.unwrap())
+        self.records.unify_argument(
+          rest,
+          self.continuation_reply(types[:]).0,
+          params,
+          bindings,
+        )
+      }
+      break
+    }
+    if slot is Some(ty) {
+      self.records.unify_argument(left, ty, params, bindings)
+    }
+    rest = right
+  }
+  self.records.infer_item_parameters(template, bindings)
+  bindings
+}
+
+///|
 // A values entry exposes slots, but the template declares a dX result.
 fn TypeEnv::values_bindings(
   self : TypeEnv,

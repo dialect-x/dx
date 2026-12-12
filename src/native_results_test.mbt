@@ -229,3 +229,44 @@ test "a continuation signature constrains a generic native reference" {
   }
   assert_eq(error, Some(@dx.TypeMismatch("i32/T", "bool/T")))
 }
+
+///|
+test "partial native results reject conflicting and unconstrained callback types" {
+  let prelude =
+    #|(import std/pair)
+    #|(import std/option)
+    #|(fn (empty-three A) [] (pair/T (option/T A) (pair/T (option/T A) (option/T A)))
+    #|  (let x (variant (option/T A) None)
+    #|    (pair/make x (pair/make x x))))
+  for
+    (slots, expected) in [
+      (
+        "B (option/T i32/T) (option/T bool/T)",
+        @dx.TypeMismatch("i32/T", "bool/T"),
+      ),
+      ("B B B", @dx.CannotInfer("A")),
+    ] {
+    let source =
+      $|(fn (consume B) [(f (FnRef [\{slots}]))] i32/T 42)
+      $|(fn run [] i32/T (consume (ref/values empty-three)))
+    let forms = @dx.read(prelude + "\n" + source)
+    let error = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=slots)
+  }
+}
+
+///|
+test "a fully known suffix specializes a single pair parameter" {
+  let source =
+    #|(import std/pair)
+    #|(fn/private (fail A) [] (pair/T i32/T A) (trap))
+    #|(fn/private (consume B) [(f (FnRef [B i64/T f64/T]))] i32/T 42)
+    #|(fn run [] i32/T (consume (ref/values fail)))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_true(wat.contains("(func (result i32 i64 f64))"))
+}

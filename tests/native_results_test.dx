@@ -51,3 +51,57 @@
     (match x
       ((None) (= y 42))
       ((Some _) false))))
+
+(type/alias (Twice A) (pair/T (option/T A) (option/T A)))
+
+(fn/private (empty-two A) [] (Twice A)
+  (let absent (variant (option/T A) None)
+    (pair/make absent absent)))
+
+(fn/private (second B) [(f (FnRef [(option/T i32/T) B]))] B
+  (let [_ b] (apply f) b))
+
+(test "one known native result specializes a callback and determines the other"
+  (let x (second (ref/values empty-two))
+    (match x
+      ((None) true)
+      ((Some _) false))))
+
+(type/alias (Read L M R) (FnRef [L M R]))
+
+(fn/private (empty-three A) [] (pair/T (option/T A) (Twice A))
+  (pair/make (variant (option/T A) None) ((empty-two A))))
+
+(fn/private (last L R) [(f (Read L (option/T i64/T) R))] R
+  (let [_ [_ r]] (apply f) r))
+
+(test "a middle result constrains both sides through callback and pair aliases"
+  (let x (last (ref/values empty-three))
+    (match x
+      ((None) true)
+      ((Some _) false))))
+
+(test "a trailing result supplies the type of a preceding hole"
+  (let/* [(f (as (FnRef [_ (option/T bool/T)]) (ref/values empty-two)))
+    ([x _] (apply f))]
+    (match x
+      ((None) true)
+      ((Some b) b))))
+
+(test "partial native slots reach each branch through a local binding"
+  (let x (second
+    (if true
+      (let unused 0 (ref/values empty-two))
+      (select (ref/values empty-two) (ref/values empty-two) false)))
+    (match x
+      ((None) true)
+      ((Some _) false))))
+
+(test "a later input constrains a callback choice without reordering effects"
+  (let/* [(_ (global/set calls 0))
+    ([x y] (with-input
+      (if (do (global/set calls 21) true)
+        (ref/values duplicate)
+        (ref/values duplicate))
+      (global/get calls)))]
+    (= (+ x y) 42)))

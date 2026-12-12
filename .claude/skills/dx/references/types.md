@@ -1469,6 +1469,28 @@ If two `match` arms return incompatible types, the diagnostic identifies the lat
 
 ### Partially known callback results
 
+With `ref/values`, a known result slot can determine the other slots even when the callback takes no arguments. In this example the first slot fixes `A` to `i32/T`. Both fields have type `(option/T A)`, so the second slot fixes `B` to `(option/T i32/T)`.
+
+```dx
+(import std/option)
+(import std/pair)
+
+(fn/private (empty-two A) [] (pair/T (option/T A) (option/T A))
+  (let absent (variant (option/T A) None)
+    (pair/make absent absent)))
+
+(fn/private (second B) [(f (FnRef [(option/T i32/T) B]))] B
+  (let [_ value] (apply f) value))
+
+(test "one known result determines the other"
+  (let value (second (ref/values empty-two))
+    (match value
+      ((None) true)
+      ((Some _) false))))
+```
+
+A middle or trailing slot can supply the same information. To give the second slot explicitly, use `(as (FnRef [_ (option/T i64/T)]) (ref/values empty-two))`. All known slots must agree. With neither inputs nor known results, this callback still needs an annotation.
+
 An argument can determine the element type of empty arrays returned by a callback, even when that argument comes later. Here the fallback fixes `A` to `(array/T i32/T)`. Both exits of the lambda use that type. The same inference works if the signature spells out `(-> bool/T (array/T A))` and another argument supplies the element `A`.
 
 ```dx

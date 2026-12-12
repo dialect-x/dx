@@ -432,30 +432,12 @@ fn TypeEnv::callback_hints(
   pattern : Form,
   params : Array[String],
   bindings : Map[String, ValueType],
-  kind~ : String = "->",
   partial~ : Map[String, Array[ValueType?]] = Map([]),
 ) -> Array[ValueType?]? raise CompileError {
   match pattern {
     Symbol(name) => partial.get(name)
-    List([Symbol(head), .. parts]) if head == kind => {
-      let hints = []
-      for i, part in parts {
-        hints.push(
-          if part.native_results_slot(kind, i, parts.length()) is Some(results) {
-            if part.parameters_bound(params, bindings) {
-              Some(
-                ResultVector(results.map(t => self.resolve_type(t, bindings))),
-              )
-            } else {
-              None
-            }
-          } else {
-            self.argument_hint(part, params, bindings)
-          },
-        )
-      }
-      Some(hints)
-    }
+    List([Symbol("->"), .. parts]) =>
+      Some(parts.map(part => self.argument_hint(part, params, bindings)))
     List([Symbol(name), .. args]) if self.aliases.get(name) is Some(definition) => {
       guard !args.is_empty() && args.length() == definition.params.length() else {
         raise WrongArity(name, definition.params.length())
@@ -466,7 +448,7 @@ fn TypeEnv::callback_hints(
         let param = definition.params[i]
         if self.argument_hint(arg, params, bindings) is Some(ty) {
           known[param] = ty
-        } else if self.callback_hints(arg, params, bindings, kind~, partial~)
+        } else if self.callback_hints(arg, params, bindings, partial~)
           is Some(signature) {
           callbacks[param] = signature
         }
@@ -475,7 +457,6 @@ fn TypeEnv::callback_hints(
         definition.target,
         definition.params,
         known,
-        kind~,
         partial=callbacks,
       )
     }
@@ -565,12 +546,18 @@ fn Scope::generic_operand_step(
     return Branch(context, context.check_arm(self, arg))
   }
   if hint is None &&
-    arg is List([Symbol("ref/func" | "ref/values" as kind), .. forms]) &&
-    self.records.callback_hints(pattern, params, bindings, kind="FnRef")
-    is Some(signature) {
-    return Done(
-      self.native_reference(kind, forms, None, partial=Some(signature)),
-    )
+    (
+      arg is List([Symbol("ref/func" | "ref/values"), ..]) ||
+      arg.carries_arm_hint()
+    ) &&
+    self.records.native_hints(pattern, params, bindings) is Some(signature) {
+    if arg is List([Symbol("ref/func" | "ref/values" as kind), .. forms]) {
+      return Done(
+        self.native_reference(kind, forms, None, partial=Some(signature)),
+      )
+    }
+    let context = ArmContext::new(None, None, native=Some(signature))
+    return self.check_expression(arg, shared=Some(context))
   }
   if hint is None &&
     arg.accepts_record_hint() &&
@@ -994,11 +981,19 @@ fn TypeEnv::shares_callback_result(
   bindings : Map[String, ValueType],
   pattern : (Int32) -> Form,
 ) -> Bool raise CompileError {
-  guard self.callback_result_hint(pattern(i), params, bindings) is Some(hint) else {
-    return false
+  let current = pattern(i)
+  let shared = match self.callback_result_hint(current, params, bindings) {
+    Some(hint) => hint.pattern
+    // A choice of native references may need either an input or a result
+    // from a later operand. Keep its condition and arms together.
+    None if args[i].carries_arm_hint() &&
+      !current.parameters_bound(params, bindings) &&
+      self.expand_outer_aliases(current, params) is List([Symbol("FnRef"), ..]) =>
+      current
+    None => return false
   }
   for param in params {
-    if hint.pattern.parameters_bound([param], bindings) {
+    if shared.parameters_bound([param], bindings) {
       continue
     }
     for j, arg in args {
@@ -1262,17 +1257,14 @@ fn Scope::operand_needs_context(
       !template.type_params.is_empty() else {
       return false
     }
-    let signature = self.records.callback_hints(
-      pattern,
-      params,
-      bindings,
-      kind="FnRef",
-    )
-    let inferred = if kind == "ref/values" && signature is Some(parts) {
-      self.records.values_bindings(self.registry.privacy, template, parts)
-    } else {
-      self.records.callback_bindings(template, name, signature)
+    guard self.records.native_hints(pattern, params, bindings) is Some(hints) else {
+      return true
     }
+    let inferred = self.reference_bindings(
+      template,
+      hints,
+      kind == "ref/values",
+    )
     return inferred.length() < template.type_params.length()
   }
   if arg is Symbol(name) {
