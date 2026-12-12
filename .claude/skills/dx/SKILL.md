@@ -57,6 +57,8 @@ When widening concrete cast eligibility, check `TypeEnv::is_abi_value` too. It a
 
 For callback casts and patterns, keep `ref/test`, `ref/cast` and `:is` on the same eligibility rule in `src/nullable.mbt`. Verify the match across independently compiled modules with different type declaration orders. Include a mismatch confined to an inner argument or its nullability. For a recursive signature, also test a direct export and import without a local typed reference. Taking a reference can hide an incorrect implicit Wasm signature. See [checked casts](references/types.md#reference-patterns-and-checked-casts).
 
+When changing native reference inference, check both `ref/func` and `ref/values` through an imported alias and `cont/new`. Compare function identity across the factory, global, table initializer and element segment. Use boolean and integer specializations to detect accidental sharing of a Wasm signature.
+
 For changes to Wasm function signatures or host entries, run `node verify/native-callbacks.mjs` and `node verify/generic-records.mjs`. Check mismatched providers in both directions for zero, one and two Wasm results. Exercise raw host inputs, repeated exports, tables, typed references and separately compiled providers. Check that direct dX calls still use the original body and that result counts match both `export` and `export-values`.
 
 ## Reader

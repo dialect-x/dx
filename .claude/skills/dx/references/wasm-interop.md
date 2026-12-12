@@ -6,9 +6,9 @@ A command checks every `import-fn` and `import-values` declaration, then drops u
 
 ## One-shot continuations
 
-Use `(cont/new callback)` with a typed Wasm function reference. For a callback of type `(FnRef P ... R)`, the constructed value has type `(cont/T P ... R)`. The final slot describes the result. A zero-argument continuation has type `(cont/T R)`.
+Use `(cont/new callback)` with a typed Wasm function reference. For a callback of type `(FnRef P ... R)`, the constructed value has type `(cont/T P ... R)`. The final slot describes the result. A zero-argument continuation has type `(cont/T R)`. An expected continuation type supplies the corresponding function signature to `cont/new`, so it can specialize a generic `ref/func` or `ref/values` callback.
 
-Use `[]` in the final slot of `FnRef` or `cont/T` for a native signature with zero results. For example, `(FnRef i32/T [])` takes an integer and leaves no value on the Wasm stack. Taking `ref/values` of a monomorphic function returning `unit/T` selects that entry. Taking `ref/func` of the same local function selects the ordinary entry with one dX unit value. These signatures are distinct.
+Use `[]` in the final slot of `FnRef` or `cont/T` for a native signature with zero results. For example, `(FnRef i32/T [])` takes an integer and leaves no value on the Wasm stack. Taking `ref/values` of a function returning `unit/T` selects that entry. Taking `ref/func` of the same local function selects the ordinary entry with one dX unit value. These signatures are distinct.
 
 ```dx
 (global (mut count) i32/T 0)
@@ -245,13 +245,30 @@ Use the expected signature to specialize a generic function. For example, all fo
 (fn factory [] Step (ref/func identity))
 ```
 
-When `ref/func` is the immediate callee of `apply`, the operands and expected result can specialize a generic declaration. A later argument can determine an earlier callback’s input type. The compiler emits the same native reference call as with an explicit `FnRef` signature. A local binding of the same name shadows ordinary calls, while `ref/func` always names the declaration.
+When `ref/func` or `ref/values` is the immediate callee of `apply`, the operands and expected result can specialize a generic declaration. A later argument can determine an earlier callback’s input type. The compiler emits the same native reference call as with an explicit `FnRef` signature. A local binding of the same name shadows ordinary calls, while both reference forms name the declaration.
 
 ```dx
 (fn (identity A) [(x A)] A x)
 
 (test "native apply infers the input and result"
   (= (apply (ref/func identity) 42) 42))
+```
+
+For `ref/values`, match the expected native results against the function’s dX return type. An empty list implies `unit/T`. Two or more slots imply a right-nested pair. A type argument can come entirely from those slots. Every occurrence of a repeated parameter must agree.
+
+```dx
+(import std/pair)
+(fn/private (duplicate A) [(x A)] (pair/T A A)
+  (pair/make x x))
+(type/alias Copy (FnRef i32/T [i32/T i32/T]))
+(global seed Copy (ref/values duplicate))
+(table slots Copy 2 :init (ref/values duplicate))
+(elements slots 1 [(ref/values duplicate)])
+
+(test "the table and immediate call both specialize duplicate"
+  (let/* [([a b] (apply (table/get slots 1) 21))
+    ([x y] (apply (ref/values duplicate) true))]
+    (and (= (+ a b) 42) x y)))
 ```
 
 For a generic reference stored without an expected signature, supply one with `(as Step (ref/func identity))`. A bare `funcref` does not determine the type arguments. Every type parameter must be inferred and satisfy its trait bounds. In a nullable expression use `(ref/nullable (ref/func identity))` with an expected `(Nullable Step)`.
@@ -292,7 +309,7 @@ Use `(ref/func name)` to reference a named function. Public functions, private f
 
 Use `(table/fill callbacks start value count)` to set a range to one function reference. Pass `(ref/null-func)` to clear the range. Bounds are checked before the first write. To append entries use `(table/grow callbacks value count)`. Its i32 result is the previous size, or −1 if growth failed. A zero count returns the current size.
 
-Use `(ref/values f)` to take the native entry of a monomorphic function returning `unit/T` (zero Wasm results) or an ABI-compatible `pair/T` (two or more Wasm results in field order). It yields a non-null function reference and can appear in an element list or a `funcref` global or table initializer. A native reference can also initialize a matching typed global or table, such as `(FnRef i32/T [])` or `(FnRef i32/T [i32/T i64/T])`. Use `table/call-values` with the corresponding pair result for a typed multi-result entry. For example, `(elements slots 0 [(ref/values notify)])` lets `(table/call slots 0 [] unit/T)` invoke a local procedure. An `export-values` export of the same function shares its identity. A function referenced only from a table also receives a native entry.
+Use `(ref/values f)` to take the native entry of a function returning `unit/T` (zero Wasm results) or an ABI-compatible `pair/T` (two or more Wasm results in field order). It yields a non-null function reference and can appear in an element list or a `funcref` global or table initializer. A native reference can also initialize a matching typed global or table, such as `(FnRef i32/T [])` or `(FnRef i32/T [i32/T i64/T])`. Use `table/call-values` with the corresponding pair result for a typed multi-result entry. For example, `(elements slots 0 [(ref/values notify)])` lets `(table/call slots 0 [] unit/T)` invoke a local procedure. An `export-values` export of the same function shares its identity. A function referenced only from a table also receives a native entry.
 
 ```dx
 (import std/pair)

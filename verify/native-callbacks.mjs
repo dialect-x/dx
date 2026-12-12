@@ -10,6 +10,30 @@ const work = mkdtempSync(join(tmpdir(), 'dx-native-callbacks-'))
 try {
   const compile = fixtureCompiler(work)
   const instantiate = (binary, imports) => new WebAssembly.Instance(new WebAssembly.Module(binary), imports).exports
+  // Initializers and expressions for the same specialization must agree
+  // on the function reference itself, including its boolean adapter.
+  const copies = instantiate(compile(`
+    (import std/pair)
+    (fn/private (duplicate A) [(x A)] (pair/T A A) (pair/make x x))
+    (type/alias Flags (FnRef bool/T [bool/T bool/T]))
+    (global seed Flags (ref/values duplicate))
+    (export "seed" (global seed))
+    (table slots Flags 2 :init (ref/values duplicate))
+    (elements slots 1 [(ref/values duplicate)])
+    (export "slots" (table slots))
+    (fn factory [] Flags (ref/values duplicate))
+    (fn numbers [] (FnRef i32/T [i32/T i32/T]) (ref/values duplicate))
+    (fn/private (ignore A) [(x A)] unit/T ())
+    (fn procedure [] (FnRef i32/T []) (ref/values ignore))`))
+  const duplicate = copies.factory()
+  assert.equal(copies.seed.value, duplicate)
+  assert.equal(copies.slots.get(0), duplicate)
+  assert.equal(copies.slots.get(1), duplicate)
+  assert.deepEqual(duplicate(-42), [1, 1])
+  assert.notEqual(copies.numbers(), duplicate)
+  assert.deepEqual(copies.numbers()(-42), [-42, -42])
+  assert.equal(copies.procedure()(42), undefined)
+
   // The same predicate can escape through exports, references and tables.
   // Every path must call the host exactly once and return a canonical boolean.
   const predicates = compile(`

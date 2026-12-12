@@ -706,6 +706,7 @@ fn TypeEnv::abi_results(
   privacy : PrivateFunctions,
   ty : ValueType,
   enum_refs~ : Bool = false,
+  symbolic~ : Bool = false,
 ) -> NativeResults? {
   guard self.pair_parts(privacy, ty) is Some((heap, first, second)) else {
     return None
@@ -719,7 +720,10 @@ fn TypeEnv::abi_results(
     rest = right
   }
   types.push(rest)
-  guard types.all(t => self.is_abi_value(t, boolean=true, enum_refs~)) else {
+  guard types.all(t => {
+    (symbolic && t is (Rigid(_) | Constrained(_, _) | Projection(_, _, _))) ||
+    self.is_abi_value(t, boolean=true, enum_refs~)
+  }) else {
     return None
   }
   Some({ types, heaps, })

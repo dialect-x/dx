@@ -247,7 +247,17 @@ fn FunctionRegistry::values_reference(
   records : TypeEnv,
   expected~ : ValueType? = None,
 ) -> String raise CompileError {
-  let (_, actual, target) = self.values_target(name, records, true)
+  let args = if expected is Some(ty) &&
+    ty.table_signature() is Some(NativeRef(sig, _)) &&
+    self.templates.get(name) is Some(template) &&
+    !template.type_params.is_empty() {
+    let signature = records.native_signatures[sig].map(t => Some(t))
+    let bindings = records.values_bindings(self.privacy, template, signature)
+    Some(template.initializer_arguments(bindings))
+  } else {
+    None
+  }
+  let (_, actual, target) = self.values_target(name, records, args)
   if expected is Some(ty) && ty.table_signature() is Some(signature) {
     require_type(actual, signature)
   }
@@ -255,27 +265,41 @@ fn FunctionRegistry::values_reference(
 }
 
 ///|
+fn Function::values_type(
+  self : Function,
+  records : TypeEnv,
+  privacy : PrivateFunctions,
+  symbolic~ : Bool = false,
+) -> ValueType raise CompileError {
+  let layout = records.abi_results(
+    privacy,
+    self.result,
+    enum_refs=true,
+    symbolic~,
+  )
+  guard self.result == UnitType || layout is Some(_) else {
+    raise ExpectedWasmResultPair(self.result.name())
+  }
+  records.native_type(
+    [..self.params.map(p => p.1), ResultVector(native_results(layout))],
+  )
+}
+
+///|
 fn FunctionRegistry::values_target(
   self : FunctionRegistry,
   name : String,
   records : TypeEnv,
-  register : Bool,
+  args : Array[ValueType]?,
 ) -> (Int32, ValueType, String) raise CompileError {
-  let index = self.element_target(name)
-  let decl = if register {
-    self.functions[index]
-  } else {
-    self.templates[name].instantiate([], records)
+  let index = match args {
+    None => self.element_target(name)
+    Some(types) => self.specialize(self.templates[name], types, records)
   }
-  let ty = decl.result
-  let layout = records.abi_results(self.privacy, ty, enum_refs=true)
-  guard ty == UnitType || layout is Some(_) else {
-    raise ExpectedWasmResultPair(ty.name())
-  }
-  let target = if !register {
-    ""
-  } else if self.imported.contains(name) &&
-    (ty == UnitType || self.multi_result_imports.contains(index)) {
+  let decl = self.functions[index]
+  let signature = decl.values_type(records, self.privacy)
+  let target = if self.imported.contains(name) &&
+    (decl.result == UnitType || self.multi_result_imports.contains(index)) {
     if !(self.command_globals is Some(graph) && graph.owner is Some(_)) {
       self.referenced_functions.insert(index)
     }
@@ -288,9 +312,6 @@ fn FunctionRegistry::values_target(
     }
     self.host_values_target(index)
   }
-  let signature = records.native_type(
-    [..decl.params.map(p => p.1), ResultVector(native_results(layout))],
-  )
   (index, signature, target)
 }
 
@@ -543,11 +564,7 @@ fn FunctionRegistry::initializer_target(
       raise UnknownElementTarget(name)
     }
     let bindings = records.native_bindings(template, sig)
-    let args = []
-    for param in template.type_params {
-      guard bindings.get(param) is Some(ty) else { raise CannotInfer(param) }
-      args.push(ty)
-    }
+    let args = template.initializer_arguments(bindings)
     let index = self.specialize(template, args, records)
     let actual = self.function_reference_type(
       self.functions[index],
@@ -560,4 +577,64 @@ fn FunctionRegistry::initializer_target(
     return index
   }
   self.element_target(name)
+}
+
+///|
+fn FunctionTemplate::initializer_arguments(
+  self : FunctionTemplate,
+  bindings : Map[String, ValueType],
+) -> Array[ValueType] raise CompileError {
+  let args = []
+  for param in self.type_params {
+    guard bindings.get(param) is Some(ty) else { raise CannotInfer(param) }
+    args.push(ty)
+  }
+  args
+}
+
+///|
+// A values entry exposes slots, but the template declares a dX result.
+fn TypeEnv::values_bindings(
+  self : TypeEnv,
+  privacy : PrivateFunctions,
+  template : FunctionTemplate,
+  signature : Array[ValueType?],
+) -> Map[String, ValueType] raise CompileError {
+  let parts = signature.copy()
+  if parts.last() is Some(Some(ResultVector(types))) {
+    parts[parts.length() - 1] = Some(self.native_reply(privacy, types[:]).0)
+  }
+  self.callback_bindings(template, template.name, Some(parts))
+}
+
+///|
+fn Scope::values_entry(
+  self : Scope,
+  token : Form,
+  key : String,
+  types : Array[ValueType]?,
+) -> CheckedExpr raise CompileError {
+  if self.checking_template {
+    if types is None {
+      ignore(self.registry.element_target(key))
+    }
+    let decl = self.registry.templates[key].instantiate(
+      types.unwrap_or([]),
+      self.records,
+    )
+    let ty = decl.values_type(
+      self.records,
+      self.registry.privacy,
+      symbolic=true,
+    )
+    self.registry.observe_type(token, ty)
+    return { ty, op: Plain(""), operands: [], }
+  }
+  let (index, ty, target) = self.registry.values_target(
+    key,
+    self.records,
+    types,
+  )
+  self.registry.observe_type(token, ty)
+  { ty, op: FunctionReference(index, target), operands: [], }
 }

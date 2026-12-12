@@ -589,10 +589,8 @@ fn NominalScope::expression(
         }
         // Keep expression targets attached to their source token. Constants
         // have no function scope and must resolve imports here.
-        if (
-            head is Symbol("ref/values") ||
-            (constant && head is Symbol("ref/func"))
-          ) &&
+        if constant &&
+          head is Symbol("ref/func" | "ref/values") &&
           args.length() == 1 {
           out[1] = self.import_name(args[0])
         }

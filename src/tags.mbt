@@ -385,18 +385,25 @@ fn Scope::continuation_reply(
   self : Scope,
   values : ArrayView[ValueType],
 ) -> (ValueType, ContinuationReply) raise CompileError {
+  self.records.native_reply(self.registry.privacy, values)
+}
+
+///|
+fn TypeEnv::native_reply(
+  self : TypeEnv,
+  privacy : PrivateFunctions,
+  values : ArrayView[ValueType],
+) -> (ValueType, ContinuationReply) raise CompileError {
   match values {
     [] => (UnitType, NoValues)
     [ty] => (ty, OneValue)
     _ => {
-      guard self.registry.privacy.has_std_pair else {
-        raise MissingImport("std/pair")
-      }
-      let pair = self.records.template_for("pair/T", 2)
+      guard privacy.has_std_pair else { raise MissingImport("std/pair") }
+      let pair = self.template_for("pair/T", 2)
       let mut ty = values[values.length() - 1]
       let pairs = []
       for j = values.length() - 2; j >= 0; j = j - 1 {
-        ty = self.records.instantiate_nominal("pair/T", pair, [values[j], ty])
+        ty = self.instantiate_nominal("pair/T", pair, [values[j], ty])
         pairs.push(ty)
       }
       (ty, PackedValues(pairs))

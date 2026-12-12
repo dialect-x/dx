@@ -325,7 +325,7 @@ fn Scope::check_projected_inputs(
     let expected = self.records.resolve_type(pattern, call.contextual)
     if expected != value.ty {
       raise self.registry.argument_mismatch(
-        call.native_apply.unwrap_or(call.callee),
+        call.native_apply.map(site => site.head).unwrap_or(call.callee),
         i,
         expected,
         value.ty,

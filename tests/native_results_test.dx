@@ -1,4 +1,5 @@
 (import std/pair)
+(import std/option)
 
 (global (mut calls) i32/T 0)
 
@@ -17,3 +18,36 @@
   (let result (table/call-values slots 0 [i32/T] (pair/T i32/T (pair/T i64/T bool/T)) 44)
     (let [a [b ok]] result
       (and ok (= (- a (i64/low-bits b)) 42)))))
+
+(fn/private (duplicate A) [(x A)] (pair/T A A)
+  (pair/make x x))
+
+(fn/private (with-input A) [(f (FnRef A [A A])) (x A)] (pair/T A A)
+  (apply f x))
+
+(fn/private (factory A) [(sample A)] (FnRef A [A A])
+  (ref/values duplicate))
+
+(test "a later input specializes a generic native callback"
+  (let [x y] (with-input (ref/values duplicate) 21)
+    (= (+ x y) 42)))
+
+(test "immediate apply specializes native results from operands"
+  (let [x y] (apply (ref/values duplicate) (i64/literal "21"))
+    (= (+ (i64/low-bits x) (i64/low-bits y)) 42)))
+
+(test "a generic callback factory uses the declared signature"
+  (let [x y] (apply (factory true) true)
+    (and x y)))
+
+(fn/private (missing A) [] (pair/T (option/T A) i32/T)
+  (pair/make (variant (option/T A) None) 42))
+
+(fn/private missing-ref [] (FnRef [(option/T i64/T) i32/T])
+  (ref/values missing))
+
+(test "result slots alone specialize a callback without inputs"
+  (let [x y] (apply (missing-ref))
+    (match x
+      ((None) (= y 42))
+      ((Some _) false))))

@@ -2435,11 +2435,11 @@ fn Scope::check_expression(
     List(
       [
         Symbol("apply") as head,
-        List([Symbol("ref/func"), Symbol(name) as token]) as callee,
+        List([Symbol("ref/func" | "ref/values" as kind), Symbol(name) as token]) as callee,
         .. args,
       ],
     ) => {
-      // ref/func resolves a declaration even when a local shadows its name.
+      // Explicit references resolve declarations even when a local shadows the name.
       guard self.visible_call_name(name) is Some(resolved) &&
         self.registry.templates.get(self.function_key(resolved))
         is Some(template) &&
@@ -2453,7 +2453,7 @@ fn Scope::check_expression(
         args,
         hint,
         propagated_result,
-        native=true,
+        native=Some({ head, values: kind == "ref/values", }),
       )
     }
     List([Symbol("apply") as head, Symbol(name) as token, .. args]) => {
@@ -2461,13 +2461,7 @@ fn Scope::check_expression(
         return ApplyCallee(head, token, args)
       }
       return self.apply_template(
-        head,
-        token,
-        template,
-        args,
-        hint,
-        propagated_result,
-        native=false,
+        head, token, template, args, hint, propagated_result,
       )
     }
     List([Symbol("apply") as head, callee, .. args]) =>
@@ -2675,20 +2669,19 @@ fn Scope::check_expression(
         self.strict_operand(value, self.table_element_type(name)),
       ]).with_unit_result()
     }
-    List([Symbol("ref/values"), .. args]) => {
-      guard args is [target] else { raise WrongArity("ref/values", 1) }
-      guard target is Symbol(name) else { raise UnknownExpression }
-      let key = self.function_key(name)
-      let (index, ty, target) = self.registry.values_target(
-        key,
-        self.records,
-        !self.checking_template,
-      )
-      { ty, op: FunctionReference(index, target), operands: [], }
-    }
     List([Symbol("cont/new"), .. args]) => {
       guard args is [source] else { raise WrongArity("cont/new", 1) }
-      let value = self.check_flow(source)
+      // cont.new accepts nullable function references and traps on null.
+      let callback = match hint {
+        Some(Continuation(i, _) | Nullable(Continuation(i, _))) =>
+          Some(
+            Nullable(
+              self.records.native_type(self.records.native_signatures[i]),
+            ),
+          )
+        _ => None
+      }
+      let value = self.check_flow(source, hint=callback)
       if value.ty is Never(_) {
         return Done(value)
       }
@@ -2750,7 +2743,8 @@ fn Scope::check_expression(
     List(
       [Symbol("cont/resume" | "cont/bind" | "cont/resume-throw-ref" as name)],
     ) => raise WrongArity(name, 1)
-    List([Symbol("ref/func"), .. args]) => self.native_reference(args, hint)
+    List([Symbol("ref/func" | "ref/values" as kind), .. args]) =>
+      self.native_reference(kind, args, hint)
     List([Symbol("ref/null"), .. args]) => {
       guard args is [annotation] else { raise WrongArity("ref/null", 1) }
       let ty = self.records.resolve_type(annotation, self.decl.bindings)
@@ -4423,25 +4417,38 @@ fn compile_with_sources(
 ///|
 fn Scope::native_reference(
   self : Scope,
+  kind : String,
   args : ArrayView[Form],
   hint : ValueType?,
   partial~ : Array[ValueType?]? = None,
 ) -> CheckedExpr raise CompileError {
-  guard args is [target] else { raise WrongArity("ref/func", 1) }
+  guard args is [target] else { raise WrongArity(kind, 1) }
   guard target is Symbol(name) else { raise UnknownExpression }
   guard self.visible_call_name(name) is Some(resolved) else {
     raise MissingImport(name)
   }
   let key = self.function_key(resolved)
-  if (hint is Some(NativeRef(_, _)) || partial is Some(_)) &&
-    self.registry.templates.get(key) is Some(template) &&
+  let values = kind == "ref/values"
+  if self.registry.templates.get(key) is Some(template) &&
     !template.type_params.is_empty() {
-    let bindings = match hint {
-      Some(NativeRef(sig, _)) => self.records.native_bindings(template, sig)
-      _ => self.records.callback_bindings(template, name, partial)
+    let signature = if hint is Some(ty) &&
+      ty.table_signature() is Some(NativeRef(sig, _)) {
+      Some(self.records.native_signatures[sig].map(t => Some(t)))
+    } else {
+      partial
     }
-    let args = self.function_type_arguments(template, bindings, target)
-    return self.specialized_reference(target, template, args)
+    if signature is Some(parts) {
+      let bindings = if values {
+        self.records.values_bindings(self.registry.privacy, template, parts)
+      } else {
+        self.records.callback_bindings(template, name, signature)
+      }
+      let types = self.function_type_arguments(template, bindings, target)
+      return self.specialized_reference(target, template, types, values~)
+    }
+  }
+  if values {
+    return self.values_entry(target, key, None)
   }
   self.resolved_reference(target, key, self.registry.element_target(key), hint)
 }
@@ -4452,7 +4459,11 @@ fn Scope::specialized_reference(
   target : Form,
   template : FunctionTemplate,
   types : Array[ValueType],
+  values~ : Bool,
 ) -> CheckedExpr raise CompileError {
+  if values {
+    return self.values_entry(target, template.name, Some(types))
+  }
   if self.checking_template {
     let decl = template.instantiate(types, self.records)
     let parts = decl.params.map(p => p.1)

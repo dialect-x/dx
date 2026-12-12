@@ -565,10 +565,12 @@ fn Scope::generic_operand_step(
     return Branch(context, context.check_arm(self, arg))
   }
   if hint is None &&
-    arg is List([Symbol("ref/func"), .. forms]) &&
+    arg is List([Symbol("ref/func" | "ref/values" as kind), .. forms]) &&
     self.records.callback_hints(pattern, params, bindings, kind="FnRef")
     is Some(signature) {
-    return Done(self.native_reference(forms, None, partial=Some(signature)))
+    return Done(
+      self.native_reference(kind, forms, None, partial=Some(signature)),
+    )
   }
   if hint is None &&
     arg.accepts_record_hint() &&
@@ -665,10 +667,16 @@ priv enum DeferredArgument {
 }
 
 ///|
+priv struct NativeApply {
+  head : Form
+  values : Bool
+}
+
+///|
 priv struct PendingCall {
   method_owner : String?
   callee : Form
-  native_apply : Form?
+  native_apply : NativeApply?
   explicit : ArrayView[Form]?
   // Inference may refine the hints, but diagnostics and final checks use explicit.
   operand_hints : ArrayView[Form]?
@@ -1139,7 +1147,7 @@ fn Scope::operand_needs_sibling(
 }
 
 ///|
-// Native ref/func uses function_key directly and always names a declaration.
+// Native references use function_key directly and always name declarations.
 // A generic alias inside a lambda is resolved without a runtime capture.
 fn Scope::call_key(
   self : Scope,
@@ -1241,11 +1249,14 @@ fn Scope::operand_needs_context(
   }
   // Outer generic bindings can outnumber the holes in the operand pattern.
   // Only bindings for parameters used by the pattern supply evidence.
-  guard (arg is Symbol(_) || arg is List([Symbol("lambda" | "ref/func"), ..])) &&
+  guard (
+      arg is Symbol(_) ||
+      arg is List([Symbol("lambda" | "ref/func" | "ref/values"), ..])
+    ) &&
     !pattern.parameters_bound(params, bindings) else {
     return false
   }
-  if arg is List([Symbol("ref/func"), Symbol(name)]) {
+  if arg is List([Symbol("ref/func" | "ref/values" as kind), Symbol(name)]) {
     guard self.visible_call_name(name) is Some(resolved) &&
       self.registry.templates.get(self.function_key(resolved)) is Some(template) &&
       !template.type_params.is_empty() else {
@@ -1257,7 +1268,11 @@ fn Scope::operand_needs_context(
       bindings,
       kind="FnRef",
     )
-    let inferred = self.records.callback_bindings(template, name, signature)
+    let inferred = if kind == "ref/values" && signature is Some(parts) {
+      self.records.values_bindings(self.registry.privacy, template, parts)
+    } else {
+      self.records.callback_bindings(template, name, signature)
+    }
     return inferred.length() < template.type_params.length()
   }
   if arg is Symbol(name) {
@@ -1620,7 +1635,7 @@ fn Scope::begin_call(
 
 ///|
 /// Both spellings use the positional signature, including declared option
-/// types. Only an explicit ref/func needs a native reference at invocation.
+/// types. Explicit ref/func and ref/values invoke the selected native entry.
 fn Scope::apply_template(
   self : Scope,
   head : Form,
@@ -1629,7 +1644,7 @@ fn Scope::apply_template(
   args : ArrayView[Form],
   hint : ValueType?,
   propagated_result : ValueType?,
-  native~ : Bool,
+  native~ : NativeApply? = None,
 ) -> CheckStep raise CompileError {
   guard args.length() == template.params.length() else {
     raise self.registry.call_arity(
@@ -1645,7 +1660,7 @@ fn Scope::apply_template(
     args,
     hint~,
     propagated_result~,
-    native_apply=if native { Some(head) } else { None },
+    native_apply=native,
   )
 }
 
@@ -1726,7 +1741,7 @@ fn Scope::prepare_call(
   args : ArrayView[Form],
   hint~ : ValueType?,
   propagated_result~ : ValueType?,
-  native_apply~ : Form? = None,
+  native_apply~ : NativeApply? = None,
   method_call~ : (String, ValueType, Array[CheckedExpr])? = None,
   explicit~ : ArrayView[Form]? = None,
   positions~ : Array[(Int32, String?)?]? = None,
@@ -1797,7 +1812,7 @@ fn Scope::constrain_argument(
           )
           is Some(expected) {
           raise self.registry.argument_mismatch(
-            call.native_apply.unwrap_or(call.callee),
+            call.native_apply.map(site => site.head).unwrap_or(call.callee),
             i,
             expected,
             operand.ty,
@@ -2082,8 +2097,13 @@ fn Scope::finish_call(
   if !self.registry.privacy.projections.is_empty() {
     self.check_projected_inputs(call, operands)
   }
-  if call.native_apply is Some(head) {
-    let reference = self.specialized_reference(call.callee, template, types)
+  if call.native_apply is Some({ head, values, }) {
+    let reference = self.specialized_reference(
+      call.callee,
+      template,
+      types,
+      values~,
+    )
     let invocation = self.prepare_apply(
       reference,
       call.args,

@@ -149,3 +149,83 @@ test "a pair reference differs from two native results" {
     ),
   )
 }
+
+///|
+test "generic native results share one entry across imported reference sites" {
+  let modules = {
+    "app/copy": (
+      #|(import std/pair)
+      #|(fn (duplicate A) [(x A)] (pair/T A A) (pair/make x x))
+    ),
+  }
+  let source =
+    #|(import std/pair)
+    #|(import app/copy :as c)
+    #|(type/alias F (FnRef i32/T [i32/T i32/T]))
+    #|(global seed F (ref/values c/duplicate))
+    #|(table slots F 2 :init (ref/values c/duplicate))
+    #|(elements slots 1 [(ref/values c/duplicate)])
+    #|(fn make [] F (ref/values c/duplicate))
+    #|(fn run [] i32/T
+    #|  (let [a b] (apply (ref/values c/duplicate) 21) (+ a b)))
+  let wat = @dx.compile_wat_with_modules(@dx.read(source), modules)
+  assert_eq(wat.split(" (func $values").count(), 2)
+  assert_true(wat.contains("call_ref "))
+}
+
+///|
+test "generic native results reject conflicts, erasure and unsatisfied bounds" {
+  let source =
+    #|(import std/pair)
+    #|(trait Positive (positive [Self] bool/T))
+    #|(fn (duplicate A) [(x A)] (pair/T A A) (pair/make x x))
+    #|(fn (check (A Positive)) [(x A)] unit/T ())
+  for
+    (site, expected) in [
+      (
+        "(fn make [] (FnRef i32/T [i32/T bool/T]) (ref/values duplicate))",
+        @dx.TypeMismatch("i32/T", "bool/T"),
+      ),
+      (
+        "(global seed funcref (ref/values duplicate))",
+        @dx.GenericElementTarget("duplicate"),
+      ),
+      (
+        "(fn make [] funcref (ref/values duplicate))",
+        @dx.GenericElementTarget("duplicate"),
+      ),
+      (
+        "(global seed (FnRef bool/T []) (ref/values check))",
+        @dx.MissingImpl("Positive", "bool/T"),
+      ),
+      (
+        "(fn run [] unit/T (apply (ref/values check) true))",
+        @dx.MissingImpl("Positive", "bool/T"),
+      ),
+    ] {
+    let forms = @dx.read(source + "\n" + site)
+    let error = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=site)
+  }
+}
+
+///|
+test "a continuation signature constrains a generic native reference" {
+  let source =
+    #|(import std/pair)
+    #|(fn (duplicate A) [(x A)] (pair/T A A) (pair/make x x))
+    #|(fn make [] (cont/T i32/T [i32/T bool/T]) (cont/new (ref/values duplicate)))
+  let forms = @dx.read(source)
+  let error = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(error, Some(@dx.TypeMismatch("i32/T", "bool/T")))
+}

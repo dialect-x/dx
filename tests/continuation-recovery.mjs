@@ -83,6 +83,21 @@ export function checkContinuations(path, reverse, compile) {
   assemble(compile(nullable.stdout))
   checkTrap('null', /wasm trap: null reference/)
 
+  // The expected continuation signature specializes the callback before
+  // the caller provides any arguments, including through nullable coercion.
+  assemble(compile(`(import std/pair)
+    (fn/private (duplicate A) [(x A)] (pair/T A A) (pair/make x x))
+    (fn/private (identity A) [(x A)] A x)
+    (fn/private ready [] (cont/T i32/T [i32/T i32/T])
+      (cont/new (ref/values duplicate)))
+    (fn/private scalar [] (cont/T i32/T i32/T)
+      (cont/new (ref/nullable (ref/func identity))))
+    (fn run [] i32/T
+      (let [x y] (cont/resume (ready) 21)
+        (cont/resume (scalar) (+ x y))))`))
+  validate()
+  assert.equal(run('run'), '42')
+
   // Binding preserves both result slots and executes the callback once.
   assemble(`(module
     (type $sig (func (param i32) (result i32 i64)))
