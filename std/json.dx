@@ -340,6 +340,7 @@
 (enum DecodeError
   (UnexpectedKind Kind Kind)
   (InvalidInteger IntegerType text/T)
+  (Validation text/T)
   (MissingField text/T)
   (AtField text/T DecodeError)
   (AtIndex i32/T DecodeError))
@@ -425,6 +426,8 @@
       (do (append-key out key) (text/append out ": missing field")))
     ((UnexpectedKind expected actual)
       (text/append out (text/format ": expected " (kind-name expected) ", got " (kind-name actual))))
+    ((Validation reason)
+      (do (text/append out ": validation failed: ") (append-quoted out reason)))
     ((InvalidInteger target token)
       (do
         (text/append out (match target

@@ -71,3 +71,38 @@
     (match ((parse Tree) source)
       ((Ok tree) (match (j/write (j/of tree)) ((Ok output) (text/= output source)) (_ false)))
       (_ false))))
+
+(struct Byte [(value i32/T :packed 8)])
+(struct Pixel [(red Byte)] :derive [j/Decode])
+
+(fn byte [(value j/T)] (result/T Byte j/DecodeError)
+  (let n (try-result (j/decode-i32 value))
+    (if (or (< n 0) (> n 255))
+      (raise (variant j/DecodeError Validation (text/format "expected 0..255, got " n)))
+      (variant _ Ok (new Byte n)))))
+
+(impl j/Decode Byte (decode byte))
+
+(test "custom JSON validation runs before packing and preserves the failure path"
+  (and
+    (match ((parse (array/T Pixel)) "[{\"red\":0},{\"red\":255}]")
+      ((Ok pixels)
+        (and (= (get (get (array/get pixels 0) red) value) 0)
+          (= (get (get (array/get pixels 1) red) value) 255)))
+      (_ false))
+    (match ((parse (array/T Pixel)) "[{\"red\":0},{\"red\":256}]")
+      ((Err (AtIndex 1 (AtField key (Validation reason))))
+        (and (text/= key "red") (text/= reason "expected 0..255, got 256")))
+      (_ false))
+    (match ((parse Byte) "-1") ((Err (Validation _)) true) (_ false))
+    (match ((parse Byte) "2147483648") ((Err (InvalidInteger (I32) _)) true) (_ false))))
+
+(test "custom validation reasons are quoted and stop array traversal"
+  (let decode (j/decode-array
+    (lambda [(value j/T)] (result/T i32/T j/DecodeError)
+      (match value
+        ((Null) (raise (variant j/DecodeError Validation "bad \"name\"\nλ")))
+        (_ (trap)))))
+    (match (decode (variant j/T Array (array/literal j/T (variant j/T Null) (j/of 1))))
+      ((Err error) (text/= (text/of error) "$[0]: validation failed: \"bad \\\"name\\\"\\nλ\""))
+      (_ false))))

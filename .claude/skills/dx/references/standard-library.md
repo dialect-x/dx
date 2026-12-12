@@ -649,6 +649,33 @@ Parse source with `json/read` first. A syntax error reports a position in the in
 - `(json/decode-nullable decode)` maps explicit null to `None` and successful non-null values to `Some`. A missing field still fails.
 - `(json/decode-array decode)` builds a decoder for an array. It stops at the first error and wraps it in `AtIndex index error` with a zero-based index. Read nested errors from the root toward the failing value.
 
+Use `(variant json/DecodeError Validation reason)` when the JSON representation is valid but the value violates a domain rule. Decode the underlying type first so kind and integer errors remain distinct. The reason stays available as text for pattern matching. Display quotes it as a JSON string and retains the enclosing field and index path.
+
+```dx
+(import std/json)
+(import std/result)
+(import std/text)
+
+(struct Byte [(value i32/T :packed 8)])
+(struct Pixel [(red Byte)] :derive [json/Decode])
+
+(fn byte [(value json/T)] (result/T Byte json/DecodeError)
+  (let n (try-result (json/decode-i32 value))
+    (if (or (< n 0) (> n 255))
+      (raise (variant json/DecodeError Validation "expected 0..255"))
+      (variant _ Ok (new Byte n)))))
+
+(impl json/Decode Byte (decode byte))
+
+(test "validate before packing a byte"
+  (match (json/read "{\"red\":256}")
+    ((Ok value)
+      (match ((json/decode Pixel) value)
+        ((Err error) (text/= (text/of error) "$[\"red\"]: validation failed: \"expected 0..255\""))
+        (_ false)))
+    (_ false)))
+```
+
 `json/DecodeError` implements `text/Display`. Pass it directly to `text/format`, `text/of` or `cli/eprintln`. Paths start at `$`. Each field, including a missing one, uses a JSON-quoted key in brackets. Array indices use bare numbers. For example, `$["0"][2]` points to the third item under the key `"0"`. Integer diagnostics quote the original token so an invalid spelling remains visible.
 
 ```dx

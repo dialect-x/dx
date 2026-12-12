@@ -34,11 +34,11 @@ The [JSON Lines totals command](examples/json-total.dx) displays typed decoding 
 
 [Record decoding](.claude/skills/dx/references/standard-library.md#typed-json-decoding) supports `:derive [json/Decode]` and handwritten implementations. The payments command decodes an entire batch before calculating its total. Derived decoders require every declared key, accept explicit null for options and reject packed fields at compile time.
 
+[Custom JSON decoders](.claude/skills/dx/references/standard-library.md#custom-json-decoders) can return `Validation` with a reason when an otherwise valid input violates a domain rule. Combinators retain the field and index path.
+
 ## Next small milestone
 
-Support domain validation in custom JSON decoders. A checked value such as a byte must reject 256 without misreporting an i32 overflow. Give custom failures a reason that survives field and index wrapping. Exercise a bounded integer inside a derived record, check escaped diagnostic text and verify that later items are skipped on the first error.
-
-Then return to compiler tooling. Measure the edit-to-diagnostic path on the payment example and a multi-file project against the warm checker target below. Use the measurements to prioritize work on incremental checking.
+Measure the edit-to-diagnostic path on the payment example and a multi-file project against the warm checker target below. Use the measurements to prioritize work on incremental checking.
 
 ## Design goals
 
