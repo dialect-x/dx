@@ -94,6 +94,8 @@ pub(all) suberror CompileError {
   ModuleReadError(String, ReadError)
   SourceFileError(String, String)
   InvalidTrait
+  MethodDispatch(String, String)
+  MethodDispatchAt(String, Int32, Int32, String, String)
   InvalidTraitObject(String)
   InvalidTraitObjectAt(String, Int32, Int32, String)
   InvalidImpl
@@ -470,6 +472,7 @@ fn validate_function_name(
     | "trait/private"
     | "impl"
     | "method"
+    | "method/static"
     | "enum"
     | "variant"
     | "variant/fn"
@@ -2321,7 +2324,7 @@ fn Scope::check_expression(
       self.array_literal(head, annotation, items, hint)
     List(
       [
-        Symbol("method") as head,
+        Symbol("method" | "method/static") as head,
         Symbol(owner),
         Symbol(label) as callee,
         .. args,

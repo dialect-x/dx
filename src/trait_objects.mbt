@@ -146,6 +146,11 @@ fn bound_object_method(
   function_head : Form,
   hidden? : Form,
 ) -> BoundObjectMethod raise CompileError {
+  if declaration is List([_, _, _, Keyword("static") as token, ..]) {
+    raise trait_object_error(
+      documents, token, "static methods cannot be packed into a trait object",
+    )
+  }
   guard declaration
     is List(
       [

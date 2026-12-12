@@ -536,12 +536,16 @@ fn NominalScope::expression(
           out[3] = self.type_list(args[2])
           out[4] = self.annotation(args[3], false)
         }
-        if head is Symbol("method") && !args.is_empty() {
+        if head is Symbol("method" | "method/static") && !args.is_empty() {
           out[1] = self.trait_name(args[0]) catch {
             error => raise trait_lookup_error(self.documents, head, error)
           }
         }
-        let first_expr = if explicit_elements ||
+        let first_expr = if head is Symbol("method/static") &&
+          args.length() >= 3 {
+          out[3] = self.annotation(args[2], false)
+          4
+        } else if explicit_elements ||
           (
             !args.is_empty() &&
             head
@@ -740,7 +744,8 @@ fn NominalScope::declaration(
             scope.annotation(result, public_api),
           ]
           match options {
-            [Keyword("default") as marker, target] => {
+            [.. prefix, Keyword("default") as marker, target] => {
+              declaration.append(prefix)
               declaration.push(marker)
               declaration.push(self.import_name(target))
             }

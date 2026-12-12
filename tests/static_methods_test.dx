@@ -1,0 +1,35 @@
+(namespace factory :as f
+  (trait Make
+    (make [i32/T] Self :static)
+    (zero [] Self :static :default zero)
+    (read [Self] i32/T))
+
+  (fn/private (zero (A Make)) [] A
+    (method/static Make make A 0))
+
+  (fn/private identity [(n i32/T)] i32/T n)
+  (impl Make i32/T (make identity) (read identity))
+
+  (struct (Box A) [(value A)])
+  (fn/private (wrap (A Make)) [(n i32/T)] (Box A)
+    (new Box (method/static Make make A n)))
+  (fn/private (unwrap (A Make)) [(box (Box A))] i32/T
+    (method Make read (get box value)))
+  (impl Make Box (make wrap) (read unwrap)))
+
+(type/alias Nested (f/Box (f/Box i32/T)))
+
+(fn (construct (A f/Make)) [(input i32/T)] A
+  (method/static f/Make make A input))
+
+(test "static and receiver methods share an implementation through aliases"
+  (and
+    (= ((construct i32/T) 42) 42)
+    (= (method f/Make read ((construct Nested) 17)) 17)
+    (= (method f/Make read (method/static f/Make zero (f/Box i32/T))) 0)))
+
+(trait Child :extends f/Make)
+(impl Child i32/T)
+
+(test "a static factory can be inherited from a parent bound"
+  (= (method/static Child make i32/T 23) 23))

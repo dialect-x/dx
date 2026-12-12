@@ -5592,7 +5592,7 @@
     (match s
       ((:or "fn" "passive-data" "data" "memory" "import-tag" "tag" "try" "catch" "rethrow" "throw"
         "import-table" "passive-elements" "elements" "table" "import-memory" "global" "import-global"
-        "import-fn" "import-values" "start" "export" "export-values" "import" "trait" "impl" "method"
+        "import-fn" "import-values" "start" "export" "export-values" "import" "trait" "impl" "method" "method/static"
         "enum" "variant" "raise" "try-result" "struct" "new" "get" "set" "with" "or" "and" "as" "lambda"
         "break" "list" "map") false)
       (_ true))))

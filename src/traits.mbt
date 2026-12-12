@@ -20,6 +20,7 @@ fn TypeEnv::family_params(self : TypeEnv, family : String) -> Array[String] {
 
 ///|
 priv struct MethodSig {
+  is_static : Bool
   fallback : MethodBinding?
   args : Array[Form]
   result : Form
@@ -112,18 +113,18 @@ fn TypeEnv::collect_traits(
       for declaration in declarations {
         guard declaration
           is List(
-            [
-              Symbol(label),
-              List([Symbol("list"), Symbol("Self"), .. args]),
-              result,
-              .. options,
-            ],
+            [Symbol(label), List([Symbol("list"), .. args]), result, .. options],
           ) else {
           raise InvalidTrait
         }
         if methods.contains(label) {
           raise DuplicateName(label)
         }
+        let is_static = options is [Keyword("static"), ..]
+        if !is_static && !(args is [Symbol("Self"), ..]) {
+          raise InvalidTrait
+        }
+        let options = if is_static { options[1:] } else { options }
         for annotation in args {
           self.validate_annotation(annotation, ["Self"])
         }
@@ -134,7 +135,7 @@ fn TypeEnv::collect_traits(
             Some(MethodBinding::{ owner, label, token, target, })
           _ => raise InvalidTrait
         }
-        methods[label] = { args: args.to_owned(), result, fallback, }
+        methods[label] = { is_static, args: args.to_owned(), result, fallback, }
       }
       self.traits[owner] = methods
     }
@@ -403,17 +404,13 @@ fn TypeEnv::check_method_signature(
   privacy : PrivateFunctions,
   binding : MethodBinding,
 ) -> Unit raise CompileError {
-  let count = 1 + sig.args.length()
+  let count = sig.args.length()
   guard decl.params.length() == count else {
     raise binding.mismatch(privacy, ParameterCount(count, decl.params.length()))
   }
   let bindings = Map([("Self", receiver)])
   for i, (_, actual) in decl.params {
-    let expected = if i == 0 {
-      receiver
-    } else {
-      self.resolve_type(sig.args[i - 1], bindings)
-    }
+    let expected = self.resolve_type(sig.args[i], bindings)
     if actual != expected {
       raise binding.mismatch(
         privacy,
@@ -588,19 +585,41 @@ fn Scope::method_call(
     error => raise trait_lookup_error(self.registry.documents, head, error)
   }
   let sig = self.records.traits[declaring][label]
-  guard args.length() == 1 + sig.args.length() else {
+  if sig.is_static != (head is Symbol("method/static")) {
+    let expected = if sig.is_static { "method/static" } else { "method" }
+    if source_token_position(self.registry.documents, head)
+      is Some((file, line, column)) {
+      raise MethodDispatchAt(file, line, column, label, expected)
+    }
+    raise MethodDispatch(label, expected)
+  }
+  // A static call names the implementing type before its value arguments.
+  // Only value arguments participate in arity, numbering and emitted calls.
+  let leading = if sig.is_static { 1 } else { 0 }
+  if args.length() < leading {
+    raise InvalidTrait
+  }
+  let values = args[leading:]
+  guard values.length() == sig.args.length() else {
     raise self.registry.call_arity(
       callee,
       label,
-      1 + sig.args.length(),
-      args.length(),
+      sig.args.length(),
+      values.length(),
     )
   }
-  let value = self.check(args[0])
-  self.require_impl(owner, value.ty, callee)
-  let bindings = Map([("Self", value.ty)])
-  let operands = [value]
-  for i, arg in args[1:] {
+  let operands = []
+  let receiver = if sig.is_static {
+    self.records.resolve_type(args[0], self.decl.bindings)
+  } else {
+    let value = self.check(values[0])
+    operands.push(value)
+    value.ty
+  }
+  self.require_impl(owner, receiver, callee)
+  let bindings = Map([("Self", receiver)])
+  for i = operands.length(); i < values.length(); i = i + 1 {
+    let arg = values[i]
     let expected = self.records.resolve_type(sig.args[i], bindings)
     let operand = self.check_flow(arg, hint=Some(expected))
     if !(operand.ty is Never(_)) {
@@ -608,10 +627,11 @@ fn Scope::method_call(
         TypeMismatch(_, _) as cause =>
           raise self.registry.argument_mismatch(
             callee,
-            i + 1,
+            i,
             expected,
             operand.ty,
             cause,
+            leading~,
           )
         error => raise error
       }
@@ -622,18 +642,18 @@ fn Scope::method_call(
   if self.checking_template {
     return strict_operation(ty, Plain(""), operands)
   }
-  let override_target = if self.records.impls.get((declaring, value.ty))
+  let override_target = if self.records.impls.get((declaring, receiver))
     is Some(table) {
     table.get(label).map(target => (target, []))
   } else {
-    let (name, args) = self.records.impl_application(value.ty).unwrap()
+    let (name, args) = self.records.impl_application(receiver).unwrap()
     self.records.conditional_impls[(declaring, name)].methods
     .get(label)
     .map(target => (target, args))
   }
   let (target, types) = match override_target {
     Some(entry) => entry
-    None => (sig.fallback.unwrap().target, [value.ty])
+    None => (sig.fallback.unwrap().target, [receiver])
   }
   let idx = self.registry.specialize(
     self.registry.templates[target],

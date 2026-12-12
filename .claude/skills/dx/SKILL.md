@@ -29,7 +29,7 @@ For inference from sibling arguments, test an unannotated local initializer so t
 
 For diagnostic tests that assert a source location, use `@dx.compile_source_with_loader` with the original source. Passing parsed forms directly to `@dx.compile_wat` can yield the unlocated error instead. For reader sugar, anchor a distinct source form and retain the original through rewriting. Optimized builds can share synthetic keyword constants across locations. Test a second occurrence after a valid first one in `node tests/check-session.mjs` as well as MoonBit.
 
-For exact MoonBit assertions on compiler diagnostics, call `@dx.read` before the `try` that catches `@dx.compile_wat`. Catching reader and compiler errors together widens the error type and prevents `assert_eq` from comparing it.
+For exact MoonBit assertions on compiler diagnostics, call `@dx.read` before the `try` that catches `@dx.compile_wat`. Catching reader and compiler errors together widens the error type and prevents `assert_eq` from comparing it. When a fixture includes top-level declarations, put the expression under test inside a function. A loose expression after declarations can fail with `InvalidFunction` before the checker reaches it.
 
 When accepting a previously rejected construct, run `moon test --filter 'compiler diagnostics'` alongside the focused tests before starting the full suite. Check `src/diagnostics_test.mbt` for the old error and equivalent spellings. Pair each newly valid case with a nearby invalid use.
 

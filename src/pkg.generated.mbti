@@ -100,6 +100,8 @@ pub(all) suberror CompileError {
   ModuleReadError(String, ReadError)
   SourceFileError(String, String)
   InvalidTrait
+  MethodDispatch(String, String)
+  MethodDispatchAt(String, Int32, Int32, String, String)
   InvalidTraitObject(String)
   InvalidTraitObjectAt(String, Int32, Int32, String)
   InvalidImpl

@@ -335,6 +335,13 @@ pub fn compile(
             column,
             "unknown trait '\{owner}'",
           )
+        MethodDispatchAt(name, line, column, label, expected) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "use '\{expected}' to call '\{label}'",
+          )
         UnknownMethodAt(name, line, column, owner, label) =>
           location(
             file_paths.get(name).unwrap_or(name),

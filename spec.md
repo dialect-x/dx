@@ -30,11 +30,13 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 The [JSON Lines totals command](examples/json-total.dx) displays typed decoding errors through `text/Display`. It distinguishes syntax positions from paths through parsed values and reports the input line.
 
+[Static trait methods](.claude/skills/dx/references/types.md#static-trait-methods) use `:static` after the result type. A call such as `(method/static Make zero Counter)` selects a concrete or bounded type without an existing receiver. Ordinary and static methods share implementation checks and specialization.
+
 ## Next small milestone
 
-Support trait operations that construct a value without an existing receiver. Today a trait method requires a first argument of type `Self`. A decoder starts with a JSON tree and needs to select an implementation by the destination type. Start with an explicit type at the call site and reuse ordinary implementation lookup and specialization. Exercise a scalar factory, a bounded generic caller, and diagnostics for a missing implementation and a wrong return type. Keep packed object dispatch receiver-based.
+Add `json/Decode` with a static method returning `(result/T Self DecodeError)`. Start with scalar decoders and conditional implementations for arrays and options. Exercise a handwritten record implementation in the payment example. Check errors for missing nested implementations and preserve the field and array paths in runtime failures. Keep existing decoder functions available for custom representations.
 
-Then use this capability for `json/Decode`. The payment example repeats the same field names and types in the record and decoder. Derive that mapping for ordinary records once a handwritten implementation can participate in generic decoding. Preserve the existing decoder functions for custom representations.
+Then derive ordinary record decoders. Require an object even for empty records, distinguish missing keys from explicit nulls, and infer bounds only for decoded fields. Compare the payment example before and after derivation.
 
 ## Design goals
 

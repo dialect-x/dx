@@ -695,6 +695,32 @@ A direct call or closure application in tail position transfers control using `r
 (fn (same (T Eq)) [(a T) (b T)] bool/T (method Eq equal a b))
 ```
 
+### Static trait methods
+
+Use a static method to construct a value when the caller knows the destination type. Put `:static` after the result type. In `(method/static Trait label Type arg ...)`, the type selects the implementation at compile time. The remaining arguments match the declared parameters. A method with an empty parameter list needs only the type after its label.
+
+```dx
+(trait Make
+  (make [i32/T] Self :static)
+  (zero [] Self :static :default zero)
+  (read [Self] i32/T))
+
+(fn (zero (A Make)) [] A
+  (method/static Make make A 0))
+
+(struct Counter [(count i32/T)])
+(fn counter [(n i32/T)] Counter (new Counter n))
+(fn count [(c Counter)] i32/T (get c count))
+(impl Make Counter (make counter) (read count))
+
+(test "construct before calling a receiver method"
+  (and
+    (= (method Make read (method/static Make make Counter 42)) 42)
+    (= (method Make read (method/static Make zero Counter)) 0)))
+```
+
+A bounded type parameter can select an implementation, as in `zero`. Static methods share implementation checks, inherited methods, generic specialization and defaults with receiver methods. A static method can mention `Self` inside a result such as `(result/T Self Error)`. The explicit type adds no runtime operand. Use `method` for receiver calls and `method/static` for static calls. A packed object or view requires receiver methods throughout its parent traits.
+
 ### Trait objects
 
 Declare an object with one or more methods in its owning module. The trait names the bound on concrete implementations. The name after `:type` declares the opaque packed type. Use `T` for a module’s principal type. The name after `:pack` and each method label declare public functions in that module.
@@ -771,7 +797,7 @@ A default may call required methods on its receiver. Calling an inherited method
 
 An `impl` supplies each required method declared by that trait and may override its defaults. An inherited method uses the parent’s implementation. For example, if Equal declares `equal`, then `(method Ordered equal a b)` checks that `a` implements Ordered and invokes the Equal implementation. If Ordered declares its own method with that label, naming Ordered selects its declaration and naming Equal selects the parent’s. A derived trait may add zero methods.
 
-Each method has a `Self` receiver. A concrete implementation maps every method to a monomorphic function of the required signature. A whole-constructor implementation maps its methods to generic functions. There is one implementation per trait and concrete source type. A type parameter can declare multiple bounds as `(T TraitA TraitB)`. Bounds are checked when calling other generic functions too. Concrete methods lower to direct Wasm calls. The primitive `=` compares two i32 values.
+An ordinary method takes a `Self` receiver first. A static method selects `Self` by type. A concrete implementation maps every method to a monomorphic function of the required signature. A whole-constructor implementation maps its methods to generic functions. There is one implementation per trait and concrete source type. A type parameter can declare multiple bounds as `(T TraitA TraitB)`. Bounds are checked when calling other generic functions too. Concrete methods lower to direct Wasm calls. The primitive `=` compares two i32 values.
 
 For a conditional trait implementation, give `impl` the bare generic type constructor. The target function’s type parameters correspond positionally to the constructor arguments. Bounds on any method target apply to the whole implementation. See [pair.dx](../../../../std/pair.dx) for structural equality and [traits.mbt](../../../../src/traits.mbt) for resolution. A concrete application of an already covered constructor cannot supply an overlapping implementation.
 

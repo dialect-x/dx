@@ -142,7 +142,7 @@ fn PrivateFunctions::prepare_declarations(
     }
     if form is List([Symbol("trait"), _, .. entries]) &&
       entries.any(entry => {
-        entry is List([_, _, _, Keyword("default"), Symbol(name)]) &&
+        entry is List([.., Keyword("default"), Symbol(name)]) &&
         name.has_prefix("[")
       }) {
       raise InvalidTrait
@@ -319,22 +319,14 @@ fn PrivateFunctions::prepare_declarations(
         for entry in entries {
           parts.push(
             match entry {
-              List(
-                [
-                  label,
-                  params,
-                  result,
-                  Keyword("default") as marker,
-                  Symbol(target),
-                ],
-              ) =>
-                List([
-                  label,
-                  params,
-                  result,
-                  marker,
-                  Symbol(source_function_key(aliases, owner, target)),
-                ])
+              List([.. prefix, Keyword("default") as marker, Symbol(target)]) =>
+                List(
+                  [
+                    ..prefix,
+                    marker,
+                    Symbol(source_function_key(aliases, owner, target)),
+                  ],
+                )
               _ => entry
             },
           )
