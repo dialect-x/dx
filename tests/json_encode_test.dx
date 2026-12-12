@@ -1,0 +1,91 @@
+(import std/json :as j)
+(import std/jsonrpc :as rpc)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/vector)
+
+(namespace user
+  (import std/json)
+  (struct/opaque T [(name text/T)])
+  (fn create [(name text/T)] T (new T name))
+  (fn/private encode-user [(user T)] json/T
+    (variant json/T Object
+      (array/literal json/Member
+        (new json/Member "display-name" (json/of (get user name))))))
+  (impl json/Encode T (encode encode-user)))
+
+(fn/private (renders (Item j/Encode)) [(value Item) (expected text/T)] bool/T
+  (match (j/write (j/of value))
+    ((Ok actual) (text/= actual expected))
+    (_ false)))
+
+(test "typed JSON uses decimal integer tokens and quotes strings once"
+  (and
+    (renders -2147483648 "-2147483648")
+    (renders (i64/literal "-9223372036854775808") "-9223372036854775808")
+    (renders false "false")
+    (renders () "null")
+    (renders "a\n\"🙂" "\"a\\n\\\"🙂\"")))
+
+(test "a generic collection uses the encoder of its opaque element"
+  (let values (array/literal (option/T user/T)
+    (variant option/T Some (user/create "Jo"))
+    (variant option/T None))
+    (renders (list/of-array values) "[{\"display-name\":\"Jo\"},null]")))
+
+(test "typed JSON encodes only live vector elements"
+  (let xs ((vector/create i32/T))
+    (do
+      (vector/push xs 1)
+      (vector/push xs 2)
+      (vector/push xs 3)
+      (and (renders xs "[1,2,3]") (renders (array/literal bool/T) "[]")))))
+
+(test "the writer still rejects invalid JSON numbers"
+  (match (j/write (j/of (array/literal j/T (variant j/T Number "01"))))
+    ((Err (InvalidNumber 1)) true)
+    (_ false)))
+
+(test "passing a JSON subtree to an encoder preserves cycle detection"
+  (let/* [(items (array/literal j/T (variant j/T Null)))
+    (value (variant j/T Array items))]
+    (do
+      (array/set items 0 value)
+      (match (j/write (j/of value))
+        ((Err (Cycle)) true)
+        (_ false)))))
+
+(struct Empty [] :derive [j/Encode])
+
+(struct (Envelope Item Tag) [(id i32/T) (payload Item) (active bool/T :default true)
+  (note (option/T text/T) :optional)] :derive [j/Encode])
+
+(struct Unused [])
+
+(test "derived JSON preserves field order, defaults and optional keys"
+  (let value (new (Envelope user/T Unused) {payload (user/create "A\"B") id 7})
+    (and
+      (renders (new Empty) "{}")
+      (renders value "{\"id\":7,\"payload\":{\"display-name\":\"A\\\"B\"},\"active\":true,\"note\":null}"))))
+
+(namespace entry
+  (import std/json :as wire)
+  (import std/text)
+  (struct/opaque T [(mut count i32/T)] :derive [wire/Encode text/Display])
+  (fn create [] T (new T 0))
+  (fn bump [(item T)] unit/T (set item count (+ (get item count) 1))))
+
+(test "an imported derived encoder reads the current opaque record fields"
+  (let item (entry/create)
+    (do
+      (entry/bump item)
+      (and (renders item "{\"count\":1}")
+        (text/= (text/of item) "(T {count 1})")))))
+
+(test "typed JSON-RPC batches distinguish omitted fields and explicit null"
+  (let requests (array/literal rpc/Request
+    (new rpc/Request {method "ping"})
+    (new rpc/Request {method "ping" id (variant rpc/Id Null)}))
+    (renders requests
+      "[{\"jsonrpc\":\"2.0\",\"method\":\"ping\"},{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":null}]")))

@@ -1,5 +1,6 @@
 (import std/array)
 (import std/bool)
+(import std/list)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -154,6 +155,44 @@
 
 (struct Member [(key text/T) (value T)])
 (enum T (Null) (Bool bool/T) (String text/T) (Number text/T) (Array (array/T T)) (Object (array/T Member)))
+
+(trait Encode (encode [Self] T))
+
+(fn (of (Item Encode)) [(value Item)] T
+  (method Encode encode value))
+
+(fn/private encode-json [(value T)] T value)
+(fn/private encode-unit [(_ unit/T)] T (variant T Null))
+(fn/private encode-text [(value text/T)] T (variant T String value))
+(fn/private encode-bool [(value bool/T)] T (variant T Bool value))
+(fn/private encode-i32 [(value i32/T)] T (variant T Number (text/of-i32 value)))
+(fn/private encode-i64 [(value i64/T)] T (variant T Number (text/of-i64 value)))
+
+(impl Encode T (encode encode-json))
+(impl Encode unit/T (encode encode-unit))
+(impl Encode text/T (encode encode-text))
+(impl Encode bool/T (encode encode-bool))
+(impl Encode i32/T (encode encode-i32))
+(impl Encode i64/T (encode encode-i64))
+
+(fn/private (encode-option (Item Encode)) [(value (option/T Item))] T
+  (match value
+    ((None) (variant T Null))
+    ((Some item) (of item))))
+
+(fn/private (encode-array (Item Encode)) [(items (array/T Item))] T
+  (variant T Array (array/map items of)))
+
+(fn/private (encode-list (Item Encode)) [(items (list/T Item))] T
+  (encode-array (array/of-list items)))
+
+(fn/private (encode-vector (Item Encode)) [(items (vector/T Item))] T
+  (encode-array (array/of-vector items)))
+
+(impl Encode option/T (encode encode-option))
+(impl Encode array/T (encode encode-array))
+(impl Encode list/T (encode encode-list))
+(impl Encode vector/T (encode encode-vector))
 
 (fn field [(value T) (key text/T)] (option/T T)
   (match value

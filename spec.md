@@ -24,9 +24,11 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [`dx fetch`](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits. Only the root authorizes repositories. Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it. The root `dx.lock` and local snapshots let ordinary commands run offline. Run `tests/commands.sh git-libraries git-graph` to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
+[Typed JSON encoding](.claude/skills/dx/references/standard-library.md#typed-json-encoding) maps scalar values, containers and records to `json/T`. Records can derive `json/Encode` with inferred field bounds. JSON-RPC uses explicit implementations to preserve omitted keys. The writer still checks number tokens and JSON tree cycles.
+
 ## Next small milestone
 
-Build typed JSON encoding on the existing `std/json` tree and writer. Start with a trait for producing `json/T` from text, booleans and i32 values. Exercise generic containers and a handwritten record implementation across namespaces. Keep invalid numbers and cycles observable through the existing fallible writer. Then evaluate `:derive [json/Encode]` for records, with field-specific diagnostics and bounds inferred from the fields. Use the same derivation machinery as equality and display.
+Add composable typed JSON decoders in dX. Start with checked text, boolean and i32 extraction from `json/T` and a typed error that distinguishes an unexpected kind from an invalid integer. Build field and array decoders that retain the failing key and index. Use an ordinary record constructor to consume a nested object. Test missing keys, explicit nulls, duplicate keys and integer boundaries before choosing a derivation syntax.
 
 ## Design goals
 

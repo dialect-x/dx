@@ -535,9 +535,61 @@ Read a member with `(get member key)` and `(get member value)`. Keys follow the 
 
 `(json/write value)` returns `(result/T text/T json/WriteError)`. The output uses compact separators and the same string escaping as `json/quote` for both keys and values. Every `Number` payload must be a single number token with no surrounding whitespace. `(InvalidNumber at)` identifies the zero-based UTF-16 offset within that payload. `(Cycle)` reports a container that refers back to itself through its children. Reusing the same container in separate branches writes its contents at each occurrence.
 
+### Typed JSON encoding
 
+Use `json/of` to turn a value implementing `json/Encode` into a `json/T` tree. Use `json/write` when you need text. Keeping the two steps separate lets you combine typed values with parsed JSON and handle writer errors in one place.
+
+```dx
+(import std/json)
+(import std/text)
+
+(struct (Page Item) [(total i32/T) (items (array/T Item))] :derive [json/Encode])
+
+(test "encode a page of two names"
+  (let page (new Page 2 (array/literal text/T "Ada" "Max"))
+    (match (json/write (json/of page))
+      ((Ok output) (text/= output "{\"total\":2,\"items\":[\"Ada\",\"Max\"]}"))
+      (_ false))))
+```
+
+| dX input | JSON value |
+|---|---|
+| `text/T`, `bool/T` | String or boolean |
+| `i32/T`, `i64/T` | Exact decimal number token |
+| `unit/T`, `None` | Null |
+| `Some item` | The encoded item |
+| Arrays, lists and vectors | Array of encoded elements in iteration order |
+| `json/T` | The original tree |
+| Record with `:derive [json/Encode]` | Object with one member per field in declaration order |
+
+Derived records include every field, including defaults and absent optional fields. A field holding `None` becomes a key with value `null`. The compiler infers bounds from the field encoders. In the example `Item` needs `json/Encode`. A type parameter used only as a marker needs no encoder.
+
+Write an implementation to rename or omit keys, select the representation of an enum, or hide part of a record. Deriving on an opaque record intentionally exposes its fields in the JSON output.
+
+```dx
+(import std/json :as j)
+(import std/text)
+
+(struct User [(name text/T) (internal-id i32/T)])
+
+(fn/private encode-user [(u User)] j/T
+  (variant j/T Object
+    (array/literal j/Member
+      (new j/Member "displayName" (j/of (get u name))))))
+
+(impl j/Encode User (encode encode-user))
+
+(test "choose the public representation"
+  (match (j/write (j/of (new User "Ada" 42)))
+    ((Ok output) (text/= output "{\"displayName\":\"Ada\"}"))
+    (_ false)))
+```
+
+Use structural encoding on finite values. The writer detects cycles in an existing JSON tree. A cyclic source graph needs a custom encoder that stops traversal, for example by emitting identifiers for repeated references. The writer validates number tokens even when an encoder supplies them directly.
 
 ## JSON-RPC
+
+Request, response, ID, parameter and error types implement [typed JSON encoding](#typed-json-encoding). Their encoders preserve the protocol distinction between an omitted field and explicit null. For example, `json/of` can encode an array of requests for a batch.
 
 Import `std/jsonrpc` as `rpc` for the [JSON-RPC 2.0](https://www.jsonrpc.org/specification) client and server library. The [implementation](../../../../std/jsonrpc.dx) has no host dependencies. Give `rpc/handle` one complete message as text and a handler. The [echo command](../../../../examples/jsonrpc.dx) handles the transport separately using one message per line.
 

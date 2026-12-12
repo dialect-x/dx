@@ -215,6 +215,8 @@ The [JSON-RPC echo command](examples/jsonrpc.dx) reads one message per line. The
 printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run examples/jsonrpc.dx
 ```
 
+For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write (json/of value))`. A custom encoder can rename or omit fields.
+
 Select a field from a stream of JSON objects with the [JSON Lines filter](examples/json-field.dx). Use `./dx run examples/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`. Its handler uses [contextual variants](.claude/skills/dx/references/types.md#inferring-the-enum-name) to construct nested errors.
 
 ```sh

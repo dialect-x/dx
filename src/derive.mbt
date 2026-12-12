@@ -81,6 +81,9 @@ fn PrivateFunctions::prepare_derivations(
     let (trait_name, method_name, result_type) = match parts[:] {
       [label, "Display"] if imports.get(label.to_owned()) == Some("text") =>
         ("text/Display", "display", "text/T")
+      [label, "Encode"] if imports.get(label.to_owned()) == Some("std/json") &&
+        prepared[index] is List([Symbol("struct"), ..]) =>
+        ("std/json/Encode", "encode", "std/json/T")
       [label, "Eq"] if imports.get(label.to_owned()) == Some("equal") =>
         ("equal/Eq", "equal", "bool/T")
       [label, "Hash"] if imports.get(label.to_owned()) == Some("std/hash") =>
@@ -141,7 +144,9 @@ fn PrivateFunctions::prepare_derivations(
       guard members is [List([Symbol("list"), .. fields])] else {
         raise InvalidRecord
       }
-      if method_name == "compare" {
+      if method_name == "encode" {
+        self.derived_record_json(fields)
+      } else if method_name == "compare" {
         self.derived_record_order(name, fields)
       } else {
         self.derived_record_hash(name, fields)
@@ -170,7 +175,7 @@ fn PrivateFunctions::prepare_derivations(
         } else {
           List([Symbol(target), ..params])
         },
-        if method_name is ("hash" | "display") {
+        if method_name is ("hash" | "display" | "encode") {
           List([Symbol("list"), List([Symbol("value"), ty])])
         } else {
           List([
@@ -193,6 +198,42 @@ fn PrivateFunctions::prepare_derivations(
     )
   }
   prepared
+}
+
+///|
+/// Keep the object as ordinary JSON data. The library writer owns string
+/// escaping, number validation and cycle detection.
+fn PrivateFunctions::derived_record_json(
+  self : PrivateFunctions,
+  fields : ArrayView[Form],
+) -> Form raise CompileError {
+  let members : Array[Form] = [
+    Symbol("array/literal"),
+    Symbol("std/json/Member"),
+  ]
+  for field in fields {
+    let (label, _, _) = record_field(field, documents=self.documents)
+    let value = Form::List([Symbol("get"), Symbol("value"), Symbol(label)])
+    members.push(
+      List([
+        Symbol("new"),
+        Symbol("std/json/Member"),
+        Text(label),
+        List([
+          Symbol("method"),
+          Symbol("std/json/Encode"),
+          Symbol("encode"),
+          value,
+        ]),
+      ]),
+    )
+  }
+  List([
+    Symbol("variant"),
+    Symbol("std/json/T"),
+    Symbol("Object"),
+    List(members),
+  ])
 }
 
 ///|

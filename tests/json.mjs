@@ -4,6 +4,9 @@ import {foreignText} from './utf8.mjs'
 export function checkJson(compile, work) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/json :as j)
+(struct (Record A) [(label text/T) (values (array/T A)) (ready bool/T)] :derive [j/Encode])
+(fn encoded [(s text/T) (n i32/T)] j/T
+  (j/of (new Record s (array/literal i32/T n 0) (< n 0))))
 (fn quote [(s text/T)] text/T (j/quote s))
 (fn read [(s text/T)] text/T
   (match (j/read-string s) ((Ok value) value) ((Err _) (trap))))
@@ -53,6 +56,12 @@ export function checkJson(compile, work) {
         return [unpack(api.key(member)), unpackValue(api.field(member))]
       }))
     }
+  }
+  for (const [label, n] of [['', 0], ['quote "\n\u0000', -1], ['🙂', 2147483647], ['Ω', -2147483648]]) {
+    const expected = {label, values: [n, 0], ready: n < 0}
+    const tree = api.encoded(makeText(label), n)
+    assert.deepEqual(unpackValue(tree), expected)
+    assert.equal(unpack(api.compact(tree)), JSON.stringify(expected))
   }
   for (const source of ['null', ' true ', 'false', '{}', '{ "x" : [{"🙂": null}], "__proto__": 4 }', ' [ ] ', '123', '"hi"',
     '[null, true, [false, [], 0, [1, 2]], "a🙂", "\\u0042"]']) {

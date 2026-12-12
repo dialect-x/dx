@@ -91,18 +91,26 @@
     ((Positional items) (variant json/T Array items))
     ((Named members) (variant json/T Object members))))
 
-(fn write-request [(request Request)] (result/T text/T json/WriteError)
+(impl json/Encode Id (encode id-value))
+(impl json/Encode Params (encode params-value))
+
+(fn/private request-value [(request Request)] json/T
   (let fields ((vector/create json/Member))
     (do
       (vector/push fields (new json/Member "jsonrpc" (variant json/T String "2.0")))
       (vector/push fields (new json/Member "method" (variant json/T String (get request method))))
       (match (get request params)
         ((None) ())
-        ((Some params) (vector/push fields (new json/Member "params" (params-value params)))))
+        ((Some params) (vector/push fields (new json/Member "params" (json/of params)))))
       (match (get request id)
         ((None) ())
-        ((Some id) (vector/push fields (new json/Member "id" (id-value id)))))
-      (json/write (variant json/T Object (array/of-vector fields))))))
+        ((Some id) (vector/push fields (new json/Member "id" (json/of id)))))
+      (variant json/T Object (array/of-vector fields)))))
+
+(impl json/Encode Request (encode request-value))
+
+(fn write-request [(request Request)] (result/T text/T json/WriteError)
+  (json/write (json/of request)))
 
 (struct Error [(code i32/T) (message text/T) (data (option/T json/T) :optional)])
 (struct Response [(id Id) (outcome (result/T json/T Error))])
@@ -203,8 +211,8 @@
   (option/map (get request id) (lambda [id] (new Response id outcome))))
 
 (fn/private error-value [(error Error)] json/T
-  (let/* [(code (new json/Member "code" (variant json/T Number (text/of-i32 (get error code)))))
-    (message (new json/Member "message" (variant json/T String (get error message))))]
+  (let/* [(code (new json/Member "code" (json/of (get error code))))
+    (message (new json/Member "message" (json/of (get error message))))]
     (variant json/T Object
       (match (get error data)
         ((None) (array/literal json/Member code message))
@@ -214,17 +222,20 @@
   (variant json/T Object
     (array/literal json/Member
       (new json/Member "jsonrpc" (variant json/T String "2.0"))
-      (new json/Member "id" (id-value (get response id)))
+      (new json/Member "id" (json/of (get response id)))
       (match (get response outcome)
         ((Ok value) (new json/Member "result" value))
-        ((Err error) (new json/Member "error" (error-value error)))))))
+        ((Err error) (new json/Member "error" (json/of error)))))))
+
+(impl json/Encode Error (encode error-value))
+(impl json/Encode Response (encode response-value))
 
 (fn write-response [(response Response)] (result/T text/T json/WriteError)
-  (json/write (response-value response)))
+  (json/write (json/of response)))
 
 (fn/private rejected [(code i32/T) (message text/T)] json/T
   (let error (new Error {:code :message})
-    (response-value (new Response (variant Id Null) (variant result/T Err error)))))
+    (json/of (new Response (variant Id Null) (variant result/T Err error)))))
 
 (type/alias Handler (-> Request (result/T json/T Error)))
 
@@ -232,7 +243,7 @@
   (match (read-request value)
     ((Err _) (variant option/T Some (rejected -32600 "Invalid Request")))
     ((Ok request)
-      (option/map (reply request (apply handler request)) response-value))))
+      (option/map (reply request (apply handler request)) json/of))))
 
 (fn/private batch [(items (array/T json/T)) (handler Handler)] (option/T json/T)
   (if (= (array/length items) 0)

@@ -22,6 +22,8 @@ In a command, `(get (new Point {y 4 x 3}) x)` can return 3 without allocating a 
 
 In an unannotated `if`, `match` or `select`, a sibling can supply a record type parameter that its fields leave undetermined. Given `(struct (Tagged V Tag) [(value V)])` and an `existing` value of type `(Tagged i32/T bool/T)`, the expression `(if flag (new Tagged 1) existing)` infers that same type. Both the field type and the phantom tag must agree across branches.
 
+Records can [derive JSON encoding](standard-library.md#typed-json-encoding) with `:derive [json/Encode]`. A missing encoder points at the field type and reports the bounds required by its containers. Use an explicit implementation for enums.
+
 Records and enums can [derive display](standard-library.md#derived-display) independently of equality or alongside it with `:derive [text/Display equal/Eq]`.
 
 A record can derive equality. In a file containing `(import std/equal :as e)`, write `(struct Row [(mut ready bool/T) (label text/T)] :derive [e/Eq])`. Use `(e/same a b)` at the call site. The compiler requires an `equal/Eq` implementation for every field and identifies the record and field when evidence is missing. A handwritten implementation for the same record conflicts with the derived one.
