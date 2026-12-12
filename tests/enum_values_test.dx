@@ -33,3 +33,14 @@
 
 (test "phantom parameters need no enumeration bound"
   (= ((count (Flag Token))) 2))
+
+(enum Single (Only) :derive [enum/Values equal/Eq])
+
+(test "alternatives exclude a middle case without changing the remaining order"
+  (let others (enum/alternatives (variant Color Blue))
+    (and (= (array/length others) 2)
+      (equal/same (array/get others 0) (variant Color Red))
+      (equal/same (array/get others 1) (variant Color Green)))))
+
+(test "a single case has no alternatives"
+  (= (array/length (enum/alternatives (variant Single Only))) 0))

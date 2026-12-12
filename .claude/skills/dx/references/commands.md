@@ -401,20 +401,26 @@ Use `cli/required-choice-option` when the caller must choose explicitly. In [mea
 For a named option with a typed default, use `cli/choice-or`. The [greeting example](../../../../examples/greet.dx) passes a `Language` enum to its handler.
 
 ```dx
-(cli/choice-or "language" (variant Language English)
-  (array/literal _ (variant Language French)) code "L" "CODE" "Greeting language.")
+(import std/enum)
+(import std/equal)
+(enum Language (English) (French) :derive [enum/Values equal/Eq])
+
+(let fallback (variant Language English)
+  (cli/choice-or "language" fallback (enum/alternatives fallback)
+    code "L" "CODE" "Greeting language."))
 ```
 
-The default is the first choice. List only the remaining values in the array. The spelling function runs once per value and must give each a distinct name. The parser uses those names for help, completion and validation. The last explicit selection wins. Use `args/choice-or` with the same arguments for a pure `args/Choices` declaration.
+Help and completion show the default first. `enum/alternatives` supplies the remaining cases in declaration order. Pass an explicit array excluding the default to restrict the choices. The spelling function runs once per value and must give each a distinct name. The parser uses those names for help, completion and validation. The last explicit selection wins. Use `args/choice-or` with the same arguments for a pure `args/Choices` declaration.
 
 For a positional argument, use `cli/optional-choice` to preserve omission or `cli/optional-choice-or` for a concrete default. With the same `Language` and `code` as the greeting example, this declaration accepts `en` or `fr` and defaults to English.
 
 ```dx
-(cli/optional-choice-or "target" (variant Language English)
-  (array/literal _ (variant Language French)) code "Output language.")
+(let fallback (variant Language English)
+  (cli/optional-choice-or "target" fallback (enum/alternatives fallback)
+    code "Output language."))
 ```
 
-For an optional selection without a default, give `cli/optional-choice` the complete list of values. Its handler receives `(option/T Language)`. The pure equivalents are `args/optional-choice-or` and `(args/choices (args/optional "target") values code)`. A default appears in help and completion but does not count as an explicit occurrence. Repeated spellings invalidate a declaration. Run `tests/commands.sh choice-options` for the packaged two-language example.
+For an optional selection without a default, give `cli/optional-choice` the complete list of values. Its handler receives `(option/T Language)`. The pure equivalents are `args/optional-choice-or` and `(args/choices (args/optional "target") values code)`. A default appears in help and completion but does not count as an explicit occurrence. Repeated spellings invalidate a declaration. Run `tests/commands.sh choice-options` for the packaged examples.
 
 Use `args/choices` to associate spellings with enum cases, records or other values. Give the parser the resulting `args/choice-spec` and keep the typed declaration for lookup. The same spellings appear in help, validation errors and completion in declaration order.
 

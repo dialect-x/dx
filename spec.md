@@ -154,9 +154,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Enum values](.claude/skills/dx/references/standard-library.md#enumerating-cases) use `:derive [enum/Values]` on payload-free enums. `((enum/values Unit))` returns a fresh array in declaration order. The [measure command](examples/measure.dx) uses these cases for parsing, help and completion while choosing its own spellings.
 
+[Defaulted choices](.claude/skills/dx/references/commands.md#typed-choices) use `(enum/alternatives fallback)` with `enum/Values` and `equal/Eq`. [Greet](examples/greet.dx) supplies its fallback once and keeps the other cases in declaration order. [Array filtering](.claude/skills/dx/references/standard-library.md#array-traversal) evaluates the predicate once per slot and returns a fresh array.
+
 ## Next small milestone
 
-Use enum enumeration for a defaulted CLI choice. [Greet](examples/greet.dx) still lists each non-default language by hand. Provide a pure way to obtain the other cases given a fallback, preserving declaration order. Keep duplicate spelling checks and avoid evaluating the spelling function twice. Test a middle fallback, a single case, help, completion and invalid input. Measure the effect on command size.
+Measure derived equality for payload-free enums at several case counts. The current generator matches each left case before testing the right. Investigate comparing the two internal case tags directly for these enums. Keep payload equality and handwritten implementations intact. Compare command sizes, exercise generic and opaque enums, verify evaluation order and ensure unused equality code is eliminated.
 
 ## Design goals
 

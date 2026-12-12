@@ -25,13 +25,15 @@ check_greet wasmtime run greet.wasm
 
 cat > translate.dx <<'DX'
 (import std/cli)
+(import std/enum)
+(import std/equal)
 (import std/option)
 (import std/text)
 
-(enum Language (English) (French))
+(enum Language (French) (English) (Spanish) :derive [enum/Values equal/Eq])
 
 (fn code [(language Language)] text/T
-  (match language ((English) "en") ((French) "fr")))
+  (match language ((English) "en") ((French) "fr") ((Spanish) "es")))
 
 (fn show [(target Language) (source (option/T Language))] unit/T
   (cli/println (text/format (option/value-or (option/map source code) "auto") "->" (code target))))
@@ -39,8 +41,8 @@ cat > translate.dx <<'DX'
 (fn main [] unit/T
   (cli/parse-as "translate" "Choose languages."
     (cli/combine
-      (cli/optional-choice-or "target" (variant Language English)
-        (array/literal _ (variant Language French)) code "Output language.")
+      (let fallback (variant Language English)
+        (cli/optional-choice-or "target" fallback (enum/alternatives fallback) code "Output language."))
       (cli/optional-choice "source"
         (array/literal _ (variant Language French) (variant Language English)) code "Input language.")
       show)))
@@ -50,11 +52,14 @@ translate() { wasmtime run translate.wasm "$@"; }
 translate -h > out
 translate --help | cmp - out
 grep -Fq '[target] [source]' out
-grep -Fq 'Output language. (default: en) (choices: en, fr)' out
+grep -Fq 'Output language. (default: en) (choices: en, fr, es)' out
 grep -Fq 'Input language. (choices: fr, en)' out
 [[ $(translate) == 'auto->en' ]]
 [[ $(translate fr) == 'auto->fr' ]]
 [[ $(translate -- en fr) == 'fr->en' ]]
+[[ $(translate es) == 'auto->es' ]]
+translate --dx-complete '' > out
+printf 'en\0fr\0es\0' | cmp - out
 translate --dx-complete -- f > out
 printf 'fr\0' | cmp - out
 translate --dx-complete en '' > out

@@ -1,6 +1,8 @@
 (import std/cli)
+(import std/enum)
+(import std/equal)
 
-(enum Language (English) (French))
+(enum Language (English) (French) :derive [enum/Values equal/Eq])
 
 (fn/private code [(language Language)] text/T
   (match language ((English) "en") ((French) "fr")))
@@ -12,10 +14,11 @@
       ((French) (if loud "BONJOUR" "Bonjour")))))
 
 (fn main [] unit/T
-  (cli/parse-as "greet" "Print a greeting."
-    (cli/combine
-      (cli/flag "loud" "l" "Use capitals.")
-      (cli/choice-or "language" (variant Language English)
-        (array/literal _ (variant Language French)) code "L" "CODE" "Greeting language.")
-      greet)
-    :version "1.0"))
+  (let fallback (variant Language English)
+    (cli/parse-as "greet" "Print a greeting."
+      (cli/combine
+        (cli/flag "loud" "l" "Use capitals.")
+        (cli/choice-or "language" fallback (enum/alternatives fallback)
+          code "L" "CODE" "Greeting language.")
+        greet)
+      :version "1.0")))

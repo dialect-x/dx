@@ -1,4 +1,5 @@
 (import std/args)
+(import std/enum)
 (import std/equal)
 (import std/option)
 (import std/result)
@@ -717,3 +718,27 @@
         ((Ok (Selected 2 opts))
           (match (args/decimal-value opts "offset") ((None) true) (_ false)))
         (_ false)))))
+
+(enum Level (Low) (Medium) (High) :derive [enum/Values equal/Eq])
+
+(test "enum choices spell the default and each alternative once"
+  (let/* [(calls (array/literal _ 0))
+    (fallback (variant Level Medium))
+    (level (args/choice-or "level" fallback (enum/alternatives fallback)
+      (lambda [item]
+        (do (array/set calls 0 (+ (array/get calls 0) 1))
+          (match item ((Low) "low") ((Medium) "medium") ((High) "high"))))))
+    (specs (array/literal _ (args/choice-spec level)))]
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts)) (equal/same (args/expect-choice opts level) fallback))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "--level=high"))
+        ((Ok (Run opts)) (equal/same (args/expect-choice opts level) (variant Level High)))
+        (_ false))
+      (= (array/get calls 0) 3))))
+
+(test "distinct enum cases with duplicate spellings still fail validation"
+  (let fallback (variant Level Medium)
+    (invalid-choices (args/choice-spec
+      (args/choice-or "level" fallback (enum/alternatives fallback) (lambda [_] "same"))))))

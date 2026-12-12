@@ -43,6 +43,21 @@ Import `std/enum` and derive `enum/Values` on an enum whose cases carry no paylo
       (_ false))))
 ```
 
+Use `(enum/alternatives fallback)` to get a fresh array of the values unequal to the fallback, in declaration order. This requires both `enum/Values` and `equal/Eq`. A single-case enum gives an empty array.
+
+```dx
+(import std/enum)
+(import std/equal)
+
+(enum Size (Small) (Medium) (Large) :derive [enum/Values equal/Eq])
+
+(test "select the other sizes"
+  (let others (enum/alternatives (variant Size Medium))
+    (and (= (array/length others) 2)
+      (equal/same (array/get others 0) (variant Size Small))
+      (equal/same (array/get others 1) (variant Size Large)))))
+```
+
 The trait has one static method, `values`. A generic enum can derive it without a bound on unused type parameters. Deriving it on an opaque enum lets callers obtain every case even when the constructors are hidden. Use a handwritten list when only some cases should be public. See the [executable tests](../../../../tests/enum_values_test.dx) and [typed CLI choices](commands.md#typed-choices).
 
 ## Booleans
@@ -182,6 +197,8 @@ The same rule handles complementary `Ok` and `Err` payloads, anonymous records, 
 Indices and counts use i32. Out-of-bounds reads, writes and bulk ranges trap at runtime. Import `std/array` for `array/maybe-get`, `array/clone`, `array/init` and `array/map`. Use `(array/init n (lambda [i] ...))` for per-index construction, including fresh mutable objects. Use `(array/map xs transform)` to produce a fresh array in source order. `(array/fold xs initial step)` passes the accumulator first. `(array/find xs predicate)` returns an option and stops at the first successful predicate. Use `(array/find-map xs transform)` when the callback returns an option. It runs once per visited element in order and stops at the first `Some`, returning that option unchanged. For a sorted array, `(array/lower-bound xs key)` finds the first insertion position under the element type’s `order/Ord` implementation. `array/upper-bound` finds the insertion position after equal elements. `(array/equal-range xs key)` returns a `(pair/T i32/T i32/T)` containing both indices. For example, in `[1, 3, 3, 7]` the range for 3 is [1, 3) and the range for 4 is [3, 3). All three searches use O(log n) comparisons. A clone has independent element slots and retains the original element references.
 
 ### Array traversal
+
+`(array/filter items keep)` returns a fresh array of the elements for which `keep` returns true. It preserves order, duplicate elements and reference identity. The predicate runs once per slot from left to right. It sees changes to later slots. Use `iter/filter` when consumption should be lazy.
 
 Use `array/for-each` for a unit-returning callback and `array/try-for-each` for a callback returning `(result/T unit/T E)`. Both read slots in ascending order, so a change to a later slot is visible when the traversal reaches it. `array/try-fold` takes the accumulator first in its callback. Both fallible operations stop at the first error and return it unchanged.
 

@@ -74,3 +74,28 @@
       (match hit ((Some true) true) (_ false))
       (match (array/find-map (array/literal i32/T) (lambda [_] (option/T bool/T) (trap)))
         ((None) true) (_ false)))))
+
+(test "filter reads once in order and preserves duplicates and later mutations"
+  (let/* [(items (array/literal _ 1 2 3 4))
+    (trace (array/literal _ 0))
+    (out (array/filter items (lambda [item]
+      (do
+        (array/set trace 0 (+ (* 10 (array/get trace 0)) item))
+        (if (= item 2) (array/set items 3 2) ())
+        (= item 2)))))]
+    (and (= (array/get trace 0) 1232)
+      (= (array/length out) 2)
+      (= (array/get out 0) 2)
+      (= (array/get out 1) 2))))
+
+(test "filter handles empty and all rejected inputs without invoking an extra predicate"
+  (let items (array/literal i32/T)
+    (and (! (ref/same items (array/filter items (lambda [_] bool/T (trap)))))
+      (= (array/length (array/filter (array/repeat 42 100000) (lambda [_] false))) 0))))
+
+(test "filter gives retained references fresh array slots"
+  (let/* [(item (array/literal _ 42))
+    (items (array/literal _ item))
+    (out (array/filter items (lambda [_] true)))]
+    (do (array/set items 0 (array/literal _ 0))
+      (ref/same item (array/get out 0)))))
