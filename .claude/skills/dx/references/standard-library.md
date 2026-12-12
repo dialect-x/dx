@@ -616,10 +616,28 @@ Parse source with `json/read` first. A syntax error reports a position in the in
 ```
 
 - `decode-text` and `decode-bool` require a JSON string and boolean respectively. `UnexpectedKind` carries the expected and actual `json/Kind` in that order. Use `json/kind` to inspect a value.
-- `decode-i32` and `decode-i64` accept decimal integer tokens within the signed range, including `-0`. Fractions, exponents, overflow and malformed tokens produce `InvalidInteger` with the original spelling. A quoted number is a string and yields `UnexpectedKind`.
+- `decode-i32` and `decode-i64` accept decimal integer tokens within the signed range, including `-0`. Fractions, exponents, overflow and malformed tokens produce `(InvalidInteger target token)` with the target width (`I32` or `I64`) and original spelling. A quoted number is a string and yields `UnexpectedKind`.
 - `(json/decode-field value key decode)` requires an object and selects the first matching decoded key, like `json/field`. An absent key returns `MissingField key`. A present key passes its value to the decoder and wraps any error in `AtField key error`. Other keys are ignored.
 - `(json/decode-nullable decode)` maps explicit null to `None` and successful non-null values to `Some`. A missing field still fails.
 - `(json/decode-array decode)` builds a decoder for an array. It stops at the first error and wraps it in `AtIndex index error` with a zero-based index. Read nested errors from the root toward the failing value.
+
+`json/DecodeError` implements `text/Display`. Pass it directly to `text/format`, `text/of` or `cli/eprintln`. Paths start at `$`. Each field, including a missing one, uses a JSON-quoted key in brackets. Array indices use bare numbers. For example, `$["0"][2]` points to the third item under the key `"0"`. Integer diagnostics quote the original token so an invalid spelling remains visible.
+
+```dx
+(import std/json)
+(import std/text)
+
+(test "display a field error"
+  (match (json/read "{\"count\":1.0}")
+    ((Ok value)
+      (match (json/decode-field value "count" json/decode-i32)
+        ((Err error)
+          (text/= (text/of error) "$[\"count\"]: expected a signed 32-bit integer, got \"1.0\""))
+        (_ false)))
+    (_ false)))
+```
+
+The [JSON Lines totals command](../../../../examples/json-total.dx) adds the one-based line number. Syntax errors carry a one-based UTF-16 column instead of a path. The command stops on the first failure and preserves output from earlier lines.
 
 ## JSON-RPC
 

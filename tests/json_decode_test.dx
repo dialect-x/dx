@@ -40,7 +40,7 @@
 
 (test "first bad integer carries its token and complete path"
   (match (users "{\"users\":[{\"name\":\"A\",\"active\":true,\"score\":0},{\"name\":\"B\",\"active\":false,\"score\":1e0},{}]}")
-    ((Err (AtField outer (AtIndex 1 (AtField inner (InvalidInteger token)))))
+    ((Err (AtField outer (AtIndex 1 (AtField inner (InvalidInteger (I32) token)))))
       (and (text/= outer "users") (text/= inner "score") (text/= token "1e0")))
     (_ false)))
 
@@ -64,7 +64,7 @@
 
 (fn rejects-i32 [(token text/T)] bool/T
   (match (json/decode-i32 (variant json/T Number token))
-    ((Err (InvalidInteger original)) (text/= original token))
+    ((Err (InvalidInteger (I32) original)) (text/= original token))
     (_ false)))
 
 (test "strict decimal i32 range even for manually constructed numbers"
@@ -85,9 +85,9 @@
   (and
     (fits-i64 "-9223372036854775808") (fits-i64 "9223372036854775807")
     (match (json/decode-i64 (variant json/T Number "9223372036854775808"))
-      ((Err (InvalidInteger _)) true) (_ false))
+      ((Err (InvalidInteger (I64) _)) true) (_ false))
     (match (json/decode-i64 (variant json/T Number "-9223372036854775809"))
-      ((Err (InvalidInteger _)) true) (_ false))))
+      ((Err (InvalidInteger (I64) _)) true) (_ false))))
 
 (test "nested array decoders compose and stop on the first failure"
   (let decode (json/decode-array (json/decode-array json/decode-i32))
@@ -96,4 +96,19 @@
         (match (decode root)
           ((Err (AtIndex 1 (AtIndex 1 (UnexpectedKind (Number) (Bool))))) true)
           (_ false)))
+      (_ false))))
+
+(test "decoded paths distinguish keys from indices and quote special characters"
+  (let key "a.b[0]\"\n\\λ"
+    (match (json/decode-field (variant json/T Object (array/literal json/Member)) key json/decode-text)
+      ((Err error) (text/= (text/of error) "$[\"a.b[0]\\\"\\n\\\\λ\"]: missing field"))
+      (_ false))))
+
+(test "display identifies the failing value and the expected integer width"
+  (and
+    (match (users "{\"users\":[{\"name\":\"A\",\"active\":null}]}")
+      ((Err error) (text/= (text/of error) "$[\"users\"][0][\"active\"]: expected boolean, got null"))
+      (_ false))
+    (match (json/decode-i64 (variant json/T Number "1\n2"))
+      ((Err error) (text/= (text/of error) "$: expected a signed 64-bit integer, got \"1\\n2\""))
       (_ false))))

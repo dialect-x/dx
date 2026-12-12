@@ -98,3 +98,30 @@ json_script="$repo/examples/json-field.dx"
 check_json_field "$repo/dx" run "$json_script"
 "$repo/dx" build "$json_script" -o json-field.wasm
 check_json_field wasmtime run -W gc=y,function-references=y,tail-call=y json-field.wasm
+
+check_json_total() {
+  local status=0
+  "$@" --help > out
+  grep -Fxq 'Usage: json-total [OPTIONS]' out
+  printf '%s\r\n%s' '{"payments":[]}' '{"payments":[{"paid":true,"cents":2147483647},{"paid":false,"cents":2},{"paid":true,"cents":1}]}' |
+    "$@" > out 2> err
+  [[ ! -s err ]]
+  printf '0\n2147483648\n' | cmp - out
+  printf '%s\n' '{"payments":[]}' '{"payments":[{"paid":true,"cents":1},{"paid":true,"cents":1.00}]}' '{"payments":[]}' |
+    "$@" > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '0\n' | cmp - out
+  printf '%s\n' 'line 2, $["payments"][1]["cents"]: expected a signed 32-bit integer, got "1.00"' | cmp - err
+  status=0
+  printf '%s\n' '{"🙂":}' | "$@" > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf 'line 1, column 7: invalid JSON\n' | cmp - err
+  status=0
+  printf '%s\n' '{"payments":[{"paid":false}]}' | "$@" > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf '%s\n' 'line 1, $["payments"][0]["cents"]: missing field' | cmp - err
+}
+total_script="$repo/examples/json-total.dx"
+check_json_total "$repo/dx" run "$total_script"
+"$repo/dx" build "$total_script" -o json-total.wasm
+check_json_total wasmtime run -W gc=y,function-references=y,tail-call=y json-total.wasm

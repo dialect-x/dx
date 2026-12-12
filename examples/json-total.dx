@@ -1,0 +1,41 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(struct/private Payment [(paid bool/T) (cents i32/T)])
+
+(fn/private payment [(value json/T)] (result/T Payment json/DecodeError)
+  (let/* [(paid (try-result (json/decode-field value "paid" json/decode-bool)))
+    (cents (try-result (json/decode-field value "cents" json/decode-i32)))]
+    (variant _ Ok (new Payment paid cents))))
+
+(fn/private total [(value json/T)] (result/T i64/T json/DecodeError)
+  (let payments (try-result (json/decode-field value "payments" (json/decode-array payment)))
+    (variant _ Ok
+      (array/fold payments (i64/literal "0")
+        (lambda [sum item]
+          (if (get item paid) (i64/+ sum (i64/from-i32 (get item cents))) sum))))))
+
+(fn/private process-line [(previous i64/T) (line text/T)] (result/T i64/T text/T)
+  (let number (i64/+ previous (i64/literal "1"))
+    (match (json/read line)
+      ((Err at) (raise (text/format "line " number ", column " (+ at 1) ": invalid JSON")))
+      ((Ok value)
+        (match (total value)
+          ((Err error) (raise (text/format "line " number ", " error)))
+          ((Ok cents) (do (cli/println cents) (variant _ Ok number))))))))
+
+(fn main [] unit/T
+  (do
+    (cli/parse-as "json-total" "Sum paid cents in each JSON object's payments array." (cli/empty))
+    (match (cli/fold-stdin-lines (i64/literal "0") process-line)
+      ((Ok _) ())
+      ((Err error)
+        (do
+          (match error
+            ((Consumer message) (cli/eprintln message))
+            ((InvalidUtf8 at) (cli/eprintln (text/format "invalid UTF-8 at byte " at)))
+            ((Io _) (cli/eprintln "could not read stdin")))
+          (cli/exit 1))))))

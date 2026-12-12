@@ -217,6 +217,14 @@ printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./
 
 For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write (json/of value))`. A custom encoder can rename or omit fields. For [typed JSON input](.claude/skills/dx/references/standard-library.md#typed-json-decoding), compose field and array decoders to report the path to a malformed value.
 
+The [JSON Lines totals command](examples/json-total.dx) checks each payment and adds up the paid amounts in cents.
+
+```sh
+printf '%s\n' '{"payments":[{"paid":true,"cents":125}]}' '{"payments":[{"paid":true,"cents":null}]}' | ./dx run examples/json-total.dx
+```
+
+The first line prints `125`. The second reports `line 2, $["payments"][0]["cents"]: expected number, got null` on stderr and exits with status 1.
+
 Select a field from a stream of JSON objects with the [JSON Lines filter](examples/json-field.dx). Use `./dx run examples/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`. Its handler uses [contextual variants](.claude/skills/dx/references/types.md#inferring-the-enum-name) to construct nested errors.
 
 ```sh
