@@ -1,7 +1,8 @@
 (import std/cli)
+(import std/enum)
 (import std/utf8)
 
-(enum Unit (Bytes) (CodeUnits))
+(enum Unit (Bytes) (CodeUnits) :derive [enum/Values])
 
 (fn/private spelling [(unit Unit)] text/T
   (match unit ((Bytes) "bytes") ((CodeUnits) "utf16")))
@@ -18,7 +19,7 @@
   (cli/parse-as "measure" "Measure a string."
     (cli/combine
       (cli/required-choice-option "unit"
-        (array/literal _ (variant Unit Bytes) (variant Unit CodeUnits))
+        ((enum/values Unit))
         spelling "u" "UNIT" "Count UTF-8 bytes or UTF-16 code units.")
       (cli/required "text" "String to measure.")
       measure)))

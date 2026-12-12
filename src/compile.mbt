@@ -124,6 +124,8 @@ pub(all) suberror CompileError {
     required_by~ : Array[(String, String)],
   )
   DerivedFieldMissingImpl(String, String, String, String)
+  InvalidDerive(String)
+  InvalidDeriveAt(String, Int32, Int32, String)
   UnsupportedDerive(String)
   UnsupportedDeriveAt(String, Int32, Int32, String)
   MutableDerivedHashField(String, String)

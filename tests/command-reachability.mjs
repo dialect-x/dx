@@ -1793,6 +1793,15 @@ try {
     assert.equal(api.same(), 1)
     assert.deepEqual(trace, [1, 2, 3, 4, 5, 6])
   }
+  {
+    // Keep the enum live while the unused enumeration and array disappear.
+    const base = `(enum Mode (Quick) (Full))
+(fn choose [(full bool/T)] Mode (if full (variant _ Full) (variant _ Quick)))
+(export "choose" choose)
+(fn main [] unit/T ())`
+    const derived = '(import std/enum)\n' + base.replace('(Full))', '(Full) :derive [enum/Values])')
+    assert.deepEqual(build(derived), build(base))
+  }
   assert.deepEqual(build(`(import std/text :as fmt)
 (struct Point [(x i32/T) (y i32/T)] :derive [fmt/Display])
 (enum Event (Stop) (Changed Point) :derive [fmt/Display])

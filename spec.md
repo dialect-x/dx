@@ -152,9 +152,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Parameter](.claude/skills/dx/references/language.md#parameter-defaults) and [named field defaults](.claude/skills/dx/references/types.md#field-defaults) accept `(variant _ Case)` for cases without payloads. Omission uses the declaring namespace’s constructor access. Explicit values use the caller’s access. Generic defaults require independent evidence for the type arguments. In a default, `dx type` shows the declared enum type at `_` and the constructor signature at the case name.
 
+[Enum values](.claude/skills/dx/references/standard-library.md#enumerating-cases) use `:derive [enum/Values]` on payload-free enums. `((enum/values Unit))` returns a fresh array in declaration order. The [measure command](examples/measure.dx) uses these cases for parsing, help and completion while choosing its own spellings.
+
 ## Next small milestone
 
-Give payload-free enums an opt-in way to enumerate every value in declaration order. Start with [measure](examples/measure.dx), whose CLI repeats each unit in a separate array. Keep the spelling function explicit and verify help, completion, parsing and failure behavior. Test that each call returns a fresh array, reject payload cases at the declaration and check that unused enumeration code disappears from commands.
+Use enum enumeration for a defaulted CLI choice. [Greet](examples/greet.dx) still lists each non-default language by hand. Provide a pure way to obtain the other cases given a fallback, preserving declaration order. Keep duplicate spelling checks and avoid evaluating the spelling function twice. Test a middle fallback, a single case, help, completion and invalid input. Measure the effect on command size.
 
 ## Design goals
 

@@ -186,6 +186,8 @@ A constructor can likewise infer a callback from another field. For a generic `M
 
 Later fields can also determine missing arguments of a generic factory or nested constructor. With fields `(previous (o/T T))` and `(item T)`, both `(new Seed (absent) 42)` and `(new Seed (variant o/T None) 42)` infer `(Seed i32/T)`. The same rule applies to enum payloads. The factory’s trait bounds and the nested constructor’s field types are checked against the inferred type.
 
+An enum without payloads can [derive `enum/Values`](standard-library.md#enumerating-cases) to list every case in declaration order.
+
 With `std/order` and `std/equal` imported, an enum can use `:derive [equal/Eq order/Ord]`. Constructor declaration order determines the ordering between different constructors. Within the same constructor, comparison visits payloads in source order and stops on the first `Less` or `Greater`. Matching nullary constructors compare `Equal`. Generic enums infer bounds from payloads, including recursive ones. For example, `option/T` orders `None` before every `Some`, and `result/T` orders `Ok` before every `Err`.
 
 Import `std/hash` and `std/equal` to use `:derive [equal/Eq hash/Hash]` on an enum. The initial hash is the constructor’s zero-based index in declaration order. Each payload contributes its own hash using the same wrapping multiply-by-31 and addition as record fields. Different constructors can still collide, and maps use equality to distinguish their keys. A parameter used only as a phantom acquires no hash bound. Every stored payload must support hashing.

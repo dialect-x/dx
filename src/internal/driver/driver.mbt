@@ -408,6 +408,8 @@ pub fn compile(
             column,
             "method '\{label}' is ambiguous in trait '\{owner}'",
           )
+        InvalidDeriveAt(name, line, column, message) =>
+          location(file_paths.get(name).unwrap_or(name), line, column, message)
         UnsupportedDeriveAt(name, line, column, requested) =>
           location(
             file_paths.get(name).unwrap_or(name),
@@ -605,7 +607,9 @@ pub fn format_error(err : @language.CompileError) -> String {
     MutableDerivedOrderField(record, field) =>
       "cannot derive ordering for " + record + ": mutable field " + field
     InvalidTest(message) => message
-    InvalidField(message) | InvalidParameterDefault(message) => message
+    InvalidField(message)
+    | InvalidParameterDefault(message)
+    | InvalidDerive(message) => message
     InvalidSwitchTag => "a switch tag must have an empty payload and one result"
     InvalidSwitchTarget =>
       "the final parameter of a switch target must accept the outgoing continuation"

@@ -103,6 +103,8 @@ fn PrivateFunctions::prepare_derivations(
     }
     let (trait_name, method_name, result_type) : (String, String, Form) = match
       parts[:] {
+      [label, "Values"] if imports.get(label.to_owned()) == Some("std/enum") =>
+        ("std/enum/Values", "values", List([Symbol("array/T"), ty]))
       [label, "Display"] if imports.get(label.to_owned()) == Some("text") =>
         ("text/Display", "display", Symbol("text/T"))
       [label, "Encode"] if imports.get(label.to_owned()) == Some("std/json") =>
@@ -138,7 +140,28 @@ fn PrivateFunctions::prepare_derivations(
     self.original[target] = requested
     self.function_owners[target] = owner
     self.derivations.push((name, trait_name, target))
-    let body = if method_name == "display" {
+    let body = if method_name == "values" {
+      guard kind == "enum" else {
+        raise self.invalid_derive(
+          token,
+          "cannot derive '\{requested}' on a record",
+        )
+      }
+      let values : Array[Form] = [Symbol("array/literal"), ty]
+      for item in members {
+        guard item is List([Symbol(label) as tag, .. payload]) else {
+          raise InvalidEnum
+        }
+        guard payload.is_empty() else {
+          raise self.invalid_derive(
+            tag,
+            "cannot derive '\{requested}' because case '\{label}' takes a payload",
+          )
+        }
+        values.push(List([Symbol("variant"), ty, tag]))
+      }
+      List(values)
+    } else if method_name == "display" {
       // The generated call goes through the declaring module's import alias.
       let format = Form::Symbol(parts[0].to_owned() + "/format")
       if kind == "enum" {
@@ -199,7 +222,9 @@ fn PrivateFunctions::prepare_derivations(
         } else {
           List([Symbol(target), ..params])
         },
-        if method_name == "decode" {
+        if method_name == "values" {
+          List([Symbol("list")])
+        } else if method_name == "decode" {
           List([Symbol("list"), List([Symbol("value"), Symbol("std/json/T")])])
         } else if method_name is ("hash" | "display" | "encode") {
           List([Symbol("list"), List([Symbol("value"), ty])])
@@ -224,6 +249,18 @@ fn PrivateFunctions::prepare_derivations(
     )
   }
   prepared
+}
+
+///|
+fn PrivateFunctions::invalid_derive(
+  self : PrivateFunctions,
+  token : Form,
+  message : String,
+) -> CompileError {
+  match source_token_position(self.documents, token) {
+    Some((doc, line, column)) => InvalidDeriveAt(doc, line, column, message)
+    None => InvalidDerive(message)
+  }
 }
 
 ///|

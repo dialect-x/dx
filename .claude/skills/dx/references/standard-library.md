@@ -24,6 +24,27 @@ Use `iter/of-map` to visit `(pair/T K V)` entries and `iter/of-set` to visit mem
 
 For conversions, import the destination package. `array/of-list` and `list/of-array` copy the elements in order. Replacing an entry in an array leaves the list intact, and shared elements retain their identity. `list/of-iter`, `array/of-iter`, `vector/of-iter`, `map/of-iter` and `set/of-iter` consume the cursor from its current position. A vector preserves pull order and supports appending further items with `vector/push`. A map collects `pair/T` entries, with the key first. Later entries replace earlier values for equal keys. A set collects each distinct item once. Both hash collections require `hash/Hash` on the key or item. `vector/copy-into` copies the occupied vector elements into an existing array at the supplied offset.
 
+## Enumerating cases
+
+Import `std/enum` and derive `enum/Values` on an enum whose cases carry no payload. `((enum/values Color))` returns a fresh array in declaration order. When the result type determines the enum, write `(enum/values)`.
+
+```dx
+(import std/enum)
+
+(enum Color (Red) (Blue) (Green) :derive [enum/Values])
+
+(fn (count (A enum/Values)) [] i32/T
+  (array/length ((enum/values A))))
+
+(test "the second declared color is Blue"
+  (and (= ((count Color)) 3)
+    (match (array/get ((enum/values Color)) 1)
+      ((Blue) true)
+      (_ false))))
+```
+
+The trait has one static method, `values`. A generic enum can derive it without a bound on unused type parameters. Deriving it on an opaque enum lets callers obtain every case even when the constructors are hidden. Use a handwritten list when only some cases should be public. See the [executable tests](../../../../tests/enum_values_test.dx) and [typed CLI choices](commands.md#typed-choices).
+
 ## Booleans
 
 With `(import std/bool :as b)`, `b/=` and `b/!=` are functions over two `b/T` values. `b/!` negates one value. `(b/&& x y ...)` stops at the first false operand and `(b/|| x y ...)` stops at the first true operand. Empty conjunction returns true and empty disjunction returns false. The compiler checks the type of each operand, including skipped expressions.

@@ -244,6 +244,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-enum",
+  command: "moon tool embed --text --name enum_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-enum",
+  input: "../std/enum.dx",
+  output: "enum_source.mbt",
+)
+
+rule(
   name: "embed-decimal",
   command: "moon tool embed --text --name decimal_source -i $input -o $output",
 )

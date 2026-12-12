@@ -387,11 +387,14 @@ For tests or custom presentation, `(args/parse name summary specs argv)` accepts
 
 ## Typed choices
 
-Use `cli/required-choice-option` when the caller must choose explicitly. In [measure](../../../../examples/measure.dx), the handler receives a `Unit` enum. The spelling function supplies both the list in help and the candidates for completion. Omitting `--unit` or passing an unknown spelling exits with status 2 before the handler runs.
+Use `cli/required-choice-option` when the caller must choose explicitly. In [measure](../../../../examples/measure.dx), the handler receives a `Unit` enum. The [derived values](standard-library.md#enumerating-cases) supply every case in declaration order. The spelling function supplies the words used in help, parsing and completion. Omitting `--unit` or passing an unknown spelling exits with status 2 before the handler runs.
 
 ```lisp
+(import std/enum)
+(enum Unit (Bytes) (CodeUnits) :derive [enum/Values])
+
 (cli/required-choice-option "unit"
-  (array/literal _ (variant Unit Bytes) (variant Unit CodeUnits))
+  ((enum/values Unit))
   spelling "u" "UNIT" "Count UTF-8 bytes or UTF-16 code units.")
 ```
 

@@ -1,0 +1,4 @@
+(trait Values (values [] (array/T Self) :static))
+
+(fn (values (Item Values)) [] (array/T Item)
+  (method/static Values values Item))

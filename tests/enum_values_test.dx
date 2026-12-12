@@ -1,0 +1,35 @@
+(import std/enum)
+(import std/equal)
+
+(enum Color (Red) (Blue) (Green) :derive [enum/Values equal/Eq])
+
+(fn/private (count (A enum/Values)) [] i32/T
+  (array/length ((enum/values A))))
+
+(test "values follow declaration order and each call owns its array"
+  (let/* [(first ((enum/values Color))) (second ((enum/values Color)))]
+    (do
+      (array/set first 0 (variant Color Green))
+      (and (= ((count Color)) 3)
+        (equal/same (array/get first 0) (variant Color Green))
+        (equal/same (array/get second 0) (variant Color Red))
+        (equal/same (array/get second 1) (variant Color Blue))
+        (equal/same (array/get second 2) (variant Color Green))))))
+
+(namespace status
+  (import std/enum :as e)
+  (enum/opaque State (Idle) (Busy) :derive [e/Values])
+  (fn busy [(s State)] bool/T
+    (match s ((Idle) false) ((Busy) true))))
+
+(test "an opaque enum can expose its values across a namespace boundary"
+  (let (states (array/T status/State)) (enum/values)
+    (and (= (array/length states) 2)
+      (! (status/busy (array/get states 0)))
+      (status/busy (array/get states 1)))))
+
+(struct Token [])
+(enum (Flag A) (Off) (On) :derive [enum/Values])
+
+(test "phantom parameters need no enumeration bound"
+  (= ((count (Flag Token))) 2))

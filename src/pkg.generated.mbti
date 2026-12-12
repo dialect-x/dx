@@ -120,6 +120,8 @@ pub(all) suberror CompileError {
   InvalidMethodDefault(String, String, String)
   DerivedFieldMissingImplAt(String, Int32, Int32, String, String, String, String, required_by~ : Array[(String, String)])
   DerivedFieldMissingImpl(String, String, String, String)
+  InvalidDerive(String)
+  InvalidDeriveAt(String, Int32, Int32, String)
   UnsupportedDerive(String)
   UnsupportedDeriveAt(String, Int32, Int32, String)
   MutableDerivedHashField(String, String)
