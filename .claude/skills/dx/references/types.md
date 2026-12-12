@@ -32,7 +32,7 @@ A named pattern directly on a fresh record can bind its fields without allocatin
 
 In an unannotated `if`, `match` or `select`, a sibling can supply a record type parameter that its fields leave undetermined. Given `(struct (Tagged V Tag) [(value V)])` and an `existing` value of type `(Tagged i32/T bool/T)`, the expression `(if flag (new Tagged 1) existing)` infers that same type. Both the field type and the phantom tag must agree across branches.
 
-Records can derive [JSON encoding](standard-library.md#typed-json-encoding) and [decoding](standard-library.md#typed-json-decoding) independently or together with `:derive [json/Encode json/Decode]`. Missing implementations point at the field type and report the bounds required by its containers. Enums can derive either trait when all constructors have no payload. Each constructor maps to its exact name as a JSON string. Use explicit implementations for enums with payloads.
+Records can derive [JSON encoding](standard-library.md#typed-json-encoding) and [decoding](standard-library.md#typed-json-decoding) independently or together with `:derive [json/Encode json/Decode]`. Missing implementations point at the field type and report the bounds required by its containers. For [enums](standard-library.md#json-for-enums), a bare constructor becomes its exact name as a JSON string. A constructor with fields becomes an array containing its name followed by the encoded fields. Only payload types need the derived trait.
 
 Records and enums can [derive display](standard-library.md#derived-display) independently of equality or alongside it with `:derive [text/Display equal/Eq]`.
 

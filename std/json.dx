@@ -418,6 +418,34 @@
           (result/map-error (decode child) (lambda [error] (variant DecodeError AtField key error))))))
     (_ (variant result/T Err (unexpected (variant Kind Object) value)))))
 
+(fn (decode-index Item) [(value T) (index i32/T) (decode (Decoder Item))] (result/T Item DecodeError)
+  (match value
+    ((Array items)
+      (if (or (< index 0) (>= index (array/length items)))
+        (raise (variant DecodeError AtIndex index (variant DecodeError Validation "missing array element")))
+        (result/map-error (decode (array/get items index))
+          (lambda [error] (variant DecodeError AtIndex index error)))))
+    (_ (raise (unexpected (variant Kind Array) value)))))
+
+(fn decode-tag [(value T)] (result/T text/T DecodeError)
+  (match value
+    ((String tag) (variant _ Ok tag))
+    ((Array _) (decode-index value 0 decode-text))
+    (_ (raise (variant DecodeError Validation "expected a constructor name or tagged array")))))
+
+(fn check-tag-arity [(value T) (fields i32/T)] (result/T unit/T DecodeError)
+  (if (= fields 0)
+    (match value
+      ((String _) (variant _ Ok ()))
+      (_ (raise (unexpected (variant Kind String) value))))
+    (match value
+      ((Array items)
+        (if (= (array/length items) (+ fields 1))
+          (variant _ Ok ())
+          (raise (variant DecodeError Validation
+            (text/format "expected " (+ fields 1) " array elements, got " (array/length items))))))
+      (_ (raise (unexpected (variant Kind Array) value))))))
+
 (fn (decode-array Item) [(decode (Decoder Item))] (Decoder (array/T Item))
   (lambda [value]
     (match value

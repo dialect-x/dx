@@ -14,14 +14,16 @@ test "derived JSON requires only the field encoders and rejects competing implem
         @dx.MissingImpl("std/json/Encode", "Token"),
       ),
       (
+        "(enum (Boxed A) (Values (array/T A)) :derive [j/Encode]) (fn bad [(x (Boxed Token))] j/T (j/of x))",
+        @dx.MissingImpl("std/json/Encode", "Token"),
+      ),
+      (
         "(struct Row [] :derive [j/Encode]) (fn custom [(x Row)] j/T (variant j/T Null)) (impl j/Encode Row (encode custom))",
         @dx.DuplicateImpl("std/json/Encode", "Row"),
       ),
       (
-        "(enum Tag (A) (B i32/T) :derive [j/Encode])",
-        @dx.InvalidField(
-          "constructor 'B' has a payload and requires a custom JSON encoder",
-        ),
+        "(enum Tag (A) (B i32/T Token) :derive [j/Encode])",
+        @dx.DerivedFieldMissingImpl("Tag", "B[2]", "std/json/Encode", "Token"),
       ),
       (
         "(struct Row [] :derive [unknown/Encode])",
@@ -83,6 +85,10 @@ test "derived JSON checks decoder bounds and rejects lossy packed fields" {
         @dx.MissingImpl("std/json/Decode", "Token"),
       ),
       (
+        "(enum (Boxed A) (Values (array/T A)) :derive [j/Decode]) (fn bad [(x j/T)] (Boxed Token) (match ((j/decode (Boxed Token)) x) ((Ok b) b) (_ (trap))))",
+        @dx.MissingImpl("std/json/Decode", "Token"),
+      ),
+      (
         "(struct Row [(x i32/T :packed 8)] :derive [j/Decode])",
         @dx.InvalidField(
           "packed field 'x' requires a custom JSON decoder to check its range",
@@ -93,9 +99,9 @@ test "derived JSON checks decoder bounds and rejects lossy packed fields" {
         @dx.DuplicateImpl("std/json/Decode", "Row"),
       ),
       (
-        "(enum Choice (A) (B i32/T) :derive [j/Decode])",
-        @dx.InvalidField(
-          "constructor 'B' has a payload and requires a custom JSON decoder",
+        "(enum Choice (A) (B i32/T Token) :derive [j/Decode])",
+        @dx.DerivedFieldMissingImpl(
+          "Choice", "B[2]", "std/json/Decode", "Token",
         ),
       ),
     ] {
@@ -157,13 +163,14 @@ test "derived JSON imports an enum with a phantom type and no text import" {
 }
 
 ///|
-test "derived JSON points at the first constructor carrying a payload" {
+test "derived JSON points at the payload type missing a decoder" {
   let lib =
     #|(import std/json :as wire)
     #|(enum State
     #|  (Ready)
-    #|  (Failed i32/T)
+    #|  (Failed Token)
     #|  :derive [wire/Decode])
+    #|(struct Token [])
   let err = try {
     ignore(@dx.compile_source_with_loader("(import model)", _ => lib))
     None
@@ -173,8 +180,15 @@ test "derived JSON points at the first constructor carrying a payload" {
   assert_eq(
     err,
     Some(
-      @dx.InvalidFieldAt(
-        "model", 4, 4, "constructor 'Failed' has a payload and requires a custom JSON decoder",
+      @dx.DerivedFieldMissingImplAt(
+        "model",
+        4,
+        11,
+        "State",
+        "Failed[1]",
+        "wire/Decode",
+        "Token",
+        required_by=[],
       ),
     ),
   )

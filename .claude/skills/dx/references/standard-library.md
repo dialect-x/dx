@@ -659,7 +659,7 @@ Use `json/of` to turn a value implementing `json/Encode` into a `json/T` tree. U
 | `Some item` | The encoded item |
 | Arrays, lists and vectors | Array of encoded elements in iteration order |
 | `json/T` | The original tree |
-| Enum without payloads with `:derive [json/Encode]` | String containing the constructor name |
+| Enum with `:derive [json/Encode]` | Constructor name as a string, or an array of the name followed by its fields |
 | Record with `:derive [json/Encode]` | Object with one member per field in declaration order |
 
 For NaN or infinity, `json/of` creates a `Number` with the display spelling. The JSON writer rejects that token with `InvalidNumber`, including inside a record or collection.
@@ -712,11 +712,11 @@ Read the source with `json/read`, then call `((json/decode Type) value)` on the 
 
 Built-in decoders cover text, booleans, signed i32 and i64 integers, finite f32 and f64 values, unit (JSON null) and raw `json/T` values. Arrays, lists and vectors require a JSON array and decode items in order. An option maps null to `None`. A nested option or an option of unit cannot distinguish multiple representations of null.
 
-A record deriving `json/Decode` requires an object even when it has no fields. It reads the first occurrence of each key in declaration order, ignores extra keys and stops at the first error. Every declared key is required, including fields with constructor defaults or `:optional`. Use an explicit decoder to supply missing values, check invariants or interpret an enum with payloads. Packed fields require an explicit decoder to avoid truncating unchecked input. Deriving on an opaque type lets clients construct it from matching JSON. Derive only when that is appropriate.
+A record deriving `json/Decode` requires an object even when it has no fields. It reads the first occurrence of each key in declaration order, ignores extra keys and stops at the first error. Every declared key is required, including fields with constructor defaults or `:optional`. Use an explicit decoder to supply missing values, check invariants or choose a different enum representation. Packed fields require an explicit decoder to avoid truncating unchecked input. Deriving on an opaque type lets clients construct it from matching JSON. Derive only when that is appropriate.
 
-### JSON strings for enums
+### JSON for enums
 
-An enum without payloads can derive either JSON trait or both. The spelling is case-sensitive and excludes the namespace. Renaming a constructor changes its wire format. For a different spelling or any constructor with a payload, write the implementations explicitly.
+An enum can derive either JSON trait or both. The spelling is case-sensitive and excludes the namespace. Renaming a constructor changes its wire format. For a different spelling, write the implementations explicitly.
 
 ```dx
 (import std/json)
@@ -733,7 +733,30 @@ An enum without payloads can derive either JSON trait or both. The spelling is c
     (_ false)))
 ```
 
-An unknown string produces `(UnknownConstructor name)` with the original name. Other inputs produce `UnexpectedKind` with expected kind `String`. Both errors retain enclosing field names and array indices.
+For a constructor with fields, the first array element is the constructor name. The remaining elements are the fields in declaration order. A constructor without fields stays a string even in a mixed enum. The compiler infers bounds from the payload types, including recursive ones. Unused type parameters need no codec.
+
+```dx
+(import std/json)
+(import std/text)
+
+(enum (Update A) (Ready) (Set A bool/T) :derive [json/Encode json/Decode])
+
+(test "an update carries a value and a flag"
+  (let source "[\"Set\",42,true]"
+    (match (json/read source)
+      ((Ok value)
+        (match ((json/decode (Update i32/T)) value)
+          ((Ok update)
+            (match (json/write (json/of update))
+              ((Ok output) (text/= output source))
+              (_ false)))
+          (_ false)))
+      (_ false))))
+```
+
+An unknown name produces `(UnknownConstructor name)`. Enums without payloads require a string. For mixed enums, `json/decode-tag` reads a string or the string at index zero of an array. After selecting a constructor, `json/check-tag-arity` checks its representation and exact payload count before any field decoder runs. For example, `"Ready"` is valid and `["Ready"]` is rejected. A wrong array length produces a `Validation` error.
+
+Use `(json/decode-index value index decoder)` to decode one element. Missing elements and decoder failures carry `AtIndex` with the original zero-based index. In the example above the flag is at `$[2]`. See the [executable codec tests](../../../../tests/json_derive_test.dx) for nested errors and independent encoding and decoding.
 
 ### Custom JSON decoders
 

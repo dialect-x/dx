@@ -26,7 +26,7 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [Typed JSON encoding](.claude/skills/dx/references/standard-library.md#typed-json-encoding) maps scalar values, containers and records to `json/T`. Records can derive `json/Encode` with inferred field bounds. JSON-RPC uses explicit implementations to preserve omitted keys. The writer still checks number tokens and JSON tree cycles.
 
-[Enums without payloads](.claude/skills/dx/references/standard-library.md#json-strings-for-enums) can derive `json/Encode` and `json/Decode` independently. Each constructor maps to its exact name as a string. An unknown name produces `UnknownConstructor`. Enums with payloads require handwritten codecs.
+[Enums](.claude/skills/dx/references/standard-library.md#json-for-enums) can derive `json/Encode` and `json/Decode` independently. Bare constructors use their exact names as strings. Constructors with payloads use arrays starting with the constructor name. A decoder checks the field count before decoding the payload and reports errors at the original JSON indices. [Round trips](tests/json_derive_test.dx) cover mixed, generic and recursive enums.
 
 [Runtime decimal parsing](.claude/skills/dx/references/numerics.md#floating-point-values) uses `f32/of-text` and `f64/of-text` for finite values. Both widths share the scanner and bounded integer arithmetic in `std/decimal`. Each rounds directly to its own precision, including on the short path with exact operands. Typed JSON decoders enforce JSON number syntax and retain the width and original token in `InvalidFloat`.
 
@@ -134,7 +134,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Extend [derived JSON codecs](.claude/skills/dx/references/standard-library.md#json-strings-for-enums) to enums with payloads. Keep a bare constructor as a string and encode a constructor with positional fields as a JSON array starting with its name. Start with a mixed enum and check the exact output and round trip. Require the right field count, report the index of an invalid field and infer trait bounds from generic payloads. Keep encoding and decoding independently derivable.
+Connect JSON text and typed values in a single library call in each direction. Preserve syntax positions separately from typed decoding paths and keep writer errors intact. Use the new functions in an existing command and test invalid syntax, nested payload errors and non-finite output.
 
 ## Design goals
 

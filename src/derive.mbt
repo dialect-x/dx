@@ -158,8 +158,8 @@ fn PrivateFunctions::prepare_derivations(
         "equal" => derived_enum_compare(members, ordered=false)
         "compare" => derived_enum_compare(members, ordered=true)
         "hash" => derived_enum_hash(members)
-        "encode" | "decode" =>
-          self.derived_enum_json(ty, members, method_name, parts[0].to_owned())
+        "encode" => derived_enum_encoder(members)
+        "decode" => derived_enum_decoder(ty, members, parts[0].to_owned())
         _ => raise UnsupportedDerive(requested)
       }
     } else if method_name != "equal" {
@@ -227,41 +227,66 @@ fn PrivateFunctions::prepare_derivations(
 }
 
 ///|
-fn PrivateFunctions::derived_enum_json(
-  self : PrivateFunctions,
-  ty : Form,
-  cases : ArrayView[Form],
-  method_name : String,
-  json : String,
-) -> Form raise CompileError {
-  let labels : Array[String] = []
+// Keep string-only enums on the small path without any array operations.
+fn enum_has_payload(cases : ArrayView[Form]) -> Bool {
+  cases.any(item => item is List([_, _, ..]))
+}
+
+///|
+fn derived_json_encode(value : Form) -> Form {
+  List([Symbol("method"), Symbol("std/json/Encode"), Symbol("encode"), value])
+}
+
+///|
+fn derived_enum_encoder(cases : ArrayView[Form]) -> Form raise CompileError {
+  let has_payload = enum_has_payload(cases)
+  let arms : Array[Form] = [Symbol("match"), Symbol("value")]
   for item in cases {
-    guard item is List([Symbol(name) as ctor, .. payload]) else {
+    guard item is List([Symbol(name) as label, .. payload]) else {
       raise InvalidEnum
     }
-    if !payload.is_empty() {
-      let codec = if method_name == "encode" { "encoder" } else { "decoder" }
-      raise field_error(
-        self.documents,
-        ctor,
-        "constructor '\{name}' has a payload and requires a custom JSON \{codec}",
-      )
-    }
-    labels.push(name)
-  }
-  if method_name == "encode" {
-    let arms : Array[Form] = [Symbol("match"), Symbol("value")]
-    for i, name in labels {
-      arms.push(List([cases[i], Text(name)]))
-    }
-    return List([
+    let tag = Form::List([
       Symbol("variant"),
       Symbol("std/json/T"),
       Symbol("String"),
-      List(arms),
+      Text(name),
     ])
+    if payload.is_empty() {
+      arms.push(List([item, if has_payload { tag } else { Text(name) }]))
+      continue
+    }
+    let pattern = [label]
+    let elements : Array[Form] = [
+      Symbol("array/literal"),
+      Symbol("std/json/T"),
+      tag,
+    ]
+    for i in 0..<payload.length() {
+      let binding = Form::Symbol("item" + i.to_string())
+      pattern.push(binding)
+      elements.push(derived_json_encode(binding))
+    }
+    let encoded = Form::List([
+      Symbol("variant"),
+      Symbol("std/json/T"),
+      Symbol("Array"),
+      List(elements),
+    ])
+    arms.push(List([List(pattern), encoded]))
   }
-  // Decode once so kind errors and nested paths follow decode-text.
+  if has_payload {
+    return List(arms)
+  }
+  List([Symbol("variant"), Symbol("std/json/T"), Symbol("String"), List(arms)])
+}
+
+///|
+fn derived_enum_decoder(
+  ty : Form,
+  cases : ArrayView[Form],
+  json : String,
+) -> Form raise CompileError {
+  let has_payload = enum_has_payload(cases)
   let tag = Form::Symbol("tag")
   let unknown = Form::List([
     Symbol("variant"),
@@ -275,16 +300,50 @@ fn PrivateFunctions::derived_enum_json(
     Symbol("Err"),
     unknown,
   ])
-  for name in labels.rev_iter() {
-    let value = Form::List([Symbol("variant"), ty, Symbol(name)])
+  for item in cases.rev_iter() {
+    guard item is List([Symbol(name) as label, .. payload]) else {
+      raise InvalidEnum
+    }
+    let ctor : Array[Form] = [Symbol("variant"), ty, label]
+    for i, annotation in payload {
+      let read = Form::List([
+        List([Symbol(json + "/decode-index"), annotation]),
+        Symbol("value"),
+        Number((i + 1).to_double()),
+        Symbol(json + "/decode"),
+      ])
+      ctor.push(List([Symbol("try-result"), read]))
+    }
+    let success = Form::List([
+      Symbol("variant"),
+      Symbol("_"),
+      Symbol("Ok"),
+      List(ctor),
+    ])
+    let branch = if has_payload {
+      let check = Form::List([
+        Symbol(json + "/check-tag-arity"),
+        Symbol("value"),
+        Number(payload.length().to_double()),
+      ])
+      Form::List([
+        Symbol("let"),
+        Symbol("_"),
+        List([Symbol("try-result"), check]),
+        success,
+      ])
+    } else {
+      success
+    }
     body = List([
       Symbol("if"),
       List([Symbol("text/="), tag, Text(name)]),
-      List([Symbol("variant"), Symbol("_"), Symbol("Ok"), value]),
+      branch,
       body,
     ])
   }
-  let read = Form::List([Symbol(json + "/decode-text"), Symbol("value")])
+  let reader = if has_payload { "/decode-tag" } else { "/decode-text" }
+  let read = Form::List([Symbol(json + reader), Symbol("value")])
   List([Symbol("let"), tag, List([Symbol("try-result"), read]), body])
 }
 
@@ -359,12 +418,7 @@ fn PrivateFunctions::derived_record_json(
         Symbol("new"),
         Symbol("std/json/Member"),
         Text(label),
-        List([
-          Symbol("method"),
-          Symbol("std/json/Encode"),
-          Symbol("encode"),
-          value,
-        ]),
+        derived_json_encode(value),
       ]),
     )
   }

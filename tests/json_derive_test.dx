@@ -147,3 +147,66 @@
   (match ((parse Ticket) "17")
     ((Ok ticket) (match (j/of ticket) ((Number token) (text/= token "17")) (_ false)))
     (_ false)))
+
+(namespace event
+  (import std/json :as wire)
+  (import std/option :as opt)
+  (enum (T A Tag) (Ready) (Set A bool/T) (Reset (opt/T A))
+    :derive [wire/Encode wire/Decode]))
+
+(type/alias Update (event/T i32/T Unused))
+
+(test "derived JSON uses positional fields and leaves bare constructors as strings"
+  (let source "[\"Ready\",[\"Set\",42,true],[\"Reset\",null],[\"Reset\",-7]]"
+    (match ((parse (array/T Update)) source)
+      ((Ok events)
+        (and
+          (match (array/get events 1) ((Set n enabled) (and (= n 42) enabled)) (_ false))
+          (match (array/get events 2) ((Reset (None)) true) (_ false))
+          (match (j/write (j/of events)) ((Ok output) (text/= output source)) (_ false))))
+      (_ false))))
+
+(test "derived JSON checks the tag and exact arity before decoding payloads"
+  (and
+    (match ((parse Update) "[]") ((Err (AtIndex 0 _)) true) (_ false))
+    (match ((parse Update) "[0,1]") ((Err (AtIndex 0 (UnexpectedKind (String) (Number)))) true) (_ false))
+    (match ((parse Update) "[\"Other\",1]") ((Err (UnknownConstructor name)) (text/= name "Other")) (_ false))
+    (match ((parse Update) "[\"Ready\"]") ((Err (UnexpectedKind (String) (Array))) true) (_ false))
+    (match ((parse Update) "\"Set\"") ((Err (UnexpectedKind (Array) (String))) true) (_ false))
+    (match ((parse Update) "[\"Set\",false]") ((Err (Validation _)) true) (_ false))
+    (match ((parse Update) "[\"Reset\",1,2]") ((Err (Validation _)) true) (_ false))
+    (match ((parse (array/T Update)) "[\"Ready\",[\"Set\",1,2]]")
+      ((Err error) (text/= (text/of error) "$[1][2]: expected boolean, got number"))
+      (_ false))))
+
+(enum Incoming (Value i32/T) :derive [j/Decode])
+(enum Outgoing (Value i32/T) :derive [j/Encode])
+
+(test "derived payload JSON supports one-way codecs"
+  (match ((parse Incoming) "[\"Value\",9]")
+    ((Ok (Value n))
+      (match (j/write (j/of (variant Outgoing Value n)))
+        ((Ok s) (text/= s "[\"Value\",9]"))
+        (_ false)))
+    (_ false)))
+
+(enum (Binary A) (Leaf A) (Branch (Binary A) (Binary A)) :derive [j/Encode j/Decode])
+
+(test "derived JSON handles recursive generic payloads and keeps the first error path"
+  (let source "[\"Branch\",[\"Leaf\",1],[\"Leaf\",2]]"
+    (and
+      (match ((parse (Binary i32/T)) source)
+        ((Ok tree) (match (j/write (j/of tree)) ((Ok s) (text/= s source)) (_ false)))
+        (_ false))
+      (match ((parse (Binary i32/T)) "[\"Branch\",[\"Leaf\",false],null]")
+        ((Err (AtIndex 1 (AtIndex 1 (UnexpectedKind (Number) (Bool))))) true)
+        (_ false)))))
+
+(test "JSON index decoding rejects missing elements before calling the decoder"
+  (let/* [(items (variant j/T Array (array/literal j/T (j/of 7))))
+    (unreachable (lambda [(_ j/T)] (result/T i32/T j/DecodeError) (trap)))]
+    (and
+      (match (j/decode-index items -1 unreachable) ((Err (AtIndex i _)) (= i -1)) (_ false))
+      (match (j/decode-index items 1 unreachable) ((Err (AtIndex 1 _)) true) (_ false))
+      (match (j/decode-index (j/of 7) 0 unreachable)
+        ((Err (UnexpectedKind (Array) (Number))) true) (_ false)))))
