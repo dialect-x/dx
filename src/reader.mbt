@@ -82,7 +82,7 @@ priv struct SourceDocument {
   function_bodies : Map[String, SourceFunction]
   test_bodies : Array[(Int32, Int32)]
   anchors : Array[(Form, Int32)]
-  field_braces : Array[(Form, Int32)]
+  group_anchors : Array[(Form, Int32)]
 }
 
 ///|
@@ -226,10 +226,11 @@ fn read_forms(
             }
             last_child_start = opener
             let group = List(forms)
-            // The compiler can share the synthetic Keyword("fields") across
-            // initializers. The list itself is unique even for empty braces.
-            if document is Some(doc) && forms is [Keyword("fields"), ..] {
-              doc.field_braces.push((group, opener))
+            // Brackets and braces may share their synthetic heads. Anchor
+            // the group itself, including empty and repeated patterns.
+            if document is Some(doc) &&
+              forms is [Keyword("fields") | Symbol("list" | "map"), ..] {
+              doc.group_anchors.push((group, opener))
             }
             parent.push(group)
             forms = parent

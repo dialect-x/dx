@@ -50,9 +50,11 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Named record patterns](.claude/skills/dx/references/types.md#records) can bind fields directly from fresh constructors and copies. The compiler preserves evaluation order, delayed reads of nested mutable fields, packed storage conversions and visibility. [Type queries](tests/type-query.mjs) cover shorthand, labels and renamed bindings.
 
+[Pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) point to the opening delimiter of a mismatched pair or record pattern and show the actual type. The [resident checker tests](tests/check-session.mjs) compare repeated patterns after edits with fresh checks.
+
 ## Next small milestone
 
-Give pair and record pattern mismatches source locations. Today `(let {x [a b]} (new Row 2) a)` with an integer field reports only `ExpectedPair("i32/T")`. Point to the failing nested pattern, name the required shape and show the actual type. Cover fresh and stored values, imported modules, function parameters and CLI diagnostics. Keep the unlocated errors for callers without source ranges.
+Locate duplicate names in destructuring patterns. Distinguish a repeated field label from a variable bound twice. Point to the second occurrence in written order, including shorthand fields, nested patterns and names shared across parameters. Verify that repeated `_` and shadowing across separate `let/*` bindings stay valid.
 
 ## Design goals
 

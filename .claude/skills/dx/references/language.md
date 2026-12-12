@@ -172,6 +172,8 @@ An immediate pair pattern can skip the allocation for each fresh pair it opens. 
       (= x 42))))
 ```
 
+A pattern shape mismatch points to the opening delimiter of the failing pattern. For example, if `Row.x` has type `i32/T`, then `(let {x [a b]} (new Row 2) a)` reports `pattern expects pair/T, got i32/T` at `[`. A record pattern on the same integer reports `pattern expects a record, got i32/T` at `{`. This applies to bindings, parameters and match arms. Source-aware MoonBit clients receive `PatternShapeAt` with the module, one-based line and Unicode scalar column, expected shape and actual type. When checking parsed forms without source locations, bindings still report `ExpectedPair` or `ExpectedRecord`.
+
 A non-exhaustive match points to its `match` keyword and reports the type and an uncovered case. For example, matching a nullable value with only a `(non-null x)` arm reports `null` as missing.
 
 An unreachable match pattern reports its starting line and column. For example, in `(match x (1 10) ((:or 2 1) 20) (_ 30))`, the diagnostic points to the second `1`. For a nested `:or` in an enum payload or named record field, the diagnostic points to the redundant alternative, including when a previous arm covered it. An earlier guarded arm leaves the same pattern available to a later arm.

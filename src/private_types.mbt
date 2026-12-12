@@ -288,7 +288,11 @@ fn NominalScope::arm_pattern(
         parent[index] = List([head, self.annotation(annotation, false), binder])
       List(parts) => {
         let children = parts.copy()
-        parent[index] = List(children)
+        let rewritten = List(children)
+        if self.documents is Some(_) && parent[index].is_binding_pattern() {
+          self.source_forms.push((rewritten, parent[index]))
+        }
+        parent[index] = rewritten
         for i, child in children {
           if child is List(_) {
             pending.push((children, i))

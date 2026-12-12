@@ -1048,7 +1048,16 @@ fn Scope::check_pattern(
     self.record_pattern_binding(name, { token: form, value, }, projections)
     return AnyValue
   }
-  if value.ty is Record(_, _) && form.is_binding_pattern() {
+  if form.is_binding_pattern() && !(value.ty is EnumType(_, _)) {
+    if !(value.ty is Record(_, _)) {
+      let fallback = if value.ty.non_null_type() is Some(_) ||
+        value.ty is (EqRef | NonNullFuncRef) {
+        InvalidPattern
+      } else {
+        ExpectedEnum(value.ty.name())
+      }
+      raise self.pattern_shape_error(form, value.ty, fallback~)
+    }
     check_destructuring_binder(form, Set([]), match_patterns=true)
     return self.check_record_fields(form, value, projections, tests)
   }
@@ -1196,7 +1205,13 @@ fn Scope::check_pattern(
     raise ExpectedEnum(value.ty.name())
   }
   let def = self.records.enums[index]
-  let tag = self.enum_case_tag(def, name, label, token)
+  // A bracket or brace group can also spell a real list or map case.
+  // Prefer that case and retain the visibility check for opaque enums.
+  let tag = self.enum_case_tag(def, name, label, token) catch {
+    UnknownCase(_, _) as cause =>
+      raise self.pattern_shape_error(form, value.ty, fallback=cause)
+    cause => raise cause
+  }
   let payload = def.cases[tag].payload
   if self.registry.probe is Some(query) &&
     query.answer is None &&
@@ -1324,7 +1339,9 @@ fn Scope::check_bool_match(
       }
     })
   }
-  guard pattern is Boolean(b) else { raise InvalidPattern }
+  guard pattern is Boolean(b) else {
+    raise self.pattern_shape_error(pattern, value.ty)
+  }
   guard rest is [last, .. extra] else {
     raise MissingCase("bool/T", (!b).to_string())
   }
@@ -1332,7 +1349,7 @@ fn Scope::check_bool_match(
   match other {
     Boolean(v) => if b == v { raise self.registry.unreachable_arm(head, 1) }
     Symbol("_") => ()
-    _ => raise InvalidPattern
+    _ => raise self.pattern_shape_error(other, value.ty)
   }
   if !extra.is_empty() {
     raise self.registry.unreachable_arm(head, 2)
@@ -1355,18 +1372,23 @@ fn Scope::check_bool_match(
 }
 
 ///|
-fn i32_pattern_labels(pattern : Form) -> Array[Int32] raise CompileError {
+fn Scope::i32_pattern_labels(
+  self : Scope,
+  pattern : Form,
+) -> Array[Int32] raise CompileError {
   match pattern {
     Number(n) => [i32_literal(n)]
     List([Keyword("or"), .. choices]) if choices.length() >= 2 => {
       let labels = []
       for choice in choices {
-        guard choice is Number(n) else { raise InvalidPattern }
+        guard choice is Number(n) else {
+          raise self.pattern_shape_error(choice, I32)
+        }
         labels.push(i32_literal(n))
       }
       labels
     }
-    _ => raise InvalidPattern
+    _ => raise self.pattern_shape_error(pattern, I32)
   }
 }
 
@@ -1406,7 +1428,7 @@ fn Scope::check_i32_match(
       has_default = true
       arm_labels.push([])
     } else {
-      let choices = i32_pattern_labels(pattern)
+      let choices = self.i32_pattern_labels(pattern)
       for j, k in choices {
         if labels.contains(k) {
           raise self.registry.unreachable_choice(head, i, j, choices.length())
@@ -1513,7 +1535,7 @@ fn Scope::literal_pattern_test(
     }
     (TextType, Text(text)) =>
       (text, self.records.text_literal_test(saved, text))
-    _ => raise InvalidPattern
+    _ => raise self.pattern_shape_error(pattern, saved.ty)
   }
 }
 
@@ -1623,7 +1645,7 @@ fn Scope::check_ordered_scalar_match(
             is (Number(_)
             | List([Keyword("range"), ..])
             | List([Symbol("i64/literal"), ..])) else {
-            raise InvalidPattern
+            raise self.pattern_shape_error(choice, value.ty)
           }
           let predicates = []
           let space = self.check_pattern(
@@ -1778,7 +1800,13 @@ fn Scope::check_match(
     EnumType(index, name) =>
       (Some(index), name, self.records.enums[index].cases)
     Record(_, name) => (None, name, [])
-    _ => raise ExpectedEnum(value.ty.name())
+    _ => {
+      let fallback = ExpectedEnum(value.ty.name())
+      if arms is [List([pattern, ..]), ..] {
+        raise self.pattern_shape_error(pattern, value.ty, fallback~)
+      }
+      raise fallback
+    }
   }
   let mut has_default = arms.last() is Some(List([Symbol("_"), _]))
   let case_count = arms.length() - (if has_default { 1 } else { 0 })

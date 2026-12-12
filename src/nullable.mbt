@@ -249,7 +249,7 @@ fn Scope::check_reference_match(
         }
         None
       }
-      _ => raise InvalidPattern
+      _ => raise self.pattern_shape_error(pattern, value.ty)
     }
     if !aliases.is_empty() || (binding is Some((name, _)) && name != "_") {
       inner = { ..self, locals: self.locals.copy(), }

@@ -141,7 +141,7 @@ fn read_module_source(
       function_bodies: Map([]),
       test_bodies: [],
       anchors: [],
-      field_braces: [],
+      group_anchors: [],
     }
     all.push(doc)
     doc

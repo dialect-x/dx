@@ -735,6 +735,22 @@ async function checkAll() {
   await compare(false)
   writeFileSync(dep, genericSource)
   assert.deepEqual(await symbolic(), {ok: true, type: '(-> B B)'})
+  // Identical bracket groups have distinct source positions. Recheck after
+  // moving the second occurrence and after repairing its input type.
+  {
+    writeFileSync(file, '(import dep)')
+    const prefix = '(import std/pair)\n(fn f [] i32/T (let [a b] (pair/make 1 2)\n'
+    for (const [indent, value] of [[2, '42'], [6, 'true'], [6, '(pair/make a b)'], [2, '42']]) {
+      writeFileSync(dep, prefix + ' '.repeat(indent) + `(let [a b] ${value} a)))`)
+      const ok = value.startsWith('(')
+      await compare(ok)
+      if (!ok) {
+        const actual = value === '42' ? 'i32/T' : 'bool/T'
+        assert.deepEqual(await request(), {ok: false, diagnostic:
+          `${dep}:3:${indent + 6}: pattern expects pair/T, got ${actual}`})
+      }
+    }
+  }
   const matchCase = '(fn run [(v (m/T bool/T))] unit/T (match v ((Item _) ())))'
   writeFileSync(file, '(import dep :as m)\n' + matchCase)
   const caseType = () => request('type 2 ' + (matchCase.indexOf('Item') + 1))

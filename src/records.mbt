@@ -807,6 +807,33 @@ fn Scope::named_bindings(
 }
 
 ///|
+fn Scope::pattern_shape_error(
+  self : Scope,
+  pattern : Form,
+  ty : ValueType,
+  fallback~ : CompileError = InvalidPattern,
+) -> CompileError {
+  guard pattern.is_binding_pattern() else { return fallback }
+  let original = self.registry.privacy.source_form(pattern)
+  guard source_token_position(self.registry.documents, original)
+    is Some((doc, line, column)) else {
+    return fallback
+  }
+  let expected = if pattern is List([Symbol("list"), ..]) {
+    "pair/T"
+  } else {
+    "a record"
+  }
+  PatternShapeAt(
+    doc,
+    line,
+    column,
+    expected,
+    self.registry.privacy.local_type_name(doc, ty.name()),
+  )
+}
+
+///|
 fn Scope::project_binding_fields(
   self : Scope,
   pattern : Form,
@@ -817,7 +844,11 @@ fn Scope::project_binding_fields(
     List([Symbol("list"), left, right]) => {
       guard self.records.pair_parts(self.registry.privacy, saved.ty)
         is Some((heap, a, b)) else {
-        raise ExpectedPair(saved.ty.name())
+        raise self.pattern_shape_error(
+          pattern,
+          saved.ty,
+          fallback=ExpectedPair(saved.ty.name()),
+        )
       }
       fields.push(
         (
@@ -835,6 +866,13 @@ fn Scope::project_binding_fields(
       )
     }
     List([Symbol("map"), .. entries]) => {
+      if !(saved.ty is (Record(_, _) | Never(_))) {
+        raise self.pattern_shape_error(
+          pattern,
+          saved.ty,
+          fallback=ExpectedRecord(saved.ty.name()),
+        )
+      }
       self.named_bindings(saved.ty, entries, (heap, field, child) => {
         let record = self.records.types[heap]
         let read = strict_operation(

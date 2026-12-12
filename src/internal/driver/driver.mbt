@@ -117,6 +117,13 @@ pub fn compile(
             column,
             "match on \{subject} is missing case \{witness}",
           )
+        PatternShapeAt(name, line, column, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "pattern expects \{expected}, got \{actual}",
+          )
         PatternBindingTypeAt(name, line, column, binder, expected, actual) =>
           location(
             file_paths.get(name).unwrap_or(name),

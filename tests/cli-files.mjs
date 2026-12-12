@@ -132,6 +132,16 @@ file('patterns/model.dx', `(enum Kind (A i32/T bool/T) (B i64/T bool/T))
         n))} n)))`)
 rejected(['--check-file', patternEntry], patternModel + ":7:9: pattern binding 'n' has type bool/T, expected i32/T from the first alternative")
 
+file('patterns/model.dx', `(struct Row [(n i32/T)])
+(fn bad [(r Row)] i32/T
+  (let {:n} r
+    (let {:n} n 0)))`)
+rejected(['--check-file', patternEntry], patternModel + ':4:10: pattern expects a record, got i32/T')
+file('patterns/model.dx', `(struct Row [(n i32/T)])
+(fn bad [] i32/T
+  (do "🙂" (let {n [x y]} (new Row 42) x)))`)
+rejected(['--file', patternEntry], patternModel + ':3:19: pattern expects pair/T, got i32/T')
+
 const aliasEntry = file('aliases.dx', '(import pkg/left) (fn answer [] i32/T 0)')
 const aliasLeft = file('pkg/left.dx', '(import pkg/right :as r)\r\n(type/alias A (array/T ; r/B\r\n  r/B))')
 file('pkg/right.dx', '(import pkg/left :as l) (type/alias B l/A)')

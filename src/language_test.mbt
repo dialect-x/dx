@@ -10026,6 +10026,51 @@ test "pattern shorthand errors point to the original field in an imported module
 }
 
 ///|
+test "pattern shape diagnostics locate the failing group in imported source" {
+  for
+    (before, after, expected, actual) in [
+      ("(fn f [] i32/T (let {x ", "[a b]} (new R 1) a))", "pair/T", "i32/T"),
+      ("(fn f [(r R)] i32/T (let {x ", "{}} r 0))", "a record", "i32/T"),
+      (
+        "(enum E (A)) (fn f [(v E)] i32/T (match v (", "[a b] 0)))", "pair/T", "E",
+      ),
+      ("(fn f [(v f64/T)] i32/T (match v (", "{} 0)))", "a record", "f64/T"),
+      ("(fn f [(", "[a b] R)] i32/T 0)", "pair/T", "R"),
+      ("(fn (f T) [(", "{:x} T)] i32/T 0)", "a record", "T"),
+      (
+        "(fn f [] i32/T (apply (lambda [(", "[a b] bool/T)] i32/T 0) true))", "pair/T",
+        "bool/T",
+      ),
+      ("(fn f [(r R)] i32/T (match r ({x ", "[a b]} 0)))", "pair/T", "i32/T"),
+      (
+        "(fn f [] i32/T (match 1 ((:or 0 ", "{:x}) 1) (_ 0)))", "a record", "i32/T",
+      ),
+      (
+        "(fn f [] i32/T (match true (false 0) (", "[a b] 1)))", "pair/T", "bool/T",
+      ),
+      (
+        "(fn f [(r (Nullable R))] i32/T (match r (", "{:x} x)))", "a record", "(Nullable R)",
+      ),
+    ] {
+    let load = fn(name : String) -> String raise @dx.CompileError {
+      guard name == "model" else { raise @dx.UnknownModule(name) }
+      "(struct R [(x i32/T)])\r\n" + before + "\r\n  " + after
+    }
+    let error = try {
+      ignore(@dx.compile_source_with_loader("(import model)", load))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      error,
+      Some(@dx.PatternShapeAt("model", 3, 3, expected, actual)),
+      msg=before,
+    )
+  }
+}
+
+///|
 test "fresh record patterns preserve nested and packed field types without allocation" {
   let source =
     #|(struct (Box A) [(item A) (flags i32/T :packed 8)])

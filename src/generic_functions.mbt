@@ -711,7 +711,7 @@ fn source_anchor(
   if documents is Some(docs) {
     for doc in docs {
       let anchors = if anchor is List(_) {
-        doc.field_braces
+        doc.group_anchors
       } else {
         doc.anchors
       }

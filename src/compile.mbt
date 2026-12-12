@@ -172,6 +172,7 @@ pub(all) suberror CompileError {
   ExpandingType(String)
   InvalidEnum
   InvalidPattern
+  PatternShapeAt(String, Int32, Int32, String, String)
   PatternBindingType(String, String, String)
   PatternBindingTypeAt(String, Int32, Int32, String, String, String)
   MissingPatternBinding(String)
