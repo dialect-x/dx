@@ -1287,7 +1287,7 @@ Declare a trait under its local name in its defining module. For example, `std/e
 
 ### Fixed receiver arguments
 
-An implementation can fix some arguments of a generic type. List the remaining parameters after `:params`. Each must appear exactly once as a direct argument in that order. Fixed arguments must be complete types. The target function takes just the remaining parameters followed by any method parameters. Their names can differ from the ones in the implementation.
+An implementation can fix some arguments of a generic type. List the remaining parameters after `:params`. Each parameter must appear as a direct argument. Its first occurrence binds it in `:params` order. Later occurrences require the same type. Fixed arguments must be complete types. The target function takes just the remaining parameters followed by any method parameters. Their names can differ from the ones in the implementation.
 
 ```dx
 (struct (Entry K V) [(key K) (value V)])
@@ -1307,6 +1307,30 @@ An implementation can fix some arguments of a generic type. List the remaining p
 Here `(Entry i32/T bool/T)` has no `Read` implementation. A second rule for `(Entry i32/T V)` would be disjoint. A rule for `(Entry K bool/T)` would overlap at `(Entry text/T bool/T)` and is rejected in either declaration order. Bounds restrict when a rule can be used. They never break ties between overlapping rules.
 
 Ordinary and static methods use the same receiver matching. Associated types, inherited methods and derived field bounds use the same remaining arguments. See [executable examples](../../../../tests/fixed_impl_test.dx) and [text-keyed JSON maps](standard-library.md#json-objects-as-maps).
+
+### Repeated receiver arguments
+
+The pattern `(pair/T A A)` binds one type parameter. Both elements must have the same type, so a method can safely return either one.
+
+```dx
+(import std/pair)
+
+(trait Pick (type Item) (pick [Self bool/T] Item))
+
+(fn (choose T) [(p (pair/T T T)) (left bool/T)] T
+  (if left (get p first) (get p second)))
+
+(impl Pick (pair/T A A) :params [A]
+  (type Item A)
+  (pick choose))
+
+(test "the two elements have the same type"
+  (= (method Pick pick (pair/make 20 22) false) 22))
+```
+
+A generic caller with `(pair/T X X)` can use this implementation. Two independent parameters in `(pair/T X Y)` give no such guarantee. The repeated pattern leaves room for a separate implementation on `(pair/T text/T i32/T)`. It overlaps with `(pair/T text/T V)` because both match `(pair/T text/T text/T)`.
+
+Parameter names belong to their own implementation. Overlap checks combine the equality constraints on positions from both declarations. A nested argument such as `(array/T i32/T)` can be fixed, but a parameter inside `(array/T A)` is unsupported. See [receiver tests](../../../../tests/repeated_impl_test.dx) and [shared folds](standard-library.md#shared-folds).
 
 ### Option propagation
 

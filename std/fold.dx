@@ -1,6 +1,7 @@
 (import std/array)
 (import std/iter)
 (import std/list)
+(import std/pair)
 (import std/result)
 (import std/vector)
 
@@ -12,6 +13,11 @@
 (impl Foldable list/T :params [E] (type Item E) (fold list/fold))
 (impl Foldable vector/T :params [E] (type Item E) (fold vector/fold))
 (impl Foldable iter/T :params [E] (type Item E) (fold iter/fold))
+
+(fn/private (fold-pair E Acc) [(xs (pair/T E E)) (initial Acc) (step (-> Acc E Acc))] Acc
+  (step (step initial (get xs first)) (get xs second)))
+
+(impl Foldable (pair/T E E) :params [E] (type Item E) (fold fold-pair))
 
 (fn (left E (T (Foldable (Item E))) Acc)
   [(xs T) (initial Acc) (step (-> Acc E Acc))] Acc
@@ -30,6 +36,12 @@
 (impl TryFold list/T (try-fold list/try-fold))
 (impl TryFold vector/T (try-fold vector/try-fold))
 (impl TryFold iter/T (try-fold iter/try-fold))
+
+(fn/private (try-fold-pair Item Acc E) [(xs (pair/T Item Item)) (initial Acc)
+  (step (-> Acc Item (result/T Acc E)))] (result/T Acc E)
+  (step (try-result (step initial (get xs first))) (get xs second)))
+
+(impl TryFold (pair/T A A) :params [A] (try-fold try-fold-pair))
 
 (fn (try-left A (T (TryFold (Item A))) Acc E)
   [(xs T) (initial Acc) (step (-> Acc A (result/T Acc E)))] (result/T Acc E)

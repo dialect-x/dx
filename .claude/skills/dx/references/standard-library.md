@@ -179,20 +179,24 @@ Use `array/for-each` for a unit-returning callback and `array/try-for-each` for 
 
 ## Shared folds
 
-Import `std/fold` to write one traversal for arrays, lists, vectors and iterators. `fold/left` passes the accumulator first and returns the initial value for empty input. `fold/count-if` counts matching items as an `i32/T`. `fold/for-each` calls a visitor returning `unit/T`. Each operation consumes the remaining items of an iterator.
+Import `std/fold` to write one traversal for arrays, lists, vectors, iterators and pairs whose two elements have the same type. `fold/left` passes the accumulator first and returns the initial value for empty input. `fold/count-if` counts matching items as an `i32/T`. `fold/for-each` calls a visitor returning `unit/T`. Each operation consumes the remaining items of an iterator.
 
 ```dx
 (import std/fold)
 (import std/list)
+(import std/pair)
 
 (fn (digits (T (fold/Foldable (Item i32/T)))) [(xs T)] i32/T
   (fold/left xs 0 (lambda [n x] (+ (* n 10) x))))
 
-(test "one traversal works on arrays and lists"
+(test "one traversal works on arrays, pairs and lists"
   (and (= (digits (array/literal _ 4 2)) 42)
+    (= (digits (pair/make 4 2)) 42)
     (= (digits (list/prepend 4 (list/prepend 2 (list/empty)))) 42)
     (= (fold/count-if (array/literal _ true false true) (lambda [b] b)) 2)))
 ```
+
+A pair visits `first` and then `second` directly. The [repeated receiver argument](types.md#repeated-receiver-arguments) in `(pair/T E E)` supplies a single item type for both visits. A fallible fold skips the second visit if the first fails.
 
 To support your own collection, implement `fold/Foldable` with an associated `Item` and a generic `fold` method. Visit each item once in order, threading the accumulator through the callback. The [custom pair example](../../../../tests/fold_test.dx) uses boolean items with an integer accumulator.
 

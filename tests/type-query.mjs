@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -38,12 +38,24 @@ try {
     [6, 14, 'bool/T'], [6, 36, 'i32/T'], [6, 41, 'i32/T'],
     [7, 28, 'i32/T'], [7, 30, 'bool/T'],
   ]) assert.equal(typeAt(line, column), type, line + ':' + column)
-  assert.equal(run(0, 'type', join(repo, 'tools/find-files.dx'), '9', '13').stdout, 'directory/WalkError\n')
-  const folds = join(repo, 'std/fold.dx')
-  assert.equal(run(0, 'type', folds, '9', '5').stdout,
-    '(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)\n')
-  assert.equal(run(0, 'type', folds, '11', '51').stdout,
-    '(-> (array/T E) Acc (-> Acc E Acc) Acc)\n')
+  // Anchor queries in live sources to the token under test. Keep literal
+  // positions in the fixture above to check the coordinate convention.
+  function checkMember(path, fragment, token, expected) {
+    const target = join(repo, path)
+    const lines = readFileSync(target, 'utf8').split('\n')
+    const rows = lines.flatMap((line, i) => line.includes(fragment) ? [i] : [])
+    assert.equal(rows.length, 1, fragment)
+    const column = lines[rows[0]].indexOf(token)
+    assert.ok(column >= 0, token)
+    assert.equal(run(0, 'type', target, String(rows[0] + 1), String(column + 1)).stdout, expected + '\n')
+  }
+  checkMember('tools/find-files.dx', '(Err problem)', 'problem', 'directory/WalkError')
+  checkMember('std/fold.dx', '((fold Acc)', 'fold',
+    '(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)')
+  checkMember('std/fold.dx', '(fold array/fold)', 'fold',
+    '(-> (array/T E) Acc (-> Acc E Acc) Acc)')
+  checkMember('std/fold.dx', '(fold fold-pair)', 'fold',
+    '(-> (pair/T E E) Acc (-> Acc E Acc) Acc)')
   for (const column of ['0', '-1', '1.2', '2147483648']) assert.match(query(2, 1, column).stderr, /Usage/)
   assert.equal(run(0, 'type', '-h').stdout, run(0, 'type', '--help').stdout)
   for (const [line, column] of [[1, 2], [3, 17], [8, 1]]) {

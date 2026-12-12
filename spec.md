@@ -24,7 +24,7 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [`dx fetch`](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits. Only the root authorizes repositories. Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it. The root `dx.lock` and local snapshots let ordinary commands run offline. Run `tests/commands.sh git-libraries git-graph` to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
-[Conditional implementations](.claude/skills/dx/references/types.md#fixed-receiver-arguments) can fix receiver arguments and bind the others once each in `:params` order. Disjoint implementations can coexist. The checker rejects overlapping patterns regardless of bounds or declaration order. [JSON maps](.claude/skills/dx/references/standard-library.md#json-objects-as-maps) use this rule for text keys, reject duplicate decoded keys and write entries in ascending key order.
+[Conditional implementations](.claude/skills/dx/references/types.md#fixed-receiver-arguments) can fix receiver arguments and bind the others in order of first appearance in `:params`. [Repeated arguments](.claude/skills/dx/references/types.md#repeated-receiver-arguments) require equal types and supply one argument to the method target. Disjoint implementations can coexist. The checker rejects overlapping patterns regardless of bounds or declaration order. [JSON maps](.claude/skills/dx/references/standard-library.md#json-objects-as-maps) use this rule for text keys, reject duplicate decoded keys and write entries in ascending key order.
 
 [Typed JSON encoding](.claude/skills/dx/references/standard-library.md#typed-json-encoding) maps scalar values, containers and records to `json/T`. Records can derive `json/Encode` with inferred field bounds. JSON-RPC uses explicit implementations to preserve omitted keys. `json/write` accepts any encodable value directly and checks number tokens and JSON tree cycles.
 
@@ -100,7 +100,7 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Item parameter inference](.claude/skills/dx/references/types.md#inferring-an-item-parameter) lets `(fn (read-value E (T (Source (Item E)))) [(x T)] E ...)` infer `E` from the receiver. Generic methods, named callbacks and private result inference use the same relation. The compiler checks explicit arguments and other inferred types for agreement. Knowing the item alone cannot select a receiver.
 
-[Shared folds](.claude/skills/dx/references/standard-library.md#shared-folds) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, iterators and user-defined collections. Import `std/fold` for `fold/left`, `fold/for-each` and `fold/count-if`. The command binary stays identical when the import is unused.
+[Shared folds](.claude/skills/dx/references/standard-library.md#shared-folds) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, iterators, homogeneous pairs and user-defined collections. Import `std/fold` for `fold/left`, `fold/for-each` and `fold/count-if`. The command binary stays identical when the import is unused.
 
 Child traits can use inherited associated types in new method signatures. Two inheritance paths to the same declaration agree. Unrelated declarations of the same name are ambiguous when used. [Fallible folds](.claude/skills/dx/references/standard-library.md#shared-folds) use this in `fold/TryFold`, which extends `fold/Foldable`. Shared traversal stops on the first error and leaves any remaining iterator items available.
 
@@ -136,7 +136,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Allow a repeated direct receiver parameter such as `(pair/T A A)` in a conditional implementation. Bind it once and require equal argument types on subsequent occurrences. Check symbolic calls as well as concrete ones. Reject overlap with `(pair/T text/T V)` and accept a disjoint concrete implementation for `(pair/T text/T i32/T)`. Keep nested parameter patterns out of scope until overlap checking handles them.
+Support a receiver parameter under an array constructor. Start with a trait for rows of a matrix using `(array/T (array/T A))`. Infer the element type through the associated type and reject flat arrays. Test overlaps with fixed, whole and repeated arguments in both orders. Check that unification rejects an infinite type such as `A = (array/T A)` when deciding whether two rules overlap.
 
 ## Design goals
 

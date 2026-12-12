@@ -37,8 +37,15 @@ priv struct ConcreteImpl {
 }
 
 ///|
-priv struct ConditionalImpl {
+priv struct ReceiverPattern {
   slots : Array[ValueType]
+  // Repeated parameters point at their first slot. Other slots point at themselves.
+  first : Array[Int32]
+}
+
+///|
+priv struct ConditionalImpl {
+  pattern : ReceiverPattern
   items : AssociatedTypes
   methods : Map[String, String]
   bounds : Array[Set[String]]
@@ -55,8 +62,8 @@ fn Form::mentions_receiver_param(self : Form, names : Array[String]) -> Bool {
 
 ///|
 /// A receiver slot is either a closed type or one direct parameter.
-/// Direct parameters occur once in declaration order, so projection and
-/// dispatch pass exactly the same arguments to the implementation.
+/// First occurrences bind parameters in declaration order. Later occurrences
+/// constrain the receiver without adding method or associated type arguments.
 fn TypeEnv::impl_pattern(
   self : TypeEnv,
   head : Form,
@@ -91,16 +98,18 @@ fn TypeEnv::impl_pattern(
   let slots = []
   let mut next = 0
   for arg in args {
-    if arg is Symbol(name) && names.contains(name) {
-      guard next < names.length() && names[next] == name else {
+    if arg is Symbol(name) && names.search(name) is Some(index) {
+      guard index <= next else {
         raise associated_type_error(
           self.privacy.documents,
           arg,
-          "receiver parameters must occur once in :params order",
+          "receiver parameters must first appear in :params order",
         )
       }
-      slots.push(params[next])
-      next += 1
+      slots.push(params[index])
+      if index == next {
+        next += 1
+      }
     } else {
       if arg.mentions_receiver_param(names) {
         raise associated_type_error(
@@ -123,13 +132,84 @@ fn TypeEnv::impl_pattern(
 }
 
 ///|
-fn ConditionalImpl::overlaps(
-  self : ConditionalImpl,
+/// Whole families reuse the argument array without any per-slot checks.
+fn ReceiverPattern::new(
   slots : Array[ValueType],
-) -> Bool {
+  count : Int32,
+) -> ReceiverPattern {
+  if count == slots.length() {
+    return { slots, first: [], }
+  }
+  let seen = Map([])
+  let first = slots.mapi((i, slot) => {
+    if slot is Rigid(name) {
+      seen.get_or_init(name, () => i)
+    } else {
+      i
+    }
+  })
+  { slots, first, }
+}
+
+///|
+fn ReceiverPattern::arguments(
+  self : ReceiverPattern,
+  args : Array[ValueType],
+) -> Array[ValueType]? {
+  if self.first.is_empty() {
+    return Some(args)
+  }
+  let params = []
   for i, slot in self.slots {
-    if !(slot is Rigid(_)) && !(slots[i] is Rigid(_)) && slot != slots[i] {
-      return false
+    if self.first[i] != i {
+      if args[i] != args[self.first[i]] {
+        return None
+      }
+    } else if slot is Rigid(_) {
+      params.push(args[i])
+    } else if slot != args[i] {
+      return None
+    }
+  }
+  Some(params)
+}
+
+///|
+/// Two patterns overlap if their combined equalities never force distinct
+/// closed types into the same slot. Join positions, not names: binders are
+/// independent across implementations, even when both use the same spelling.
+fn ReceiverPattern::overlaps(
+  self : ReceiverPattern,
+  other : ReceiverPattern,
+) -> Bool {
+  if self.first.is_empty() || other.first.is_empty() {
+    return true
+  }
+  let parent = self.first.copy()
+  fn root(index : Int32) -> Int32 {
+    let mut i = index
+    while parent[i] != i {
+      parent[i] = parent[parent[i]]
+      i = parent[i]
+    }
+    i
+  }
+  for i, first in other.first {
+    if first != i {
+      parent[root(i)] = root(first)
+    }
+  }
+  let fixed = Array::make(parent.length(), None)
+  for rule in [self, other] {
+    for i, slot in rule.slots {
+      if slot is Rigid(_) {
+        continue
+      }
+      let group = root(i)
+      if fixed[group] is Some(ty) && ty != slot {
+        return false
+      }
+      fixed[group] = Some(slot)
     }
   }
   true
@@ -146,17 +226,7 @@ fn TypeEnv::conditional_impl(
     return None
   }
   for rule in rules {
-    if rule.bounds.length() == args.length() {
-      return Some((rule, args))
-    }
-    let params = []
-    for i, slot in rule.slots {
-      if slot is Rigid(_) {
-        params.push(args[i])
-      } else if slot != args[i] {
-        break
-      }
-    } nobreak {
+    if rule.pattern.arguments(args) is Some(params) {
       return Some((rule, params))
     }
   }
@@ -461,10 +531,11 @@ fn TypeEnv::collect_traits(
       if family is Some(name) {
         let key = (owner, name)
         let rules = self.conditional_impls.get_or_init(key, () => [])
-        if rules.any(rule => rule.overlaps(slots)) {
+        let pattern = ReceiverPattern::new(slots, params.length())
+        let child = ConditionalImpl::{ pattern, methods: table, bounds, items, }
+        if rules.any(rule => rule.pattern.overlaps(pattern)) {
           raise DuplicateImpl(owner, name)
         }
-        let child = ConditionalImpl::{ slots, methods: table, bounds, items, }
         rules.push(child)
         if self.trait_parents.get(owner) is Some(parents) {
           family_parents.push((head, name, child, params, parents))
@@ -505,7 +576,7 @@ fn TypeEnv::collect_traits(
       context[param.name()] = child.bounds[i].to_array()
     }
     for parent in parents {
-      guard self.conditional_impl(parent, family, child.slots)
+      guard self.conditional_impl(parent, family, child.pattern.slots)
         is Some((rule, args)) else {
         raise registry.privacy.parent_impl_error(head, [(parent, family)])
       }

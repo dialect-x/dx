@@ -1,0 +1,54 @@
+(import std/pair)
+
+(trait Select
+  (type Item)
+  (select [Self bool/T] Item))
+
+(fn/private (pick T) [(p (pair/T T T)) (left bool/T)] T
+  (if left (get p first) (get p second)))
+
+(impl Select (pair/T A A) :params [A]
+  (type Item A)
+  (select pick))
+
+(fn/private number [(p (pair/T text/T i32/T)) (_ bool/T)] i32/T
+  (get p second))
+
+(impl Select (pair/T text/T i32/T)
+  (type Item i32/T)
+  (select number))
+
+(fn/private (first A) [(p (pair/T A A))] A
+  (method Select select p true))
+
+(fn/private (last (P Select)) [(p P)] (type/of Select Item P)
+  (method Select select p false))
+
+(test "a repeated receiver slot binds one associated type and leaves unequal pairs available"
+  (and (= (first (pair/make 41 42)) 41)
+    (= (last (pair/make 41 42)) 42)
+    (last (pair/make false true))
+    (= (last (pair/make "key" 7)) 7)))
+
+(struct (Triple X Y Z) [(x X) (y Y) (z Z)])
+(trait Mirror
+  (type Side)
+  (type Center)
+  (make [Side Center] Self :static)
+  ((apply A) [Self (-> Side Center Side A)] A))
+
+(fn/private (mirror S C) [(x S) (y C)] (Triple S C S)
+  (new Triple x y x))
+
+(fn/private (visit S C R) [(t (Triple S C S)) (f (-> S C S R))] R
+  (f (get t x) (get t y) (get t z)))
+
+(impl Mirror (Triple A B A) :params [A B]
+  (type Side A)
+  (type Center B)
+  (make mirror)
+  (apply visit))
+
+(test "static construction and generic methods share nonadjacent receiver slots"
+  (let t (method/static Mirror make (Triple i32/T bool/T i32/T) 21 true)
+    (= (method Mirror apply t (lambda [x flag z] (if flag (+ x z) 0))) 42)))

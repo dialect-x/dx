@@ -7,15 +7,22 @@ test "fixed receiver implementation queries project the remaining argument witho
     #|(impl Read (Box text/T V) :params [V] (type Item V) (read load))
     #|(fn main [] unit/T
     #|  (if (method Read read (new Box "flag" true)) () (trap)))
+  check_receiver_queries(source, [
+    (2, 26, "(-> Self (type/of Read Item Self))"),
+    (4, 47, "V"),
+    (4, 54, "(-> (Box text/T V) V)"),
+    (6, 20, "(-> (Box text/T bool/T) bool/T)"),
+  ])
+}
+
+///|
+fn check_receiver_queries(
+  source : String,
+  queries : Array[(Int32, Int32, String)],
+) -> Unit raise {
   for command in [true, false] {
     let wat = @dx.compile_source_with_loader(source, _ => "", command~)
-    for
-      (line, col, expected) in [
-        (2, 26, "(-> Self (type/of Read Item Self))"),
-        (4, 47, "V"),
-        (4, 54, "(-> (Box text/T V) V)"),
-        (6, 20, "(-> (Box text/T bool/T) bool/T)"),
-      ] {
+    for (line, col, expected) in queries {
       let answers = []
       let queried = @dx.compile_source_with_loader(
         source,
@@ -86,17 +93,14 @@ test "fixed receiver implementations require matching keys and nested value boun
 }
 
 ///|
-test "fixed receiver parameters are distinct direct arguments in order" {
+test "fixed receiver parameters first appear as direct arguments in order" {
   let prefix =
     #|(struct (Box K V) [(key K) (value V)])
     #|(trait Read (type Item))
   for
     (pattern, message) in [
       (
-        "(Box A A) :params [A]", "receiver parameters must occur once in :params order",
-      ),
-      (
-        "(Box B A) :params [A B]", "receiver parameters must occur once in :params order",
+        "(Box B A) :params [A B]", "receiver parameters must first appear in :params order",
       ),
       (
         "(Box text/T i32/T) :params [A]", "expected receiver parameter 'A' as a direct type argument",

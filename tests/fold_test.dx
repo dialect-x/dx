@@ -2,6 +2,7 @@
 (import std/iter)
 (import std/list)
 (import std/option)
+(import std/pair)
 (import std/result)
 (import std/vector)
 
@@ -19,6 +20,10 @@
       (= (digits stream) 42)
       (= (digits stream) 0)
       (= (digits v) 42))))
+
+(test "a homogeneous pair folds in order with an independent accumulator type"
+  (and (= (digits (pair/make 4 2)) 42)
+    (= (fold/count-if (pair/make true false) (lambda [b] b)) 1)))
 
 (test "empty input keeps the initial value and skips callbacks"
   (and (= (fold/left (array/literal bool/T) 42 (lambda [_ _] (trap))) 42)
@@ -118,3 +123,14 @@
 (test "try-values accepts user collections and list items"
   (and (= (total (new Sample (reading 42))) 42)
     (= (total (list/prepend (reading 42) (list/empty))) 42)))
+
+(test "pair folds propagate the first failure and skip the second callback"
+  (let/* [(error (bytes/repeat 42 1))
+    (outcome (fold/try-left (pair/make 1 2) 0
+      (lambda [_ x] Reading
+        (if (= x 1) (failed error) (trap)))))]
+    (and
+      (match outcome ((Err e) (ref/same error e)) (_ false))
+      (match (fold/try-values (pair/make (reading 20) (reading 22)) 0
+        (lambda [n x] (reading (+ n x))))
+        ((Ok 42) true) (_ false)))))

@@ -2094,6 +2094,16 @@ fn Scope::finish_arguments(
         return None
       }
     }
+    // If a checked receiver cannot supply its item, report the failed
+    // obligation before blaming an unannotated callback. Contextual hints
+    // may still be speculative, so only use the actual bindings here.
+    if force && expected is None && !call.template.equalities.is_empty() {
+      self.records.infer_item_parameters(
+        call.template,
+        call.bindings.copy(),
+        checking=(self, call.callee),
+      )
+    }
     // The inserted marker belongs to a valid declaration. When inference
     // stalls, diagnose the missing type at the use site instead.
     if force &&
