@@ -119,10 +119,10 @@ For source commands, pass `--allow-clock` before the entry file. Native builds r
 ```sh
 ./dx run --allow-clock --allow-run /bin/echo examples/time.dx /bin/echo hello
 ./dx build --allow-clock --allow-run /bin/echo examples/time.dx --format native -o timed
-./timed /bin/echo hello
+./timed --max 250ms /bin/echo hello
 ```
 
-The [example](../../../../examples/time.dx) forwards the child's output and exit status and reports the exact elapsed duration on stderr using `ns`, `us`, `ms` or `s`. The process grant is independent of the clock grant.
+The [example](../../../../examples/time.dx) forwards the child's output and reports the exact elapsed duration on stderr. The process grant is independent of the clock grant. The optional `--max` or `-m` checks elapsed time after the child finishes. It never interrupts the child. A successful run that exceeds the limit exits 1. Child failures keep their exit status. Negative or malformed limits exit 2 before launching the child.
 
 Portable builds carry the import without permissions. The [restricted runner](#restricted-wasm-commands) accepts the scalar `now` operation from the [WASI monotonic clock interface](https://github.com/WebAssembly/wasi-clocks/blob/v0.2.0/wit/monotonic-clock.wit). For a clock-only command use `./dx run --allow-wasi wasi:clocks/monotonic-clock@0.2.0 clock.wasm`. This runner does not supply the streams or process imports used by the timing example. The source and native flags control this specific adapter. Their existing Preview 1 host remains available.
 
@@ -247,7 +247,7 @@ Use `tests/commands.sh` for portable command checks and `tests/commands.sh --nat
 | Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
 | Compiler cache or diagnostics | `tests/commands.sh check-session command-cache run-cache` |
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
-| Typed numeric, text and choice options | `tests/commands.sh integer-options decimal-options text-options choice-options` |
+| Typed numeric, text and choice options | `tests/commands.sh integer-options decimal-options duration-options text-options choice-options` |
 | Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
 | Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
 | Generated source positions | `tests/commands.sh source-map packaging` |
@@ -293,6 +293,10 @@ Use `cli/parse-as` to receive a typed value with no name lookup. A single field 
 | `(cli/option-or "format" "csv" "f")` | `text/T` with a fallback of `"csv"` |
 | `(cli/optional-or "root" ".")` | A positional `text/T` with a fallback of `"."` |
 | `cli/option`, `cli/optional` | `(option/T text/T)` |
+| `(cli/duration "max" "m")` | `(option/T duration/T)`, as in [time](../../../../examples/time.dx) |
+| `(cli/required-duration-option "wait" "w")` | A required `duration/T` |
+| `(cli/duration-or "delay" (duration/of-milliseconds 50))` | A `duration/T` with a default of 50 ms |
+| `(cli/durations "sample" "s")` | An `(array/T duration/T)` in input order |
 | `(cli/decimal "max" "M")` | `(option/T f64/T)` with `None` for omission |
 | `(cli/required-decimal-option "min" "m")` | A required finite `f64/T`, as in [in-range](../../../../examples/in-range.dx) |
 | `(cli/decimal-or "factor" (f64/literal 0.5) "f")` | An `f64/T` with a default of 0.5, as in [scale](../../../../examples/scale.dx) |
@@ -354,6 +358,9 @@ Match `(UnknownOption key hint)` or `(UnknownCommand key hint)` in a pure parser
 | `(args/option "tag" "t" :help "Add a tag.")` | Read optional text with `args/value` or all explicit occurrences with `args/values` in input order. |
 | `(args/option "output" "o" "FILE" :required true)` | Require `--output FILE` or `-o FILE`. Read the supplied text with `(args/expect-value opts "output")`. |
 | `(args/option "format" "f" :fallback "csv")` | Use the last explicit value or the declared default. Help shows the default. |
+| `(args/duration "max" "m")` | Read the last value with `args/duration-value`. Omission gives `None`. With `:required true` use `args/expect-duration`. |
+| `(args/duration-or "delay" (duration/of-milliseconds 50))` | `args/expect-duration` returns the last explicit value or the displayed default. |
+| `(args/durations "sample" "s")` | `args/duration-values` returns a fresh array of explicit values, preserving order and duplicates. |
 | `(args/decimal "max" "M")` | Read the last occurrence with `(args/decimal-value opts "max")`. Omission gives `None`. With `:required true` use `args/expect-decimal`. |
 | `(args/decimal-or "factor" (f64/literal 0.5) "f")` | Read the last explicit value or the fallback with `(args/expect-decimal opts "factor")`. |
 | `(args/decimals "limit" "l")` | Read all explicit values with `(args/decimal-values opts "limit")`. Each call returns a fresh array. |
@@ -369,7 +376,9 @@ Match `(UnknownOption key hint)` or `(UnknownCommand key hint)` in a pure parser
 | `(args/rest-integers "delta" :min -5 :max 5)` | Validate each positional against inclusive bounds. Read the numbers with `args/numbers` and the original spellings with `args/values`. Both preserve duplicates. An omitted required list yields `MissingArgument`. |
 | `(args/one-of spec (array/literal text/T "csv" "json"))` | Restrict a text declaration to listed choices and show them in help. |
 
-The only required parameter of `args/flag`, `args/option`, `args/integer`, `args/integers`, `args/decimal`, `args/decimals`, `args/required-integer`, `args/optional-integer`, `args/required`, `args/optional`, `args/rest` and `args/rest-integers` is the name. The default help string and short alias are empty. An option displays `TEXT` by default. An integer option displays `N` and accepts the full signed i32 range unless you narrow it with inclusive bounds. Only an explicit `:fallback` supplies a default and displays it in help. The fallback must be in range. Use `args/expect-number` only when the value is guaranteed.
+The only required parameter of `args/flag`, `args/option`, `args/integer`, `args/integers`, `args/decimal`, `args/decimals`, `args/duration`, `args/durations`, `args/required-integer`, `args/optional-integer`, `args/required`, `args/optional`, `args/rest` and `args/rest-integers` is the name. The default help string and short alias are empty. An option displays `TEXT` by default. An integer option displays `N` and accepts the full signed i32 range unless you narrow it with inclusive bounds. Only an explicit `:fallback` supplies a default and displays it in help. The fallback must be in range. Use `args/expect-number` only when the value is guaranteed.
+
+Duration options display `DURATION` by default and list the units `ns`, `us`, `ms` and `s` in help. Every occurrence must pass [duration/parse](standard-library.md#durations-and-monotonic-time), including overridden values. The parser accepts signed durations such as `-1.25ms`. It returns `(InvalidDuration key raw)` for invalid input. Defaults do not count as occurrences. Parsing requires no clock grant.
 
 Decimal options display `DECIMAL` by default. The parser checks every occurrence with [`f64/of-text`](numerics.md#floating-point-values), including values later overridden. A malformed value or overflow gives `(InvalidDecimal key raw)`. Use `args/values` for the original spellings. Negative values work as separate arguments and attached to a short or long option. For example, the following command prints `-1.20` and `.125` on separate lines.
 

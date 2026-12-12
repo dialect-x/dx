@@ -190,7 +190,7 @@ Use [argument labels and defaults](.claude/skills/dx/references/language.md#para
 
 To require a named option, declare `(args/option "output" "o" "FILE" :required true)`. Generated usage includes `--output <FILE>`. After parsing, `(args/expect-value opts "output")` reads the supplied value.
 
-The [timing example](examples/time.dx) measures a child process and writes the elapsed duration to stderr. On the Linux x86-64 embedded host run `./dx run --allow-clock --allow-run /bin/echo examples/time.dx /bin/echo hello`. See [clock permissions](.claude/skills/dx/references/commands.md#monotonic-clock).
+The [timing example](examples/time.dx) measures a child process and writes the elapsed duration to stderr. On the Linux x86-64 embedded host run `./dx run --allow-clock --allow-run /bin/echo examples/time.dx --max 250ms /bin/echo hello`. The optional limit checks elapsed time after the child exits and preserves child failures. See [clock permissions](.claude/skills/dx/references/commands.md#monotonic-clock).
 
 The [capture example](examples/capture.dx) combines a checked integer option with a child command. On the Linux x86-64 embedded host try `./dx run --allow-run /usr/bin/printf examples/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
 

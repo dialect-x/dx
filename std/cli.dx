@@ -1,5 +1,6 @@
 (import std/args)
 (import std/directory)
+(import std/duration)
 (import std/vector)
 (import std/utf8)
 (import std/array)
@@ -387,6 +388,25 @@
   (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser A)
   (let choices (args/choice-or name fallback alternatives spelling short label help)
     (field (args/choice-spec choices) (lambda [opts] (args/expect-choice opts choices)))))
+
+(fn duration [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
+  (help text/T :default "")] (Parser (option/T duration/T))
+  (field (args/duration name short label help) (lambda [opts] (args/duration-value opts name))))
+
+(fn duration-or [(name text/T) (fallback duration/T) (short text/T :default "") (label text/T :default "DURATION")
+  (help text/T :default "")] (Parser duration/T)
+  (field (args/duration-or name fallback short label help)
+    (lambda [opts] (args/expect-duration opts name))))
+
+(fn durations [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
+  (help text/T :default "") (required bool/T :default false)] (Parser (array/T duration/T))
+  (field (args/durations name short label help required)
+    (lambda [opts] (args/duration-values opts name))))
+
+(fn required-duration-option [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
+  (help text/T :default "")] (Parser duration/T)
+  (field (args/duration name short label help :required true)
+    (lambda [opts] (args/expect-duration opts name))))
 
 (fn decimal [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "")] (Parser (option/T f64/T))

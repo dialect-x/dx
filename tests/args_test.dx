@@ -1,4 +1,5 @@
 (import std/args)
+(import std/duration)
 (import std/enum)
 (import std/equal)
 (import std/option)
@@ -742,3 +743,58 @@
   (let fallback (variant Level Medium)
     (invalid-choices (args/choice-spec
       (args/choice-or "level" fallback (enum/alternatives fallback) (lambda [_] "same"))))))
+
+(test "duration defaults stay distinct from explicit occurrences"
+  (let specs (array/literal _ (args/duration "min") (args/duration-or "max" (duration/of-milliseconds 1250)))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts))
+          (and (! (args/has opts "max"))
+            (match (args/duration-value opts "min") ((None) true) (_ false))
+            (= (array/length (args/duration-values opts "max")) 0)
+            (equal/same (args/expect-duration opts "max") (duration/of-milliseconds 1250))))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "--max=2s" "--max" "500 us"))
+        ((Ok (Run opts))
+          (and (= (args/count opts "max") 2)
+            (text/= (args/expect-value opts "max") "500 us")
+            (text/= (text/of (args/expect-duration opts "max")) "500 us")))
+        (_ false))
+      (text/contains (args/help "demo" "" specs) "(units: ns, us, ms, s) (default: 1.25 s)"))))
+
+(test "invalid durations fail at the first bad occurrence"
+  (let specs (array/literal _ (args/durations "wait" "w" "TIME" :required true))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _ "-w1ms" "-w0.1ns" "-w1s"))
+        ((Err (InvalidDuration "--wait" "0.1ns")) true) (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "--wait=9223372036.854775808s"))
+        ((Err (InvalidDuration "--wait" _)) true) (_ false))
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Err (MissingOption "--wait")) true) (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "--help"))
+        ((Ok (Help msg))
+          (and (text/contains msg "Usage: demo [OPTIONS] --wait <TIME>")
+            (text/contains msg "--wait <TIME> (repeatable) (required) (units: ns, us, ms, s)")))
+        (_ false))
+      (equal/same (args/complete specs (array/literal _ "-w" "-1s" "--wa")) (array/literal _ "--wait")))))
+
+(test "shared duration occurrences preserve order and return independent snapshots"
+  (let/* [(shared (array/literal _ (args/durations "wait" "w" :required true)))
+    (commands (array/literal _ (args/command 1 "run" "")))]
+    (match (args/dispatch "demo" "" shared commands (array/literal _ "-w1ms" "run" "--wait" "-1s"))
+      ((Ok (Selected 1 opts))
+        (let values (args/duration-values opts "wait")
+          (do
+            (array/set values 0 (duration/of-milliseconds 0))
+            (equal/same (args/duration-values opts "wait")
+              (array/literal _ (duration/of-milliseconds 1) (duration/of-milliseconds -1000))))))
+      (_ false))))
+
+(test "duration declarations reject empty labels and text choices"
+  (let/* [(empty (args/duration "x" :label ""))
+    (choice (args/one-of (args/duration "x") (array/literal _ "1s")))]
+    (and
+      (match (args/parse "demo" "" (array/literal _ empty) (array/literal _))
+        ((Err (BadSpec "x")) true) (_ false))
+      (match (args/parse "demo" "" (array/literal _ choice) (array/literal _))
+        ((Err (BadSpec "x")) true) (_ false)))))

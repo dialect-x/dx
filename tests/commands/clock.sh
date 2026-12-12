@@ -83,3 +83,23 @@ status=0
 ./timed -- /bin/sh -c 'echo hello; exit 17' >out 2>err || status=$?
 [[ $status == 17 && $(cat out) == hello ]]
 grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' err
+
+./timed --help >help
+grep -Fq -- '--max <DURATION>' help
+grep -Fq '(units: ns, us, ms, s)' help
+./timed -m60s -- /bin/sh -c 'echo within' >out 2>err
+[[ $(cat out) == within ]]
+status=0
+./timed --max=0ns -- /bin/sh -c 'echo completed' >out 2>err || status=$?
+[[ $status == 1 && $(cat out) == completed ]]
+grep -Fxq 'time: exceeded 0 ns' err
+status=0
+./timed --max 0ns -- /bin/sh -c 'exit 17' >out 2>err || status=$?
+[[ $status == 17 ]]
+if grep -Fq 'exceeded' err; then exit 1; fi
+for bad in -1ns 1.1ns; do
+  status=0
+  ./timed --max "$bad" -- /bin/sh -c 'echo started' >out 2>err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fq -- '--max' err
+done
