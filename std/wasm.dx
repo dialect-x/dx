@@ -2179,7 +2179,8 @@
           ((Some prior) :when (i32/less-unsigned i prior) ())
           (_ (set info data-index (variant option/T Some i))))
           (scan-branches rest pending info)))
-      ((:or (Resume _ (Link _ _)) (Br _) (BrIf _ _) (BrOnNull _ _) (BrOnNonNull _ _) (BrOnCast _ _ _ _) (BrOnCastFail _ _ _ _) (BrTable _ _)) (do (set info present true) (scan-branches rest pending info)))
+      ((:or (Resume _ (Link _ _)) (ResumeThrow _ _ (Link _ _)) (ResumeThrowRef _ (Link _ _))
+        (Br _) (BrIf _ _) (BrOnNull _ _) (BrOnNonNull _ _) (BrOnCast _ _ _ _) (BrOnCastFail _ _ _ _) (BrTable _ _)) (do (set info present true) (scan-branches rest pending info)))
       ((:or (LocalSet i) (LocalTee i))
         (do (set/insert (get info assigned) i)
           ; A nested write can outlive its lexical binding. Top-level writes
@@ -2205,6 +2206,7 @@
       (Link (StructNew _) _) (Link (StructNewDefault _) _) (Link (StructGet _ _) _)
       (Link (StructGetS _ _) _) (Link (StructGetU _ _) _) (Link (StructSet _ _) _)
       (Link (ContNew _) _) (Link (ContBind _ _) _) (Link (Suspend _) _) (Link (Resume _ _) _)
+      (Link (ResumeThrow _ _ _) _) (Link (ResumeThrowRef _ _) _)
       (Link (Atomic _ _ _) _) (Link (AtomicFence) _)
       (Link (V128Load _) _) (Link (V128Load8x8S _) _) (Link (V128Load8x8U _) _)
       (Link (V128Load16x4S _) _) (Link (V128Load16x4U _) _) (Link (V128Load32x2S _) _)
@@ -3619,15 +3621,20 @@
     (reconstruct-call (variant CallTarget Suspend (source-tag bindings index)) rest ctx position stack
       (get params count) (get shape result) false (variant option/T Some params))))
 
-(fn/private reconstruct-throw [(ctx Reconstructor) (index i32/T) (position i32/T) (stack (list/T Expression))]
-  (result/T text/T ExpressionError)
+(fn/private exception-payload [(ctx Reconstructor) (index i32/T)]
+  (result/T (pair/T text/T ParameterLayout) ExpressionError)
   (let/* [(failure (variant ExpressionError UnsupportedThrow index))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
     (sig (try-result (result/map-error (declare-tag bindings index) (lambda [_] failure))))
     (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
-    (layout (try-result (parameter-layout (get sig parameters) (variant SignatureScope Module (get (get bindings interface) types)) 0 (map/create))))
+    (layout (try-result (parameter-layout (get sig parameters) (variant SignatureScope Module (get (get bindings interface) types)) 0 (map/create))))]
+    (variant _ Ok (pair/make (source-tag bindings index) layout))))
+
+(fn/private reconstruct-throw [(ctx Reconstructor) (index i32/T) (position i32/T) (stack (list/T Expression))]
+  (result/T text/T ExpressionError)
+  (let/* [([name layout] (try-result (exception-payload ctx index)))
     ([remaining args] (try-result (take-arguments ctx position stack (get layout count) (variant option/T Some layout) (list/empty))))]
-    (finish-expression ctx (variant Expression Throw (source-tag bindings index) args) remaining)))
+    (finish-expression ctx (variant Expression Throw name args) remaining)))
 
 (struct/private DeclaredFunctions [(interface FunctionInterface) (indices (set/T i32/T)) (directory (list/T Section)) (mut scanned-declarations bool/T)])
 
@@ -4001,16 +4008,33 @@
           (reconstruct rest ctx (+ position 1) (list/prepend (continuation-value index value) inputs))))
       ((Link operand inputs)
         (let/* [(k (try-result (continuation-operand types index shape operand (variant ExpressionError UnsupportedOperandType position))))
-          (count (match op
-            ((ContBind _ target)
-              (let next (try-result (continuation-callback types target failure))
-                (try-result (bound-count shape (get next shape) position))))
-            (_ (get params count))))
           (clauses (match op
-            ((Resume _ handlers) (try-result (resume-clauses ctx handlers (get shape result) position (list/empty))))
+            ((:or (Resume _ handlers) (ResumeThrow _ _ handlers) (ResumeThrowRef _ handlers))
+              (try-result (resume-clauses ctx handlers (get shape result) position (list/empty))))
             (_ (list/empty))))
-          ([remaining args] (try-result (take-arguments ctx position inputs count (variant option/T Some params) clauses)))
-          (head (match op ((ContBind _ _) "(cont/bind") (_ "(cont/resume")))
+          ; Exceptional resumption replaces the ordinary reply arguments.
+          ([remaining args] (match op
+            ((ResumeThrow _ tag _)
+              (let/* [([name payload] (try-result (exception-payload ctx tag)))
+                ([tail values] (try-result (take-arguments ctx position inputs (get payload count) (variant option/T Some payload) clauses)))]
+                (pair/make tail (list/prepend (variant Expression Fragment name) values))))
+            ((ResumeThrowRef _ _)
+              (match inputs
+                ((Empty) (return (raise (variant ExpressionError MissingOperand position))))
+                ((Link value tail)
+                  (let exn (try-result (slot-operand ctx (variant SlotType Gc (new RefType true (variant HeapType Exn))) value position))
+                    (pair/make tail (list/prepend exn clauses))))))
+            (_ (let count (match op
+              ((ContBind _ target)
+                (let next (try-result (continuation-callback types target failure))
+                  (try-result (bound-count shape (get next shape) position))))
+              (_ (get params count)))
+              (try-result (take-arguments ctx position inputs count (variant option/T Some params) clauses))))))
+          (head (match op
+            ((ContBind _ _) "(cont/bind")
+            ((ResumeThrow _ _ _) "(cont/resume-throw")
+            ((ResumeThrowRef _ _) "(cont/resume-throw-ref")
+            (_ "(cont/resume")))
           (call (capture ctx position (variant Expression Bulk head (list/prepend k args))))
           (after (match op
             ((ContBind _ target) (list/prepend (continuation-value target call) remaining))
@@ -5109,10 +5133,10 @@
                       (reconstruct rest ctx (+ position 1) (list/prepend (variant Expression Vector result) remaining)))
                     (_ (reconstruct rest ctx (+ position 1) remaining)))))
               (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
-        ((:or (ContNew index) (ContBind index _) (Resume index _))
+        ((:or (ContNew index) (ContBind index _) (Resume index _) (ResumeThrow index _ _) (ResumeThrowRef index _))
           (recover-continuation op index rest ctx position stack))
         ((Suspend index) (reconstruct-suspend index rest ctx position stack))
-        ((:or (ResumeThrow _ _ _) (ResumeThrowRef _ _) (Switch _ _))
+        ((Switch _ _)
           (variant result/T Err (variant ExpressionError UnsupportedControl position)))
         ((:or (I64Add128 _) (I64Sub128 _) (I64MulWideS _) (I64MulWideU _))
           (let [name count] (match op

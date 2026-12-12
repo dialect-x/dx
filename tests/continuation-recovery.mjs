@@ -360,6 +360,76 @@ export function checkContinuations(path, reverse, compile) {
     }
   }
 
+  // The suspension normally expects an i64 reply. An injected exception
+  // replaces that reply and is caught inside the suspended computation.
+  const suspended = `(local $saved (ref $rest))
+    block $paused (result (ref $rest))
+      ref.func $work cont.new $k resume $k (on $pause $paused) return
+    end local.set $saved`
+  const forwarded = `block $got (result (ref exn))
+      try_table (catch_all_ref $got) i32.const 40 i64.const 2 throw $failed end
+      unreachable
+    end local.get $saved resume_throw_ref $rest`
+  const tagged = 'i32.const 40 i64.const 2 local.get $saved resume_throw $rest $failed'
+  const inject = `(module
+    (type $start (func (result i32))) (type $k (cont $start))
+    (type $reply (func (param i64) (result i32))) (type $rest (cont $reply))
+    (tag $pause (result i64)) (tag $failed (param i32 i64)) (tag $other)
+    (tag $again)
+    (func $work (type $start)
+      block $caught (result i32 i64)
+        try_table (catch $failed $caught)
+          suspend $pause i32.wrap_i64 return
+        end unreachable
+      end
+      i32.wrap_i64 i32.add suspend $again)
+    (elem declare func $work)
+    ${[tagged, forwarded].map((operation, i) => `
+      (func (export "caught${i}") (type $start) ${suspended}
+        block $next (result (ref $k))
+          ${operation} (on $again $next) return
+        end resume $k)
+      (func (export "twice${i}") (type $start) ${suspended}
+        block $next (result (ref $k))
+          ${operation} (on $again $next) return
+        end drop i64.const 0 local.get $saved resume $rest)`).join('')}
+    (func (export "escape") (type $start) ${suspended}
+      local.get $saved resume_throw $rest $other)
+    (func (export "nullExn") (type $start) ${suspended}
+      ref.null exn local.get $saved resume_throw_ref $rest))`
+  function checkInjection() {
+    validate()
+    for (const i of [0, 1]) {
+      assert.equal(run('caught' + i), '42')
+      checkTrap('twice' + i, /continuation already consumed/)
+    }
+    checkTrap('escape', /thrown Wasm exception/)
+    checkTrap('nullExn', /wasm trap: null reference/)
+  }
+  assemble(inject)
+  checkInjection()
+  for (const names of [['caught0', 'caught1', 'twice0', 'twice1', 'escape', 'nullExn'], []]) {
+    assemble(inject)
+    const result = reverse(...names)
+    assert.equal(result.status, 0, result.stderr)
+    assemble(compile(result.stdout))
+    checkInjection()
+  }
+  for (const [body, error] of [
+    ['ref.null $k resume_throw $k $fail', 'missing operand at instruction 1'],
+    ['i64.const 1 ref.null $k resume_throw $k $fail', 'unsupported operand type at instruction 2'],
+    ['ref.null $k resume_throw $k 7', 'invalid exception tag for throw at index 7'],
+    ['ref.null $k resume_throw $k $reply', 'invalid exception tag for throw at index 1'],
+    ['ref.null $k resume_throw_ref $k', 'missing operand at instruction 1'],
+    ['ref.null func ref.null $k resume_throw_ref $k', 'unsupported operand type at instruction 2'],
+    ['ref.null exn ref.null $k resume_throw_ref $k (on $fail 3)', 'branch depth exceeds enclosing labels'],
+  ]) {
+    assemble(`(module (type $fn (func (result i32))) (type $k (cont $fn))
+      (tag $fail (param i32)) (tag $reply (result i32))
+      (func (export "bad") (type $fn) ${body}))`)
+    assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'}, body)
+  }
+
   const routes = `(module
     (type $start (func (param i32) (result i32)))
     (type $reply (func (param i64) (result i32)))

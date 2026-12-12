@@ -55,7 +55,7 @@ Here `rest` has type `(cont/T i64/T i32/T)`. The handler sends back 41 and the r
 
 Use `(cont/resume-throw k failed code)` to raise the exception tag `failed` with its declared payload inside the suspended computation. A `try` around the original suspension can catch that exception. To forward a previously caught exception with its original tag and payload, use `(cont/resume-throw-ref k original)`.
 
-Both forms consume `k`. They return the same result as normal resumption and accept trailing `(:on ...)` handlers for further suspensions. The tagged form checks its operands against the exception tag’s payload. The reference form takes one value of type `exception`. For portable builds using `cont/resume-throw-ref`, wasm-tools 1.264.0 assembles the emitted `resume_throw_ref` instruction. Version 1.240.0 rejects it.
+Both forms consume `k`. They return the same result as normal resumption and accept trailing `(:on ...)` handlers for further suspensions. The tagged form checks its operands against the exception tag’s payload. The reference form accepts `exception` or `(Nullable exception)`. Passing null traps at the instruction. An ordinary parameter declared as `exception` still requires a non-null reference. For portable builds using `cont/resume-throw-ref`, wasm-tools 1.264.0 assembles the emitted `resume_throw_ref` instruction. Version 1.240.0 rejects it.
 
 ### Switching between continuations
 

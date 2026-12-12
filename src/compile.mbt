@@ -1896,13 +1896,18 @@ fn Scope::check_steps(
           }
           Some(CallableArgument(call)) => {
             let i = call.operands.length()
-            self.check_apply_argument(
-              call.head,
-              i,
-              call.leading,
-              call.signature[i],
-              value,
-            )
+            // Like throw_ref, resume_throw_ref accepts null and traps at
+            // execution. Ordinary exception parameters stay non-null.
+            if !(call.accepts_null_exception &&
+              value.ty is Nullable(ExceptionRef)) {
+              self.check_apply_argument(
+                call.head,
+                i,
+                call.leading,
+                call.signature[i],
+                value,
+              )
+            }
             call.operands.push(value)
             ApplyArguments(call)
           }

@@ -11148,6 +11148,30 @@ test "result-bearing tags enforce the reply type and reject exception uses" {
 }
 
 ///|
+test "nullable exception references are accepted only for exceptional resumption" {
+  let source =
+    #|(fn forward [(k (cont/T i32/T)) (e (Nullable exception))] i32/T
+    #|  (cont/resume-throw-ref k e))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_true(wat.contains("(resume_throw_ref $cont"))
+  let forms = @dx.read(
+    (
+      #|(fn ordinary [(k (cont/T exception i32/T)) (e (Nullable exception))] i32/T
+      #|  (cont/resume k e))
+    ),
+  )
+  let error = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_true(
+    error is Some(@dx.TypeMismatch("exception", "(Nullable exception)")),
+  )
+}
+
+///|
 test "exceptional resumption resolves the imported exception tag and checks its payload" {
   let modules = { "signaling": "(tag failed [i32/T]) (tag request [] i64/T)" }
   let prelude = "(import signaling :as s) (import std/cont :as c) (fn run [(k (c/T i64/T i32/T))] i32/T "

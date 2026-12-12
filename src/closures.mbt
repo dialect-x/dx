@@ -1135,6 +1135,7 @@ priv struct PendingApply {
   result : ValueType
   invocation : Invocation
   handler_clauses : ArrayView[Form]?
+  accepts_null_exception : Bool
   slot : Int32
   args : ArrayView[Form]
   operands : Array[CheckedExpr]
@@ -1222,6 +1223,7 @@ fn Scope::prepare_apply(
     result,
     invocation,
     handler_clauses,
+    accepts_null_exception: continuation && name == "cont/resume-throw-ref",
     slot: self.allocate_slot(ty),
     args,
     operands,
