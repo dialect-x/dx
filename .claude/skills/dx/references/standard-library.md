@@ -602,9 +602,9 @@ For a GC-backed `bytes/T` buffer, import `std/bytes` and call `bytes/read-u16-le
         ((Err _) false)))))
 ```
 
-Errors carry a zero-based UTF-16 code-unit offset. `InvalidCharacter` points to an unknown digit. `InvalidPadding` points to a misplaced `=`, a missing second `=` replaced by another character, or the first character after padding. `UnexpectedEnd` gives the input length when another character was required. `NonzeroBits` points to the digit containing bits that padding would discard.
+Errors carry a zero-based `i64/T` offset in UTF-16 code units from the start of the input. `InvalidCharacter` points to an unknown digit. `InvalidPadding` points to a misplaced `=`, a missing second `=` replaced by another character, or the first character after padding. `UnexpectedEnd` gives the input length when another character was required. `NonzeroBits` points to the digit containing bits that padding would discard.
 
-To encode a stream, create a `base64/encoder`, concatenate the text returned by each `base64/encode-chunk` call and append `base64/finish`. The encoder copies up to two pending bytes so callers can reuse the input buffer. Finishing pads the final group and resets the encoder.
+To encode a stream, create a `base64/encoder`, concatenate the text returned by each `base64/encode-chunk` call and append `base64/finish-encode`. The encoder copies up to two pending bytes so callers can reuse the input buffer. Finishing pads the final group and resets the encoder.
 
 ```dx
 (import std/base64)
@@ -613,7 +613,26 @@ To encode a stream, create a `base64/encoder`, concatenate the text returned by 
   (let state (base64/encoder)
     (and (text/= (base64/encode-chunk state (bytes/literal 102)) "")
       (text/= (base64/encode-chunk state (bytes/literal 111 111 98)) "Zm9v")
-      (text/= (base64/finish state) "Yg=="))))
+      (text/= (base64/finish-encode state) "Yg=="))))
+```
+
+For incremental decoding, pass each piece of text to `base64/decode-chunk` with the same `base64/decoder`. The decoder holds at most one incomplete group, even when the two padding characters arrive separately. Empty chunks are allowed. Call `base64/finish-decode` at end of input to check for an incomplete group. Success resets the state and offset for another stream.
+
+Each successful chunk returns the bytes from complete groups. On failure, `base64/ChunkError` contains the `error` and a `prefix` of complete groups from that call. Earlier chunks are never repeated. Further calls return the original error with an empty prefix. Create a new decoder after a failure.
+
+```dx
+(import std/base64)
+
+(test "two padding characters can arrive separately"
+  (let d (base64/decoder)
+    (and
+      (match (base64/decode-chunk d "Zg=")
+        ((Ok data) (= (bytes/length data) 0))
+        (_ false))
+      (match (base64/decode-chunk d "=")
+        ((Ok data) (= (bytes/get data 0) 102))
+        (_ false))
+      (match (base64/finish-decode d) ((Ok _) true) (_ false)))))
 ```
 
 See the [stdin command](../../../../examples/base64.dx). Run `tests/run-wasm.sh base64` to compare against an independent implementation and `tests/commands.sh formats` for the script and compiled command.

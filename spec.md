@@ -168,11 +168,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Constant byte literals](bench/README.md#constant-byte-literals) keep only the low eight bits of each integer. The compiler selects a fixed array, a repeated byte or a passive data segment. Identical payloads can share segment storage. Each evaluation still creates a fresh mutable buffer. Command builds can fold constant signed and unsigned reads without retaining the segment.
 
-[Base64](.claude/skills/dx/references/standard-library.md#base64) supports canonical padded encoding, incremental encoding and strict whole-input decoding. The [command](examples/base64.dx) reads stdin, writes encoded text without a newline and decodes with `-d`. Errors identify the offending UTF-16 offset.
+[Base64](.claude/skills/dx/references/standard-library.md#base64) supports canonical padded encoding and strict decoding in one call or incrementally. The [command](examples/base64.dx) encodes stdin without a newline. Use `-d` for all-or-nothing decoding or `-d --stream` to emit complete groups before the input ends. Base64 errors carry an absolute UTF-16 offset of type `i64/T`. Use `finish-encode` and `finish-decode` for the two stream directions.
 
 ## Next small milestone
 
-Add incremental Base64 decoding with bounded pending state. Share validation with whole-input decoding. Test every split around padding, invalid characters, incomplete groups and nonzero bits. Preserve absolute offsets across chunks, including empty chunks. Keep the command’s default all-or-nothing decode behavior and make partial output an explicit choice.
+Extend [trait receiver patterns](.claude/skills/dx/references/types.md#struct-and-enum-patterns-in-trait-implementations) to bind parameters inside ordinary function types. Start with an array of callbacks whose input and output types become associated types. Match aliases and repeated parameters, distinguish arities and reject overlapping implementations. Check both a symbolic type query and a concrete method call through an imported namespace.
 
 ## Design goals
 

@@ -1,5 +1,6 @@
 (import std/base64)
 (import std/cli)
+(import std/iter)
 (import std/result)
 (import std/text)
 
@@ -12,8 +13,15 @@
       (lambda [encoder chunk]
         (do (cli/print (base64/encode-chunk encoder chunk))
           (variant _ Ok encoder))))
-      ((Ok encoder) (cli/print (base64/finish encoder)))
+      ((Ok encoder) (cli/print (base64/finish-encode encoder)))
       ((Err _) (fail "could not read stdin")))))
+
+(fn/private invalid [(error base64/Error)] unit/T
+  (match error
+    ((InvalidCharacter at) (fail (text/format "invalid Base64 character at " at)))
+    ((InvalidPadding at) (fail (text/format "invalid Base64 padding at " at)))
+    ((UnexpectedEnd at) (fail (text/format "incomplete Base64 at " at)))
+    ((NonzeroBits at) (fail (text/format "nonzero Base64 padding bits at " at)))))
 
 (fn/private decode [] unit/T
   (match (cli/read-stdin-text)
@@ -22,13 +30,35 @@
     ((Ok input)
       (match (base64/decode input)
         ((Ok data) (cli/write-bytes data))
-        ((Err (InvalidCharacter at)) (fail (text/format "invalid Base64 character at " at)))
-        ((Err (InvalidPadding at)) (fail (text/format "invalid Base64 padding at " at)))
-        ((Err (UnexpectedEnd at)) (fail (text/format "incomplete Base64 at " at)))
-        ((Err (NonzeroBits at)) (fail (text/format "nonzero Base64 padding bits at " at)))))))
+        ((Err error) (invalid error))))))
+
+(fn/private stream-decode [] unit/T
+  (let state (base64/decoder)
+    (do
+      (iter/for-each (cli/stdin-chunks)
+        (lambda [chunk]
+          (match chunk
+            ((Err (Io _)) (fail "could not read stdin"))
+            ((Err (InvalidUtf8 at)) (fail (text/format "invalid UTF-8 at byte " at)))
+            ((Ok input)
+              (match (base64/decode-chunk state input)
+                ((Ok data) (cli/write-bytes data))
+                ((Err problem)
+                  (do (cli/write-bytes (get problem prefix))
+                    (invalid (get problem error)))))))))
+      (match (base64/finish-decode state)
+        ((Ok _) ())
+        ((Err error) (invalid error))))))
+
+(fn/private run [(decoding bool/T) (stream bool/T)] unit/T
+  (if decoding (if stream (stream-decode) (decode))
+    (if stream
+      (do (cli/eprintln "base64: --stream requires --decode") (cli/exit 2))
+      (encode))))
 
 (fn main [] unit/T
-  (if (cli/parse-as "base64" "Encode stdin as Base64 without line breaks."
-    (cli/flag "decode" "d" "Decode canonical padded Base64 from stdin."))
-    (decode)
-    (encode)))
+  (cli/parse-as "base64" "Encode stdin as Base64 without line breaks."
+    (cli/combine
+      (cli/flag "decode" "d" "Decode canonical padded Base64 from stdin.")
+      (cli/flag "stream" "" "With --decode, write complete groups even if later input fails.")
+      run)))

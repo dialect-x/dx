@@ -18,25 +18,25 @@
 
 (test "Base64 rejects non-alphabet characters at the first UTF-16 offset"
   (and
-    (match (b64/decode "Zm9v ?") ((Err (InvalidCharacter 4)) true) (_ false))
-    (match (b64/decode "Zm🙂=") ((Err (InvalidCharacter 2)) true) (_ false))
-    (match (b64/decode "-___") ((Err (InvalidCharacter 0)) true) (_ false))))
+    (match (b64/decode "Zm9v ?") ((Err (InvalidCharacter (i64/literal "4"))) true) (_ false))
+    (match (b64/decode "Zm🙂=") ((Err (InvalidCharacter (i64/literal "2"))) true) (_ false))
+    (match (b64/decode "-___") ((Err (InvalidCharacter (i64/literal "0"))) true) (_ false))))
 
 (test "Base64 requires exactly the right padding and forbids trailing data"
   (and
-    (match (b64/decode "Z") ((Err (UnexpectedEnd 1)) true) (_ false))
-    (match (b64/decode "Zg") ((Err (UnexpectedEnd 2)) true) (_ false))
-    (match (b64/decode "Zg=") ((Err (UnexpectedEnd 3)) true) (_ false))
-    (match (b64/decode "Zm8") ((Err (UnexpectedEnd 3)) true) (_ false))
-    (match (b64/decode "====") ((Err (InvalidPadding 0)) true) (_ false))
-    (match (b64/decode "Z===") ((Err (InvalidPadding 1)) true) (_ false))
-    (match (b64/decode "Zg=x") ((Err (InvalidPadding 3)) true) (_ false))
-    (match (b64/decode "Zg==AA==") ((Err (InvalidPadding 4)) true) (_ false))
-    (match (b64/decode "Zm8==") ((Err (InvalidPadding 4)) true) (_ false))))
+    (match (b64/decode "Z") ((Err (UnexpectedEnd (i64/literal "1"))) true) (_ false))
+    (match (b64/decode "Zg") ((Err (UnexpectedEnd (i64/literal "2"))) true) (_ false))
+    (match (b64/decode "Zg=") ((Err (UnexpectedEnd (i64/literal "3"))) true) (_ false))
+    (match (b64/decode "Zm8") ((Err (UnexpectedEnd (i64/literal "3"))) true) (_ false))
+    (match (b64/decode "====") ((Err (InvalidPadding (i64/literal "0"))) true) (_ false))
+    (match (b64/decode "Z===") ((Err (InvalidPadding (i64/literal "1"))) true) (_ false))
+    (match (b64/decode "Zg=x") ((Err (InvalidPadding (i64/literal "3"))) true) (_ false))
+    (match (b64/decode "Zg==AA==") ((Err (InvalidPadding (i64/literal "4"))) true) (_ false))
+    (match (b64/decode "Zm8==") ((Err (InvalidPadding (i64/literal "4"))) true) (_ false))))
 
 (test "Base64 rejects nonzero unused bits at the last digit"
-  (and (match (b64/decode "Zh==") ((Err (NonzeroBits 1)) true) (_ false))
-    (match (b64/decode "Zm9vZm9=") ((Err (NonzeroBits 6)) true) (_ false))))
+  (and (match (b64/decode "Zh==") ((Err (NonzeroBits (i64/literal "1"))) true) (_ false))
+    (match (b64/decode "Zm9vZm9=") ((Err (NonzeroBits (i64/literal "6"))) true) (_ false))))
 
 (test "chunk encoding copies the pending bytes and resets after finishing"
   (let/* [(e (b64/encoder)) (part (bytes/literal 102 111))]
@@ -45,6 +45,57 @@
       (bytes/set part 0 0)
       (and (text/= (b64/encode-chunk e (bytes/literal)) "")
         (text/= (b64/encode-chunk e (bytes/literal 111 98)) "Zm9v")
-        (text/= (b64/finish e) "Yg==")
-        (text/= (b64/finish e) "")
+        (text/= (b64/finish-encode e) "Yg==")
+        (text/= (b64/finish-encode e) "")
         (text/= (b64/encode-chunk e (bytes/literal 102 111 111)) "Zm9v")))))
+
+(fn/private empty-part [(d b64/Decoder) (s text/T)] bool/T
+  (match (b64/decode-chunk d s)
+    ((Ok data) (= (bytes/length data) 0))
+    ((Err _) false)))
+
+(test "decoding withholds partial groups and resets after successful completion"
+  (let d (b64/decoder)
+    (and
+      (empty-part d "Zg")
+      (empty-part d "=")
+      (empty-part d "")
+      (match (b64/decode-chunk d "=")
+        ((Ok data) (and (= (bytes/length data) 1) (= (bytes/get data 0) 102)))
+        (_ false))
+      (empty-part d "")
+      (match (b64/finish-decode d) ((Ok _) true) (_ false))
+      (empty-part d "Y")
+      (match (b64/finish-decode d)
+        ((Err (UnexpectedEnd (i64/literal "1"))) true)
+        (_ false))
+      (match (b64/decode-chunk d "Q==")
+        ((Err problem)
+          (and (= (bytes/length (get problem prefix)) 0)
+            (match (get problem error) ((UnexpectedEnd (i64/literal "1")) true) (_ false))))
+        (_ false)))))
+
+(test "an invalid chunk returns its complete prefix exactly once"
+  (let d (b64/decoder)
+    (and
+      (empty-part d "Zm")
+      (match (b64/decode-chunk d "9vZg==!")
+        ((Err problem)
+          (and (text/= (b64/encode (get problem prefix)) "Zm9vZg==")
+            (match (get problem error) ((InvalidPadding (i64/literal "8")) true) (_ false))))
+        (_ false))
+      (match (b64/decode-chunk d "")
+        ((Err problem) (= (bytes/length (get problem prefix)) 0))
+        (_ false))
+      (match (b64/finish-decode d)
+        ((Err (InvalidPadding (i64/literal "8"))) true)
+        (_ false)))))
+
+(test "a padding bit error can point into the previous chunk"
+  (let d (b64/decoder)
+    (and (empty-part d "Zh")
+      (match (b64/decode-chunk d "==")
+        ((Err problem)
+          (and (= (bytes/length (get problem prefix)) 0)
+            (match (get problem error) ((NonzeroBits (i64/literal "1")) true) (_ false))))
+        (_ false)))))

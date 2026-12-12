@@ -202,7 +202,7 @@ For a recursive search by filename, run `./dx run --read-dir . tools/find-files.
 
 The [copy script](examples/copy.dx) uses `cli/fold-stdin` to write each binary input chunk to stdout. Try `printf 'Hello 🙂\n' | ./dx run examples/copy.dx`. Pass a destination to stream binary input to a file, for example `./dx run --write-dir ./output examples/copy.dx saved.bin < input.bin`. The [UTF-8 length script](examples/utf8-length.dx) decodes successive chunks, counts UTF-16 code units, and reports the byte offset of invalid input.
 
-The [Base64 command](examples/base64.dx) encodes binary stdin without line breaks. Use `-d` to decode canonical padded Base64. Decoding reads all input before writing bytes and rejects whitespace, including a trailing newline.
+The [Base64 command](examples/base64.dx) encodes binary stdin without line breaks. Use `-d` to decode canonical padded Base64. Decoding rejects whitespace, including a trailing newline. By default, `-d` checks all input before writing bytes. For bounded memory, use `-d --stream`. This writes each complete group as it becomes available, so a later error can leave partial output.
 
 ```sh
 printf 'hello' | ./dx run examples/base64.dx

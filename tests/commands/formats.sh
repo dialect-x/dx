@@ -146,9 +146,25 @@ check_base64() {
   cmp encoded out
   "$@" --decode < encoded > out
   cmp raw out
+  "$@" -d --stream < encoded > out
+  cmp raw out
+  "$@" --stream < raw > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fxq 'base64: --stream requires --decode' err
+  status=0
   printf 'Zm9vZh==' | "$@" -d > out 2> err || status=$?
   [[ $status == 1 && ! -s out ]]
   printf 'nonzero Base64 padding bits at 5\n' | cmp - err
+  status=0
+  printf 'Zm9vZh==' | "$@" -d --stream > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf 'foo' | cmp - out
+  printf 'nonzero Base64 padding bits at 5\n' | cmp - err
+  status=0
+  printf 'Zm9vZg=' | "$@" -d --stream > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf 'foo' | cmp - out
+  printf 'incomplete Base64 at 7\n' | cmp - err
   status=0
   printf 'AA==\n' | "$@" -d > out 2> err || status=$?
   [[ $status == 1 && ! -s out ]]

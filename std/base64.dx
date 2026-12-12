@@ -1,10 +1,10 @@
 (import std/result)
 
 (enum Error
-  (InvalidCharacter i32/T)
-  (InvalidPadding i32/T)
-  (UnexpectedEnd i32/T)
-  (NonzeroBits i32/T))
+  (InvalidCharacter i64/T)
+  (InvalidPadding i64/T)
+  (UnexpectedEnd i64/T)
+  (NonzeroBits i64/T))
 
 (fn/private symbol-at [(word i32/T) (shift i32/T)] i32/T
   (text/code-unit-at "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -53,7 +53,7 @@
       (set state pending pending)
       (encode-prefix data end))))
 
-(fn finish [(state Encoder)] text/T
+(fn finish-encode [(state Encoder)] text/T
   (let pending (get state pending)
     (do (set state pending (bytes/literal)) (encode pending))))
 
@@ -66,43 +66,104 @@
     (47 63)
     (_ -1)))
 
-(fn/private padding [(s text/T) (at i32/T) (out bytes/T) (bits i32/T) (held i32/T)] (result/T bytes/T Error)
-  (let/* [(end (text/code-unit-length s))
-    (next (+ at 1))]
-    (do
-      (if (or (= held 0) (= held 6))
-        (return (variant _ Err (variant Error InvalidPadding at))) ())
-      (if (!= bits 0)
-        (return (variant _ Err (variant Error NonzeroBits (- at 1)))) ())
-      (if (= held 4)
-        (do
-          (if (= next end) (return (variant _ Err (variant Error UnexpectedEnd end))) ())
-          (if (!= (text/code-unit-at s next) 61)
-            (return (variant _ Err (variant Error InvalidPadding next))) ())) ())
-      (let after (if (= held 4) (+ next 1) next)
-        (if (= after end) (variant _ Ok out)
-          (variant _ Err (variant Error InvalidPadding after)))))))
+; A partial group holds the digit count and its accumulated six-bit values.
+; After two digits and one equals sign, only a second equals sign is legal.
+(enum/private Phase
+  (Reading i32/T i32/T)
+  (NeedPad i32/T)
+  (Padded)
+  (Failed Error))
 
-; Keep only the bits that have not yet produced a byte.
-(fn/private unpack [(s text/T) (at i32/T) (out bytes/T) (pos i32/T) (bits i32/T) (held i32/T)] (result/T bytes/T Error)
+(struct/opaque Decoder [(mut base i64/T) (mut phase Phase)])
+(struct ChunkError [(error Error) (prefix bytes/T)])
+
+(fn decoder [] Decoder (new Decoder (i64/from-i32 0) (variant Phase Reading 0 0)))
+
+(fn/private offset [(d Decoder) (at i32/T)] i64/T
+  (i64/+ (get d base) (i64/from-i32 at)))
+
+(fn/private prefix [(out bytes/T) (size i32/T)] bytes/T
+  (if (= (bytes/length out) size) out
+    (let data (bytes/repeat 0 size)
+      (do (bytes/copy data 0 out 0 size) data))))
+
+(fn/private fail [(d Decoder) (error Error) (out bytes/T) (pos i32/T)] (result/T bytes/T ChunkError)
+  (do (set d phase (variant Phase Failed error))
+    (variant _ Err (new ChunkError error (prefix out pos)))))
+
+(fn/private padded [(d Decoder) (s text/T) (after i32/T) (out bytes/T) (pos i32/T)] (result/T bytes/T ChunkError)
+  (if (< after (text/code-unit-length s))
+    (fail d (variant Error InvalidPadding (offset d after)) out pos)
+    (do (set d phase (variant Phase Padded))
+      (variant _ Ok (prefix out pos)))))
+
+(fn/private second-pad [(d Decoder) (s text/T) (at i32/T) (byte i32/T)
+  (out bytes/T) (pos i32/T)] (result/T bytes/T ChunkError)
   (if (= at (text/code-unit-length s))
-    (if (= held 0) (variant _ Ok out) (variant _ Err (variant Error UnexpectedEnd at)))
+    (do (set d phase (variant Phase NeedPad byte)) (variant _ Ok out))
+    (if (!= (text/code-unit-at s at) 61)
+      (fail d (variant Error InvalidPadding (offset d at)) out pos)
+      (do (bytes/set out pos byte)
+        (padded d s (+ at 1) out (+ pos 1))))))
+
+(fn/private padding [(d Decoder) (s text/T) (at i32/T) (out bytes/T) (pos i32/T)
+  (count i32/T) (word i32/T)] (result/T bytes/T ChunkError)
+  (if (< count 2) (fail d (variant Error InvalidPadding (offset d at)) out pos)
+    (if (!= (i32/& word (if (= count 2) 15 3)) 0)
+      (fail d (variant Error NonzeroBits (offset d (- at 1))) out pos)
+      (if (= count 2)
+        (second-pad d s (+ at 1) (i32/>>> word 4) out pos)
+        (do
+          (bytes/set out pos (i32/>>> word 10))
+          (bytes/set out (+ pos 1) (i32/>>> word 2))
+          (padded d s (+ at 1) out (+ pos 2)))))))
+
+(fn/private unpack [(d Decoder) (s text/T) (at i32/T) (out bytes/T) (pos i32/T)
+  (count i32/T) (word i32/T)] (result/T bytes/T ChunkError)
+  (if (= at (text/code-unit-length s))
+    (do (set d phase (variant Phase Reading count word)) (variant _ Ok out))
     (let unit (text/code-unit-at s at)
-      (if (= unit 61) (padding s at out bits held)
+      (if (= unit 61) (padding d s at out pos count word)
         (let value (digit unit)
-          (if (< value 0) (variant _ Err (variant Error InvalidCharacter at))
-            (if (= held 0) (unpack s (+ at 1) out pos value 6)
-              (let/* [(word (i32/| (i32/<< bits 6) value))
-                (left (- held 2))]
+          (if (< value 0) (fail d (variant Error InvalidCharacter (offset d at)) out pos)
+            (let bits (i32/| (i32/<< word 6) value)
+              (if (< count 3) (unpack d s (+ at 1) out pos (+ count 1) bits)
                 (do
-                  (bytes/set out pos (i32/>>> word left))
-                  (unpack s (+ at 1) out (+ pos 1)
-                    (i32/& word (- (i32/<< 1 left) 1)) left))))))))))
+                  (bytes/set out pos (i32/>>> bits 16))
+                  (bytes/set out (+ pos 1) (i32/>>> bits 8))
+                  (bytes/set out (+ pos 2) bits)
+                  (unpack d s (+ at 1) out (+ pos 3) 0 0))))))))))
+
+; When the chunk ends at a group boundary, account for trailing padding
+; before allocating. A partial group stays in the decoder until complete.
+(fn/private output-size [(count i32/T) (chunk text/T) (n i32/T)] i32/T
+  (let/* [(total (+ count n)) (size (* 3 (i32/>>> total 2)))]
+    (if (and (= (i32/& total 3) 0) (= (text/code-unit-at chunk (- n 1)) 61))
+      (- size (if (and (> n 1) (= (text/code-unit-at chunk (- n 2)) 61)) 2 1))
+      size)))
+
+(fn decode-chunk [(d Decoder) (chunk text/T)] (result/T bytes/T ChunkError)
+  (let/* [(n (text/code-unit-length chunk))
+    (part (match (get d phase)
+      ((Failed error) (variant (result/T bytes/T ChunkError) Err (new ChunkError error (bytes/literal))))
+      (_ :when (= n 0) (variant _ Ok (bytes/literal)))
+      ((Padded) (fail d (variant Error InvalidPadding (get d base)) (bytes/literal) 0))
+      ((NeedPad byte) (second-pad d chunk 0 byte (bytes/repeat 0 1) 0))
+      ((Reading count word)
+        (unpack d chunk 0 (bytes/repeat 0 (output-size count chunk n)) 0 count word))))]
+    (do (set d base (offset d n)) part)))
+
+(fn finish-decode [(d Decoder)] (result/T unit/T Error)
+  (match (get d phase)
+    ((Failed error) (variant _ Err error))
+    ((:or (Reading 0 _) (Padded))
+      (do (set d phase (variant Phase Reading 0 0))
+        (set d base (i64/from-i32 0)) (variant _ Ok ())))
+    (_ (let error (variant Error UnexpectedEnd (get d base))
+      (do (set d phase (variant Phase Failed error)) (variant _ Err error))))))
 
 (fn decode [(s text/T)] (result/T bytes/T Error)
-  (let/* [(n (text/code-unit-length s))
-    (pad (if (and (> n 0) (= (text/code-unit-at s (- n 1)) 61))
-      (if (and (> n 1) (= (text/code-unit-at s (- n 2)) 61)) 2 1) 0))
-    (digits (- n pad))
-    (size (- digits (i32/>>> (+ digits 3) 2)))]
-    (unpack s 0 (bytes/repeat 0 size) 0 0 0)))
+  (let d (decoder)
+    (match (decode-chunk d s)
+      ((Err problem) (variant _ Err (get problem error)))
+      ((Ok bytes) (do (try-result (finish-decode d)) (variant _ Ok bytes))))))
