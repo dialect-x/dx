@@ -1742,7 +1742,9 @@ fn Scope::check_let_chain(
           is List([Symbol("lambda"), List([Symbol("list"), .. params]), ..]) &&
           params.any(p => p.needs_lambda_input()) {
           if callbacks is None {
-            callbacks = Some(inner.single_callback_hints(chain))
+            callbacks = Some(
+              inner.single_callback_hints(chain, hint, propagated_result),
+            )
           }
           callbacks.bind(hints => hints.get(name))
         } else {

@@ -118,11 +118,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Native exports](.claude/skills/dx/references/wasm-interop.md) emit fresh right-nested fields in order without building temporary pairs on straight-line returns or nested conditionals whose branches all support native results. Conditions run once and preserve branch hints. Direct and indirect tail calls forward all results without extra field reads. [Command checks](tests/command-reachability.mjs) cover reference identity, traps, effects and early returns.
 
-A [single-use local lambda](.claude/skills/dx/references/types.md#function-values) passed to a generic function can infer its input types from sibling literals and previously typed locals. A call can skip defaults, supply optional payloads and combine explicit type arguments with inferred ones. The callback can pass through plain aliases. A sibling literal, alias or explicitly typed computation can be bound later in the same `let/*` chain without changing which values the lambda captures. The body can supply an independent result type. [Callback tests](tests/callback_results_test.dx) cover labeled arguments, generic callers and `array/map`.
+A [single-use local lambda](.claude/skills/dx/references/types.md#function-values) passed to a generic function can infer its input types from sibling literals and previously typed locals. A call can skip defaults, supply optional payloads and combine explicit type arguments with inferred ones. The expected call result can supply missing input types. Inside `try-result`, propagation supplies the error type alone. The callback can pass through plain aliases. A sibling literal, alias or explicitly typed computation can be bound later in the same `let/*` chain without changing which values the lambda captures. The body can supply an independent result type. [Callback tests](tests/callback_results_test.dx) cover labeled arguments, generic callers and `array/map`.
 
 ## Next small milestone
 
-Use the expected result of a final generic call to fill missing local callback input types. Preserve stronger evidence from written type arguments and supplied operands. Compare direct and locally bound lambdas, including an omitted optional input.
+Let a local callback passed to `array/map` infer its input from an explicitly typed `array/literal` in the same call or a later binding. Read the element annotation without checking the elements ahead of time. Cover empty arrays, effect order, type queries after edits and a failing element at its original source location.
 
 ## Design goals
 

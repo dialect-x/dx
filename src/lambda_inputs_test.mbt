@@ -604,9 +604,10 @@ test "generic receiver needs independent evidence for a local callback" {
       "(invoke f (f 1))", "(let n (f 1) (invoke f n))", "(let n (+ n 1) (invoke f n))",
       "(let invoke 0 (invoke f n))", "(invoke f f)", "(do (invoke f n) (invoke f n))",
     ] {
+    // Keep the function result from supplying the missing input type.
     let source =
       $|(fn (invoke A) [(action (-> A A)) (n A)] A (action n))
-      $|(fn answer [(n i32/T)] i32/T (let f (lambda [x] x) \{body}))
+      $|(fn answer [(n i32/T)] i32/T (let out (let f (lambda [x] x) \{body}) out))
     let forms = @dx.read(source)
     let actual = try {
       ignore(@dx.compile_wat(forms))
@@ -700,6 +701,27 @@ test "local callback uses the supplied optional payload across default slots" {
       )
       assert_eq(answers, ["i32/T"])
       assert_eq(wat, expected)
+    }
+  }
+}
+
+///|
+test "expected result supplies an omitted input for a direct or local callback" {
+  for
+    body in [
+      "(map (lambda [x] (+ x 1)))", "(let step (lambda [x] (+ x 1)) (map step))",
+    ] {
+    let source =
+      $|(import std/option :as o)
+      $|(fn (map A) [(step (-> A A)) (value (o/T A) :optional)] (o/T A)
+      $|  (match value ((Some x) (variant o/T Some (step x))) (_ (variant o/T None))))
+      $|(fn answer [] (o/T i32/T) \{body})
+      $|(fn main [] unit/T (do (answer) ()))
+    let explicit = source.replace(old="[x]", new="[(x i32/T)]")
+    for command in [false, true] {
+      let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+      let actual = @dx.compile_source_with_loader(source, _ => "", command~)
+      assert_eq(actual, expected)
     }
   }
 }

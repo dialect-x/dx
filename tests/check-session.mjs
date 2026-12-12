@@ -93,6 +93,22 @@ async function checkCallbacks() {
       }
     }
   }
+  // Only the result annotation changes. The missing optional argument
+  // leaves the enclosing result as the sole source of the input type.
+  {
+    const source = ['(import std/option :as o)',
+      '(fn (map A) [(step (-> A A)) (value (o/T A) :optional)] (o/T A)',
+      '  (match value ((Some x) (variant o/T Some (step x))) (_ (variant o/T None))))',
+      '(fn run [] (o/T TYPE)',
+      '  (let step (lambda [x] x)',
+      '    (map step)))'].join('\n')
+    for (const type of ['bool/T', 'i32/T', 'text/T']) {
+      writeFileSync(file, source.replace('TYPE', type))
+      await compare(true)
+      assert.deepEqual(await request('type 5 22'), {ok: true, type})
+      assert.deepEqual(await request('type 6 10'), {ok: true, type: `(-> ${type} ${type})`})
+    }
+  }
   // The callback captures the outer seed. Its input follows the alias
   // even after seed is rebound, and a dependent initializer blocks inference.
   {

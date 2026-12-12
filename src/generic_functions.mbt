@@ -1641,6 +1641,43 @@ fn Scope::bind_call_types(
 }
 
 ///|
+fn Scope::call_result_context(
+  self : Scope,
+  template : FunctionTemplate,
+  bindings : Map[String, ValueType],
+  hint : ValueType?,
+  propagated_result : ValueType?,
+) -> Map[String, ValueType]? raise CompileError {
+  // Result context guides operands while their actual types constrain the call.
+  // A strict call may exit in an operand, so its declared result can be unused.
+  let context = match hint {
+    Some(_) => hint
+    None => propagated_result
+  }
+  if bindings.length() < template.type_params.length() &&
+    context is Some(expected) &&
+    !template.result.parameters_bound(template.type_params, bindings) {
+    let predicted = self.records.predict_call_result(
+      template,
+      expected,
+      error_only=hint is None,
+    )
+    if predicted.is_empty() {
+      None
+    } else {
+      // Result hints can fill holes but never override written arguments.
+      for param, ty in bindings {
+        predicted[param] = ty
+      }
+      self.records.infer_item_parameters(template, predicted)
+      Some(predicted)
+    }
+  } else {
+    None
+  }
+}
+
+///|
 /// Named calls have already expanded defaults and ordered labels. A named
 /// function value in apply has the same inference rules but positional inputs.
 fn Scope::prepare_call(
@@ -1662,33 +1699,9 @@ fn Scope::prepare_call(
     None => (Map([]), None, [])
   }
   self.bind_call_types(template, callee, explicit, bindings)
-  // Result context guides operands while their actual types constrain the call.
-  // A strict call may exit in an operand, so its declared result can be unused.
-  let context = match hint {
-    Some(_) => hint
-    None => propagated_result
-  }
-  let prediction = if bindings.length() < template.type_params.length() &&
-    context is Some(expected) &&
-    !template.result.parameters_bound(template.type_params, bindings) {
-    let predicted = self.records.predict_call_result(
-      template,
-      expected,
-      error_only=hint is None,
-    )
-    if predicted.is_empty() {
-      None
-    } else {
-      // Result hints can fill holes but never override written arguments.
-      for param, ty in bindings {
-        predicted[param] = ty
-      }
-      self.records.infer_item_parameters(template, predicted)
-      Some(predicted)
-    }
-  } else {
-    None
-  }
+  let prediction = self.call_result_context(
+    template, bindings, hint, propagated_result,
+  )
   Call({
     method_owner,
     callee,

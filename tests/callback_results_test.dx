@@ -562,3 +562,44 @@
       (through value step)))]
     (and (= answer 42)
       (= (array/get seen 0) 123))))
+
+(fn/private (produce A) [(step (-> A A)) (start (-> A))] A
+  (step (start)))
+
+(fn/private make-count [] i32/T 41)
+
+(test "expected result guides a local callback through a factory"
+  (let (answer i32/T) (let step (lambda [x] (+ x 1))
+    (produce step make-count))
+    (= answer 42)))
+
+(fn/private (recover E) [(step (-> E E))] (r/T i32/T E)
+  (variant r/T Ok 42))
+
+(fn/private propagate [] (r/T bool/T text/T)
+  (let n (try-result (let f (lambda [err] err)
+    (recover f)))
+    (variant r/T Ok (= n 42))))
+
+(test "try-result supplies only the error type to a local callback"
+  (match (propagate) ((Ok true) true) (_ false)))
+
+(fn/private (apply-unless-exit A) [(step (-> A A)) (value A) (skip i32/T)] A
+  (step value))
+
+(fn/private exit-before-callback [] bool/T
+  (let step (lambda [n] (+ n 1))
+    (apply-unless-exit step 41 (return true))))
+
+(test "a supplied input wins over an unused result after an early exit"
+  (exit-before-callback))
+
+(fn/private (invoke-local A) [(action (-> A A)) (n A)] A (action n))
+
+(fn/private with-computation [(n i32/T)] i32/T
+  (let/* [(f (lambda [x] x))
+    (n (+ n 1))]
+    (invoke-local f n)))
+
+(test "result context supplies the input when a later computation shadows a parameter"
+  (= (with-computation 41) 42))

@@ -725,6 +725,20 @@ A supplied `:optional` argument contributes its payload type. In this example `s
     (score :step points :value true)) 42))
 ```
 
+The expected result of the call can fill in a missing input type. Here the result annotation on `answer` fixes `A` to `i32/T`, which gives `n` its type. A written type argument or a supplied value takes precedence. Inside `try-result`, the surrounding error type can guide the callback independently of the success type.
+
+```dx
+(fn (produce A) [(step (-> A A)) (start (-> A))] A
+  (step (start)))
+
+(fn make-count [] i32/T 41)
+
+(test "the expected result guides a local callback"
+  (let (answer i32/T) (let step (lambda [n] (+ n 1))
+    (produce step make-count))
+    (= answer 42)))
+```
+
 A sibling argument can also come from a literal or plain alias bound later in the same `let/*`. Each initializer sees the bindings in scope at its definition. Here `add` captures 40 and the final call passes 2 through `step`.
 
 ```dx

@@ -340,6 +340,8 @@ fn Scope::sibling_evidence(
 fn Scope::single_callback_hints(
   self : Scope,
   chain : Form,
+  hint : ValueType?,
+  propagated_result : ValueType?,
 ) -> Map[String, LocalCallbackHint] raise CompileError {
   let bindings = []
   let mut tail = chain
@@ -427,6 +429,11 @@ fn Scope::single_callback_hints(
   }
   if !params.is_empty() {
     self.records.infer_item_parameters(template, known)
+    // Preserve explicit types and supplied arguments before using the
+    // surrounding result to fill any remaining callback inputs.
+    known = self
+      .call_result_context(template, known, hint, propagated_result)
+      .unwrap_or(known)
   }
   // An alias can expose a new candidate as we walk backwards. Remember
   // uses seen before we knew its name, up to the binding that shadows it.
