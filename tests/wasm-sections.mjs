@@ -1149,6 +1149,7 @@ export function checkFunctionSections(compile) {
       ((Err (UnsupportedMemory _)) 13)
       ((Err (UnsupportedControl _)) 10)
       ((Err (UnsupportedThrow _)) 17)
+      ((Err (UnsupportedSuspend _)) 21)
       ((Err (UnsupportedCall _)) 9)
       ((Err (UnsupportedOperandType _)) 7)
       ((Err (UnsupportedAggregate _ _)) 20)

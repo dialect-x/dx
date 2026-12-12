@@ -1943,7 +1943,7 @@
       (if (= (get reader remaining) 0) (variant result/T Err (variant GlobalError Unknown index))
         (do (try-result (read-global-entry bytes reader)) (global-at bytes reader index))))))
 
-(enum ExpressionError (UnsupportedAggregate i32/T text/T) (Elements ElementError) (UnsupportedThrow i32/T) (UnsupportedElement i32/T) (UnsupportedTable i32/T) (DataIndex i32/T) (UnsupportedMemory i32/T) (BranchTypeMismatch i32/T) (UnknownLabel i32/T) (UnsupportedControl i32/T) (UnsupportedCall i32/T) (Globals GlobalError) (UnsupportedSignature) (UnsupportedLocalType i32/T) (Instructions InstructionError)
+(enum ExpressionError (UnsupportedAggregate i32/T text/T) (Elements ElementError) (UnsupportedThrow i32/T) (UnsupportedSuspend i32/T) (UnsupportedElement i32/T) (UnsupportedTable i32/T) (DataIndex i32/T) (UnsupportedMemory i32/T) (BranchTypeMismatch i32/T) (UnknownLabel i32/T) (UnsupportedControl i32/T) (UnsupportedCall i32/T) (Globals GlobalError) (UnsupportedSignature) (UnsupportedLocalType i32/T) (Instructions InstructionError)
   (UnknownLocal i32/T) (UninitializedLocal i32/T) (MissingOperand i32/T) (UnsupportedOperandType i32/T) (ResultArity))
 (enum/private Operator (ReadTable text/T) (WriteTable text/T) (GrowTable text/T) (GrowMemory text/T) (MemoryAccess text/T text/T MemoryArgument (option/T i32/T)) (Numeric text/T) (Predicate text/T))
 (struct/private CallbackType [(type RefType) (shape CallSignature)])
@@ -1951,7 +1951,7 @@
 ; Control inputs are in operand stack order, with the last Wasm parameter first.
 (struct/private InputLayout [(slots (array/T SlotType)) (uniform bool/T)])
 (enum/private BranchTarget (Function ResultLayout) (Block i32/T ResultLayout) (Loop i32/T InputLayout))
-(enum/private CallTarget (Direct text/T) (Indirect Expression) (TableSlot text/T Expression CallSignature))
+(enum/private CallTarget (Direct text/T) (Suspend text/T) (Indirect Expression) (TableSlot text/T Expression CallSignature))
 (enum/private ReferenceValue (Dynamic RefType Expression) (Null HeapType) (Function i32/T RefType))
 (enum/private Expression (Construct text/T (list/T Expression)) (Field Expression i32/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes bytes/T i32/T) (ShuffleMask bytes/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData i32/T) (DropElement i32/T) (Dispatch Expression (list/T BranchTarget) BranchTarget (list/T Expression)) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallSignature) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
   (Binary Operator Expression Expression) (Choice Expression Expression Expression)
@@ -2080,6 +2080,7 @@
         ((Invoke target args)
           (do (match target
             ((Direct label) (do (text/append out "(") (text/append out label)))
+            ((Suspend tag) (do (text/append out "(cont/suspend ") (text/append out tag)))
             ((TableSlot table slot shape)
               (do (text/append out (if (= (get (get shape result) count) 2) "(table/call-values " "(table/call "))
                 (text/append out table)
@@ -2203,7 +2204,7 @@
       (Link (ArrayGet _) _) (Link (ArrayGetS _) _) (Link (ArrayGetU _) _) (Link (ArraySet _) _) (Link (ArrayFill _) _) (Link (ArrayCopy _ _) _)
       (Link (StructNew _) _) (Link (StructNewDefault _) _) (Link (StructGet _ _) _)
       (Link (StructGetS _ _) _) (Link (StructGetU _ _) _) (Link (StructSet _ _) _)
-      (Link (ContNew _) _) (Link (ContBind _ _) _) (Link (Resume _ _) _)
+      (Link (ContNew _) _) (Link (ContBind _ _) _) (Link (Suspend _) _) (Link (Resume _ _) _)
       (Link (Atomic _ _ _) _) (Link (AtomicFence) _)
       (Link (V128Load _) _) (Link (V128Load8x8S _) _) (Link (V128Load8x8U _) _)
       (Link (V128Load16x4S _) _) (Link (V128Load16x4U _) _) (Link (V128Load32x2S _) _)
@@ -3581,6 +3582,19 @@
           (_ (variant Expression Unary (variant Operator Numeric "(return ") invoke))) remaining))
       (let value (capture ctx position raw)
         (reconstruct rest ctx (+ position 1) (push-results results value remaining))))))
+
+; A suspension consumes the tag payload and produces its reply at the
+; resumption point. Even a tag without a reply must execute in sequence.
+(fn/private reconstruct-suspend [(index i32/T) (rest (list/T Instruction)) (ctx Reconstructor)
+  (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
+  (let/* [(failure (variant ExpressionError UnsupportedSuspend index))
+    (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise failure)))))
+    (sig (try-result (result/map-error (declare-tag bindings index) (lambda [_] failure))))
+    (scope (variant SignatureScope Module (get (get bindings interface) types)))
+    (shape (try-result (result/map-error (signature-layout sig scope) (lambda [_] failure))))
+    (params (get shape parameters))]
+    (reconstruct-call (variant CallTarget Suspend (source-tag bindings index)) rest ctx position stack
+      (get params count) (get shape result) false (variant option/T Some params))))
 
 (fn/private reconstruct-throw [(ctx Reconstructor) (index i32/T) (position i32/T) (stack (list/T Expression))]
   (result/T text/T ExpressionError)
@@ -5015,7 +5029,8 @@
               (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
         ((:or (ContNew index) (ContBind index _) (Resume index (Empty)))
           (recover-continuation op index rest ctx position stack))
-        ((:or (Suspend _) (Resume _ (Link _ _)) (ResumeThrow _ _ _) (ResumeThrowRef _ _) (Switch _ _))
+        ((Suspend index) (reconstruct-suspend index rest ctx position stack))
+        ((:or (Resume _ (Link _ _)) (ResumeThrow _ _ _) (ResumeThrowRef _ _) (Switch _ _))
           (variant result/T Err (variant ExpressionError UnsupportedControl position)))
         ((:or (I64Add128 _) (I64Sub128 _) (I64MulWideS _) (I64MulWideU _))
           (let [name count] (match op

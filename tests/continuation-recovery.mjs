@@ -71,9 +71,9 @@ export function checkContinuations(path, reverse, compile) {
   // A typed null is a valid input to cont.new and traps when executed.
   assemble(`(module (type $fn (func (result i32))) (type $k (cont $fn))
     (func (export "null") (result i32) ref.null $fn cont.new $k drop i32.const 0))`)
-  function checkTrap(name, message) {
+  function checkTrap(name, message, ...options) {
     validate()
-    const result = spawnSync('wasmtime', ['run', '-W', 'stack-switching=y', '--invoke', name, path], {encoding: 'utf8'})
+    const result = spawnSync('wasmtime', ['run', '-W', 'stack-switching=y', ...options, '--invoke', name, path], {encoding: 'utf8'})
     assert.notEqual(result.status, 0)
     assert.match(result.stderr, message)
   }
@@ -259,6 +259,84 @@ export function checkContinuations(path, reverse, compile) {
   assert.match(nested.stdout, /array\/literal \(Nullable \(cont\/T /)
   assemble(compile(nested.stdout))
   validate()
+
+  // Keep the handler independent of the reader. It consumes payloads in
+  // stack order and supplies a reply to the captured continuation.
+  const protocol = path + '.protocol.wasm'
+  assemble('(module (tag (export "pause")))')
+  validate()
+  copyFileSync(path, protocol)
+  const worker = `(module
+    (import "protocol" "pause" (tag $pause))
+    (export "pause" (tag $pause))
+    (tag $ask (export "ask") (param i32 i64) (result i64))
+    (global $counter (mut i32) (i32.const 0))
+    (func $next (result i32)
+      global.get $counter i32.const 1 i32.add global.set $counter global.get $counter)
+    (func (export "work") (result i32)
+      call $next i32.const 4 i32.mul
+      call $next i32.const 1 i32.sub i64.extend_i32_s
+      suspend $ask i32.wrap_i64 i32.const 1 i32.add)
+    (func (export "wait") (result i32) suspend $pause i32.const 41)
+    (func (export "discard") (result i32)
+      i32.const 4 i64.const 1 suspend $ask drop i32.const 0))`
+  const handler = `(module
+    (type $start (func (result i32)))
+    (type $reply (func (param i64) (result i32)))
+    (type $k (cont $start)) (type $r (cont $reply))
+    (import "worker" "ask" (tag $ask (param i32 i64) (result i64)))
+    (import "worker" "pause" (tag $pause))
+    (import "worker" "work" (func $work (type $start)))
+    (import "worker" "wait" (func $wait (type $start)))
+    (elem declare func $work $wait)
+    (func (export "answer") (result i32) (local $rest (ref $r)) (local $last i64)
+      block $caught (result i32 i64 (ref $r))
+        ref.func $work cont.new $k resume $k (on $ask $caught) return
+      end
+      local.set $rest local.set $last i64.extend_i32_s i64.const 10 i64.mul
+      local.get $last i64.add local.get $rest resume $r)
+    (func (export "continue") (result i32)
+      block $caught (result (ref $k))
+        ref.func $wait cont.new $k resume $k (on $pause $caught) return
+      end
+      resume $k i32.const 1 i32.add))`
+  function checkWorker() {
+    validate()
+    for (const name of ['wait', 'discard']) {
+      checkTrap(name, /wasm trap: unhandled tag/, '--preload', 'protocol=' + protocol)
+    }
+    const file = path + '.worker.wasm'
+    copyFileSync(path, file)
+    assemble(handler)
+    validate()
+    for (const name of ['answer', 'continue']) {
+      assert.equal(run(name, '--preload', 'protocol=' + protocol, '--preload', 'worker=' + file), '42')
+    }
+  }
+  assemble(worker)
+  checkWorker()
+  for (const names of [['work', 'wait', 'discard', 'ask', 'pause'], []]) {
+    assemble(worker)
+    const result = reverse(...names)
+    assert.equal(result.status, 0, result.stderr)
+    assemble(compile(result.stdout))
+    checkWorker()
+  }
+  assemble(worker)
+  const selected = reverse('discard')
+  assert.equal(selected.status, 0, selected.stderr)
+  assert.doesNotMatch(selected.stdout, /import-tag/)
+  assemble(compile(selected.stdout))
+  checkTrap('discard', /wasm trap: unhandled tag/)
+  for (const [body, error] of [
+    ['suspend 7', 'invalid suspension tag at index 7'],
+    ['suspend $ask', 'missing operand at instruction 0'],
+    ['i32.const 1 suspend $ask', 'unsupported operand type at instruction 1'],
+  ]) {
+    assemble(`(module (tag $ask (param i64) (result i32))
+      (func (export "bad") (result i32) ${body}))`)
+    assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'})
+  }
 
   // A valid switch handler cannot be dropped when recovering a resume.
   assemble(`(module (type $fn (func (result i32))) (type $k (cont $fn))

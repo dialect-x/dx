@@ -49,6 +49,8 @@
           (text/join (array/literal text/T "unsupported control flow at instruction" (text/of-i32 position)) " "))
         ((Expression (MissingOperand position))
           (text/join (array/literal text/T "missing operand at instruction" (text/of-i32 position)) " "))
+        ((Expression (UnsupportedSuspend index))
+          (text/format "invalid suspension tag at index " index))
         ((Expression (UnsupportedThrow index))
           (text/join (array/literal text/T "invalid exception tag for throw at index" (text/of-i32 index)) " "))
         ((Expression (UnsupportedCall index))
