@@ -127,6 +127,15 @@ Query a field at its declaration, named constructor label, record pattern, `get`
 
 Query an enum case at its declaration, in a `variant` or `variant/fn` expression, or inside a match pattern. The signature lists payload types in order followed by the enum result. A case with no payload has a zero-argument signature such as `(-> (o/T i32/T))`. Declarations show symbolic parameters. Nested patterns and each `:or` alternative show the type at that position.
 
+Query a trait method at its declaration, the method label in an `impl`, or a call. The declaration keeps `Self` and the trait's associated types symbolic. The implementation substitutes its receiver and item definitions. A call also includes the inferred method arguments. For example, in [std/fold.dx](../../../../std/fold.dx) the two `fold` labels give these signatures.
+
+| Command | Output |
+|---|---|
+| `./dx type std/fold.dx 9 5` | `(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)` |
+| `./dx type std/fold.dx 11 51` | `(-> (array/T E) Acc (-> Acc E Acc) Acc)` |
+
+Query the associated type name in `(type Item)` or `(type Item E)` to inspect the projection or its definition. When a method parameter and receiver parameter share a name, the displayed method parameter gains an apostrophe, such as `A'`. Static signatures list only value arguments and the result.
+
 Query the `_` in `(array/literal _)` to inspect the inferred element type. For a partial element annotation such as `(array/literal (pair/T _ _) ...)`, each underscore reports its own component. See [compound argument inference](types.md#partial-local-annotations) for an example where a surrounding call determines the element type.
 
 The whole module must check successfully. A source error or a position with no type exits with status 1. Invalid arguments exit with status 2. Literals and arbitrary expressions are outside this query.

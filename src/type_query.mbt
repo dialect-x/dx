@@ -137,6 +137,61 @@ fn TypeProbe::variant_signature(
 }
 
 ///|
+/// Resolve the contract at the selected declaration, independently of
+/// which specializations happened to be reachable in this compilation.
+fn TypeProbe::trait_member(
+  self : TypeProbe,
+  records : TypeEnv,
+  owner : String,
+  target : Form?,
+  entries : ArrayView[Form],
+) -> Unit raise CompileError {
+  for entry in entries {
+    let (token, item) = match entry {
+      List([Symbol("type"), token, ..]) => (token, true)
+      List([List([token, ..]), ..]) => (token, false)
+      List([token, ..]) => (token, false)
+      _ => continue
+    }
+    guard physical_equal(self.token, token) && token is Symbol(label) else {
+      continue
+    }
+    let (receiver, outer) = match target {
+      None => (ValueType::Rigid("Self"), [])
+      Some(Symbol(name)) if name == "array/T" ||
+        records.templates.contains(name) => {
+        let (written, _) = impl_params(entries, records.privacy.documents)
+        let names = if written.is_empty() {
+          records.family_params(name)
+        } else {
+          written
+        }
+        let params = names.map(p => ValueType::Rigid(p))
+        let ty = if name == "array/T" {
+          records.array_type(params[0])
+        } else {
+          records.instantiate_nominal(name, records.templates[name], params)
+        }
+        (ty, names)
+      }
+      Some(form) => (records.parse_type(form), [])
+    }
+    let bindings = records.method_bindings(owner, receiver)
+    let display = if item {
+      bindings[label].name()
+    } else {
+      let sig = records.traits[owner][label]
+      ignore(sig.method_types(records, outer, bindings))
+      let types = sig.args.map(arg => records.resolve_type(arg, bindings))
+      types.push(records.resolve_type(sig.result, bindings))
+      closure_name(types)
+    }
+    self.answer = Some(records.privacy.local_type_name("", display))
+    return
+  }
+}
+
+///|
 /// Resolve generic members with symbolic parameters only after emission, so
 /// additional abstract layouts cannot affect the executable module.
 fn TypeProbe::observe_member_declaration(
@@ -159,6 +214,20 @@ fn TypeProbe::observe_member_declaration(
     return
   }
   for form in forms {
+    match form {
+      List([Symbol("trait"), Symbol(owner), .. entries]) =>
+        self.trait_member(records, owner, None, entries) catch {
+          _ => return
+        }
+      List([Symbol("impl"), Symbol(owner), target, .. entries]) =>
+        self.trait_member(records, owner, Some(target), entries) catch {
+          _ => return
+        }
+      _ => ()
+    }
+    if self.answer is Some(_) {
+      return
+    }
     if form is List([Symbol("enum"), header, .. cases]) {
       for tag, arm in cases {
         if arm is List([label, ..]) && physical_equal(self.token, label) {

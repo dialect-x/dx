@@ -900,6 +900,21 @@ async function checkItems() {
     writeFileSync(file, ['(import dep :as d)', declaration, forward, call].join('\n'))
     await compare(declaration === read)
   }
+  // A method label in an implementation uses the local receiver and the
+  // imported contract, even when the target has never been called.
+  {
+    for (const [item, value] of [['i32/T', '42'], ['bool/T', 'true'], ['i32/T', '42']]) {
+      writeFileSync(dep, '(trait Source (type Item) (read [Self] Item))')
+      writeFileSync(file, [
+        '(import dep :as d)',
+        `(fn pick [(x bool/T)] ${item} ${value})`,
+        `(impl d/Source bool/T (type Item ${item}) (read pick))`,
+      ].join('\n'))
+      await compare(true)
+      assert.deepEqual(await request('type 3 29'), {ok: true, type: item})
+      assert.deepEqual(await request('type 3 43'), {ok: true, type: `(-> bool/T ${item})`})
+    }
+  }
   // A projected method result must follow edits to the source's item.
   {
     const signature = '  ((peek (S d/Source)) [Self S] (type/of d/Source Item S)))'

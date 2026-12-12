@@ -148,3 +148,50 @@ test "method projections recheck a callback against a later argument" {
     }
   }
 }
+
+///|
+test "trait member queries distinguish receiver and method parameters without emitting extra types" {
+  let source =
+    #|(import dep :as d)
+    #|(trait Task
+    #|  (type Output)
+    #|  ((run A) [Self (-> Output A)] A)
+    #|  ((build A) [A Output] Self :static))
+    #|
+    #|(struct (Box X) [(value X)])
+    #|(fn (run-box X Y) [(box (Box X)) (f (-> X Y))] Y (f (get box value)))
+    #|(fn (build-box X Y) [(n Y) (x X)] (Box X) (new Box x))
+    #|(impl Task Box :params [A]
+    #|  (type Output A)
+    #|  (run run-box)
+    #|  (build build-box))
+    #|(impl d/Source Box :params [E]
+    #|  (type Item E)
+    #|  (read value))
+    #|(fn (value X) [(box (Box X))] X (get box value))
+    #|(fn main [] unit/T ())
+  let library = "(trait Source (type Item) (read [Self] Item))"
+  for command in [false, true] {
+    let wat = @dx.compile_source_with_loader(source, _ => library, command~)
+    for
+      (line, column, expected) in [
+        (3, 9, "(type/of Task Output Self)"),
+        (4, 5, "(-> Self (-> (type/of Task Output Self) A) A)"),
+        (5, 5, "(-> A (type/of Task Output Self) Self)"),
+        (11, 9, "A"),
+        (12, 4, "(-> (Box A) (-> A A') A')"),
+        (13, 4, "(-> A' A (Box A))"),
+        (16, 4, "(-> (Box E) E)"),
+      ] {
+      let answers = []
+      let queried = @dx.compile_source_with_loader(
+        source,
+        _ => library,
+        command~,
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected], msg=line.to_string())
+      assert_eq(queried, wat)
+    }
+  }
+}

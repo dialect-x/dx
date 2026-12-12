@@ -106,9 +106,18 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Method projections](.claude/skills/dx/references/types.md#projecting-an-item-in-a-method-signature) support `(type/of Source Item S)` in trait method parameters and results. A later argument can determine an earlier callback's input. Declaration checks also cover unused traits and projections on `Self` through a parent.
 
+[Trait member queries](.claude/skills/dx/references/commands.md#querying-types) show symbolic method signatures and associated types at their declaration. On an implementation label, `dx type` substitutes the receiver and its item definitions while keeping method parameters distinct.
+
 ## Next small milestone
 
-Extend `dx type` from method calls to the method name in a trait declaration and the method label in an implementation. Show a symbolic signature at the declaration, then substitute the receiver and its items at the implementation. Include generic methods, static dispatch, imported traits and a receiver whose type parameter has the same spelling as a method parameter. Verify that a query leaves generated Wasm unchanged.
+Support a packed view of a trait with a fixed associated type. Start with a single trait and an explicit concrete equality.
+
+```text
+(trait Source (type Item) (read [Self] Item))
+(trait/view IntSource :of (Source (Item i32/T)) :pack pack)
+```
+
+Pack two different receiver types into one array and read through the same view. Verify that the packed type itself satisfies the equality in a generic function. Reject an incompatible receiver, missing or duplicate bindings, generic methods and uses of `Self` outside the receiver. Keep the existing unbound view diagnostic. Check both imported and file-local traits and verify that unused packing introduces no command imports.
 
 ## Design goals
 
