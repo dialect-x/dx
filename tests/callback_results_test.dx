@@ -496,3 +496,25 @@
           (do (digit log (+ first 2)) (array/literal _))))
       (array/literal _ (digit log 2))))]
     (and (= (array/length xs) 0) (= (array/get log 0) 123))))
+
+(fn/private (through A B) [(value A) (transform (-> A B))] B
+  (transform value))
+
+(test "a local callback infers its input while its body supplies the result"
+  (let result (let positive (lambda [x] (> x 0))
+    (through :transform positive :value 42))
+    result))
+
+(test "array map infers a local callback from the previously bound array"
+  (let values (let/* [(items (array/literal i32/T 0 2))
+    (positive (lambda [n] (> n 0)))]
+    (array/map items positive))
+    (and (! (array/get values 0)) (array/get values 1))))
+
+(fn/private (identity-through A) [(input A)] A
+  (let keep (lambda [x] x)
+    (through input keep)))
+
+(test "a local callback preserves a generic caller's parameter"
+  (and (= (identity-through 42) 42)
+    (text/= (identity-through "ok") "ok")))

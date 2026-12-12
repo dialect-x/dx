@@ -1293,7 +1293,7 @@ fn TypeEnv::check_literal_default(
     )
   }
   let expected = self.resolve_type(ty, bindings)
-  let actual = default_literal_type(value) catch {
+  let actual = literal_evidence_type(value) catch {
     InvalidParameter =>
       raise parameter_error(
         documents,
@@ -1317,8 +1317,8 @@ fn TypeEnv::check_literal_default(
 }
 
 ///|
-/// Validate unused defaults without interning strings or emitting instructions.
-fn default_literal_type(value : Form) -> ValueType raise CompileError {
+/// Check a default or a sibling literal without interning strings or emitting instructions.
+fn literal_evidence_type(value : Form) -> ValueType raise CompileError {
   match value {
     Number(n) => {
       ignore(i32_literal(n))

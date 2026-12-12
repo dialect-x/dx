@@ -699,7 +699,9 @@ In command builds, a directly applied lambda uses the caller’s local slots and
 
 A lambda bound by `let` or `let/*` can infer its inputs from a single final call such as `(add 41)` or `(apply add 41)`. The call may use a chain of plain immutable aliases. Each name in the chain must be used only by the next alias or by the final call. Other mentions, including field shorthand, can prevent inference. Bare parameters, destructuring patterns and holes in parameter types all work. The lambda gets the same command optimization as a direct application.
 
-A local lambda passed once as a direct argument to a named function can also infer its inputs from a fixed callback parameter. Positional and labeled arguments work. The receiver must have a known signature without generic parameters or defaults. This inference applies to an unannotated binding. Repeated uses or a shadowed receiver need an explicit type.
+A local lambda passed once as a direct argument to a named function can infer its inputs from the callback parameter. Positional and labeled arguments work. For a generic function, the checker uses literal arguments and already typed locals to resolve the parameter types. The lambda body can supply an independent result type. The call still evaluates its arguments in written order.
+
+This inference applies to an unannotated binding and a final call to a named function without defaults. A repeated use or shadowed receiver needs an explicit type. If an argument is a computed expression, bind it before the lambda so its type is available.
 
 ```dx
 (fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))
@@ -707,6 +709,18 @@ A local lambda passed once as a direct argument to a named function can also inf
 (test "a named function supplies a local callback signature"
   (= (let add (lambda [x] (+ x 1))
     (invoke add 41)) 42))
+```
+
+Here `items` fixes the input of `positive` to `i32/T`. The comparison in the body supplies the result type `bool/T`.
+
+```dx
+(import std/array)
+
+(test "a sibling array determines the element type of a local callback"
+  (let flags (let/* [(items (array/literal i32/T 0 42))
+    (positive (lambda [x] (> x 0)))]
+    (array/map items positive))
+    (and (! (array/get flags 0)) (array/get flags 1))))
 ```
 
 The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. For repeated calls or a call inside another expression, supply the input types on the lambda or annotate the binding.

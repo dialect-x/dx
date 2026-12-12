@@ -50,6 +50,27 @@ async function compare(ok, launcher = false) {
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
 }
 async function checkCallbacks() {
+  // A later sibling is the only evidence for the earlier callback.
+  {
+    const invoke = ['(fn (invoke A) [(action (-> A A)) (n A)] A (action n))',
+      '(fn run [] unit/T',
+      '  (let out (let keep (lambda [x] x)',
+      '    (invoke keep 41)) ()))'].join('\n')
+    for (const [arg, type] of [['41', 'i32/T'], ['true', 'bool/T'], ['keep', null], ['"ok"', 'text/T']]) {
+      writeFileSync(file, invoke.replace('41', arg))
+      await compare(type !== null)
+      if (type) {
+        assert.deepEqual(await request('type 3 31'), {ok: true, type})
+        assert.deepEqual(await request('type 4 13'), {ok: true, type: `(-> ${type} ${type})`})
+      } else {
+        assert.equal((await request()).diagnostic,
+          `${file}:3:31: cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'`)
+      }
+    }
+    writeFileSync(file, invoke.replace('41', 'true').replace('[x] x', '[x] i32/T 1'))
+    await compare(false)
+    assert.equal((await request()).diagnostic, `${file}:3:34: lambda result expects bool/T, got i32/T`)
+  }
   // Changing only the fallback must refresh both holes in the earlier lambda.
   {
     const body = '      (if flag (return (array/literal _)) (array/literal _)))'

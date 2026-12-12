@@ -118,9 +118,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Native exports](.claude/skills/dx/references/wasm-interop.md) emit fresh right-nested fields in order without building temporary pairs on straight-line returns or nested conditionals whose branches all support native results. Conditions run once and preserve branch hints. Direct and indirect tail calls forward all results without extra field reads. [Command checks](tests/command-reachability.mjs) cover reference identity, traps, effects and early returns.
 
+A [single-use local lambda](.claude/skills/dx/references/types.md#function-values) passed to a generic function can infer its input types from sibling literals and previously typed locals. The body can supply an independent result type. [Callback tests](tests/callback_results_test.dx) cover labeled arguments, generic callers and `array/map`.
+
 ## Next small milestone
 
-Infer a single-use local lambda’s signature from a generic receiver when an independent sibling argument fixes the type. Start with `(fn (invoke A) [(action (-> A A)) (n A)] A (action n))` and `(let add (lambda [x] (+ x 1)) (invoke add 41))`. Compare inferred and annotated WAT, check type queries and labeled arguments, and preserve diagnostics when evidence is missing, repeated or shadowed.
+Extend local callback inference to a sibling bound after the lambda in the same `let/*` chain. Start with independent literal initializers. Keep captures in the definition scope, respect shadowing at the call site and reject circular evidence. Check type queries after edits and compare generated code with an annotated callback.
 
 ## Design goals
 

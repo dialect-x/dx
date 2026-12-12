@@ -299,13 +299,41 @@ fn Scope::inline_local_call(
 }
 
 ///|
+priv struct LocalCallbackHint {
+  binder : Form
+  pattern : Form
+  params : Array[String]
+  known : Map[String, ValueType]
+}
+
+///|
+// Never look up a captured value through lexical_value here. Doing so
+// would allocate a capture before the argument is actually checked.
+fn Scope::sibling_evidence(
+  self : Scope,
+  arg : Form,
+  shadowed : Set[String],
+) -> ValueType? {
+  match arg {
+    Symbol(name) if !shadowed.contains(name) =>
+      match self.local_binding(name) {
+        Some(RuntimeLocal(_, ty)) => Some(ty)
+        Some(LiteralLocal(_, Integer(_))) => Some(I32)
+        Some(LiteralLocal(_, InternedText(_))) => Some(TextType)
+        _ => None
+      }
+    _ => Some(literal_evidence_type(arg)) catch { _ => None }
+  }
+}
+
+///|
 /// Collect evidence only. The ordinary call checker still evaluates the
 /// operands and validates the call in source order. Never resolve a name
 /// against a declaration if a later local could replace it.
 fn Scope::single_callback_hints(
   self : Scope,
   chain : Form,
-) -> Map[String, (Form, Form)] raise CompileError {
+) -> Map[String, LocalCallbackHint] raise CompileError {
   let bindings = []
   let mut tail = chain
   while tail is List([Symbol("let"), binder, init, body]) {
@@ -320,21 +348,39 @@ fn Scope::single_callback_hints(
   validate_function_name(resolved) catch {
     _ => return Map([])
   }
+  let shadowed : Set[String] = Set([])
   for (binder, _) in bindings {
     match binder {
       Symbol(id) | List([Symbol(id), _]) if id != name &&
-        !binder.is_binding_pattern() => ()
+        !binder.is_binding_pattern() => shadowed.insert(id)
       _ => return Map([])
     }
   }
   guard self.registry.templates.get(self.function_key(resolved))
     is Some(template) &&
-    template.type_params.is_empty() &&
     template.defaults.is_empty() else {
     return Map([])
   }
   let (ordered, _, _) = self.registry.call_operands(template, head, false, args)
   guard ordered.length() == template.params.length() else { return Map([]) }
+  let params = template.type_params
+  let mut known = Map([])
+  if !params.is_empty() {
+    for i, arg in ordered {
+      let pattern = template.params[i].1
+      guard !pattern.parameters_bound(params, known) &&
+        self.sibling_evidence(arg, shadowed) is Some(ty) else {
+        continue
+      }
+      // Do not retain a partial substitution from a mismatched sibling.
+      let trial = known.copy()
+      self.records.unify_argument(pattern, ty, params, trial) catch {
+        _ => continue
+      }
+      known = trial
+    }
+    self.records.infer_item_parameters(template, known)
+  }
   let wanted : Map[String, Form] = Map([])
   let pending = []
   for i, arg in ordered {
@@ -356,7 +402,12 @@ fn Scope::single_callback_hints(
     match binder {
       Symbol(id) | List([Symbol(id), _]) => {
         if wanted.get(id) is Some(slot) && binder is Symbol(_) {
-          hints[id] = (binder, slot)
+          hints[id] = LocalCallbackHint::{
+            binder,
+            pattern: slot,
+            params,
+            known,
+          }
         }
         wanted.remove(id)
       }

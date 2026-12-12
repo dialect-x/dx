@@ -1679,6 +1679,7 @@ fn Scope::check_let_chain(
     }
   }
   while next is List([Symbol("let"), binder, init, body]) {
+    let chain = next
     next = body
     // A deferred lambda has no runtime value to copy. Only skip aliases
     // proven to feed the single call, before resolving generic names.
@@ -1735,23 +1736,31 @@ fn Scope::check_let_chain(
           (name, Some(ty), inner.check_flow(init, hint=Some(ty)))
         }
       Symbol(name) => {
-        let mut input = None
-        if name != "_" &&
+        let input = if name != "_" &&
           init
           is List([Symbol("lambda"), List([Symbol("list"), .. params]), ..]) &&
           params.any(p => p.needs_lambda_input()) {
           if callbacks is None {
-            callbacks = Some(self.single_callback_hints(form))
+            callbacks = Some(inner.single_callback_hints(chain))
           }
-          if callbacks is Some(hints) &&
-            hints.get(name) is Some((token, pattern)) &&
-            physical_equal(token, binder) &&
-            self.records.resolve_type(pattern, Map([]))
-            is (ClosureType(_, _) as ty) {
-            input = Some(ty)
-          }
+          callbacks.bind(hints => hints.get(name))
+        } else {
+          None
         }
-        (name, None, inner.check_flow(init, hint=input))
+        let value = if input is Some(slot) &&
+          physical_equal(slot.binder, binder) {
+          inner.run_check(
+            inner.generic_operand_step(
+              init,
+              slot.pattern,
+              slot.params,
+              slot.known,
+            ),
+          )
+        } else {
+          inner.check_flow(init)
+        }
+        (name, None, value)
       }
       _ => raise UnknownExpression
     }
