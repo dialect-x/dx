@@ -215,7 +215,7 @@ The [JSON-RPC echo command](examples/jsonrpc.dx) reads one message per line. The
 printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run examples/jsonrpc.dx
 ```
 
-For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write (json/of value))`. A custom encoder can rename or omit fields. For [typed JSON input](.claude/skills/dx/references/standard-library.md#typed-json-decoding), derive `json/Decode` and pass the parsed value to `((json/decode Type) value)`. Nested errors preserve the field and array path.
+For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`. A custom encoder can rename or omit fields. For [typed JSON input](.claude/skills/dx/references/standard-library.md#typed-json-decoding), derive `json/Decode` and call `((json/read-as Type) source)`. Syntax errors carry an offset. Decoding errors preserve the field and array path.
 
 The [JSON Lines totals command](examples/json-total.dx) checks each payment and adds up the paid amounts in cents.
 

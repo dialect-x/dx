@@ -17,7 +17,7 @@
   (impl json/Encode T (encode encode-user)))
 
 (fn/private (renders (Item j/Encode)) [(value Item) (expected text/T)] bool/T
-  (match (j/write (j/of value))
+  (match (j/write value)
     ((Ok actual) (text/= actual expected))
     (_ false)))
 
@@ -44,7 +44,7 @@
       (and (renders xs "[1,2,3]") (renders (array/literal bool/T) "[]")))))
 
 (test "the writer still rejects invalid JSON numbers"
-  (match (j/write (j/of (array/literal j/T (variant j/T Number "01"))))
+  (match (j/write (array/literal j/T (variant j/T Number "01")))
     ((Err (InvalidNumber 1)) true)
     (_ false)))
 
@@ -53,7 +53,7 @@
     (value (variant j/T Array items))]
     (do
       (array/set items 0 value)
-      (match (j/write (j/of value))
+      (match (j/write value)
         ((Err (Cycle)) true)
         (_ false)))))
 
@@ -99,13 +99,10 @@
     (array/all raw
       (lambda [bits]
         (let item (new Measurement (f64/reinterpret-i64 bits))
-          (match (j/write (j/of item))
+          (match (j/write item)
             ((Ok source)
-              (match (j/read source)
-                ((Ok value)
-                  (match ((j/decode Measurement) value)
-                    ((Ok decoded) (i64/= bits (i64/reinterpret-f64 (get decoded reading))))
-                    (_ false)))
+              (match ((j/read-as Measurement) source)
+                ((Ok decoded) (i64/= bits (i64/reinterpret-f64 (get decoded reading))))
                 (_ false)))
             (_ false)))))))
 
@@ -115,5 +112,5 @@
     (array/all (array/literal _ (i64/literal "9218868437227405312")
       (i64/literal "-4503599627370496") (i64/literal "9221120237041090560"))
       (lambda [bits]
-        (match (j/write (j/of (new Measurement (f64/reinterpret-i64 bits))))
+        (match (j/write (new Measurement (f64/reinterpret-i64 bits)))
           ((Err (InvalidNumber _)) true) (_ false))))))

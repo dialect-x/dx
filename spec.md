@@ -24,7 +24,7 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [`dx fetch`](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits. Only the root authorizes repositories. Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it. The root `dx.lock` and local snapshots let ordinary commands run offline. Run `tests/commands.sh git-libraries git-graph` to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
-[Typed JSON encoding](.claude/skills/dx/references/standard-library.md#typed-json-encoding) maps scalar values, containers and records to `json/T`. Records can derive `json/Encode` with inferred field bounds. JSON-RPC uses explicit implementations to preserve omitted keys. The writer still checks number tokens and JSON tree cycles.
+[Typed JSON encoding](.claude/skills/dx/references/standard-library.md#typed-json-encoding) maps scalar values, containers and records to `json/T`. Records can derive `json/Encode` with inferred field bounds. JSON-RPC uses explicit implementations to preserve omitted keys. `json/write` accepts any encodable value directly and checks number tokens and JSON tree cycles.
 
 [Enums](.claude/skills/dx/references/standard-library.md#json-for-enums) can derive `json/Encode` and `json/Decode` independently. Bare constructors use their exact names as strings. Constructors with payloads use arrays starting with the constructor name. A decoder checks the field count before decoding the payload and reports errors at the original JSON indices. [Round trips](tests/json_derive_test.dx) cover mixed, generic and recursive enums.
 
@@ -36,7 +36,7 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [Typed JSON decoders](.claude/skills/dx/references/standard-library.md#typed-json-decoding) are ordinary dX functions. Compose text, boolean, signed integer, nullable and array decoders with record constructors. Structural errors preserve the field names and array indices leading to the problem.
 
-The [JSON Lines totals command](examples/json-total.dx) displays typed decoding errors through `text/Display`. It distinguishes syntax positions from paths through parsed values and reports the input line.
+`((json/read-as Type) source)` combines parsing and typed decoding. Its `json/ReadError` distinguishes `Syntax` with a UTF-16 offset from `Decode` with a nested error. The [JSON Lines totals command](examples/json-total.dx) displays typed decoding errors through `text/Display`. It distinguishes syntax positions from paths through parsed values and reports the input line.
 
 [Static trait methods](.claude/skills/dx/references/types.md#static-trait-methods) use `:static` after the result type. A call such as `(method/static Make zero Counter)` selects a concrete or bounded type without an existing receiver. Ordinary and static methods share implementation checks and specialization.
 
@@ -134,7 +134,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Connect JSON text and typed values in a single library call in each direction. Preserve syntax positions separately from typed decoding paths and keep writer errors intact. Use the new functions in an existing command and test invalid syntax, nested payload errors and non-finite output.
+Support a conditional trait implementation with one fixed type argument and one generic parameter. Use `(map/T text/T V)` as the first case so typed JSON objects can use text keys without granting codecs to every key type. Test ordinary and static methods, nested value bounds and diagnostics for a different key type. Reject overlapping implementations. Then use the rule to round-trip text-keyed maps in deterministic key order.
 
 ## Design goals
 

@@ -328,8 +328,8 @@
       ((Bool b) (do (text/append out (if b "true" "false")) (write-next out frames depth)))
       ((Null) (do (text/append out "null") (write-next out frames depth))))))
 
-(fn write [(value T)] (result/T text/T WriteError)
-  (write-value (text/builder) value (variant OutputFrames Done) 0))
+(fn (write (Item Encode)) [(value Item)] (result/T text/T WriteError)
+  (write-value (text/builder) (of value) (variant OutputFrames Done) 0))
 
 (enum Kind (Null) (Bool) (String) (Number) (Array) (Object))
 
@@ -507,6 +507,19 @@
 
 (fn (decode (Item Decode)) [(value T)] (result/T Item DecodeError)
   (method/static Decode decode Item value))
+
+(enum ReadError (Syntax i32/T) (Decode DecodeError))
+
+(fn (read-as (Item Decode)) [(source text/T)] (result/T Item ReadError)
+  (let tree (try-result (read source) :map-error (variant/fn ReadError Syntax))
+    (variant _ Ok (try-result (decode tree) :map-error (variant/fn ReadError Decode)))))
+
+(fn/private display-read-error [(error ReadError)] text/T
+  (match error
+    ((Syntax offset) (text/format "invalid JSON at UTF-16 offset " offset))
+    ((Decode cause) (text/of cause))))
+
+(impl text/Display ReadError (display display-read-error))
 
 (fn/private decode-json [(value T)] (result/T T DecodeError)
   (variant _ Ok value))

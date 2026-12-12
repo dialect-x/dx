@@ -109,7 +109,7 @@
 (impl json/Encode Request (encode request-value))
 
 (fn write-request [(request Request)] (result/T text/T json/WriteError)
-  (json/write (json/of request)))
+  (json/write request))
 
 (struct Error [(code i32/T) (message text/T) (data (option/T json/T) :optional)])
 (struct Response [(id Id) (outcome (result/T json/T Error))])
@@ -228,7 +228,7 @@
 (impl json/Encode Response (encode response-value))
 
 (fn write-response [(response Response)] (result/T text/T json/WriteError)
-  (json/write (json/of response)))
+  (json/write response))
 
 (fn/private rejected [(code i32/T) (message text/T)] json/T
   (let error (new Error {:code :message})

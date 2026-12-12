@@ -635,7 +635,7 @@ Read a member with `(get member key)` and `(get member value)`. Keys follow the 
 
 ### Typed JSON encoding
 
-Use `json/of` to turn a value implementing `json/Encode` into a `json/T` tree. Use `json/write` when you need text. Keeping the two steps separate lets you combine typed values with parsed JSON and handle writer errors in one place.
+Use `(json/write value)` for any value implementing `json/Encode`, including an existing `json/T` tree. Use `(json/of value)` when you need the tree itself, for example to embed a typed value inside another JSON object. A text argument to `json/write` becomes a quoted JSON string.
 
 ```dx
 (import std/json)
@@ -645,7 +645,7 @@ Use `json/of` to turn a value implementing `json/Encode` into a `json/T` tree. U
 
 (test "encode a page of two names"
   (let page (new Page 2 (array/literal text/T "Ada" "Max"))
-    (match (json/write (json/of page))
+    (match (json/write page)
       ((Ok output) (text/= output "{\"total\":2,\"items\":[\"Ada\",\"Max\"]}"))
       (_ false))))
 ```
@@ -682,7 +682,7 @@ Write an implementation to rename or omit keys, select the representation of an 
 (impl j/Encode User (encode encode-user))
 
 (test "choose the public representation"
-  (match (j/write (j/of (new User "Ada" 42)))
+  (match (j/write (new User "Ada" 42))
     ((Ok output) (text/= output "{\"displayName\":\"Ada\"}"))
     (_ false)))
 ```
@@ -691,7 +691,14 @@ Use structural encoding on finite values. The writer detects cycles in an existi
 
 ### Typed JSON decoding
 
-Read the source with `json/read`, then call `((json/decode Type) value)` on the resulting tree. If a return annotation or other context determines the type, `(json/decode value)` suffices. The [static trait method](types.md#static-trait-methods) behind this call is `(method/static json/Decode decode Type value)`.
+Use `((json/read-as Type) source)` to parse a complete document and decode it into a type implementing `json/Decode`. When the expected type is known, write `(json/read-as source)`. The result is `(result/T Type json/ReadError)`.
+
+- `(Syntax offset)` gives the zero-based UTF-16 offset of a syntax error. The reader checks the entire document before running the decoder.
+- `(Decode cause)` carries the original `json/DecodeError` including nested fields and indices.
+
+Use `text/of` to display either error or match them separately as in [the payments command](../../../../examples/json-total.dx).
+
+If you already have a `json/T` tree, call `((json/decode Type) value)` or let the expected result type select the decoder with `(json/decode value)`. The [static trait method](types.md#static-trait-methods) behind this call is `(method/static json/Decode decode Type value)`.
 
 ```dx
 (import std/json)
@@ -702,11 +709,8 @@ Read the source with `json/read`, then call `((json/decode Type) value)` on the 
 (struct Task [(name text/T) (owner (option/T text/T))] :derive [json/Decode json/Encode])
 
 (test "decode a page of tasks"
-  (match (json/read "{\"items\":[{\"name\":\"test\",\"owner\":null}]}")
-    ((Ok value)
-      (match ((json/decode (Page Task)) value)
-        ((Ok page) (text/= (get (array/get (get page items) 0) name) "test"))
-        (_ false)))
+  (match ((json/read-as (Page Task)) "{\"items\":[{\"name\":\"test\",\"owner\":null}]}")
+    ((Ok page) (text/= (get (array/get (get page items) 0) name) "test"))
     (_ false)))
 ```
 
@@ -743,13 +747,10 @@ For a constructor with fields, the first array element is the constructor name. 
 
 (test "an update carries a value and a flag"
   (let source "[\"Set\",42,true]"
-    (match (json/read source)
-      ((Ok value)
-        (match ((json/decode (Update i32/T)) value)
-          ((Ok update)
-            (match (json/write (json/of update))
-              ((Ok output) (text/= output source))
-              (_ false)))
+    (match ((json/read-as (Update i32/T)) source)
+      ((Ok update)
+        (match (json/write update)
+          ((Ok output) (text/= output source))
           (_ false)))
       (_ false))))
 ```

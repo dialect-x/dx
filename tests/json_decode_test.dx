@@ -149,14 +149,11 @@
 (struct Point [(x f32/T)] :derive [json/Decode json/Encode])
 
 (test "binary32 JSON fields round once and emit a shortest decimal"
-  (match (json/read "{\"x\":1.0000000596046447753906250000000001}")
-    ((Ok value)
-      (match ((json/decode Point) value)
-        ((Ok point)
-          (and (= (i32/reinterpret-f32 (get point x)) 1065353217)
-            (match (json/write (json/of point))
-              ((Ok output) (text/= output "{\"x\":1.0000001}")) (_ false))))
-        (_ false)))
+  (match ((json/read-as Point) "{\"x\":1.0000000596046447753906250000000001}")
+    ((Ok point)
+      (and (= (i32/reinterpret-f32 (get point x)) 1065353217)
+        (match (json/write point)
+          ((Ok output) (text/= output "{\"x\":1.0000001}")) (_ false))))
     (_ false)))
 
 (test "binary32 JSON decoding reports width and retains the rejected token"
@@ -165,5 +162,5 @@
       ((Err (InvalidFloat (Binary32) "1e39")) true) (_ false))
     (match (json/decode-f32 (variant json/T Number "+.5"))
       ((Err error) (text/= (text/of error) "$: expected a finite f32, got \"+.5\"")) (_ false))
-    (match (json/write (json/of (f32/from-bits 2139095040)))
+    (match (json/write (f32/from-bits 2139095040))
       ((Err (InvalidNumber _)) true) (_ false))))

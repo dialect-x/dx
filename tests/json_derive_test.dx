@@ -29,7 +29,7 @@
   (let source "[{\"payload\":9223372036854775807,\"enabled\":true},{\"payload\":null,\"enabled\":false}]"
     (match ((parse (array/T Row)) source)
       ((Ok rows)
-        (match (j/write (j/of rows)) ((Ok output) (text/= output source)) (_ false)))
+        (match (j/write rows) ((Ok output) (text/= output source)) (_ false)))
       (_ false))))
 
 (test "constructor defaults do not silently accept absent JSON fields"
@@ -48,7 +48,7 @@
   (let source "[[null,2,1],[]]"
     (match ((parse (list/T (vector/T (option/T i32/T)))) source)
       ((Ok items)
-        (match (j/write (j/of items)) ((Ok output) (text/= output source)) (_ false)))
+        (match (j/write items) ((Ok output) (text/= output source)) (_ false)))
       (_ false))))
 
 (struct Label [(value text/T)])
@@ -69,7 +69,7 @@
 (test "recursive derived decoding reuses the record implementation"
   (let source "{\"name\":\"root\",\"children\":[{\"name\":\"leaf\",\"children\":[]}]}"
     (match ((parse Tree) source)
-      ((Ok tree) (match (j/write (j/of tree)) ((Ok output) (text/= output source)) (_ false)))
+      ((Ok tree) (match (j/write tree) ((Ok output) (text/= output source)) (_ false)))
       (_ false))))
 
 (struct Byte [(value i32/T :packed 8)])
@@ -119,7 +119,7 @@
       ((Ok states)
         (and
           (match (array/get states 1) ((InProgress) true) (_ false))
-          (match (j/write (j/of states)) ((Ok output) (text/= output source)) (_ false))))
+          (match (j/write states) ((Ok output) (text/= output source)) (_ false))))
       (_ false))))
 
 (test "derived JSON rejects unknown enum names and preserves the error path"
@@ -163,7 +163,7 @@
         (and
           (match (array/get events 1) ((Set n enabled) (and (= n 42) enabled)) (_ false))
           (match (array/get events 2) ((Reset (None)) true) (_ false))
-          (match (j/write (j/of events)) ((Ok output) (text/= output source)) (_ false))))
+          (match (j/write events) ((Ok output) (text/= output source)) (_ false))))
       (_ false))))
 
 (test "derived JSON checks the tag and exact arity before decoding payloads"
@@ -185,7 +185,7 @@
 (test "derived payload JSON supports one-way codecs"
   (match ((parse Incoming) "[\"Value\",9]")
     ((Ok (Value n))
-      (match (j/write (j/of (variant Outgoing Value n)))
+      (match (j/write (variant Outgoing Value n))
         ((Ok s) (text/= s "[\"Value\",9]"))
         (_ false)))
     (_ false)))
@@ -196,7 +196,7 @@
   (let source "[\"Branch\",[\"Leaf\",1],[\"Leaf\",2]]"
     (and
       (match ((parse (Binary i32/T)) source)
-        ((Ok tree) (match (j/write (j/of tree)) ((Ok s) (text/= s source)) (_ false)))
+        ((Ok tree) (match (j/write tree) ((Ok s) (text/= s source)) (_ false)))
         (_ false))
       (match ((parse (Binary i32/T)) "[\"Branch\",[\"Leaf\",false],null]")
         ((Err (AtIndex 1 (AtIndex 1 (UnexpectedKind (Number) (Bool))))) true)
@@ -210,3 +210,32 @@
       (match (j/decode-index items 1 unreachable) ((Err (AtIndex 1 _)) true) (_ false))
       (match (j/decode-index (j/of 7) 0 unreachable)
         ((Err (UnexpectedKind (Array) (Number))) true) (_ false)))))
+
+(struct Changes [(updates (array/T Update))] :derive [j/Decode j/Encode])
+
+(fn/private changes [(source text/T)] (result/T Changes j/ReadError)
+  (j/read-as source))
+
+(test "typed JSON text preserves syntax offsets separately from nested payload errors"
+  (and
+    (match (changes "{\"🙂\":}")
+      ((Err (Syntax 6)) true) (_ false))
+    (match (changes "{\"updates\":[[\"Set\",42,0]]}")
+      ((Err (Decode (AtField field (AtIndex 0 (AtIndex 2 (UnexpectedKind (Bool) (Number)))))))
+        (text/= field "updates"))
+      (_ false))
+    (match (changes "{\"updates\":[\"Ready\",[\"Set\",2,true]]}")
+      ((Ok value)
+        (match (j/write value)
+          ((Ok source) (text/= source "{\"updates\":[\"Ready\",[\"Set\",2,true]]}"))
+          (_ false)))
+      (_ false))))
+
+(test "typed JSON checks the entire source before decoding"
+  (and
+    (match ((j/read-as i32/T) "false !")
+      ((Err error) (text/= (text/of error) "invalid JSON at UTF-16 offset 6"))
+      (_ false))
+    (match ((j/read-as (array/T Update)) "[[\"Set\",0,1]]")
+      ((Err error) (text/= (text/of error) "$[0][2]: expected boolean, got number"))
+      (_ false))))

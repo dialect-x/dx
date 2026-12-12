@@ -125,3 +125,7 @@ total_script="$repo/examples/json-total.dx"
 check_json_total "$repo/dx" run "$total_script"
 "$repo/dx" build "$total_script" -o json-total.wasm
 check_json_total wasmtime run -W gc=y,function-references=y,tail-call=y json-total.wasm
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" build "$total_script" --format native -o json-total
+  check_json_total env -i PATH=/nonexistent ./json-total
+fi
