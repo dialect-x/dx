@@ -262,7 +262,7 @@ Both inferred and explicitly specialized calls support labels across imports. Di
 
 ## Parameter defaults
 
-Declare a trailing parameter as `(name type :default literal)` on `fn` or `fn/private`. All parameters following it must use `:default` or `:optional`.
+Declare a trailing parameter as `(name type :default value)` on `fn` or `fn/private`. All parameters following it must use `:default` or `:optional`.
 
 ```dx
 (fn clamp [(x i32/T) (low i32/T :default 0) (high i32/T :default 100)] i32/T
@@ -275,6 +275,22 @@ Here `(clamp 50 :high 42)` is equivalent to `(clamp 50 0 42)`. Calling `(clamp 5
 
 The compiler checks every default at its declaration, including in unused and generic functions. Scalar defaults require a concrete type or a concrete alias. Accepted values are i32 numbers, booleans, text, `()` and the explicit `i64/literal`, `f32/literal`, `f64/literal` and `v128/literal` forms. A function may have generic parameters elsewhere. A default cannot refer to another parameter or execute an expression.
 
+Use `(variant _ Case)` for an enum case without a payload. The parameter type identifies the enum, including through aliases. The compiler checks constructor access in the namespace that declares the function. A caller can omit an opaque default even when it cannot construct the case itself.
+
+```dx
+(enum Mode (Quick) (Full))
+(type/alias Choice Mode)
+
+(fn limit [(mode Choice :default (variant _ Quick))] i32/T
+  (match mode ((Quick) 10) ((Full) 100)))
+
+(test "choose a limit"
+  (and (= (limit) 10)
+    (= (limit :mode (variant _ Full)) 100)))
+```
+
+A generic case default supplies no type arguments. The compiler needs those from other arguments, the expected result or explicit type arguments. See the [enum default tests](../../../../tests/enum_defaults_test.dx).
+
 Use `(array/literal _)` to allocate a fresh empty array on every omission. The parameter type must be an array or an alias for one. Its element type can be generic. In this example, `(for-item 42)` gets the element type from the seed.
 
 ```dx
@@ -284,7 +300,7 @@ Use `(array/literal _)` to allocate a fresh empty array on every omission. The p
 
 An empty default supplies no evidence for `A`. If other arguments and the expected result leave it unknown, supply the type explicitly. Passing an array preserves its identity. See the [array default tests](../../../../tests/array_defaults_test.dx).
 
-Direct calls supply missing literals at compile time. Imports and explicit generic calls work the same way. Function values, callbacks and Wasm exports retain the full parameter list. For example, `(let f clamp (f 50 0 42))` supplies all three values.
+The compiler inserts defaults at direct calls. Imports and explicit generic calls work the same way. Function values, callbacks and Wasm exports retain the full parameter list. For example, `(let f clamp (f 50 0 42))` supplies all three values.
 
 ## Optional parameters
 

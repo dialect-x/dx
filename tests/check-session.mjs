@@ -1446,6 +1446,25 @@ async function checkAll() {
   assert.match((await request()).diagnostic, /dep.dx:1:21: default for 'n' expects i32\/T, got bool\/T/)
   writeFileSync(dep, '(fn value [(n i32/T :default 43)] i32/T n)')
   await compare(true)
+  // An edit to an enum can invalidate a default without changing the function.
+  const modes = [
+    '(enum Mode (Full) (Quick))',
+    '(type/alias Choice Mode)',
+    '(fn pick [(mode Choice :default (variant _ Quick))] Mode mode)',
+  ].join('\n')
+  writeFileSync(file, '(import dep :as d) (fn run [] d/Mode (d/pick))')
+  writeFileSync(dep, modes)
+  await compare(true)
+  writeFileSync(dep, modes.replace('(Quick)', '(Quick i32/T)'))
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${dep}:3:24: case 'Quick' in default for 'mode' requires a payload`)
+  writeFileSync(dep, modes.replace('(Quick)', '(Slow)'))
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${dep}:3:24: unknown case 'Quick' in default for 'mode'`)
+  writeFileSync(dep, modes.replace('(Full) (Quick)', '(Quick) (Full)'))
+  await compare(true)
   // A default may depend on the outer shape of an imported generic alias.
   const batches = [
     '(type/alias (Items A) (array/T A))',

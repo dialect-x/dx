@@ -1,0 +1,44 @@
+(namespace policy
+  (enum Mode (Full) (Quick))
+  (type/alias Choice Mode)
+  (fn score [(mode Choice :default (variant _ Quick)) (bonus i32/T :default 0)] i32/T
+    (+ bonus (match mode ((Quick) 40) ((Full) 10))))
+  (enum/opaque Token (Secret))
+  (fn token [(key Token :default (variant _ Secret))] Token key)
+  (fn valid [(key Token)] bool/T (match key ((Secret) true))))
+
+(test "imported enum defaults respect omission and labeled overrides"
+  (and (= (policy/score) 40)
+    (= (policy/score :bonus 2) 42)
+    (= (policy/score (variant _ Full)) 10)
+    (= (policy/score :bonus 32 :mode (variant _ Full)) 42)))
+
+(test "function values still take the complete parameter list"
+  (let score policy/score
+    (= (score (variant policy/Mode Quick) 2) 42)))
+
+(test "an opaque default is constructed with the declaring namespace's access"
+  (policy/valid (policy/token)))
+
+(enum (Selection A) (Chosen A) (Empty))
+(type/alias (Pick A) (Selection A))
+
+(fn/private (choose A) [(fallback A) (item (Pick A) :default (variant _ Empty))] A
+  (match item ((Chosen x) x) ((Empty) fallback)))
+
+(fn/private (empty A) [(item (Pick A) :default (variant _ Empty))] (Pick A) item)
+
+(test "generic case defaults use the supplied argument or expected result"
+  (and (= (choose 42) 42)
+    (choose false (variant _ Chosen true))
+    (match ((empty i32/T)) ((Chosen _) false) ((Empty) true))
+    (let (value (Selection bool/T)) (empty)
+      (match value ((Chosen _) false) ((Empty) true)))))
+
+(enum Color (Red) (Blue))
+(type/alias Shade Color)
+
+(fn/private (color Color) [(seed Color) (shade Shade :default (variant _ Blue))] Shade shade)
+
+(test "a caller type parameter cannot capture the enum in a closed alias"
+  (match (color 1) ((Red) false) ((Blue) true)))

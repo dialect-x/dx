@@ -150,9 +150,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Nested initializers](bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`. Callback inference shares the unconditional exit scan across nested initializers. The [command tests](tests/command-reachability.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
 
+[Enum parameter defaults](.claude/skills/dx/references/language.md#parameter-defaults) use `(variant _ Case)` for cases without payloads. An omitted argument uses the declaring namespace’s constructor access. Explicit arguments use the caller’s access. Generic defaults require independent evidence for the type arguments.
+
 ## Next small milestone
 
-Support a payload-free enum case such as `(mode Mode :default (variant _ Quick))` as a parameter default. Resolve the case against the declared type, including aliases. Reject unknown cases, payload cases and inaccessible constructors at declaration time even for unused functions. Compare omitted, labeled and positional calls across a namespace boundary and keep the full signature for function values. Keep arbitrary computations out of defaults.
+Extend payload-free enum defaults to named record fields. Share declaration checks with parameters, including aliases and opaque constructor access. Cover forward enum declarations, generic records, reordered fields, copies and imported constructors. Prove that omissions lower like explicit cases and that changing an imported case invalidates the default.
 
 ## Design goals
 

@@ -3,6 +3,7 @@
 /// for function values, specialization and omitted arguments.
 priv enum ParameterDefault {
   Literal(Form)
+  Variant(Form, Int32)
   Optional(Form)
 }
 
@@ -14,7 +15,7 @@ priv struct FunctionTemplate {
   name : String
   type_params : Array[String]
   params : Array[(Form, Form)]
-  // Trailing parameters with literal defaults or optional payloads.
+  // Trailing parameters with defaults or optional payloads.
   defaults : Array[ParameterDefault]
   result : Form
   body : Form
@@ -1340,6 +1341,20 @@ fn Scope::call_operand(
   call : PendingCall,
   i : Int32,
 ) -> CheckStep raise CompileError {
+  // Only an omitted slot may use the declaration's constructor access.
+  // The caller still determines the concrete generic instance.
+  let first = call.template.params.length() - call.template.defaults.length()
+  if i >= first &&
+    call.positions is Some(positions) &&
+    positions[i] is None &&
+    call.template.defaults[i - first] is Variant(_, tag) {
+    let ty = self.records.resolve_type(
+      call.argument_pattern(i),
+      call.contextual,
+    )
+    guard ty is EnumType(index, _) else { raise ExpectedEnum(ty.name()) }
+    return Done(construct_variant(ty, index, tag, []))
+  }
   self.generic_operand_step(
     call.args[i],
     call.argument_pattern(i),
@@ -1360,6 +1375,61 @@ fn parameter_error(
       ParameterDefaultAt(file, line, column, message)
     None => InvalidParameterDefault(message)
   }
+}
+
+///|
+fn TypeEnv::default_variant_tag(
+  self : TypeEnv,
+  documents : Array[SourceDocument]?,
+  function_name : String,
+  params : Array[String],
+  label : String,
+  ty : Form,
+  marker : Form,
+  case_name : String,
+) -> Int32 raise CompileError {
+  self.validate_annotation(ty, params)
+  let (owner, tag, empty) = match self.expand_outer_aliases(ty, params) {
+    Symbol(name) as annotation if !params.contains(name) &&
+      self.parse_type(annotation) is EnumType(index, name) => {
+      let def = self.enums[index]
+      let tag = def.tags.get(case_name)
+      (
+        def.source_name(name),
+        tag,
+        tag is Some(i) && def.cases[i].payload.is_empty(),
+      )
+    }
+    List([Symbol(name), ..]) if self.templates.get(name) is Some(template) &&
+      !template.is_record => {
+      let tag = template.members.search_by(item => item.label == case_name)
+      (name, tag, tag is Some(i) && template.members[i].annotations.is_empty())
+    }
+    _ =>
+      raise parameter_error(
+        documents,
+        marker,
+        "variant default for '\{label}' needs an enum type",
+      )
+  }
+  if self.privacy.outside_opaque_owner(function_name, owner) {
+    raise OpaqueEnum(owner)
+  }
+  guard tag is Some(tag) else {
+    raise parameter_error(
+      documents,
+      marker,
+      "unknown case '\{case_name}' in default for '\{label}'",
+    )
+  }
+  guard empty else {
+    raise parameter_error(
+      documents,
+      marker,
+      "case '\{case_name}' in default for '\{label}' requires a payload",
+    )
+  }
+  tag
 }
 
 ///|
@@ -1560,7 +1630,7 @@ fn FunctionRegistry::call_operands(
       None if i >= required => {
         values.push(
           match template.defaults[i - required] {
-            Literal(value) => value
+            Literal(value) | Variant(value, _) => value
             Optional(_) => omitted_option()
           },
         )
@@ -2120,7 +2190,10 @@ fn Scope::finish_arguments(
       expected is None &&
       call.positions is Some(positions) &&
       positions[i] is None &&
-      call.args[i] is List([Symbol("array/literal"), Symbol("_")]) {
+      (
+        call.args[i] is List([Symbol("array/literal"), Symbol("_")]) ||
+        call.args[i].needs_enum_owner()
+      ) {
       ignore(
         self.function_type_arguments(
           call.template,

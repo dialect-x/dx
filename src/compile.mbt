@@ -672,10 +672,17 @@ fn function_template(
           documents, marker, "expected (name (option/T Item) :optional)",
         )
       List([Symbol(label) as binder, ty, Keyword("default") as marker, value]) => {
-        records.check_literal_default(
-          documents, type_params, label, ty, marker, value,
-        )
-        defaults.push(ParameterDefault::Literal(value))
+        if value is List([Symbol("variant"), Symbol("_"), Symbol(case_name)]) {
+          let tag = records.default_variant_tag(
+            documents, name, type_params, label, ty, marker, case_name,
+          )
+          defaults.push(ParameterDefault::Variant(value, tag))
+        } else {
+          records.check_literal_default(
+            documents, type_params, label, ty, marker, value,
+          )
+          defaults.push(ParameterDefault::Literal(value))
+        }
         (binder, ty)
       }
       List([_, _, Keyword("default") as marker, ..]) =>
@@ -3617,9 +3624,17 @@ fn Scope::check_record_owner(
 
 ///|
 fn Scope::outside_opaque_owner(self : Scope, type_name : String) -> Bool {
-  let privacy = self.registry.privacy
-  privacy.opaque_owners.get(type_name) is Some(owner) &&
-  privacy.function_owners.get(self.decl.name).unwrap_or("") != owner
+  self.registry.privacy.outside_opaque_owner(self.decl.name, type_name)
+}
+
+///|
+fn PrivateFunctions::outside_opaque_owner(
+  self : PrivateFunctions,
+  function_name : String,
+  type_name : String,
+) -> Bool {
+  self.opaque_owners.get(type_name) is Some(owner) &&
+  self.function_owners.get(function_name).unwrap_or("") != owner
 }
 
 ///|
