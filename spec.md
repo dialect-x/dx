@@ -54,6 +54,8 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continua
 
 A pair pattern directly on [`cont/suspend`](.claude/skills/dx/references/wasm-interop.md#replying-to-a-suspension) or `cont/switch` binds native replies to locals. The compiler drops ignored replies and constructs only the pairs still needed as values. The [execution fixtures](tests/run-wasm.sh) cover complete and partial destructuring and a returned pair. The [command tests](tests/commands/proposals.sh) check that a switch with all replies ignored still executes once.
 
+[Closure casts](.claude/skills/dx/references/types.md#reference-patterns-and-checked-casts) recover a callable value from `eq/T` with `ref/test`, `ref/cast` and `:is`. The original environment survives narrowing. A general struct pattern covers all closures. Direct host imports keep their existing type restrictions.
+
 [Checked callback casts](.claude/skills/dx/references/types.md#reference-patterns-and-checked-casts) accept native functions that take or return dX closures. `ref/test`, `ref/cast` and `:is` require stable runtime identity throughout the signature. This also permits arrays of such closures across module boundaries. A local record without a package identity disqualifies a signature even inside a nested closure.
 
 A [generic native reference](.claude/skills/dx/references/wasm-interop.md#typed-callbacks) can specialize from the expected `FnRef` type, including through `cont/new` with a fully or partially known `cont/T` result. For `ref/values`, the compiler matches zero slots to `unit/T` and multiple slots to a right-nested pair. A [partially known result list](.claude/skills/dx/references/types.md#partially-known-callback-results) can specialize a zero-argument callback from a single slot. Immediate `apply` and `cont/resume` of a fresh `cont/new` can infer the specialization from positional arguments or the expected result. Trailing `:on` clauses are checked against the specialized continuation. When `cont/bind` consumes a fresh `cont/new`, its supplied arguments and the expected continuation signature jointly specialize the callback. Typed global, table and element initializers share the same entry as expressions. An erased `funcref` alone supplies no type arguments.
@@ -146,7 +148,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Support narrowing an `eq/T` value to a dX closure with `ref/test`, `ref/cast` and `:is`. Reuse the signature identity checks and preserve the original environment when the function is called. Check captures from separate modules, nulls, mismatched parameter and result types, guarded matches and unreachable arms after a general struct pattern. Decide separately whether to allow direct closure imports and exports so that widening casts cannot silently widen the host interface.
+Revisit cached command startup against the 50 ms goal. Measure compiler selection, hashing, cache validation and execution on the same checkout with `node bench/warm-run.mjs`. Improve the largest repeatable cost without accepting stale compiler output. Retain checks for edited sources, alternate build paths, failed builds and concurrent runs. Compare the same workloads before and after and record the results.
 
 ## Design goals
 

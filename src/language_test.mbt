@@ -12179,8 +12179,8 @@ test "native callback casts enforce the function heap hierarchy" {
       ),
       ("(ref/cast (FnRef i32/T) 42)", @dx.TypeMismatch("funcref", "i32/T")),
       (
-        "(ref/cast (-> i32/T i32/T) (ref/null eq/T))",
-        @dx.InvalidCastTarget("(-> i32/T i32/T)"),
+        "(ref/cast (-> i32/T i32/T) (ref/null-func))",
+        @dx.ExpectedGCReference("funcref"),
       ),
     ] {
     let forms = @dx.read(source)

@@ -1,0 +1,49 @@
+(type/alias Step (-> i32/T i32/T))
+
+(fn/private make [(state (array/T i32/T))] Step
+  (lambda [n]
+    (let next (+ n (array/get state 0))
+      (do (array/set state 0 next) next))))
+
+(fn/private run [(value (Nullable eq/T)) (allow bool/T)] i32/T
+  (match value
+    ((:is Step step) :when allow (step 2))
+    ((:is (-> i32/T i32/T) step) (step 1))
+    ((struct _) -1)
+    (null -2)
+    (_ -3)))
+
+(test "a narrowed closure keeps its identity and shared state"
+  (let/* [(state (array/literal _ 39))
+    (step (make state))
+    (erased (eq/of-ref step))
+    (view (ref/nullable erased))]
+    (and
+      (ref/test Step erased)
+      (ref/same step (ref/cast Step erased))
+      (! (ref/test (-> bool/T i32/T) erased))
+      (! (ref/test (-> i32/T bool/T) erased))
+      (= (run view false) 40)
+      (= (run view true) 42)
+      (= (apply (ref/cast Step view) 3) 45)
+      (= (array/get state 0) 45))))
+
+(test "a nullable target accepts null and a non-null pattern skips it"
+  (let value (ref/null eq/T)
+    (and (ref/test (Nullable Step) value)
+      (! (ref/test Step value))
+      (ref/is-null (ref/cast (Nullable Step) value))
+      (= (run value true) -2))))
+
+(enum Event (First eq/T) (Second eq/T))
+
+(fn/private dispatch [(event Event)] i32/T
+  (match event
+    ((:or (First (:is Step f)) (Second (:is Step f))) (f 1))
+    (_ -1)))
+
+(test "shared constructor patterns call a closure with the narrowed type"
+  (let value (eq/of-ref (make (array/literal _ 40)))
+    (and (= (dispatch (variant Event First value)) 41)
+      (= (dispatch (variant Event Second value)) 42)
+      (= (dispatch (variant Event First (eq/of-ref "other"))) -1))))

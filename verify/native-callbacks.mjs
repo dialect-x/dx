@@ -568,6 +568,13 @@ try {
       (import-fn factory "p" "factory" [] (FnRef ${ty}))
       (fn read [] ${result} (apply (apply (factory)) ${arg}))`)
     const probe = instantiate(compile(`
+      (type/alias Step ${ty})
+      (fn is-step [(v (Nullable eq/T))] bool/T (ref/test Step v))
+      (fn optional-step [(v (Nullable eq/T))] (Nullable Step) (ref/cast (Nullable Step) v))
+      (fn call-step [(v (Nullable eq/T))] i32/T
+        (let step (ref/cast Step v) ${asInt}))
+      (fn match-step [(v (Nullable eq/T))] i32/T
+        (match v ((:is Step step) ${asInt}) ((struct _) -1) (null -2) (_ -3)))
       (type/alias Consume (FnRef ${ty} i32/T))
       (type/alias Make (FnRef ${ty}))
       (fn accepts [(f funcref)] bool/T (ref/test Make f))
@@ -583,11 +590,25 @@ try {
   })
   for (const a of closures) {
     const {probe, versions: [own]} = a
+    assert.equal(probe['is-step'](null), 0)
+    assert.equal(probe['optional-step'](null), null)
+    assert.throws(() => probe['call-step'](null), WebAssembly.RuntimeError)
+    assert.equal(probe['match-step'](null), -2)
     assert.equal(probe.checked(null, own.consume), -1)
     assert.equal(probe.checked(own.factory(), null), -2)
     for (const b of closures) {
       for (const p of b.versions) {
         const make = p.factory()
+        const step = p['get-closure']()
+        assert.equal(probe['is-step'](step), Number(a === b))
+        assert.equal(probe['match-step'](step), a === b ? a.expected : -1)
+        if (a === b) {
+          assert.equal(probe['optional-step'](step), step)
+          assert.equal(probe['call-step'](step), a.expected)
+        } else {
+          assert.throws(() => probe['optional-step'](step), WebAssembly.RuntimeError)
+          assert.throws(() => probe['call-step'](step), WebAssembly.RuntimeError)
+        }
         assert.equal(probe.accepts(make), Number(a === b))
         assert.equal(probe.takes(p.consume), Number(a === b))
         if (a === b) {

@@ -370,7 +370,29 @@ A factory can return a closure that captures state. The `:is` pattern checks the
   (= (run (ref/func make-step)) 42))
 ```
 
-The same rule covers a native function taking a closure and an array of closures. An `(array/T (-> bool/T i32/T))` cannot pass as an `(array/T (-> i32/T i32/T))`, even when empty. Element nullability also matters. See the [array tests](../../../../tests/reference_arrays_test.dx). A bare closure type is still excluded as a direct cast target for `eq/T`.
+The same rule covers a native function taking a closure and an array of closures. An `(array/T (-> bool/T i32/T))` cannot pass as an `(array/T (-> i32/T i32/T))`, even when empty. Element nullability also matters. See the [array tests](../../../../tests/reference_arrays_test.dx).
+
+Use `(:is Step step)` on an `eq/T` value to recover a closure with a known signature. The binding refers to the original closure, including its captured environment. A closure belongs to the struct hierarchy, so put the specific arm before a general `(struct _)` arm.
+
+```dx
+(type/alias Step (-> i32/T i32/T))
+
+(fn offset [(delta i32/T)] Step
+  (lambda [n] (+ n delta)))
+
+(fn run [(value eq/T)] i32/T
+  (match value
+    ((:is Step step) (step 40))
+    (_ -1)))
+
+(test "recover a captured function"
+  (let value (eq/of-ref (offset 2))
+    (and (= (run value) 42)
+      (! (ref/test (-> bool/T i32/T) value))
+      (= (apply (ref/cast Step value) 40) 42))))
+```
+
+`(ref/cast (Nullable Step) value)` preserves null. A non-null cast traps on null or a different signature. An entry-local record in a parameter or result lacks stable runtime identity and makes the cast invalid. Use `FnRef` for native function references in the separate `funcref` hierarchy. See [closure cast tests](../../../../tests/closure_casts_test.dx).
 
 Text and bytes have distinct packed array types. Both patterns below narrow the original reference. A later `(array _)` arm still covers other arrays. Placing that arm first would make both packed patterns unreachable.
 
@@ -408,7 +430,7 @@ Use `i31/from-i32` to keep the low 31 bits of an i32 in a WasmGC reference. Read
 
 Use `(ref/same a b)` for object identity when both operands have the same GC-backed type. Compare text contents with `text/=` or `equal/text` from `std/equal`. dX closures are heap objects. Raw `funcref` values cannot be operands of Wasm `ref.eq`.
 
-Use `(ref/cast Target value)` to narrow an equality reference. Supported targets include `eq/T`, `i31/T`, `text/T`, `bytes/T`, `arrayref`, `structref`, and nongeneric records and enums declared in a package. A package record or enum application is also a target when each type argument has a stable identity. Supported arguments include scalar types, text, bytes, i31, abstract Wasm references, and named package records and enums with stable arguments. Nullable and array layers preserve their order. Native callback, closure and continuation arguments include the kind of callable and its ordered signature, including nested results. An unused type argument still distinguishes applications. Array elements can be i32, i64, f32, f64, v128, bool, unit, text, bytes, these package types, abstract references, erased function references, native callbacks or closures with supported signatures. Continuation elements are excluded. Array layers can nest. Each layer and each reference element retains its nullability. A `(Nullable Target)` annotation also accepts null. A successful cast preserves the value and a failed cast traps. Use `(ref/test Target value)` for a boolean with the same target and nullability rules. Package record and enum identity follows the declared name and package path across independent compilations. In a top-level arm of a match on `eq/T` or `(Nullable eq/T)`, use `((:is geometry/Point p) (get p x))` to bind the narrowed record. Use `_` in place of the binder to test just the type. An unguarded arm covers that record, including aliases for it. A subsequent `(struct s)` can still match other struct references. The same rules apply inside enum constructors. For example, `((:or (Left (:is geometry/Point p)) (Right (:is geometry/Point p))) (get p x))` reads the point from either constructor. The two alternatives must give `p` the same dX type. A narrowed enum can be matched on its visible cases. A narrowed opaque enum can be passed to its package’s public functions.
+Use `(ref/cast Target value)` to narrow an equality reference. Supported targets include `eq/T`, `i31/T`, `text/T`, `bytes/T`, `arrayref`, `structref`, closures with stable signatures, and nongeneric records and enums declared in a package. A package record or enum application is also a target when each type argument has a stable identity. Supported arguments include scalar types, text, bytes, i31, abstract Wasm references, and named package records and enums with stable arguments. Nullable and array layers preserve their order. Native callback, closure and continuation arguments include the kind of callable and its ordered signature, including nested results. An unused type argument still distinguishes applications. Array elements can be i32, i64, f32, f64, v128, bool, unit, text, bytes, these package types, abstract references, erased function references, native callbacks or closures with supported signatures. Continuation elements are excluded. Array layers can nest. Each layer and each reference element retains its nullability. A `(Nullable Target)` annotation also accepts null. A successful cast preserves the value and a failed cast traps. Use `(ref/test Target value)` for a boolean with the same target and nullability rules. Package record and enum identity follows the declared name and package path across independent compilations. In a top-level arm of a match on `eq/T` or `(Nullable eq/T)`, use `((:is geometry/Point p) (get p x))` to bind the narrowed record. Use `_` in place of the binder to test just the type. An unguarded arm covers that record, including aliases for it. A subsequent `(struct s)` can still match other struct references. The same rules apply inside enum constructors. For example, `((:or (Left (:is geometry/Point p)) (Right (:is geometry/Point p))) (get p x))` reads the point from either constructor. The two alternatives must give `p` the same dX type. A narrowed enum can be matched on its visible cases. A narrowed opaque enum can be passed to its package’s public functions.
 
 ## Generic functions
 

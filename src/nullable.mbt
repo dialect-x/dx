@@ -34,8 +34,9 @@ fn TypeEnv::has_runtime_identity(self : TypeEnv, ty : ValueType) -> Bool {
 }
 
 ///|
-/// A stable element type need not itself be a concrete equality reference.
-fn TypeEnv::has_concrete_cast_type(self : TypeEnv, ty : ValueType) -> Bool {
+/// Direct host parameters and results have a separate contract from casts.
+/// Arrays may contain closures even though a bare closure is not an ABI value.
+fn TypeEnv::has_concrete_abi_type(self : TypeEnv, ty : ValueType) -> Bool {
   let heap = match ty {
     Nullable(inner) => inner
     other => other
@@ -43,6 +44,15 @@ fn TypeEnv::has_concrete_cast_type(self : TypeEnv, ty : ValueType) -> Bool {
   heap
   is (Record(_, _) | EnumType(_, _) | ArrayType(_, _) | TextType | BytesType) &&
   self.has_runtime_identity(heap)
+}
+
+///|
+/// The caller handles nullability before testing a concrete heap type.
+fn TypeEnv::has_concrete_cast_type(self : TypeEnv, heap : ValueType) -> Bool {
+  match heap {
+    ClosureType(_, _) => self.has_runtime_identity(heap)
+    _ => self.has_concrete_abi_type(heap)
+  }
 }
 
 ///|
@@ -129,7 +139,7 @@ fn Scope::concrete_pattern_type(
   }
   guard self.records.has_concrete_cast_type(ty) else { raise InvalidPattern }
   match ty {
-    Record(_, _) | EnumType(_, _) => (ty, EqStruct)
+    Record(_, _) | EnumType(_, _) | ClosureType(_, _) => (ty, EqStruct)
     ArrayType(_, _) | TextType | BytesType => (ty, EqArray)
     _ => raise InvalidPattern
   }
