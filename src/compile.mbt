@@ -2681,7 +2681,7 @@ fn Scope::check_expression(
           )
         _ => None
       }
-      let value = self.check_flow(source, hint=callback)
+      let value = self.check_native_operand(source, callback, shared)
       if value.ty is Never(_) {
         return Done(value)
       }
@@ -2768,7 +2768,7 @@ fn Scope::check_expression(
           Some(Nullable(inner))
         _ => None
       }
-      let value = self.check_flow(arg, hint=operand_hint)
+      let value = self.check_native_operand(arg, operand_hint, shared)
       if value.ty is Never(_) {
         return Done(value)
       }
@@ -4419,6 +4419,22 @@ fn compile_with_sources(
   }
   header.write_char(')')
   header.to_string()
+}
+
+///|
+// cont.new and nullability conversions preserve the signature. Pass only
+// this evidence into the operand, keeping its branch inference independent.
+fn Scope::check_native_operand(
+  self : Scope,
+  form : Form,
+  hint : ValueType?,
+  shared : ArmContext?,
+) -> CheckedExpr raise CompileError {
+  if hint is None && shared is Some({ native: Some(hints), .. }) {
+    let context = ArmContext::new(None, None, native=Some(hints))
+    return self.run_check(self.check_expression(form, shared=Some(context)))
+  }
+  self.check_flow(form, hint~)
 }
 
 ///|

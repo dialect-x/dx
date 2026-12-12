@@ -465,6 +465,11 @@ fn TypeEnv::callback_hints(
 }
 
 ///|
+fn Form::accepts_native_hint(self : Form) -> Bool {
+  self is List([Symbol("ref/func" | "ref/values" | "cont/new"), ..])
+}
+
+///|
 fn Form::accepts_record_hint(self : Form) -> Bool {
   self is List([Symbol("new"), ..]) || self.carries_arm_hint()
 }
@@ -546,10 +551,7 @@ fn Scope::generic_operand_step(
     return Branch(context, context.check_arm(self, arg))
   }
   if hint is None &&
-    (
-      arg is List([Symbol("ref/func" | "ref/values"), ..]) ||
-      arg.carries_arm_hint()
-    ) &&
+    (arg.accepts_native_hint() || arg.carries_arm_hint()) &&
     self.records.native_hints(pattern, params, bindings) is Some(signature) {
     if arg is List([Symbol("ref/func" | "ref/values" as kind), .. forms]) {
       return Done(
@@ -962,6 +964,7 @@ fn TypeEnv::callback_result_hint(
 
 ///|
 fn Form::may_infer_callback_result(self : Form) -> Bool {
+  self is List([Symbol("cont/new"), _]) ||
   self is List([Symbol("lambda"), _, _]) ||
   (
     self is List([Symbol("lambda"), _, result, _]) &&
@@ -986,10 +989,12 @@ fn TypeEnv::shares_callback_result(
     Some(hint) => hint.pattern
     // A choice of native references may need either an input or a result
     // from a later operand. Keep its condition and arms together.
-    None if args[i].carries_arm_hint() &&
+    None if (
+        args[i].carries_arm_hint() || args[i] is List([Symbol("cont/new"), _])
+      ) &&
       !current.parameters_bound(params, bindings) &&
-      self.expand_outer_aliases(current, params) is List([Symbol("FnRef"), ..]) =>
-      current
+      self.expand_outer_aliases(current, params)
+      is List([Symbol("FnRef" | "cont/T"), ..]) => current
     None => return false
   }
   for param in params {
@@ -1241,6 +1246,12 @@ fn Scope::operand_needs_context(
     self.records.callback_hints(pattern, params, bindings) is Some(signature) {
     // The output may be inferred from the branches once the inputs are known.
     return signature is [.. inputs, _] && inputs.any(input => input is None)
+  }
+  // A continuation and its underlying callback share the same signature.
+  let arg = match arg {
+    List([Symbol("cont/new"), List([Symbol("ref/nullable"), source])])
+    | List([Symbol("cont/new"), source]) => source
+    _ => arg
   }
   // Outer generic bindings can outnumber the holes in the operand pattern.
   // Only bindings for parameters used by the pattern supply evidence.

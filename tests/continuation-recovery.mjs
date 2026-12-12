@@ -98,6 +98,29 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   assert.equal(run('run'), '42')
 
+  // The first slot fixes A before resumption. The caller learns B from
+  // the other slot without an annotation on the local result.
+  assemble(compile(`(import std/pair)
+    (import std/option)
+    (type/alias (Job B) (cont/T [(option/T i32/T) B]))
+    (fn/private (empty-two A) [] (pair/T (option/T A) (option/T A))
+      (let absent (variant (option/T A) None)
+        (pair/make absent absent)))
+    (fn/private (second B) [(k (Job B))] B
+      (let [_ b] (cont/resume k) b))
+    (fn run [] i32/T
+      (let x (second (cont/new (ref/nullable (ref/values empty-two))))
+        (match x ((None) 42) ((Some _) 0))))
+    (fn/private (duplicate A) [(x A)] (pair/T A A) (pair/make x x))
+    (fn/private (resume A B) [(k (cont/T A [A B])) (x A)] B
+      (let [_ b] (cont/resume k x) b))
+    (fn later [] i32/T
+      (let value (resume (cont/new (if true (ref/values duplicate) (ref/values duplicate))) 42)
+        value))`))
+  validate()
+  assert.equal(run('run'), '42')
+  assert.equal(run('later'), '42')
+
   // Binding preserves both result slots and executes the callback once.
   assemble(`(module
     (type $sig (func (param i32) (result i32 i64)))

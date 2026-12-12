@@ -436,10 +436,8 @@ fn Scope::infer_array_prefix(
       } else if partial is Some(slot) &&
         (
           item is Symbol(_) ||
-          item
-          is List(
-            [Symbol("lambda" | "ref/func" | "ref/values" | "array/literal"), ..],
-          )
+          item.accepts_native_hint() ||
+          item is List([Symbol("lambda" | "array/literal"), ..])
         ) {
         InferredArm::Ready(
           self.run_check(self.partial_operand_step(item, slot)),

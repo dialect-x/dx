@@ -270,3 +270,23 @@ test "a fully known suffix specializes a single pair parameter" {
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("(func (result i32 i64 f64))"))
 }
+
+///|
+test "a partial continuation signature rejects inconsistent native slots" {
+  let source =
+    #|(import std/pair)
+    #|(import std/option)
+    #|(fn (three A) [] (pair/T (option/T A) (pair/T i32/T (option/T A)))
+    #|  (let x (variant (option/T A) None)
+    #|    (pair/make x (pair/make 0 x))))
+    #|(fn (consume B) [(k (cont/T [(option/T i32/T) B (option/T bool/T)]))] i32/T 42)
+    #|(fn run [] i32/T (consume (cont/new (ref/values three))))
+  let forms = @dx.read(source)
+  let error = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(error, Some(@dx.TypeMismatch("i32/T", "bool/T")))
+}

@@ -182,9 +182,9 @@ fn ArmContext::check_arm_value(
     self.slot is Some(slot) &&
     returns.context.slot is Some(result) &&
     physical_equal(slot, result) &&
-    body
-    is List(
-      [Symbol("array/literal" | "variant/fn" | "ref/func" | "ref/values"), ..],
+    (
+      body.accepts_native_hint() ||
+      body is List([Symbol("array/literal" | "variant/fn"), ..])
     ) {
     if scope.empty_literal_hole(body, slot) is Some(hole) {
       missing = Some(hole)

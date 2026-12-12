@@ -6,7 +6,7 @@ A command checks every `import-fn` and `import-values` declaration, then drops u
 
 ## One-shot continuations
 
-Use `(cont/new callback)` with a typed Wasm function reference. For a callback of type `(FnRef P ... R)`, the constructed value has type `(cont/T P ... R)`. The final slot describes the result. A zero-argument continuation has type `(cont/T R)`. An expected continuation type supplies the corresponding function signature to `cont/new`, so it can specialize a generic `ref/func` or `ref/values` callback.
+Use `(cont/new callback)` with a typed Wasm function reference. For a callback of type `(FnRef P ... R)`, the constructed value has type `(cont/T P ... R)`. The final slot describes the result. A zero-argument continuation has type `(cont/T R)`. An expected continuation type supplies the corresponding function signature to `cont/new`, so it can specialize a generic `ref/func` or `ref/values` callback. A partial signature works too. For example, a parameter of type `(cont/T [(option/T i32/T) B])` can accept `(cont/new (ref/values empty-two))` from the [two-result example](types.md#partially-known-callback-results). The first slot determines the callback’s element type and the second determines `B`. This inference also works through `ref/nullable` around the callback.
 
 Use `[]` in the final slot of `FnRef` or `cont/T` for a native signature with zero results. For example, `(FnRef i32/T [])` takes an integer and leaves no value on the Wasm stack. Taking `ref/values` of a function returning `unit/T` selects that entry. Taking `ref/func` of the same local function selects the ordinary entry with one dX unit value. These signatures are distinct.
 

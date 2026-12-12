@@ -608,11 +608,11 @@ fn TypeEnv::native_hints(
   bindings : Map[String, ValueType],
 ) -> NativeHints? raise CompileError {
   guard self.expand_outer_aliases(pattern, params)
-    is List([Symbol("FnRef"), .. inputs, result]) else {
+    is List([Symbol("FnRef" | "cont/T" as kind), .. inputs, result]) else {
     return None
   }
   let parts = inputs.map(input => self.argument_hint(input, params, bindings))
-  if result.native_results_slot("FnRef", inputs.length(), inputs.length() + 1)
+  if result.native_results_slot(kind, inputs.length(), inputs.length() + 1)
     is Some(results) {
     let slots = results.map(slot => self.argument_hint(slot, params, bindings))
     if slots.any(slot => slot is None) {
