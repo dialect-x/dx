@@ -18,6 +18,12 @@ moon run src/cmd/dx -- '
         (mark trace 2))
       (get trace value))))
 (fn echo [(x i32/T)] i32/T (cont/resume (cont/new (ref/func identity)) x))
+(tag saved [(cont/T i32/T i32/T)])
+(global (mut slot) (Nullable (cont/T i32/T i32/T)) (ref/null (cont/T i32/T i32/T)))
+(fn through-global [] i32/T
+  (do
+    (global/set slot (ref/nullable (cont/new (ref/func identity))))
+    (cont/resume (global/get slot) 42)))
 (fn/private digits [(a i32/T) (b i32/T) (c i32/T)] i32/T
   (+ (* a 100) (+ (* b 10) c)))
 (fn bound [] i32/T
@@ -37,6 +43,7 @@ moon run src/cmd/dx -- '
 wasm-tools parse "$work/cont.wat" -o "$work/cont.wasm"
 resume=(wasmtime run -W stack-switching=y --invoke)
 [[ $("${resume[@]}" echo "$work/cont.wasm" 42) == 42 ]]
+[[ $("${resume[@]}" through-global "$work/cont.wasm") == 42 ]]
 [[ $("${resume[@]}" order "$work/cont.wasm") == 12 ]]
 [[ $("${resume[@]}" bound "$work/cont.wasm") == 123234 ]]
 for export_name in twice bind-consumes; do

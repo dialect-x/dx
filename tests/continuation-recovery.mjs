@@ -1,3 +1,4 @@
+import {copyFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 
@@ -15,7 +16,7 @@ export const boundContinuationWat = `(module
 export function checkContinuations(path, reverse, compile) {
   const assemble = input => execFileSync('wasm-tools', ['parse', '-', '-o', path], {input})
   const validate = () => execFileSync('wasm-tools', ['validate', '--features', 'stack-switching', path])
-  const run = name => execFileSync('wasmtime', ['run', '-W', 'stack-switching=y', '--invoke', name, path],
+  const run = (name, ...options) => execFileSync('wasmtime', ['run', '-W', 'stack-switching=y', ...options, '--invoke', name, path],
     {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim()
   // Exercise the same binary used for instruction and type-index decoding.
   assemble(boundContinuationWat)
@@ -122,6 +123,64 @@ export function checkContinuations(path, reverse, compile) {
   assemble(compile(recovered.stdout))
   checkLocals()
 
+  const helpers = `(module ${types}
+    (func $pass (param (ref $two)) (result (ref $two)) local.get 0)
+    (func $maybe (param (ref null $two)) (result (ref null $two)) local.get 0)
+    (func $apply (param (ref null $two)) (result i32)
+      i32.const 4 i32.const 2 local.get 0 resume $two)
+    (func (export "via") (type $empty)
+      ref.func $digits cont.new $two call $pass call $maybe call $apply)
+    (func (export "absent") (type $empty)
+      ref.null $two call $maybe call $apply)
+    (func (export "reuse") (type $empty) (local $saved (ref $two))
+      ref.func $digits cont.new $two local.tee $saved call $pass call $apply drop
+      local.get $saved call $apply))`
+  function checkHelpers() {
+    validate()
+    assert.equal(run('via'), '42')
+    checkTrap('absent', /wasm trap: null reference/)
+    checkTrap('reuse', /continuation already consumed/)
+  }
+  assemble(helpers)
+  checkHelpers()
+  for (const names of [['via', 'absent', 'reuse'], []]) {
+    assemble(helpers)
+    const result = reverse(...names)
+    assert.equal(result.status, 0, result.stderr)
+    assemble(compile(result.stdout))
+    checkHelpers()
+  }
+
+  // Cross-link in both directions so matching mistakes in the recovered
+  // import and export signatures cannot cancel each other out.
+  const signature = `(type $fn (func (param i32) (result i32))) (type $k (cont $fn))`
+  const pass = '(param (ref $k)) (result (ref null $k))'
+  const provider = `(module ${signature} (func (export "pass") ${pass} local.get 0))`
+  const client = `(module ${signature}
+    (import "host" "pass" (func $pass ${pass}))
+    (func $id (type $fn) local.get 0) (elem declare func $id)
+    (func (export "run") (result i32)
+      i32.const 42 ref.func $id cont.new $k call $pass resume $k))`
+  const hosts = [path + '.original.wasm', path + '.rebuilt.wasm']
+  assemble(provider)
+  validate()
+  copyFileSync(path, hosts[0])
+  const host = reverse('pass')
+  assert.equal(host.status, 0, host.stderr)
+  assemble(compile(host.stdout))
+  validate()
+  copyFileSync(path, hosts[1])
+  function checkClient() {
+    validate()
+    for (const file of hosts) assert.equal(run('run', '--preload', 'host=' + file), '42')
+  }
+  assemble(client)
+  checkClient()
+  const consumer = reverse()
+  assert.equal(consumer.status, 0, consumer.stderr)
+  assemble(compile(consumer.stdout))
+  checkClient()
+
   // Nested writes need a GC cell. Wasmtime cannot yet combine that
   // allocation with stack switching, so validate both modules independently.
   assemble(`(module ${types}
@@ -144,6 +203,8 @@ export function checkContinuations(path, reverse, compile) {
   assert.deepEqual(reverse('run'), {status: 1, stdout: '', stderr: 'unsupported control flow at instruction 2\n'})
 
   for (const [body, error] of [
+    ['ref.null $two call $take', 'unsupported operand type at instruction 1'],
+    ['ref.func $digits cont.new $two call $wrong', 'unsupported operand type at instruction 2'],
     ['(local (ref $zero)) local.get 0 resume $zero', 'read of uninitialized local 0'],
     ['(local (ref $zero)) ref.null $zero local.set 0 i32.const 0', 'unsupported operand type at instruction 1'],
     ['(local (ref null $zero)) ref.null $empty local.set 0 i32.const 0', 'unsupported operand type at instruction 1'],
@@ -157,6 +218,8 @@ export function checkContinuations(path, reverse, compile) {
   ]) {
     assemble(`(module ${types}
       (type $mismatch (func (param i64) (result i32))) (type $bad (cont $mismatch))
+      (func $take (param (ref $two)) (result i32) i32.const 0)
+      (func $wrong (param (ref $bad)) (result i32) i32.const 0)
       (func (export "bad") (type $empty) ${body}))`)
     assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'}, body)
   }

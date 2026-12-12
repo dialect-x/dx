@@ -10864,6 +10864,50 @@ test "typed continuations retain the native signature through generic resumption
 }
 
 ///|
+test "continuation imports preserve nullability and signature privacy" {
+  let wat = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import-fn pass "host" "pass" [(cont/T i32/T i32/T)] (Nullable (cont/T i32/T i32/T)))
+        #|(fn run [(k (cont/T i32/T i32/T))] i32/T (cont/resume (pass k) 42))
+      ),
+    ),
+  )
+  assert_true(wat.contains("(param (ref $cont0)) (result (ref null $cont0))"))
+  for
+    (source, expected) in [
+      (
+        (
+          #|(struct/private State [(n i32/T)])
+          #|(import-fn leak "host" "leak" [(cont/T State i32/T)] i32/T)
+        ),
+        @dx.PrivateTypeInInterface("State"),
+      ),
+      (
+        (
+          #|(import-fn pass "host" "pass" [(cont/T i32/T)] i32/T)
+          #|(fn run [(k (cont/T bool/T))] i32/T (pass k))
+        ),
+        @dx.ArgumentTypeAt(
+          "", 2, 43, "pass", 1, "(cont/T i32/T)", "(cont/T bool/T)",
+        ),
+      ),
+    ] {
+    let err = try {
+      ignore(
+        @dx.compile_source_with_loader(source, name => {
+          raise @dx.UnknownModule(name)
+        }),
+      )
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_true(err == Some(expected), msg=source)
+  }
+}
+
+///|
 test "continuation construction checks the full dX signature" {
   let err = try {
     ignore(

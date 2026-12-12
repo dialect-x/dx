@@ -654,7 +654,8 @@ fn TypeEnv::is_abi_value(
   | FuncRef
   | NonNullFuncRef
   | NativeRef(_, _)
-  | Nullable(NativeRef(_, _))) ||
+  | Continuation(_, _)
+  | Nullable(NativeRef(_, _) | Continuation(_, _))) ||
   (boolean && ty == BoolType) ||
   (enum_refs && ty is (EnumType(_, _) | Nullable(EnumType(_, _)))) ||
   self.has_concrete_cast_type(ty)

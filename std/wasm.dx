@@ -3305,6 +3305,8 @@
           ((Direct bindings require-identity)
             (let types (get (get bindings interface) types)
               (match (get ref heap)
+                ((TypeIndex i) :when (match (indexed-heap-kind types i) ((Some (Cont)) true) (_ false))
+                  (return (continuation-slot types i ref fail)))
                 ((TypeIndex i) :when (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array))) true) (_ false))
                   (let/* [(is-array (match (indexed-heap-kind types i) ((Some (Array)) true) (_ false)))
                     (layout (try-result (declare-aggregate bindings i is-array fail)))]
@@ -3838,6 +3840,13 @@
           (variant _ Ok (new CallbackType ref (try-result (callback-signature types ref failure))))))
       (_ (raise failure)))))
 
+; Keep the continuation's own index and nullability at the call boundary.
+; Only its parameter and result layout come from the underlying function.
+(fn/private continuation-slot [(types TypeSection) (index i32/T) (ref RefType) (fail ExpressionError)]
+  (result/T SlotType ExpressionError)
+  (let cb (try-result (continuation-callback types index fail))
+    (variant _ Ok (variant _ Continuation (new CallbackType ref (get cb shape))))))
+
 (fn/private continuation-value [(index i32/T) (value Expression)] Expression
   (variant Expression Reference
     (variant ReferenceValue Dynamic (new RefType false (variant HeapType TypeIndex index)) value)))
@@ -4050,9 +4059,7 @@
           (let types (try-result (recovery-types ctx fail))
             (let kind (indexed-heap-kind types index)
               (match kind
-                ((Some (Cont))
-                  (let cb (try-result (continuation-callback types index fail))
-                    (return (variant _ Ok (variant _ Continuation (new CallbackType ref (get cb shape)))))))
+                ((Some (Cont)) (return (continuation-slot types index ref fail)))
                 ((Some (:or (Struct) (Array)))
                   (let layout (try-result (aggregate-layout ctx index (match kind ((Some (Array)) true) (_ false)) fail))
                     (return (variant _ Ok (variant _ Gc (aggregate-ref layout (get ref nullable)))))))
