@@ -18,11 +18,11 @@ Start with the [quick start](README.md#quick-start). The following references de
 
 An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and an imported file share a resolver. A top-level `(namespace math ...)` can move to `math.dx` with `(import math)` at its old location.
 
-[Local libraries](.claude/skills/dx/references/language.md#local-libraries) support direct path dependencies between separate checkouts. The compiler reads a data-only `dx.lib` beside the entry file, enforces exposed namespaces and resolves each provider’s internal imports under its own source root. Run `tests/commands.sh libraries` to check edits across both checkouts.
+[Local libraries](.claude/skills/dx/references/language.md#local-libraries) support direct and transitive path dependencies between separate checkouts. A shared provider has one nominal identity across callers. Library cycles and conflicting identities report the dependency chains. The compiler reads a data-only `dx.lib` beside the entry file, enforces exposed namespaces and resolves each provider’s internal imports under its own source root. Run `tests/commands.sh libraries` to check cross-library edits, including manifest changes that preserve source order.
 
 ## Next small milestone
 
-Resolve transitive path dependencies. Start with a diamond in which two libraries use the same provider under different local names. A value of the provider’s nominal type must pass between both clients. Reject a dependency cycle with its path, and report both paths for conflicting identities. Keep namespace cycles within one library working. Verify reconfiguration in the resident checker and cached commands before adding Git sources.
+Make the resolved library graph inspectable before adding remote dependencies. Use the same resolver to list each library once, show the source directory and map local dependency names to their providers. Check deterministic output on a shared dependency, a manifest-only edit and a cycle. Use this graph to design an explicit Git resolution step with pinned commits and offline builds.
 
 ## Design goals
 

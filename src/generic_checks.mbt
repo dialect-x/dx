@@ -65,7 +65,7 @@ fn signature_inputs_match(
   for i, doc in docs {
     let (name, source) = previous[i]
     let current = doc.generic_check_source()
-    if name != doc.name ||
+    if name != doc.cache_name ||
       (source != current && !same_generic_input(source, current)) {
       return false
     }
@@ -119,9 +119,12 @@ fn CheckedBodies::edits(
   self : CheckedBodies,
   docs : Array[SourceDocument],
 ) -> Set[String]? {
-  guard self.sources.length() == docs.length() else { return None }
+  guard self.sources.length() == docs.length() &&
+    self.sources[0].0 == docs[0].cache_name else {
+    return None
+  }
   for i in 1..<docs.length() {
-    if self.sources[i] != (docs[i].name, docs[i].generic_check_source()) {
+    if self.sources[i] != (docs[i].cache_name, docs[i].generic_check_source()) {
       return None
     }
   }

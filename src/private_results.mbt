@@ -197,7 +197,7 @@ fn infer_private_results(
           None,
         )
         cache.inferred = Some({
-          sources: docs.map(doc => (doc.name, doc.generic_check_source())),
+          sources: docs.map(doc => (doc.cache_name, doc.generic_check_source())),
           annotations,
         })
         annotations

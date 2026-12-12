@@ -302,7 +302,16 @@ Save the client as `calculator/math_test.dx` and run `./dx test calculator/math_
 - The source root defaults to the manifest directory. Use a relative subdirectory without `..` for `source`. A dependency path is relative to its declaring manifest and may name a sibling.
 - A dependency prefix owns its entire namespace subtree. An import through it must appear in the provider's `expose` list. The final segment gives the default local name. Use `:as` to change it. The prefix `std` is reserved.
 - A provider can import its own unexposed helpers. For example, `(import detail)` in `math.dx` reads `numbers/src/detail.dx`. Ordinary declaration privacy still applies inside exposed namespaces.
-- Only direct local dependencies are supported. Each library name must be unique in the graph. The compiler reads all declared manifests and loads namespace files on demand. It never fetches sources or executes manifest code. Use trusted source directories. Source-root checks are lexical and do not isolate symlinks.
+- Each library declares its own dependencies. Callers do not inherit the provider’s nicknames. A library cannot expose a path that starts with one of its dependency prefixes.
+- The compiler reads each declared manifest once and loads namespace files on demand. It never fetches sources or executes manifest code. Use trusted source directories. Paths are normalized lexically and symlinks are not resolved for identity.
+
+#### Shared dependencies
+
+Suppose `factory` imports `model/item` and `query` imports `data/item`. If both dependency paths resolve to the same directory, the two libraries share one `item/T`, even if it is opaque. A caller can pass `(factory/make)` to `query/read` without declaring the shared dependency itself. To import `item` directly the caller needs its own dependency declaration.
+
+In a manifest build the compiler qualifies namespace paths with the declared library name, including local namespaces of the entry library. For example, the default Wasm library export for the function above is `numbers/math/twice` even if a caller imports it as `n/math`. Explicit Wasm export names are unchanged.
+
+Use one nickname per dependency directory in each manifest. Two distinct directories declaring the same library name are an error. The diagnostic gives both dependency chains and manifest paths. Cycles between libraries are rejected with the chain of names. Namespace imports within a library can still be cyclic.
 
 ### Type aliases
 

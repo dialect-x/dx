@@ -134,6 +134,7 @@ fn read_module_source(
   }
   let document = documents.map(all => {
     let doc = SourceDocument::{
+      cache_name: name,
       name,
       source,
       builtin,

@@ -266,7 +266,7 @@ echo '(import app/math) (fn answer [] i32/T (math/twice 21))' > "$project/main.d
 moon run src/cmd/dx -- --file "$project/main.dx" > "$project/main.wat"
 ```
 
-Imports resolve from the entry file’s directory. Pass `--root DIR` after the entry path to choose a different project root. Every transitive import uses the same root. A reader error points to the failing file, line and column. Bundled standard-library modules are available automatically when imported.
+Imports resolve from the entry file’s directory. Pass `--root DIR` after the entry path to choose a different project root. With [local libraries](.claude/skills/dx/references/language.md#local-libraries), each library resolves its own imports. Two libraries can use different nicknames for one dependency and exchange values of its types. A reader error points to the failing file, line and column. Bundled standard-library modules are available automatically when imported.
 
 Supply source dependencies with `--module-source`. A module declares functions under local names, and its clients choose the import qualifier.
 

@@ -76,6 +76,14 @@ fn read_library(
         )
     }
   }
+  for path in exposed {
+    if dependencies.contains(first_segment(path)) {
+      raise @language.SourceFileError(
+        manifest,
+        "exposed namespace '" + path + "' overlaps a dependency prefix",
+      )
+    }
+  }
   { name, manifest, source: source.unwrap_or(dir), exposed, dependencies, }
 }
 
@@ -84,7 +92,25 @@ fn read_library(
 /// the same host callback, so both participate in cache validation.
 priv struct Libraries {
   root : Library
-  providers : Map[String, Library]
+  by_name : Map[String, Library]
+  by_dir : Map[String, Library]
+}
+
+///|
+fn first_segment(path : String) -> String {
+  path.split("/").next().unwrap_or("").to_owned()
+}
+
+///|
+/// Only construct a full chain for a diagnostic, even on a long linear graph.
+fn library_chain(parents : Map[String, String], leaf : String) -> String {
+  let names = [leaf]
+  let mut current = leaf
+  while parents.get(current) is Some(parent) {
+    names.push(parent)
+    current = parent
+  }
+  names.rev().join(" -> ")
 }
 
 ///|
@@ -92,67 +118,108 @@ fn libraries(
   dir : @path.Path,
   read : (String) -> String raise @language.CompileError,
 ) -> Libraries raise @language.CompileError {
+  let dir = dir.normalize()
   let root = read_library(dir, read)
-  let providers = Map([])
-  let identities = Set([root.name])
-  for nickname, path in root.dependencies {
-    let provider = read_library(path, read)
-    guard !identities.contains(provider.name) else {
+  let by_name = Map([(root.name, root)])
+  let by_dir = Map([(dir.to_string(), root)])
+  let parents = Map([])
+  let active = Set([root.name])
+  // Each frame resumes after its child. A second edge to a completed
+  // directory shares its declarations. An edge to an active ancestor cycles.
+  let stack = [(root, root.dependencies.values(), Set([]))]
+  while stack.last() is Some((owner, edges, seen)) {
+    guard edges.next() is Some(path) else {
+      active.remove(owner.name)
+      ignore(stack.pop())
+      continue
+    }
+    let key = path.to_string()
+    if seen.contains(key) {
       raise @language.SourceFileError(
-        provider.manifest,
-        "duplicate or cyclic library '" + provider.name + "'",
+        owner.manifest,
+        "duplicate dependency directory '" + key + "'",
       )
     }
-    identities.insert(provider.name)
-    guard provider.dependencies.is_empty() else {
+    seen.insert(key)
+    if by_dir.get(key) is Some(prior) {
+      if active.contains(prior.name) {
+        raise @language.SourceFileError(
+          owner.manifest,
+          "library dependency cycle: " +
+          library_chain(parents, owner.name) +
+          " -> " +
+          prior.name,
+        )
+      }
+      continue
+    }
+    let child = read_library(path, read)
+    if by_name.get(child.name) is Some(prior) {
       raise @language.SourceFileError(
-        provider.manifest,
-        "transitive library dependencies are not supported yet",
+        child.manifest,
+        "conflicting library '" +
+        child.name +
+        "': " +
+        library_chain(parents, prior.name) +
+        " (" +
+        prior.manifest +
+        ") and " +
+        library_chain(parents, owner.name) +
+        " -> " +
+        child.name +
+        " (" +
+        child.manifest +
+        ")",
       )
     }
-    providers[nickname] = provider
+    parents[child.name] = owner.name
+    by_name[child.name] = child
+    by_dir[key] = child
+    active.insert(child.name)
+    stack.push((child, child.dependencies.values(), Set([])))
   }
-  { root, providers, }
+  { root, by_name, by_dir, }
 }
 
 ///|
+/// Qualify *all* file and inline namespaces, including the entry library's
+/// locals. A local path cannot accidentally capture a transitive dependency.
 fn Libraries::resolve(
   self : Libraries,
   owner : String,
   path : String,
   inline : Bool,
 ) -> String raise @language.CompileError {
-  guard valid_path(path) else { raise @language.InvalidImport }
-  let prefix = owner.split("/").next().unwrap_or("").to_owned()
-  if self.providers.contains(prefix) {
-    return prefix + "/" + path
+  guard valid_path(path) && path != "std" else { raise @language.InvalidImport }
+  let caller = if owner == "" {
+    self.root
+  } else {
+    self.by_name[first_segment(owner)]
   }
-  let nickname = path.split("/").next().unwrap_or("").to_owned()
-  if self.providers.get(nickname) is Some(provider) {
-    guard !inline &&
-      path != nickname &&
-      provider.exposed.contains(path[nickname.length() + 1:].to_owned()) else {
-      raise @language.SourceFileError(
-        self.root.manifest,
-        "namespace '" +
-        path +
-        "' is not exposed by library '" +
-        provider.name +
-        "'",
-      )
-    }
+  let nickname = first_segment(path)
+  guard caller.dependencies.get(nickname) is Some(dir) else {
+    return caller.name + "/" + path
   }
-  path
+  let provider = self.by_dir[dir.to_string()]
+  guard !inline &&
+    path != nickname &&
+    provider.exposed.contains(path[nickname.length() + 1:].to_owned()) else {
+    raise @language.SourceFileError(
+      caller.manifest,
+      "namespace '" +
+      path +
+      "' is not exposed by library '" +
+      provider.name +
+      "'",
+    )
+  }
+  provider.name + path[nickname.length():].to_owned()
 }
 
 ///|
 fn Libraries::file(self : Libraries, path : String) -> String {
-  let nickname = path.split("/").next().unwrap_or("").to_owned()
-  if self.providers.get(nickname) is Some(provider) {
-    provider.source
-    .join(@path.Path(path[nickname.length() + 1:].to_owned() + ".dx"))
-    .to_string()
-  } else {
-    self.root.source.join(@path.Path(path + ".dx")).to_string()
-  }
+  let name = first_segment(path)
+  self.by_name[name].source
+  .join(@path.Path(path[name.length() + 1:].to_owned() + ".dx"))
+  .to_string()
 }

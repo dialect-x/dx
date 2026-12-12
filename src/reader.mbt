@@ -75,6 +75,7 @@ priv struct SourceFunction {
 
 ///|
 priv struct SourceDocument {
+  cache_name : String
   builtin : Bool
   name : String
   source : String

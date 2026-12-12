@@ -85,6 +85,58 @@ try {
   unlinkSync(manifest)
   assert.equal(run(), 'local\n')
   assert.deepEqual(await query(), {ok: true})
+
+  // Both arms of the diamond must agree on a single opaque type.
+  for (const dir of ['left', 'right', 'common', 'other']) mkdirSync(join(work, dir))
+  const put = (path, source) => writeFileSync(join(work, path), source)
+  const edge = (dir, nickname, target) => put(dir + '/dx.lib',
+    '(library "' + dir + '" (expose api) (depend ' + nickname + ' (path "../' + target + '")))')
+  const shared = '(library "common" (expose item))'
+  put('common/dx.lib', shared)
+  put('other/dx.lib', shared)
+  const item = value => '(struct/opaque T [(s text/T)]) (fn new-item [] T (new T "' + value +
+    '")) (fn read [(x T)] text/T (get x s))'
+  put('common/item.dx', item('shared'))
+  edge('left', 'model', 'common')
+  edge('right', 'data', 'common')
+  put('left/api.dx', '(import model/item) (fn make [] item/T (item/new-item))')
+  put('right/api.dx', '(import data/item :as i) (fn read [(x i/T)] text/T (i/read x))')
+  const diamond = '(library "app" (depend factory (path "../left")) (depend query (path "../right")))'
+  writeFileSync(manifest, diamond)
+  writeFileSync(entry, '(import factory/api :as f) (import query/api :as q) (import std/cli) ' +
+    '(fn main [] unit/T (cli/println (q/read (f/make))))')
+  assert.deepEqual(await query(), {ok: true})
+  assert.equal(run(), 'shared\n')
+  put('common/item.dx', item('changed'))
+  assert.equal(run(), 'changed\n')
+  edge('right', 'data', 'other')
+  const conflict = (await query()).diagnostic
+  assert.match(conflict, /app -> left -> common .*common\/dx.lib/)
+  assert.match(conflict, /app -> right -> common .*other\/dx.lib/)
+  assert.ok(command(1, 'run', entry).includes(conflict))
+  edge('right', 'data', 'common')
+  put('common/dx.lib', '(library "common" (depend parent (path "../app")))')
+  assert.match((await query()).diagnostic, /cycle: app -> left -> common -> app/)
+  put('common/dx.lib', shared)
+  assert.deepEqual(await query(), {ok: true})
+  assert.equal(run(), 'changed\n')
+
+  // The two providers are already loaded when bridge is resolved. Only
+  // the binding in bridge/dx.lib changes, never the ordered source list.
+  mkdirSync(join(work, 'bridge'))
+  put('left/api.dx', '(fn value [] i32/T 42)')
+  put('right/api.dx', '(fn value [] bool/T true)')
+  put('bridge/api.dx', '(import chosen/api :as c) (fn (unused A) [(x A)] i32/T (c/value))')
+  edge('bridge', 'chosen', 'left')
+  writeFileSync(manifest, diamond.slice(0, -1) + ' (depend link (path "../bridge")))')
+  writeFileSync(entry, '(import factory/api :as a) (import query/api :as b) (import link/api) (fn main [] unit/T ())')
+  assert.deepEqual(await query(), {ok: true})
+  assert.equal(run(), '')
+  edge('bridge', 'chosen', 'right')
+  const fresh = command(1, 'check', entry).trim()
+  assert.match(fresh, /bridge\/api.dx:.*expects i32\/T, got bool\/T/)
+  assert.equal((await query()).diagnostic, fresh)
+  assert.ok(command(1, 'run', entry).includes(fresh))
 } finally {
   proc.stdin.end()
   await closed

@@ -3413,6 +3413,15 @@ fn compile_with_sources(
     pass?,
     resolve_import?,
   )
+  // A manifest can rebind an import to an already loaded module without
+  // changing any source text or the order of documents. Include resolved
+  // edges in the entry snapshot, leaving parsed documents and labels intact.
+  if session is Some(_) && resolve_import is Some(_) && documents is Some(docs) {
+    docs[0] = {
+      ..docs[0],
+      cache_name: @json.to_json(privacy.imports_by_owner).stringify(),
+    }
+  }
   privacy.bind_inherited_methods(forms)
   let forms = if forms.any(is_inferred_helper) {
     infer_private_results(forms, privacy, documents, probe, session)
@@ -3526,7 +3535,7 @@ fn compile_with_sources(
       if session is Some(cache) && documents is Some(docs) {
         @generic_store.remember(
           cache.store,
-          docs.map(doc => (doc.name, doc.generic_check_source())),
+          docs.map(doc => (doc.cache_name, doc.generic_check_source())),
         )
       }
     }
@@ -3631,7 +3640,7 @@ fn compile_with_sources(
       session is Some(cache) &&
       documents is Some(docs) {
       cache.checked = Some({
-        sources: docs.map(doc => (doc.name, doc.generic_check_source())),
+        sources: docs.map(doc => (doc.cache_name, doc.generic_check_source())),
         independent,
       })
     }
