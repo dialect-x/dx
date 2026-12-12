@@ -866,7 +866,7 @@ priv enum Instruction {
   // A checked non-null record receiver. Its evaluation can still trap.
   RecordRead(String)
   VariantNew(Int32, Int32)
-  FixedArrayNew(String, Int32?)
+  ArrayLiteral(String, LiteralStorage)
   ClosureNew(Int32)
   LambdaReference(Int32)
   LambdaCall(Int32)
@@ -1145,7 +1145,7 @@ fn CheckedExpr::emit(
       Expression(expr, tail) =>
         (if live is Some(_) { expr.command_branch() } else { expr }, tail)
     }
-    if expr.op is FixedArrayNew(heap, Some(slot)) {
+    if expr.op is ArrayLiteral(heap, ChunkedItems(slot)) {
       let expanded = chunked_literal(expr.ty, heap, slot, expr.operands)
       pending.push(Expression(expanded, tail))
       continue
@@ -1334,7 +1334,20 @@ fn CheckedExpr::emit(
       VariantNew(index, _) if !records.enums[index].has_payload =>
         out.write_string("struct.new $e\{index}")
       VariantNew(index, tag) => out.write_string("struct.new $e\{index}c\{tag}")
-      FixedArrayNew(heap, _) =>
+      ArrayLiteral(_, RepeatedByte(value)) => {
+        out.write_string(
+          "array.new $bytes (i32.const \{value}) (i32.const \{expr.operands.length()})",
+        )
+        continue
+      }
+      ArrayLiteral(_, PackedBytes(bytes)) => {
+        let index = records.byte_segment(bytes)
+        out.write_string(
+          "array.new_data $bytes $byteData\{index} (i32.const 0) (i32.const \{bytes.length()})",
+        )
+        continue
+      }
+      ArrayLiteral(heap, _) =>
         out.write_string("array.new_fixed \{heap} \{expr.operands.length()}")
       ClosureNew(index) => out.write_string("struct.new $env\{index}")
       LambdaCall(index) => {
@@ -4508,6 +4521,7 @@ fn compile_with_sources(
   } else {
     emit_data(module_text, forms, registry)
   }
+  records.emit_byte_segments(module_text)
   records.emit_text_helpers(module_text)
   records.emit_initializer(
     module_text,

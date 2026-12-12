@@ -27,6 +27,8 @@ After changing generated function bodies, run `bash tools/build-session.sh` or a
 
 When lowering array literals, compare 10,000 and 10,001 elements in Node as well as Wasmtime. V8 rejects longer `array.new_fixed` instructions even when wasm-tools validates them. Run `tests/commands.sh command-reachability` to check chunk boundaries, early exits and removal of unused storage.
 
+For byte literal changes, run `node bench/byte-size.mjs`. Compare constant reads with the expected integer command for both signed and unsigned access. Comparing two literal reads can hide a redundant conversion shared by both.
+
 For enum layout changes, run `node verify/nominal-enums.mjs` before and after editing the emitter. Compare matching aliases with mismatched owners, names, case counts and phantom arguments. Check linking, casts and fresh allocations independently.
 
 When changing exports of the WasmGC-only compiler session, run `moon info --target wasm-gc` and compare `_build/wasm-gc/debug/check/cmd/check_session/check_session.mbti` with `src/cmd/check_session/pkg.generated.mbti`. Copy the generated interface over the latter if they differ. The default backend skips this package and `--target` only reports the difference.

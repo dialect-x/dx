@@ -42,6 +42,15 @@ fn Scope::byte_operation(
   }
   if name is ("bytes/get" | "bytes/get-signed") &&
     self.fixed_item(operands[0], args[1]) is Some(item) {
+    if item.op is I32Const(n) {
+      return i32_constant(
+        if name == "bytes/get-signed" {
+          n << 24 >> 24
+        } else {
+          n & 255
+        },
+      )
+    }
     if name == "bytes/get-signed" {
       return strict_operation(I32, Plain("i32.extend8_s"), [item])
     }
@@ -87,5 +96,65 @@ fn Scope::byte_literal(
   for item in items {
     operands.push(self.strict_operand(item, I32))
   }
+  if constant_byte_storage(operands) is Some(storage) {
+    return { ty: BytesType, op: ArrayLiteral("$bytes", storage), operands, }
+  }
   self.literal_array(BytesType, "$bytes", operands)
+}
+
+///|
+/// Keep operands available for constant projections. Signed byte values
+/// use the shortest i32.const encoding for the low eight bits.
+fn constant_byte_storage(items : Array[CheckedExpr]) -> LiteralStorage? {
+  guard items is [first, ..] && first.op is I32Const(initial) else {
+    return None
+  }
+  let mut uniform = true
+  let mut savings = 0
+  let bytes : Array[Byte] = Array::make(items.length(), 0)
+  for i, item in items {
+    guard item.op is I32Const(n) else { return None }
+    bytes[i] = n.to_byte()
+    if bytes[i] != initial.to_byte() {
+      uniform = false
+    }
+    let value = n << 24 >> 24
+    savings += if value >= -64 && value <= 63 { 1 } else { 2 }
+  }
+  // A standalone data section, data count and array.new_data add 12
+  // bytes over array.new_fixed before counting the individual values.
+  if uniform && items.length() >= 2 {
+    Some(RepeatedByte(initial << 24 >> 24))
+  } else if savings > 12 {
+    Some(PackedBytes(Bytes::from_array(bytes)))
+  } else {
+    for i, byte in bytes {
+      items[i] = i32_constant(byte.to_int() << 24 >> 24)
+    }
+    Some(DirectItems)
+  }
+}
+
+///|
+/// Intern only at emission so discarded literals cannot keep segments live.
+fn TypeEnv::byte_segment(self : TypeEnv, bytes : Bytes) -> Int32 {
+  if self.byte_segments.get(bytes) is Some(index) {
+    return index
+  }
+  let index = self.byte_segments.length()
+  self.byte_segments[bytes] = index
+  index
+}
+
+///|
+/// Each evaluation reads the segment into a new mutable array. The segment
+/// must stay available after initialization and across repeated calls.
+fn TypeEnv::emit_byte_segments(self : TypeEnv, out : StringBuilder) -> Unit {
+  for bytes, index in self.byte_segments {
+    out.write_string(" (data $byteData\{index} \"")
+    for byte in bytes {
+      write_wat_byte(out, byte.to_int())
+    }
+    out.write_string("\")")
+  }
 }

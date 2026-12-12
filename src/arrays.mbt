@@ -73,7 +73,7 @@ fn Scope::array_operation(
 /// its elements once, including any host calls and potentially trapping work.
 fn Scope::array_length(self : Scope, receiver : CheckedExpr) -> CheckedExpr {
   if self.registry.command_targets is Some(_) &&
-    receiver.op is FixedArrayNew(_, _) {
+    receiver.op is ArrayLiteral(_, _) {
     let size = receiver.operands.length()
     return sequence_result(
       [{ ty: UnitType, op: Plain("drop"), operands: [receiver], }],
@@ -93,7 +93,7 @@ fn Scope::fixed_item(
   index : Form,
 ) -> CheckedExpr? raise CompileError {
   guard self.registry.command_targets is Some(_) &&
-    receiver.op is FixedArrayNew(_, _) &&
+    receiver.op is ArrayLiteral(_, _) &&
     index is Number(n) else {
     return None
   }
@@ -320,6 +320,14 @@ fn Scope::array_item_error(
 }
 
 ///|
+priv enum LiteralStorage {
+  DirectItems
+  ChunkedItems(Int32)
+  RepeatedByte(Int32)
+  PackedBytes(Bytes)
+}
+
+///|
 let fixed_array_limit = 10000
 
 ///|
@@ -331,12 +339,12 @@ fn Scope::literal_array(
   heap : String,
   items : Array[CheckedExpr],
 ) -> CheckedExpr {
-  let slot = if items.length() > fixed_array_limit {
-    Some(self.allocate_slot(ty))
+  let storage = if items.length() > fixed_array_limit {
+    ChunkedItems(self.allocate_slot(ty))
   } else {
-    None
+    DirectItems
   }
-  strict_operation(ty, FixedArrayNew(heap, slot), items)
+  strict_operation(ty, ArrayLiteral(heap, storage), items)
 }
 
 ///|
@@ -363,7 +371,7 @@ fn chunked_literal(
     let size = if count - start > limit { limit } else { count - start }
     let chunk : CheckedExpr = {
       ty,
-      op: FixedArrayNew(heap, None),
+      op: ArrayLiteral(heap, DirectItems),
       operands: items[start:start + size].to_owned(),
     }
     steps.push({

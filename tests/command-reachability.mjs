@@ -1599,6 +1599,49 @@ try {
     assert.equal((await WebAssembly.instantiate(identity)).instance.exports.run(), 1)
   }
   {
+    // Generated segments survive startup and a drop of a user-defined segment.
+    const count = 10001
+    const payload = Array.from({length: count}, (_, i) => i - 513).join(' ')
+    const program = build(`(passive-data seed [42])
+(global (mut initial) i32/T 0)
+(fn packed [] bytes/T (bytes/literal ${payload}))
+(fn repeated [] bytes/T (bytes/literal ${'511 -1 '.repeat(5001)}))
+(fn load [] bytes/T (bytes/from-data seed 0 1))
+(fn boot [] unit/T
+  (do
+    (global/set initial (+ (bytes/get (load) 0) (bytes/get (packed) 0)))
+    (data/drop seed)))
+(start boot)
+(fn saved [] i32/T (global/get initial))
+(fn size [(b bytes/T)] i32/T (bytes/length b))
+(fn read [(b bytes/T) (i i32/T)] i32/T (bytes/get b i))
+(fn change [(b bytes/T)] unit/T (bytes/set b 0 0))
+(export "packed" packed)
+(export "repeated" repeated)
+(export "load" load)
+(export "saved" saved)
+(export "size" size)
+(export "read" read)
+(export "change" change)
+(fn main [] unit/T ())`)
+    const api = (await WebAssembly.instantiate(program)).instance.exports
+    assert.equal(api.saved(), 42 + 255)
+    assert.throws(() => api.load(), WebAssembly.RuntimeError)
+    for (const make of [api.packed, api.repeated]) {
+      const first = make()
+      const second = make()
+      assert.notEqual(first, second)
+      api.change(first)
+      assert.equal(api.read(first, 0), 0)
+      assert.equal(api.read(make(), 0), 255)
+      const length = make === api.packed ? count : 10002
+      assert.equal(api.size(second), length)
+      for (let i = 0; i < length; i++) {
+        assert.equal(api.read(second, i), make === api.packed ? (i - 513) & 255 : 255)
+      }
+    }
+  }
+  {
     // The first element seeds the destination. Index 10001 starts a second copy.
     const seen = []
     const host = {observe: n => { seen.push(n); return n }}
@@ -1646,6 +1689,13 @@ try {
     const size = expr => `(fn size [] i32/T ${expr})
 (export "size" size)
 (fn main [] unit/T ())`
+    const packed = '(bytes/literal 0 1 2 3 4 5 6 7 8 9 10 11 255)'
+    assert.deepEqual(build(`(fn dead [] bytes/T ${packed}) (fn main [] unit/T ())`), empty)
+    assert.deepEqual(build(`(fn main [] unit/T (do ${packed} ()))`), empty)
+    assert.deepEqual(build(size(`(bytes/length ${packed})`)), build(size('13')))
+    for (const [read, value] of [['bytes/get', '255'], ['bytes/get-signed', '-1']]) {
+      assert.deepEqual(build(size(`(${read} ${packed} 12)`)), build(size(value)))
+    }
     const large = `(array/literal i32/T ${'1 '.repeat(10000)} 2)`
     assert.deepEqual(build(`(fn main [] unit/T (do ${large} ()))`), empty)
     assert.deepEqual(build(size(`(array/length ${large})`)), build(size('10001')))

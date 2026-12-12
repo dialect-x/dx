@@ -164,11 +164,13 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Derived enumeration](bench/README.md#derived-enumeration) uses an array literal for up to eight cases and a counted loop for larger enums. Every call creates a fresh array with one fresh value per case in declaration order. The loop avoids the fixed array length limit enforced by V8.
 
-[Large literals](src/arrays.mbt) use chunks of at most 10,000 elements for `array/literal`, `bytes/literal` and the temporary array in `text/format`. The first element initializes the destination, including arrays of non-null references. Subsequent elements run once in source order. Command optimization can still discard unused arrays and project constant indices before chunking.
+[Large literals](src/arrays.mbt) with dynamic elements use chunks of at most 10,000 elements for `array/literal`, `bytes/literal` and the temporary array in `text/format`. The first element initializes the destination, including arrays of non-null references. Subsequent elements run once in source order. Command optimization can still discard unused arrays and project constant indices before chunking.
+
+[Constant byte literals](bench/README.md#constant-byte-literals) keep only the low eight bits of each integer. The compiler selects a fixed array, a repeated byte or a passive data segment. Identical payloads can share segment storage. Each evaluation still creates a fresh mutable buffer. Command builds can fold constant signed and unsigned reads without retaining the segment.
 
 ## Next small milestone
 
-Measure passive data segments for constant `bytes/literal` inputs. Compare stripped command sizes with fixed and chunked construction. Preserve fresh mutable buffers, low-byte truncation and elimination of dead literals. Check that compiler-generated data cannot shift a user segment reference or become unavailable after startup. Keep dynamic and effectful operands on the ordinary path.
+Add a pure `std/base64` codec for binary data in text protocols. Start with the standard alphabet and canonical padding. Encode bytes to text and return typed decode errors with the first offending offset. Test empty input, both partial groups, invalid padding and nonzero unused bits. Compare round trips with an independent implementation across all byte values and use the codec from a dX command.
 
 ## Design goals
 

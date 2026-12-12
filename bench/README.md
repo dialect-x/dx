@@ -358,3 +358,20 @@ Run `node bench/enum-size.mjs`. The `values` command exports a function that ret
 | 10,001 | 61,857 (rejected by V8) | 148 |
 
 The compiler switches to the loop at nine cases. The loop seeds every slot with case zero, then fills the remaining slots with fresh values in reverse index order. Only the array length and starting index constants grow with the case count. The literal exceeded the 10,000-element limit V8 enforces for `array.new_fixed`. Wasmtime 48.0.11 and wasm-tools 1.264.0 accepted a separate 10,001-element i32 fixture. Run `tests/commands.sh command-reachability` to inspect every tag and compare identities across two calls at 10,001 cases.
+
+## Constant byte literals
+
+Run `node bench/byte-size.mjs` with wasm-tools 1.264.0. Each command exports a function that builds a mutable byte buffer. The benchmark strips the name section, instantiates the result and checks that two calls return distinct objects. Sizes include code and data. The baseline is `f17e8b7`.
+
+| Elements | Input | Before (bytes) | After (bytes) |
+| ---: | --- | ---: | ---: |
+| 12 | 0 through 11 | 104 | 104 |
+| 13 | 0 through 12 | 106 | 105 |
+| 7 | 64 through 70 | 101 | 99 |
+| 128 | 0 through 127 | 403 | 223 |
+| 10,001 | Cycling through 0–255 | 27,603 | 10,097 |
+| 10,001 | Repeated 255 | 30,116 | 85 |
+
+A byte can use a signed i32 constant between −128 and 127. Values between −64 and 63 take one immediate byte. Others take two. Each constant also needs an opcode. A passive segment stores one byte per element. For a single small segment with one-byte indices, the extra cost of `array.new_data`, the data count and the data section is 12 bytes relative to `array.new_fixed`. The compiler chooses a segment when the estimated saving exceeds that cost. The estimate ignores sharing and changes to section length encodings. For two or more copies of one byte, `array.new` needs only a value and a count.
+
+Run `tests/commands.sh command-reachability` for byte-by-byte checks across startup, mutation and user segment drops. The command also compares discarded literals, lengths and constant reads with the equivalent minimal binaries.

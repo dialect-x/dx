@@ -1086,10 +1086,13 @@ test "command fixed literal reads preserve bounds and packed byte semantics" {
     #|(export "answer" run)
     #|(fn main [] unit/T ())
   let command = @dx.compile_source_with_loader(source, _ => "", command=true)
-  for op in ["array.new_fixed", "array.get", "$bytes", "(type $a"] {
+  for
+    op in [
+      "array.new_fixed", "array.get", "$bytes", "(type $a", "i32.and", "i32.extend8_s",
+    ] {
     assert_false(command.contains(op), msg=command)
   }
-  for op in ["i32.and", "i32.extend8_s", "i32.const 42"] {
+  for op in ["i32.const 255", "i32.const -1", "i32.const 42"] {
     assert_true(command.contains(op), msg=command)
   }
   let library = @dx.compile_source_with_loader(source, _ => "")

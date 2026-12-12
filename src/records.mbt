@@ -40,6 +40,7 @@ priv struct TypeEnv {
   global_texts : Array[(Int32, String, Bool)]
   texts : Array[String]
   text_indices : Map[String, Int32]
+  byte_segments : Map[Bytes, Int32]
   array_elements : Array[ValueType]
   array_indices : Map[ValueType, Int32]
   native_signatures : Array[Array[ValueType]]
@@ -152,6 +153,7 @@ fn TypeEnv::collect(
     global_texts: [],
     texts: [],
     text_indices: Map([]),
+    byte_segments: Map([]),
     array_elements: [],
     array_indices: Map([]),
     native_signatures: [],
