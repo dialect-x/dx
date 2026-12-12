@@ -149,3 +149,102 @@ test "callback receiver conflicts with exactly the matching concrete implementat
     }
   }
 }
+
+///|
+test "direct callable receiver queries preserve projected types and code" {
+  let source =
+    #|(type/alias (Handler A B) (-> A B))
+    #|(trait Invoke (type Input) (type Output) (run [Self Input] Output))
+    #|(fn (perform A B) [(f (Handler A B)) (x A)] B (trap))
+    #|(impl Invoke (Handler I O) :params [I O] (type Input I) (type Output O) (run perform))
+    #|(fn use [(f (Handler i32/T bool/T))] bool/T (method Invoke run f 42))
+    #|(fn main [] unit/T ())
+  for kind in ["->", "FnRef", "cont/T"] {
+    check_receiver_queries(source.replace_all(old="->", new=kind), [
+      (4, 48, "I"),
+      (4, 63, "O"),
+      (4, 74, "(-> (\{kind} I O) I O)"),
+      (5, 60, "(-> (\{kind} i32/T bool/T) i32/T bool/T)"),
+    ])
+  }
+}
+
+///|
+test "direct callable receiver overlap checks signatures in both declaration orders" {
+  for kind in ["->", "FnRef", "cont/T"] {
+    let prefix = "(type/alias (Endo A) (\{kind} A A))(trait Read (type Item))"
+    let first = "(impl Read (Endo A) :params [A] (type Item A))"
+    for
+      (shape, conflict) in [
+        ("(Endo bool/T)", Some("(\{kind} bool/T bool/T)")),
+        ("(\{kind} X Y) :params [X Y]", Some(kind)),
+        ("(\{kind} X) :params [X]", None),
+        ("(\{kind} X X X) :params [X]", None),
+        ("(\{kind} X (array/T X)) :params [X]", None),
+        ("(\{kind} i32/T bool/T)", None),
+        ("(\{kind} i32/T)", None),
+      ] {
+      let other = "(impl Read " + shape + " (type Item bool/T))"
+      for rules in [first + other, other + first] {
+        let forms = @dx.read(prefix + rules)
+        let error = try {
+          ignore(@dx.compile_wat(forms))
+          None
+        } catch {
+          err => Some(err)
+        }
+        assert_eq(
+          error,
+          conflict.map(name => @dx.DuplicateImpl("Read", name)),
+          msg=rules,
+        )
+      }
+    }
+  }
+}
+
+///|
+test "direct callable receiver marker implementations add no layouts" {
+  let source =
+    #|(trait Source (type Item))
+    #|(trait Child :extends Source)
+    #|(impl Source (-> I O) :params [I O] (type Item O))
+    #|(impl Child (-> I I) :params [I])
+    #|(impl Source (FnRef I O) :params [I O] (type Item O))
+    #|(impl Child (FnRef I I) :params [I])
+    #|(impl Source (cont/T I O) :params [I O] (type Item O))
+    #|(impl Child (cont/T I I) :params [I])
+  let main = "(fn main [] unit/T ())"
+  for command in [true, false] {
+    let plain = @dx.compile_source_with_loader(main, _ => "", command~)
+    let marked = @dx.compile_source_with_loader(
+      source + main,
+      _ => "",
+      command~,
+    )
+    assert_eq(marked, plain)
+  }
+}
+
+///|
+test "direct closure receiver requires equal slots and the same callable kind" {
+  let prefix =
+    #|(trait Endo (type Item))
+    #|(impl Endo (-> A A) :params [A] (type Item A))
+  for
+    ty in [
+      "(-> bool/T i32/T)", "(-> bool/T)", "(-> bool/T bool/T bool/T)", "(FnRef bool/T bool/T)",
+      "(cont/T bool/T bool/T)",
+    ] {
+    let forms = @dx.read(
+      prefix + "(fn bad [(f " + ty + ")] (type/of Endo Item " + ty + ") true)",
+    )
+    let error = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(error, Some(@dx.MissingImpl("Endo", ty)), msg=ty)
+  }
+}

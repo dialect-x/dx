@@ -31,7 +31,15 @@
   (impl Invoke (array/T (Split I O)) :params [I O]
     (type Input I)
     (type Output O)
-    (run middle)))
+    (run middle))
+
+  (fn/private (direct A B) [(f (Split A B)) (x A)] B
+    (let [_ [value _]] (apply f x) value))
+
+  (impl Invoke (Split I O) :params [I O]
+    (type Input I)
+    (type Output O)
+    (run direct)))
 
 (global (mut calls) i32/T 0)
 
@@ -61,3 +69,8 @@
       (and (= (global/get calls) (+ before 3))
         (invoke predicates 1)
         (! (invoke predicates 0))))))
+
+(test "a native signature directly projects a middle result and invokes once"
+  (let/* [(before (global/get calls))
+    (x (invoke (ref/values parts) 40))]
+    (and (= (i64/low-bits x) 42) (= (global/get calls) (+ before 1)))))

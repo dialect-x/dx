@@ -1600,7 +1600,31 @@ The signatures `(FnRef A [A B])` and `(FnRef A A B)` have different arities. The
 
 Continuation patterns use the same input and result rules. A receiver containing `(cont/T A [A B])` can project `B` after resuming with an `A`. It can coexist with a receiver containing `(FnRef A [A B])` in the same trait. See the [executable continuation tests](../../../../tests/continuation-recovery.mjs).
 
-Generic receiver patterns can start with an array, a nominal type or a nullable reference. See the [ordinary](../../../../tests/callback_impl_test.dx) and [native](../../../../tests/native_impl_test.dx) callback tests.
+### Implementing a trait directly on a function
+
+A function can itself be the receiver. The implementation below works for any unary closure, including one that captures a local variable.
+
+```dx
+(trait Invoke
+  (type Input)
+  (type Output)
+  (run [Self Input] Output))
+
+(fn (call A B) [(f (-> A B)) (x A)] B
+  (apply f x))
+
+(impl Invoke (-> I O) :params [I O]
+  (type Input I)
+  (type Output O)
+  (run call))
+
+(test "the closure supplies the argument and result types"
+  (let/* [(limit 41)
+    (above (lambda [(n i32/T)] bool/T (> n limit)))]
+    (method Invoke run above 42)))
+```
+
+The same trait can have implementations for `(-> R)`, `(FnRef I O)` and `(cont/T I O)`. A declaration for `(-> I I)` would overlap with the unary implementation above. The compiler rejects the overlap in either declaration order. Native and continuation methods can project individual results from a signature such as `(FnRef A [A B])`. See the [ordinary](../../../../tests/callback_impl_test.dx) and [native](../../../../tests/native_impl_test.dx) callback tests.
 
 ### Nullable reference patterns
 

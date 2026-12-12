@@ -12,7 +12,23 @@
   (impl Invoke (array/T (Handler I O)) :params [I O]
     (type Input I)
     (type Output O)
-    (run first)))
+    (run first))
+
+  (fn/private (call A B) [(f (Handler A B)) (value A)] B
+    (apply f value))
+
+  (impl Invoke (Handler I O) :params [I O]
+    (type Input I)
+    (type Output O)
+    (run call))
+
+  (fn/private (native A B) [(f (FnRef A B)) (value A)] B
+    (apply f value))
+
+  (impl Invoke (FnRef I O) :params [I O]
+    (type Input I)
+    (type Output O)
+    (run native)))
 
 (fn/private (through A B (T (callbacks/Invoke (Input A) (Output B))))
   [(handlers T) (value A)] B
@@ -38,3 +54,26 @@
   (and (= (method Arity arity (array/literal (-> i32/T))) 0)
     (= (method Arity arity (array/literal (-> i32/T bool/T))) 1)
     (= (method Arity arity (array/literal (-> i32/T i32/T bool/T))) 2)))
+
+(fn/private positive [(n i32/T)] bool/T (> n 0))
+
+(test "direct receivers project a capturing closure and a native function separately"
+  (let/* [(limit 41)
+    (above (lambda [(n i32/T)] bool/T (> n limit)))
+    (native (ref/func positive))]
+    (and (through above 42)
+      (! (through above 41))
+      (through native 41)
+      (! (method callbacks/Invoke run native 0)))))
+
+(fn/private (arity0 R) [(_ (-> R))] i32/T 0)
+(fn/private (arity1 A R) [(_ (-> A R))] i32/T 1)
+(fn/private (arity2 A R) [(_ (-> A A R))] i32/T 2)
+(impl Arity (-> A A R) :params [A R] (arity arity2))
+(impl Arity (-> R) :params [R] (arity arity0))
+(impl Arity (-> A R) :params [A R] (arity arity1))
+
+(test "direct receiver dispatch uses the full signature"
+  (and (= (method Arity arity (lambda [] bool/T true)) 0)
+    (= (method Arity arity (lambda [(x bool/T)] bool/T x)) 1)
+    (= (method Arity arity (lambda [(x i32/T) (y i32/T)] bool/T (= x y))) 2)))

@@ -41,7 +41,7 @@ fn ReceiverPattern::new(
 }
 
 ///|
-/// A function signature is a nested pattern, not a top-level impl family.
+/// Unpack a signature here whether it is the receiver or a nested argument.
 fn TypeEnv::receiver_parts(
   self : TypeEnv,
   ty : ValueType,
@@ -271,14 +271,14 @@ fn TypeEnv::impl_pattern(
     annotation
   }
   let (family, written) = match annotation {
+    Symbol(name) if name == "array/T" || self.templates.contains(name) =>
+      (name, None)
+    List([Symbol("->" | "FnRef" | "cont/T" as name), ..]) if !names.is_empty() =>
+      (name, Some([annotation][:]))
     List([Symbol("Nullable"), .. args]) if !names.is_empty() => {
-      // A bare parameter could become a scalar. Require a reference
-      // constructor even when this implementation has no methods.
       self.validate_annotation(annotation, names)
       ("Nullable", Some(args))
     }
-    Symbol(name) if name == "array/T" || self.templates.contains(name) =>
-      (name, None)
     List([Symbol(name), .. args]) if !names.is_empty() &&
       (name == "array/T" || self.templates.contains(name)) => (name, Some(args))
     _ => return None
@@ -385,5 +385,10 @@ fn TypeEnv::receiver_type(
   pattern : ReceiverPattern,
   params : Array[ValueType],
 ) -> ValueType raise CompileError {
-  self.receiver_application(Named(name), pattern.slots(self, params))
+  let slots = pattern.slots(self, params)
+  if name is ("->" | "FnRef" | "cont/T") {
+    slots[0]
+  } else {
+    self.receiver_application(Named(name), slots)
+  }
 }

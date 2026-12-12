@@ -4,6 +4,11 @@ fn TypeEnv::impl_application(
   ty : ValueType,
 ) -> (String, Array[ValueType])? {
   match ty {
+    // Keep a variable-arity signature in one slot. Its pattern checks
+    // the kind, input arity and result count together.
+    ClosureType(_, _) => Some(("->", [ty]))
+    NativeRef(_, _) => Some(("FnRef", [ty]))
+    Continuation(_, _) => Some(("cont/T", [ty]))
     Nullable(inner) => Some(("Nullable", [inner]))
     ArrayType(i, _) => Some(("array/T", [self.array_elements[i]]))
     _ => self.application(ty)
@@ -12,10 +17,10 @@ fn TypeEnv::impl_application(
 
 ///|
 fn TypeEnv::family_params(self : TypeEnv, family : String) -> Array[String] {
-  if family is ("array/T" | "Nullable") {
-    ["Item"]
-  } else {
-    self.templates[family].params
+  match family {
+    "array/T" | "Nullable" => ["Item"]
+    "->" | "FnRef" | "cont/T" => ["Signature"]
+    _ => self.templates[family].params
   }
 }
 

@@ -86,6 +86,32 @@ export function checkContinuations(path, reverse, compile) {
     validate()
     for (const name of names.length ? names : Object.keys(cases)) assert.equal(run(name), cases[name])
   }
+  const tasks = `(global (mut total) i32/T 0)
+    (fn/private record [(n i32/T)] unit/T
+      (global/set total (+ (global/get total) n)))
+    (fn/private parts [(n i32/T)] (pair/T i32/T i64/T)
+      (pair/make n (i64/from-i32 (+ n (global/get total)))))`
+  // Direct receivers need no GC container. Use the same trait for both
+  // result shapes and observe the effect before reading the second result.
+  assemble(compile(`(import std/pair)
+    (trait Resume (type Input) (type Output) (run [Self Input] Output))
+    (type/alias (Job A B) (cont/T A [A B]))
+    (fn/private (last A B) [(k (Job A B)) (n A)] B
+      (let [_ b] (cont/resume k n) b))
+    (impl Resume (Job A B) :params [A B]
+      (type Input A) (type Output B) (run last))
+    (fn/private (notify A) [(k (cont/T A [])) (n A)] unit/T
+      (cont/resume k n))
+    (impl Resume (cont/T A []) :params [A]
+      (type Input A) (type Output unit/T) (run notify))
+    ${tasks}
+    (fn run [] i64/T
+      (do
+        (method Resume run (cont/new (ref/values record)) 2)
+        (method Resume run (cont/new (ref/values parts)) 40)))`))
+  validate()
+  assert.equal(run('run'), '42')
+
   // Project the result through a continuation alias. The two implementations
   // consume the same input but resume with different result counts.
   assemble(compile(`(import std/pair)
@@ -99,11 +125,7 @@ export function checkContinuations(path, reverse, compile) {
       (cont/resume (array/get jobs 0) n))
     (impl Resume (array/T (cont/T A [])) :params [A]
       (type Input A) (type Output unit/T) (run notify))
-    (global (mut total) i32/T 0)
-    (fn/private record [(n i32/T)] unit/T
-      (global/set total (+ (global/get total) n)))
-    (fn/private parts [(n i32/T)] (pair/T i32/T i64/T)
-      (pair/make n (i64/from-i32 (+ n (global/get total)))))
+    ${tasks}
     (fn run [] i64/T
       (let/* [(events (array/literal (cont/T i32/T []) (cont/new (ref/values record))))
         (jobs (array/literal (Job i32/T i64/T) (cont/new (ref/values parts))))]
