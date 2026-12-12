@@ -109,6 +109,30 @@ async function checkCallbacks() {
       assert.deepEqual(await request('type 6 10'), {ok: true, type: `(-> ${type} ${type})`})
     }
   }
+  // Change only the array expression. An empty typed array supplies a
+  // callback input, while an empty hole must forget the previous type.
+  {
+    const source = ['(import std/array)',
+      '(fn run [] (array/T bool/T)',
+      '  (let step (lambda [x] true)',
+      '    (array/map (array/literal ITEMS) step)))'].join('\n')
+    for (const [items, type] of [
+      ['i32/T', 'i32/T'], ['i32/T 1 false', null], ['bool/T true', 'bool/T'],
+      ['_', null], ['_ "ok"', 'text/T']
+    ]) {
+      writeFileSync(file, source.replace('ITEMS', items))
+      await compare(type !== null)
+      if (type) {
+        assert.deepEqual(await request('type 3 22'), {ok: true, type})
+        assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${type} bool/T)`})
+      } else if (items === '_') {
+        assert.match((await request()).diagnostic, /:3:22: cannot infer the type of lambda parameter 'x'/)
+      } else {
+        assert.equal((await request()).diagnostic,
+          `${file}:4:39: in array element 2, expected i32/T, got bool/T`)
+      }
+    }
+  }
   // The callback captures the outer seed. Its input follows the alias
   // even after seed is rebound, and a dependent initializer blocks inference.
   {

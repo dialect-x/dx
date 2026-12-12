@@ -603,3 +603,31 @@
 
 (test "result context supplies the input when a later computation shadows a parameter"
   (= (with-computation 41) 42))
+
+(test "array map reads the annotation of an empty array without running the callback"
+  (let result (let step (lambda [n] (if (> n 0) (trap) false))
+    (array/map (array/literal i32/T) step))
+    (= (array/length result) 0)))
+
+(test "array elements run once in order before the local callback"
+  (let/* [(log (array/literal i32/T 0))
+    (output (let step (lambda [n] (do (digit log 3) (+ n 1)))
+      (array/map :transform step :items (array/literal i32/T (digit log 1) (digit log 2)))))]
+    (and (= (array/get log 0) 1233)
+      (= (array/get output 0) 2)
+      (= (array/get output 1) 13))))
+
+(test "a later array alias keeps its element type across shadowing"
+  (let output (let/* [(step (lambda [flag] (if flag 42 0)))
+    (items (array/literal bool/T true))
+    (saved items)
+    (items (array/literal i32/T 0))]
+    (array/map saved step))
+    (= (array/get output 0) 42)))
+
+(test "a scalar literal supplies the element type through an array hole or repeat"
+  (let/* [(a (let step (lambda [n] (+ n 1))
+    (array/map (array/literal _ 41) step)))
+    (b (let step (lambda [flag] (if flag 42 0))
+      (array/map (array/repeat true 2) step)))]
+    (= (array/get a 0) (array/get b 1))))

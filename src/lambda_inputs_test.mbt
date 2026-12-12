@@ -725,3 +725,43 @@ test "expected result supplies an omitted input for a direct or local callback" 
     }
   }
 }
+
+///|
+test "array constructors supply a local callback input without evaluating elements" {
+  for
+    (items, ty) in [
+      ("(array/literal i32/T 41)", "i32/T"),
+      ("(array/literal bool/T)", "bool/T"),
+      ("(array/literal _ true false)", "bool/T"),
+      ("(array/repeat 42 2)", "i32/T"),
+      ("(array/new-default i64/T 1)", "i64/T"),
+      ("(array/from-data i32/T seed 0 1)", "i32/T"),
+      ("(array/from-elements funcref hooks 0 1)", "funcref"),
+      (
+        "(array/literal (array/T bool/T) (array/literal _ true))", "(array/T bool/T)",
+      ),
+    ] {
+    let source =
+      $|(passive-data seed [1 2 3 4])
+      $|(passive-elements hooks [(ref/null-func)])
+      $|(fn (visit A B) [(items (array/T A)) (f (-> A B))] B (f (array/get items 0)))
+      $|(fn answer [] i32/T
+      $|  (let step (lambda [x] 42)
+      $|    (visit :f step :items \{items})))
+      $|(export "run" answer)
+      $|(fn main [] unit/T (do (answer) ()))
+    let explicit = source.replace(old="[x]", new="[(x \{ty})]")
+    for command in [false, true] {
+      let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(5, 22, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [ty], msg=items)
+      assert_eq(wat, expected, msg=items)
+    }
+  }
+}

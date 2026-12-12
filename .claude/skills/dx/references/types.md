@@ -701,7 +701,7 @@ A lambda bound by `let` or `let/*` can infer its inputs from a single final call
 
 A local lambda passed once to a named function, directly or through plain aliases, can infer its inputs from the callback parameter. Positional and labeled arguments work. For a generic function, the checker uses literal arguments and already typed locals to resolve the parameter types. The lambda body can supply an independent result type. The call still evaluates its arguments in written order.
 
-This inference applies to an unannotated binding and a final call to a named function or a previously bound generic function alias. A repeated use or a local value that shadows the receiving function needs an explicit type. If an argument is a computed expression, bind it before the lambda or give the later binding a complete type. The annotation can refer to the enclosing function’s type parameters. The initializer runs once in written order.
+This inference applies to an unannotated binding and a final call to a named function or a previously bound generic function alias. A repeated use or a local value that shadows the receiving function needs an explicit type. For a computation whose type the checker cannot see at the call site, bind it before the lambda or give the later binding a complete type. The annotation can refer to the enclosing function’s type parameters. The initializer runs once in written order.
 
 ```dx
 (fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))
@@ -763,17 +763,20 @@ For a computed input, the annotation on `count` supplies the type of `n`. If the
     (transform count double)) 42))
 ```
 
-Here `items` fixes the input of `positive` to `i32/T`. The comparison in the body supplies the result type `bool/T`.
+An array literal can appear directly in the call or in a later binding. Its element annotation supplies the input of the local callback even for an empty array. With `array/literal _`, a scalar literal in the first position also works. An empty `array/literal _` provides no input type.
+
+Here `i32/T` fixes the input of `positive`. The comparison supplies the result type `bool/T`.
 
 ```dx
 (import std/array)
 
 (test "a sibling array determines the element type of a local callback"
-  (let flags (let/* [(items (array/literal i32/T 0 42))
-    (positive (lambda [x] (> x 0)))]
-    (array/map items positive))
+  (let flags (let positive (lambda [x] (> x 0))
+    (array/map (array/literal i32/T 0 42) positive))
     (and (! (array/get flags 0)) (array/get flags 1))))
 ```
+
+The checker also reads an explicit element type in `array/new-default`, `array/from-data` and `array/from-elements`, or a scalar literal seed in `array/repeat`. Array elements still run once in source order before `array/map` invokes the callback.
 
 The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. For repeated calls or a call inside another expression, supply the input types on the lambda or annotate the binding.
 

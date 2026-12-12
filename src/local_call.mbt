@@ -310,6 +310,7 @@ priv struct LocalCallbackHint {
 priv enum SiblingEvidence {
   Known(ValueType)
   Annotation(Form)
+  ArrayOfLiteral(ValueType)
 }
 
 ///|
@@ -327,6 +328,19 @@ fn Scope::sibling_evidence(
         Some(RuntimeLocal(_, ty)) => Some(Known(ty))
         Some(LiteralLocal(_, Integer(_))) => Some(Known(I32))
         Some(LiteralLocal(_, InternedText(_))) => Some(Known(TextType))
+        _ => None
+      }
+    // Keep array registration lazy. Only the ordinary checker visits
+    // element expressions, validates them and records their source types.
+    List([Symbol("array/literal"), element, ..])
+    | List([Symbol("array/new-default"), element, _])
+    | List(
+      [Symbol("array/from-data" | "array/from-elements"), element, _, _, _],
+    ) if element.first_type_hole() is None =>
+      Some(Annotation(List([Symbol("array/T"), element])))
+    List([Symbol("array/literal"), Symbol("_"), first, ..])
+    | List([Symbol("array/repeat"), first, _]) =>
+      Some(ArrayOfLiteral(literal_evidence_type(first))) catch {
         _ => None
       }
     _ => Some(Known(literal_evidence_type(arg))) catch { _ => None }
@@ -418,6 +432,7 @@ fn Scope::single_callback_hints(
     }
     let ty = match evidence {
       Known(ty) => ty
+      ArrayOfLiteral(element) => self.records.array_type(element)
       Annotation(form) => self.records.resolve_type(form, self.decl.bindings)
     }
     // Do not retain a partial substitution from a mismatched sibling.
