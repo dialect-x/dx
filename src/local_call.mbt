@@ -347,17 +347,22 @@ fn Scope::single_callback_hints(
     bindings.push((binder, init))
     tail = body
   }
-  guard tail is List([Symbol(name) as head, .. args]) &&
-    self.local_binding(name) is None &&
+  let (head, explicit, args) = match tail {
+    List([Symbol(_) as head, .. args]) => (head, None, args)
+    List([List([Symbol(_) as head, .. types]), .. args]) =>
+      (head, Some(types), args)
+    _ => return Map([])
+  }
+  guard head is Symbol(name) &&
+    self.local_binding(name) is (None | Some(GenericAlias(_))) &&
     self.visible_call_name(name) is Some(resolved) else {
     return Map([])
   }
   validate_function_name(resolved) catch {
     _ => return Map([])
   }
-  guard self.registry.templates.get(self.function_key(resolved))
-    is Some(template) &&
-    template.defaults.is_empty() else {
+  guard self.registry.templates.get(self.call_key(name, resolved))
+    is Some(template) else {
     return Map([])
   }
   // Read each initializer before shadowing its name. Even an unknown
@@ -379,38 +384,49 @@ fn Scope::single_callback_hints(
       }
     }
   }
-  let (ordered, _, _) = self.registry.call_operands(template, head, false, args)
+  let (ordered, positions, _) = self.registry.call_operands(
+    template,
+    head,
+    explicit is Some(_),
+    args,
+  )
   guard ordered.length() == template.params.length() else { return Map([]) }
   let params = template.type_params
   let mut known = Map([])
-  if !params.is_empty() {
-    for i, arg in ordered {
-      let pattern = template.params[i].1
-      guard !pattern.parameters_bound(params, known) &&
-        self.sibling_evidence(arg, later) is Some(evidence) else {
-        continue
-      }
-      let ty = match evidence {
-        Known(ty) => ty
-        Annotation(form) => self.records.resolve_type(form, self.decl.bindings)
-      }
-      // Do not retain a partial substitution from a mismatched sibling.
-      let trial = known.copy()
-      self.records.unify_argument(pattern, ty, params, trial) catch {
-        _ => continue
-      }
-      known = trial
-    }
-    self.records.infer_item_parameters(template, known)
+  if explicit is Some(_) {
+    self.bind_call_types(template, head, explicit, known)
   }
   let wanted : Map[String, Form] = Map([])
   let pending = []
   for i, arg in ordered {
+    // Synthesized defaults cannot refer to locals in the caller.
+    if positions is Some(indices) && indices[i] is None {
+      continue
+    }
+    let pattern = template.argument_pattern(i, positions)
     if arg is Symbol(id) && !wanted.contains(id) {
-      wanted[id] = template.params[i].1
+      wanted[id] = pattern
     } else {
       pending.push(arg)
     }
+    guard !params.is_empty() &&
+      !pattern.parameters_bound(params, known) &&
+      self.sibling_evidence(arg, later) is Some(evidence) else {
+      continue
+    }
+    let ty = match evidence {
+      Known(ty) => ty
+      Annotation(form) => self.records.resolve_type(form, self.decl.bindings)
+    }
+    // Do not retain a partial substitution from a mismatched sibling.
+    let trial = known.copy()
+    self.records.unify_argument(pattern, ty, params, trial) catch {
+      _ => continue
+    }
+    known = trial
+  }
+  if !params.is_empty() {
+    self.records.infer_item_parameters(template, known)
   }
   // An alias can expose a new candidate as we walk backwards. Remember
   // uses seen before we knew its name, up to the binding that shadows it.

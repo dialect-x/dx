@@ -71,6 +71,28 @@ async function checkCallbacks() {
     await compare(false)
     assert.equal((await request()).diagnostic, `${file}:3:34: lambda result expects bool/T, got i32/T`)
   }
+  // An omitted argument has no payload to infer from. An explicit type
+  // can replace it, and removing that type must invalidate the callback.
+  {
+    const source = ['(import std/option :as o)',
+      '(fn (invoke A) [(action (-> A i32/T)) (value (o/T A) :optional)] i32/T',
+      '  (match value ((Some v) (action v)) (_ 0)))',
+      '(fn run [] i32/T',
+      '  (let step (lambda [x] 42)',
+      '    CALL))'].join('\n')
+    for (const [call, type] of [
+      ['(invoke step 41)', 'i32/T'], ['((invoke bool/T) step)', 'bool/T'],
+      ['(invoke step)', null], ['((invoke _) :value "ok" :action step)', 'text/T']
+    ]) {
+      writeFileSync(file, source.replace('CALL', call))
+      await compare(type !== null)
+      if (type) {
+        assert.deepEqual(await request('type 5 22'), {ok: true, type})
+      } else {
+        assert.match((await request()).diagnostic, /:5:22: cannot infer the type of lambda parameter 'x'/)
+      }
+    }
+  }
   // The callback captures the outer seed. Its input follows the alias
   // even after seed is rebound, and a dependent initializer blocks inference.
   {

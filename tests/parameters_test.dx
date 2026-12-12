@@ -94,3 +94,40 @@
 
 (test "closed nominal type survives a same-named type parameter"
   (= (read true (new {n 42})) 42))
+
+(test "optional alias gives a local callback its payload type"
+  (= (let/* [(add (lambda [n] (+ n 1)))
+    (step add)]
+    (visit :f step :x 41)) 42))
+
+(fn/private (process A) [(action (-> A i32/T)) (bias i32/T :default 1)
+  (value (Maybe A) :optional)] i32/T
+  (match value ((Some v) (+ (action v) bias)) (_ bias)))
+
+(test "supplied optional payload determines a required local callback input"
+  (= (let score (lambda [flag] (if flag 41 0))
+    (process score :value true)) 42))
+
+(fn/private dispatch [(first i32/T) (last i32/T)
+  (bias i32/T :default 0) (step (o/T (-> i32/T i32/T)) :optional)] i32/T
+  (let n (+ (+ (* 10 first) last) bias)
+    (match step ((Some f) (f n)) (_ n))))
+
+(test "local optional callback follows reordered effects across an omitted default"
+  (do (global/set counter 0)
+    (let result (let step (lambda [x] (+ x (next)))
+      (dispatch :last (next) :step step :first (next)))
+      (and (= result 24) (= (global/get counter) 3)))))
+
+(test "explicit type supplies an omitted optional input through a generic alias"
+  (= (let/* [(run process)
+    (score (lambda [flag] (if flag 42 0)))]
+    ((run bool/T) score)) 1))
+
+(fn/private (convert A B) [(value A) (fallback B)
+  (step (Maybe (-> A B)) :optional)] B
+  (match step ((Some f) (f value)) (_ fallback)))
+
+(test "partial call combines a written input with an inferred optional callback result"
+  (= (let score (lambda [flag] (if flag 42 0))
+    ((convert bool/T _) :step score :fallback 0 :value (= 2 2))) 42))

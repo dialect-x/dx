@@ -14,7 +14,7 @@ priv struct FunctionTemplate {
   name : String
   type_params : Array[String]
   params : Array[(Form, Form)]
-  // None is a parameter whose supplied value is wrapped in Some.
+  // Trailing parameters with literal defaults or optional payloads.
   defaults : Array[ParameterDefault]
   result : Form
   body : Form
@@ -646,11 +646,15 @@ priv struct PendingCall {
 }
 
 ///|
-fn PendingCall::supplied_payload(self : PendingCall, i : Int32) -> Form? {
-  let first = self.template.params.length() - self.template.defaults.length()
+fn FunctionTemplate::supplied_payload(
+  self : FunctionTemplate,
+  i : Int32,
+  positions : Array[(Int32, String?)?]?,
+) -> Form? {
+  let first = self.params.length() - self.defaults.length()
   if i >= first &&
-    self.template.defaults[i - first] is Optional(payload) &&
-    !(self.positions is Some(indices) && indices[i] is None) {
+    self.defaults[i - first] is Optional(payload) &&
+    !(positions is Some(indices) && indices[i] is None) {
     Some(payload)
   } else {
     None
@@ -658,8 +662,17 @@ fn PendingCall::supplied_payload(self : PendingCall, i : Int32) -> Form? {
 }
 
 ///|
+fn FunctionTemplate::argument_pattern(
+  self : FunctionTemplate,
+  i : Int32,
+  positions : Array[(Int32, String?)?]?,
+) -> Form {
+  self.supplied_payload(i, positions).unwrap_or(self.params[i].1)
+}
+
+///|
 fn PendingCall::argument_pattern(self : PendingCall, i : Int32) -> Form {
-  self.supplied_payload(i).unwrap_or(self.template.params[i].1)
+  self.template.argument_pattern(i, self.positions)
 }
 
 ///|
@@ -1554,15 +1567,6 @@ fn Scope::begin_call(
       args.length(),
     )
   }
-  if explicit is Some(types) && types.length() != template.type_params.length() {
-    raise self.registry.call_arity(
-      callee,
-      name,
-      template.type_params.length(),
-      types.length(),
-      type_arguments=true,
-    )
-  }
   self.prepare_call(
     template,
     callee,
@@ -1607,6 +1611,36 @@ fn Scope::apply_template(
 }
 
 ///|
+fn Scope::bind_call_types(
+  self : Scope,
+  template : FunctionTemplate,
+  callee : Form,
+  explicit : ArrayView[Form]?,
+  bindings : Map[String, ValueType],
+) -> Unit raise CompileError {
+  if explicit is Some(types) && types.length() != template.type_params.length() {
+    raise self.registry.call_arity(
+      callee,
+      template.name,
+      template.type_params.length(),
+      types.length(),
+      type_arguments=true,
+    )
+  }
+  if explicit is Some(types) {
+    for i, param in template.type_params {
+      if types[i].first_type_hole() is None {
+        bindings[param] = self.records.resolve_type(
+          types[i],
+          self.decl.bindings,
+        )
+      }
+    }
+  }
+  self.records.infer_item_parameters(template, bindings)
+}
+
+///|
 /// Named calls have already expanded defaults and ordered labels. A named
 /// function value in apply has the same inference rules but positional inputs.
 fn Scope::prepare_call(
@@ -1627,17 +1661,7 @@ fn Scope::prepare_call(
       (self.records.method_bindings(owner, receiver), Some(owner), checked)
     None => (Map([]), None, [])
   }
-  if explicit is Some(types) {
-    for i, param in template.type_params {
-      if types[i].first_type_hole() is None {
-        bindings[param] = self.records.resolve_type(
-          types[i],
-          self.decl.bindings,
-        )
-      }
-    }
-  }
-  self.records.infer_item_parameters(template, bindings)
+  self.bind_call_types(template, callee, explicit, bindings)
   // Result context guides operands while their actual types constrain the call.
   // A strict call may exit in an operand, so its declared result can be unused.
   let context = match hint {
@@ -2049,7 +2073,7 @@ fn Scope::finish_call(
   }
   let first = template.params.length() - template.defaults.length()
   for i in first..<template.params.length() {
-    if call.supplied_payload(i) is Some(_) {
+    if template.supplied_payload(i, call.positions) is Some(_) {
       let ty = self.registry.functions[idx].params[i].1
       operands[i] = self.records.wrap_some(ty, operands[i])
     }

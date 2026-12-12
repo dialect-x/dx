@@ -674,3 +674,32 @@ test "generic receiver reads a later annotation in the enclosing generic scope" 
     assert_eq(actual, expected)
   }
 }
+
+///|
+test "local callback uses the supplied optional payload across default slots" {
+  for
+    call in [
+      "(invoke step)", "(invoke :bias 1 :action step)", "(invoke step 1 41)",
+    ] {
+    let source =
+      $|(import std/option :as o)
+      $|(fn invoke [(action (-> i32/T i32/T)) (bias i32/T :default 1) (seed (o/T i32/T) :optional)] i32/T
+      $|  (match seed ((Some v) (action v)) (_ (action bias))))
+      $|(fn answer [] i32/T (let step (lambda [x] (+ x 1)) \{call}))
+      $|(export "run" answer)
+      $|(fn main [] unit/T ())
+    let explicit = source.replace(old="[x]", new="[(x i32/T)]")
+    for command in [false, true] {
+      let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(4, 40, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, ["i32/T"])
+      assert_eq(wat, expected)
+    }
+  }
+}

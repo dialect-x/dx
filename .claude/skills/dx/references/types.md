@@ -701,7 +701,7 @@ A lambda bound by `let` or `let/*` can infer its inputs from a single final call
 
 A local lambda passed once to a named function, directly or through plain aliases, can infer its inputs from the callback parameter. Positional and labeled arguments work. For a generic function, the checker uses literal arguments and already typed locals to resolve the parameter types. The lambda body can supply an independent result type. The call still evaluates its arguments in written order.
 
-This inference applies to an unannotated binding and a final call to a named function without defaults. A repeated use or shadowed receiver needs an explicit type. If an argument is a computed expression, bind it before the lambda or give the later binding a complete type. The annotation can refer to the enclosing function’s type parameters. The initializer runs once in written order.
+This inference applies to an unannotated binding and a final call to a named function or a previously bound generic function alias. A repeated use or a local value that shadows the receiving function needs an explicit type. If an argument is a computed expression, bind it before the lambda or give the later binding a complete type. The annotation can refer to the enclosing function’s type parameters. The initializer runs once in written order.
 
 ```dx
 (fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))
@@ -709,6 +709,20 @@ This inference applies to an unannotated binding and a final call to a named fun
 (test "a named function supplies a local callback signature"
   (= (let add (lambda [x] (+ x 1))
     (invoke add 41)) 42))
+```
+
+A supplied `:optional` argument contributes its payload type. In this example `step` receives a function and dX wraps it in `Some` at the call. Omitting `fallback` leaves its default in place. If an optional input is absent, you can supply the missing type explicitly. Write `_` for type arguments the checker can still infer.
+
+```dx
+(import std/option :as o)
+
+(fn (score A) [(value A) (fallback i32/T :default 0)
+  (step (o/T (-> A i32/T)) :optional)] i32/T
+  (match step ((Some f) (f value)) (_ fallback)))
+
+(test "a supplied optional callback takes its input from a labeled argument"
+  (= (let points (lambda [flag] (if flag 42 0))
+    (score :step points :value true)) 42))
 ```
 
 A sibling argument can also come from a literal or plain alias bound later in the same `let/*`. Each initializer sees the bindings in scope at its definition. Here `add` captures 40 and the final call passes 2 through `step`.
