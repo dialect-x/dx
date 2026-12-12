@@ -1287,7 +1287,7 @@ Declare a trait under its local name in its defining module. For example, `std/e
 
 ### Fixed receiver arguments
 
-An implementation can fix some arguments of a generic type. List the remaining parameters after `:params`. Each parameter must appear directly or inside an [array pattern](#array-patterns-in-trait-implementations). Its first occurrence binds it in `:params` order. Later occurrences require the same type. Fixed arguments must be complete types. The target function takes just the remaining parameters followed by any method parameters. Their names can differ from the ones in the implementation.
+An implementation can fix some arguments of a generic type. List the remaining parameters after `:params`. Each parameter must appear directly or inside an [array](#array-patterns-in-trait-implementations), [struct or enum](#struct-and-enum-patterns-in-trait-implementations). Its first occurrence binds it in `:params` order. Later occurrences require the same type. Fixed arguments must be complete types. The target function takes just the remaining parameters followed by any method parameters. Their names can differ from the ones in the implementation.
 
 ```dx
 (struct (Entry K V) [(key K) (value V)])
@@ -1357,7 +1357,43 @@ A flat `(array/T i32/T)` cannot use this implementation. In a generic function, 
 
 The compiler checks for a finite type that could satisfy both receiver patterns. For example, `(pair/T A A)` and `(pair/T X (array/T X))` can coexist. Matching both would require `X` to equal an array of itself. In contrast, `(pair/T A A)` and `(pair/T X (array/T i32/T))` overlap when both elements are integer arrays.
 
-Closed types can be named with aliases. Parameters inside other constructors, such as `(option/T A)`, remain unsupported. See [array receiver tests](../../../../tests/nested_impl_test.dx) for callback inference, static methods and inheritance.
+See [array receiver tests](../../../../tests/nested_impl_test.dx) for callback inference, static methods and inheritance.
+
+### Struct and enum patterns in trait implementations
+
+A receiver pattern can bind parameters inside generic structs and enums. For example, a trait can project both parts of a pair stored in an array. The names in `:params` follow the first occurrence of each parameter, reading the expanded receiver from left to right.
+
+```dx
+(import std/pair :as p)
+(import std/text)
+
+(trait Entries
+  (type Key)
+  (type Value)
+  (key [Self i32/T] Key)
+  (value [Self i32/T] Value))
+
+(fn (key-at K V) [(entries (array/T (p/T K V))) (i i32/T)] K
+  (get (array/get entries i) first))
+
+(fn (value-at K V) [(entries (array/T (p/T K V))) (i i32/T)] V
+  (get (array/get entries i) second))
+
+(impl Entries (array/T (p/T K V)) :params [K V]
+  (type Key K)
+  (type Value V)
+  (key key-at)
+  (value value-at))
+
+(test "the key and value have independent types"
+  (let rows (array/literal _ (p/make "answer" 42))
+    (and (text/= (method Entries key rows 0) "answer")
+      (= (method Entries value rows 0) 42))))
+```
+
+Import aliases keep the identity of the original constructor. A different struct with the same fields is a distinct type. An implementation for `(array/T (option/T A))` can coexist with the pair implementation. A second one for `(array/T (p/T A A))` overlaps with it whenever the key and value types agree.
+
+Type aliases expand before matching. For example, `(type/alias (Duo A) (p/T A A))` makes `(array/T (Duo A))` require equal element types in every pair. An alias cannot hide an unused receiver parameter. A parameter inside a function type or `Nullable` is still unsupported. See the [executable examples](../../../../tests/nominal_impl_test.dx).
 
 ### Option propagation
 

@@ -1,0 +1,78 @@
+(import std/option :as o)
+(import std/pair :as p)
+(import std/text)
+
+(trait Entries
+  (type Key)
+  (type Value)
+  (key [Self i32/T] Key)
+  (value [Self i32/T] Value)
+  (single [Key Value] Self :static))
+
+(fn/private (get-key X Y) [(items (array/T (p/T X Y))) (index i32/T)] X
+  (get (array/get items index) first))
+
+(fn/private (get-value X Y) [(items (array/T (p/T X Y))) (index i32/T)] Y
+  (get (array/get items index) second))
+
+(fn/private (one X Y) [(k X) (v Y)] (array/T (p/T X Y))
+  (array/literal _ (p/make k v)))
+
+(impl Entries (array/T (p/T K V)) :params [K V]
+  (type Key K)
+  (type Value V)
+  (key get-key)
+  (value get-value)
+  (single one))
+
+(fn/private (visit K V (T (Entries (Key K) (Value V))) R)
+  [(items T) (f (-> K V R))] R
+  (f (method Entries key items 0) (method Entries value items 0)))
+
+(test "a nested pair supplies independent key and value types"
+  (let rows (method/static Entries single (array/T (p/T text/T i32/T)) "answer" 42)
+    (and (visit rows (lambda [k v] (and (text/= k "answer") (= v 42))))
+      (visit (array/literal _ (p/make 7 true)) (lambda [k v] (and (= k 7) v))))))
+
+(trait Values
+  (type Item)
+  (read [Self i32/T Item] Item))
+
+(fn/private (read-option E) [(items (array/T (o/T E))) (i i32/T) (fallback E)] E
+  (o/value-or (array/get items i) fallback))
+
+(impl Values (array/T (o/T A)) :params [A]
+  (type Item A)
+  (read read-option))
+
+(type/alias (Pairs E) (array/T (p/T E E)))
+
+(fn/private (read-pair E) [(items (Pairs E)) (i i32/T) (_ E)] E
+  (get (array/get items i) second))
+
+(impl Values (Pairs A) :params [A]
+  (type Item A)
+  (read read-pair))
+
+(test "disjoint enum and struct patterns select different implementations"
+  (let/* [(options (array/literal (o/T i32/T) (variant _ None) (variant _ Some 42)))
+    (pairs (array/literal _ (p/make false true)))]
+    (and (= (method Values read options 0 21) 21)
+      (= (method Values read options 1 0) 42)
+      (method Values read pairs 0 false))))
+
+(namespace left
+  (struct (T A) [(item A)]))
+
+(namespace right
+  (struct (T A) [(item A)]))
+
+(trait Side (is-left [Self] bool/T))
+(fn/private (left-side A) [(_ (array/T (left/T A)))] bool/T true)
+(fn/private (right-side A) [(_ (array/T (right/T A)))] bool/T false)
+(impl Side (array/T (left/T X)) :params [X] (is-left left-side))
+(impl Side (array/T (right/T X)) :params [X] (is-left right-side))
+
+(test "namespaces distinguish identical nested record layouts"
+  (and (method Side is-left (array/literal _ (new left/T 1)))
+    (! (method Side is-left (array/literal _ (new right/T 1))))))

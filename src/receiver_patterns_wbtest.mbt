@@ -42,7 +42,7 @@ test "repeated receiver overlap agrees with concrete instantiations" {
           if args == slots.map(substitute) {
             found = true
             assert_true(
-              pattern.arguments(args, []) == Some(params.map(substitute)),
+              pattern.arguments(args, _ => None) == Some(params.map(substitute)),
             )
           }
         }
@@ -50,7 +50,7 @@ test "repeated receiver overlap agrees with concrete instantiations" {
       if found {
         mask = mask | (1 << bits)
       } else {
-        assert_true(pattern.arguments(args, []) is None)
+        assert_true(pattern.arguments(args, _ => None) is None)
       }
     }
     patterns.push((pattern, mask))
@@ -87,7 +87,7 @@ test "nested receiver overlap agrees with finite array witnesses" {
       if slot < 4 {
         term
       } else {
-        ArrayOf(term)
+        Apply("array/T", [term])
       }
     })
     let witnesses = Set([])
@@ -109,5 +109,78 @@ test "nested receiver overlap agrees with finite array witnesses" {
         xs.iter().any(value => ys.contains(value)),
       )
     }
+  }
+}
+
+///|
+/// Instantiate both arguments independently, including a repeated variable,
+/// a fixed enum and an array. The record name is part of every witness.
+test "nominal receiver overlap agrees with finite record witnesses" {
+  let patterns = []
+  for name in ["Left", "Right"] {
+    for code in 0..<36 {
+      let fields = [code / 6, code % 6]
+      let names = []
+      let terms = fields.map(field => {
+        let term : ReceiverTerm = match field {
+          0 => Closed(I32)
+          1 => Closed(BoolType)
+          2 => Apply("Maybe", [Closed(I32)])
+          3 => Apply("array/T", [Closed(BoolType)])
+          _ => {
+            if !names.contains(field) {
+              names.push(field)
+            }
+            Param(names.search(field).unwrap())
+          }
+        }
+        term
+      })
+      let witnesses = Set([])
+      for x in 0..<4 {
+        for y in 0..<4 {
+          let choices = [0, 1, 2, 3, x, y]
+          witnesses.insert((name, choices[fields[0]], choices[fields[1]]))
+        }
+      }
+      patterns.push(
+        (ReceiverPattern::new([Apply(name, terms)], names.length()), witnesses),
+      )
+    }
+  }
+  for (left, xs) in patterns {
+    for (right, ys) in patterns {
+      assert_eq(
+        left.overlaps(right),
+        xs.iter().any(value => ys.contains(value)),
+      )
+    }
+  }
+}
+
+///|
+/// Each step refers to the previous variable twice. The written terms are
+/// linear in depth even though expanding their substitutions would not be.
+test "nominal receiver overlap shares repeated subterms" {
+  fn chain(depth : Int32, cycle : Bool) -> (ReceiverPattern, ReceiverPattern) {
+    // Tie the two roots explicitly. Equal parameter indices in separate
+    // declarations otherwise denote independent variables.
+    let xs : Array[ReceiverTerm] = [Param(0)]
+    let ys : Array[ReceiverTerm] = [Param(0)]
+    for i in 0..<depth {
+      let pair = ReceiverTerm::Apply("Pair", [Param(i), Param(i)])
+      xs.push(Param(i + 1))
+      ys.push(pair)
+      xs.push(pair)
+      ys.push(Param(i + 1))
+    }
+    xs.push(Param(depth))
+    ys.push(if cycle { Param(0) } else { Param(depth) })
+    (ReceiverPattern::new(xs, depth + 1), ReceiverPattern::new(ys, depth + 1))
+  }
+  for cycle in [false, true] {
+    let (left, right) = chain(40, cycle)
+    assert_eq(left.overlaps(right), !cycle)
+    assert_eq(right.overlaps(left), !cycle)
   }
 }

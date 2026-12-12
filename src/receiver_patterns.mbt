@@ -1,10 +1,10 @@
 ///|
 /// Keep patterns independent of Wasm layouts. Only symbolic signature checks
-/// and type queries need to turn open array types into actual type indices.
+/// and type queries need to turn open types into actual type indices.
 priv enum ReceiverTerm {
   Param(Int32)
   Closed(ValueType)
-  ArrayOf(ReceiverTerm)
+  Apply(String, Array[ReceiverTerm])
 }
 
 ///|
@@ -24,13 +24,26 @@ fn ReceiverPattern::new(
 }
 
 ///|
-/// Normalize closed aliases so a fixed array and a written array have the
-/// same structure for matching and overlap checks.
+/// Only follow type arguments, never record fields or enum payloads.
+/// Concrete aliases and open patterns must expose the same constructors.
 fn TypeEnv::closed_receiver(self : TypeEnv, ty : ValueType) -> ReceiverTerm {
-  match ty {
-    ArrayType(index, _) =>
-      ArrayOf(self.closed_receiver(self.array_elements[index]))
-    _ => Closed(ty)
+  match self.impl_application(ty) {
+    Some((name, args)) =>
+      Apply(name, args.map(arg => self.closed_receiver(arg)))
+    None => Closed(ty)
+  }
+}
+
+///|
+fn TypeEnv::receiver_application(
+  self : TypeEnv,
+  name : String,
+  args : Array[ValueType],
+) -> ValueType raise CompileError {
+  if name == "array/T" {
+    self.array_type(args[0])
+  } else {
+    self.instantiate_nominal(name, self.templates[name], args)
   }
 }
 
@@ -39,15 +52,15 @@ fn ReceiverPattern::slots(
   self : ReceiverPattern,
   env : TypeEnv,
   params : Array[ValueType],
-) -> Array[ValueType] {
+) -> Array[ValueType] raise CompileError {
   if self.whole {
     return params
   }
-  fn resolve(term : ReceiverTerm) -> ValueType {
+  fn resolve(term : ReceiverTerm) -> ValueType raise CompileError {
     match term {
       Param(i) => params[i]
       Closed(ty) => ty
-      ArrayOf(inner) => env.array_type(resolve(inner))
+      Apply(name, args) => env.receiver_application(name, args.map(resolve))
     }
   }
   self.terms.map(resolve)
@@ -57,7 +70,7 @@ fn ReceiverPattern::slots(
 fn ReceiverPattern::arguments(
   self : ReceiverPattern,
   args : Array[ValueType],
-  elements : Array[ValueType],
+  application : (ValueType) -> (String, Array[ValueType])?,
 ) -> Array[ValueType]? {
   if self.whole {
     return Some(args)
@@ -71,8 +84,17 @@ fn ReceiverPattern::arguments(
       }
       Param(i) => params[i] == actual
       Closed(ty) => ty == actual
-      ArrayOf(inner) =>
-        actual is ArrayType(index, _) && bind(inner, elements[index])
+      Apply(name, children) => {
+        guard application(actual) is Some((family, args)) && family == name else {
+          return false
+        }
+        for i, child in children {
+          if !bind(child, args[i]) {
+            return false
+          }
+        }
+        true
+      }
     }
   }
   for i, term in self.terms {
@@ -98,7 +120,7 @@ fn ReceiverPattern::overlaps(
     match term {
       Param(i) => Param(self.count + i)
       Closed(_) => term
-      ArrayOf(inner) => ArrayOf(shift(inner))
+      Apply(name, args) => Apply(name, args.map(shift))
     }
   }
   fn resolve(term : ReceiverTerm) -> ReceiverTerm {
@@ -110,14 +132,32 @@ fn ReceiverPattern::overlaps(
       term
     }
   }
+  // Each variable is bound at most once. Mark visited variables with that
+  // binding's index so shared subterms are checked once per occurs check.
+  let visited = Array::make(links.length(), -1)
   fn occurs(i : Int32, term : ReceiverTerm) -> Bool {
+    if term is Param(j) {
+      if visited[j] == i {
+        return false
+      }
+      visited[j] = i
+    }
     match resolve(term) {
       Param(j) => i == j
       Closed(_) => false
-      ArrayOf(inner) => occurs(i, inner)
+      Apply(_, args) => args.any(arg => occurs(i, arg))
     }
   }
+  // Links only gain constraints. Once two variables unify, all later
+  // comparisons of that pair can reuse the result.
+  let compared = Set([])
   fn unify(left : ReceiverTerm, right : ReceiverTerm) -> Bool {
+    if left is Param(i) && right is Param(j) {
+      if i == j || compared.contains((i, j)) {
+        return true
+      }
+      compared.insert((i, j))
+    }
     match (resolve(left), resolve(right)) {
       (Param(i), Param(j)) if i == j => true
       (Param(i), term) | (term, Param(i)) => {
@@ -128,7 +168,14 @@ fn ReceiverPattern::overlaps(
         true
       }
       (Closed(a), Closed(b)) => a == b
-      (ArrayOf(a), ArrayOf(b)) => unify(a, b)
+      (Apply(a, xs), Apply(b, ys)) if a == b => {
+        for i, x in xs {
+          if !unify(x, ys[i]) {
+            return false
+          }
+        }
+        true
+      }
       _ => false
     }
   }
@@ -158,6 +205,14 @@ fn TypeEnv::impl_pattern(
   annotation : Form,
   names : Array[String],
 ) -> (String, ReceiverPattern, Array[ValueType])? raise CompileError {
+  let annotation = if annotation is List([Symbol(name), ..]) &&
+    !names.is_empty() &&
+    self.aliases.contains(name) {
+    self.validate_annotation(annotation, names)
+    self.expand_outer_aliases(annotation, names)
+  } else {
+    annotation
+  }
   let (family, written) = match annotation {
     Symbol(name) if name == "array/T" || self.templates.contains(name) =>
       (name, None)
@@ -188,8 +243,19 @@ fn TypeEnv::impl_pattern(
   }
   let mut next = 0
   fn parse(arg : Form) -> ReceiverTerm raise CompileError {
-    if arg is List([Symbol("array/T"), inner]) {
-      return ArrayOf(parse(inner))
+    if arg is List([Symbol(name) as token, .. args]) {
+      if name == "array/T" {
+        guard args.length() == 1 else { raise WrongArity(name, 1) }
+        return Apply(name, [parse(args[0])])
+      }
+      if self.templates.contains(name) {
+        ignore(self.template_for(name, args.length(), token~))
+        return Apply(name, args.map(parse))
+      }
+      if self.aliases.contains(name) {
+        self.validate_annotation(arg, names)
+        return parse(self.expand_outer_aliases(arg, names))
+      }
     }
     if arg is Symbol(name) && names.search(name) is Some(index) {
       guard index <= next else {
@@ -208,7 +274,7 @@ fn TypeEnv::impl_pattern(
         raise associated_type_error(
           self.privacy.documents,
           arg,
-          "receiver parameters must be direct or nested under array/T",
+          "receiver parameters can only be nested in arrays, structs or enums",
         )
       }
       self.closed_receiver(self.parse_type(arg))
@@ -219,7 +285,7 @@ fn TypeEnv::impl_pattern(
     raise associated_type_error(
       self.privacy.documents,
       head,
-      "expected receiver parameter '\{names[next]}' in the receiver",
+      "expected receiver parameter '\{names[next]}' in the pattern",
     )
   }
   Some((family, ReceiverPattern::new(terms, params.length()), params))
@@ -232,10 +298,5 @@ fn TypeEnv::receiver_type(
   pattern : ReceiverPattern,
   params : Array[ValueType],
 ) -> ValueType raise CompileError {
-  let slots = pattern.slots(self, params)
-  if name == "array/T" {
-    self.array_type(slots[0])
-  } else {
-    self.instantiate_nominal(name, self.templates[name], slots)
-  }
+  self.receiver_application(name, pattern.slots(self, params))
 }

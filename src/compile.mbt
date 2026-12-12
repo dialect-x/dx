@@ -4650,7 +4650,7 @@ fn collect_functions(
   // The symbolic pass also infers bounds on derived implementations.
   // Populate those before the concrete environment copies the bounds.
   // A parameterized impl can have only associated types and no functions.
-  // Check parent rules there too, keeping open arrays out of emitted layouts.
+  // Check parent rules there too, keeping open types out of emitted layouts.
   let symbolic_types = if !symbolic &&
     (
       registry.templates.values().any(t => !t.type_params.is_empty()) ||
