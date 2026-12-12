@@ -23,6 +23,21 @@ Import `std/f64` to parse runtime text with `f64/of-text`. It returns `(option/T
 
 For JSON numbers use [`json/decode-f64`](standard-library.md#typed-json-decoding). It applies JSON syntax before conversion. To check changes to [the parser](../../../../std/f64.dx), run `tests/run-wasm.sh text` for bitwise comparisons and `./dx test tests/f64_test.dx` for syntax and boundary cases. Include both sides of a halfway value with the deciding digit beyond the retained prefix. Check overflow beyond twice the largest finite magnitude to catch sign-bit wraparound in exponent assembly.
 
+Use `text/of-f64` or `text/of` from `std/text` for the shortest significant digits that parse to the same binary64 value. When several shortest representations work, choose the closest and break ties with an even final digit. Display uses fixed notation for nonzero magnitudes from `1e-6` inclusive to `1e21` exclusive, and lowercase `e` with an explicit exponent sign outside that range. The two zeros display as `0` and `-0`. Nonfinite values display as `Infinity`, `-Infinity` or `NaN`. NaN signs and payloads are omitted.
+
+```dx
+(import std/text)
+
+(test "shortest decimal display"
+  (and
+    (text/= (text/of-f64 (f64/literal 0.1)) "0.1")
+    (text/= (text/of (f64/reinterpret-i64 (i64/from-i32 1))) "5e-324")))
+```
+
+For a custom layout, import `std/f64` and match `(f64/decimal-parts value)` on `(Finite negative coefficient power)`, `(Infinity negative)` or `(NaN)`. The finite magnitude is the nonnegative i64 coefficient times ten to the signed i32 power, rounded back to binary64. The coefficient has no trailing zeros except for zero itself, which has power zero. The sign flag preserves negative zero.
+
+When changing formatting, check the spelling independently of the round trip. Several decimal strings can parse to the same number. Run `tests/run-wasm.sh text` for both comparisons, including the neighbors of powers of two where the lower rounding margin changes.
+
 Use `(f32/literal "0.1")` for a compile-time f32 constant. The quoted spelling follows JSON number syntax. Rounding is directly to binary32, with ties to even. Underflow preserves the sign of zero and overflow produces signed infinity. Invalid spellings or a non-text operand raise `InvalidF32Literal`.
 
 - Numeric operators take operands in source order. An operand can exit via `return`, `break` or `continue`. For example, `(i64/+ (return true) (i64/literal "1"))` can be the body of a bool-returning function. Later operands are checked even when the operation cannot run.

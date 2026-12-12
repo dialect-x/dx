@@ -1,5 +1,6 @@
 (import std/f64)
 (import std/option)
+(import std/text)
 
 (test "decimal text preserves negative zero"
   (match (f64/of-text "-0")
@@ -31,3 +32,22 @@
     (same-bits "-.0001e-320" (i64/literal "-9223372036854775808"))
     (same-bits "+5.e-324" (i64/from-i32 1))
     (same-bits "001.7976931348623157e308" (i64/literal "9218868437227405311"))))
+
+(test "display uses shortest binary64 decimals"
+  (and (text/= (text/of-f64 (f64/literal 0.1)) "0.1")
+    (text/= (text/of (f64/reinterpret-i64 (i64/from-i32 1))) "5e-324")
+    (text/= (text/of-f64 (f64/reinterpret-i64 (i64/literal "9218868437227405311"))) "1.7976931348623157e+308")))
+
+(test "display distinguishes the signs of zero and infinity and normalizes NaNs"
+  (and
+    (text/= (text/format (f64/reinterpret-i64 (i64/literal "-9223372036854775808"))) "-0")
+    (text/= (text/of (f64/reinterpret-i64 (i64/literal "9218868437227405312"))) "Infinity")
+    (text/= (text/of (f64/reinterpret-i64 (i64/literal "-4503599627370496"))) "-Infinity")
+    (text/= (text/of (f64/reinterpret-i64 (i64/literal "-1"))) "NaN")))
+
+(test "decimal parts separate the sign from the normalized coefficient"
+  (and
+    (match (f64/decimal-parts (f64/literal -1200))
+      ((Finite true coefficient 2) (i64/= coefficient (i64/from-i32 12))) (_ false))
+    (match (f64/decimal-parts (f64/literal 0.125))
+      ((Finite false coefficient -3) (i64/= coefficient (i64/from-i32 125))) (_ false))))

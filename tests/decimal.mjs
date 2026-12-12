@@ -5,12 +5,18 @@ import assert from 'node:assert/strict'
 export function checkDecimal(compile) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/f64)
+(import std/text)
+(fn render [(raw i64/T)] text/T (text/of-f64 (f64/reinterpret-i64 raw)))
+(fn length [(s text/T)] i32/T (text/code-unit-length s))
+(fn code [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
+(fn parse [(s text/T)] i64/T
+  (match (f64/of-text s)
+    ((Some n) (i64/reinterpret-f64 n))
+    ((None) (i64/literal "9221120237041090560"))))
 (fn buffer [(n i32/T)] (array/T i32/T) (array/new-default i32/T n))
 (fn put [(units (array/T i32/T)) (i i32/T) (c i32/T)] unit/T (array/set units i c))
 (fn bits [(units (array/T i32/T))] i64/T
-  (match (f64/of-text (text/from-code-units units 0 (array/length units)))
-    ((Some n) (i64/reinterpret-f64 n))
-    ((None) (i64/literal "9221120237041090560"))))
+  (parse (text/from-code-units units 0 (array/length units))))
 `))).exports
   const view = new DataView(new ArrayBuffer(8))
   function check(source) {
@@ -52,4 +58,37 @@ export function checkDecimal(compile) {
     const digits = Array.from({length: size}, () => next() % 10).join('')
     check((i % 2 ? '-' : '') + digits + 'e' + (next() % 650 - 330 - size))
   }
+
+  function checkFormat(bits) {
+    view.setBigUint64(0, bits)
+    const value = view.getFloat64(0)
+    const raw = view.getBigInt64(0)
+    const text = api.render(raw)
+    const spelling = String.fromCharCode(...Array.from({length: api.length(text)}, (_, i) => api.code(text, i)))
+    assert.equal(spelling, Object.is(value, -0) ? '-0' : String(value), bits.toString(16))
+    if (Number.isFinite(value)) assert.equal(api.parse(text), raw, spelling)
+  }
+
+  // The lower rounding margin changes at normal powers of two. Exercise
+  // both neighbors of each transition, including zero and infinity.
+  for (let field = 0n; field <= 2047n; field++) {
+    const bits = field << 52n
+    for (const delta of [-1n, 0n, 1n]) checkFormat(bits + delta)
+  }
+  for (let power = -323; power <= 308; power++) {
+    view.setFloat64(0, Number('1e' + power))
+    const bits = view.getBigUint64(0)
+    for (const delta of [-1n, 0n, 1n]) checkFormat(bits + delta)
+  }
+  // Terminating fractions exercise the small-coefficient path, including
+  // the first precision where multiplying by five exceeds its budget.
+  for (let places = 0; places <= 24; places++) {
+    for (const numerator of [1, 3, 25, 9999, 199999999999999, 200000000000001]) {
+      view.setFloat64(0, -numerator / 2 ** places)
+      checkFormat(view.getBigUint64(0))
+    }
+  }
+  checkFormat(1n << 63n)
+  checkFormat(0xfff0000000000000n)
+  for (let i = 0; i < 2000; i++) checkFormat((BigInt(next()) << 32n) | BigInt(next()))
 }

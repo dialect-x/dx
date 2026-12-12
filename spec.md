@@ -30,6 +30,8 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [Runtime decimal parsing](.claude/skills/dx/references/numerics.md#floating-point-values) uses `f64/of-text` for finite binary64 values. Short decimals with exact operands use one rounding operation. Longer inputs use bounded integer arithmetic. `json/decode-f64` and derived record decoders enforce JSON number syntax and retain the original token on overflow.
 
+[Binary64 formatting](.claude/skills/dx/references/numerics.md#floating-point-values) supplies `text/of-f64`, `text/Display` and `json/Encode`. Finite values round trip through their shortest significant digits, including the sign of zero. The JSON writer rejects nonfinite tokens. Run `tests/run-wasm.sh text json` and `./dx test tests/f64_test.dx tests/json_encode_test.dx`.
+
 [Decimal options](.claude/skills/dx/references/commands.md#declaring-a-cli) support optional, required and repeated finite `f64/T` values. The [in-range command](examples/in-range.dx) reads inclusive bounds, filters standard input and keeps the original spelling of each matching number. Run `tests/commands.sh decimal-options` to check parsing, completion, help and tree shaking.
 
 [Typed JSON decoders](.claude/skills/dx/references/standard-library.md#typed-json-decoding) are ordinary dX functions. Compose text, boolean, signed integer, nullable and array decoders with record constructors. Structural errors preserve the field names and array indices leading to the problem.
@@ -132,7 +134,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Implement `text/of-f64` in dX. Produce a shortest decimal that reads back to the same binary64 bits for every finite value, including signed zero. Check exact boundaries and randomized bit patterns against an independent formatter. Define display spellings for infinities and NaN separately from JSON number handling.
+Implement `f32/of-text` for finite binary32 values in dX. Share the decimal scanner and integer arithmetic with binary64. Round directly to 24 bits and check decimals just above and below halfway values where conversion through binary64 would lose information. Include signed underflow, the normal boundary and overflow.
 
 ## Design goals
 

@@ -1,5 +1,6 @@
 (import std/ascii)
 (import std/array)
+(import std/f64)
 (import std/iter)
 (import std/list)
 (import std/option)
@@ -270,6 +271,25 @@
         (let first (write-i64-decimal-digits units 19 (if negative value (i64/- zero value)))
           (finish-decimal units first negative))))))
 
+(fn/private decimal-text [(negative bool/T) (coefficient i64/T) (power i32/T)] text/T
+  (let/* [(sign (if negative "-" "")) (digits (of-i64 coefficient))
+    (size (text/code-unit-length digits)) (point (+ size power))
+    (zeros "00000000000000000000")]
+    (if (or (<= point -6) (> point 21))
+      (join (array/literal _ sign (text/slice digits 0 1) (if (= size 1) "" ".")
+        (text/slice digits 1 size) (if (> point 0) "e+" "e") (of-i32 (- point 1))) "")
+      (if (<= point 0)
+        (join (array/literal _ sign "0." (text/slice zeros 0 (- 0 point)) digits) "")
+        (if (>= point size)
+          (join (array/literal _ sign digits (text/slice zeros 0 (- point size))) "")
+          (join (array/literal _ sign (text/slice digits 0 point) "." (text/slice digits point size)) ""))))))
+
+(fn of-f64 [(value f64/T)] text/T
+  (match (f64/decimal-parts value)
+    ((Finite negative coefficient power) (decimal-text negative coefficient power))
+    ((Infinity negative) (if negative "-Infinity" "Infinity"))
+    ((NaN) "NaN")))
+
 ; Keep the accumulator nonpositive so -2147483648 fits without negation.
 (fn/private parse-decimal-digits [(source text/T) (at i32/T) (negative bool/T) (value i32/T)] (option/T i32/T)
   (if (= at (text/code-unit-length source))
@@ -326,6 +346,7 @@
 (impl Display bool/T (display display-bool))
 (impl Display i32/T (display of-i32))
 (impl Display i64/T (display of-i64))
+(impl Display f64/T (display of-f64))
 (impl Display text/T (display display-text))
 
 (fn/private (display-pair (A Display) (B Display)) [(p (pair/T A B))] text/T

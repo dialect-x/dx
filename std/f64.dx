@@ -6,8 +6,8 @@
 ; Alignment and one extra doubling fit comfortably in 256 limbs.
 (struct/private Nat [(words (array/T i32/T)) (mut size i32/T)])
 
-(fn/private small [(value i32/T)] Nat
-  (let words (array/new-default i32/T 256)
+(fn/private small [(value i32/T) (capacity i32/T :default 256)] Nat
+  (let words (array/new-default i32/T capacity)
     (do (array/set words 0 value) (new Nat words 1))))
 
 (fn/private multiply [(n Nat) (factor i32/T) (carry i32/T) (i i32/T :default 0)] unit/T
@@ -22,8 +22,15 @@
 
 (fn/private shift [(n Nat) (bits i32/T)] unit/T
   (if (<= bits 0) ()
-    (if (<= bits 15) (multiply n (i32/<< 1 bits) 0)
-      (do (multiply n 32768 0) (shift n (- bits 15))))))
+    (let/* [(whole (i32// bits 15)) (part (i32/% bits 15))
+      (words (get n words)) (size (get n size))]
+      (do
+        (if (> whole 0)
+          (do
+            (array/copy words whole words 0 size)
+            (array/fill words 0 0 whole)
+            (set n size (+ size whole))) ())
+        (if (> part 0) (multiply n (i32/<< 1 part) 0 whole) ())))))
 
 (fn/private scale [(n Nat) (power i32/T)] unit/T
   (if (<= power 0) ()
@@ -84,7 +91,7 @@
           (i64/+ (i64/<< (i64/from-i32 (+ exponent 1022)) (i64/from-i32 52))
             (significand a b sticky 53 (i64/from-i32 0))))))))
 
-(struct/private Decimal [(mut at i32/T) (mut first i32/T) (mut digits i32/T) (mut prefix i64/T)
+(struct/private Scanner [(mut at i32/T) (mut first i32/T) (mut digits i32/T) (mut prefix i64/T)
   (mut power i64/T) (mut sticky bool/T)])
 
 (fn/private peek [(source text/T) (at i32/T)] i32/T
@@ -93,7 +100,7 @@
 (fn/private append-digit [(value i64/T) (digit i32/T)] i64/T
   (i64/+ (i64/* value (i64/from-i32 10)) (i64/from-i32 digit)))
 
-(fn/private digits [(d Decimal) (source text/T)] unit/T
+(fn/private digits [(d Scanner) (source text/T)] unit/T
   (while (ascii/is-digit (peek source (get d at)))
     (let digit (- (text/code-unit-at source (get d at)) 48)
       (do
@@ -105,7 +112,7 @@
             (set d digits (+ (get d digits) 1))))
         (set d at (+ (get d at) 1))))))
 
-(fn/private exponent [(source text/T) (d Decimal)] bool/T
+(fn/private exponent [(source text/T) (d Scanner)] bool/T
   (let marker (peek source (get d at))
     (if (= marker -1) true
       (if (! (or (= marker 69) (= marker 101))) false
@@ -125,7 +132,7 @@
 ; Every binary64 midpoint has a terminating decimal expansion with at most
 ; 768 significant digits (a 54-bit integer times at most 5^1075).
 ; After 800 significant digits only a tie can depend on the remaining tail.
-(fn/private exact [(d Decimal) (source text/T) (point i32/T)] (option/T i64/T)
+(fn/private exact [(d Scanner) (source text/T) (point i32/T)] (option/T i64/T)
   (let/* [(kept (if (> (get d digits) 800) 800 (get d digits)))
     (power (- point kept)) (a (small 0)) (b (small 1))]
     (do
@@ -150,7 +157,7 @@
   (if (= power 0) (f64/from-i32 1)
     (f64/* (f64/from-i32 10) (ten (- power 1)))))
 
-(fn/private magnitude [(d Decimal) (source text/T) (places i32/T)] (option/T i64/T)
+(fn/private magnitude [(d Scanner) (source text/T) (places i32/T)] (option/T i64/T)
   (let/* [(power (i64/- (get d power) (i64/from-i32 places)))
     (point (i64/+ power (i64/from-i32 (get d digits))))]
     (if (or (= (get d digits) 0) (i64/< point (i64/from-i32 -323)))
@@ -166,7 +173,7 @@
 (fn of-text [(source text/T)] (option/T f64/T)
   (let/* [(sign (peek source 0))
     (start (if (or (= sign 43) (= sign 45)) 1 0))
-    (d (new Decimal start 0 0 (i64/from-i32 0) (i64/from-i32 0) false))]
+    (d (new Scanner start 0 0 (i64/from-i32 0) (i64/from-i32 0) false))]
     (do
       (digits d source)
       (let/* [(end (get d at)) (dot (= (peek source end) 46))]
@@ -177,3 +184,120 @@
               (let bits (try-option (magnitude d source places))
                 (variant _ Some (f64/reinterpret-i64
                   (if (= sign 45) (i64/| bits (i64/literal "-9223372036854775808")) bits)))))))))))
+
+; Finite values are sign, unsigned coefficient and decimal exponent.
+(enum Decimal (Finite bool/T i64/T i32/T) (Infinity bool/T) (NaN))
+
+; Cancelling common powers of two leaves at most 5^324 times a 55-bit
+; numerator. Even after 17 decimal steps, 64 limbs (960 bits) suffice.
+(fn/private scratch [(value i32/T)] Nat (small value 64))
+
+(fn/private from-word [(word i64/T)] Nat
+  (let high (i64/>>> word (i64/from-i32 15))
+    (if (i64/= high (i64/from-i32 0)) (scratch (i64/low-bits word))
+      (let n (from-word high)
+        (do (multiply n 32768 (i32/& (i64/low-bits word) 32767)) n)))))
+
+(fn/private trim [(negative bool/T) (coefficient i64/T) (power i32/T)] Decimal
+  (let ten (i64/from-i32 10)
+    (if (i64/= (i64/% coefficient ten) (i64/from-i32 0))
+      (trim negative (i64// coefficient ten) (+ power 1))
+      (variant Decimal Finite negative coefficient power))))
+
+; Divide out one decimal digit, leaving the remainder in a.
+(fn/private digit [(a Nat) (b Nat) (count i32/T)] i32/T
+  (if (< (compare a b) 0) count
+    (do (subtract a b 0 0) (digit a b (+ count 1)))))
+
+(struct/private Interval [(a Nat) (b Nat) (low Nat) (high Nat) (gap Nat)
+  (inclusive bool/T) (negative bool/T)])
+
+(fn/private advance [(r Interval)] unit/T
+  (do
+    (multiply (get r a) 10 0)
+    (multiply (get r low) 10 0)
+    (multiply (get r high) 10 0)))
+
+; The interval extends low/b below a/b and high/b above it. At each
+; precision, compare the distances to rounding down and up with these
+; margins. The first precision with a valid candidate is shortest.
+(fn/private shortest [(r Interval) (prefix i64/T) (power i32/T)] Decimal
+  (let/* [(a (get r a)) (b (get r b)) (gap (get r gap))
+    (next (digit a b 0))
+    (coefficient (append-digit prefix next))
+    (limit (if (get r inclusive) 0 -1))
+    (down (<= (compare a (get r low)) limit))]
+    (do
+      (array/copy (get gap words) 0 (get b words) 0 (get b size))
+      (set gap size (get b size))
+      (subtract gap a 0 0)
+      (let up (<= (compare gap (get r high)) limit)
+        (if (or down up)
+          (let/* [(cmp (compare a gap))
+            (increment (and up (or (! down) (> cmp 0) (and (= cmp 0) (= (i32/& next 1) 1)))))]
+            (trim (get r negative) (if increment (i64/+ coefficient (i64/from-i32 1)) coefficient) power))
+          (do (advance r) (shortest r coefficient (- power 1))))))))
+
+(fn/private scale-five [(n Nat) (power i32/T)] unit/T
+  (if (<= power 0) ()
+    (if (>= power 6)
+      (do (multiply n 15625 0) (scale-five n (- power 6)))
+      (do (multiply n 5 0) (scale-five n (- power 1))))))
+
+(fn/private align [(n Nat) (binary i32/T) (decimal i32/T)] unit/T
+  (do (scale-five n decimal) (shift n binary)))
+
+(fn/private interval-decimal [(negative bool/T) (field i32/T) (mantissa i64/T)] Decimal
+  ; Scale by four so both half-ULP margins are integers. At a normal
+  ; power of two above the smallest normal, the lower spacing is halved.
+  (let/* [(binary (if (= field 0) -1074 (- field 1075)))
+    (narrow (and (> field 1) (i64/= mantissa (i64/literal "4503599627370496"))))
+    (even (= (i32/& (i64/low-bits mantissa) 1) 0))
+    (a (from-word mantissa)) (b (scratch 1))
+    (low (scratch (if narrow 1 2))) (high (scratch 2))
+    (r (new Interval a b low high (scratch 0) even negative))
+    ; floor((floor(log2(x)) + 1) * log10(2)) over binary64's exponent
+    ; range. It is the leading decimal exponent or one above it.
+    (estimate (i32/>> (* (+ binary (width a)) 78913) 18))
+    ; 2^(binary-2) / 10^estimate = 2^(binary-2-estimate) / 5^estimate.
+    (shift-by (- (- binary 2) estimate)) (scale-by (- 0 estimate))]
+    (do
+      (multiply a 4 0)
+      (align a shift-by scale-by)
+      (align low shift-by scale-by)
+      (align high shift-by scale-by)
+      (align b (- 0 shift-by) estimate)
+      (let power (if (< (compare a b) 0) (do (advance r) (- estimate 1)) estimate)
+        (shortest r (i64/from-i32 0) power)))))
+
+; A terminating fraction with at most 15 significant digits is already
+; nearest. Multiplying its odd numerator by 5 per remaining binary place
+; converts the denominator to a power of ten. Zero signals a longer result.
+(fn/private short-coefficient [(odd i64/T) (places i32/T)] i64/T
+  (if (= places 0) odd
+    (if (i64/>= odd (i64/literal "200000000000000")) (i64/from-i32 0)
+      (short-coefficient (i64/* odd (i64/from-i32 5)) (- places 1)))))
+
+(fn/private normal [(negative bool/T) (field i32/T) (mantissa i64/T)] Decimal
+  ; A 53-bit mantissa loses at most 52 trailing zero bits, and 5^22
+  ; already exceeds the 15-digit budget. Larger shifts need the interval.
+  (let places (- 1075 field)
+    (if (or (< places 0) (> places 73)) (interval-decimal negative field mantissa)
+      (let trailing (i64/low-bits (i64/count-trailing-zeros mantissa))
+        (if (>= trailing places)
+          (trim negative (i64/>>> mantissa (i64/from-i32 places)) 0)
+          (let/* [(remaining (- places trailing))
+            (coefficient (short-coefficient (i64/>>> mantissa (i64/from-i32 trailing)) remaining))]
+            (if (i64/= coefficient (i64/from-i32 0)) (interval-decimal negative field mantissa)
+              (variant Decimal Finite negative coefficient (- 0 remaining)))))))))
+
+(fn decimal-parts [(value f64/T)] Decimal
+  (let/* [(bits (i64/reinterpret-f64 value)) (zero (i64/from-i32 0))
+    (negative (i64/< bits zero))
+    (field (i32/& 2047 (i64/low-bits (i64/>>> bits (i64/from-i32 52)))))
+    (fraction (i64/& bits (i64/literal "4503599627370495")))]
+    (match field
+      (2047 (if (i64/= fraction zero) (variant Decimal Infinity negative) (variant Decimal NaN)))
+      (0 (if (i64/= fraction zero) (variant Decimal Finite negative zero 0)
+        (interval-decimal negative field fraction)))
+      (_ (normal negative field (i64/+ fraction (i64/literal "4503599627370496")))))))

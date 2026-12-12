@@ -1,3 +1,4 @@
+(import std/array)
 (import std/json :as j)
 (import std/jsonrpc :as rpc)
 (import std/list)
@@ -89,3 +90,30 @@
     (new rpc/Request {method "ping" id (variant rpc/Id Null)}))
     (renders requests
       "[{\"jsonrpc\":\"2.0\",\"method\":\"ping\"},{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":null}]")))
+
+(struct Measurement [(reading f64/T)] :derive [j/Encode j/Decode])
+
+(test "typed JSON numbers round trip with exact binary64 bits"
+  (let raw (array/literal _ (i64/literal "-9223372036854775808") (i64/from-i32 1)
+    (i64/literal "4591870180066957722") (i64/literal "9218868437227405311"))
+    (array/all raw
+      (lambda [bits]
+        (let item (new Measurement (f64/reinterpret-i64 bits))
+          (match (j/write (j/of item))
+            ((Ok source)
+              (match (j/read source)
+                ((Ok value)
+                  (match ((j/decode Measurement) value)
+                    ((Ok decoded) (i64/= bits (i64/reinterpret-f64 (get decoded reading))))
+                    (_ false)))
+                (_ false)))
+            (_ false)))))))
+
+(test "the JSON writer rejects nonfinite binary64 tokens"
+  (and
+    (renders (new Measurement (f64/literal 0.1)) "{\"reading\":0.1}")
+    (array/all (array/literal _ (i64/literal "9218868437227405312")
+      (i64/literal "-4503599627370496") (i64/literal "9221120237041090560"))
+      (lambda [bits]
+        (match (j/write (j/of (new Measurement (f64/reinterpret-i64 bits))))
+          ((Err (InvalidNumber _)) true) (_ false))))))

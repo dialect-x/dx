@@ -15,10 +15,10 @@ cat > display.dx <<'DX'
   (cli/println (t/join (array/literal text/T
     (t/of true) (t/of false) (t/of -2147483648) (t/of 2147483647)
     (t/of (i64/literal "-9223372036854775808")) (t/of (i64/literal "9223372036854775807"))
-    (t/of "λ") (t/of (new Count 42))) "|")))
+    (t/of "λ") (t/of (new Count 42)) (t/of (f64/literal 0.1))) "|")))
 DX
 "$repo/dx" run display.dx > out
-printf '%s\n' 'true|false|-2147483648|2147483647|-9223372036854775808|9223372036854775807|λ|count=42' > expected-display
+printf '%s\n' 'true|false|-2147483648|2147483647|-9223372036854775808|9223372036854775807|λ|count=42|0.1' > expected-display
 cmp expected-display out
 cat > print.dx <<'DX'
 (import std/cli)

@@ -169,6 +169,7 @@
 (fn/private encode-bool [(value bool/T)] T (variant T Bool value))
 (fn/private encode-i32 [(value i32/T)] T (variant T Number (text/of-i32 value)))
 (fn/private encode-i64 [(value i64/T)] T (variant T Number (text/of-i64 value)))
+(fn/private encode-f64 [(value f64/T)] T (variant T Number (text/of-f64 value)))
 
 (impl Encode T (encode encode-json))
 (impl Encode unit/T (encode encode-unit))
@@ -176,6 +177,7 @@
 (impl Encode bool/T (encode encode-bool))
 (impl Encode i32/T (encode encode-i32))
 (impl Encode i64/T (encode encode-i64))
+(impl Encode f64/T (encode encode-f64))
 
 (fn/private (encode-option (Item Encode)) [(value (option/T Item))] T
   (match value
