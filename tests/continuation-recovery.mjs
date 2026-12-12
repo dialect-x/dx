@@ -70,17 +70,70 @@ export function checkContinuations(path, reverse, compile) {
   // A typed null is a valid input to cont.new and traps when executed.
   assemble(`(module (type $fn (func (result i32))) (type $k (cont $fn))
     (func (export "null") (result i32) ref.null $fn cont.new $k drop i32.const 0))`)
-  function checkNullTrap() {
+  function checkTrap(name, message) {
     validate()
-    const result = spawnSync('wasmtime', ['run', '-W', 'stack-switching=y', '--invoke', 'null', path], {encoding: 'utf8'})
+    const result = spawnSync('wasmtime', ['run', '-W', 'stack-switching=y', '--invoke', name, path], {encoding: 'utf8'})
     assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /wasm trap: null reference/)
+    assert.match(result.stderr, message)
   }
-  checkNullTrap()
+  checkTrap('null', /wasm trap: null reference/)
   const nullable = reverse('null')
   assert.equal(nullable.status, 0, nullable.stderr)
   assemble(compile(nullable.stdout))
-  checkNullTrap()
+  checkTrap('null', /wasm trap: null reference/)
+
+  const locals = `(module ${types}
+    (func (export "saved") (type $empty) (local $k (ref $two)) (local $bound (ref null $one))
+      i32.const 2 i32.const 4 ref.func $digits cont.new $two local.set $k
+      local.get $k cont.bind $two $one local.tee $bound drop local.get $bound resume $one)
+    (func (export "branch") (type $empty) (local $k (ref $two))
+      ref.func $digits cont.new $two local.set $k
+      i32.const 4 i32.const 2
+      block (result (ref $two)) local.get $k end resume $two)
+    (func (export "choice") (type $empty) (local $k (ref $two))
+      ref.func $digits cont.new $two local.set $k
+      i32.const 4 i32.const 2 local.get $k ref.null $two i32.const 1
+      select (result (ref null $two)) resume $two)
+    (func (export "alias") (type $empty) (local $k (ref $two)) (local $other (ref $two))
+      ref.func $digits cont.new $two local.tee $k local.set $other
+      i32.const 4 i32.const 2 local.get $k resume $two drop
+      i32.const 1 i32.const 2 local.get $other resume $two)
+    (func (export "default") (type $empty) (local (ref null $zero))
+      local.get 0 ref.is_null)
+    (func (export "unset") (type $empty) (local (ref null $zero))
+      local.get 0 resume $zero)
+    (func (export "reset") (type $empty) (local (ref null $zero))
+      ref.null $zero local.set 0 local.get 0 resume $zero)
+    (func (export "directnull") (type $empty)
+      ref.null nocont resume $zero))`
+  function checkLocals() {
+    validate()
+    for (const name of ['saved', 'branch', 'choice']) assert.equal(run(name), '42')
+    assert.equal(run('default'), '1')
+    checkTrap('alias', /continuation already consumed/)
+    for (const name of ['unset', 'reset', 'directnull']) checkTrap(name, /wasm trap: null reference/)
+  }
+  assemble(locals)
+  checkLocals()
+  const recovered = reverse()
+  assert.equal(recovered.status, 0, recovered.stderr)
+  assert.match(recovered.stdout, /\(ref\/null \(cont\/T i32\/T\)\)/)
+  assert.doesNotMatch(recovered.stdout, /array\/literal/)
+  assemble(compile(recovered.stdout))
+  checkLocals()
+
+  // Nested writes need a GC cell. Wasmtime cannot yet combine that
+  // allocation with stack switching, so validate both modules independently.
+  assemble(`(module ${types}
+    (func (export "nested") (type $empty) (local $k (ref null $two))
+      i32.const 1 if ref.func $digits cont.new $two local.set $k end
+      i32.const 4 i32.const 2 local.get $k resume $two))`)
+  validate()
+  const nested = reverse('nested')
+  assert.equal(nested.status, 0, nested.stderr)
+  assert.match(nested.stdout, /array\/literal \(Nullable \(cont\/T /)
+  assemble(compile(nested.stdout))
+  validate()
 
   // A valid switch handler cannot be dropped when recovering a resume.
   assemble(`(module (type $fn (func (result i32))) (type $k (cont $fn))
@@ -91,6 +144,10 @@ export function checkContinuations(path, reverse, compile) {
   assert.deepEqual(reverse('run'), {status: 1, stdout: '', stderr: 'unsupported control flow at instruction 2\n'})
 
   for (const [body, error] of [
+    ['(local (ref $zero)) local.get 0 resume $zero', 'read of uninitialized local 0'],
+    ['(local (ref $zero)) ref.null $zero local.set 0 i32.const 0', 'unsupported operand type at instruction 1'],
+    ['(local (ref null $zero)) ref.null $empty local.set 0 i32.const 0', 'unsupported operand type at instruction 1'],
+    ['(local (ref $one)) ref.func $digits cont.new $two local.set 0 i32.const 0', 'unsupported operand type at instruction 2'],
     ['ref.func $digits cont.new 99', 'unsupported control flow at instruction 1'],
     ['ref.func $digits cont.new $one', 'unsupported operand type at instruction 1'],
     ['ref.func $digits cont.new $two resume $one', 'unsupported operand type at instruction 2'],

@@ -40,11 +40,11 @@ The [resident checker](.claude/skills/dx/references/commands.md) verifies inputs
 
 [Incremental checking](bench/README.md#edits-that-preserve-generic-specializations) now covers explicitly typed non-generic functions in imported files and edits that preserve each caller’s ordered generic specializations. Warm valid and invalid edit medians were below 50 ms on the payment, import-chain and Wasm reader benchmarks.
 
-The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers straight-line continuation construction, leading-argument binding and handler-free resumption for supported single-result callbacks. [Round trips](tests/continuation-recovery.mjs) check execution order and null traps in Wasmtime.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers straight-line continuation construction, leading-argument binding and handler-free resumption for supported single-result callbacks. Typed locals, block results and typed selections preserve continuation identity. [Round trips](tests/continuation-recovery.mjs) check execution order, nullable defaults and traps on null or repeated resumption in Wasmtime.
 
 ## Next small milestone
 
-Recover a continuation stored in a typed local. Start with non-null `local.set`, `local.tee` and `local.get` in a straight-line function. Preserve one-shot identity across aliases, reject reads before initialization, and compare an ordinary result and a second-resume trap with the original Wasm. Then cover nullable defaults and distinguish a typed null continuation from a null callback.
+Recover direct function parameters and results carrying typed continuations. Start with a private helper that accepts, returns and resumes a continuation through direct calls. Check nullable and non-null signatures, mismatched callback shapes and a repeated resume through an alias. Verify selected and whole-module recovery before extending external interfaces.
 
 ## Design goals
 

@@ -7,7 +7,7 @@ description: Use when writing dX expressions, explaining the implemented languag
 
 Follow the [periodic retrospective](../../../AGENTS.md#periodic-retrospective) during implementation. Check whether the last relevant lesson prevented a repeat or needs revision.
 
-For stack-switching recovery, run `tests/run-wasm.sh continuation-recovery wasm-bodies`. Use Wasmtime to execute both binaries. Compare observable argument order and keep a discarded trapping instruction in the fixture.
+For stack-switching recovery, run `tests/run-wasm.sh continuation-recovery wasm-bodies`. Use Wasmtime to execute both binaries. Compare observable argument order and keep a discarded trapping instruction in the fixture. If Wasmtime rejects a recovered module for combining GC and stack switching, inspect generated storage for unnecessary arrays. Isolate cases that require GC and report validation separately from execution.
 
 For changes to recovered GC types, start with `tests/run-wasm.sh gc-recovery` and run `tests/run-wasm.sh wasm-interface` at integration. The latter includes GC, atomic and SIMD recovery. The focused runner shares the recovery fixture and skips duplicate groups when both are requested. When adding support for a formerly rejected layout, check [CLI fixtures](../../../tests/cli-files.mjs) for the old rejection too. Convert it to an executable round trip and keep diagnostic coverage with a still unsupported layout. Compile the recovered source for both one selected export and the full module. Check body-only types, direct signatures, imports, both native result positions and concrete reference tests and casts separately. These contexts differ in [visibility and package identity requirements](references/wasm-reader.md#struct-and-array-instructions).
 

@@ -1953,7 +1953,7 @@
 (enum/private BranchTarget (Function ResultLayout) (Block i32/T ResultLayout) (Loop i32/T InputLayout))
 (enum/private CallTarget (Direct text/T) (Indirect Expression) (TableSlot text/T Expression CallSignature))
 (enum/private ReferenceValue (Dynamic RefType Expression) (Null HeapType) (Function i32/T RefType))
-(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression i32/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes bytes/T i32/T) (ShuffleMask bytes/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData i32/T) (DropElement i32/T) (Dispatch Expression (list/T BranchTarget) BranchTarget (list/T Expression)) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullCallback CallSignature) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
+(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression i32/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes bytes/T i32/T) (ShuffleMask bytes/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData i32/T) (DropElement i32/T) (Dispatch Expression (list/T BranchTarget) BranchTarget (list/T Expression)) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallSignature) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
   (Binary Operator Expression Expression) (Choice Expression Expression Expression)
   (Keep Expression Expression) (Fragment text/T) (CallbackAnnotation RefType CallSignature))
 
@@ -2061,7 +2061,9 @@
           (text/append out ")") (write-expression rest out)))
         ((CallbackAnnotation ty shape)
           (do (write-callback-type out ty shape) (write-expression rest out)))
-        ((NullCallback shape) (do (text/append out "(ref/null ") (write-native-signature out shape)
+        ((NullContinuation shape) (do (text/append out "(ref/null ") (write-native-signature out "(cont/T " shape)
+          (text/append out ")") (write-expression rest out)))
+        ((NullCallback shape) (do (text/append out "(ref/null ") (write-native-signature out "(FnRef " shape)
           (text/append out ")") (write-expression rest out)))
         ((StoreGlobal label value)
           (do (text/append out "(global/set ") (text/append out label) (text/append out " ")
@@ -2109,8 +2111,8 @@
 (struct/private ControlJoin [(parent Reconstructor) (loop-target bool/T) (results ResultLayout) (position i32/T)
   (layout InputLayout) (inputs (list/T Expression)) (rest (list/T Instruction)) (stack (list/T Expression))])
 (enum/private Resume (Function) (Then ControlJoin (list/T Instruction)) (Else ControlJoin) (Try ControlJoin (list/T CatchClause)) (Body ControlJoin))
-(struct/private BodyInfo [(hints (map/T text/T bool/T)) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (assigned (set/T i32/T))])
-(enum/private SlotType (Vector) (Word) (Wide) (Float bool/T) (Callback CallbackType) (Erased bool/T) (Gc RefType))
+(struct/private BodyInfo [(hints (map/T text/T bool/T)) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T))])
+(enum/private SlotType (Vector) (Word) (Wide) (Float bool/T) (Callback CallbackType) (Continuation CallbackType) (Erased bool/T) (Gc RefType))
 (struct/private ParameterLayout [(count i32/T) (types (map/T i32/T SlotType)) (names (option/T (map/T i32/T text/T)))])
 
 (fn/private slot-debug-name [(layout ParameterLayout) (index i32/T)] (option/T text/T)
@@ -2135,6 +2137,10 @@
   (match ty
     ((Erased nullable) (text/append out (if nullable "funcref" "non-null-funcref")))
     ((Gc ref) (text/append out (gc-type-name ref)))
+    ((Continuation cb)
+      (do (if (get (get cb type) nullable) (text/append out "(Nullable ") ())
+        (write-native-signature out "(cont/T " (get cb shape))
+        (if (get (get cb type) nullable) (text/append out ")") ())))
     ((Callback cb) (write-callback-type out (get cb type) (get cb shape)))
     ((Float wide) (text/append out (if wide "f64/T" "f32/T")))
     ((Vector) (text/append out "v128/T"))
@@ -2173,7 +2179,12 @@
           (_ (set info data-index (variant option/T Some i))))
           (scan-branches rest pending info)))
       ((:or (Br _) (BrIf _ _) (BrOnNull _ _) (BrOnNonNull _ _) (BrOnCast _ _ _ _) (BrOnCastFail _ _ _ _) (BrTable _ _)) (do (set info present true) (scan-branches rest pending info)))
-      ((:or (LocalSet i) (LocalTee i)) (do (set/insert (get info assigned) i) (scan-branches rest pending info)))
+      ((:or (LocalSet i) (LocalTee i))
+        (do (set/insert (get info assigned) i)
+          ; A nested write can outlive its lexical binding. Top-level writes
+          ; alone can share immutable values with every child frame.
+          (match pending ((Empty) ()) (_ (do (set/insert (get info nested-writes) i) ())))
+          (scan-branches rest pending info)))
       ((TryTable _ clauses body) (do (match clauses ((Empty) ()) (_ (set info present true)))
         (scan-branches body (list/prepend rest pending) info)))
       ((:or (Block _ body) (Loop _ body)) (scan-branches body (list/prepend rest pending) info))
@@ -2219,7 +2230,7 @@
 (fn/private needs-initializer [(ty SlotType)] bool/T
   (match ty
     ((Erased nullable) (! nullable))
-    ((Callback cb) (! (get (get cb type) nullable)))
+    ((:or (Callback cb) (Continuation cb)) (! (get (get cb type) nullable)))
     ((Gc ref) (! (get ref nullable)))
     (_ false)))
 
@@ -2259,8 +2270,13 @@
     ((Wide) (variant Expression WideLiteral (i64/literal "0")))
     ((Erased _) (variant Expression Fragment "(ref/null-func)"))
     ((Gc ref) (gc-null-expression (get ref heap)))
+    ((Continuation cb) (variant Expression NullContinuation (get cb shape)))
     ((Callback cb) (variant Expression NullCallback (get cb shape)))
     ((Word) (variant Expression Constant 0))))
+
+(fn/private local-cells [(ctx Reconstructor) (index i32/T)] (option/T text/Builder)
+  (if (set/contains (get (get ctx branches) nested-writes) index)
+    (get ctx cells) (variant option/T None)))
 
 (fn/private local-value [(ctx Reconstructor) (index i32/T)] (result/T (pair/T SlotType Expression) ExpressionError)
   (let/* [(params (get ctx parameters))
@@ -2271,8 +2287,8 @@
       (local-default ty)))
     (value (match (map/get (get ctx values) index)
       ((Some saved) saved)
-      ((None) (match (get ctx cells)
-        ((Some cells) :when (and (get (get ctx branches) present) (set/contains (get (get ctx branches) assigned) index))
+      ((None) (match (local-cells ctx index)
+        ((Some cells) :when (get (get ctx branches) present)
           (variant Expression ReadCell (bind-cell ctx cells index ty initial)))
         (_ initial)))))]
     (variant result/T Ok (pair/make ty value))))
@@ -2297,7 +2313,7 @@
     value))
 
 (fn/private assign-local [(ctx Reconstructor) (position i32/T) (index i32/T) (ty SlotType) (initial Expression) (value Expression)] unit/T
-  (match (get ctx cells)
+  (match (local-cells ctx index)
     ((None)
       (let layout (get ctx parameters)
         (map/put (get ctx values) index
@@ -3452,7 +3468,7 @@
   (match ty
     ((Erased nullable) (variant Expression Reference (variant ReferenceValue Dynamic (new RefType nullable (variant HeapType Func)) value)))
     ((Gc ref) (variant Expression Reference (variant ReferenceValue Dynamic ref value)))
-    ((Callback cb) (variant Expression Reference (variant ReferenceValue Dynamic (get cb type) value)))
+    ((:or (Callback cb) (Continuation cb)) (variant Expression Reference (variant ReferenceValue Dynamic (get cb type) value)))
     ((Float wide) (variant Expression Float wide value))
     ((Vector) (variant Expression Vector value))
     ((Wide) (variant Expression Wide value))
@@ -3512,6 +3528,15 @@
           (variant result/T Ok (variant Expression Unary
             (variant Operator Numeric (if nullable "(as funcref " "(as non-null-funcref ")) operand)))
         (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))
+    ((Continuation cb)
+      (let/* [(bad (variant ExpressionError UnsupportedOperandType position))
+        (ref (get cb type))
+        (index (match (get ref heap) ((TypeIndex i) i) (_ (trap))))
+        (operand (try-result (continuation-operand (try-result (recovery-types ctx bad)) index (get cb shape) value bad)))]
+        (match value
+          ((Reference (Dynamic source _)) :when (! (get source nullable))
+            (variant _ Ok (if (get ref nullable) (variant Expression Unary (variant Operator Numeric "(ref/nullable ") operand) operand)))
+          (_ (if (get ref nullable) (variant _ Ok operand) (raise bad))))))
     ((Callback cb) (callback-argument ctx cb value position))
     ((Float wide) (match value
       ((Float other operand) :when (bool/= wide other) (variant result/T Ok operand))
@@ -3824,14 +3849,16 @@
 
 (fn/private continuation-operand [(types TypeSection) (index i32/T) (shape CallSignature)
   (operand Expression) (bad ExpressionError)] (result/T Expression ExpressionError)
-  (match operand
-    ((Reference (Dynamic ref expr))
-      (match (get ref heap)
-        ((TypeIndex actual) :when (or (= actual index)
-          (same-signature shape (get (try-result (continuation-callback types actual bad)) shape)))
-          (variant _ Ok expr))
-        (_ (raise bad))))
-    (_ (raise bad))))
+  (let [heap expr] (match operand
+    ((Reference (Dynamic ref expr)) (pair/make (get ref heap) expr))
+    ((Reference (Null heap)) (pair/make heap (variant Expression NullContinuation shape)))
+    (_ (return (raise bad))))
+    (match heap
+      ((NoCont) (variant _ Ok expr))
+      ((TypeIndex actual) :when (or (= actual index)
+        (same-signature shape (get (try-result (continuation-callback types actual bad)) shape)))
+        (variant _ Ok expr))
+      (_ (raise bad)))))
 
 (fn/private bound-count [(source CallSignature) (target CallSignature) (position i32/T)]
   (result/T i32/T ExpressionError)
@@ -4023,6 +4050,9 @@
           (let types (try-result (recovery-types ctx fail))
             (let kind (indexed-heap-kind types index)
               (match kind
+                ((Some (Cont))
+                  (let cb (try-result (continuation-callback types index fail))
+                    (return (variant _ Ok (variant _ Continuation (new CallbackType ref (get cb shape)))))))
                 ((Some (:or (Struct) (Array)))
                   (let layout (try-result (aggregate-layout ctx index (match kind ((Some (Array)) true) (_ false)) fail))
                     (return (variant _ Ok (variant _ Gc (aggregate-ref layout (get ref nullable)))))))
@@ -4201,6 +4231,10 @@
     ((Float wide) (match right ((Float other) (bool/= wide other)) (_ false)))
     ((Vector) (match right ((Vector) true) (_ false)))
     ((Wide) (match right ((Wide) true) (_ false)))
+    ((Continuation a) (match right
+      ((Continuation b) (and (same-signature (get a shape) (get b shape))
+        (bool/= (get (get a type) nullable) (get (get b type) nullable))))
+      (_ false)))
     ((Callback a) (match right
       ((Callback b) (and (same-signature (get a shape) (get b shape))
         (if (get (get a type) nullable) (get (get b type) nullable) (! (get (get b type) nullable)))))
@@ -5395,7 +5429,7 @@
       (lambda [e] (variant ExpressionError Instructions e)))))]
     (let/* [(cells (text/builder))
       (branches (new BodyInfo (match bindings ((Some b) (get b hints)) ((None) (expression-hints bytes)))
-        (variant option/T None) (variant option/T None) (variant option/T None) false ((set/create i32/T))))
+        (variant option/T None) (variant option/T None) (variant option/T None) false ((set/create i32/T)) ((set/create i32/T))))
       (ctx (new Reconstructor branches (variant Resume Function) 0 (if (has-control ops) (variant option/T Some cells) (variant option/T None))
         result-type layout (get locals groups) (text/builder) (needs-bindings ops)
         (set/create) ((map/create i32/T Expression)) bytes (match bindings ((Some b) (get b reader)) ((None) (variant option/T None))) bindings))
@@ -5780,9 +5814,9 @@
         (required-globals values (- i 1) needed (list/prepend i acc)))
       (required-globals values (- i 1) needed acc))))
 
-(fn/private write-native-signature [(out text/Builder) (shape CallSignature)] unit/T
+(fn/private write-native-signature [(out text/Builder) (head text/T) (shape CallSignature)] unit/T
   (let params (get shape parameters)
-    (do (text/append out "(FnRef ")
+    (do (text/append out head)
       (write-parameter-types out params 0)
       (if (> (get params count) 0) (text/append out " ") ())
       (write-result-type out (get shape result))
@@ -5790,7 +5824,7 @@
 
 (fn/private write-callback-type [(out text/Builder) (ty RefType) (shape CallSignature)] unit/T
   (do (if (get ty nullable) (text/append out "(Nullable ") ())
-    (write-native-signature out shape)
+    (write-native-signature out "(FnRef " shape)
     (if (get ty nullable) (text/append out ")") ())))
 
 (fn/private write-global-bindings [(bytes bytes/T) (bindings DeclarationBindings) (all bool/T)] (result/T unit/T ExpressionError)
