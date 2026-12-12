@@ -30,52 +30,69 @@ fn TypeEnv::validate_equalities(
       )
     }
     seen.insert((eq.param, owner, eq.item))
-    if eq.ty is Symbol(name) && params.search(name) is Some(index) {
-      if index >= params.search(eq.param).unwrap() {
-        raise associated_type_error(
-          self.privacy.documents,
-          eq.ty,
-          "associated type constraint requires an earlier type parameter",
-        )
-      }
+    if !eq.ty.contains_projection() &&
+      eq.ty.parameters_bound([..outer, ..params], Map([])) {
+      ignore(self.parse_type(eq.ty))
       continue
     }
-    if eq.ty
-      is List(
-        [
-          Symbol("type/of") as head,
-          Symbol(trait_name),
-          item,
-          Symbol(receiver) as token,
-        ],
-      ) {
-      guard params.search(receiver) is Some(index) &&
-        index < params.search(eq.param).unwrap() else {
-        raise associated_type_error(
-          self.privacy.documents,
-          token,
-          "associated type projection requires an earlier type parameter",
-        )
+    // Resolve compound types in the symbolic environment. First reject
+    // forward references even in an unused argument of a type alias.
+    let before = params.search(eq.param).unwrap()
+    let pending = [eq.ty]
+    while pending.pop() is Some(part) {
+      match part {
+        Symbol(name) if params.search(name) is Some(index) =>
+          if index >= before {
+            raise associated_type_error(
+              self.privacy.documents,
+              part,
+              "associated type constraint requires an earlier type parameter",
+            )
+          }
+        List(
+          [
+            Symbol("type/of") as head,
+            Symbol(trait_name),
+            item,
+            Symbol(receiver) as token,
+          ],
+        ) => {
+          guard params.search(receiver) is Some(index) && index < before else {
+            raise associated_type_error(
+              self.privacy.documents,
+              token,
+              "associated type projection requires an earlier type parameter",
+            )
+          }
+          if !self.traits.contains(trait_name) {
+            raise trait_lookup_error(
+              self.privacy.documents,
+              head,
+              UnknownTrait(trait_name),
+            )
+          }
+          ignore(self.item_owner(trait_name, item))
+        }
+        List([Symbol("type/of") as head, ..]) =>
+          raise associated_type_error(
+            self.privacy.documents,
+            head,
+            "associated type projection requires an earlier type parameter",
+          )
+        Symbol(name) if outer.contains(name) =>
+          raise associated_type_error(
+            self.privacy.documents,
+            part,
+            "associated type constraint cannot refer to an enclosing trait parameter",
+          )
+        List([_, .. parts]) =>
+          for i = parts.length() - 1; i >= 0; i = i - 1 {
+            pending.push(parts[i])
+          }
+        _ => ()
       }
-      if !self.traits.contains(trait_name) {
-        raise trait_lookup_error(
-          self.privacy.documents,
-          head,
-          UnknownTrait(trait_name),
-        )
-      }
-      ignore(self.item_owner(trait_name, item))
-      continue
     }
-    if eq.ty.contains_projection() ||
-      !eq.ty.parameters_bound([..outer, ..params], Map([])) {
-      raise associated_type_error(
-        self.privacy.documents,
-        eq.token,
-        "associated type constraint requires a concrete type, an earlier parameter or its associated type",
-      )
-    }
-    ignore(self.parse_type(eq.ty))
+    self.validate_annotation(eq.ty, params)
   }
 }
 
@@ -164,20 +181,42 @@ fn TypeEnv::infer_item_parameters(
 ) -> Unit raise CompileError {
   for i = template.equalities.length() - 1; i >= 0; i = i - 1 {
     let eq = template.equalities[i]
-    guard eq.ty is Symbol(name) &&
-      !bindings.contains(name) &&
-      template.type_params.contains(name) &&
-      bindings.get(eq.param) is Some(receiver) else {
+    guard bindings.get(eq.param) is Some(receiver) &&
+      !eq.ty.parameters_bound(template.type_params, bindings) else {
+      continue
+    }
+    // Projections constrain an already known parameter, never identify it.
+    if eq.ty is List([Symbol("type/of"), ..]) {
       continue
     }
     if checking is Some((scope, callee)) {
       scope.require_impl(eq.owner, receiver, callee)
     }
-    bindings[name] = self.project(eq.owner, eq.token, receiver) catch {
+    let actual = self.project(eq.owner, eq.token, receiver) catch {
       // A callback hint can be speculative. Diagnose missing evidence at
       // the actual use, where the callee and caller bounds are available.
       MissingImpl(_, _) if checking is None => continue
       err => raise err
+    }
+    if eq.ty is Symbol(name) {
+      bindings[name] = actual
+      continue
+    }
+    // A failed hint must never leak a partial binding into later arguments.
+    let trial = bindings.copy()
+    self.unify_argument(eq.ty, actual, template.type_params, trial) catch {
+      ExpectedArray(_)
+      | ExpectedNullable(_)
+      | ExpectedCallable(_)
+      | TypeMismatch(_, _)
+      | WrongArity(_, _) => {
+        guard checking is Some((_, callee)) else { continue }
+        raise self.item_mismatch(eq, callee, item_pattern(eq.ty), actual)
+      }
+      err => raise err
+    }
+    for name, ty in trial {
+      bindings[name] = ty
     }
   }
 }
@@ -193,19 +232,42 @@ fn TypeEnv::require_equalities(
     let actual = self.project(eq.owner, eq.token, bindings[eq.param])
     let expected = self.resolve_type(eq.ty, bindings)
     if actual != expected {
-      let documents = self.privacy.documents
-      let file = match source_token_position(documents, callee) {
-        Some((file, _, _)) => file
-        None => ""
-      }
-      let owner = self.privacy.local_trait_name(file, eq.owner)
-      let want = self.privacy.local_type_name(file, expected.name())
-      let got = self.privacy.local_type_name(file, actual.name())
-      raise associated_type_error(
-        documents,
-        callee,
-        "expected '\{eq.item}' of '\{owner}' to be \{want}, got \{got}",
-      )
+      raise self.item_mismatch(eq, callee, expected.name(), actual)
     }
   }
+}
+
+///|
+/// Render the declared shape if inference failed before a complete
+/// expected type existed. Resolving rigid placeholders here would create
+/// symbolic heap entries in the caller's concrete type environment.
+fn item_pattern(form : Form) -> String {
+  match form {
+    Symbol(name) => name
+    List(parts) => "(" + parts.map(item_pattern).join(" ") + ")"
+    _ => "_"
+  }
+}
+
+///|
+fn TypeEnv::item_mismatch(
+  self : TypeEnv,
+  eq : ItemEquality,
+  callee : Form,
+  expected : String,
+  actual : ValueType,
+) -> CompileError {
+  let documents = self.privacy.documents
+  let file = match source_token_position(documents, callee) {
+    Some((file, _, _)) => file
+    None => ""
+  }
+  let owner = self.privacy.local_trait_name(file, eq.owner)
+  let want = self.privacy.local_type_name(file, expected)
+  let got = self.privacy.local_type_name(file, actual.name())
+  associated_type_error(
+    documents,
+    callee,
+    "expected '\{eq.item}' of '\{owner}' to be \{want}, got \{got}",
+  )
 }

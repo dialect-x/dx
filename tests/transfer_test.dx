@@ -38,3 +38,43 @@
   (let box (new Box {value 0})
     (do (method Copy copy 0 (array/literal _ 42) box)
       (= (get box value) 42))))
+
+(fn (head E (T (Read (Item (array/T E))))) [(x T)] E
+  (array/get (method Read get x) 0))
+
+(trait Inspect
+  ((inspect E (T (Read (Item (array/T E))))) [Self T] E))
+
+(fn (inspect-box A (B (Read (Item (array/T A))))) [(self i32/T) (x B)] A
+  (head x))
+(impl Inspect i32/T (inspect inspect-box))
+
+(test "associated arrays infer elements through a generic method"
+  (let/* [(xs (array/literal _ (array/literal _ 42)))
+    (box (new Box {value (array/literal _ true)}))
+    (answer (method Inspect inspect 0 xs))]
+    (and (= answer 42) (head box))))
+
+(fn (combine A B (T (Read (Item (-> A B))))) [(x T) (f (-> A))] B
+  (apply (method Read get x) (apply f)))
+
+(test "an associated function supplies both callback input and output"
+  (let box (new Box {value (lambda [(n i32/T)] bool/T (= n 42))})
+    (combine box (lambda [] 42))))
+
+(fn (copy-head (X Read) (Y (Read (Item (array/T (type/of Read Item X)))))) [(x X) (y Y)] unit/T
+  (method Read set x (head y)))
+
+(test "a nested projection relates two receivers"
+  (let box (new Box {value 0})
+    (do (copy-head box (array/literal _ (array/literal _ 42)))
+      (= (get box value) 42))))
+
+(type/alias (Rows E) (array/T (array/T E)))
+
+(fn (top-left E (T (Read (Item (Rows E))))) [(x T)] E
+  (array/get (head x) 0))
+
+(test "nested array aliases infer from a concrete item"
+  (let box (new Box {value (array/literal _ (array/literal _ 42))})
+    (= (top-left box) 42)))

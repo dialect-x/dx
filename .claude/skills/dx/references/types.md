@@ -968,7 +968,30 @@ Use an earlier parameter as the item type when other arguments or the result nee
     (= answer 42)))
 ```
 
-The receiver can also come from an explicit type argument or the expected result. Inference runs from the receiver to its item. Knowing `E` alone cannot select a receiver. An explicit `E` or a second argument of type `E` must agree with the implementation. The equality accepts a concrete type, an earlier parameter, or a projection on an earlier parameter.
+The receiver can also come from an explicit type argument or the expected result. Inference runs from the receiver to its item. Knowing `E` alone cannot select a receiver. An explicit `E` or a second argument of type `E` must agree with the implementation. The equality can contain a concrete type, earlier parameters and projections on earlier parameters.
+
+### Inferring parameters inside an item
+
+A receiver can supply a whole type pattern. Here the item has to be an array, and its element type determines `E`. The caller can forward the same constraint under different parameter names.
+
+```dx
+(trait Source (type Item) (read [Self] Item))
+
+(fn (first A) [(xs (array/T A))] A (array/get xs 0))
+(impl Source array/T :params [A] (type Item A) (read first))
+
+(fn (read-first E (T (Source (Item (array/T E))))) [(x T)] E
+  (array/get (method Source read x) 0))
+
+(fn (forward A (B (Source (Item (array/T A))))) [(x B)] A
+  (read-first x))
+
+(test "infer an element from an associated array"
+  (let answer (forward (array/literal _ (array/literal _ 42)))
+    (= answer 42)))
+```
+
+A scalar item fails this constraint. Function types work too. For example, `(Item (-> A B))` can infer both parameters, while `(Item (-> A A))` requires the same input and output. An alias can only infer arguments used by its target. A nested projection such as `(Item (array/T (type/of Source Item X)))` checks the element against a known receiver `X`. It cannot infer `X` from the element. See the [transfer tests](../../../../tests/transfer_test.dx).
 
 ### Static trait methods
 

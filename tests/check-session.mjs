@@ -869,6 +869,115 @@ async function checkPropagation() {
     await compare(output === 'text/T')
   }
 }
+async function checkItems() {
+  // Change the shape and element independently while retaining the caller.
+  const call = '(fn/private run [] _ (forward 0))'
+  const read = '(fn (head E (T (d/Read (Item (array/T E))))) [(x T)] E (array/get (method d/Read get x) 0))'
+  const forward = '(fn (forward A (B (d/Read (Item (array/T A))))) [(x B)] A (head x))'
+  writeFileSync(file, ['(import dep :as d)', read, forward, call].join('\n'))
+  for (const [item, value, element] of [
+    ['(array/T i32/T)', '(array/literal _ 42)', 'i32/T'],
+    ['i32/T', '42', null],
+    ['(array/T bool/T)', '(array/literal _ true)', 'bool/T'],
+    ['(array/T i32/T)', '(array/literal _ 42)', 'i32/T'],
+  ]) {
+    writeFileSync(dep, [
+      '(trait Read (type Item) (get [Self] Item))',
+      `(fn get-value [(x i32/T)] ${item} ${value})`,
+      `(impl Read i32/T (type Item ${item}) (get get-value))`,
+    ].join('\n'))
+    await compare(element !== null)
+    if (element) {
+      assert.deepEqual(await request('type 4 ' + (call.indexOf('forward') + 1)),
+        {ok: true, type: `(-> i32/T ${element})`})
+    }
+  }
+  for (const declaration of [
+    read.replace('head E', 'head').replace('))) [(x', ')) E) [(x'),
+    read.replace('array/get', 'array/length').replace(' x) 0', ' x)'),
+    read,
+  ]) {
+    writeFileSync(file, ['(import dep :as d)', declaration, forward, call].join('\n'))
+    await compare(declaration === read)
+  }
+  // A child signature must follow the current parent across dependency edits.
+  {
+    writeFileSync(file, [
+      '(import dep :as d)',
+      '(trait Child :extends d/Base (get [Self] Item))',
+      '(fn read [(x i32/T)] i32/T x)',
+      '(impl Child i32/T (get read))',
+      '(fn run [] i32/T (method Child get 42))',
+    ].join('\n'))
+    for (const item of ['i32/T', 'bool/T', 'i32/T']) {
+      writeFileSync(dep, `(trait Base (type Item))\n(impl Base i32/T (type Item ${item}))`)
+      await compare(item === 'i32/T')
+    }
+  }
+  // Changing only the associated definition invalidates a constrained call.
+  {
+    writeFileSync(file, [
+      '(import dep :as d)',
+      '(fn (accept (T (d/Read (Item i32/T)))) [(x T)] unit/T ())',
+      '(fn run [] unit/T (accept 0))',
+    ].join('\n'))
+    for (const item of ['i32/T', 'bool/T', 'i32/T']) {
+      writeFileSync(dep, `(trait Read (type Item))\n(impl Read i32/T (type Item ${item}))`)
+      await compare(item === 'i32/T')
+    }
+  }
+  // Both sides of a projected equality depend on the imported implementations.
+  {
+    writeFileSync(file, [
+      '(import dep :as d)',
+      '(fn (pair (T d/Read) (U (d/Read (Item (type/of d/Read Item T))))) [(x T) (y U)] unit/T ())',
+      '(fn run [] unit/T (pair 0 true))',
+    ].join('\n'))
+    for (const [a, b] of [['i32/T', 'i32/T'], ['i32/T', 'bool/T'], ['bool/T', 'bool/T'], ['i32/T', 'bool/T']]) {
+      writeFileSync(dep, [
+        '(trait Read (type Item))',
+        `(impl Read i32/T (type Item ${a}))`,
+        `(impl Read bool/T (type Item ${b}))`,
+      ].join('\n'))
+      await compare(a === b)
+    }
+  }
+  // The implementation alone can change a method's result type.
+  {
+    const call = '(fn run [] (type/of d/Read Item i32/T) (method d/Read read 0))'
+    const wrapper = '(fn/private (wrap (T d/Read)) [(x T)] _ (array/literal _ (method d/Read read x)))'
+    const inferred = '(fn/private infer [] _ (read-value 0))'
+    writeFileSync(file, [
+      '(import dep :as d)', call, wrapper, '(fn use [] unit/T (do (wrap 1) ()))',
+      '(fn (read-value E (T (d/Read (Item E)))) [(x T)] E (method d/Read read x))',
+      inferred,
+    ].join('\n'))
+    for (const [item, target, value, ok] of [
+      ['i32/T', 'i32/T', '42', true],
+      ['bool/T', 'i32/T', '42', false],
+      ['bool/T', 'bool/T', 'true', true],
+      ['i32/T', 'i32/T', '43', true],
+    ]) {
+      writeFileSync(dep, [
+        '(trait Read (type Item) (read [Self] Item))',
+        `(fn/private pick [(n i32/T)] ${target} ${value})`,
+        `(impl Read i32/T (type Item ${item}) (read pick))`,
+      ].join('\n'))
+      await compare(ok)
+      if (ok) {
+        assert.deepEqual(await request('type 2 ' + (call.indexOf('read') + 1)),
+          {ok: true, type: `(-> i32/T ${item})`})
+        assert.deepEqual(await request('type 2 ' + (call.indexOf('Item') + 1)), {ok: true, type: item})
+        assert.deepEqual(await request('type 3 ' + (wrapper.indexOf('_') + 1)),
+          {ok: true, type: '(array/T (type/of d/Read Item T))'})
+        assert.deepEqual(await request('type 6 ' + (inferred.indexOf('_') + 1)),
+          {ok: true, type: item})
+        assert.deepEqual(await request('type 4 24'),
+          {ok: true, type: `(-> i32/T (array/T ${item}))`})
+      }
+    }
+  }
+}
 async function checkAll() {
   {
     const manifest = join(dir, 'dx.lib')
@@ -1451,83 +1560,7 @@ async function checkAll() {
     writeFileSync(dep, '(import std/equal) (struct Key [] :derive [equal/Eq])')
     await compare(true)
   }
-  // A child signature must follow the current parent across dependency edits.
-  {
-    writeFileSync(file, [
-      '(import dep :as d)',
-      '(trait Child :extends d/Base (get [Self] Item))',
-      '(fn read [(x i32/T)] i32/T x)',
-      '(impl Child i32/T (get read))',
-      '(fn run [] i32/T (method Child get 42))',
-    ].join('\n'))
-    for (const item of ['i32/T', 'bool/T', 'i32/T']) {
-      writeFileSync(dep, `(trait Base (type Item))\n(impl Base i32/T (type Item ${item}))`)
-      await compare(item === 'i32/T')
-    }
-  }
-  // Changing only the associated definition invalidates a constrained call.
-  {
-    writeFileSync(file, [
-      '(import dep :as d)',
-      '(fn (accept (T (d/Read (Item i32/T)))) [(x T)] unit/T ())',
-      '(fn run [] unit/T (accept 0))',
-    ].join('\n'))
-    for (const item of ['i32/T', 'bool/T', 'i32/T']) {
-      writeFileSync(dep, `(trait Read (type Item))\n(impl Read i32/T (type Item ${item}))`)
-      await compare(item === 'i32/T')
-    }
-  }
-  // Both sides of a projected equality depend on the imported implementations.
-  {
-    writeFileSync(file, [
-      '(import dep :as d)',
-      '(fn (pair (T d/Read) (U (d/Read (Item (type/of d/Read Item T))))) [(x T) (y U)] unit/T ())',
-      '(fn run [] unit/T (pair 0 true))',
-    ].join('\n'))
-    for (const [a, b] of [['i32/T', 'i32/T'], ['i32/T', 'bool/T'], ['bool/T', 'bool/T'], ['i32/T', 'bool/T']]) {
-      writeFileSync(dep, [
-        '(trait Read (type Item))',
-        `(impl Read i32/T (type Item ${a}))`,
-        `(impl Read bool/T (type Item ${b}))`,
-      ].join('\n'))
-      await compare(a === b)
-    }
-  }
-  // The implementation alone can change a method's result type.
-  {
-    const call = '(fn run [] (type/of d/Read Item i32/T) (method d/Read read 0))'
-    const wrapper = '(fn/private (wrap (T d/Read)) [(x T)] _ (array/literal _ (method d/Read read x)))'
-    const inferred = '(fn/private infer [] _ (read-value 0))'
-    writeFileSync(file, [
-      '(import dep :as d)', call, wrapper, '(fn use [] unit/T (do (wrap 1) ()))',
-      '(fn (read-value E (T (d/Read (Item E)))) [(x T)] E (method d/Read read x))',
-      inferred,
-    ].join('\n'))
-    for (const [item, target, value, ok] of [
-      ['i32/T', 'i32/T', '42', true],
-      ['bool/T', 'i32/T', '42', false],
-      ['bool/T', 'bool/T', 'true', true],
-      ['i32/T', 'i32/T', '43', true],
-    ]) {
-      writeFileSync(dep, [
-        '(trait Read (type Item) (read [Self] Item))',
-        `(fn/private pick [(n i32/T)] ${target} ${value})`,
-        `(impl Read i32/T (type Item ${item}) (read pick))`,
-      ].join('\n'))
-      await compare(ok)
-      if (ok) {
-        assert.deepEqual(await request('type 2 ' + (call.indexOf('read') + 1)),
-          {ok: true, type: `(-> i32/T ${item})`})
-        assert.deepEqual(await request('type 2 ' + (call.indexOf('Item') + 1)), {ok: true, type: item})
-        assert.deepEqual(await request('type 3 ' + (wrapper.indexOf('_') + 1)),
-          {ok: true, type: '(array/T (type/of d/Read Item T))'})
-        assert.deepEqual(await request('type 6 ' + (inferred.indexOf('_') + 1)),
-          {ok: true, type: item})
-        assert.deepEqual(await request('type 4 24'),
-          {ok: true, type: `(-> i32/T (array/T ${item}))`})
-      }
-    }
-  }
+  await checkItems()
   // Recheck a generic method contract and its callers after dependency edits.
   writeFileSync(file, [
     '(import dep :as d)',
@@ -1601,7 +1634,9 @@ try {
   const callbacks = process.argv.includes('--callbacks')
   const patterns = process.argv.includes('--patterns')
   const propagation = process.argv.includes('--propagation')
-  if (callbacks || patterns || propagation) {
+  const items = process.argv.includes('--items')
+  if (callbacks || patterns || propagation || items) {
+    if (items) await checkItems()
     if (propagation) await checkPropagation()
     if (callbacks) await checkCallbacks()
     if (patterns) await checkPatterns()

@@ -98,25 +98,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Known propagation outcomes](.claude/skills/dx/references/language.md#bindings-and-conditionals) in commands can eliminate an immediate `Some` or `Ok` and its failure branch. An immediate `None` or `Err` can remove subsequent calls and their imports. The compiler checks both paths before discarding unreachable work. [Executable tests](tests/command-reachability.mjs) cover effects, traps, runtime branches and local exits from immediate lambdas.
 
+[Compound item constraints](.claude/skills/dx/references/types.md#inferring-parameters-inside-an-item) infer earlier parameters inside a type such as `(Item (array/T E))` or `(Item (-> A B))`. Generic functions and methods can forward the same equality. Repeated parameters must agree and nested projections still require a known receiver.
+
 ## Next small milestone
 
-Infer an earlier type parameter inside an associated type equality. Start with an array item. The existing [item inference](.claude/skills/dx/references/types.md#inferring-an-item-parameter) accepts `(Item E)` and rejects `(Item (array/T E))`.
-
-```text
-(trait Source (type Item) (read [Self] Item))
-
-(fn (first A) [(xs (array/T A))] A (array/get xs 0))
-(impl Source array/T :params [A] (type Item A) (read first))
-
-(fn (read-first E (T (Source (Item (array/T E))))) [(x T)] E
-  (array/get (method Source read x) 0))
-
-(fn main [] unit/T
-  (let answer (read-first (array/literal _ (array/literal _ 42)))
-    (if (= answer 42) () (trap))))
-```
-
-Infer `E` as `i32/T` from the receiver alone. Check the generic body before specialization and support forwarding the constraint through a second generic function. Reject a scalar item, a conflicting explicit argument and references to later parameters. Check both the declaration and the call through the CLI and resident checker.
+Use compound item inference in `std/fold` for a collection of `(result/T A E)` values. Add `fold/try-values` to pass each successful value to a fallible step. Stop on the first input or step error, return the same error payload and leave the iterator tail unread. Exercise a streamed CSV input, empty and reusable collections, a custom receiver and a callback that fails before the next input. Check that an unused import does not grow a command.
 
 ## Design goals
 

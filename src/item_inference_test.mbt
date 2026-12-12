@@ -96,3 +96,51 @@ test "item inference supplies callback inputs from result context and preserves 
     }
   }
 }
+
+///|
+test "compound item inference checks shapes, earlier binders and explicit elements" {
+  let library = source_library +
+    "\n(fn (head E (T (Source (Item (array/T E))))) [(x T)] E (array/get (method Source read x) 0))"
+  for
+    (body, expected) in [
+      (
+        "(fn run [] unit/T (do (d/head (array/literal _ 42)) ()))",
+        @dx.AssociatedTypeAt(
+          "", 2, 24, "expected 'Item' of 'd/Source' to be (array/T E), got i32/T",
+        ),
+      ),
+      (
+        "(fn run [] unit/T (do ((d/head bool/T _) (array/literal _ (array/literal _ 42))) ()))",
+        @dx.AssociatedTypeAt(
+          "", 2, 25, "expected 'Item' of 'd/Source' to be (array/T bool/T), got (array/T i32/T)",
+        ),
+      ),
+      (
+        "(fn (f (T (d/Source (Item (array/T E)))) E) [(x T)] unit/T ())",
+        @dx.AssociatedTypeAt(
+          "", 2, 36, "associated type constraint requires an earlier type parameter",
+        ),
+      ),
+      (
+        "(trait Foo ((foo E (T (d/Source (Item (Bogus E))))) [Self T] unit/T))",
+        @dx.UnknownTypeAt("", 2, 40, "Bogus"),
+      ),
+      (
+        "(fn (f E (T (d/Source (Item (-> E E))))) [(x T)] unit/T ()) (fn run [] unit/T (f (array/literal _ (lambda [(n i32/T)] bool/T true))))",
+        @dx.AssociatedTypeAt(
+          "", 2, 80, "expected 'Item' of 'd/Source' to be (-> E E), got (-> i32/T bool/T)",
+        ),
+      ),
+    ] {
+    let error = try {
+      ignore(
+        @dx.compile_source_with_loader("(import lib :as d)\n" + body, _ =>
+          library),
+      )
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(error, Some(expected), msg=body)
+  }
+}
