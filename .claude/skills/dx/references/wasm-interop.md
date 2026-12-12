@@ -47,6 +47,17 @@ For a callback returning an ordinary integer, pass its typed function reference 
 
 `cont/resume` evaluates the continuation once, then each argument from left to right. It consumes the continuation and returns the callback result. All references to that continuation share its one-shot state. A second resume traps. Construction from a null typed function reference and resumption of a null continuation also trap. Use Wasmtime with `-W stack-switching=y` when running a compiled module directly. Plain `./dx run` enables this feature. Wasmtime 48.0.11 can run the scalar example above. It rejects some valid modules that keep GC references across a stack switch. Examples include a record parameter and a handler that stores its captured continuation in a record for later use. The pinned C SDK lacks runtime support, so native packaging and `--read-dir` execution require a module that validates with stack switching disabled.
 
+When `cont/resume` immediately consumes `cont/new`, a generic `ref/func` or `ref/values` callback can use the positional arguments and expected result for inference. Trailing `:on` clauses are checked separately. Here `21` fixes `A` to `i32/T`, so the continuation returns two i32 values.
+
+```dx
+(import std/pair)
+(fn/private (duplicate A) [(x A)] (pair/T A A)
+  (pair/make x x))
+(fn answer [] i32/T
+  (let [a b] (cont/resume (cont/new (ref/values duplicate)) 21)
+    (+ a b)))
+```
+
 Wasm modules can exchange continuations through function imports and exports. For example, `(import-fn pass "host" "pass" [(cont/T i32/T i32/T)] (Nullable (cont/T i32/T i32/T)))` accepts a non-null continuation and returns a possibly null one. Passing a continuation between instances does not reset it. A global can hold a continuation, for example `(global (mut slot) (Nullable (cont/T i32/T)) (ref/null (cont/T i32/T)))`. Create the continuation at runtime before storing it with `global/set`.
 
 Use `(cont/bind k arg ...)` to supply a prefix of the arguments. For example, if `k` has type `(cont/T bool/T i64/T text/T)`, then `(cont/bind k true)` has type `(cont/T i64/T text/T)`. Binding evaluates `k` first, then each argument in order. The callback runs when the resulting continuation is resumed. Binding consumes the input even when the prefix is empty. Binding or resuming a consumed continuation traps.

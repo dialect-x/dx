@@ -2432,30 +2432,6 @@ fn Scope::check_expression(
         immediate=Some(context),
       )
     }
-    List(
-      [
-        Symbol("apply") as head,
-        List([Symbol("ref/func" | "ref/values" as kind), Symbol(name) as token]) as callee,
-        .. args,
-      ],
-    ) => {
-      // Explicit references resolve declarations even when a local shadows the name.
-      guard self.visible_call_name(name) is Some(resolved) &&
-        self.registry.templates.get(self.function_key(resolved))
-        is Some(template) &&
-        !template.type_params.is_empty() else {
-        return ApplyCallee(head, callee, args)
-      }
-      return self.apply_template(
-        head,
-        token,
-        template,
-        args,
-        hint,
-        propagated_result,
-        native=Some({ head, values: kind == "ref/values", }),
-      )
-    }
     List([Symbol("apply") as head, Symbol(name) as token, .. args]) => {
       guard self.named_callback(name) is Some(template) else {
         return ApplyCallee(head, token, args)
@@ -2464,8 +2440,20 @@ fn Scope::check_expression(
         head, token, template, args, hint, propagated_result,
       )
     }
-    List([Symbol("apply") as head, callee, .. args]) =>
+    List([Symbol("apply") as head, callee, .. args]) => {
+      if self.immediate_native_call(
+          head,
+          callee,
+          args,
+          hint,
+          propagated_result,
+          resuming=false,
+        )
+        is Some(step) {
+        return step
+      }
       return ApplyCallee(head, callee, args)
+    }
     List([]) | List([Symbol("do")]) =>
       { ty: UnitType, op: Plain("i32.const 0"), operands: [], }
     List([Symbol("do"), .. prefix, last]) => {
@@ -2681,18 +2669,7 @@ fn Scope::check_expression(
           )
         _ => None
       }
-      let value = self.check_native_operand(source, callback, shared)
-      if value.ty is Never(_) {
-        return Done(value)
-      }
-      guard value.ty is (NativeRef(i, _) | Nullable(NativeRef(i, _))) else {
-        raise TypeMismatch("typed function reference", value.ty.name())
-      }
-      {
-        ty: self.records.continuation_type(i),
-        op: Plain("cont.new $cont\{i}"),
-        operands: [value],
-      }
+      self.new_continuation(self.check_native_operand(source, callback, shared))
     }
     List(
       [
@@ -2729,17 +2706,33 @@ fn Scope::check_expression(
         target,
         .. args,
       ],
-    ) =>
+    ) => {
+      let token = source_callee.unwrap_or(head)
+      if name == "cont/resume" &&
+        target is List([Symbol(ctor), source]) &&
+        self.visible_call_name(ctor) is Some("cont/new") &&
+        self.immediate_native_call(
+          token,
+          source,
+          args,
+          hint,
+          propagated_result,
+          resuming=true,
+        )
+        is Some(step) {
+        return step
+      }
       return ApplyArguments(
         self.prepare_apply(
           self.check_flow(target),
           args,
           name,
-          source_callee.unwrap_or(head),
+          token,
           leading=1,
           continuation=true,
         ),
       )
+    }
     List(
       [Symbol("cont/resume" | "cont/bind" | "cont/resume-throw-ref" as name)],
     ) => raise WrongArity(name, 1)

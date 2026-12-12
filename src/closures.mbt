@@ -1169,6 +1169,35 @@ priv struct PendingApply {
 }
 
 ///|
+// Handler bodies are checked in the caller's scope once the resumed
+// signature is concrete. They never participate in argument inference.
+fn resume_operand_count(args : ArrayView[Form]) -> Int32 {
+  let mut end = args.length()
+  while end > 0 && args[end - 1] is List([Keyword("on"), ..]) {
+    end -= 1
+  }
+  end
+}
+
+///|
+fn Scope::new_continuation(
+  self : Scope,
+  value : CheckedExpr,
+) -> CheckedExpr raise CompileError {
+  if value.ty is Never(_) {
+    return value
+  }
+  guard value.ty is (NativeRef(i, _) | Nullable(NativeRef(i, _))) else {
+    raise TypeMismatch("typed function reference", value.ty.name())
+  }
+  {
+    ty: self.records.continuation_type(i),
+    op: Plain("cont.new $cont\{i}"),
+    operands: [value],
+  }
+}
+
+///|
 fn Scope::prepare_apply(
   self : Scope,
   callee : CheckedExpr,
@@ -1217,10 +1246,7 @@ fn Scope::prepare_apply(
   }
   let (args, handler_clauses) = if operation is ResumeContinuation(_) &&
     name != "cont/bind" {
-    let mut end = args.length()
-    while end > 0 && args[end - 1] is List([Keyword("on"), ..]) {
-      end -= 1
-    }
+    let end = resume_operand_count(args)
     if end == args.length() {
       (args, None)
     } else {

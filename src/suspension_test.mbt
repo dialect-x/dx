@@ -146,3 +146,49 @@ test "switch checks the middle final result independently of the outgoing argume
     Some(@dx.TypeMismatch("[i32/T f64/T i32/T]", "[i32/T i64/T i32/T]")),
   )
 }
+
+///|
+test "immediate generic resumption specializes a native entry and keeps both results" {
+  let source =
+    #|(import std/pair)
+    #|(fn/private (duplicate A) [(x A)] (pair/T A A) (pair/make x x))
+    #|(fn run [] i32/T
+    #|  (let [a b] (cont/resume (cont/new (ref/values duplicate)) 21)
+    #|    (+ a b)))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_true(wat.contains("(func (param i32) (result i32 i32))"))
+  assert_true(wat.contains("(cont.new $cont"))
+  assert_true(wat.contains("(resume $cont"))
+  assert_false(wat.contains("call_ref "))
+}
+
+///|
+test "immediate generic resumption separates handlers from arguments in diagnostics" {
+  let prefix =
+    #|(import std/cont :as c)
+    #|(tag ask [i32/T] i32/T)
+    #|(fn (same A) [(x A) (y A)] A x)
+    #|(fn run [] i32/T
+  for
+    (args, expected) in [
+      (
+        "21 true",
+        @dx.ArgumentTypeAt("", 5, 40, "c/resume", 2, "i32/T", "bool/T"),
+      ),
+      (
+        "21 (:on ask [n rest] n)",
+        @dx.CallArityAt("", 5, 4, "c/resume", 2, 1, type_arguments=false),
+      ),
+      ("21 21 (:on ask [rest] 42)", @dx.WrongArity("ask", 2)),
+      ("21 21 (:on ask [n rest] false)", @dx.TypeMismatch("i32/T", "bool/T")),
+    ] {
+    let source = prefix + "\n  (c/resume (c/new (ref/func same)) " + args + "))"
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=args)
+  }
+}

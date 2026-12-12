@@ -44,7 +44,7 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continua
 
 A pair pattern directly on [`cont/suspend`](.claude/skills/dx/references/wasm-interop.md#replying-to-a-suspension) or `cont/switch` binds native replies to locals. The compiler drops ignored replies and constructs only the pairs still needed as values. The [execution fixtures](tests/run-wasm.sh) cover complete and partial destructuring and a returned pair. The [command tests](tests/commands/proposals.sh) check that a switch with all replies ignored still executes once.
 
-A [generic native reference](.claude/skills/dx/references/wasm-interop.md#typed-callbacks) can specialize from the expected `FnRef` type, including through `cont/new` with a fully or partially known `cont/T` result. For `ref/values`, the compiler matches zero slots to `unit/T` and multiple slots to a right-nested pair. A [partially known result list](.claude/skills/dx/references/types.md#partially-known-callback-results) can specialize a zero-argument callback from a single slot. Immediate `apply` can infer the specialization from its arguments. Typed global, table and element initializers share the same entry as expressions. An erased `funcref` alone supplies no type arguments.
+A [generic native reference](.claude/skills/dx/references/wasm-interop.md#typed-callbacks) can specialize from the expected `FnRef` type, including through `cont/new` with a fully or partially known `cont/T` result. For `ref/values`, the compiler matches zero slots to `unit/T` and multiple slots to a right-nested pair. A [partially known result list](.claude/skills/dx/references/types.md#partially-known-callback-results) can specialize a zero-argument callback from a single slot. Immediate `apply` and `cont/resume` of a fresh `cont/new` can infer the specialization from positional arguments or the expected result. Trailing `:on` clauses are checked against the specialized continuation. Typed global, table and element initializers share the same entry as expressions. An erased `funcref` alone supplies no type arguments.
 
 Immediate pair bindings on `import-values` and `table/call-values` also use native results. Right-nested pairs describe any number of results above one. The compiler builds only the retained suffix. [Recovery tests](tests/recovery-fixtures.mjs) compare direct and indirect calls, tail calls and re-exports against original Wasm modules. [Callback tests](verify/native-callbacks.mjs) check boolean normalization, non-null function references and evaluation order. [Command tests](tests/command-reachability.mjs) check that a host failure propagates even when every result is ignored.
 
@@ -126,7 +126,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Infer a generic callback when its continuation is resumed immediately. Start with `(cont/resume (cont/new (ref/values duplicate)) 21)` and infer two i32 results from the argument. Share inference with immediate `apply`, keep actual continuation construction and resumption, and verify handler arguments, source order and type errors.
+Infer generic callbacks during immediate `cont/bind`. Combine the supplied prefix with the expected continuation’s remaining inputs and results. Check empty and full prefixes, conflicting types, and one-shot consumption. Preserve the initial callback’s full signature when emitting the native entry.
 
 ## Design goals
 

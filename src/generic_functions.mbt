@@ -657,6 +657,8 @@ priv enum DeferredArgument {
 
 ///|
 priv struct NativeApply {
+  // A resume retains its full source arguments for ordinary handler checking.
+  resume_args : ArrayView[Form]?
   head : Form
   values : Bool
 }
@@ -1637,8 +1639,57 @@ fn Scope::begin_call(
 }
 
 ///|
-/// Both spellings use the positional signature, including declared option
-/// types. Explicit ref/func and ref/values invoke the selected native entry.
+// Resolve the explicit reference as a declaration even when shadowed by
+// a local. The normal path still handles non-generic and computed callees.
+fn Scope::immediate_native_call(
+  self : Scope,
+  head : Form,
+  source : Form,
+  args : ArrayView[Form],
+  hint : ValueType?,
+  propagated_result : ValueType?,
+  resuming~ : Bool,
+) -> CheckStep? raise CompileError {
+  // Widening a named reference cannot introduce null. Only cont.new
+  // accepts this wrapper. A computed reference takes the ordinary path.
+  let source = match source {
+    List([Symbol(wrapper), inner]) if resuming &&
+      self.visible_call_name(wrapper) is Some("ref/nullable") => inner
+    _ => source
+  }
+  guard source is List([Symbol(op), Symbol(name) as token]) &&
+    self.visible_call_name(op) is Some("ref/func" | "ref/values" as kind) &&
+    self.visible_call_name(name) is Some(resolved) &&
+    self.registry.templates.get(self.function_key(resolved)) is Some(template) &&
+    !template.type_params.is_empty() else {
+    return None
+  }
+  let inputs = if resuming { args[:resume_operand_count(args)] } else { args }
+  let native : NativeApply = {
+    head,
+    values: kind == "ref/values",
+    resume_args: if resuming {
+      Some(args)
+    } else {
+      None
+    },
+  }
+  Some(
+    self.apply_template(
+      head,
+      token,
+      template,
+      inputs,
+      hint,
+      propagated_result,
+      native=Some(native),
+    ),
+  )
+}
+
+///|
+/// Callbacks use the positional signature, including declared option
+/// types. Explicit references invoke the selected native entry.
 fn Scope::apply_template(
   self : Scope,
   head : Form,
@@ -1652,7 +1703,11 @@ fn Scope::apply_template(
   guard args.length() == template.params.length() else {
     raise self.registry.call_arity(
       head,
-      "apply",
+      if native is Some({ resume_args: Some(_), .. }) {
+        "cont/resume"
+      } else {
+        "apply"
+      },
       template.params.length(),
       args.length(),
     )
@@ -2100,20 +2155,25 @@ fn Scope::finish_call(
   if !self.registry.privacy.projections.is_empty() {
     self.check_projected_inputs(call, operands)
   }
-  if call.native_apply is Some({ head, values, }) {
+  if call.native_apply is Some({ head, values, resume_args, }) {
     let reference = self.specialized_reference(
       call.callee,
       template,
       types,
       values~,
     )
+    let (callee, args, op) = match resume_args {
+      Some(args) => (self.new_continuation(reference), args, "cont/resume")
+      None => (reference, call.args, "apply")
+    }
     let invocation = self.prepare_apply(
-      reference,
-      call.args,
-      "apply",
+      callee,
+      args,
+      op,
       head,
       leading=1,
       operands~,
+      continuation=resume_args is Some(_),
     )
     return invocation.finish(self)
   }

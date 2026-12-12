@@ -121,6 +121,41 @@ export function checkContinuations(path, reverse, compile) {
   assert.equal(run('run'), '42')
   assert.equal(run('later'), '42')
 
+  // Immediate resumption uses the callback's positional arguments for
+  // inference. The tag observes both argument effects in written order.
+  const immediate = compile(`(import std/pair)
+    (import std/option)
+    (import std/cont :as c)
+    (global (mut trace) i32/T 0)
+    (tag ask [i32/T] i32/T)
+    (fn/private mark [(n i32/T)] i32/T
+      (do (global/set trace (+ (* (global/get trace) 10) n)) n))
+    (fn/private (work A) [(a A) (b A)] (pair/T A i32/T)
+      (pair/make a (c/suspend ask (global/get trace))))
+    (fn run [] i32/T
+      (let [x y] (c/resume (c/new (ref/values work)) (mark 1) (mark 2)
+        (:on ask [n rest] (c/resume rest (+ n 29))))
+        (+ x y)))
+    (fn/private (identity A) [(x A)] A x)
+    (fn scalar [] i32/T
+      (c/resume (c/new (ref/nullable (ref/func identity))) 42))
+    (fn/private (missing A) [] (option/T A) (variant (option/T A) None))
+    (fn/private factory [] (option/T i32/T)
+      (c/resume (c/new (ref/func missing))))
+    (fn result-only [] i32/T
+      (match (factory) ((None) 42) ((Some _) 0)))
+    (fn/private (notify A) [(ignored A)] unit/T (global/set trace 42))
+    (fn empty [] i32/T
+      (do (c/resume (c/new (ref/values notify)) (i64/literal "1"))
+        (global/get trace)))`)
+  const immediateBody = immediate.split('(func ').find(body => body.includes('(on 0 $paused'))
+  assert.ok(immediateBody)
+  assert.match(immediateBody, /cont\.new .*resume /)
+  assert.doesNotMatch(immediateBody, /struct\.(new|get)/)
+  assemble(immediate)
+  validate()
+  for (const name of ['run', 'scalar', 'result-only', 'empty']) assert.equal(run(name), '42')
+
   // Binding preserves both result slots and executes the callback once.
   assemble(`(module
     (type $sig (func (param i32) (result i32 i64)))
