@@ -218,10 +218,7 @@ fn TypeEnv::check_projections(
       raise unknown_trait_at_token(self.privacy.documents, site.owner, owner)
     }
     ignore(self.item_owner(owner, site.item))
-    let bindings = Map([])
-    for param in params {
-      bindings[param] = self.symbolic_parameter(param, equalities, name=param)
-    }
+    let bindings = self.symbolic_bindings(params, equalities)
     let receiver = self.resolve_type(site.receiver, bindings)
     if self.missing_impl(owner, receiver, Some(bounds)) is Some(path) {
       let (required, actual) = path[0]

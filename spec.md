@@ -84,21 +84,20 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Associated type equalities](.claude/skills/dx/references/types.md#fixing-an-associated-type) on named functions and generic methods can fix an item to a concrete type. For example, `(T (Fold (Item i32/T)))` supports integer addition in a fold callback. The checker verifies the equality at calls and rejects implementations that strengthen the method contract.
 
+[Shared item types](.claude/skills/dx/references/types.md#sharing-an-item-type) use a projection on an earlier parameter. For example, `(T Source) (U (Sink (Item (type/of Source Item T))))` lets a function write to a sink using a value read from a different type. Generic methods can declare the same relation. The checker follows chains in declaration order and rejects self references and forward references.
+
 ## Next small milestone
 
-Let two receivers share an item type without specifying which concrete type it is. Start with a projection on an earlier parameter in a named function.
+Allow a bound to name a type parameter directly. Infer the parameter from a known receiver's associated type, even when no other argument supplies it.
 
 ```text
-(trait Read
-  (type Item)
-  (get [Self] Item)
-  (set [Self Item] unit/T))
+(trait Source (type Item) (read [Self] Item))
 
-(fn (transfer (T Read) (U (Read (Item (type/of Read Item T))))) [(x T) (y U)] unit/T
-  (method Read set y (method Read get x)))
+(fn (read-value E (T (Source (Item E)))) [(x T)] E
+  (method Source read x))
 ```
 
-Run this across distinct containers with the same element type. Reject mismatched elements and preserve the existing rejection for two independent bare bounds. Verify forwarding, inferred results, type queries and incremental checking when only one implementation changes. Keep the relation scoped to the declaring function. Diagnose unsupported forward references and cycles.
+Start with a bare earlier parameter on the right. Check explicit types, inference from the receiver alone, and conflicting evidence from a second argument. Keep inference directional. An item does not identify a unique receiver. Test callbacks, generic forwarding, inferred private results, imported aliases and incremental edits to an implementation. Ensure generic method targets cannot strengthen the declared relation.
 
 ## Design goals
 

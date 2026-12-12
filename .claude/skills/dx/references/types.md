@@ -919,9 +919,36 @@ A bound such as `(T (Fold (Item i32/T)))` lets the body use each item as an inte
     (= (sum (list/prepend 42 (list/empty))) 42)))
 ```
 
-A caller with only `(T Fold)` lacks the evidence to call `sum`. Repeat the equality on the caller's bound to forward the argument. Within that scope, `(type/of Fold Item T)` resolves to `i32/T`. The right side must be a concrete type. Each member can appear once per parameter, including through inherited bounds.
+A caller with only `(T Fold)` lacks the evidence to call `sum`. Repeat the equality on the caller's bound to forward the argument. Within that scope, `(type/of Fold Item T)` resolves to `i32/T`. Each member can appear once per parameter, including through inherited bounds.
 
 Generic methods use the same syntax. An implementation can accept a wider range of inputs. It cannot demand an equality the method did not promise.
+
+### Sharing an item type
+
+An equality can use a concrete type or project from an earlier parameter. In the following example, the source and destination may be different types. The bound on `U` guarantees that the destination accepts the value read from `T`.
+
+```dx
+(trait Source (type Item) (read [Self] Item))
+(trait Sink (type Item) (write [Self Item] unit/T))
+
+(fn read-int [(x i32/T)] i32/T x)
+(impl Source i32/T (type Item i32/T) (read read-int))
+
+(fn (store E) [(xs (array/T E)) (x E)] unit/T
+  (array/set xs 0 x))
+(impl Sink array/T :params [E] (type Item E) (write store))
+
+(fn (transfer (T Source) (U (Sink (Item (type/of Source Item T)))))
+  [(x T) (y U)] unit/T
+  (method Sink write y (method Source read x)))
+
+(test "transfer an integer into an array"
+  (let xs (array/literal _ 0)
+    (do (transfer 42 xs)
+      (= (array/get xs 0) 42))))
+```
+
+A bare `(U Sink)` leaves its item independent of the source. An array of booleans fails the equality when the source is an integer. References can chain through earlier parameters. Self references and forward references are rejected. See [the transfer tests](../../../../tests/transfer_test.dx) for forwarding and generic method examples.
 
 ### Static trait methods
 

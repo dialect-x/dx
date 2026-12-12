@@ -119,7 +119,12 @@ fn NominalScope::function_header(
         for bound in bounds {
           if bound is List([owner, .. members]) {
             let resolved = [self.trait_name(owner, public_api~)]
-            let signature = { ..self, in_signature: true, }
+            // A bound may project from the already resolved parameter prefix.
+            let signature = {
+              ..self,
+              in_signature: true,
+              function_head: Some(List(header.copy())),
+            }
             for item in members {
               guard item is List([name, ty]) else { raise InvalidParameter }
               resolved.push(List([name, signature.annotation(ty, public_api)]))

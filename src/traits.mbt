@@ -191,7 +191,8 @@ fn TypeEnv::collect_traits(
     for _, sig in methods {
       self.validate_equalities(
         sig.equalities,
-        ["Self", ..self.trait_items[owner], ..sig.params],
+        sig.params,
+        outer=["Self", ..self.trait_items[owner]],
       )
       for _, bounds in sig.bounds {
         for bound in bounds {
@@ -434,14 +435,19 @@ fn MethodSig::method_types(
   outer : Array[String],
 ) -> Array[ValueType] raise CompileError {
   let used = Set::from_array(outer)
-  self.params.map(name => {
+  let names = self.params.map(name => {
     let mut id = name
     while used.contains(id) || (id != name && self.params.contains(id)) {
       id = id + "'"
     }
     used.insert(id)
-    env.symbolic_parameter(name, self.equalities, name=id)
+    id
   })
+  if self.equalities.is_empty() {
+    return names.map(name => Rigid(name))
+  }
+  let bindings = env.symbolic_bindings(self.params, self.equalities, names~)
+  self.params.map(name => bindings[name])
 }
 
 ///|
@@ -476,14 +482,24 @@ fn TypeEnv::resolve_method(
       }
     }
   }
+  if target.equalities.is_empty() {
+    return target
+  }
+  // Resolve both sides with the same symbolic receivers, even when the
+  // implementation uses different parameter names.
+  let offered = self.symbolic_bindings(sig.params, sig.equalities)
+  let renamed = Map([])
+  for i, name in sig.params {
+    renamed[target.type_params[prefix + i]] = offered[name]
+  }
   for eq in target.equalities {
     let index = target.type_params.search(eq.param).unwrap()
     let owner = self.item_owner(eq.owner, eq.token)
     // Receiver parameters are outside the method's contract.
-    if index >= prefix {
+    if index >= prefix && eq.ty.parameters_bound(target.type_params, renamed) {
       let param = sig.params[index - prefix]
-      let offered = self.symbolic_parameter(param, sig.equalities, name=param)
-      if offered.fixed_item(owner, eq.item) == Some(self.parse_type(eq.ty)) {
+      if offered[param].fixed_item(owner, eq.item) ==
+        Some(self.resolve_type(eq.ty, renamed)) {
         continue
       }
     }

@@ -1,0 +1,40 @@
+(trait Read
+  (type Item)
+  (get [Self] Item)
+  (set [Self Item] unit/T))
+
+(struct (Box A) [(mut value A)])
+
+(fn (read-box A) [(x (Box A))] A (get x value))
+(fn (write-box A) [(x (Box A)) (v A)] unit/T (set x value v))
+(impl Read Box :params [A] (type Item A) (get read-box) (set write-box))
+
+(fn (read-first A) [(xs (array/T A))] A (array/get xs 0))
+(fn (write-first A) [(xs (array/T A)) (v A)] unit/T (array/set xs 0 v))
+(impl Read array/T :params [A] (type Item A) (get read-first) (set write-first))
+
+(fn (transfer (T Read) (U (Read (Item (type/of Read Item T))))) [(x T) (y U)] unit/T
+  (method Read set y (method Read get x)))
+
+(fn/private (send (X Read) (Y (Read (Item (type/of Read Item X))))) [(x X) (y Y)] _
+  (do (transfer x y) (method Read get y)))
+
+(test "transfer works across receivers in both directions"
+  (let/* [(box (new Box {value 0})) (xs (array/literal _ false))]
+    (and (= (send (array/literal _ 42) box) 42)
+      (= (get box value) 42)
+      (send (new Box {value true}) xs)
+      (array/get xs 0))))
+
+(trait Copy
+  ((copy (A Read) (B (Read (Item (type/of Read Item A))))) [Self A B] unit/T))
+
+(fn (move (From Read) (Into (Read (Item (type/of Read Item From))))) [(self i32/T) (x From) (y Into)] unit/T
+  (transfer x y))
+
+(impl Copy i32/T (copy move))
+
+(test "a method can rename both related receivers"
+  (let box (new Box {value 0})
+    (do (method Copy copy 0 (array/literal _ 42) box)
+      (= (get box value) 42))))

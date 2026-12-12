@@ -14,6 +14,7 @@ fn TypeEnv::validate_equalities(
   self : TypeEnv,
   equalities : Array[ItemEquality],
   params : Array[String],
+  outer~ : Array[String] = [],
 ) -> Unit raise CompileError {
   if equalities.is_empty() {
     return
@@ -29,11 +30,39 @@ fn TypeEnv::validate_equalities(
       )
     }
     seen.insert((eq.param, owner, eq.item))
-    if !eq.ty.parameters_bound(params, Map([])) {
+    if eq.ty
+      is List(
+        [
+          Symbol("type/of") as head,
+          Symbol(trait_name),
+          item,
+          Symbol(receiver) as token,
+        ],
+      ) {
+      guard params.search(receiver) is Some(index) &&
+        index < params.search(eq.param).unwrap() else {
+        raise associated_type_error(
+          self.privacy.documents,
+          token,
+          "associated type projection requires an earlier type parameter",
+        )
+      }
+      if !self.traits.contains(trait_name) {
+        raise trait_lookup_error(
+          self.privacy.documents,
+          head,
+          UnknownTrait(trait_name),
+        )
+      }
+      ignore(self.item_owner(trait_name, item))
+      continue
+    }
+    if eq.ty.contains_projection() ||
+      !eq.ty.parameters_bound([..outer, ..params], Map([])) {
       raise associated_type_error(
         self.privacy.documents,
         eq.token,
-        "associated type constraint requires a concrete type",
+        "associated type constraint requires a concrete type or a projection on an earlier parameter",
       )
     }
     ignore(self.parse_type(eq.ty))
@@ -41,10 +70,31 @@ fn TypeEnv::validate_equalities(
 }
 
 ///|
+fn TypeEnv::symbolic_bindings(
+  self : TypeEnv,
+  params : Array[String],
+  equalities : Array[ItemEquality],
+  names? : Array[String],
+) -> Map[String, ValueType] raise CompileError {
+  let bindings = Map([])
+  let ids = names.unwrap_or(params)
+  for i, param in params {
+    bindings[param] = self.symbolic_parameter(
+      param,
+      equalities,
+      bindings,
+      name=ids[i],
+    )
+  }
+  bindings
+}
+
+///|
 fn TypeEnv::symbolic_parameter(
   self : TypeEnv,
   param : String,
   equalities : Array[ItemEquality],
+  bindings : Map[String, ValueType],
   name~ : String,
 ) -> ValueType raise CompileError {
   if equalities.is_empty() {
@@ -54,7 +104,7 @@ fn TypeEnv::symbolic_parameter(
   for eq in equalities {
     if eq.param == param {
       let declaring = self.item_owner(eq.owner, eq.token)
-      items.push((declaring, eq.item, self.parse_type(eq.ty)))
+      items.push((declaring, eq.item, self.resolve_type(eq.ty, bindings)))
     }
   }
   if items.is_empty() {
@@ -69,9 +119,11 @@ fn FunctionTemplate::symbolic_parameters(
   self : FunctionTemplate,
   env : TypeEnv,
 ) -> Array[ValueType] raise CompileError {
-  self.type_params.map(name => {
-    env.symbolic_parameter(name, self.equalities, name~)
-  })
+  if self.equalities.is_empty() {
+    return self.type_params.map(name => Rigid(name))
+  }
+  let bindings = env.symbolic_bindings(self.type_params, self.equalities)
+  self.type_params.map(name => bindings[name])
 }
 
 ///|
@@ -99,7 +151,7 @@ fn TypeEnv::require_equalities(
 ) -> Unit raise CompileError {
   for eq in equalities {
     let actual = self.project(eq.owner, eq.token, bindings[eq.param])
-    let expected = self.parse_type(eq.ty)
+    let expected = self.resolve_type(eq.ty, bindings)
     if actual != expected {
       let documents = self.privacy.documents
       let file = match source_token_position(documents, callee) {

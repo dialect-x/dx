@@ -1436,6 +1436,22 @@ async function checkAll() {
       await compare(item === 'i32/T')
     }
   }
+  // Both sides of a projected equality depend on the imported implementations.
+  {
+    writeFileSync(file, [
+      '(import dep :as d)',
+      '(fn (pair (T d/Read) (U (d/Read (Item (type/of d/Read Item T))))) [(x T) (y U)] unit/T ())',
+      '(fn run [] unit/T (pair 0 true))',
+    ].join('\n'))
+    for (const [a, b] of [['i32/T', 'i32/T'], ['i32/T', 'bool/T'], ['bool/T', 'bool/T'], ['i32/T', 'bool/T']]) {
+      writeFileSync(dep, [
+        '(trait Read (type Item))',
+        `(impl Read i32/T (type Item ${a}))`,
+        `(impl Read bool/T (type Item ${b}))`,
+      ].join('\n'))
+      await compare(a === b)
+    }
+  }
   // The implementation alone can change a method's result type.
   {
     const call = '(fn run [] (type/of d/Read Item i32/T) (method d/Read read 0))'
