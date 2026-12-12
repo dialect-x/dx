@@ -52,3 +52,7 @@
       ((Finite true coefficient 2) (i64/= coefficient (i64/from-i32 12))) (_ false))
     (match (decimal/of-f64 (f64/literal 0.125))
       ((Finite false coefficient -3) (i64/= coefficient (i64/from-i32 125))) (_ false))))
+
+(test "binary64 finiteness accepts the largest finite number and rejects a negative NaN"
+  (and (f64/is-finite (f64/reinterpret-i64 (i64/literal "9218868437227405311")))
+    (! (f64/is-finite (f64/reinterpret-i64 (i64/literal "-1"))))))

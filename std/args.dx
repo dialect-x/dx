@@ -8,13 +8,16 @@
 (import std/text)
 (import std/vector)
 
+; Keep rendering lazy and reachable only from defaulted decimal options.
+(struct/private DecimalDefault [(value f64/T) (render (-> f64/T text/T))])
+
 (enum/private Kind
   (Flag)
   (VersionOption text/T)
   (Option text/T (option/T text/T))
   (Integer text/T i32/T i32/T (option/T i32/T))
   ; Keep the decimal converter reachable only from declarations that use it.
-  (Decimal text/T (-> (Occurrences f64/T) text/T text/T bool/T))
+  (Decimal text/T (-> (Occurrences f64/T) text/T text/T bool/T) (option/T DecimalDefault))
   (Required)
   (RequiredInteger i32/T i32/T)
   (OptionalInteger i32/T i32/T (option/T i32/T))
@@ -106,7 +109,12 @@
 
 (fn decimal [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] Spec
-  (new Spec {kind (variant Kind Decimal label record-decimal) :required :name :short :help}))
+  (new Spec {kind (variant Kind Decimal label record-decimal (variant _ None)) :required :name :short :help}))
+
+(fn decimal-or [(name text/T) (fallback f64/T) (short text/T :default "") (label text/T :default "DECIMAL")
+  (help text/T :default "")] Spec
+  (let item (new DecimalDefault fallback text/of-f64)
+    (new Spec {kind (variant Kind Decimal label record-decimal (variant _ Some item)) :name :short :help})))
 
 (fn decimals [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] Spec
@@ -118,7 +126,9 @@
 (fn decimal-value [(args T) (name text/T)] (option/T f64/T)
   (match (map/get (get args decimals) name)
     ((Some items) (vector/maybe-get items (- (vector/length items) 1)))
-    ((None) (variant _ None))))
+    ((None) (match (map/get (get args fallbacks) name)
+      ((Some (Decimal _ _ (Some item))) (variant _ Some (get item value)))
+      (_ (variant _ None))))))
 
 (fn expect-decimal [(args T) (name text/T)] f64/T
   (match (decimal-value args name) ((Some item) item) ((None) (trap))))
@@ -226,7 +236,7 @@
 
 (fn/private named [(kind Kind)] bool/T
   (match kind
-    ((:or (Flag) (VersionOption _) (Option _ _) (Integer _ _ _ _) (Decimal _ _)) true)
+    ((:or (Flag) (VersionOption _) (Option _ _) (Integer _ _ _ _) (Decimal _ _ _)) true)
     (_ false)))
 
 (fn/private label [(spec Spec)] text/T
@@ -241,13 +251,15 @@
       (if (named (get spec kind)) (text/append out (short-label spec)) ())
       (text/append out (label spec))
       (match (get spec kind)
-        ((:or (Option name _) (Integer name _ _ _) (Decimal name _)) (text/append out (text/format " <" name ">")))
+        ((:or (Option name _) (Integer name _ _ _) (Decimal name _ _)) (text/append out (text/format " <" name ">")))
         (_ ()))
       (if (get spec repeatable) (text/append out " (repeatable)") ())
       (if (get spec required) (text/append out " (required)") ())
       (if (text/= (get spec help) "") ()
         (text/append out (text/format "\n      " (get spec help))))
       (match (get spec kind)
+        ((Decimal _ _ (Some item))
+          (text/append out (text/format " (default: " (apply (get item render) (get item value)) ")")))
         ((:or (Option _ (Some fallback)) (Optional (Some fallback)))
           (text/append out (text/format " (default: " (if (text/= fallback "") "\"\"" fallback) ")")))
         ((:or (RequiredInteger min max) (RestIntegers min max) (OptionalInteger min max (None)) (Integer _ min max (None)))
@@ -264,7 +276,7 @@
   (array/for-each specs
     (lambda [spec]
       (match (get spec kind)
-        ((:or (Option display _) (Integer display _ _ _) (Decimal display _)) :when (get spec required)
+        ((:or (Option display _) (Integer display _ _ _) (Decimal display _ _)) :when (get spec required)
           (text/append out (text/format " " (label spec) " <" display ">")))
         (_ ())))))
 
@@ -418,7 +430,11 @@
               ((None) false))))
         ((:or (RequiredInteger min max) (RestIntegers min max)) (invalid-integer spec min max (variant _ None)))
         ((OptionalInteger min max fallback) (invalid-integer spec min max fallback))
-        ((Decimal display _) (or (text/= display "") (> (array/length (get spec choices)) 0)))
+        ((Decimal display _ fallback)
+          (or (text/= display "") (> (array/length (get spec choices)) 0)
+            (match fallback
+              ((Some item) (! (f64/is-finite (get item value))))
+              ((None) false))))
         ((Integer display min max fallback)
           (or (text/= display "") (invalid-integer spec min max fallback)))
         (_ false))
@@ -444,7 +460,7 @@
   (let/* [(choices (get spec choices)) (name (get spec name)) (entries (get (get p output) entries))]
     (do
       (match (get spec kind)
-        ((Decimal _ store)
+        ((Decimal _ store _)
           (if (store (get (get p output) decimals) name arg) ()
             (raise (variant Error InvalidDecimal (label spec) arg))))
         ((:or (Integer _ min max _) (OptionalInteger min max _) (RequiredInteger min max) (RestIntegers min max))
@@ -580,7 +596,8 @@
   (array/for-each specs
     (lambda [spec]
       (match (get spec kind)
-        ((:or (Option _ (Some _)) (Optional (Some _)) (Integer _ _ _ (Some _)) (OptionalInteger _ _ (Some _)))
+        ((:or (Option _ (Some _)) (Optional (Some _)) (Integer _ _ _ (Some _)) (OptionalInteger _ _ (Some _))
+          (Decimal _ _ (Some _)))
           (map/put (get output fallbacks) (get spec name) (get spec kind)))
         (_ ())))))
 

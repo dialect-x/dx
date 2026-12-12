@@ -70,3 +70,35 @@ if grep -Fq f64.div integer.wat; then
   echo "integer command retained the decimal parser" >&2
   exit 1
 fi
+
+check_scale() {
+  local status=0
+  "$@" --help > help
+  grep -Fxq 'Usage: scale [OPTIONS] --value <DECIMAL>' help
+  grep -Fxq '      Multiplier. (default: 0.5)' help
+  "$@" --dx-complete --fa > out
+  printf '%s\0' --factor | cmp - out
+  "$@" -v3 -v-0 --value=1e-1 > out
+  printf '%s\n' 1.5 -0 0.05 | cmp - out
+  [[ $("$@" -f2 --factor=-1.5 -v4) == -6 ]]
+  "$@" --factor=1e400 -v4 > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fxq "scale: invalid --factor '1e400', expected a finite decimal" err
+}
+scale_source="$repo/examples/scale.dx"
+check_scale "$repo/dx" run "$scale_source"
+"$repo/dx" build "$scale_source" -o scale.wasm
+check_scale wasmtime run scale.wasm
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" build "$scale_source" --format native -o scale
+  check_scale env -i PATH=/nonexistent ./scale
+fi
+
+# The formatter counts trailing zero bits for its exact decimal shortcut.
+# A command that only reads decimals should omit the formatter.
+"$repo/dx" build "$scale_source" --format wat -o scale.wat
+grep -Fq i64.ctz scale.wat
+if grep -Fq i64.ctz decimal.wat; then
+  echo "decimal input alone retained the float formatter" >&2
+  exit 1
+fi

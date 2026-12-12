@@ -49,3 +49,10 @@
   (match (decimal/parse-bits "-1" (variant decimal/Width Binary32))
     ((Some bits) (i64/= bits (i64/literal "3212836864")))
     (_ false)))
+
+(test "binary32 finiteness checks both signs and ignores the payload"
+  (and (f32/is-finite (f32/from-bits 2139095039))
+    (f32/is-finite (f32/from-bits -2147483648))
+    (! (f32/is-finite (f32/from-bits 2139095040)))
+    (! (f32/is-finite (f32/from-bits -8388608)))
+    (! (f32/is-finite (f32/from-bits -1)))))

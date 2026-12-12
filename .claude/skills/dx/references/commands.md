@@ -278,6 +278,7 @@ Use `cli/parse-as` to receive a typed value with no name lookup. A single field 
 | `cli/option`, `cli/optional` | `(option/T text/T)` |
 | `(cli/decimal "max" "M")` | `(option/T f64/T)` with `None` for omission |
 | `(cli/required-decimal-option "min" "m")` | A required finite `f64/T`, as in [in-range](../../../../examples/in-range.dx) |
+| `(cli/decimal-or "factor" (f64/literal 0.5) "f")` | An `f64/T` with a default of 0.5, as in [scale](../../../../examples/scale.dx) |
 | `(cli/decimals "limit" "l" :required true)` | An `(array/T f64/T)` of one or more values in input order |
 | `(cli/integer "lines" "n" :min 0)` | `(option/T i32/T)` with `None` for omission and `Some 0` for `-n0` |
 | `(cli/integers "column" "c" "INDEX" :min 0 :required true)` | `(array/T i32/T)` of one or more explicit values, as in [csv-columns](../../../../examples/csv-columns.dx) |
@@ -337,6 +338,7 @@ Match `(UnknownOption key hint)` or `(UnknownCommand key hint)` in a pure parser
 | `(args/option "output" "o" "FILE" :required true)` | Require `--output FILE` or `-o FILE`. Read the supplied text with `(args/expect-value opts "output")`. |
 | `(args/option "format" "f" :fallback "csv")` | Use the last explicit value or the declared default. Help shows the default. |
 | `(args/decimal "max" "M")` | Read the last occurrence with `(args/decimal-value opts "max")`. Omission gives `None`. With `:required true` use `args/expect-decimal`. |
+| `(args/decimal-or "factor" (f64/literal 0.5) "f")` | Read the last explicit value or the fallback with `(args/expect-decimal opts "factor")`. |
 | `(args/decimals "limit" "l")` | Read all explicit values with `(args/decimal-values opts "limit")`. Each call returns a fresh array. |
 | `(args/integer "count" "n" :min 1 :required true)` | Generated usage includes `--count <N>`. Omission produces `MissingOption`. Read the value with `args/expect-number`. Combining `:required true` and `:fallback` produces `BadSpec`. |
 | `(args/integer "lines" "n" :min 0)` | `(args/number opts "lines")` returns `None` when omitted. Every occurrence must be in range. The last one wins. |
@@ -356,6 +358,13 @@ Decimal options display `DECIMAL` by default. The parser checks every occurrence
 
 ```sh
 printf '%s\n' -2 -1.20 .125 5e2 | ./dx run examples/in-range.dx --min -1.2 --max=1.25e-1
+```
+
+Use `decimal-or` for a finite binary64 default. Help shows its shortest round-trip spelling, preserving `-0`. NaN and infinite defaults produce `BadSpec` even if the caller supplies a valid override. The fallback affects only `args/decimal-value` and `args/expect-decimal`. When omitted, the option has zero occurrences and both `args/decimal-values` and `args/values` return empty arrays. The separate declaration lets commands that only read decimals omit the float formatter.
+
+```sh
+./dx run examples/scale.dx -v3 -v-0 --value=1e-1
+./dx run examples/scale.dx --factor=-1.5 -v4
 ```
 
 Use `args/required-integer` for a positional number with no fallback. Its optional `:min` and `:max` default to the signed i32 limits. To pass a negative positional, use `--` before it so the parser treats it as data. The parser preserves the original spelling in `args/value`.

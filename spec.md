@@ -32,7 +32,7 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [Float formatting](.claude/skills/dx/references/numerics.md#floating-point-values) supplies `text/of-f32`, `text/of-f64`, `text/Display` and `json/Encode`. Finite values round trip through their shortest significant digits, including the sign of zero. The JSON writer rejects nonfinite tokens. Run `tests/run-wasm.sh text json` and `./dx test tests/f32_test.dx tests/f64_test.dx tests/json_decode_test.dx tests/json_encode_test.dx`.
 
-[Decimal options](.claude/skills/dx/references/commands.md#declaring-a-cli) support optional, required and repeated finite `f64/T` values. The [in-range command](examples/in-range.dx) reads inclusive bounds, filters standard input and keeps the original spelling of each matching number. Run `tests/commands.sh decimal-options` to check parsing, completion, help and tree shaking.
+[Decimal options](.claude/skills/dx/references/commands.md#declaring-a-cli) support optional, required, defaulted and repeated finite `f64/T` values. The [scale command](examples/scale.dx) uses `cli/decimal-or` to supply a typed factor and display it in help. Explicit argument counts exclude defaults. The [in-range command](examples/in-range.dx) reads inclusive bounds, filters standard input and keeps the original spelling of each matching number. Run `tests/commands.sh decimal-options` to check parsing, completion, help and tree shaking.
 
 [Typed JSON decoders](.claude/skills/dx/references/standard-library.md#typed-json-decoding) are ordinary dX functions. Compose text, boolean, signed integer, nullable and array decoders with record constructors. Structural errors preserve the field names and array indices leading to the problem.
 
@@ -134,7 +134,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Support typed defaults for decimal CLI options. Supply the fallback as an `f64/T`, display its shortest round-trip spelling in help and reject nonfinite defaults during specification validation. Keep explicit occurrences separate from fallback values and exercise defaults in a command.
+Verify [callback recovery](.claude/skills/dx/references/wasm-reader.md) for a function reference whose parameter or result is a continuation. Check the current depth limit against executable fixtures. Preserve nullability, signature identity and one-shot behavior across a recovered call. Reject a mismatched continuation signature and document the supported nesting.
 
 ## Design goals
 

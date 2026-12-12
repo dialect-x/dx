@@ -21,6 +21,8 @@ Import `std/f32` or `std/f64` to read decimal text. `f32/of-text` returns `(opti
     (_ false)))
 ```
 
+For values obtained through arithmetic or a host call, `f32/is-finite` and `f64/is-finite` accept zeros, subnormals and normal values. Both reject NaNs and infinities of either sign.
+
 For raw bits, `(decimal/parse-bits source (variant decimal/Width Binary32))` returns an optional i64 with the binary32 bits in the low word and a zero high word. Use `Binary64` for the full 64 bits. For JSON numbers use [`json/decode-f32` or `json/decode-f64`](standard-library.md#typed-json-decoding). Both check JSON syntax before conversion.
 
 To check changes to [the shared parser](../../../../std/decimal.dx), run `tests/run-wasm.sh text` for bitwise comparisons and `./dx test tests/f32_test.dx tests/f64_test.dx` for syntax and boundary cases. For binary32, compare against exact decimal midpoints. A binary64 intermediate can round a nearby input onto a midpoint and change the final result. Include both sides of a halfway value with the deciding digit beyond the retained prefix. Check overflow beyond twice the largest finite magnitude to catch sign-bit wraparound in exponent assembly.

@@ -392,6 +392,11 @@
   (help text/T :default "")] (Parser (option/T f64/T))
   (field (args/decimal name short label help) (lambda [opts] (args/decimal-value opts name))))
 
+(fn decimal-or [(name text/T) (fallback f64/T) (short text/T :default "") (label text/T :default "DECIMAL")
+  (help text/T :default "")] (Parser f64/T)
+  (field (args/decimal-or name fallback short label help)
+    (lambda [opts] (args/expect-decimal opts name))))
+
 (fn decimals [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] (Parser (array/T f64/T))
   (field (args/decimals name short label help required)

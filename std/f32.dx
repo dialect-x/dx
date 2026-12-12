@@ -4,3 +4,6 @@
 (fn of-text [(source text/T)] (option/T f32/T)
   (let bits (try-option (decimal/parse-bits source (variant decimal/Width Binary32)))
     (variant _ Some (f32/from-bits (i64/low-bits bits)))))
+
+(fn is-finite [(value f32/T)] bool/T
+  (!= (i32/& (i32/reinterpret-f32 value) 2139095040) 2139095040))

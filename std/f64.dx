@@ -4,3 +4,7 @@
 (fn of-text [(source text/T)] (option/T f64/T)
   (let bits (try-option (decimal/parse-bits source (variant decimal/Width Binary64)))
     (variant _ Some (f64/reinterpret-i64 bits))))
+
+(fn is-finite [(value f64/T)] bool/T
+  (let exponent (i64/literal "9218868437227405312")
+    (i64/!= (i64/& (i64/reinterpret-f64 value) exponent) exponent)))

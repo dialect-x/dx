@@ -661,3 +661,59 @@
         (and (= (args/count opts "scale") 2)
           (f64/= (args/expect-decimal opts "scale") (f64/literal -0.5))))
       (_ false))))
+
+(test "decimal defaults preserve negative zero without recording an occurrence"
+  (let/* [(zero (f64/reinterpret-i64 (i64/literal "-9223372036854775808")))
+    (specs (array/literal _ (args/decimal-or "offset" zero "o")))]
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts))
+          (and
+            (i64/= (i64/reinterpret-f64 (args/expect-decimal opts "offset")) (i64/reinterpret-f64 zero))
+            (! (args/has opts "offset"))
+            (= (args/count opts "offset") 0)
+            (= (array/length (args/decimal-values opts "offset")) 0)
+            (match (args/value opts "offset") ((None) true) (_ false))))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "--help"))
+        ((Ok (Help message)) (text/contains message "--offset <DECIMAL> (default: -0)"))
+        (_ false)))))
+
+(test "decimal default help uses shortest digits and explicit arguments replace the fallback"
+  (let/* [(tiny (f64/reinterpret-i64 (i64/from-i32 1)))
+    (specs (array/literal _ (args/decimal-or "step" tiny "s" "SIZE")))]
+    (and
+      (match (args/parse "demo" "" specs (array/literal _ "-h"))
+        ((Ok (Help message)) (text/contains message "--step <SIZE> (default: 5e-324)"))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "--step=2" "-s-.5"))
+        ((Ok (Run opts))
+          (and (f64/= (args/expect-decimal opts "step") (f64/literal -0.5))
+            (= (array/length (args/decimal-values opts "step")) 2)
+            (equal/same (args/values opts "step") (array/literal _ "2" "-.5"))))
+        (_ false)))))
+
+(fn/private invalid-default [(bits i64/T)] bool/T
+  (let specs (array/literal _ (args/decimal-or "rate" (f64/reinterpret-i64 bits)))
+    (match (args/parse "demo" "" specs (array/literal _ "--rate=1"))
+      ((Err (BadSpec "rate")) true) (_ false))))
+
+(test "nonfinite decimal defaults invalidate the declaration even with an override"
+  (and (invalid-default (i64/literal "9218868437227405312"))
+    (invalid-default (i64/literal "-4503599627370496"))
+    (invalid-default (i64/literal "9221120237041090560"))))
+
+(test "decimal defaults follow the selected subcommand scope"
+  (let/* [(shared (array/literal _ (args/decimal-or "factor" (f64/literal 0.5))))
+    (local (array/literal _ (args/decimal-or "offset" (f64/literal 1.5))))
+    (commands (array/literal _ (args/command 1 "run" "" local) (args/command 2 "list" "")))]
+    (and
+      (match (args/dispatch "demo" "" shared commands (array/literal _ "run"))
+        ((Ok (Selected 1 opts))
+          (and (f64/= (args/expect-decimal opts "factor") (f64/literal 0.5))
+            (f64/= (args/expect-decimal opts "offset") (f64/literal 1.5))))
+        (_ false))
+      (match (args/dispatch "demo" "" shared commands (array/literal _ "list"))
+        ((Ok (Selected 2 opts))
+          (match (args/decimal-value opts "offset") ((None) true) (_ false)))
+        (_ false)))))
