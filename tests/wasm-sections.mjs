@@ -4602,6 +4602,38 @@ export function checkFunctionInterface(compile, work) {
     (global $g (export "current") (mut (ref null $f)) (ref.func $inc))
     (func (export "change") (param i32)
       local.get 0 if ref.func $double global.set $g else ref.null $f global.set $g end))`)
+  for (const all of [false, true]) {
+    const source = all ? fixture.recoverAll(switchingProvider) : recover(switchingProvider, 'current')
+    const {current, change} = new WebAssembly.Instance(new WebAssembly.Module(compile(source))).exports
+    assert.equal(current.value(41), 42)
+    assert.equal(typeof change, all ? 'function' : 'undefined')
+    if (all) {
+      change(1)
+      assert.equal(current.value(21), 42)
+    }
+    current.value = null
+    assert.equal(current.value, null)
+  }
+  {
+    const alias = assemble(`(module (type $f (func (result i32)))
+      (import "env" "initial" (global $initial (ref null $f)))
+      (export "callback" (global $initial)))`)
+    const provider = assemble(`(module (type $f (func (result i32)))
+      (func $answer (type $f) i32.const 42)
+      (global (export "initial") (ref null $f) (ref.func $answer)))`)
+    const env = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
+    const module = new WebAssembly.Module(compile(recover(alias, 'callback')))
+    const {callback} = new WebAssembly.Instance(module, {env}).exports
+    assert.equal(callback.value, env.initial.value)
+    assert.equal(callback.value(), 42)
+  }
+  for (const init of ['ref.func $wrong', 'ref.null $f']) {
+    const invalid = assemble(`(module (type $f (func (result i32)))
+      (func $wrong (result i64) i64.const 42)
+      (global (export "callback") (ref $f) (${init})))`)
+    assert.equal(WebAssembly.validate(invalid), false)
+    assert.equal(recover(invalid, 'callback'), 'unsupported global type')
+  }
   const switchingConsumer = assemble(`(module
     (type $f (func (param i32) (result i32)))
     (import "env" "current" (global $g (mut (ref null $f))))

@@ -2759,7 +2759,7 @@
       (_ (variant result/T Err failure)))
     (variant result/T Err failure)))
 
-; A callback can contain a reference to an earlier singleton function type.
+; A callback can refer to an earlier singleton function or continuation type.
 ; At the inner signature, stop resolving indexed types. This bounds expansion
 ; and rejects recursive references before following them.
 (enum/private SignatureScope (Direct DeclarationBindings bool/T) (Leaves) (Module TypeSection) (Inside TypeSection i32/T))
@@ -6233,6 +6233,28 @@
 (enum/private SelectedTarget (Function bool/T) (Global) (Memory) (Table) (Tag))
 (struct/private SelectedExport [(name text/T) (index i32/T) (target SelectedTarget)])
 
+(fn/private check-callback-global [(reader GlobalReader) (bindings DeclarationBindings) (index i32/T)
+  (ty RefType) (init CallbackInitializer) (selected bool/T)] (result/T unit/T ExpressionError)
+  (let/* [(interface (get bindings interface)) (types (get interface types))
+    (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))
+    (shape (try-result (callback-signature types ty failure)))]
+    (do
+      (match init
+        ((Seed seed)
+          (let [entry ref] (try-result (callback-seed reader index seed types ty shape failure))
+            (match entry
+              ((Callback _ _ source) :when selected (try-result (check-callback-global reader bindings seed ref source true)))
+              (_ ()))))
+        ((Named target)
+          (let source (try-result (function-reference-heap interface target failure))
+            (if (callback-accepts-heap types source (get ty heap))
+              (if selected (do (try-result (call-signature bindings target)) ()) ())
+              (return (variant result/T Err failure)))))
+        ((Null heap)
+          (if (and (get ty nullable) (callback-accepts-heap types heap (get ty heap))) ()
+            (return (variant result/T Err failure)))))
+      (variant result/T Ok ()))))
+
 (fn/private preserve-local-globals [(bytes bytes/T) (directory (list/T Section)) (bindings DeclarationBindings)] (result/T unit/T ExpressionError)
   (let/* [(interface (get bindings interface)) (types (get interface types))
     (reader (try-result (open-globals-in bytes directory (get interface import-entries) (get (get bindings names) globals)) :map-error (lambda [e] (variant ExpressionError Globals e))))]
@@ -6246,28 +6268,24 @@
           (match value
             ((OtherType) (return (variant result/T Err failure)))
             ((Callback ty _ _) :when (continuation-ref types ty) ())
-            ((Callback ty _ init)
-              (let shape (try-result (callback-signature types ty failure))
-                (match init
-                  ((Seed seed) (do (try-result (callback-seed reader index seed types ty shape failure)) ()))
-                  ((Named target)
-                    (let source (try-result (function-reference-heap interface target failure))
-                      (if (callback-accepts-heap types source (get ty heap)) () (return (variant result/T Err failure)))))
-                  ((Null heap)
-                    (if (and (get ty nullable) (callback-accepts-heap types heap (get ty heap))) ()
-                      (return (variant result/T Err failure)))))))
+            ((Callback ty _ init) (try-result (check-callback-global reader bindings index ty init false)))
             (_ ()))))
       (variant result/T Ok ()))))
 
-(fn/private select-global [(bytes bytes/T) (bindings DeclarationBindings) (index i32/T)] (result/T unit/T GlobalError)
-  (let/* [(reader (try-result (declaration-globals bytes bindings)))
-    (value (try-result (global-at bytes reader index)))]
-    (match value
-      ((:or (Callback ty _ _) (ImportedCallback _ ty)) :when (continuation-ref (get (get bindings interface) types) ty)
-        (do (map/put (get bindings needed) (text/of-i32 index) true) (variant result/T Ok ())))
-      ((:or (Constant _) (External _) (Variable _) (Formula _ _) (WideGlobal _ _) (ImportedWide _) (ImportedFloat _ _) (ImportedVector _) (FloatGlobal _ _ _) (VectorLiteral _ _))
-        (do (map/put (get bindings needed) (text/of-i32 index) true) (variant result/T Ok ())))
-      (_ (variant result/T Err (variant GlobalError UnsupportedType index))))))
+(fn/private select-global [(bytes bytes/T) (bindings DeclarationBindings) (index i32/T)] (result/T unit/T ExpressionError)
+  (let/* [(reader (try-result (declaration-globals bytes bindings) :map-error (lambda [e] (variant ExpressionError Globals e))))
+    (value (try-result (global-at bytes reader index) :map-error (lambda [e] (variant ExpressionError Globals e))))
+    (types (get (get bindings interface) types))]
+    (do
+      (match value
+        ((:or (Callback ty _ _) (ImportedCallback _ ty)) :when (continuation-ref types ty) ())
+        ((Callback ty _ init) (try-result (check-callback-global reader bindings index ty init true)))
+        ((ImportedCallback _ ty)
+          (do (try-result (callback-signature types ty (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))) ()))
+        ((:or (Constant _) (External _) (Variable _) (Formula _ _) (WideGlobal _ _) (ImportedWide _) (ImportedFloat _ _) (ImportedVector _) (FloatGlobal _ _ _) (VectorLiteral _ _)) ())
+        (_ (return (variant result/T Err (variant ExpressionError Globals (variant GlobalError UnsupportedType index))))))
+      (map/put (get bindings needed) (text/of-i32 index) true)
+      (variant result/T Ok ()))))
 
 (fn/private local-tag-types [(bytes bytes/T) (pos i32/T) (end i32/T) (remaining i32/T) (indices (vector/T i32/T))]
   (result/T (vector/T i32/T) DeclarationError)
@@ -6324,7 +6342,7 @@
           (variant result/T Ok (new SelectedExport name index (variant SelectedTarget Memory)))))
       ((Some (Global index))
         (do (try-result (select-global bytes bindings index)
-          :map-error (lambda [e] (variant DeclarationError Expression (variant ExpressionError Globals e))))
+          :map-error (lambda [e] (variant DeclarationError Expression e)))
           (variant result/T Ok (new SelectedExport name index (variant SelectedTarget Global)))))
       ((Some (Function sig index))
         (match (vector/maybe-get (get interface imports) index)

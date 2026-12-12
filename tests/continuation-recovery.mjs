@@ -394,7 +394,7 @@ export function checkContinuations(path, reverse, compile) {
     (func $id (type $fn) local.get 0) (elem declare func $id)
     (func (export "run") (result i32)
       i32.const 42 ref.func $id cont.new $k call $pass resume $k))`
-  function crossLink(provider, name, client) {
+  function crossLink(provider, name, client, checkExtra) {
     const hosts = [path + '.original.wasm', path + '.rebuilt.wasm']
     assemble(provider)
     validate()
@@ -406,7 +406,10 @@ export function checkContinuations(path, reverse, compile) {
     copyFileSync(path, hosts[1])
     function checkClient() {
       validate()
-      for (const file of hosts) assert.equal(run('run', '--preload', 'host=' + file), '42')
+      for (const file of hosts) {
+        assert.equal(run('run', '--preload', 'host=' + file), '42')
+        checkExtra?.(file)
+      }
     }
     assemble(client)
     checkClient()
@@ -424,6 +427,75 @@ export function checkContinuations(path, reverse, compile) {
     (func (export "run") (result i32)
       ref.func $id cont.new $k global.set $slot
       i32.const 42 global.get $slot resume $k))`)
+
+  const callbackTypes = `${signature}
+    (type $cb (func (param (ref null $k)) (result (ref null $k))))`
+  const invoke = '(param (ref $cb) (ref null $k)) (result (ref null $k))'
+  const invokeHost = `(module ${callbackTypes}
+    (func (export "invoke") ${invoke}
+      local.get 1 local.get 0 call_ref $cb))`
+  const invokeClient = `(module ${callbackTypes}
+    (import "host" "invoke" (func $invoke ${invoke}))
+    (func $id (type $fn) local.get 0)
+    (global $calls (mut i32) (i32.const 0))
+    (func $keep (type $cb)
+      global.get $calls i32.const 1 i32.add global.set $calls local.get 0)
+    (elem declare func $id $keep)
+    (func (export "run") (result i32)
+      i32.const 41 ref.func $keep ref.func $id cont.new $k call $invoke resume $k
+      global.get $calls i32.add)
+    (func (export "absent") (result i32)
+      i32.const 42 ref.func $keep ref.null $k call $invoke resume $k)
+    (func (export "reuse") (result i32) (local $saved (ref $k))
+      i32.const 42 ref.func $keep ref.func $id cont.new $k local.tee $saved call $invoke resume $k drop
+      i32.const 1 local.get $saved resume $k))`
+  crossLink(invokeHost, 'invoke', invokeClient, file => {
+    checkTrap('absent', /wasm trap: null reference/, '--preload', 'host=' + file)
+    checkTrap('reuse', /continuation already consumed/, '--preload', 'host=' + file)
+  })
+
+  // An imported callback global can use an equivalent continuation at
+  // another index. The target of call_ref names the original signature.
+  crossLink(`(module ${callbackTypes}
+    (func $keep (type $cb) local.get 0)
+    (global $seed (ref $cb) (ref.func $keep))
+    (global (export "callback") (ref $cb) (global.get $seed)))`, 'callback',
+    `(module ${callbackTypes}
+    (type $alias (cont $fn))
+    (type $equivalent (func (param (ref null $alias)) (result (ref null $alias))))
+    (import "host" "callback" (global $callback (ref $equivalent)))
+    (func $id (type $fn) local.get 0) (elem declare func $id)
+    (func (export "run") (result i32)
+      i32.const 42 ref.func $id cont.new $k global.get $callback call_ref $cb resume $k))`)
+
+  // Matching outer arity is insufficient. The continuation signature
+  // and its nullability have to agree independently in both positions.
+  for (const shape of [
+    '(param (ref null $wideK)) (result (ref null $k))',
+    '(param (ref null $k)) (result (ref null $wideK))',
+    '(param (ref $k)) (result (ref null $k))',
+    '(param (ref null $k)) (result (ref $k))',
+  ]) {
+    assemble(`(module ${callbackTypes}
+      (type $wide (func (param i64) (result i32))) (type $wideK (cont $wide))
+      (type $actual (func ${shape}))
+      (func (export "bad") (param (ref $actual) (ref null $k)) (result (ref null $k))
+        local.get 1 local.get 0 call_ref $cb))`)
+    const invalid = spawnSync('wasm-tools', ['validate', '--features', 'stack-switching', path], {encoding: 'utf8'})
+    assert.equal(invalid.status, 1, shape)
+    assert.match(invalid.stderr, /type mismatch/)
+    assert.deepEqual(reverse(), {status: 1, stdout: '', stderr: 'unsupported operand type at instruction 2\n'}, shape)
+  }
+
+  // A callback containing a continuation of another indexed signature
+  // goes beyond the reader's expansion limit. The module itself is valid.
+  assemble(`(module ${callbackTypes}
+    (type $deep (cont $cb))
+    (type $nested (func (param (ref $deep))))
+    (func (export "tooDeep") (param (ref $nested))))`)
+  validate()
+  assert.deepEqual(reverse(), {status: 1, stdout: '',
+    stderr: 'unsupported function signature or mismatched tail call results\n'})
 
   const globals = `(module ${types}
     (global $initial (ref null $two) (ref.null nocont))
