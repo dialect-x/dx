@@ -149,10 +149,12 @@ fn TypeEnv::method_bindings(
   let names = self.trait_items[owner]
   let bindings = if names.is_empty() {
     Map([])
-  } else if receiver is Rigid(param) {
+  } else if receiver is (Rigid(param) | Constrained(param, _)) {
     let projections = Map([])
     for name in names {
-      projections[name] = ValueType::Projection(owner, name, param)
+      projections[name] = receiver
+        .fixed_item(owner, name)
+        .unwrap_or(Projection(owner, name, param))
     }
     projections
   } else if self.impls.get((owner, receiver)) is Some(concrete) {
@@ -207,7 +209,7 @@ fn TypeEnv::check_projections(
   symbolic~ : Bool,
 ) -> Unit raise CompileError {
   for site in self.privacy.projections {
-    let (_, params, bounds) = generic_header(site.signature)
+    let (_, params, bounds, equalities) = generic_header(site.signature)
     if !symbolic && !params.is_empty() {
       continue
     }
@@ -218,7 +220,7 @@ fn TypeEnv::check_projections(
     ignore(self.item_owner(owner, site.item))
     let bindings = Map([])
     for param in params {
-      bindings[param] = ValueType::Rigid(param)
+      bindings[param] = self.symbolic_parameter(param, equalities, name=param)
     }
     let receiver = self.resolve_type(site.receiver, bindings)
     if self.missing_impl(owner, receiver, Some(bounds)) is Some(path) {
@@ -263,8 +265,10 @@ fn TypeEnv::project(
 ) -> ValueType raise CompileError {
   guard token is Symbol(name) else { raise InvalidTrait }
   let declaring = self.item_owner(owner, token)
-  if receiver is Rigid(param) {
-    return Projection(declaring, name, param)
+  if receiver is (Rigid(param) | Constrained(param, _)) {
+    return receiver
+      .fixed_item(declaring, name)
+      .unwrap_or(Projection(declaring, name, param))
   }
   if self.impls.get((declaring, receiver)) is Some(concrete) {
     return concrete.items[name]

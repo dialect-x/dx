@@ -512,6 +512,7 @@ fn collect_host_functions(
         keyword: Null,
         name,
         type_params: [],
+        equalities: [],
         bounds: Map([]),
         params: annotations,
         defaults: [],

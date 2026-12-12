@@ -117,7 +117,17 @@ fn NominalScope::function_header(
       List([id, .. bounds]) => {
         let entry = [id]
         for bound in bounds {
-          entry.push(self.trait_name(bound, public_api~))
+          if bound is List([owner, .. members]) {
+            let resolved = [self.trait_name(owner, public_api~)]
+            let signature = { ..self, in_signature: true, }
+            for item in members {
+              guard item is List([name, ty]) else { raise InvalidParameter }
+              resolved.push(List([name, signature.annotation(ty, public_api)]))
+            }
+            entry.push(List(resolved))
+          } else {
+            entry.push(self.trait_name(bound, public_api~))
+          }
         }
         header.push(List(entry))
       }

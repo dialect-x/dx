@@ -1,0 +1,32 @@
+(import std/array)
+(import std/list)
+
+(trait Fold
+  (type Item)
+  ((fold A) [Self A (-> A Item A)] A))
+
+(impl Fold array/T :params [E] (type Item E) (fold array/fold))
+(impl Fold list/T :params [E] (type Item E) (fold list/fold))
+
+(fn (sum (T (Fold (Item i32/T)))) [(xs T)] i32/T
+  (method Fold fold xs 0 (lambda [n x] (+ n x))))
+
+(fn/private (forward (T (Fold (Item i32/T)))) [(xs T)] _
+  (sum xs))
+
+(test "sum specializes for integers"
+  (and (= (sum (array/literal _ 20 22)) 42)
+    (= (forward (list/prepend 42 (list/empty))) 42)))
+
+(trait Ints :extends Fold)
+(impl Ints array/T)
+(trait Reduce
+  ((run (S (Ints (Item i32/T)))) [Self S] i32/T))
+
+(fn (reduce (X (Fold (Item i32/T)))) [(seed i32/T) (xs X)] i32/T
+  (+ seed (sum xs)))
+
+(impl Reduce i32/T (run reduce))
+
+(test "method constraints follow inherited items and renamed parameters"
+  (= (method Reduce run 10 (array/literal _ 12 20)) 42))

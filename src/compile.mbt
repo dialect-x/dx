@@ -239,6 +239,7 @@ priv enum ValueType {
   ArrayType(Int32, String)
   ClosureType(Int32, String)
   Rigid(String)
+  Constrained(String, Array[(String, String, ValueType)])
   Projection(String, String, String)
   EnumType(Int32, String)
   Record(Int32, String)
@@ -252,7 +253,8 @@ fn ValueType::name(self : ValueType) -> String {
     | ClosureType(_, name)
     | Continuation(_, name)
     | NativeRef(_, name)
-    | Rigid(name) => name
+    | Rigid(name)
+    | Constrained(name, _) => name
     Projection(owner, item, param) => "(type/of \{owner} \{item} \{param})"
     I64 => "i64/T"
     F32 => "f32/T"
@@ -281,8 +283,13 @@ fn ValueType::wat(self : ValueType) -> String {
     I64 => "i64"
     F32 => "f32"
     F64 => "f64"
-    Never(_) | Rigid(_) | Projection(_, _, _) | I32 | BoolType | UnitType =>
-      "i32"
+    Never(_)
+    | Rigid(_)
+    | Constrained(_, _)
+    | Projection(_, _, _)
+    | I32
+    | BoolType
+    | UnitType => "i32"
     Nullable(inner) => "(ref null " + inner.heap_name().unwrap() + ")"
     NonNullFuncRef => "(ref func)"
     FuncRef => "funcref"
@@ -535,7 +542,8 @@ fn validate_function_name(
 ///|
 fn generic_header(
   head : Form,
-) -> (String, Array[String], Map[String, Array[String]]) raise CompileError {
+) -> (String, Array[String], Map[String, Array[String]], Array[ItemEquality]) raise CompileError {
+  let equalities = []
   let bounds : Map[String, Array[String]] = Map([])
   let type_params = []
   let name = match head {
@@ -547,7 +555,19 @@ fn generic_header(
           List([Symbol(id), first, .. rest]) => {
             let constraints = []
             for form in [first, ..rest] {
-              guard form is Symbol(bound) else { raise InvalidParameter }
+              let bound = match form {
+                Symbol(bound) => bound
+                List([Symbol(owner), .. entries]) if !entries.is_empty() => {
+                  for entry in entries {
+                    guard entry is List([Symbol(item) as token, ty]) else {
+                      raise InvalidParameter
+                    }
+                    equalities.push({ param: id, owner, item, token, ty, })
+                  }
+                  owner
+                }
+                _ => raise InvalidParameter
+              }
               if constraints.contains(bound) {
                 raise DuplicateName(bound)
               }
@@ -567,7 +587,7 @@ fn generic_header(
     }
     _ => raise InvalidFunction
   }
-  (name, type_params, bounds)
+  (name, type_params, bounds, equalities)
 }
 
 ///|
@@ -588,6 +608,7 @@ fn function_template(
       keyword,
       name: test_key(label),
       bounds: Map([]),
+      equalities: [],
       type_params: [],
       params,
       defaults: [],
@@ -608,7 +629,7 @@ fn function_template(
     ) else {
     raise InvalidFunction
   }
-  let (name, type_params, bounds) = generic_header(head)
+  let (name, type_params, bounds, equalities) = generic_header(head)
   if private_decl {
     guard privacy.original.contains(name) else { raise InvalidFunction }
   } else {
@@ -662,7 +683,17 @@ fn function_template(
     check_parameter_binder(binder, names, documents)
     params.push((binder, annotation))
   }
-  { keyword, name, bounds, type_params, params, defaults, result, body, }
+  {
+    keyword,
+    name,
+    bounds,
+    equalities,
+    type_params,
+    params,
+    defaults,
+    result,
+    body,
+  }
 }
 
 ///|
@@ -3041,6 +3072,7 @@ fn Scope::check_select(
       | BoolType
       | UnitType
       | Rigid(_)
+      | Constrained(_, _)
       | Projection(_, _, _) => "select"
       _ => "select (result " + ty.wat() + ")"
     }
@@ -3661,7 +3693,7 @@ fn compile_with_sources(
         }
         if !template.type_params.is_empty() {
           let decl = template.instantiate(
-            template.type_params.map(p => Rigid(p)),
+            template.symbolic_parameters(abstract_types),
             abstract_types,
           )
           registry.observe_declaration(decl)
@@ -3697,6 +3729,11 @@ fn compile_with_sources(
         }
       }
     }
+    records.require_equalities(
+      template.equalities,
+      decl.bindings,
+      template.keyword,
+    )
   }
   // No body results or indices cross checks. Rebuild the declarations and
   // initializers, then revisit only edited bodies if each one

@@ -82,22 +82,23 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Associated type projections](.claude/skills/dx/references/types.md#naming-an-associated-type) use `(type/of Trait Member Receiver)` in function signatures and local annotations. Private result inference preserves the receiver across arrays and callbacks. A caller must supply evidence for the receiver independently of the item type.
 
+[Associated type equalities](.claude/skills/dx/references/types.md#fixing-an-associated-type) on named functions and generic methods can fix an item to a concrete type. For example, `(T (Fold (Item i32/T)))` supports integer addition in a fold callback. The checker verifies the equality at calls and rejects implementations that strengthen the method contract.
+
 ## Next small milestone
 
-Allow a trait bound to fix an associated type. A generic `count` can ignore the element, but `sum` needs to know that every item is an integer. A bare `(T Fold)` correctly rejects the addition. Try the following bound syntax for a named generic function.
+Let two receivers share an item type without specifying which concrete type it is. Start with a projection on an earlier parameter in a named function.
 
 ```text
-(trait Fold
+(trait Read
   (type Item)
-  ((fold A) [Self A (-> A Item A)] A))
+  (get [Self] Item)
+  (set [Self Item] unit/T))
 
-(fn (sum (T (Fold (Item i32/T)))) [(xs T)] i32/T
-  (method Fold fold xs 0 (lambda [n x] (+ n x))))
+(fn (transfer (T Read) (U (Read (Item (type/of Read Item T))))) [(x T) (y U)] unit/T
+  (method Read set y (method Read get x)))
 ```
 
-Start with one concrete equality. Check the body under that equality and validate every call against the actual receiver implementation. Run `sum` with both arrays and lists of integers. Reject boolean elements even if the body ignores them. Check a caller with the same constraint and another with only the bare bound. Preserve source positions on unknown members, duplicate constraints and mismatches, including imported aliases.
-
-Then consider equalities between two receivers’ item types and generic method constraints. Keep equalities scoped to the bound that declares them. Exercise incremental checking after changing only the associated definition in a dependency.
+Run this across distinct containers with the same element type. Reject mismatched elements and preserve the existing rejection for two independent bare bounds. Verify forwarding, inferred results, type queries and incremental checking when only one implementation changes. Keep the relation scoped to the declaring function. Diagnose unsupported forward references and cycles.
 
 ## Design goals
 

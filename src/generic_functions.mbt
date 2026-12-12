@@ -8,6 +8,7 @@ priv enum ParameterDefault {
 
 ///|
 priv struct FunctionTemplate {
+  equalities : Array[ItemEquality]
   keyword : Form
   bounds : Map[String, Array[String]]
   name : String
@@ -2090,6 +2091,7 @@ fn Scope::function_type_arguments(
     }
     types.push(ty)
   }
+  self.records.require_equalities(template.equalities, bindings, callee)
   if self.checking_template && record_dependency {
     for i, ty in types {
       self.record_dependency(ty, (template.name, i), false)
@@ -2127,7 +2129,7 @@ fn Scope::record_dependency(
   wrapped : Bool,
 ) -> Unit {
   match ty {
-    Rigid(id) => {
+    Rigid(id) | Constrained(id, _) => {
       let params = self.registry.templates[self.decl.name].type_params
       for i, param in params {
         if param == id {

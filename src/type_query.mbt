@@ -150,7 +150,7 @@ fn TypeProbe::observe_member_declaration(
   }
   if self.generic_alias is Some(template) {
     let decl = template.instantiate(
-      template.type_params.map(p => Rigid(p)),
+      template.symbolic_parameters(records),
       records,
     ) catch {
       _ => return

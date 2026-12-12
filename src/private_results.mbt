@@ -49,7 +49,7 @@ fn TypeEnv::result_annotation(
       applied(name, args)
     Projection(owner, item, param) =>
       List([Symbol("type/of"), Symbol(owner), Symbol(item), Symbol(param)])
-    Rigid(name) => Symbol(name)
+    Rigid(name) | Constrained(name, _) => Symbol(name)
     other if shadowed is Some(names) && names.contains(other.name()) => {
       // A closed type passed through a parameter stays closed even if a
       // caller type variable has the same spelling.
@@ -72,7 +72,7 @@ fn FunctionRegistry::infer_helper(
 ) -> (ValueType, Form) raise CompileError {
   // Only the parameters are fixed. The temporary declaration never
   // enters the registry, and a recursive call needs a written signature.
-  let parameters = template.type_params.map(name => ValueType::Rigid(name))
+  let parameters = template.symbolic_parameters(records)
   let owner = { ..template, result: Symbol("unit/T"), }.instantiate(
     parameters, records,
   )

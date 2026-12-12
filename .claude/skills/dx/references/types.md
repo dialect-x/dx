@@ -896,6 +896,33 @@ The result inferred for `defer` is `(-> (type/of First Item T))`. The receiver d
 
 An inherited member refers to its declaring trait. Use `./dx type FILE LINE COLUMN` on `type/of` or the member name to inspect the resolved type. A symbolic result keeps the receiver parameter and uses the declaring trait’s local import alias.
 
+### Fixing an associated type
+
+A bound such as `(T (Fold (Item i32/T)))` lets the body use each item as an integer. The compiler checks the equality at every call, even when the body ignores its argument.
+
+```dx
+(import std/array)
+(import std/list)
+
+(trait Fold
+  (type Item)
+  ((fold A) [Self A (-> A Item A)] A))
+
+(impl Fold array/T :params [E] (type Item E) (fold array/fold))
+(impl Fold list/T :params [E] (type Item E) (fold list/fold))
+
+(fn (sum (T (Fold (Item i32/T)))) [(xs T)] i32/T
+  (method Fold fold xs 0 (lambda [n x] (+ n x))))
+
+(test "sum over two containers"
+  (and (= (sum (array/literal _ 20 22)) 42)
+    (= (sum (list/prepend 42 (list/empty))) 42)))
+```
+
+A caller with only `(T Fold)` lacks the evidence to call `sum`. Repeat the equality on the caller's bound to forward the argument. Within that scope, `(type/of Fold Item T)` resolves to `i32/T`. The right side must be a concrete type. Each member can appear once per parameter, including through inherited bounds.
+
+Generic methods use the same syntax. An implementation can accept a wider range of inputs. It cannot demand an equality the method did not promise.
+
 ### Static trait methods
 
 Use a static method to construct a value when the caller knows the destination type. Put `:static` after the result type. In `(method/static Trait label Type arg ...)`, the type selects the implementation at compile time. The remaining arguments match the declared parameters. A method with an empty parameter list needs only the type after its label.

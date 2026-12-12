@@ -1424,6 +1424,18 @@ async function checkAll() {
     writeFileSync(dep, '(import std/equal) (struct Key [] :derive [equal/Eq])')
     await compare(true)
   }
+  // Changing only the associated definition invalidates a constrained call.
+  {
+    writeFileSync(file, [
+      '(import dep :as d)',
+      '(fn (accept (T (d/Read (Item i32/T)))) [(x T)] unit/T ())',
+      '(fn run [] unit/T (accept 0))',
+    ].join('\n'))
+    for (const item of ['i32/T', 'bool/T', 'i32/T']) {
+      writeFileSync(dep, `(trait Read (type Item))\n(impl Read i32/T (type Item ${item}))`)
+      await compare(item === 'i32/T')
+    }
+  }
   // The implementation alone can change a method's result type.
   {
     const call = '(fn run [] (type/of d/Read Item i32/T) (method d/Read read 0))'

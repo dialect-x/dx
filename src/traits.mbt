@@ -20,6 +20,7 @@ fn TypeEnv::family_params(self : TypeEnv, family : String) -> Array[String] {
 
 ///|
 priv struct MethodSig {
+  equalities : Array[ItemEquality]
   params : Array[String]
   bounds : Map[String, Array[String]]
   is_static : Bool
@@ -129,7 +130,7 @@ fn TypeEnv::collect_traits(
           is List([head, List([Symbol("list"), .. args]), result, .. options]) else {
           raise InvalidTrait
         }
-        let (label, params, bounds) = generic_header(head) catch {
+        let (label, params, bounds, equalities) = generic_header(head) catch {
           InvalidFunction => raise InvalidTrait
           e => raise e
         }
@@ -163,6 +164,7 @@ fn TypeEnv::collect_traits(
         methods[label] = {
           params,
           bounds,
+          equalities,
           is_static,
           args: args.to_owned(),
           result,
@@ -174,6 +176,7 @@ fn TypeEnv::collect_traits(
   }
   self.validate_parents()
   for _, template in registry.templates {
+    self.validate_equalities(template.equalities, template.type_params)
     for _, bounds in template.bounds {
       for bound in bounds {
         if !self.traits.contains(bound) {
@@ -186,6 +189,10 @@ fn TypeEnv::collect_traits(
   let checks : Array[() -> Unit raise CompileError] = []
   for owner, methods in self.traits {
     for _, sig in methods {
+      self.validate_equalities(
+        sig.equalities,
+        ["Self", ..self.trait_items[owner], ..sig.params],
+      )
       for _, bounds in sig.bounds {
         for bound in bounds {
           if !self.traits.contains(bound) {
@@ -423,8 +430,9 @@ priv struct MethodBinding {
 // The method and receiver have independent binders, even with the same spelling.
 fn MethodSig::method_types(
   self : MethodSig,
+  env : TypeEnv,
   outer : Array[String],
-) -> Array[ValueType] {
+) -> Array[ValueType] raise CompileError {
   let used = Set::from_array(outer)
   self.params.map(name => {
     let mut id = name
@@ -432,7 +440,7 @@ fn MethodSig::method_types(
       id = id + "'"
     }
     used.insert(id)
-    Rigid(id)
+    env.symbolic_parameter(name, self.equalities, name=id)
   })
 }
 
@@ -467,6 +475,23 @@ fn TypeEnv::resolve_method(
         }
       }
     }
+  }
+  for eq in target.equalities {
+    let index = target.type_params.search(eq.param).unwrap()
+    let owner = self.item_owner(eq.owner, eq.token)
+    // Receiver parameters are outside the method's contract.
+    if index >= prefix {
+      let param = sig.params[index - prefix]
+      let offered = self.symbolic_parameter(param, sig.equalities, name=param)
+      if offered.fixed_item(owner, eq.item) == Some(self.parse_type(eq.ty)) {
+        continue
+      }
+    }
+    raise associated_type_error(
+      registry.privacy.documents,
+      binding.token,
+      "implementation requires an additional constraint on associated type '\{eq.item}'",
+    )
   }
   target
 }
@@ -534,7 +559,7 @@ fn TypeEnv::check_method_signature(
   let method_args = if sig.params.is_empty() {
     []
   } else {
-    sig.method_types(prefix.map(t => t.name()))
+    sig.method_types(self, prefix.map(t => t.name()))
   }
   let decl = template.instantiate([..prefix, ..method_args], self)
   let count = sig.args.length()
@@ -598,7 +623,7 @@ fn TypeEnv::missing_impl(
   context : Map[String, Array[String]]?,
   infer~ : ((String, String) -> Unit)? = None,
 ) -> Array[(String, String)]? {
-  if ty is Rigid(param) {
+  if ty is (Rigid(param) | Constrained(param, _)) {
     if infer is Some(require) {
       require(param, owner)
       return None
@@ -771,6 +796,7 @@ fn Scope::method_call(
       name: label,
       type_params: ["Self", ..self.records.trait_items[declaring], ..sig.params],
       bounds: sig.bounds,
+      equalities: sig.equalities,
       params: sig.args.map(ty => (Symbol("_"), ty)),
       result: sig.result,
       defaults: [],
