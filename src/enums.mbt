@@ -9,6 +9,7 @@ priv struct EnumDef {
   identity : NominalIdentity?
   application : (String, Array[ValueType])?
   cases : Array[EnumCase]
+  mut has_payload : Bool
   tags : Map[String, Int32]
 }
 
@@ -31,14 +32,44 @@ fn TypeEnv::define_cases(
     for annotation in annotations {
       payload.push(self.parse_type(annotation))
     }
-    def.tags[label] = def.cases.length()
-    def.cases.push({ label, payload, })
+    def.add_case(label, payload)
   }
+}
+
+///|
+fn EnumDef::add_case(
+  self : EnumDef,
+  label : String,
+  payload : Array[ValueType],
+) -> Unit {
+  self.has_payload = self.has_payload || !payload.is_empty()
+  self.tags[label] = self.cases.length()
+  self.cases.push({ label, payload, })
 }
 
 ///|
 fn emit_enum(out : StringBuilder, i : Int32, def : EnumDef) -> Unit {
   out.write_string(" (type $e\{i} (sub (struct (field i32))))")
+  if !def.has_payload {
+    // The base struct stores the whole value. Imported enums previously
+    // encoded their case count in the recursion group via one subtype per
+    // case. Preserve that distinction with a base-four result signature.
+    if def.identity is Some(_) {
+      out.write_string(" (type (func (result")
+      for n = def.cases.length(); n > 0; n = n >> 2 {
+        out.write_string(
+          match n & 3 {
+            0 => " i32"
+            1 => " i64"
+            2 => " f32"
+            _ => " f64"
+          },
+        )
+      }
+      out.write_string(")))")
+    }
+    return
+  }
   for tag, variant in def.cases {
     out.write_string(
       " (type $e\{i}c\{tag} (sub final $e\{i} (struct (field i32)",

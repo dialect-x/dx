@@ -315,7 +315,7 @@ The [compiler fixture](../src/derive_equality_test.mbt) exports a comparison of 
 | 32 | 1,232 | 356 |
 | 128 | 4,576 | 1,034 |
 
-Each case still contributes a WasmGC subtype. The comparison itself uses two field reads and one integer equality at every size. The [greeting command](../examples/greet.dx) shrank from 41,926 to 41,860 bytes. Run `tests/commands.sh command-reachability` to exercise all pairs of 128 cases and verify that adding unused equality to a live enum leaves the binary unchanged.
+At this stage each case contributed a WasmGC subtype. The comparison itself uses two field reads and one integer equality at every size. The [greeting command](../examples/greet.dx) shrank from 41,926 to 41,860 bytes. Run `tests/commands.sh command-reachability` to exercise all pairs of 128 cases and verify that adding unused equality to a live enum leaves the binary unchanged.
 
 ## Derived enum hashing and ordering
 
@@ -329,4 +329,18 @@ Run `node bench/enum-size.mjs` to measure equality, hashing and ordering separat
 | 32 | 602 | 327 | 2,254 | 467 |
 | 128 | 2,115 | 1,005 | 8,612 | 1,146 |
 
-Hashing uses the zero-based case tag. Its code section stayed at 35 bytes. Ordering delegates to integer comparison on the tags, taking 85 bytes of code for two or more cases. A single case always compares equal and needs only 38 bytes of code. In each fixture the type section still grows with the number of cases. It accounts for 925 of the 1,005 bytes in the 128-case hash command.
+Hashing uses the zero-based case tag. Its code section stayed at 35 bytes. Ordering delegates to integer comparison on the tags, taking 85 bytes of code for two or more cases. A single case always compares equal and needs only 38 bytes of code. Before the layout change below, the type section grew with the number of cases. It accounted for 925 of the 1,005 bytes in the 128-case hash command.
+
+## Payload-free enum layout
+
+Run `node bench/enum-size.mjs` with wasm-tools 1.264.0. For a 128-case enum declared in the entry file, the following sizes are in bytes. The baseline is `33b3ac9`.
+
+| Operation | Type section before | Type section after | Command before | Command after |
+| --- | ---: | ---: | ---: | ---: |
+| Equality | 943 | 46 | 1,034 | 131 |
+| Hashing | 925 | 28 | 1,005 | 102 |
+| Ordering | 1,011 | 97 | 1,146 | 225 |
+
+The new commands have the same sizes at 2, 8, 32 and 128 cases. At one case, ordering takes 170 bytes because it always returns `Equal`. These fixtures take dynamic inputs and exclude the cost of constructing an array of every case.
+
+Imported payload-free enums use a sibling function type in their recursion group. Its result types encode the case count in base four, least significant digit first. This preserves the distinction between different case counts without adding fields to instances. As before, changing the order of cases can change the meaning of a tag even when the count matches. Run `node verify/nominal-enums.mjs` to exercise independent producers and consumers.

@@ -999,6 +999,7 @@ fn FunctionRegistry::native_result_steps(
 ///|
 fn CheckedExpr::function_body(
   self : CheckedExpr,
+  records : TypeEnv,
   locals : Array[ValueType],
   live : CommandReachability?,
   index : Int32,
@@ -1007,7 +1008,7 @@ fn CheckedExpr::function_body(
   let layout = live.bind(kept => kept.locals.get(index))
   emit_locals(out, locals, layout)
   out.write_char(' ')
-  self.emit(out, tail=true, live~, layout~)
+  self.emit(out, records, tail=true, live~, layout~)
   out.write_char(')')
   out.to_string()
 }
@@ -1040,6 +1041,7 @@ fn ends_in_return(prefix : ArrayView[CheckedExpr]) -> Bool {
 fn CheckedExpr::emit(
   self : CheckedExpr,
   out : StringBuilder,
+  records : TypeEnv,
   tail~ : Bool,
   live~ : CommandReachability?,
   layout~ : CommandLocals?,
@@ -1324,6 +1326,8 @@ fn CheckedExpr::emit(
       FunctionReference(_, target) => out.write_string("ref.func \{target}")
       RecordRead(op) => out.write_string(op)
       RecordNew(index) => out.write_string("struct.new $r\{index}")
+      VariantNew(index, _) if !records.enums[index].has_payload =>
+        out.write_string("struct.new $e\{index}")
       VariantNew(index, tag) => out.write_string("struct.new $e\{index}c\{tag}")
       FixedArrayNew(heap) =>
         out.write_string("array.new_fixed \{heap} \{expr.operands.length()}")
@@ -4052,7 +4056,7 @@ fn compile_with_sources(
       candidates[i] = (body, locals, pair)
       bodies.push("")
     } else {
-      bodies.push(body.function_body(locals, live, i))
+      bodies.push(body.function_body(records, locals, live, i))
     }
   }
   let test_helpers = Map([])
@@ -4244,6 +4248,7 @@ fn compile_with_sources(
             native_entries.write_char(' ')
             expr.emit(
               native_entries,
+              records,
               tail~,
               live~,
               layout=local_layout,
@@ -4264,7 +4269,9 @@ fn compile_with_sources(
         }
       }
       native_entries.write_char(')')
-      bodies[index - imports.length()] = body.function_body(locals, live, index)
+      bodies[index - imports.length()] = body.function_body(
+        records, locals, live, index,
+      )
       continue
     }
     if layout is Some(values) {
@@ -4279,6 +4286,7 @@ fn compile_with_sources(
     }
     body.emit(
       native_entries,
+      records,
       tail=true,
       live~,
       layout=local_layout,
@@ -4298,7 +4306,7 @@ fn compile_with_sources(
       native_entries.write_char(')')
       if index >= imports.length() {
         bodies[index - imports.length()] = body.function_body(
-          locals, live, index,
+          records, locals, live, index,
         )
       }
     } else {
@@ -4313,7 +4321,7 @@ fn compile_with_sources(
     }
     let (body, locals, _) = procedure
     bodies[index - registry.imported.length()] = body.function_body(
-      locals, live, index,
+      records, locals, live, index,
     )
   }
   // An exported function can escape as a callback even when its own source

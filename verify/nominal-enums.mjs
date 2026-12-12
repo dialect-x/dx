@@ -103,6 +103,41 @@ try {
       }
     }
   }
+  // A tag-only enum must still distinguish owners, names and case counts.
+  const modes = '(enum Mode (Low) (High))'
+  const modeConsumer = new WebAssembly.Module(build(`
+    (import app/modes :as m)
+    (import-fn make "p" "make" [] m/Mode)
+    (fn read [] i32/T (match (make) ((Low) 1) ((High) 2)))
+    (fn accepts [(v eq/T)] bool/T (ref/test m/Mode v))
+    (fn narrow [(v eq/T)] m/Mode (ref/cast m/Mode v))`,
+    new Map([['app/modes', modes]])))
+  function modeProvider(path, name, declaration) {
+    return build(`(import ${path} :as settings)
+      (fn make [] settings/${name} (variant settings/${name} High))`,
+    new Map([[path, declaration]]))
+  }
+  const matching = modeProvider('app/modes', 'Mode', modes)
+  const mismatches = [
+    modeProvider('app/other', 'Mode', modes),
+    modeProvider('app/modes', 'Speed', modes.replace('Mode', 'Speed')),
+    modeProvider('app/modes', 'Mode', '(enum Mode (Low) (High) (Auto))'),
+  ]
+  for (const binary of [matching, optimize(matching)]) {
+    const p = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+    const {read, accepts, narrow} = new WebAssembly.Instance(modeConsumer, {p}).exports
+    const value = p.make()
+    assert.notEqual(value, p.make())
+    assert.equal(read(), 2)
+    assert.equal(accepts(value), 1)
+    assert.equal(narrow(value), value)
+    for (const mismatch of mismatches) {
+      const other = new WebAssembly.Instance(new WebAssembly.Module(mismatch)).exports
+      assert.throws(() => new WebAssembly.Instance(modeConsumer, {p: other}), WebAssembly.LinkError)
+      assert.equal(accepts(other.make()), 0)
+      assert.throws(() => narrow(other.make()), WebAssembly.RuntimeError)
+    }
+  }
   const phantom = '(enum (Tag A B) (Only))'
   const registry = new Map([['app/tag', phantom]])
   const labels = ['i32/T bool/T', 'bool/T i32/T', 'bool/T bool/T']

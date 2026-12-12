@@ -133,6 +133,7 @@ fn TypeEnv::collect(
         enums.push({
           identity: privacy.nominal_identities.get(name),
           cases: [],
+          has_payload: false,
           tags: Map([]),
           application: None,
         })

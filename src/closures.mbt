@@ -1515,7 +1515,7 @@ fn TypeEnv::emit_lambda_functions(
     let layout = live.bind(kept => kept.lambda_locals.get(i))
     emit_locals(out, def.locals, layout)
     out.write_char(' ')
-    body.emit(out, tail=true, live~, layout~)
+    body.emit(out, self, tail=true, live~, layout~)
     out.write_char(')')
   }
   // Keep source-map ordinals stable by placing synthetic entries after

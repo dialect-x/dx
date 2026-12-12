@@ -318,6 +318,7 @@ fn TypeEnv::instantiate_nominal(
   let def = EnumDef::{
     identity: self.application_identity(template, args),
     cases: [],
+    has_payload: false,
     tags: Map([]),
     application: Some(key),
   }
@@ -328,8 +329,7 @@ fn TypeEnv::instantiate_nominal(
     for annotation in variant.annotations {
       payload.push(self.resolve_type(annotation, bindings))
     }
-    def.tags[variant.label] = def.cases.length()
-    def.cases.push({ label: variant.label, payload, })
+    def.add_case(variant.label, payload)
   }
   instance
 }
