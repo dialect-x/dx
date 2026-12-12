@@ -1080,7 +1080,7 @@ fn DeferredField::check(
   let value = match operand {
     ContextualOperand(scope) =>
       scope.run_check(scope.constructor_operand(ctor, i))
-    PendingBranch(context, arm) => context.resolve(self.scope, arm)
+    PendingBranch(context, arm) => context.resolve(self.scope, arm, expected~)
     Factory(call) => self.scope.finish_expected_call(call, expected)
     PendingConstruction(inner) =>
       self.scope.finish_expected_constructor(inner, expected)

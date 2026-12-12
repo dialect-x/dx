@@ -15251,6 +15251,72 @@ test "empty array defaults report missing element types at the use site" {
 }
 
 ///|
+test "array branch hints preserve hole queries through locals and guarded matches" {
+  let source =
+    #|(import std/pair :as p)
+    #|(fn (choose A B) [(row (p/T A B)) (other A)] A (get row first))
+    #|(fn run [(n i32/T)] i32/T
+    #|  (let xs (choose
+    #|    (p/make (let/* [(n (+ n 1))]
+    #|      (match n
+    #|        (1 :when true (array/literal
+    #|          _))
+    #|        (_ (if false (return 1) (array/literal
+    #|          _))))) true)
+    #|    (array/literal _ false))
+    #|    (array/length xs)))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  let answers = []
+  for line in [8, 10] {
+    assert_eq(
+      @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        type_at=(line, 11, fn(ty) { answers.push(ty) }),
+      ),
+      wat,
+    )
+  }
+  assert_eq(answers, ["bool/T", "bool/T"])
+}
+
+///|
+test "array branch hints stay out of initializers, conditions and guards" {
+  let missing = @dx.CannotInferArrayAt("dep", 5, 5)
+  let condition = @dx.ArrayLiteralContextAt("dep", 5, 5, "bool/T")
+  for
+    (before, after, expected) in [
+      ("(let x (array/literal ", "_) (array/literal _))", missing),
+      ("(let/* [(x (array/literal ", "_))] (array/literal _))", missing),
+      (
+        "(if (", "array/literal _) (array/literal _) (array/literal _))", condition,
+      ),
+      (
+        "(match true (true :when (", "array/literal _) (array/literal _)) (_ (array/literal _)))",
+        condition,
+      ),
+      (
+        "(if true (array/literal _) (array/literal _ 1))",
+        "",
+        @dx.ArrayElementTypeAt("dep", 5, 29, 1, "i32/T", "bool/T"),
+      ),
+    ] {
+    let dep = "(import std/pair :as p)\n(fn (choose A B) [(row (p/T A B)) (other A)] A (get row first))\n(fn run [] i32/T\n  (let xs (choose (p/make " +
+      before +
+      "\n    " +
+      after +
+      " true) (array/literal _ false)) (array/length xs)))"
+    let error = try {
+      ignore(@dx.compile_source_with_loader("(import dep)", _ => dep))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=before)
+  }
+}
+
+///|
 test "complementary field hints cross a reversed imported alias and do tails" {
   let dep =
     #|(import std/pair :as p)

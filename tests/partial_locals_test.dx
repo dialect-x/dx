@@ -245,3 +245,51 @@
 (test "a deferred do prefix can exit before later evidence runs"
   (let count (array/literal _ 0)
     (and (= (stop-in-prefix count) 1) (= (array/get count 0) 1))))
+
+(test "later evidence reaches nested local tails without capturing shadowed names"
+  (let/* [(count (array/literal _ 0))
+    (n 4)
+    (xs (choose
+      (p/make (let n (mark count 1)
+        (let/* [(n (mark count (+ n 1)))]
+          (if (= n 12) (array/literal _) (array/literal _))))
+        (mark count 3))
+      (array/literal _ (mark count n))))]
+    (and (= (array/length xs) 0) (= (array/get count 0) 1234))))
+
+(test "a guarded match keeps its own bindings and checks its input once"
+  (let/* [(count (array/literal _ 0))
+    (xs (choose
+      (p/make (match (mark count 1)
+        ((:as _ n) :when (= (mark count (+ n 1)) 12) (do (mark count 3) (array/literal _)))
+        (_ (do (mark count 9) (array/literal _))))
+        true)
+      (array/literal _ (mark count 4))))]
+    (and (= (array/length xs) 0) (= (array/get count 0) 1234))))
+
+(test "a concrete array arm guides empty arms in either order"
+  (let/* [(xs (if false (array/literal _) (array/literal _ 42)))
+    (ys (match true
+      (true (array/literal _ true))
+      (false (array/literal _))))]
+    (and (= (array/get xs 0) 42) (array/get ys 0))))
+
+(fn/private stop-in-arm [(count (array/T i32/T)) (stop bool/T)] i32/T
+  (let xs (choose
+    (p/make (if stop
+      (do (return (mark count 1)) (array/literal _ false))
+      (array/literal _))
+      (mark count 2))
+    (array/literal _ (mark count 3)))
+    (array/length xs)))
+
+(test "an exiting arm neither supplies an array type nor runs later arguments"
+  (let count (array/literal _ 0)
+    (and (= (stop-in-arm count true) 1) (= (array/get count 0) 1)
+      (= (stop-in-arm count false) 0) (= (array/get count 0) 123))))
+
+(test "a field receives later evidence through a match"
+  (let row (new Row (p/make (match true
+    (true (array/literal _))
+    (false (array/literal _))) true) (array/literal _ 42))
+    (= (array/length (get (get row value) first)) 0)))

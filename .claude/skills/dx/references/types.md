@@ -521,7 +521,20 @@ A later argument can complete an earlier generic call. Here the empty array in t
     (= (array/length xs) 0)))
 ```
 
-A `do` expression can receive the same hint for its last expression. For instance, replace the empty literal above with `(do () (array/literal _))`. An empty literal earlier in the sequence still needs its own element type.
+The hint reaches the last expression of `do`, the body of `let` or `let/*`, and the result arms of `if` and `match`. In the example above, replacing the empty array with `(if true (array/literal _) (array/literal _))` still infers `i32/T` for both element types. Initializers, earlier statements, conditions and guards keep their own type contexts.
+
+A branch that produces an array can also determine the type of an empty array in another branch, in either order. A branch that exits cannot supply that type.
+
+```dx
+(fn count [(flag bool/T)] i32/T
+  (let xs (match flag
+    (true (array/literal _))
+    (false (array/literal _ 42)))
+    (array/length xs)))
+
+(test "a sibling arm supplies the array element type"
+  (and (= (count true) 0) (= (count false) 1)))
+```
 
 Two calls passed to a function or stored in different fields of a record can each supply a component the other needs. Here `left` gives the second component its element type and `right` gives the first component its element type.
 

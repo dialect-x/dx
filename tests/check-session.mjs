@@ -563,6 +563,23 @@ ${binding}
 }
 async function checkPatterns() {
   {
+    const choice = '    (if n (array/literal _) (match n (true (array/literal _)) (_ (return 0))))'
+    writeFileSync(file, [
+      '(import std/pair :as p) (import dep)',
+      '(fn (choose A B) [(row (p/T A B)) (other A)] A (get row first))',
+      '(fn f [(n bool/T)] i32/T',
+      '  (let xs (choose (p/make (let n (bool/! n)',
+      choice + ') true) (dep/values)) (array/length xs)))',
+    ].join('\n'))
+    for (const type of ['bool/T', 'i32/T']) {
+      writeFileSync(dep, `(fn values [] (array/T ${type}) (array/literal _))`)
+      await compare(true)
+      for (const marker of choice.matchAll(/_\)/g)) {
+        assert.deepEqual(await request(`type 5 ${marker.index + 1}`), {ok: true, type})
+      }
+    }
+  }
+  {
     const left = '    (p/make (do () (array/literal _)) (array/literal _ true))'
     writeFileSync(file, [
       '(import std/pair :as p) (import dep)',

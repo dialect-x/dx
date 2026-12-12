@@ -78,6 +78,8 @@ priv struct RaisedPayload {
 
 ///|
 priv struct ArmContext {
+  mut pending_array : Bool
+  mut array_hint : ValueType?
   mut siblings : SiblingCallbacks?
   callback : (Array[ValueType?], CallbackResultHint?)?
   raises : Array[RaisedPayload]?
@@ -110,6 +112,8 @@ fn ArmContext::new(
     slot,
     raises,
     nominal_arguments,
+    pending_array: false,
+    array_hint: None,
     siblings: None,
     pending_fields: [],
   }
@@ -146,6 +150,10 @@ fn ArmContext::check_arm(
     if arm is Ready({ ty: ClosureType(index, _), .. }) {
       self.observe_callback(scope, index)
     }
+    if arm is Ready({ ty: ArrayType(_, _) as ty, .. }) &&
+      self.array_hint is None {
+      self.array_hint = Some(ty)
+    }
     return arm
   }
   self.check_arm_value(scope, body)
@@ -168,6 +176,20 @@ fn ArmContext::check_arm_value(
       raise scope.missing_result_slot(hole)
     }
     return Ready(scope.run_check(scope.partial_operand_step(body, slot)))
+  }
+  if self.hint is None &&
+    self.propagated is None &&
+    body is List([Symbol("array/literal"), element]) &&
+    element.first_type_hole() is Some(_) {
+    self.pending_array = true
+    // Retain the lexical scope of this arm and the written hole for queries.
+    return Branch(() => {
+      let hint = match self.hint {
+        Some(_) => self.hint
+        None => self.array_hint
+      }
+      scope.check_flow(body, hint~)
+    })
   }
   if self.callback is Some((signature, _)) && body is Symbol(name) {
     return Ready(scope.lookup(body, name, Some(signature)))
@@ -330,6 +352,9 @@ fn Scope::check_sequence_tail(
     context
   }
   let arm = tail.check_arm(self, body)
+  if exit_at is Some(_) && tail.pending_array && tail.array_hint is None {
+    context.pending_array = true
+  }
   let wrapped = match arm {
     Ready(value) => Ready(sequence_result(operands, exit_at, value))
     _ =>
@@ -337,7 +362,11 @@ fn Scope::check_sequence_tail(
         if tail.hint is None {
           tail.hint = context.branch_result_hint(self)
         }
-        sequence_result(operands, exit_at, tail.resolve(self, arm))
+        sequence_result(
+          operands,
+          exit_at,
+          tail.resolve(self, arm, expected=context.array_hint),
+        )
       })
   }
   Branch(context, wrapped)
@@ -365,7 +394,11 @@ fn ArmContext::resolve(
   self : ArmContext,
   scope : Scope,
   arm : InferredArm,
+  expected~ : ValueType? = None,
 ) -> CheckedExpr raise CompileError {
+  if self.pending_array && self.array_hint is None {
+    self.array_hint = expected
+  }
   self.resolve_fields()
   if self.siblings is Some(group) {
     group.results.resolve_fields()

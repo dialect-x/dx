@@ -1754,9 +1754,14 @@ fn Scope::check_steps(
     let next = match step {
       Branch(context, arm) => {
         if arm is Branch(_) &&
-          context.record is Some(r) &&
-          context.nominal_arguments[r.owner].length() <
-          r.template.params.length() {
+          (
+            (context.pending_array && context.array_hint is None) ||
+            (
+              context.record is Some(r) &&
+              context.nominal_arguments[r.owner].length() <
+              r.template.params.length()
+            )
+          ) {
           match stack.last() {
             Some(Argument(parent)) => {
               ignore(stack.pop())

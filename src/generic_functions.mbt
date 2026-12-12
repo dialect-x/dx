@@ -541,6 +541,11 @@ fn Scope::generic_operand_step(
       shared=Some(ArmContext::new(None, None, record=Some(record))),
     )
   }
+  if hint is None && arg is List([Symbol("let" | "let/*" | "do"), ..]) {
+    // Check initializers in their own scopes now. Only the result of
+    // the sequence can depend on evidence from a later operand.
+    return self.check_expression(arg, shared=Some(ArmContext::new(None, None)))
+  }
   if hint is None && pattern is List(_) && arg is List(_) {
     // Wait until we know this is a generic call before rebuilding a hint.
     // Keep its operands on the ordinary checker work stack.
@@ -1874,7 +1879,7 @@ fn Scope::finish_arguments(
       )
     }
     let value = match arg {
-      PendingBranch(context, arm) => context.resolve(self, arm)
+      PendingBranch(context, arm) => context.resolve(self, arm, expected~)
       Factory(inner) => self.finish_expected_call(inner, expected)
       PendingConstruction(ctor) =>
         self.finish_expected_constructor(ctor, expected)

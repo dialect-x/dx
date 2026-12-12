@@ -68,9 +68,13 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Record field inference](.claude/skills/dx/references/types.md#partial-local-annotations) shares known type components between calls in separate fields, including named fields and reordered aliases. An empty array at the end of `do` can receive a type from a later operand. Earlier statements keep their own type context.
 
+[Array inference in branches](.claude/skills/dx/references/types.md#partial-local-annotations) lets an empty array in a local binding’s body, an `if` branch or a `match` arm use a sibling array or a later argument. The checker retains lexical scope and excludes values after unconditional exits.
+
 ## Next small milestone
 
-Extend inference from later arguments through local bindings and branches. In the [choose example](.claude/skills/dx/references/types.md#partial-local-annotations), replacing the empty array with `(let n 1 (array/literal _))`, `(let/* [(n 1)] (array/literal _))` or `(if true (array/literal _) (array/literal _))` still fails. Cover `match` arms, a branch that supplies its own element type and a branch that exits. Preserve local shadowing, single evaluation and the location of any unrelated initializer error.
+Make [private result inference](.claude/skills/dx/references/language.md#inferred-private-results) consistent for empty array branches. In `(fn/private run [(flag bool/T)] (array/T _) (if flag (array/literal _) (array/literal _ 42)))`, a bare `_` result succeeds but the partial annotation fails. Check explicit returns, both branch orders, an unresolved element type and conflicts in fixed components. Preserve the original result annotation in editor queries and diagnostics.
+
+Then check `select` in the [choose example](.claude/skills/dx/references/types.md#partial-local-annotations). Two empty operands still need a later argument’s hint. Preserve eager evaluation of both operands and the condition.
 
 ## Design goals
 
