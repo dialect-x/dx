@@ -122,6 +122,8 @@ fn TypeEnv::validate_annotation(
   params : Array[String],
 ) -> Unit raise CompileError {
   match form {
+    List([Symbol("type/of"), _, _, receiver]) =>
+      self.validate_annotation(receiver, params)
     Symbol(name) if params.contains(name) => ()
     Symbol(_) => ignore(self.parse_type(form))
     List([Symbol("Nullable"), arg]) => {

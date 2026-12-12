@@ -13,6 +13,8 @@ priv struct NominalScope {
   traits : Map[String, String]
   source_forms : Array[(Form, Form)]
   signature_types : Array[SignatureTypeUse]
+  projections : Array[ProjectionUse]
+  function_head : Form?
   in_signature : Bool
   params : Set[String]
 }
@@ -188,6 +190,33 @@ fn NominalScope::annotation(
   allow_holes~ : Bool = false,
 ) -> Form raise CompileError {
   match form {
+    List([Symbol("type/of") as head, .. parts]) => {
+      guard parts is [Symbol(_) as owner, Symbol(_) as item, receiver] else {
+        raise associated_type_error(
+          self.documents,
+          head,
+          "expected (type/of Trait Member Receiver)",
+        )
+      }
+      guard self.function_head is Some(signature) else {
+        raise associated_type_error(
+          self.documents,
+          head,
+          "type/of requires a function or test scope",
+        )
+      }
+      let trait_name = self.trait_name(owner, public_api~)
+      let resolved = self.annotation(receiver, public_api)
+      self.projections.push({
+        head,
+        signature,
+        owner,
+        trait_name,
+        item,
+        receiver: resolved,
+      })
+      List([head, trait_name, item, resolved])
+    }
     Symbol(name) if !self.params.contains(name) =>
       self.annotation_name(name, form, None, public_api, allow_holes~)
     List([Symbol(name) as token, .. args]) => {
@@ -621,9 +650,18 @@ fn NominalScope::declaration(
 ) -> Form raise CompileError {
   match form {
     List([Symbol("test") as token, Text(_) as name, seed, body]) =>
-      List([token, name, seed, self.expression(body)])
+      List([
+        token,
+        name,
+        seed,
+        { ..self, function_head: Some(token), }.expression(body),
+      ])
     List([Symbol("test") as token, Text(_) as name, body]) =>
-      List([token, name, self.expression(body)])
+      List([
+        token,
+        name,
+        { ..self, function_head: Some(token), }.expression(body),
+      ])
     List(
       [
         Symbol("type/alias" | "type/alias/private" as tag),
@@ -678,15 +716,17 @@ fn NominalScope::declaration(
       [Symbol("fn" | "fn/private" as tag) as keyword, head, args, result, body],
     ) => {
       let scope = self.with_header(head)
-      let signature = { ..scope, in_signature: true, }
       let visible = match head {
         Symbol(name) | List([Symbol(name), ..]) =>
           tag == "fn" || exported.contains(name)
         _ => false
       }
+      let header = scope.function_header(head, visible)
+      let scope = { ..scope, function_head: Some(header), }
+      let signature = { ..scope, in_signature: true, }
       List([
         keyword,
-        scope.function_header(head, visible),
+        header,
         signature.fields(args, visible),
         if result.first_type_hole() is Some(hole) {
           if visible {
@@ -1196,6 +1236,8 @@ fn scope_private_types(
     params: Set([]),
     source_forms: privacy.source_forms,
     signature_types: privacy.signature_types,
+    projections: privacy.projections,
+    function_head: None,
     in_signature: false,
   }
   let exported : Set[String] = Set([])
@@ -1217,6 +1259,7 @@ fn PrivateFunctions::local_type_name(
   let imports = self.imports_by_owner.get(owner)
   let out = StringBuilder()
   let mut at = 0
+  let mut trait_position = false
   while at < display.length() {
     let start = at
     while at < display.length() &&
@@ -1231,18 +1274,23 @@ fn PrivateFunctions::local_type_name(
       continue
     }
     let token = display[start:at].to_owned()
-    let spelling = match self.nominal_identities.get(token) {
-      None if owner == "" &&
-        self.private_type_keys.contains(token) &&
-        token.has_prefix("{}") => token[2:].to_owned()
-      Some(id) if id.owner == owner => id.name
-      Some(id) if imports is Some(bindings) &&
-        !self.private_type_keys.contains(token) => {
-        let prefix = package_prefix(id.owner)
-        imported_spelling(bindings, prefix, id.name, token)
+    let spelling = if trait_position {
+      self.local_trait_name(owner, token)
+    } else {
+      match self.nominal_identities.get(token) {
+        None if owner == "" &&
+          self.private_type_keys.contains(token) &&
+          token.has_prefix("{}") => token[2:].to_owned()
+        Some(id) if id.owner == owner => id.name
+        Some(id) if imports is Some(bindings) &&
+          !self.private_type_keys.contains(token) => {
+          let prefix = package_prefix(id.owner)
+          imported_spelling(bindings, prefix, id.name, token)
+        }
+        _ => token
       }
-      _ => token
     }
+    trait_position = token == "type/of"
     out.write_string(spelling)
   }
   out.to_string()

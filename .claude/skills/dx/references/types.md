@@ -863,7 +863,38 @@ For a whole constructor, `:params [E]` names its type arguments in order and sco
 
 The trait may declare several associated types. Each implementation must define each one exactly once. Method signatures can use them before their declaration. Inherited methods use the definitions of their declaring trait. A public trait on a public receiver cannot expose a private type.
 
-In a generic body, two receivers with independent type parameters can have different item types even if both implement `Fold`. A callback can consume an inferred item. The name `Item` is local to the trait, and there is no syntax yet to name its type in an external signature. Packed trait objects and views currently reject associated types.
+In a generic body, two receivers with independent type parameters can have different item types even if both implement `Fold`. The short name `Item` is local to the trait. Packed trait objects and views currently reject associated types.
+
+### Naming an associated type
+
+Use `(type/of Trait Member Receiver)` in a function signature or in a type annotation inside a function or test. The receiver can be a concrete type or a parameter with the required bound. The compiler checks the bound even if the function is never called.
+
+```dx
+(trait First
+  (type Item)
+  (first [Self] Item))
+
+(fn (first E) [(xs (array/T E))] E
+  (array/get xs 0))
+
+(impl First array/T :params [E]
+  (type Item E)
+  (first first))
+
+(fn (head (T First)) [(xs T)] (type/of First Item T)
+  (method First first xs))
+
+(fn/private (defer (T First)) [(xs T)] _
+  (lambda [] (head xs)))
+
+(test "the receiver determines the result"
+  (let (n (type/of First Item (array/T i32/T))) (head (array/literal _ 42))
+    (and (= n 42) (apply (defer (array/literal _ true))))))
+```
+
+The result inferred for `defer` is `(-> (type/of First Item T))`. The receiver determines the item type. An item alone cannot identify the receiver, since several types may have the same item. A later argument can supply the receiver type for an earlier callback or value. Arguments still run in source order.
+
+An inherited member refers to its declaring trait. Use `./dx type FILE LINE COLUMN` on `type/of` or the member name to inspect the resolved type. A symbolic result keeps the receiver parameter and uses the declaring trait’s local import alias.
 
 ### Static trait methods
 

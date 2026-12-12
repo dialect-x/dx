@@ -1426,8 +1426,9 @@ async function checkAll() {
   }
   // The implementation alone can change a method's result type.
   {
-    const call = '(fn run [] unit/T (do (method d/Read read 0) ()))'
-    writeFileSync(file, '(import dep :as d)\n' + call)
+    const call = '(fn run [] (type/of d/Read Item i32/T) (method d/Read read 0))'
+    const wrapper = '(fn/private (wrap (T d/Read)) [(x T)] _ (array/literal _ (method d/Read read x)))'
+    writeFileSync(file, ['(import dep :as d)', call, wrapper, '(fn use [] unit/T (do (wrap 1) ()))'].join('\n'))
     for (const [item, target, value, ok] of [
       ['i32/T', 'i32/T', '42', true],
       ['bool/T', 'i32/T', '42', false],
@@ -1443,6 +1444,11 @@ async function checkAll() {
       if (ok) {
         assert.deepEqual(await request('type 2 ' + (call.indexOf('read') + 1)),
           {ok: true, type: `(-> i32/T ${item})`})
+        assert.deepEqual(await request('type 2 ' + (call.indexOf('Item') + 1)), {ok: true, type: item})
+        assert.deepEqual(await request('type 3 ' + (wrapper.indexOf('_') + 1)),
+          {ok: true, type: '(array/T (type/of d/Read Item T))'})
+        assert.deepEqual(await request('type 4 24'),
+          {ok: true, type: `(-> i32/T (array/T ${item}))`})
       }
     }
   }

@@ -47,6 +47,8 @@ fn TypeEnv::result_annotation(
     ClosureType(i, _) => applied("->", self.signatures[i])
     Record(_, _) | EnumType(_, _) if self.application(ty) is Some((name, args)) =>
       applied(name, args)
+    Projection(owner, item, param) =>
+      List([Symbol("type/of"), Symbol(owner), Symbol(item), Symbol(param)])
     Rigid(name) => Symbol(name)
     other if shadowed is Some(names) && names.contains(other.name()) => {
       // A closed type passed through a parameter stays closed even if a
@@ -102,7 +104,7 @@ fn resolve_private_results(
   probe : TypeProbe?,
 ) -> Map[String, Form] raise CompileError {
   let records = TypeEnv::collect(forms, privacy)
-  let (registry, _, _, _, _) = collect_functions(
+  let (registry, _, _, _, _, _) = collect_functions(
     forms,
     records,
     privacy,
@@ -110,6 +112,7 @@ fn resolve_private_results(
     None,
     false,
     false,
+    symbolic=true,
   )
   for form in forms {
     if form is List([Symbol("export" | "export-values"), _, Symbol(key)]) &&
@@ -119,7 +122,6 @@ fn resolve_private_results(
     }
   }
   ignore(collect_globals(forms, registry, records, declarations_only=true))
-  records.collect_traits(forms, registry, symbolic=true)
   let annotations = Map([])
   let active : Set[String] = Set([])
   let pending = []

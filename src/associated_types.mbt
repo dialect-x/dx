@@ -152,7 +152,7 @@ fn TypeEnv::method_bindings(
   } else if receiver is Rigid(param) {
     let projections = Map([])
     for name in names {
-      projections[name] = ValueType::Rigid("(\{owner} \{param} \{name})")
+      projections[name] = ValueType::Projection(owner, name, param)
     }
     projections
   } else if self.impls.get((owner, receiver)) is Some(concrete) {
@@ -163,4 +163,157 @@ fn TypeEnv::method_bindings(
   }
   bindings["Self"] = receiver
   bindings
+}
+
+///|
+priv struct ProjectionUse {
+  head : Form
+  signature : Form
+  owner : Form
+  trait_name : Form
+  item : Form
+  receiver : Form
+}
+
+///|
+fn TypeEnv::item_owner(
+  self : TypeEnv,
+  owner : String,
+  token : Form,
+) -> String raise CompileError {
+  guard token is Symbol(name) else { raise InvalidTrait }
+  self.method_owner(owner, name, associated=true) catch {
+    UnknownMethod(_, _) =>
+      raise associated_type_error(
+        self.privacy.documents,
+        token,
+        "unknown associated type '\{name}'",
+      )
+    AmbiguousMethod(_, _) =>
+      raise associated_type_error(
+        self.privacy.documents,
+        token,
+        "ambiguous associated type '\{name}'",
+      )
+    err => raise err
+  }
+}
+
+///|
+/// Check obligations on the declaration, even if the function is never called.
+fn TypeEnv::check_projections(
+  self : TypeEnv,
+  registry : FunctionRegistry,
+  symbolic~ : Bool,
+) -> Unit raise CompileError {
+  for site in self.privacy.projections {
+    let (_, params, bounds) = generic_header(site.signature)
+    if !symbolic && !params.is_empty() {
+      continue
+    }
+    guard site.trait_name is Symbol(owner) else { raise InvalidTrait }
+    if !self.traits.contains(owner) {
+      raise unknown_trait_at_token(self.privacy.documents, site.owner, owner)
+    }
+    ignore(self.item_owner(owner, site.item))
+    let bindings = Map([])
+    for param in params {
+      bindings[param] = ValueType::Rigid(param)
+    }
+    let receiver = self.resolve_type(site.receiver, bindings)
+    if self.missing_impl(owner, receiver, Some(bounds)) is Some(path) {
+      let (required, actual) = path[0]
+      if source_token_position(self.privacy.documents, site.item)
+        is Some((file, line, column)) &&
+        site.item is Symbol(item) {
+        let (bound, target, required_by) = self.privacy.local_requirements(
+          file, path,
+        )
+        raise MissingImplAt(
+          file,
+          line,
+          column,
+          item,
+          bound,
+          target,
+          required_by~,
+        )
+      }
+      raise MissingImpl(required, actual)
+    }
+    if registry.probe is Some(probe) &&
+      (
+        physical_equal(probe.token, site.head) ||
+        physical_equal(probe.token, site.item)
+      ) {
+      registry.observe_type(
+        probe.token,
+        self.project(owner, site.item, receiver),
+      )
+    }
+  }
+}
+
+///|
+fn TypeEnv::project(
+  self : TypeEnv,
+  owner : String,
+  token : Form,
+  receiver : ValueType,
+) -> ValueType raise CompileError {
+  guard token is Symbol(name) else { raise InvalidTrait }
+  let declaring = self.item_owner(owner, token)
+  if receiver is Rigid(param) {
+    return Projection(declaring, name, param)
+  }
+  if self.impls.get((declaring, receiver)) is Some(concrete) {
+    return concrete.items[name]
+  }
+  if self.impl_application(receiver) is Some((family, args)) &&
+    self.conditional_impls.get((declaring, family)) is Some(rule) {
+    return rule.items.resolve(self, args)[name]
+  }
+  raise MissingImpl(declaring, receiver.name())
+}
+
+///|
+fn Form::contains_projection(self : Form) -> Bool {
+  match self {
+    List([Symbol("type/of"), ..]) => true
+    List([_, .. args]) => args.any(arg => arg.contains_projection())
+    _ => false
+  }
+}
+
+///|
+/// A projection can precede its receiver even within the same argument.
+/// Once all parameters are known, check the entire shape against the
+/// original operand without evaluating it again.
+fn Scope::check_projected_inputs(
+  self : Scope,
+  call : PendingCall,
+  operands : Array[CheckedExpr],
+) -> Unit raise CompileError {
+  for i, value in operands {
+    let pattern = call.argument_pattern(i)
+    if value.ty is Never(_) || !pattern.contains_projection() {
+      continue
+    }
+    let expected = self.records.resolve_type(pattern, call.contextual)
+    if expected != value.ty {
+      raise self.registry.argument_mismatch(
+        call.native_apply.unwrap_or(call.callee),
+        i,
+        expected,
+        value.ty,
+        TypeMismatch(expected.name(), value.ty.name()),
+        explicit=call.explicit is Some(_),
+        leading=if call.native_apply is Some(_) { 1 } else { 0 },
+        position=match call.positions {
+          Some(indices) => indices[i]
+          None => None
+        },
+      )
+    }
+  }
 }

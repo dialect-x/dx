@@ -282,6 +282,11 @@ fn TypeEnv::unify_argument(
     }
   }
   match pattern {
+    List([Symbol("type/of"), _, _, receiver]) =>
+      // The member type does not uniquely determine the receiver.
+      if receiver.parameters_bound(params, bindings) {
+        require_type(actual, self.resolve_type(pattern, bindings))
+      }
     Symbol(id) if params.contains(id) =>
       if bindings.get(id) is Some(expected) {
         if trace is Some(Field(slot, owner)) {
@@ -378,6 +383,8 @@ fn Form::parameters_bound(
   bindings : Map[String, ValueType],
 ) -> Bool {
   match self {
+    List([Symbol("type/of"), _, _, receiver]) =>
+      receiver.parameters_bound(params, bindings)
     Symbol(name) => !params.contains(name) || bindings.contains(name)
     List([_, .. parts]) =>
       parts.iter().all(part => part.parameters_bound(params, bindings))
@@ -1128,6 +1135,11 @@ fn Scope::operand_needs_context(
 ) -> Bool raise CompileError {
   if nested_operand_hint(pattern, params, bindings, written) is Some(slot) {
     return self.operand_needs_context(arg, slot, ["_"], self.decl.bindings)
+  }
+  if !self.registry.privacy.projections.is_empty() &&
+    pattern.contains_projection() &&
+    !pattern.parameters_bound(params, bindings) {
+    return true
   }
   // Inspect only the tail for context. The sequence checker owns the
   // prefix, including any exits, when the whole operand is checked.
@@ -1985,6 +1997,9 @@ fn Scope::finish_call(
     explicit=call.explicit,
     record_dependency=call.method_owner is None,
   )
+  if !self.registry.privacy.projections.is_empty() {
+    self.check_projected_inputs(call, operands)
+  }
   if call.native_apply is Some(head) {
     let reference = self.specialized_reference(call.callee, template, types)
     let invocation = self.prepare_apply(

@@ -239,6 +239,7 @@ priv enum ValueType {
   ArrayType(Int32, String)
   ClosureType(Int32, String)
   Rigid(String)
+  Projection(String, String, String)
   EnumType(Int32, String)
   Record(Int32, String)
 }
@@ -252,6 +253,7 @@ fn ValueType::name(self : ValueType) -> String {
     | Continuation(_, name)
     | NativeRef(_, name)
     | Rigid(name) => name
+    Projection(owner, item, param) => "(type/of \{owner} \{item} \{param})"
     I64 => "i64/T"
     F32 => "f32/T"
     F64 => "f64/T"
@@ -279,7 +281,8 @@ fn ValueType::wat(self : ValueType) -> String {
     I64 => "i64"
     F32 => "f32"
     F64 => "f64"
-    Never(_) | Rigid(_) | I32 | BoolType | UnitType => "i32"
+    Never(_) | Rigid(_) | Projection(_, _, _) | I32 | BoolType | UnitType =>
+      "i32"
     Nullable(inner) => "(ref null " + inner.heap_name().unwrap() + ")"
     NonNullFuncRef => "(ref func)"
     FuncRef => "funcref"
@@ -3030,7 +3033,15 @@ fn Scope::check_select(
     }
     let cond = self.checked_operand(head, 2, condition, BoolType)
     let op = match ty {
-      I32 | I64 | F32 | F64 | V128 | BoolType | UnitType | Rigid(_) => "select"
+      I32
+      | I64
+      | F32
+      | F64
+      | V128
+      | BoolType
+      | UnitType
+      | Rigid(_)
+      | Projection(_, _, _) => "select"
       _ => "select (result " + ty.wat() + ")"
     }
     strict_operation(ty, Plain(op), [left, right, cond])
@@ -3513,6 +3524,7 @@ fn compile_with_sources(
     private_traits: Map([]),
     private_type_keys: Set([]),
     source_forms: [],
+    projections: [],
     signature_types: [],
     alias_sources: Map([]),
     package_elements: Set([]),
@@ -3556,7 +3568,14 @@ fn compile_with_sources(
     forms
   }
   let records = TypeEnv::collect(forms, privacy)
-  let (registry, imports, import_fields, adapters, first_definition) = collect_functions(
+  let (
+    registry,
+    imports,
+    import_fields,
+    adapters,
+    first_definition,
+    symbolic_types,
+  ) = collect_functions(
     forms,
     records,
     privacy,
@@ -3624,9 +3643,7 @@ fn compile_with_sources(
     registry
   }
   // Rigid variables check each generic body once. Keep symbolic layouts out of the module.
-  if registry.templates.values().any(t => !t.type_params.is_empty()) {
-    let abstract_types = TypeEnv::collect(forms, privacy)
-    abstract_types.collect_traits(forms, registry, symbolic=true)
+  if symbolic_types is Some(abstract_types) {
     // Trait collection also populates inferred bounds on shared templates.
     // Reuse the body pass and its cycle check together: their dependency
     // edges have no consumers after reject_growing_cycles.
@@ -3667,10 +3684,8 @@ fn compile_with_sources(
       }
     }
   }
-  records.collect_traits(forms, registry)
   records.check_derived_fields(privacy)
-  // Initializers resolve before trait collection so generic bodies can see
-  // globals and tables. Check bounds once the concrete implementations exist.
+  // Check bounds on references specialized by initializers.
   for i in first_initializer_target..<registry.functions.length() {
     let decl = registry.functions[i]
     let template = registry.templates[decl.name]
@@ -4289,12 +4304,14 @@ fn collect_functions(
   probe : TypeProbe?,
   command : Bool,
   map_instructions : Bool,
+  symbolic~ : Bool = false,
 ) -> (
   FunctionRegistry,
   Array[HostFunctionImport],
   Map[Int32, String],
   Array[Int32],
   Int32,
+  TypeEnv?,
 ) raise CompileError {
   let import_fields : Map[Int32, String] = Map([])
   let registry = FunctionRegistry::{
@@ -4344,6 +4361,7 @@ fn collect_functions(
   let imports = collect_host_functions(forms, records, registry)
   let adapters = registry.boolean_import_adapters()
   let first_definition = registry.functions.length()
+  let pending = []
   match forms {
     [] => ()
     [first, ..] if is_module_declaration(first) =>
@@ -4361,7 +4379,7 @@ fn collect_functions(
             raise unknown_type_at_token(documents, hole, "_")
           }
         } else if template.type_params.is_empty() {
-          ignore(registry.specialize(template, [], records))
+          pending.push(template)
         }
       }
     [expr] =>
@@ -4374,5 +4392,21 @@ fn collect_functions(
       })
     _ => raise ExpectedOneExpression
   }
-  (registry, imports, import_fields, adapters, first_definition)
+  // A concrete projection needs its implementation before the first
+  // signature is instantiated. Collect all target templates first.
+  // The symbolic pass also infers bounds on derived implementations.
+  // Populate those before the concrete environment copies the bounds.
+  let symbolic_types = if !symbolic &&
+    registry.templates.values().any(t => !t.type_params.is_empty()) {
+    let env = TypeEnv::collect(forms, privacy)
+    env.collect_traits(forms, registry, symbolic=true)
+    Some(env)
+  } else {
+    None
+  }
+  records.collect_traits(forms, registry, symbolic~)
+  for template in pending {
+    ignore(registry.specialize(template, [], records))
+  }
+  (registry, imports, import_fields, adapters, first_definition, symbolic_types)
 }

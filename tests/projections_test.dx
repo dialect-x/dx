@@ -1,0 +1,60 @@
+(trait First
+  (type Item)
+  (first [Self] Item))
+
+(fn/private (first A) [(xs (array/T A))] A
+  (array/get xs 0))
+
+(impl First array/T :params [E]
+  (type Item E)
+  (first first))
+
+(fn (head (T First)) [(xs T)] (type/of First Item T)
+  (method First first xs))
+
+(fn/private (pick (T First)) [(xs T)] _
+  (method First first xs))
+
+(fn/private (many (T First)) [(xs T)] _
+  (array/literal _ (head xs)))
+
+(fn/private (later (T First)) [(xs T)] _
+  (lambda [] (many xs)))
+
+(fn concrete [(xs (array/T bool/T))] (type/of First Item (array/T bool/T))
+  (head xs))
+
+(test "explicit and inferred item types specialize independently"
+  (let/* [(xs (array/literal _ 42))
+    (ys (array/literal _ true))]
+    (and (= (head xs) 42)
+      (concrete ys)
+      (pick ys)
+      (= (array/get (apply (later xs)) 0) 42)
+      (array/get (apply (later ys)) 0))))
+
+(fn (apply-first (T First) A) [(f (-> (type/of First Item T) A)) (xs T)] A
+  (f (head xs)))
+
+(test "a later receiver determines a projected callback input"
+  (let xs (array/literal _ 41)
+    (= (apply-first (lambda [x] (+ x 1)) xs) 42)))
+
+(fn (choose (T First)) [(value (type/of First Item T)) (xs T)] (type/of First Item T)
+  value)
+
+(fn/private mark [(log (array/T i32/T)) (n i32/T)] i32/T
+  (do (array/set log 0 (+ (* (array/get log 0) 10) n)) n))
+
+(test "a projected input is evaluated once before its receiver"
+  (let/* [(log (array/literal _ 0))
+    (value (choose (mark log 1) (array/literal _ (mark log 2))))]
+    (and (= value 1) (= (array/get log 0) 12))))
+
+(fn (copy-first (T First)) [(xs T)] (array/T (type/of First Item T))
+  (let (x (type/of First Item T)) (head xs)
+    (array/literal (type/of First Item T) x)))
+
+(test "a local annotation can use the enclosing receiver bound"
+  (let (n (type/of First Item (array/T i32/T))) 42
+    (= (array/get (copy-first (array/literal _ n)) 0) n)))

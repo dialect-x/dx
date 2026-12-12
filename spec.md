@@ -80,22 +80,24 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it. Whole constructors use `:params [E]` to name their receiver arguments. The same fold contract works directly with `array/fold` and `list/fold`. Inside a bounded function the element stays abstract until specialization.
 
+[Associated type projections](.claude/skills/dx/references/types.md#naming-an-associated-type) use `(type/of Trait Member Receiver)` in function signatures and local annotations. Private result inference preserves the receiver across arrays and callbacks. A caller must supply evidence for the receiver independently of the item type.
+
 ## Next small milestone
 
-Allow an external signature to name an associated type. Try `(type/of Trait Member Receiver)` in the same order as a method call. For example, a wrapper should be able to return the first item without fixing its type.
+Allow a trait bound to fix an associated type. A generic `count` can ignore the element, but `sum` needs to know that every item is an integer. A bare `(T Fold)` correctly rejects the addition. Try the following bound syntax for a named generic function.
 
 ```text
-(trait First
+(trait Fold
   (type Item)
-  (first [Self] Item))
+  ((fold A) [Self A (-> A Item A)] A))
 
-(fn (head (T First)) [(xs T)] (type/of First Item T)
-  (method First first xs))
+(fn (sum (T (Fold (Item i32/T)))) [(xs T)] i32/T
+  (method Fold fold xs 0 (lambda [n x] (+ n x))))
 ```
 
-Start with a bounded parameter and concrete receiver applications. Resolve the declaring trait and check the bound before looking up the definition. Keep receiver identity in the type, including when two different parameters share a bound. Check unused generic declarations, imported aliases and source locations for unknown members and missing bounds. Treat the receiver as an input to type inference. Several collections can have the same element type.
+Start with one concrete equality. Check the body under that equality and validate every call against the actual receiver implementation. Run `sum` with both arrays and lists of integers. Reject boolean elements even if the body ignores them. Check a caller with the same constraint and another with only the bare bound. Preserve source positions on unknown members, duplicate constraints and mismatches, including imported aliases.
 
-Handle inferred private results as part of this work. Replacing `fn` with `fn/private` and the result with `_` currently reports an unknown type named `(First T Item)`. Preserve the projection structurally when rebuilding a signature, including inside arrays and callbacks. Verify both concrete instantiations and editor queries.
+Then consider equalities between two receivers’ item types and generic method constraints. Keep equalities scoped to the bound that declares them. Exercise incremental checking after changing only the associated definition in a dependency.
 
 ## Design goals
 

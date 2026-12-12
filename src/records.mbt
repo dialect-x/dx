@@ -270,6 +270,8 @@ fn TypeEnv::resolve_type(
   bindings : Map[String, ValueType],
 ) -> ValueType raise CompileError {
   match form {
+    List([Symbol("type/of"), Symbol(owner), item, receiver]) =>
+      self.project(owner, item, self.resolve_type(receiver, bindings))
     List([Symbol("Nullable"), arg]) =>
       self.resolve_type(arg, bindings).nullable_type()
     List([Symbol("Nullable"), ..]) => raise WrongArity("Nullable", 1)

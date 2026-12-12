@@ -182,6 +182,8 @@ fn TypeEnv::collect_traits(
       }
     }
   }
+  // A target signature may project an item from a later implementation.
+  let checks : Array[() -> Unit raise CompileError] = []
   for owner, methods in self.traits {
     for _, sig in methods {
       for _, bounds in sig.bounds {
@@ -203,15 +205,17 @@ fn TypeEnv::collect_traits(
       }
       if symbolic && template.result.first_type_hole() is None {
         let receiver = ValueType::Rigid(param)
-        self.check_method_signature(
-          sig,
-          template,
-          receiver,
-          registry.privacy,
-          binding,
-          [receiver],
-          self.method_bindings(owner, receiver),
-        )
+        checks.push(() => {
+          self.check_method_signature(
+            sig,
+            template,
+            receiver,
+            registry.privacy,
+            binding,
+            [receiver],
+            self.method_bindings(owner, receiver),
+          )
+        })
       }
     }
   }
@@ -307,15 +311,17 @@ fn TypeEnv::collect_traits(
         if receiver is Some(ty) &&
           (symbolic || sig.params.is_empty()) &&
           template.result.first_type_hole() is None {
-          self.check_method_signature(
-            sig,
-            template,
-            ty,
-            registry.privacy,
-            binding,
-            params,
-            resolved.copy(),
-          )
+          checks.push(() => {
+            self.check_method_signature(
+              sig,
+              template,
+              ty,
+              registry.privacy,
+              binding,
+              params,
+              resolved.copy(),
+            )
+          })
         }
         table[label] = target
       }
@@ -347,6 +353,10 @@ fn TypeEnv::collect_traits(
   }
   if symbolic {
     self.infer_derived_bounds(registry)
+  }
+  self.check_projections(registry, symbolic~)
+  for check in checks {
+    check()
   }
   for key, _ in self.impls {
     let (owner, ty) = key
@@ -665,9 +675,17 @@ fn TypeEnv::method_owner(
   self : TypeEnv,
   owner : String,
   label : String,
+  associated~ : Bool = false,
 ) -> String raise CompileError {
+  fn declares(name : String) -> Bool {
+    if associated {
+      self.trait_items[name].contains(label)
+    } else {
+      self.traits[name].contains(label)
+    }
+  }
   guard self.traits.contains(owner) else { raise UnknownTrait(owner) }
-  if self.traits[owner].contains(label) {
+  if declares(owner) {
     return owner
   }
   let seen : Set[String] = Set([])
@@ -678,7 +696,7 @@ fn TypeEnv::method_owner(
       continue
     }
     seen.insert(current)
-    if self.traits[current].contains(label) {
+    if declares(current) {
       candidates.push(current)
     } else if self.trait_parents.get(current) is Some(parents) {
       pending.append(parents)

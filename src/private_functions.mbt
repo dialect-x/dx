@@ -21,6 +21,7 @@ priv struct PrivateFunctions {
   private_traits : Map[String, String]
   source_forms : Array[(Form, Form)]
   signature_types : Array[SignatureTypeUse]
+  projections : Array[ProjectionUse]
   alias_sources : Map[String, (String, Form)]
   private_type_keys : Set[String]
   scopes : Map[String, Map[String, String]]
