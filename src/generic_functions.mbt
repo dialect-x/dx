@@ -190,11 +190,12 @@ fn Scope::check_callable_body(
   body : Form,
 ) -> CheckedExpr raise CompileError {
   let prefix = self.bind_callable_params(params, 0)
-  self.finish_callable_body(
-    prefix,
-    self.check_flow(body, hint=self.returns.ty),
-    None,
-  )
+  let checked = if physical_equal(body, derived_tag_equality) {
+    enum_tag_equality(params)
+  } else {
+    self.check_flow(body, hint=self.returns.ty)
+  }
+  self.finish_callable_body(prefix, checked, None)
 }
 
 ///|

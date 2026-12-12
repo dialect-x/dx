@@ -302,3 +302,17 @@ A paired run against `676286f` on Linux, Core i9-9980HK, Node 26.15.0 and Moon 0
 | 256 nested initializers | 7.04 | 3.10 | 2.94 | 2.56 |
 
 Repeated checks for unconditional exits accounted for most of the extra cost at depth 256. With iterative binding checks already enabled, sharing the exit scan alone reduced the inferred median from 23.00 to 10.61 ms in a separate paired run. Skipping use counting for an unrelated callee had a smaller effect on nesting. Ordinary call timings varied across runs.
+
+## Derived enum equality
+
+The [compiler fixture](../src/derive_equality_test.mbt) exports a comparison of two enum parameters and includes an empty command entry. The table shows complete command sizes in bytes with wasm-tools 1.264.0, stripping the name section. The previous build was `bb0ac89`.
+
+| Cases | Generated matches | Direct tag comparison |
+| ---: | ---: | ---: |
+| 1 | 166 | 138 |
+| 2 | 208 | 145 |
+| 8 | 415 | 187 |
+| 32 | 1,232 | 356 |
+| 128 | 4,576 | 1,034 |
+
+Each case still contributes a WasmGC subtype. The comparison itself uses two field reads and one integer equality at every size. The [greeting command](../examples/greet.dx) shrank from 41,926 to 41,860 bytes. Run `tests/commands.sh command-reachability` to exercise all pairs of 128 cases and verify that adding unused equality to a live enum leaves the binary unchanged.

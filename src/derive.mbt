@@ -178,6 +178,7 @@ fn PrivateFunctions::prepare_derivations(
       }
     } else if kind == "enum" {
       match method_name {
+        "equal" if !enum_has_payload(members) => derived_tag_equality
         "equal" => derived_enum_compare(members, ordered=false)
         "compare" => derived_enum_compare(members, ordered=true)
         "hash" => derived_enum_hash(members)
@@ -627,6 +628,32 @@ fn derived_enum_hash(cases : ArrayView[Form]) -> Form raise CompileError {
 ///|
 fn derived_comparison(left : Form, right : Form) -> Form {
   List([Symbol("method"), Symbol("equal/Eq"), Symbol("equal"), left, right])
+}
+
+///|
+/// Identity marks the generated body. The enum layout becomes available
+/// after specialization, and no source spelling selects this operation.
+let derived_tag_equality : Form = Symbol("[derived enum equality]")
+
+///|
+fn enum_tag_equality(
+  params : Array[(Form, ValueType)],
+) -> CheckedExpr raise CompileError {
+  guard params.length() == 2 &&
+    params[0].1 == params[1].1 &&
+    params[0].1 is EnumType(index, _) else {
+    raise InvalidEnum
+  }
+  let tags = []
+  for slot, param in params {
+    let value : CheckedExpr = { ty: param.1, op: LocalGet(slot), operands: [], }
+    tags.push(CheckedExpr::{
+      ty: I32,
+      op: Plain("struct.get $e\{index} 0"),
+      operands: [value],
+    })
+  }
+  { ty: BoolType, op: Plain("i32.eq"), operands: tags, }
 }
 
 ///|

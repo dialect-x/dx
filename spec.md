@@ -156,9 +156,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Defaulted choices](.claude/skills/dx/references/commands.md#typed-choices) use `(enum/alternatives fallback)` with `enum/Values` and `equal/Eq`. [Greet](examples/greet.dx) supplies its fallback once and keeps the other cases in declaration order. [Array filtering](.claude/skills/dx/references/standard-library.md#array-traversal) evaluates the predicate once per slot and returns a fresh array.
 
+[Derived equality for payload-free enums](bench/README.md#derived-enum-equality) compares two case tags directly. The compiler retains the ordinary function call and evaluates both operands even for a single case. Enums with payloads still compare the fields of the selected case.
+
 ## Next small milestone
 
-Measure derived equality for payload-free enums at several case counts. The current generator matches each left case before testing the right. Investigate comparing the two internal case tags directly for these enums. Keep payload equality and handwritten implementations intact. Compare command sizes, exercise generic and opaque enums, verify evaluation order and ensure unused equality code is eliminated.
+Measure derived hashing for payload-free enums. The existing hash is the zero-based tag for such cases. Reuse the internal tag read for this derivation without exposing a source operation. Verify hash values and map lookup with independently allocated keys, preserve payload mixing and handwritten implementations, and compare command sizes across case counts.
 
 ## Design goals
 

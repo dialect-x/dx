@@ -1,0 +1,35 @@
+(import std/equal)
+
+(namespace status
+  (import std/equal :as e)
+  (enum/opaque (T A) (Waiting) (Ready) (Done) :derive [e/Eq])
+  (fn make [(ready bool/T)] (T i32/T)
+    (if ready (variant _ Ready) (variant _ Done))))
+
+(test "opaque generic equality compares cases across separate allocations"
+  (and (equal/same (status/make true) (status/make true))
+    (! (equal/same (status/make true) (status/make false)))))
+
+(enum Single (Only) :derive [equal/Eq])
+
+(fn/private record [(trace (array/T i32/T)) (digit i32/T)] Single
+  (do (array/set trace 0 (+ (* 10 (array/get trace 0)) digit))
+    (variant _ Only)))
+
+(test "even a single case evaluates both operands once in source order"
+  (let trace (array/literal _ 0)
+    (and (equal/same (record trace 1) (record trace 2))
+      (= (array/get trace 0) 12))))
+
+(enum Setting (Off) (Level i32/T) :derive [equal/Eq])
+
+(test "equal tags still require equal payloads"
+  (and (equal/same (variant Setting Level 1) (variant Setting Level 1))
+    (! (equal/same (variant Setting Level 1) (variant Setting Level 2)))))
+
+(enum Spelling (Lower) (Upper))
+(fn/private equivalent [(a Spelling) (b Spelling)] bool/T true)
+(impl equal/Eq Spelling (equal equivalent))
+
+(test "handwritten equality can identify different cases"
+  (equal/same (variant Spelling Lower) (variant Spelling Upper)))

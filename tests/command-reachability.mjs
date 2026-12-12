@@ -1794,13 +1794,39 @@ try {
     assert.deepEqual(trace, [1, 2, 3, 4, 5, 6])
   }
   {
-    // Keep the enum live while the unused enumeration and array disappear.
+    // Keep the enum live while unused derived implementations disappear.
     const base = `(enum Mode (Quick) (Full))
 (fn choose [(full bool/T)] Mode (if full (variant _ Full) (variant _ Quick)))
 (export "choose" choose)
 (fn main [] unit/T ())`
     const derived = '(import std/enum)\n' + base.replace('(Full))', '(Full) :derive [enum/Values])')
-    assert.deepEqual(build(derived), build(base))
+    const equality = '(import std/equal)\n' + base.replace('(Full))', '(Full) :derive [equal/Eq])')
+    const plain = build(base)
+    assert.deepEqual(build(derived), plain)
+    assert.deepEqual(build(equality), plain)
+  }
+  {
+    // Compare every pair across independent allocations, including tags
+    // large enough to need more than one byte as signed i32 constants.
+    const count = 128
+    const cases = Array.from({length: count}, (_, i) => `(Case${i})`).join(' ')
+    const program = build(`(import std/equal)
+(import std/enum)
+(enum Mode ${cases} :derive [equal/Eq enum/Values])
+(fn make [(i i32/T)] Mode (array/get ((enum/values Mode)) i))
+(fn same [(a Mode) (b Mode)] bool/T (equal/same a b))
+(export "make" make)
+(export "same" same)
+(fn main [] unit/T ())`)
+    const {instance} = await WebAssembly.instantiate(program)
+    const {make, same} = instance.exports
+    const left = Array.from({length: count}, (_, i) => make(i))
+    const right = Array.from({length: count}, (_, i) => make(i))
+    for (let i = 0; i < count; i++) {
+      for (let j = 0; j < count; j++) {
+        assert.equal(same(left[i], right[j]), Number(i === j))
+      }
+    }
   }
   assert.deepEqual(build(`(import std/text :as fmt)
 (struct Point [(x i32/T) (y i32/T)] :derive [fmt/Display])
