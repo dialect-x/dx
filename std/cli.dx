@@ -200,38 +200,42 @@
 
 (enum/private Input (Reading i32/T utf8/Decoder) (Failed TextReadError) (Done))
 (type/alias/private Chunk (result/T text/T TextReadError))
-(type/alias/private ChunkStep (option/T (pair/T Chunk Input)))
+(struct/private TextCursor [(mut state Input)])
 
-(fn/private failed-chunk [(error TextReadError)] ChunkStep
-  (variant option/T Some (pair/make (variant Chunk Err error) (variant Input Done))))
+(fn/private failed-chunk [(c TextCursor) (error TextReadError)] (option/T Chunk)
+  (do (set c state (variant Input Done))
+    (variant option/T Some (variant Chunk Err error))))
 
-(fn/private decoded-chunk [(part text/T) (next Input)] ChunkStep
-  (variant option/T Some (pair/make (variant Chunk Ok part) next)))
+(fn/private decoded-chunk [(part text/T)] (option/T Chunk)
+  (variant option/T Some (variant Chunk Ok part)))
 
-(fn/private pull-text [(state Input)] ChunkStep
-  (match state
+(fn/private pull-text [(c TextCursor)] (option/T Chunk)
+  (match (get c state)
     ((Done) (variant option/T None))
-    ((Failed error) (failed-chunk error))
+    ((Failed error) (failed-chunk c error))
     ((Reading fd decoder)
       (match (read-descriptor fd)
-        ((Err errno) (failed-chunk (variant TextReadError Io errno)))
+        ((Err errno) (failed-chunk c (variant TextReadError Io errno)))
         ((Ok bytes)
           (if (= (bytes/length bytes) 0)
             (match (utf8/finish decoder)
-              ((Ok _) (variant option/T None))
-              ((Err at) (failed-chunk (variant TextReadError InvalidUtf8 at))))
+              ((Ok _) (do (set c state (variant Input Done)) (variant option/T None)))
+              ((Err at) (failed-chunk c (variant TextReadError InvalidUtf8 at))))
             (match (utf8/decode-chunk decoder bytes)
               ((Ok part)
-                (if (= (text/code-unit-length part) 0) (pull-text state)
-                  (decoded-chunk part state)))
+                (if (= (text/code-unit-length part) 0) (pull-text c)
+                  (decoded-chunk part)))
               ((Err problem)
                 (let/* [(prefix (get problem prefix))
                   (error (variant TextReadError InvalidUtf8 (get problem offset)))]
-                  (if (= (text/code-unit-length prefix) 0) (failed-chunk error)
-                    (decoded-chunk prefix (variant Input Failed error))))))))))))
+                  (if (= (text/code-unit-length prefix) 0) (failed-chunk c error)
+                    (do (set c state (variant Input Failed error))
+                      (decoded-chunk prefix))))))))))))
+
+(impl iter/Cursor TextCursor (type Item Chunk) (next pull-text))
 
 (fn/private text-chunks [(fd i32/T)] (iter/T Chunk)
-  (iter/unfold (variant Input Reading fd (utf8/decoder)) pull-text))
+  (iter/of-cursor (new TextCursor (variant Input Reading fd (utf8/decoder)))))
 
 (fn stdin-chunks [] (iter/T (result/T text/T TextReadError))
   (text-chunks 0))

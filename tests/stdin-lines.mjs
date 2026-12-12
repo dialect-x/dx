@@ -120,6 +120,18 @@ export function checkStdinLines(compile) {
     chunks([head, 29], [[-29, '', 2]])
   }
   chunks([Buffer.from([65, 0xff])], [[1, 'A'], [-101, '', 0]])
+  // A pending decoding error belongs to its cursor, even when another
+  // reader consumes the next bytes from the same descriptor.
+  const damagedReader = api.chunks(), otherReader = api.chunks()
+  input.push(Buffer.from([65, 0xff]), Buffer.from('B'))
+  assert.equal(api.pull(damagedReader), 1n)
+  assert.equal(api.pull(otherReader), 1n)
+  assert.equal(Buffer.concat(output.splice(0)).toString(), 'AB')
+  assert.equal(api.pull(damagedReader), -101n)
+  assert.equal(api.pull(damagedReader), 0n)
+  input.push(eof)
+  assert.equal(api.pull(otherReader), 0n)
+  assert.deepEqual(input, [])
   const rows = (reads, expected) => stream(api.rows, api.row, reads, expected)
   const damaged = Buffer.concat([Buffer.from('🙂\r\npartial'), Buffer.from([0xff])])
   for (let split = 0; split < damaged.length; split++) {

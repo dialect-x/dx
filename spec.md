@@ -112,11 +112,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Generic trait views](.claude/skills/dx/references/types.md#generic-trait-views) use `(trait/view (SourceOf E) :of (Source (Item E)) :pack pack)`. The receiver determines the item type, including through imported pack functions. Each specialization remains a distinct type. Unused specializations can disappear entirely from a command.
 
-[Mutable cursors](.claude/skills/dx/references/standard-library.md#adapting-a-mutable-cursor) implement `iter/Cursor` and adapt to `iter/T` with `iter/of-cursor`. CSV rows, streamed lines and words return optional items directly. Iterators and lookahead cursors share this contract. The existing iterator representation keeps its direct pull operation and avoids an extra forwarding call.
+[Mutable cursors](.claude/skills/dx/references/standard-library.md#adapting-a-mutable-cursor) implement `iter/Cursor` and adapt to `iter/T` with `iter/of-cursor`. CSV rows, decoded CLI input, streamed lines and words return optional items directly. Iterators and lookahead cursors share this contract. The existing iterator representation keeps its direct pull operation and avoids an extra forwarding call.
 
 ## Next small milestone
 
-Measure whether the same cursor interface simplifies decoded CLI input. Preserve the valid prefix before a UTF-8 error, deliver the error exactly once and stop reading after EOF or failure. Check split multibyte characters, I/O failures, file closure and early consumer termination. Compare `examples/number-lines.dx` and a minimal stdin reader before adopting a change.
+Extract the UTF-8 stream state machine into a reusable iterator adapter. Keep file ownership and descriptor reads in the CLI. Test empty buffers, split scalars, deferred errors and early termination. Compare the resulting minimal reader and line counter with the direct cursor.
 
 ## Design goals
 
