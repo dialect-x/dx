@@ -27,6 +27,7 @@
       (new Row "float-recovery" (variant Area Wasm) "Float round trips")
       (new Row "gc-recovery" (variant Area Wasm) "GC references, records, arrays and function tables")
       (new Row "atomic-recovery" (variant Area Wasm) "Atomic memory round trips")
+      (new Row "continuation-recovery" (variant Area Wasm) "Continuation creation, binding and resumption")
       (new Row "simd-recovery" (variant Area Wasm) "SIMD arithmetic and memory round trips")
       (new Row "wasm-bodies" (variant Area Wasm) "Function sections")
       (new Row "wasm-sections" (variant Area Wasm) "Module sections and debug names")

@@ -1,3 +1,4 @@
+import {checkContinuations} from './continuation-recovery.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
@@ -31,7 +32,8 @@ export function recoveryFixtures(root) {
     }
     return [original, rebuilt]
   }
-  return {reverse, recoveredModules}
+  return {reverse, recoveredModules, checkContinuations: () =>
+    checkContinuations(binaryPath, reverse, source => compiler.compile(source, '{}'))}
 }
 
 export function checkFloatRecovery(root, recoveredModules) {

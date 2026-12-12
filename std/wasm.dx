@@ -2192,6 +2192,7 @@
       (Link (ArrayGet _) _) (Link (ArrayGetS _) _) (Link (ArrayGetU _) _) (Link (ArraySet _) _) (Link (ArrayFill _) _) (Link (ArrayCopy _ _) _)
       (Link (StructNew _) _) (Link (StructNewDefault _) _) (Link (StructGet _ _) _)
       (Link (StructGetS _ _) _) (Link (StructGetU _ _) _) (Link (StructSet _ _) _)
+      (Link (ContNew _) _) (Link (ContBind _ _) _) (Link (Resume _ _) _)
       (Link (Atomic _ _ _) _) (Link (AtomicFence) _)
       (Link (V128Load _) _) (Link (V128Load8x8S _) _) (Link (V128Load8x8U _) _)
       (Link (V128Load16x4S _) _) (Link (V128Load16x4U _) _) (Link (V128Load32x2S _) _)
@@ -3803,6 +3804,75 @@
           (_ false))))
     (_ false)))
 
+(fn/private continuation-callback [(types TypeSection) (index i32/T) (failure ExpressionError)]
+  (result/T CallbackType ExpressionError)
+  (if (! (final-root-type types index)) (raise failure)
+    (match (get (array/get (get types types) index) composite)
+      ((Continuation target) :when (i32/less-unsigned target index)
+        (let ref (new RefType true (variant HeapType TypeIndex target))
+          (variant _ Ok (new CallbackType ref (try-result (callback-signature types ref failure))))))
+      (_ (raise failure)))))
+
+(fn/private continuation-value [(index i32/T) (value Expression)] Expression
+  (variant Expression Reference
+    (variant ReferenceValue Dynamic (new RefType false (variant HeapType TypeIndex index)) value)))
+
+(fn/private same-suffix [(source ParameterLayout) (target ParameterLayout) (skip i32/T) (i i32/T)] bool/T
+  (or (= i (get target count))
+    (and (same-slot (parameter-type source (+ skip i)) (parameter-type target i))
+      (same-suffix source target skip (+ i 1)))))
+
+(fn/private continuation-operand [(types TypeSection) (index i32/T) (shape CallSignature)
+  (operand Expression) (bad ExpressionError)] (result/T Expression ExpressionError)
+  (match operand
+    ((Reference (Dynamic ref expr))
+      (match (get ref heap)
+        ((TypeIndex actual) :when (or (= actual index)
+          (same-signature shape (get (try-result (continuation-callback types actual bad)) shape)))
+          (variant _ Ok expr))
+        (_ (raise bad))))
+    (_ (raise bad))))
+
+(fn/private bound-count [(source CallSignature) (target CallSignature) (position i32/T)]
+  (result/T i32/T ExpressionError)
+  (let/* [(params (get source parameters))
+    (suffix (get target parameters))
+    (skip (- (get params count) (get suffix count)))]
+    (if (and (>= skip 0) (same-results (get source result) (get target result))
+      (same-suffix params suffix skip 0))
+      (variant _ Ok skip)
+      (raise (variant ExpressionError UnsupportedOperandType position)))))
+
+; Wasm pushes the continuation last. Materialize each producing instruction
+; before writing a dX call with the continuation in the first position.
+(fn/private recover-continuation [(op Instruction) (index i32/T) (rest (list/T Instruction))
+  (ctx Reconstructor) (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
+  (let/* [(failure (variant ExpressionError UnsupportedControl position))
+    (types (try-result (recovery-types ctx failure)))
+    (cb (try-result (continuation-callback types index failure)))
+    (shape (get cb shape))
+    (params (get shape parameters))]
+    (match stack
+      ((Empty) (raise (variant ExpressionError MissingOperand position)))
+      ((Link operand inputs) :when (match op ((ContNew _) true) (_ false))
+        (let/* [(fn-ref (try-result (callback-argument ctx cb operand position)))
+          (value (capture ctx position (variant Expression Unary (variant Operator Numeric "(cont/new ") fn-ref)))]
+          (reconstruct rest ctx (+ position 1) (list/prepend (continuation-value index value) inputs))))
+      ((Link operand inputs)
+        (let/* [(k (try-result (continuation-operand types index shape operand (variant ExpressionError UnsupportedOperandType position))))
+          (count (match op
+            ((ContBind _ target)
+              (let next (try-result (continuation-callback types target failure))
+                (try-result (bound-count shape (get next shape) position))))
+            (_ (get params count))))
+          ([remaining args] (try-result (take-arguments ctx position inputs count (variant option/T Some params) (list/empty))))
+          (head (match op ((ContBind _ _) "(cont/bind") (_ "(cont/resume")))
+          (call (capture ctx position (variant Expression Bulk head (list/prepend k args))))
+          (after (match op
+            ((ContBind _ target) (list/prepend (continuation-value target call) remaining))
+            (_ (push-results (get shape result) call remaining))))]
+          (reconstruct rest ctx (+ position 1) after))))))
+
 (fn/private recover-ref-call [(target i32/T) (tail bool/T) (rest (list/T Instruction)) (ctx Reconstructor)
   (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
   (let/* [(failure (variant ExpressionError UnsupportedCall target))
@@ -4883,7 +4953,9 @@
                       (reconstruct rest ctx (+ position 1) (list/prepend (variant Expression Vector result) remaining)))
                     (_ (reconstruct rest ctx (+ position 1) remaining)))))
               (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
-        ((:or (ContNew _) (ContBind _ _) (Suspend _) (Resume _ _) (ResumeThrow _ _ _) (ResumeThrowRef _ _) (Switch _ _))
+        ((:or (ContNew index) (ContBind index _) (Resume index (Empty)))
+          (recover-continuation op index rest ctx position stack))
+        ((:or (Suspend _) (Resume _ (Link _ _)) (ResumeThrow _ _ _) (ResumeThrowRef _ _) (Switch _ _))
           (variant result/T Err (variant ExpressionError UnsupportedControl position)))
         ((:or (I64Add128 _) (I64Sub128 _) (I64MulWideS _) (I64MulWideU _))
           (let [name count] (match op

@@ -22,6 +22,7 @@ import {checkRandom} from './random.mjs'
 import {checkFloatRecovery, recoveryFixtures} from './recovery-fixtures.mjs'
 import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkWasmSections} from './wasm-sections.mjs'
 
+let sourceRecovery
 let recoveryFixture
 const groups = {
   'packed-refs': (work, compile) => checkPackedReferences(compile),
@@ -43,8 +44,9 @@ const groups = {
   process: (work, compile) => checkProcess(compile, work),
   args: (work, compile) => checkArgs(compile, work),
   random: (work, compile) => checkRandom(compile),
+  'continuation-recovery': work => (sourceRecovery ??= recoveryFixtures(work)).checkContinuations(),
   'float-recovery': work => {
-    const {recoveredModules} = recoveryFixtures(work)
+    const {recoveredModules} = sourceRecovery ??= recoveryFixtures(work)
     checkFloatRecovery(work, recoveredModules)
   },
   ...Object.fromEntries(Object.entries(interfaceChecks).map(([name, check]) => [

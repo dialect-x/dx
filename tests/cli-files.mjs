@@ -335,7 +335,8 @@ const shared = file('shared.wat', `(module
   (func $init (drop (call $bump (i32.const 3)))) (start $init)
   (func (export "unused") unreachable))`)
 const binaryPath = join(root, 'out.wasm')
-const {reverse, recoveredModules} = recoveryFixtures(root)
+const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root)
+checkContinuations()
 {
   const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
     (func (export "lane") (param v128) (result i32) local.get 0 i8x16.extract_lane_u 15)

@@ -1,3 +1,4 @@
+import {boundContinuationWat} from './continuation-recovery.mjs'
 import {checkReferenceArrayRecovery, checkReferenceFields, checkNestedArrays} from './reference-array-recovery.mjs'
 import {checkTypedTables} from './table-recovery.mjs'
 import assert from 'node:assert/strict'
@@ -1917,14 +1918,7 @@ export function checkFunctionSections(compile) {
     assert.deepEqual(events, [...locals, [19 + i, opcodeAt], [251, recordType],
       [251, recordType], [2, i % 2], [11, 0]], op)
   }
-  const boundContinuation = execFileSync('wasm-tools', ['parse'], {input: `(module
-    (type $unbound (func (param i32) (result i32)))
-    (type $bound (func (result i32)))
-    (type $source (cont $unbound)) (type $target (cont $bound))
-    (func $identity (type $unbound) local.get 0)
-    (elem declare func $identity)
-    (func (export "run") (type $bound)
-      i32.const 42 ref.func $identity cont.new $source cont.bind $source $target resume $target))`})
+  const boundContinuation = execFileSync('wasm-tools', ['parse'], {input: boundContinuationWat})
   execFileSync('wasm-tools', ['validate', '--features', 'stack-switching'], {input: boundContinuation})
   groups.length = 0
   assert.deepEqual(api.instructions(input(boundContinuation), ...bounds(boundContinuation)[1]), [0, 0])
