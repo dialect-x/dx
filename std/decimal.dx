@@ -1,0 +1,332 @@
+(import std/ascii)
+(import std/option)
+
+; Unsigned little-endian base 2^15. A multiply-add with factor <= 32768
+; fits a signed word. The largest denominator is 10^1123 (3731 bits).
+; Alignment and one extra doubling fit comfortably in 256 limbs.
+(struct/private Nat [(words (array/T i32/T)) (mut size i32/T)])
+
+(fn/private small [(value i32/T) (capacity i32/T :default 256)] Nat
+  (let words (array/new-default i32/T capacity)
+    (do (array/set words 0 value) (new Nat words 1))))
+
+(fn/private multiply [(n Nat) (factor i32/T) (carry i32/T) (i i32/T :default 0)] unit/T
+  (let words (get n words)
+    (if (= i (get n size))
+      (if (= carry 0) ()
+        (do (array/set words i carry) (set n size (+ i 1))))
+      (let total (+ carry (* factor (array/get words i)))
+        (do
+          (array/set words i (i32/& total 32767))
+          (multiply n factor (i32/>> total 15) (+ i 1)))))))
+
+(fn/private shift [(n Nat) (bits i32/T)] unit/T
+  (if (<= bits 0) ()
+    (let/* [(whole (i32// bits 15)) (part (i32/% bits 15))
+      (words (get n words)) (size (get n size))]
+      (do
+        (if (> whole 0)
+          (do
+            (array/copy words whole words 0 size)
+            (array/fill words 0 0 whole)
+            (set n size (+ size whole))) ())
+        (if (> part 0) (multiply n (i32/<< 1 part) 0 whole) ())))))
+
+(fn/private scale [(n Nat) (power i32/T)] unit/T
+  (if (<= power 0) ()
+    (if (>= power 4)
+      (do (multiply n 10000 0) (scale n (- power 4)))
+      (do (multiply n 10 0) (scale n (- power 1))))))
+
+(fn/private width [(n Nat)] i32/T
+  (let top (- (get n size) 1)
+    (+ (* 15 top) (- 32 (i32/count-leading-zeros (array/get (get n words) top))))))
+
+(fn/private compare-words [(a Nat) (b Nat) (i i32/T)] i32/T
+  (if (< i 0) 0
+    (let delta (- (array/get (get a words) i) (array/get (get b words) i))
+      (if (= delta 0) (compare-words a b (- i 1)) delta))))
+
+(fn/private compare [(a Nat) (b Nat)] i32/T
+  (let delta (- (get a size) (get b size))
+    (if (= delta 0) (compare-words a b (- (get a size) 1)) delta)))
+
+(fn/private subtract [(a Nat) (b Nat) (i i32/T) (borrow i32/T)] unit/T
+  (if (= i (get a size))
+    (while (and (> (get a size) 1) (= 0 (array/get (get a words) (- (get a size) 1))))
+      (set a size (- (get a size) 1)))
+    (let/* [(right (if (< i (get b size)) (array/get (get b words) i) 0))
+      (delta (- (- (array/get (get a words) i) right) borrow))]
+      (do
+        (array/set (get a words) i (i32/& delta 32767))
+        (subtract a b (+ i 1) (if (< delta 0) 1 0))))))
+
+; Extract the implicit bit and the requested fraction bits. The doubled remainder
+; decides rounding. A discarded nonzero decimal tail breaks an exact tie.
+(fn/private significand [(a Nat) (b Nat) (sticky bool/T) (remaining i32/T) (bits i64/T)] i64/T
+  (let cmp (compare a b)
+    (if (= remaining 0)
+      (if (or (> cmp 0)
+        (and (= cmp 0) (or sticky (= 1 (i32/& (i64/low-bits bits) 1)))))
+        (i64/+ bits (i64/from-i32 1)) bits)
+      (do
+        (if (>= cmp 0) (subtract a b 0 0) ())
+        (multiply a 2 0)
+        (significand a b sticky (- remaining 1)
+          (i64/+ (i64/+ bits bits) (i64/from-i32 (if (>= cmp 0) 1 0))))))))
+
+(fn/private fraction [(a Nat) (b Nat) (sticky bool/T) (minimum i32/T) (places i32/T)] i64/T
+  (let/* [(diff (- (width a) (width b)))
+    (power (if (< diff minimum) minimum diff))]
+    (do
+      (shift a (- 0 power))
+      (shift b power)
+      ; At the minimum exponent the leading bit may be zero (subnormal).
+      (let/* [(lower (and (> power minimum) (< (compare a b) 0)))
+        (exponent (if lower (- power 1) power))]
+        (do
+          (if lower (multiply a 2 0) ())
+          ; Adding the leading bit supplies the last unit of exponent bias.
+          ; A rounded carry propagates into the exponent automatically.
+          (i64/+ (i64/<< (i64/from-i32 (- exponent minimum)) (i64/from-i32 places))
+            (significand a b sticky (+ places 1) (i64/from-i32 0))))))))
+
+(struct/private Scanner [(mut at i32/T) (mut first i32/T) (mut digits i32/T) (mut prefix i64/T)
+  (mut power i64/T) (mut sticky bool/T)])
+
+(fn/private peek [(source text/T) (at i32/T)] i32/T
+  (if (< at (text/code-unit-length source)) (text/code-unit-at source at) -1))
+
+(fn/private append-digit [(value i64/T) (digit i32/T)] i64/T
+  (i64/+ (i64/* value (i64/from-i32 10)) (i64/from-i32 digit)))
+
+(fn/private digits [(d Scanner) (source text/T)] unit/T
+  (while (ascii/is-digit (peek source (get d at)))
+    (let digit (- (text/code-unit-at source (get d at)) 48)
+      (do
+        (if (and (= digit 0) (= (get d digits) 0)) ()
+          (do
+            (if (= (get d digits) 0) (set d first (get d at)) ())
+            (if (< (get d digits) 15) (set d prefix (append-digit (get d prefix) digit))
+              (if (and (>= (get d digits) 800) (!= digit 0)) (set d sticky true) ()))
+            (set d digits (+ (get d digits) 1))))
+        (set d at (+ (get d at) 1))))))
+
+(fn/private exponent [(source text/T) (d Scanner)] bool/T
+  (let marker (peek source (get d at))
+    (if (= marker -1) true
+      (if (! (or (= marker 69) (= marker 101))) false
+        (let/* [(sign (peek source (+ (get d at) 1)))
+          (start (+ (get d at) (if (or (= sign 43) (= sign 45)) 2 1)))]
+          (do
+            (set d at start)
+            ; Saturate beyond any possible offset from the mantissa.
+            (while (ascii/is-digit (peek source (get d at)))
+              (do
+                (if (i64/< (get d power) (i64/literal "10000000000"))
+                  (set d power (append-digit (get d power) (- (peek source (get d at)) 48))) ())
+                (set d at (+ (get d at) 1))))
+            (if (= sign 45) (set d power (i64/- (i64/from-i32 0) (get d power))) ())
+            (and (< start (get d at)) (= (get d at) (text/code-unit-length source)))))))))
+
+(enum Width (Binary32) (Binary64))
+
+; Every binary32 or binary64 midpoint has a terminating decimal expansion with at most
+; 768 significant digits (a 54-bit integer times at most 5^1075).
+; After 800 significant digits only a tie can depend on the remaining tail.
+(fn/private exact [(d Scanner) (source text/T) (point i32/T) (single bool/T)] (option/T i64/T)
+  (let/* [(kept (if (> (get d digits) 800) 800 (get d digits)))
+    (power (- point kept)) (a (small 0)) (b (small 1))]
+    (do
+      (set d at (get d first))
+      (set d digits kept)
+      (while (> (get d digits) 0)
+        (let code (text/code-unit-at source (get d at))
+          (do
+            (if (!= code 46)
+              (do (multiply a 10 (- code 48)) (set d digits (- (get d digits) 1))) ())
+            (set d at (+ (get d at) 1)))))
+      (scale a power)
+      (scale b (- 0 power))
+      (let/* [(bits (if single (fraction a b (get d sticky) -126 23)
+        (fraction a b (get d sticky) -1022 52)))
+        (infinity (if single (i64/from-i32 2139095040) (i64/literal "9218868437227405312")))]
+        ; Very large exponents can reach the sign bit before this check.
+        (if (i64/less-unsigned bits infinity)
+          (variant _ Some bits) (variant _ None))))))
+
+; For binary32 both operands are exact through 7 digits and 10^10.
+; For binary64 the limits are 15 digits and 10^22. The final multiply
+; or divide is the only rounding operation and uses the destination width.
+(fn/private ten32 [(power i32/T)] f32/T
+  (if (= power 0) (f32/from-i32 1)
+    (f32/* (f32/from-i32 10) (ten32 (- power 1)))))
+
+(fn/private ten64 [(power i32/T)] f64/T
+  (if (= power 0) (f64/from-i32 1)
+    (f64/* (f64/from-i32 10) (ten64 (- power 1)))))
+
+(fn/private magnitude [(d Scanner) (source text/T) (places i32/T) (single bool/T)] (option/T i64/T)
+  (let/* [(power (i64/- (get d power) (i64/from-i32 places)))
+    (point (i64/+ power (i64/from-i32 (get d digits))))
+    (limit (i64/from-i32 (if single 10 22)))]
+    (if (or (= (get d digits) 0) (i64/< point (i64/from-i32 (if single -45 -323))))
+      (variant _ Some (i64/from-i32 0))
+      (if (i64/> point (i64/from-i32 (if single 39 309))) (variant _ None)
+        (if (and (<= (get d digits) (if single 7 15)) (i64/<= power limit)
+          (i64/>= power (i64/- (i64/from-i32 0) limit)))
+          (let p (i64/low-bits power)
+            (if single
+              (let n (f32/from-i32 (i64/low-bits (get d prefix)))
+                (variant _ Some (i64/from-i32 (i32/reinterpret-f32
+                  (if (< p 0) (f32// n (ten32 (- 0 p))) (f32/* n (ten32 p)))))))
+              (let n (f64/from-i64 (get d prefix))
+                (variant _ Some (i64/reinterpret-f64
+                  (if (< p 0) (f64// n (ten64 (- 0 p))) (f64/* n (ten64 p))))))))
+          (exact d source (i64/low-bits point) single))))))
+
+; Binary32 bits occupy the low word, with the high word cleared.
+(fn parse-bits [(source text/T) (width Width)] (option/T i64/T)
+  (let/* [(sign (peek source 0))
+    (start (if (or (= sign 43) (= sign 45)) 1 0))
+    (d (new Scanner start 0 0 (i64/from-i32 0) (i64/from-i32 0) false))]
+    (do
+      (digits d source)
+      (let/* [(end (get d at)) (dot (= (peek source end) 46))]
+        (do
+          (if dot (do (set d at (+ end 1)) (digits d source)) ())
+          (let places (if dot (- (get d at) (+ end 1)) 0)
+            (if (or (and (= start end) (= places 0)) (! (exponent source d))) (variant _ None)
+              (let/* [(single (match width ((Binary32) true) ((Binary64) false)))
+                (bits (try-option (magnitude d source places single)))
+                (mask (if single (i64/literal "2147483648") (i64/literal "-9223372036854775808")))]
+                (variant _ Some (if (= sign 45) (i64/| bits mask) bits))))))))))
+
+; Finite values are sign, unsigned coefficient and decimal exponent.
+(enum T (Finite bool/T i64/T i32/T) (Infinity bool/T) (NaN))
+
+; Cancelling common powers of two leaves at most 5^324 times a 55-bit
+; numerator. Even after 17 decimal steps, 64 limbs (960 bits) suffice.
+(fn/private scratch [(value i32/T)] Nat (small value 64))
+
+(fn/private from-word [(word i64/T)] Nat
+  (let high (i64/>>> word (i64/from-i32 15))
+    (if (i64/= high (i64/from-i32 0)) (scratch (i64/low-bits word))
+      (let n (from-word high)
+        (do (multiply n 32768 (i32/& (i64/low-bits word) 32767)) n)))))
+
+(fn/private trim [(negative bool/T) (coefficient i64/T) (power i32/T)] T
+  (let ten (i64/from-i32 10)
+    (if (i64/= (i64/% coefficient ten) (i64/from-i32 0))
+      (trim negative (i64// coefficient ten) (+ power 1))
+      (variant T Finite negative coefficient power))))
+
+; Divide out one decimal digit, leaving the remainder in a.
+(fn/private digit [(a Nat) (b Nat) (count i32/T)] i32/T
+  (if (< (compare a b) 0) count
+    (do (subtract a b 0 0) (digit a b (+ count 1)))))
+
+(struct/private Interval [(a Nat) (b Nat) (low Nat) (high Nat) (gap Nat)
+  (inclusive bool/T) (negative bool/T)])
+
+(fn/private advance [(r Interval)] unit/T
+  (do
+    (multiply (get r a) 10 0)
+    (multiply (get r low) 10 0)
+    (multiply (get r high) 10 0)))
+
+; The interval extends low/b below a/b and high/b above it. At each
+; precision, compare the distances to rounding down and up with these
+; margins. The first precision with a valid candidate is shortest.
+(fn/private shortest [(r Interval) (prefix i64/T) (power i32/T)] T
+  (let/* [(a (get r a)) (b (get r b)) (gap (get r gap))
+    (next (digit a b 0))
+    (coefficient (append-digit prefix next))
+    (limit (if (get r inclusive) 0 -1))
+    (down (<= (compare a (get r low)) limit))]
+    (do
+      (array/copy (get gap words) 0 (get b words) 0 (get b size))
+      (set gap size (get b size))
+      (subtract gap a 0 0)
+      (let up (<= (compare gap (get r high)) limit)
+        (if (or down up)
+          (let/* [(cmp (compare a gap))
+            (increment (and up (or (! down) (> cmp 0) (and (= cmp 0) (= (i32/& next 1) 1)))))]
+            (trim (get r negative) (if increment (i64/+ coefficient (i64/from-i32 1)) coefficient) power))
+          (do (advance r) (shortest r coefficient (- power 1))))))))
+
+(fn/private scale-five [(n Nat) (power i32/T)] unit/T
+  (if (<= power 0) ()
+    (if (>= power 6)
+      (do (multiply n 15625 0) (scale-five n (- power 6)))
+      (do (multiply n 5 0) (scale-five n (- power 1))))))
+
+(fn/private align [(n Nat) (binary i32/T) (decimal i32/T)] unit/T
+  (do (scale-five n decimal) (shift n binary)))
+
+(fn/private interval-decimal [(negative bool/T) (field i32/T) (mantissa i64/T) (single bool/T)] T
+  ; Scale by four so both half-ULP margins are integers. At a normal
+  ; power of two above the smallest normal, the lower spacing is halved.
+  (let/* [(binary (- (if (= field 0) 1 field) (if single 150 1075)))
+    (implicit (if single (i64/from-i32 8388608) (i64/literal "4503599627370496")))
+    (narrow (and (> field 1) (i64/= mantissa implicit)))
+    (even (= (i32/& (i64/low-bits mantissa) 1) 0))
+    (a (from-word mantissa)) (b (scratch 1))
+    (low (scratch (if narrow 1 2))) (high (scratch 2))
+    (r (new Interval a b low high (scratch 0) even negative))
+    ; floor((floor(log2(x)) + 1) * log10(2)) over binary64's exponent
+    ; range. It is the leading decimal exponent or one above it.
+    (estimate (i32/>> (* (+ binary (width a)) 78913) 18))
+    ; 2^(binary-2) / 10^estimate = 2^(binary-2-estimate) / 5^estimate.
+    (shift-by (- (- binary 2) estimate)) (scale-by (- 0 estimate))]
+    (do
+      (multiply a 4 0)
+      (align a shift-by scale-by)
+      (align low shift-by scale-by)
+      (align high shift-by scale-by)
+      (align b (- 0 shift-by) estimate)
+      (let power (if (< (compare a b) 0) (do (advance r) (- estimate 1)) estimate)
+        (shortest r (i64/from-i32 0) power)))))
+
+; A terminating fraction with at most 6 (binary32) or 15 (binary64) digits
+; is already shortest. Multiplying by 5 per remaining binary place
+; converts the denominator to a power of ten. Zero signals a longer result.
+(fn/private short-coefficient [(odd i64/T) (places i32/T) (limit i64/T)] i64/T
+  (if (= places 0) odd
+    (if (i64/>= odd limit) (i64/from-i32 0)
+      (short-coefficient (i64/* odd (i64/from-i32 5)) (- places 1) limit))))
+
+(fn/private normal [(negative bool/T) (field i32/T) (mantissa i64/T) (single bool/T)] T
+  ; Strip up to 23 or 52 trailing zero bits. Powers 5^9 and 5^22
+  ; exceed the respective short coefficient budgets.
+  (let places (- (if single 150 1075) field)
+    (if (or (< places 0) (> places (if single 31 73)))
+      (interval-decimal negative field mantissa single)
+      (let trailing (i64/low-bits (i64/count-trailing-zeros mantissa))
+        (if (>= trailing places)
+          (trim negative (i64/>>> mantissa (i64/from-i32 places)) 0)
+          (let/* [(remaining (- places trailing))
+            (limit (if single (i64/from-i32 200000) (i64/literal "200000000000000")))
+            (coefficient (short-coefficient (i64/>>> mantissa (i64/from-i32 trailing)) remaining limit))]
+            (if (i64/= coefficient (i64/from-i32 0)) (interval-decimal negative field mantissa single)
+              (variant T Finite negative coefficient (- 0 remaining)))))))))
+
+(fn of-f32 [(value f32/T)] T
+  (let/* [(bits (i32/reinterpret-f32 value)) (negative (< bits 0))
+    (field (i32/& 255 (i32/>>> bits 23))) (fraction (i32/& bits 8388607))]
+    (match field
+      (255 (if (= fraction 0) (variant T Infinity negative) (variant T NaN)))
+      (0 (if (= fraction 0) (variant T Finite negative (i64/from-i32 0) 0)
+        (interval-decimal negative field (i64/from-i32 fraction) true)))
+      (_ (normal negative field (i64/from-i32 (+ fraction 8388608)) true)))))
+
+(fn of-f64 [(value f64/T)] T
+  (let/* [(bits (i64/reinterpret-f64 value)) (zero (i64/from-i32 0))
+    (negative (i64/< bits zero))
+    (field (i32/& 2047 (i64/low-bits (i64/>>> bits (i64/from-i32 52)))))
+    (fraction (i64/& bits (i64/literal "4503599627370495")))]
+    (match field
+      (2047 (if (i64/= fraction zero) (variant T Infinity negative) (variant T NaN)))
+      (0 (if (i64/= fraction zero) (variant T Finite negative zero 0)
+        (interval-decimal negative field fraction false)))
+      (_ (normal negative field (i64/+ fraction (i64/literal "4503599627370496")) false)))))

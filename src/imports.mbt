@@ -292,6 +292,8 @@ fn resolve_imports(
               "std/order" => order_source
               "std/hash" => hash_source
               "std/random" => random_source
+              "std/decimal" => decimal_source
+              "std/f32" => f32_source
               "std/f64" => f64_source
               "std/gen" => gen_source
               "std/equal" => equal_source
@@ -320,7 +322,6 @@ fn resolve_imports(
               "std/bool" => bool_source
               "std/i32"
               | "std/i64"
-              | "std/f32"
               | "std/eq"
               | "std/cont"
               | "std/i31"

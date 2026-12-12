@@ -10,7 +10,7 @@ Use the `i32/` or `i64/` prefix with `equal`, `not-equal`, `less`, `greater`, `l
 
 ### Floating-point values
 
-Import `std/f64` to parse runtime text with `f64/of-text`. It returns `(option/T f64/T)`. The entire input must be a decimal with an optional sign, at least one ASCII digit, an optional decimal point and an optional `e` or `E` followed by a signed or unsigned decimal integer. Leading zeros, `+.5` and `1.` are accepted. Whitespace, separators, NaN, infinity, malformed input and overflow give `None`. Rounding uses the nearest binary64 value with ties to even, preserving subnormals and the sign of zero on underflow.
+Import `std/f32` or `std/f64` to read decimal text. `f32/of-text` returns `(option/T f32/T)` and `f64/of-text` returns `(option/T f64/T)`. The entire input must be a decimal with an optional sign, at least one ASCII digit, an optional decimal point and an optional `e` or `E` followed by a signed or unsigned decimal integer. Leading zeros, `+.5` and `1.` are accepted. Whitespace, separators, NaN, infinity, malformed input and overflow give `None`. Each parser rounds directly to the nearest value of its own width with ties to even, preserving subnormals and the sign of zero on underflow.
 
 ```dx
 (import std/f64)
@@ -21,20 +21,23 @@ Import `std/f64` to parse runtime text with `f64/of-text`. It returns `(option/T
     (_ false)))
 ```
 
-For JSON numbers use [`json/decode-f64`](standard-library.md#typed-json-decoding). It applies JSON syntax before conversion. To check changes to [the parser](../../../../std/f64.dx), run `tests/run-wasm.sh text` for bitwise comparisons and `./dx test tests/f64_test.dx` for syntax and boundary cases. Include both sides of a halfway value with the deciding digit beyond the retained prefix. Check overflow beyond twice the largest finite magnitude to catch sign-bit wraparound in exponent assembly.
+For raw bits, `(decimal/parse-bits source (variant decimal/Width Binary32))` returns an optional i64 with the binary32 bits in the low word and a zero high word. Use `Binary64` for the full 64 bits. For JSON numbers use [`json/decode-f32` or `json/decode-f64`](standard-library.md#typed-json-decoding). Both check JSON syntax before conversion.
 
-Use `text/of-f64` or `text/of` from `std/text` for the shortest significant digits that parse to the same binary64 value. When several shortest representations work, choose the closest and break ties with an even final digit. Display uses fixed notation for nonzero magnitudes from `1e-6` inclusive to `1e21` exclusive, and lowercase `e` with an explicit exponent sign outside that range. The two zeros display as `0` and `-0`. Nonfinite values display as `Infinity`, `-Infinity` or `NaN`. NaN signs and payloads are omitted.
+To check changes to [the shared parser](../../../../std/decimal.dx), run `tests/run-wasm.sh text` for bitwise comparisons and `./dx test tests/f32_test.dx tests/f64_test.dx` for syntax and boundary cases. For binary32, compare against exact decimal midpoints. A binary64 intermediate can round a nearby input onto a midpoint and change the final result. Include both sides of a halfway value with the deciding digit beyond the retained prefix. Check overflow beyond twice the largest finite magnitude to catch sign-bit wraparound in exponent assembly.
+
+Use `text/of-f32`, `text/of-f64` or `text/of` from `std/text` for the shortest significant digits that parse to the same value at the original width. When several shortest representations work, choose the closest and break ties with an even final digit. Display uses fixed notation for nonzero magnitudes from `1e-6` inclusive to `1e21` exclusive, and lowercase `e` with an explicit exponent sign outside that range. The two zeros display as `0` and `-0`. Nonfinite values display as `Infinity`, `-Infinity` or `NaN`. NaN signs and payloads are omitted.
 
 ```dx
 (import std/text)
 
 (test "shortest decimal display"
   (and
+    (text/= (text/of-f32 (f32/literal "0.1")) "0.1")
     (text/= (text/of-f64 (f64/literal 0.1)) "0.1")
     (text/= (text/of (f64/reinterpret-i64 (i64/from-i32 1))) "5e-324")))
 ```
 
-For a custom layout, import `std/f64` and match `(f64/decimal-parts value)` on `(Finite negative coefficient power)`, `(Infinity negative)` or `(NaN)`. The finite magnitude is the nonnegative i64 coefficient times ten to the signed i32 power, rounded back to binary64. The coefficient has no trailing zeros except for zero itself, which has power zero. The sign flag preserves negative zero.
+For a custom layout, import `std/decimal` and match `(decimal/of-f32 value)` or `(decimal/of-f64 value)` on `(Finite negative coefficient power)`, `(Infinity negative)` or `(NaN)`. The finite magnitude is the nonnegative i64 coefficient times ten to the signed i32 power, rounded back to the original width. The coefficient has no trailing zeros except for zero itself, which has power zero. The sign flag preserves negative zero.
 
 When changing formatting, check the spelling independently of the round trip. Several decimal strings can parse to the same number. Run `tests/run-wasm.sh text` for both comparisons, including the neighbors of powers of two where the lower rounding margin changes.
 

@@ -28,9 +28,9 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [Enums without payloads](.claude/skills/dx/references/standard-library.md#json-strings-for-enums) can derive `json/Encode` and `json/Decode` independently. Each constructor maps to its exact name as a string. An unknown name produces `UnknownConstructor`. Enums with payloads require handwritten codecs.
 
-[Runtime decimal parsing](.claude/skills/dx/references/numerics.md#floating-point-values) uses `f64/of-text` for finite binary64 values. Short decimals with exact operands use one rounding operation. Longer inputs use bounded integer arithmetic. `json/decode-f64` and derived record decoders enforce JSON number syntax and retain the original token on overflow.
+[Runtime decimal parsing](.claude/skills/dx/references/numerics.md#floating-point-values) uses `f32/of-text` and `f64/of-text` for finite values. Both widths share the scanner and bounded integer arithmetic in `std/decimal`. Each rounds directly to its own precision, including on the short path with exact operands. Typed JSON decoders enforce JSON number syntax and retain the width and original token in `InvalidFloat`.
 
-[Binary64 formatting](.claude/skills/dx/references/numerics.md#floating-point-values) supplies `text/of-f64`, `text/Display` and `json/Encode`. Finite values round trip through their shortest significant digits, including the sign of zero. The JSON writer rejects nonfinite tokens. Run `tests/run-wasm.sh text json` and `./dx test tests/f64_test.dx tests/json_encode_test.dx`.
+[Float formatting](.claude/skills/dx/references/numerics.md#floating-point-values) supplies `text/of-f32`, `text/of-f64`, `text/Display` and `json/Encode`. Finite values round trip through their shortest significant digits, including the sign of zero. The JSON writer rejects nonfinite tokens. Run `tests/run-wasm.sh text json` and `./dx test tests/f32_test.dx tests/f64_test.dx tests/json_decode_test.dx tests/json_encode_test.dx`.
 
 [Decimal options](.claude/skills/dx/references/commands.md#declaring-a-cli) support optional, required and repeated finite `f64/T` values. The [in-range command](examples/in-range.dx) reads inclusive bounds, filters standard input and keeps the original spelling of each matching number. Run `tests/commands.sh decimal-options` to check parsing, completion, help and tree shaking.
 
@@ -134,7 +134,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Implement `f32/of-text` for finite binary32 values in dX. Share the decimal scanner and integer arithmetic with binary64. Round directly to 24 bits and check decimals just above and below halfway values where conversion through binary64 would lose information. Include signed underflow, the normal boundary and overflow.
+Support typed defaults for decimal CLI options. Supply the fallback as an `f64/T`, display its shortest round-trip spelling in help and reject nonfinite defaults during specification validation. Keep explicit occurrences separate from fallback values and exercise defaults in a command.
 
 ## Design goals
 

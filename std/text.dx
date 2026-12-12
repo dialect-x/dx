@@ -1,6 +1,6 @@
 (import std/ascii)
 (import std/array)
-(import std/f64)
+(import std/decimal)
 (import std/iter)
 (import std/list)
 (import std/option)
@@ -284,11 +284,15 @@
           (join (array/literal _ sign digits (text/slice zeros 0 (- point size))) "")
           (join (array/literal _ sign (text/slice digits 0 point) "." (text/slice digits point size)) ""))))))
 
-(fn of-f64 [(value f64/T)] text/T
-  (match (f64/decimal-parts value)
+(fn/private render-decimal [(parts decimal/T)] text/T
+  (match parts
     ((Finite negative coefficient power) (decimal-text negative coefficient power))
     ((Infinity negative) (if negative "-Infinity" "Infinity"))
     ((NaN) "NaN")))
+
+(fn of-f32 [(value f32/T)] text/T (render-decimal (decimal/of-f32 value)))
+
+(fn of-f64 [(value f64/T)] text/T (render-decimal (decimal/of-f64 value)))
 
 ; Keep the accumulator nonpositive so -2147483648 fits without negation.
 (fn/private parse-decimal-digits [(source text/T) (at i32/T) (negative bool/T) (value i32/T)] (option/T i32/T)
@@ -346,6 +350,7 @@
 (impl Display bool/T (display display-bool))
 (impl Display i32/T (display of-i32))
 (impl Display i64/T (display of-i64))
+(impl Display f32/T (display of-f32))
 (impl Display f64/T (display of-f64))
 (impl Display text/T (display display-text))
 

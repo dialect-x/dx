@@ -233,6 +233,24 @@ dev_build(
 )
 
 rule(
+  name: "embed-decimal",
+  command: "moon tool embed --text --name decimal_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-decimal",
+  input: "../std/decimal.dx",
+  output: "decimal_source.mbt",
+)
+
+rule(
+  name: "embed-f32",
+  command: "moon tool embed --text --name f32_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-f32", input: "../std/f32.dx", output: "f32_source.mbt")
+
+rule(
   name: "embed-f64",
   command: "moon tool embed --text --name f64_source -i $input -o $output",
 )

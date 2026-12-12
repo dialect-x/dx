@@ -1,3 +1,4 @@
+(import std/decimal)
 (import std/f64)
 (import std/option)
 (import std/text)
@@ -47,7 +48,7 @@
 
 (test "decimal parts separate the sign from the normalized coefficient"
   (and
-    (match (f64/decimal-parts (f64/literal -1200))
+    (match (decimal/of-f64 (f64/literal -1200))
       ((Finite true coefficient 2) (i64/= coefficient (i64/from-i32 12))) (_ false))
-    (match (f64/decimal-parts (f64/literal 0.125))
+    (match (decimal/of-f64 (f64/literal 0.125))
       ((Finite false coefficient -3) (i64/= coefficient (i64/from-i32 125))) (_ false))))

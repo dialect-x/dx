@@ -1,5 +1,7 @@
 (import std/array)
 (import std/bool)
+(import std/decimal)
+(import std/f32)
 (import std/f64)
 (import std/iter)
 (import std/list)
@@ -169,6 +171,7 @@
 (fn/private encode-bool [(value bool/T)] T (variant T Bool value))
 (fn/private encode-i32 [(value i32/T)] T (variant T Number (text/of-i32 value)))
 (fn/private encode-i64 [(value i64/T)] T (variant T Number (text/of-i64 value)))
+(fn/private encode-f32 [(value f32/T)] T (variant T Number (text/of-f32 value)))
 (fn/private encode-f64 [(value f64/T)] T (variant T Number (text/of-f64 value)))
 
 (impl Encode T (encode encode-json))
@@ -177,6 +180,7 @@
 (impl Encode bool/T (encode encode-bool))
 (impl Encode i32/T (encode encode-i32))
 (impl Encode i64/T (encode encode-i64))
+(impl Encode f32/T (encode encode-f32))
 (impl Encode f64/T (encode encode-f64))
 
 (fn/private (encode-option (Item Encode)) [(value (option/T Item))] T
@@ -343,7 +347,7 @@
 (enum DecodeError
   (UnexpectedKind Kind Kind)
   (InvalidInteger IntegerType text/T)
-  (InvalidF64 text/T)
+  (InvalidFloat decimal/Width text/T)
   (UnknownConstructor text/T)
   (Validation text/T)
   (MissingField text/T)
@@ -383,15 +387,22 @@
 (fn decode-i64 [(value T)] (result/T i64/T DecodeError)
   (decode-integer value (variant IntegerType I64) text/parse-i64))
 
-(fn decode-f64 [(value T)] (result/T f64/T DecodeError)
+(fn/private (decode-float Item) [(value T) (width decimal/Width)
+  (parse (-> text/T (option/T Item)))] (result/T Item DecodeError)
   (match value
     ((Number token)
       ; Number is public. Check the entire token before decimal conversion.
       (let end (try-result (number-end token 0)
-        :map-error (lambda [_] (variant DecodeError InvalidF64 token)))
-        (if (!= end (text/code-unit-length token)) (raise (variant DecodeError InvalidF64 token))
-          (variant _ Ok (try-option (f64/of-text token) :error (variant DecodeError InvalidF64 token))))))
+        :map-error (lambda [_] (variant DecodeError InvalidFloat width token)))
+        (if (!= end (text/code-unit-length token)) (raise (variant DecodeError InvalidFloat width token))
+          (variant _ Ok (try-option (parse token) :error (variant DecodeError InvalidFloat width token))))))
     (_ (variant _ Err (unexpected (variant Kind Number) value)))))
+
+(fn decode-f32 [(value T)] (result/T f32/T DecodeError)
+  (decode-float value (variant decimal/Width Binary32) f32/of-text))
+
+(fn decode-f64 [(value T)] (result/T f64/T DecodeError)
+  (decode-float value (variant decimal/Width Binary64) f64/of-text))
 
 (fn decode-object [(value T)] (result/T (array/T Member) DecodeError)
   (match value
@@ -441,8 +452,12 @@
       (do (append-key out key) (text/append out ": missing field")))
     ((UnexpectedKind expected actual)
       (text/append out (text/format ": expected " (kind-name expected) ", got " (kind-name actual))))
-    ((InvalidF64 token)
-      (do (text/append out ": expected a finite f64, got ") (append-quoted out token)))
+    ((InvalidFloat width token)
+      (do
+        (text/append out (match width
+          ((Binary32) ": expected a finite f32, got ")
+          ((Binary64) ": expected a finite f64, got ")))
+        (append-quoted out token)))
     ((UnknownConstructor name)
       (do (text/append out ": unknown constructor ") (append-quoted out name)))
     ((Validation reason)
@@ -479,6 +494,7 @@
 (impl Decode bool/T (decode decode-bool))
 (impl Decode i32/T (decode decode-i32))
 (impl Decode i64/T (decode decode-i64))
+(impl Decode f32/T (decode decode-f32))
 (impl Decode f64/T (decode decode-f64))
 
 (fn/private (decode-option (Item Decode)) [(value T)] (result/T (option/T Item) DecodeError)

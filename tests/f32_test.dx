@@ -1,0 +1,51 @@
+(import std/decimal)
+(import std/text)
+(import std/f32)
+(import std/option)
+
+(fn/private same-bits [(source text/T) (expected i32/T)] bool/T
+  (match (f32/of-text source)
+    ((Some value) (= (i32/reinterpret-f32 value) expected))
+    (_ false)))
+
+(test "binary32 rounds decimals on either side of a binary32 midpoint"
+  (and
+    (same-bits "1.000000059604644775390625" 1065353216)
+    (same-bits "1.0000000596046447753906250000000001" 1065353217)
+    (same-bits "1.0000001788139343261718749999999999" 1065353217)
+    (same-bits "1.000000178813934326171875" 1065353218)))
+
+(fn/private rejects [(source text/T)] bool/T
+  (match (f32/of-text source) ((None) true) (_ false)))
+
+(test "binary32 handles signed underflow, subnormals and the normal boundary"
+  (and
+    (same-bits "-0" -2147483648)
+    (same-bits "-7e-46" -2147483648)
+    (same-bits "7.01e-46" 1)
+    (same-bits "1.1754942E-38" 8388607)
+    (same-bits "1.17549435e-38" 8388608)
+    (same-bits "3.4028235e38" 2139095039)
+    (rejects "-3.4028236e38")
+    (rejects "9e38")))
+
+(test "binary32 uses the decimal grammar and rounds integer ties to even"
+  (and
+    (same-bits "+.5" 1056964608)
+    (same-bits "001.e-1" 1036831949)
+    (same-bits "16777217" 1266679808)
+    (same-bits "16777219" 1266679810)
+    (rejects "") (rejects ".") (rejects "1e+") (rejects " 1") (rejects "NaN")
+    (rejects "Infinity") (rejects "1e9999x")))
+
+(test "binary32 display uses its own shortest decimal"
+  (and
+    (text/= (text/of (f32/literal "0.1")) "0.1")
+    (text/= (text/of-f32 (f32/from-bits 1)) "1e-45")
+    (text/= (text/of-f32 (f32/from-bits 2139095039)) "3.4028235e+38")
+    (text/= (text/of-f32 (f32/from-bits -2147483648)) "-0")))
+
+(test "raw binary32 results keep the high word clear"
+  (match (decimal/parse-bits "-1" (variant decimal/Width Binary32))
+    ((Some bits) (i64/= bits (i64/literal "3212836864")))
+    (_ false)))
