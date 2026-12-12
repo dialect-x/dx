@@ -106,3 +106,44 @@
     (match (decode (variant j/T Array (array/literal j/T (variant j/T Null) (j/of 1))))
       ((Err error) (text/= (text/of error) "$[0]: validation failed: \"bad \\\"name\\\"\\nλ\""))
       (_ false))))
+
+(namespace status
+  (import std/json :as wire)
+  (enum T (Ready) (InProgress) (Done) :derive [wire/Encode wire/Decode]))
+
+(struct Job [(state status/T)] :derive [j/Decode])
+
+(test "derived JSON round trips enum names through an imported namespace"
+  (let source "[\"Ready\",\"InProgress\",\"Done\"]"
+    (match ((parse (array/T status/T)) source)
+      ((Ok states)
+        (and
+          (match (array/get states 1) ((InProgress) true) (_ false))
+          (match (j/write (j/of states)) ((Ok output) (text/= output source)) (_ false))))
+      (_ false))))
+
+(test "derived JSON rejects unknown enum names and preserves the error path"
+  (and
+    (match ((parse status/T) "\"ready\"")
+      ((Err (UnknownConstructor name)) (text/= name "ready")) (_ false))
+    (match ((parse Job) "{\"state\":\"bad\\\"name\"}")
+      ((Err error) (text/= (text/of error) "$[\"state\"]: unknown constructor \"bad\\\"name\""))
+      (_ false))
+    (match ((parse status/T) "42")
+      ((Err (UnexpectedKind (String) (Number))) true) (_ false))))
+
+(enum Ticket (Id i32/T))
+
+(fn/private encode-ticket [(ticket Ticket)] j/T
+  (match ticket ((Id n) (j/of n))))
+
+(fn/private decode-ticket [(value j/T)] (result/T Ticket j/DecodeError)
+  (variant _ Ok (variant Ticket Id (try-result (j/decode-i32 value)))))
+
+(impl j/Encode Ticket (encode encode-ticket))
+(impl j/Decode Ticket (decode decode-ticket))
+
+(test "payload enums can choose their own JSON representation"
+  (match ((parse Ticket) "17")
+    ((Ok ticket) (match (j/of ticket) ((Number token) (text/= token "17")) (_ false)))
+    (_ false)))

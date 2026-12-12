@@ -656,6 +656,7 @@ Use `json/of` to turn a value implementing `json/Encode` into a `json/T` tree. U
 | `Some item` | The encoded item |
 | Arrays, lists and vectors | Array of encoded elements in iteration order |
 | `json/T` | The original tree |
+| Enum without payloads with `:derive [json/Encode]` | String containing the constructor name |
 | Record with `:derive [json/Encode]` | Object with one member per field in declaration order |
 
 Derived records include every field, including defaults and absent optional fields. A field holding `None` becomes a key with value `null`. The compiler infers bounds from the field encoders. In the example `Item` needs `json/Encode`. A type parameter used only as a marker needs no encoder.
@@ -706,7 +707,28 @@ Read the source with `json/read`, then call `((json/decode Type) value)` on the 
 
 Built-in decoders cover text, booleans, signed i32 and i64 integers, unit (JSON null) and raw `json/T` values. Arrays, lists and vectors require a JSON array and decode items in order. An option maps null to `None`. A nested option or an option of unit cannot distinguish multiple representations of null.
 
-Deriving `json/Decode` requires an object even for a record with no fields. It reads the first occurrence of each key in declaration order, ignores extra keys and stops at the first error. Every declared key is required, including fields with constructor defaults or `:optional`. Use an explicit decoder to supply missing values, check invariants or interpret an enum. Packed fields require an explicit decoder to avoid truncating unchecked input. Deriving on an opaque type lets clients construct it from matching JSON. Derive only when that is appropriate.
+A record deriving `json/Decode` requires an object even when it has no fields. It reads the first occurrence of each key in declaration order, ignores extra keys and stops at the first error. Every declared key is required, including fields with constructor defaults or `:optional`. Use an explicit decoder to supply missing values, check invariants or interpret an enum with payloads. Packed fields require an explicit decoder to avoid truncating unchecked input. Deriving on an opaque type lets clients construct it from matching JSON. Derive only when that is appropriate.
+
+### JSON strings for enums
+
+An enum without payloads can derive either JSON trait or both. The spelling is case-sensitive and excludes the namespace. Renaming a constructor changes its wire format. For a different spelling or any constructor with a payload, write the implementations explicitly.
+
+```dx
+(import std/json)
+(import std/text)
+
+(enum State (Ready) (InProgress) (Done) :derive [json/Encode json/Decode])
+
+(test "the wire name is the constructor name"
+  (match ((json/decode State) (json/of "InProgress"))
+    ((Ok state)
+      (match (json/of state)
+        ((String name) (text/= name "InProgress"))
+        (_ false)))
+    (_ false)))
+```
+
+An unknown string produces `(UnknownConstructor name)` with the original name. Other inputs produce `UnexpectedKind` with expected kind `String`. Both errors retain enclosing field names and array indices.
 
 ### Custom JSON decoders
 

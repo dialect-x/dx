@@ -26,6 +26,8 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [Typed JSON encoding](.claude/skills/dx/references/standard-library.md#typed-json-encoding) maps scalar values, containers and records to `json/T`. Records can derive `json/Encode` with inferred field bounds. JSON-RPC uses explicit implementations to preserve omitted keys. The writer still checks number tokens and JSON tree cycles.
 
+[Enums without payloads](.claude/skills/dx/references/standard-library.md#json-strings-for-enums) can derive `json/Encode` and `json/Decode` independently. Each constructor maps to its exact name as a string. An unknown name produces `UnknownConstructor`. Enums with payloads require handwritten codecs.
+
 [Typed JSON decoders](.claude/skills/dx/references/standard-library.md#typed-json-decoding) are ordinary dX functions. Compose text, boolean, signed integer, nullable and array decoders with record constructors. Structural errors preserve the field names and array indices leading to the problem.
 
 The [JSON Lines totals command](examples/json-total.dx) displays typed decoding errors through `text/Display`. It distinguishes syntax positions from paths through parsed values and reports the input line.
@@ -126,7 +128,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Support derived JSON encoding and decoding for enums with only nullary constructors. Use the constructor name as a JSON string. Test round trips through an imported enum, unknown names, non-string inputs and a diagnostic for unsupported payloads. Keep custom implementations available for other wire formats.
+Add correctly rounded decimal parsing for `f64/T` in the dX standard library as a foundation for typed JSON numbers and CLI arguments. Check signed zero, subnormals, halfway cases, overflow and long mantissas against an independent binary64 implementation. Keep JSON syntax checks separate from numeric conversion.
 
 ## Design goals
 

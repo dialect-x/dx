@@ -18,8 +18,10 @@ test "derived JSON requires only the field encoders and rejects competing implem
         @dx.DuplicateImpl("std/json/Encode", "Row"),
       ),
       (
-        "(enum Tag (A) (B) :derive [j/Encode])",
-        @dx.UnsupportedDerive("j/Encode"),
+        "(enum Tag (A) (B i32/T) :derive [j/Encode])",
+        @dx.InvalidField(
+          "constructor 'B' has a payload and requires a custom JSON encoder",
+        ),
       ),
       (
         "(struct Row [] :derive [unknown/Encode])",
@@ -91,8 +93,10 @@ test "derived JSON checks decoder bounds and rejects lossy packed fields" {
         @dx.DuplicateImpl("std/json/Decode", "Row"),
       ),
       (
-        "(enum Choice (A) (B) :derive [j/Decode])",
-        @dx.UnsupportedDerive("j/Decode"),
+        "(enum Choice (A) (B i32/T) :derive [j/Decode])",
+        @dx.InvalidField(
+          "constructor 'B' has a payload and requires a custom JSON decoder",
+        ),
       ),
     ] {
     let forms = @dx.read(prefix + source)
@@ -131,6 +135,46 @@ test "derived JSON points at the nested field requiring a decoder" {
         "wire/Decode",
         "Token",
         required_by=[("wire/Decode", "(opt/T Token)")],
+      ),
+    ),
+  )
+}
+
+///|
+test "derived JSON imports an enum with a phantom type and no text import" {
+  let lib =
+    #|(import std/json :as wire)
+    #|(enum (State Tag) (Ready) (Done) :derive [wire/Decode wire/Encode])
+  let source =
+    #|(import model)
+    #|(import std/json)
+    #|(struct Token [])
+    #|(fn roundtrip [(value json/T)] json/T
+    #|  (match ((json/decode (model/State Token)) value)
+    #|    ((Ok state) (json/of state))
+    #|    (_ (trap))))
+  ignore(@dx.compile_source_with_loader(source, _ => lib))
+}
+
+///|
+test "derived JSON points at the first constructor carrying a payload" {
+  let lib =
+    #|(import std/json :as wire)
+    #|(enum State
+    #|  (Ready)
+    #|  (Failed i32/T)
+    #|  :derive [wire/Decode])
+  let err = try {
+    ignore(@dx.compile_source_with_loader("(import model)", _ => lib))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(
+    err,
+    Some(
+      @dx.InvalidFieldAt(
+        "model", 4, 4, "constructor 'Failed' has a payload and requires a custom JSON decoder",
       ),
     ),
   )
