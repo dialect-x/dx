@@ -607,3 +607,10 @@
         ((Ok (Selected _ opts)) (equal/same (args/selections opts level) (array/literal _ 1)))
         (_ false))
       (equal/same (args/complete-commands shared commands (array/literal _ "run" "low" "h")) (array/literal _ "high")))))
+
+(test "dispatch offers one correction for an unknown command"
+  (let commands (array/literal _ (args/command 1 "build" "") (args/command 2 "run" ""))
+    (match (args/dispatch "demo" "" (array/literal _) commands (array/literal _ "biuld"))
+      ((Err (UnknownCommand key (Some hint)))
+        (and (text/= key "biuld") (text/= hint "build")))
+      (_ false))))

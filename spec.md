@@ -94,11 +94,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Mapped error propagation](.claude/skills/dx/references/types.md#translating-errors-during-propagation) uses `(try-result value :map-error mapper)`. Only the failure branch evaluates and calls the mapper. Direct lambda mappers in commands use local slots. The Wasm reader, JSON-RPC decoder and file operations use this form.
 
+[Lazy option errors](.claude/skills/dx/references/types.md#returning-an-error-for-a-missing-option) use `(try-option value :error expression)` inside a result-returning function or lambda. Only `None` evaluates the error expression. Command lookup uses this to compute spelling suggestions on demand. JSON-RPC decoding distinguishes missing fields from malformed values.
+
 ## Next small milestone
 
-Allow option values to exit a result-returning function with a typed error. Try `(try-option value :error expression)` where the expression runs only on `None`. The ordinary one-argument form still propagates `None` in option-returning functions.
-
-Exercise this in the JSON-RPC decoder and command-line argument parser. In particular, computing a command suggestion should happen only when lookup fails. Test single evaluation, captured context, the nearest lambda boundary, inferred errors and a mistyped fallback. Compare against the equivalent explicit match for generated size and allocations. Keep `result/of-option` for eager conversion without an early return.
+Remove temporary values in command builds when `try-option` consumes a known `Some` or `try-result` consumes a known `Ok`. Validate both paths before optimization. Compare with the payload alone, including effects, imports and retained types. Cover ordinary propagation, `:error`, `:map-error` and a trapping payload. Keep runtime checks when the tag is unknown.
 
 ## Design goals
 
