@@ -56,9 +56,13 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Malformed pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) point to the incorrect pair or entry, including inside nested patterns in imported files. A missing record binding shows both shorthand and explicit renaming.
 
+[Sequential binding diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) identify malformed `let/*` entries in source order before expansion. The compiler distinguishes a missing list, an incomplete entry and an invalid binder.
+
 ## Next small milestone
 
-Locate malformed `let/*` sequences before expansion. Point to a missing binding list, a malformed entry such as `(y)` in `(let/* [(x 1) (y)] x)`, or an invalid binder. Show the expected syntax. Cover empty sequences, shadowing and edits in imported files with `node tests/check-session.mjs --patterns --verify-cli`.
+Allow a whole-pattern type annotation in `let` and `let/*`, as in `(let ([a b] (pair/T i32/T i32/T)) value (+ a b))`. Reuse [type ascription](.claude/skills/dx/references/types.md#partial-type-ascriptions) to guide the initializer. Check pair and record patterns, partial types, shadowing, single evaluation and a mismatched annotation. Preserve the original pattern locations in diagnostics.
+
+Test inference through `(pair/make (array/literal _) 2)`. A complete ascription of `(pair/T (array/T i32/T) i32/T)` works today. With `(pair/T (array/T i32/T) _)`, the checker loses the array hint. Fix this in shared inference so both forms benefit.
 
 ## Design goals
 

@@ -564,6 +564,25 @@ ${binding}
 async function checkPatterns() {
   writeFileSync(file, '(import dep)')
   {
+    const entry = 'let/* entry expects a binding and a value. Use (name value)'
+    for (const [bindings, token, reason] of [
+      ['[]', null, null],
+      ['42', '42', 'let/* expects a binding list. Use [(name value)]'],
+      ['[(x 1) (x)]', '(x)', entry],
+      ['[(x 1) (x (+ x 1)) (x)]', '(x)', entry],
+      ['[(x 1) (:x 2)]', ':x', 'expected a name, (name type) or a destructuring pattern in let/*'],
+      ['[(x 1) (x (+ x 1))]', null, null],
+    ]) {
+      const line = `  (do "🙂" (let/* ${bindings} x)))`
+      writeFileSync(dep, '(fn f [(x i32/T)] i32/T\n' + line)
+      await compare(!reason)
+      if (reason) {
+        const column = [...line.slice(0, line.indexOf(token))].length + 1
+        assert.deepEqual(await request(), {ok: false, diagnostic: `${dep}:2:${column}: ${reason}`})
+      }
+    }
+  }
+  {
     const header = '(import std/pair)\n(struct Row [(x (pair/T i32/T i32/T))])\n(fn f [(r Row)] i32/T\n'
     for (const [pattern, token, reason] of [
       ['{x [a]}', '[', 'pair pattern expects two entries, got 1. Use [left right]'],

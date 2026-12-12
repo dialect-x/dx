@@ -1440,21 +1440,73 @@ fn Scope::check(
 }
 
 ///|
-fn expand_let_sequence(args : ArrayView[Form]) -> Form raise CompileError {
-  guard args is [bindings, body] else { raise WrongArity("let/*", 2) }
-  guard bindings is List([Symbol("list"), .. entries]) else {
-    raise InvalidPattern
+priv enum LetSequenceError {
+  Arity
+  BindingList
+  Entry(Int32)
+  Binder(Int32)
+}
+
+///|
+fn expand_let_sequence(
+  head : Form,
+  args : ArrayView[Form],
+  documents : Array[SourceDocument]?,
+) -> Form raise CompileError {
+  fn invalid(error : LetSequenceError) -> CompileError {
+    guard source_anchor(documents, head) is Some((doc, start)) else {
+      return if error is Arity {
+        WrongArity("let/*", 2)
+      } else {
+        InvalidPattern
+      }
+    }
+    let source = doc.source
+    let mut at = start
+    if !(error is Arity) {
+      at = argument_offset(source, start, 0, false).unwrap_or(start)
+      if error is (Entry(i) | Binder(i)) {
+        // Only (list ...) has a written list head. An entry itself may
+        // be a literal, so locate it from the surrounding sequence.
+        let skip = if source[at] == '(' { 1 } else { 0 }
+        at = argument_offset(source, at, i + skip, false).unwrap_or(at)
+        if error is Binder(_) {
+          at = argument_offset(source, at, 0, false).unwrap_or(at)
+        }
+      }
+    }
+    let (line, column) = source_position(source, at)
+    let message = match error {
+      Arity =>
+        "let/* expects a binding list and a body. Use (let/* [(name value)] body)"
+      BindingList => "let/* expects a binding list. Use [(name value)]"
+      Entry(_) => "let/* entry expects a binding and a value. Use (name value)"
+      Binder(_) =>
+        "expected a name, (name type) or a destructuring pattern in let/*"
+    }
+    InvalidPatternAt(doc.name, line, column, message)
   }
+  guard args is [bindings, body] else { raise invalid(Arity) }
+  guard bindings is List([Symbol("list"), .. entries]) else {
+    raise invalid(BindingList)
+  }
+  // Build inside out, but report the first malformed entry in source order.
+  let mut problem : LetSequenceError? = None
   let mut nested = body
   for i = entries.length() - 1; i >= 0; i = i - 1 {
-    guard entries[i] is List([binder, init]) &&
-      (
-        binder is (Symbol(_) | List([Symbol(_), _])) ||
-        binder.is_binding_pattern()
-      ) else {
-      raise InvalidPattern
+    guard entries[i] is List([binder, init]) else {
+      problem = Some(Entry(i))
+      continue
+    }
+    guard binder is (Symbol(_) | List([Symbol(_), _])) ||
+      binder.is_binding_pattern() else {
+      problem = Some(Binder(i))
+      continue
     }
     nested = List([Symbol("let"), binder, init, nested])
+  }
+  if problem is Some(error) {
+    raise invalid(error)
   }
   nested
 }
@@ -2307,9 +2359,9 @@ fn Scope::check_expression(
       }
     }
     List([Symbol("while") as head, .. args]) => self.check_while(head, args)
-    List([Symbol("let/*"), .. args]) =>
+    List([Symbol("let/*") as head, .. args]) =>
       return self.check_expression(
-        expand_let_sequence(args),
+        expand_let_sequence(head, args, self.registry.documents),
         hint~,
         propagated_result~,
         shared~,

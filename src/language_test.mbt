@@ -4211,6 +4211,56 @@ test "an indirect import cannot supply a source-level function name" {
 }
 
 ///|
+test "sequential bindings locate malformed entries before expansion" {
+  let arity = "let/* expects a binding list and a body. Use (let/* [(name value)] body)"
+  let entry = "let/* entry expects a binding and a value. Use (name value)"
+  let binder = "expected a name, (name type) or a destructuring pattern in let/*"
+  for
+    (before, after, message) in [
+      ("(", "let/*)", arity),
+      ("(", "let/* [(x 1)])", arity),
+      ("(let/* ", "42 0)", "let/* expects a binding list. Use [(name value)]"),
+      ("(let/* [(x 1) ", "(y)] x)", entry),
+      ("(let/* [(x 1) ", "(y 2 3)] x)", entry),
+      ("(let/* (list (x 1) ", "42) x)", entry),
+      ("(let/* [", "() (42 1)] 0)", entry),
+      ("(let/* [(x 1) (", ":x 2) (y)] x)", binder),
+      ("(let/* (list (x 1) (", "42 2)) x)", binder),
+      ("(let/* [(x 1)] (let/* [(x 1) ; comment", "(y)] x))", entry),
+    ] {
+    let load = fn(name : String) -> String raise @dx.CompileError {
+      guard name == "dep" else { raise @dx.UnknownModule(name) }
+      "(fn f [] i32/T\r\n  " + before + "\r\n    " + after + ")"
+    }
+    let error = try {
+      ignore(@dx.compile_source_with_loader("(import dep)", load))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      error,
+      Some(@dx.InvalidPatternAt("dep", 3, 5, message)),
+      msg=after,
+    )
+  }
+  for
+    (source, expected) in [
+      ("(let/* 0)", @dx.WrongArity("let/*", 2)),
+      ("(let/* [(x)] 0)", @dx.InvalidPattern),
+    ] {
+    let forms = @dx.read(source)
+    let error = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected))
+  }
+}
+
+///|
 test "sequential bindings have the same lexical scopes as nested let" {
   let sequential = @dx.read("(let/* [(x 20) (x (+ x 2)) (y (- x 2))] (+ x y))")
   let nested = @dx.read("(let x 20 (let x (+ x 2) (let y (- x 2) (+ x y))))")

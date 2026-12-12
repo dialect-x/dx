@@ -147,6 +147,8 @@ Host calls, recursive calls and potentially trapping operations such as integer 
 
 Use `let/*` for sequential local bindings. In `(let/* [(x 20) (y (+ x 2))] (+ x y))`, the result is 42. Each initializer runs once in source order and sees the preceding bindings. A later binding may shadow an earlier one, and `(let/* [] body)` evaluates the body directly. A pair binding uses the same pattern as `let`, for example `([left right] (pair/make 19 23))`.
 
+Write each binding as `(name value)`, `((name type) value)` or `(pattern value)`. In `(let/* [(x 1) (y)] x)`, the compiler points to `(y)` and suggests `(name value)`. In `(let/* [(42 1)] 0)`, it points to `42` and lists valid binders. When multiple entries are malformed, the first in source order takes priority. A missing body points to `let/*` itself.
+
 Use `_` for a value you do not need. A discard creates no variable to read or capture. It can occur any number of times in a function or lambda parameter list, a pattern, `let` or `let/*`. Discarded arguments still occupy their positions, participate in type inference and run in written order. A discarded initializer can also have effects or exit early. Type queries on a discard show the type of that position.
 
 ```dx

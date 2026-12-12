@@ -331,7 +331,7 @@ fn NominalScope::expression(
       continue
     }
     if head is Symbol("let/*") {
-      parent[index] = expand_let_sequence(args)
+      parent[index] = expand_let_sequence(head, args, self.documents)
       pending.push((parent, index))
       continue
     }
