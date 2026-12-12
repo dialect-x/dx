@@ -544,6 +544,12 @@ Import `std/utf8` to convert between UTF-16 text and packed `bytes/T`. `(utf8/en
 
 This expression returns 4. Both directions validate and size the result before allocating its storage. [dX implementation](../../../../std/utf8.dx)
 
+### Streaming UTF-8
+
+Use `(utf8/try-chunks source)` to decode an `(iter/T (result/T bytes/T E))`. Empty buffers may appear anywhere, even inside a scalar. Only iterator exhaustion signals EOF. For a synchronous reader, `(utf8/read-chunks read)` takes a callback of type `(-> (result/T bytes/T E))`. Here an empty successful read signals EOF. The caller owns and closes the input.
+
+Both return `(iter/T (result/T text/T (utf8/ReadError E)))`. Construction is lazy. A pull reads until it has nonempty text, an error or EOF. A malformed sequence yields any valid prefix first, then one `InvalidUtf8` with the absolute i64 byte offset of the first invalid sequence. A truncated final scalar reports its starting offset. A source failure yields `Io` with the original error, even during a split scalar. After an error or EOF, further pulls return `None` without reading. See the [stream tests](../../../../tests/utf8_stream_test.dx).
+
 ## Option and result
 
 Use `option/map` for a callback returning a plain value and `option/and-then` for one returning an option. Both propagate `None` without calling the callback.

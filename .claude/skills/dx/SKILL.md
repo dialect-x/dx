@@ -87,7 +87,7 @@ Use [contextual variants](references/types.md#inferring-the-enum-name) when the 
 
 Use [try-option](references/types.md#option-propagation) to propagate absence and [try-result](references/types.md#result-propagation-and-inference) to propagate errors. When testing an early return, vary the enclosing payload type, count operand evaluations and observe that the next operation was skipped. Verify both source diagnostics and raw compiler errors.
 
-For [mutable cursors](references/standard-library.md#adapting-a-mutable-cursor), check lazy construction, shared position and repeated exhaustion after both success and error. Run `./dx test tests/cursor_test.dx` and `tests/run-wasm.sh iterators csv text stdin`. When changing iterator dispatch, compare a simple range fold and a real stream consumer for code size.
+For [mutable cursors](references/standard-library.md#adapting-a-mutable-cursor), check lazy construction, shared position and repeated exhaustion after both success and error. Run `./dx test tests/cursor_test.dx tests/utf8_stream_test.dx` and `tests/run-wasm.sh iterators csv text stdin utf8`. Check empty buffers separately from EOF when adapting a reader to an iterator. When changing iterator dispatch, compare a simple range fold and a real stream consumer for code size.
 
 Use [iter/of-tree and std/digraph](references/standard-library.md#trees-and-graphs) for traversal. Prefer a child iterator for a tree, and a graph when nodes have multiple parents or cycles. Run `tests/run-wasm.sh trees iterators` and `node tests/tree-tools.mjs` when changing traversal or adapters.
 

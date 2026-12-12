@@ -114,9 +114,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Mutable cursors](.claude/skills/dx/references/standard-library.md#adapting-a-mutable-cursor) implement `iter/Cursor` and adapt to `iter/T` with `iter/of-cursor`. CSV rows, decoded CLI input, streamed lines and words return optional items directly. Iterators and lookahead cursors share this contract. The existing iterator representation keeps its direct pull operation and avoids an extra forwarding call.
 
+[Streaming UTF-8](.claude/skills/dx/references/standard-library.md#streaming-utf-8) accepts a synchronous read callback or a fallible byte iterator. The CLI supplies the descriptor read and owns file cleanup. The decoder preserves source errors and reports an invalid sequence once after any valid prefix.
+
 ## Next small milestone
 
-Extract the UTF-8 stream state machine into a reusable iterator adapter. Keep file ownership and descriptor reads in the CLI. Test empty buffers, split scalars, deferred errors and early termination. Compare the resulting minimal reader and line counter with the direct cursor.
+Extend suspension tags to multiple reply values. Start with a local tag returning two different numeric types. Check the argument order and arity on resumption, bind the replies with a pair pattern and execute the result in Wasmtime. Preserve zero and single replies and reject result-bearing tags in exception handlers. Then cover imported tags and binary recovery.
 
 ## Design goals
 

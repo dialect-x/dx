@@ -1,3 +1,5 @@
+(import std/iter)
+(import std/option)
 (import std/result)
 (import std/text)
 
@@ -132,3 +134,54 @@
   (if (or (get d failed) (!= (bytes/length (get d pending)) 0))
     (do (set d failed true) (variant result/T Err (get d base)))
     (variant result/T Ok ())))
+
+(enum (ReadError E) (Io E) (InvalidUtf8 i64/T))
+(type/alias/private (Step E) (option/T (result/T text/T (ReadError E))))
+(enum/private State (Reading) (Failed i64/T) (Done))
+(struct/private (Stream E) [(read (-> (result/T bytes/T E)))
+  (decoder Decoder) (mut state State)])
+
+(fn/private (fail E) [(s (Stream E)) (error (ReadError E))] (Step E)
+  (do (set s state (variant State Done))
+    (variant option/T Some (variant result/T Err error))))
+
+(fn/private (invalid E) [(s (Stream E)) (at i64/T)] (Step E)
+  (fail s (variant (ReadError E) InvalidUtf8 at)))
+
+(fn/private (pull E) [(s (Stream E))] (Step E)
+  (match (get s state)
+    ((Done) (variant option/T None))
+    ((Failed at) (invalid s at))
+    ((Reading)
+      (match (apply (get s read))
+        ((Err error) (fail s (variant (ReadError E) Io error)))
+        ((Ok bytes)
+          (if (= (bytes/length bytes) 0)
+            (match (finish (get s decoder))
+              ((Ok _) (do (set s state (variant State Done)) (variant option/T None)))
+              ((Err at) (invalid s at)))
+            (match (decode-chunk (get s decoder) bytes)
+              ((Ok part)
+                (if (= (text/code-unit-length part) 0) (pull s)
+                  (variant option/T Some (variant result/T Ok part))))
+              ((Err problem)
+                (let {:prefix :offset} problem
+                  (if (= (text/code-unit-length prefix) 0) (invalid s offset)
+                    (do (set s state (variant State Failed offset))
+                      (variant option/T Some (variant result/T Ok prefix)))))))))))))
+
+(impl iter/Cursor Stream :params [E] (type Item (result/T text/T (ReadError E))) (next pull))
+
+(fn (read-chunks E) [(read (-> (result/T bytes/T E)))] (iter/T (result/T text/T (ReadError E)))
+  (iter/of-cursor (new (Stream E) read (decoder) (variant State Reading))))
+
+(fn/private (read-next E) [(source (iter/T (result/T bytes/T E)))] (result/T bytes/T E)
+  (match (iter/next source)
+    ((None) (variant result/T Ok (bytes/repeat 0 0)))
+    ((Some item)
+      (match item
+        ((Ok data) (if (= (bytes/length data) 0) (read-next source) item))
+        ((Err _) item)))))
+
+(fn (try-chunks E) [(source (iter/T (result/T bytes/T E)))] (iter/T (result/T text/T (ReadError E)))
+  (read-chunks (lambda [] (read-next source))))
