@@ -24,7 +24,7 @@ test "item equalities are checked even when the function ignores its argument" {
         36, "duplicate constraint on associated type 'Item'",
       ),
       (
-        "(fn (run (T (d/Read (Item T)))) [(x T)] unit/T ())", 22, "associated type constraint requires a concrete type or a projection on an earlier parameter",
+        "(fn (run (T (d/Read (Item T)))) [(x T)] unit/T ())", 27, "associated type constraint requires an earlier type parameter",
       ),
       (
         "(trait Use ((use (T d/Read)) [Self T] unit/T)) (fn (handle (X (d/Read (Item i32/T)))) [(n i32/T) (x X)] unit/T ()) (impl Use i32/T (use handle))",

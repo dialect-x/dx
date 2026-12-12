@@ -86,18 +86,11 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Shared item types](.claude/skills/dx/references/types.md#sharing-an-item-type) use a projection on an earlier parameter. For example, `(T Source) (U (Sink (Item (type/of Source Item T))))` lets a function write to a sink using a value read from a different type. Generic methods can declare the same relation. The checker follows chains in declaration order and rejects self references and forward references.
 
+[Item parameter inference](.claude/skills/dx/references/types.md#inferring-an-item-parameter) lets `(fn (read-value E (T (Source (Item E)))) [(x T)] E ...)` infer `E` from the receiver. Generic methods, named callbacks and private result inference use the same relation. The compiler checks explicit arguments and other inferred types for agreement. Knowing the item alone cannot select a receiver.
+
 ## Next small milestone
 
-Allow a bound to name a type parameter directly. Infer the parameter from a known receiver's associated type, even when no other argument supplies it.
-
-```text
-(trait Source (type Item) (read [Self] Item))
-
-(fn (read-value E (T (Source (Item E)))) [(x T)] E
-  (method Source read x))
-```
-
-Start with a bare earlier parameter on the right. Check explicit types, inference from the receiver alone, and conflicting evidence from a second argument. Keep inference directional. An item does not identify a unique receiver. Test callbacks, generic forwarding, inferred private results, imported aliases and incremental edits to an implementation. Ensure generic method targets cannot strengthen the declared relation.
+Use the new inference in an opt-in `std/fold` library. Share left folds over arrays, lists, vectors and iterators through a trait with an associated item. Check empty inputs, traversal order, single-use iterators, user-defined implementations, callback inference and imported error locations.
 
 ## Design goals
 

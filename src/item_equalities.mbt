@@ -30,6 +30,16 @@ fn TypeEnv::validate_equalities(
       )
     }
     seen.insert((eq.param, owner, eq.item))
+    if eq.ty is Symbol(name) && params.search(name) is Some(index) {
+      if index >= params.search(eq.param).unwrap() {
+        raise associated_type_error(
+          self.privacy.documents,
+          eq.ty,
+          "associated type constraint requires an earlier type parameter",
+        )
+      }
+      continue
+    }
     if eq.ty
       is List(
         [
@@ -62,7 +72,7 @@ fn TypeEnv::validate_equalities(
       raise associated_type_error(
         self.privacy.documents,
         eq.token,
-        "associated type constraint requires a concrete type or a projection on an earlier parameter",
+        "associated type constraint requires a concrete type, an earlier parameter or its associated type",
       )
     }
     ignore(self.parse_type(eq.ty))
@@ -140,6 +150,36 @@ fn ValueType::fixed_item(
     }
   }
   None
+}
+
+///|
+/// Only a known receiver can supply a missing parameter. Each equality
+/// points to an earlier binder, so one reverse pass also resolves chains.
+/// Preserve explicit and independent evidence for the final equality check.
+fn TypeEnv::infer_item_parameters(
+  self : TypeEnv,
+  template : FunctionTemplate,
+  bindings : Map[String, ValueType],
+  checking? : (Scope, Form),
+) -> Unit raise CompileError {
+  for i = template.equalities.length() - 1; i >= 0; i = i - 1 {
+    let eq = template.equalities[i]
+    guard eq.ty is Symbol(name) &&
+      !bindings.contains(name) &&
+      template.type_params.contains(name) &&
+      bindings.get(eq.param) is Some(receiver) else {
+      continue
+    }
+    if checking is Some((scope, callee)) {
+      scope.require_impl(eq.owner, receiver, callee)
+    }
+    bindings[name] = self.project(eq.owner, eq.token, receiver) catch {
+      // A callback hint can be speculative. Diagnose missing evidence at
+      // the actual use, where the callee and caller bounds are available.
+      MissingImpl(_, _) if checking is None => continue
+      err => raise err
+    }
+  }
 }
 
 ///|

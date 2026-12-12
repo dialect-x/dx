@@ -370,6 +370,7 @@ fn Scope::predict_partial_call(
     is Some(hints) else {
     return call
   }
+  self.records.infer_item_parameters(call.template, hints.contextual)
   {
     ..call,
     contextual: hints.contextual,

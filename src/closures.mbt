@@ -120,6 +120,7 @@ fn TypeEnv::callback_bindings(
       self.unify_argument(template.result, ty, template.type_params, bindings)
     }
   }
+  self.infer_item_parameters(template, bindings)
   bindings
 }
 

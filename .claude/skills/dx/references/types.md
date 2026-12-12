@@ -925,7 +925,7 @@ Generic methods use the same syntax. An implementation can accept a wider range 
 
 ### Sharing an item type
 
-An equality can use a concrete type or project from an earlier parameter. In the following example, the source and destination may be different types. The bound on `U` guarantees that the destination accepts the value read from `T`.
+In the following example, the source and destination may be different types. The bound on `U` guarantees that the destination accepts the value read from `T`.
 
 ```dx
 (trait Source (type Item) (read [Self] Item))
@@ -949,6 +949,26 @@ An equality can use a concrete type or project from an earlier parameter. In the
 ```
 
 A bare `(U Sink)` leaves its item independent of the source. An array of booleans fails the equality when the source is an integer. References can chain through earlier parameters. Self references and forward references are rejected. See [the transfer tests](../../../../tests/transfer_test.dx) for forwarding and generic method examples.
+
+### Inferring an item parameter
+
+Use an earlier parameter as the item type when other arguments or the result need to name it. Here the receiver determines `E` before the lambda is checked.
+
+```dx
+(trait Source (type Item) (read [Self] Item))
+
+(fn (first A) [(xs (array/T A))] A (array/get xs 0))
+(impl Source array/T :params [A] (type Item A) (read first))
+
+(fn (transform E (T (Source (Item E))) R) [(x T) (f (-> E R))] R
+  (apply f (method Source read x)))
+
+(test "receiver supplies the lambda input"
+  (let answer (transform (array/literal _ 40) (lambda [x] (+ x 2)))
+    (= answer 42)))
+```
+
+The receiver can also come from an explicit type argument or the expected result. Inference runs from the receiver to its item. Knowing `E` alone cannot select a receiver. An explicit `E` or a second argument of type `E` must agree with the implementation. The equality accepts a concrete type, an earlier parameter, or a projection on an earlier parameter.
 
 ### Static trait methods
 

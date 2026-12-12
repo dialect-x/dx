@@ -1636,6 +1636,7 @@ fn Scope::prepare_call(
       }
     }
   }
+  self.records.infer_item_parameters(template, bindings)
   // Result context guides operands while their actual types constrain the call.
   // A strict call may exit in an operand, so its declared result can be unused.
   let context = match hint {
@@ -1657,6 +1658,7 @@ fn Scope::prepare_call(
       for param, ty in bindings {
         predicted[param] = ty
       }
+      self.records.infer_item_parameters(template, predicted)
       Some(predicted)
     }
   } else {
@@ -1765,6 +1767,7 @@ fn Scope::constrain_argument(
       }
       e => raise e
     }
+    self.records.infer_item_parameters(call.template, call.bindings)
     call.refresh_context()
   }
 }
@@ -1861,6 +1864,7 @@ fn Scope::finish_arguments(
   self : Scope,
   call : PendingCall,
 ) -> Array[CheckedExpr] raise CompileError {
+  self.records.infer_item_parameters(call.template, call.contextual)
   call.prepare_callbacks()
   finish_deferred_operands(call.operands, call.deferred, (i, arg, force) => {
     let expected = self.records.argument_hint(
@@ -2067,6 +2071,13 @@ fn Scope::function_type_arguments(
   explicit~ : ArrayView[Form]? = None,
   record_dependency~ : Bool = true,
 ) -> Array[ValueType] raise CompileError {
+  if !template.equalities.is_empty() {
+    self.records.infer_item_parameters(
+      template,
+      bindings,
+      checking=(self, callee),
+    )
+  }
   let types = []
   for i, param in template.type_params {
     let inferred = bindings.get(param)

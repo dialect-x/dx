@@ -1456,7 +1456,12 @@ async function checkAll() {
   {
     const call = '(fn run [] (type/of d/Read Item i32/T) (method d/Read read 0))'
     const wrapper = '(fn/private (wrap (T d/Read)) [(x T)] _ (array/literal _ (method d/Read read x)))'
-    writeFileSync(file, ['(import dep :as d)', call, wrapper, '(fn use [] unit/T (do (wrap 1) ()))'].join('\n'))
+    const inferred = '(fn/private infer [] _ (read-value 0))'
+    writeFileSync(file, [
+      '(import dep :as d)', call, wrapper, '(fn use [] unit/T (do (wrap 1) ()))',
+      '(fn (read-value E (T (d/Read (Item E)))) [(x T)] E (method d/Read read x))',
+      inferred,
+    ].join('\n'))
     for (const [item, target, value, ok] of [
       ['i32/T', 'i32/T', '42', true],
       ['bool/T', 'i32/T', '42', false],
@@ -1475,6 +1480,8 @@ async function checkAll() {
         assert.deepEqual(await request('type 2 ' + (call.indexOf('Item') + 1)), {ok: true, type: item})
         assert.deepEqual(await request('type 3 ' + (wrapper.indexOf('_') + 1)),
           {ok: true, type: '(array/T (type/of d/Read Item T))'})
+        assert.deepEqual(await request('type 6 ' + (inferred.indexOf('_') + 1)),
+          {ok: true, type: item})
         assert.deepEqual(await request('type 4 24'),
           {ok: true, type: `(-> i32/T (array/T ${item}))`})
       }
