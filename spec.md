@@ -116,11 +116,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Streaming UTF-8](.claude/skills/dx/references/standard-library.md#streaming-utf-8) accepts a synchronous read callback or a fallible byte iterator. The CLI supplies the descriptor read and owns file cleanup. The decoder preserves source errors and reports an invalid sequence once after any valid prefix.
 
-[Native exports](.claude/skills/dx/references/wasm-interop.md) emit fresh right-nested fields in order without building temporary pairs on straight-line returns. Direct and indirect tail calls forward all results without extra field reads. [Command checks](tests/command-reachability.mjs) cover reference identity, traps, effects and early returns.
+[Native exports](.claude/skills/dx/references/wasm-interop.md) emit fresh right-nested fields in order without building temporary pairs on straight-line returns or nested conditionals whose branches all support native results. Conditions run once and preserve branch hints. Direct and indirect tail calls forward all results without extra field reads. [Command checks](tests/command-reachability.mjs) cover reference identity, traps, effects and early returns.
 
 ## Next small milestone
 
-Extend native result lowering to a final `if` with two fresh pair branches. Evaluate the condition once, execute only the selected branch and preserve effects and traps. Check a mixed numeric and reference result against Wasm validation. Retain the ordinary representation for a branch returning an existing object. Measure generated size on a small conditional export.
+Infer a single-use local lambda’s signature from a generic receiver when an independent sibling argument fixes the type. Start with `(fn (invoke A) [(action (-> A A)) (n A)] A (action n))` and `(let add (lambda [x] (+ x 1)) (invoke add 41))`. Compare inferred and annotated WAT, check type queries and labeled arguments, and preserve diagnostics when evidence is missing, repeated or shadowed.
 
 ## Design goals
 

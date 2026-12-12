@@ -91,3 +91,28 @@ test "native results skip unreachable unpacking after tail calls" {
   assert_false(wat.contains("$valuesDone"))
   assert_false(wat.contains("(local $pair"))
 }
+
+///|
+test "conditional native results require a complete plan for both arms" {
+  let prefix =
+    #|(import std/pair)
+    #|(type/alias Reply (pair/T i32/T (pair/T i64/T bytes/T)))
+    #|(export-values "fields" choose)
+    #|(fn choose [(n i32/T) (data bytes/T) (saved Reply)] Reply
+    #|  (let x (+ n 1)
+    #|    (if/likely (> n 0)
+    #|      (pair/make x (pair/make (i64/from-i32 n) data))
+  let fresh = @dx.compile_wat(
+    @dx.read(prefix + "\n(new pair/T n (new pair/T (i64/from-i32 x) data)))))"),
+  )
+  let entries = fresh.split(" (func $values").to_array()
+  let native = entries[entries.length() - 1]
+  assert_true(native.contains("branch_hint"))
+  assert_true(native.contains("(if (result i32 i64 (ref $bytes))"))
+  assert_false(native.contains("struct.new"))
+  assert_false(native.contains("struct.get"))
+  let existing = @dx.compile_wat(@dx.read(prefix + "\nsaved)))"))
+  assert_true(existing.contains("$valuesDone"))
+  assert_true(existing.contains("struct.get $r"))
+  assert_false(existing.contains("(if (result i32 i64 (ref $bytes))"))
+}

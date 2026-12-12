@@ -1109,6 +1109,15 @@ try {
 (fn early [(stop bool/T)] (pair/T i32/T i32/T)
   (pair/make (mark 5)
     (if stop (return (pair/make 7 8)) (mark 6))))
+(fn choose [(data bytes/T) (flag i32/T) (n i32/T)] Reply
+  (let base (mark 10)
+    (if/likely (> (mark flag) 0)
+      (pair/make data (pair/make (+ base (mark 11)) data))
+      (if/unlikely (= (mark flag) 0)
+        (let x (mark 12)
+          (new pair/T data (new pair/T (i32/div x n) (do (mark 13) data))))
+        (fresh data n)))))
+(export-values "choose" choose)
 (fn buffer [] bytes/T (bytes/literal 0))
 (fn first [(b bytes/T)] i32/T (bytes/get b 0))
 (fn main [] unit/T ())
@@ -1132,7 +1141,19 @@ try {
     assert.deepEqual(api.early(1), [7, 8])
     assert.deepEqual(order.splice(0), [5])
     assert.deepEqual(api.early(0), [5, 6])
-    assert.deepEqual(order, [5, 6])
+    assert.deepEqual(order.splice(0), [5, 6])
+    const check = (flag, divisor, expected, trace) => {
+      const [left, value, right] = api.choose(data, flag, divisor)
+      assert.equal(left, data)
+      assert.equal(value, expected)
+      assert.equal(right, data)
+      assert.deepEqual(order.splice(0), trace)
+    }
+    check(1, 0, 21, [10, 1, 11])
+    check(0, 3, 4, [10, 0, 0, 12, 13])
+    check(-1, 2, 2, [10, -1, -1, 1, 2, 3, 4])
+    assert.throws(() => api.choose(data, 0, 0), WebAssembly.RuntimeError)
+    assert.deepEqual(order, [10, 0, 0, 12])
   }
 
   const locals = `(import std/pair)

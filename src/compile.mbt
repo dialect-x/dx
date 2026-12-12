@@ -887,52 +887,94 @@ priv enum WatStep {
 }
 
 ///|
-// The native entry can leave the initializers on the Wasm stack in order.
-// Ordinary calls still use the original body and return a single object.
+priv enum NativeResultStep {
+  Evaluate(CheckedExpr, tail~ : Bool)
+  OpenIf(Bool?)
+  Otherwise
+  EndIf
+}
+
+///|
+// Plan both arms before writing any WAT. A single existing pair or early
+// return needs the original pair-valued exit for the whole function.
 fn FunctionRegistry::native_result_steps(
   self : FunctionRegistry,
   records : TypeEnv,
   body : CheckedExpr,
   results : NativeResults,
-) -> (Array[CheckedExpr], Bool)? {
-  let steps = []
-  let mut current = body
-  let mut forward = false
-  for i, _ in results.heaps {
-    while current.op is ResultBlock && current.operands is [.. prefix, last] {
+  command~ : Bool,
+) -> Array[NativeResultStep]? {
+  let steps : Array[NativeResultStep] = []
+  fn peel_prefix(value : CheckedExpr) -> CheckedExpr {
+    let mut current = value
+    while true {
+      if command {
+        current = current.command_branch()
+      }
+      guard current.op is ResultBlock && current.operands is [.. prefix, last] else {
+        break
+      }
       for op in prefix {
-        steps.push(op)
+        steps.push(Evaluate(op, tail=false))
       }
       current = last
     }
-    if self.fresh_pair_fields(records, current) is Some((left, right)) {
-      steps.push(left)
-      current = right
-    } else if i == 0 &&
-      current.op
-      is (DirectCall(_) | ImportedPair(_, _, _) | IndirectPair(_, _, _)) {
-      // The tail call returns the whole vector. No unpacking can run after it.
-      forward = true
-      break
-    } else {
-      return None
+    current
+  }
+  let pending = [NativeResultStep::Evaluate(body, tail=true)]
+  while pending.pop() is Some(step) {
+    guard step is Evaluate(value, ..) else {
+      steps.push(step)
+      continue
+    }
+    let mut current = peel_prefix(value)
+    if current.op is Conditional(hint, ..) &&
+      current.operands is [condition, yes, no] {
+      steps.push(Evaluate(condition, tail=false))
+      steps.push(OpenIf(hint))
+      pending.push(EndIf)
+      pending.push(Evaluate(no.operands[0], tail=true))
+      pending.push(Otherwise)
+      pending.push(Evaluate(yes.operands[0], tail=true))
+      continue
+    }
+    let mut forward = false
+    for i, _ in results.heaps {
+      if i > 0 {
+        current = peel_prefix(current)
+      }
+      if self.fresh_pair_fields(records, current) is Some((left, right)) {
+        steps.push(Evaluate(left, tail=false))
+        current = right
+      } else if i == 0 &&
+        current.op
+        is (DirectCall(_) | ImportedPair(_, _, _) | IndirectPair(_, _, _)) {
+        forward = true
+        break
+      } else {
+        return None
+      }
+    }
+    steps.push(Evaluate(current, tail=forward))
+  }
+  let check = []
+  for step in steps {
+    if step is Evaluate(expr, ..) {
+      check.push(expr)
     }
   }
-  steps.push(current)
-  // An early function return still needs the enclosing pair-valued exit.
-  let pending = steps.copy()
-  while pending.pop() is Some(expr) {
+  while check.pop() is Some(expr) {
     match expr.op {
       ReturnValue => return None
       HandleSuspension(arms) =>
         for arm in arms {
-          pending.push(arm.body)
+          check.push(arm.body)
         }
       _ => ()
     }
-    pending.append(expr.operands)
+    check.append(expr.operands)
   }
-  Some((steps, forward))
+  Some(steps)
 }
 
 ///|
@@ -4021,19 +4063,37 @@ fn compile_with_sources(
     emit_locals(native_entries, locals, local_layout)
     if layout is Some(values) &&
       index >= imports.length() &&
-      registry.native_result_steps(records, body, values)
-      is Some((steps, forward)) {
-      for j, step in steps {
-        native_entries.write_char(' ')
-        let tail = forward && j == steps.length() - 1
-        step.emit(
-          native_entries,
-          tail~,
-          live~,
-          layout=local_layout,
-          native_targets=if tail { Some(native_targets) } else { None },
-          pair_entry=tail,
-        )
+      registry.native_result_steps(
+        records,
+        body,
+        values,
+        command=live is Some(_),
+      )
+      is Some(steps) {
+      for step in steps {
+        match step {
+          Evaluate(expr, tail~) => {
+            native_entries.write_char(' ')
+            expr.emit(
+              native_entries,
+              tail~,
+              live~,
+              layout=local_layout,
+              native_targets=if tail { Some(native_targets) } else { None },
+              pair_entry=tail,
+            )
+          }
+          OpenIf(hint) => {
+            if hint is Some(likely) {
+              native_entries.write_string(branch_hint(likely))
+            }
+            native_entries.write_string(" (if")
+            write_result_types(native_entries, values.types)
+            native_entries.write_string(" (then")
+          }
+          Otherwise => native_entries.write_string(") (else")
+          EndIf => native_entries.write_string("))")
+        }
       }
       native_entries.write_char(')')
       bodies[index - imports.length()] = body.function_body(locals, live, index)
