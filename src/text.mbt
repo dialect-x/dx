@@ -218,9 +218,9 @@ fn Scope::format_text(
     _ if self.checking_template => strict_operation(TextType, Plain(""), pieces)
     _ => {
       let index = self.records.array_index(TextType)
-      let parts = strict_operation(
+      let parts = self.literal_array(
         self.records.array_type(TextType),
-        FixedArrayNew("$a\{index}"),
+        "$a\{index}",
         pieces,
       )
       let idx = self.registry.specialize(join, [], self.records)

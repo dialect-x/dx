@@ -25,6 +25,8 @@ Implement language changes in the MoonBit compiler in `src/`. For syntax in type
 
 After changing generated function bodies, run `bash tools/build-session.sh` or a command test using the resident compiler. A debug CLI build can pass while the release WasmGC link fails. For enum comparisons, use separate allocations for equal cases and include a handwritten implementation that equates distinct cases. Run `node bench/enum-size.mjs` to separate code size from total size. Check the single-case result separately because it can avoid comparison entirely.
 
+When lowering array literals, compare 10,000 and 10,001 elements in Node as well as Wasmtime. V8 rejects longer `array.new_fixed` instructions even when wasm-tools validates them. Run `tests/commands.sh command-reachability` to check chunk boundaries, early exits and removal of unused storage.
+
 For enum layout changes, run `node verify/nominal-enums.mjs` before and after editing the emitter. Compare matching aliases with mismatched owners, names, case counts and phantom arguments. Check linking, casts and fresh allocations independently.
 
 When changing exports of the WasmGC-only compiler session, run `moon info --target wasm-gc` and compare `_build/wasm-gc/debug/check/cmd/check_session/check_session.mbti` with `src/cmd/check_session/pkg.generated.mbti`. Copy the generated interface over the latter if they differ. The default backend skips this package and `--target` only reports the difference.

@@ -384,6 +384,8 @@ fn Scope::inline_local_call(
       BindBlockResults(depth, slots) =>
         BindBlockResults(depth, slots.map(slot => (relocate(slot.0), slot.1)))
       LocalTee(slot) => LocalTee(relocate(slot))
+      FixedArrayNew(heap, Some(slot)) =>
+        FixedArrayNew(heap, Some(relocate(slot)))
       ReturnValue | Plain("return") => {
         local_exit = true
         InlineExit

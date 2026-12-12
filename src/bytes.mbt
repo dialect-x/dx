@@ -87,5 +87,5 @@ fn Scope::byte_literal(
   for item in items {
     operands.push(self.strict_operand(item, I32))
   }
-  strict_operation(BytesType, FixedArrayNew("$bytes"), operands)
+  self.literal_array(BytesType, "$bytes", operands)
 }

@@ -355,6 +355,6 @@ Run `node bench/enum-size.mjs`. The `values` command exports a function that ret
 | 9 | 146 | 144 |
 | 32 | 263 | 144 |
 | 128 | 808 | 146 |
-| 10,001 | 61,857 (invalid) | 148 |
+| 10,001 | 61,857 (rejected by V8) | 148 |
 
-The compiler switches to the loop at nine cases. The loop seeds every slot with case zero, then fills the remaining slots with fresh values in reverse index order. Only the array length and starting index constants grow with the case count. The literal exceeded the 10,000-element limit of `array.new_fixed`. Run `tests/commands.sh command-reachability` to inspect every tag and compare identities across two calls at 10,001 cases.
+The compiler switches to the loop at nine cases. The loop seeds every slot with case zero, then fills the remaining slots with fresh values in reverse index order. Only the array length and starting index constants grow with the case count. The literal exceeded the 10,000-element limit V8 enforces for `array.new_fixed`. Wasmtime 48.0.11 and wasm-tools 1.264.0 accepted a separate 10,001-element i32 fixture. Run `tests/commands.sh command-reachability` to inspect every tag and compare identities across two calls at 10,001 cases.

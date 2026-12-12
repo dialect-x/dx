@@ -866,7 +866,7 @@ priv enum Instruction {
   // A checked non-null record receiver. Its evaluation can still trap.
   RecordRead(String)
   VariantNew(Int32, Int32)
-  FixedArrayNew(String)
+  FixedArrayNew(String, Int32?)
   ClosureNew(Int32)
   LambdaReference(Int32)
   LambdaCall(Int32)
@@ -1145,6 +1145,11 @@ fn CheckedExpr::emit(
       Expression(expr, tail) =>
         (if live is Some(_) { expr.command_branch() } else { expr }, tail)
     }
+    if expr.op is FixedArrayNew(heap, Some(slot)) {
+      let expanded = chunked_literal(expr.ty, heap, slot, expr.operands)
+      pending.push(Expression(expanded, tail))
+      continue
+    }
     // Folded WAT accepts a sequence of instructions even inside an
     // operand. ResultBlock has no branch target. Its prefix leaves the
     // stack unchanged and only the final expression inherits tail position.
@@ -1329,7 +1334,7 @@ fn CheckedExpr::emit(
       VariantNew(index, _) if !records.enums[index].has_payload =>
         out.write_string("struct.new $e\{index}")
       VariantNew(index, tag) => out.write_string("struct.new $e\{index}c\{tag}")
-      FixedArrayNew(heap) =>
+      FixedArrayNew(heap, _) =>
         out.write_string("array.new_fixed \{heap} \{expr.operands.length()}")
       ClosureNew(index) => out.write_string("struct.new $env\{index}")
       LambdaCall(index) => {

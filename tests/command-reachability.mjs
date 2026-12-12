@@ -1599,10 +1599,57 @@ try {
     assert.equal((await WebAssembly.instantiate(identity)).instance.exports.run(), 1)
   }
   {
+    // The first element seeds the destination. Index 10001 starts a second copy.
+    const seen = []
+    const host = {observe: n => { seen.push(n); return n }}
+    const program = build('(import std/text)\n' + observe + `
+(struct Item [(n i32/T)])
+(fn items [(x Item)] (array/T Item)
+  (array/literal Item (new Item (observe 1)) ${'x '.repeat(9999)}
+    (new Item (observe 2)) (new Item (observe 3)) x))
+(fn make [] Item (new Item 0))
+(fn at [(xs (array/T Item)) (i i32/T)] Item (array/get xs i))
+(fn number [(x Item)] i32/T (get x n))
+(fn bytes [(n i32/T)] bytes/T
+  (let pack (lambda [(last i32/T)] bytes/T
+      (bytes/literal (observe -1) ${'0 '.repeat(9999)} (observe 256) (observe last)))
+    (pack n)))
+(fn byte [(xs bytes/T) (i i32/T)] i32/T (bytes/get xs i))
+(fn early [] i32/T
+  (do (bytes/literal (observe 4) ${'0 '.repeat(9999)} (return 42) (observe 5)) 0))
+(fn formatted [] i32/T (text/code-unit-length (text/format ${'"x" '.repeat(10001)})))
+(export "items" items)
+(export "make" make)
+(export "at" at)
+(export "number" number)
+(export "bytes" bytes)
+(export "byte" byte)
+(export "early" early)
+(export "formatted" formatted)
+(fn main [] unit/T ())`)
+    const {instance} = await WebAssembly.instantiate(program, {host})
+    const api = instance.exports
+    const x = api.make()
+    const items = api.items(x)
+    assert.deepEqual(seen.splice(0), [1, 2, 3])
+    for (const i of [1, 9999, 10002]) assert.equal(api.at(items, i), x)
+    assert.deepEqual([0, 10000, 10001].map(i => api.number(api.at(items, i))), [1, 2, 3])
+    const bytes = api.bytes(511)
+    assert.deepEqual(seen.splice(0), [-1, 256, 511])
+    assert.deepEqual([0, 9999, 10000, 10001].map(i => api.byte(bytes, i)), [255, 0, 0, 255])
+    assert.equal(api.early(), 42)
+    assert.deepEqual(seen, [4])
+    assert.equal(api.formatted(), 10001)
+  }
+  {
     const empty = build('(fn main [] unit/T ())')
     const size = expr => `(fn size [] i32/T ${expr})
 (export "size" size)
 (fn main [] unit/T ())`
+    const large = `(array/literal i32/T ${'1 '.repeat(10000)} 2)`
+    assert.deepEqual(build(`(fn main [] unit/T (do ${large} ()))`), empty)
+    assert.deepEqual(build(size(`(array/length ${large})`)), build(size('10001')))
+    assert.deepEqual(build(size(`(array/get ${large} 10000)`)), build(size('2')))
     const two = build(size('2'))
     for (const [literal, length] of [
       ['(array/literal i32/T 40 2)', 'array/length'],
@@ -1812,7 +1859,7 @@ try {
     assert.deepEqual(build(equality), plain)
   }
   {
-    // Exceed the Wasm array.new_fixed limit and inspect every generated tag.
+    // Exceed the V8 array.new_fixed limit and inspect every generated tag.
     const count = 10001
     const cases = Array.from({length: count}, (_, i) => `(Case${i})`).join(' ')
     const program = build(`(import std/enum)

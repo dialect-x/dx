@@ -216,7 +216,7 @@ fn FunctionRegistry::command_reachability(
           ignore(self.host_target(index))
         }
       }
-      LocalGet(slot) | LiteralGet(slot, _) =>
+      LocalGet(slot) | LiteralGet(slot, _) | FixedArrayNew(_, Some(slot)) =>
         if current is Some(layout) && local_index(current, slot) < 0 {
           layout.mark(slot)
           if waiting.get(slot) is Some(values) {
@@ -591,7 +591,8 @@ fn CommandTotals::can_skip(self : CommandTotals, root : Int32) -> Bool {
 /// on the receiver is still evaluated, as are allocations with dynamic sizes.
 fn CheckedExpr::total_operation(self : CheckedExpr) -> Bool {
   match self.op {
-    RecordNew(_) | RecordRead(_) | VariantNew(_, _) | FixedArrayNew(_) => true
+    RecordNew(_) | RecordRead(_) | VariantNew(_, _) | FixedArrayNew(_, _) =>
+      true
     Plain("array.len") =>
       self.operands is [receiver] &&
       receiver.ty is (ArrayType(_, _) | BytesType | TextType | AbstractArrayRef)
@@ -813,7 +814,7 @@ fn CheckedExpr::strict_command_operand(
     | VariantNew(_, _)
     | RecordNew(_)
     | RecordRead(_)
-    | FixedArrayNew(_)
+    | FixedArrayNew(_, _)
     | ImportedProcedure(_)
     | ReferenceCall(_)
     | GlobalAccess(_, _) => true

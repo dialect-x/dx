@@ -72,7 +72,8 @@ fn Scope::array_operation(
 /// Keep the checked literal in discard position so the command pass visits
 /// its elements once, including any host calls and potentially trapping work.
 fn Scope::array_length(self : Scope, receiver : CheckedExpr) -> CheckedExpr {
-  if self.registry.command_targets is Some(_) && receiver.op is FixedArrayNew(_) {
+  if self.registry.command_targets is Some(_) &&
+    receiver.op is FixedArrayNew(_, _) {
     let size = receiver.operands.length()
     return sequence_result(
       [{ ty: UnitType, op: Plain("drop"), operands: [receiver], }],
@@ -92,7 +93,7 @@ fn Scope::fixed_item(
   index : Form,
 ) -> CheckedExpr? raise CompileError {
   guard self.registry.command_targets is Some(_) &&
-    receiver.op is FixedArrayNew(_) &&
+    receiver.op is FixedArrayNew(_, _) &&
     index is Number(n) else {
     return None
   }
@@ -319,6 +320,68 @@ fn Scope::array_item_error(
 }
 
 ///|
+let fixed_array_limit = 10000
+
+///|
+/// Reserve a destination only above the V8 array.new_fixed limit.
+/// Keep the operands flat until after command projection and discard.
+fn Scope::literal_array(
+  self : Scope,
+  ty : ValueType,
+  heap : String,
+  items : Array[CheckedExpr],
+) -> CheckedExpr {
+  let slot = if items.length() > fixed_array_limit {
+    Some(self.allocate_slot(ty))
+  } else {
+    None
+  }
+  strict_operation(ty, FixedArrayNew(heap, slot), items)
+}
+
+///|
+fn chunked_literal(
+  ty : ValueType,
+  heap : String,
+  slot : Int32,
+  items : Array[CheckedExpr],
+) -> CheckedExpr {
+  let count = items.length()
+  let limit = fixed_array_limit
+  // The first value initializes even non-defaultable reference arrays.
+  // Each remaining expression runs once, in order, in a bounded chunk.
+  let result : CheckedExpr = { ty, op: LocalGet(slot), operands: [], }
+  let initial : CheckedExpr = {
+    ty,
+    op: Plain("array.new \{heap}"),
+    operands: [items[0], i32_constant(count)],
+  }
+  let steps : Array[CheckedExpr] = [
+    { ty: UnitType, op: LocalSet(slot), operands: [initial], },
+  ]
+  for start = 1; start < count; start = start + limit {
+    let size = if count - start > limit { limit } else { count - start }
+    let chunk : CheckedExpr = {
+      ty,
+      op: FixedArrayNew(heap, None),
+      operands: items[start:start + size].to_owned(),
+    }
+    steps.push({
+      ty: UnitType,
+      op: Plain("array.copy \{heap} \{heap}"),
+      operands: [
+        result,
+        i32_constant(start),
+        chunk,
+        i32_constant(0),
+        i32_constant(size),
+      ],
+    })
+  }
+  sequence_result(steps, None, result)
+}
+
+///|
 fn Scope::array_literal(
   self : Scope,
   head : Form,
@@ -378,11 +441,7 @@ fn Scope::array_literal(
     }
     operands.push(value)
   }
-  strict_operation(
-    self.records.array_type(element),
-    FixedArrayNew("$a\{index}"),
-    operands,
-  )
+  self.literal_array(self.records.array_type(element), "$a\{index}", operands)
 }
 
 ///|

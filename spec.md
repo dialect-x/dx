@@ -162,11 +162,13 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Payload-free enum layout](bench/README.md#payload-free-enum-layout) uses one WasmGC struct per enum. Each construction still allocates a fresh reference with an immutable tag. Imported types retain their owner, name, type arguments and case count in the recursion group. Rebuild both sides of a Wasm interface that passes these types when upgrading from the previous layout. Enums with payloads retain their separate case subtypes.
 
-[Derived enumeration](bench/README.md#derived-enumeration) uses an array literal for up to eight cases and a counted loop for larger enums. Every call creates a fresh array with one fresh value per case in declaration order. The loop avoids the Wasm fixed array length limit.
+[Derived enumeration](bench/README.md#derived-enumeration) uses an array literal for up to eight cases and a counted loop for larger enums. Every call creates a fresh array with one fresh value per case in declaration order. The loop avoids the fixed array length limit enforced by V8.
+
+[Large literals](src/arrays.mbt) use chunks of at most 10,000 elements for `array/literal`, `bytes/literal` and the temporary array in `text/format`. The first element initializes the destination, including arrays of non-null references. Subsequent elements run once in source order. Command optimization can still discard unused arrays and project constant indices before chunking.
 
 ## Next small milestone
 
-Handle oversized array and byte literals and the array used for variadic formatting. Node 26.15.0 accepted 10,000-element array and byte literals but rejected 10,001 elements. Test evaluation order, early exits, reference identity and packed byte truncation at chunk boundaries.
+Measure passive data segments for constant `bytes/literal` inputs. Compare stripped command sizes with fixed and chunked construction. Preserve fresh mutable buffers, low-byte truncation and elimination of dead literals. Check that compiler-generated data cannot shift a user segment reference or become unavailable after startup. Keep dynamic and effectful operands on the ordinary path.
 
 ## Design goals
 
