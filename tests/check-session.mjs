@@ -563,6 +563,23 @@ ${binding}
 }
 async function checkPatterns() {
   writeFileSync(file, '(import dep)')
+  {
+    const header = '(import std/pair)\n(struct Row [(x (pair/T i32/T i32/T))])\n(fn f [(r Row)] i32/T\n'
+    for (const [pattern, token, reason] of [
+      ['{x [a]}', '[', 'pair pattern expects two entries, got 1. Use [left right]'],
+      ['{x [a :b]}', ':b', "unexpected keyword ':b' in pair pattern. Use a name, _ or a nested pattern"],
+      ['{x [a b]}', null, null],
+      ['{x}', 'x', "field 'x' needs a binding. Use {:x} or {x name}"],
+      ['{:x}', null, null],
+      ['{x value}', null, null],
+    ]) {
+      const line = `  (let {:x} r (let ${pattern} r 0)))`
+      writeFileSync(dep, header + line)
+      await compare(!reason)
+      if (reason) assert.deepEqual(await request(), {ok: false, diagnostic:
+        `${dep}:4:${line.lastIndexOf(token) + 1}: ${reason}`})
+    }
+  }
   // Identical bracket groups have distinct source positions. Recheck after
   // moving the second occurrence and after repairing its input type.
   {

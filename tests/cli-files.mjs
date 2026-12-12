@@ -152,6 +152,17 @@ for (const [pattern, reason] of [
   rejected(['--check-file', patternEntry], patternModel + ':3:21: ' + reason)
 }
 
+for (const [pattern, token, message] of [
+  ['{x [a b c]}', '[', 'pair pattern expects two entries, got 3. Use [left right]'],
+  ['[a :b]', ':b', "unexpected keyword ':b' in pair pattern. Use a name, _ or a nested pattern"],
+  ['{x :y}', 'x', "field 'x' needs a binding. Use {:x} or {x name}"],
+]) {
+  const line = `  (do "🙂" (let ${pattern} 1 0)))`
+  file('patterns/model.dx', '(fn read [] i32/T\n' + line)
+  const column = [...line.slice(0, line.indexOf(token))].length + 1
+  rejected(['--check-file', patternEntry], `${patternModel}:2:${column}: ${message}`)
+}
+
 const aliasEntry = file('aliases.dx', '(import pkg/left) (fn answer [] i32/T 0)')
 const aliasLeft = file('pkg/left.dx', '(import pkg/right :as r)\r\n(type/alias A (array/T ; r/B\r\n  r/B))')
 file('pkg/right.dx', '(import pkg/left :as l) (type/alias B l/A)')

@@ -131,6 +131,8 @@ pub fn compile(
             column,
             "duplicate field '\{label}' in record pattern",
           )
+        InvalidPatternAt(name, line, column, message) =>
+          location(file_paths.get(name).unwrap_or(name), line, column, message)
         PatternShapeAt(name, line, column, expected, actual) =>
           location(
             file_paths.get(name).unwrap_or(name),

@@ -672,8 +672,8 @@ fn check_binding_name(
 
 ///|
 priv enum BinderStep {
-  Visit(Form)
-  Fields(ArrayView[Form], Int32, Set[String])
+  Visit(Form, Form, Int32)
+  Fields(Form, ArrayView[Form], Int32, Set[String])
 }
 
 ///|
@@ -683,24 +683,62 @@ fn check_destructuring_binder(
   binder : Form,
   names : Set[String],
   documents : Array[SourceDocument]?,
-  match_patterns~ : Bool = false,
+  match_scope? : PrivateFunctions,
 ) -> Unit raise CompileError {
-  let pending = [BinderStep::Visit(binder)]
+  // Look up a child only on failure. Literals and synthetic list heads
+  // may be shared, but every written group has its own source anchor.
+  fn invalid(group : Form, message : String, child : Int32?) -> CompileError {
+    let original = match match_scope {
+      Some(scope) => scope.source_form(group)
+      None => group
+    }
+    guard source_anchor(documents, original) is Some((doc, start)) else {
+      return InvalidPattern
+    }
+    let at = match child {
+      None => start
+      Some(index) => {
+        // Explicit (list ...) and (map ...) have a written head.
+        let skip = if doc.source[start] == '(' { 1 } else { 0 }
+        argument_offset(doc.source, start, index + skip, false).unwrap_or(start)
+      }
+    }
+    let (line, column) = source_position(doc.source, at)
+    InvalidPatternAt(doc.name, line, column, message)
+  }
+  let pending = [BinderStep::Visit(binder, binder, 0)]
   while pending.pop() is Some(step) {
     match step {
-      Visit(Symbol(name) as token) =>
+      Visit(Symbol(name) as token, _, _) =>
         check_binding_name(documents, names, name, token)
-      Visit(List([Symbol("list"), left, right])) => {
-        pending.push(Visit(right))
-        pending.push(Visit(left))
+      Visit(List([Symbol("list"), .. items]) as group, _, _) => {
+        guard items is [left, right] else {
+          raise invalid(
+            group,
+            "pair pattern expects two entries, got \{items.length()}. Use [left right]",
+            None,
+          )
+        }
+        pending.push(Visit(right, group, 1))
+        pending.push(Visit(left, group, 0))
       }
-      Visit(List([Symbol("map"), .. fields])) =>
-        pending.push(Fields(fields, 0, Set([])))
-      Fields(fields, i, labels) => {
+      Visit(List([Symbol("map"), .. fields]) as group, _, _) =>
+        pending.push(Fields(group, fields, 0, Set([])))
+      Fields(group, fields, i, labels) => {
         if i == fields.length() {
           continue
         }
-        let (label, child, next) = pattern_field(fields, i)
+        let (label, child, next) = pattern_field(fields, i) catch {
+          InvalidPattern => {
+            let message = match fields[i] {
+              Symbol(label) =>
+                "field '\{label}' needs a binding. Use {:\{label}} or {\{label} name}"
+              _ => "expected a field name. Use {:field} or {field name}"
+            }
+            raise invalid(group, message, Some(i))
+          }
+          error => raise error
+        }
         if labels.contains(label) {
           if source_token_position(documents, fields[i])
             is Some((doc, line, column)) {
@@ -709,19 +747,33 @@ fn check_destructuring_binder(
           raise DuplicateName(label)
         }
         labels.insert(label)
-        pending.push(Fields(fields, next, labels))
+        pending.push(Fields(group, fields, next, labels))
         if child is Keyword(_) {
           guard (atom(label[:], 0) catch { _ => Null }) is Symbol(_) else {
-            raise InvalidPattern
+            raise invalid(
+              group,
+              "expected a binding name after ':' in a record pattern",
+              Some(i),
+            )
           }
           check_binding_name(documents, names, label, child)
         } else {
-          pending.push(Visit(child))
+          pending.push(Visit(child, group, i + 1))
         }
       }
-      Visit(Keyword(_)) => raise InvalidPattern
-      Visit(pattern) if match_patterns && !pattern.is_binding_pattern() => ()
-      _ => raise InvalidPattern
+      Visit(Keyword(name), group, index) =>
+        raise invalid(
+          group,
+          "unexpected keyword ':\{name}' in pair pattern. Use a name, _ or a nested pattern",
+          Some(index),
+        )
+      Visit(_, _, _) if match_scope is Some(_) => ()
+      Visit(_, group, index) =>
+        raise invalid(
+          group,
+          "expected a binding name, _ or a nested pattern",
+          Some(index),
+        )
     }
   }
 }

@@ -1067,7 +1067,7 @@ fn Scope::check_pattern(
       form,
       Set([]),
       self.registry.documents,
-      match_patterns=true,
+      match_scope=self.registry.privacy,
     )
     return self.check_record_fields(form, value, projections, tests)
   }

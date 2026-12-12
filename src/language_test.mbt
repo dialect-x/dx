@@ -10026,6 +10026,56 @@ test "pattern shorthand errors point to the original field in an imported module
 }
 
 ///|
+test "malformed pattern syntax points at the group or its offending child" {
+  let keyword = "unexpected keyword ':x' in pair pattern. Use a name, _ or a nested pattern"
+  let missing = "field 'x' needs a binding. Use {:x} or {x name}"
+  for
+    (before, after, message) in [
+      (
+        "(fn f [] i32/T (let ", "[] 0 1))", "pair pattern expects two entries, got 0. Use [left right]",
+      ),
+      (
+        "(fn f [(", "[a b c] R)] i32/T 0)", "pair pattern expects two entries, got 3. Use [left right]",
+      ),
+      (
+        "(fn f [] i32/T (let/* [([a ", "[b]] 0)] 1))", "pair pattern expects two entries, got 1. Use [left right]",
+      ),
+      ("(fn f [] i32/T (let [[_ _] ; next", ":x] 0 1))", keyword),
+      ("(fn f [] i32/T (let (list a ", ":x) 0 1))", keyword),
+      ("(fn f [] i32/T (let {", "x} 0 1))", missing),
+      ("(fn f [] i32/T (let (map ", "x :y) 0 1))", missing),
+      ("(fn f [(r R)] i32/T (match r ({x [a ", ":x]} 0)))", keyword),
+      ("(fn f [(r R)] i32/T (match r ({", "x} 0)))", missing),
+      ("(fn f [] i32/T (apply (lambda [({", "x} R)] 0) (new R 1)))", missing),
+      (
+        "(fn f [] i32/T (let {", "42} 0 1))", "expected a field name. Use {:field} or {field name}",
+      ),
+      (
+        "(fn f [] i32/T (let {", ":true} 0 1))", "expected a binding name after ':' in a record pattern",
+      ),
+      (
+        "(fn f [] i32/T (let [x ", "1] 0 1))", "expected a binding name, _ or a nested pattern",
+      ),
+    ] {
+    let load = fn(name : String) -> String raise @dx.CompileError {
+      guard name == "model" else { raise @dx.UnknownModule(name) }
+      "(struct R [(x i32/T)])\r\n" + before + "\r\n  " + after
+    }
+    let error = try {
+      ignore(@dx.compile_source_with_loader("(import model)", load))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      error,
+      Some(@dx.InvalidPatternAt("model", 3, 3, message)),
+      msg=before,
+    )
+  }
+}
+
+///|
 test "duplicate pattern diagnostics follow written order in imported source" {
   for
     (before, after, field) in [

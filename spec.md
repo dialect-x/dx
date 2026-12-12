@@ -54,9 +54,11 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Duplicate pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) distinguish a repeated field from a repeated variable and point to the second occurrence. The [discard tests](tests/discards_test.dx) cover repeated `_` and shadowing across separate bindings.
 
+[Malformed pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) point to the incorrect pair or entry, including inside nested patterns in imported files. A missing record binding shows both shorthand and explicit renaming.
+
 ## Next small milestone
 
-Explain malformed destructuring patterns at their source locations. Start with a pair pattern of the wrong length, a bare keyword inside a pair, and a record field missing its binding. Show the expected syntax and distinguish shorthand from an explicit rename. Check nested patterns and imported sources with `node tests/check-session.mjs --patterns --verify-cli`.
+Locate malformed `let/*` sequences before expansion. Point to a missing binding list, a malformed entry such as `(y)` in `(let/* [(x 1) (y)] x)`, or an invalid binder. Show the expected syntax. Cover empty sequences, shadowing and edits in imported files with `node tests/check-session.mjs --patterns --verify-cli`.
 
 ## Design goals
 
