@@ -1107,6 +1107,13 @@ fn Scope::operand_needs_context(
   if nested_operand_hint(pattern, params, bindings, written) is Some(slot) {
     return self.operand_needs_context(arg, slot, ["_"], self.decl.bindings)
   }
+  // Inspect only the tail for context. The sequence checker owns the
+  // prefix, including any exits, when the whole operand is checked.
+  let mut tail = arg
+  while tail is List([Symbol("do"), .., last]) {
+    tail = last
+  }
+  let arg = tail
   if arg is List([Symbol("array/repeat"), seed, _]) &&
     !pattern.parameters_bound(params, bindings) {
     // Only defer when the seed itself needs evidence. A concrete seed
@@ -1717,9 +1724,31 @@ fn Scope::constrain_argument(
 }
 
 ///|
-/// The inner call may already know one component of its result. Share
-/// that evidence with the remaining operands, without committing the
-/// parent's type arguments before the inner call has been checked.
+/// A deferred call can guide its siblings in an argument list or a record.
+/// Share only evidence from its checked operands and explicit arguments.
+fn Scope::sibling_slot(
+  self : Scope,
+  inner : PendingCall,
+  pattern : Form,
+  params : Array[String],
+  known : Map[String, ValueType],
+) -> Form? raise CompileError {
+  guard pattern is List(_) &&
+    !inner.bindings.is_empty() &&
+    !pattern.parameters_bound(params, known) else {
+    return None
+  }
+  Some(
+    self.operand_annotation(
+      inner.template.result,
+      inner.template.type_params,
+      inner.bindings,
+      None,
+    ),
+  )
+}
+
+///|
 fn Scope::defer_call(
   self : Scope,
   parent : PendingCall,
@@ -1728,17 +1757,15 @@ fn Scope::defer_call(
   let i = parent.next_argument()
   parent.deferred.push((i, Factory(inner)))
   let pattern = parent.argument_pattern(i)
-  guard pattern is List(_) &&
-    !inner.bindings.is_empty() &&
-    !pattern.parameters_bound(parent.template.type_params, parent.contextual) else {
+  guard self.sibling_slot(
+      inner,
+      pattern,
+      parent.template.type_params,
+      parent.contextual,
+    )
+    is Some(slot) else {
     return parent
   }
-  let slot = self.operand_annotation(
-    inner.template.result,
-    inner.template.type_params,
-    inner.bindings,
-    None,
-  )
   self.predict_partial_call(parent, slot, target=pattern)
 }
 

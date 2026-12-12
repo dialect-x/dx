@@ -579,6 +579,7 @@ priv enum ConstructorTarget {
 
 ///|
 priv struct PendingConstructor {
+  mut hints : OperandHints?
   source_slot : Form?
   slots : ConstructorSlots?
   types : ConstructorTypes
@@ -632,6 +633,7 @@ fn Scope::begin_constructor(
     }
   }
   Construct({
+    hints: None,
     source_slot: None,
     slots,
     types,
@@ -652,9 +654,12 @@ priv enum FieldContext {
 }
 
 ///|
-fn PendingConstructor::written_slots(
+fn PendingConstructor::operand_slots(
   self : PendingConstructor,
 ) -> ArrayView[Form]? {
+  if self.hints is Some(hints) {
+    return hints.slots
+  }
   match self.slots {
     Some(site) => site.written
     None => None
@@ -667,14 +672,24 @@ fn PendingConstructor::written_slots(
 fn PendingConstructor::inference_fields(
   self : PendingConstructor,
 ) -> (Array[Form], Array[String], Map[String, ValueType])? {
-  if self.slots is Some(site) && site.projection is Some(view) {
-    return Some((view.fields, site.params, view.bindings))
+  let (patterns, params, bindings) = if self.slots is Some(site) &&
+    site.projection is Some(view) {
+    (view.fields, site.params, view.bindings)
+  } else {
+    guard self.types is Infer(_, template, patterns, bindings) else {
+      return None
+    }
+    (patterns, template.params, bindings)
   }
-  match self.types {
-    Known(_, _) => None
-    Infer(_, template, patterns, bindings) =>
-      Some((patterns, template.params, bindings))
+  if self.hints is Some(hints) {
+    // Actual field types take priority over earlier predictions. Never
+    // use a prediction as proof that a constructor parameter is bound.
+    for name, ty in bindings {
+      hints.contextual[name] = ty
+    }
+    return Some((patterns, params, hints.contextual))
   }
+  Some((patterns, params, bindings))
 }
 
 ///|
@@ -705,7 +720,7 @@ fn PendingConstructor::prepare_callbacks(
         patterns[i],
         params,
         bindings,
-        written=self.written_slots(),
+        written=self.operand_slots(),
         partial=self.partial,
       )
       is Some(pending) {
@@ -728,7 +743,7 @@ fn Scope::constructor_operand(
         pattern,
         params,
         bindings,
-        written=ctor.written_slots(),
+        written=ctor.operand_slots(),
         partial=ctor.partial,
       )
   }
@@ -761,7 +776,7 @@ fn Scope::defer_contextual_field(
         patterns[i],
         params,
         bindings,
-        written=ctor.written_slots(),
+        written=ctor.operand_slots(),
         partial=ctor.partial,
       ) ||
       (
@@ -783,8 +798,15 @@ fn Scope::defer_field(
   self : Scope,
   ctor : PendingConstructor,
   operand : DeferredArgument,
-) -> Unit {
+) -> Unit raise CompileError {
   let index = ctor.operands.length() + ctor.deferred.length()
+  if operand is Factory(inner) &&
+    ctor.field_context(index) is Infer(pattern, params, known) &&
+    self.sibling_slot(inner, pattern, params, known) is Some(slot) &&
+    self.predict_components(pattern, params, known, ctor.operand_slots(), slot)
+    is Some(hints) {
+    ctor.hints = Some(hints)
+  }
   ctor.deferred.push((index, { scope: self, operand, value: None, }))
 }
 
@@ -1011,7 +1033,7 @@ fn DeferredField::check(
       pattern,
       params,
       bindings,
-      ctor.written_slots(),
+      ctor.operand_slots(),
     )
   } else {
     self.operand
@@ -1024,7 +1046,7 @@ fn DeferredField::check(
           pattern,
           params,
           bindings,
-          written=ctor.written_slots(),
+          written=ctor.operand_slots(),
           partial=ctor.partial,
         )
       (PendingBranch(arm, _), Infer(pattern, params, bindings)) =>

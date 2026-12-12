@@ -15251,6 +15251,77 @@ test "empty array defaults report missing element types at the use site" {
 }
 
 ///|
+test "complementary field hints cross a reversed imported alias and do tails" {
+  let dep =
+    #|(import std/pair :as p)
+    #|(struct (Rows A B) [(left (p/T A B)) (right (p/T A B))])
+    #|(type/alias (Reversed B A) (Rows A B))
+  let source =
+    #|(import std/pair :as p)
+    #|(import dep)
+    #|(fn run [] i32/T
+    #|  (let r (new (dep/Reversed _ _)
+    #|    {right (p/make (do () (array/literal
+    #|      _)) (array/literal _ true))
+    #|      left (p/make (array/literal _ 42) (array/literal
+    #|        _))})
+    #|    (array/length (get (get r right) first))))
+  let wat = @dx.compile_source_with_loader(source, _ => dep)
+  let answers = []
+  for (line, column) in [(6, 7), (8, 9)] {
+    assert_eq(
+      @dx.compile_source_with_loader(
+        source,
+        _ => dep,
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      ),
+      wat,
+    )
+  }
+  assert_eq(answers, ["i32/T", "bool/T"])
+}
+
+///|
+test "complementary field hints preserve conflicts and missing element locations" {
+  let header =
+    #|(import std/pair :as p)
+    #|(struct (Rows A B) [(left (p/T A B)) (right (p/T A B))])
+    #|(fn run [] i32/T
+  for
+    (before, after, expected) in [
+      (
+        "(p/make (array/literal _) (array/literal _ true)) (p/make (array/literal _ 42) (array/literal _ ",
+        "1))",
+        @dx.ArrayElementTypeAt("dep", 5, 5, 1, "bool/T", "i32/T"),
+      ),
+      (
+        "(p/make (do () (array/literal ",
+        "_)) (array/literal _ true)) (p/make (array/literal _) (array/literal _))",
+        @dx.CannotInferArrayAt("dep", 5, 5),
+      ),
+      (
+        "(p/make (do (array/literal ",
+        "_) (array/literal _)) (array/literal _ true)) (p/make (array/literal _ 42) (array/literal _))",
+        @dx.CannotInferArrayAt("dep", 5, 5),
+      ),
+    ] {
+    let dep = header +
+      "\n  (let r (new Rows " +
+      before +
+      "\n    " +
+      after +
+      ") 42))"
+    let error = try {
+      ignore(@dx.compile_source_with_loader("(import dep)", _ => dep))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=after)
+  }
+}
+
+///|
 test "deferred calls exchange component types through an imported alias" {
   let dep =
     #|(import std/pair :as p)

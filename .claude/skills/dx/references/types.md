@@ -521,7 +521,24 @@ A later argument can complete an earlier generic call. Here the empty array in t
     (= (array/length xs) 0)))
 ```
 
-Two calls passed to the same function can each supply a component the other needs. A later record field can also supply a missing component of an earlier call. Arguments run once in written order. An early return skips later arguments even when their types guided inference. See the [evaluation order tests](../../../../tests/partial_locals_test.dx).
+A `do` expression can receive the same hint for its last expression. For instance, replace the empty literal above with `(do () (array/literal _))`. An empty literal earlier in the sequence still needs its own element type.
+
+Two calls passed to a function or stored in different fields of a record can each supply a component the other needs. Here `left` gives the second component its element type and `right` gives the first component its element type.
+
+```dx
+(import std/pair)
+(struct (Rows A B) [(left (pair/T A B)) (right (pair/T A B))])
+
+(test "record fields share component types"
+  (let rows (new Rows
+    (pair/make (array/literal _) (array/literal _ true))
+    (pair/make (array/literal _ 42) (array/literal _)))
+    (let {left [xs flags] right [ns ys]} rows
+      (and (= (array/length xs) 0) (array/get flags 0)
+        (= (array/get ns 0) 42) (= (array/length ys) 0)))))
+```
+
+Named fields and arguments run once in written order. An early return skips later expressions even when their types guided inference. See the [evaluation order tests](../../../../tests/partial_locals_test.dx).
 
 Each initializer runs once in the scope of the preceding bindings. The new name becomes visible after its type is complete. Ordinary uses in the body cannot fill a hole. For example, `(let (xs (array/T _)) (array/literal _) (array/length xs))` needs an explicit element type on either the binding or the literal. An initializer that always exits supplies no type evidence. Use a complete annotation in that case.
 

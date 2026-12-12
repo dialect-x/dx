@@ -348,51 +348,80 @@ fn Scope::combine_type_hints(
 }
 
 ///|
-/// Align the result and the written type in their own alias scopes. Use
-/// complete subtrees to predict types and forward partial ones as hints.
-/// Check the completed result against every original slot.
+priv struct OperandHints {
+  contextual : Map[String, ValueType]
+  slots : ArrayView[Form]?
+}
+
+///|
 fn Scope::predict_partial_call(
   self : Scope,
   call : PendingCall,
   slot : Form,
   target? : Form,
 ) -> PendingCall raise CompileError {
-  let template = call.template
+  guard self.predict_components(
+      target.unwrap_or(call.template.result),
+      call.template.type_params,
+      call.contextual,
+      call.operand_hints,
+      slot,
+    )
+    is Some(hints) else {
+    return call
+  }
+  {
+    ..call,
+    contextual: hints.contextual,
+    operand_hints: hints.slots,
+    predicted: true,
+  }
+}
+
+///|
+/// Align the target and the supplied type in their own alias scopes.
+/// Predictions guide sibling operands. The completed values are still
+/// checked against the original signature or field declarations.
+fn Scope::predict_components(
+  self : Scope,
+  target : Form,
+  type_params : Array[String],
+  known : Map[String, ValueType],
+  written : ArrayView[Form]?,
+  slot : Form,
+) -> OperandHints? raise CompileError {
   let params = self.partial_params()
   let predicted = Map([])
   let mut forwarded : Array[Form]? = None
-  let pending = [(target.unwrap_or(template.result), slot)]
+  let pending = [(target, slot)]
   while pending.pop() is Some((result, expected)) {
     if expected is Symbol("_") {
       continue
     }
     if self.records.argument_hint(expected, params, self.decl.bindings)
       is Some(ty) {
-      self.records.unify_argument(result, ty, template.type_params, predicted) catch {
+      self.records.unify_argument(result, ty, type_params, predicted) catch {
         TypeMismatch(_, _)
         | ExpectedArray(_)
         | ExpectedNullable(_)
         | ExpectedCallable(_)
-        | WrongArity(_, _) => return call
+        | WrongArity(_, _) => return None
         error => raise error
       }
       continue
     }
-    let expanded = self.records.expand_outer_aliases(
-      result,
-      template.type_params,
-    )
+    let expanded = self.records.expand_outer_aliases(result, type_params)
     if expanded is Symbol(param) &&
-      template.type_params.search(param) is Some(i) &&
-      !call.contextual.contains(param) {
+      type_params.search(param) is Some(i) &&
+      !known.contains(param) {
       // A parameter can occur in several result positions. Keep the holes
       // in their caller scope until the operand supplies the remaining types.
       let hints = match forwarded {
         Some(slots) => slots
         None => {
-          let slots = match call.operand_hints {
+          let slots = match written {
             Some(types) => types.to_owned()
-            None => Array::make(template.type_params.length(), Symbol("_"))
+            None => Array::make(type_params.length(), Symbol("_"))
           }
           forwarded = Some(slots)
           slots
@@ -419,17 +448,17 @@ fn Scope::predict_partial_call(
       }
     }
   }
-  let call = match forwarded {
-    Some(slots) => { ..call, operand_hints: Some(slots[:]), }
-    None => call
+  if predicted.is_empty() && forwarded is None {
+    return None
   }
-  if predicted.is_empty() {
-    return call
-  }
-  for name, ty in call.contextual {
+  for name, ty in known {
     predicted[name] = ty
   }
-  { ..call, contextual: predicted, predicted: true, }
+  let slots = match forwarded {
+    Some(items) => Some(items[:])
+    None => written
+  }
+  Some({ contextual: predicted, slots, })
 }
 
 ///|

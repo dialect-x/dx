@@ -207,3 +207,41 @@
 (test "an early return skips the argument that supplied the type"
   (let count (array/literal _ 0)
     (and (= (stop count) 1) (= (array/get count 0) 1))))
+
+(struct (Rows A B) [(left (p/T A B)) (right (p/T A B))])
+(type/alias (Flipped B A) (Rows A B))
+
+(test "two calls in positional fields supply complementary types"
+  (let rows (new Rows
+    (p/make (array/literal _) (array/literal _ true))
+    (p/make (array/literal _ 42) (array/literal _)))
+    (let {left [xs flags] right [ns ys]} rows
+      (and (= (array/length xs) 0) (array/get flags 0)
+        (= (array/get ns 0) 42) (= (array/length ys) 0)))))
+
+(test "named fields in a reordered alias evaluate once in written order"
+  (let/* [(count (array/literal _ 0))
+    (rows (new (Flipped _ _)
+      {right (p/make (do (mark count 1) (array/literal _))
+        (array/literal _ (= (mark count 2) 12)))
+        left (p/make (array/literal _ (mark count 3))
+          (do (mark count 4) (array/literal _)))}))]
+    (and (= (array/get count 0) 1234)
+      (= (array/get (get (get rows left) first) 0) 123)
+      (array/get (get (get rows right) second) 0))))
+
+(test "nested do tails receive a later argument type"
+  (let/* [(count (array/literal _ 0))
+    (xs (choose (p/make (do (mark count 1) (do (mark count 2) (array/literal _)))
+      (mark count 3)) (array/literal _ (mark count 4))))]
+    (and (= (array/length xs) 0) (= (array/get count 0) 1234))))
+
+(fn/private stop-in-prefix [(count (array/T i32/T))] i32/T
+  (let xs (choose
+    (p/make (do (return (mark count 1)) (mark count 2) (array/literal _)) true)
+    (array/literal _ (mark count 3)))
+    (array/length xs)))
+
+(test "a deferred do prefix can exit before later evidence runs"
+  (let count (array/literal _ 0)
+    (and (= (stop-in-prefix count) 1) (= (array/get count 0) 1))))

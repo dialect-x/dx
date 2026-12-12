@@ -66,11 +66,11 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Deferred generic calls](.claude/skills/dx/references/types.md#partial-local-annotations) can use type information from later arguments and record fields. Two calls passed to the same function can supply complementary components. The runtime keeps written evaluation order and early exits.
 
+[Record field inference](.claude/skills/dx/references/types.md#partial-local-annotations) shares known type components between calls in separate fields, including named fields and reordered aliases. An empty array at the end of `do` can receive a type from a later operand. Earlier statements keep their own type context.
+
 ## Next small milestone
 
-Extend complementary inference to two calls used as record fields. For `(struct (Rows A B) [(left (pair/T A B)) (right (pair/T A B))])`, check `(new Rows (pair/make (array/literal _) (array/literal _ true)) (pair/make (array/literal _ 42) (array/literal _)))`. The equivalent function call works. Share the inference logic where possible and check named fields, aliases, conflicts and side effects.
-
-Then let a nested empty literal receive later evidence through the last expression of `do`. In the [choose example](.claude/skills/dx/references/types.md#partial-local-annotations), wrapping the empty array in `(do () (array/literal _))` currently loses its context. Keep earlier statements and exits in scope and check each once.
+Extend inference from later arguments through local bindings and branches. In the [choose example](.claude/skills/dx/references/types.md#partial-local-annotations), replacing the empty array with `(let n 1 (array/literal _))`, `(let/* [(n 1)] (array/literal _))` or `(if true (array/literal _) (array/literal _))` still fails. Cover `match` arms, a branch that supplies its own element type and a branch that exits. Preserve local shadowing, single evaluation and the location of any unrelated initializer error.
 
 ## Design goals
 
