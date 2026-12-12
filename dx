@@ -204,7 +204,7 @@ cached_command() {
     [[ $marker == 1 ]] || return 1
     printf '\n' >> "$work/command.wat" || return 1
   fi
-  detect_process
+  if [[ $mode == run || $format == native ]]; then detect_process; fi
   if [[ $mode == run && -z $grant_dir && ${#process_flags[@]} == 0 ]] && assemble_run; then
     run_module=$work/command.wasm
   fi
@@ -237,34 +237,7 @@ detect_process() {
     process_flags+=(-DDX_PROCESS)
   fi
 }
-if (( ${#map_flags[@]} == 0 )); then
-  predicted=$repo/_build/wasm-gc/debug/build/cmd/dx/dx.wasm
-  # Validate the command while Moon refreshes the compiler. Always join the
-  # build before checking its bytes or falling back to Node.
-  run_module=$work/command.wat
-  snapshot_compiler 2>/dev/null &
-  snapshot=$!
-  cached_command 2>/dev/null || compiler_hash=
-  wait "$snapshot" || true
-  # Drain the pipe before waiting, including multiline JSON from wrappers.
-  IFS= read -r -d '' build <&3 || true
-  exec 3<&-
-  wait "$builder"
-  build=${build%$'\n'}
-  if ! compiler_matches 2>/dev/null; then
-    run_module=$work/command.wat
-    node "$repo/tools/compile-command.mjs" "$entry" "$work" "" "$build" > "$work/command.wat"
-    detect_process
-  fi
-else
-  node "$repo/tools/compile-command.mjs" "$entry" "$work" "${map_flags[@]}" > "$work/command.wat"
-  detect_process
-fi
-if [[ $mode == run && -z $grant_dir && ${#process_flags[@]} == 0 ]]; then
-  wasmtime run -W gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y "${wasmtime_env[@]}" "$run_module" "$@"
-elif [[ $format == wat ]]; then
-  cp -- "$work/command.wat" "$output"
-else
+assemble_command() {
   # Older assemblers accept switch but encode it as today's resume_throw_ref.
   # Ignore quoted import, export and debug names when inspecting generated WAT.
   if awk '/\(switch \$cont/ { gsub(/"([^"\\]|\\.)*"/, ""); if (/\(switch \$cont[0-9]+ /) found=1 } END { exit !found }' "$work/command.wat"; then
@@ -281,6 +254,58 @@ else
   else
     wasm-tools strip -d '^name$' "$work/command.wat" -o "$work/command.wasm"
   fi
+}
+assembler=
+if (( ${#map_flags[@]} == 0 )); then
+  predicted=$repo/_build/wasm-gc/debug/build/cmd/dx/dx.wasm
+  # Validate the command while Moon refreshes the compiler. Always join the
+  # build before checking its bytes or falling back to Node.
+  run_module=$work/command.wat
+  snapshot_compiler 2>/dev/null &
+  snapshot=$!
+  cached_command 2>/dev/null || compiler_hash=
+  # Assembly can overlap compiler selection. Keep both output streams and
+  # the binary private until Moon confirms the compiler in the cache key.
+  if [[ $mode == build && $format == wasm && -n $compiler_hash ]]; then
+    assemble_command 3<&- > "$work/assembly.out" 2> "$work/assembly.err" &
+    assembler=$!
+  fi
+  wait "$snapshot" || true
+  # Drain the pipe before waiting, including multiline JSON from wrappers.
+  IFS= read -r -d '' build <&3 || true
+  exec 3<&-
+  build_status=0
+  wait "$builder" || build_status=$?
+  build=${build%$'\n'}
+  if (( build_status == 0 )) && compiler_matches 2>/dev/null; then
+    if [[ -n $assembler ]]; then
+      status=0
+      wait "$assembler" || status=$?
+      [[ ! -s $work/assembly.out ]] || cat "$work/assembly.out"
+      [[ ! -s $work/assembly.err ]] || cat "$work/assembly.err" >&2
+      (( status == 0 )) || exit "$status"
+    fi
+  else
+    if [[ -n $assembler ]]; then
+      wait "$assembler" || true
+      assembler=
+      rm -f -- "$work/command.wasm"
+    fi
+    (( build_status == 0 )) || exit "$build_status"
+    run_module=$work/command.wat
+    node "$repo/tools/compile-command.mjs" "$entry" "$work" "" "$build" > "$work/command.wat"
+    detect_process
+  fi
+else
+  node "$repo/tools/compile-command.mjs" "$entry" "$work" "${map_flags[@]}" > "$work/command.wat"
+  detect_process
+fi
+if [[ $mode == run && -z $grant_dir && ${#process_flags[@]} == 0 ]]; then
+  wasmtime run -W gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y "${wasmtime_env[@]}" "$run_module" "$@"
+elif [[ $format == wat ]]; then
+  cp -- "$work/command.wat" "$output"
+else
+  if [[ -z $assembler ]]; then assemble_command; fi
   if [[ $format == native || $mode == run ]]; then
     [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The embedded command runner currently supports Linux x86-64.' >&2; exit 2; }
     # The pinned C SDK can compile continuation opcodes but aborts on execution.

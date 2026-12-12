@@ -144,11 +144,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 A [single-use local lambda](.claude/skills/dx/references/types.md#function-values) passed to a generic function can infer its input types from sibling literals and previously typed locals. A call can skip defaults, supply optional payloads and combine explicit type arguments with inferred ones. The expected call result can supply missing input types. Inside `try-result`, propagation supplies the error type alone. The callback can pass through plain aliases. An array constructor can provide its element annotation directly, even for an empty array. A sibling call can supply the declared return type of a non-generic function or an already typed local closure. A sibling literal, alias or explicitly typed computation can be bound later in the same `let/*` chain without changing which values the lambda captures. The body can supply an independent result type. [Callback tests](tests/callback_results_test.dx) cover labeled arguments, generic callers and `array/map`.
 
-[Cached runs and builds](bench/README.md#shared-validation-for-runs-and-builds) share source and compiler validation. Moon selects the compiler on every invocation. On the reference machine, warm hello and completion runs took 87.8 and 100.1 ms. Wasm builds took 93.6 and 130.5 ms. The 50 ms startup target remains open.
+[Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation. Moon selects the compiler on every invocation. Ordinary Wasm builds may assemble verified cached WAT in parallel with compiler selection. Only a successful match releases the candidate bytes or diagnostics. In a repeat comparison, warm hello and report builds took 78.7 and 116.5 ms. Runs took 87.8 and 102.9 ms. The 50 ms startup target remains open.
 
 ## Next small milestone
 
-Measure how much cached Wasm build time goes to assembly after compiler selection. Try assembling a verified WAT candidate in the private work directory while Moon finishes. Publish bytes or report assembler diagnostics only after the selected compiler matches. Check alternate compilers, failed builds, stale cache records, explicit module names and source maps. Keep the simpler path if paired measurements show no repeatable gain.
+Add lazy `option/or-else` alongside `result/or-else`. Preserve a present option and call a zero-argument alternative returning `(option/T Item)` only for absence. Exercise a chain of settings lookups, verify evaluation counts and reject a mismatched fallback type.
 
 ## Design goals
 

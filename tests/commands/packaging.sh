@@ -55,6 +55,8 @@ wasm-tools strip -d '^name$' debug.wasm -o roundtrip.wasm
 [[ $(wc -c < roundtrip.wasm) -lt $(wc -c < debug.wasm) ]]
 printf '(module/name "named") (fn main [] unit/T ())' > named.dx
 "$repo/dx" build named.dx -o named.wasm
+"$repo/dx" build named.dx -o cached-named.wasm
+cmp named.wasm cached-named.wasm
 wasm-tools print named.wasm > named.wat
 grep -Fq '(module $named' named.wat
 cmp portable.wasm roundtrip.wasm

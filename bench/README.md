@@ -249,6 +249,19 @@ These are medians in milliseconds for 15 alternating samples against the launche
 
 Compiler selection took 52.2 ms and hashing took 35.1 ms in isolation. They overlap. Wasmtime took 13.8 ms for hello and 23.5 ms for completion with assembled Wasm. The largest savings came from avoiding Node startup and repeated validation on builds. In an earlier 11-sample comparison, the run medians went from 92.5 to 88.8 ms and 102.8 to 98.8 ms. The 50 ms run target remains open.
 
+### Overlapping Wasm assembly with compiler selection
+
+With the same setup, compare against `411e133`. Once the launcher verifies the WAT and source digests, it assembles a private candidate while Moon finishes. A changed compiler can cost one discarded assembly. Source maps still need the compiler's mapping record and skip this optimization.
+
+| Cached Wasm build | Samples per launcher | Sequential median | Overlapped median |
+| --- | ---: | ---: | ---: |
+| Hello | 15 | 108.9 ms | 70.4 ms |
+| Report | 15 | 97.4 ms | 51.7 ms |
+| Hello | 11 | 97.2 ms | 78.7 ms |
+| Report | 11 | 147.5 ms | 116.5 ms |
+
+Both comparisons checked every output digest. Absolute times varied substantially between runs. In the repeat, overlapping assembly saved 18.5 ms for hello and 31.0 ms for report. Script execution and WAT builds changed by less than 1 ms in that repeat.
+
 ## Cached repository search
 
 Run `node bench/search.mjs` on an idle checkout. It warms the matcher once per workload and times 12 complete CLI invocations each, reversing the order between rounds. The single-file search includes process startup and cache validation. The repository search also includes traversal and matching. Check the path counts and output digests on the same source tree before comparing medians. Use `node tests/search.mjs` for behavior and `tests/commands.sh --native directory` to compare file discovery on a controlled tree.

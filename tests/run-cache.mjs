@@ -88,6 +88,36 @@ try {
     // A successful-looking reply cannot override a failed build.
     shim('moon', 'printf "%s" "$DX_TEST_REPLY"; exit 72')
     assert.throws(() => build('wat'), error => error.status === 72)
+    if (assembled) {
+      // Hold Moon until assembly starts. Only a matching compiler may
+      // expose assembler diagnostics, and neither failure may replace output.
+      env.DX_TEST_STARTED = join(work, 'started')
+      const target = join(work, 'output.wasm')
+      writeFileSync(target, 'previous')
+      shim('wasm-tools', `touch "$DX_TEST_STARTED"
+echo candidate
+echo diagnostic >&2
+exit 74`)
+      shim('moon', `i=0
+until [ -f "$DX_TEST_STARTED" ]; do
+  i=$((i+1))
+  [ "$i" -lt 500 ] || exit 73
+  sleep 0.01
+done
+printf "%s" "$DX_TEST_REPLY"
+exit "$DX_TEST_STATUS"`)
+      for (const failed of [true, false]) {
+        env.DX_TEST_STATUS = failed ? '72' : '0'
+        assert.throws(() => build('wasm'), error =>
+          error.status === (failed ? 72 : 74) &&
+          String(error.stdout) === (failed ? '' : 'candidate\n') &&
+          String(error.stderr) === (failed ? '' : 'diagnostic\n'))
+        assert.equal(readFileSync(target, 'utf8'), 'previous')
+        unlinkSync(env.DX_TEST_STARTED)
+      }
+      unlinkSync(join(work, 'wasm-tools'))
+      unlinkSync(target)
+    }
     unlinkSync(join(work, 'moon'))
     unlinkSync(join(work, 'jq'))
   }
