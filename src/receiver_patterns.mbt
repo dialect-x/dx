@@ -7,7 +7,14 @@ priv enum ReceiverHead {
   Callback
   // Results follow inputs in the child list. Keep their count in the
   // head so a value parameter can never bind an entire result vector.
-  NativeFunction(Int32)
+  Native(NativeReceiver, Int32)
+}
+
+///|
+#derive(Eq)
+priv enum NativeReceiver {
+  Function
+  Continuation
 }
 
 ///|
@@ -41,12 +48,17 @@ fn TypeEnv::receiver_parts(
 ) -> (ReceiverHead, Array[ValueType])? {
   match ty {
     ClosureType(i, _) => Some((Callback, self.signatures[i]))
-    NativeRef(i, _) => {
+    NativeRef(i, _) | Continuation(i, _) => {
+      let kind : NativeReceiver = if ty is NativeRef(_, _) {
+        Function
+      } else {
+        Continuation
+      }
       let parts = self.native_signatures[i]
       if parts is [.. inputs, ResultVector(results)] {
-        Some((NativeFunction(results.length()), [..inputs, ..results]))
+        Some((Native(kind, results.length()), [..inputs, ..results]))
       } else {
-        Some((NativeFunction(1), parts))
+        Some((Native(kind, 1), parts))
       }
     }
     _ => self.impl_application(ty).map(pair => (Named(pair.0), pair.1))
@@ -72,10 +84,17 @@ fn TypeEnv::receiver_application(
 ) -> ValueType raise CompileError {
   match head {
     Callback => self.closure_type(args)
-    NativeFunction(1) => self.native_type(args)
-    NativeFunction(count) => {
-      let split = args.length() - count
-      self.native_type([..args[:split], ResultVector(args[split:].to_owned())])
+    Native(kind, count) => {
+      let parts = if count == 1 {
+        args
+      } else {
+        let split = args.length() - count
+        [..args[:split], ResultVector(args[split:].to_owned())]
+      }
+      match kind {
+        Function => self.native_type(parts)
+        Continuation => self.continuation_type(self.native_index(parts))
+      }
     }
     Named("array/T") => self.array_type(args[0])
     Named(name) => self.instantiate_nominal(name, self.templates[name], args)
@@ -285,15 +304,20 @@ fn TypeEnv::impl_pattern(
         guard !args.is_empty() else { raise InvalidFunction }
         return Apply(Callback, args.map(parse))
       }
-      if name == "FnRef" {
+      if name is ("FnRef" | "cont/T") {
+        let kind : NativeReceiver = if name == "FnRef" {
+          Function
+        } else {
+          Continuation
+        }
         guard args is [.. inputs, result] else { raise InvalidFunction }
         if result.native_results_slot(name, inputs.length(), args.length())
           is Some(results) {
           let terms = inputs.map(parse)
           terms.append(results.map(parse))
-          return Apply(NativeFunction(results.length()), terms)
+          return Apply(Native(kind, results.length()), terms)
         }
-        return Apply(NativeFunction(1), args.map(parse))
+        return Apply(Native(kind, 1), args.map(parse))
       }
       if name == "array/T" {
         guard args.length() == 1 else { raise WrongArity(name, 1) }
@@ -325,7 +349,7 @@ fn TypeEnv::impl_pattern(
         raise associated_type_error(
           self.privacy.documents,
           arg,
-          "receiver parameters can only be nested in arrays, structs, enums, ordinary functions or FnRef signatures",
+          "receiver parameters can only be nested in arrays, structs, enums, ordinary functions, FnRef or cont/T signatures",
         )
       }
       self.closed_receiver(self.parse_type(arg))

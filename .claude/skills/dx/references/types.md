@@ -1598,7 +1598,9 @@ Native function references follow the same binding order. Each native result occ
 
 The signatures `(FnRef A [A B])` and `(FnRef A A B)` have different arities. The first takes one input and returns two values. The second takes two inputs and returns one value. Write `[]` for no results and a bare type for one. Ordinary callbacks and native references match independently.
 
-The outer implementation family must still be an array or a nominal type. Nested `cont/T` and `Nullable` types can be fixed but cannot introduce receiver parameters. See the [ordinary](../../../../tests/callback_impl_test.dx) and [native](../../../../tests/native_impl_test.dx) callback tests.
+Continuation patterns use the same input and result rules. A receiver containing `(cont/T A [A B])` can project `B` after resuming with an `A`. It can coexist with a receiver containing `(FnRef A [A B])` in the same trait. See the [executable continuation tests](../../../../tests/continuation-recovery.mjs).
+
+The outer implementation family must still be an array or a nominal type. Nested `Nullable` types can be fixed but cannot introduce receiver parameters. See the [ordinary](../../../../tests/callback_impl_test.dx) and [native](../../../../tests/native_impl_test.dx) callback tests.
 
 ### Option propagation
 

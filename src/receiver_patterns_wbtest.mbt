@@ -198,7 +198,7 @@ test "callback receiver matches and overlap agree with finite signatures" {
       let head : ReceiverHead = if count < 0 {
         Callback
       } else {
-        NativeFunction(count)
+        Native(Function, count)
       }
       for code in 0..<(1 << (2 * length)) {
         let slots = Array::makei(length, i => (code >> (2 * i)) & 3)

@@ -106,7 +106,7 @@ test "fixed receiver parameters first appear in order" {
         "(Box text/T i32/T) :params [A]", "expected receiver parameter 'A' in the pattern",
       ),
       (
-        "(Box (cont/T A A) A) :params [A]", "receiver parameters can only be nested in arrays, structs, enums, ordinary functions or FnRef signatures",
+        "(Box (Nullable A) A) :params [A]", "receiver parameters can only be nested in arrays, structs, enums, ordinary functions, FnRef or cont/T signatures",
       ),
     ] {
     let forms = @dx.read(prefix + "(impl Read " + pattern + " (type Item A))")

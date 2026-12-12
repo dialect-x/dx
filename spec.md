@@ -170,11 +170,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Base64](.claude/skills/dx/references/standard-library.md#base64) supports canonical padded encoding and strict decoding in one call or incrementally. The [command](examples/base64.dx) encodes stdin without a newline. Use `-d` for all-or-nothing decoding or `-d --stream` to emit complete groups before the input ends. Base64 errors carry an absolute UTF-16 offset of type `i64/T`. Use `finish-encode` and `finish-decode` for the two stream directions.
 
-[Callback receiver patterns](.claude/skills/dx/references/types.md#function-patterns-in-trait-implementations) bind generic parameters inside `->` and `FnRef` signatures nested in an array, struct or enum. Inputs and results can supply associated types. Matching and overlap checks distinguish closure and native signatures, count inputs and results separately, and enforce repeated parameters.
+[Callback receiver patterns](.claude/skills/dx/references/types.md#function-patterns-in-trait-implementations) bind generic parameters inside `->`, `FnRef` and `cont/T` signatures nested in an array, struct or enum. Inputs and results can supply associated types. Matching and overlap checks distinguish closures, native functions and continuations, count inputs and results separately, and enforce repeated parameters.
 
 ## Next small milestone
 
-Extend nested receiver patterns to `cont/T` signatures. Share the native signature handling with `FnRef` while keeping continuation and function types distinct. Check zero and multiple results, inherited traits and overlap in both declaration orders. Validate the emitted continuation types and confirm that unused implementations add no Wasm layouts.
+Support receiver parameters inside `Nullable` when its argument is a known reference type. Reject unconstrained parameters, scalars and repeated nullability. Check aliases, overlap and execution with both null and populated slots.
 
 ## Design goals
 

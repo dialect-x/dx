@@ -18,6 +18,24 @@ export function checkContinuations(path, reverse, compile) {
   const validate = () => execFileSync('wasm-tools', ['validate', '--features', 'stack-switching', path])
   const run = (name, ...options) => execFileSync('wasmtime', ['run', '-W', 'stack-switching=y', ...options, '--invoke', name, path],
     {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim()
+  // Wasmtime currently rejects GC allocation alongside stack switching.
+  // Keep validation unconditional and execute these cases on capable V8 builds.
+  const wasmfx = execFileSync(process.execPath, ['--v8-options'], {encoding: 'utf8'})
+    .includes('--experimental-wasm-wasmfx')
+  function checkWithGC(name, expected) {
+    validate()
+    if (!wasmfx) {
+      console.warn(`Validated ${name} without execution (V8 lacks WasmFX)`)
+      return
+    }
+    const invoke = `
+      const bytes = require('node:fs').readFileSync(process.argv[1])
+      const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes))
+      process.stdout.write(String(instance.exports[process.argv[2]]()))
+    `
+    assert.equal(execFileSync(process.execPath,
+      ['--experimental-wasm-wasmfx', '-e', invoke, path, name], {encoding: 'utf8'}), expected)
+  }
   // Exercise the same binary used for instruction and type-index decoding.
   assemble(boundContinuationWat)
   validate()
@@ -68,6 +86,32 @@ export function checkContinuations(path, reverse, compile) {
     validate()
     for (const name of names.length ? names : Object.keys(cases)) assert.equal(run(name), cases[name])
   }
+  // Project the result through a continuation alias. The two implementations
+  // consume the same input but resume with different result counts.
+  assemble(compile(`(import std/pair)
+    (trait Resume (type Input) (type Output) (run [Self Input] Output))
+    (type/alias (Job A B) (cont/T A [A B]))
+    (fn/private (last A B) [(jobs (array/T (Job A B))) (n A)] B
+      (let [_ b] (cont/resume (array/get jobs 0) n) b))
+    (impl Resume (array/T (Job A B)) :params [A B]
+      (type Input A) (type Output B) (run last))
+    (fn/private (notify A) [(jobs (array/T (cont/T A []))) (n A)] unit/T
+      (cont/resume (array/get jobs 0) n))
+    (impl Resume (array/T (cont/T A [])) :params [A]
+      (type Input A) (type Output unit/T) (run notify))
+    (global (mut total) i32/T 0)
+    (fn/private record [(n i32/T)] unit/T
+      (global/set total (+ (global/get total) n)))
+    (fn/private parts [(n i32/T)] (pair/T i32/T i64/T)
+      (pair/make n (i64/from-i32 (+ n (global/get total)))))
+    (fn run [] i64/T
+      (let/* [(events (array/literal (cont/T i32/T []) (cont/new (ref/values record))))
+        (jobs (array/literal (Job i32/T i64/T) (cont/new (ref/values parts))))]
+        (do
+          (method Resume run events 2)
+          (method Resume run jobs 40))))`))
+  checkWithGC('run', '42')
+
   // A typed null is a valid input to cont.new and traps when executed.
   assemble(`(module (type $fn (func (result i32))) (type $k (cont $fn))
     (func (export "null") (result i32) ref.null $fn cont.new $k drop i32.const 0))`)
@@ -552,18 +596,17 @@ export function checkContinuations(path, reverse, compile) {
     assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'})
   }
 
-  // Nested writes need a GC cell. Wasmtime cannot yet combine that
-  // allocation with stack switching, so validate both modules independently.
+  // Nested writes need a GC cell in the recovered module.
   assemble(`(module ${types}
     (func (export "nested") (type $empty) (local $k (ref null $two))
       i32.const 1 if ref.func $digits cont.new $two local.set $k end
       i32.const 4 i32.const 2 local.get $k resume $two))`)
-  validate()
+  checkWithGC('nested', '42')
   const nested = reverse('nested')
   assert.equal(nested.status, 0, nested.stderr)
   assert.match(nested.stdout, /array\/literal \(Nullable \(cont\/T /)
   assemble(compile(nested.stdout))
-  validate()
+  checkWithGC('nested', '42')
 
   // Keep the handler independent of the reader. It consumes payloads in
   // stack order and supplies a reply to the captured continuation.
