@@ -912,6 +912,18 @@ A `match` argument supplies the callback input from the types of its result arms
     (= (score (variant _ None) true) 0)))
 ```
 
+A `do`, `let` or `let/*` argument supplies the callback input from its final expression. Each initializer sees the preceding bindings. A new binding can hide the callback name in its body, while calling the callback in the initializer still counts as a use. A direct return or trap in a prefix prevents the unreachable tail from supplying an input type.
+
+```dx
+(fn (through A B) [(value A) (step (-> A B))] B (step value))
+
+(test "a callback keeps its capture while an argument shadows the name"
+  (let n 40
+    (= (let add (lambda [x] (+ n x))
+      (through (let/* [(n 2) (saved n) (n false)]
+        (do n saved)) add)) 42)))
+```
+
 The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. For repeated calls or a call inside another expression, supply the input types on the lambda or annotate the binding.
 
 ```dx

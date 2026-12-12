@@ -144,13 +144,13 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 A [single-use local lambda](.claude/skills/dx/references/types.md#function-values) passed to a generic function can infer its inputs from other arguments or the expected call result. Inside `try-result`, propagation supplies only the error type. The callback body can determine an independent result type. Plain aliases and later bindings in the same `let/*` chain preserve the lambda’s original captures.
 
-The checker can use literals, typed locals, declared call results, nested generic calls, array elements, record fields and enum payloads. It also combines the value arms of `if`, `if/likely`, `if/unlikely`, `select` and `match`. Pattern bindings are local to the corresponding guard and body. Guards and exiting arms supply no callback input type. For example, `option/map` identifies the enum in both arms of `(if flag (variant _ Some 41) (variant _ None))`, and the payload supplies the callback input. [Callback tests](tests/callback_results_test.dx) cover type inference and evaluation order.
+The checker can use literals, typed locals, declared call results, nested generic calls, array elements, record fields and enum payloads. It also combines the value arms of `if`, `if/likely`, `if/unlikely`, `select` and `match`. The final expression of a `do`, `let` or `let/*` argument can supply the input. Each initializer sees the preceding bindings. Pattern bindings are local to the corresponding guard and body. Guards and exiting arms supply no callback input type. For example, `option/map` identifies the enum in both arms of `(if flag (variant _ Some 41) (variant _ None))`, and the payload supplies the callback input. [Callback tests](tests/callback_results_test.dx) cover type inference and evaluation order.
 
 [Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation. Moon selects the compiler on every invocation. Ordinary Wasm builds may assemble verified cached WAT in parallel with compiler selection. Only a successful match releases the candidate bytes or diagnostics. In a repeat comparison, warm hello and report builds took 78.7 and 116.5 ms. Runs took 87.8 and 102.9 ms. The 50 ms startup target remains open.
 
 ## Next small milestone
 
-Infer a local callback parameter from the final value of a `do`, `let` or `let/*` argument. For example, `(through (let n 41 n) step)` should infer `i32/T` for the input of `step`. Resolve each initializer before introducing its binder. Check shadowing, real repeated uses, early exits and effect order. Keep the inference traversal iterative and compare inferred and annotated output.
+Measure callback inference costs in the resident checker. Compare inferred and annotated code on ordinary calls, long `let/*` chains and nested sequence initializers at several sizes. Check whether repeated scans of initializers or temporary allocations in the use counter dominate. Keep the traversal iterative, share work where measurements justify it and verify unchanged diagnostics, queries and Wasm output.
 
 ## Design goals
 

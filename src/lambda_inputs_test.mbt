@@ -1257,3 +1257,80 @@ test "match siblings preserve coverage, guard, arm and repeated use diagnostics"
     }
   }
 }
+
+///|
+test "sequence siblings infer callback inputs from the final lexical scope" {
+  for
+    input in [
+      "(do () 41)", "(let n 41 n)", "(let step 41 step)", "(let (step i32/T) (+ 20 21) step)",
+      "(let/* [(step 41) (step step)] step)", "(let/* [(n 41) (saved n) (n false)] (do n saved))",
+      "(if flag (do (return 7) false) 41)", "(if flag 41 (let x (return 7) false))",
+      "(if flag (do (do (return 7) ()) false) 41)", "(if flag 41 (let x (let y (return 7) 1) false))",
+    ] {
+    let source =
+      $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
+      $|(fn answer [(flag bool/T)] i32/T
+      $|  (let step (lambda [n] (+ n 1))
+      $|    (through \{input} step)))
+      $|(fn main [] unit/T (do (answer true) ()))
+    let explicit = source.replace(old="[n]", new="[(n i32/T)]")
+    for command in [false, true] {
+      let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(3, 22, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, ["i32/T"], msg=input)
+      assert_eq(wat, expected, msg=input)
+    }
+  }
+}
+
+///|
+test "sequence siblings reject repeated uses and unreachable input evidence" {
+  for
+    input in [
+      "(do (step 7) 41)", "(let step (step 41) step)", "(let/* [(step (step 41)) (n step)] n)",
+      "(let/* [(n (step 41)) (step 0)] n)", "(do (return 7) 41)", "(let n (trap) 41)",
+      "(let/* [(n true) (n (+ 20 21))] n)",
+    ] {
+    let source =
+      $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
+      $|(fn answer [] i32/T
+      $|  (let step (lambda [n] (+ n 1))
+      $|    (through \{input} step)))
+      $|(fn main [] unit/T (do (answer) ()))
+    for command in [false, true] {
+      let error = try {
+        ignore(@dx.compile_source_with_loader(source, _ => "", command~))
+        None
+      } catch {
+        err => Some(err)
+      }
+      assert_eq(
+        error,
+        Some(@dx.CannotInferLambdaParameterAt("", 3, 22, "n")),
+        msg=input,
+      )
+    }
+  }
+}
+
+///|
+test "sequence siblings traverse long alias chains iteratively" {
+  let chain = StringBuilder()
+  for i in 1..<1024 {
+    chain.write_string("(v\{i} v\{i - 1}) ")
+  }
+  let source =
+    $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
+    $|(fn answer [] i32/T
+    $|  (let step (lambda [n] (+ n 1))
+    $|    (through (let/* [(v0 41) \{chain.to_string()}] v1023) step)))
+  let explicit = source.replace(old="[n]", new="[(n i32/T)]")
+  let expected = @dx.compile_source_with_loader(explicit, _ => "")
+  assert_eq(@dx.compile_source_with_loader(source, _ => ""), expected)
+}

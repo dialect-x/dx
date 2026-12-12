@@ -165,7 +165,7 @@ Use [namespaces](references/language.md#namespaces) for source scopes and librar
 
 Run `tests/commands.sh command-reachability --timings` for command optimization changes. The repeated binary fixtures share a compiler session. After changing command assembly or the session driver, use `node tests/command-reachability.mjs --verify-cli` to compare each binary byte for byte with `dx build`. The source-map fixtures always use the launcher.
 
-For inference across bindings, shadow a captured name with a different type at the call and query both uses in command and library mode. See [lambda input tests](../../../src/lambda_inputs_test.mbt).
+For inference across bindings, shadow a captured name with a different type at the call and query both uses in command and library mode. Check both a standalone file and one with imports. The checker can see either a written `let/*` or its expansion into nested `let` forms. See [lambda input tests](../../../src/lambda_inputs_test.mbt).
 
 For local call inference and closure optimizations run `moon test src/command_reachability_test.mbt` before integration. It covers call diagnostics, captures and handlers that a lambda name filter misses. If an optimization removes an environment read, test the direct path and retain a separate escaping case that exercises the field layout.
 
