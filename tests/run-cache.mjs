@@ -37,6 +37,28 @@ try {
   if (supportsFastPath) shim('node', 'exit 71')
   assert.equal(invoke('--env', 'DX_RUN_SAMPLE'), expected('first', 'granted'))
   assert.equal(invoke(), expected('first'))
+  if (supportsFastPath) {
+    // A standard Moon reply needs only the record parser. A different
+    // JSON layout must still work without restarting the Node launcher.
+    const result = execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc',
+      '--build-only', '--quiet'], {cwd: root, encoding: 'utf8'})
+    const artifact = JSON.parse(result).artifacts_path[0]
+    const predicted = join(root, '_build/wasm-gc/debug/build/cmd/dx/dx.wasm')
+    env.DX_TEST_JQ = execFileSync('sh', ['-c', 'command -v jq'], {encoding: 'utf8'}).trim()
+    shim('jq', 'printf . >> parses; exec "$DX_TEST_JQ" "$@"')
+    shim('moon', 'printf "%s" "$DX_TEST_REPLY"')
+    if (artifact === predicted && !/["\\]/.test(predicted)) {
+      env.DX_TEST_REPLY = JSON.stringify({artifacts_path: [artifact]})
+      assert.equal(invoke(), expected('first'))
+      assert.equal(readFileSync(join(work, 'parses'), 'utf8'), '.')
+      unlinkSync(join(work, 'parses'))
+    }
+    env.DX_TEST_REPLY = JSON.stringify({artifacts_path: [artifact]}, null, 2)
+    assert.equal(invoke(), expected('first'))
+    assert.equal(readFileSync(join(work, 'parses'), 'utf8'), '..')
+    unlinkSync(join(work, 'moon'))
+    unlinkSync(join(work, 'jq'))
+  }
   const assembled = supportsFastPath && spawnSync('wasm-tools', ['--version']).status === 0
   if (assembled) {
     const cached = readFileSync(assembly)

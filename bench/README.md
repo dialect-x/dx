@@ -219,6 +219,19 @@ A second comparison on the same machine and tool versions used seven alternating
 
 Standalone compiler lookup took 72.5 ms and SHA-256 took 38.2 ms. The benchmark checks the digest against Node's crypto implementation. The copy adds temporary I/O proportional to the compiler size (3.1 MiB here). Measure again on disk-backed temporary directories before assuming the same benefit. Run `tests/commands.sh run-compiler run-cache` to check concurrent rebuilds and cache integrity.
 
+### Work after the compiler build
+
+The launcher recognizes the exact build response for the usual compiler path. Other JSON layouts and paths still use jq. The process import check now runs during cache validation and runs again only if the compiler selection forces a fresh command. The compiler snapshot still has to match Moon’s selected artifact byte for byte to reuse its hash.
+
+Fifteen alternating samples against the launcher at `2cf72e0` gave the following medians in milliseconds. Both launchers ran from the same checkout on Linux x64, Intel Core i9-9980HK, Node v26.15.0, Moon 0.1.20261207, Wasmtime 48.0.11 and wasm-tools 1.264.0.
+
+| Workload | Previous launcher | Updated launcher | Wasm engine alone |
+| --- | ---: | ---: | ---: |
+| Hello | 107.8 | 96.8 | 13.2 |
+| Test report completion | 119.8 | 107.6 | 22.7 |
+
+Compiler lookup alone took 59.4 ms and hashing took 34.2 ms. They overlap. Reaching 50 ms on this machine requires reducing the cost of compiler selection itself. Keep testing a compiler change during startup with `tests/commands.sh run-compiler run-cache`.
+
 ## Cached repository search
 
 Run `node bench/search.mjs` on an idle checkout. It warms the matcher once per workload and times 12 complete CLI invocations each, reversing the order between rounds. The single-file search includes process startup and cache validation. The repository search also includes traversal and matching. Check the path counts and output digests on the same source tree before comparing medians. Use `node tests/search.mjs` for behavior and `tests/commands.sh --native directory` to compare file discovery on a controlled tree.

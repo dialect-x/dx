@@ -11,7 +11,10 @@ case ${BASH_SOURCE[0]} in
   */*) repo=${BASH_SOURCE[0]%/*} ;;
   *) repo=. ;;
 esac
-repo=$(cd -- "${repo:-/}" && pwd)
+case $repo in
+  .) repo=$PWD ;;
+  *) repo=$(cd -- "${repo:-/}" && pwd) ;;
+esac
 # Keep the build output on a separate pipe. Search and the checker use stdin.
 session_build() {
   local status=0
@@ -187,28 +190,41 @@ cached_run() {
     read -r compiler_hash _ && read -r wat_hash _ &&
       (set -o pipefail; cd -- "$work" && { printf '%s  command.wat\n' "$wat_hash"; cat; } | sha256sum --check --strict --status)
   } < "$work/checksums" || return 1
-  if [[ -z $grant_dir ]] && ! grep -Fq '(import "dx_process_v1" "run"' "$work/command.wat" && assemble_run; then
+  detect_process
+  if [[ -z $grant_dir && ${#process_flags[@]} == 0 ]] && assemble_run; then
     run_module=$work/command.wasm
   fi
 }
 # The usual artifact path is only a prediction. Hash a private snapshot
 # during the build and accept it only after comparing with Moon's output.
 snapshot_compiler() {
-  local predicted=$repo/_build/wasm-gc/debug/build/cmd/dx/dx.wasm
   [[ -f $predicted ]] && cp -- "$predicted" "$work/previous.wasm" &&
     sha256sum < "$work/previous.wasm" > "$work/previous.sha256"
 }
 compiler_matches() {
   local artifact
   [[ -n $compiler_hash ]] || return 1
-  artifact=$(jq -er '.artifacts_path[0]' <<< "$build") || return 1
+  # Match the complete response for the common path. Other layouts,
+  # escaped paths and alternate artifacts still go through the JSON parser.
+  if [[ $build == '{"artifacts_path":["'"$predicted"'"]}' && $predicted != *'\'* && $predicted != *'"'* ]]; then
+    artifact=$predicted
+  else
+    artifact=$(jq -er '.artifacts_path[0]' <<< "$build") || return 1
+  fi
   if [[ -f $work/previous.sha256 && $(< "$work/previous.sha256") == "$compiler_hash  -" ]] &&
      cmp -s -- "$work/previous.wasm" "$artifact"; then
     return 0
   fi
   [[ $(sha256sum < "$artifact") == "$compiler_hash  -" ]]
 }
+detect_process() {
+  process_flags=()
+  if grep -Fq '(import "dx_process_v1" "run"' "$work/command.wat"; then
+    process_flags+=(-DDX_PROCESS)
+  fi
+}
 if [[ $mode == run ]]; then
+  predicted=$repo/_build/wasm-gc/debug/build/cmd/dx/dx.wasm
   # Validate the command while Moon refreshes the compiler. Always join the
   # build before checking its bytes or falling back to Node.
   run_module=$work/command.wat
@@ -223,13 +239,11 @@ if [[ $mode == run ]]; then
   if ! compiler_matches 2>/dev/null; then
     run_module=$work/command.wat
     node "$repo/tools/compile-command.mjs" "$entry" "$work" "" "$build" > "$work/command.wat"
+    detect_process
   fi
 else
   node "$repo/tools/compile-command.mjs" "$entry" "$work" "${map_flags[@]}" > "$work/command.wat"
-fi
-process_flags=()
-if grep -Fq '(import "dx_process_v1" "run"' "$work/command.wat"; then
-  process_flags+=(-DDX_PROCESS)
+  detect_process
 fi
 if [[ $mode == run && -z $grant_dir && ${#process_flags[@]} == 0 ]]; then
   wasmtime run -W gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y "${wasmtime_env[@]}" "$run_module" "$@"

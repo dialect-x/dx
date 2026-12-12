@@ -120,9 +120,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 A [single-use local lambda](.claude/skills/dx/references/types.md#function-values) passed to a generic function can infer its input types from sibling literals and previously typed locals. A call can skip defaults, supply optional payloads and combine explicit type arguments with inferred ones. The expected call result can supply missing input types. Inside `try-result`, propagation supplies the error type alone. The callback can pass through plain aliases. An array constructor can provide its element annotation directly, even for an empty array. A sibling call can supply the declared return type of a non-generic function or an already typed local closure. A sibling literal, alias or explicitly typed computation can be bound later in the same `let/*` chain without changing which values the lambda captures. The body can supply an independent result type. [Callback tests](tests/callback_results_test.dx) cover labeled arguments, generic callers and `array/map`.
 
+[Cached script runs](bench/README.md#work-after-the-compiler-build) reuse the process import check and avoid a second JSON parser invocation for the usual compiler path. The launcher still waits for Moon and verifies the selected artifact. The 50 ms target remains open.
+
 ## Next small milestone
 
-Revisit the [cached script launch benchmark](bench/README.md#overlapping-compiler-hashing) against the 50 ms goal. Measure current costs, reduce the dominant repeated work and compare alternating runs. Preserve invalidation on compiler, dependency and manifest changes. Verify the ordinary command path, output, status and host grants.
+Extend native function and continuation coverage beyond single-result callbacks. Start with a Wasm fixture whose callback returns no values. Check construction, resumption and a visible side effect through the reader, compiler and Wasmtime. Preserve the distinction between zero native results and one dX `unit/T` value.
 
 ## Design goals
 
