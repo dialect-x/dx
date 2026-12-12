@@ -631,3 +631,26 @@
     (b (let step (lambda [flag] (if flag 42 0))
       (array/map (array/repeat true 2) step)))]
     (= (array/get a 0) (array/get b 1))))
+
+(fn/private samples [(log (array/T i32/T))] (array/T i32/T)
+  (array/literal _ (digit log 1) (digit log 2)))
+
+(test "a sibling function supplies its result type and runs once before mapping"
+  (let/* [(log (array/literal _ 0))
+    (values (let step (lambda [n] (+ n 30))
+      (array/map (samples log) step)))]
+    (and (= (array/get values 1) 42) (= (array/get log 0) 12))))
+
+(test "a local factory signature hides the named function when inferring callback inputs"
+  (let/* [(samples (lambda [] (array/literal _ true)))
+    (values (let step (lambda [flag] (if flag 42 0))
+      (array/map (samples) step)))]
+    (= (array/get values 0) 42)))
+
+(test "a later function call keeps its declaration when its name is subsequently hidden"
+  (let/* [(log (array/literal _ 0))
+    (values (let/* [(step (lambda [n] (+ n 30)))
+      (items (samples log))
+      (samples false)]
+      (array/map items step)))]
+    (= (array/get values 1) 42)))

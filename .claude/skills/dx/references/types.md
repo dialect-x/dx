@@ -778,6 +778,19 @@ Here `i32/T` fixes the input of `positive`. The comparison supplies the result t
 
 The checker also reads an explicit element type in `array/new-default`, `array/from-data` and `array/from-elements`, or a scalar literal seed in `array/repeat`. Array elements still run once in source order before `array/map` invokes the callback.
 
+A call to a non-generic function with a declared result can also supply the input. The checker uses the signature visible at that call, including imports and previously typed local closures. The function runs once in written order. If a later binding hides a function, its old signature cannot supply a type.
+
+```dx
+(import std/array)
+
+(fn samples [] (array/T i32/T) (array/literal _ 0 42))
+
+(test "a declared result supplies a local callback input"
+  (let flags (let positive (lambda [n] (> n 0))
+    (array/map (samples) positive))
+    (and (! (array/get flags 0)) (array/get flags 1))))
+```
+
 The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. For repeated calls or a call inside another expression, supply the input types on the lambda or annotate the binding.
 
 ```dx

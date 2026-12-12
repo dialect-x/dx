@@ -343,7 +343,29 @@ fn Scope::sibling_evidence(
       Some(ArrayOfLiteral(literal_evidence_type(first))) catch {
         _ => None
       }
+    List([Symbol(name), ..]) if !later.contains(name) &&
+      self.declared_call_result(name) is Some(ty) => Some(Known(ty))
     _ => Some(Known(literal_evidence_type(arg))) catch { _ => None }
+  }
+}
+
+///|
+/// Only read an existing signature. Do not specialize a generic function,
+/// allocate a capture or check a call ahead of its turn.
+fn Scope::declared_call_result(self : Scope, name : String) -> ValueType? {
+  match self.local_binding(name) {
+    Some(RuntimeLocal(_, ClosureType(index, _))) =>
+      self.records.signatures[index].last()
+    Some(_) => None
+    None => {
+      guard self.visible_call_name(name) is Some(resolved) &&
+        !resolved.has_prefix("[") &&
+        self.registry.indices.get((self.declaration_key(resolved), []))
+        is Some(index) else {
+        return None
+      }
+      Some(self.registry.functions[index].result)
+    }
   }
 }
 

@@ -133,6 +133,23 @@ async function checkCallbacks() {
       }
     }
   }
+  // Editing the dependency alone must refresh the lambda in its caller.
+  {
+    const source = ['(import dep :as d)', '(import std/array)',
+      '(fn run [] (array/T bool/T)',
+      '  (let step (lambda [x] true)',
+      '    (array/map (d/samples 42) step)))'].join('\n')
+    writeFileSync(file, source)
+    for (const type of ['i32/T', 'bool/T', 'text/T']) {
+      writeFileSync(dep, `(fn samples [(n i32/T)] (array/T ${type}) (array/literal ${type}))`)
+      await compare(true)
+      assert.deepEqual(await request('type 4 22'), {ok: true, type})
+    }
+    writeFileSync(file, source.replace('42', 'false'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:5:27: argument 1 of 'd/samples' expects i32/T, got bool/T`)
+  }
   // The callback captures the outer seed. Its input follows the alias
   // even after seed is rebound, and a dependent initializer blocks inference.
   {

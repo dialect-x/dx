@@ -591,14 +591,9 @@ fn Scope::visible_call_name(self : Scope, name : String) -> String? {
 }
 
 ///|
-fn Scope::function_key(
-  self : Scope,
-  name : String,
-) -> String raise CompileError {
-  if name.has_prefix("[") {
-    raise UnknownExpression
-  }
-  let key = match self.registry.privacy.scopes.get(self.decl.name) {
+/// Resolve the declaration name without scheduling work for an inferred result.
+fn Scope::declaration_key(self : Scope, name : String) -> String {
+  match self.registry.privacy.scopes.get(self.decl.name) {
     Some(aliases) =>
       source_function_key(
         aliases,
@@ -607,6 +602,17 @@ fn Scope::function_key(
       )
     None => name
   }
+}
+
+///|
+fn Scope::function_key(
+  self : Scope,
+  name : String,
+) -> String raise CompileError {
+  if name.has_prefix("[") {
+    raise UnknownExpression
+  }
+  let key = self.declaration_key(name)
   if self.checking_template &&
     key.has_prefix("[") &&
     self.registry.templates.get(key) is Some(template) &&

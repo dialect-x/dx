@@ -765,3 +765,49 @@ test "array constructors supply a local callback input without evaluating elemen
     }
   }
 }
+
+///|
+test "local callback input follows the resolved sibling declaration" {
+  let source =
+    #|(import data :as d)
+    #|(fn (through A B) [(step (-> A B)) (value A)] B (step value))
+    #|(fn sample [] i32/T 1)
+    #|(fn answer [] i32/T
+    #|  (let step (lambda [x] (if x 42 0))
+    #|    (through step (d/sample))))
+    #|(export "run" answer)
+    #|(fn main [] unit/T (do (answer) ()))
+  let explicit = source.replace(old="[x]", new="[(x bool/T)]")
+  for command in [false, true] {
+    let dep = "(fn sample [] bool/T true)"
+    let expected = @dx.compile_source_with_loader(explicit, _ => dep, command~)
+    let answers = []
+    let wat = @dx.compile_source_with_loader(
+      source,
+      _ => dep,
+      command~,
+      type_at=(5, 22, fn(t) { answers.push(t) }),
+    )
+    assert_eq(answers, ["bool/T"])
+    assert_eq(wat, expected)
+  }
+}
+
+///|
+test "later local blocks stale declaration evidence for a callback" {
+  let source =
+    #|(fn (through A B) [(step (-> A B)) (value A)] B (step value))
+    #|(fn sample [] i32/T 1)
+    #|(fn answer [] i32/T
+    #|  (let/* [(step (lambda [x] 42))
+    #|    (sample (lambda [] true))]
+    #|    (through step (sample))))
+  let forms = @dx.read(source)
+  let actual = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(actual, Some(@dx.CannotInfer("x")))
+}
