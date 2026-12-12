@@ -360,6 +360,49 @@ export function checkContinuations(path, reverse, compile) {
     }
   }
 
+  // Recover each side independently. The middle reply is discarded.
+  const multiWorker = `(module
+    (tag $ask (export "ask") (param i32) (result i64 f32 i32))
+    (func (export "work") (result i32) (local $last i32)
+      i32.const 44 suspend $ask local.set $last drop
+      i32.wrap_i64 local.get $last i32.sub))`
+  const multiHandler = `(module
+    (type $start (func (result i32)))
+    (type $reply (func (param i64 f32 i32) (result i32)))
+    (type $k (cont $start)) (type $r (cont $reply))
+    (import "worker" "ask" (tag $ask (param i32) (result i64 f32 i32)))
+    (import "worker" "work" (func $work (type $start)))
+    (elem declare func $work)
+    (func (export "answer") (result i32) (local $rest (ref $r))
+      block $caught (result i32 (ref $r))
+        ref.func $work cont.new $k resume $k (on $ask $caught) return
+      end
+      local.set $rest i64.extend_i32_s f32.const 3 i32.const 2
+      local.get $rest resume $r))`
+  function multiModule(source, rebuild) {
+    assemble(source)
+    validate()
+    if (rebuild) {
+      const result = reverse()
+      assert.equal(result.status, 0, result.stderr)
+      assert.match(result.stdout, /\[i64\/T f32\/T i32\/T\]/)
+      const wat = compile(result.stdout)
+      assert.doesNotMatch(wat, /struct\.new \$r/)
+      assemble(wat)
+      validate()
+    }
+  }
+  for (const rebuilt of [false, true]) {
+    multiModule(multiWorker, rebuilt)
+    copyFileSync(path, original)
+    multiModule(multiHandler, !rebuilt)
+    assert.equal(run('answer', '--preload', 'worker=' + original), '42')
+  }
+  assemble(multiHandler.replace('result i64 f32 i32', 'result i64 f64 i32'))
+  assert.deepEqual(reverse('answer'), {
+    status: 1, stdout: '', stderr: 'branch values do not match the label at depth 0\n',
+  })
+
   // The suspension normally expects an i64 reply. An injected exception
   // replaces that reply and is caught inside the suspended computation.
   const suspended = `(local $saved (ref $rest))

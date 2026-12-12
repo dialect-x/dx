@@ -971,7 +971,10 @@ fn NominalScope::declaration(
           self.resource_name(name, "tag"),
           ..prefix,
           self.type_list(params, public_api=true),
-          self.annotation(reply, true),
+          match reply {
+            List([Symbol("list"), ..]) => self.type_list(reply, public_api=true)
+            _ => self.annotation(reply, true)
+          },
         ],
       )
     List([Symbol("tag" | "import-tag") as tag, name, .. prefix, params]) =>

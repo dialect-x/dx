@@ -841,7 +841,7 @@ fn Scope::bind_native_results(
       (Some(Instruction::ImportedPair(index, None, normalize)), 2)
     IndirectPair(signature, Some(_), normalizer) =>
       (Some(IndirectPair(signature, None, normalizer)), 2)
-    PackSwitchResults => (None, packed.operands.length())
+    PackContinuationResults => (None, packed.operands.length())
     _ => return false
   }
   let fields = []
@@ -867,7 +867,7 @@ fn Scope::bind_native_results(
   fields.push((binder, ty))
   let operands = match call {
     Some(op) => [{ ..packed, op, }]
-    // Switch constructors run inside out. Keep only the suffix bound as a pair.
+    // Continuation reply constructors run inside out. Keep only the suffix bound as a pair.
     None => packed.operands[:remaining].to_owned()
   }
   let slots = []

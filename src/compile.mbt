@@ -863,7 +863,7 @@ priv enum Instruction {
   BranchTable(Array[Int32])
   ResultBlock
   NamedBlock(Int32)
-  PackSwitchResults
+  PackContinuationResults
   BindNativeResults(Array[Int32?])
   BindBlockResults(Int32, Array[(Int32, ValueType)])
   ThenArm
@@ -1352,7 +1352,7 @@ fn CheckedExpr::emit(
       }
       NamedBlock(depth) =>
         out.write_string("block $block\{depth} (result \{expr.ty.wat()})")
-      ResultBlock | PackSwitchResults =>
+      ResultBlock | PackContinuationResults =>
         out.write_string("block (result \{expr.ty.wat()})")
       ThenArm => out.write_string("then")
       ElseArm => out.write_string("else")

@@ -3,8 +3,8 @@ priv struct WasmTag {
   index : Int32
   annotations : Array[Form]
   payload : Array[ValueType]
-  reply_annotation : Form?
-  reply : ValueType?
+  reply_annotations : Array[Form]
+  replies : Array[ValueType]
 }
 
 ///|
@@ -39,9 +39,13 @@ fn collect_tags(
         (_, [Symbol(name), .. signature]) => (name, signature, wat)
         _ => raise InvalidTag
       }
-      let (types, reply_annotation) = match signature {
-        [List([Symbol("list"), .. types])] => (types, None)
-        [List([Symbol("list"), .. types]), reply] => (types, Some(reply))
+      let (types, reply_annotations) = match signature {
+        [List([Symbol("list"), .. types])] => (types, [])
+        [List([Symbol("list"), .. types]), List([Symbol("list"), .. replies])] => {
+          guard replies.length() >= 2 else { raise InvalidTag }
+          (types, replies.to_owned())
+        }
+        [List([Symbol("list"), .. types]), reply] => (types, [reply])
         _ => raise InvalidTag
       }
       validate_function_name(name, package_member=package_tags.contains(name))
@@ -57,16 +61,13 @@ fn collect_tags(
         payload.push(ty)
         out.write_string(" (param " + ty.wat() + ")")
       }
-      let reply = match reply_annotation {
-        Some(annotation) => {
-          guard records.abi_value(annotation) is Some(ty) else {
-            raise InvalidTag
-          }
-          out.write_string(" (result " + ty.wat() + ")")
-          Some(ty)
+      let replies = reply_annotations.map(annotation => {
+        guard records.abi_value(annotation) is Some(ty) else {
+          raise InvalidTag
         }
-        None => None
-      }
+        out.write_string(" (result " + ty.wat() + ")")
+        ty
+      })
       out.write_char(')')
       if kind == "import-tag" {
         out.write_char(')')
@@ -76,8 +77,8 @@ fn collect_tags(
         index: names.length(),
         annotations: types.to_owned(),
         payload,
-        reply_annotation,
-        reply,
+        reply_annotations,
+        replies,
       }
     }
   }
@@ -99,10 +100,9 @@ fn Scope::wasm_tag(self : Scope, name : String) -> WasmTag raise CompileError {
   if self.checking_template {
     {
       ..tag,
-      reply: match tag.reply_annotation {
-        Some(annotation) => Some(self.records.parse_type(annotation))
-        None => None
-      },
+      replies: tag.reply_annotations.map(annotation => {
+        self.records.parse_type(annotation)
+      }),
       payload: tag.annotations.map(annotation => {
         self.records.parse_type(annotation)
       }),
@@ -118,7 +118,7 @@ fn Scope::exception_tag(
   name : String,
 ) -> WasmTag raise CompileError {
   let tag = self.wasm_tag(name)
-  if tag.reply is Some(_) {
+  if !tag.replies.is_empty() {
     raise ExpectedExceptionTag(name)
   }
   tag
@@ -145,10 +145,8 @@ fn Scope::check_tag_operation(
   }
   if suspending {
     let op = Plain("suspend " + tag.index.to_string())
-    return match tag.reply {
-      Some(ty) => strict_operation(ty, op, operands)
-      None => strict_operation(UnitType, op, operands).with_unit_result()
-    }
+    let (ty, reply) = self.continuation_reply(tag.replies[:])
+    return reply.pack(strict_operation(ty, op, operands))
   }
   let expr = strict_operation(
     UnitType,
@@ -289,12 +287,7 @@ fn Scope::check_resume_handler(
   }
   let tag = self.wasm_tag(name)
   let after_suspend = self.records.continuation_type(
-    self.records.native_index(
-      match tag.reply {
-        Some(ty) => [ty, result]
-        None => [result]
-      },
-    ),
+    self.records.native_index([..tag.replies, result]),
   )
   let types = [..tag.payload, after_suspend]
   let scope = { ..self, locals: self.locals.copy(), }
@@ -337,14 +330,14 @@ fn Scope::check_resume_clauses(
 
 ///|
 fn WasmTag::switch_result(self : WasmTag) -> ValueType raise CompileError {
-  guard self.payload.is_empty() && self.reply is Some(result) else {
+  guard self.payload.is_empty() && self.replies[:] is [result] else {
     raise InvalidSwitchTag
   }
   result
 }
 
 ///|
-priv enum SwitchReply {
+priv enum ContinuationReply {
   NoValues
   OneValue
   PackedValues(Array[ValueType])
@@ -355,7 +348,7 @@ fn Scope::switch_signature(
   self : Scope,
   signature : Array[ValueType],
   tag : WasmTag,
-) -> (Array[ValueType], SwitchReply) raise CompileError {
+) -> (Array[ValueType], ContinuationReply) raise CompileError {
   let result = tag.switch_result()
   guard signature[:] is [.. prefix, outgoing, target_result] &&
     outgoing is (Continuation(i, _) | Nullable(Continuation(i, _))) else {
@@ -370,30 +363,39 @@ fn Scope::switch_signature(
   if !result.widens_to(captured_result) {
     require_type(result, captured_result)
   }
-  match captured[:] {
-    [_] => ([..prefix, UnitType], NoValues)
-    [reply, _] => ([..prefix, reply], OneValue)
+  let (ty, reply) = self.continuation_reply(captured[:captured.length() - 1])
+  ([..prefix, ty], reply)
+}
+
+///|
+fn Scope::continuation_reply(
+  self : Scope,
+  values : ArrayView[ValueType],
+) -> (ValueType, ContinuationReply) raise CompileError {
+  match values {
+    [] => (UnitType, NoValues)
+    [ty] => (ty, OneValue)
     _ => {
       guard self.registry.privacy.has_std_pair else {
         raise MissingImport("std/pair")
       }
       let pair = self.records.template_for("pair/T", 2)
-      let mut reply = captured[captured.length() - 2]
+      let mut ty = values[values.length() - 1]
       let pairs = []
-      for j = captured.length() - 3; j >= 0; j = j - 1 {
-        reply = self.records.instantiate_nominal("pair/T", pair, [
-          captured[j],
-          reply,
-        ])
-        pairs.push(reply)
+      for j = values.length() - 2; j >= 0; j = j - 1 {
+        ty = self.records.instantiate_nominal("pair/T", pair, [values[j], ty])
+        pairs.push(ty)
       }
-      ([..prefix, reply], PackedValues(pairs))
+      (ty, PackedValues(pairs))
     }
   }
 }
 
 ///|
-fn SwitchReply::pack(self : SwitchReply, call : CheckedExpr) -> CheckedExpr {
+fn ContinuationReply::pack(
+  self : ContinuationReply,
+  call : CheckedExpr,
+) -> CheckedExpr {
   if call.ty is Never(_) {
     return call
   }
@@ -406,7 +408,7 @@ fn SwitchReply::pack(self : SwitchReply, call : CheckedExpr) -> CheckedExpr {
         guard ty is Record(heap, _) else { abort("expected pair record") }
         ops.push({ ty, op: Plain("struct.new $r\{heap}"), operands: [], })
       }
-      { ty: call.ty, op: PackSwitchResults, operands: ops, }
+      { ty: call.ty, op: PackContinuationResults, operands: ops, }
     }
   }
 }

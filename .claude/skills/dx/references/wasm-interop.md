@@ -51,6 +51,21 @@ Write the reply type after the payload list. It can be any type accepted in a Wa
 
 Here `rest` has type `(cont/T i64/T i32/T)`. The handler sends back 41 and the resumed function returns 42. To share the tag across Wasm instances, export it with `(export "ask" (tag ask))` and import it with `(import-tag ask "worker" "ask" [i32/T] i64/T)`. Exception operations such as `throw` and `catch` require a tag without a reply type.
 
+For two or more replies, put the types in brackets after the payload list. Each type becomes a separate parameter of the captured continuation. Import `std/pair` where you suspend. A direct pattern consumes native results in order, including ignored fields. Returning the reply as a value builds a right-nested pair. For three replies, the pattern is `[a [b c]]`.
+
+```dx
+(import std/pair)
+(tag ask [i32/T] [i64/T i32/T])
+(fn work [] i32/T
+  (let [a b] (cont/suspend ask 40)
+    (- (i64/low-bits a) b)))
+(fn run [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on ask [n rest] (cont/resume rest (i64/from-i32 (+ n 4)) 2))))
+```
+
+Here the handler sends 44 and 2, and `work` returns 42. The matching import is `(import-tag ask "worker" "ask" [i32/T] [i64/T i32/T])`. Omit the reply for zero values and write a single type without brackets for one. A `:switch` handler still requires exactly one reply and an empty payload.
+
 ### Raising an exception at the suspension point
 
 Use `(cont/resume-throw k failed code)` to raise the exception tag `failed` with its declared payload inside the suspended computation. A `try` around the original suspension can catch that exception. To forward a previously caught exception with its original tag and payload, use `(cont/resume-throw-ref k original)`.

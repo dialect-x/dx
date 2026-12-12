@@ -3627,10 +3627,11 @@
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise failure)))))
     (sig (try-result (declare-tag bindings index) :map-error (lambda [_] failure)))
     (scope (variant SignatureScope Module (get (get bindings interface) types)))
-    (shape (try-result (signature-layout sig scope) :map-error (lambda [_] failure)))
-    (params (get shape parameters))]
-    (reconstruct-call (variant CallTarget Suspend (source-tag bindings index)) rest ctx position stack
-      (get params count) (get shape result) false (variant option/T Some params))))
+    (params (try-result (parameter-layout (get sig parameters) scope 0 (map/create)) :map-error (lambda [_] failure)))
+    (reply (try-result (parameter-layout (get sig results) scope 0 (map/create)) :map-error (lambda [_] failure)))
+    ([remaining args] (try-result (take-arguments ctx position stack (get params count) (variant option/T Some params) (list/empty))))
+    (call (variant Expression Invoke (variant CallTarget Suspend (source-tag bindings index)) args))]
+    (capture-replies ctx position rest bindings call reply remaining)))
 
 (fn/private exception-payload [(ctx Reconstructor) (index i32/T)]
   (result/T (pair/T text/T ParameterLayout) ExpressionError)
@@ -3968,13 +3969,15 @@
   (let/* [(failure (variant ExpressionError UnsupportedControl position))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise failure)))))
     (tag (match handler ((:or (OnLabel i _) (OnSwitch i)) i)))
-    (shape (try-result (handoff-tag bindings tag failure)))
-    (payload (get shape parameters))
-    (reply (get shape result))
+    (sig (try-result (declare-tag bindings tag) :map-error (lambda [_] failure)))
+    (scope (variant SignatureScope Module (get (get bindings interface) types)))
+    (payload (try-result (parameter-layout (get sig parameters) scope 0 (map/create))))
+    (reply (try-result (parameter-layout (get sig results) scope 0 (map/create))))
     (name (source-tag bindings tag))]
     (match handler
       ((OnSwitch _)
-        (if (and (= (get payload count) 0) (same-results results reply))
+        (if (and (= (get payload count) 0) (= (get reply count) 1)
+          (= (get results count) 1) (same-slot (get results first) (parameter-type reply 0)))
           (variant _ Ok (variant Expression Fragment (text/format "(:on " name " :switch)")))
           (raise failure)))
       ((OnLabel _ depth)
@@ -3987,7 +3990,7 @@
           (inputs (get captured parameters))
           (_ (if (and (same-results results (get captured result))
             (= (get inputs count) (get reply count))
-            (or (= (get reply count) 0) (same-slot (get reply first) (parameter-type inputs 0))))
+            (same-suffix inputs reply 0 0))
             () (return (raise bad))))
           (out (text/builder))
           (args (do (text/append out "(:on ") (text/append out name) (text/append out " [")
@@ -4024,8 +4027,13 @@
     ([remaining args] (try-result (take-arguments ctx position inputs prefix (variant option/T Some params) (list/empty))))
     (call (variant Expression Bulk "(cont/switch" (list/prepend k
       (list/prepend (variant Expression Fragment (source-tag bindings tag)) args))))
-    (reply (get back parameters))
-    (count (get reply count))
+    (reply (get back parameters))]
+    (capture-replies ctx position rest bindings call reply remaining)))
+
+(fn/private capture-replies [(ctx Reconstructor) (position i32/T) (rest (list/T Instruction))
+  (bindings DeclarationBindings) (call Expression) (reply ParameterLayout) (remaining (list/T Expression))]
+  (result/T text/T ExpressionError)
+  (let/* [(count (get reply count))
     (after (if (> count 1)
       (let out (get ctx output)
         (do (require-pair bindings)
@@ -6270,7 +6278,9 @@
             ((Empty) ())
             ((Link ty (Empty)) (do (text/append out " ")
               (try-result (write-import-type out types ty) :map-error (lambda [_] failure))))
-            (_ (return (variant result/T Err failure))))
+            (_ (do (text/append out " [")
+              (try-result (write-import-parameters out types (get sig results)) :map-error (lambda [_] failure))
+              (text/append out "]"))))
           (text/append out ")\n") (map/put (get bindings declared-tags) index sig) (variant result/T Ok sig))))))
 
 (fn/private select-export [(bytes bytes/T) (bindings DeclarationBindings) (name text/T)] (result/T SelectedExport DeclarationError)

@@ -1013,7 +1013,7 @@ priv enum Invocation {
   ClosureCall
   NativeCall
   ResumeContinuation(String)
-  SwitchContinuation(Int32, SwitchReply)
+  SwitchContinuation(Int32, ContinuationReply)
   BindContinuation(Int32)
 }
 

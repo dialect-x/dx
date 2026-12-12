@@ -140,6 +140,17 @@ moon run src/cmd/dx -- '
   (cont/resume (cont/new (ref/func receive)) (:on move :switch)))' > "$work/switch-ref.wat"
 wasm-tools parse "$work/switch-ref.wat" -o "$work/switch-ref.wasm"
 wasm-tools validate --features all "$work/switch-ref.wasm"
+moon run src/cmd/dx -- '
+(import std/pair)
+(tag ask [i32/T] [i64/T i32/T])
+(fn work [] i32/T
+  (let [a b] (cont/suspend ask 40)
+    (- (i64/low-bits a) b)))
+(fn run [] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on ask [n rest] (cont/resume rest (i64/from-i32 (+ n 4)) 2))))' > "$work/replies.wat"
+wasm-tools parse "$work/replies.wat" -o "$work/replies.wasm"
+[[ $(wasmtime run -W stack-switching=y --invoke run "$work/replies.wasm") == 42 ]]
 # Both instances use the same tag. The payload, reply and final return
 # are checked at their respective boundaries.
 moon run src/cmd/dx -- '
