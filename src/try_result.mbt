@@ -168,14 +168,17 @@ fn ArmContext::check_arm_value(
   if self.propagated is None && self.hint is Some(_) {
     return Ready(scope.check_flow(body, hint=self.hint))
   }
+  let mut missing = None
   if scope.partial_returns is Some(returns) &&
-    physical_equal(self, returns.context) &&
     self.slot is Some(slot) &&
+    returns.context.slot is Some(result) &&
+    physical_equal(slot, result) &&
     body is List([Symbol("array/literal" | "variant/fn" | "ref/func"), ..]) {
     if scope.empty_literal_hole(body, slot) is Some(hole) {
-      raise scope.missing_result_slot(hole)
+      missing = Some(hole)
+    } else {
+      return Ready(scope.run_check(scope.partial_operand_step(body, slot)))
     }
-    return Ready(scope.run_check(scope.partial_operand_step(body, slot)))
   }
   if self.hint is None &&
     self.propagated is None &&
@@ -187,6 +190,9 @@ fn ArmContext::check_arm_value(
       let hint = match self.hint {
         Some(_) => self.hint
         None => self.array_hint
+      }
+      if hint is None && missing is Some(hole) {
+        raise scope.missing_result_slot(hole)
       }
       scope.check_flow(body, hint~)
     })

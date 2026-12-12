@@ -521,7 +521,7 @@ A later argument can complete an earlier generic call. Here the empty array in t
     (= (array/length xs) 0)))
 ```
 
-The hint reaches the last expression of `do`, the body of `let` or `let/*`, and the result arms of `if` and `match`. In the example above, replacing the empty array with `(if true (array/literal _) (array/literal _))` still infers `i32/T` for both element types. Initializers, earlier statements, conditions and guards keep their own type contexts.
+The hint reaches the last expression of `do`, the body of `let` or `let/*`, and the result arms of `if` and `match`. In the example above, replacing the empty array with `(if true (array/literal _) (array/literal _))` still infers `i32/T` for both element types. The same hint reaches both value operands of `(select (array/literal _) (array/literal _) true)`. Evaluation stays eager and proceeds from left to right, with the condition last. Initializers, earlier statements, conditions and guards keep their own type contexts.
 
 A branch that produces an array can also determine the type of an empty array in another branch, in either order. A branch that exits cannot supply that type.
 

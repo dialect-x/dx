@@ -70,11 +70,20 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Array inference in branches](.claude/skills/dx/references/types.md#partial-local-annotations) lets an empty array in a local binding’s body, an `if` branch or a `match` arm use a sibling array or a later argument. The checker retains lexical scope and excludes values after unconditional exits.
 
+[Private helpers](.claude/skills/dx/references/language.md#inferred-private-results) infer array elements across explicit returns and the final expression for both `_` and `(array/T _)` results. A later argument can also type both empty operands of `select`. Its operands and condition still run in source order.
+
 ## Next small milestone
 
-Make [private result inference](.claude/skills/dx/references/language.md#inferred-private-results) consistent for empty array branches. In `(fn/private run [(flag bool/T)] (array/T _) (if flag (array/literal _) (array/literal _ 42)))`, a bare `_` result succeeds but the partial annotation fails. Check explicit returns, both branch orders, an unresolved element type and conflicts in fixed components. Preserve the original result annotation in editor queries and diagnostics.
+Extend array inference across explicit returns in local lambdas. In the example below the empty return still fails, including when the binding is `(f (-> bool/T (array/T _)))`.
 
-Then check `select` in the [choose example](.claude/skills/dx/references/types.md#partial-local-annotations). Two empty operands still need a later argument’s hint. Preserve eager evaluation of both operands and the condition.
+```text
+(fn run [] i32/T
+  (let f (lambda [(flag bool/T)]
+    (if flag (return (array/literal _)) (array/literal _ 42)))
+    (array/length (f true))))
+```
+
+Check both branch orders, a direct application, and a closure that captures an outer variable. Keep evidence local to each callable and check the diagnostic for two untyped empty arrays. Reuse the private result machinery where possible.
 
 ## Design goals
 

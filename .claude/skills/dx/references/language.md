@@ -63,6 +63,17 @@ The written part of a result annotation gives the body context. Here `option/T` 
     (option/value-or (keep-if false false) true)))
 ```
 
+For an array result, an explicit return and the final expression can supply each other’s element type. This works with both `_` and `(array/T _)` as the private result. If every exit produces an empty array with an unknown element type, write the type on the result or one literal.
+
+```dx
+(fn/private (collect-if A) [(keep bool/T) (item A)] (array/T _)
+  (if keep (return (array/literal _ item)) (array/literal _)))
+
+(test "an early return determines the empty array type"
+  (and (= (array/get (collect-if true 42) 0) 42)
+    (= (array/length (collect-if false true)) 0)))
+```
+
 Each hole is independent. In `(result/T _ _)`, a single `Ok` payload leaves the error type unknown. Supply it explicitly, for example `(result/T _ text/T)`, or return an error in another branch. Use `./dx type FILE LINE COLUMN` on a hole to see its individual type.
 
 A [generic private helper](types.md#generic-functions) can use its type parameters and their trait bounds to infer the result. Write a result type on public functions and explicitly exported helpers. Give enough helpers in a recursive group explicit results to break each cycle. A body such as `(trap)` provides no result evidence.

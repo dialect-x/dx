@@ -77,16 +77,7 @@ fn FunctionRegistry::infer_helper(
   let scope = function_scope(owner, records, self, true)
   scope.returns.ty = None
   let prefix = scope.bind_callable_params(owner.params, 0)
-  let result = if template.result is Symbol("_") {
-    let raises = []
-    let context = records.callable_result_context(None, raises)
-    let arm = context.check_arm(scope, template.body)
-    scope.infer_return_error(context, raises)
-    let checked = context.resolve(scope, arm)
-    scope.finish_callable_body(prefix, checked, None).ty
-  } else {
-    scope.infer_partial_result(template, prefix, probe)
-  }
+  let result = scope.infer_partial_result(template, prefix, probe)
   let annotation = records.result_annotation(result)
   // A type parameter can shadow a concrete name. Never turn a concrete
   // result into a parameter when rebuilding a generic signature.

@@ -50,6 +50,23 @@ async function compare(ok, launcher = false) {
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
 }
 async function checkCallbacks() {
+  // A body edit can change the element inferred for an earlier empty exit.
+  {
+    const header = '(fn/private items [(flag bool/T)] (array/T _) '
+    const column = header.indexOf('_') + 1
+    const caller = '(fn use [] i32/T (array/get (items false) 0))'
+    for (const path of [file, dep]) {
+      if (path === dep) writeFileSync(file, '(import dep) (fn run [] i32/T (dep/use))')
+      for (const [item, ok] of [['42', true], ['true', false], ['', false], ['43', true]]) {
+        writeFileSync(path, caller + '\n' + header +
+          '(if flag (return (array/literal _)) (array/literal _ ' + item + ')))')
+        await compare(ok)
+        if (ok && path === file) {
+          assert.deepEqual(await request('type 2 ' + column), {ok: true, type: 'i32/T'})
+        }
+      }
+    }
+  }
   // Changing a payload changes the inferred result even though the
   // written owner, the caller, and the function header are unchanged.
   {

@@ -293,3 +293,34 @@
     (true (array/literal _))
     (false (array/literal _))) true) (array/literal _ 42))
     (= (array/length (get (get row value) first)) 0)))
+
+(fn/private (values A) [(flag bool/T) (x A)] (array/T _)
+  (if flag (return (array/literal _)) (array/literal _ x)))
+
+(fn/private reversed-values [(flag bool/T)] _
+  (if flag (return (array/literal _ true)) (array/literal _)))
+
+(fn/private selected-values [(flag bool/T)] (array/T _)
+  (if flag
+    (select (array/literal _) (array/literal _) flag)
+    (array/literal _ 42)))
+
+(test "private results share array evidence across explicit and implicit exits"
+  (and (= (array/length (values true 1)) 0)
+    (array/get (values false true) 0)
+    (array/get (reversed-values true) 0)
+    (= (array/length (reversed-values false)) 0)
+    (= (array/length (selected-values true)) 0)
+    (= (array/get (selected-values false) 0) 42)))
+
+(test "a later argument types both eager select operands without reordering effects"
+  (let/* [(count (array/literal _ 0))
+    (xs (choose
+      (p/make
+        (select
+          (do (mark count 1) (array/literal _))
+          (do (mark count 2) (array/literal _))
+          (= (mark count 3) 123))
+        (mark count 4))
+      (array/literal _ (mark count 5))))]
+    (and (= (array/length xs) 0) (= (array/get count 0) 12345))))

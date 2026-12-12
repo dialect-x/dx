@@ -2997,7 +2997,8 @@ fn Scope::check_select(
   }
   let (context, partial) = match shared {
     Some(ctx) if ctx.record is Some(_) || ctx.callback is Some(_) => (ctx, true)
-    _ => (ArmContext::new(hint, None), false)
+    Some(ctx) => (ArmContext::new(hint, None, slot=ctx.slot), false)
+    None => (ArmContext::new(hint, None), false)
   }
   let first = context.check_arm(self, yes)
   let second = if !partial && first is Ready(value) {
@@ -3020,7 +3021,22 @@ fn Scope::check_select(
     }
     strict_operation(ty, Plain(op), [left, right, cond])
   }
-  if partial {
+  if !partial &&
+    context.pending_array &&
+    context.array_hint is None &&
+    shared is Some(outer) {
+    // Only borrow evidence after both operands have been checked. An eager
+    // operand can exit before the select produces a value.
+    outer.pending_array = true
+    return Branch(
+      outer,
+      outer.lower(() => {
+        context.array_hint = outer.array_hint
+        finish()
+      }),
+    )
+  }
+  if partial || (context.pending_array && context.array_hint is None) {
     Branch(context, context.lower(finish))
   } else {
     Done(finish())

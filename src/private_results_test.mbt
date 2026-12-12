@@ -235,6 +235,18 @@ test "partial private result inference locates the missing slot or fixed mismatc
         @dx.CannotInferFunctionResultAt("", 2, 30, "f"),
       ),
       (
+        "(fn/private f [] (array/T _) (if true (return (array/literal _)) (array/literal _)))",
+        @dx.CannotInferFunctionResultAt("", 2, 27, "f"),
+      ),
+      (
+        "(fn/private f [] (array/T _) (select (array/literal _) (array/literal _) true))",
+        @dx.CannotInferFunctionResultAt("", 2, 27, "f"),
+      ),
+      (
+        "(fn/private f [] (array/T (result/T bool/T _)) (if true (array/literal _) (array/literal _ (variant (result/T i32/T bool/T) Ok 1))))",
+        @dx.TypeArgumentMismatchAt("", 2, 37, "bool/T", "bool/T", "i32/T"),
+      ),
+      (
         "(fn/private f [] (array/T _) (array/literal _))",
         @dx.CannotInferFunctionResultAt("", 2, 27, "f"),
       ),
@@ -264,5 +276,28 @@ test "partial private result inference locates the missing slot or fixed mismatc
       err => Some(err)
     }
     assert_eq(error, Some(expected), msg=body)
+  }
+}
+
+///|
+test "private array exits preserve generic result and literal queries" {
+  let source =
+    #|(type/alias (Items A) (array/T A))
+    #|(fn/private (pick A) [(flag bool/T) (x A)] (Items _)
+    #|  (if flag (return (array/literal _)) (array/literal _ x)))
+    #|(fn main [] unit/T (do (pick true 42) ()))
+  for command in [false, true] {
+    let wat = @dx.compile_source_with_loader(source, _ => "", command~)
+    for (line, column) in [(2, 51), (3, 35)] {
+      let answers = []
+      let got = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, ["A"])
+      assert_eq(got, wat)
+    }
   }
 }
