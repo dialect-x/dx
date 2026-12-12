@@ -26,9 +26,11 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [Typed JSON encoding](.claude/skills/dx/references/standard-library.md#typed-json-encoding) maps scalar values, containers and records to `json/T`. Records can derive `json/Encode` with inferred field bounds. JSON-RPC uses explicit implementations to preserve omitted keys. The writer still checks number tokens and JSON tree cycles.
 
+[Typed JSON decoders](.claude/skills/dx/references/standard-library.md#typed-json-decoding) are ordinary dX functions. Compose text, boolean, signed integer, nullable and array decoders with record constructors. Structural errors preserve the field names and array indices leading to the problem.
+
 ## Next small milestone
 
-Add composable typed JSON decoders in dX. Start with checked text, boolean and i32 extraction from `json/T` and a typed error that distinguishes an unexpected kind from an invalid integer. Build field and array decoders that retain the failing key and index. Use an ordinary record constructor to consume a nested object. Test missing keys, explicit nulls, duplicate keys and integer boundaries before choosing a derivation syntax.
+Make typed JSON errors useful in scripts. Render a precise path with escaped field names, expected and actual kinds, and the offending integer spelling. Exercise it in a JSON Lines command that distinguishes syntax errors from decoding errors and reports the input line. Use that example to assess record decoding boilerplate before introducing automatic derivation.
 
 ## Design goals
 

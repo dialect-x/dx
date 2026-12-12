@@ -1,0 +1,99 @@
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(struct User [(name text/T) (active bool/T) (score (option/T i32/T))] :derive [json/Encode])
+
+(fn user [(value json/T)] (result/T User json/DecodeError)
+  (let/* [(name (try-result (json/decode-field value "name" json/decode-text)))
+    (active (try-result (json/decode-field value "active" json/decode-bool)))
+    (score (try-result (json/decode-field value "score" (json/decode-nullable json/decode-i32))))]
+    (variant result/T Ok (new User name active score))))
+
+(fn users [(source text/T)] (result/T (array/T User) json/DecodeError)
+  (match (json/read source)
+    ((Ok root) (json/decode-field root "users" (json/decode-array user)))
+    (_ (trap))))
+
+(test "decode records in an array with nullable scores"
+  (match (users "{\"users\":[{\"name\":\"Ada\",\"active\":true,\"score\":null},{\"name\":\"Bo\",\"active\":false,\"score\":-7}]}")
+    ((Ok items)
+      (and (= (array/length items) 2)
+        (get (array/get items 0) active)
+        (text/= (get (array/get items 1) name) "Bo")
+        (match (get (array/get items 0) score) ((None) true) (_ false))
+        (match (get (array/get items 1) score) ((Some -7) true) (_ false))))
+    (_ false)))
+
+(test "missing nullable field keeps the object and array path"
+  (match (users "{\"users\":[{\"name\":\"A\",\"active\":true}]}")
+    ((Err (AtField outer (AtIndex 0 (MissingField inner))))
+      (and (text/= outer "users") (text/= inner "score")))
+    (_ false)))
+
+(test "first decoded duplicate key wins even when null"
+  (match (users "{\"users\":[{\"na\\u006de\":null,\"name\":\"B\"}]}")
+    ((Err (AtField outer (AtIndex 0 (AtField inner (UnexpectedKind (String) (Null))))))
+      (and (text/= outer "users") (text/= inner "name")))
+    (_ false)))
+
+(test "first bad integer carries its token and complete path"
+  (match (users "{\"users\":[{\"name\":\"A\",\"active\":true,\"score\":0},{\"name\":\"B\",\"active\":false,\"score\":1e0},{}]}")
+    ((Err (AtField outer (AtIndex 1 (AtField inner (InvalidInteger token)))))
+      (and (text/= outer "users") (text/= inner "score") (text/= token "1e0")))
+    (_ false)))
+
+(test "the failing container is the end of the path"
+  (and
+    (match (users "[]")
+      ((Err (UnexpectedKind (Object) (Array))) true) (_ false))
+    (match (users "{\"users\":true}")
+      ((Err (AtField _ (UnexpectedKind (Array) (Bool)))) true) (_ false))
+    (match (users "{\"users\":[0]}")
+      ((Err (AtField _ (AtIndex 0 (UnexpectedKind (Object) (Number))))) true) (_ false))
+    (match (users "{\"users\":[]}")
+      ((Ok items) (= (array/length items) 0)) (_ false))))
+
+(test "decoders never coerce strings or numeric booleans"
+  (and
+    (match (json/decode-i32 (json/of "1"))
+      ((Err (UnexpectedKind (Number) (String))) true) (_ false))
+    (match (json/decode-bool (json/of 1))
+      ((Err (UnexpectedKind (Bool) (Number))) true) (_ false))))
+
+(fn rejects-i32 [(token text/T)] bool/T
+  (match (json/decode-i32 (variant json/T Number token))
+    ((Err (InvalidInteger original)) (text/= original token))
+    (_ false)))
+
+(test "strict decimal i32 range even for manually constructed numbers"
+  (and
+    (match (json/decode-i32 (variant json/T Number "-0")) ((Ok 0) true) (_ false))
+    (match (json/decode-i32 (json/of -2147483648)) ((Ok -2147483648) true) (_ false))
+    (match (json/decode-i32 (json/of 2147483647)) ((Ok 2147483647) true) (_ false))
+    (rejects-i32 "2147483648") (rejects-i32 "-2147483649")
+    (rejects-i32 "1.0") (rejects-i32 "+1") (rejects-i32 "01") (rejects-i32 "-00")
+    (rejects-i32 "") (rejects-i32 "-") (rejects-i32 " 0")))
+
+(fn fits-i64 [(token text/T)] bool/T
+  (match (json/decode-i64 (variant json/T Number token))
+    ((Ok n) (text/= (text/of-i64 n) token))
+    (_ false)))
+
+(test "i64 limits remain precise"
+  (and
+    (fits-i64 "-9223372036854775808") (fits-i64 "9223372036854775807")
+    (match (json/decode-i64 (variant json/T Number "9223372036854775808"))
+      ((Err (InvalidInteger _)) true) (_ false))
+    (match (json/decode-i64 (variant json/T Number "-9223372036854775809"))
+      ((Err (InvalidInteger _)) true) (_ false))))
+
+(test "nested array decoders compose and stop on the first failure"
+  (let decode (json/decode-array (json/decode-array json/decode-i32))
+    (match (json/read "[[],[1,false,null],null]")
+      ((Ok root)
+        (match (decode root)
+          ((Err (AtIndex 1 (AtIndex 1 (UnexpectedKind (Number) (Bool))))) true)
+          (_ false)))
+      (_ false))))

@@ -464,6 +464,8 @@ Use `result/map` to change the success type and preserve the error payload. The 
 
 Import `std/result` for `(result/T T E)`. Construct an `Ok T` or an `Err E` with `variant`. `result/value-or` returns the success payload or the supplied fallback. `option/of-result` converts success to `Some` and an error to `None`. Import `std/option` to call `option/of-result`. In the other direction, `(result/of-option value error)` returns `Ok` for `Some` and `Err error` for `None`. Both arguments are evaluated on every call.
 
+Use `(array/try-init length make)` to build an array from a fallible function of the zero-based index. Like `array/init`, it traps on a negative length. It visits each index once in ascending order and stops at the first error.
+
 Use `(array/try-map items transform)` when each transformation can return an error. It calls `transform` once per visited element, from left to right, and returns the first `Err` immediately. If all calls succeed, the result is `Ok` with a fresh array of their values in order. Empty input succeeds without invoking the callback. For example, `(array/try-map paths cli/read-file-text)` stops opening files as soon as a read or UTF-8 decode fails.
 
 Use `(result/collect items)` to convert an `(array/T (result/T Item E))` to a `(result/T (array/T Item) E)`. Success preserves input order and includes duplicates. An empty input succeeds with an empty array. The first error in index order is returned. For example, `(result/collect (array/map args parse))` collects the results of parsing command-line arguments. The map evaluates every argument before collection starts.
@@ -586,6 +588,38 @@ Write an implementation to rename or omit keys, select the representation of an 
 ```
 
 Use structural encoding on finite values. The writer detects cycles in an existing JSON tree. A cyclic source graph needs a custom encoder that stops traversal, for example by emitting identifiers for repeated references. The writer validates number tokens even when an encoder supplies them directly.
+
+### Typed JSON decoding
+
+Parse source with `json/read` first. A syntax error reports a position in the input. After parsing, a `(json/Decoder Item)` is an ordinary function from `json/T` to `(result/T Item json/DecodeError)`. Use `try-result` to combine fields in a record constructor.
+
+```dx
+(import std/json)
+(import std/result)
+(import std/text)
+
+(struct Task [(name text/T) (done bool/T)])
+
+(fn task [(value json/T)] (result/T Task json/DecodeError)
+  (let/* [(name (try-result (json/decode-field value "name" json/decode-text)))
+    (done (try-result (json/decode-field value "done" json/decode-bool)))]
+    (variant result/T Ok (new Task name done))))
+
+(test "locate a malformed task"
+  (match (json/read "{\"tasks\":[{\"name\":\"first\",\"done\":true},{\"name\":\"second\",\"done\":1}]}")
+    ((Ok root)
+      (match (json/decode-field root "tasks" (json/decode-array task))
+        ((Err (AtField outer (AtIndex 1 (AtField inner (UnexpectedKind (Bool) (Number))))))
+          (and (text/= outer "tasks") (text/= inner "done")))
+        (_ false)))
+    (_ false)))
+```
+
+- `decode-text` and `decode-bool` require a JSON string and boolean respectively. `UnexpectedKind` carries the expected and actual `json/Kind` in that order. Use `json/kind` to inspect a value.
+- `decode-i32` and `decode-i64` accept decimal integer tokens within the signed range, including `-0`. Fractions, exponents, overflow and malformed tokens produce `InvalidInteger` with the original spelling. A quoted number is a string and yields `UnexpectedKind`.
+- `(json/decode-field value key decode)` requires an object and selects the first matching decoded key, like `json/field`. An absent key returns `MissingField key`. A present key passes its value to the decoder and wraps any error in `AtField key error`. Other keys are ignored.
+- `(json/decode-nullable decode)` maps explicit null to `None` and successful non-null values to `Some`. A missing field still fails.
+- `(json/decode-array decode)` builds a decoder for an array. It stops at the first error and wraps it in `AtIndex index error` with a zero-based index. Read nested errors from the root toward the failing value.
 
 ## JSON-RPC
 

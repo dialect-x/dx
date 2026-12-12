@@ -322,3 +322,79 @@
 
 (fn write [(value T)] (result/T text/T WriteError)
   (write-value (text/builder) value (variant OutputFrames Done) 0))
+
+(enum Kind (Null) (Bool) (String) (Number) (Array) (Object))
+
+(fn kind [(value T)] Kind
+  (match value
+    ((Null) (variant Kind Null))
+    ((Bool _) (variant Kind Bool))
+    ((String _) (variant Kind String))
+    ((Number _) (variant Kind Number))
+    ((Array _) (variant Kind Array))
+    ((Object _) (variant Kind Object))))
+
+(enum DecodeError
+  (UnexpectedKind Kind Kind)
+  (InvalidInteger text/T)
+  (MissingField text/T)
+  (AtField text/T DecodeError)
+  (AtIndex i32/T DecodeError))
+
+(type/alias (Decoder Item) (-> T (result/T Item DecodeError)))
+
+(fn/private unexpected [(expected Kind) (value T)] DecodeError
+  (variant DecodeError UnexpectedKind expected (kind value)))
+
+(fn decode-text [(value T)] (result/T text/T DecodeError)
+  (match value
+    ((String s) (variant result/T Ok s))
+    (_ (variant result/T Err (unexpected (variant Kind String) value)))))
+
+(fn decode-bool [(value T)] (result/T bool/T DecodeError)
+  (match value
+    ((Bool b) (variant result/T Ok b))
+    (_ (variant result/T Err (unexpected (variant Kind Bool) value)))))
+
+(fn/private (decode-integer Item) [(value T) (parse (-> text/T (option/T Item)))] (result/T Item DecodeError)
+  (match value
+    ((Number token)
+      ; Decimal parsers accept leading zeros. Public Number constructors can bypass read.
+      (let start (if (= (peek-unit token 0) 45) 1 0)
+        (if (and (= (peek-unit token start) 48) (< (+ start 1) (text/code-unit-length token)))
+          (variant result/T Err (variant DecodeError InvalidInteger token))
+          (match (parse token)
+            ((Some n) (variant result/T Ok n))
+            ((None) (variant result/T Err (variant DecodeError InvalidInteger token)))))))
+    (_ (variant result/T Err (unexpected (variant Kind Number) value)))))
+
+(fn decode-i32 [(value T)] (result/T i32/T DecodeError)
+  (decode-integer value text/parse-i32))
+
+(fn decode-i64 [(value T)] (result/T i64/T DecodeError)
+  (decode-integer value text/parse-i64))
+
+(fn (decode-field Item) [(value T) (key text/T) (decode (Decoder Item))] (result/T Item DecodeError)
+  (match value
+    ((Object _)
+      (match (field value key)
+        ((None) (variant result/T Err (variant DecodeError MissingField key)))
+        ((Some child)
+          (result/map-error (decode child) (lambda [error] (variant DecodeError AtField key error))))))
+    (_ (variant result/T Err (unexpected (variant Kind Object) value)))))
+
+(fn (decode-array Item) [(decode (Decoder Item))] (Decoder (array/T Item))
+  (lambda [value]
+    (match value
+      ((Array items)
+        (array/try-init (array/length items)
+          (lambda [index]
+            (result/map-error (decode (array/get items index))
+              (lambda [error] (variant DecodeError AtIndex index error))))))
+      (_ (variant result/T Err (unexpected (variant Kind Array) value))))))
+
+(fn (decode-nullable Item) [(decode (Decoder Item))] (Decoder (option/T Item))
+  (lambda [value]
+    (match value
+      ((Null) (variant result/T Ok (variant option/T None)))
+      (_ (result/map (decode value) (lambda [item] (variant option/T Some item)))))))

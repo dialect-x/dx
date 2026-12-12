@@ -32,18 +32,21 @@
 (fn (map A B) [(items (array/T A)) (transform (-> A B))] (array/T B)
   (init (array/length items) (lambda [index] (transform (array/get items index)))))
 
-(fn/private (try-map-rest A B E) [(items (array/T A)) (transform (-> A (result/T B E)))
+(fn/private (try-init-rest B E) [(make (-> i32/T (result/T B E)))
   (out (array/T B)) (index i32/T)] (result/T (array/T B) E)
-  (if (= index (array/length items)) (variant result/T Ok out)
-    (let value (try-result (transform (array/get items index)))
+  (if (= index (array/length out)) (variant result/T Ok out)
+    (let value (try-result (make index))
       (do (array/set out index value)
-        (try-map-rest items transform out (+ index 1))))))
+        (try-init-rest make out (+ index 1))))))
+
+(fn (try-init B E) [(length i32/T) (make (-> i32/T (result/T B E)))] (result/T (array/T B) E)
+  (if (< length 0) (trap)
+    (if (= length 0) (variant result/T Ok (array/literal B))
+      (let first (try-result (make 0))
+        (try-init-rest make (array/repeat first length) 1)))))
 
 (fn (try-map A B E) [(items (array/T A)) (transform (-> A (result/T B E)))] (result/T (array/T B) E)
-  (let length (array/length items)
-    (if (= length 0) (variant result/T Ok (array/literal B))
-      (let first (try-result (transform (array/get items 0)))
-        (try-map-rest items transform (array/repeat first length) 1)))))
+  (try-init (array/length items) (lambda [index] (transform (array/get items index)))))
 
 (fn/private (fold-from A B) [(items (array/T A)) (index i32/T) (acc B) (step (-> B A B))] B
   (if (= index (array/length items)) acc

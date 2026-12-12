@@ -49,3 +49,16 @@
     (and
       (match (sum (array/literal _ 20 21)) ((Ok 42) true) (_ false))
       (match (sum (array/literal _ 1 -2 -3)) ((Err -2) true) (_ false)))))
+
+(test "try-init visits each index once through the first error"
+  (let/* [(count (array/literal _ 0))
+    (make (lambda [(index i32/T)] (r/T i32/T text/T)
+      (do
+        (if (!= index (array/get count 0)) (trap) ())
+        (array/set count 0 (+ index 1))
+        (if (= index 2) (raise "stop") (variant r/T Ok index)))))]
+    (and
+      (match (array/try-init 0 make) ((Ok items) (= (array/length items) 0)) (_ false))
+      (= (array/get count 0) 0)
+      (match (array/try-init 5 make) ((Err message) (text/= message "stop")) (_ false))
+      (= (array/get count 0) 3))))
