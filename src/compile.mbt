@@ -3560,8 +3560,8 @@ fn compile_with_sources(
     }
   }
   // No body results or indices cross checks. Rebuild the declarations and
-  // initializers, then revisit only edited entry bodies if removing their
-  // old checks leaves the specialization queue unchanged.
+  // initializers, then revisit only edited bodies if each one
+  // preserves its contribution to the specialization queue.
   let checking = !emit_wat &&
     !command &&
     probe is None &&
@@ -3572,7 +3572,15 @@ fn compile_with_sources(
       cache.checked.bind(previous => previous.edits(docs))
     _ => None
   }
-  let independent : Set[String] = Set([])
+  let tracked : Set[String] = Set([])
+  if checking && edits is None && documents is Some(docs) {
+    for doc in docs {
+      for name in doc.function_bodies.keys() {
+        tracked.insert(name)
+      }
+    }
+  }
+  let additions = Map([])
   let native_targets = []
   let candidates = Map([])
   let deferred : Array[(CheckedExpr, Array[ValueType])] = []
@@ -3606,11 +3614,14 @@ fn compile_with_sources(
       if checking &&
         i < first_initializer_target &&
         documents is Some(docs) &&
-        docs[0].function_bodies.contains(decl.name) {
-        if registry.functions.length() == before {
-          independent.insert(decl.name)
-        } else if edits is Some(_) && session is Some(cache) {
-          // A new specialization needs the original queue and parent order.
+        (edits is Some(_) || tracked.contains(decl.name)) {
+        let added = registry.specializations_since(before, records)
+        if edits is None {
+          additions[decl.name] = added
+        } else if edits is Some(expected) &&
+          expected[decl.name] != added &&
+          session is Some(cache) {
+          // A changed specialization needs the original queue and parent order.
           // Retry once against the same input without calling the loader again.
           cache.checked = None
           let parsed = cache.parsed
@@ -3644,7 +3655,7 @@ fn compile_with_sources(
       documents is Some(docs) {
       cache.checked = Some({
         sources: docs.map(doc => (doc.cache_name, doc.generic_check_source())),
-        independent,
+        additions,
       })
     }
     if probe is Some(query) {

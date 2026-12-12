@@ -114,7 +114,7 @@ fn read_forms(
   source : String,
   document : SourceDocument?,
   ranges~ : Array[(Int32, Int32)]? = None,
-  monomorphic_bodies~ : Array[(Int32, Int32, String)]? = None,
+  monomorphic_bodies~ : (String, Array[(Int32, Int32, String)])? = None,
 ) -> Array[Form] raise ReadError {
   let root = []
   let mut forms = root
@@ -197,7 +197,7 @@ fn read_forms(
               forms is [Symbol("trap") as head] {
               origin.traps.push((head, opener))
             }
-            if monomorphic_bodies is Some(spans) &&
+            if monomorphic_bodies is Some((owner, spans)) &&
               parents.is_empty() &&
               forms
               is [
@@ -214,7 +214,7 @@ fn read_forms(
                   body_start,
                   token.start,
                   declared_function_key(
-                    "",
+                    owner,
                     name,
                     private_decl=tag == "fn/private",
                   ),

@@ -129,7 +129,7 @@ test "concrete body reuse tracks private edits and retries new specializations w
   }
   assert_true(check("1", "(f)"))
   let first = session.checked.unwrap()
-  assert_true(first.independent.contains("[]f"))
+  assert_true(first.additions["[]f"].is_empty())
   assert_true(check("(+ 1 2)", "(+ (f) 4)"))
   assert_true(physical_equal(first, session.checked.unwrap()))
   assert_false(check("false", "(f)"))
@@ -140,10 +140,14 @@ test "concrete body reuse tracks private edits and retries new specializations w
   assert_false(check("2", "(f)"))
   dep = dep.replace(old="i32/T false", new="i32/T 1")
   assert_true(check("(dep/id 3)", "(f)"))
-  assert_false(session.checked.unwrap().independent.contains("[]f"))
+  assert_false(session.checked.unwrap().additions["[]f"].is_empty())
+  let specialized = session.checked.unwrap()
+  assert_true(check("(dep/id (+ 2 3))", "(f)"))
+  assert_true(physical_equal(specialized, session.checked.unwrap()))
   assert_false(check("(dep/id true)", "(f)"))
+  assert_true(physical_equal(specialized, session.checked.unwrap()))
   assert_true(check("1", "(f)"))
-  assert_true(session.checked.unwrap().independent.contains("[]f"))
+  assert_true(session.checked.unwrap().additions["[]f"].is_empty())
 }
 
 ///|
@@ -189,4 +193,112 @@ test "private result inference reuses only structural annotations until a signat
     false,
   )
   compare(entry, dep, true)
+}
+
+///|
+test "concrete body reuse compares ordered specializations and their type arguments" {
+  let session = CompileSession::new()
+  let prefix =
+    #|(trait Measure (read [Self] i32/T :default fallback))
+    #|(struct (Box A) [(v A)])
+    #|(impl Measure Box)
+    #|(impl Measure bool/T)
+    #|(fn plain [(x i32/T)] i32/T x)
+    #|(impl Measure i32/T (read plain))
+    #|(fn (fallback (A Measure)) [(x A)] i32/T (method Measure read (new Box x)))
+    #|(fn (use (A Measure)) [(x A)] i32/T (method Measure read x))
+    #|(fn (size A) [(x A)] i32/T 1)
+    #|
+  fn check(left : String, right : String) -> CompileError? raise {
+    let source = prefix +
+      "(fn first [] i32/T " +
+      left +
+      ") (fn second [] i32/T " +
+      right +
+      ")"
+    fn run(cache : CompileSession?) -> CompileError? {
+      ignore(
+        compile_source_with_loader(
+          source,
+          _ => "",
+          session?=cache,
+          emit_wat=false,
+        ),
+      ) catch {
+        err => return Some(err)
+      }
+      None
+    }
+    let actual = run(Some(session))
+    assert_eq(actual, run(None))
+    actual
+  }
+  assert_eq(check("(+ (use 1) (size true))", "0"), None)
+  let first = session.checked.unwrap()
+  assert_eq(check("(+ (use 2) (size false))", "1"), None)
+  assert_true(physical_equal(first, session.checked.unwrap()))
+  assert_eq(check("(+ (size false) (use 2))", "1"), None)
+  let reordered = session.checked.unwrap()
+  assert_false(physical_equal(first, reordered))
+  // The same target now dispatches to a growing default. A later entry
+  // body error must still precede that queued specialization error.
+  assert_true(
+    check("(+ (size false) (use true))", "false")
+    is Some(FunctionResultTypeAt(_, _, _, _, _)),
+  )
+  assert_eq(check("(+ (size false) (use 2))", "1"), None)
+  assert_eq(
+    check("(+ (size false) (use true))", "1"),
+    Some(ExpandingType("fallback")),
+  )
+  assert_eq(check("(+ (size true) (use 3))", "1"), None)
+  let repaired = session.checked.unwrap()
+  // Move a request across parents without changing the combined queue.
+  assert_eq(check("(size true)", "(use 3)"), None)
+  assert_false(physical_equal(repaired, session.checked.unwrap()))
+}
+
+///|
+test "concrete body reuse distinguishes same-named imported and private functions" {
+  let session = CompileSession::new()
+  let entry = "(import a) (import b) (fn value [] i32/T (+ (a/value) (b/value)))"
+  fn check(a : String, b : String) -> CompileError? raise {
+    let sources = Map([
+      ("a", "(fn/private local [] i32/T " + a + ") (fn value [] i32/T (local))"),
+      ("b", "(fn/private local [] i32/T 2) (fn value [] i32/T " + b + ")"),
+    ])
+    let mut loads = 0
+    fn run(cache : CompileSession?) -> CompileError? {
+      ignore(
+        compile_source_with_loader(
+          entry,
+          name => {
+            loads += 1
+            sources[name]
+          },
+          emit_wat=false,
+          session?=cache,
+        ),
+      ) catch {
+        err => return Some(err)
+      }
+      None
+    }
+    let actual = run(Some(session))
+    assert_eq(loads, 2)
+    assert_eq(actual, run(None))
+    actual
+  }
+  assert_eq(check("1", "(local)"), None)
+  let first = session.checked.unwrap()
+  assert_eq(check("1234", "(+ 3 (local))"), None)
+  assert_true(physical_equal(first, session.checked.unwrap()))
+  assert_true(
+    check("false", "false") is Some(FunctionResultTypeAt("a", _, _, _, _)),
+  )
+  assert_true(
+    check("5", "false") is Some(FunctionResultTypeAt("b", _, _, _, _)),
+  )
+  assert_eq(check("6", "(local)"), None)
+  assert_true(physical_equal(first, session.checked.unwrap()))
 }

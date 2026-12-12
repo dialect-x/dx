@@ -1227,6 +1227,25 @@ async function checkAll() {
   await compare(false)
   writeFileSync(dep, library)
   await compare(true)
+  // Keep the caller unchanged while an imported private body selects
+  // different instances of the same generic. The boolean instance triggers
+  // a growing default that cannot be detected by a symbolic check alone.
+  writeFileSync(file, source)
+  const dispatch = [
+    '(trait Measure (read [Self] i32/T :default fallback))',
+    '(struct (Box A) [(v A)])',
+    '(impl Measure Box)',
+    '(impl Measure bool/T)',
+    '(fn plain [(x i32/T)] i32/T x)',
+    '(impl Measure i32/T (read plain))',
+    '(fn (fallback (A Measure)) [(x A)] i32/T (method Measure read (new Box x)))',
+    '(fn (use (A Measure)) [(x A)] i32/T (method Measure read x))',
+    '(fn value [] i32/T (local))',
+  ].join('\n')
+  for (const [arg, ok] of [['1', true], ['2', true], ['true', false], ['3', true]]) {
+    writeFileSync(dep, dispatch + `\n(fn/private local [] i32/T (use ${arg}))`)
+    await compare(ok)
+  }
   writeFileSync(dep, '(fn value [] i32/T 43)')
   writeFileSync(file, source)
   assert.equal((await request('unknown')).ok, false)

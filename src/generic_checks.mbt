@@ -60,13 +60,17 @@ fn generic_checks_cover(
 fn signature_inputs_match(
   previous : Array[(String, String)],
   docs : Array[SourceDocument],
+  changes? : Set[String],
 ) -> Bool {
   guard previous.length() == docs.length() else { return false }
   for i, doc in docs {
     let (name, source) = previous[i]
     let current = doc.generic_check_source()
     if name != doc.cache_name ||
-      (source != current && !same_generic_input(source, current)) {
+      (
+        source != current &&
+        !same_generic_input(source, current, changes?, owner=doc.name)
+      ) {
       return false
     }
   }
@@ -80,13 +84,14 @@ fn same_generic_input(
   before : String,
   after : String,
   changes? : Set[String],
+  owner~ : String = "",
 ) -> Bool {
   let old = []
   let new = []
-  ignore(read_forms(before, None, monomorphic_bodies=Some(old))) catch {
+  ignore(read_forms(before, None, monomorphic_bodies=Some((owner, old)))) catch {
     _ => return false
   }
-  ignore(read_forms(after, None, monomorphic_bodies=Some(new))) catch {
+  ignore(read_forms(after, None, monomorphic_bodies=Some((owner, new)))) catch {
     _ => return false
   }
   guard old.length() == new.length() else { return false }
@@ -111,31 +116,43 @@ fn same_generic_input(
 /// can advance even when a later monomorphic body fails.
 priv struct CheckedBodies {
   sources : Array[(String, String)]
-  independent : Set[String]
+  additions : Map[String, Array[(String, Array[Form])]]
 }
 
 ///|
 fn CheckedBodies::edits(
   self : CheckedBodies,
   docs : Array[SourceDocument],
-) -> Set[String]? {
-  guard self.sources.length() == docs.length() &&
-    self.sources[0].0 == docs[0].cache_name else {
-    return None
-  }
-  for i in 1..<docs.length() {
-    if self.sources[i] != (docs[i].cache_name, docs[i].generic_check_source()) {
-      return None
-    }
-  }
+) -> Map[String, Array[(String, Array[Form])]]? {
   let changes : Set[String] = Set([])
-  guard same_generic_input(self.sources[0].1, docs[0].source, changes~) else {
+  guard signature_inputs_match(self.sources, docs, changes~) else {
     return None
   }
+  let expected = Map([])
   for name in changes {
-    if !self.independent.contains(name) {
-      return None
-    }
+    guard self.additions.get(name) is Some(queue) else { return None }
+    expected[name] = queue
   }
-  Some(changes)
+  Some(expected)
+}
+
+///|
+/// A check that skips earlier bodies may enqueue an already checked target
+/// again. Only trust an exact match with the original additions for this
+/// parent. Extra, missing or reordered targets require a fresh body pass.
+/// Compare structural type arguments because heap indices are session-local.
+fn FunctionRegistry::specializations_since(
+  self : FunctionRegistry,
+  before : Int32,
+  records : TypeEnv,
+) -> Array[(String, Array[Form])] {
+  let added = []
+  for i in before..<self.functions.length() {
+    let decl = self.functions[i]
+    let args = self.templates[decl.name].type_params.map(param => {
+      records.result_annotation(decl.bindings[param])
+    })
+    added.push((decl.name, args))
+  }
+  added
 }

@@ -98,7 +98,25 @@ The following local medians in milliseconds include I/O and the complete stdio r
 | Payment totals | 70.5 | 71.7 | 0.31 | 68.73 | 0.55 |
 | Import chain | 36.1 | 33.7 | 1.46 | 10.86 | 1.45 |
 
-These are separate runs on one machine. Reusing a diagnostic saves work on identical inputs only. Changed payment expressions still exceed the 50 ms goal. Compare `invalid_edit.session_ms` and `unchanged_invalid_ms` separately.
+These are separate runs on one machine. Reusing a diagnostic saves work on identical inputs only. At this stage changed payment expressions still exceeded the 50 ms goal. Compare `invalid_edit.session_ms` and `unchanged_invalid_ms` separately.
+
+### Edits that preserve generic specializations
+
+In an instrumented release checker, changing the payment amount inside `array/fold` took about 9.5 ms through declaration and trait preparation and 18.5 ms in concrete body checking. A change confined to an independent scalar helper in the same file took about 10 ms overall. The fold caused the checker to enqueue a generic function, which previously prevented reuse of the concrete body checks.
+
+The checker now compares the ordered list of specializations added by each edited function, including structural type arguments. When a list differs, it retries the full body pass against the same loaded source. This preserves the order in which bodies can report errors. Edits to explicitly typed functions in imported files use the same rule.
+
+For a paired comparison, two release WasmGC compiler instances in one Node process checked the same payment revisions from memory. The order alternated after each edit. After 12 warmups, all replies agreed across 32 valid and 16 invalid changes. Valid edit medians fell from 26.86 to 10.28 ms and invalid ones from 19.13 to 9.72 ms. These timings exclude filesystem and stdio overhead.
+
+The final stdio runs included file reads and checked each response against a fresh CLI invocation. Median times in milliseconds on the same machine were as follows.
+
+| `node bench/check-session.mjs` option | Valid edit | Invalid edit |
+|---|---:|---:|
+| `--payments` | 17.31 | 19.01 |
+| Default 64-module chain | 7.19 | 7.15 |
+| `--wasm` | 27.13 | 25.17 |
+
+Measure again on the target machine. These are warm checks. Startup, queries for new cursor positions, signature edits and changes to the specialization queue have different costs.
 
 ### Checker regression suite
 

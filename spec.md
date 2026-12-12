@@ -38,9 +38,11 @@ The [JSON Lines totals command](examples/json-total.dx) displays typed decoding 
 
 The [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic. The [editor benchmark](bench/README.md#editor-check-latency) distinguishes new edits from repeated checks on the payment command and a multi-file project.
 
+[Incremental checking](bench/README.md#edits-that-preserve-generic-specializations) now covers explicitly typed non-generic functions in imported files and edits that preserve each caller’s ordered generic specializations. Warm valid and invalid edit medians were below 50 ms on the payment, import-chain and Wasm reader benchmarks.
+
 ## Next small milestone
 
-Reduce warm latency for actual edits to the payment total. The first measurements for valid and invalid changes both exceeded 70 ms. Profile declaration preparation and concrete body checking separately. Compare the generic fold edit with an independent scalar edit and check whether the specialization queue forces a full body pass. Preserve diagnostics, including the order of failures, when changing specialization dependencies. Compare with fresh CLI results and rerun the import-chain workload.
+Extend Wasm source recovery to a straight-line continuation. Start with a typed function reference, `cont.new` and a handler-free `resume` returning one i32. Validate the continuation signature against the callback, preserve argument evaluation order, and recompile and execute the recovered declaration. Test selected and whole-module recovery, mismatched signatures and a bad type index. Then handle leading-argument binding with `cont.bind` using the existing [binary fixture](tests/wasm-sections.mjs).
 
 ## Design goals
 
