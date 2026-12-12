@@ -4649,10 +4649,15 @@ fn collect_functions(
   // signature is instantiated. Collect all target templates first.
   // The symbolic pass also infers bounds on derived implementations.
   // Populate those before the concrete environment copies the bounds.
+  // A parameterized impl can have only associated types and no functions.
+  // Check parent rules there too, keeping open arrays out of emitted layouts.
   let symbolic_types = if !symbolic &&
     (
       registry.templates.values().any(t => !t.type_params.is_empty()) ||
-      privacy.projections.any(site => site.enclosing_trait is Some(_))
+      privacy.projections.any(site => site.enclosing_trait is Some(_)) ||
+      forms.any(form => {
+        form is List([Symbol("impl"), _, List(_), Keyword("params"), ..])
+      })
     ) {
     let env = TypeEnv::collect(forms, privacy)
     env.collect_traits(forms, registry, symbolic=true)
@@ -4660,7 +4665,12 @@ fn collect_functions(
   } else {
     None
   }
-  records.collect_traits(forms, registry, symbolic~)
+  records.collect_traits(
+    forms,
+    registry,
+    symbolic~,
+    check_families=symbolic_types is None,
+  )
   for template in pending {
     ignore(registry.specialize(template, [], records))
   }

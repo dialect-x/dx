@@ -24,7 +24,7 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [`dx fetch`](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits. Only the root authorizes repositories. Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it. The root `dx.lock` and local snapshots let ordinary commands run offline. Run `tests/commands.sh git-libraries git-graph` to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
-[Conditional implementations](.claude/skills/dx/references/types.md#fixed-receiver-arguments) can fix receiver arguments and bind the others in order of first appearance in `:params`. [Repeated arguments](.claude/skills/dx/references/types.md#repeated-receiver-arguments) require equal types and supply one argument to the method target. Disjoint implementations can coexist. The checker rejects overlapping patterns regardless of bounds or declaration order. [JSON maps](.claude/skills/dx/references/standard-library.md#json-objects-as-maps) use this rule for text keys, reject duplicate decoded keys and write entries in ascending key order.
+[Conditional implementations](.claude/skills/dx/references/types.md#fixed-receiver-arguments) can fix receiver arguments and bind the others in order of first appearance in `:params`. [Repeated arguments](.claude/skills/dx/references/types.md#repeated-receiver-arguments) require equal types and supply one argument to the method target. [Array patterns](.claude/skills/dx/references/types.md#array-patterns-in-trait-implementations) bind parameters beneath one or more array layers. Disjoint implementations can coexist, including when a shared receiver would require an infinite type. The checker rejects overlapping patterns regardless of bounds or declaration order. [JSON maps](.claude/skills/dx/references/standard-library.md#json-objects-as-maps) use this rule for text keys, reject duplicate decoded keys and write entries in ascending key order.
 
 [Typed JSON encoding](.claude/skills/dx/references/standard-library.md#typed-json-encoding) maps scalar values, containers and records to `json/T`. Records can derive `json/Encode` with inferred field bounds. JSON-RPC uses explicit implementations to preserve omitted keys. `json/write` accepts any encodable value directly and checks number tokens and JSON tree cycles.
 
@@ -136,7 +136,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Support a receiver parameter under an array constructor. Start with a trait for rows of a matrix using `(array/T (array/T A))`. Infer the element type through the associated type and reject flat arrays. Test overlaps with fixed, whole and repeated arguments in both orders. Check that unification rejects an infinite type such as `A = (array/T A)` when deciding whether two rules overlap.
+Extend receiver patterns to nominal structs and enums. Start with `(array/T (pair/T K V))` and `(array/T (option/T A))`. Check methods that project both key and value types and keep them distinct when the constructor is imported under an alias. Preserve nominal identity across structurally identical declarations. Check overlap with repeated parameters and reject infinite substitutions across mixed array and nominal layers.
 
 ## Design goals
 

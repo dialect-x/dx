@@ -93,7 +93,7 @@ test "fixed receiver implementations require matching keys and nested value boun
 }
 
 ///|
-test "fixed receiver parameters first appear as direct arguments in order" {
+test "fixed receiver parameters first appear in order" {
   let prefix =
     #|(struct (Box K V) [(key K) (value V)])
     #|(trait Read (type Item))
@@ -103,10 +103,10 @@ test "fixed receiver parameters first appear as direct arguments in order" {
         "(Box B A) :params [A B]", "receiver parameters must first appear in :params order",
       ),
       (
-        "(Box text/T i32/T) :params [A]", "expected receiver parameter 'A' as a direct type argument",
+        "(Box text/T i32/T) :params [A]", "expected receiver parameter 'A' in the receiver",
       ),
       (
-        "(Box (array/T A) A) :params [A]", "receiver parameters must be direct type arguments",
+        "(Box (Box A A) A) :params [A]", "receiver parameters must be direct or nested under array/T",
       ),
     ] {
     let forms = @dx.read(prefix + "(impl Read " + pattern + " (type Item A))")

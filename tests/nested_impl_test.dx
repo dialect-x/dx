@@ -1,0 +1,71 @@
+(import std/array)
+(import std/pair)
+
+(trait Rows
+  (type Cell)
+  (row [Self i32/T] (array/T Cell))
+  (single [Cell] Self :static))
+
+(fn/private (get-row A) [(rows (array/T (array/T A))) (index i32/T)] (array/T A)
+  (array/get rows index))
+
+(fn/private (one A) [(item A)] (array/T (array/T A))
+  (array/literal _ (array/literal _ item)))
+
+(impl Rows (array/T (array/T A)) :params [A]
+  (type Cell A)
+  (row get-row)
+  (single one))
+
+(fn/private (sum-row A (M (Rows (Cell A)))) [(rows M) (i i32/T) (weight (-> A i32/T))] i32/T
+  (array/fold (method Rows row rows i) 0 (lambda [n x] (+ n (weight x)))))
+
+(test "a nested receiver supplies the callback input and static result"
+  (let/* [(rows (array/literal _ (array/literal _ 5) (array/literal _ 20 22)))
+    (flags (method/static Rows single (array/T (array/T bool/T)) true))]
+    (and (= (sum-row rows 1 (lambda [n] n)) 42)
+      (= (sum-row flags 0 (lambda [flag] (if flag 1 0))) 1))))
+
+(trait Head
+  (type Item)
+  (head [Self] Item))
+
+(fn/private (same A) [(p (pair/T A A))] A (get p first))
+(fn/private (prepend A) [(p (pair/T A (array/T A)))] A (get p first))
+
+(impl Head (pair/T A A) :params [A] (type Item A) (head same))
+(impl Head (pair/T A (array/T A)) :params [A] (type Item A) (head prepend))
+
+(test "a pair of equal types is disjoint from an element paired with its array"
+  (let items (array/literal _ 20)
+    (= (+ (array/get (method Head head (pair/make items items)) 0)
+      (method Head head (pair/make 22 items))) 42)))
+
+(trait Size (size [Self] i32/T))
+(trait Grid :extends Size)
+
+(fn/private (count A) [(items (array/T A))] i32/T (array/length items))
+(impl Size array/T (size count))
+(impl Grid (array/T (array/T A)) :params [A])
+
+(fn/private (height (M Grid)) [(matrix M)] i32/T (method Grid size matrix))
+
+(test "a matrix supplies the entire row to an inherited array method"
+  (= (height (array/literal (array/T i32/T)
+    (array/literal i32/T)
+    (array/literal _ 1 2 3))) 2))
+
+(trait Visit
+  (type Item)
+  ((fold A) [Self A (-> A Item A)] A))
+
+(fn/private (fold-rows E R) [(rows (array/T (array/T E))) (seed R) (f (-> R E R))] R
+  (array/fold rows seed (lambda [acc row] (array/fold row acc f))))
+
+(impl Visit (array/T (array/T A)) :params [A]
+  (type Item A)
+  (fold fold-rows))
+
+(test "the method type parameter is independent of the nested receiver argument"
+  (let rows (array/literal _ (array/literal _ true false) (array/literal _ true))
+    (= (method Visit fold rows 0 (lambda [n flag] (if flag (+ n 1) n))) 2)))

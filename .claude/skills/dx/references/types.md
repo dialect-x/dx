@@ -1287,7 +1287,7 @@ Declare a trait under its local name in its defining module. For example, `std/e
 
 ### Fixed receiver arguments
 
-An implementation can fix some arguments of a generic type. List the remaining parameters after `:params`. Each parameter must appear as a direct argument. Its first occurrence binds it in `:params` order. Later occurrences require the same type. Fixed arguments must be complete types. The target function takes just the remaining parameters followed by any method parameters. Their names can differ from the ones in the implementation.
+An implementation can fix some arguments of a generic type. List the remaining parameters after `:params`. Each parameter must appear directly or inside an [array pattern](#array-patterns-in-trait-implementations). Its first occurrence binds it in `:params` order. Later occurrences require the same type. Fixed arguments must be complete types. The target function takes just the remaining parameters followed by any method parameters. Their names can differ from the ones in the implementation.
 
 ```dx
 (struct (Entry K V) [(key K) (value V)])
@@ -1330,7 +1330,34 @@ The pattern `(pair/T A A)` binds one type parameter. Both elements must have the
 
 A generic caller with `(pair/T X X)` can use this implementation. Two independent parameters in `(pair/T X Y)` give no such guarantee. The repeated pattern leaves room for a separate implementation on `(pair/T text/T i32/T)`. It overlaps with `(pair/T text/T V)` because both match `(pair/T text/T text/T)`.
 
-Parameter names belong to their own implementation. Overlap checks combine the equality constraints on positions from both declarations. A nested argument such as `(array/T i32/T)` can be fixed, but a parameter inside `(array/T A)` is unsupported. See [receiver tests](../../../../tests/repeated_impl_test.dx) and [shared folds](standard-library.md#shared-folds).
+Parameter names belong to their own implementation. Overlap checks combine the equality constraints on positions from both declarations. See [receiver tests](../../../../tests/repeated_impl_test.dx) and [shared folds](standard-library.md#shared-folds).
+
+### Array patterns in trait implementations
+
+A receiver can bind a parameter under one or more `array/T` constructors. The following implementation matches an array of rows. It binds `A` to the cell type. Rows can have different lengths.
+
+```dx
+(trait Rows
+  (type Cell)
+  (row [Self i32/T] (array/T Cell)))
+
+(fn (get-row A) [(matrix (array/T (array/T A))) (index i32/T)] (array/T A)
+  (array/get matrix index))
+
+(impl Rows (array/T (array/T A)) :params [A]
+  (type Cell A)
+  (row get-row))
+
+(test "the associated type is the cell inside a row"
+  (let matrix (array/literal _ (array/literal _ 20 22) (array/literal _ 42))
+    (= (array/get (method Rows row matrix 1) 0) 42)))
+```
+
+A flat `(array/T i32/T)` cannot use this implementation. In a generic function, `(array/T X)` alone also gives no guarantee that `X` is an array. A three-dimensional array matches with an array as the cell type.
+
+The compiler checks for a finite type that could satisfy both receiver patterns. For example, `(pair/T A A)` and `(pair/T X (array/T X))` can coexist. Matching both would require `X` to equal an array of itself. In contrast, `(pair/T A A)` and `(pair/T X (array/T i32/T))` overlap when both elements are integer arrays.
+
+Closed types can be named with aliases. Parameters inside other constructors, such as `(option/T A)`, remain unsupported. See [array receiver tests](../../../../tests/nested_impl_test.dx) for callback inference, static methods and inheritance.
 
 ### Option propagation
 

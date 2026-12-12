@@ -161,14 +161,11 @@ fn TypeProbe::trait_member(
       Some(form) => {
         let (written, _) = impl_params(entries, records.privacy.documents)
         match records.impl_pattern(token, form, written) {
-          Some((name, slots, params)) => {
-            let ty = if name == "array/T" {
-              records.array_type(slots[0])
-            } else {
-              records.instantiate_nominal(name, records.templates[name], slots)
-            }
-            (ty, params.map(p => p.name()))
-          }
+          Some((name, pattern, params)) =>
+            (
+              records.receiver_type(name, pattern, params),
+              params.map(p => p.name()),
+            )
           None => (records.parse_type(form), [])
         }
       }
