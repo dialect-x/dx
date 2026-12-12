@@ -3634,13 +3634,24 @@ pub fn compile_source_with_loader(
   test_case? : (String, String, Int32, Int32, String) -> Unit,
   command_body? : (Int32, String, Int32) -> Unit,
   session? : CompileSession,
+  check_namespace~ : String = "",
   type_at? : (Int32, Int32, (String) -> Unit),
 ) -> String raise CompileError {
   let documents = []
   let pass = session.map(CompileSession::begin_parse)
-  let forms = read_module_source("", source, Some(documents), pass?)
+  // Only a check on a registered, source-backed namespace uses member
+  // names. Read the live entry buffer even when its source is embedded.
+  let owner = if !emit_wat &&
+    standard_source(check_namespace) is Some(text) &&
+    text != "" {
+    check_namespace
+  } else {
+    ""
+  }
+  let forms = read_module_source(owner, source, Some(documents), pass?)
   let probe = match type_at {
-    Some((line, column, _)) => documents[0].type_probe(forms, line, column)
+    Some((line, column, _)) =>
+      documents[0].type_probe(forms, line, column, owner)
     None => None
   }
   let output = compile_with_sources(
@@ -3655,6 +3666,7 @@ pub fn compile_source_with_loader(
     session?,
     pass?,
     probe?,
+    entry_owner=owner,
   )
   if type_at is Some((_, _, report)) &&
     probe is Some(query) &&
@@ -3677,6 +3689,7 @@ fn compile_with_sources(
   session? : CompileSession,
   pass? : ParsePass,
   probe? : TypeProbe,
+  entry_owner~ : String = "",
 ) -> String raise CompileError {
   let privacy = PrivateFunctions::{
     nominal_identities: Map([]),
@@ -3717,6 +3730,7 @@ fn compile_with_sources(
   let (module_name, explicit_exports, forms) = extract_module_options(forms)
   let forms = resolve_imports(
     forms,
+    entry_owner,
     load,
     privacy,
     documents,
@@ -3827,7 +3841,10 @@ fn compile_with_sources(
     // cached whole-graph check already covers imported bodies and cycles.
     if !reusable || probe is Some(_) {
       for name, template in registry.templates {
-        if reusable && privacy.function_owners.get(name).unwrap_or("") != "" {
+        // Inline namespaces also belong to the entry document.
+        if reusable &&
+          documents is Some(docs) &&
+          !docs[0].function_bodies.contains(name) {
           continue
         }
         if !template.type_params.is_empty() {
@@ -3947,6 +3964,7 @@ fn compile_with_sources(
             resolve_import?,
             emit_wat=false,
             session=cache,
+            check_namespace=entry_owner,
           )
         }
       }

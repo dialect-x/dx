@@ -3,6 +3,7 @@
 /// checking so two identical names in nested scopes stay distinguishable.
 priv struct TypeProbe {
   token : Form
+  owner : String
   declaration : String?
   mut generic_alias : FunctionTemplate?
   // Constructor inference can copy the pending step. Its operand buffer
@@ -17,6 +18,7 @@ fn SourceDocument::type_probe(
   forms : Array[Form],
   line : Int32,
   column : Int32,
+  owner : String,
 ) -> TypeProbe? {
   let mut previous = 0
   let mut position = (1, 1)
@@ -36,7 +38,8 @@ fn SourceDocument::type_probe(
         advance_position(self.source[start:end], position, utf16=false).1 {
         return Some({
           token,
-          declaration: queried_declaration(forms, token),
+          owner,
+          declaration: queried_declaration(forms, token, owner~),
           generic_alias: None,
           field: None,
           answer: None,
@@ -58,7 +61,7 @@ fn FunctionRegistry::observe_type(
   if self.probe is Some(probe) &&
     probe.answer is None &&
     physical_equal(probe.token, token) {
-    probe.answer = Some(self.privacy.local_type_name("", ty.name()))
+    probe.answer = Some(self.privacy.local_type_name(probe.owner, ty.name()))
   }
 }
 
@@ -107,7 +110,9 @@ fn TypeProbe::signature(
   // Formatting must not allocate a closure or add a signature to emitted Wasm.
   let parts = decl.params.map(p => p.1)
   parts.push(decl.result)
-  self.answer = Some(registry.privacy.local_type_name("", closure_name(parts)))
+  self.answer = Some(
+    registry.privacy.local_type_name(self.owner, closure_name(parts)),
+  )
 }
 
 ///|
@@ -133,7 +138,9 @@ fn TypeProbe::variant_signature(
   guard ty is EnumType(index, _) else { return }
   let parts = records.enums[index].cases[tag].payload.copy()
   parts.push(ty)
-  self.answer = Some(records.privacy.local_type_name("", closure_name(parts)))
+  self.answer = Some(
+    records.privacy.local_type_name(self.owner, closure_name(parts)),
+  )
 }
 
 ///|
@@ -180,7 +187,7 @@ fn TypeProbe::trait_member(
       types.push(records.resolve_type(sig.result, bindings))
       closure_name(types)
     }
-    self.answer = Some(records.privacy.local_type_name("", display))
+    self.answer = Some(records.privacy.local_type_name(self.owner, display))
     return
   }
 }
@@ -272,7 +279,7 @@ fn TypeProbe::observe_member_declaration(
         }
         _ => return
       }
-      self.answer = Some(records.privacy.local_type_name("", ty.name()))
+      self.answer = Some(records.privacy.local_type_name(self.owner, ty.name()))
       return
     }
   }

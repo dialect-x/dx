@@ -164,7 +164,7 @@ fn resolve_private_results(
         err => raise err
       }
       if probe is Some(query) && physical_equal(query.token, template.result) {
-        query.answer = Some(privacy.local_type_name("", ty.name()))
+        query.answer = Some(privacy.local_type_name(query.owner, ty.name()))
       }
       let resolved = { ..template, result: annotation, }
       annotations[key] = annotation

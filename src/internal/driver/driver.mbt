@@ -31,6 +31,18 @@ pub fn compile(
   }
   let file_paths : Map[String, String] = Map([])
   file_paths[""] = label
+  // Map diagnostics for a library entry back to the actual edited file.
+  let check_namespace = if !emit_wat &&
+    test_case is None &&
+    !command &&
+    label.split("/").to_array() is [.., "std", leaf] &&
+    leaf.has_suffix(".dx") {
+    let name = "std/" + leaf[:leaf.length() - 3].to_owned()
+    file_paths[name] = label
+    name
+  } else {
+    ""
+  }
   let mut last_file : (String, String)? = None
   @language.compile_source_with_loader(
     source,
@@ -67,6 +79,7 @@ pub fn compile(
     }),
     command~,
     emit_wat~,
+    check_namespace~,
     type_at?,
     test_case?,
     command_body?=command_body.map(report => {

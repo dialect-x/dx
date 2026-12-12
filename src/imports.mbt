@@ -251,8 +251,80 @@ fn library_forms(
 }
 
 ///|
+fn standard_source(name : String) -> String? {
+  Some(
+    match name {
+      "std/option" => option_source
+      "std/result" => result_source
+      "std/text" => text_source
+      "std/display" => display_source
+      "std/iter" => iter_source
+      "std/lookahead" => lookahead_source
+      "std/list" => list_source
+      "std/pair" => pair_source
+      "std/set" => set_source
+      "std/map" => map_source
+      "std/order" => order_source
+      "std/hash" => hash_source
+      "std/random" => random_source
+      "std/decimal" => decimal_source
+      "std/f32" => f32_source
+      "std/f64" => f64_source
+      "std/gen" => gen_source
+      "std/equal" => equal_source
+      "std/wasm" => wasm_source
+      "std/utf8" => utf8_source
+      "std/bytes" => bytes_source
+      "std/leb128" => leb128_source
+      "std/bitset" => bitset_source
+      "std/vector" => vector_source
+      "std/directory" => directory_source
+      "std/cli" => cli_source
+      "std/wide" => wide_source
+      "std/queue" => queue_source
+      "std/array" => array_source
+      "std/csv" => csv_source
+      "std/json" => json_source
+      "std/jsonrpc" => jsonrpc_source
+      "std/websocket" => websocket_source
+      "std/args" => args_source
+      "std/process" => process_source
+      "std/digraph" => digraph_source
+      "std/fold" => fold_source
+      "std/lookup" => lookup_source
+      "std/sexp" => sexp_source
+      "std/ascii" => ascii_source
+      "std/path" => path_source
+      "std/bool" => bool_source
+      "std/i32"
+      | "std/i64"
+      | "std/eq"
+      | "std/cont"
+      | "std/i31"
+      | "std/v128"
+      | "std/unit" => ""
+      _ => return None
+    },
+  )
+}
+
+///|
+fn PrivateFunctions::register_standard_types(
+  self : PrivateFunctions,
+  name : String,
+) -> Unit {
+  match name {
+    "std/option" => self.has_std_option = true
+    "std/result" => self.has_std_result = true
+    "std/pair" => self.has_std_pair = true
+    _ => ()
+  }
+}
+
+///|
 fn resolve_imports(
   root : Array[Form],
+  entry_owner : String,
   load : (String) -> String raise CompileError,
   privacy : PrivateFunctions,
   documents : Array[SourceDocument]?,
@@ -262,7 +334,14 @@ fn resolve_imports(
   let root = library_forms(root, "", resolve_import?)
   let namespaces = Map([])
   let loaded : Set[String] = Set([])
-  let forms = privacy.prepare(register_namespaces(root, namespaces, loaded), "")
+  if entry_owner != "" {
+    loaded.insert(entry_owner)
+    privacy.register_standard_types(entry_owner)
+  }
+  let forms = privacy.prepare(
+    register_namespaces(root, namespaces, loaded),
+    entry_owner,
+  )
   let declarations = []
   let program = []
   let pending : Array[(String?, Array[Form], Int32)] = [(None, forms, 0)]
@@ -277,61 +356,11 @@ fn resolve_imports(
           let imported = if namespaces.get(name) is Some(inline_forms) {
             library_forms(inline_forms, name, resolve_import?)
           } else {
-            let mut builtin = true
-            let source = match name {
-              "std/option" => option_source
-              "std/result" => result_source
-              "std/text" => text_source
-              "std/display" => display_source
-              "std/iter" => iter_source
-              "std/lookahead" => lookahead_source
-              "std/list" => list_source
-              "std/pair" => pair_source
-              "std/set" => set_source
-              "std/map" => map_source
-              "std/order" => order_source
-              "std/hash" => hash_source
-              "std/random" => random_source
-              "std/decimal" => decimal_source
-              "std/f32" => f32_source
-              "std/f64" => f64_source
-              "std/gen" => gen_source
-              "std/equal" => equal_source
-              "std/wasm" => wasm_source
-              "std/utf8" => utf8_source
-              "std/bytes" => bytes_source
-              "std/leb128" => leb128_source
-              "std/bitset" => bitset_source
-              "std/vector" => vector_source
-              "std/directory" => directory_source
-              "std/cli" => cli_source
-              "std/wide" => wide_source
-              "std/queue" => queue_source
-              "std/array" => array_source
-              "std/csv" => csv_source
-              "std/json" => json_source
-              "std/jsonrpc" => jsonrpc_source
-              "std/websocket" => websocket_source
-              "std/args" => args_source
-              "std/process" => process_source
-              "std/digraph" => digraph_source
-              "std/fold" => fold_source
-              "std/lookup" => lookup_source
-              "std/sexp" => sexp_source
-              "std/ascii" => ascii_source
-              "std/path" => path_source
-              "std/bool" => bool_source
-              "std/i32"
-              | "std/i64"
-              | "std/eq"
-              | "std/cont"
-              | "std/i31"
-              | "std/v128"
-              | "std/unit" => ""
-              _ => {
-                builtin = false
-                load(name)
-              }
+            let embedded = standard_source(name)
+            let builtin = embedded is Some(_)
+            let source = match embedded {
+              Some(text) => text
+              None => load(name)
             }
             let parsed = read_module_source(
               name,
@@ -352,15 +381,7 @@ fn resolve_imports(
           }
           let (_, _, dependency) = extract_module_options(imported)
           let dependency = test_forms(dependency, documents, keep=false)
-          if name == "std/option" {
-            privacy.has_std_option = true
-          }
-          if name == "std/result" {
-            privacy.has_std_result = true
-          }
-          if name == "std/pair" {
-            privacy.has_std_pair = true
-          }
+          privacy.register_standard_types(name)
           pending.push((owner, body, i + 1))
           pending.push((Some(name), privacy.prepare(dependency, name), 0))
           break

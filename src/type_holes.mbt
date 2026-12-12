@@ -45,7 +45,7 @@ fn Scope::check_written_slot(
       query.answer is None &&
       physical_equal(query.token, slot) {
       query.answer = Some(
-        self.registry.privacy.local_type_name("", actual.name()),
+        self.registry.privacy.local_type_name(query.owner, actual.name()),
       )
     }
     return None
@@ -93,7 +93,7 @@ fn Scope::check_written_slot(
       query.answer is None &&
       physical_equal(query.token, token) {
       query.answer = Some(
-        self.registry.privacy.local_type_name("", value.name()),
+        self.registry.privacy.local_type_name(query.owner, value.name()),
       )
     }
   }

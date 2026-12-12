@@ -886,7 +886,7 @@ fn Scope::begin_lambda(
       let parts = parameters.map(param => param.1)
       parts.push(code.ty)
       probe.answer = Some(
-        self.registry.privacy.local_type_name("", closure_name(parts)),
+        self.registry.privacy.local_type_name(probe.owner, closure_name(parts)),
       )
     }
     if inline_args is Some(operands) {

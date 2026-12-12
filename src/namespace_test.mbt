@@ -98,3 +98,24 @@ test "inline namespaces reject duplicate, reserved and inaccessible declarations
     assert_true(failed, msg=source)
   }
 }
+
+///|
+test "warm queries replay generic functions in inline namespaces" {
+  let source =
+    #|(namespace example
+    #|  (fn (id A) [(value A)] A value))
+  let session = @dx.CompileSession::new()
+  let answers = []
+  for column in [8, 8, 28] {
+    ignore(
+      @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        session~,
+        emit_wat=false,
+        type_at=(2, column, fn(t) { answers.push(t) }),
+      ),
+    )
+  }
+  assert_eq(answers, ["(-> A A)", "(-> A A)", "A"])
+}

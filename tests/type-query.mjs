@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -40,14 +40,15 @@ try {
   ]) assert.equal(typeAt(line, column), type, line + ':' + column)
   // Anchor queries in live sources to the token under test. Keep literal
   // positions in the fixture above to check the coordinate convention.
-  function checkMember(path, fragment, token, expected) {
+  function checkMember(path, fragment, token, expected, cli = true) {
     const target = join(repo, path)
     const lines = readFileSync(target, 'utf8').split('\n')
     const rows = lines.flatMap((line, i) => line.includes(fragment) ? [i] : [])
     assert.equal(rows.length, 1, fragment)
-    const column = lines[rows[0]].indexOf(token)
+    const column = lines[rows[0]].indexOf(token, lines[rows[0]].indexOf(fragment))
     assert.ok(column >= 0, token)
-    assert.equal(run(0, 'type', target, String(rows[0] + 1), String(column + 1)).stdout, expected + '\n')
+    if (cli) assert.equal(run(0, 'type', target, String(rows[0] + 1), String(column + 1)).stdout, expected + '\n')
+    else assert.equal(compiler.type_at(target, rows[0] + 1, column + 1), expected)
   }
   checkMember('tools/find-files.dx', '(Err problem)', 'problem', 'directory/WalkError')
   checkMember('std/fold.dx', '((fold Acc)', 'fold',
@@ -56,6 +57,29 @@ try {
     '(-> (array/T E) Acc (-> Acc E Acc) Acc)')
   checkMember('std/fold.dx', '(fold fold-pair)', 'fold',
     '(-> (pair/T E E) Acc (-> Acc E Acc) Acc)')
+  checkMember('std/map.dx', '(fn (get ', 'get', '(-> (T K V) K (option/T V))', false)
+  checkMember('std/map.dx', 'i32/T (get table size))', 'size', 'i32/T', false)
+  checkMember('std/lookup.dx', '(fn (get ', 'get', '(-> Source K (option/T V))', false)
+  checkMember('std/lookup.dx', '(get [Self Key]', 'get',
+    '(-> Self (type/of Lookup Key Self) (option/T (type/of Lookup Value Self)))', false)
+  checkMember('std/lookup.dx', '(get get-array)', 'get',
+    '(-> (array/T (pair/T K V)) K (option/T V))')
+  const edited = join(cwd, 'std', 'map.dx')
+  mkdirSync(join(cwd, 'std'))
+  writeFileSync(edited, '(fn get [] i32/T missing)')
+  assert.ok(run(1, 'type', edited, '1', '5').stderr.includes(edited + ":1:18: unbound name 'missing'"))
+  const error = compiler.check_fresh(edited)
+  assert.ok(error.includes(edited + ":1:18: unbound name 'missing'"))
+  assert.equal(compiler.check(edited), error)
+  writeFileSync(edited, '(fn get [] i32/T 1)')
+  assert.equal(compiler.check(edited), '')
+  assert.equal(compiler.check_fresh(edited), '')
+  run(0, 'check', edited)
+  assert.equal(compiler.type_at(edited, 1, 5), '(-> i32/T)')
+  const consumer = join(cwd, 'consumer.dx')
+  const read = '(fn read [(x (m/T i32/T bool/T))] bool/T (match (m/get x 0) ((Some y) y) (_ false)))'
+  writeFileSync(consumer, '(import std/map :as m)\n' + read)
+  assert.equal(compiler.type_at(consumer, 2, read.indexOf('m/get') + 1), '(-> (m/T i32/T bool/T) i32/T (option/T bool/T))')
   for (const column of ['0', '-1', '1.2', '2147483648']) assert.match(query(2, 1, column).stderr, /Usage/)
   assert.equal(run(0, 'type', '-h').stdout, run(0, 'type', '--help').stdout)
   for (const [line, column] of [[1, 2], [3, 17], [8, 1]]) {

@@ -120,6 +120,8 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Method projections](.claude/skills/dx/references/types.md#projecting-an-item-in-a-method-signature) support `(type/of Source Item S)` in trait method parameters and results. A later argument can determine an earlier callback's input. Declaration checks also cover unused traits and projections on `Self` through a parent.
 
+`dx check` and `dx type` recognize registered standard library files by their `std/NAME.dx` path. They check the edited file in its own namespace, so a name such as `get` can coexist with field access. Imports continue to use embedded sources.
+
 [Trait member queries](.claude/skills/dx/references/commands.md#querying-types) show symbolic method signatures and associated types at their declaration. On an implementation label, `dx type` substitutes the receiver and its item definitions while keeping method parameters distinct.
 
 [Fixed trait views](.claude/skills/dx/references/types.md#packing-a-view-with-fixed-associated-types) pack different receiver types into one opaque type. A view such as `(trait/view IntSource :of (Source (Item i32/T)) :pack pack)` checks the equality at the pack call and supplies it to generic callers. Multiple items, inherited methods and nested callback types are supported.
@@ -138,7 +140,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Make `dx type` work directly inside standard library files that export names shared with built-ins. Query the `get` declarations in `std/map.dx` and `std/lookup.dx` and the nested array implementation in the latter. Preserve field access and imported signatures, and keep ordinary source name validation intact. Locate test positions from source fragments so new imports cannot invalidate the tests.
+Use generic trait views to search a sequence of different lookup sources with the same key and value types. Try a map of overrides followed by a list or array of defaults. Infer both view parameters, stop at the first hit including a stored `None`, and observe map updates through the view. Reject mismatched keys or values. Check that plain `lookup/get` calls do not pay for unused views.
 
 ## Design goals
 
