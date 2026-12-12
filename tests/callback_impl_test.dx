@@ -1,0 +1,40 @@
+(namespace callbacks
+  (type/alias (Handler A B) (-> A B))
+
+  (trait Invoke
+    (type Input)
+    (type Output)
+    (run [Self Input] Output))
+
+  (fn/private (first A B) [(handlers (array/T (Handler A B))) (value A)] B
+    (apply (array/get handlers 0) value))
+
+  (impl Invoke (array/T (Handler I O)) :params [I O]
+    (type Input I)
+    (type Output O)
+    (run first)))
+
+(fn/private (through A B (T (callbacks/Invoke (Input A) (Output B))))
+  [(handlers T) (value A)] B
+  (method callbacks/Invoke run handlers value))
+
+(test "callback receiver projects independent inputs and outputs across a namespace"
+  (let/* [(limit 41)
+    (predicates (array/literal (-> i32/T bool/T) (lambda [n] (> n limit))))
+    (scores (array/literal (callbacks/Handler bool/T i32/T) (lambda [yes] (if yes 42 0))))]
+    (and (method callbacks/Invoke run predicates 42)
+      (! (through predicates 41))
+      (= (through scores true) 42))))
+
+(trait Arity (arity [Self] i32/T))
+(fn/private (zero R) [(_ (array/T (-> R)))] i32/T 0)
+(fn/private (one A R) [(_ (array/T (-> A R)))] i32/T 1)
+(fn/private (two A R) [(_ (array/T (-> A A R)))] i32/T 2)
+(impl Arity (array/T (-> X X Y)) :params [X Y] (arity two))
+(impl Arity (array/T (-> X)) :params [X] (arity zero))
+(impl Arity (array/T (-> X Y)) :params [X Y] (arity one))
+
+(test "callback receiver dispatch distinguishes arity and repeated arguments"
+  (and (= (method Arity arity (array/literal (-> i32/T))) 0)
+    (= (method Arity arity (array/literal (-> i32/T bool/T))) 1)
+    (= (method Arity arity (array/literal (-> i32/T i32/T bool/T))) 2)))

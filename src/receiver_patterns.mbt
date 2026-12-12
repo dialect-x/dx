@@ -24,10 +24,23 @@ fn ReceiverPattern::new(
 }
 
 ///|
+/// A function signature is a nested pattern, not a top-level impl family.
+/// Its final slot is always the result, including for nullary callbacks.
+fn TypeEnv::receiver_parts(
+  self : TypeEnv,
+  ty : ValueType,
+) -> (String, Array[ValueType])? {
+  match ty {
+    ClosureType(i, _) => Some(("->", self.signatures[i]))
+    _ => self.impl_application(ty)
+  }
+}
+
+///|
 /// Only follow type arguments, never record fields or enum payloads.
 /// Concrete aliases and open patterns must expose the same constructors.
 fn TypeEnv::closed_receiver(self : TypeEnv, ty : ValueType) -> ReceiverTerm {
-  match self.impl_application(ty) {
+  match self.receiver_parts(ty) {
     Some((name, args)) =>
       Apply(name, args.map(arg => self.closed_receiver(arg)))
     None => Closed(ty)
@@ -40,7 +53,9 @@ fn TypeEnv::receiver_application(
   name : String,
   args : Array[ValueType],
 ) -> ValueType raise CompileError {
-  if name == "array/T" {
+  if name == "->" {
+    self.closure_type(args)
+  } else if name == "array/T" {
     self.array_type(args[0])
   } else {
     self.instantiate_nominal(name, self.templates[name], args)
@@ -85,7 +100,9 @@ fn ReceiverPattern::arguments(
       Param(i) => params[i] == actual
       Closed(ty) => ty == actual
       Apply(name, children) => {
-        guard application(actual) is Some((family, args)) && family == name else {
+        guard application(actual) is Some((family, args)) &&
+          family == name &&
+          args.length() == children.length() else {
           return false
         }
         for i, child in children {
@@ -168,7 +185,7 @@ fn ReceiverPattern::overlaps(
         true
       }
       (Closed(a), Closed(b)) => a == b
-      (Apply(a, xs), Apply(b, ys)) if a == b => {
+      (Apply(a, xs), Apply(b, ys)) if a == b && xs.length() == ys.length() => {
         for i, x in xs {
           if !unify(x, ys[i]) {
             return false
@@ -244,6 +261,10 @@ fn TypeEnv::impl_pattern(
   let mut next = 0
   fn parse(arg : Form) -> ReceiverTerm raise CompileError {
     if arg is List([Symbol(name) as token, .. args]) {
+      if name == "->" {
+        guard !args.is_empty() else { raise InvalidFunction }
+        return Apply(name, args.map(parse))
+      }
       if name == "array/T" {
         guard args.length() == 1 else { raise WrongArity(name, 1) }
         return Apply(name, [parse(args[0])])
@@ -274,7 +295,7 @@ fn TypeEnv::impl_pattern(
         raise associated_type_error(
           self.privacy.documents,
           arg,
-          "receiver parameters can only be nested in arrays, structs or enums",
+          "receiver parameters can only be nested in arrays, structs, enums or ordinary function types",
         )
       }
       self.closed_receiver(self.parse_type(arg))

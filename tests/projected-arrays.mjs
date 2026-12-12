@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict'
 
 export function checkProjectedArrays(compile) {
+  {
+    const handlers = `(type/alias (Handler A B) (-> A B))
+(trait Invoke (type Input) (type Output) (run [Self Input] Output))
+(fn/private (first A B) [(xs (array/T (Handler A B))) (value A)] B
+  (apply (array/get xs 0) value))
+(impl Invoke (array/T (Handler I O)) :params [I O]
+  (type Input I) (type Output O) (run first))`
+    const client = `(import lib/handlers :as h)
+(fn check [(limit i32/T)] bool/T
+  (let callbacks (array/literal (h/Handler i32/T bool/T) (lambda [x] (> x limit)))
+    (method h/Invoke run callbacks 42)))`
+    const bytes = compile(client, new Map([['lib/handlers', handlers]]))
+    const {check} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(check(41), 1)
+    assert.equal(check(42), 0)
+  }
   const binary = compile(`
 (import std/array :as a)
 (import std/bytes)

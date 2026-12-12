@@ -170,9 +170,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Base64](.claude/skills/dx/references/standard-library.md#base64) supports canonical padded encoding and strict decoding in one call or incrementally. The [command](examples/base64.dx) encodes stdin without a newline. Use `-d` for all-or-nothing decoding or `-d --stream` to emit complete groups before the input ends. Base64 errors carry an absolute UTF-16 offset of type `i64/T`. Use `finish-encode` and `finish-decode` for the two stream directions.
 
+[Callback receiver patterns](.claude/skills/dx/references/types.md#function-patterns-in-trait-implementations) bind generic parameters inside `->` signatures nested in an array, struct or enum. Inputs and results can supply associated types. Matching and overlap checks distinguish different input counts and enforce repeated parameters.
+
 ## Next small milestone
 
-Extend [trait receiver patterns](.claude/skills/dx/references/types.md#struct-and-enum-patterns-in-trait-implementations) to bind parameters inside ordinary function types. Start with an array of callbacks whose input and output types become associated types. Match aliases and repeated parameters, distinguish arities and reject overlapping implementations. Check both a symbolic type query and a concrete method call through an imported namespace.
+Extend nested receiver patterns to native `FnRef` signatures. Keep them distinct from ordinary closures and distinguish the parameter list from zero or multiple native results. Check projection through an alias, arity and overlap in both declaration orders. Execute a typed callback using a projected input and result.
 
 ## Design goals
 

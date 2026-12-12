@@ -1436,7 +1436,7 @@ Declare a trait under its local name in its defining module. For example, `std/e
 
 ### Fixed receiver arguments
 
-An implementation can fix some arguments of a generic type. List the remaining parameters after `:params`. Each parameter must appear directly or inside an [array](#array-patterns-in-trait-implementations), [struct or enum](#struct-and-enum-patterns-in-trait-implementations). Its first occurrence binds it in `:params` order. Later occurrences require the same type. Fixed arguments must be complete types. The target function takes just the remaining parameters followed by any method parameters. Their names can differ from the ones in the implementation.
+An implementation can fix some arguments of a generic type. List the remaining parameters after `:params`. Each parameter must appear directly or inside an [array](#array-patterns-in-trait-implementations), [struct or enum](#struct-and-enum-patterns-in-trait-implementations), or [function type](#function-patterns-in-trait-implementations). Its first occurrence binds it in `:params` order. Later occurrences require the same type. Fixed arguments must be complete types. The target function takes just the remaining parameters followed by any method parameters. Their names can differ from the ones in the implementation.
 
 ```dx
 (struct (Entry K V) [(key K) (value V)])
@@ -1542,7 +1542,34 @@ A receiver pattern can bind parameters inside generic structs and enums. For exa
 
 Import aliases keep the identity of the original constructor. A different struct with the same fields is a distinct type. An implementation for `(array/T (option/T A))` can coexist with the pair implementation. A second one for `(array/T (p/T A A))` overlaps with it whenever the key and value types agree.
 
-Type aliases expand before matching. For example, `(type/alias (Duo A) (p/T A A))` makes `(array/T (Duo A))` require equal element types in every pair. An alias cannot hide an unused receiver parameter. A parameter inside a function type or `Nullable` is still unsupported. See the [executable examples](../../../../tests/nominal_impl_test.dx).
+Type aliases expand before matching. For example, `(type/alias (Duo A) (p/T A A))` makes `(array/T (Duo A))` require equal element types in every pair. An alias cannot hide an unused receiver parameter. See the [executable examples](../../../../tests/nominal_impl_test.dx).
+
+### Function patterns in trait implementations
+
+An implementation can bind parameters in an ordinary function type nested under an array, struct or enum. For example, an array of handlers can supply both the input and the output of a trait method.
+
+```dx
+(trait Invoke
+  (type Input)
+  (type Output)
+  (run [Self Input] Output))
+
+(fn (first A B) [(handlers (array/T (-> A B))) (x A)] B
+  (apply (array/get handlers 0) x))
+
+(impl Invoke (array/T (-> I O)) :params [I O]
+  (type Input I)
+  (type Output O)
+  (run first))
+
+(test "the callback determines both method types"
+  (let predicates (array/literal (-> i32/T bool/T) (lambda [n] (> n 0)))
+    (method Invoke run predicates 42)))
+```
+
+Read the inputs from left to right, then the result. `(-> R)` has no inputs and can coexist with `(-> A R)`. The pattern `(-> A A)` requires identical input and result types. It overlaps with `(-> I O)` when both are the same type, so the compiler rejects those two implementations of the same trait on callback arrays.
+
+The outer implementation family must still be an array or a nominal type. Nested `FnRef`, `cont/T` and `Nullable` types can be fixed but cannot introduce receiver parameters. See the [callback receiver tests](../../../../tests/callback_impl_test.dx).
 
 ### Option propagation
 

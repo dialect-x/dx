@@ -55,7 +55,7 @@ fn TypeEnv::conditional_impl(
     return None
   }
   for rule in rules {
-    if rule.pattern.arguments(args, ty => self.impl_application(ty))
+    if rule.pattern.arguments(args, ty => self.receiver_parts(ty))
       is Some(params) {
       return Some((rule, params))
     }

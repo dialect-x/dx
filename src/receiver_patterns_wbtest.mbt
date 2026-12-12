@@ -184,3 +184,71 @@ test "nominal receiver overlap shares repeated subterms" {
     assert_eq(right.overlaps(left), !cycle)
   }
 }
+
+///|
+/// A callback with 0–2 inputs has 1–3 slots including its result.
+/// Enumerate all signatures over i32 and bool, assigning each variable
+/// independently. The witness string includes every slot in order.
+test "callback receiver matches and overlap agree with finite signatures" {
+  let patterns = []
+  for length in 1..<=3 {
+    for code in 0..<(1 << (2 * length)) {
+      let slots = Array::makei(length, i => (code >> (2 * i)) & 3)
+      let names = []
+      let terms = slots.map(slot => {
+        match slot {
+          0 => ReceiverTerm::Closed(I32)
+          1 => Closed(BoolType)
+          _ => {
+            if !names.contains(slot) {
+              names.push(slot)
+            }
+            Param(names.search(slot).unwrap())
+          }
+        }
+      })
+      let pattern = ReceiverPattern::new([Apply("->", terms)], names.length())
+      let witnesses = Set([])
+      for x in [0, 1] {
+        for y in [0, 1] {
+          let choices = [0, 1, x, y]
+          witnesses.insert(slots.map(s => choices[s].to_string()).join(""))
+        }
+      }
+      for n in 1..<=3 {
+        for bits in 0..<(1 << n) {
+          let digits = Array::makei(n, i => (bits >> i) & 1)
+          let signature = digits.map(d => {
+            if d == 0 {
+              ValueType::I32
+            } else {
+              BoolType
+            }
+          })
+          let matches = pattern.arguments([ClosureType(0, "test")], _ => {
+            Some(("->", signature))
+          })
+          assert_eq(
+            matches is Some(_),
+            witnesses.contains(digits.map(d => d.to_string()).join("")),
+          )
+          if matches is Some(params) {
+            assert_true(
+              params ==
+              names.map(name => signature[slots.search(name).unwrap()]),
+            )
+          }
+        }
+      }
+      patterns.push((pattern, witnesses))
+    }
+  }
+  for (left, xs) in patterns {
+    for (right, ys) in patterns {
+      assert_eq(
+        left.overlaps(right),
+        xs.iter().any(signature => ys.contains(signature)),
+      )
+    }
+  }
+}
