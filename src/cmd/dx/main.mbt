@@ -1,6 +1,17 @@
 ///|
 fn main {
   let args = @env.args()
+  if args[1:] is (["--deps", dir] | ["--deps", dir, "--json"]) {
+    let output = @driver.dependencies(
+      @path.Path(dir),
+      read_source,
+      json=args.length() == 4,
+    ) catch {
+      @driver.Diagnostic(message) => die(message)
+    }
+    println(output)
+    return
+  }
   let modules : Map[String, String] = Map([])
   let mut i = 1
   while i < args.length() && args[i] == "--module-source" {

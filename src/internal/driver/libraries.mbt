@@ -17,8 +17,21 @@ fn valid_path(name : String) -> Bool {
 }
 
 ///|
+fn valid_source_directory(path : String) -> Bool {
+  let path = path.trim_end(chars="/").to_owned()
+  path == "." || valid_path(path)
+}
+
+///|
 fn library_name(name : String) -> Bool {
   valid_path(name) && name != "std" && !name.contains("/")
+}
+
+///|
+// Path normalization preserves a trailing slash. A directory names the
+// same library with or without one, including the entry directory itself.
+fn library_directory(dir : @path.Path) -> @path.Path {
+  dir.join(@path.Path("."))
 }
 
 ///|
@@ -45,8 +58,8 @@ fn read_library(
   for field in fields {
     match field {
       List([Symbol("source"), Text(path)]) if source is None &&
-        (path == "." || valid_path(path)) =>
-        source = Some(dir.join(@path.Path(path)).normalize())
+        valid_source_directory(path) =>
+        source = Some(library_directory(dir.join(@path.Path(path))))
       List([Symbol("expose"), first, .. rest]) =>
         for item in [first, ..rest] {
           guard item is Symbol(path) &&
@@ -69,7 +82,7 @@ fn read_library(
         !path.contains(":") &&
         !path.contains("\\") &&
         !@path.Path(path).is_absolute() =>
-        dependencies[nickname] = dir.join(@path.Path(path)).normalize()
+        dependencies[nickname] = library_directory(dir.join(@path.Path(path)))
       _ =>
         raise @language.SourceFileError(
           manifest, "invalid or repeated library field (expected source, expose or depend)",
@@ -118,7 +131,7 @@ fn libraries(
   dir : @path.Path,
   read : (String) -> String raise @language.CompileError,
 ) -> Libraries raise @language.CompileError {
-  let dir = dir.normalize()
+  let dir = library_directory(dir)
   let root = read_library(dir, read)
   let by_name = Map([(root.name, root)])
   let by_dir = Map([(dir.to_string(), root)])

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--list] [--filter TEXT] [--seed N] [--cases N] [FILE | DIR ...] | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--list] [--filter TEXT] [--seed N] [--cases N] [FILE | DIR ...] | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
-[[ $# -ge 2 || ${1-} == test ]] || { usage; exit 2; }
+[[ $# -ge 2 || ${1-} == test || ${1-} == deps ]] || { usage; exit 2; }
 mode=$1
 shift
 case ${BASH_SOURCE[0]} in
@@ -22,6 +22,29 @@ session_build() {
 run_session_tool() {
   DX_SESSION_BUILD_FD=3 exec node "$@" 3< <(session_build)
 }
+if [[ $mode == deps ]]; then
+  if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
+    echo 'Usage: dx deps [--json] [DIR]'
+    echo 'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).'
+    exit 0
+  fi
+  flags=()
+  if [[ ${1-} == --json ]]; then flags+=(--json); shift; fi
+  [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
+  dir=${1-.}
+  case $dir in /*) ;; *) dir=$PWD/$dir ;; esac
+  cd "$repo"
+  # The WasmGC console can send diagnostics to stdout. Only return a graph
+  # on success, keeping error output separate for callers piping into tools.
+  if report=$(moon run src/cmd/dx --target wasm-gc -- --deps "$dir" "${flags[@]}"); then
+    printf '%s\n' "$report"
+  else
+    status=$?
+    if [[ -n $report ]]; then printf '%s\n' "$report" >&2; fi
+    exit "$status"
+  fi
+  exit 0
+fi
 if [[ $mode == test ]]; then
   if [[ ${1-} == -h || ${1-} == --help ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
   run_session_tool "$repo/tools/test.mjs" "$@"

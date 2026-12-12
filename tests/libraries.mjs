@@ -17,6 +17,7 @@ const connect = name => writeFileSync(manifest,
 const command = (status, ...args) => {
   const result = spawnSync(dx, args, {cwd: app, encoding: 'utf8'})
   assert.equal(result.status, status, result.stderr + result.stdout)
+  if (status && args[0] === 'deps') assert.equal(result.stdout, '')
   return status ? result.stderr : result.stdout
 }
 const run = () => command(0, 'run', entry)
@@ -29,6 +30,9 @@ async function query(message = 'check') {
   return JSON.parse((await lines.next()).value)
 }
 try {
+  assert.match(command(0, 'deps', '-h'), /dx deps/)
+  assert.match(command(2, 'deps', '--unknown'), /Usage/)
+  assert.match(command(1, 'deps'), /dx.lib/)
   const program = '(import std/cli)\n(import numbers/math :as m)\n(fn main [] unit/T (cli/println (m/message)))'
   writeFileSync(entry, program)
   writeFileSync(join(app, 'numbers/math.dx'), '(fn message [] text/T "local")')
@@ -98,11 +102,23 @@ try {
     '")) (fn read [(x T)] text/T (get x s))'
   put('common/item.dx', item('shared'))
   edge('left', 'model', 'common')
-  edge('right', 'data', 'common')
+  edge('right', 'data', 'common/')
   put('left/api.dx', '(import model/item) (fn make [] item/T (item/new-item))')
   put('right/api.dx', '(import data/item :as i) (fn read [(x i/T)] text/T (i/read x))')
   const diamond = '(library "app" (depend factory (path "../left")) (depend query (path "../right")))'
   writeFileSync(manifest, diamond)
+  const report = command(0, 'deps')
+  assert.equal(command(0, 'deps', app), report)
+  assert.equal(command(0, 'deps', '../app'), report)
+  const graph = () => JSON.parse(command(0, 'deps', '--json'))
+  assert.deepEqual(graph(), {root: 'app', libraries: [
+    {name: 'app', manifest: 'dx.lib', source: '.', expose: [], dependencies: {factory: 'left', query: 'right'}},
+    {name: 'common', manifest: '../common/dx.lib', source: '../common', expose: ['item'], dependencies: {}},
+    {name: 'left', manifest: '../left/dx.lib', source: '../left', expose: ['api'], dependencies: {model: 'common'}},
+    {name: 'right', manifest: '../right/dx.lib', source: '../right', expose: ['api'], dependencies: {data: 'common'}},
+  ]})
+  assert.equal((report.match(/\(library "common"/g) ?? []).length, 1)
+  assert.ok(report.includes('(depend "data" "common")'))
   writeFileSync(entry, '(import factory/api :as f) (import query/api :as q) (import std/cli) ' +
     '(fn main [] unit/T (cli/println (q/read (f/make))))')
   assert.deepEqual(await query(), {ok: true})
@@ -114,9 +130,12 @@ try {
   assert.match(conflict, /app -> left -> common .*common\/dx.lib/)
   assert.match(conflict, /app -> right -> common .*other\/dx.lib/)
   assert.ok(command(1, 'run', entry).includes(conflict))
-  edge('right', 'data', 'common')
+  assert.ok(command(1, 'deps').includes(conflict))
+  edge('right', 'data', 'common/')
   put('common/dx.lib', '(library "common" (depend parent (path "../app")))')
-  assert.match((await query()).diagnostic, /cycle: app -> left -> common -> app/)
+  const cycle = (await query()).diagnostic
+  assert.match(cycle, /cycle: app -> left -> common -> app/)
+  assert.ok(command(1, 'deps', '--json').includes(cycle))
   put('common/dx.lib', shared)
   assert.deepEqual(await query(), {ok: true})
   assert.equal(run(), 'changed\n')
@@ -132,7 +151,10 @@ try {
   writeFileSync(entry, '(import factory/api :as a) (import query/api :as b) (import link/api) (fn main [] unit/T ())')
   assert.deepEqual(await query(), {ok: true})
   assert.equal(run(), '')
+  const chosen = () => graph().libraries.find(lib => lib.name === 'bridge').dependencies.chosen
+  assert.equal(chosen(), 'left')
   edge('bridge', 'chosen', 'right')
+  assert.equal(chosen(), 'right')
   const fresh = command(1, 'check', entry).trim()
   assert.match(fresh, /bridge\/api.dx:.*expects i32\/T, got bool\/T/)
   assert.equal((await query()).diagnostic, fresh)

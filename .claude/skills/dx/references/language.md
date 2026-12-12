@@ -302,7 +302,7 @@ Save the client as `calculator/math_test.dx` and run `./dx test calculator/math_
 - The source root defaults to the manifest directory. Use a relative subdirectory without `..` for `source`. A dependency path is relative to its declaring manifest and may name a sibling.
 - A dependency prefix owns its entire namespace subtree. An import through it must appear in the provider's `expose` list. The final segment gives the default local name. Use `:as` to change it. The prefix `std` is reserved.
 - A provider can import its own unexposed helpers. For example, `(import detail)` in `math.dx` reads `numbers/src/detail.dx`. Ordinary declaration privacy still applies inside exposed namespaces.
-- Each library declares its own dependencies. Callers do not inherit the provider’s nicknames. A library cannot expose a path that starts with one of its dependency prefixes.
+- Each library declares its own dependencies. Use [`dx deps`](commands.md#inspecting-library-dependencies) to inspect all resolved names and paths. Callers do not inherit the provider’s nicknames. A library cannot expose a path that starts with one of its dependency prefixes.
 - The compiler reads each declared manifest once and loads namespace files on demand. It never fetches sources or executes manifest code. Use trusted source directories. Paths are normalized lexically and symlinks are not resolved for identity.
 
 #### Shared dependencies

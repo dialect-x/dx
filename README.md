@@ -39,6 +39,8 @@ Start with a small [inline namespace](.claude/skills/dx/references/language.md#n
 
 To split the code into files, move the function into `math.dx` and replace the namespace declaration with `(import math)`. The test stays unchanged. To share a namespace across checkouts, declare a [local library](.claude/skills/dx/references/language.md#local-libraries) in `dx.lib`. The provider chooses which namespaces to expose. The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
 
+Run `./dx deps DIR` to see the [resolved dependency graph](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) for a directory containing `dx.lib`. Use `--json` before the directory to pipe it into another tool.
+
 ## Writing tests
 
 A named test contains a boolean expression. Save this as `math_test.dx`.

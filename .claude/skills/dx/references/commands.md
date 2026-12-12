@@ -20,6 +20,36 @@ Import `std/cli` for `cli/args` (an array of text excluding the executable name)
 
 Portable commands using one-shot continuations require Wasmtime with `-W stack-switching=y`. Plain `./dx run` sets it automatically. The embedded runner used by native builds and directory grants has no stack-switching runtime in the pinned SDK.
 
+## Inspecting library dependencies
+
+Run `./dx deps [--json] [DIR]` to inspect the [local libraries](language.md#local-libraries) declared by `DIR/dx.lib`. The directory defaults to the caller's current directory. This command only reads manifests. It includes unused dependencies and does not require an entry program or check that exposed source files exist. Use `./dx check FILE` to check a program.
+
+For the calculator example, `./dx deps calculator` prints one S-expression.
+
+```lisp
+(dependencies "calculator"
+  (library "calculator"
+    (manifest "dx.lib")
+    (source ".")
+    (depend "numbers" "numbers"))
+  (library "numbers"
+    (manifest "../numbers/dx.lib")
+    (source "../numbers/src")
+    (expose "math")))
+```
+
+The first string names the root library. Each `depend` pair maps a local nickname to a provider's declared name. A shared provider appears once. Paths are relative to the requested directory. Libraries, exposed namespaces and nicknames are sorted lexically. Strings use dX escaping, so the result can be read as data.
+
+`./dx deps --json calculator` produces an object with `root` and a `libraries` array. Each entry has `name`, `manifest`, `source`, an `expose` array and a `dependencies` object keyed by nickname. For example, list every dependency edge with jq.
+
+```sh
+./dx deps --json calculator | jq -r '
+  .libraries[] | .name as $from | .dependencies | to_entries[]
+  | [$from, .key, .value] | @tsv'
+```
+
+A missing manifest, a dependency cycle or a name conflict fails with a diagnostic on standard error and no graph on standard output.
+
 ## Restricted Wasm commands
 
 On Linux x86-64, `dx inspect` and `dx run` on a built `.wasm` command use the same restricted linker. Install a C compiler and use the Wasmtime v48.0.11 C SDK with `lib/libwasmtime.so` at `$WASMTIME_C_API` or `${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11`. The launcher compiles the small host into a temporary directory per invocation. A pure module with a `() -> ()` export named `_start` needs no grants.
