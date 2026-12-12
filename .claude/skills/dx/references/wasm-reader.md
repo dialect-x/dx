@@ -222,7 +222,7 @@ Run `tests/run-wasm.sh simd-recovery` for execution checks or add `wasm-bodies` 
 
 After extending `Instruction` or `ExpressionError`, run `tests/run-wasm.sh wasm-bodies` even for a diagnostic-only change. The embedded dX helpers `report-instructions` and `expression` in [wasm-sections.mjs](../../../../tests/wasm-sections.mjs) match those enums exhaustively. Assign a distinct report value and assert it on a fixture.
 
-When adding support for a Wasm instruction, search `tests/cli-files.mjs` for the WAT mnemonic as well as the dX spelling. A whole-module failure test may use that instruction in an unexported helper. Check that the helper now survives whole-module recovery, that a named selection can omit it and that another unsupported case still exercises the original error.
+When adding support for a Wasm instruction, search `tests/cli-recovery.mjs` for the WAT mnemonic as well as the dX spelling. A whole-module failure test may use that instruction in an unexported helper. Check that the helper now survives whole-module recovery, that a named selection can omit it and that another unsupported case still exercises the original error.
 
 ## Recovering a function
 

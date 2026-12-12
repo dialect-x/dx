@@ -132,6 +132,22 @@ Run `node tests/cli-files.mjs WORKDIR` with a fresh scratch directory. The runne
 
 One local comparison with built artifacts took 50.4 s with `moon run` per fixture and 42.7 s with the shared build. Both runs passed and all 44 files under the resulting fixture directories matched byte for byte. Treat this as one observation of suite time.
 
+The runner starts imports, diagnostics and recovery in separate Node processes. Each gets a private scratch directory and the same read-only compiler snapshot. If a group fails, the runner waits for the other groups before returning a nonzero status.
+
+On an Intel Core i9-9980HK with 16 logical CPUs, Node 26.15.0 and Moon 0.1.20261207, the original single process took 72.4 s. Two parallel runs took 23.0 s and 21.1 s. Running the three groups serially with the second snapshot took 71.0 s (15.5 s imports, 25.6 s diagnostics, 29.9 s recovery). All 59 generated files matched byte for byte. These are local wall times with built artifacts.
+
+To repeat the serial comparison, use the snapshot from a successful parallel run. Pass a fresh directory to each group as shown below.
+
+```bash
+work=$(mktemp -d)
+time node tests/cli-files.mjs "$work"
+time (for group in imports diagnostics recovery
+do
+  node "tests/cli-$group.mjs" "$work/serial/$group" "$work/cli-driver.wasm" || exit 1
+  diff -r "$work/$group" "$work/serial/$group" || exit 1
+done)
+```
+
 ### Full runtime suite
 
 Run `time tests/run-wasm.sh` with built artifacts. CLI fixtures and runtime checks use separate temporary directories and run concurrently. The runner waits for both before cleaning up and checks both exit statuses.

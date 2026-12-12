@@ -176,7 +176,7 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 ## Next small milestone
 
-Measure the file-based CLI and recovery checks in the full WasmGC suite. Separate independent fixtures where this reduces wall time, keeping each file-based invocation in a fresh process. Compare elapsed times, verify failure propagation and preserve all assertions. Use the shorter cycle for the next compiler milestone.
+Support trait implementations directly on nullable references to generic arrays, structs and enums. Require a known reference constructor and preserve the distinction between nullable and non-null receivers. Check projected types, concrete overlaps in both declaration orders and dispatch on null values.
 
 ## Design goals
 
