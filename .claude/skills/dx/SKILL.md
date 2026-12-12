@@ -87,6 +87,8 @@ Use [literal search](references/commands.md#literal-search) for exact strings ac
 
 Use [structural selectors](references/commands.md#structural-editing) for scoped edits. Preview with `./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' examples/hello.dx`. Inspect scope and shadowing before adding `--write`. For malformed files, preview `./dx fix FILE` and check the proposed boundaries. Run `node tests/select.mjs` for selector or repair changes.
 
+When adding a standard library module, register its embedded source in both `src/moon.pkg` and `src/imports.mbt`. Test an aliased import and check in `tests/command-reachability.mjs` that an unused import leaves the empty command binary unchanged.
+
 For dependency impact, use `./dx select --json '(form import)' std | ./dx run tools/imports.dx --reverse std/MODULE`. For a known file, pass it directly or scope a directory query with `(inside (file "NAME.dx") SELECTOR)` to skip parsing unrelated files. See [directory and data queries](references/commands.md#directory-and-data-queries).
 
 ## Typed data

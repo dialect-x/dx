@@ -338,6 +338,31 @@ Both `(iter/map cursor transform)` and `(iter/filter cursor keep)` are lazy. Con
 
 Use `(array/of-iter cursor)` to collect the remaining items into a fresh fixed-length array in pull order. It consumes the cursor once, including any lazy map or filter, and an exhausted cursor yields an empty array. For example, `(array/of-iter (iter/take cursor 3))` leaves the fourth item available from the original cursor.
 
+## Shared key lookup
+
+Use `(lookup/get source key)` when a caller can accept several kinds of key-value collection. The source determines both the key type and the value type through [lookup/Lookup](../../../../std/lookup.dx). A map uses its existing hash table and requires `hash/Hash`. An array or list of pairs needs only `equal/Eq` on the key. It scans in order and stops at the first match. All three leave the collection intact.
+
+```dx
+(import std/list)
+(import std/lookup)
+(import std/map)
+(import std/pair)
+
+(fn (port (S (lookup/Lookup (Key text/T) (Value i32/T)))) [(settings S)] i32/T
+  (match (lookup/get settings "port")
+    ((Some value) value)
+    ((None) 8080)))
+
+(test "read settings from ordered entries or a map"
+  (let/* [(entries (array/literal _ (pair/make "port" 9000) (pair/make "port" 9001)))
+    (defaults ((map/create text/T i32/T)))]
+    (and (= (port entries) 9000)
+      (= (port (list/of-array entries)) 9000)
+      (= (port defaults) 8080))))
+```
+
+The outer option records whether the key exists. With optional values, `(Some (None))` means the key exists and stores `None`. See the [lookup tests](../../../../tests/lookup_test.dx) for custom keys and nested options.
+
 ## Maps, sets and ordering
 
 Use `(hash/of key)` for an i32 hash code. The `hash/Hash` trait extends `equal/Eq`. Equal keys must yield equal hashes, and their equality and hash must stay stable while stored. Distinct keys may share a hash. Text hashes its UTF-16 code units, and i32 uses its own bits. Pairs hash their fields in order when both field types implement `hash/Hash`. For example, `(pair/T text/T i32/T)` can be a map key or a set member. A custom key supplies equality and a `hash` method. [Hash trait](../../../../std/hash.dx)

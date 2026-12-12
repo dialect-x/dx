@@ -131,8 +131,8 @@ Query a trait method at its declaration, the method label in an `impl`, or a cal
 
 | Command | Output |
 |---|---|
-| `./dx type std/fold.dx 9 5` | `(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)` |
-| `./dx type std/fold.dx 11 51` | `(-> (array/T E) Acc (-> Acc E Acc) Acc)` |
+| `./dx type std/fold.dx 10 5` | `(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)` |
+| `./dx type std/fold.dx 12 51` | `(-> (array/T E) Acc (-> Acc E Acc) Acc)` |
 
 Query the associated type name in `(type Item)` or `(type Item E)` to inspect the projection or its definition. When a method parameter and receiver parameter share a name, the displayed method parameter gains an apostrophe, such as `A'`. Static signatures list only value arguments and the result.
 

@@ -90,6 +90,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-lookup",
+  command: "moon tool embed --text --name lookup_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-lookup",
+  input: "../std/lookup.dx",
+  output: "lookup_source.mbt",
+)
+
+rule(
   name: "embed-sexp",
   command: "moon tool embed --text --name sexp_source -i $input -o $output",
 )

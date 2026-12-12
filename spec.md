@@ -100,6 +100,8 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Item parameter inference](.claude/skills/dx/references/types.md#inferring-an-item-parameter) lets `(fn (read-value E (T (Source (Item E)))) [(x T)] E ...)` infer `E` from the receiver. Generic methods, named callbacks and private result inference use the same relation. The compiler checks explicit arguments and other inferred types for agreement. Knowing the item alone cannot select a receiver.
 
+[Shared key lookup](.claude/skills/dx/references/standard-library.md#shared-key-lookup) infers `Key` and `Value` from a `lookup/Lookup` receiver. `lookup/get` uses the map’s hash index or returns the first equal key’s value in an array or list of pairs. The returned option distinguishes missing keys from stored `None` values.
+
 [Shared folds](.claude/skills/dx/references/standard-library.md#shared-folds) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, iterators, homogeneous pairs and user-defined collections. Import `std/fold` for `fold/left`, `fold/for-each` and `fold/count-if`. The command binary stays identical when the import is unused.
 
 Child traits can use inherited associated types in new method signatures. Two inheritance paths to the same declaration agree. Unrelated declarations of the same name are ambiguous when used. [Fallible folds](.claude/skills/dx/references/standard-library.md#shared-folds) use this in `fold/TryFold`, which extends `fold/Foldable`. Shared traversal stops on the first error and leaves any remaining iterator items available.
@@ -136,7 +138,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Use nested receiver patterns for shared key lookup. Let a generic caller read a map or an array or list of key-value pairs with the same function, inferring both key and value types. Use equality for sequential lookup and hashing for maps. Check first-match order, missing keys, optional values and custom keys without hashing. Keep lookup read-only and avoid converting the input collection.
+Make `dx type` work directly inside standard library files that export names shared with built-ins. Query the `get` declarations in `std/map.dx` and `std/lookup.dx` and the nested array implementation in the latter. Preserve field access and imported signatures, and keep ordinary source name validation intact. Locate test positions from source fragments so new imports cannot invalidate the tests.
 
 ## Design goals
 

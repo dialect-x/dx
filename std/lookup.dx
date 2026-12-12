@@ -1,0 +1,37 @@
+(import std/array)
+(import std/equal)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/pair)
+
+(trait Lookup
+  (type Key)
+  (type Value)
+  (get [Self Key] (option/T Value)))
+
+(fn (get K V (Source (Lookup (Key K) (Value V)))) [(items Source) (key K)] (option/T V)
+  (method Lookup get items key))
+
+(impl Lookup map/T :params [K V]
+  (type Key K)
+  (type Value V)
+  (get map/get))
+
+(fn/private (get-array (K equal/Eq) V) [(items (array/T (pair/T K V))) (key K)] (option/T V)
+  (let entry (try-option (array/find items (lambda [item] (equal/same key (get item first)))))
+    (variant _ Some (get entry second))))
+
+(impl Lookup (array/T (pair/T K V)) :params [K V]
+  (type Key K)
+  (type Value V)
+  (get get-array))
+
+(fn/private (get-list (K equal/Eq) V) [(items (list/T (pair/T K V))) (key K)] (option/T V)
+  (let entry (try-option (list/find items (lambda [item] (equal/same key (get item first)))))
+    (variant _ Some (get entry second))))
+
+(impl Lookup (list/T (pair/T K V)) :params [K V]
+  (type Key K)
+  (type Value V)
+  (get get-list))

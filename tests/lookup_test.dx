@@ -1,0 +1,61 @@
+(import std/equal)
+(import std/list)
+(import std/lookup :as l)
+(import std/map)
+(import std/option)
+(import std/pair)
+
+(fn/private (answer (Source (l/Lookup (Key text/T) (Value i32/T)))) [(source Source)] bool/T
+  (and
+    (match (l/get source "answer") ((Some 42) true) (_ false))
+    (match (l/get source "absent") ((None) true) (_ false))))
+
+(test "one generic caller reads maps, arrays and lists without changing them"
+  (let/* [(entries (array/literal _ (pair/make "key" 1) (pair/make "answer" 42) (pair/make "answer" 0)))
+    (items (list/of-array entries))
+    (table ((map/create text/T i32/T)))]
+    (do
+      (map/put table "answer" 42)
+      (and (answer table) (answer entries) (answer items)
+        (= (map/size table) 1)
+        (= (get (array/get entries 2) second) 0)
+        (match (list/head items) ((Some item) (= (get item second) 1)) (_ false))))))
+
+(fn/private (optional (S (l/Lookup (Key i32/T) (Value (option/T bool/T))))) [(store S)] bool/T
+  (and
+    (match (l/get store 1) ((Some (None)) true) (_ false))
+    (match (l/get store 2) ((None) true) (_ false))))
+
+(test "a stored None is distinct from a miss"
+  (let/* [(entries (array/literal (pair/T i32/T (option/T bool/T))
+    (pair/make 1 (variant _ None))
+    (pair/make 1 (variant _ Some true))))
+    (table ((map/create i32/T (option/T bool/T))))]
+    (do
+      (map/put table 1 (variant _ Some true))
+      (map/put table 1 (variant _ None))
+      (and (optional entries) (optional (list/of-array entries)) (optional table)))))
+
+(struct Key [(id i32/T) (stop bool/T)])
+
+(fn/private same [(left Key) (right Key)] bool/T
+  (if (or (get left stop) (get right stop))
+    (trap)
+    (= (get left id) (get right id))))
+
+(impl equal/Eq Key (equal same))
+
+(test "sequential lookup needs only equality and stops at the first matching key"
+  (let/* [(key (new Key 3 false))
+    (entries (array/literal _
+      (pair/make (new Key 3 false) "first")
+      (pair/make (new Key 3 true) "second")))
+    (a (l/get entries key))
+    (b (l/get (list/of-array entries) key))]
+    (and (match a ((Some x) (equal/same x "first")) (_ false))
+      (match b ((Some x) (equal/same x "first")) (_ false)))))
+
+(test "empty sequences have no matching key"
+  (let entries (array/literal (pair/T i32/T bool/T))
+    (and (match (l/get entries 0) ((None) true) (_ false))
+      (match (l/get (list/of-array entries) 0) ((None) true) (_ false)))))
