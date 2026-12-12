@@ -518,6 +518,56 @@ export function checkContinuations(path, reverse, compile) {
 
   assert.equal(run('run'), '42')
 
+  // The peer either finishes directly or resumes the stack that switched to it.
+  // The tag describes the final result, while the outgoing parameters type the replies.
+  const handoff = (params, send, receive, ref = 'ref') => `(module
+    (type $base (func (result i32))) (type $start (cont $base))
+    (type $reply (func ${params} (result i32))) (type $back (cont $reply))
+    (type $peer (func (param i64 i32 (${ref} $back)) (result i32))) (type $target (cont $peer))
+    (tag $move (result i32))
+    (func $peer-fn (type $peer) ${send})
+    (func $work (type $base)
+      i64.const 40 i32.const 2 ref.func $peer-fn cont.new $target switch $target $move
+      ${receive})
+    (elem declare func $peer-fn $work)
+    (func (export "run") (type $base)
+      ref.func $work cont.new $start resume $start (on $move switch)))`
+  for (const input of [
+    handoff('', 'local.get 0 i32.wrap_i64 local.get 1 i32.add', 'unreachable'),
+    handoff('', 'local.get 2 resume $back', 'i32.const 42', 'ref null'),
+    handoff('(param i64)', 'local.get 0 local.get 2 resume $back', 'i32.wrap_i64 i32.const 2 i32.add'),
+    handoff('(param i32 i64 i32)', 'local.get 1 local.get 0 i32.const 1 local.get 2 resume $back',
+      'i32.const 1 i32.ne if unreachable end i32.wrap_i64 i32.add'),
+  ]) {
+    assemble(input)
+    validate()
+    assert.equal(run('run'), '42')
+    for (const names of [['run'], []]) {
+      assemble(input)
+      const result = reverse(...names)
+      assert.equal(result.status, 0, result.stderr)
+      assert.match(result.stdout, /cont\/switch/)
+      assemble(compile(result.stdout))
+      validate()
+      assert.equal(run('run'), '42')
+    }
+  }
+
+  const validSwitch = handoff('(param i32)', 'i32.const 42', 'drop i32.const 0').replace(' (on $move switch)', '')
+  const badSwitch = 'unsupported control flow at instruction 4'
+  for (const [from, to, diagnostic] of [
+    ['(tag $move (result i32))', '(tag $move (param i32) (result i32))', badSwitch],
+    ['(tag $move (result i32))', '(tag $move (result i64))', badSwitch],
+    ['$reply (func (param i32) (result i32))', '$reply (func (param i32) (result i64))', badSwitch],
+    ['(ref $back)', 'i32', badSwitch],
+    ['i32.const 2 ref.func', 'ref.func', 'unsupported operand type at instruction 3'],
+    ['i64.const 40 ', '', 'missing operand at instruction 3'],
+  ]) {
+    assert.ok(validSwitch.includes(from))
+    assemble(validSwitch.replace(from, to))
+    assert.deepEqual(reverse('run'), {status: 1, stdout: '', stderr: diagnostic + '\n'}, to)
+  }
+
   const mismatch = 'branch values do not match the label at depth 0'
   for (const [tag, target, depth, error] of [
     ['', '(ref $k)', 3, 'branch depth exceeds enclosing labels'],

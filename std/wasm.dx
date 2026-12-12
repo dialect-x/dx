@@ -2410,17 +2410,21 @@
 (fn/private block-field [(position i32/T) (field i32/T)] text/T
   (text/format "v" position "_" field))
 
-(fn/private open-scope [(join ControlJoin)] unit/T
-  (let/* [(ctx (get join parent)) (out (get ctx output)) (position (get join position))]
-    (do (if (> (get (get join results) count) 1)
-      (let last (- (get (get join results) count) 1)
+(fn/private open-values [(ctx Reconstructor) (position i32/T) (count i32/T)] unit/T
+  (let out (get ctx output)
+    (if (> count 1)
+      (let last (- count 1)
         (do (begin-binding out (get ctx start))
           (iter/for-each (iter/range 0 last) (lambda [i]
             (do (text/append out "[") (text/append out (block-field position i)) (text/append out " "))))
           (text/append out (block-field position last))
           (iter/for-each (iter/range 0 last) (lambda [_] (text/append out "]")))
           (text/append out " ")))
-      (open-binding ctx position))
+      (open-binding ctx position))))
+
+(fn/private open-scope [(join ControlJoin)] unit/T
+  (let/* [(ctx (get join parent)) (out (get ctx output)) (position (get join position))]
+    (do (open-values ctx position (get (get join results) count))
       (if (get (get ctx branches) present)
         (let label (text/of-i32 position)
           (do (text/append out "(block :b") (text/append out label)
@@ -3341,6 +3345,13 @@
                       (set (get layout visibility) exposed true)
                       (return (variant _ Ok (variant _ Gc (aggregate-ref layout (get ref nullable))))))))
                 (_ (variant SignatureScope Module types)))))
+          ((Inside types parent)
+            (match (get ref heap)
+              ((TypeIndex i) :when (and (i32/less-unsigned i parent) (continuation-ref types ref))
+                ; Resolve the outgoing continuation at leaf depth, without restarting expansion.
+                (let cb (try-result (resolve-continuation scope types i fail))
+                  (return (variant _ Ok (variant _ Continuation (new CallbackType ref (get cb shape)))))))
+              (_ scope)))
           (_ scope)))
         (shape (try-result (resolve-signature inner ref fail)))]
         (variant result/T Ok (variant SlotType Callback (new CallbackType ref shape)))))
@@ -3886,11 +3897,15 @@
 
 (fn/private continuation-callback [(types TypeSection) (index i32/T) (failure ExpressionError)]
   (result/T CallbackType ExpressionError)
+  (resolve-continuation (variant SignatureScope Module types) types index failure))
+
+(fn/private resolve-continuation [(scope SignatureScope) (types TypeSection) (index i32/T) (failure ExpressionError)]
+  (result/T CallbackType ExpressionError)
   (if (! (final-root-type types index)) (raise failure)
     (match (get (array/get (get types types) index) composite)
       ((Continuation target) :when (i32/less-unsigned target index)
         (let ref (new RefType true (variant HeapType TypeIndex target))
-          (variant _ Ok (new CallbackType ref (try-result (callback-signature types ref failure))))))
+          (variant _ Ok (new CallbackType ref (try-result (resolve-signature scope ref failure))))))
       (_ (raise failure)))))
 
 ; Keep the continuation's own index and nullability at the call boundary.
@@ -3942,6 +3957,10 @@
       (variant _ Ok skip)
       (raise (variant ExpressionError UnsupportedOperandType position)))))
 
+(fn/private handoff-tag [(bindings DeclarationBindings) (tag i32/T) (bad ExpressionError)] (result/T CallSignature ExpressionError)
+  (let sig (try-result (result/map-error (declare-tag bindings tag) (lambda [_] bad)))
+    (signature-layout sig (variant SignatureScope Module (get (get bindings interface) types)))))
+
 ; The label receives the tag payload followed by a fresh continuation.
 ; Its inputs are the tag replies and its result is the resumed result.
 (fn/private resume-clause [(ctx Reconstructor) (handler ResumeHandler) (results ResultLayout) (position i32/T)]
@@ -3949,9 +3968,7 @@
   (let/* [(failure (variant ExpressionError UnsupportedControl position))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise failure)))))
     (tag (match handler ((:or (OnLabel i _) (OnSwitch i)) i)))
-    (sig (try-result (result/map-error (declare-tag bindings tag) (lambda [_] failure))))
-    (scope (variant SignatureScope Module (get (get bindings interface) types)))
-    (shape (try-result (signature-layout sig scope)))
+    (shape (try-result (handoff-tag bindings tag failure)))
     (payload (get shape parameters))
     (reply (get shape result))
     (name (source-tag bindings tag))]
@@ -3991,6 +4008,36 @@
       (let clause (try-result (resume-clause ctx handler results position))
         (resume-clauses ctx rest results position (list/prepend clause acc))))))
 
+(fn/private recover-switch [(ctx Reconstructor) (position i32/T) (rest (list/T Instruction))
+  (tag i32/T) (k Expression) (shape CallSignature) (inputs (list/T Expression))] (result/T text/T ExpressionError)
+  (let/* [(bad (variant ExpressionError UnsupportedControl position))
+    (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise bad)))))
+    (params (get shape parameters))
+    (prefix (- (get params count) 1))
+    (_ (if (< prefix 0) (return (raise bad)) ()))
+    (back (match (parameter-type params prefix)
+      ((Continuation cb) (get cb shape)) (_ (return (raise bad)))))
+    (handoff (try-result (handoff-tag bindings tag bad)))
+    (_ (if (and (= (get (get handoff parameters) count) 0)
+      (same-results (get shape result) (get handoff result))
+      (same-results (get back result) (get handoff result))) () (return (raise bad))))
+    ([remaining args] (try-result (take-arguments ctx position inputs prefix (variant option/T Some params) (list/empty))))
+    (call (variant Expression Bulk "(cont/switch" (list/prepend k
+      (list/prepend (variant Expression Fragment (source-tag bindings tag)) args))))
+    (reply (get back parameters))
+    (count (get reply count))
+    (after (if (> count 1)
+      (let out (get ctx output)
+        (do (require-pair bindings)
+          (open-values ctx position count)
+          (write-expression (list/prepend call ((list/empty Expression))) out)
+          (text/append out ")")
+          (iter/fold (iter/range 0 count) remaining (lambda [acc i]
+            (list/prepend (slot-value (parameter-type reply i) (variant Expression Fragment (block-field position i))) acc)))))
+      (let value (capture ctx position call)
+        (if (= count 0) remaining (list/prepend (slot-value (parameter-type reply 0) value) remaining)))))]
+    (reconstruct rest ctx (+ position 1) after)))
+
 ; Wasm pushes the continuation last. Materialize each producing instruction
 ; before writing a dX call with the continuation in the first position.
 (fn/private recover-continuation [(op Instruction) (index i32/T) (rest (list/T Instruction))
@@ -4008,6 +4055,9 @@
           (reconstruct rest ctx (+ position 1) (list/prepend (continuation-value index value) inputs))))
       ((Link operand inputs)
         (let/* [(k (try-result (continuation-operand types index shape operand (variant ExpressionError UnsupportedOperandType position))))
+          (_ (match op
+            ((Switch _ tag) (return (recover-switch ctx position rest tag k shape inputs)))
+            (_ ())))
           (clauses (match op
             ((:or (Resume _ handlers) (ResumeThrow _ _ handlers) (ResumeThrowRef _ handlers))
               (try-result (resume-clauses ctx handlers (get shape result) position (list/empty))))
@@ -5133,11 +5183,9 @@
                       (reconstruct rest ctx (+ position 1) (list/prepend (variant Expression Vector result) remaining)))
                     (_ (reconstruct rest ctx (+ position 1) remaining)))))
               (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
-        ((:or (ContNew index) (ContBind index _) (Resume index _) (ResumeThrow index _ _) (ResumeThrowRef index _))
+        ((:or (ContNew index) (ContBind index _) (Resume index _) (ResumeThrow index _ _) (ResumeThrowRef index _) (Switch index _))
           (recover-continuation op index rest ctx position stack))
         ((Suspend index) (reconstruct-suspend index rest ctx position stack))
-        ((Switch _ _)
-          (variant result/T Err (variant ExpressionError UnsupportedControl position)))
         ((:or (I64Add128 _) (I64Sub128 _) (I64MulWideS _) (I64MulWideU _))
           (let [name count] (match op
             ((I64Add128 _) (pair/make "i64/add128" 4)) ((I64Sub128 _) (pair/make "i64/sub128" 4))
