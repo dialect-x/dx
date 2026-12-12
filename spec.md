@@ -158,9 +158,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Derived equality for payload-free enums](bench/README.md#derived-enum-equality) compares two case tags directly. The compiler retains the ordinary function call and evaluates both operands even for a single case. Enums with payloads still compare the fields of the selected case.
 
+[Derived hashing and ordering](bench/README.md#derived-enum-hashing-and-ordering) also use case tags for payload-free enums. The hash is the declaration index starting at zero. Ordering compares those indices, or returns `Equal` for a single case after evaluating both operands. Payload mixing, lexicographic comparisons and handwritten implementations keep their existing behavior.
+
 ## Next small milestone
 
-Measure derived hashing for payload-free enums. The existing hash is the zero-based tag for such cases. Reuse the internal tag read for this derivation without exposing a source operation. Verify hash values and map lookup with independently allocated keys, preserve payload mixing and handwritten implementations, and compare command sizes across case counts.
+Measure the type section cost of payload-free enums. Each case currently adds a WasmGC subtype with only the tag field. Investigate a shared representation for cases within one enum, preserving fresh allocation, nominal distinctions, casts, matching and cross-module interoperability. Use `node bench/enum-size.mjs` and exercise independently built providers and consumers before changing any public layout.
 
 ## Design goals
 

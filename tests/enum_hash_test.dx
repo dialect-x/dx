@@ -1,0 +1,73 @@
+(import std/equal)
+(import std/hash)
+(import std/map)
+(import std/option)
+(import std/order)
+
+(namespace status
+  (import std/equal :as e)
+  (import std/hash :as h)
+  (import std/order :as o)
+  (enum/opaque (T A) (Waiting) (Ready) (Done) :derive [e/Eq h/Hash o/Ord])
+  (fn make [(ready bool/T)] (T i32/T)
+    (if ready (variant _ Ready) (variant _ Done))))
+
+(test "opaque generic keys hash by case across allocations"
+  (let/* [(table ((map/create (status/T i32/T) i32/T)))
+    (first (status/make true))
+    (second (status/make true))]
+    (do
+      (map/put table first 42)
+      (map/put table (status/make false) 7)
+      (and (! (ref/same first second))
+        (= (hash/of first) 1)
+        (= (hash/of second) 1)
+        (= (hash/of (status/make false)) 2)
+        (= (option/value-or (map/get table second) 0) 42)
+        (= (option/value-or (map/get table (status/make false)) 0) 7)))))
+
+(enum Setting (Off) (Pair i32/T i32/T) :derive [equal/Eq hash/Hash order/Ord])
+
+(test "payload hashes mix the tag and fields in order"
+  (and (= (hash/of (variant Setting Off)) 0)
+    (= (hash/of (variant Setting Pair 2 3)) (+ (* (+ 31 2) 31) 3))))
+
+(enum Mode (A) (B) :derive [equal/Eq])
+(fn/private custom [(mode Mode)] i32/T 91)
+(impl hash/Hash Mode (hash custom))
+
+(test "handwritten hash implementations keep their own policy"
+  (= (hash/of (variant Mode B)) 91))
+
+(enum Single (Only) :derive [equal/Eq hash/Hash order/Ord])
+
+(test "hashing a single case still evaluates the argument once"
+  (let calls (array/literal _ 0)
+    (and (= (hash/of (do
+      (array/set calls 0 (+ 1 (array/get calls 0)))
+      (variant Single Only))) 0)
+      (= (array/get calls 0) 1))))
+
+(test "ordering follows declaration order and preserves payload comparisons"
+  (and (match (order/compare (status/make true) (status/make false))
+    ((Less) true) (_ false))
+    (match (order/compare (variant Setting Pair 1 9) (variant Setting Pair 1 8))
+      ((Greater) true) (_ false))))
+
+(test "single-case ordering still evaluates both arguments once in order"
+  (let trace (array/literal _ 0)
+    (let make (lambda [(n i32/T)]
+      (do (array/set trace 0 (+ (* 10 (array/get trace 0)) n)) (variant Single Only)))
+      (match (order/compare (make 1) (make 2))
+        ((Equal) (= (array/get trace 0) 12))
+        (_ false)))))
+
+(fn/private reverse [(a Mode) (b Mode)] order/T
+  (if (equal/same a b) (variant _ Equal)
+    (match a ((A) (variant _ Greater)) ((B) (variant _ Less)))))
+
+(impl order/Ord Mode (compare reverse))
+
+(test "handwritten ordering can reverse declaration order"
+  (match (order/compare (variant Mode A) (variant Mode B))
+    ((Greater) true) (_ false)))

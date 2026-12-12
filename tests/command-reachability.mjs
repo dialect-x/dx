@@ -1801,7 +1801,11 @@ try {
 (fn main [] unit/T ())`
     const derived = '(import std/enum)\n' + base.replace('(Full))', '(Full) :derive [enum/Values])')
     const equality = '(import std/equal)\n' + base.replace('(Full))', '(Full) :derive [equal/Eq])')
+    const hashing = '(import std/hash)\n' + equality.replace('[equal/Eq]', '[equal/Eq hash/Hash]')
+    const ordering = '(import std/order)\n' + equality.replace('[equal/Eq]', '[equal/Eq order/Ord]')
     const plain = build(base)
+    assert.deepEqual(build(ordering), plain)
+    assert.deepEqual(build(hashing), plain)
     assert.deepEqual(build(derived), plain)
     assert.deepEqual(build(equality), plain)
   }
@@ -1812,19 +1816,29 @@ try {
     const cases = Array.from({length: count}, (_, i) => `(Case${i})`).join(' ')
     const program = build(`(import std/equal)
 (import std/enum)
-(enum Mode ${cases} :derive [equal/Eq enum/Values])
+(import std/hash)
+(import std/order)
+(enum Mode ${cases} :derive [equal/Eq hash/Hash order/Ord enum/Values])
+(fn compare [(a Mode) (b Mode)] i32/T
+  (match (order/compare a b) ((Less) -1) ((Equal) 0) ((Greater) 1)))
+(export "compare" compare)
+(fn code [(value Mode)] i32/T (hash/of value))
+(export "code" code)
 (fn make [(i i32/T)] Mode (array/get ((enum/values Mode)) i))
 (fn same [(a Mode) (b Mode)] bool/T (equal/same a b))
 (export "make" make)
 (export "same" same)
 (fn main [] unit/T ())`)
     const {instance} = await WebAssembly.instantiate(program)
-    const {make, same} = instance.exports
+    const {make, same, code, compare} = instance.exports
     const left = Array.from({length: count}, (_, i) => make(i))
     const right = Array.from({length: count}, (_, i) => make(i))
     for (let i = 0; i < count; i++) {
+      assert.equal(code(left[i]), i)
+      assert.equal(code(right[i]), i)
       for (let j = 0; j < count; j++) {
         assert.equal(same(left[i], right[j]), Number(i === j))
+        assert.equal(compare(left[i], right[j]), Math.sign(i - j))
       }
     }
   }

@@ -23,7 +23,7 @@ For binary codec changes, compare the emitted bytes with an independent referenc
 
 Implement language changes in the MoonBit compiler in `src/`. For syntax in type positions, test both an entry file and an imported module. Check how `src/private_types.mbt` resolves tokens before inference. Use focused runtime groups during edits, such as `tests/run-wasm.sh iterators` or `tests/run-wasm.sh float-recovery`. Batch related changes and use `moon test` and the full `tests/run-wasm.sh` for milestone conformance. Measure recurring delays and improve feedback time while retaining the same assertions.
 
-After changing generated function bodies, run `bash tools/build-session.sh` or a command test using the resident compiler. A debug CLI build can pass while the release WasmGC link fails. For enum comparisons, use separate allocations for equal cases and include a handwritten implementation that equates distinct cases.
+After changing generated function bodies, run `bash tools/build-session.sh` or a command test using the resident compiler. A debug CLI build can pass while the release WasmGC link fails. For enum comparisons, use separate allocations for equal cases and include a handwritten implementation that equates distinct cases. Run `node bench/enum-size.mjs` to separate code size from total size. Check the single-case result separately because it can avoid comparison entirely.
 
 When changing exports of the WasmGC-only compiler session, run `moon info --target wasm-gc` and compare `_build/wasm-gc/debug/check/cmd/check_session/check_session.mbti` with `src/cmd/check_session/pkg.generated.mbti`. Copy the generated interface over the latter if they differ. The default backend skips this package and `--target` only reports the difference.
 

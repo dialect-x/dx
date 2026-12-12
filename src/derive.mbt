@@ -180,7 +180,10 @@ fn PrivateFunctions::prepare_derivations(
       match method_name {
         "equal" if !enum_has_payload(members) => derived_tag_equality
         "equal" => derived_enum_compare(members, ordered=false)
+        "compare" if members is [List([Symbol(_)])] => order_value("Equal")
+        "compare" if !enum_has_payload(members) => derived_tag_order
         "compare" => derived_enum_compare(members, ordered=true)
+        "hash" if !enum_has_payload(members) => derived_tag_hash
         "hash" => derived_enum_hash(members)
         "encode" => derived_enum_encoder(members)
         "decode" => derived_enum_decoder(ty, members, parts[0].to_owned())
@@ -631,29 +634,38 @@ fn derived_comparison(left : Form, right : Form) -> Form {
 }
 
 ///|
-/// Identity marks the generated body. The enum layout becomes available
-/// after specialization, and no source spelling selects this operation.
+/// These compiler-owned bodies are recognized by identity. No source
+/// spelling selects a tag read. Specialization supplies the enum layout.
 let derived_tag_equality : Form = Symbol("[derived enum equality]")
 
 ///|
-fn enum_tag_equality(
-  params : Array[(Form, ValueType)],
+let derived_tag_hash : Form = Symbol("[derived enum hash]")
+
+///|
+let derived_tag_order : Form = Symbol("[derived enum order]")
+
+///|
+fn enum_parameter_tag(
+  ty : ValueType,
+  slot : Int32,
 ) -> CheckedExpr raise CompileError {
-  guard params.length() == 2 &&
-    params[0].1 == params[1].1 &&
-    params[0].1 is EnumType(index, _) else {
+  guard ty is EnumType(index, _) else { raise InvalidEnum }
+  {
+    ty: I32,
+    op: Plain("struct.get $e\{index} 0"),
+    operands: [{ ty, op: LocalGet(slot), operands: [], }],
+  }
+}
+
+///|
+fn enum_comparison_tags(
+  params : Array[(Form, ValueType)],
+) -> Array[CheckedExpr] raise CompileError {
+  guard params.length() == 2 && params[0].1 == params[1].1 else {
     raise InvalidEnum
   }
-  let tags = []
-  for slot, param in params {
-    let value : CheckedExpr = { ty: param.1, op: LocalGet(slot), operands: [], }
-    tags.push(CheckedExpr::{
-      ty: I32,
-      op: Plain("struct.get $e\{index} 0"),
-      operands: [value],
-    })
-  }
-  { ty: BoolType, op: Plain("i32.eq"), operands: tags, }
+  let ty = params[0].1
+  [enum_parameter_tag(ty, 0), enum_parameter_tag(ty, 1)]
 }
 
 ///|

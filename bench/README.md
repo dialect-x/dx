@@ -316,3 +316,17 @@ The [compiler fixture](../src/derive_equality_test.mbt) exports a comparison of 
 | 128 | 4,576 | 1,034 |
 
 Each case still contributes a WasmGC subtype. The comparison itself uses two field reads and one integer equality at every size. The [greeting command](../examples/greet.dx) shrank from 41,926 to 41,860 bytes. Run `tests/commands.sh command-reachability` to exercise all pairs of 128 cases and verify that adding unused equality to a live enum leaves the binary unchanged.
+
+## Derived enum hashing and ordering
+
+Run `node bench/enum-size.mjs` to measure equality, hashing and ordering separately. Each command exports one operation on dynamic enum inputs plus an empty command entry. The script validates the assembled WasmGC module and reports total bytes and the sizes of the type and code sections. These complete command sizes compare `3efd944` with direct tag reads using wasm-tools 1.264.0.
+
+| Cases | Hash before | Hash after | Order before | Order after |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 126 | 109 | 235 | 194 |
+| 2 | 148 | 116 | 288 | 257 |
+| 8 | 239 | 158 | 718 | 299 |
+| 32 | 602 | 327 | 2,254 | 467 |
+| 128 | 2,115 | 1,005 | 8,612 | 1,146 |
+
+Hashing uses the zero-based case tag. Its code section stayed at 35 bytes. Ordering delegates to integer comparison on the tags, taking 85 bytes of code for two or more cases. A single case always compares equal and needs only 38 bytes of code. In each fixture the type section still grows with the number of cases. It accounts for 925 of the 1,005 bytes in the 128-case hash command.

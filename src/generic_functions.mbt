@@ -191,7 +191,22 @@ fn Scope::check_callable_body(
 ) -> CheckedExpr raise CompileError {
   let prefix = self.bind_callable_params(params, 0)
   let checked = if physical_equal(body, derived_tag_equality) {
-    enum_tag_equality(params)
+    CheckedExpr::{
+      ty: BoolType,
+      op: Plain("i32.eq"),
+      operands: enum_comparison_tags(params),
+    }
+  } else if physical_equal(body, derived_tag_order) {
+    self.dispatch_method(
+      "order/Ord",
+      "compare",
+      I32,
+      [],
+      enum_comparison_tags(params),
+    )
+  } else if physical_equal(body, derived_tag_hash) {
+    guard params.length() == 1 else { raise InvalidEnum }
+    enum_parameter_tag(params[0].1, 0)
   } else {
     self.check_flow(body, hint=self.returns.ty)
   }
