@@ -142,7 +142,10 @@ fn TypeEnv::validate_annotation(
     List([Symbol("->" | "cont/T" | "FnRef" as kind), .. parts]) => {
       guard !parts.is_empty() else { raise InvalidFunction }
       for i, part in parts {
-        if part.is_void_result(kind, i, parts.length()) {
+        if part.native_results_slot(kind, i, parts.length()) is Some(results) {
+          for result in results {
+            self.validate_annotation(result, params)
+          }
           continue
         }
         self.validate_annotation(part, params)
@@ -231,6 +234,13 @@ fn TypeEnv::application_identity(
           }
         }
       }
+      ResultVector(types) => {
+        argument_bytes.push(16)
+        if !types.is_empty() {
+          pending.push(None)
+          push_types(types)
+        }
+      }
       primitive =>
         argument_bytes.push(
           match primitive {
@@ -250,7 +260,6 @@ fn TypeEnv::application_identity(
             FuncRef => 13
             NonNullFuncRef => 14
             ExceptionRef => 15
-            VoidResult => 16
             _ => return None
           },
         )

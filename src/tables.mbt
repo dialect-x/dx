@@ -241,24 +241,15 @@ fn FunctionRegistry::element_target(
 }
 
 ///|
-fn Function::values_ref_type(self : Function, records : TypeEnv) -> ValueType {
-  if self.result == UnitType {
-    records.native_type([..self.params.map(p => p.1), VoidResult])
-  } else {
-    NonNullFuncRef
-  }
-}
-
-///|
 fn FunctionRegistry::values_reference(
   self : FunctionRegistry,
   name : String,
   records : TypeEnv,
   expected~ : ValueType? = None,
 ) -> String raise CompileError {
-  let (_, decl, target) = self.values_target(name, records, true)
+  let (_, actual, target) = self.values_target(name, records, true)
   if expected is Some(ty) && ty.table_signature() is Some(signature) {
-    require_type(decl.values_ref_type(records), signature)
+    require_type(actual, signature)
   }
   target
 }
@@ -269,7 +260,7 @@ fn FunctionRegistry::values_target(
   name : String,
   records : TypeEnv,
   register : Bool,
-) -> (Int32, Function, String) raise CompileError {
+) -> (Int32, ValueType, String) raise CompileError {
   let index = self.element_target(name)
   let decl = if register {
     self.functions[index]
@@ -277,8 +268,8 @@ fn FunctionRegistry::values_target(
     self.templates[name].instantiate([], records)
   }
   let ty = decl.result
-  guard ty == UnitType ||
-    records.abi_results(self.privacy, ty, enum_refs=true) is Some(_) else {
+  let layout = records.abi_results(self.privacy, ty, enum_refs=true)
+  guard ty == UnitType || layout is Some(_) else {
     raise ExpectedWasmResultPair(ty.name())
   }
   let target = if !register {
@@ -297,7 +288,10 @@ fn FunctionRegistry::values_target(
     }
     self.host_values_target(index)
   }
-  (index, decl, target)
+  let signature = records.native_type(
+    [..decl.params.map(p => p.1), ResultVector(native_results(layout))],
+  )
+  (index, signature, target)
 }
 
 ///|
@@ -415,7 +409,6 @@ fn Scope::table_call(
   let signature_type = element.table_signature()
   let native = signature_type is Some(_)
   let pair_types = if op == "table/call-values" {
-    guard !native else { raise InvalidTableCall }
     guard self.records.abi_results(self.registry.privacy, result)
       is Some(layout) else {
       raise InvalidTableCall
@@ -445,14 +438,16 @@ fn Scope::table_call(
   }
   let void_result = match signature_type {
     Some(NativeRef(sig, _)) =>
-      self.records.native_signatures[sig].last() is Some(VoidResult)
+      self.records.native_signatures[sig].last() is Some(ResultVector([]))
     _ => !native
   }
   let call_signature = if signature_type is Some(NativeRef(sig, _) as signature) {
     let parts = types.copy()
     parts.push(
-      if void_result && result == UnitType {
-        VoidResult
+      if pair_types is Some(layout) {
+        ResultVector(layout.types)
+      } else if void_result && result == UnitType {
+        ResultVector([])
       } else {
         result
       },

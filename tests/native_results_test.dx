@@ -1,0 +1,19 @@
+(import std/pair)
+
+(global (mut calls) i32/T 0)
+
+(fn/private split [(x i32/T)] (pair/T i32/T (pair/T i64/T bool/T))
+  (do (global/set calls (+ (global/get calls) 1))
+    (pair/make x (pair/make (i64/literal "2") true))))
+
+(table slots (FnRef i32/T [i32/T i64/T bool/T]) 1 :init (ref/values split))
+
+(test "a typed callback returns three native results once"
+  (let/* [(before (global/get calls))
+    ([a [b ok]] (apply (table/get slots 0) 40))]
+    (and ok (= (+ a (i64/low-bits b)) 42) (= (global/get calls) (+ before 1)))))
+
+(test "a typed indirect call can retain a nested result pair"
+  (let result (table/call-values slots 0 [i32/T] (pair/T i32/T (pair/T i64/T bool/T)) 44)
+    (let [a [b ok]] result
+      (and ok (= (- a (i64/low-bits b)) 42)))))

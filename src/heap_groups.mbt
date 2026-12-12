@@ -68,7 +68,13 @@ fn TypeEnv::heap_visit(
       dependency(self.native_type(self.native_signatures[i]))
     NativeNode(i) =>
       for part in self.native_signatures[i] {
-        dependency(part)
+        if part is ResultVector(results) {
+          for result in results {
+            dependency(result)
+          }
+        } else {
+          dependency(part)
+        }
       }
     ClosureNode(i) =>
       for part in self.signatures[i] {
@@ -169,8 +175,8 @@ fn TypeEnv::emit_heap_group(
     let parts = match node {
       NativeNode(i) => {
         let signature = self.native_signatures[i]
-        if signature.last() is Some(VoidResult) {
-          signature[:signature.length() - 1].to_owned()
+        if signature.last() is Some(ResultVector(results)) {
+          [..signature[:signature.length() - 1], ..results]
         } else {
           signature
         }
@@ -222,7 +228,11 @@ fn TypeEnv::emit_heap_group(
           out.write_string(" (param " + parts[j].wat() + ")")
         }
         let result = parts[parts.length() - 1]
-        if result != VoidResult {
+        if result is ResultVector(types) {
+          if !types.is_empty() {
+            write_result_types(out, types)
+          }
+        } else {
           out.write_string(" (result " + result.wat() + ")")
         }
         out.write_string("))")
@@ -347,7 +357,7 @@ fn TypeEnv::emit_heap_groups(
       if self.switch_outgoing.contains(i) {
         let layout = signature
           .map(ty => {
-            if ty is VoidResult || needs_callback_marker(ty) {
+            if ty is ResultVector(_) || needs_callback_marker(ty) {
               ty.name()
             } else {
               ty.wat()

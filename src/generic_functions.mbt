@@ -269,13 +269,21 @@ fn TypeEnv::unify_argument(
   error_only~ : Bool = false,
   trace~ : SlotTrace? = None,
 ) -> Unit raise CompileError {
-  // An empty native result vector cannot instantiate a value parameter.
-  if pattern is List([Symbol("list")]) {
-    require_type(actual, VoidResult)
+  // A native result vector cannot instantiate a single value parameter.
+  if actual is ResultVector(types) {
+    guard pattern is List([Symbol("list"), .. slots]) else {
+      raise TypeMismatch("single result", actual.name())
+    }
+    guard slots.length() == types.length() else {
+      raise WrongArity("native results", slots.length())
+    }
+    for i, slot in slots {
+      self.unify_argument(slot, types[i], params, bindings, trace~)
+    }
     return
   }
-  if actual is VoidResult {
-    raise TypeMismatch("single result", "[]")
+  if pattern is List([Symbol("list"), ..]) {
+    raise TypeMismatch("native results", actual.name())
   }
   // Propagation constrains only the error component of Result. An arbitrary
   // type variable could denote the whole result, whose success type is unknown.
@@ -433,8 +441,14 @@ fn TypeEnv::callback_hints(
       let hints = []
       for i, part in parts {
         hints.push(
-          if part.is_void_result(kind, i, parts.length()) {
-            Some(VoidResult)
+          if part.native_results_slot(kind, i, parts.length()) is Some(results) {
+            if part.parameters_bound(params, bindings) {
+              Some(
+                ResultVector(results.map(t => self.resolve_type(t, bindings))),
+              )
+            } else {
+              None
+            }
           } else {
             self.argument_hint(part, params, bindings)
           },
@@ -2221,6 +2235,10 @@ fn Scope::record_dependency(
         }
       }
     }
+    ResultVector(types) =>
+      for t in types {
+        self.record_dependency(t, dest, true)
+      }
     Nullable(inner) => self.record_dependency(inner, dest, true)
     ArrayType(idx, _) =>
       self.record_dependency(self.records.array_elements[idx], dest, true)

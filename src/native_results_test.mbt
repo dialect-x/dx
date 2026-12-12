@@ -116,3 +116,36 @@ test "conditional native results require a complete plan for both arms" {
   assert_true(existing.contains("struct.get $r"))
   assert_false(existing.contains("(if (result i32 i64 (ref $bytes))"))
 }
+
+///|
+test "generic callbacks infer distinct native result slots" {
+  let source =
+    #|(import std/pair)
+    #|(fn (invoke A B) [(f (FnRef i32/T [A B]))] (pair/T A B) (apply f 40))
+    #|(fn/private split [(x i32/T)] (pair/T i32/T i64/T) (pair/make x (i64/literal "2")))
+    #|(fn run [] (pair/T i32/T i64/T) (invoke (ref/values split)))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_true(wat.contains("(func (param i32) (result i32 i64))"))
+  assert_true(wat.contains("call_ref "))
+}
+
+///|
+test "a pair reference differs from two native results" {
+  let source =
+    #|(import std/pair)
+    #|(fn/private split [] (pair/T i32/T i64/T) (pair/make 40 (i64/literal "2")))
+    #|(fn make [] (FnRef [i32/T i64/T]) (ref/func split))
+  let forms = @dx.read(source)
+  let error = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(
+    error,
+    Some(
+      @dx.TypeMismatch("(FnRef [i32/T i64/T])", "(FnRef (pair/T i32/T i64/T))"),
+    ),
+  )
+}

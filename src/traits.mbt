@@ -884,6 +884,7 @@ fn TypeEnv::max_type_depth(self : TypeEnv, args : Array[ValueType]) -> Int32 {
   let mut depth = 0
   for arg in args {
     let children = match arg {
+      ResultVector(types) => types
       Nullable(inner) => [inner]
       ArrayType(i, _) => [self.array_elements[i]]
       Continuation(i, _) | NativeRef(i, _) => self.native_signatures[i]

@@ -22,6 +22,20 @@ Use `[]` in the final slot of `FnRef` or `cont/T` for a native signature with ze
 
 Applying a zero-result callback or resuming its continuation produces `unit/T` in dX. A suspension handler also returns `unit/T` or exits. The captured continuation keeps its native result count.
 
+For two or more native results, list the types in brackets in the last slot. Write a single result as a bare type. Import `std/pair` to use multiple results in dX. Applying the callback or resuming a matching continuation produces a right-nested pair in declaration order. A handler can return the same pair type. Immediate destructuring can consume the fields directly.
+
+```dx
+(import std/pair)
+(fn/private split [(n i32/T)] (pair/T i32/T i64/T)
+  (pair/make n (i64/literal "2")))
+(fn/private sum [(f (FnRef i32/T [i32/T i64/T]))] i32/T
+  (let [x y] (apply f 40)
+    (+ x (i64/low-bits y))))
+(fn run [] i32/T (sum (ref/values split)))
+```
+
+Here `(ref/func split)` returns one pair reference. Only `(ref/values split)` has the two-result signature required by `sum`.
+
 For a callback returning an ordinary integer, pass its typed function reference directly.
 
 ```dx
@@ -278,7 +292,7 @@ Use `(ref/func name)` to reference a named function. Public functions, private f
 
 Use `(table/fill callbacks start value count)` to set a range to one function reference. Pass `(ref/null-func)` to clear the range. Bounds are checked before the first write. To append entries use `(table/grow callbacks value count)`. Its i32 result is the previous size, or −1 if growth failed. A zero count returns the current size.
 
-Use `(ref/values f)` to take the native entry of a monomorphic function returning `unit/T` (zero Wasm results) or an ABI-compatible `pair/T` (two or more Wasm results in field order). It yields a non-null function reference and can appear in an element list or a `funcref` global or table initializer. A zero-result reference can also initialize a matching typed global or table, such as `(FnRef i32/T [])`. For example, `(elements slots 0 [(ref/values notify)])` lets `(table/call slots 0 [] unit/T)` invoke a local procedure. An `export-values` export of the same function shares its identity. A function referenced only from a table also receives a native entry.
+Use `(ref/values f)` to take the native entry of a monomorphic function returning `unit/T` (zero Wasm results) or an ABI-compatible `pair/T` (two or more Wasm results in field order). It yields a non-null function reference and can appear in an element list or a `funcref` global or table initializer. A native reference can also initialize a matching typed global or table, such as `(FnRef i32/T [])` or `(FnRef i32/T [i32/T i64/T])`. Use `table/call-values` with the corresponding pair result for a typed multi-result entry. For example, `(elements slots 0 [(ref/values notify)])` lets `(table/call slots 0 [] unit/T)` invoke a local procedure. An `export-values` export of the same function shares its identity. A function referenced only from a table also receives a native entry.
 
 ```dx
 (import std/pair)

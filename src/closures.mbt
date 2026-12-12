@@ -1160,6 +1160,7 @@ priv struct PendingApply {
   signature_index : Int32
   result : ValueType
   invocation : Invocation
+  reply : ContinuationReply
   handler_clauses : ArrayView[Form]?
   accepts_null_exception : Bool
   slot : Int32
@@ -1234,18 +1235,14 @@ fn Scope::prepare_apply(
   guard count <= arity && (binding || count == arity) else {
     raise self.registry.call_arity(head, name, arity, count)
   }
-  let (invocation, result) = if binding {
+  let (invocation, result, reply) = if binding {
     let target = self.records.native_index(signature[count:].to_owned())
-    (BindContinuation(target), self.records.continuation_type(target))
+    (BindContinuation(target), self.records.continuation_type(target), OneValue)
+  } else if signature[arity] is ResultVector(types) {
+    let (result, reply) = self.continuation_reply(types[:])
+    (operation, result, reply)
   } else {
-    (
-      operation,
-      if signature[arity] is VoidResult {
-        UnitType
-      } else {
-        signature[arity]
-      },
-    )
+    (operation, signature[arity], OneValue)
   }
   {
     head,
@@ -1255,6 +1252,7 @@ fn Scope::prepare_apply(
     signature_index: index,
     result,
     invocation,
+    reply,
     handler_clauses,
     accepts_null_exception: continuation && name == "cont/resume-throw-ref",
     slot: self.allocate_slot(ty),
@@ -1340,12 +1338,15 @@ fn PendingApply::finish(
     },
     operands,
   )
-  let call = if self.invocation is (NativeCall | ResumeContinuation(_)) &&
-    self.signature.last() is Some(VoidResult) {
-    call.with_unit_result()
+  let call = if self.signature.last() is Some(ResultVector(types)) &&
+    self.reply is PackedValues(_) &&
+    !scope.checking_template &&
+    scope.registry.result_normalizer(types) is Some(name) {
+    CheckedExpr::{ ty: call.ty, op: Plain("call " + name), operands: [call], }
   } else {
     call
   }
+  let call = self.reply.pack(call)
   {
     ty: call.ty,
     op: ResultBlock,

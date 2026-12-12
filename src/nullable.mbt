@@ -12,9 +12,8 @@ fn TypeEnv::has_runtime_identity(self : TypeEnv, ty : ValueType) -> Bool {
       Nullable(inner) => continue inner
       ArrayType(i, _) => continue self.array_elements[i]
       NativeRef(i, _) =>
-        break self.native_signatures[i].all(t => {
-          t == VoidResult || self.has_runtime_identity(t)
-        })
+        break self.native_signatures[i].all(t => self.has_runtime_identity(t))
+      ResultVector(types) => break types.all(t => self.has_runtime_identity(t))
       Record(i, _) => break self.types[i].identity is Some(_)
       EnumType(i, _) => break self.enums[i].identity is Some(_)
       // Text and bytes are distinct packed i16 and i8 arrays.

@@ -2781,7 +2781,7 @@
       ((Module _) (variant SignatureScope Inside types i))
       (_ (variant SignatureScope Leaves))))
     (shape (try-result (signature-layout sig inner) :map-error (lambda [_] failure)))]
-    (if (<= (get (get shape result) count) 1) (variant result/T Ok shape) (variant result/T Err failure))))
+    (variant result/T Ok shape)))
 
 (fn/private packed-value [(ty RefType) (init IntegerInitializer)] Expression
   (let/* [(packed (variant Expression Unary (variant Operator Numeric "(i31/from-i32 ") (initializer-expression init false)))
@@ -3611,6 +3611,13 @@
           (take-arguments ctx position remaining (- count 1) params (list/prepend operand args))))
       ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position))))))
 
+(fn/private capture-results [(ctx Reconstructor) (position i32/T) (raw Expression)
+  (results ResultLayout) (remaining (list/T Expression))] (list/T Expression)
+  (if (> (get results count) 1)
+    (do (match (get ctx bindings) ((Some b) (require-pair b)) (_ ()))
+      (capture-values ctx position raw (get results count) (lambda [i] (result-slot results i)) remaining))
+    (push-results results (capture ctx position raw) remaining)))
+
 (fn/private reconstruct-call [(target CallTarget) (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T)
   (stack (list/T Expression)) (count i32/T) (results ResultLayout) (tail bool/T) (params (option/T ParameterLayout))] (result/T text/T ExpressionError)
   (let/* [([remaining args] (try-result (take-arguments ctx position stack count params (list/empty))))
@@ -3620,11 +3627,7 @@
         (finish-expression ctx (match (get ctx resume)
           ((Function) invoke)
           (_ (variant Expression Unary (variant Operator Numeric "(return ") invoke))) remaining))
-      (if (> (get results count) 1)
-        (reconstruct rest ctx (+ position 1)
-          (capture-values ctx position raw (get results count) (lambda [i] (result-slot results i)) remaining))
-        (let value (capture ctx position raw)
-          (reconstruct rest ctx (+ position 1) (push-results results value remaining)))))))
+      (reconstruct rest ctx (+ position 1) (capture-results ctx position raw results remaining)))))
 
 ; A suspension consumes the tag payload and produces its reply at the
 ; resumption point. Even a tag without a reply must execute in sequence.
@@ -3769,7 +3772,7 @@
                 (singleton-group types source) (singleton-group types target)))))))))
 
 (fn/private named-callback [(shape CallSignature) (name text/T)] Expression
-  (if (= (get (get shape result) count) 0)
+  (if (!= (get (get shape result) count) 1)
     (variant Expression NamedValues name)
     (variant Expression NamedCallback name)))
 
@@ -4110,10 +4113,10 @@
             ((ResumeThrow _ _ _) "(cont/resume-throw")
             ((ResumeThrowRef _ _) "(cont/resume-throw-ref")
             (_ "(cont/resume")))
-          (call (capture ctx position (variant Expression Bulk head (list/prepend k args))))
+          (call (variant Expression Bulk head (list/prepend k args)))
           (after (match op
-            ((ContBind _ target) (list/prepend (continuation-value target call) remaining))
-            (_ (push-results (get shape result) call remaining))))]
+            ((ContBind _ target) (list/prepend (continuation-value target (capture ctx position call)) remaining))
+            (_ (capture-results ctx position call (get shape result) remaining))))]
           (reconstruct rest ctx (+ position 1) after))))))
 
 (fn/private recover-ref-call [(target i32/T) (tail bool/T) (rest (list/T Instruction)) (ctx Reconstructor)
@@ -6033,13 +6036,17 @@
       (required-globals values (- i 1) needed acc))))
 
 (fn/private write-native-signature [(out text/Builder) (head text/T) (shape CallSignature)] unit/T
-  (let params (get shape parameters)
+  (let/* [(params (get shape parameters)) (results (get shape result))]
     (do (text/append out head)
       (write-parameter-types out params 0)
       (if (> (get params count) 0) (text/append out " ") ())
-      (if (= (get (get shape result) count) 0)
-        (text/append out "[]")
-        (write-result-type out (get shape result)))
+      (if (= (get results count) 1)
+        (write-result-type out results)
+        (do (text/append out "[")
+          (iter/for-each (iter/range 0 (get results count)) (lambda [i]
+            (do (if (> i 0) (text/append out " ") ())
+              (write-slot-type out (result-slot results i)))))
+          (text/append out "]")))
       (text/append out ")"))))
 
 (fn/private write-callback-type [(out text/Builder) (ty RefType) (shape CallSignature)] unit/T

@@ -741,14 +741,22 @@ fn FunctionRegistry::pair_normalizer(
   self : FunctionRegistry,
   pair : NativeResults,
 ) -> String? {
-  if !pair.types.contains(BoolType) {
+  self.result_normalizer(pair.types)
+}
+
+///|
+fn FunctionRegistry::result_normalizer(
+  self : FunctionRegistry,
+  types : Array[ValueType],
+) -> String? {
+  if !types.contains(BoolType) {
     return None
   }
-  if self.pair_normalizers.get(pair.types) is Some(name) {
+  if self.pair_normalizers.get(types) is Some(name) {
     return Some(name)
   }
   let name = "$normalizePair\{self.pair_normalizers.length()}"
-  self.pair_normalizers[pair.types] = name
+  self.pair_normalizers[types] = name
   Some(name)
 }
 

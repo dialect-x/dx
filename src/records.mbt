@@ -264,15 +264,19 @@ fn TypeEnv::parse_type(
 }
 
 ///|
-fn Form::is_void_result(
+fn Form::native_results_slot(
   self : Form,
   kind : String,
   i : Int32,
   count : Int32,
-) -> Bool {
-  kind is ("FnRef" | "cont/T") &&
-  i + 1 == count &&
-  self is List([Symbol("list")])
+) -> ArrayView[Form]? raise CompileError {
+  guard kind is ("FnRef" | "cont/T") &&
+    i + 1 == count &&
+    self is List([Symbol("list"), .. results]) else {
+    return None
+  }
+  guard results.length() != 1 else { raise InvalidFunction }
+  Some(results)
 }
 
 ///|
@@ -294,8 +298,10 @@ fn TypeEnv::resolve_type(
       guard !parts.is_empty() else { raise InvalidFunction }
       let types = []
       for i, part in parts {
-        if part.is_void_result(kind, i, parts.length()) {
-          types.push(VoidResult)
+        if part.native_results_slot(kind, i, parts.length()) is Some(results) {
+          types.push(
+            ResultVector(results.map(t => self.resolve_type(t, bindings))),
+          )
         } else {
           types.push(self.resolve_type(part, bindings))
         }

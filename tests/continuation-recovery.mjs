@@ -83,6 +83,27 @@ export function checkContinuations(path, reverse, compile) {
   assemble(compile(nullable.stdout))
   checkTrap('null', /wasm trap: null reference/)
 
+  // Binding preserves both result slots and executes the callback once.
+  assemble(`(module
+    (type $sig (func (param i32) (result i32 i64)))
+    (type $ready (func (result i32 i64)))
+    (type $source (cont $sig)) (type $k (cont $ready))
+    (global $calls (mut i32) (i32.const 0))
+    (func $split (type $sig)
+      global.get $calls i32.const 1 i32.add global.set $calls
+      local.get 0 i64.const 2)
+    (elem declare func $split)
+    (func (export "run") (result i32)
+      i32.const 39 ref.func $split cont.new $source cont.bind $source $k
+      resume $k i32.wrap_i64 i32.add global.get $calls i32.add))`)
+  validate()
+  assert.equal(run('run'), '42')
+  const split = reverse('run')
+  assert.equal(split.status, 0, split.stderr)
+  assemble(compile(split.stdout))
+  validate()
+  assert.equal(run('run'), '42')
+
   // A zero-result resume leaves the previous stack intact. The side
   // effect must happen exactly once, including through a bound argument.
   assemble(`(module
