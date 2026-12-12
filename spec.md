@@ -90,20 +90,13 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Shared folds](.claude/skills/dx/references/standard-library.md#shared-folds) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, iterators and user-defined collections. Import `std/fold` for `fold/left`, `fold/for-each` and `fold/count-if`. The command binary stays identical when the import is unused.
 
+Child traits can use inherited associated types in new method signatures. Two inheritance paths to the same declaration agree. Unrelated declarations of the same name are ambiguous when used. [Fallible folds](.claude/skills/dx/references/standard-library.md#shared-folds) use this in `fold/TryFold`, which extends `fold/Foldable`. Shared traversal stops on the first error and leaves any remaining iterator items available.
+
 ## Next small milestone
 
-Support fallible shared traversal. Add `list/try-fold` and `vector/try-fold` alongside the existing array and iterator operations. Use an opt-in trait extending `fold/Foldable` so collections can promise early termination. First resolve inherited associated types in child method signatures. This declaration currently rejects `Item` as unknown.
+Make typed error propagation with context easier to write. Several library functions nest `try-result` and `result/map-error` to attach information at a call site. Try a mapper argument on `try-result` in a real decoder, for example `(try-result (decode child) :map-error (lambda [err] (variant DecodeError AtField key err)))`.
 
-```text
-(import std/fold)
-(import std/result)
-(trait TryFold :extends fold/Foldable
-  ((try-fold A E) [Self A (-> A Item (result/T A E))] (result/T A E)))
-```
-
-Use the parent's associated definition and keep its declaring identity through aliases and diamonds. Reject unrelated parents that both define the requested item.
-
-Preserve the original error, stop before fetching the next element and test the remaining iterator contents. Exercise generic error inference and callback diagnostics through `fold/try-left` and `fold/try-for-each`.
+Evaluate the input once. Invoke the mapper only on failure and return the transformed error from the nearest function or lambda. Preserve the existing one-argument form and ordinary `result/map-error` for callers that keep the result. Check named callbacks, captured context, error types, source locations and early return order. Compare the generated command with the existing nested form for allocations and size before migrating library uses.
 
 ## Design goals
 

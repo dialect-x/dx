@@ -2,6 +2,7 @@
 (import std/order)
 (import std/iter)
 (import std/option)
+(import std/result)
 
 (struct/opaque (T Item) [(mut items (array/T Item)) (mut size i32/T)])
 
@@ -42,6 +43,17 @@
 
 (fn (fold Item Acc) [(xs (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
   (fold-range (get xs items) 0 (get xs size) initial step))
+
+(fn/private (try-fold-range Item Acc E)
+  [(items (array/T Item)) (i i32/T) (end i32/T) (acc Acc) (step (-> Acc Item (result/T Acc E)))]
+  (result/T Acc E)
+  (if (= i end) (variant result/T Ok acc)
+    (let next (try-result (step acc (array/get items i)))
+      (try-fold-range items (+ i 1) end next step))))
+
+(fn (try-fold Item Acc E)
+  [(xs (T Item)) (initial Acc) (step (-> Acc Item (result/T Acc E)))] (result/T Acc E)
+  (try-fold-range (get xs items) 0 (get xs size) initial step))
 
 (fn/private (same-range (Item equal/Eq))
   [(a (array/T Item)) (b (array/T Item)) (i i32/T) (end i32/T)] bool/T

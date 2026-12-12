@@ -1,6 +1,7 @@
 (import std/iter)
 (import std/equal)
 (import std/option)
+(import std/result)
 (import std/order)
 (import std/pair)
 
@@ -23,6 +24,13 @@
   (match items
     ((Empty) initial)
     ((Link head tail) (fold tail (step initial head) step))))
+
+(fn (try-fold A B E) [(items (T A)) (initial B) (step (-> B A (result/T B E)))] (result/T B E)
+  (match items
+    ((Empty) (variant result/T Ok initial))
+    ((Link head tail)
+      (let next (try-result (step initial head))
+        (try-fold tail next step)))))
 
 (fn (reverse Item) [(items (T Item))] (T Item)
   (fold items (empty)

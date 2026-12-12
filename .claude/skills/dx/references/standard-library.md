@@ -196,6 +196,26 @@ Import `std/fold` to write one traversal for arrays, lists, vectors and iterator
 
 To support your own collection, implement `fold/Foldable` with an associated `Item` and a generic `fold` method. Visit each item once in order, threading the accumulator through the callback. The [custom pair example](../../../../tests/fold_test.dx) uses boolean items with an integer accumulator.
 
+For early termination, use `fold/try-left` or `fold/try-for-each`. Both require `fold/TryFold`, which extends `fold/Foldable` and uses its `Item`. The first `Err` stops traversal and preserves the error payload. On an iterator the failing item has been consumed and the next one is still available.
+
+```dx
+(import std/fold)
+(import std/iter)
+(import std/option)
+(import std/result)
+
+(fn add-positive [(sum i32/T) (x i32/T)] (result/T i32/T i32/T)
+  (if (< x 0) (raise x) (variant result/T Ok (+ sum x))))
+
+(test "a failed fold leaves the rest of the stream available"
+  (let xs (iter/of-array (array/literal _ 1 -2 3))
+    (match (fold/try-left xs 0 add-positive)
+      ((Err bad) (and (= bad -2) (= (option/value-or (iter/next xs) 0) 3)))
+      ((Ok _) false))))
+```
+
+The callback for `fold/try-for-each` returns `(result/T unit/T E)`. If the collection type is already known, `array/try-fold`, `list/try-fold`, `vector/try-fold` and `iter/try-fold` also work directly.
+
 ## Iterators
 
 `(iter/take-while items accept)` yields the matching prefix and consumes the first rejected item. It stays exhausted after that. Use `lookahead/take-while` when the next parser needs the rejected item. `(iter/skip-while items accept)` skips the matching prefix, yields the first rejected item and forwards the rest without testing them. Both begin on the first pull.

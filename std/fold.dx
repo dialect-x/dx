@@ -1,6 +1,7 @@
 (import std/array)
 (import std/iter)
 (import std/list)
+(import std/result)
 (import std/vector)
 
 (trait Foldable
@@ -21,3 +22,19 @@
 
 (fn (count-if E (T (Foldable (Item E)))) [(xs T) (keep (-> E bool/T))] i32/T
   (left xs 0 (lambda [n item] (if (keep item) (+ n 1) n))))
+
+(trait TryFold :extends Foldable
+  ((try-fold Acc E) [Self Acc (-> Acc Item (result/T Acc E))] (result/T Acc E)))
+
+(impl TryFold array/T (try-fold array/try-fold))
+(impl TryFold list/T (try-fold list/try-fold))
+(impl TryFold vector/T (try-fold vector/try-fold))
+(impl TryFold iter/T (try-fold iter/try-fold))
+
+(fn (try-left A (T (TryFold (Item A))) Acc E)
+  [(xs T) (initial Acc) (step (-> Acc A (result/T Acc E)))] (result/T Acc E)
+  (method TryFold try-fold xs initial step))
+
+(fn (try-for-each A (T (TryFold (Item A))) E)
+  [(xs T) (visit (-> A (result/T unit/T E)))] (result/T unit/T E)
+  (try-left xs () (lambda [_ item] (visit item))))
