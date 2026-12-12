@@ -1,0 +1,23 @@
+(import std/array)
+(import std/iter)
+(import std/list)
+(import std/vector)
+
+(trait Foldable
+  (type Item)
+  ((fold Acc) [Self Acc (-> Acc Item Acc)] Acc))
+
+(impl Foldable array/T :params [E] (type Item E) (fold array/fold))
+(impl Foldable list/T :params [E] (type Item E) (fold list/fold))
+(impl Foldable vector/T :params [E] (type Item E) (fold vector/fold))
+(impl Foldable iter/T :params [E] (type Item E) (fold iter/fold))
+
+(fn (left E (T (Foldable (Item E))) Acc)
+  [(xs T) (initial Acc) (step (-> Acc E Acc))] Acc
+  (method Foldable fold xs initial step))
+
+(fn (for-each E (T (Foldable (Item E)))) [(xs T) (visit (-> E unit/T))] unit/T
+  (left xs () (lambda [_ item] (visit item))))
+
+(fn (count-if E (T (Foldable (Item E)))) [(xs T) (keep (-> E bool/T))] i32/T
+  (left xs 0 (lambda [n item] (if (keep item) (+ n 1) n))))

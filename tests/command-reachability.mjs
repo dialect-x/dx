@@ -1152,6 +1152,8 @@ try {
   }
   {
     const empty = build('(fn main [] unit/T ())')
+    // Importing the fold instances also loads their collection dependencies.
+    assert.deepEqual(build('(import std/fold)\n(fn main [] unit/T ())'), empty)
     const inc = '(fn inc [(x i32/T)] i32/T (+ x 1))\n'
     assert.deepEqual(build(inc + '(fn main [] unit/T (do (inc 41) ()))'), empty)
     const helpers = inc + `(fn sum [(x i32/T) (y i32/T) (z i32/T)] i32/T

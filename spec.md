@@ -88,9 +88,22 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Item parameter inference](.claude/skills/dx/references/types.md#inferring-an-item-parameter) lets `(fn (read-value E (T (Source (Item E)))) [(x T)] E ...)` infer `E` from the receiver. Generic methods, named callbacks and private result inference use the same relation. The compiler checks explicit arguments and other inferred types for agreement. Knowing the item alone cannot select a receiver.
 
+[Shared folds](.claude/skills/dx/references/standard-library.md#shared-folds) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, iterators and user-defined collections. Import `std/fold` for `fold/left`, `fold/for-each` and `fold/count-if`. The command binary stays identical when the import is unused.
+
 ## Next small milestone
 
-Use the new inference in an opt-in `std/fold` library. Share left folds over arrays, lists, vectors and iterators through a trait with an associated item. Check empty inputs, traversal order, single-use iterators, user-defined implementations, callback inference and imported error locations.
+Support fallible shared traversal. Add `list/try-fold` and `vector/try-fold` alongside the existing array and iterator operations. Use an opt-in trait extending `fold/Foldable` so collections can promise early termination. First resolve inherited associated types in child method signatures. This declaration currently rejects `Item` as unknown.
+
+```text
+(import std/fold)
+(import std/result)
+(trait TryFold :extends fold/Foldable
+  ((try-fold A E) [Self A (-> A Item (result/T A E))] (result/T A E)))
+```
+
+Use the parent's associated definition and keep its declaring identity through aliases and diamonds. Reject unrelated parents that both define the requested item.
+
+Preserve the original error, stop before fetching the next element and test the remaining iterator contents. Exercise generic error inference and callback diagnostics through `fold/try-left` and `fold/try-for-each`.
 
 ## Design goals
 

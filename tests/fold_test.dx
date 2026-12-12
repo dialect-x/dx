@@ -1,0 +1,38 @@
+(import std/fold)
+(import std/iter)
+(import std/list)
+(import std/vector)
+
+(fn (digits (T (fold/Foldable (Item i32/T)))) [(xs T)] i32/T
+  (fold/left xs 0 (lambda [n x] (+ (* 10 n) x))))
+
+(test "left folds preserve collection order and consume iterators"
+  (let/* [(xs (array/literal _ 4 2))
+    (stream (iter/of-array xs))
+    (items (list/prepend 4 (list/prepend 2 (list/empty))))
+    (v (vector/of-iter (iter/of-array xs)))]
+    (and (= (digits xs) 42)
+      (= (digits items) 42)
+      (= (digits v) 42)
+      (= (digits stream) 42)
+      (= (digits stream) 0)
+      (= (digits v) 42))))
+
+(test "empty input keeps the initial value and skips callbacks"
+  (and (= (fold/left (array/literal bool/T) 42 (lambda [_ _] (trap))) 42)
+    (= (fold/count-if ((list/empty bool/T)) (lambda [_] (trap))) 0)))
+
+(struct Pair [(first bool/T) (second bool/T)])
+
+(fn (fold-pair A) [(xs Pair) (initial A) (step (-> A bool/T A))] A
+  (step (step initial (get xs first)) (get xs second)))
+
+(impl fold/Foldable Pair (type Item bool/T) (fold fold-pair))
+
+(test "custom folds infer an item type distinct from the accumulator"
+  (let/* [(xs (new Pair true false))
+    (trace (array/literal _ 0))]
+    (do (fold/for-each xs (lambda [b]
+      (array/set trace 0 (+ (* 10 (array/get trace 0)) (if b 1 2)))))
+      (and (= (array/get trace 0) 12)
+        (= (fold/count-if xs (lambda [b] b)) 1)))))

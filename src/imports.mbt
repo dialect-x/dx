@@ -312,6 +312,7 @@ fn resolve_imports(
               "std/args" => args_source
               "std/process" => process_source
               "std/digraph" => digraph_source
+              "std/fold" => fold_source
               "std/sexp" => sexp_source
               "std/ascii" => ascii_source
               "std/path" => path_source
