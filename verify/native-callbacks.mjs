@@ -56,6 +56,46 @@ try {
     assert.equal(flags.check(), 10 + expected)
     assert.deepEqual(calls.splice(0), [[7, 0]])
   }
+  // Keep the callback non-null across both native result stores. A raw
+  // nonzero boolean must already be canonical when used in an expression.
+  {
+    const order = []
+    const pair = instantiate(compile(`
+      (import std/pair)
+      (type/alias Step (FnRef i32/T i32/T))
+      (type/alias Reply (pair/T Step bool/T))
+      (import-fn mark "h" "mark" [i32/T] i32/T)
+      (import-values fetch "h" "fetch" [Step i32/T] Reply)
+      (table slots funcref 1 :init (ref/values fetch))
+      (fn twice [(n i32/T)] i32/T (* n 2))
+      (fn direct [] i32/T
+        (let [step ok] (fetch (ref/func twice) (mark 1))
+          (if ok (apply step 21) 0)))
+      (fn indirect [] i32/T
+        (let [step ok]
+          (table/call-values slots (mark 0) [Step i32/T] Reply (ref/func twice) (mark 2))
+          (if ok (apply step 21) 0)))
+      (fn flag [] bool/T (let [_ ok] (fetch (ref/func twice) 3) ok))
+      (fn callback [] i32/T (let [step _] (fetch (ref/func twice) 4) (apply step 21)))
+      (fn ignored [] i32/T (let [_ _] (fetch (ref/func twice) 5) 42))
+      (fn kept [] Reply (fetch (ref/func twice) 6))
+      (fn escaped [] i32/T (apply (get (kept) first) 21))`), {h: {
+      mark(n) { order.push(n); return n },
+      fetch(step, n) { order.push('fetch' + n); return [step, -7] },
+    }})
+    for (const [invoke, expected, trace] of [
+      [pair.direct, 42, [1, 'fetch1']],
+      [pair.indirect, 42, [0, 2, 'fetch2']],
+      [pair.flag, 1, ['fetch3']],
+      [pair.callback, 42, ['fetch4']],
+      [pair.ignored, 42, ['fetch5']],
+      [pair.escaped, 42, ['fetch6']],
+    ]) {
+      assert.equal(invoke(), expected)
+      assert.deepEqual(order.splice(0), trace)
+    }
+  }
+
   function checkDispatch() {
     const order = []
     const dispatch = instantiate(compile(`

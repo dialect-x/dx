@@ -192,6 +192,28 @@ try {
     return binary
   }
   {
+    // Both the boolean adapter and a call with no live result locals must
+    // survive import compaction. An ignored result cannot suppress a trap.
+    const resultModule = new WebAssembly.Module(build(`(import std/pair)
+(import-values unused "missing" "dead" [] (pair/T i32/T i32/T))
+(import-values read "host" "read" [] (pair/T bool/T i32/T))
+(import-values check "host" "check" [] (pair/T i32/T i32/T))
+(fn main [] unit/T ())
+(fn selected [] bool/T (let [ok n] (read) ok))
+(fn ignored [] i32/T (let [_ _] (check) 42))
+(export "selected" selected)
+(export "ignored" ignored)`))
+    assert.deepEqual(WebAssembly.Module.imports(resultModule).map(item => item.name), ['read', 'check'])
+    const effects = []
+    const results = new WebAssembly.Instance(resultModule, {host: {
+      read() { effects.push('read'); return [-7, 12] },
+      check() { effects.push('check'); throw new Error('host failed') },
+    }}).exports
+    assert.equal(results.selected(), 1)
+    assert.throws(() => results.ignored(), /host failed/)
+    assert.deepEqual(effects, ['read', 'check'])
+  }
+  {
     const program = `(fn answer [] i32/T (twice 40))
 (export "answer" answer)
 (fn/private twice [(x i32/T)] _ (inc (inc x)))

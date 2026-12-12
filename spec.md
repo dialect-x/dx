@@ -44,9 +44,11 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continua
 
 A pair pattern directly on `cont/switch` binds native replies to locals. The compiler drops ignored replies and constructs only the pairs still needed as values. The [execution fixtures](tests/run-wasm.sh) cover complete and partial destructuring and a returned pair. The [command tests](tests/commands/proposals.sh) check that a switch with all replies ignored still executes once.
 
+Immediate pair bindings on `import-values` and `table/call-values` also use native results. [Callback tests](verify/native-callbacks.mjs) check boolean normalization, non-null function references and evaluation order. [Command tests](tests/command-reachability.mjs) check that a host failure propagates even when neither result is used.
+
 ## Next small milestone
 
-Apply the same direct binding to two-result `import-values` calls. Preserve the boolean normalizer and host call order, including when either result is ignored. Check a non-null reference and a host returning a noncanonical true value in [native callback tests](verify/native-callbacks.mjs). Keep the ordinary object representation when the pair escapes.
+Eliminate immediate destructuring of fresh `(new pair/T ...)` expressions, including nested patterns. Preserve left-to-right evaluation, effects and traps in ignored fields, and the identity of any retained pair. Reuse the [block field traversal](src/blocks.mbt) where possible. Measure the same case with `pair/make` and check whether the optimization can extend to small constructor functions without hardcoding their names.
 
 ## Design goals
 

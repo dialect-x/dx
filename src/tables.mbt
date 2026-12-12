@@ -469,7 +469,7 @@ fn Scope::table_call(
     } else {
       self.registry.pair_normalizer(pair)
     }
-    IndirectPair(call_signature, heap, normalizer)
+    IndirectPair(call_signature, Some(heap), normalizer)
   } else {
     IndirectCall(call_signature)
   }

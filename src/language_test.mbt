@@ -2455,14 +2455,33 @@ test "nested pair exits flatten only destructured fields in source order" {
 }
 
 ///|
+test "native pair bindings preserve boolean adapters and skip allocation" {
+  let source =
+    #|(import std/pair)
+    #|(type/alias Reply (pair/T bool/T i32/T))
+    #|(import-values read "host" "read" [] Reply)
+    #|(table slots funcref 1 :init (ref/values read))
+    #|(fn direct [] bool/T (let [ok _] (read) ok))
+    #|(fn indirect [] i32/T (let [_ n] (table/call-values slots 0 [] Reply) n))
+    #|(fn ignored [] i32/T (let [_ _] (read) 42))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_true(wat.contains("(call $host0) drop local.set"))
+  assert_true(wat.contains("(call $host0) drop drop"))
+  assert_true(wat.contains("(call $normalizePair0 (call_indirect"))
+  assert_false(wat.contains("struct.new $r"))
+  assert_false(wat.contains("struct.get $r"))
+}
+
+///|
 test "pair bindings evaluate once and ignore wildcard fields" {
   let source =
     #|(import std/pair)
     #|(import-values split "env" "split" [] (pair/T i64/T i32/T))
     #|(fn use [] i64/T (let [first _] (split) first))
   let wat = @dx.compile_wat(@dx.read(source))
-  assert_true(wat.contains("struct.get $r0 0"))
-  assert_false(wat.contains("struct.get $r0 1"))
+  assert_true(wat.contains("(call 0) drop local.set 0"))
+  assert_false(wat.contains("struct.new $r"))
+  assert_false(wat.contains("struct.get $r"))
   let forms = @dx.read("(let [first second] 42 first)")
   let error = try {
     ignore(@dx.compile_wat(forms))

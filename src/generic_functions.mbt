@@ -1929,7 +1929,7 @@ fn FunctionRegistry::direct_call(
     if normalize {
       self.host_entries.insert(index)
     }
-    strict_operation(ty, ImportedPair(index, heap, normalize), operands)
+    strict_operation(ty, ImportedPair(index, Some(heap), normalize), operands)
   } else {
     strict_operation(ty, DirectCall(index), operands)
   }

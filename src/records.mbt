@@ -685,10 +685,85 @@ fn Scope::bind_pattern(
     Never(fallback) => (operand.as_result(fallback), Some(ops.length() + 1))
     _ => (operand, None)
   }
-  if !self.bind_switch_results(binder, value, ops) {
+  if !self.bind_native_results(binder, value, ops) {
     self.bind_pattern_value(binder, value, ops)
   }
   exit_at
+}
+
+///|
+// Keep the callee or table index evaluation before all call arguments.
+// Only unpack instructions known to produce several native results.
+fn Scope::bind_native_results(
+  self : Scope,
+  pattern : Form,
+  value : CheckedExpr,
+  ops : Array[CheckedExpr],
+) -> Bool raise CompileError {
+  guard pattern is List([Symbol("list"), _, _]) else { return false }
+  let (prefix, packed) = match value {
+    { op: ResultBlock, operands: [save, call], .. } if save.op is LocalSet(_) =>
+      (Some(save), call)
+    _ => (None, value)
+  }
+  let (call, count) = match packed.op {
+    ImportedPair(index, Some(_), normalize) =>
+      (Some(Instruction::ImportedPair(index, None, normalize)), 2)
+    IndirectPair(signature, Some(_), normalizer) =>
+      (Some(IndirectPair(signature, None, normalizer)), 2)
+    PackSwitchResults => (None, packed.operands.length())
+    _ => return false
+  }
+  let fields = []
+  let mut remaining = count
+  let mut binder = pattern
+  let mut ty = packed.ty
+  while remaining > 1 {
+    let (left, right) = match binder {
+      List([Symbol("list"), left, right]) => (left, right)
+      // Drop every unused reply without building the suffix.
+      Symbol("_") => (binder, binder)
+      _ => break
+    }
+    guard self.records.pair_parts(self.registry.privacy, ty)
+      is Some((_, first, second)) else {
+      return false
+    }
+    fields.push((left, first))
+    binder = right
+    ty = second
+    remaining -= 1
+  }
+  fields.push((binder, ty))
+  let operands = match call {
+    Some(op) => [{ ..packed, op, }]
+    // Switch constructors run inside out. Keep only the suffix bound as a pair.
+    None => packed.operands[:remaining].to_owned()
+  }
+  let slots = []
+  if prefix is Some(save) {
+    ops.push(save)
+  }
+  ops.push({ ty: UnitType, op: BindNativeResults(slots), operands, })
+  for (field, ty) in fields {
+    if field is Symbol("_") {
+      slots.push(None)
+      continue
+    }
+    let slot = self.allocate_slot(ty)
+    slots.push(Some(slot))
+    if field is Symbol(name) {
+      self.registry.observe_type(field, ty)
+      self.locals[name] = RuntimeLocal(slot, ty)
+    } else {
+      self.bind_pattern_value(
+        field,
+        { ty, op: LocalGet(slot), operands: [], },
+        ops,
+      )
+    }
+  }
+  true
 }
 
 ///|

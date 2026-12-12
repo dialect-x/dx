@@ -802,18 +802,19 @@ priv enum Instruction {
   LambdaReference(Int32)
   LambdaCall(Int32)
   TextReference(Int32)
-  ImportedPair(Int32, Int32, Bool)
+  // A missing heap leaves both results on the stack for BindNativeResults.
+  ImportedPair(Int32, Int32?, Bool)
   ImportedProcedure(Int32)
   IndirectCall(String)
   IndirectProcedure(String)
-  IndirectPair(String, Int32, String?)
+  IndirectPair(String, Int32?, String?)
   ReferenceCall(String)
   Conditional(Bool?, mut skip_arms~ : Bool?)
   BranchTable(Array[Int32])
   ResultBlock
   NamedBlock(Int32)
   PackSwitchResults
-  BindSwitchResults(Array[Int32?])
+  BindNativeResults(Array[Int32?])
   BindBlockResults(Int32, Array[(Int32, ValueType)])
   ThenArm
   ElseArm
@@ -1022,7 +1023,7 @@ fn CheckedExpr::emit(
     }
     // Result stores must run in the enclosing frame so a non-null local
     // stays definitely initialized after the multi-result block.
-    if !(expr.op is (BindBlockResults(_, _) | BindSwitchResults(_))) {
+    if !(expr.op is (BindBlockResults(_, _) | BindNativeResults(_))) {
       out.write_char('(')
       pending.push(Write(")"))
     }
@@ -1185,9 +1186,11 @@ fn CheckedExpr::emit(
         }
         if tail && pair_entry {
           out.write_string("return_call \{idx}")
-        } else {
-          out.write_string("struct.new $r\{heap} (call \{idx}")
+        } else if heap is Some(record) {
+          out.write_string("struct.new $r\{record} (call \{idx}")
           pending.push(Write(")"))
+        } else {
+          out.write_string("call \{idx}")
         }
       }
       ImportedProcedure(index) => {
@@ -1212,13 +1215,15 @@ fn CheckedExpr::emit(
         if tail && pair_entry {
           out.write_string("return_call_indirect " + signature)
         } else {
-          out.write_string("struct.new $r\{heap} ")
-          if normalizer is Some(helper) {
-            out.write_string("(call \{helper} ")
+          if heap is Some(record) {
+            out.write_string("struct.new $r\{record} (")
             pending.push(Write(")"))
           }
-          out.write_string("(call_indirect " + signature)
-          pending.push(Write(")"))
+          if normalizer is Some(helper) {
+            out.write_string("call \{helper} (")
+            pending.push(Write(")"))
+          }
+          out.write_string("call_indirect " + signature)
         }
       IndirectProcedure(signature) =>
         if tail && native_targets is Some(_) && !pair_entry {
@@ -1265,7 +1270,7 @@ fn CheckedExpr::emit(
         continue
       }
       Conditional(_, ..) => out.write_string("if (result \{expr.ty.wat()})")
-      BindSwitchResults(slots) => {
+      BindNativeResults(slots) => {
         for slot in slots {
           let store = match slot {
             Some(index) => local_store(layout, index)
