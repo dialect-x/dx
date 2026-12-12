@@ -721,6 +721,32 @@ export function checkContinuations(path, reverse, compile) {
     }
   }
 
+  // The reply to switch is one i32 even when the enclosing computation
+  // finishes with zero or two values. Observe the outgoing stack's write.
+  for (const [results, finish, consume] of [
+    ['', 'global.set $seen', 'global.get $seen'],
+    ['(result i32 i64)', 'i64.const 2', 'i32.wrap_i64 i32.sub'],
+  ]) {
+    assemble(`(module
+      (type $base (func ${results})) (type $start (cont $base))
+      (type $reply (func (param i32) ${results})) (type $back (cont $reply))
+      (type $peer (func (param (ref $back)) ${results})) (type $target (cont $peer))
+      (tag $move ${results})
+      (global $seen (mut i32) (i32.const 0))
+      (func $peer-fn (type $peer) i32.const ${results ? 44 : 42} local.get 0 resume $back)
+      (func $work (type $base) ref.func $peer-fn cont.new $target switch $target $move ${finish})
+      (elem declare func $peer-fn $work)
+      (func (export "run") (result i32)
+        ref.func $work cont.new $start resume $start (on $move switch) ${consume}))`)
+    validate()
+    assert.equal(run('run'), '42')
+    const result = reverse('run')
+    assert.equal(result.status, 0, result.stderr)
+    assemble(compile(result.stdout))
+    validate()
+    assert.equal(run('run'), '42')
+  }
+
   const validSwitch = handoff('(param i32)', 'i32.const 42', 'drop i32.const 0').replace(' (on $move switch)', '')
   const badSwitch = 'unsupported control flow at instruction 4'
   for (const [from, to, diagnostic] of [

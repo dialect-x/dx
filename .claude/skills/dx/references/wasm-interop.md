@@ -94,7 +94,7 @@ For two or more replies, put the types in brackets after the payload list. Each 
     (:on ask [n rest] (cont/resume rest (i64/from-i32 (+ n 4)) 2))))
 ```
 
-Here the handler sends 44 and 2, and `work` returns 42. The matching import is `(import-tag ask "worker" "ask" [i32/T] [i64/T i32/T])`. Omit the reply for zero values and write a single type without brackets for one. A `:switch` handler still requires exactly one reply and an empty payload.
+Here the handler sends 44 and 2, and `work` returns 42. The matching import is `(import-tag ask "worker" "ask" [i32/T] [i64/T i32/T])`. Omit the reply for zero values and write a single type without brackets for one. A `:switch` handler requires an empty payload.
 
 ### Raising an exception at the suspension point
 
@@ -104,7 +104,7 @@ Both forms consume `k`. They return the same result as normal resumption and acc
 
 ### Switching between continuations
 
-Install a switch handler on a resume with `(:on tag :switch)`. The tag takes no payload and its reply type must equal the resumed continuation’s final result type. The clause can appear alongside ordinary suspension handlers.
+Install a switch handler on a resume with `(:on tag :switch)`. The tag takes no payload. Its reply types must match the resumed continuation’s final results in number and order. For example, `(tag done [])` matches `(cont/T [])`, while `(tag done [] [i32/T i64/T])` matches `(cont/T [i32/T i64/T])`. The clause can appear alongside ordinary suspension handlers.
 
 ```dx
 (tag handoff [] i32/T)
@@ -118,7 +118,7 @@ Install a switch handler on a resume with `(:on tag :switch)`. The tag takes no 
 
 `cont/switch` evaluates the target first, then its explicit arguments from left to right. The peer receives those arguments followed by the captured outgoing continuation. In the example, resuming `back` makes the switch expression evaluate to 40 and `answer` returns 42. If the peer returns directly, its result goes to the enclosing resume. The statements following the switch then remain suspended.
 
-The parameter types of `back` determine the result of the switch expression. Zero parameters yield `unit/T`. One yields that value. Import `std/pair` for multiple values. For example, three parameters of types A, B and C give `(pair/T A (pair/T B C))` and can be destructured with `[a [b c]]`.
+The parameter types of `back` determine the result of the switch expression independently of the final results. For example, `(cont/T i32/T [i32/T i64/T])` sends one i32 back to the switch and eventually returns two results. Zero parameters yield `unit/T`. One yields that value. Import `std/pair` for multiple values. For example, three parameters of types A, B and C give `(pair/T A (pair/T B C))` and can be destructured with `[a [b c]]`.
 
 Bind the result directly with `(let [a [b c]] (cont/switch peer handoff) body)` to receive all three values without allocating pairs. With `[a rest]` the compiler constructs the inner pair for `rest`. With `[a _]` it drops the last two replies. Even `[_ _]` still evaluates the switch once.
 

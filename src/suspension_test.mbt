@@ -33,7 +33,10 @@ test "multi-reply tags check every resume argument and reject exception uses" {
   let cases : Array[(String, @dx.CompileError)] = [
     ("(throw ask)", @dx.ExpectedExceptionTag("ask")),
     ("(try 0 (catch ask [] 1))", @dx.ExpectedExceptionTag("ask")),
-    ("(cont/resume k (:on ask :switch))", @dx.InvalidSwitchTag),
+    (
+      "(cont/resume k (:on ask :switch))",
+      @dx.TypeMismatch("[i64/T i32/T]", "i32/T"),
+    ),
     (
       "(cont/resume k (:on ask [r] (cont/resume r 1)))",
       @dx.WrongArity("cont/resume", 2),
@@ -121,4 +124,25 @@ test "multi-result handlers join on stack values only when every arm permits it"
   let retained = check("saved")
   assert_true(retained.contains("block $resumeDone (result (ref $r"))
   assert_true(retained.contains("struct.get $r"))
+}
+
+///|
+test "switch checks the middle final result independently of the outgoing arguments" {
+  let forms = @dx.read(
+    (
+      #|(tag move [] [i32/T i64/T i32/T])
+      #|(fn run [(peer (cont/T (cont/T i32/T [i32/T f64/T i32/T]) [i32/T i64/T i32/T]))] i32/T
+      #|  (cont/switch peer move))
+    ),
+  )
+  let error = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(
+    error,
+    Some(@dx.TypeMismatch("[i32/T f64/T i32/T]", "[i32/T i64/T i32/T]")),
+  )
 }

@@ -11548,7 +11548,7 @@ test "switch checks the tag and both continuation results in dX types" {
   let cases : Array[(String, @dx.CompileError)] = [
     ("(cont/switch peer missing 1)", @dx.UnknownTag("missing")),
     ("(cont/switch peer payload 1)", @dx.InvalidSwitchTag),
-    ("(cont/switch peer empty 1)", @dx.InvalidSwitchTag),
+    ("(cont/switch peer empty 1)", @dx.TypeMismatch("[]", "i32/T")),
     ("(cont/switch peer wrong 1)", @dx.TypeMismatch("i64/T", "i32/T")),
     ("(cont/switch peer move true)", @dx.TypeMismatch("i32/T", "bool/T")),
     ("(cont/switch bad move)", @dx.TypeMismatch("bool/T", "i32/T")),

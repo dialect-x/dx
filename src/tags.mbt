@@ -342,10 +342,11 @@ fn Scope::check_resume_clauses(
 
 ///|
 fn WasmTag::switch_result(self : WasmTag) -> ValueType raise CompileError {
-  guard self.payload.is_empty() && self.replies[:] is [result] else {
-    raise InvalidSwitchTag
+  guard self.payload.is_empty() else { raise InvalidSwitchTag }
+  match self.replies[:] {
+    [result] => result
+    _ => ResultVector(self.replies)
   }
-  result
 }
 
 ///|
