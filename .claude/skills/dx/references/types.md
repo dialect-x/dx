@@ -844,6 +844,27 @@ A generic call can supply a local callback’s input when its arguments or expli
     (transform (identity 21) double)) 42))
 ```
 
+An enum case can supply the input of a local callback. In `option/map`, the first parameter identifies the enum, so `(variant _ Some 21)` gives `n` the type `i32/T`. For `None`, write the element type when no other argument supplies it. With `result/map`, an `Ok` payload can determine the callback input while the surrounding result supplies the error type.
+
+```dx
+(import std/option)
+(import std/result)
+
+(fn increment [] (result/T i32/T text/T)
+  (let next (lambda [n] (+ n 1))
+    (result/map (variant _ Ok 41) next)))
+
+(test "constructor payloads supply callback inputs"
+  (let/* [(present (let double (lambda [n] (* n 2))
+    (option/map (variant _ Some 21) double)))
+    (empty (let double (lambda [n] (* n 2))
+      (option/map (variant (option/T i32/T) None) double)))]
+    (and
+      (= (option/value-or present 0) 42)
+      (= (option/value-or empty 0) 0)
+      (= (result/value-or (increment) 0) 42))))
+```
+
 The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. For repeated calls or a call inside another expression, supply the input types on the lambda or annotate the binding.
 
 ```dx

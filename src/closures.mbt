@@ -977,7 +977,7 @@ fn Scope::begin_lambda(
   }
   inner.infer_return_error(context, raises)
   if share && result_hint is Some(hint) {
-    inner.records.share_callback_result(hint, context)
+    inner.records.share_nominal_result(hint, context.nominal_arguments)
   }
   () => {
     if share && result_hint is Some(hint) {

@@ -315,12 +315,17 @@ priv enum SiblingEvidence {
 }
 
 ///|
+priv enum SiblingTarget {
+  FunctionResult(FunctionTemplate, ArrayView[Form]?, Array[(Int32, String?)?]?)
+  VariantResult(VariantCall, Map[String, Map[String, ValueType]])
+}
+
+///|
 // Inputs only refer to earlier bindings. Cache misses too, since multiple
 // arguments may point to the same chain of initializers.
 priv struct SiblingCall {
-  template : FunctionTemplate
-  explicit : ArrayView[Form]?
-  inputs : Array[(Form, SiblingEvidence)]
+  target : SiblingTarget
+  inputs : Array[(Int32, SiblingEvidence)]
   mut result : ValueType??
 }
 
@@ -343,24 +348,66 @@ fn Scope::predict_sibling(
   self : Scope,
   call : SiblingCall,
 ) -> ValueType? raise CompileError {
-  let template = call.template
-  let params = template.type_params
-  let mut known = Map([])
-  self.bind_call_types(template, template.keyword, call.explicit, known)
-  for (pattern, input) in call.inputs {
-    // Leave conflicts with an earlier argument to the ordinary checker.
-    guard !pattern.parameters_bound(params, known) &&
-      self.resolved_evidence(input) is Some(ty) else {
-      continue
+  fn infer(
+    params : Array[String],
+    initial : Map[String, ValueType],
+    pattern_at : (Int32) -> Form,
+  ) -> Map[String, ValueType] raise CompileError {
+    let mut known = initial
+    for (i, input) in call.inputs {
+      let pattern = pattern_at(i)
+      // Leave conflicts with an earlier argument to the ordinary checker.
+      guard !pattern.parameters_bound(params, known) &&
+        self.resolved_evidence(input) is Some(ty) else {
+        continue
+      }
+      let trial = known.copy()
+      self.records.unify_argument(pattern, ty, params, trial) catch {
+        _ => continue
+      }
+      known = trial
     }
-    let trial = known.copy()
-    self.records.unify_argument(pattern, ty, params, trial) catch {
-      _ => continue
-    }
-    known = trial
+    known
   }
-  self.records.infer_item_parameters(template, known)
-  self.records.argument_hint(template.result, params, known)
+  match call.target {
+    FunctionResult(template, explicit, positions) => {
+      let initial = Map([])
+      self.bind_call_types(template, template.keyword, explicit, initial)
+      let known = infer(template.type_params, initial, i => {
+        template.argument_pattern(i, positions)
+      })
+      self.records.infer_item_parameters(template, known)
+      self.records.argument_hint(template.result, template.type_params, known)
+    }
+    VariantResult(site, partial) => {
+      // Prepare the case signature only. Its payloads still belong to the
+      // ordinary checker, including their side effects and diagnostics.
+      guard self.make_variant(site, hint=None) is Construct(ctor) else {
+        return None
+      }
+      match ctor.types {
+        Known(ty, _) => Some(ty)
+        Infer(owner, template, fields, bindings) => {
+          let known = infer(template.params, bindings, i => fields[i])
+          if ctor.slots is Some(slots) {
+            self.records.project_constructor(slots, template, known)
+          }
+          // Ok can determine the input of result/map even when its
+          // error type will only come from the surrounding result.
+          if known.length() < template.params.length() {
+            partial[owner] = known
+            return None
+          }
+          let types = self.constructor_type_arguments(
+            ctor.slots,
+            template,
+            known,
+          )
+          Some(self.records.instantiate_nominal(owner, template, types))
+        }
+      }
+    }
+  }
 }
 
 ///|
@@ -400,8 +447,34 @@ fn Scope::generic_sibling(
   self : Scope,
   arg : Form,
   later : Map[String, SiblingEvidence?],
-  pending : Array[(SiblingCall, Form, Form)],
+  pending : Array[(SiblingCall, Int32, Form)],
+  expected : (Form, Array[String])?,
 ) -> SiblingEvidence? raise CompileError {
+  if arg.variant_call() is Some(site) {
+    // A case name alone never selects an enum. Only the receiving
+    // parameter can supply a missing owner for a direct argument.
+    let site = if site.annotation is Symbol("_") {
+      guard expected is Some((pattern, params)) &&
+        self.records.expand_outer_aliases(pattern, params)
+        is List([Symbol(owner), ..]) &&
+        self.records.templates.get(owner) is Some(template) &&
+        !template.is_record else {
+        return None
+      }
+      { ..site, annotation: Symbol(owner), }
+    } else {
+      site
+    }
+    let call : SiblingCall = {
+      target: VariantResult(site, Map([])),
+      inputs: [],
+      result: None,
+    }
+    for i = site.args.length() - 1; i >= 0; i = i - 1 {
+      pending.push((call, i, site.args[i]))
+    }
+    return Some(GenericResult(call))
+  }
   let (head, explicit, args) = match arg {
     List([Symbol(_) as head, .. args]) => (head, None, args)
     List([List([Symbol(_) as head, .. types]), .. args]) =>
@@ -436,13 +509,17 @@ fn Scope::generic_sibling(
     args,
   )
   guard ordered.length() == template.params.length() else { return None }
-  let call : SiblingCall = { template, explicit, inputs: [], result: None, }
+  let call : SiblingCall = {
+    target: FunctionResult(template, explicit, positions),
+    inputs: [],
+    result: None,
+  }
   // Push in reverse so inference sees parameters in declaration order.
   for i = ordered.length() - 1; i >= 0; i = i - 1 {
     if positions is Some(indices) && indices[i] is None {
       continue
     }
-    pending.push((call, template.argument_pattern(i, positions), ordered[i]))
+    pending.push((call, i, ordered[i]))
   }
   Some(GenericResult(call))
 }
@@ -452,20 +529,24 @@ fn Scope::sibling_evidence(
   self : Scope,
   arg : Form,
   later : Map[String, SiblingEvidence?],
+  expected~ : (Form, Array[String])? = None,
 ) -> SiblingEvidence? {
   let pending = []
-  fn collect(form : Form) -> SiblingEvidence? {
+  fn collect(
+    form : Form,
+    context : (Form, Array[String])?,
+  ) -> SiblingEvidence? {
     if self.simple_sibling(form, later) is Some(evidence) {
       return Some(evidence)
     }
-    self.generic_sibling(form, later, pending) catch {
+    self.generic_sibling(form, later, pending, context) catch {
       _ => None
     }
   }
-  let root = collect(arg)
-  while pending.pop() is Some((call, pattern, operand)) {
-    if collect(operand) is Some(input) {
-      call.inputs.push((pattern, input))
+  let root = collect(arg, expected)
+  while pending.pop() is Some((call, i, operand)) {
+    if collect(operand, None) is Some(input) {
+      call.inputs.push((i, input))
     }
   }
   root
@@ -607,14 +688,26 @@ fn Scope::single_callback_hints(
     }
     guard !params.is_empty() &&
       !pattern.parameters_bound(params, known) &&
-      self.sibling_evidence(arg, later) is Some(evidence) else {
+      self.sibling_evidence(arg, later, expected=Some((pattern, params)))
+      is Some(evidence) else {
       continue
     }
-    guard self.evidence_type(evidence) is Some(ty) else { continue }
     // Do not retain a partial substitution from a mismatched sibling.
     let trial = known.copy()
-    self.records.unify_argument(pattern, ty, params, trial) catch {
-      _ => continue
+    if self.evidence_type(evidence) is Some(ty) {
+      self.records.unify_argument(pattern, ty, params, trial) catch {
+        _ => continue
+      }
+    } else if evidence
+      is GenericResult({ target: VariantResult(_, partial), .. }) &&
+      !partial.is_empty() {
+      let pattern = self.records.expand_outer_aliases(pattern, params)
+      self.records.share_nominal_result(
+        { pattern, params, bindings: trial, },
+        partial,
+      ) catch {
+        _ => continue
+      }
     }
     known = trial
   }

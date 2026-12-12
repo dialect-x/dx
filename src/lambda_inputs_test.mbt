@@ -906,3 +906,94 @@ test "generic sibling predictions share repeated dependencies" {
   let explicit = source.replace(old="[x]", new="[(x i32/T)]")
   assert_eq(wat, @dx.compile_source_with_loader(explicit, _ => ""))
 }
+
+///|
+test "enum siblings supply callback inputs through owners and payloads" {
+  for
+    input in [
+      "(variant o/T Some 41)", "(variant _ Some 41)", "(variant (o/T _) Some 41)",
+      "(variant (o/T i32/T) None)", "(variant Maybe Some 41)", "(apply (variant/fn o/T Some) 41)",
+    ] {
+    let source =
+      $|(import std/option :as o)
+      $|(type/alias (Maybe A) (o/T A))
+      $|(fn answer [] (o/T i32/T)
+      $|  (let step (lambda [x] (+ x 1))
+      $|    (o/map \{input} step)))
+      $|(fn main [] unit/T (do (answer) ()))
+    let explicit = source.replace(old="[x]", new="[(x i32/T)]")
+    for command in [false, true] {
+      let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(4, 22, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, ["i32/T"], msg=input)
+      assert_eq(wat, expected, msg=input)
+    }
+  }
+}
+
+///|
+test "enum siblings preserve payload diagnostics and require evidence for empty cases" {
+  for command in [false, true] {
+    let source =
+      #|(import std/option :as o)
+      #|(fn answer [] (o/T i32/T)
+      #|  (let step (lambda [x] (+ x 1))
+      #|    (o/map (variant (o/T i32/T) Some true) step)))
+      #|(fn main [] unit/T (do (answer) ()))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", command~))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      error,
+      Some(@dx.ArgumentTypeAt("", 4, 38, "Some", 1, "i32/T", "bool/T")),
+    )
+  }
+  for owner in ["_", "o/T"] {
+    let source =
+      $|(import std/option :as o)
+      $|(fn answer [] (o/T i32/T)
+      $|  (let step (lambda [x] 42)
+      $|    (o/map (variant \{owner} None) step)))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(error, Some(@dx.CannotInferLambdaParameterAt("", 3, 22, "x")))
+  }
+}
+
+///|
+test "enum siblings share known payloads before the surrounding result fixes the error" {
+  for owner in ["_", "r/T", "(r/T _ _)"] {
+    let source =
+      $|(import std/result :as r)
+      $|(fn answer [] (r/T i32/T text/T)
+      $|  (let step (lambda [x] (+ x 1))
+      $|    (r/map (variant \{owner} Ok 41) step)))
+      $|(fn main [] unit/T (do (answer) ()))
+    let explicit = source.replace(old="[x]", new="[(x i32/T)]")
+    for command in [false, true] {
+      let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(3, 22, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, ["i32/T"])
+      assert_eq(wat, expected)
+    }
+  }
+}

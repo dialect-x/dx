@@ -1,4 +1,5 @@
 (import std/array)
+(import std/option :as o)
 (import std/result :as r)
 (import std/text)
 
@@ -673,3 +674,22 @@
       (seed 0)]
       (through second step))
       (= answer 42))))
+
+(test "an enum payload runs once before its inferred callback"
+  (let/* [(log (array/literal _ 0))
+    (value (let step (lambda [n] (do (digit log 2) (+ n 41)))
+      (o/map (variant _ Some (digit log 1)) step)))]
+    (and (= (o/value-or value 0) 42) (= (array/get log 0) 12))))
+
+(test "an explicit empty option supplies the input and skips the callback"
+  (let value (let step (lambda [n] (if (> n 0) 1 (trap)))
+    (o/map (variant (o/T i32/T) None) step))
+    (match value ((None) true) (_ false))))
+
+(test "a later result constructor contributes the success type through an alias"
+  (let value (let/* [(step (lambda [n] (+ n 1)))
+    (input (variant (r/T _ text/T) Ok (identity-through 41)))
+    (saved input)
+    (input true)]
+    (r/map saved step))
+    (= (r/value-or value 0) 42)))

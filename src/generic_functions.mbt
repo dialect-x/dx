@@ -941,13 +941,13 @@ fn Scope::predict_call_result(
 }
 
 ///|
-fn TypeEnv::share_callback_result(
+fn TypeEnv::share_nominal_result(
   self : TypeEnv,
   hint : CallbackResultHint,
-  context : ArmContext,
+  evidence : Map[String, Map[String, ValueType]],
 ) -> Unit raise CompileError {
   guard hint.pattern is List([Symbol(owner), .. parts]) &&
-    context.nominal_arguments.get(owner) is Some(slots) else {
+    evidence.get(owner) is Some(slots) else {
     return
   }
   let template = self.template_for(owner, parts.length())
