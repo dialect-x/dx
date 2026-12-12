@@ -78,26 +78,6 @@ fn PrivateFunctions::prepare_derivations(
   let imports = self.imports_by_owner[owner]
   for (index, requested, token) in requests {
     let parts = requested.split("/").collect()
-    let (trait_name, method_name, result_type) = match parts[:] {
-      [label, "Display"] if imports.get(label.to_owned()) == Some("text") =>
-        ("text/Display", "display", "text/T")
-      [label, "Encode"] if imports.get(label.to_owned()) == Some("std/json") &&
-        prepared[index] is List([Symbol("struct"), ..]) =>
-        ("std/json/Encode", "encode", "std/json/T")
-      [label, "Eq"] if imports.get(label.to_owned()) == Some("equal") =>
-        ("equal/Eq", "equal", "bool/T")
-      [label, "Hash"] if imports.get(label.to_owned()) == Some("std/hash") =>
-        ("std/hash/Hash", "hash", "i32/T")
-      [label, "Ord"] if imports.get(label.to_owned()) == Some("order") =>
-        ("order/Ord", "compare", "order/T")
-      _ => {
-        if source_token_position(self.documents, token)
-          is Some((doc, line, column)) {
-          raise UnsupportedDeriveAt(doc, line, column, requested)
-        }
-        raise UnsupportedDerive(requested)
-      }
-    }
     guard prepared[index]
       is List([Symbol("struct" | "enum" as kind), ty, .. members]) else {
       raise InvalidRecord
@@ -106,6 +86,33 @@ fn PrivateFunctions::prepare_derivations(
       Symbol(name) => (name, [])
       List([Symbol(name), first, .. rest]) => (name, [first, ..rest])
       _ => raise InvalidRecord
+    }
+    let (trait_name, method_name, result_type) : (String, String, Form) = match
+      parts[:] {
+      [label, "Display"] if imports.get(label.to_owned()) == Some("text") =>
+        ("text/Display", "display", Symbol("text/T"))
+      [label, "Encode"] if imports.get(label.to_owned()) == Some("std/json") &&
+        kind == "struct" => ("std/json/Encode", "encode", Symbol("std/json/T"))
+      [label, "Decode"] if imports.get(label.to_owned()) == Some("std/json") &&
+        kind == "struct" =>
+        (
+          "std/json/Decode",
+          "decode",
+          List([Symbol("result/T"), ty, Symbol("std/json/DecodeError")]),
+        )
+      [label, "Eq"] if imports.get(label.to_owned()) == Some("equal") =>
+        ("equal/Eq", "equal", Symbol("bool/T"))
+      [label, "Hash"] if imports.get(label.to_owned()) == Some("std/hash") =>
+        ("std/hash/Hash", "hash", Symbol("i32/T"))
+      [label, "Ord"] if imports.get(label.to_owned()) == Some("order") =>
+        ("order/Ord", "compare", Symbol("order/T"))
+      _ => {
+        if source_token_position(self.documents, token)
+          is Some((doc, line, column)) {
+          raise UnsupportedDeriveAt(doc, line, column, requested)
+        }
+        raise UnsupportedDerive(requested)
+      }
     }
     if self.documents is Some(_) {
       self.derive_sources[name] = forms[index]
@@ -146,6 +153,8 @@ fn PrivateFunctions::prepare_derivations(
       }
       if method_name == "encode" {
         self.derived_record_json(fields)
+      } else if method_name == "decode" {
+        self.derived_json_decoder(ty, fields, parts[0].to_owned())
       } else if method_name == "compare" {
         self.derived_record_order(name, fields)
       } else {
@@ -175,7 +184,9 @@ fn PrivateFunctions::prepare_derivations(
         } else {
           List([Symbol(target), ..params])
         },
-        if method_name is ("hash" | "display" | "encode") {
+        if method_name == "decode" {
+          List([Symbol("list"), List([Symbol("value"), Symbol("std/json/T")])])
+        } else if method_name is ("hash" | "display" | "encode") {
           List([Symbol("list"), List([Symbol("value"), ty])])
         } else {
           List([
@@ -184,7 +195,7 @@ fn PrivateFunctions::prepare_derivations(
             List([Symbol("right"), ty]),
           ])
         },
-        Symbol(result_type),
+        result_type,
         body,
       ]),
     )
@@ -198,6 +209,58 @@ fn PrivateFunctions::prepare_derivations(
     )
   }
   prepared
+}
+
+///|
+/// Each field goes through the public decoder combinator in declaration order.
+/// Resolve the functions through the requesting module's alias.
+fn PrivateFunctions::derived_json_decoder(
+  self : PrivateFunctions,
+  ty : Form,
+  fields : ArrayView[Form],
+  json : String,
+) -> Form raise CompileError {
+  let ctor : Array[Form] = [Symbol("new"), ty]
+  let packed : Map[String, PackedField] = Map([])
+  for field in fields {
+    let (label, annotation, _) = record_field(
+      field,
+      packed~,
+      documents=self.documents,
+    )
+    if packed.get(label) is Some(info) {
+      raise field_error(
+        self.documents,
+        info.marker,
+        "packed field '\{label}' requires a custom JSON decoder to check its range",
+      )
+    }
+    let read = Form::List([
+      List([Symbol(json + "/decode-field"), annotation]),
+      Symbol("value"),
+      Text(label),
+      Symbol(json + "/decode"),
+    ])
+    ctor.push(List([Symbol("try-result"), read]))
+  }
+  let success = Form::List([
+    Symbol("variant"),
+    Symbol("_"),
+    Symbol("Ok"),
+    List(ctor),
+  ])
+  if fields.is_empty() {
+    // Nonempty records check the container at the first field.
+    let check = Form::List([Symbol(json + "/decode-object"), Symbol("value")])
+    List([
+      Symbol("let"),
+      Symbol("_"),
+      List([Symbol("try-result"), check]),
+      success,
+    ])
+  } else {
+    success
+  }
 }
 
 ///|

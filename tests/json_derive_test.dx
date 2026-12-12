@@ -1,0 +1,73 @@
+(import std/json :as j)
+(import std/list)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(namespace model
+  (import std/json :as wire)
+  (import std/option :as opt)
+  (struct/opaque (T A Tag) [(payload (opt/T A) :optional) (mut enabled bool/T :default false)]
+    :derive [wire/Decode wire/Encode]))
+
+(struct Empty [] :derive [j/Decode])
+(struct Unused [])
+(type/alias Row (model/T i64/T Unused))
+
+(fn/private (parse (A j/Decode)) [(source text/T)] (result/T A j/DecodeError)
+  (match (j/read source)
+    ((Ok value) (j/decode value))
+    (_ (trap))))
+
+(test "empty records require an object and ignore extra fields"
+  (and
+    (match ((parse Empty) "{\"more\":1}") ((Ok _) true) (_ false))
+    (match ((parse Empty) "null") ((Err (UnexpectedKind (Object) (Null))) true) (_ false))))
+
+(test "derived JSON handles opaque records, aliases and unused type parameters"
+  (let source "[{\"payload\":9223372036854775807,\"enabled\":true},{\"payload\":null,\"enabled\":false}]"
+    (match ((parse (array/T Row)) source)
+      ((Ok rows)
+        (match (j/write (j/of rows)) ((Ok output) (text/= output source)) (_ false)))
+      (_ false))))
+
+(test "constructor defaults do not silently accept absent JSON fields"
+  (and
+    (match ((parse Row) "{}")
+      ((Err (MissingField key)) (text/= key "payload")) (_ false))
+    (match ((parse Row) "{\"payload\":null}")
+      ((Err (MissingField key)) (text/= key "enabled")) (_ false))))
+
+(test "derived JSON paths include container indices and the first duplicate field"
+  (match ((parse (vector/T (list/T Row))) "[[],[{\"payload\":false,\"payload\":1,\"enabled\":true}]]")
+    ((Err error) (text/= (text/of error) "$[1][0][\"payload\"]: expected number, got boolean"))
+    (_ false)))
+
+(test "nested containers decode nulls and preserve list and vector order"
+  (let source "[[null,2,1],[]]"
+    (match ((parse (list/T (vector/T (option/T i32/T)))) source)
+      ((Ok items)
+        (match (j/write (j/of items)) ((Ok output) (text/= output source)) (_ false)))
+      (_ false))))
+
+(struct Label [(value text/T)])
+(fn label [(value j/T)] (result/T Label j/DecodeError)
+  (variant _ Ok (new Label (try-result (j/decode-text value)))))
+(impl j/Decode Label (decode label))
+(struct Event [(label Label) (extra j/T) (marker unit/T)] :derive [j/Decode])
+
+(test "custom decoder, raw JSON and null fields in a derived record"
+  (match ((parse Event) "{\"label\":\"open\",\"extra\":[1],\"marker\":null}")
+    ((Ok event)
+      (and (text/= (get (get event label) value) "open")
+        (match (get event extra) ((Array xs) (= (array/length xs) 1)) (_ false))))
+    (_ false)))
+
+(struct Tree [(name text/T) (children (array/T Tree))] :derive [j/Decode j/Encode])
+
+(test "recursive derived decoding reuses the record implementation"
+  (let source "{\"name\":\"root\",\"children\":[{\"name\":\"leaf\",\"children\":[]}]}"
+    (match ((parse Tree) source)
+      ((Ok tree) (match (j/write (j/of tree)) ((Ok output) (text/= output source)) (_ false)))
+      (_ false))))

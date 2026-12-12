@@ -4,28 +4,23 @@
 (import std/result)
 (import std/text)
 
-(struct/private Payment [(paid bool/T) (cents i32/T)])
+(struct/private Payment [(paid bool/T) (cents i32/T)] :derive [json/Decode])
 
-(fn/private payment [(value json/T)] (result/T Payment json/DecodeError)
-  (let/* [(paid (try-result (json/decode-field value "paid" json/decode-bool)))
-    (cents (try-result (json/decode-field value "cents" json/decode-i32)))]
-    (variant _ Ok (new Payment paid cents))))
+(struct/private Batch [(payments (array/T Payment))] :derive [json/Decode])
 
-(fn/private total [(value json/T)] (result/T i64/T json/DecodeError)
-  (let payments (try-result (json/decode-field value "payments" (json/decode-array payment)))
-    (variant _ Ok
-      (array/fold payments (i64/literal "0")
-        (lambda [sum item]
-          (if (get item paid) (i64/+ sum (i64/from-i32 (get item cents))) sum))))))
+(fn/private total [(batch Batch)] i64/T
+  (array/fold (get batch payments) (i64/literal "0")
+    (lambda [sum item]
+      (if (get item paid) (i64/+ sum (i64/from-i32 (get item cents))) sum))))
 
 (fn/private process-line [(previous i64/T) (line text/T)] (result/T i64/T text/T)
   (let number (i64/+ previous (i64/literal "1"))
     (match (json/read line)
       ((Err at) (raise (text/format "line " number ", column " (+ at 1) ": invalid JSON")))
       ((Ok value)
-        (match (total value)
+        (match ((json/decode Batch) value)
           ((Err error) (raise (text/format "line " number ", " error)))
-          ((Ok cents) (do (cli/println cents) (variant _ Ok number))))))))
+          ((Ok batch) (do (cli/println (total batch)) (variant _ Ok number))))))))
 
 (fn main [] unit/T
   (do

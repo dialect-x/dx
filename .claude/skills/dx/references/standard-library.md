@@ -591,6 +591,31 @@ Use structural encoding on finite values. The writer detects cycles in an existi
 
 ### Typed JSON decoding
 
+Read the source with `json/read`, then call `((json/decode Type) value)` on the resulting tree. If a return annotation or other context determines the type, `(json/decode value)` suffices. The [static trait method](types.md#static-trait-methods) behind this call is `(method/static json/Decode decode Type value)`.
+
+```dx
+(import std/json)
+(import std/option)
+(import std/text)
+
+(struct (Page A) [(items (array/T A))] :derive [json/Decode json/Encode])
+(struct Task [(name text/T) (owner (option/T text/T))] :derive [json/Decode json/Encode])
+
+(test "decode a page of tasks"
+  (match (json/read "{\"items\":[{\"name\":\"test\",\"owner\":null}]}")
+    ((Ok value)
+      (match ((json/decode (Page Task)) value)
+        ((Ok page) (text/= (get (array/get (get page items) 0) name) "test"))
+        (_ false)))
+    (_ false)))
+```
+
+Built-in decoders cover text, booleans, signed i32 and i64 integers, unit (JSON null) and raw `json/T` values. Arrays, lists and vectors require a JSON array and decode items in order. An option maps null to `None`. A nested option or an option of unit cannot distinguish multiple representations of null.
+
+Deriving `json/Decode` requires an object even for a record with no fields. It reads the first occurrence of each key in declaration order, ignores extra keys and stops at the first error. Every declared key is required, including fields with constructor defaults or `:optional`. Use an explicit decoder to supply missing values, check invariants or interpret an enum. Packed fields require an explicit decoder to avoid truncating unchecked input. Deriving on an opaque type lets clients construct it from matching JSON. Derive only when that is appropriate.
+
+### Custom JSON decoders
+
 Parse source with `json/read` first. A syntax error reports a position in the input. After parsing, a `(json/Decoder Item)` is an ordinary function from `json/T` to `(result/T Item json/DecodeError)`. Use `try-result` to combine fields in a record constructor.
 
 ```dx
@@ -605,10 +630,12 @@ Parse source with `json/read` first. A syntax error reports a position in the in
     (done (try-result (json/decode-field value "done" json/decode-bool)))]
     (variant result/T Ok (new Task name done))))
 
+(impl json/Decode Task (decode task))
+
 (test "locate a malformed task"
   (match (json/read "{\"tasks\":[{\"name\":\"first\",\"done\":true},{\"name\":\"second\",\"done\":1}]}")
     ((Ok root)
-      (match (json/decode-field root "tasks" (json/decode-array task))
+      (match ((json/decode-field (array/T Task)) root "tasks" json/decode)
         ((Err (AtField outer (AtIndex 1 (AtField inner (UnexpectedKind (Bool) (Number))))))
           (and (text/= outer "tasks") (text/= inner "done")))
         (_ false)))
@@ -617,6 +644,7 @@ Parse source with `json/read` first. A syntax error reports a position in the in
 
 - `decode-text` and `decode-bool` require a JSON string and boolean respectively. `UnexpectedKind` carries the expected and actual `json/Kind` in that order. Use `json/kind` to inspect a value.
 - `decode-i32` and `decode-i64` accept decimal integer tokens within the signed range, including `-0`. Fractions, exponents, overflow and malformed tokens produce `(InvalidInteger target token)` with the target width (`I32` or `I64`) and original spelling. A quoted number is a string and yields `UnexpectedKind`.
+- `(json/decode-object value)` returns the original member array, including duplicates, or an unexpected-kind error.
 - `(json/decode-field value key decode)` requires an object and selects the first matching decoded key, like `json/field`. An absent key returns `MissingField key`. A present key passes its value to the decoder and wraps any error in `AtField key error`. Other keys are ignored.
 - `(json/decode-nullable decode)` maps explicit null to `None` and successful non-null values to `Some`. A missing field still fails.
 - `(json/decode-array decode)` builds a decoder for an array. It stops at the first error and wraps it in `AtIndex index error` with a zero-based index. Read nested errors from the root toward the failing value.

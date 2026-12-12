@@ -66,3 +66,72 @@ test "derived JSON diagnoses a nested missing encoder with the declaring namespa
     ),
   )
 }
+
+///|
+test "derived JSON checks decoder bounds and rejects lossy packed fields" {
+  let prefix = "(import std/json :as j) (struct Token []) "
+  for
+    (source, expected) in [
+      (
+        "(struct Row [(x Token)] :derive [j/Decode])",
+        @dx.DerivedFieldMissingImpl("Row", "x", "std/json/Decode", "Token"),
+      ),
+      (
+        "(struct (Row A) [(xs (array/T A))] :derive [j/Decode]) (fn bad [(x j/T)] (Row Token) (match ((j/decode (Row Token)) x) ((Ok r) r) (_ (trap))))",
+        @dx.MissingImpl("std/json/Decode", "Token"),
+      ),
+      (
+        "(struct Row [(x i32/T :packed 8)] :derive [j/Decode])",
+        @dx.InvalidField(
+          "packed field 'x' requires a custom JSON decoder to check its range",
+        ),
+      ),
+      (
+        "(import std/result) (struct Row [] :derive [j/Decode]) (fn custom [(x j/T)] (result/T Row j/DecodeError) (variant _ Ok (new Row))) (impl j/Decode Row (decode custom))",
+        @dx.DuplicateImpl("std/json/Decode", "Row"),
+      ),
+      (
+        "(enum Choice (A) (B) :derive [j/Decode])",
+        @dx.UnsupportedDerive("j/Decode"),
+      ),
+    ] {
+    let forms = @dx.read(prefix + source)
+    let actual = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(actual, Some(expected), msg=source)
+  }
+}
+
+///|
+test "derived JSON points at the nested field requiring a decoder" {
+  let lib =
+    #|(import std/json :as wire)
+    #|(import std/option :as opt)
+    #|(struct Token [])
+    #|(struct Row [(key (opt/T Token))] :derive [wire/Decode])
+  let err = try {
+    ignore(@dx.compile_source_with_loader("(import model)", _ => lib))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(
+    err,
+    Some(
+      @dx.DerivedFieldMissingImplAt(
+        "model",
+        4,
+        20,
+        "Row",
+        "key",
+        "wire/Decode",
+        "Token",
+        required_by=[("wire/Decode", "(opt/T Token)")],
+      ),
+    ),
+  )
+}

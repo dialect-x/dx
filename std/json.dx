@@ -1,5 +1,6 @@
 (import std/array)
 (import std/bool)
+(import std/iter)
 (import std/list)
 (import std/option)
 (import std/result)
@@ -376,6 +377,11 @@
 (fn decode-i64 [(value T)] (result/T i64/T DecodeError)
   (decode-integer value (variant IntegerType I64) text/parse-i64))
 
+(fn decode-object [(value T)] (result/T (array/T Member) DecodeError)
+  (match value
+    ((Object members) (variant _ Ok members))
+    (_ (variant _ Err (unexpected (variant Kind Object) value)))))
+
 (fn (decode-field Item) [(value T) (key text/T) (decode (Decoder Item))] (result/T Item DecodeError)
   (match value
     ((Object _)
@@ -431,3 +437,40 @@
     (do (text/append out "$") (append-error out error) (text/of-builder out))))
 
 (impl text/Display DecodeError (display display-error))
+
+(trait Decode (decode [T] (result/T Self DecodeError) :static))
+
+(fn (decode (Item Decode)) [(value T)] (result/T Item DecodeError)
+  (method/static Decode decode Item value))
+
+(fn/private decode-json [(value T)] (result/T T DecodeError)
+  (variant _ Ok value))
+
+(fn/private decode-unit [(value T)] (result/T unit/T DecodeError)
+  (match value
+    ((Null) (variant _ Ok ()))
+    (_ (variant _ Err (unexpected (variant Kind Null) value)))))
+
+(impl Decode T (decode decode-json))
+(impl Decode unit/T (decode decode-unit))
+(impl Decode text/T (decode decode-text))
+(impl Decode bool/T (decode decode-bool))
+(impl Decode i32/T (decode decode-i32))
+(impl Decode i64/T (decode decode-i64))
+
+(fn/private (decode-option (Item Decode)) [(value T)] (result/T (option/T Item) DecodeError)
+  (apply ((decode-nullable Item) decode) value))
+
+(fn/private (decode-items (Item Decode)) [(value T)] (result/T (array/T Item) DecodeError)
+  (apply ((decode-array Item) decode) value))
+
+(fn/private (decode-list (Item Decode)) [(value T)] (result/T (list/T Item) DecodeError)
+  (variant _ Ok (list/of-array (try-result ((decode-items Item) value)))))
+
+(fn/private (decode-vector (Item Decode)) [(value T)] (result/T (vector/T Item) DecodeError)
+  (variant _ Ok (vector/of-iter (iter/of-array (try-result ((decode-items Item) value))))))
+
+(impl Decode option/T (decode decode-option))
+(impl Decode array/T (decode decode-items))
+(impl Decode list/T (decode decode-list))
+(impl Decode vector/T (decode decode-vector))
