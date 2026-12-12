@@ -218,3 +218,20 @@ test "lazy defaults reject an alternative with another option payload" {
     Some(@dx.LambdaResultTypeAt("", 3, 27, "(o/T i32/T)", "(o/T bool/T)")),
   )
 }
+
+///|
+test "lazy defaults call recovery directly across error types" {
+  let source =
+    #|(import std/result :as r)
+    #|(fn recover [(input (r/T i32/T i32/T)) (limit i32/T)] (r/T i32/T bool/T)
+    #|  (r/or-else input (lambda [code] (variant _ Err (> code limit)))))
+    #|(fn main [] unit/T
+    #|  (match (recover (variant _ Err 5) 3)
+    #|    ((Err flag) (if flag () (trap)))
+    #|    (_ (trap))))
+  let wat = @dx.compile_source_with_loader(source, _ => "", command=true)
+  assert_true(wat.contains("$direct"))
+  for op in ["struct.new $env", "call_ref", "ref.func"] {
+    assert_false(wat.contains(op))
+  }
+}

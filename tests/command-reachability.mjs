@@ -246,6 +246,12 @@ try {
       await check(call(`(do (observe 1) ${fallback})`), [42, 1, 42])
       await check(call(`(do (i32/div (observe 2) 0) ${fallback})`), [42, 2], true)
     }
+    const recover = handler => `(r/value-or (r/or-else (variant (r/T i32/T i32/T) Ok (observe x)) ${handler}) 0)`
+    const unused = '(lambda [e] (variant (r/T i32/T bool/T) Ok (missing e)))'
+    await check(recover(unused), [42, 42])
+    await check(recover(`(do (observe 1) ${unused})`), [42, 1, 42])
+    await check(recover(`(do (i32/div (observe 2) 0) ${unused})`), [42, 2], true)
+    await check('(r/value-or (r/or-else (variant (r/T i32/T i32/T) Err (observe 1)) (lambda [e] (variant (r/T i32/T bool/T) Ok (observe (- x e))))) 0)', [1, 41, 41])
     const choose = fallback => `(o/value-or (o/or-else (variant o/T Some (observe x)) ${fallback}) 0)`
     const absent = '(lambda [] (variant _ Some (missing x)))'
     await check(choose(absent), [42, 42])
@@ -271,6 +277,7 @@ try {
     for (const [expr, expected] of [
       ['(o/value-or (o/or-else (if (= (log flag) 0) (variant (o/T i32/T) None) (variant _ Some 41)) (lambda [] (return (variant _ Some (log n))))) 0)', 8],
       ['(o/value-or-else (if (= (log flag) 0) (variant (o/T i32/T) None) (variant _ Some 41)) (lambda [] (return (log n))))', 8],
+      ['(r/value-or (r/or-else (if (= (log flag) 0) (variant (r/T i32/T i32/T) Err 2) (variant _ Ok 41)) (lambda [e] (return (variant (r/T i32/T bool/T) Ok (log (- n e)))))) 0)', 6],
       ['(r/value-or-else (if (= (log flag) 0) (variant (r/T i32/T i32/T) Err 2) (variant _ Ok 41)) (lambda [e] (return (log (- n e)))))', 6],
     ]) {
       const events = []
@@ -279,6 +286,18 @@ try {
       assert.equal(instance.exports.read(0, 7), expected)
       assert.deepEqual(events, [1, 0, expected - 1])
     }
+    const translate = `(match (r/or-else
+      (if (= flag 0) (variant (r/T i32/T i32/T) Err n) (variant _ Ok n))
+      (lambda [code] (variant (r/T i32/T text/T) Err (if (= code n) "retry" "bad"))))
+      ((Ok value) value)
+      ((Err message) (text/code-unit-length message)))`
+    const changed = await WebAssembly.instantiate(build(program(translate)))
+    assert.equal(changed.instance.exports.read(1, 41), 42)
+    assert.equal(changed.instance.exports.read(0, 41), 6)
+    const identity = `(let input (variant (r/T i32/T i32/T) Ok n)
+      (if (ref/same input (r/or-else input (lambda [e] (variant (r/T i32/T i32/T) Err e)))) 0 n))`
+    const fresh = await WebAssembly.instantiate(build(program(identity)))
+    assert.equal(fresh.instance.exports.read(0, 41), 42)
     const trap = '(o/value-or-else (if (= flag 0) (variant (o/T i32/T) None) (variant _ Some n)) (lambda [] (trap)))'
     const {instance} = await WebAssembly.instantiate(build(program(trap)))
     assert.equal(instance.exports.read(1, 41), 42)

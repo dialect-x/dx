@@ -834,18 +834,18 @@ fn Scope::lower_lazy_default(
   self : Scope,
   name : String,
   operands : Array[CheckedExpr],
+  output : ValueType,
 ) -> CheckedExpr? {
   guard operands is [value, fallback] && !(fallback.ty is Never(_)) else {
     return None
   }
   let owner = self.registry.privacy.function_owners.get(name)
-  let keep_option = name == "option/or-else"
   let (src, success, item, error) = match (name, owner) {
     ("option/value-or-else" | "option/or-else", Some("std/option")) => {
       guard self.option_parts(value.ty) is Some((id, item)) else { return None }
-      (id, 1, if keep_option { value.ty } else { item }, None)
+      (id, 1, item, None)
     }
-    ("result/value-or-else", Some("std/result")) => {
+    ("result/value-or-else" | "result/or-else", Some("std/result")) => {
       guard self.result_parts(value.ty) is Some((id, item, err)) else {
         return None
       }
@@ -853,25 +853,39 @@ fn Scope::lower_lazy_default(
     }
     _ => return None
   }
-  if self.known_variant(value, src, success) {
-    let payload = if keep_option {
-      value
-    } else {
-      guard value.operands is [_, payload] else { return None }
+  // The library preserves Some by identity but constructs a fresh Ok,
+  // even if recovery leaves the error type unchanged.
+  fn on_success(input : CheckedExpr, known : Bool) -> CheckedExpr? {
+    if name == "option/or-else" {
+      return Some(input)
+    }
+    let payload = if known {
+      guard input.operands is [_, payload] else { return None }
       payload
+    } else {
+      variant_payload(input, src, success, item)
     }
+    if name == "result/or-else" {
+      guard self.result_parts(output) is Some((id, _, _)) else { return None }
+      Some(construct_variant(output, id, 0, [payload]))
+    } else {
+      Some(payload)
+    }
+  }
+  if self.known_variant(value, src, success) {
+    guard on_success(value, true) is Some(hit) else { return None }
     if fallback.discardable_leaf() {
-      return Some(payload)
+      return Some(hit)
     }
-    let slot = self.allocate_slot(item)
+    let slot = self.allocate_slot(output)
     return Some(
       sequence_result(
         [
-          { ty: UnitType, op: LocalSet(slot), operands: [payload], },
+          { ty: UnitType, op: LocalSet(slot), operands: [hit], },
           { ty: UnitType, op: Plain("drop"), operands: [fallback], },
         ],
         None,
-        { ty: item, op: LocalGet(slot), operands: [], },
+        { ty: output, op: LocalGet(slot), operands: [], },
       ),
     )
   }
@@ -880,7 +894,7 @@ fn Scope::lower_lazy_default(
     return self.invoke_default(
       fallback,
       index,
-      item,
+      output,
       value.operands[1:].to_owned(),
     )
   }
@@ -893,22 +907,18 @@ fn Scope::lower_lazy_default(
     op: Plain("struct.get $e\{src} 0"),
     operands: [saved],
   }
-  let payload = if keep_option {
-    saved
-  } else {
-    variant_payload(saved, src, success, item)
-  }
+  guard on_success(saved, false) is Some(hit) else { return None }
   let args = match error {
     None => []
     Some(ty) => [variant_payload(saved, src, 1, ty)]
   }
-  guard self.invoke_default(fallback, index, item, args) is Some(miss) else {
+  guard self.invoke_default(fallback, index, output, args) is Some(miss) else {
     return None
   }
   let branch = if success == 1 {
-    checked_if(tag, payload, miss)
+    checked_if(tag, hit, miss)
   } else {
-    checked_if(tag, miss, payload)
+    checked_if(tag, miss, hit)
   }
   Some(
     sequence_result(

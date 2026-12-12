@@ -83,3 +83,15 @@
 (test "or-else returns the original option even for a nested miss"
   (let value (variant (o/T (o/T i32/T)) Some (variant _ None))
     (ref/same value (o/or-else value (lambda [] (trap))))))
+
+(test "result recovery rebuilds Ok but preserves the payload and handler result"
+  (let/* [(items (array/literal _ 42))
+    (input (variant (r/T (array/T i32/T) i32/T) Ok items))
+    (ok (r/or-else input (lambda [code] (variant (r/T (array/T i32/T) i32/T) Err code))))
+    (failure (variant (r/T i32/T bool/T) Err true))
+    (out (r/or-else (variant (r/T i32/T i32/T) Err 7)
+      (lambda [code] (if (= code 7) failure (trap)))))]
+    (and
+      (! (ref/same input ok))
+      (match ok ((Ok payload) (ref/same payload items)) (_ false))
+      (ref/same failure out))))

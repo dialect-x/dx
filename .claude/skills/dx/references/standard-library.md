@@ -658,7 +658,27 @@ Use `(array/try-map items transform)` when each transformation can return an err
 
 Use `(result/collect items)` to convert an `(array/T (result/T Item E))` to a `(result/T (array/T Item) E)`. Success preserves input order and includes duplicates. An empty input succeeds with an empty array. The first error in index order is returned. For example, `(result/collect (array/map args parse))` collects the results of parsing command-line arguments. The map evaluates every argument before collection starts.
 
-Use `(result/map-error value transform)` to convert a `(result/T T E)` into a `(result/T T F)`. The callback has type `(-> E F)` and runs only on `Err`. Use `(result/and-then value next)` to continue on `Ok` with a callback of type `(-> T (result/T U E))`. It returns the callback’s result directly and forwards an existing error. Use `(result/or-else value recover)` for a handler of type `(-> E (result/T T F))`. An `Ok` keeps its payload. An `Err` calls the handler once and returns its result, including any error raised by the handler. All three functions infer their type parameters from the value and callback.
+Use `(result/map-error value transform)` to convert a `(result/T T E)` into a `(result/T T F)`. The callback has type `(-> E F)` and runs only on `Err`. Use `(result/and-then value next)` to continue on `Ok` with a callback of type `(-> T (result/T U E))`. It returns the callback’s result directly and forwards an existing error. Use `(result/or-else value recover)` for a handler of type `(-> E (result/T T F))`. An `Ok` keeps its payload in a fresh result, even if the error type stays the same. An `Err` calls the handler once and returns its result, including any error raised by the handler. All three functions infer their type parameters from the value and callback.
+
+A handler can recover a value or report a different kind of error. Here the caller receives a text error even though the input carries a numeric code.
+
+```dx
+(import std/result)
+
+(fn recover [(value (result/T i32/T i32/T)) (limit i32/T)] (result/T i32/T text/T)
+  (result/or-else value
+    (lambda [code]
+      (if (> code limit) (variant _ Err "over limit") (variant _ Ok code)))))
+
+(test "recovery translates failures and preserves successes"
+  (and
+    (= (result/value-or (recover (variant _ Ok 42) 3) 0) 42)
+    (= (result/value-or (recover (variant _ Err 2) 3) 0) 2)
+    (match (recover (variant _ Err 4) 3)
+      ((Err msg) (text/= msg "over limit"))
+      (_ false))))
+```
+
 
 Use `(raise error)` to exit the nearest function or lambda with an `Err`. The declared return type supplies the success and error types. For example, `(fn fail [] (result/T i32/T text/T) (raise "missing"))` returns an error that a caller can match.
 
