@@ -195,6 +195,8 @@ pub(all) suberror CompileError {
   ImmutableField(String, String)
   InvalidName(String)
   DuplicateName(String)
+  DuplicateBindingAt(String, Int32, Int32, String)
+  DuplicatePatternFieldAt(String, Int32, Int32, String)
   UnknownType(String)
   UnknownTypeAt(String, Int32, Int32, String)
   PrivateTraitInInterface(String)
@@ -641,7 +643,7 @@ fn function_template(
         )
       _ => raise InvalidParameter
     }
-    check_parameter_binder(binder, names)
+    check_parameter_binder(binder, names, documents)
     params.push((binder, annotation))
   }
   { keyword, name, bounds, type_params, params, defaults, result, body, }

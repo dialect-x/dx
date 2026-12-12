@@ -784,7 +784,7 @@ fn Scope::begin_lambda(
       }
       _ => raise InvalidParameter
     }
-    check_parameter_binder(binder, names)
+    check_parameter_binder(binder, names, self.registry.documents)
     parameters.push((binder, ty))
   }
   let partial = result.filter(annotation => {

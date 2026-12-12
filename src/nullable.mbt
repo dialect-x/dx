@@ -261,8 +261,8 @@ fn Scope::check_reference_match(
       if pattern is List([.., Symbol(_) as token]) {
         self.registry.observe_type(token, narrowed.ty)
       }
-      if aliases.contains(name) {
-        raise DuplicateName(name)
+      if aliases.get(name) is Some(whole) {
+        raise duplicate_binding(self.registry.documents, name, whole.token)
       }
       let binding_slot = inner.allocate_slot(narrowed.ty)
       inner.locals[name] = RuntimeLocal(binding_slot, narrowed.ty)

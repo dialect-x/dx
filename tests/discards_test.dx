@@ -1,4 +1,5 @@
 (import std/array)
+(import std/pair)
 (import std/result :as r)
 
 (fn/private (keep A B) [(_ A) (_ B) (value A)] A value)
@@ -42,3 +43,8 @@
 (test "an exit from a discarded initializer skips the body"
   (do (global/set seen 0)
     (and (= (early) 42) (= (global/get seen) 0))))
+
+(test "separate patterns may shadow names and repeat discards"
+  (let/* [([n [_ _]] (pair/make 40 (pair/make 1 true)))
+    ([_ n] (pair/make false (+ n 2)))]
+    (= n 42)))

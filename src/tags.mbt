@@ -203,10 +203,7 @@ fn Scope::bind_tag_parameters(
     let slot = self.allocate_slot(ty)
     slots.push(slot)
     if id != "_" {
-      if seen.contains(id) {
-        raise DuplicateName(id)
-      }
-      seen.insert(id)
+      check_binding_name(self.registry.documents, seen, id, binder)
       self.registry.observe_type(binder, ty)
       self.locals[id] = RuntimeLocal(slot, ty)
     }

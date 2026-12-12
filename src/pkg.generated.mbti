@@ -184,6 +184,8 @@ pub(all) suberror CompileError {
   ImmutableField(String, String)
   InvalidName(String)
   DuplicateName(String)
+  DuplicateBindingAt(String, Int32, Int32, String)
+  DuplicatePatternFieldAt(String, Int32, Int32, String)
   UnknownType(String)
   UnknownTypeAt(String, Int32, Int32, String)
   PrivateTraitInInterface(String)

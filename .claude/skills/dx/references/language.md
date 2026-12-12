@@ -172,6 +172,8 @@ An immediate pair pattern can skip the allocation for each fresh pair it opens. 
       (= x 42))))
 ```
 
+A duplicate binding points to the second occurrence in written order, including names shared across parameters. In `{x n :n}` the shorthand binds `n` again. In `{n x :n}` the same field is selected twice. The first reports `duplicate binding 'n'` and the second reports `duplicate field 'n' in record pattern`. Source-aware MoonBit clients receive `DuplicateBindingAt` and `DuplicatePatternFieldAt` respectively.
+
 A pattern shape mismatch points to the opening delimiter of the failing pattern. For example, if `Row.x` has type `i32/T`, then `(let {x [a b]} (new Row 2) a)` reports `pattern expects pair/T, got i32/T` at `[`. A record pattern on the same integer reports `pattern expects a record, got i32/T` at `{`. This applies to bindings, parameters and match arms. Source-aware MoonBit clients receive `PatternShapeAt` with the module, one-based line and Unicode scalar column, expected shape and actual type. When checking parsed forms without source locations, bindings still report `ExpectedPair` or `ExpectedRecord`.
 
 A non-exhaustive match points to its `match` keyword and reports the type and an uncovered case. For example, matching a nullable value with only a `(non-null x)` arm reports `null` as missing.

@@ -561,6 +561,41 @@ ${binding}
       {ok: true, type: '(array/T (-> i32/T (r/T i32/T bool/T)))'})
   }
 }
+async function checkPatterns() {
+  writeFileSync(file, '(import dep)')
+  // Identical bracket groups have distinct source positions. Recheck after
+  // moving the second occurrence and after repairing its input type.
+  {
+    const prefix = '(import std/pair)\n(fn f [] i32/T (let [a b] (pair/make 1 2)\n'
+    for (const [indent, value] of [[2, '42'], [6, 'true'], [6, '(pair/make a b)'], [2, '42']]) {
+      writeFileSync(dep, prefix + ' '.repeat(indent) + `(let [a b] ${value} a)))`)
+      const ok = value.startsWith('(')
+      await compare(ok)
+      if (!ok) {
+        const actual = value === '42' ? 'i32/T' : 'bool/T'
+        assert.deepEqual(await request(), {ok: false, diagnostic:
+          `${dep}:3:${indent + 6}: pattern expects pair/T, got ${actual}`})
+      }
+    }
+  }
+  {
+    const header = '(struct Row [(x i32/T) (n i32/T)])\n(fn f [(r Row)] i32/T\n'
+    for (const [pattern, token, reason] of [
+      ['x n :n', ':n', "duplicate binding 'n'"],
+      ['n x :n', ':n', "duplicate field 'n' in record pattern"],
+      [':n x n', 'n', "duplicate binding 'n'"],
+      [':n x _', null, null],
+      [':n :n', ':n', "duplicate field 'n' in record pattern"],
+    ]) {
+      const line = `  (let {${pattern}} r n))`
+      writeFileSync(dep, header + line)
+      await compare(!reason)
+      if (reason) assert.deepEqual(await request(), {ok: false, diagnostic:
+        `${dep}:3:${line.lastIndexOf(token, line.indexOf('}')) + 1}: ${reason}`})
+    }
+  }
+}
+
 async function checkAll() {
   {
     const manifest = join(dir, 'dx.lib')
@@ -735,22 +770,7 @@ async function checkAll() {
   await compare(false)
   writeFileSync(dep, genericSource)
   assert.deepEqual(await symbolic(), {ok: true, type: '(-> B B)'})
-  // Identical bracket groups have distinct source positions. Recheck after
-  // moving the second occurrence and after repairing its input type.
-  {
-    writeFileSync(file, '(import dep)')
-    const prefix = '(import std/pair)\n(fn f [] i32/T (let [a b] (pair/make 1 2)\n'
-    for (const [indent, value] of [[2, '42'], [6, 'true'], [6, '(pair/make a b)'], [2, '42']]) {
-      writeFileSync(dep, prefix + ' '.repeat(indent) + `(let [a b] ${value} a)))`)
-      const ok = value.startsWith('(')
-      await compare(ok)
-      if (!ok) {
-        const actual = value === '42' ? 'i32/T' : 'bool/T'
-        assert.deepEqual(await request(), {ok: false, diagnostic:
-          `${dep}:3:${indent + 6}: pattern expects pair/T, got ${actual}`})
-      }
-    }
-  }
+  await checkPatterns()
   const matchCase = '(fn run [(v (m/T bool/T))] unit/T (match v ((Item _) ())))'
   writeFileSync(file, '(import dep :as m)\n' + matchCase)
   const caseType = () => request('type 2 ' + (matchCase.indexOf('Item') + 1))
@@ -1272,8 +1292,11 @@ async function checkAll() {
   assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check or type LINE COLUMN'}, {ok: true}])
 }
 try {
-  if (process.argv.includes('--callbacks')) {
-    await checkCallbacks()
+  const callbacks = process.argv.includes('--callbacks')
+  const patterns = process.argv.includes('--patterns')
+  if (callbacks || patterns) {
+    if (callbacks) await checkCallbacks()
+    if (patterns) await checkPatterns()
     proc.stdin.end()
   } else {
     await checkAll()

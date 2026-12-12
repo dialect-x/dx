@@ -117,6 +117,20 @@ pub fn compile(
             column,
             "match on \{subject} is missing case \{witness}",
           )
+        DuplicateBindingAt(name, line, column, binder) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "duplicate binding '\{binder}'",
+          )
+        DuplicatePatternFieldAt(name, line, column, label) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "duplicate field '\{label}' in record pattern",
+          )
         PatternShapeAt(name, line, column, expected, actual) =>
           location(
             file_paths.get(name).unwrap_or(name),

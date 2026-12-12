@@ -2261,10 +2261,13 @@ test "discard parameters do not introduce names or labels and retain argument ch
       "(fn run [] i32/T (keep 42))",
       @dx.CallArityAt("", 2, 19, "keep", 2, 1, type_arguments=false),
     ),
-    ("(fn run [(x i32/T) (x bool/T)] i32/T x)", @dx.DuplicateName("x")),
+    (
+      "(fn run [(x i32/T) (x bool/T)] i32/T x)",
+      @dx.DuplicateBindingAt("", 2, 21, "x"),
+    ),
     (
       "(fn run [] unit/T (let f (lambda [(x i32/T) (x bool/T)] x) ()))",
-      @dx.DuplicateName("x"),
+      @dx.DuplicateBindingAt("", 2, 46, "x"),
     ),
   ]
   for (body, expected) in cases {

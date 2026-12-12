@@ -10026,6 +10026,53 @@ test "pattern shorthand errors point to the original field in an imported module
 }
 
 ///|
+test "duplicate pattern diagnostics follow written order in imported source" {
+  for
+    (before, after, field) in [
+      ("(fn f [(r R)] i32/T (let {x n y ", "n} r n))", false),
+      ("(fn f [(r R)] i32/T (let {x n ", ":n} r n))", false),
+      ("(fn f [(r R)] i32/T (let {:n x ", "n} r n))", false),
+      ("(fn f [(r R)] i32/T (let {n x ", ":n} r x))", true),
+      ("(fn f [(r R)] i32/T (match r ({:n ", "n x} n)))", true),
+      ("(fn f [(r R)] i32/T (let {x [n ", "n] x z} r 0))", false),
+      ("(fn f [({:n} R) (", "n bool/T)] i32/T 0)", false),
+      ("(fn f [(n bool/T) ({", ":n} R)] i32/T 0)", false),
+      ("(fn f [] i32/T (apply (lambda [n ", "n] n) 1 2))", false),
+      ("(fn f [(r R)] i32/T (match r ((:as {:n} ", "n) 0)))", false),
+      ("(fn f [(e E)] i32/T (match e ((A (:as {:n} ", "n)) 0)))", false),
+      ("(fn f [(e E)] i32/T (match e ((A {x n y ", "n}) 0)))", false),
+      (
+        "(fn f [(v (Nullable R))] i32/T (match v ((:as (non-null n) ", "n) 0) (null 1)))",
+        false,
+      ),
+      (
+        "(tag issue [i32/T i32/T]) (fn f [] i32/T (try 0 (catch issue [n ", "n] 1)))",
+        false,
+      ),
+    ] {
+    let load = fn(name : String) -> String raise @dx.CompileError {
+      guard name == "model" else { raise @dx.UnknownModule(name) }
+      "(struct R [(n i32/T) (x i32/T) (y i32/T)]) (enum E (A R))\r\n" +
+      before +
+      "\r\n  " +
+      after
+    }
+    let error = try {
+      ignore(@dx.compile_source_with_loader("(import model)", load))
+      None
+    } catch {
+      e => Some(e)
+    }
+    let expected = if field {
+      @dx.DuplicatePatternFieldAt("model", 3, 3, "n")
+    } else {
+      @dx.DuplicateBindingAt("model", 3, 3, "n")
+    }
+    assert_eq(error, Some(expected), msg=before)
+  }
+}
+
+///|
 test "pattern shape diagnostics locate the failing group in imported source" {
   for
     (before, after, expected, actual) in [

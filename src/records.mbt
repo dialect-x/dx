@@ -633,49 +633,94 @@ fn pattern_field(
 }
 
 ///|
+fn duplicate_binding(
+  documents : Array[SourceDocument]?,
+  name : String,
+  token : Form,
+  other? : Form,
+) -> CompileError {
+  guard source_anchor(documents, token) is Some((doc, offset)) else {
+    return DuplicateName(name)
+  }
+  // An :as alias is checked before its inner pattern but written after it.
+  let at = if other is Some(second) &&
+    source_anchor(documents, second) is Some((_, later)) &&
+    later > offset {
+    later
+  } else {
+    offset
+  }
+  let (line, column) = source_position(doc.source, at)
+  DuplicateBindingAt(doc.name, line, column, name)
+}
+
+///|
+fn check_binding_name(
+  documents : Array[SourceDocument]?,
+  names : Set[String],
+  name : String,
+  token : Form,
+) -> Unit raise CompileError {
+  if name == "_" {
+    return
+  }
+  if names.contains(name) {
+    raise duplicate_binding(documents, name, token)
+  }
+  names.insert(name)
+}
+
+///|
+priv enum BinderStep {
+  Visit(Form)
+  Fields(ArrayView[Form], Int32, Set[String])
+}
+
+///|
+// Resume a record after its current child so nested names and field labels
+// are checked in written order. Keep the original keyword for shorthand.
 fn check_destructuring_binder(
   binder : Form,
   names : Set[String],
+  documents : Array[SourceDocument]?,
   match_patterns~ : Bool = false,
 ) -> Unit raise CompileError {
-  let pending = [binder]
-  while pending.pop() is Some(pattern) {
-    match pattern {
-      Symbol("_") => ()
-      Symbol(name) => {
-        if names.contains(name) {
-          raise DuplicateName(name)
+  let pending = [BinderStep::Visit(binder)]
+  while pending.pop() is Some(step) {
+    match step {
+      Visit(Symbol(name) as token) =>
+        check_binding_name(documents, names, name, token)
+      Visit(List([Symbol("list"), left, right])) => {
+        pending.push(Visit(right))
+        pending.push(Visit(left))
+      }
+      Visit(List([Symbol("map"), .. fields])) =>
+        pending.push(Fields(fields, 0, Set([])))
+      Fields(fields, i, labels) => {
+        if i == fields.length() {
+          continue
         }
-        names.insert(name)
-      }
-      List([Symbol("list"), left, right]) => {
-        pending.push(right)
-        pending.push(left)
-      }
-      List([Symbol("map"), .. fields]) => {
-        let labels = Set([])
-        let mut i = 0
-        while i < fields.length() {
-          let (label, child, next) = pattern_field(fields, i)
-          if labels.contains(label) {
-            raise DuplicateName(label)
+        let (label, child, next) = pattern_field(fields, i)
+        if labels.contains(label) {
+          if source_token_position(documents, fields[i])
+            is Some((doc, line, column)) {
+            raise DuplicatePatternFieldAt(doc, line, column, label)
           }
-          labels.insert(label)
-          if child is Keyword(_) {
-            guard (atom(label[:], 0) catch { _ => Null }) is Symbol(_) else {
-              raise InvalidPattern
-            }
-            pending.push(Symbol(label))
-          } else {
-            pending.push(child)
+          raise DuplicateName(label)
+        }
+        labels.insert(label)
+        pending.push(Fields(fields, next, labels))
+        if child is Keyword(_) {
+          guard (atom(label[:], 0) catch { _ => Null }) is Symbol(_) else {
+            raise InvalidPattern
           }
-          i = next
+          check_binding_name(documents, names, label, child)
+        } else {
+          pending.push(Visit(child))
         }
       }
-      // A bare keyword in a pair is never a named field.
-      Keyword(_) => raise InvalidPattern
-      // Refutable leaves are checked against their projected type by check_pattern.
-      _ if match_patterns && !pattern.is_binding_pattern() => ()
+      Visit(Keyword(_)) => raise InvalidPattern
+      Visit(pattern) if match_patterns && !pattern.is_binding_pattern() => ()
       _ => raise InvalidPattern
     }
   }
@@ -689,7 +734,7 @@ fn Scope::bind_pattern(
   ops : Array[CheckedExpr],
 ) -> Int32? raise CompileError {
   // Validate the whole binder before checking the initializer or introducing names.
-  check_destructuring_binder(binder, Set([]))
+  check_destructuring_binder(binder, Set([]), self.registry.documents)
   let operand = if binder is List([Symbol("list"), _, _]) &&
     init is List([Symbol("block"), .. args]) {
     let block = self.check_named_block(args, hint=None, unpack=Some(binder))

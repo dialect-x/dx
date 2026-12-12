@@ -141,17 +141,12 @@ fn function_scope(
 fn check_parameter_binder(
   binder : Form,
   names : Set[String],
+  documents : Array[SourceDocument]?,
 ) -> Unit raise CompileError {
   match binder {
-    Symbol("_") => ()
-    Symbol(name) => {
-      if names.contains(name) {
-        raise DuplicateName(name)
-      }
-      names.insert(name)
-    }
+    Symbol(name) => check_binding_name(documents, names, name, binder)
     _ if binder.is_binding_pattern() =>
-      check_destructuring_binder(binder, names)
+      check_destructuring_binder(binder, names, documents)
     _ => raise InvalidParameter
   }
 }

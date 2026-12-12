@@ -142,6 +142,16 @@ file('patterns/model.dx', `(struct Row [(n i32/T)])
   (do "🙂" (let {n [x y]} (new Row 42) x)))`)
 rejected(['--file', patternEntry], patternModel + ':3:19: pattern expects pair/T, got i32/T')
 
+for (const [pattern, reason] of [
+  ['x n :n', "duplicate binding 'n'"],
+  ['n x :n', "duplicate field 'n' in record pattern"],
+]) {
+  file('patterns/model.dx', `(struct Row [(x i32/T) (n i32/T)])
+(fn read [(r Row)] i32/T
+  (do "🙂" (let {${pattern}} r 0)))`)
+  rejected(['--check-file', patternEntry], patternModel + ':3:21: ' + reason)
+}
+
 const aliasEntry = file('aliases.dx', '(import pkg/left) (fn answer [] i32/T 0)')
 const aliasLeft = file('pkg/left.dx', '(import pkg/right :as r)\r\n(type/alias A (array/T ; r/B\r\n  r/B))')
 file('pkg/right.dx', '(import pkg/left :as l) (type/alias B l/A)')

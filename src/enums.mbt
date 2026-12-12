@@ -812,8 +812,13 @@ fn Scope::record_pattern_binding(
   if name == "_" {
     return
   }
-  if fields.contains(name) {
-    raise DuplicateName(name)
+  if fields.get(name) is Some(previous) {
+    raise duplicate_binding(
+      self.registry.documents,
+      name,
+      binding.token,
+      other=previous.token,
+    )
   }
   self.registry.observe_type(binding.token, binding.value.ty)
   fields[name] = binding
@@ -1058,7 +1063,12 @@ fn Scope::check_pattern(
       }
       raise self.pattern_shape_error(form, value.ty, fallback~)
     }
-    check_destructuring_binder(form, Set([]), match_patterns=true)
+    check_destructuring_binder(
+      form,
+      Set([]),
+      self.registry.documents,
+      match_patterns=true,
+    )
     return self.check_record_fields(form, value, projections, tests)
   }
   if value.ty is (EqRef | Nullable(EqRef) | FuncRef | NonNullFuncRef) {
@@ -1988,9 +1998,9 @@ fn Scope::check_match(
     if selector is Some(slot) {
       tests.push(choice_selector(choice_conditions, slot))
     }
-    for name, _ in aliases {
+    for name, whole in aliases {
       if shared.contains(name) {
-        raise DuplicateName(name)
+        raise duplicate_binding(self.registry.documents, name, whole.token)
       }
       inner.locals[name] = RuntimeLocal(slot, value.ty)
     }
