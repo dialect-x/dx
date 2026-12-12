@@ -1,0 +1,33 @@
+(import std/f64)
+(import std/option)
+
+(test "decimal text preserves negative zero"
+  (match (f64/of-text "-0")
+    ((Some n) (i64/= (i64/reinterpret-f64 n) (i64/literal "-9223372036854775808")))
+    (_ false)))
+
+(fn/private rejects [(s text/T)] bool/T
+  (match (f64/of-text s) ((None) true) (_ false)))
+
+(test "decimal parsing requires a complete ASCII significand and exponent"
+  (and (rejects "") (rejects "+") (rejects "-.") (rejects ".") (rejects ".e3")
+    (rejects "e4") (rejects "1e") (rejects "2e+") (rejects "0e-") (rejects "1e2e3")
+    (rejects "1.2.3") (rejects "--1") (rejects " 1") (rejects "2 ") (rejects "1_0")
+    (rejects "１２") (rejects "0x10") (rejects "NaN") (rejects "-Infinity")
+    (rejects "0e9999999999999999999x")))
+
+(test "overflow is rejected even when the biased exponent reaches the sign bit"
+  (and (rejects "0749e306") (rejects "-1e309") (rejects "1.7976931348623159e308")))
+
+(fn/private same-bits [(s text/T) (expected i64/T)] bool/T
+  (match (f64/of-text s)
+    ((Some n) (i64/= (i64/reinterpret-f64 n) expected))
+    (_ false)))
+
+(test "decimal rounding keeps the even neighbor on either side of a tie"
+  (and
+    (same-bits "9007199254740993" (i64/literal "4845873199050653696"))
+    (same-bits "9007199254740995" (i64/literal "4845873199050653698"))
+    (same-bits "-.0001e-320" (i64/literal "-9223372036854775808"))
+    (same-bits "+5.e-324" (i64/from-i32 1))
+    (same-bits "001.7976931348623157e308" (i64/literal "9218868437227405311"))))

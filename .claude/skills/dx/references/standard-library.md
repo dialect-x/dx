@@ -445,6 +445,8 @@ Use `(text/words source)` to pull whitespace-separated tokens as an `(iter/T tex
 
 Import `std/text` to format a signed integer. For example, `(text/of-i32 -42)` returns `"-42"`. Use `text/parse-i32` or `text/parse-i64` to read signed decimal text into an option of that width. Both accept an optional minus followed by ASCII digits. For example, `"-0042"` yields `Some -42`, while `"+42"` and `"2147483648"` yield `None`. `text/of-i64` formats the full signed i64 range using the same spelling. For example, `(text/of-i64 (i64/literal "9007199254740993"))` returns `"9007199254740993"`. [Implementation](../../../../std/text.dx)
 
+For floating-point input, use [`f64/of-text`](numerics.md#floating-point-values) from `std/f64`.
+
 ### Derived display
 
 Import `std/text` in the declaring module and add `:derive [text/Display]`. An alias such as `(import std/text :as t)` changes the spelling to `:derive [t/Display]`.
@@ -705,7 +707,7 @@ Read the source with `json/read`, then call `((json/decode Type) value)` on the 
     (_ false)))
 ```
 
-Built-in decoders cover text, booleans, signed i32 and i64 integers, unit (JSON null) and raw `json/T` values. Arrays, lists and vectors require a JSON array and decode items in order. An option maps null to `None`. A nested option or an option of unit cannot distinguish multiple representations of null.
+Built-in decoders cover text, booleans, signed i32 and i64 integers, finite f64 values, unit (JSON null) and raw `json/T` values. Arrays, lists and vectors require a JSON array and decode items in order. An option maps null to `None`. A nested option or an option of unit cannot distinguish multiple representations of null.
 
 A record deriving `json/Decode` requires an object even when it has no fields. It reads the first occurrence of each key in declaration order, ignores extra keys and stops at the first error. Every declared key is required, including fields with constructor defaults or `:optional`. Use an explicit decoder to supply missing values, check invariants or interpret an enum with payloads. Packed fields require an explicit decoder to avoid truncating unchecked input. Deriving on an opaque type lets clients construct it from matching JSON. Derive only when that is appropriate.
 
@@ -759,6 +761,7 @@ Parse source with `json/read` first. A syntax error reports a position in the in
 ```
 
 - `decode-text` and `decode-bool` require a JSON string and boolean respectively. `UnexpectedKind` carries the expected and actual `json/Kind` in that order. Use `json/kind` to inspect a value.
+- `decode-f64` accepts a complete JSON number token, including fractions and exponents. It rounds to binary64 with ties to even and preserves negative zero. Overflow or malformed tokens produce `(InvalidF64 token)`, including when callers construct `Number` directly. Strings remain strings. Derived records can decode `f64/T` fields. Floating-point encoding still needs an explicit representation.
 - `decode-i32` and `decode-i64` accept decimal integer tokens within the signed range, including `-0`. Fractions, exponents, overflow and malformed tokens produce `(InvalidInteger target token)` with the target width (`I32` or `I64`) and original spelling. A quoted number is a string and yields `UnexpectedKind`.
 - `(json/decode-object value)` returns the original member array, including duplicates, or an unexpected-kind error.
 - `(json/decode-field value key decode)` requires an object and selects the first matching decoded key, like `json/field`. An absent key returns `MissingField key`. A present key passes its value to the decoder and wraps any error in `AtField key error`. Other keys are ignored.

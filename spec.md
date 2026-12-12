@@ -28,6 +28,8 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [Enums without payloads](.claude/skills/dx/references/standard-library.md#json-strings-for-enums) can derive `json/Encode` and `json/Decode` independently. Each constructor maps to its exact name as a string. An unknown name produces `UnknownConstructor`. Enums with payloads require handwritten codecs.
 
+[Runtime decimal parsing](.claude/skills/dx/references/numerics.md#floating-point-values) uses `f64/of-text` for finite binary64 values. Short decimals with exact operands use one rounding operation. Longer inputs use bounded integer arithmetic. `json/decode-f64` and derived record decoders enforce JSON number syntax and retain the original token on overflow.
+
 [Typed JSON decoders](.claude/skills/dx/references/standard-library.md#typed-json-decoding) are ordinary dX functions. Compose text, boolean, signed integer, nullable and array decoders with record constructors. Structural errors preserve the field names and array indices leading to the problem.
 
 The [JSON Lines totals command](examples/json-total.dx) displays typed decoding errors through `text/Display`. It distinguishes syntax positions from paths through parsed values and reports the input line.
@@ -128,7 +130,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Add correctly rounded decimal parsing for `f64/T` in the dX standard library as a foundation for typed JSON numbers and CLI arguments. Check signed zero, subnormals, halfway cases, overflow and long mantissas against an independent binary64 implementation. Keep JSON syntax checks separate from numeric conversion.
+Support a typed decimal option in `std/args` and `std/cli` using `f64/of-text`. Keep validation in the pure argument parser. Exercise negative values, exponents, invalid input and overflow through a real command, including generated help and completion.
 
 ## Design goals
 

@@ -10,6 +10,19 @@ Use the `i32/` or `i64/` prefix with `equal`, `not-equal`, `less`, `greater`, `l
 
 ### Floating-point values
 
+Import `std/f64` to parse runtime text with `f64/of-text`. It returns `(option/T f64/T)`. The entire input must be a decimal with an optional sign, at least one ASCII digit, an optional decimal point and an optional `e` or `E` followed by a signed or unsigned decimal integer. Leading zeros, `+.5` and `1.` are accepted. Whitespace, separators, NaN, infinity, malformed input and overflow give `None`. Rounding uses the nearest binary64 value with ties to even, preserving subnormals and the sign of zero on underflow.
+
+```dx
+(import std/f64)
+
+(test "read a decimal exponent"
+  (match (f64/of-text "-.125e2")
+    ((Some x) (f64/= x (f64/literal -12.5)))
+    (_ false)))
+```
+
+For JSON numbers use [`json/decode-f64`](standard-library.md#typed-json-decoding). It applies JSON syntax before conversion. To check changes to [the parser](../../../../std/f64.dx), run `tests/run-wasm.sh text` for bitwise comparisons and `./dx test tests/f64_test.dx` for syntax and boundary cases. Include both sides of a halfway value with the deciding digit beyond the retained prefix. Check overflow beyond twice the largest finite magnitude to catch sign-bit wraparound in exponent assembly.
+
 Use `(f32/literal "0.1")` for a compile-time f32 constant. The quoted spelling follows JSON number syntax. Rounding is directly to binary32, with ties to even. Underflow preserves the sign of zero and overflow produces signed infinity. Invalid spellings or a non-text operand raise `InvalidF32Literal`.
 
 - Numeric operators take operands in source order. An operand can exit via `return`, `break` or `continue`. For example, `(i64/+ (return true) (i64/literal "1"))` can be the body of a bool-returning function. Later operands are checked even when the operation cannot run.

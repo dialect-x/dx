@@ -1,0 +1,179 @@
+(import std/ascii)
+(import std/option)
+
+; Unsigned little-endian base 2^15. A multiply-add with factor <= 32768
+; fits a signed word. The largest denominator is 10^1123 (3731 bits).
+; Alignment and one extra doubling fit comfortably in 256 limbs.
+(struct/private Nat [(words (array/T i32/T)) (mut size i32/T)])
+
+(fn/private small [(value i32/T)] Nat
+  (let words (array/new-default i32/T 256)
+    (do (array/set words 0 value) (new Nat words 1))))
+
+(fn/private multiply [(n Nat) (factor i32/T) (carry i32/T) (i i32/T :default 0)] unit/T
+  (let words (get n words)
+    (if (= i (get n size))
+      (if (= carry 0) ()
+        (do (array/set words i carry) (set n size (+ i 1))))
+      (let total (+ carry (* factor (array/get words i)))
+        (do
+          (array/set words i (i32/& total 32767))
+          (multiply n factor (i32/>> total 15) (+ i 1)))))))
+
+(fn/private shift [(n Nat) (bits i32/T)] unit/T
+  (if (<= bits 0) ()
+    (if (<= bits 15) (multiply n (i32/<< 1 bits) 0)
+      (do (multiply n 32768 0) (shift n (- bits 15))))))
+
+(fn/private scale [(n Nat) (power i32/T)] unit/T
+  (if (<= power 0) ()
+    (if (>= power 4)
+      (do (multiply n 10000 0) (scale n (- power 4)))
+      (do (multiply n 10 0) (scale n (- power 1))))))
+
+(fn/private width [(n Nat)] i32/T
+  (let top (- (get n size) 1)
+    (+ (* 15 top) (- 32 (i32/count-leading-zeros (array/get (get n words) top))))))
+
+(fn/private compare-words [(a Nat) (b Nat) (i i32/T)] i32/T
+  (if (< i 0) 0
+    (let delta (- (array/get (get a words) i) (array/get (get b words) i))
+      (if (= delta 0) (compare-words a b (- i 1)) delta))))
+
+(fn/private compare [(a Nat) (b Nat)] i32/T
+  (let delta (- (get a size) (get b size))
+    (if (= delta 0) (compare-words a b (- (get a size) 1)) delta)))
+
+(fn/private subtract [(a Nat) (b Nat) (i i32/T) (borrow i32/T)] unit/T
+  (if (= i (get a size))
+    (while (and (> (get a size) 1) (= 0 (array/get (get a words) (- (get a size) 1))))
+      (set a size (- (get a size) 1)))
+    (let/* [(right (if (< i (get b size)) (array/get (get b words) i) 0))
+      (delta (- (- (array/get (get a words) i) right) borrow))]
+      (do
+        (array/set (get a words) i (i32/& delta 32767))
+        (subtract a b (+ i 1) (if (< delta 0) 1 0))))))
+
+; Extract the implicit bit and 52 fraction bits. The doubled remainder
+; decides rounding. A discarded nonzero decimal tail breaks an exact tie.
+(fn/private significand [(a Nat) (b Nat) (sticky bool/T) (remaining i32/T) (bits i64/T)] i64/T
+  (let cmp (compare a b)
+    (if (= remaining 0)
+      (if (or (> cmp 0)
+        (and (= cmp 0) (or sticky (= 1 (i32/& (i64/low-bits bits) 1)))))
+        (i64/+ bits (i64/from-i32 1)) bits)
+      (do
+        (if (>= cmp 0) (subtract a b 0 0) ())
+        (multiply a 2 0)
+        (significand a b sticky (- remaining 1)
+          (i64/+ (i64/+ bits bits) (i64/from-i32 (if (>= cmp 0) 1 0))))))))
+
+(fn/private fraction [(a Nat) (b Nat) (sticky bool/T)] i64/T
+  (let/* [(diff (- (width a) (width b)))
+    (power (if (< diff -1022) -1022 diff))]
+    (do
+      (shift a (- 0 power))
+      (shift b power)
+      ; At the minimum exponent the leading bit may be zero (subnormal).
+      (let/* [(lower (and (> power -1022) (< (compare a b) 0)))
+        (exponent (if lower (- power 1) power))]
+        (do
+          (if lower (multiply a 2 0) ())
+          ; Adding the leading bit supplies the last unit of exponent bias.
+          ; A rounded carry propagates into the exponent automatically.
+          (i64/+ (i64/<< (i64/from-i32 (+ exponent 1022)) (i64/from-i32 52))
+            (significand a b sticky 53 (i64/from-i32 0))))))))
+
+(struct/private Decimal [(mut at i32/T) (mut first i32/T) (mut digits i32/T) (mut prefix i64/T)
+  (mut power i64/T) (mut sticky bool/T)])
+
+(fn/private peek [(source text/T) (at i32/T)] i32/T
+  (if (< at (text/code-unit-length source)) (text/code-unit-at source at) -1))
+
+(fn/private append-digit [(value i64/T) (digit i32/T)] i64/T
+  (i64/+ (i64/* value (i64/from-i32 10)) (i64/from-i32 digit)))
+
+(fn/private digits [(d Decimal) (source text/T)] unit/T
+  (while (ascii/is-digit (peek source (get d at)))
+    (let digit (- (text/code-unit-at source (get d at)) 48)
+      (do
+        (if (and (= digit 0) (= (get d digits) 0)) ()
+          (do
+            (if (= (get d digits) 0) (set d first (get d at)) ())
+            (if (< (get d digits) 15) (set d prefix (append-digit (get d prefix) digit))
+              (if (and (>= (get d digits) 800) (!= digit 0)) (set d sticky true) ()))
+            (set d digits (+ (get d digits) 1))))
+        (set d at (+ (get d at) 1))))))
+
+(fn/private exponent [(source text/T) (d Decimal)] bool/T
+  (let marker (peek source (get d at))
+    (if (= marker -1) true
+      (if (! (or (= marker 69) (= marker 101))) false
+        (let/* [(sign (peek source (+ (get d at) 1)))
+          (start (+ (get d at) (if (or (= sign 43) (= sign 45)) 2 1)))]
+          (do
+            (set d at start)
+            ; Saturate beyond any possible offset from the mantissa.
+            (while (ascii/is-digit (peek source (get d at)))
+              (do
+                (if (i64/< (get d power) (i64/literal "10000000000"))
+                  (set d power (append-digit (get d power) (- (peek source (get d at)) 48))) ())
+                (set d at (+ (get d at) 1))))
+            (if (= sign 45) (set d power (i64/- (i64/from-i32 0) (get d power))) ())
+            (and (< start (get d at)) (= (get d at) (text/code-unit-length source)))))))))
+
+; Every binary64 midpoint has a terminating decimal expansion with at most
+; 768 significant digits (a 54-bit integer times at most 5^1075).
+; After 800 significant digits only a tie can depend on the remaining tail.
+(fn/private exact [(d Decimal) (source text/T) (point i32/T)] (option/T i64/T)
+  (let/* [(kept (if (> (get d digits) 800) 800 (get d digits)))
+    (power (- point kept)) (a (small 0)) (b (small 1))]
+    (do
+      (set d at (get d first))
+      (set d digits kept)
+      (while (> (get d digits) 0)
+        (let code (text/code-unit-at source (get d at))
+          (do
+            (if (!= code 46)
+              (do (multiply a 10 (- code 48)) (set d digits (- (get d digits) 1))) ())
+            (set d at (+ (get d at) 1)))))
+      (scale a power)
+      (scale b (- 0 power))
+      (let bits (fraction a b (get d sticky))
+        ; Very large exponents can reach the sign bit before this check.
+        (if (i64/less-unsigned bits (i64/literal "9218868437227405312"))
+          (variant _ Some bits) (variant _ None))))))
+
+; Both operands are exact through 15 digits and 10^22. A single Wasm
+; multiply or divide then rounds the result exactly once.
+(fn/private ten [(power i32/T)] f64/T
+  (if (= power 0) (f64/from-i32 1)
+    (f64/* (f64/from-i32 10) (ten (- power 1)))))
+
+(fn/private magnitude [(d Decimal) (source text/T) (places i32/T)] (option/T i64/T)
+  (let/* [(power (i64/- (get d power) (i64/from-i32 places)))
+    (point (i64/+ power (i64/from-i32 (get d digits))))]
+    (if (or (= (get d digits) 0) (i64/< point (i64/from-i32 -323)))
+      (variant _ Some (i64/from-i32 0))
+      (if (i64/> point (i64/from-i32 309)) (variant _ None)
+        (if (and (<= (get d digits) 15) (i64/>= power (i64/from-i32 -22))
+          (i64/<= power (i64/from-i32 22)))
+          (let/* [(n (f64/from-i64 (get d prefix))) (p (i64/low-bits power))]
+            (variant _ Some (i64/reinterpret-f64
+              (if (< p 0) (f64// n (ten (- 0 p))) (f64/* n (ten p))))))
+          (exact d source (i64/low-bits point)))))))
+
+(fn of-text [(source text/T)] (option/T f64/T)
+  (let/* [(sign (peek source 0))
+    (start (if (or (= sign 43) (= sign 45)) 1 0))
+    (d (new Decimal start 0 0 (i64/from-i32 0) (i64/from-i32 0) false))]
+    (do
+      (digits d source)
+      (let/* [(end (get d at)) (dot (= (peek source end) 46))]
+        (do
+          (if dot (do (set d at (+ end 1)) (digits d source)) ())
+          (let places (if dot (- (get d at) (+ end 1)) 0)
+            (if (or (and (= start end) (= places 0)) (! (exponent source d))) (variant _ None)
+              (let bits (try-option (magnitude d source places))
+                (variant _ Some (f64/reinterpret-i64
+                  (if (= sign 45) (i64/| bits (i64/literal "-9223372036854775808")) bits)))))))))))

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import {checkDecimal} from './decimal.mjs'
 
 export function checkTextFields(compile) {
+  checkDecimal(compile)
   const cases = [
     ['', ':'], ['', ''], ['abc', ''], ['A🙂e\u0301', ''], ['abc', 'abcd'],
     ['abc', ':'], [':a::b:', ':'], ['🙂🙂x🙂', '🙂'], ['aaaaa', 'aa'],

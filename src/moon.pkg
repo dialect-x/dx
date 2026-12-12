@@ -233,6 +233,13 @@ dev_build(
 )
 
 rule(
+  name: "embed-f64",
+  command: "moon tool embed --text --name f64_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-f64", input: "../std/f64.dx", output: "f64_source.mbt")
+
+rule(
   name: "embed-random",
   command: "moon tool embed --text --name random_source -i $input -o $output",
 )

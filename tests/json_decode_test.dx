@@ -112,3 +112,36 @@
     (match (json/decode-i64 (variant json/T Number "1\n2"))
       ((Err error) (text/= (text/of error) "$: expected a signed 64-bit integer, got \"1\\n2\""))
       (_ false))))
+
+(struct Sample [(value f64/T)] :derive [json/Decode])
+
+(fn/private samples [(source text/T)] (result/T (array/T Sample) json/DecodeError)
+  (match (json/read source)
+    ((Ok root) (json/decode root))
+    (_ (trap))))
+
+(test "derived f64 decoding rounds decimal numbers and preserves signed zero"
+  (match (samples "[{\"value\":-0},{\"value\":5e-324},{\"value\":0.1}]")
+    ((Ok xs)
+      (and
+        (i64/= (i64/reinterpret-f64 (get (array/get xs 0) value)) (i64/literal "-9223372036854775808"))
+        (i64/= (i64/reinterpret-f64 (get (array/get xs 1) value)) (i64/from-i32 1))
+        (i64/= (i64/reinterpret-f64 (get (array/get xs 2) value)) (i64/literal "4591870180066957722"))))
+    (_ false)))
+
+(fn/private invalid-f64 [(token text/T)] bool/T
+  (match (json/decode-f64 (variant json/T Number token))
+    ((Err (InvalidF64 original)) (text/= token original))
+    (_ false)))
+
+(test "f64 decoding checks JSON syntax even for manually constructed numbers"
+  (and (invalid-f64 "") (invalid-f64 "+1") (invalid-f64 "01") (invalid-f64 "1.")
+    (invalid-f64 ".5") (invalid-f64 " 1") (invalid-f64 "1 ") (invalid-f64 "1e-")
+    (invalid-f64 "NaN") (invalid-f64 "1e309")
+    (match (json/decode-f64 (variant json/T String "1"))
+      ((Err (UnexpectedKind (Number) (String))) true) (_ false))))
+
+(test "f64 overflow preserves the input token and path"
+  (match (samples "[{\"value\":-2.5E+500}]")
+    ((Err error) (text/= (text/of error) "$[0][\"value\"]: expected a finite f64, got \"-2.5E+500\""))
+    (_ false)))
