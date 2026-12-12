@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--list] [--filter TEXT] [--seed N] [--cases N] [FILE | DIR ...] | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--list] [--filter TEXT] [--seed N] [--cases N] [FILE | DIR ...] | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
-[[ $# -ge 2 || ${1-} == test || ${1-} == deps ]] || { usage; exit 2; }
+[[ $# -ge 2 || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
 mode=$1
 shift
 case ${BASH_SOURCE[0]} in
@@ -22,6 +22,9 @@ session_build() {
 run_session_tool() {
   DX_SESSION_BUILD_FD=3 exec node "$@" 3< <(session_build)
 }
+if [[ $mode == fetch ]]; then
+  exec node "$repo/tools/fetch.mjs" "$@"
+fi
 if [[ $mode == deps ]]; then
   if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
     echo 'Usage: dx deps [--json] [DIR]'
@@ -173,7 +176,11 @@ cached_run() {
   key=$(printf %s "$entry" | sha256sum) || return 1
   record=$repo/_build/dx-commands-v1/${key%% *}.json
   [[ -f $record ]] || return 1
-  [[ -e ${entry%/*}/dx.lib ]] || missing=${entry%/*}/dx.lib
+  if [[ ! -e ${entry%/*}/dx.lib ]]; then
+    missing=${entry%/*}/dx.lib
+  elif [[ ! -e ${entry%/*}/dx.lock ]]; then
+    missing=${entry%/*}/dx.lock
+  fi
   jq -sj --arg entry "$entry" --arg missing "$missing" -f "$repo/tools/cached-run.jq" \
     "$record" > "$work/command.wat" 2> "$work/checksums" || return 1
   {

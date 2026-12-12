@@ -20,13 +20,13 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [Local libraries](.claude/skills/dx/references/language.md#local-libraries) support direct and transitive path dependencies between separate checkouts. A shared provider has one nominal identity across callers. Library cycles and conflicting identities report the dependency chains. The compiler reads a data-only `dx.lib` beside the entry file, enforces exposed namespaces and resolves each provider’s internal imports under its own source root. Run `tests/commands.sh libraries` to check cross-library edits, including manifest changes that preserve source order.
 
-[`dx deps`](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) uses the compiler resolver and presents the graph as an S-expression or JSON. It reads manifests without compiling source files. A trailing slash on a directory preserves its identity.
+[`dx deps`](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) uses the compiler resolver and presents the graph as an S-expression or JSON. It reads manifests and verifies pinned inputs without compiling source files. A trailing slash on a directory preserves its identity.
+
+[`dx fetch`](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) installs direct Git dependencies pinned to exact commits. The root `dx.lock` and local snapshots let ordinary commands run offline. Run `tests/commands.sh git-libraries` to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
 ## Next small milestone
 
-Prove pinned Git dependencies offline with two temporary local Git repositories. Keep existing import syntax. Start with one provider at an exact commit and a separate, explicit fetch step. Record the provider name, repository, commit and content digest in a project lockfile. Build, check and inspect the saved graph after making the original repository unavailable. Reject missing or modified inputs and stale lock entries without fetching during ordinary commands. Keep dependency code and host grants out of resolution.
-
-After that, extend the same graph to transitive Git sources, add explicit revision updates and test fresh installs against the lockfile. Preserve local path dependencies as editable working trees.
+Extend the locked graph to a shared transitive Git dependency. Start with two pinned providers that reference the same third commit under different names. Resolve relative repository locations against the declaring provider and keep resolution explicit. Retain one source snapshot and one nominal identity. Verify the complete lock on a fresh install and offline, including a conflicting revision, a missing transitive snapshot and an external path that would escape the permitted source set. Keep editable path libraries distinct.
 
 ## Design goals
 

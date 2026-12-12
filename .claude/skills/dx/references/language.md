@@ -305,6 +305,10 @@ Save the client as `calculator/math_test.dx` and run `./dx test calculator/math_
 - Each library declares its own dependencies. Use [`dx deps`](commands.md#inspecting-library-dependencies) to inspect all resolved names and paths. Callers do not inherit the provider’s nicknames. A library cannot expose a path that starts with one of its dependency prefixes.
 - The compiler reads each declared manifest once and loads namespace files on demand. It never fetches sources or executes manifest code. Use trusted source directories. Paths are normalized lexically and symlinks are not resolved for identity.
 
+#### Pinned Git dependencies
+
+The root manifest can replace `(path "../numbers")` with `(git "../numbers" "FULL_COMMIT_ID")` in the same `depend` form. Use a full lowercase SHA-1 or SHA-256 commit ID. The nickname, namespace exposure rules and caller expressions stay the same. Only direct Git dependencies with no dependencies of their own are supported. Local path dependencies still resolve transitively. See [fetching a pin](commands.md#fetching-pinned-git-libraries).
+
 #### Shared dependencies
 
 Suppose `factory` imports `model/item` and `query` imports `data/item`. If both dependency paths resolve to the same directory, the two libraries share one `item/T`, even if it is opaque. A caller can pass `(factory/make)` to `query/read` without declaring the shared dependency itself. To import `item` directly the caller needs its own dependency declaration.

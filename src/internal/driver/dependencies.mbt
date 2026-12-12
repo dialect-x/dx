@@ -35,8 +35,9 @@ pub fn dependencies(
   dir : @path.Path,
   read : (String) -> String raise @language.CompileError,
   json~ : Bool = false,
+  has_file? : (String) -> Bool,
 ) -> String raise Diagnostic {
-  let graph = libraries(dir, read) catch {
+  let graph = libraries(dir, read, has_file?) catch {
     e => raise Diagnostic(format_error(e))
   }
   let names = graph.by_name.keys().collect()
@@ -63,7 +64,21 @@ pub fn dependencies(
   if json {
     let result : Json = {
       "root": Json::string(graph.root.name),
-      "libraries": @json.to_json(entries),
+      "libraries": Json::array(
+        entries.map(lib => {
+          let obj = @json.to_json(lib)
+          if graph.pinned.get(lib.name) is Some(snapshot) &&
+            obj is Object(fields) {
+            let pin = snapshot.lock
+            fields["git"] = {
+              "repository": Json::string(pin.repository),
+              "commit": Json::string(pin.commit),
+              "digest": Json::string(pin.digest),
+            }
+          }
+          obj
+        }),
+      ),
     }
     return result.stringify()
   }
@@ -78,6 +93,12 @@ pub fn dependencies(
     out.write_string("\n  (library \{quote(lib.name)}")
     out.write_string("\n    (manifest \{quote(lib.manifest)})")
     out.write_string("\n    (source \{quote(lib.source)})")
+    if graph.pinned.get(lib.name) is Some(snapshot) {
+      let pin = snapshot.lock
+      out.write_string(
+        "\n    (git \{quote(pin.repository)} \{quote(pin.commit)} \{quote(pin.digest)})",
+      )
+    }
     if !lib.expose.is_empty() {
       out.write_string("\n    (expose")
       for path in lib.expose {

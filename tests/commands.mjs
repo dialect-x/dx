@@ -11,7 +11,7 @@ const {values, positionals} = parseArgs({allowPositionals: true, options: {
   list: {type: 'boolean'},
 }})
 const groups = new Map()
-for (const name of ['libraries', 'search-cache', 'command-cache', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'check-session', 'dx-test', 'doc-test', 'type-query', 'command-runner']) {
+for (const name of ['git-libraries', 'libraries', 'search-cache', 'command-cache', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'check-session', 'dx-test', 'doc-test', 'type-query', 'command-runner']) {
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
 groups.set('library', ['./dx', 'test', join(repo, 'tests')])
@@ -66,7 +66,7 @@ async function worker() {
     const index = queue[next++]
     const [program, ...args] = groups.get(names[index])
     // Isolated checkouts exercise build races outside the shared Moon lock.
-    const childEnv = ['libraries', 'search-cache', 'run-compiler'].includes(names[index]) ? process.env : env
+    const childEnv = ['search-cache', 'run-compiler'].includes(names[index]) ? process.env : env
     const since = performance.now()
     results[index] = await new Promise(resolve => {
       execFile(program, args, {cwd: repo, env: childEnv, maxBuffer: 16 * 1024 * 1024}, (error, stdout, stderr) => {

@@ -5,6 +5,7 @@ priv struct Library {
   source : @path.Path
   exposed : Set[String]
   dependencies : Map[String, @path.Path]
+  git : Map[String, GitPin]
 }
 
 ///|
@@ -54,6 +55,7 @@ fn read_library(
   }
   let exposed = Set([])
   let dependencies = Map([])
+  let git = Map([])
   let mut source = None
   for field in fields {
     match field {
@@ -74,8 +76,28 @@ fn read_library(
           exposed.insert(path)
         }
       List(
+        [
+          Symbol("depend"),
+          Symbol(nickname),
+          List([Symbol("git"), Text(repository), Text(commit)]),
+        ],
+      ) if library_name(nickname) &&
+        !git.contains(nickname) &&
+        !dependencies.contains(nickname) => {
+        guard repository != "" &&
+          !repository.contains("\u0000") &&
+          (commit.length() == 40 || commit.length() == 64) &&
+          is_hex(commit) else {
+          raise @language.SourceFileError(
+            manifest, "expected a Git repository and full lowercase commit ID",
+          )
+        }
+        git[nickname] = { repository, commit, }
+      }
+      List(
         [Symbol("depend"), Symbol(nickname), List([Symbol("path"), Text(path)])],
       ) if library_name(nickname) &&
+        !git.contains(nickname) &&
         !dependencies.contains(nickname) &&
         path != "" &&
         !path.contains("\u0000") &&
@@ -90,14 +112,15 @@ fn read_library(
     }
   }
   for path in exposed {
-    if dependencies.contains(first_segment(path)) {
+    if dependencies.contains(first_segment(path)) ||
+      git.contains(first_segment(path)) {
       raise @language.SourceFileError(
         manifest,
         "exposed namespace '" + path + "' overlaps a dependency prefix",
       )
     }
   }
-  { name, manifest, source: source.unwrap_or(dir), exposed, dependencies, }
+  { name, manifest, source: source.unwrap_or(dir), exposed, dependencies, git, }
 }
 
 ///|
@@ -107,6 +130,7 @@ priv struct Libraries {
   root : Library
   by_name : Map[String, Library]
   by_dir : Map[String, Library]
+  pinned : Map[String, Snapshot]
 }
 
 ///|
@@ -130,9 +154,24 @@ fn library_chain(parents : Map[String, String], leaf : String) -> String {
 fn libraries(
   dir : @path.Path,
   read : (String) -> String raise @language.CompileError,
+  has_file? : (String) -> Bool,
 ) -> Libraries raise @language.CompileError {
   let dir = library_directory(dir)
   let root = read_library(dir, read)
+  if has_file is Some(exists) {
+    let path = dir.join(@path.Path("dx.lock")).to_string()
+    let locked = exists(path)
+    if !locked && !root.git.is_empty() {
+      raise @language.SourceFileError(path, "missing dx.lock, run dx fetch")
+    }
+    if locked && root.git.is_empty() {
+      raise @language.SourceFileError(
+        path, "remove stale dx.lock after removing the last Git dependency",
+      )
+    }
+  }
+  let snapshots = locked_providers(root, dir, read)
+  let pinned = Map([])
   let by_name = Map([(root.name, root)])
   let by_dir = Map([(dir.to_string(), root)])
   let parents = Map([])
@@ -166,7 +205,19 @@ fn libraries(
       }
       continue
     }
-    let child = read_library(path, read)
+    let child = if snapshots.get(key) is Some(snapshot) {
+      pinned[snapshot.library.name] = snapshot
+      snapshot.library
+    } else {
+      let provider = read_library(path, read)
+      guard provider.git.is_empty() else {
+        raise @language.SourceFileError(
+          provider.manifest,
+          "only the root library can declare Git dependencies",
+        )
+      }
+      provider
+    }
     if by_name.get(child.name) is Some(prior) {
       raise @language.SourceFileError(
         child.manifest,
@@ -191,7 +242,7 @@ fn libraries(
     active.insert(child.name)
     stack.push((child, child.dependencies.values(), Set([])))
   }
-  { root, by_name, by_dir, }
+  { root, by_name, by_dir, pinned, }
 }
 
 ///|

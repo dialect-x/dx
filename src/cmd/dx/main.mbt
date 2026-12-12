@@ -6,10 +6,29 @@ fn main {
       @path.Path(dir),
       read_source,
       json=args.length() == 4,
+      has_file=@fs.path_exists,
     ) catch {
       @driver.Diagnostic(message) => die(message)
     }
     println(output)
+    return
+  }
+  if args[1:] is ["--fetch-plan", dir] {
+    let result = @driver.fetch_plan(@path.Path(dir), read_source) catch {
+      @driver.Diagnostic(message) => die(message)
+    }
+    println(result)
+    return
+  }
+  if args[1:] is ["--check-lock", dir, candidate] {
+    let lock = @path.Path(dir).join(@path.Path("dx.lock")).to_string()
+    ignore(
+      @driver.dependencies(@path.Path(dir), path => {
+        read_source(if path == lock { candidate } else { path })
+      }),
+    ) catch {
+      @driver.Diagnostic(message) => die(message)
+    }
     return
   }
   let modules : Map[String, String] = Map([])

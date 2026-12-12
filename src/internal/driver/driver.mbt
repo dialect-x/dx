@@ -22,7 +22,7 @@ pub fn compile(
     has_manifest is Some(exists) &&
     exists(dir.join(@path.Path("dx.lib")).to_string()) {
     Some(
-      libraries(dir, read_source) catch {
+      libraries(dir, read_source, has_file=exists) catch {
         e => raise Diagnostic(format_error(e))
       },
     )
@@ -47,7 +47,17 @@ pub fn compile(
         Some(libs) => libs.file(name)
         None => dir.join(@path.Path(name + ".dx")).to_string()
       }
-      let source = read_source(path)
+      let source = if graph is Some(libs) &&
+        libs.pinned.get(first_segment(name)) is Some(snapshot) {
+        guard snapshot.sources.get(path) is Some(text) else {
+          raise @language.SourceFileError(
+            path, "namespace is missing from dx.lock",
+          )
+        }
+        text
+      } else {
+        read_source(path)
+      }
       file_paths[name] = path
       last_file = Some((name, source))
       source
