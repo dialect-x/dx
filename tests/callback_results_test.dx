@@ -654,3 +654,22 @@
       (samples false)]
       (array/map items step)))]
     (= (array/get values 1) 42)))
+
+(fn/private (logged-pair A) [(log (array/T i32/T)) (value A)] (array/T A)
+  (do (digit log 1) (array/literal _ value value)))
+
+(test "a generic sibling supplies the array element without running early"
+  (let/* [(log (array/literal _ 0))
+    (items (let step (lambda [flag] (do (digit log 2) (if flag 42 0)))
+      (array/map (logged-pair log true) step)))]
+    (and (= (array/get log 0) 122) (= (array/get items 1) 42))))
+
+(test "generic siblings use the captured argument before later shadowing"
+  (let seed 20
+    (let answer (let/* [(step (lambda [x] (if x (+ seed 22) 0)))
+      (seed true)
+      (first (identity-through seed))
+      (second (identity-through first))
+      (seed 0)]
+      (through second step))
+      (= answer 42))))

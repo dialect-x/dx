@@ -833,6 +833,17 @@ A call to a non-generic function with a declared result can also supply the inpu
     (and (! (array/get flags 0)) (array/get flags 1))))
 ```
 
+A generic call can supply a local callback’s input when its arguments or explicit type arguments determine its declared result. This also works through nested calls and earlier bindings in a `let/*` chain. The checker uses the signature without running the call or inspecting the function body. If a type still depends on the callback itself, annotate the callback parameter.
+
+```dx
+(fn (identity A) [(value A)] A value)
+(fn (transform A B) [(value A) (step (-> A B))] B (step value))
+
+(test "the generic argument supplies the callback input"
+  (= (let double (lambda [n] (* n 2))
+    (transform (identity 21) double)) 42))
+```
+
 The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. For repeated calls or a call inside another expression, supply the input types on the lambda or annotate the binding.
 
 ```dx

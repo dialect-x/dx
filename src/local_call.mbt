@@ -311,12 +311,170 @@ priv enum SiblingEvidence {
   Known(ValueType)
   Annotation(Form)
   ArrayOfLiteral(ValueType)
+  GenericResult(SiblingCall)
+}
+
+///|
+// Inputs only refer to earlier bindings. Cache misses too, since multiple
+// arguments may point to the same chain of initializers.
+priv struct SiblingCall {
+  template : FunctionTemplate
+  explicit : ArrayView[Form]?
+  inputs : Array[(Form, SiblingEvidence)]
+  mut result : ValueType??
+}
+
+///|
+fn Scope::resolved_evidence(
+  self : Scope,
+  evidence : SiblingEvidence,
+) -> ValueType? raise CompileError {
+  match evidence {
+    Known(ty) => Some(ty)
+    ArrayOfLiteral(element) => Some(self.records.array_type(element))
+    Annotation(form) =>
+      Some(self.records.resolve_type(form, self.decl.bindings))
+    GenericResult(call) => call.result.unwrap_or(None)
+  }
+}
+
+///|
+fn Scope::predict_sibling(
+  self : Scope,
+  call : SiblingCall,
+) -> ValueType? raise CompileError {
+  let template = call.template
+  let params = template.type_params
+  let mut known = Map([])
+  self.bind_call_types(template, template.keyword, call.explicit, known)
+  for (pattern, input) in call.inputs {
+    // Leave conflicts with an earlier argument to the ordinary checker.
+    guard !pattern.parameters_bound(params, known) &&
+      self.resolved_evidence(input) is Some(ty) else {
+      continue
+    }
+    let trial = known.copy()
+    self.records.unify_argument(pattern, ty, params, trial) catch {
+      _ => continue
+    }
+    known = trial
+  }
+  self.records.infer_item_parameters(template, known)
+  self.records.argument_hint(template.result, params, known)
+}
+
+///|
+// Delay type registration until a callback needs this sibling. Walk the
+// dependencies iteratively so long let/* chains do not consume the stack.
+fn Scope::evidence_type(
+  self : Scope,
+  evidence : SiblingEvidence,
+) -> ValueType? raise CompileError {
+  if evidence is GenericResult(root) {
+    let pending = [(root, false)]
+    while pending.pop() is Some((call, ready)) {
+      if call.result is Some(_) {
+        continue
+      }
+      if ready {
+        let ty = self.predict_sibling(call) catch { _ => None }
+        call.result = Some(ty)
+      } else {
+        pending.push((call, true))
+        for (_, input) in call.inputs {
+          if input is GenericResult(child) {
+            pending.push((child, false))
+          }
+        }
+      }
+    }
+  }
+  self.resolved_evidence(evidence)
+}
+
+///|
+/// Collect one call signature without visiting bodies or scheduling a
+/// specialization. Keep the bindings visible at the initializer, including
+/// aliases and later locals that hide declarations.
+fn Scope::generic_sibling(
+  self : Scope,
+  arg : Form,
+  later : Map[String, SiblingEvidence?],
+  pending : Array[(SiblingCall, Form, Form)],
+) -> SiblingEvidence? raise CompileError {
+  let (head, explicit, args) = match arg {
+    List([Symbol(_) as head, .. args]) => (head, None, args)
+    List([List([Symbol(_) as head, .. types]), .. args]) =>
+      (head, Some(types), args)
+    _ => return None
+  }
+  guard head is Symbol(name) &&
+    !later.contains(name) &&
+    self.visible_call_name(name) is Some(resolved) &&
+    !resolved.has_prefix("[") else {
+    return None
+  }
+  let template = match self.local_binding(name) {
+    Some(GenericAlias(template)) => template
+    Some(_) => return None
+    None => {
+      guard self.registry.templates.get(self.declaration_key(resolved))
+        is Some(t) else {
+        return None
+      }
+      t
+    }
+  }
+  guard !template.type_params.is_empty() &&
+    template.result.first_type_hole() is None else {
+    return None
+  }
+  let (ordered, positions, _) = self.registry.call_operands(
+    template,
+    head,
+    explicit is Some(_),
+    args,
+  )
+  guard ordered.length() == template.params.length() else { return None }
+  let call : SiblingCall = { template, explicit, inputs: [], result: None, }
+  // Push in reverse so inference sees parameters in declaration order.
+  for i = ordered.length() - 1; i >= 0; i = i - 1 {
+    if positions is Some(indices) && indices[i] is None {
+      continue
+    }
+    pending.push((call, template.argument_pattern(i, positions), ordered[i]))
+  }
+  Some(GenericResult(call))
+}
+
+///|
+fn Scope::sibling_evidence(
+  self : Scope,
+  arg : Form,
+  later : Map[String, SiblingEvidence?],
+) -> SiblingEvidence? {
+  let pending = []
+  fn collect(form : Form) -> SiblingEvidence? {
+    if self.simple_sibling(form, later) is Some(evidence) {
+      return Some(evidence)
+    }
+    self.generic_sibling(form, later, pending) catch {
+      _ => None
+    }
+  }
+  let root = collect(arg)
+  while pending.pop() is Some((call, pattern, operand)) {
+    if collect(operand) is Some(input) {
+      call.inputs.push((pattern, input))
+    }
+  }
+  root
 }
 
 ///|
 // Never look up a captured value through lexical_value here. Doing so
 // would allocate a capture before the argument is actually checked.
-fn Scope::sibling_evidence(
+fn Scope::simple_sibling(
   self : Scope,
   arg : Form,
   later : Map[String, SiblingEvidence?],
@@ -452,11 +610,7 @@ fn Scope::single_callback_hints(
       self.sibling_evidence(arg, later) is Some(evidence) else {
       continue
     }
-    let ty = match evidence {
-      Known(ty) => ty
-      ArrayOfLiteral(element) => self.records.array_type(element)
-      Annotation(form) => self.records.resolve_type(form, self.decl.bindings)
-    }
+    guard self.evidence_type(evidence) is Some(ty) else { continue }
     // Do not retain a partial substitution from a mismatched sibling.
     let trial = known.copy()
     self.records.unify_argument(pattern, ty, params, trial) catch {

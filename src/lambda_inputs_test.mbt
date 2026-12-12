@@ -811,3 +811,98 @@ test "later local blocks stale declaration evidence for a callback" {
   }
   assert_eq(actual, Some(@dx.CannotInfer("x")))
 }
+
+///|
+test "generic sibling results supply queried callback inputs without changing code" {
+  for
+    arg in [
+      "(d/choose :right true :left flag)", "((d/choose bool/T) flag true)", "(d/choose flag true)",
+      "(d/choose (d/choose flag true) false)",
+    ] {
+    let source =
+      $|(import data :as d)
+      $|(fn (through A B) [(step (-> A B)) (value A)] B (step value))
+      $|(fn answer [(flag bool/T)] i32/T
+      $|  (let step (lambda [x] (if x 42 0))
+      $|    (through step \{arg})))
+      $|(export "run" answer)
+      $|(fn main [] unit/T (do (answer true) ()))
+    let explicit = source.replace(old="[x]", new="[(x bool/T)]")
+    let dep = "(fn (choose A) [(left A) (right A)] A left)"
+    for command in [false, true] {
+      let expected = @dx.compile_source_with_loader(
+        explicit,
+        _ => dep,
+        command~,
+      )
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => dep,
+        command~,
+        type_at=(4, 22, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, ["bool/T"])
+      assert_eq(wat, expected)
+    }
+  }
+}
+
+///|
+test "generic sibling conflicts still point to the mismatched argument" {
+  let source =
+    #|(fn (same A) [(x A) (y A)] A x)
+    #|(fn (transform A B) [(value A) (step (-> A B))] B (step value))
+    #|(fn answer [] i32/T
+    #|  (let double (lambda [n] (* n 2))
+    #|    (transform (same 21 true) double)))
+    #|(fn main [] unit/T (do (answer) ()))
+  for command in [false, true] {
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", command~))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      err,
+      Some(@dx.ArgumentTypeAt("", 5, 25, "same", 2, "i32/T", "bool/T")),
+    )
+  }
+}
+
+///|
+test "generic sibling predictions respect later shadowing" {
+  let source =
+    #|(fn (sample A) [(x A)] A x)
+    #|(fn (through A B) [(step (-> A B)) (value A)] B (step value))
+    #|(fn answer [] i32/T
+    #|  (let/* [(step (lambda [x] 42))
+    #|    (sample (lambda [(n i32/T)] true))]
+    #|    (through step (sample 1))))
+  let forms = @dx.read(source)
+  let actual = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(actual, Some(@dx.CannotInfer("x")))
+}
+
+///|
+test "generic sibling predictions share repeated dependencies" {
+  let chain = StringBuilder()
+  for i in 1..<40 {
+    chain.write_string("(v\{i} (first v\{i - 1} v\{i - 1})) ")
+  }
+  let source =
+    $|(fn (first A B) [(x A) (y B)] A x)
+    $|(fn (through A B) [(step (-> A B)) (value A)] B (step value))
+    $|(fn answer [] i32/T
+    $|  (let/* [(step (lambda [x] (+ x 1))) (v0 41) \{chain.to_string()}]
+    $|    (through step v39)))
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  let explicit = source.replace(old="[x]", new="[(x i32/T)]")
+  assert_eq(wat, @dx.compile_source_with_loader(explicit, _ => ""))
+}
