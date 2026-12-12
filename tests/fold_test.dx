@@ -70,3 +70,51 @@
     (match outcome
       ((Err e) (and (ref/same e error) (= (option/value-or (iter/next xs) 0) 3)))
       ((Ok _) false))))
+
+(type/alias Reading (result/T i32/T bytes/T))
+
+(fn reading [(n i32/T)] Reading (variant Reading Ok n))
+(fn failed [(error bytes/T)] Reading (variant Reading Err error))
+
+(test "try-values skips the step for an input error and leaves the tail unread"
+  (let/* [(error (bytes/repeat 42 1))
+    (stream (iter/of-array (array/literal _ (reading 1) (failed error) (reading 3))))
+    (seen (array/literal _ 0))
+    (outcome (fold/try-values stream 0 (lambda [n x]
+      (do (array/set seen 0 (+ 1 (array/get seen 0))) (variant result/T Ok (+ n x))))))]
+    (match outcome
+      ((Err e) (and (ref/same e error) (= (array/get seen 0) 1)
+        (match (iter/next stream) ((Some (Ok 3)) true) (_ false))))
+      ((Ok _) false))))
+
+(test "try-values stops before a later input error when the step fails"
+  (let/* [(first (bytes/repeat 1 1))
+    (later (bytes/repeat 2 1))
+    (stream (iter/of-array (array/literal _ (reading 1) (failed later))))
+    (outcome (fold/try-values stream true (lambda [_ _] (raise first))))]
+    (match outcome
+      ((Err e) (and (ref/same e first)
+        (match (iter/next stream) ((Some (Err tail)) (ref/same tail later)) (_ false))))
+      ((Ok _) false))))
+
+(fn (total (T (fold/TryFold (Item Reading)))) [(xs T)] i32/T
+  (result/value-or (fold/try-values xs 0 (lambda [n x] (reading (+ n x)))) -1))
+
+(test "try-values preserves the seed and allows repeated array traversals"
+  (let rows (array/literal _ (reading 40) (reading 2))
+    (and (= (total (array/literal Reading)) 0) (= (total rows) 42) (= (total rows) 42))))
+
+(struct Sample [(reading Reading)])
+
+(fn (fold-sample A) [(s Sample) (initial A) (step (-> A Reading A))] A
+  (step initial (get s reading)))
+
+(fn (try-sample A E) [(s Sample) (initial A) (step (-> A Reading (result/T A E)))] (result/T A E)
+  (step initial (get s reading)))
+
+(impl fold/Foldable Sample (type Item Reading) (fold fold-sample))
+(impl fold/TryFold Sample (try-fold try-sample))
+
+(test "try-values accepts user collections and list items"
+  (and (= (total (new Sample (reading 42))) 42)
+    (= (total (list/prepend (reading 42) (list/empty))) 42)))

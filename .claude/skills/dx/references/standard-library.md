@@ -216,6 +216,25 @@ For early termination, use `fold/try-left` or `fold/try-for-each`. Both require 
 
 The callback for `fold/try-for-each` returns `(result/T unit/T E)`. If the collection type is already known, `array/try-fold`, `list/try-fold`, `vector/try-fold` and `iter/try-fold` also work directly.
 
+Use `fold/try-values` when the collection itself contains results. The step receives each unwrapped value and returns a result with the same error type as the input. The first input error skips the step. A step error stops the traversal before the next pull. Both paths preserve the error payload. Map different error types into a shared enum before folding.
+
+```dx
+(import std/csv)
+(import std/fold)
+(import std/iter)
+(import std/result)
+
+(fn fields [(chunks (array/T text/T))] (result/T i32/T i64/T)
+  (fold/try-values (csv/rows (iter/of-array chunks)) 0
+    (lambda [count row] (variant result/T Ok (+ count (array/length row))))))
+
+(test "count fields across chunks or report the first CSV error"
+  (and (= (result/value-or (fields (array/literal _ "a," "b\nc")) 0) 3)
+    (match (fields (array/literal _ "ok\na" "\"b"))
+      ((Err offset) (i64/= offset (i64/from-i32 4)))
+      ((Ok _) false))))
+```
+
 ## Iterators
 
 `(iter/take-while items accept)` yields the matching prefix and consumes the first rejected item. It stays exhausted after that. Use `lookahead/take-while` when the next parser needs the rejected item. `(iter/skip-while items accept)` skips the matching prefix, yields the first rejected item and forwards the rest without testing them. Both begin on the first pull.

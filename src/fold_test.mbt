@@ -35,3 +35,23 @@ test "std/fold try-left infers the input of a fallible callback" {
     Some(@dx.ArgumentTypeAt("", 5, 45, "+", 2, "i32/T", "bool/T")),
   )
 }
+
+///|
+test "std/fold try-values infers the unwrapped callback input" {
+  let source =
+    #|(import std/fold :as f)
+    #|(import std/result :as r)
+    #|(fn run [(xs (array/T (r/T bool/T text/T)))] unit/T
+    #|  (do (f/try-values xs 0
+    #|    (lambda [n x] (variant r/T Ok (+ n x)))) ()))
+  let error = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(
+    error,
+    Some(@dx.ArgumentTypeAt("", 5, 40, "+", 2, "i32/T", "bool/T")),
+  )
+}

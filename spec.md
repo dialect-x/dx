@@ -100,9 +100,20 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Compound item constraints](.claude/skills/dx/references/types.md#inferring-parameters-inside-an-item) infer earlier parameters inside a type such as `(Item (array/T E))` or `(Item (-> A B))`. Generic functions and methods can forward the same equality. Repeated parameters must agree and nested projections still require a known receiver.
 
+[Folding a collection of results](.claude/skills/dx/references/standard-library.md#shared-folds) uses `fold/try-values`. A `fold/TryFold` receiver with item `(result/T A E)` supplies both the callback input and the error type. Traversal stops on the first input or callback error and leaves the rest of an iterator unread.
+
 ## Next small milestone
 
-Use compound item inference in `std/fold` for a collection of `(result/T A E)` values. Add `fold/try-values` to pass each successful value to a fallible step. Stop on the first input or step error, return the same error payload and leave the iterator tail unread. Exercise a streamed CSV input, empty and reusable collections, a custom receiver and a callback that fails before the next input. Check that an unused import does not grow a command.
+Let a generic trait method relate another receiver’s item to its own associated type. The following contract currently fails on the second `Item` in the equality.
+
+```text
+(trait Source (type Item) (read [Self] Item))
+(trait Sink
+  (type Item)
+  ((copy (S (Source (Item Item)))) [Self S] unit/T))
+```
+
+The first `Item` names the member of `Source`. The second refers to the enclosing `Sink` member. Exercise a generic destination with separate integer and boolean implementations, a renamed method parameter and an imported source. Check the implementation against the declared contract before specialization, reject stronger requirements and verify mismatched calls in the CLI and resident checker. Keep inference directional so knowing an item alone cannot select a receiver.
 
 ## Design goals
 

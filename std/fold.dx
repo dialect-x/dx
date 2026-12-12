@@ -38,3 +38,7 @@
 (fn (try-for-each A (T (TryFold (Item A))) E)
   [(xs T) (visit (-> A (result/T unit/T E)))] (result/T unit/T E)
   (try-left xs () (lambda [_ item] (visit item))))
+
+(fn (try-values A E (T (TryFold (Item (result/T A E)))) Acc)
+  [(xs T) (initial Acc) (step (-> Acc A (result/T Acc E)))] (result/T Acc E)
+  (try-left xs initial (lambda [acc item] (step acc (try-result item)))))
