@@ -185,3 +185,36 @@ test "lazy defaults dispatch directly for literal handlers on dynamic inputs" {
     assert_false(wat.contains(op))
   }
 }
+
+///|
+test "lazy defaults keep the original option and call the alternative directly" {
+  let source =
+    #|(import std/option :as o)
+    #|(fn choose [(x (o/T i32/T)) (n i32/T)] (o/T i32/T)
+    #|  (o/or-else x (lambda [] (variant _ Some n))))
+    #|(fn main [] unit/T
+    #|  (if (= (o/value-or (choose (variant _ None) 42) 0) 42) () (trap)))
+  let wat = @dx.compile_source_with_loader(source, _ => "", command=true)
+  assert_true(wat.contains("$direct"))
+  for op in ["struct.new $env", "call_ref", "ref.func"] {
+    assert_false(wat.contains(op))
+  }
+}
+
+///|
+test "lazy defaults reject an alternative with another option payload" {
+  let source =
+    #|(import std/option :as o)
+    #|(fn wrong [(x (o/T i32/T)) (y (o/T bool/T))] (o/T i32/T)
+    #|  (o/or-else x (lambda [] y)))
+  let error = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(
+    error,
+    Some(@dx.LambdaResultTypeAt("", 3, 27, "(o/T i32/T)", "(o/T bool/T)")),
+  )
+}

@@ -839,10 +839,11 @@ fn Scope::lower_lazy_default(
     return None
   }
   let owner = self.registry.privacy.function_owners.get(name)
+  let keep_option = name == "option/or-else"
   let (src, success, item, error) = match (name, owner) {
-    ("option/value-or-else", Some("std/option")) => {
+    ("option/value-or-else" | "option/or-else", Some("std/option")) => {
       guard self.option_parts(value.ty) is Some((id, item)) else { return None }
-      (id, 1, item, None)
+      (id, 1, if keep_option { value.ty } else { item }, None)
     }
     ("result/value-or-else", Some("std/result")) => {
       guard self.result_parts(value.ty) is Some((id, item, err)) else {
@@ -853,7 +854,12 @@ fn Scope::lower_lazy_default(
     _ => return None
   }
   if self.known_variant(value, src, success) {
-    guard value.operands is [_, payload] else { return None }
+    let payload = if keep_option {
+      value
+    } else {
+      guard value.operands is [_, payload] else { return None }
+      payload
+    }
     if fallback.discardable_leaf() {
       return Some(payload)
     }
@@ -887,7 +893,11 @@ fn Scope::lower_lazy_default(
     op: Plain("struct.get $e\{src} 0"),
     operands: [saved],
   }
-  let payload = variant_payload(saved, src, success, item)
+  let payload = if keep_option {
+    saved
+  } else {
+    variant_payload(saved, src, success, item)
+  }
   let args = match error {
     None => []
     Some(ty) => [variant_payload(saved, src, 1, ty)]

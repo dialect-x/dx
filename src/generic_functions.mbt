@@ -2269,7 +2269,8 @@ fn Scope::finish_call(
     )
   }
   if self.registry.command_targets is Some(_) &&
-    template.name is ("option/value-or-else" | "result/value-or-else") &&
+    template.name
+    is ("option/value-or-else" | "option/or-else" | "result/value-or-else") &&
     self.lower_lazy_default(template.name, operands) is Some(simpler) {
     return simpler
   }

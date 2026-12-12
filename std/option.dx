@@ -11,6 +11,9 @@
 (fn (value-or-else Item) [(value (T Item)) (fallback (-> Item))] Item
   (match value ((Some item) item) ((None) (fallback))))
 
+(fn (or-else Item) [(value (T Item)) (fallback (-> (T Item)))] (T Item)
+  (match value ((Some _) value) ((None) (fallback))))
+
 (fn (map Item U) [(value (T Item)) (transform (-> Item U))] (T U)
   (match value
     ((Some item) (variant T Some (transform item)))

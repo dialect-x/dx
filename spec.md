@@ -116,7 +116,7 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Lazy option errors](.claude/skills/dx/references/types.md#returning-an-error-for-a-missing-option) use `(try-option value :error expression)` inside a result-returning function or lambda. Only `None` evaluates the error expression. Command lookup uses this to compute spelling suggestions on demand. JSON-RPC decoding distinguishes missing fields from malformed values.
 
-[Lazy defaults](.claude/skills/dx/references/standard-library.md#option-and-result) use `option/value-or-else` with a zero-argument callback or `result/value-or-else` with an error handler. Commands discard the callback body for a fresh success. For a runtime input they test the tag once and can call a literal lambda directly on failure, passing its captures without a closure allocation. Both argument expressions still run in order.
+[Lazy defaults](.claude/skills/dx/references/standard-library.md#option-and-result) use `option/value-or-else` with a zero-argument callback or `result/value-or-else` with an error handler. Use `option/or-else` to try another optional lookup. It preserves a present option by identity and invokes the fallback once on absence. Commands discard the callback body for a fresh success. For a runtime input they test the tag once and can call a literal lambda directly on failure, passing its captures without a closure allocation. Both argument expressions still run in order.
 
 [Known propagation outcomes](.claude/skills/dx/references/language.md#bindings-and-conditionals) in commands can eliminate an immediate `Some` or `Ok` and its failure branch. An immediate `None` or `Err` can remove subsequent calls and their imports. The compiler checks both paths before discarding unreachable work. [Executable tests](tests/command-reachability.mjs) cover effects, traps, runtime branches and local exits from immediate lambdas.
 
@@ -148,7 +148,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Add lazy `option/or-else` alongside `result/or-else`. Preserve a present option and call a zero-argument alternative returning `(option/T Item)` only for absence. Exercise a chain of settings lookups, verify evaluation counts and reject a mismatched fallback type.
+Extend direct callback calls to `result/or-else` in commands. Recovery may change the error type, so build a fresh `Ok` of the output type on success, just as the library does. Test reference identity, captured handlers, changed error types, evaluation order and removal of unreachable imports.
 
 ## Design goals
 

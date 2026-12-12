@@ -246,6 +246,11 @@ try {
       await check(call(`(do (observe 1) ${fallback})`), [42, 1, 42])
       await check(call(`(do (i32/div (observe 2) 0) ${fallback})`), [42, 2], true)
     }
+    const choose = fallback => `(o/value-or (o/or-else (variant o/T Some (observe x)) ${fallback}) 0)`
+    const absent = '(lambda [] (variant _ Some (missing x)))'
+    await check(choose(absent), [42, 42])
+    await check(choose(`(do (observe 1) ${absent})`), [42, 1, 42])
+    await check('(o/value-or (o/or-else (variant (o/T i32/T) None) (lambda [] (variant _ Some (observe x)))) 0)', [42, 42])
     await check('(o/value-or-else (variant (o/T i32/T) None) (lambda [] (observe 7)))', [7, 7])
     await check('(r/value-or-else (variant (r/T i32/T i32/T) Err (observe 1)) (lambda [e] (observe (+ e 2))))', [1, 3, 3])
     await check('(o/value-or-else (variant (o/T i32/T) None) (lambda [] (observe x)))', [42, 42])
@@ -264,6 +269,7 @@ try {
 (export "read" read)
 (fn main [] unit/T ())`
     for (const [expr, expected] of [
+      ['(o/value-or (o/or-else (if (= (log flag) 0) (variant (o/T i32/T) None) (variant _ Some 41)) (lambda [] (return (variant _ Some (log n))))) 0)', 8],
       ['(o/value-or-else (if (= (log flag) 0) (variant (o/T i32/T) None) (variant _ Some 41)) (lambda [] (return (log n))))', 8],
       ['(r/value-or-else (if (= (log flag) 0) (variant (r/T i32/T i32/T) Err 2) (variant _ Ok 41)) (lambda [e] (return (log (- n e)))))', 6],
     ]) {

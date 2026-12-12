@@ -626,6 +626,26 @@ Use `option/value-or` and `result/value-or` for a default you already have. Both
 
 Only the callback body is lazy. Put the work inside the lambda. In `(option/value-or-else input (make-fallback))`, the call to `make-fallback` always runs after evaluating `input`. The returned function runs once for `None` and never for `Some`.
 
+Use `option/or-else` when the next lookup can also miss. Its fallback has type `(-> (option/T Item))`. A present value keeps the original option, including when the payload is false, zero or itself absent. A miss calls the fallback once and returns its option. Use `option/value-or` at the end to choose a plain default.
+
+```dx
+(import std/map)
+(import std/option)
+
+(fn port [(override (option/T i32/T)) (settings (map/T text/T i32/T))] i32/T
+  (option/value-or
+    (option/or-else override (lambda [] (map/get settings "port")))
+    8080))
+
+(test "an explicit port takes priority over the configuration"
+  (let settings ((map/create text/T i32/T))
+    (and
+      (= (port (variant _ None) settings) 8080)
+      (do (map/put settings "port" 9000)
+        (= (port (variant _ None) settings) 9000))
+      (= (port (variant _ Some 0) settings) 0))))
+```
+
 Use `option/map` for a callback returning a plain value and `option/and-then` for one returning an option. Both propagate `None` without calling the callback.
 
 Use `result/map` to change the success type and preserve the error payload. The callback can infer its parameter from the input result, as in `(result/map value (lambda [x] (> x 0)))`.

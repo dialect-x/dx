@@ -57,3 +57,29 @@
     (and
       (= (with-handler (variant (r/T i32/T i32/T) Err 2) (lambda [n] (+ x n))) 42)
       (= (with-handler (variant (r/T i32/T i32/T) Ok 42) (lambda [_] (trap))) 42))))
+
+(test "settings stop at the first present value and preserve a final miss"
+  (let/* [(flags ((map/create text/T i32/T)))
+    (config ((map/create text/T i32/T)))
+    (defaults (array/literal _ (pair/make "port" 8080)))
+    (log (array/literal _ 0))
+    (read (lambda [(key text/T)] (o/T i32/T)
+      (o/or-else (record log 1 (map/get flags key))
+        (lambda []
+          (o/or-else (record log 2 (map/get config key))
+            (lambda [] (record log 3 (lookup/get defaults key))))))))]
+    (and
+      (match (read "missing") ((None) true) (_ false))
+      (= (array/get log 0) 123)
+      (= (o/value-or (read "port") -1) 8080)
+      (= (array/get log 0) 123123)
+      (do (map/put config "port" 9000)
+        (= (o/value-or (read "port") -1) 9000))
+      (= (array/get log 0) 12312312)
+      (do (map/put flags "port" 0)
+        (= (o/value-or (read "port") -1) 0))
+      (= (array/get log 0) 123123121))))
+
+(test "or-else returns the original option even for a nested miss"
+  (let value (variant (o/T (o/T i32/T)) Some (variant _ None))
+    (ref/same value (o/or-else value (lambda [] (trap))))))
