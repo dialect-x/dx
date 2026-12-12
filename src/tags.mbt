@@ -267,6 +267,7 @@ fn Scope::check_try(
 
 ///|
 priv struct ResumeHandler {
+  exits : Bool
   tag : Int32
   types : Array[ValueType]
   slots : Array[Int32]
@@ -302,8 +303,14 @@ fn Scope::check_resume_handler(
   } else {
     result
   }
-  let handler = scope.check_flow(body, hint=Some(result)).as_result(result)
-  { tag: tag.index, types, slots, body: handler, }
+  let handler = scope.check_flow(body, hint=Some(result))
+  {
+    tag: tag.index,
+    types,
+    slots,
+    exits: handler.ty is Never(_),
+    body: handler.as_result(result),
+  }
 }
 
 ///|
@@ -413,7 +420,57 @@ fn ContinuationReply::pack(
         guard ty is Record(heap, _) else { abort("expected pair record") }
         ops.push({ ty, op: Plain("struct.new $r\{heap}"), operands: [], })
       }
-      { ty: call.ty, op: PackContinuationResults, operands: ops, }
+      { ty: pairs.last().unwrap(), op: PackContinuationResults, operands: ops, }
     }
   }
+}
+
+///|
+// Join on native results when every handler exits, resumes, or builds a
+// fresh pair. Keep existing pairs intact if any handler returns one.
+fn Scope::native_handlers(
+  self : Scope,
+  handlers : Array[ResumeHandler],
+  types : Array[ValueType],
+) -> Array[ResumeHandler]? {
+  let arms = []
+  for handler in handlers {
+    if handler.exits {
+      // A block around an unconditional exit still declares its stack type.
+      let body = if handler.body.op is ResultBlock {
+        { ..handler.body, ty: ResultVector(types), }
+      } else {
+        handler.body
+      }
+      arms.push({ ..handler, body, })
+      continue
+    }
+    let ops = []
+    let mut value = handler.body
+    while value.op is ResultBlock && value.operands is [.. prefix, last] {
+      for op in prefix {
+        ops.push(op)
+      }
+      value = last
+    }
+    if value.op is PackContinuationResults &&
+      value.operands.length() == types.length() {
+      ops.push(value.operands[0])
+    } else {
+      for i = 1; i < types.length(); i = i + 1 {
+        guard self.registry.fresh_pair_fields(self.records, value)
+          is Some((left, right)) else {
+          return None
+        }
+        ops.push(left)
+        value = right
+      }
+      ops.push(value)
+    }
+    arms.push({
+      ..handler,
+      body: { ty: ResultVector(types), op: ResultBlock, operands: ops, },
+    })
+  }
+  Some(arms)
 }

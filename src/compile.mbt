@@ -237,7 +237,7 @@ priv enum ValueType {
   ExceptionRef
   V128
   UnitType
-  // Only a native signature can end in zero or multiple Wasm results.
+  // Native signature results and internal multi-result blocks.
   ResultVector(Array[ValueType])
   ArrayType(Int32, String)
   ClosureType(Int32, String)
@@ -1208,7 +1208,8 @@ fn CheckedExpr::emit(
         continue
       }
       HandleSuspension(arms) => {
-        out.write_string("block $resumeDone (result " + expr.ty.wat() + ")")
+        out.write_string("block $resumeDone")
+        expr.ty.write_block_result(out)
         for i = arms.length() - 1; i >= 0; i = i - 1 {
           out.write_string(" (block $paused\{i}")
           for ty in arms[i].types {
@@ -1448,8 +1449,10 @@ fn CheckedExpr::emit(
       }
       NamedBlock(depth) =>
         out.write_string("block $block\{depth} (result \{expr.ty.wat()})")
-      ResultBlock | PackContinuationResults =>
-        out.write_string("block (result \{expr.ty.wat()})")
+      ResultBlock | PackContinuationResults => {
+        out.write_string("block")
+        expr.ty.write_block_result(out)
+      }
       ThenArm => out.write_string("then")
       ElseArm => out.write_string("else")
     }
@@ -4636,4 +4639,12 @@ fn collect_functions(
     ignore(registry.specialize(template, [], records))
   }
   (registry, imports, import_fields, adapters, first_definition, symbolic_types)
+}
+
+///|
+fn ValueType::write_block_result(self : ValueType, out : StringBuilder) -> Unit {
+  match self {
+    ResultVector(types) => write_result_types(out, types)
+    _ => out.write_string(" (result " + self.wat() + ")")
+  }
 }

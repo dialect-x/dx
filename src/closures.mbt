@@ -1346,21 +1346,36 @@ fn PendingApply::finish(
   } else {
     call
   }
-  let call = self.reply.pack(call)
+  let result = if self.invocation is SwitchContinuation(_, reply) {
+    reply.pack(call)
+  } else if handled is Some((_, handlers)) &&
+    !handlers.is_empty() &&
+    !(call.ty is Never(_)) {
+    if self.reply is PackedValues(_) &&
+      self.signature.last() is Some(ResultVector(types)) &&
+      scope.native_handlers(handlers, types) is Some(arms) {
+      let join : CheckedExpr = {
+        ty: ResultVector(types),
+        op: HandleSuspension(arms),
+        operands: [call],
+      }
+      self.reply.pack(join)
+    } else {
+      CheckedExpr::{
+        ty: self.result,
+        op: HandleSuspension(handlers),
+        operands: [self.reply.pack(call)],
+      }
+    }
+  } else {
+    self.reply.pack(call)
+  }
   {
-    ty: call.ty,
+    ty: result.ty,
     op: ResultBlock,
     operands: [
       { ty: UnitType, op: LocalSet(self.slot), operands: [self.callee], },
-      if self.invocation is SwitchContinuation(_, reply) {
-        reply.pack(call)
-      } else if handled is Some((_, handlers)) &&
-        !handlers.is_empty() &&
-        !(call.ty is Never(_)) {
-        { ty: self.result, op: HandleSuspension(handlers), operands: [call], }
-      } else {
-        call
-      },
+      result,
     ],
   }
 }

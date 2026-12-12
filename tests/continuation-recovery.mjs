@@ -104,6 +104,77 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   assert.equal(run('run'), '42')
 
+  // A suspension reply supplies the first result. The second has a
+  // different width, and only resuming the saved reference increments count.
+  const capture = `(local $saved (ref $rest))
+    block $caught (result i32 (ref $rest))
+      ref.func $work cont.new $k resume $k (on $pause $caught)
+      i32.wrap_i64 i32.sub return
+    end
+    local.set $saved`
+  assemble(`(module
+    (type $start (func (result i32 i64)))
+    (type $reply (func (param i32) (result i32 i64)))
+    (type $k (cont $start)) (type $rest (cont $reply))
+    (tag $pause (param i32) (result i32))
+    (global $count (mut i32) (i32.const 0))
+    (func $work (type $start)
+      i32.const 44 suspend $pause
+      global.get $count i32.const 1 i32.add global.set $count
+      i64.const 3)
+    (elem declare func $work)
+    (func (export "finish") (result i32) ${capture}
+      i32.const 2 i32.sub global.get $count i32.sub)
+    (func (export "continue") (result i32) ${capture}
+      local.get $saved resume $rest
+      i32.wrap_i64 i32.sub global.get $count i32.add)
+    (func (export "reuse") (result i32) ${capture}
+      local.get $saved resume $rest drop drop
+      i32.const 0 local.get $saved resume $rest drop))`)
+  function checkSuspendedResults() {
+    validate()
+    assert.equal(run('finish'), '42')
+    assert.equal(run('continue'), '42')
+    checkTrap('reuse', /continuation already consumed/)
+  }
+  checkSuspendedResults()
+  const suspendedResults = reverse()
+  assert.equal(suspendedResults.status, 0, suspendedResults.stderr)
+  const rebuiltResults = compile(suspendedResults.stdout)
+  const joins = rebuiltResults.split('(func ').filter(body => body.includes('(on 0 $paused'))
+  assert.equal(joins.length, 3)
+  for (const body of joins) {
+    assert.match(body, /block \$resumeDone \(result i32 i64\)/)
+    assert.doesNotMatch(body, /struct\.(new|get)/)
+  }
+  assemble(rebuiltResults)
+  checkSuspendedResults()
+
+  // Direct dX handlers can replace the results or resume for both values.
+  // An early exit after a side effect also needs a valid block signature.
+  const directHandlers = compile(`(import std/pair)
+    (tag pause [i32/T] i32/T)
+    (global (mut calls) i32/T 0)
+    (fn/private work [] (pair/T i32/T i64/T)
+      (let n (cont/suspend pause 44)
+        (do (global/set calls (+ (global/get calls) 1))
+          (pair/make n (i64/literal "3")))))
+    (fn replace [] i32/T
+      (let [a b] (cont/resume (cont/new (ref/values work))
+        (:on pause [n _] (pair/make n (i64/literal "2"))))
+        (- (- a (i64/low-bits b)) (global/get calls))))
+    (fn resume [] i32/T
+      (let [a b] (cont/resume (cont/new (ref/values work))
+        (:on pause [n rest] (cont/resume rest n)))
+        (+ (- a (i64/low-bits b)) (global/get calls))))
+    (fn exit [] i32/T
+      (let [a b] (cont/resume (cont/new (ref/values work))
+        (:on pause [n _] (do (global/set calls 2) (return (- n (global/get calls))))))
+        (+ a (i64/low-bits b))))`)
+  assemble(directHandlers)
+  validate()
+  for (const name of ['replace', 'resume', 'exit']) assert.equal(run(name), '42')
+
   // A zero-result resume leaves the previous stack intact. The side
   // effect must happen exactly once, including through a bound argument.
   assemble(`(module

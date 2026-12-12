@@ -22,7 +22,7 @@ Use `[]` in the final slot of `FnRef` or `cont/T` for a native signature with ze
 
 Applying a zero-result callback or resuming its continuation produces `unit/T` in dX. A suspension handler also returns `unit/T` or exits. The captured continuation keeps its native result count.
 
-For two or more native results, list the types in brackets in the last slot. Write a single result as a bare type. Import `std/pair` to use multiple results in dX. Applying the callback or resuming a matching continuation produces a right-nested pair in declaration order. A handler can return the same pair type. Immediate destructuring can consume the fields directly.
+For two or more native results, list the types in brackets in the last slot. Write a single result as a bare type. Import `std/pair` to use multiple results in dX. Applying the callback or resuming a matching continuation produces a right-nested pair in declaration order. A handler can return the same pair type. Immediate destructuring consumes the fields directly when each handler exits, resumes directly or constructs a fresh pair. If any handler returns an existing pair, the compiler preserves that reference.
 
 ```dx
 (import std/pair)

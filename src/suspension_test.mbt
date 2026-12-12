@@ -89,3 +89,36 @@ test "imported multi-reply tag aliases resolve inside a generic function" {
   )
   assert_true(wat.contains("(tag (result i64) (result i32))"))
 }
+
+///|
+test "multi-result handlers join on stack values only when every arm permits it" {
+  let prefix =
+    #|(import std/pair)
+    #|(tag pause [i32/T] i32/T)
+    #|(tag stop [])
+    #|(fn run [(k (cont/T [i32/T i64/T])) (saved (pair/T i32/T i64/T))] i32/T
+    #|  (let [a b] (cont/resume k
+    #|    (:on pause [x rest] (cont/resume rest x))
+  fn check(arm : String) -> String raise {
+    let source = prefix +
+      "\n    (:on stop [_] " +
+      arm +
+      "))\n    (- a (i64/low-bits b))))"
+    let wat = @dx.compile_wat(@dx.read(source))
+    for body in wat.split("(func ") {
+      if body.contains("block $resumeDone") {
+        return body.to_owned()
+      }
+    }
+    fail("expected resume handler")
+  }
+  for arm in ["(pair/make 44 (i64/literal \"2\"))", "(return 42)"] {
+    let wat = check(arm)
+    assert_true(wat.contains("block $resumeDone (result i32 i64)"))
+    assert_false(wat.contains("struct.new $r"))
+    assert_false(wat.contains("struct.get $r"))
+  }
+  let retained = check("saved")
+  assert_true(retained.contains("block $resumeDone (result (ref $r"))
+  assert_true(retained.contains("struct.get $r"))
+}
