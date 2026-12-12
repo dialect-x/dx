@@ -52,7 +52,7 @@ A missing manifest, a dependency cycle or a name conflict fails with a diagnosti
 
 ## Fetching pinned Git libraries
 
-Use `./dx fetch [DIR]` to install the exact commits in the root `dx.lib`. The directory defaults to the current directory. Git is required for this command. For the [calculator example](language.md#local-libraries), commit the provider's `dx.lib` and `src/math.dx` in the numbers repository. Replace the path dependency in the calculator manifest with a Git dependency, substituting the output of `git -C numbers rev-parse HEAD` for the example commit.
+Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared by the root `dx.lib` and its Git dependencies. The directory defaults to the current directory. Git is required for this command. For the [calculator example](language.md#local-libraries), commit the provider's `dx.lib` and `src/math.dx` in the numbers repository. Replace the path dependency in the calculator manifest with a Git dependency, substituting the output of `git -C numbers rev-parse HEAD` for the example commit.
 
 ```lisp
 (library "calculator"
@@ -66,11 +66,21 @@ Use `./dx fetch [DIR]` to install the exact commits in the root `dx.lib`. The di
 ./dx test calculator/math_test.dx
 ```
 
-A repository can be a relative path from the manifest directory or a public HTTPS URL. Use a full lowercase commit ID. Branches and tags are unsupported. Local working tree changes have no effect. Fetch reads Git objects in a temporary bare repository without checking out a worktree or running dependency scripts. Each provider must have a root `dx.lib` and no dependencies. The snapshot includes that manifest and all committed `.dx` files, which must be regular UTF-8 files. Other files are ignored.
+A repository can be a relative path from the manifest directory or a public HTTPS URL. Use a full lowercase commit ID. Branches and tags are unsupported. Local working tree changes have no effect. Fetch reads Git objects in a temporary bare repository without checking out a worktree or running dependency scripts. Each provider must have a root `dx.lib`. The snapshot includes that manifest and all committed `.dx` files, which must be regular UTF-8 files. Other files are ignored.
 
-Commit `dx.lib` and `dx.lock` together. Ignore `_build/`. The version 1 JSON lock records each nickname's repository, commit, provider name, sorted source inventory and SHA-256 digest. The digest covers the UTF-8 sequence of lowercase file hashes, two spaces, relative file names and one LF per entry. Review changes to both manifest and lockfile. The lockfile is the trusted record for offline checks.
+A pinned library may request other exact Git commits. A relative repository path starts at the declaring repository directory. For example, if `../repos/factory` and `../repos/query` both refer to `../common`, add this field to the root library.
 
-- On a new checkout run `dx fetch` to populate `_build/dx-deps/`. An existing pin must reproduce the locked provider name and digest. A failed fetch leaves the previous lockfile intact.
+```lisp
+(allow-git "../repos/common")
+```
+
+The root permits its direct Git repositories and each additional repository listed by `allow-git`. This is an exact location after lexical normalization. A relative reference from an HTTPS repository stays on the same host. Pinned libraries may neither grant additional locations nor import editable path libraries. Review the root manifest before fetching.
+
+Providers sharing a commit and repository use one snapshot and one nominal type identity even when their local dependency names differ. Conflicting revisions of one repository and different repositories declaring the same library name fail resolution.
+
+Commit `dx.lib` and `dx.lock` together. Ignore `_build/`. The version 2 JSON lock maps direct nicknames to declared library names in `roots`. Each entry in `libraries` records its repository, commit, dependency nickname map, sorted source inventory and SHA-256 digest. The digest covers the UTF-8 sequence of lowercase file hashes, two spaces, relative file names and one LF per entry. Review changes to both manifest and lockfile. The lockfile is the trusted record for offline checks.
+
+- On a new checkout run `dx fetch --locked` to populate `_build/dx-deps/`. This requires the entire graph to match and leaves the lock unchanged. For a project with a version 1 lock, review the manifest pins, move the old lock aside and run `dx fetch` to generate version 2. A failed fetch leaves the previous lockfile intact.
 - To update a provider, change the commit in `dx.lib` and fetch again. Remove `dx.lock` if the last Git dependency is removed.
 - Ordinary commands never fetch dX dependencies. They check the snapshot contents, including unimported files, and refuse missing, changed or unlisted source inputs. To repair a damaged snapshot move its digest directory aside and fetch again.
 - `dx deps` includes a `git` form with repository, commit and digest. JSON output includes those fields in a `git` object on the provider.

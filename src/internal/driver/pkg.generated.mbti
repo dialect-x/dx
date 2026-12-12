@@ -11,7 +11,7 @@ pub fn compile(String, String, @path.Path?, Map[String, String], (String) -> Str
 
 pub fn dependencies(@path.Path, (String) -> String raise @dx.CompileError, json? : Bool, has_file? : (String) -> Bool) -> String raise Diagnostic
 
-pub fn fetch_plan(@path.Path, (String) -> String raise @dx.CompileError) -> String raise Diagnostic
+pub fn fetch_plan(@path.Path, (String) -> String raise @dx.CompileError, origin? : String) -> String raise Diagnostic
 
 pub fn format_error(@dx.CompileError) -> String
 

@@ -307,7 +307,7 @@ Save the client as `calculator/math_test.dx` and run `./dx test calculator/math_
 
 #### Pinned Git dependencies
 
-The root manifest can replace `(path "../numbers")` with `(git "../numbers" "FULL_COMMIT_ID")` in the same `depend` form. Use a full lowercase SHA-1 or SHA-256 commit ID. The nickname, namespace exposure rules and caller expressions stay the same. Only direct Git dependencies with no dependencies of their own are supported. Local path dependencies still resolve transitively. See [fetching a pin](commands.md#fetching-pinned-git-libraries).
+The root manifest can replace `(path "../numbers")` with `(git "../numbers" "FULL_COMMIT_ID")` in the same `depend` form. Use a full lowercase SHA-1 or SHA-256 commit ID. The nickname, namespace exposure rules and caller expressions stay the same. Pinned libraries can depend on other pinned libraries. The root project declares each additional repository with `(allow-git "../shared")` unless it already names the repository in a direct Git dependency. This grants no import nickname. A pinned provider cannot declare an editable path or authorize repositories itself. Editable path libraries still resolve transitively among themselves. See [fetching a pin](commands.md#fetching-pinned-git-libraries).
 
 #### Shared dependencies
 

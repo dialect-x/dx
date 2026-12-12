@@ -11,7 +11,7 @@ const {values, positionals} = parseArgs({allowPositionals: true, options: {
   list: {type: 'boolean'},
 }})
 const groups = new Map()
-for (const name of ['git-libraries', 'libraries', 'search-cache', 'command-cache', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'check-session', 'dx-test', 'doc-test', 'type-query', 'command-runner']) {
+for (const name of ['git-graph', 'git-libraries', 'libraries', 'search-cache', 'command-cache', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'check-session', 'dx-test', 'doc-test', 'type-query', 'command-runner']) {
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
 groups.set('library', ['./dx', 'test', join(repo, 'tests')])

@@ -5,11 +5,14 @@ import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, isAbsolute, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {isDeepStrictEqual} from 'node:util'
 
 const args = process.argv.slice(2)
-const usage = 'Usage: dx fetch [DIR]'
+const locked = args[0] === '--locked'
+if (locked) args.shift()
+const usage = 'Usage: dx fetch [--locked] [DIR]'
 if (args.length === 1 && ['-h', '--help'].includes(args[0])) {
-  console.log(usage + '\nFetch pinned Git libraries declared by DIR/dx.lib and write dx.lock.')
+  console.log(usage + '\nFetch pinned Git libraries declared by DIR/dx.lib and write dx.lock.\nUse --locked to reproduce an existing lock without changing it.')
   process.exit(0)
 }
 if (args.length > 1 || args[0]?.startsWith('-')) {
@@ -48,7 +51,7 @@ function readGit(pin, work) {
   }
   const git = (args, input) => execFileSync('git', args, {...options, encoding: null, cwd: work, env, input})
   git(['init', '--quiet', '--bare', '--template=', '--object-format=' + (commit.length === 40 ? 'sha1' : 'sha256')])
-  git(['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--depth=1', '--', source, commit])
+  git(['-c', 'http.followRedirects=false', 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--depth=1', '--', source, commit])
   if (git(['cat-file', '-t', commit]).toString().trim() !== 'commit') throw new Error('Expected a Git commit ID')
   const blobs = new Map()
   for (const row of decoder.decode(git(['ls-tree', '-rz', commit])).split('\0')) {
@@ -88,39 +91,84 @@ function fetchLibrary(pin, previous, driver) {
   const work = mkdtempSync(join(cache, '.fetch-'))
   try {
     const {files, digest, snapshot} = readGit(pin, work)
-    const {name, paths, git} = JSON.parse(driver('--fetch-plan', snapshot))
-    if (paths.length || Object.keys(git).length) throw new Error('Pinned Git libraries must have no dependencies')
+    const {name, paths, git, allowed} = JSON.parse(driver('--fetch-plan', snapshot, pin.repository))
+    if (paths.length || allowed.length) throw new Error('Pinned libraries cannot declare editable paths or grant repository access')
     if (previous?.repository === pin.repository && previous.commit === pin.commit &&
         (previous.digest !== digest || previous.name !== name)) {
       throw new Error('Pinned Git content differs from dx.lock for ' + name)
     }
     const dest = join(cache, digest)
     if (!existsSync(dest)) renameSync(snapshot, dest)
-    return {...pin, name, digest, files}
+    return {name, git, entry: {...pin, digest, files, dependencies: Object.create(null)}}
   } finally {
     rmSync(work, {recursive: true, force: true})
   }
 }
 
+// Keep a parent link for diagnostics without storing a path per edge.
+function chain(node) {
+  const names = []
+  for (; node; node = node.parent) names.push(node.name)
+  return names.reverse().join(' -> ')
+}
+
 function fetchAll() {
   const driver = compiler()
-  const {git} = JSON.parse(driver('--fetch-plan', project))
-  const names = Object.keys(git).sort()
-  if (!names.length) throw new Error('No direct Git dependencies in dx.lib')
+  const root = JSON.parse(driver('--fetch-plan', project, '.'))
+  const permitted = new Set([...root.allowed, ...Object.values(root.git).map(pin => pin.repository)])
+  if (!Object.keys(root.git).length) throw new Error('No direct Git dependencies in dx.lib')
   const old = existsSync(lock) ? JSON.parse(readFileSync(lock, 'utf8')) : null
-  if (old && (old.version !== 1 || !old.libraries)) throw new Error('Unsupported dx.lock')
+  if (locked && !old) throw new Error('--locked requires dx.lock')
+  if (old && (old.version !== 2 || !old.libraries || !old.roots)) throw new Error('Unsupported dx.lock')
+  const prior = new Map()
+  for (const [name, entry] of Object.entries(old?.libraries ?? {})) {
+    prior.set(entry.repository, {...entry, name})
+  }
   mkdirSync(cache, {recursive: true})
+  const roots = Object.create(null)
   const libraries = Object.create(null)
-  for (const key of names) libraries[key] = fetchLibrary(git[key], old?.libraries[key], driver)
+  const byRepo = new Map()
+  const byName = new Map()
+  const queue = [{...root, edges: roots, expected: old?.roots}]
+  for (const owner of queue) {
+    for (const key of Object.keys(owner.git).sort()) {
+      const pin = owner.git[key]
+      if (!permitted.has(pin.repository)) {
+        throw new Error(chain(owner) + ': Git repository not allowed by root: ' + pin.repository)
+      }
+      const previous = prior.get(pin.repository)
+      if (locked && (!previous || previous.commit !== pin.commit || owner.expected?.[key] !== previous.name)) {
+        throw new Error('Stale dx.lock for ' + chain(owner) + ' -> ' + key)
+      }
+      let node = byRepo.get(pin.repository)
+      if (node && node.entry.commit !== pin.commit) {
+        throw new Error('Conflicting revisions for ' + pin.repository + ': ' +
+          chain(node) + ' at ' + node.entry.commit + ' and ' + chain(owner) + ' -> ' + key + ' at ' + pin.commit)
+      }
+      if (!node) {
+        const result = fetchLibrary(pin, previous, driver)
+        node = {...result, parent: owner, edges: result.entry.dependencies, expected: previous?.dependencies}
+        const other = byName.get(node.name)
+        if (other) throw new Error('Conflicting library ' + node.name + ': ' + chain(other) + ' and ' + chain(node))
+        byRepo.set(pin.repository, node)
+        byName.set(node.name, node)
+        queue.push(node)
+      }
+      owner.edges[key] = node.name
+    }
+  }
+  for (const name of [...byName.keys()].sort()) libraries[name] = byName.get(name).entry
+  const bytes = JSON.stringify({version: 2, roots, libraries}, null, 2) + '\n'
+  if (locked && !isDeepStrictEqual(old, JSON.parse(bytes))) throw new Error('Resolved graph differs from dx.lock')
   const candidate = join(project, '.dx.lock-' + randomUUID())
-  writeFileSync(candidate, JSON.stringify({version: 1, libraries}, null, 2) + '\n', {flag: 'wx'})
+  writeFileSync(candidate, bytes, {flag: 'wx'})
   try {
     driver('--check-lock', project, candidate)
-    renameSync(candidate, lock)
+    if (!locked) renameSync(candidate, lock)
   } finally {
     rmSync(candidate, {force: true})
   }
-  for (const key of names) console.log(key + ' ' + git[key].commit)
+  for (const [name, entry] of Object.entries(libraries)) console.log(name + ' ' + entry.commit)
 }
 
 try {

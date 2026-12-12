@@ -17,7 +17,7 @@ When changing exports of the WasmGC-only compiler session, run `moon info --targ
 
 For sorted user-facing output in MoonBit use `sort_by(String::lexical_compare)` and test names of unequal lengths such as `common` and `left`. Default string ordering compares lengths first.
 
-For [pinned Git libraries](references/commands.md#fetching-pinned-git-libraries), run `tests/commands.sh git-libraries` and `moon test --filter '*Git library*'`. Keep the provider unavailable during offline assertions, and check warm cache hits after editing the snapshot.
+For [pinned Git libraries](references/commands.md#fetching-pinned-git-libraries), run `tests/commands.sh git-libraries git-graph` and `moon test --filter '*Git library*'`. Verify a locked reinstall with an empty cache, keep providers unavailable during offline assertions, and check warm cache hits after editing the snapshot.
 
 When changing [local library resolution](references/language.md#local-libraries), run `tests/commands.sh libraries command-cache run-cache check-session dx-test`. Exercise optional file creation and deletion immediately after a successful cached request. A failed request can clear the cache and hide a stale result. For import changes, redirect a binding between two already loaded providers while keeping source content and order fixed. Compare warm diagnostics with a fresh check.
 

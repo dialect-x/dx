@@ -41,7 +41,7 @@ To split the code into files, move the function into `math.dx` and replace the n
 
 Run `./dx deps DIR` to see the [resolved dependency graph](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) for a directory containing `dx.lib`. Use `--json` before the directory to pipe it into another tool.
 
-Use a [pinned Git dependency](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) to share an exact revision. Run `./dx fetch DIR` explicitly and commit `dx.lock` alongside `dx.lib`. With the snapshot installed, dX can check, build and run the program offline.
+Use a [pinned Git dependency](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) to share an exact revision. Run `./dx fetch DIR` explicitly and commit `dx.lock` alongside `dx.lib`. On a fresh checkout use `./dx fetch --locked DIR` to reproduce the complete graph. With the snapshots installed, dX can check, build and run the program offline.
 
 ## Writing tests
 

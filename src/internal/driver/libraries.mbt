@@ -6,6 +6,7 @@ priv struct Library {
   exposed : Set[String]
   dependencies : Map[String, @path.Path]
   git : Map[String, GitPin]
+  allowed : Set[String]
 }
 
 ///|
@@ -39,6 +40,7 @@ fn library_directory(dir : @path.Path) -> @path.Path {
 fn read_library(
   dir : @path.Path,
   read : (String) -> String raise @language.CompileError,
+  origin~ : String = ".",
 ) -> Library raise @language.CompileError {
   let manifest = dir.join(@path.Path("dx.lib")).to_string()
   let text = read(manifest)
@@ -56,9 +58,19 @@ fn read_library(
   let exposed = Set([])
   let dependencies = Map([])
   let git = Map([])
+  let allowed = Set([])
   let mut source = None
   for field in fields {
     match field {
+      List([Symbol("allow-git"), Text(repository)]) => {
+        let repo = git_repository(".", repository, manifest)
+        guard !allowed.contains(repo) else {
+          raise @language.SourceFileError(
+            manifest, "duplicate allow-git repository",
+          )
+        }
+        allowed.insert(repo)
+      }
       List([Symbol("source"), Text(path)]) if source is None &&
         valid_source_directory(path) =>
         source = Some(library_directory(dir.join(@path.Path(path))))
@@ -92,7 +104,10 @@ fn read_library(
             manifest, "expected a Git repository and full lowercase commit ID",
           )
         }
-        git[nickname] = { repository, commit, }
+        git[nickname] = {
+          repository: git_repository(origin, repository, manifest),
+          commit,
+        }
       }
       List(
         [Symbol("depend"), Symbol(nickname), List([Symbol("path"), Text(path)])],
@@ -107,7 +122,7 @@ fn read_library(
         dependencies[nickname] = library_directory(dir.join(@path.Path(path)))
       _ =>
         raise @language.SourceFileError(
-          manifest, "invalid or repeated library field (expected source, expose or depend)",
+          manifest, "invalid or repeated library field (expected source, expose, depend or allow-git)",
         )
     }
   }
@@ -120,7 +135,15 @@ fn read_library(
       )
     }
   }
-  { name, manifest, source: source.unwrap_or(dir), exposed, dependencies, git, }
+  {
+    name,
+    manifest,
+    source: source.unwrap_or(dir),
+    exposed,
+    dependencies,
+    git,
+    allowed,
+  }
 }
 
 ///|
@@ -210,7 +233,7 @@ fn libraries(
       snapshot.library
     } else {
       let provider = read_library(path, read)
-      guard provider.git.is_empty() else {
+      guard provider.git.is_empty() && provider.allowed.is_empty() else {
         raise @language.SourceFileError(
           provider.manifest,
           "only the root library can declare Git dependencies",

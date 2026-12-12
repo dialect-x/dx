@@ -12,7 +12,7 @@ test "Git library imports cannot fall through to unlisted source files" {
     commit +
     "\")))"
   files["app/dx.lock"] = (
-    $|{"version":1,"libraries":{"n":{"repository":"../numbers","commit":"\{commit}","name":"numbers","digest":"\{digest}","files":["api.dx","dx.lib"]}}}
+    $|{"version":2,"roots":{"n":"numbers"},"libraries":{"numbers":{"repository":"../numbers","commit":"\{commit}","dependencies":{},"digest":"\{digest}","files":["api.dx","dx.lib"]}}}
   )
   files[cache + "/dx.lib"] = provider
   files[cache + "/api.dx"] = api
@@ -38,7 +38,7 @@ test "Git library imports cannot fall through to unlisted source files" {
 ///|
 test "Git library inventory rejects escaping paths before reading them" {
   let entry : LockedLibrary = {
-    name: "a",
+    dependencies: Map([]),
     repository: "../a",
     commit: "",
     digest: "",
@@ -59,4 +59,54 @@ test "Git library inventory rejects escaping paths before reading them" {
   }
   assert_eq(reads.length(), 0)
   assert_eq(reason, "invalid dx.lock file inventory")
+}
+
+///|
+test "Git library repository names resolve against the declaring repository" {
+  let manifest = "lib/dx.lib"
+  assert_eq(
+    git_repository("../repos/left", "../shared/", manifest),
+    "../repos/shared",
+  )
+  assert_eq(
+    git_repository(
+      "https://example.org/team/left.git", "../shared.git", manifest,
+    ),
+    "https://example.org/team/shared.git",
+  )
+  for
+    raw in [
+      "/escape", "//elsewhere/path", "../../../outside", "file:///tmp/dep", "https://user@example.org/repo",
+    ] {
+    let rejected = try {
+      ignore(git_repository("https://example.org/team/left", raw, manifest))
+      false
+    } catch {
+      @language.SourceFileError(_, _) => true
+      _ => false
+    }
+    assert_true(rejected, msg=raw)
+  }
+}
+
+///|
+test "Git library manifest cannot authorize another repository from a snapshot" {
+  let text = "(library \"provider\" (allow-git \"../escape\"))"
+  let entry : LockedLibrary = {
+    repository: "../provider",
+    commit: "",
+    dependencies: Map([]),
+    digest: sha256(sha256(text) + "  dx.lib\n"),
+    files: ["dx.lib"],
+  }
+  let reason = try {
+    ignore(read_snapshot(@path.Path("cache"), entry, _ => text))
+    ""
+  } catch {
+    @language.SourceFileError(_, reason) => reason
+    _ => ""
+  }
+  assert_true(
+    reason.contains("cannot declare editable paths or grant repository access"),
+  )
 }

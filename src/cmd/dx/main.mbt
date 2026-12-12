@@ -13,8 +13,8 @@ fn main {
     println(output)
     return
   }
-  if args[1:] is ["--fetch-plan", dir] {
-    let result = @driver.fetch_plan(@path.Path(dir), read_source) catch {
+  if args[1:] is ["--fetch-plan", dir, origin] {
+    let result = @driver.fetch_plan(@path.Path(dir), read_source, origin~) catch {
       @driver.Diagnostic(message) => die(message)
     }
     println(result)
