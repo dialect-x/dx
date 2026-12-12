@@ -5,6 +5,7 @@
 (import std/f64)
 (import std/iter)
 (import std/list)
+(import std/map)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -201,6 +202,14 @@
 (impl Encode array/T (encode encode-array))
 (impl Encode list/T (encode encode-list))
 (impl Encode vector/T (encode encode-vector))
+
+; Snapshot entries before running user encoders and order by key alone.
+(fn/private (encode-map (V Encode)) [(table (map/T text/T V))] T
+  (let entries (array/sorted-by (map/entries-unsorted table) (lambda [entry] (get entry first)))
+    (variant T Object (array/map entries
+      (lambda [[key item]] (new Member key (of item)))))))
+
+(impl Encode (map/T text/T V) :params [V] (encode encode-map))
 
 (fn field [(value T) (key text/T)] (option/T T)
   (match value
@@ -554,3 +563,19 @@
 (impl Decode array/T (decode decode-items))
 (impl Decode list/T (decode decode-list))
 (impl Decode vector/T (decode decode-vector))
+
+(fn/private (decode-map (V Decode)) [(value T)] (result/T (map/T text/T V) DecodeError)
+  (let/* [(members (try-result (decode-object value)))
+    (table ((map/create text/T V)))]
+    (do
+      (try-result (array/try-for-each members
+        (lambda [member]
+          (let key (get member key)
+            (if (map/contains table key)
+              (raise (variant DecodeError AtField key (variant DecodeError Validation "duplicate key")))
+              (let item (try-result ((decode V) (get member value))
+                :map-error (lambda [error] (variant DecodeError AtField key error)))
+                (do (map/put table key item) (variant _ Ok ()))))))))
+      (variant _ Ok table))))
+
+(impl Decode (map/T text/T V) :params [V] (decode decode-map))

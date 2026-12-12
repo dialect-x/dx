@@ -658,6 +658,7 @@ Use `(json/write value)` for any value implementing `json/Encode`, including an 
 | `unit/T`, `None` | Null |
 | `Some item` | The encoded item |
 | Arrays, lists and vectors | Array of encoded elements in iteration order |
+| `(map/T text/T V)` | Object with keys in ascending text order |
 | `json/T` | The original tree |
 | Enum with `:derive [json/Encode]` | Constructor name as a string, or an array of the name followed by its fields |
 | Record with `:derive [json/Encode]` | Object with one member per field in declaration order |
@@ -717,6 +718,26 @@ If you already have a `json/T` tree, call `((json/decode Type) value)` or let th
 Built-in decoders cover text, booleans, signed i32 and i64 integers, finite f32 and f64 values, unit (JSON null) and raw `json/T` values. Arrays, lists and vectors require a JSON array and decode items in order. An option maps null to `None`. A nested option or an option of unit cannot distinguish multiple representations of null.
 
 A record deriving `json/Decode` requires an object even when it has no fields. It reads the first occurrence of each key in declaration order, ignores extra keys and stops at the first error. Every declared key is required, including fields with constructor defaults or `:optional`. Use an explicit decoder to supply missing values, check invariants or choose a different enum representation. Packed fields require an explicit decoder to avoid truncating unchecked input. Deriving on an opaque type lets clients construct it from matching JSON. Derive only when that is appropriate.
+
+### JSON objects as maps
+
+Use `(map/T text/T V)` for objects whose keys are data. Each value needs the requested JSON trait. Writing snapshots the entries and sorts them by their keys in UTF-16 code unit order. The values need no ordering. A map with another key type requires an explicit representation.
+
+```dx
+(import std/json)
+(import std/map)
+(import std/text)
+
+(test "a map writes its keys in order"
+  (match ((json/read-as (map/T text/T i32/T)) "{\"z\":3,\"a\":1}")
+    ((Ok table)
+      (match (json/write table)
+        ((Ok output) (text/= output "{\"a\":1,\"z\":3}"))
+        (_ false)))
+    (_ false)))
+```
+
+Decoding visits members in source order. A repeated decoded key fails at that field with `(Validation "duplicate key")`. Value errors also carry the field name. Use `json/read` to preserve repeated members and the original order. See [map codec tests](../../../../tests/json_map_test.dx).
 
 ### JSON for enums
 

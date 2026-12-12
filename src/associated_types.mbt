@@ -169,7 +169,10 @@ fn TypeEnv::method_bindings(
     concrete.items.copy()
   } else {
     let (family, args) = self.impl_application(receiver).unwrap()
-    self.conditional_impls[(owner, family)].items.resolve(self, args)
+    guard self.conditional_impl(owner, family, args) is Some((rule, params)) else {
+      raise MissingImpl(owner, receiver.name())
+    }
+    rule.items.resolve(self, params)
   }
   if self.privacy.inherited_items.get(owner) is Some(items) {
     for (name, token) in items {
@@ -293,8 +296,8 @@ fn TypeEnv::project(
     return concrete.items[name]
   }
   if self.impl_application(receiver) is Some((family, args)) &&
-    self.conditional_impls.get((declaring, family)) is Some(rule) {
-    return rule.items.resolve(self, args)[name]
+    self.conditional_impl(declaring, family, args) is Some((rule, params)) {
+    return rule.items.resolve(self, params)[name]
   }
   raise MissingImpl(declaring, receiver.name())
 }

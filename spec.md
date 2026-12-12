@@ -24,6 +24,8 @@ An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and a
 
 [`dx fetch`](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits. Only the root authorizes repositories. Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it. The root `dx.lock` and local snapshots let ordinary commands run offline. Run `tests/commands.sh git-libraries git-graph` to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
+[Conditional implementations](.claude/skills/dx/references/types.md#fixed-receiver-arguments) can fix receiver arguments and bind the others once each in `:params` order. Disjoint implementations can coexist. The checker rejects overlapping patterns regardless of bounds or declaration order. [JSON maps](.claude/skills/dx/references/standard-library.md#json-objects-as-maps) use this rule for text keys, reject duplicate decoded keys and write entries in ascending key order.
+
 [Typed JSON encoding](.claude/skills/dx/references/standard-library.md#typed-json-encoding) maps scalar values, containers and records to `json/T`. Records can derive `json/Encode` with inferred field bounds. JSON-RPC uses explicit implementations to preserve omitted keys. `json/write` accepts any encodable value directly and checks number tokens and JSON tree cycles.
 
 [Enums](.claude/skills/dx/references/standard-library.md#json-for-enums) can derive `json/Encode` and `json/Decode` independently. Bare constructors use their exact names as strings. Constructors with payloads use arrays starting with the constructor name. A decoder checks the field count before decoding the payload and reports errors at the original JSON indices. [Round trips](tests/json_derive_test.dx) cover mixed, generic and recursive enums.
@@ -134,7 +136,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Support a conditional trait implementation with one fixed type argument and one generic parameter. Use `(map/T text/T V)` as the first case so typed JSON objects can use text keys without granting codecs to every key type. Test ordinary and static methods, nested value bounds and diagnostics for a different key type. Reject overlapping implementations. Then use the rule to round-trip text-keyed maps in deterministic key order.
+Allow a repeated direct receiver parameter such as `(pair/T A A)` in a conditional implementation. Bind it once and require equal argument types on subsequent occurrences. Check symbolic calls as well as concrete ones. Reject overlap with `(pair/T text/T V)` and accept a disjoint concrete implementation for `(pair/T text/T i32/T)`. Keep nested parameter patterns out of scope until overlap checking handles them.
 
 ## Design goals
 

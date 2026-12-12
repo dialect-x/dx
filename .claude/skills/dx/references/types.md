@@ -1279,11 +1279,34 @@ An `impl` supplies each required method declared by that trait and may override 
 
 An ordinary method takes a `Self` receiver first. A static method selects `Self` by type. A concrete implementation of a method with no type parameters uses a monomorphic function of the required signature. A whole-constructor implementation maps its methods to generic functions. There is one implementation per trait and concrete source type. A type parameter can declare multiple bounds as `(T TraitA TraitB)`. Bounds are checked when calling other generic functions too. Concrete methods lower to direct Wasm calls. The primitive `=` compares two i32 values.
 
-For a conditional trait implementation, give `impl` the bare generic type constructor. The target function’s leading type parameters correspond positionally to the constructor arguments. Bounds on those parameters apply to the whole implementation. Bounds on method parameters apply at the call. See [pair.dx](../../../../std/pair.dx) for structural equality and [traits.mbt](../../../../src/traits.mbt) for resolution. A concrete application of an already covered constructor cannot supply an overlapping implementation.
+To cover all applications of a generic type, give `impl` the bare constructor. The target function’s leading type parameters correspond positionally to the constructor arguments. Bounds on those parameters apply to the whole implementation. Bounds on method parameters apply at the call. See [pair.dx](../../../../std/pair.dx) for structural equality and [traits.mbt](../../../../src/traits.mbt) for resolution. A concrete application of an already covered constructor cannot supply an overlapping implementation.
 
 The same rule applies to built-in arrays. For example, `(impl Display array/T (display display-array))` uses a generic method that takes `(array/T Item)`. Nested arrays resolve their element bounds recursively.
 
 Declare a trait under its local name in its defining module. For example, `std/equal` declares `Eq` and uses `(method Eq equal x y)` internally. Clients use `equal/Eq` in bounds, implementations and method calls. Method labels stay local to the trait.
+
+### Fixed receiver arguments
+
+An implementation can fix some arguments of a generic type. List the remaining parameters after `:params`. Each must appear exactly once as a direct argument in that order. Fixed arguments must be complete types. The target function takes just the remaining parameters followed by any method parameters. Their names can differ from the ones in the implementation.
+
+```dx
+(struct (Entry K V) [(key K) (value V)])
+(trait Read (type Item) (read [Self] Item))
+
+(fn (load A) [(row (Entry text/T A))] A (get row value))
+
+(impl Read (Entry text/T V) :params [V]
+  (type Item V)
+  (read load))
+
+(test "only the value type varies"
+  (and (method Read read (new Entry "ready" true))
+    (= (method Read read (new Entry "count" 42)) 42)))
+```
+
+Here `(Entry i32/T bool/T)` has no `Read` implementation. A second rule for `(Entry i32/T V)` would be disjoint. A rule for `(Entry K bool/T)` would overlap at `(Entry text/T bool/T)` and is rejected in either declaration order. Bounds restrict when a rule can be used. They never break ties between overlapping rules.
+
+Ordinary and static methods use the same receiver matching. Associated types, inherited methods and derived field bounds use the same remaining arguments. See [executable examples](../../../../tests/fixed_impl_test.dx) and [text-keyed JSON maps](standard-library.md#json-objects-as-maps).
 
 ### Option propagation
 

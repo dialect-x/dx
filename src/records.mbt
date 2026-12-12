@@ -53,7 +53,7 @@ priv struct TypeEnv {
   trait_items : Map[String, Array[String]]
   trait_parents : Map[String, Array[String]]
   traits : Map[String, Map[String, MethodSig]]
-  conditional_impls : Map[(String, String), ConditionalImpl]
+  conditional_impls : Map[(String, String), Array[ConditionalImpl]]
   impls : Map[(String, ValueType), ConcreteImpl]
   resolved_aliases : Map[String, ValueType]
   aliases : Map[String, TypeAlias]

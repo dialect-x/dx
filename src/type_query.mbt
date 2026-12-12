@@ -158,23 +158,20 @@ fn TypeProbe::trait_member(
     }
     let (receiver, outer) = match target {
       None => (ValueType::Rigid("Self"), [])
-      Some(Symbol(name)) if name == "array/T" ||
-        records.templates.contains(name) => {
+      Some(form) => {
         let (written, _) = impl_params(entries, records.privacy.documents)
-        let names = if written.is_empty() {
-          records.family_params(name)
-        } else {
-          written
+        match records.impl_pattern(token, form, written) {
+          Some((name, slots, params)) => {
+            let ty = if name == "array/T" {
+              records.array_type(slots[0])
+            } else {
+              records.instantiate_nominal(name, records.templates[name], slots)
+            }
+            (ty, params.map(p => p.name()))
+          }
+          None => (records.parse_type(form), [])
         }
-        let params = names.map(p => ValueType::Rigid(p))
-        let ty = if name == "array/T" {
-          records.array_type(params[0])
-        } else {
-          records.instantiate_nominal(name, records.templates[name], params)
-        }
-        (ty, names)
       }
-      Some(form) => (records.parse_type(form), [])
     }
     let bindings = records.method_bindings(owner, receiver)
     let display = if item {

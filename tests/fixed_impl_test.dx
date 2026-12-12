@@ -1,0 +1,35 @@
+(struct (Box K V) [(key K) (value V)])
+(trait Read (type Item) (read [Self] Item))
+(fn/private (read-value A) [(box (Box text/T A))] A (get box value))
+(fn/private (read-key A) [(box (Box i32/T A))] i32/T (get box key))
+(fn/private read-flag [(box (Box bool/T i32/T))] bool/T (get box key))
+
+(impl Read (Box text/T V) :params [V] (type Item V) (read read-value))
+(impl Read (Box i32/T V) :params [V] (type Item i32/T) (read read-key))
+(impl Read (Box bool/T i32/T) (type Item bool/T) (read read-flag))
+
+(fn/private (fetch (A Read)) [(box A)] (type/of Read Item A)
+  (method Read read box))
+
+(test "disjoint receiver patterns select their own methods and associated types"
+  (and (fetch (new Box "flag" true))
+    (= (fetch (new Box "count" 21)) 21)
+    (= (fetch (new Box 42 false)) 42)
+    (fetch (new Box true 0))))
+
+(trait Label (valid [Self] bool/T))
+(trait Verified :extends Label)
+(impl Label bool/T (valid flag))
+(fn/private flag [(b bool/T)] bool/T b)
+(fn/private (valid-box (K Label) V) [(box (Box K V))] bool/T
+  (method Label valid (get box key)))
+(impl Label Box (valid valid-box))
+(impl Verified (Box bool/T V) :params [V])
+
+(trait Choose ((choose V) [Self V] V))
+(fn/private (pick A B) [(_ (Box A bool/T)) (x B)] B x)
+(impl Choose (Box K bool/T) :params [K] (choose pick))
+
+(test "fixed keys satisfy parent bounds and method arguments follow receiver arguments"
+  (and (method Verified valid (new Box true 3))
+    (= (method Choose choose (new Box "key" false) 42) 42)))

@@ -38,9 +38,129 @@ priv struct ConcreteImpl {
 
 ///|
 priv struct ConditionalImpl {
+  slots : Array[ValueType]
   items : AssociatedTypes
   methods : Map[String, String]
   bounds : Array[Set[String]]
+}
+
+///|
+fn Form::mentions_receiver_param(self : Form, names : Array[String]) -> Bool {
+  match self {
+    Symbol(name) => names.contains(name)
+    List(parts) => parts.any(part => part.mentions_receiver_param(names))
+    _ => false
+  }
+}
+
+///|
+/// A receiver slot is either a closed type or one direct parameter.
+/// Direct parameters occur once in declaration order, so projection and
+/// dispatch pass exactly the same arguments to the implementation.
+fn TypeEnv::impl_pattern(
+  self : TypeEnv,
+  head : Form,
+  annotation : Form,
+  names : Array[String],
+) -> (String, Array[ValueType], Array[ValueType])? raise CompileError {
+  let (family, written) = match annotation {
+    Symbol(name) if name == "array/T" || self.templates.contains(name) =>
+      (name, None)
+    List([Symbol(name), .. args]) if !names.is_empty() &&
+      (name == "array/T" || self.templates.contains(name)) => (name, Some(args))
+    _ => return None
+  }
+  let formal = self.family_params(family)
+  let params = (if names.is_empty() { formal } else { names }).map(p => {
+    ValueType::Rigid(p)
+  })
+  let count = match written {
+    None => params.length()
+    Some(args) => args.length()
+  }
+  if count != formal.length() {
+    raise associated_type_error(
+      self.privacy.documents,
+      head,
+      "expected \{formal.length()} receiver type parameter" +
+      (if formal.length() == 1 { "" } else { "s" }) +
+      ", got \{count}",
+    )
+  }
+  guard written is Some(args) else { return Some((family, params, params)) }
+  let slots = []
+  let mut next = 0
+  for arg in args {
+    if arg is Symbol(name) && names.contains(name) {
+      guard next < names.length() && names[next] == name else {
+        raise associated_type_error(
+          self.privacy.documents,
+          arg,
+          "receiver parameters must occur once in :params order",
+        )
+      }
+      slots.push(params[next])
+      next += 1
+    } else {
+      if arg.mentions_receiver_param(names) {
+        raise associated_type_error(
+          self.privacy.documents,
+          arg,
+          "receiver parameters must be direct type arguments",
+        )
+      }
+      slots.push(self.parse_type(arg))
+    }
+  }
+  if next != names.length() {
+    raise associated_type_error(
+      self.privacy.documents,
+      head,
+      "expected receiver parameter '\{names[next]}' as a direct type argument",
+    )
+  }
+  Some((family, slots, params))
+}
+
+///|
+fn ConditionalImpl::overlaps(
+  self : ConditionalImpl,
+  slots : Array[ValueType],
+) -> Bool {
+  for i, slot in self.slots {
+    if !(slot is Rigid(_)) && !(slots[i] is Rigid(_)) && slot != slots[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn TypeEnv::conditional_impl(
+  self : TypeEnv,
+  owner : String,
+  family : String,
+  args : Array[ValueType],
+) -> (ConditionalImpl, Array[ValueType])? {
+  guard self.conditional_impls.get((owner, family)) is Some(rules) else {
+    return None
+  }
+  for rule in rules {
+    if rule.bounds.length() == args.length() {
+      return Some((rule, args))
+    }
+    let params = []
+    for i, slot in rule.slots {
+      if slot is Rigid(_) {
+        params.push(args[i])
+      } else if slot != args[i] {
+        break
+      }
+    } nobreak {
+      return Some((rule, params))
+    }
+  }
+  None
 }
 
 ///|
@@ -249,26 +369,17 @@ fn TypeEnv::collect_traits(
       guard self.traits.get(owner) is Some(methods) else {
         raise trait_lookup_error(registry.documents, head, UnknownTrait(owner))
       }
-      // A bare generic constructor covers all its applications. Method targets
-      // bind its arguments positionally and supply constraints on those arguments.
-      let family = match annotation {
-        Symbol(name) if name == "array/T" || self.templates.contains(name) =>
-          Some(name)
-        _ => None
-      }
-      let params : Array[ValueType] = match family {
-        Some(name) => self.family_params(name).map(p => Rigid(p))
-        None => []
-      }
       let (names, entries) = impl_params(entries, registry.documents)
-      if !names.is_empty() && names.length() != params.length() {
-        raise associated_type_error(
-          registry.documents,
-          head,
-          "expected \{params.length()} receiver type parameter" +
-          (if params.length() == 1 { "" } else { "s" }) +
-          ", got \{names.length()}",
-        )
+      let (family, slots, params) = match
+        self.impl_pattern(head, annotation, names) {
+        Some((name, slots, params)) => (Some(name), slots, params)
+        None if names.is_empty() => (None, [], [])
+        None =>
+          raise associated_type_error(
+            registry.documents,
+            head,
+            "expected 0 receiver type parameters, got \{names.length()}",
+          )
       }
       let items = self.associated_types(
         owner,
@@ -280,7 +391,7 @@ fn TypeEnv::collect_traits(
       let receiver = match family {
         Some("array/T") if symbolic => Some(self.array_type(params[0]))
         Some(name) if symbolic =>
-          Some(self.instantiate_nominal(name, self.templates[name], params))
+          Some(self.instantiate_nominal(name, self.templates[name], slots))
         Some(_) => None
         None => Some(self.parse_type(annotation))
       }
@@ -349,12 +460,14 @@ fn TypeEnv::collect_traits(
       }
       if family is Some(name) {
         let key = (owner, name)
-        if self.conditional_impls.contains(key) {
+        let rules = self.conditional_impls.get_or_init(key, () => [])
+        if rules.any(rule => rule.overlaps(slots)) {
           raise DuplicateImpl(owner, name)
         }
-        self.conditional_impls[key] = { methods: table, bounds, items, }
+        let child = ConditionalImpl::{ slots, methods: table, bounds, items, }
+        rules.push(child)
         if self.trait_parents.get(owner) is Some(parents) {
-          family_parents.push((head, key, parents))
+          family_parents.push((head, name, child, params, parents))
         }
       } else if receiver is Some(ty) {
         let key = (owner, ty)
@@ -374,8 +487,8 @@ fn TypeEnv::collect_traits(
   self.check_projections(registry, symbolic~)
   for key, _ in self.impls {
     let (owner, ty) = key
-    if self.impl_application(ty) is Some((name, _)) &&
-      self.conditional_impls.contains((owner, name)) {
+    if self.impl_application(ty) is Some((name, args)) &&
+      self.conditional_impl(owner, name, args) is Some(_) {
       raise DuplicateImpl(owner, ty.name())
     }
   }
@@ -386,21 +499,21 @@ fn TypeEnv::collect_traits(
       }
     }
   }
-  for (head, key, parents) in family_parents {
-    let (_, family) = key
-    let child = self.conditional_impls[key]
+  for (head, family, child, params, parents) in family_parents {
+    let context = Map([])
+    for i, param in params {
+      context[param.name()] = child.bounds[i].to_array()
+    }
     for parent in parents {
-      guard self.conditional_impls.get((parent, family)) is Some(rule) else {
+      guard self.conditional_impl(parent, family, child.slots)
+        is Some((rule, args)) else {
         raise registry.privacy.parent_impl_error(head, [(parent, family)])
       }
       for i, bounds in rule.bounds {
         for required in bounds {
-          if !child.bounds[i].iter().any(b => self.implies_trait(b, required)) {
-            let param = self.family_params(family)[i]
-            raise registry.privacy.parent_impl_error(head, [
-              (required, param),
-              (parent, family),
-            ])
+          if self.missing_impl(required, args[i], Some(context)) is Some(path) {
+            path.push((parent, family))
+            raise registry.privacy.parent_impl_error(head, path)
           }
         }
       }
@@ -644,8 +757,8 @@ fn TypeEnv::missing_impl(
     return None
   }
   if self.impl_application(ty) is Some((name, args)) &&
-    self.conditional_impls.get((owner, name)) is Some(rule) {
-    for i, arg in args {
+    self.conditional_impl(owner, name, args) is Some((rule, params)) {
+    for i, arg in params {
       for bound in rule.bounds[i] {
         if self.missing_impl(bound, arg, context, infer~) is Some(path) {
           path.push((owner, ty.name()))
@@ -861,9 +974,10 @@ fn Scope::dispatch_method(
     table.methods.get(label).map(target => (target, []))
   } else {
     let (name, args) = self.records.impl_application(receiver).unwrap()
-    self.records.conditional_impls[(declaring, name)].methods
-    .get(label)
-    .map(target => (target, args))
+    let (rule, params) = self.records
+      .conditional_impl(declaring, name, args)
+      .unwrap()
+    rule.methods.get(label).map(target => (target, params))
   }
   let (target, types) = match override_target {
     Some(entry) => entry

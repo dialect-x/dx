@@ -1,0 +1,35 @@
+(import std/json)
+(import std/map)
+(import std/text)
+
+(struct Entry [(id i32/T)] :derive [json/Encode json/Decode])
+(struct (Index V) [(items (map/T text/T V))] :derive [json/Encode json/Decode])
+
+(test "typed JSON maps sort keys without requiring ordered values"
+  (match ((json/read-as (Index Entry)) "{\"items\":{\"z\":{\"id\":1},\"a\":{\"id\":2}}}")
+    ((Ok index)
+      (and
+        (match (map/get (get index items) "z") ((Some item) (= (get item id) 1)) (_ false))
+        (match (json/write index)
+          ((Ok output) (text/= output "{\"items\":{\"a\":{\"id\":2},\"z\":{\"id\":1}}}"))
+          (_ false))))
+    (_ false)))
+
+(test "map decoders retain paths and reject duplicate decoded keys"
+  (and
+    (match ((json/read-as (Index Entry)) "{\"items\":{\"k\":{\"id\":false}}}")
+      ((Err error) (text/= (text/of error) "$[\"items\"][\"k\"][\"id\"]: expected number, got boolean"))
+      (_ false))
+    (match ((json/read-as (map/T text/T bool/T)) "{\"a\":true,\"\\u0061\":false}")
+      ((Err (Decode (AtField key (Validation message))))
+        (and (text/= key "a") (text/= message "duplicate key")))
+      (_ false))
+    (match ((json/read-as (map/T text/T i32/T)) "[]")
+      ((Err (Decode (UnexpectedKind (Object) (Array)))) true) (_ false))))
+
+(test "empty maps round trip as empty objects"
+  (match ((json/read-as (map/T text/T i32/T)) "{}")
+    ((Ok table)
+      (and (= (map/size table) 0)
+        (match (json/write table) ((Ok s) (text/= s "{}")) (_ false))))
+    (_ false)))

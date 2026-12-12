@@ -778,7 +778,7 @@ fn TypeEnv::infer_derived_bounds(
     let fields = self.derived_fields(
       self.instantiate_nominal(name, template, args),
     )
-    let rule = self.conditional_impls[(trait_name, name)]
+    let (rule, _) = self.conditional_impl(trait_name, name, args).unwrap()
     let implementation = registry.templates[target]
     pending.push((name, trait_name, fields, rule, implementation))
   }

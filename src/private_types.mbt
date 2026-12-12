@@ -835,16 +835,16 @@ fn NominalScope::declaration(
       let owner = self.trait_name(owner) catch {
         error => raise trait_lookup_error(self.documents, head, error)
       }
-      let receiver = self.annotation(ty, false)
-      let out = [head, owner, receiver]
       let (params, entries) = impl_params(methods, self.documents)
-      if !params.is_empty() {
-        out.append(methods[:2])
-      }
       let scope = {
         ..self,
         params: Set::from_array(params),
         in_signature: true,
+      }
+      let receiver = scope.annotation(ty, false)
+      let out = [head, owner, receiver]
+      if !params.is_empty() {
+        out.append(methods[:2])
       }
       for entry in entries {
         match entry {
