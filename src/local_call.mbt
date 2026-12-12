@@ -307,23 +307,29 @@ priv struct LocalCallbackHint {
 }
 
 ///|
+priv enum SiblingEvidence {
+  Known(ValueType)
+  Annotation(Form)
+}
+
+///|
 // Never look up a captured value through lexical_value here. Doing so
 // would allocate a capture before the argument is actually checked.
 fn Scope::sibling_evidence(
   self : Scope,
   arg : Form,
-  later : Map[String, ValueType?],
-) -> ValueType? {
+  later : Map[String, SiblingEvidence?],
+) -> SiblingEvidence? {
   match arg {
     Symbol(name) if later.get(name) is Some(ty) => ty
     Symbol(name) =>
       match self.local_binding(name) {
-        Some(RuntimeLocal(_, ty)) => Some(ty)
-        Some(LiteralLocal(_, Integer(_))) => Some(I32)
-        Some(LiteralLocal(_, InternedText(_))) => Some(TextType)
+        Some(RuntimeLocal(_, ty)) => Some(Known(ty))
+        Some(LiteralLocal(_, Integer(_))) => Some(Known(I32))
+        Some(LiteralLocal(_, InternedText(_))) => Some(Known(TextType))
         _ => None
       }
-    _ => Some(literal_evidence_type(arg)) catch { _ => None }
+    _ => Some(Known(literal_evidence_type(arg))) catch { _ => None }
   }
 }
 
@@ -356,7 +362,7 @@ fn Scope::single_callback_hints(
   }
   // Read each initializer before shadowing its name. Even an unknown
   // initializer must hide the outer binding from subsequent arguments.
-  let later : Map[String, ValueType?] = Map([])
+  let later : Map[String, SiblingEvidence?] = Map([])
   for (binder, init) in bindings {
     guard binder is (Symbol(id) | List([Symbol(id), _])) &&
       id != name &&
@@ -364,7 +370,13 @@ fn Scope::single_callback_hints(
       return Map([])
     }
     if !template.type_params.is_empty() && id != "_" {
-      later[id] = self.sibling_evidence(init, later)
+      // Delay type resolution until a call actually needs this argument.
+      // The normal binding check owns the initializer and its effects.
+      later[id] = match binder {
+        List([_, annotation]) if annotation.first_type_hole() is None =>
+          Some(Annotation(annotation))
+        _ => self.sibling_evidence(init, later)
+      }
     }
   }
   let (ordered, _, _) = self.registry.call_operands(template, head, false, args)
@@ -375,8 +387,12 @@ fn Scope::single_callback_hints(
     for i, arg in ordered {
       let pattern = template.params[i].1
       guard !pattern.parameters_bound(params, known) &&
-        self.sibling_evidence(arg, later) is Some(ty) else {
+        self.sibling_evidence(arg, later) is Some(evidence) else {
         continue
+      }
+      let ty = match evidence {
+        Known(ty) => ty
+        Annotation(form) => self.records.resolve_type(form, self.decl.bindings)
       }
       // Do not retain a partial substitution from a mismatched sibling.
       let trial = known.copy()

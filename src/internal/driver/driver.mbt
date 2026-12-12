@@ -191,6 +191,13 @@ pub fn compile(
             column,
             "function result expects \{expected}, got \{actual}",
           )
+        InitializerTypeAt(name, line, column, binding_name, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "initializer for '\{binding_name}' expects \{expected}, got \{actual}",
+          )
         LambdaResultTypeAt(name, line, column, expected, actual) =>
           location(
             file_paths.get(name).unwrap_or(name),

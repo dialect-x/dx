@@ -93,6 +93,27 @@ async function checkCallbacks() {
       }
     }
   }
+  // A changed annotation must invalidate the earlier callback signature.
+  {
+    const source = ['(fn (invoke A B) [(action (-> A B)) (n A)] B (action n))',
+      '(fn run [] i32/T',
+      '  (let/* [(keep (lambda [x] 42))',
+      '    ((seed TYPE) INIT)]',
+      '    (invoke keep seed)))'].join('\n')
+    for (const [type, init, ok] of [
+      ['i32/T', '(+ 1 2)', true], ['bool/T', '(+ 1 2)', false],
+      ['bool/T', '(= 1 2)', true], ['i32/T', '(+ 1 2)', true]
+    ]) {
+      writeFileSync(file, source.replace('TYPE', type).replace('INIT', init))
+      await compare(ok)
+      if (ok) {
+        assert.deepEqual(await request('type 3 26'), {ok: true, type})
+      } else {
+        assert.equal((await request()).diagnostic,
+          `${file}:4:20: initializer for 'seed' expects bool/T, got i32/T`)
+      }
+    }
+  }
   // Changing only the fallback must refresh both holes in the earlier lambda.
   {
     const body = '      (if flag (return (array/literal _)) (array/literal _)))'

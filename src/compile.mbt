@@ -25,6 +25,7 @@ pub(all) suberror CompileError {
   UnknownExpression
   FunctionResultTypeAt(String, Int32, Int32, String, String)
   LambdaResultTypeAt(String, Int32, Int32, String, String)
+  InitializerTypeAt(String, Int32, Int32, String, String, String)
   GuardTypeAt(String, Int32, Int32, String)
   MatchArmTypeAt(String, Int32, Int32, Int32, String, String)
   UnboundNameAt(String, Int32, Int32, String)
@@ -1770,7 +1771,26 @@ fn Scope::check_let_chain(
       }
       operand.as_result(annotation.unwrap_or(fallback))
     } else if annotation is Some(ty) {
-      operand.as_result(ty)
+      operand.as_result(ty) catch {
+        TypeMismatch(expected, actual) as err => {
+          // Skip the enclosing (name type) to reach the initializer, even
+          // when let/* has been expanded into synthetic let forms.
+          guard binder is List([token, _]) &&
+            inner.registry.token_location(token, target=Argument(0, true))
+            is Some((doc, line, column, binding_name)) else {
+            raise err
+          }
+          raise InitializerTypeAt(
+            doc,
+            line,
+            column,
+            binding_name,
+            inner.registry.privacy.local_type_name(doc, expected),
+            inner.registry.privacy.local_type_name(doc, actual),
+          )
+        }
+        err => raise err
+      }
     } else {
       operand
     }

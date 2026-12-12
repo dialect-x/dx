@@ -541,3 +541,24 @@
     (keep true)
     (seed 41)]
     (through seed alias)) 42))
+
+(fn/private (typed-relay A) [(value A)] A
+  (let/* [(keep (lambda [x] x))
+    ((seed A) (if true value value))
+    (arg seed)]
+    (through arg keep)))
+
+(test "a later annotation uses the enclosing type parameter at each call"
+  (and (= (typed-relay 42) 42)
+    (text/= (typed-relay "ok") "ok")))
+
+(test "typed sibling computations run once in source order before the callback"
+  (let/* [(seen (array/literal i32/T 0))
+    (record (lambda [(n i32/T)]
+      (array/set seen 0 (+ (* 10 (array/get seen 0)) n))))
+    (answer (let/* [(step (lambda [x] (do (record 3) (+ x 1))))
+      (_ (record 1))
+      ((value i32/T) (do (record 2) 41))]
+      (through value step)))]
+    (and (= answer 42)
+      (= (array/get seen 0) 123))))

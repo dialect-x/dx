@@ -38,6 +38,7 @@ pub(all) suberror CompileError {
   UnknownExpression
   FunctionResultTypeAt(String, Int32, Int32, String, String)
   LambdaResultTypeAt(String, Int32, Int32, String, String)
+  InitializerTypeAt(String, Int32, Int32, String, String, String)
   GuardTypeAt(String, Int32, Int32, String)
   MatchArmTypeAt(String, Int32, Int32, Int32, String, String)
   UnboundNameAt(String, Int32, Int32, String)

@@ -701,7 +701,7 @@ A lambda bound by `let` or `let/*` can infer its inputs from a single final call
 
 A local lambda passed once to a named function, directly or through plain aliases, can infer its inputs from the callback parameter. Positional and labeled arguments work. For a generic function, the checker uses literal arguments and already typed locals to resolve the parameter types. The lambda body can supply an independent result type. The call still evaluates its arguments in written order.
 
-This inference applies to an unannotated binding and a final call to a named function without defaults. A repeated use or shadowed receiver needs an explicit type. If an argument is a computed expression, bind it before the lambda so its type is available.
+This inference applies to an unannotated binding and a final call to a named function without defaults. A repeated use or shadowed receiver needs an explicit type. If an argument is a computed expression, bind it before the lambda or give the later binding a complete type. The annotation can refer to the enclosing function’s type parameters. The initializer runs once in written order.
 
 ```dx
 (fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))
@@ -722,6 +722,17 @@ A sibling argument can also come from a literal or plain alias bound later in th
     (step add)
     (offset 2)]
     (apply-one step offset)) 42))
+```
+
+For a computed input, the annotation on `count` supplies the type of `n`. If the computation returns a different type, the diagnostic points to its initializer.
+
+```dx
+(fn (transform A B) [(value A) (step (-> A B))] B (step value))
+
+(test "a later annotation supplies a callback input"
+  (= (let/* [(double (lambda [n] (* n 2)))
+    ((count i32/T) (+ 20 1))]
+    (transform count double)) 42))
 ```
 
 Here `items` fixes the input of `positive` to `i32/T`. The comparison in the body supplies the result type `bool/T`.

@@ -654,3 +654,23 @@ test "generic receiver uses later literal aliases in their defining scopes" {
     }
   }
 }
+
+///|
+test "generic receiver reads a later annotation in the enclosing generic scope" {
+  let source =
+    #|(fn (invoke A B) [(action (-> A B)) (n A)] B (action n))
+    #|(fn (relay T) [(value T)] T
+    #|  (let/* [(keep (lambda [x] x))
+    #|    ((seed T) (if true value value))
+    #|    (arg seed)]
+    #|    (invoke keep arg)))
+    #|(fn answer [] i32/T (relay 42))
+    #|(export "run" answer)
+    #|(fn main [] unit/T ())
+  let explicit = source.replace(old="[x]", new="[(x T)]")
+  for command in [false, true] {
+    let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+    let actual = @dx.compile_source_with_loader(source, _ => "", command~)
+    assert_eq(actual, expected)
+  }
+}
