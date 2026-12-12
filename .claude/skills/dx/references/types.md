@@ -892,6 +892,26 @@ An `if`, `if/likely`, `if/unlikely` or `select` argument can supply the callback
     (= (option/value-or (next false) 0) 0)))
 ```
 
+A `match` argument supplies the callback input from the types of its result arms. Guards must be boolean and do not supply the input. Each pattern binds names only in that arm’s guard and body. Here the payload named `value` supplies `i32/T` to `step`. The lambda still captures the outer boolean `value`. An arm that returns early skips the callback.
+
+```dx
+(import std/option)
+
+(fn (through A B) [(input A) (step (-> A B))] B (step input))
+
+(fn score [(input (option/T i32/T)) (value bool/T)] i32/T
+  (let step (lambda [n] (if value (+ n 1) n))
+    (through (match input
+      ((Some value) :when (> value 0) value)
+      (_ (return 0))) step)))
+
+(test "pattern names stay inside their arms"
+  (and
+    (= (score (variant _ Some 41) true) 42)
+    (= (score (variant _ Some 41) false) 41)
+    (= (score (variant _ None) true) 0)))
+```
+
 The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. For repeated calls or a call inside another expression, supply the input types on the lambda or annotate the binding.
 
 ```dx

@@ -1187,3 +1187,73 @@ test "conditional siblings share a parameter enum with both arms" {
     }
   }
 }
+
+///|
+test "match siblings infer local callbacks without capturing pattern bindings" {
+  for name in ["x", "step"] {
+    let source =
+      $|(import std/option :as o)
+      $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
+      $|(fn answer [(input (o/T i32/T)) (x bool/T)] i32/T
+      $|  (let step (lambda [n] (if x (+ n 1) 0))
+      $|    (through (match input ((Some \{name}) :when (> \{name} 0) \{name}) (_ (return 7))) step)))
+      $|(fn main [] unit/T (do (answer (variant _ Some 41) true) ()))
+    let explicit = source.replace(old="[n]", new="[(n i32/T)]")
+    for command in [false, true] {
+      let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+      for
+        (line, column, ty) in [
+          (4, 22, "i32/T"),
+          (4, 29, "bool/T"),
+          (5, 34, "i32/T"),
+        ] {
+        let answers = []
+        let wat = @dx.compile_source_with_loader(
+          source,
+          _ => "",
+          command~,
+          type_at=(line, column, fn(t) { answers.push(t) }),
+        )
+        assert_eq(answers, [ty])
+        assert_eq(wat, expected)
+      }
+    }
+  }
+}
+
+///|
+test "match siblings preserve coverage, guard, arm and repeated use diagnostics" {
+  for
+    (arms, expected) in [
+      ("(true 41)", @dx.MissingCaseAt("", 4, 15, "bool/T", "false")),
+      (
+        "(true 41) (false false)",
+        @dx.MatchArmTypeAt("", 4, 43, 2, "i32/T", "bool/T"),
+      ),
+      ("(true :when 0 41) (_ 0)", @dx.GuardTypeAt("", 4, 38, "i32/T")),
+      (
+        "(true (return 42)) (false (trap))",
+        @dx.CannotInferLambdaParameterAt("", 3, 22, "n"),
+      ),
+      (
+        "(true :when (= (step 0) 1) 41) (_ 0)",
+        @dx.CannotInferLambdaParameterAt("", 3, 22, "n"),
+      ),
+    ] {
+    let source =
+      $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
+      $|(fn answer [(flag bool/T)] i32/T
+      $|  (let step (lambda [n] (+ n 1))
+      $|    (through (match flag \{arms}) step)))
+      $|(fn main [] unit/T (do (answer true) ()))
+    for command in [false, true] {
+      let error = try {
+        ignore(@dx.compile_source_with_loader(source, _ => "", command~))
+        None
+      } catch {
+        err => Some(err)
+      }
+      assert_eq(error, Some(expected), msg=arms)
+    }
+  }
+}

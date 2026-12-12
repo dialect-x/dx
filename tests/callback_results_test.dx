@@ -755,3 +755,57 @@
 (test "the receiving option type reaches both arms of the conditional"
   (and (= (o/value-or (choose-option false) 0) 42)
     (= (o/value-or (choose-option true) 0) 0)))
+
+(fn/private logged-match [(log (array/T i32/T)) (flag bool/T)] i32/T
+  (let step (lambda [n] (do (digit log 5) (+ n 1)))
+    (through (match (do (digit log 1) flag)
+      (true :when (do (digit log 2) false) (trap))
+      (true (digit log 3))
+      (_ (digit log 4))) step)))
+
+(test "match evaluates its subject, eligible guards, selected body and callback in order"
+  (let/* [(left (array/literal _ 0))
+    (right (array/literal _ 0))]
+    (and
+      (= (logged-match left true) 124)
+      (= (array/get left 0) 1235)
+      (= (logged-match right false) 15)
+      (= (array/get right 0) 145))))
+
+(fn/private matched-input [(item (o/T (o/T i32/T))) (x bool/T)] i32/T
+  (let step (lambda [n] (if x (+ n 1) 0))
+    (through (match item
+      ((Some (Some x)) :when (> x 0) x)
+      (_ (return 7))) step)))
+
+(test "nested payloads shadow an outer capture only inside the match"
+  (and
+    (= (matched-input (variant _ Some (variant _ Some 41)) true) 42)
+    (= (matched-input (variant _ Some (variant _ Some 41)) false) 0)
+    (= (matched-input (variant _ Some (variant _ Some 0)) true) 7)
+    (= (matched-input (variant _ None) false) 7)))
+
+(fn/private matched-option [(flag bool/T)] (o/T i32/T)
+  (let step (lambda [n] (+ n 1))
+    (o/map (match flag
+      (true (variant _ Some 41))
+      (false (variant _ None))) step)))
+
+(test "the receiving enum reaches the result arms of a match"
+  (and (= (o/value-or (matched-option true) 0) 42)
+    (= (o/value-or (matched-option false) 0) 0)))
+
+(test "a later constructor supplies a pattern binding through an alias"
+  (= (let/* [(step (lambda [n] (+ n 1)))
+    (item (variant o/T Some 41))
+    (saved item)
+    (item false)]
+    (through (match saved ((Some n) n) (_ (trap))) step)) 42))
+
+(test "an inline subject supplies a pattern type without evaluating twice"
+  (let/* [(log (array/literal _ 0))
+    (out (let step (lambda [n] (+ n 41))
+      (through (match (variant o/T Some (digit log 1))
+        ((Some n) n)
+        (_ (trap))) step)))]
+    (and (= out 42) (= (array/get log 0) 1))))

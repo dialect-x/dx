@@ -9,6 +9,80 @@ priv struct LocalCall {
 }
 
 ///|
+// Pattern names hide outer bindings in both the guard and body, even
+// when the subject type is not yet known. Labels are not binders.
+fn pattern_names(pattern : Form, bind : (String) -> Unit) -> Unit {
+  let pending = [pattern]
+  while pending.pop() is Some(part) {
+    match part {
+      Symbol(name) if name != "_" => bind(name)
+      List([Keyword("is"), _, binder]) => pending.push(binder)
+      List([Symbol("map"), .. fields]) => {
+        let mut i = 0
+        while i < fields.length() {
+          let (label, child, next) = pattern_field(fields, i) catch {
+            _ => break
+          }
+          if child is Keyword(_) {
+            bind(label)
+          } else {
+            pending.push(child)
+          }
+          i = next
+        }
+      }
+      List([_, .. children]) =>
+        for child in children {
+          pending.push(child)
+        }
+      _ => ()
+    }
+  }
+}
+
+///|
+fn visit_mentions(forms : Array[Form], visit : (String) -> Unit) -> Unit {
+  // Keep the flat work stack for ordinary expressions. Only match arms
+  // introduce a new scope in this scan.
+  let arms : Array[(Array[Form], Set[String])] = []
+  let mut pending = forms
+  let mut hidden : Set[String]? = None
+  while true {
+    while pending.pop() is Some(form) {
+      match form {
+        Symbol(id) | Keyword(id) =>
+          if !(hidden is Some(names) && names.contains(id)) {
+            visit(id)
+          }
+        List([Symbol("match"), subject, .. cases]) => {
+          pending.push(subject)
+          for arm in cases {
+            let (pattern, guard_form, body) = match_arm_parts(arm) catch {
+              _ => continue
+            }
+            let names = match hidden {
+              Some(parent) => parent.copy()
+              None => Set([])
+            }
+            pattern_names(pattern, name => names.insert(name))
+            let scoped = [body]
+            if guard_form is Some((_, condition)) {
+              scoped.push(condition)
+            }
+            arms.push((scoped, names))
+          }
+        }
+        List(children) => pending.append(children)
+        _ => ()
+      }
+    }
+    guard arms.pop() is Some((scoped, names)) else { break }
+    pending = scoped
+    hidden = Some(names)
+  }
+}
+
+///|
 /// Work back from the final call. Each direct alias consumes exactly one
 /// use of its source. Other mentions, including field shorthand, rule out
 /// inference until a shadowing binder separates the two scopes.
@@ -31,13 +105,7 @@ fn single_chain_call(chain : Form) -> (Form, LocalCall)? {
   let other : Set[String] = Set([])
   let pending = args.to_owned()
   while bindings.pop() is Some((binder, init)) {
-    while pending.pop() is Some(form) {
-      match form {
-        Symbol(id) | Keyword(id) => other.insert(id)
-        List(children) => pending.append(children)
-        _ => ()
-      }
-    }
+    visit_mentions(pending, id => other.insert(id))
     match binder {
       Symbol(id) | List([Symbol(id), _]) if !binder.is_binding_pattern() => {
         if id == target {
@@ -322,6 +390,7 @@ priv enum SiblingConstructor {
 
 ///|
 priv enum SiblingTarget {
+  MatchResult((Form, Array[String])?)
   BranchResult(Form, ValueType?, Bool, (Form, Array[String])?)
   FunctionResult(FunctionTemplate, ArrayView[Form]?, Array[(Int32, String?)?]?)
   ConstructorResult(SiblingConstructor, Map[String, Map[String, ValueType]])
@@ -377,6 +446,25 @@ fn Scope::predict_sibling(
     known
   }
   match call.target {
+    MatchResult(_) => {
+      let mut result = None
+      for (_, input) in call.inputs {
+        guard self.resolved_evidence(input) is Some(ty) && !(ty is Never(_)) else {
+          continue
+        }
+        result = match result {
+          None => Some(ty)
+          Some(previous) =>
+            Some(join_results(previous, ty)) catch {
+              // The real match checks coverage and guards before joining
+              // bodies. Retain a hint so those diagnostics are not masked.
+              TypeMismatch(_, _) => return Some(previous)
+              err => raise err
+            }
+        }
+      }
+      result
+    }
     BranchResult(head, condition, definite, _) => {
       let eager = head is Symbol("select")
       if !eager && condition is Some(ty) {
@@ -494,6 +582,58 @@ fn Scope::evidence_type(
 }
 
 ///|
+// Keep pattern bindings local to their arm. Prediction must not reserve
+// slots in the emitted function or answer a query ahead of the real match.
+fn Scope::arm_evidence(
+  self : Scope,
+  pattern : Form,
+  subject : ValueType?,
+  later : Map[String, SiblingEvidence?],
+) -> Map[String, SiblingEvidence?] {
+  if pattern
+    is (Symbol("_")
+    | Boolean(_)
+    | Number(_)
+    | Text(_)
+    | Null
+    | List([Symbol(_)])) {
+    return later
+  }
+  let inner = later.copy()
+  if subject is Some(ty) {
+    let scratch = {
+      ..self,
+      extra_locals: [],
+      registry: { ..self.registry, probe: None, },
+    }
+    let fields = Map([])
+    let value : CheckedExpr = { ty, op: LocalGet(0), operands: [], }
+    let valid = try {
+      ignore(scratch.check_pattern(pattern, value, fields, None))
+      true
+    } catch {
+      _ => false
+    }
+    if valid {
+      for name, binding in fields {
+        inner[name] = Some(Known(binding.value.ty))
+      }
+      return inner
+    }
+  }
+  // Even without a known subject type, never borrow a shadowed outer
+  // binding. Leave validation of the pattern to the ordinary checker.
+  pattern_names(pattern, name => inner[name] = None)
+  inner
+}
+
+///|
+priv enum SiblingTask {
+  Operand(SiblingCall, Int32, Form, Map[String, SiblingEvidence?])
+  MatchArms(SiblingCall, ArrayView[Form], Map[String, SiblingEvidence?])
+}
+
+///|
 /// Collect one call signature without visiting bodies or scheduling a
 /// specialization. Keep the bindings visible at the initializer, including
 /// aliases and later locals that hide declarations.
@@ -501,9 +641,21 @@ fn Scope::generic_sibling(
   self : Scope,
   arg : Form,
   later : Map[String, SiblingEvidence?],
-  pending : Array[(SiblingCall, Int32, Form)],
+  pending : Array[SiblingTask],
   expected : (Form, Array[String])?,
 ) -> SiblingEvidence? raise CompileError {
+  if arg is List([Symbol("match"), subject, .. arms]) {
+    let call : SiblingCall = {
+      target: MatchResult(expected),
+      inputs: [],
+      result: None,
+    }
+    // Resolve the subject before the arms. Its temporary input has no
+    // result context and is removed before joining the arm types.
+    pending.push(MatchArms(call, arms, later))
+    pending.push(Operand(call, -1, subject, later))
+    return Some(GenericResult(call))
+  }
   match arg {
     List(
       [Symbol("if" | "if/likely" | "if/unlikely" as tag) as head, cond, yes, no],
@@ -522,8 +674,8 @@ fn Scope::generic_sibling(
         inputs: [],
         result: None,
       }
-      pending.push((call, 1, no))
-      pending.push((call, 0, yes))
+      pending.push(Operand(call, 1, no, later))
+      pending.push(Operand(call, 0, yes, later))
       return Some(GenericResult(call))
     }
     _ => ()
@@ -568,11 +720,11 @@ fn Scope::generic_sibling(
       args is [List([Keyword("fields"), .. entries])] {
       guard entries.length() % 2 == 0 else { return None }
       for i = entries.length() / 2 - 1; i >= 0; i = i - 1 {
-        pending.push((call, i, entries[2 * i + 1]))
+        pending.push(Operand(call, i, entries[2 * i + 1], later))
       }
     } else {
       for i = args.length() - 1; i >= 0; i = i - 1 {
-        pending.push((call, i, args[i]))
+        pending.push(Operand(call, i, args[i], later))
       }
     }
     return Some(GenericResult(call))
@@ -621,7 +773,7 @@ fn Scope::generic_sibling(
     if positions is Some(indices) && indices[i] is None {
       continue
     }
-    pending.push((call, i, ordered[i]))
+    pending.push(Operand(call, i, ordered[i], later))
   }
   Some(GenericResult(call))
 }
@@ -636,23 +788,45 @@ fn Scope::sibling_evidence(
   let pending = []
   fn collect(
     form : Form,
+    bindings : Map[String, SiblingEvidence?],
     context : (Form, Array[String])?,
   ) -> SiblingEvidence? {
-    if self.simple_sibling(form, later) is Some(evidence) {
+    if self.simple_sibling(form, bindings) is Some(evidence) {
       return Some(evidence)
     }
-    self.generic_sibling(form, later, pending, context) catch {
+    self.generic_sibling(form, bindings, pending, context) catch {
       _ => None
     }
   }
-  let root = collect(arg, expected)
-  while pending.pop() is Some((call, i, operand)) {
-    let hint = match call.target {
-      BranchResult(_, _, _, context) => context
-      _ => None
-    }
-    if collect(operand, hint) is Some(input) {
-      call.inputs.push((i, input))
+  let root = collect(arg, later, expected)
+  while pending.pop() is Some(task) {
+    match task {
+      Operand(call, i, operand, bindings) => {
+        let hint = match call.target {
+          BranchResult(_, _, _, context) | MatchResult(context) if i >= 0 =>
+            context
+          _ => None
+        }
+        if collect(operand, bindings, hint) is Some(input) {
+          call.inputs.push((i, input))
+        }
+      }
+      MatchArms(call, arms, bindings) => {
+        let value = match call.inputs.pop() {
+          Some((_, evidence)) =>
+            self.evidence_type(evidence) catch {
+              _ => None
+            }
+          None => None
+        }
+        for i = arms.length() - 1; i >= 0; i = i - 1 {
+          let (pattern, _, body) = match_arm_parts(arms[i]) catch {
+            _ => continue
+          }
+          let inner = self.arm_evidence(pattern, value, bindings)
+          pending.push(Operand(call, i, body, inner))
+        }
+      }
     }
   }
   root
@@ -830,16 +1004,10 @@ fn Scope::single_callback_hints(
   let other : Set[String] = Set([])
   let hints = Map([])
   while !wanted.is_empty() && bindings.pop() is Some((binder, init)) {
-    while pending.pop() is Some(form) {
-      match form {
-        Symbol(id) | Keyword(id) => {
-          wanted.remove(id)
-          other.insert(id)
-        }
-        List(parts) => pending.append(parts)
-        _ => ()
-      }
-    }
+    visit_mentions(pending, id => {
+      wanted.remove(id)
+      other.insert(id)
+    })
     match binder {
       Symbol(id) | List([Symbol(id), _]) => {
         let slot = wanted.get(id)
