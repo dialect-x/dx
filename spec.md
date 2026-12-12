@@ -148,9 +148,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation. Moon selects the compiler on every invocation. Ordinary Wasm builds may assemble verified cached WAT in parallel with compiler selection. Only a successful match releases the candidate bytes or diagnostics. In a repeat comparison, warm hello and report builds took 78.7 and 116.5 ms. Runs took 87.8 and 102.9 ms. The 50 ms startup target remains open.
 
+[Nested initializers](bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated local bindings use an explicit checker stack. Tests compare inferred and annotated callback output and type queries at 1,024 levels of `let` and `let/*`. Callback inference shares the unconditional exit scan across nested initializers.
+
 ## Next small milestone
 
-Measure callback inference costs in the resident checker. Compare inferred and annotated code on ordinary calls, long `let/*` chains and nested sequence initializers at several sizes. Check whether repeated scans of initializers or temporary allocations in the use counter dominate. Keep the traversal iterative, share work where measurements justify it and verify unchanged diagnostics, queries and Wasm output.
+Exercise deep lexical bindings through an executable command. Mix plain and typed bindings with `let/*`, use a captured outer value and observe initializer order through mutation. Check both a normal result and an early exit that skips a later effect. Compare inferred and annotated callback builds on the default stack and address any remaining depth limits in emission or command optimization.
 
 ## Design goals
 

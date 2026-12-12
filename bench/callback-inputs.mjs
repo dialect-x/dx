@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {resolve} from 'node:path'
+import {compilerBinary, createCompilerSession} from '../tools/compiler-session.mjs'
+
+const samples = Number(process.argv[2] ?? 15)
+assert.ok(Number.isInteger(samples) && samples > 0 && samples % 2 === 1)
+const entry = resolve('_build/callback-inputs.dx')
+let source
+const binaries = [compilerBinary()]
+if (process.argv[3]) binaries.unshift(readFileSync(process.argv[3]))
+const shapes = {
+  calls: [1, 32, 128],
+  chain: [32, 256, 1024],
+  nested: [16, 64, 256],
+}
+
+function program(shape, size, annotated, edit) {
+  const arg = annotated ? '(n i32/T)' : 'n'
+  let value = String(edit)
+  if (shape === 'chain') {
+    value = '(let/* [(v0 ' + value + ')' +
+      Array.from({length: size - 1}, (_, i) => ` (v${i + 1} v${i})`).join('') +
+      `] v${size - 1})`
+  } else if (shape === 'nested') {
+    value = '(let x '.repeat(size) + value + ' x)'.repeat(size)
+  }
+  const call = `(let step (lambda [${arg}] (+ n 1)) (through ${value} step))`
+  return `(fn (through A B) [(value A) (step (-> A B))] B (step value))
+(fn answer [] i32/T
+  (do ${Array(shape === 'calls' ? size : 1).fill(call).join('\n    ')}))
+(fn main [] unit/T (do (answer) ()))`
+}
+
+console.log('median ms per changed source,', samples, 'samples')
+console.log('shape size', binaries.length === 2 ? 'base-inferred base-typed inferred typed' : 'inferred typed')
+for (const [shape, sizes] of Object.entries(shapes)) {
+  for (const size of sizes) {
+    // Separate resident sessions so each edit changes only the input literal.
+    const runs = binaries.flatMap(binary => [false, true].map(annotated => ({
+      compiler: createCompilerSession(() => source, binary), annotated, times: [],
+    })))
+    const order = runs.slice()
+    for (let i = 0; i < samples + 5; i++) {
+      for (const {compiler, annotated, times} of order) {
+        source = program(shape, size, annotated, 100 + i)
+        const start = performance.now()
+        const diagnostic = compiler.check(entry)
+        const time = performance.now() - start
+        assert.equal(diagnostic, '')
+        if (i >= 5) times.push(time)
+      }
+      order.reverse()
+    }
+    // Verify the same edit outside the timed loop, including the query
+    // position in each spelling and an error after a successful check.
+    let wat
+    const errors = new Map()
+    for (const {compiler, annotated} of runs) {
+      source = program(shape, size, annotated, 41)
+      assert.equal(compiler.check(entry), '')
+      const column = source.split('\n')[2].indexOf(annotated ? '(n i32/T)' : '[n]') + 2
+      assert.equal(compiler.type_at(entry, 3, column), 'i32/T')
+      const output = compiler.compile_command(entry, source)
+      wat ??= output
+      assert.ok(output === wat, 'command output changed')
+      source = source.replace('(+ n 1)', '(+ n false)')
+      const diagnostic = compiler.check(entry)
+      assert.ok(diagnostic)
+      assert.equal(diagnostic, compiler.check_fresh(entry))
+      if (errors.has(annotated)) assert.equal(diagnostic, errors.get(annotated))
+      errors.set(annotated, diagnostic)
+    }
+    console.log(shape, size, ...runs.map(({times}) =>
+      times.sort((a, b) => a - b)[Math.floor(samples / 2)].toFixed(3)))
+  }
+}

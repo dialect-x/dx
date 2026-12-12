@@ -1658,12 +1658,61 @@ fn expand_let_sequence(
 }
 
 ///|
+fn Scope::check_nested_let(
+  self : Scope,
+  init : Form,
+  hint~ : ValueType? = None,
+) -> CheckedExpr raise CompileError {
+  // A binder is invisible in its own initializer. Descend in the current
+  // scope, carrying result hints, then resume each chain with its first value.
+  let parents = []
+  let mut leaf = init
+  let mut expected = hint
+  while true {
+    if leaf is List([Symbol("let/*") as head, .. args]) {
+      leaf = expand_let_sequence(head, args, self.registry.documents)
+      continue
+    }
+    guard leaf
+      is List(
+        [Symbol("let"), binder, List([Symbol("let" | "let/*"), ..]) as child, _],
+      ) else {
+      break
+    }
+    let annotation = match binder {
+      Symbol(_) => None
+      List([Symbol(_), ty]) if !binder.is_binding_pattern() &&
+        ty.first_type_hole() is None =>
+        Some(self.records.resolve_type(ty, self.decl.bindings))
+      _ => break
+    }
+    parents.push((leaf, expected, annotation))
+    expected = annotation
+    leaf = child
+  }
+  let mut value = self.check_flow(leaf, hint=expected)
+  while parents.pop() is Some((parent, hint, annotation)) {
+    value = self.run_check(
+      self.check_let_chain(
+        parent,
+        hint~,
+        shared=None,
+        first_value=Some((annotation, value)),
+      ),
+    )
+    value = value.widen_for_hint(hint)
+  }
+  value
+}
+
+///|
 fn Scope::check_let_chain(
   self : Scope,
   form : Form,
   hint~ : ValueType?,
   propagated_result~ : ValueType? = None,
   shared~ : ArmContext?,
+  first_value~ : (ValueType?, CheckedExpr)? = None,
 ) -> CheckStep raise CompileError {
   let mut inner = { ..self, locals: self.locals.copy(), }
   let ops : Array[CheckedExpr] = []
@@ -1723,6 +1772,8 @@ fn Scope::check_let_chain(
       continue
     }
     let (name, annotation, operand) = match binder {
+      Symbol(name) | List([Symbol(name), _]) if physical_equal(chain, form) &&
+        first_value is Some((ty, value)) => (name, ty, value)
       _ if binder.is_binding_pattern() => {
         let binding_exit = inner.bind_pattern(binder, init, ops)
         if exit_at is None {
@@ -1740,7 +1791,12 @@ fn Scope::check_let_chain(
           (name, None, inner.run_check(step))
         } else {
           let ty = inner.records.resolve_type(annotation, inner.decl.bindings)
-          (name, Some(ty), inner.check_flow(init, hint=Some(ty)))
+          let value = if init is List([Symbol("let" | "let/*"), ..]) {
+            inner.check_nested_let(init, hint=Some(ty))
+          } else {
+            inner.check_flow(init, hint=Some(ty))
+          }
+          (name, Some(ty), value)
         }
       Symbol(name) => {
         let input = if name != "_" &&
@@ -1766,6 +1822,8 @@ fn Scope::check_let_chain(
               slot.known,
             ),
           )
+        } else if init is List([Symbol("let" | "let/*"), ..]) {
+          inner.check_nested_let(init)
         } else {
           inner.check_flow(init)
         }
@@ -1898,6 +1956,14 @@ fn Scope::check_flow(
     Done(value) => value
     step => self.run_check(step)
   }
+  value.widen_for_hint(hint)
+}
+
+///|
+fn CheckedExpr::widen_for_hint(
+  value : CheckedExpr,
+  hint : ValueType?,
+) -> CheckedExpr {
   if hint is Some(expected) && value.ty.widens_to(expected) {
     { ..value, ty: expected, }
   } else {

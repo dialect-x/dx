@@ -285,3 +285,20 @@ On the same Linux machine and toolchain as above, 15 alternating samples per che
 The build databases were 913,373 and 5,661 bytes respectively. Rebuilding the local database in the original checkout also reduced lookup from 61.5 to 51.5 ms, hello from 97.7 to 88.0 ms and completion from 109.6 to 99.7 ms in separate 15-sample runs. Hashing the 3,969,326-byte compiler still took 34.9 ms and overlapped lookup.
 
 A clean build costs time up front. Compare the savings over repeated launches before resetting build state. `moon clean` removes the entire local `_build/` directory, including command caches and any other files there. Keep the launcher independent of Moon’s internal files. Database size is a diagnostic only.
+
+## Callback inputs in the resident checker
+
+Run `node --liftoff-only bench/callback-inputs.mjs 15` on an idle machine. An optional second argument names a saved checker Wasm file for a paired comparison. The runner alternates session order, discards five warmups and reports median milliseconds per changed source. Each session sees only literal edits. Source generation, type queries, command output comparisons and diagnostic checks run outside the timer.
+
+The workloads vary the number of independent callback calls, the length of a flat `let/*` alias chain and the depth of nested initializers. Each has a control with an explicit callback parameter type. Compare columns within a row. CPU frequency and compilation tier can move absolute times considerably between runs.
+
+A paired run against `676286f` on Linux, Core i9-9980HK, Node 26.15.0 and Moon 0.1.20261207 used 15 samples and `--stack-size=4096 --liftoff-only` for both versions. The earlier checker overflowed at depth 256 with the default stack under Liftoff.
+
+| Workload | Previous inferred | Current inferred | Previous annotated | Current annotated |
+| --- | ---: | ---: | ---: | ---: |
+| 128 calls | 13.36 | 11.89 | 10.71 | 10.11 |
+| 1,024 aliases | 35.08 | 34.92 | 30.73 | 28.10 |
+| 64 nested initializers | 1.29 | 0.99 | 0.92 | 0.85 |
+| 256 nested initializers | 7.04 | 3.10 | 2.94 | 2.56 |
+
+Repeated checks for unconditional exits accounted for most of the extra cost at depth 256. With iterative binding checks already enabled, sharing the exit scan alone reduced the inferred median from 23.00 to 10.61 ms in a separate paired run. Skipping use counting for an unrelated callee had a smaller effect on nesting. Ordinary call timings varied across runs.

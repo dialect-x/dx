@@ -1295,7 +1295,7 @@ test "sequence siblings reject repeated uses and unreachable input evidence" {
     input in [
       "(do (step 7) 41)", "(let step (step 41) step)", "(let/* [(step (step 41)) (n step)] n)",
       "(let/* [(n (step 41)) (step 0)] n)", "(do (return 7) 41)", "(let n (trap) 41)",
-      "(let/* [(n true) (n (+ 20 21))] n)",
+      "(let/* [(n true) (n (+ 20 21))] n)", "(let x (let y (do (trap) 41) y) 41)",
     ] {
     let source =
       $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
@@ -1333,4 +1333,35 @@ test "sequence siblings traverse long alias chains iteratively" {
   let explicit = source.replace(old="[n]", new="[(n i32/T)]")
   let expected = @dx.compile_source_with_loader(explicit, _ => "")
   assert_eq(@dx.compile_source_with_loader(source, _ => ""), expected)
+}
+
+///|
+test "sequence siblings check nested initializers without recursive descent" {
+  for
+    (prefix, suffix) in [
+      ("(let x ", " x)"),
+      ("(let/* [(x ", ")] x)"),
+      ("(let (x i32/T) ", " x)"),
+    ] {
+    let input = prefix.repeat(1024) + "x" + suffix.repeat(1024)
+    let source =
+      $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
+      $|(fn answer [(x i32/T)] i32/T
+      $|  (let step (lambda [n] (+ n 1))
+      $|    (through \{input} step)))
+      $|(fn main [] unit/T (do (answer 41) ()))
+    let explicit = source.replace(old="[n]", new="[(n i32/T)]")
+    let answers = []
+    let wat = @dx.compile_source_with_loader(
+      source,
+      _ => "",
+      command=true,
+      type_at=(3, 22, fn(t) { answers.push(t) }),
+    )
+    assert_eq(answers, ["i32/T"])
+    assert_eq(
+      wat,
+      @dx.compile_source_with_loader(explicit, _ => "", command=true),
+    )
+  }
 }

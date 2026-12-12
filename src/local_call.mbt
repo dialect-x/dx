@@ -133,6 +133,16 @@ fn single_chain_call(chain : Form) -> (Form, LocalCall)? {
     _ => return None
   }
   guard callee is Symbol(name) else { return None }
+  // A call to an outer function cannot inline a binding from this chain.
+  // Avoid counting uses across potentially large arguments in that case.
+  guard bindings.any(pair => {
+    match pair.0 {
+      Symbol(id) | List([Symbol(id), _]) => id == name
+      _ => false
+    }
+  }) else {
+    return None
+  }
   let mut target = name
   let aliases = []
   let other : Set[String] = Set([])
@@ -662,6 +672,7 @@ fn Scope::arm_evidence(
 
 ///|
 priv enum SiblingTask {
+  Initializer(SiblingCall, Form, Map[String, SiblingEvidence?])
   BindLocal(SiblingCall, Form, Form, Map[String, SiblingEvidence?])
   Operand(SiblingCall, Int32, Form, Map[String, SiblingEvidence?])
   MatchArms(SiblingCall, ArrayView[Form], Map[String, SiblingEvidence?])
@@ -739,11 +750,8 @@ fn schedule_local(
   bindings : Map[String, SiblingEvidence?],
   pending : Array[SiblingTask],
 ) -> Unit {
-  if init.sequence_exits() {
-    return
-  }
   pending.push(BindLocal(call, binder, body, bindings))
-  pending.push(Operand(call, -1, init, bindings))
+  pending.push(Initializer(call, init, bindings))
 }
 
 ///|
@@ -912,8 +920,16 @@ fn Scope::sibling_evidence(
     form : Form,
     bindings : Map[String, SiblingEvidence?],
     context : (Form, Array[String])?,
+    checked_exits : Bool,
   ) -> SiblingEvidence? {
     guard form.sequence_tail() is Some(form) else { return None }
+    // One walk covers every unconditional initializer in this sequence.
+    // Branches and call arguments start their own walks.
+    if !checked_exits &&
+      form is List([Symbol("let"), ..]) &&
+      form.sequence_exits() {
+      return None
+    }
     if form is List([Symbol("do")]) {
       return Some(Known(UnitType))
     }
@@ -924,16 +940,20 @@ fn Scope::sibling_evidence(
       _ => None
     }
   }
-  let root = collect(arg, later, expected)
+  let root = collect(arg, later, expected, false)
   while pending.pop() is Some(task) {
     match task {
+      Initializer(call, init, bindings) =>
+        if collect(init, bindings, None, true) is Some(input) {
+          call.inputs.push((-1, input))
+        }
       Operand(call, i, operand, bindings) => {
         let hint = match call.target {
           BranchResult(_, _, _, context) | ArmResult(context) if i >= 0 =>
             context
           _ => None
         }
-        if collect(operand, bindings, hint) is Some(input) {
+        if collect(operand, bindings, hint, false) is Some(input) {
           call.inputs.push((i, input))
         }
       }

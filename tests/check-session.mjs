@@ -50,6 +50,17 @@ async function compare(ok, launcher = false) {
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
 }
 async function checkCallbacks() {
+  // Resuming an annotated binding must preserve the initializer location.
+  {
+    const nested = '(fn answer [] i32/T\n  (let x (let (y i32/T) (let/* [(z false)] z) y) x))'
+    writeFileSync(file, nested)
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:2:25: initializer for 'y' expects i32/T, got bool/T`)
+    writeFileSync(file, nested.replace('false', '41'))
+    await compare(true)
+    assert.deepEqual(await request('type 2 16'), {ok: true, type: 'i32/T'})
+  }
   // A later sibling is the only evidence for the earlier callback.
   {
     const invoke = ['(fn (invoke A) [(action (-> A A)) (n A)] A (action n))',
