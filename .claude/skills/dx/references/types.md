@@ -699,7 +699,7 @@ In command builds, a directly applied lambda uses the caller’s local slots and
 
 A lambda bound by `let` or `let/*` can infer its inputs from a single final call such as `(add 41)` or `(apply add 41)`. The call may use a chain of plain immutable aliases. Each name in the chain must be used only by the next alias or by the final call. Other mentions, including field shorthand, can prevent inference. Bare parameters, destructuring patterns and holes in parameter types all work. The lambda gets the same command optimization as a direct application.
 
-A local lambda passed once as a direct argument to a named function can infer its inputs from the callback parameter. Positional and labeled arguments work. For a generic function, the checker uses literal arguments and already typed locals to resolve the parameter types. The lambda body can supply an independent result type. The call still evaluates its arguments in written order.
+A local lambda passed once to a named function, directly or through plain aliases, can infer its inputs from the callback parameter. Positional and labeled arguments work. For a generic function, the checker uses literal arguments and already typed locals to resolve the parameter types. The lambda body can supply an independent result type. The call still evaluates its arguments in written order.
 
 This inference applies to an unannotated binding and a final call to a named function without defaults. A repeated use or shadowed receiver needs an explicit type. If an argument is a computed expression, bind it before the lambda so its type is available.
 
@@ -709,6 +709,19 @@ This inference applies to an unannotated binding and a final call to a named fun
 (test "a named function supplies a local callback signature"
   (= (let add (lambda [x] (+ x 1))
     (invoke add 41)) 42))
+```
+
+A sibling argument can also come from a literal or plain alias bound later in the same `let/*`. Each initializer sees the bindings in scope at its definition. Here `add` captures 40 and the final call passes 2 through `step`.
+
+```dx
+(fn (apply-one A B) [(f (-> A B)) (value A)] B (f value))
+
+(test "later bindings supply the input to a local callback"
+  (= (let/* [(offset 40)
+    (add (lambda [x] (+ offset x)))
+    (step add)
+    (offset 2)]
+    (apply-one step offset)) 42))
 ```
 
 Here `items` fixes the input of `positive` to `i32/T`. The comparison in the body supplies the result type `bool/T`.

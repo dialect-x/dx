@@ -71,6 +71,28 @@ async function checkCallbacks() {
     await compare(false)
     assert.equal((await request()).diagnostic, `${file}:3:34: lambda result expects bool/T, got i32/T`)
   }
+  // The callback captures the outer seed. Its input follows the alias
+  // even after seed is rebound, and a dependent initializer blocks inference.
+  {
+    const source = ['(fn (invoke A B) [(action (-> A B)) (n A)] B (action n))',
+      '(fn run [(seed i32/T)] i32/T',
+      '  (let/* [(keep (lambda [x] seed))',
+      '    (seed true)',
+      '    (arg seed)',
+      '    (seed 42)]',
+      '    (invoke keep arg)))'].join('\n')
+    for (const [init, type] of [['true', 'bool/T'], ['(keep 1)', null], ['"ok"', 'text/T'], ['41', 'i32/T']]) {
+      writeFileSync(file, source.replace('true', init))
+      await compare(type !== null)
+      if (type) {
+        assert.deepEqual(await request('type 3 26'), {ok: true, type})
+        assert.deepEqual(await request('type 3 29'), {ok: true, type: 'i32/T'})
+        assert.deepEqual(await request('type 7 13'), {ok: true, type: `(-> ${type} i32/T)`})
+      } else {
+        assert.match((await request()).diagnostic, /:3:26: cannot infer the type of lambda parameter 'x'/)
+      }
+    }
+  }
   // Changing only the fallback must refresh both holes in the earlier lambda.
   {
     const body = '      (if flag (return (array/literal _)) (array/literal _)))'

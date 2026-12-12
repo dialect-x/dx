@@ -600,8 +600,9 @@ test "generic receiver infers local callback from a sibling in either argument o
 test "generic receiver needs independent evidence for a local callback" {
   for
     body in [
-      "(invoke f (f 1))", "(let n true (invoke f n))", "(let invoke 0 (invoke f n))",
-      "(invoke f f)", "(do (invoke f n) (invoke f n))",
+      "(let alias f (let y (f 1) (invoke alias n)))", "(let alias f (invoke alias f))",
+      "(invoke f (f 1))", "(let n (f 1) (invoke f n))", "(let n (+ n 1) (invoke f n))",
+      "(let invoke 0 (invoke f n))", "(invoke f f)", "(do (invoke f n) (invoke f n))",
     ] {
     let source =
       $|(fn (invoke A) [(action (-> A A)) (n A)] A (action n))
@@ -614,5 +615,42 @@ test "generic receiver needs independent evidence for a local callback" {
       err => Some(err)
     }
     assert_eq(actual, Some(@dx.CannotInfer("x")), msg=body)
+  }
+}
+
+///|
+test "generic receiver uses later literal aliases in their defining scopes" {
+  let source =
+    #|(fn (invoke A B) [(action (-> A B)) (n A)] B (action n))
+    #|(fn answer [(n i32/T)] i32/T
+    #|  (let/* [(add (lambda [x] (if x (+ n 2) 0)))
+    #|    (step add)
+    #|    (n true)
+    #|    (arg n)
+    #|    (n 0)]
+    #|    (invoke :n arg :action step)))
+    #|(export "run" answer)
+    #|(fn main [] unit/T ())
+  let explicit = source.replace(old="[x]", new="[(x bool/T)]")
+  for command in [false, true] {
+    let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+    for
+      (line, column, ty) in [
+        (3, 25, "bool/T"),
+        (3, 37, "i32/T"),
+        (4, 6, "(-> bool/T i32/T)"),
+        (8, 16, "bool/T"),
+        (8, 28, "(-> bool/T i32/T)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [ty], msg=line.to_string() + ":" + column.to_string())
+      assert_eq(wat, expected)
+    }
   }
 }

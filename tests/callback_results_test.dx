@@ -518,3 +518,26 @@
 (test "a local callback preserves a generic caller's parameter"
   (and (= (identity-through 42) 42)
     (text/= (identity-through "ok") "ok")))
+
+(test "a later argument and a captured name resolve in different scopes"
+  (let n 40
+    (let result (let/* [(add (lambda [flag] (if flag (+ n 2) 0)))
+      (n true)
+      (arg n)
+      (n 0)]
+      (through :transform add :value arg))
+      (= result 42))))
+
+(test "an alias in a later initializer sees the previous binding of its name"
+  (let n 41
+    (= (let/* [(add (lambda [x] (+ x 1)))
+      (n n)]
+      (through n add)) 42)))
+
+(test "callback aliases keep the original lambda across shadowing"
+  (= (let/* [(keep (lambda [x] (+ x 1)))
+    (forward keep)
+    (alias forward)
+    (keep true)
+    (seed 41)]
+    (through seed alias)) 42))

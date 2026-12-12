@@ -312,10 +312,11 @@ priv struct LocalCallbackHint {
 fn Scope::sibling_evidence(
   self : Scope,
   arg : Form,
-  shadowed : Set[String],
+  later : Map[String, ValueType?],
 ) -> ValueType? {
   match arg {
-    Symbol(name) if !shadowed.contains(name) =>
+    Symbol(name) if later.get(name) is Some(ty) => ty
+    Symbol(name) =>
       match self.local_binding(name) {
         Some(RuntimeLocal(_, ty)) => Some(ty)
         Some(LiteralLocal(_, Integer(_))) => Some(I32)
@@ -348,18 +349,23 @@ fn Scope::single_callback_hints(
   validate_function_name(resolved) catch {
     _ => return Map([])
   }
-  let shadowed : Set[String] = Set([])
-  for (binder, _) in bindings {
-    match binder {
-      Symbol(id) | List([Symbol(id), _]) if id != name &&
-        !binder.is_binding_pattern() => shadowed.insert(id)
-      _ => return Map([])
-    }
-  }
   guard self.registry.templates.get(self.function_key(resolved))
     is Some(template) &&
     template.defaults.is_empty() else {
     return Map([])
+  }
+  // Read each initializer before shadowing its name. Even an unknown
+  // initializer must hide the outer binding from subsequent arguments.
+  let later : Map[String, ValueType?] = Map([])
+  for (binder, init) in bindings {
+    guard binder is (Symbol(id) | List([Symbol(id), _])) &&
+      id != name &&
+      !binder.is_binding_pattern() else {
+      return Map([])
+    }
+    if !template.type_params.is_empty() && id != "_" {
+      later[id] = self.sibling_evidence(init, later)
+    }
   }
   let (ordered, _, _) = self.registry.call_operands(template, head, false, args)
   guard ordered.length() == template.params.length() else { return Map([]) }
@@ -369,7 +375,7 @@ fn Scope::single_callback_hints(
     for i, arg in ordered {
       let pattern = template.params[i].1
       guard !pattern.parameters_bound(params, known) &&
-        self.sibling_evidence(arg, shadowed) is Some(ty) else {
+        self.sibling_evidence(arg, later) is Some(ty) else {
         continue
       }
       // Do not retain a partial substitution from a mismatched sibling.
@@ -390,26 +396,37 @@ fn Scope::single_callback_hints(
       pending.push(arg)
     }
   }
+  // An alias can expose a new candidate as we walk backwards. Remember
+  // uses seen before we knew its name, up to the binding that shadows it.
+  let other : Set[String] = Set([])
   let hints = Map([])
   while !wanted.is_empty() && bindings.pop() is Some((binder, init)) {
     while pending.pop() is Some(form) {
       match form {
-        Symbol(id) | Keyword(id) => wanted.remove(id)
+        Symbol(id) | Keyword(id) => {
+          wanted.remove(id)
+          other.insert(id)
+        }
         List(parts) => pending.append(parts)
         _ => ()
       }
     }
     match binder {
       Symbol(id) | List([Symbol(id), _]) => {
-        if wanted.get(id) is Some(slot) && binder is Symbol(_) {
-          hints[id] = LocalCallbackHint::{
-            binder,
-            pattern: slot,
-            params,
-            known,
+        let slot = wanted.get(id)
+        wanted.remove(id)
+        other.remove(id)
+        if slot is Some(pattern) && binder is Symbol(_) {
+          if init is Symbol(source) &&
+            !wanted.contains(source) &&
+            !other.contains(source) {
+            wanted[source] = pattern
+            continue
+          }
+          if init is List([Symbol("lambda"), ..]) {
+            hints[id] = LocalCallbackHint::{ binder, pattern, params, known, }
           }
         }
-        wanted.remove(id)
       }
       _ => ()
     }
