@@ -286,9 +286,42 @@ fn Scope::partial_operand_step(
 }
 
 ///|
-/// Align the result and the written type in their own alias scopes. Only
-/// complete subtrees predict type arguments. Actual operands still constrain
-/// the call, and the final result is checked against every written slot.
+/// Merge hints only. The original annotations are checked independently
+/// against the completed type, with their original source positions.
+fn Scope::combine_type_hints(
+  self : Scope,
+  written : Form,
+  context : Form,
+) -> Form raise CompileError {
+  if written is Symbol("_") {
+    return context
+  }
+  if context is Symbol("_") || written.first_type_hole() is None {
+    return written
+  }
+  let params = self.partial_params()
+  let left = self.records.expand_outer_aliases(written, params)
+  let right = self.records.expand_outer_aliases(context, params)
+  if left is Symbol("_") {
+    return right
+  }
+  guard left is List([Symbol(a) as head, .. xs]) &&
+    right is List([Symbol(b), .. ys]) &&
+    a == b &&
+    xs.length() == ys.length() else {
+    return written
+  }
+  let merged = [head]
+  for i, item in xs {
+    merged.push(self.combine_type_hints(item, ys[i]))
+  }
+  List(merged)
+}
+
+///|
+/// Align the result and the written type in their own alias scopes. Use
+/// complete subtrees to predict types and forward partial ones as hints.
+/// Check the completed result against every original slot.
 fn Scope::predict_partial_call(
   self : Scope,
   call : PendingCall,
@@ -297,6 +330,7 @@ fn Scope::predict_partial_call(
   let template = call.template
   let params = self.partial_params()
   let predicted = Map([])
+  let mut forwarded : Array[Form]? = None
   let pending = [(template.result, slot)]
   while pending.pop() is Some((result, expected)) {
     if expected is Symbol("_") {
@@ -314,16 +348,50 @@ fn Scope::predict_partial_call(
       }
       continue
     }
-    if self.records.expand_outer_aliases(result, template.type_params)
-      is List([Symbol(name), .. parts]) &&
+    let expanded = self.records.expand_outer_aliases(
+      result,
+      template.type_params,
+    )
+    if expanded is Symbol(param) &&
+      template.type_params.search(param) is Some(i) &&
+      !call.contextual.contains(param) {
+      // A parameter can occur in several result positions. Keep the holes
+      // in their caller scope until the operand supplies the remaining types.
+      let hints = match forwarded {
+        Some(slots) => slots
+        None => {
+          let slots = match call.explicit {
+            Some(types) => types.to_owned()
+            None => Array::make(template.type_params.length(), Symbol("_"))
+          }
+          forwarded = Some(slots)
+          slots
+        }
+      }
+      if hints[i] is List(_) {
+        self.records.validate_annotation(hints[i], params)
+      }
+      let merged = self.combine_type_hints(hints[i], expected)
+      hints[i] = merged
+      if self.records.argument_hint(merged, params, self.decl.bindings)
+        is Some(ty) {
+        predicted[param] = ty
+      }
+      continue
+    }
+    if expanded is List([Symbol(name), .. parts]) &&
       self.records.expand_outer_aliases(expected, params)
       is List([Symbol(owner), .. slots]) &&
       name == owner &&
       parts.length() == slots.length() {
-      for i, part in parts {
-        pending.push((part, slots[i]))
+      for i = parts.length() - 1; i >= 0; i = i - 1 {
+        pending.push((parts[i], slots[i]))
       }
     }
+  }
+  let call = match forwarded {
+    Some(slots) => { ..call, operand_hints: Some(slots[:]), }
+    None => call
   }
   if predicted.is_empty() {
     return Call(call)

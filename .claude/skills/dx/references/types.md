@@ -478,6 +478,19 @@ A known part of a generic call’s result can guide its arguments. Here the firs
 
 The annotation describes the whole value. For example, `({first items second n} (pair/T (array/T i32/T) _))` binds the same fields by name. Explicit call arguments retain their written types, and the compiler checks the final result against every fixed part of the annotation.
 
+A generic parameter can carry a partial type to another call. In the next example, the first argument to the outer `pair/make` has the expected type `(pair/T (array/T i32/T) _)`. That guides the inner call while `42` and `true` fill separate holes.
+
+```dx
+(import std/pair)
+
+(test "nested calls share the expected array type"
+  (let ([[xs n] ok] (pair/T (pair/T (array/T i32/T) _) _))
+    (pair/make (pair/make (array/literal _) 42) true)
+    (and ok (= (+ (array/length xs) n) 42))))
+```
+
+When a result repeats a parameter, as in `(pair/T A A)`, both positions can supply information about `A`. A partial explicit type argument can supply further components. All fixed components must agree. See the [binding tests](../../../../tests/partial_locals_test.dx) for reordered aliases and named arguments.
+
 Each initializer runs once in the scope of the preceding bindings. The new name becomes visible after its type is complete. Ordinary uses in the body cannot fill a hole. For example, `(let (xs (array/T _)) (array/literal _) (array/length xs))` needs an explicit element type on either the binding or the literal. An initializer that always exits supplies no type evidence. Use a complete annotation in that case.
 
 A lambda used once in a final call can also use the call arguments to fill missing input types, even across independent bindings. This works with either call spelling. Each argument is checked once. The compiler checks the completed signature against both the binding and the lambda annotations.

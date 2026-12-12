@@ -15251,6 +15251,80 @@ test "empty array defaults report missing element types at the use site" {
 }
 
 ///|
+test "forwarded partial results keep distinct holes across imported aliases" {
+  let dep =
+    #|(type/alias (Id A) A)
+    #|(fn (keep A) [(x A)] (Id A) x)
+  let source =
+    #|(import std/pair :as p)
+    #|(import dep :as d)
+    #|(fn run [] i32/T
+    #|  (let ([[xs n] ok] (p/T (p/T (array/T i32/T)
+    #|    _)
+    #|    _)) (d/keep (p/make (d/keep (p/make (array/literal _) 42)) true))
+    #|    (if ok (+ n (array/length xs)) 0)))
+  let explicit = source.replace_all(
+    old="array/literal _",
+    new="array/literal i32/T",
+  )
+  let wat = @dx.compile_source_with_loader(explicit, _ => dep)
+  let answers = []
+  for line in [5, 6] {
+    assert_eq(
+      @dx.compile_source_with_loader(
+        source,
+        _ => dep,
+        type_at=(line, 5, fn(ty) { answers.push(ty) }),
+      ),
+      wat,
+    )
+  }
+  assert_eq(answers, ["i32/T", "bool/T"])
+}
+
+///|
+test "forwarded partial results retain written constraints and unresolved holes" {
+  let header =
+    #|(import std/pair :as p)
+    #|(type/alias (Lost A B C) (p/T A B))
+    #|(fn (id A) [(x A)] A x)
+    #|(fn (dup A) [(x A)] (p/T A A) (p/make x x))
+    #|(fn run [] i32/T
+  for
+    (before, after, expected) in [
+      (
+        "(let ([xs n] (p/T (array/T bool/T) _)) ((id (Lost _ _ ",
+        "_)) (p/make (array/literal _) 42)) n)",
+        @dx.CannotInferTypeArgumentAt("dep", 7, 5, "id", "A"),
+      ),
+      (
+        "(let ([xs n] (p/T (array/T ",
+        "i32/T) _)) ((id (p/T (array/T bool/T) _)) (p/make (array/literal _) 42)) n)",
+        @dx.TypeArgumentMismatchAt("dep", 7, 5, "i32/T", "i32/T", "bool/T"),
+      ),
+      (
+        "(let ([[xs n] _] (p/T (p/T (array/T i32/T) _) (p/T (array/T ",
+        "bool/T) _))) (dup (p/make (array/literal _) 42)) n)",
+        @dx.TypeArgumentMismatchAt("dep", 7, 5, "bool/T", "bool/T", "i32/T"),
+      ),
+      (
+        "(let ([[xs n] _] (p/T (p/T _ _) _)) (p/make (p/make (array/literal ",
+        "_) 42) true) n)",
+        @dx.CannotInferArrayAt("dep", 7, 5),
+      ),
+    ] {
+    let dep = header + "\n  " + before + "\n    " + after + ")"
+    let error = try {
+      ignore(@dx.compile_source_with_loader("(import dep)", _ => dep))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=after)
+  }
+}
+
+///|
 test "annotated patterns use partial call results through imported aliases" {
   let library =
     #|(struct (Row A B) [(x A) (y B)])

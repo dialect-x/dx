@@ -99,3 +99,34 @@
 
 (fn/private (nested A B C) [(x A) (y B) (z C)] (p/T (p/T A B) C)
   (p/make (p/make x y) z))
+
+(test "a generic result forwards a nested pattern annotation"
+  (let ([[xs n] ok] (p/T (p/T (array/T i32/T) _) _))
+    (p/make (p/make (array/literal _) 42) true)
+    (and ok (= (+ (array/length xs) n) 42))))
+
+(fn/private (duplicate A) [(x A)] (p/T A A)
+  (p/make x x))
+
+(test "repeated result parameters combine complementary alias hints"
+  (let ([[xs ys] _] (p/T (Reversed _ (array/T i32/T)) (p/T _ (array/T bool/T))))
+    (duplicate (p/make (array/literal _) (array/literal _)))
+    (and (= (array/length xs) 0) (= (array/length ys) 0))))
+
+(test "a partial explicit argument and the result guide different fields"
+  (let ([[xs ys] n] (p/T (p/T (array/T i32/T) _) _))
+    ((p/make (Reversed (array/T bool/T) _) _) (p/make (array/literal _) (array/literal _)) 42)
+    (= (+ (+ (array/length xs) (array/length ys)) n) 42)))
+
+(fn/private mark [(counter (array/T i32/T)) (digit i32/T)] i32/T
+  (do
+    (array/set counter 0 (+ (* 10 (array/get counter 0)) digit))
+    (array/get counter 0)))
+
+(test "nested call hints preserve written argument order and single evaluation"
+  (let/* [(counter (array/literal _ 0))
+    (([[xs n] start] (p/T (p/T (array/T i32/T) _) _))
+      (p/make :second (mark counter 1)
+        :first (p/make :second (mark counter 2)
+          :first (do (mark counter 3) (array/literal _)))))]
+    (and (= start 1) (= n 12) (= (array/length xs) 0) (= (array/get counter 0) 123))))

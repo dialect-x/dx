@@ -60,9 +60,11 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Whole-pattern annotations](.claude/skills/dx/references/types.md#partial-local-annotations) guide pair and record initializers in `let` and `let/*`. Named locals, pattern annotations and `as` share inference for generic calls. A known component of the result can supply the element type of an empty array.
 
+[Nested generic calls](.claude/skills/dx/references/types.md#partial-local-annotations) carry partial result types through individual type parameters. Repeated occurrences of a parameter and explicit type arguments can fill complementary holes. The compiler checks the original constraints independently.
+
 ## Next small milestone
 
-Carry a partially known type through a generic parameter to an inner call. In `(let ([[xs n] ok] (pair/T (pair/T (array/T i32/T) _) _)) (pair/make (pair/make (array/literal _) 42) true) n)`, the outer call still loses the element type. Writing `i32/T` for the first hole succeeds. Check nested calls through aliases, repeated parameters, explicit conflicts and evaluation order. Keep the type holes independent and report unresolved arguments at their written locations.
+Guide a generic call inside a compound argument type. Given `(fn (first A B) [(row (pair/T A B))] A (get row first))`, check `(fn run [] (array/T i32/T) (first (pair/make (array/literal _) true)))`. The expected result fixes `A`, but the inner call loses that hint while `B` is unknown. Writing `i32/T` on the literal succeeds. Cover partial results as well, including a nested pair in `A`, and check alias scope, diagnostics and argument order.
 
 ## Design goals
 

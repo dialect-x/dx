@@ -927,7 +927,7 @@ fn Scope::begin_lambda(
   let result_slot = match immediate {
     Some({ slots: [.., output], .. }) if output.first_type_hole() is Some(_) =>
       match partial {
-        Some(slot) => Some(self.combine_lambda_hints(slot, output))
+        Some(slot) => Some(self.combine_type_hints(slot, output))
         None => Some(output)
       }
     _ => partial
@@ -1056,7 +1056,7 @@ fn Scope::immediate_apply(
       written
     } else {
       match written {
-        Some(t) => Some(self.combine_lambda_hints(t, slots[i]))
+        Some(t) => Some(self.combine_type_hints(t, slots[i]))
         None => Some(slots[i])
       }
     }
@@ -1080,7 +1080,7 @@ fn Scope::immediate_apply(
     let merged = match forms {
       [_, slot, _] if slot.first_type_hole() is Some(_) => {
         self.records.validate_annotation(slot, self.partial_params())
-        self.combine_lambda_hints(slot, result)
+        self.combine_type_hints(slot, result)
       }
       _ => result
     }

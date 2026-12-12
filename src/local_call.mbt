@@ -123,7 +123,7 @@ fn Scope::immediate_context(
         } else {
           let merged = []
           for j, part in parts {
-            merged.push(self.combine_lambda_hints(slots[j], part))
+            merged.push(self.combine_type_hints(slots[j], part))
           }
           slots = merged[:]
         }
@@ -196,39 +196,6 @@ fn Scope::local_lambda_call(
       immediate=Some(context),
     ),
   )
-}
-
-///|
-/// Merge hints only. Both source annotations are checked independently
-/// against the completed signature, with their original source positions.
-fn Scope::combine_lambda_hints(
-  self : Scope,
-  written : Form,
-  context : Form,
-) -> Form raise CompileError {
-  if written is Symbol("_") {
-    return context
-  }
-  if context is Symbol("_") || written.first_type_hole() is None {
-    return written
-  }
-  let params = self.partial_params()
-  let left = self.records.expand_outer_aliases(written, params)
-  let right = self.records.expand_outer_aliases(context, params)
-  if left is Symbol("_") {
-    return right
-  }
-  guard left is List([Symbol(a) as head, .. xs]) &&
-    right is List([Symbol(b), .. ys]) &&
-    a == b &&
-    xs.length() == ys.length() else {
-    return written
-  }
-  let merged = [head]
-  for i, item in xs {
-    merged.push(self.combine_lambda_hints(item, ys[i]))
-  }
-  List(merged)
 }
 
 ///|

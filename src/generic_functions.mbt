@@ -606,6 +606,8 @@ priv struct PendingCall {
   callee : Form
   native_apply : Form?
   explicit : ArrayView[Form]?
+  // Inference may refine the hints, but diagnostics and final checks use explicit.
+  operand_hints : ArrayView[Form]?
   template : FunctionTemplate
   positions : Array[(Int32, String?)?]?
   evaluation_order : Array[Int32]?
@@ -1020,7 +1022,7 @@ fn PendingCall::prepare_callbacks(
         self.argument_pattern(i),
         self.template.type_params,
         self.contextual,
-        written=self.explicit,
+        written=self.operand_hints,
       )
       is Some(pending) {
       self.deferred[index] = (i, pending)
@@ -1039,7 +1041,7 @@ fn Scope::operand_needs_sibling(
     call.argument_pattern(i),
     call.template.type_params,
     call.contextual,
-    written=call.explicit,
+    written=call.operand_hints,
   )
 }
 
@@ -1188,7 +1190,7 @@ fn Scope::call_operand(
     call.argument_pattern(i),
     call.template.type_params,
     call.contextual,
-    written=call.explicit,
+    written=call.operand_hints,
   )
 }
 
@@ -1607,6 +1609,7 @@ fn Scope::prepare_call(
     callee,
     native_apply,
     explicit,
+    operand_hints: explicit,
     template,
     positions,
     evaluation_order,

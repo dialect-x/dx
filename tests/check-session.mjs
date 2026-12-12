@@ -565,6 +565,19 @@ async function checkPatterns() {
   writeFileSync(file, '(import dep)')
   {
     const header = '(import std/pair :as p)\n(fn f [] i32/T\n'
+    for (const item of ['bool/T', '_', 'i32/T']) {
+      const line = `  (let ([[xs n] ok] (p/T (p/T (array/T ${item}) _) _)) (p/make (p/make (array/literal _) 42) true) n))`
+      writeFileSync(dep, header + line)
+      await compare(item !== '_')
+      if (item === '_') {
+        const column = line.lastIndexOf('_') + 1
+        assert.deepEqual(await request(), {ok: false, diagnostic:
+          `${dep}:3:${column}: cannot infer array element type, replace '_' with an element type`})
+      }
+    }
+  }
+  {
+    const header = '(import std/pair :as p)\n(fn f [] i32/T\n'
     for (const [pattern, item, reason] of [
       ['[xs n]', 'i32/T', null],
       ['[xs n]', '_', "cannot infer array element type, replace '_' with an element type"],
