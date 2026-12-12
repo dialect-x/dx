@@ -14,7 +14,7 @@ fn Scope::check_named_block(
   self : Scope,
   args : ArrayView[Form],
   hint~ : ValueType?,
-  unpack~ : (Form, Form)? = None,
+  unpack~ : Form? = None,
 ) -> CheckedExpr raise CompileError {
   let (label, annotation, body) = match args {
     [label, body] => (label, None, body)
@@ -53,48 +53,12 @@ fn Scope::check_named_block(
   }
   target.result.observe(checked.ty)
   let result = target.result.ty.unwrap()
-  if unpack is Some(names) &&
+  if unpack is Some(pattern) &&
     target.exits is Some(exits) &&
-    self.records.pair_parts(self.registry.privacy, result) is Some((heap, a, b)) &&
-    target.used {
-    let body = checked.as_result(result)
-    // Only split fresh constructors. A pair loaded from a local or returned
-    // by a call can escape, and its evaluation must never be duplicated.
-    fn fresh(value : CheckedExpr) -> Bool {
-      value.op is RecordNew(h) && h == heap && value.operands.length() == 2
-    }
-    if (checked.ty is Never(_) || fresh(body)) &&
-      exits.iter().all(args => fresh(args[0])) {
-      let first = self.allocate_slot(a)
-      let second = self.allocate_slot(b)
-      for (binder, slot, ty) in [(names.0, first, a), (names.1, second, b)] {
-        if binder is Symbol(name) && name != "_" {
-          self.registry.observe_type(binder, ty)
-          self.locals[name] = RuntimeLocal(slot, ty)
-        }
-      }
-      // Each leave owns its operand array. Delay expanding it until all
-      // exits have been checked so the ordinary path stays intact.
-      for args in exits {
-        let pair = args[0]
-        args[0] = pair.operands[0]
-        args.push(pair.operands[1])
-      }
-      let value = if checked.ty is Never(_) {
-        checked.as_result(UnitType)
-      } else {
-        CheckedExpr::{
-          ty: UnitType,
-          op: Plain("br $block\{depth}"),
-          operands: body.operands,
-        }
-      }
-      return {
-        ty: UnitType,
-        op: BindBlockPair(depth, first, second, a, b),
-        operands: [value],
-      }
-    }
+    target.used &&
+    self.bind_block_results(pattern, depth, exits, checked, result)
+    is Some(block) {
+    return block
   }
   let value = checked.as_result(result)
   if target.used {
@@ -141,4 +105,82 @@ fn Scope::check_leave(
     cursor = target.parent
   }
   raise UnknownBlockLabel(name)
+}
+
+///|
+// Flatten only the pair nodes the pattern actually opens. A pair bound to
+// a name stays a single reference, even when it is itself a constructor.
+fn Scope::block_fields(
+  self : Scope,
+  pattern : Form,
+  value : CheckedExpr,
+) -> Array[(Form, CheckedExpr)]? {
+  let pending = [(pattern, value)]
+  let fields = []
+  while pending.pop() is Some((binder, current)) {
+    match binder {
+      Symbol(_) => fields.push((binder, current))
+      List([Symbol("list"), left, right]) => {
+        guard self.records.pair_parts(self.registry.privacy, current.ty)
+          is Some((heap, _, _)) &&
+          current.op is RecordNew(index) &&
+          index == heap &&
+          current.operands is [first, second] else {
+          return None
+        }
+        pending.push((right, second))
+        pending.push((left, first))
+      }
+      _ => return None
+    }
+  }
+  Some(fields)
+}
+
+///|
+fn Scope::bind_block_results(
+  self : Scope,
+  pattern : Form,
+  depth : Int32,
+  exits : Array[Array[CheckedExpr]],
+  checked : CheckedExpr,
+  result : ValueType,
+) -> CheckedExpr? raise CompileError {
+  // Keep the ordinary representation if any path returns an existing pair.
+  // Do not change a leave's operands until every path has been checked.
+  let expanded = []
+  for args in exits {
+    guard self.block_fields(pattern, args[0]) is Some(fields) else {
+      return None
+    }
+    expanded.push(fields)
+  }
+  let body = if checked.ty is Never(_) {
+    checked.as_result(UnitType)
+  } else {
+    guard self.block_fields(pattern, checked.as_result(result)) is Some(fields) else {
+      return None
+    }
+    CheckedExpr::{
+      ty: UnitType,
+      op: Plain("br $block\{depth}"),
+      operands: fields.map(field => field.1),
+    }
+  }
+  let slots = []
+  for (binder, field) in expanded[0] {
+    let slot = self.allocate_slot(field.ty)
+    slots.push((slot, field.ty))
+    if binder is Symbol(name) && name != "_" {
+      self.registry.observe_type(binder, field.ty)
+      self.locals[name] = RuntimeLocal(slot, field.ty)
+    }
+  }
+  for i, args in exits {
+    args.clear()
+    for (_, field) in expanded[i] {
+      args.push(field)
+    }
+  }
+  Some({ ty: UnitType, op: BindBlockResults(depth, slots), operands: [body], })
 }

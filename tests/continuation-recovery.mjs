@@ -342,12 +342,23 @@ export function checkContinuations(path, reverse, compile) {
   assemble(worker)
   const original = path + '.worker.wasm'
   copyFileSync(path, original)
-  assemble(handler)
-  const resumed = reverse('continue')
-  assert.equal(resumed.status, 0, resumed.stderr)
-  assemble(compile(resumed.stdout))
-  validate()
-  assert.equal(run('continue', '--preload', 'protocol=' + protocol, '--preload', 'worker=' + original), '42')
+  for (const names of [['answer'], ['continue'], []]) {
+    assemble(handler)
+    const resumed = reverse(...names)
+    assert.equal(resumed.status, 0, resumed.stderr)
+    const wat = compile(resumed.stdout)
+    if (!names.includes('continue')) {
+      assert.match(wat, /block \$block\d+ \(result i32 i64 \(ref \$cont\d+\)\)/)
+      const body = wat.split('(func ').find(body => body.includes('(on 0 $paused'))
+      assert.ok(body)
+      assert.doesNotMatch(body, /struct\.(new|get)/)
+    }
+    assemble(wat)
+    validate()
+    for (const name of names.length ? names : ['answer', 'continue']) {
+      assert.equal(run(name, '--preload', 'protocol=' + protocol, '--preload', 'worker=' + original), '42')
+    }
+  }
 
   const routes = `(module
     (type $start (func (param i32) (result i32)))
@@ -444,6 +455,9 @@ export function checkContinuations(path, reverse, compile) {
     ['(result i64)', '(ref $k)', 0, mismatch],
     ['(param i32)', '(ref $k)', 0, mismatch],
     ['(param i64)', 'i32 (ref $k)', 0, mismatch],
+    ['(param i32 i64)', 'i32 (ref $k)', 0, mismatch],
+    ['(param i32 i64)', 'i32 i32 (ref $k)', 0, mismatch],
+    ['(param i32 i64)', 'i64 i64 (ref $k)', 0, mismatch],
     ['(result i64)', '(ref $narrow)', 0, mismatch],
     ['', 'i32', 0, mismatch],
   ]) {

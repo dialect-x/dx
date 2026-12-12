@@ -2427,6 +2427,34 @@ test "destructured block exits pass fresh pair fields as native results" {
 }
 
 ///|
+test "nested pair exits flatten only destructured fields in source order" {
+  let source =
+    #|(import std/pair)
+    #|(fn answer [(x i32/T)] i32/T
+    #|  (let [[a b] [c d]]
+    #|    (block :done
+    #|      (leave :done (new pair/T (new pair/T x (i64/literal "2")) (new pair/T 3 x))))
+    #|    (+ (+ a (i64/low-bits b)) (+ c d))))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_true(wat.contains("(block $block1 (result i32 i64 i32 i32)"))
+  assert_false(wat.contains("struct.new $r0"))
+  let invalid = @dx.read(
+    (
+      #|(import std/pair)
+      #|(fn bad [] i32/T
+      #|  (let [a [b c]] (block :done (leave :done (new pair/T 1 2))) a))
+    ),
+  )
+  let error = try {
+    ignore(@dx.compile_wat(invalid))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_true(error == Some(@dx.ExpectedPair("i32/T")))
+}
+
+///|
 test "pair bindings evaluate once and ignore wildcard fields" {
   let source =
     #|(import std/pair)

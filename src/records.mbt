@@ -670,11 +670,10 @@ fn Scope::bind_pattern(
 ) -> Int32? raise CompileError {
   // Validate the whole binder before checking the initializer or introducing names.
   check_destructuring_binder(binder, Set([]))
-  let operand = if binder
-    is List([Symbol("list"), Symbol(_) as a, Symbol(_) as b]) &&
+  let operand = if binder is List([Symbol("list"), _, _]) &&
     init is List([Symbol("block"), .. args]) {
-    let block = self.check_named_block(args, hint=None, unpack=Some((a, b)))
-    if block.op is BindBlockPair(_, _, _, _, _) {
+    let block = self.check_named_block(args, hint=None, unpack=Some(binder))
+    if block.op is BindBlockResults(_, _) {
       ops.push(block)
       return None
     }

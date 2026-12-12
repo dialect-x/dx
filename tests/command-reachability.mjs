@@ -757,12 +757,21 @@ try {
           (leave :done (new pair/T offset n)))
         (+ a b)))
     (add 2)))
+(fn nested [(n i32/T)] i32/T
+  (let/* [(p (new pair/T 4 2))
+    ([[a _] [alias b]]
+      (block :done
+        (leave :done
+          (new pair/T (new pair/T (mark 5) (i32/div (mark 6) n))
+            (new pair/T p (mark 7))))))]
+    (if (ref/same alias p) (+ (* 10 a) b) 0)))
 (fn keep [] bool/T
   (let/* [(p (new pair/T 4 2))
     (alias (block :done (leave :done p)))]
     (ref/same p alias)))
 (fn main [] unit/T ())
 (export "route" route)
+(export "nested" nested)
 (export "inline" inline)
 (export "unused" unused)
 (export "keep" keep)`)
@@ -774,7 +783,9 @@ try {
   assert.equal(splitExports.route(0), 13)
   assert.equal(splitExports.unused(1), 8)
   assert.throws(() => splitExports.unused(0), WebAssembly.RuntimeError)
-  assert.deepEqual(marks, [4, 2, 1, 3, 8, 8])
+  assert.equal(splitExports.nested(1), 57)
+  assert.throws(() => splitExports.nested(0), WebAssembly.RuntimeError)
+  assert.deepEqual(marks, [4, 2, 1, 3, 8, 8, 5, 6, 7, 5, 6])
   assert.equal(splitExports.keep(), 1)
   assert.equal(splitExports.inline(40), 42)
 

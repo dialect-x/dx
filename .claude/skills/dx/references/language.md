@@ -99,7 +99,7 @@ A generic enum constructor in a `select` can take missing type arguments from th
 
 Use `(block :done Type body)` to name an expression that can finish early with `(leave :done value)`. Omit `Type` when exit values and fallthrough determine the result. Use the annotation to give ambiguous constructors a concrete type. See [blocks.mbt](../../../../src/blocks.mbt) for checking and target lookup.
 
-When a named block feeds a two-name pair binding directly, the compiler can pass the two fields as native Wasm results. This applies when each `leave` and any normal fallthrough directly construct a fresh pair with `new`. Both fields evaluate in order even when one binder is `_`. An existing pair or a function call returning a pair uses the ordinary representation.
+When a named block feeds a pair pattern directly, the compiler can pass the fields as native Wasm results. Each `leave` and any normal fallthrough must construct the pairs opened by the pattern directly with `new`. For example, `[a [b c]]` receives three results. With `[a rest]`, the inner pair keeps its identity as `rest`. Fields evaluate in source order even when a binder is `_`. If an exit supplies an existing pair where the pattern opens it, the whole block uses ordinary destructuring.
 
 ```dx
 (import std/pair)
@@ -113,6 +113,12 @@ When a named block feeds a two-name pair binding directly, the compiler can pass
 
 (test "block exits preserve field order"
   (and (= (digits false) 42) (= (digits true) 24)))
+
+(test "nested block results retain field order"
+  (let [a [b c]]
+    (block :done
+      (leave :done (new pair/T 1 (new pair/T 2 3))))
+    (= (+ (* 100 a) (+ (* 10 b) c)) 123)))
 ```
 
 Use `(while :outer condition body)` when a nested loop needs to `(break :outer)` or `(continue :outer)`. An unlabeled transfer targets the innermost loop. Loop names have lexical scope in the body and can be shadowed. See [loops.mbt](../../../../src/loops.mbt) for target resolution and Wasm lowering.

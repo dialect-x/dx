@@ -2410,10 +2410,14 @@
 
 (fn/private open-scope [(join ControlJoin)] unit/T
   (let/* [(ctx (get join parent)) (out (get ctx output)) (position (get join position))]
-    (do (if (= (get (get join results) count) 2)
-      (do (begin-binding out (get ctx start))
-        (text/append out "[") (text/append out (block-field position 0))
-        (text/append out " ") (text/append out (block-field position 1)) (text/append out "] "))
+    (do (if (> (get (get join results) count) 1)
+      (let last (- (get (get join results) count) 1)
+        (do (begin-binding out (get ctx start))
+          (iter/for-each (iter/range 0 last) (lambda [i]
+            (do (text/append out "[") (text/append out (block-field position i)) (text/append out " "))))
+          (text/append out (block-field position last))
+          (iter/for-each (iter/range 0 last) (lambda [_] (text/append out "]")))
+          (text/append out " ")))
       (open-binding ctx position))
       (if (get (get ctx branches) present)
         (let label (text/of-i32 position)
@@ -2867,7 +2871,10 @@
 (fn/private same-results [(a ResultLayout) (b ResultLayout)] bool/T
   (and (= (get a count) (get b count))
     (or (= (get a count) 0) (and (same-slot (get a first) (get b first))
-      (same-slot (get a last) (get b last))))))
+      (same-slot (get a last) (get b last))
+      (or (<= (get a count) 2)
+        (iter/all (iter/range 1 (- (get a count) 1)) (lambda [i]
+          (same-slot (result-slot a i) (result-slot b i)))))))))
 
 (fn/private same-signature [(a CallSignature) (b CallSignature)] bool/T
   (and (= (get (get a parameters) count) (get (get b parameters) count))
@@ -3297,10 +3304,17 @@
     (do (text/append (get bindings source) "(module/exports explicit)\n(import std/pair)\n")
       (set bindings uses-pair true))))
 
-(struct/private ResultLayout [(count i32/T) (first SlotType) (last SlotType)])
+; Keep the common zero, one and two-result layouts inline. Wider block
+; labels need every intermediate slot for branch and handler checks.
+(struct/private ResultLayout [(count i32/T) (first SlotType) (last SlotType) (slots (option/T (array/T SlotType)))])
+
+(fn/private result-slot [(layout ResultLayout) (index i32/T)] SlotType
+  (match (get layout slots)
+    ((Some slots) (array/get slots index))
+    (_ (if (= index 0) (get layout first) (get layout last)))))
 
 (fn/private uniform-results [(count i32/T) (slot SlotType)] ResultLayout
-  (new ResultLayout count slot slot))
+  (new ResultLayout count slot slot (variant _ None)))
 
 (struct/private CallSignature [(parameters ParameterLayout) (result ResultLayout)])
 
@@ -3338,7 +3352,7 @@
         (let pair-scope (match scope
           ((Direct bindings _) (variant SignatureScope Direct bindings true))
           (_ scope))
-          (new ResultLayout 2 (try-result (signature-slot first pair-scope)) (try-result (signature-slot last pair-scope)))))
+          (new ResultLayout 2 (try-result (signature-slot first pair-scope)) (try-result (signature-slot last pair-scope)) (variant _ None))))
       ((Link ty (Empty)) (uniform-results 1 (try-result (signature-slot ty scope))))
       ((Empty) (uniform-results 0 (variant SlotType Word)))
       (_ (return (variant result/T Err (variant ExpressionError UnsupportedSignature))))))]
@@ -3348,9 +3362,11 @@
   (match (get layout count)
     (1 (write-slot-type out (get layout first)))
     (0 (text/append out "unit/T"))
-    (_ (do (text/append out "(pair/T ")
-      (write-slot-type out (get layout first)) (text/append out " ")
-      (write-slot-type out (get layout last)) (text/append out ")")))))
+    (_ (let last (- (get layout count) 1)
+      (do (iter/for-each (iter/range 0 last) (lambda [i]
+        (do (text/append out "(pair/T ") (write-slot-type out (result-slot layout i)) (text/append out " "))))
+        (write-slot-type out (get layout last))
+        (iter/for-each (iter/range 0 last) (lambda [_] (text/append out ")"))))))))
 
 (fn/private write-import-type [(out text/Builder) (types TypeSection) (ty ValueType)] (result/T unit/T ExpressionError)
   (do (match ty
@@ -4170,10 +4186,14 @@
     (layout (match (get sig results)
       ((Empty) (uniform-results 0 (variant SlotType Word)))
       ((Link ty (Empty)) (uniform-results 1 (try-result (block-slot ctx ty fail))))
-      ((Link first (Link last (Empty)))
-        (do (match (get ctx bindings) ((Some b) (require-pair b)) (_ ()))
-          (new ResultLayout 2 (try-result (block-slot ctx first fail)) (try-result (block-slot ctx last fail)))))
-      (_ (return (variant result/T Err fail)))))]
+      (_ (do (match (get ctx bindings) ((Some b) (require-pair b)) (_ ()))
+        (match (get sig results)
+          ((Link first (Link last (Empty)))
+            (new ResultLayout 2 (try-result (block-slot ctx first fail)) (try-result (block-slot ctx last fail)) (variant _ None)))
+          (_ (let/* [(slots (try-result (array/try-map (array/of-list (get sig results))
+            (lambda [ty] (block-slot ctx ty fail)))))
+            (count (array/length slots))]
+            (new ResultLayout count (array/get slots 0) (array/get slots (- count 1)) (variant _ Some slots)))))))))]
     (variant result/T Ok (new ControlSignature
       (try-result (control-inputs (get sig parameters) (list/empty) fail)) layout))))
 
@@ -4193,9 +4213,9 @@
   (result/T ControlJoin ExpressionError)
   (let layout (get sig inputs)
     (if (= index (input-count layout))
-      (let saved (if (= (get (get sig results) count) 2)
-        (list/prepend (slot-value (get (get sig results) last) (variant Expression Fragment (block-field position 1)))
-          (list/prepend (slot-value (get (get sig results) first) (variant Expression Fragment (block-field position 0))) stack))
+      (let saved (if (> (get (get sig results) count) 1)
+        (iter/fold (iter/range 0 (get (get sig results) count)) stack (lambda [acc i]
+          (list/prepend (slot-value (result-slot (get sig results) i) (variant Expression Fragment (block-field position i))) acc)))
         (push-results (get sig results) (variant Expression Temporary position) stack))
         (variant result/T Ok (new ControlJoin ctx loop-target (get sig results) position layout (list/reverse inputs) rest saved)))
       (match stack
@@ -4215,10 +4235,10 @@
 
 (fn/private result-expression [(values (list/T Expression)) (block-result bool/T)] Expression
   (match values
-    ((Link second (Link first (Empty))) (variant Expression Binary (variant Operator Numeric (if block-result "(new pair/T " "(pair/make ")) first second))
-    ((Link value (Empty)) value)
-    ((Empty) (variant Expression Fragment "()"))
-    (_ (trap))))
+    ((Link last rest)
+      (list/fold rest last (lambda [tail item]
+        (variant Expression Binary (variant Operator Numeric (if block-result "(new pair/T " "(pair/make ")) item tail))))
+    ((Empty) (variant Expression Fragment "()"))))
 
 (fn/private stack-arguments [(ctx Reconstructor) (target BranchTarget) (count i32/T) (stack (list/T Expression))
   (position i32/T) (acc (list/T Expression))] (result/T (list/T Expression) ExpressionError)
@@ -4235,7 +4255,7 @@
     ((Empty) (= count 0))
     ((Link _ (Empty)) (= count 1))
     ((Link _ (Link _ (Empty))) (= count 2))
-    (_ false)))]
+    (_ (= count (list/fold stack 0 (lambda [n _] (+ n 1)))))))]
     (if valid
       (let values (try-result (stack-arguments ctx (variant BranchTarget Function layout) count stack position (list/empty)))
         (finish-expression ctx (result-expression values false) (list/empty)))
@@ -4259,7 +4279,7 @@
 ; Count remaining includes this operand. A zero-arity target has no reference payload.
 (fn/private branch-slot [(target BranchTarget) (remaining i32/T)] SlotType
   (match target
-    ((:or (Block _ layout) (Function layout)) (if (= remaining 1) (get layout first) (get layout last)))
+    ((:or (Block _ layout) (Function layout)) (result-slot layout (- remaining 1)))
     ((Loop _ layout) (if (= remaining 0) (variant SlotType Word)
       (array/get (get layout slots) (- (input-count layout) remaining))))))
 

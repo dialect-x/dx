@@ -812,7 +812,7 @@ priv enum Instruction {
   BranchTable(Array[Int32])
   ResultBlock
   NamedBlock(Int32)
-  BindBlockPair(Int32, Int32, Int32, ValueType, ValueType)
+  BindBlockResults(Int32, Array[(Int32, ValueType)])
   ThenArm
   ElseArm
 }
@@ -1018,9 +1018,9 @@ fn CheckedExpr::emit(
       pending.push(Expression(expr.operands[0], false))
       continue
     }
-    // Pair stores must run in the enclosing frame so a non-null local
+    // Result stores must run in the enclosing frame so a non-null local
     // stays definitely initialized after the multi-result block.
-    if !(expr.op is BindBlockPair(_, _, _, _, _)) {
+    if !(expr.op is BindBlockResults(_, _)) {
       out.write_char('(')
       pending.push(Write(")"))
     }
@@ -1263,18 +1263,15 @@ fn CheckedExpr::emit(
         continue
       }
       Conditional(_, ..) => out.write_string("if (result \{expr.ty.wat()})")
-      BindBlockPair(depth, first, second, a, b) => {
-        out.write_string(
-          "(block $block\{depth} (result \{a.wat()} \{b.wat()}) (drop ",
-        )
-        pending.push(
-          Write(
-            ") unreachable) " +
-            local_store(layout, second) +
-            " " +
-            local_store(layout, first),
-          ),
-        )
+      BindBlockResults(depth, slots) => {
+        out.write_string("(block $block\{depth} (result")
+        // The emitter worklist runs in reverse, consuming the last result first.
+        for (slot, ty) in slots {
+          out.write_string(" " + ty.wat())
+          pending.push(Write(" " + local_store(layout, slot)))
+        }
+        out.write_string(") (drop ")
+        pending.push(Write(") unreachable)"))
         pending.push(Expression(expr.operands[0], false))
         continue
       }

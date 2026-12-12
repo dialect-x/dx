@@ -993,6 +993,23 @@ for (const [tag, body, diagnostic] of [
   assert.equal(failed.stdout, '')
   assert.match(failed.stderr, diagnostic)
 }
+// A branch carries the same ordered slots as ordinary fallthrough.
+const wideBlock = `(module
+  (func (export "digits") (param i32) (result i32)
+    (local $last i32) (local $middle i64)
+    block (result i32 i64 i32)
+      i32.const 1 i64.const 2 i32.const 3 local.get 0 br_if 0
+      drop drop drop i32.const 4 i64.const 5 i32.const 6
+    end
+    local.set $last local.set $middle
+    i32.const 100 i32.mul local.get $middle i32.wrap_i64 i32.const 10 i32.mul
+    i32.add local.get $last i32.add))`
+for (const module of recoveredModules(wideBlock)) {
+  const api = new WebAssembly.Instance(module).exports
+  assert.equal(api.digits(1), 123)
+  assert.equal(api.digits(0), 456)
+}
+
 const mixedReturnsWat = `(module
   (import "host" "observe" (func $observe))
   (func $pair (result i32 i64) call $observe i32.const -17 i64.const 9007199254740993)
