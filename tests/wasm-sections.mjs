@@ -2924,7 +2924,7 @@ function checkGc(compile, fixture) {
   checkReferenceFields(compile, fixture)
   checkNestedArrays(compile, fixture)
   checkTypedTables(compile, fixture)
-  checkGcRecovery(compile, fixture.recover)
+  checkGcRecovery(compile, fixture.recover, fixture.recoverAll)
 }
 
 // Focused runs and the complete interface suite share the same checks.

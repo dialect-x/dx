@@ -5,7 +5,73 @@ function assemble(wat) {
   return execFileSync('wasm-tools', ['parse'], {input: wat})
 }
 
-export function checkGcRecovery(compile, recover) {
+function checkGlobalExports(compile, recover, recoverAll) {
+  const consumer = (type, body) => new WebAssembly.Module(assemble(`(module
+    (import "m" "slot" (global $slot ${type}))
+    ${body})`))
+  const read = '(func (export "read") (result eqref) global.get $slot)'
+  const nullable = consumer('eqref', read)
+  const nonNull = consumer('(ref eq)', read)
+  const narrow = consumer('i31ref', read)
+  const mutable = consumer('(mut eqref)', `(func (export "swap") (param eqref) (result eqref)
+    global.get $slot local.get 0 global.set $slot)`)
+  const link = (module, m) => new WebAssembly.Instance(module, {m}).exports
+  for (const [declarations, expected] of [
+    ['(global $slot eqref (ref.null eq))', null],
+    ['(global $seed i31ref (ref.null none)) (global $slot eqref (global.get $seed))', null],
+    ['(global $seed (ref i31) (ref.i31 (i32.const -7))) (global $slot eqref (global.get $seed))', -7],
+  ]) {
+    const raw = assemble(`(module ${declarations} (export "slot" (global $slot)))`)
+    for (const bytes of [raw, compile(recover(raw, 'slot')), compile(recoverAll(raw))]) {
+      const {exports} = new WebAssembly.Instance(new WebAssembly.Module(bytes))
+      assert.equal(link(nullable, exports).read(), expected)
+      // A non-null value cannot strengthen the declared global type.
+      for (const incompatible of [nonNull, narrow, mutable]) {
+        assert.throws(() => link(incompatible, exports), WebAssembly.LinkError)
+      }
+    }
+  }
+  // Mutable imports require the exact heap type. Test even exception
+  // references entirely inside Wasm so no value crosses the JS boundary.
+  for (const heap of ['eq', 'i31', 'struct', 'array', 'exn']) {
+    const type = `(mut (ref null ${heap}))`
+    const raw = assemble(`(module (global (export "slot") ${type} (ref.null ${heap})))`)
+    const check = consumer(type, '(func (export "empty") (result i32) global.get $slot ref.is_null)')
+    for (const bytes of [raw, compile(recover(raw, 'slot'))]) {
+      const host = new WebAssembly.Instance(new WebAssembly.Module(bytes))
+      assert.equal(link(check, host.exports).empty(), 1)
+    }
+  }
+  const provider = assemble(`(module
+    (import "env" "seed" (global $seed i32))
+    (global $packed (ref i31) (ref.i31 (i32.add (global.get $seed) (i32.const 1))))
+    (global (export "slot") (mut eqref) (global.get $packed)))`)
+  const relay = assemble(`(module (import "m" "slot" (global $slot (mut eqref)))
+    (export "slot" (global $slot)))`)
+  for (const raw of [provider, compile(recover(provider, 'slot'))]) {
+    const module = new WebAssembly.Module(raw)
+    const fresh = () => new WebAssembly.Instance(module, {env: {seed: 41}}).exports
+    const host = fresh()
+    const forwarded = link(new WebAssembly.Module(compile(recover(relay, 'slot'))), host)
+    assert.equal(link(mutable, forwarded).swap(null), 42)
+    assert.equal(link(mutable, host).swap(11), null)
+    assert.equal(forwarded.slot.value, 11)
+    assert.equal(fresh().slot.value, 42)
+  }
+  for (const declaration of [
+    '(global (export "slot") (ref eq) (ref.null eq))',
+    '(global (export "slot") eqref (ref.null func))',
+    '(global (export "slot") structref (ref.i31 (i32.const 1)))',
+    '(global $src eqref (ref.null eq)) (global (export "slot") i31ref (global.get $src))',
+  ]) {
+    const raw = assemble(`(module ${declaration})`)
+    assert.equal(WebAssembly.validate(raw), false)
+    assert.equal(recover(raw, 'slot'), 'unsupported global type')
+  }
+}
+
+export function checkGcRecovery(compile, recover, recoverAll) {
+  checkGlobalExports(compile, recover, recoverAll)
   const globals = compile(`(import-global seed "m" "seed" i32/T)
 (global packed i31/T (i31/from-i32 (+ (global/get seed) 1)))
 (global (mut current) (Nullable i31/T) (ref/nullable (global/get packed)))
@@ -201,10 +267,11 @@ export function checkGcRecovery(compile, recover) {
     ['(global $src eqref (ref.null eq))', 'unsupported global type'],
   ]) {
     const malformed = assemble(`(module ${declaration}
-      (global $alias (ref eq) (global.get $src))
+      (global $alias (export "alias") (ref eq) (global.get $src))
       (func (export "value") (result (ref eq)) global.get $alias))`)
     assert.equal(WebAssembly.validate(malformed), false)
     assert.equal(recover(malformed, 'value'), message)
+    assert.equal(recover(malformed, 'alias'), message)
   }
   const values = [[null, 'null'], [0, 'i31'], [-1073741824, 'i31'],
     [make.record(), 'struct'], [make.array(3), 'array']]

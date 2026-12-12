@@ -6282,6 +6282,7 @@
         ((Callback ty _ init) (try-result (check-callback-global reader bindings index ty init true)))
         ((ImportedCallback _ ty)
           (do (try-result (callback-signature types ty (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))) ()))
+        ((:or (ImportedGc _ _) (GcNull _ _) (GcAlias _ _ _ _) (PackedGlobal _ _ _)) ())
         ((:or (Constant _) (External _) (Variable _) (Formula _ _) (WideGlobal _ _) (ImportedWide _) (ImportedFloat _ _) (ImportedVector _) (FloatGlobal _ _ _) (VectorLiteral _ _)) ())
         (_ (return (variant result/T Err (variant ExpressionError Globals (variant GlobalError UnsupportedType index))))))
       (map/put (get bindings needed) (text/of-i32 index) true)
