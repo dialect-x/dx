@@ -127,6 +127,8 @@ Query a field at its declaration, named constructor label, record pattern, `get`
 
 Query an enum case at its declaration, in a `variant` or `variant/fn` expression, or inside a match pattern. The signature lists payload types in order followed by the enum result. A case with no payload has a zero-argument signature such as `(-> (o/T i32/T))`. Declarations show symbolic parameters. Nested patterns and each `:or` alternative show the type at that position.
 
+Query the `_` in `(array/literal _)` to inspect the inferred element type. For a partial element annotation such as `(array/literal (pair/T _ _) ...)`, each underscore reports its own component. See [compound argument inference](types.md#partial-local-annotations) for an example where a surrounding call determines the element type.
+
 The whole module must check successfully. A source error or a position with no type exits with status 1. Invalid arguments exit with status 2. Literals and arbitrary expressions are outside this query.
 
 For repeated queries, send `type LINE COLUMN` lines to `./dx check --stdio FILE`. Replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss. Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`. The checker rereads the entry and dependencies before reusing any of the 64 most recent positions. This includes misses. Edits invalidate the whole set. A subsequent edit can recover in the same process. Test with `tests/commands.sh type-query check-session`.

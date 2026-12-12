@@ -15251,6 +15251,72 @@ test "empty array defaults report missing element types at the use site" {
 }
 
 ///|
+test "compound argument hints preserve imported aliases and shadowed types" {
+  let dep =
+    #|(import std/pair :as p)
+    #|(type/alias (Flip B A) (p/T A B))
+    #|(fn (first A B) [(row (Flip B A))] A (get row first))
+  let source =
+    #|(import std/pair :as p)
+    #|(import dep :as d)
+    #|(struct Item [(n i32/T)])
+    #|(type/alias Items (array/T Item))
+    #|(fn (closed Item) [(x Item)] Items
+    #|  (d/first (p/make (array/literal _) x)))
+    #|(fn (open B) [(x B)] (array/T B)
+    #|  (d/first (p/make (array/literal _) x)))
+    #|(fn run [] i32/T
+    #|  (+ (array/length (open true)) (array/length (closed 42))))
+  let answers = []
+  let wat = @dx.compile_source_with_loader(source, _ => dep)
+  for line in [6, 8] {
+    assert_eq(
+      @dx.compile_source_with_loader(
+        source,
+        _ => dep,
+        type_at=(line, 35, fn(ty) { answers.push(ty) }),
+      ),
+      wat,
+    )
+  }
+  assert_eq(answers, ["Item", "B"])
+}
+
+///|
+test "compound argument hints locate incomplete and conflicting inputs" {
+  for
+    (before, after, expected) in [
+      (
+        "(fn run [] (array/T i32/T) (first (p/make (array/literal _ ",
+        "true) true)))",
+        @dx.ArrayElementTypeAt("dep", 4, 5, 1, "i32/T", "bool/T"),
+      ),
+      (
+        "(fn run [] i32/T (array/length (first (p/make (array/literal ",
+        "_) true))))",
+        @dx.CannotInferArrayAt("dep", 4, 5),
+      ),
+      (
+        "(fn run [] (array/T i32/T) ((first (array/T ",
+        "i32/T) _) ((p/make (array/T bool/T) _) (array/literal _) true)))",
+        @dx.TypeArgumentMismatchAt("dep", 4, 5, "i32/T", "i32/T", "bool/T"),
+      ),
+    ] {
+    let dep = "(import std/pair :as p)\n(fn (first A B) [(row (p/T A B))] A (get row first))\n" +
+      before +
+      "\n    " +
+      after
+    let error = try {
+      ignore(@dx.compile_source_with_loader("(import dep)", _ => dep))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=after)
+  }
+}
+
+///|
 test "forwarded partial results keep distinct holes across imported aliases" {
   let dep =
     #|(type/alias (Id A) A)

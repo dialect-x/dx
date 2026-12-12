@@ -276,13 +276,42 @@ fn Scope::partial_operand_step(
       return Branch(context, context.check_arm(self, arg))
     }
   }
-  let step = self.generic_operand_step(arg, slot, ["_"], self.decl.bindings)
-  guard step is Expression(_, None) && slot is List(_) else { return step }
-  let next = self.check_expression(arg)
-  guard next is Call(call) && !call.template.type_params.is_empty() else {
-    return next
+  self.generic_operand_step(arg, slot, ["_"], self.decl.bindings)
+}
+
+///|
+/// Project an incomplete operand type into the caller's scope. A bound
+/// parameter contributes its actual type, a partially written argument
+/// keeps its holes, and an unconstrained parameter contributes only a hole.
+fn Scope::operand_annotation(
+  self : Scope,
+  pattern : Form,
+  params : Array[String],
+  bindings : Map[String, ValueType],
+  written : ArrayView[Form]?,
+) -> Form raise CompileError {
+  // A partial ascription already belongs to the caller.
+  if params is ["_"] {
+    return pattern
   }
-  self.predict_partial_call(call, slot)
+  let caller = self.partial_params()
+  let slots = []
+  for i, name in params {
+    let slot = match bindings.get(name) {
+      Some(ty) =>
+        self.records.result_annotation(ty, shadowed=Some(self.decl.bindings))
+      None =>
+        match written {
+          Some(types) => {
+            self.records.validate_annotation(types[i], caller)
+            types[i]
+          }
+          None => Symbol("_")
+        }
+    }
+    slots.push(slot)
+  }
+  self.records.substitute_type(pattern, params, slots[:], caller)
 }
 
 ///|

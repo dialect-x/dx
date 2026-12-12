@@ -130,3 +130,38 @@
         :first (p/make :second (mark counter 2)
           :first (do (mark counter 3) (array/literal _)))))]
     (and (= start 1) (= n 12) (= (array/length xs) 0) (= (array/get counter 0) 123))))
+
+(fn/private (first A B) [(row (Reversed B A))] A
+  (get row first))
+
+(fn/private (empty A) [(seed A)] (array/T A)
+  (first (p/make (array/literal _) seed)))
+
+(test "a compound argument keeps a known type while inferring its sibling"
+  (and (= (array/length (empty true)) 0)
+    (= (array/length (empty 42)) 0)
+    (= (array/length (as (array/T bool/T)
+      (apply first (apply p/make (array/literal _) 42)))) 0)))
+
+(test "a partial component reaches the innermost generic call"
+  (let ([xs n] (p/T (array/T i32/T) _))
+    (first (p/make (p/make (array/literal _) 42) true))
+    (= (+ (array/length xs) n) 42)))
+
+(struct (Row A B) [(value (p/T A B)) (seed A)])
+
+(test "a compound field guides a generic call before all record types are known"
+  (let (row (Row (array/T i32/T) _))
+    (new Row (p/make (array/literal _) 42) (array/literal _))
+    (= (get (get row value) second) 42)))
+
+(fn/private (pick A B) [(row (p/T A B)) (stamp i32/T)] A
+  (get row first))
+
+(test "compound argument hints preserve labeled evaluation order"
+  (let/* [(counter (array/literal _ 0))
+    ((xs (array/T bool/T))
+      (pick :stamp (mark counter 1)
+        :row (p/make :second (mark counter 2)
+          :first (do (mark counter 3) (array/literal _)))))]
+    (and (= (array/length xs) 0) (= (array/get counter 0) 123))))

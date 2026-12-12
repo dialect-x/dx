@@ -349,8 +349,13 @@ fn Scope::array_literal(
           },
         )
     }
-    if nested && self.unresolved_slot(annotation, Some(ty)) is Some(hole) {
-      raise self.missing_array_element(hole)
+    if nested {
+      if self.unresolved_slot(annotation, Some(ty), probe=self.registry.probe)
+        is Some(hole) {
+        raise self.missing_array_element(hole)
+      }
+    } else {
+      self.registry.observe_type(annotation, ty)
     }
     ty
   } else {

@@ -541,6 +541,16 @@ fn Scope::generic_operand_step(
       shared=Some(ArmContext::new(None, None, record=Some(record))),
     )
   }
+  if hint is None && pattern is List(_) && arg is List(_) {
+    // Wait until we know this is a generic call before rebuilding a hint.
+    // Keep its operands on the ordinary checker work stack.
+    let next = self.check_expression(arg)
+    guard next is Call(call) && !call.template.type_params.is_empty() else {
+      return next
+    }
+    let slot = self.operand_annotation(pattern, params, bindings, written)
+    return self.predict_partial_call(call, slot)
+  }
   Expression(arg, hint)
 }
 
@@ -1672,6 +1682,31 @@ fn Scope::constrain_argument(
               None => None
             },
           )
+        }
+        // A different component may still be unknown. Check the written
+        // constraints against this operand without inventing a complete
+        // expected type or changing the call's inferred bindings.
+        if self.registry.documents is Some(_) && call.explicit is Some(types) {
+          let inferred = Map([])
+          self.records.unify_argument(
+            call.argument_pattern(i),
+            operand.ty,
+            call.template.type_params,
+            inferred,
+          ) catch {
+            _ => raise cause
+          }
+          for j, param in call.template.type_params {
+            if inferred.get(param) is Some(actual) && !(types[j] is Symbol("_")) {
+              ignore(
+                self.check_written_slot(types[j], actual, types[j], probe=None),
+              ) catch {
+                TypeArgumentMismatchAt(_, _, _, _, _, _) as mismatch =>
+                  raise mismatch
+                _ => ()
+              }
+            }
+          }
         }
         raise cause
       }

@@ -62,9 +62,11 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Nested generic calls](.claude/skills/dx/references/types.md#partial-local-annotations) carry partial result types through individual type parameters. Repeated occurrences of a parameter and explicit type arguments can fill complementary holes. The compiler checks the original constraints independently.
 
+[Compound arguments](.claude/skills/dx/references/types.md#partial-local-annotations) pass known components to generic calls in function arguments and record fields. `dx type` reports the inferred type at each underscore in an array literal’s element annotation.
+
 ## Next small milestone
 
-Guide a generic call inside a compound argument type. Given `(fn (first A B) [(row (pair/T A B))] A (get row first))`, check `(fn run [] (array/T i32/T) (first (pair/make (array/literal _) true)))`. The expected result fixes `A`, but the inner call loses that hint while `B` is unknown. Writing `i32/T` on the literal succeeds. Cover partial results as well, including a nested pair in `A`, and check alias scope, diagnostics and argument order.
+Let a later argument guide an earlier nested call. Given `(fn (choose A B) [(row (pair/T A B)) (fallback A)] A (get row first))`, check `(let xs (choose (pair/make (array/literal _) true) (array/literal _ 42)) (array/length xs))`. Putting the fallback first in both the signature and call works today. Preserve source evaluation order, single evaluation and early exits. Check conflicting evidence, missing evidence and a call where the inner expression itself supplies a type for another argument.
 
 ## Design goals
 

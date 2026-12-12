@@ -562,6 +562,20 @@ ${binding}
   }
 }
 async function checkPatterns() {
+  {
+    const header = '(import std/pair :as p)\n(fn (first A B) [(row (p/T A B))] A (get row first))\n'
+    const body = '  (first (p/make (array/literal _) true)))'
+    for (const type of ['i32/T', 'bool/T']) {
+      writeFileSync(file, header + `(fn run [] (array/T ${type})\n` + body)
+      await compare(true)
+      assert.deepEqual(await request(`type 4 ${body.indexOf('_') + 1}`), {ok: true, type})
+    }
+    const row = '  (array/literal (p/T _ _) (p/make true 42)))'
+    writeFileSync(file, header + '(fn f [] (array/T (p/T bool/T i32/T))\n' + row)
+    await compare(true)
+    assert.deepEqual(await request('type 4 23'), {ok: true, type: 'bool/T'})
+    assert.deepEqual(await request('type 4 25'), {ok: true, type: 'i32/T'})
+  }
   writeFileSync(file, '(import dep)')
   {
     const header = '(import std/pair :as p)\n(fn f [] i32/T\n'

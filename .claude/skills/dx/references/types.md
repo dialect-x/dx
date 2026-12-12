@@ -491,6 +491,23 @@ A generic parameter can carry a partial type to another call. In the next exampl
 
 When a result repeats a parameter, as in `(pair/T A A)`, both positions can supply information about `A`. A partial explicit type argument can supply further components. All fixed components must agree. See the [binding tests](../../../../tests/partial_locals_test.dx) for reordered aliases and named arguments.
 
+A compound parameter can guide a generic call even when some of its components are unknown. In `empty`, the result type fixes `A` to `(array/T i32/T)`. That gives `pair/make` enough information to type the empty array. The second argument supplies `bool/T` for `B`.
+
+```dx
+(import std/pair)
+
+(fn (first A B) [(row (pair/T A B))] A
+  (get row first))
+
+(fn empty [] (array/T i32/T)
+  (first (pair/make (array/literal _) true)))
+
+(test "the result guides the first component"
+  (= (array/length (empty)) 0))
+```
+
+The same inference applies to a generic call that initializes a compound record field. A type alias keeps the meaning of names in its declaration, even if the caller uses a type parameter with the same name.
+
 Each initializer runs once in the scope of the preceding bindings. The new name becomes visible after its type is complete. Ordinary uses in the body cannot fill a hole. For example, `(let (xs (array/T _)) (array/literal _) (array/length xs))` needs an explicit element type on either the binding or the literal. An initializer that always exits supplies no type evidence. Use a complete annotation in that case.
 
 A lambda used once in a final call can also use the call arguments to fill missing input types, even across independent bindings. This works with either call spelling. Each argument is checked once. The compiler checks the completed signature against both the binding and the lambda annotations.

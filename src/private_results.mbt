@@ -24,19 +24,37 @@ fn FunctionRegistry::result_annotation_error(
 ///|
 /// Rebuild the type structurally. Private names are internal symbols, and
 /// concrete heap indices cannot cross into another type environment.
-fn TypeEnv::result_annotation(self : TypeEnv, ty : ValueType) -> Form {
+fn TypeEnv::result_annotation(
+  self : TypeEnv,
+  ty : ValueType,
+  shadowed~ : Map[String, ValueType]? = None,
+) -> Form {
   fn applied(head : String, args : Array[ValueType]) -> Form {
-    List([Symbol(head), ..args.map(arg => self.result_annotation(arg))])
+    List(
+      [Symbol(head), ..args.map(arg => self.result_annotation(arg, shadowed~))],
+    )
   }
   match ty {
-    Nullable(inner) => List([Symbol("Nullable"), self.result_annotation(inner)])
+    Nullable(inner) =>
+      List([Symbol("Nullable"), self.result_annotation(inner, shadowed~)])
     ArrayType(i, _) =>
-      List([Symbol("array/T"), self.result_annotation(self.array_elements[i])])
+      List([
+        Symbol("array/T"),
+        self.result_annotation(self.array_elements[i], shadowed~),
+      ])
     NativeRef(i, _) => applied("FnRef", self.native_signatures[i])
     Continuation(i, _) => applied("cont/T", self.native_signatures[i])
     ClosureType(i, _) => applied("->", self.signatures[i])
     Record(_, _) | EnumType(_, _) if self.application(ty) is Some((name, args)) =>
       applied(name, args)
+    Rigid(name) => Symbol(name)
+    other if shadowed is Some(names) && names.contains(other.name()) => {
+      // A closed type passed through a parameter stays closed even if a
+      // caller type variable has the same spelling.
+      let key = "{closed-type}" + other.name()
+      self.resolved_aliases[key] = other
+      Symbol(key)
+    }
     other => Symbol(other.name())
   }
 }
