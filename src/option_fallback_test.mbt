@@ -67,3 +67,37 @@ test "option fallback types flow into the inferred private result across imports
     assert_eq(queried, wat)
   }
 }
+
+///|
+test "known success still checks the fallback and mapper in command builds" {
+  let prefix =
+    #|(import std/option :as o)
+    #|(import std/result :as r)
+    #|(fn bad [] (r/T i32/T i32/T)
+  for
+    (expression, label, want, got) in [
+      (
+        "(try-option (variant o/T Some 42) :error false)", "error", "i32/T", "bool/T",
+      ),
+      (
+        "(try-result (variant (r/T i32/T i32/T) Ok 42) :map-error false)", "map-error",
+        "(-> i32/T i32/T)", "bool/T",
+      ),
+    ] {
+    let source = prefix +
+      "\n  (variant r/T Ok " +
+      expression +
+      "))\n(fn main [] unit/T (do (bad) ()))"
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", command=true))
+      None
+    } catch {
+      err => Some(err)
+    }
+    guard error
+      is Some(@dx.LabeledArgumentTypeAt(_, 4, _, _, actual, expected, received)) else {
+      fail("expected a labeled argument error")
+    }
+    assert_eq((actual, expected, received), (label, want, got))
+  }
+}

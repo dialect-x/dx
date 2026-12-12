@@ -96,9 +96,23 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Lazy option errors](.claude/skills/dx/references/types.md#returning-an-error-for-a-missing-option) use `(try-option value :error expression)` inside a result-returning function or lambda. Only `None` evaluates the error expression. Command lookup uses this to compute spelling suggestions on demand. JSON-RPC decoding distinguishes missing fields from malformed values.
 
+[Known successful propagation](.claude/skills/dx/references/language.md#bindings-and-conditionals) in commands can eliminate an immediate `Some` or `Ok` and its failure branch. The compiler checks the fallback and mapper even when they cannot run. Executable tests compare the binary against the payload alone and exercise both effects and traps.
+
 ## Next small milestone
 
-Remove temporary values in command builds when `try-option` consumes a known `Some` or `try-result` consumes a known `Ok`. Validate both paths before optimization. Compare with the payload alone, including effects, imports and retained types. Cover ordinary propagation, `:error`, `:map-error` and a trapping payload. Keep runtime checks when the tag is unknown.
+Remove unreachable work after a statically known propagation failure in a command. A command with the following helper still imports `skipped` even though the body always returns `Err`.
+
+```text
+(import std/option :as o)
+(import std/result :as r)
+(import-fn skipped "absent" "skipped" [i32/T] i32/T)
+(fn required [(x i32/T)] (r/T i32/T i32/T)
+  (let n (try-option (variant (o/T i32/T) None) :error x)
+    (variant r/T Ok (skipped n))))
+(fn main [] unit/T (do (required 42) ()))
+```
+
+Preserve type checking of the continuation, including the successful payload type. Keep any earlier effects, the error payload and the mapper in source order. Cover ordinary `None` and `Err`, different success types, a capturing mapper, a trapping fallback and an immediate lambda that must exit locally. Check import removal by instantiating the command without the skipped host function.
 
 ## Design goals
 

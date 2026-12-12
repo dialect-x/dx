@@ -534,7 +534,7 @@ fn Scope::check_try_option(
     return {
       ty: item,
       op: ResultBlock,
-      operands: propagation_body(value, src, slot, item, 0, exit),
+      operands: self.propagation_body(value, src, slot, item, 0, exit),
     }
   }
   self.with_return_target(item, ResultBlock, target => {
@@ -582,13 +582,14 @@ fn Scope::propagate_variant(
     op: self.exit_instruction(Plain("return")),
     operands: [propagated],
   }
-  propagation_body(value, src, slot, success, failure_tag, exit)
+  self.propagation_body(value, src, slot, success, failure_tag, exit)
 }
 
 ///|
 /// Save the scrutinee once. Only the failing arm may evaluate the exit
 /// expression, including a user-supplied fallback or mapper.
-fn propagation_body(
+fn Scope::propagation_body(
+  self : Scope,
   value : CheckedExpr,
   src : Int32,
   slot : Int32,
@@ -596,6 +597,15 @@ fn propagation_body(
   failure_tag : Int32,
   exit : CheckedExpr,
 ) -> Array[CheckedExpr] {
+  // Both paths have been checked. A fresh success constructor cannot be
+  // observed here, and its only payload must still run exactly once.
+  if self.registry.command_targets is Some(_) &&
+    value.op is VariantNew(id, tag) &&
+    id == src &&
+    tag == 1 - failure_tag &&
+    value.operands is [_, payload] {
+    return [payload]
+  }
   let saved : CheckedExpr = { ty: value.ty, op: LocalGet(slot), operands: [], }
   let tag : CheckedExpr = {
     ty: I32,
