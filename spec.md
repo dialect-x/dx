@@ -40,11 +40,11 @@ The [resident checker](.claude/skills/dx/references/commands.md) verifies inputs
 
 [Incremental checking](bench/README.md#edits-that-preserve-generic-specializations) now covers explicitly typed non-generic functions in imported files and edits that preserve each caller’s ordered generic specializations. Warm valid and invalid edit medians were below 50 ms on the payment, import-chain and Wasm reader benchmarks.
 
-The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers straight-line continuation construction, leading-argument binding and handler-free resumption for supported single-result callbacks. Typed locals, block results, typed selections and direct function calls preserve continuation identity. Wasm imports and exports can exchange nullable and non-null continuations. [Round trips](tests/continuation-recovery.mjs) check execution order, nullable defaults and traps on null or repeated resumption in Wasmtime.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers straight-line continuation construction, leading-argument binding and handler-free resumption for supported single-result callbacks. Typed locals, block results, typed selections and direct function calls preserve continuation identity. Wasm imports and exports can exchange nullable and non-null continuations through functions and globals. Mutable global reads capture the reference before later writes. [Round trips](tests/continuation-recovery.mjs) check execution order, nullable defaults and traps on null or repeated resumption in Wasmtime.
 
 ## Next small milestone
 
-Recover mutable continuation globals. Start with a nullable global initialized to a typed null, save a continuation, read it through a helper and verify that resuming an alias consumes the stored value. Compare the null trap, first result and repeated-resume trap with the original Wasm. Check import and export signatures against an independently compiled provider.
+Recover `suspend` for tags with scalar payloads and zero or one reply. Compare original and recovered functions under an independently assembled Wasm handler that resumes the suspended computation. Cover an unhandled suspension, a wrong payload and a missing tag. Then recover the matching handler on `resume`, preserving its branch target and the captured continuation.
 
 ## Design goals
 

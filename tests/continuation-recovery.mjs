@@ -161,25 +161,91 @@ export function checkContinuations(path, reverse, compile) {
     (func $id (type $fn) local.get 0) (elem declare func $id)
     (func (export "run") (result i32)
       i32.const 42 ref.func $id cont.new $k call $pass resume $k))`
-  const hosts = [path + '.original.wasm', path + '.rebuilt.wasm']
-  assemble(provider)
-  validate()
-  copyFileSync(path, hosts[0])
-  const host = reverse('pass')
-  assert.equal(host.status, 0, host.stderr)
-  assemble(compile(host.stdout))
-  validate()
-  copyFileSync(path, hosts[1])
-  function checkClient() {
+  function crossLink(provider, name, client) {
+    const hosts = [path + '.original.wasm', path + '.rebuilt.wasm']
+    assemble(provider)
     validate()
-    for (const file of hosts) assert.equal(run('run', '--preload', 'host=' + file), '42')
+    copyFileSync(path, hosts[0])
+    const host = reverse(name)
+    assert.equal(host.status, 0, host.stderr)
+    assemble(compile(host.stdout))
+    validate()
+    copyFileSync(path, hosts[1])
+    function checkClient() {
+      validate()
+      for (const file of hosts) assert.equal(run('run', '--preload', 'host=' + file), '42')
+    }
+    assemble(client)
+    checkClient()
+    const consumer = reverse()
+    assert.equal(consumer.status, 0, consumer.stderr)
+    assemble(compile(consumer.stdout))
+    checkClient()
   }
-  assemble(client)
-  checkClient()
-  const consumer = reverse()
-  assert.equal(consumer.status, 0, consumer.stderr)
-  assemble(compile(consumer.stdout))
-  checkClient()
+  crossLink(provider, 'pass', client)
+  crossLink(`(module ${signature}
+    (global (export "slot") (mut (ref null $k)) (ref.null $k)))`, 'slot',
+    `(module ${signature}
+    (import "host" "slot" (global $slot (mut (ref null $k))))
+    (func $id (type $fn) local.get 0) (elem declare func $id)
+    (func (export "run") (result i32)
+      ref.func $id cont.new $k global.set $slot
+      i32.const 42 global.get $slot resume $k))`)
+
+  const globals = `(module ${types}
+    (global $initial (ref null $two) (ref.null nocont))
+    (global $slot (export "slot") (mut (ref null $two)) (global.get $initial))
+    (func $save ref.func $digits cont.new $two global.set $slot)
+    (func $load (result (ref null $two)) global.get $slot)
+    (func (export "before") (type $empty)
+      i32.const 4 i32.const 2 call $load resume $two)
+    (func (export "after") (type $empty)
+      call $save i32.const 4 i32.const 2 call $load resume $two)
+    (func (export "overwrite") (type $empty)
+      call $save i32.const 4 i32.const 2 global.get $slot
+      ref.null $two global.set $slot resume $two)
+    (func (export "again") (type $empty)
+      call $save i32.const 4 i32.const 2 call $load resume $two drop
+      i32.const 1 i32.const 2 global.get $slot resume $two))`
+  function checkGlobals() {
+    validate()
+    checkTrap('before', /wasm trap: null reference/)
+    assert.equal(run('after'), '42')
+    assert.equal(run('overwrite'), '42')
+    checkTrap('again', /continuation already consumed/)
+  }
+  assemble(globals)
+  checkGlobals()
+  for (const names of [['before', 'after', 'overwrite', 'again'], []]) {
+    assemble(globals)
+    const result = reverse(...names)
+    assert.equal(result.status, 0, result.stderr)
+    assemble(compile(result.stdout))
+    checkGlobals()
+  }
+
+  for (const [decl, index] of [
+    ['(global (export "bad") (ref $two) (ref.null $two))', 0],
+    ['(global (export "bad") (ref null $two) (ref.null $binary))', 0],
+    ['(global (export "bad") (ref null $two) (ref.null $one))', 0],
+    ['(global (export "bad") (ref null $two) (ref.func $digits))', 0],
+    ['(global (export "bad") (ref null $two) (global.get 0))', 0],
+    ['(global (mut (ref null $two)) (ref.null $two)) (global (export "bad") (ref null $two) (global.get 0))', 1],
+  ]) {
+    assemble(`(module ${types} ${decl})`)
+    for (const names of [['bad'], []]) {
+      assert.deepEqual(reverse(...names), {status: 1, stdout: '',
+        stderr: 'unsupported global type at index ' + index + '\n'}, decl)
+    }
+  }
+  for (const [decl, body, error] of [
+    ['(ref null $two)', 'ref.null $two global.set 0', 'cannot write an immutable global'],
+    ['(mut (ref null $two))', 'ref.null $one global.set 0', 'unsupported operand type at instruction 1'],
+  ]) {
+    assemble(`(module ${types} (global ${decl} (ref.null $two))
+      (func (export "bad") (type $empty) ${body} i32.const 0))`)
+    assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'})
+  }
 
   // Nested writes need a GC cell. Wasmtime cannot yet combine that
   // allocation with stack switching, so validate both modules independently.
