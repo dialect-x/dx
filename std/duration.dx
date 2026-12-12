@@ -1,5 +1,7 @@
 (import std/equal)
+(import std/option)
 (import std/order)
+(import std/text)
 
 ; Signed nanoseconds. Whole-unit conversions truncate toward zero.
 (struct/opaque T [(ticks i64/T)] :derive [equal/Eq order/Ord])
@@ -25,3 +27,59 @@
 
 (fn - [(left T) (right T)] T
   (of-nanoseconds (i64/- (nanoseconds left) (nanoseconds right))))
+
+; Only remove zeros to the right of the decimal point.
+(fn/private fraction-end [(digits text/T) (point i32/T) (end i32/T)] i32/T
+  (if (and (> end point) (= (text/code-unit-at digits (i32/- end 1)) 48))
+    (fraction-end digits point (i32/- end 1))
+    end))
+
+(fn/private scaled [(digits text/T) (places i32/T) (unit text/T)] text/T
+  (let/* [(size (text/code-unit-length digits))
+    (point (i32/- size places))
+    (end (fraction-end digits point size))
+    (whole (text/slice digits 0 point))]
+    (if (= end point)
+      (text/format whole " " unit)
+      (text/format whole "." (text/slice digits point end) " " unit))))
+
+(fn/private display [(d T)] text/T
+  ; Count magnitude digits without negating the minimum signed integer.
+  (let/* [(ticks (nanoseconds d))
+    (digits (text/of-i64 ticks))
+    (width (i32/- (text/code-unit-length digits) (if (i64/< ticks (i64/from-i32 0)) 1 0)))]
+    (match width
+      ((:range 1 3) (text/format digits " ns"))
+      ((:range 4 6) (scaled digits 3 "us"))
+      ((:range 7 9) (scaled digits 6 "ms"))
+      (_ (scaled digits 9 "s")))))
+
+(impl text/Display T (display display))
+
+; Move the decimal point in text so parse-i64 checks the signed limit
+; after scaling, including the extra unit available at the negative limit.
+(fn/private parse-parts [(whole text/T) (fraction text/T) (places i32/T)] (option/T T)
+  (let width (text/code-unit-length fraction)
+    (if (or (text/= whole "") (text/= whole "-") (> width places))
+      (variant option/T None)
+      (let/* [(zeros (text/slice "000000000" width places))
+        (ticks (try-option (text/parse-i64 (text/format whole fraction zeros))))]
+        (variant option/T Some (of-nanoseconds ticks))))))
+
+(fn/private parse-unit [(source text/T) (unit-size i32/T) (places i32/T)] (option/T T)
+  (let/* [(end (i32/- (text/code-unit-length source) unit-size))
+    (space (and (> end 0) (= (text/code-unit-at source (i32/- end 1)) 32)))
+    (number (text/slice source 0 (if space (i32/- end 1) end)))]
+    (match (text/split-once number ".")
+      ((None) (parse-parts number "" places))
+      ((Some [whole fraction])
+        (if (text/= fraction "")
+          (variant option/T None)
+          (parse-parts whole fraction places))))))
+
+(fn parse [(source text/T)] (option/T T)
+  (if (text/ends-with source "ns") (parse-unit source 2 0)
+    (if (text/ends-with source "us") (parse-unit source 2 3)
+      (if (text/ends-with source "ms") (parse-unit source 2 6)
+        (if (text/ends-with source "s") (parse-unit source 1 9)
+          (variant option/T None))))))

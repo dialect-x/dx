@@ -89,6 +89,20 @@ Use `(equal/same a b)` on queues when the element type implements `equal/Eq`, an
     (i64/= (d/microseconds (d/- budget used)) (i64/from-i32 8499))))
 ```
 
+The `text/Display` implementation chooses the largest of `ns`, `us`, `ms` and `s` with at least one whole unit. Zero prints as `0 ns`. Fractions keep every significant nanosecond and omit trailing zeros. Pass a duration directly to `cli/println` or use `text/of`.
+
+`duration/parse` returns `(option/T duration/T)`. Write an optional minus sign, decimal digits, an optional fraction and one of those four units. A single space before the unit is optional. Fractional digits are limited to 0, 3, 6 and 9 respectively. Inputs with extra precision, missing units or values outside signed 64-bit nanoseconds return `None`.
+
+```dx
+(import std/duration)
+(import std/text)
+
+(test "duration text preserves nanoseconds"
+  (match (duration/parse "-0.001000001s")
+    ((Some d) (text/= (text/of d) "-1.000001 ms"))
+    ((None) false)))
+```
+
 `(clock/now)` reads an opaque `clock/T` instant. Use `(clock/between start end)` for the signed difference between two readings from the same clock. `(clock/since start)` reads once and subtracts the start. Equal readings are valid. The origin has no calendar meaning. Pass a duration to pure logic so tests can supply it without a host clock. See [clock grants](commands.md#monotonic-clock) and the [timing command](../../../../examples/time.dx).
 
 ## Reproducible random values

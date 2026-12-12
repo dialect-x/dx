@@ -8,23 +8,29 @@ cd "$work"
 cat > pure.dx <<'DX'
 (import std/clock)
 (import std/duration)
+(import std/text)
 (fn unused [] clock/T (clock/now))
 (fn main [] unit/T
-  (if (i64/= (duration/milliseconds (duration/of-nanoseconds (i64/literal "12345678")))
-    (i64/from-i32 12)) () (trap)))
+  (match (duration/parse "0.012345678s")
+    ((Some elapsed)
+      (if (and (i64/= (duration/milliseconds elapsed) (i64/from-i32 12))
+        (text/= (text/of elapsed) "12.345678 ms")) () (trap)))
+    ((None) (trap))))
 DX
 "$dx" run pure.dx
 "$dx" build pure.dx -o pure.wasm
 cat > sample.dx <<'DX'
 (import std/clock)
 (import std/duration)
+(import std/text)
 (fn main [] unit/T
   (let/* [(start (clock/now))
     (end (clock/now))
     (same (clock/between start end))
     (total (clock/since start))]
     (if (and (i64/= (duration/nanoseconds same) (i64/from-i32 0))
-      (i64/= (duration/nanoseconds total) (i64/literal "1234567890")))
+      (i64/= (duration/nanoseconds total) (i64/literal "1234567890"))
+      (text/= (text/of total) "1.23456789 s"))
       () (trap))))
 DX
 "$dx" build sample.dx -o sample.wasm
@@ -76,4 +82,4 @@ grep -Fxq 'requires --allow-run /bin/echo' err
 status=0
 ./timed -- /bin/sh -c 'echo hello; exit 17' >out 2>err || status=$?
 [[ $status == 17 && $(cat out) == hello ]]
-grep -Exq '[0-9]+ us' err
+grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' err

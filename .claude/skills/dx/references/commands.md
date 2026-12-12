@@ -122,7 +122,7 @@ For source commands, pass `--allow-clock` before the entry file. Native builds r
 ./timed /bin/echo hello
 ```
 
-The [example](../../../../examples/time.dx) forwards the child's output and exit status and reports elapsed microseconds on stderr. The process grant is independent of the clock grant.
+The [example](../../../../examples/time.dx) forwards the child's output and exit status and reports the exact elapsed duration on stderr using `ns`, `us`, `ms` or `s`. The process grant is independent of the clock grant.
 
 Portable builds carry the import without permissions. The [restricted runner](#restricted-wasm-commands) accepts the scalar `now` operation from the [WASI monotonic clock interface](https://github.com/WebAssembly/wasi-clocks/blob/v0.2.0/wit/monotonic-clock.wit). For a clock-only command use `./dx run --allow-wasi wasi:clocks/monotonic-clock@0.2.0 clock.wasm`. This runner does not supply the streams or process imports used by the timing example. The source and native flags control this specific adapter. Their existing Preview 1 host remains available.
 

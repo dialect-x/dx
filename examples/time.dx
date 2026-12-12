@@ -1,7 +1,6 @@
 (import std/args)
 (import std/cli)
 (import std/clock)
-(import std/duration)
 (import std/process)
 (import std/text)
 
@@ -19,7 +18,7 @@
     (match outcome
       ((Ok status)
         (do
-          (cli/eprintln (text/format (duration/microseconds elapsed) " us"))
+          (cli/eprintln elapsed)
           (match status
             ((Exited code) (cli/exit code))
             ((Signaled signal) (cli/exit (+ 128 signal))))))

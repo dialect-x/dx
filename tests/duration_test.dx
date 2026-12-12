@@ -1,5 +1,7 @@
 (import std/duration :as d)
 (import std/order)
+(import std/random)
+(import std/text)
 
 (test "duration preserves sub-millisecond precision until conversion"
   (let/* [(whole (d/of-milliseconds 1500))
@@ -15,3 +17,63 @@
   (and (i64/= (d/nanoseconds (d/of-milliseconds -2147483648)) (i64/literal "-2147483648000000"))
     (i64/= (d/microseconds (d/of-nanoseconds (i64/from-i32 -1999))) (i64/from-i32 -1))
     (i64/= (d/seconds (d/of-milliseconds -1)) (i64/from-i32 0))))
+
+(fn/private shows [(n i64/T) (expected text/T)] bool/T
+  (and (text/= (text/of (d/of-nanoseconds n)) expected)
+    (parsed expected n)))
+
+(test "duration display changes units at powers of a thousand"
+  (and (shows (i64/from-i32 0) "0 ns")
+    (shows (i64/from-i32 -999) "-999 ns")
+    (shows (i64/from-i32 1000) "1 us")
+    (shows (i64/from-i32 -1001) "-1.001 us")
+    (shows (i64/from-i32 999999) "999.999 us")
+    (shows (i64/from-i32 -1000000) "-1 ms")
+    (shows (i64/from-i32 1000001) "1.000001 ms")
+    (shows (i64/from-i32 -999999999) "-999.999999 ms")
+    (shows (i64/from-i32 1000000000) "1 s")
+    (shows (i64/from-i32 -1000000001) "-1.000000001 s")))
+
+(test "duration display trims only trailing fractional zeros"
+  (and (shows (i64/from-i32 100000) "100 us")
+    (shows (i64/from-i32 10010000) "10.01 ms")
+    (shows (i64/literal "-100040000000") "-100.04 s")
+    (text/= (text/format "elapsed " (d/of-milliseconds 1250)) "elapsed 1.25 s")))
+
+(test "duration display is exact across the signed range"
+  (and (shows (i64/literal "9223372036854775807") "9223372036.854775807 s")
+    (shows (i64/literal "-9223372036854775808") "-9223372036.854775808 s")))
+
+(fn/private parsed [(source text/T) (expected i64/T)] bool/T
+  (match (d/parse source)
+    ((Some value) (i64/= (d/nanoseconds value) expected))
+    ((None) false)))
+
+(fn/private invalid [(source text/T)] bool/T
+  (match (d/parse source) ((None) true) (_ false)))
+
+(test "elapsed time parses with or without a unit separator"
+  (and (parsed "1.25ms" (i64/from-i32 1250000))
+    (parsed "-0.000000001s" (i64/from-i32 -1))
+    (parsed "0.001 us" (i64/from-i32 1))
+    (parsed "9223372036854775807ns" (i64/literal "9223372036854775807"))
+    (parsed "-9223372036854.775808 ms" (i64/literal "-9223372036854775808"))))
+
+(test "invalid or inexact durations do not wrap or round"
+  (and (invalid "") (invalid "ms") (invalid " s") (invalid "-s")
+    (invalid ".1s") (invalid "-.1s") (invalid "1.s") (invalid "1.2.3s")
+    (invalid "1") (invalid " 1 ms") (invalid "1  ms") (invalid "1 ms ")
+    (invalid "1e3s") (invalid "1m") (invalid "1.1ns") (invalid "0.0001us")
+    (invalid "0.0000001ms") (invalid "0.0000000001s")
+    (invalid "9223372036.854775808 s") (invalid "-9223372036854775809ns")))
+
+(test "duration display round trips at every scale" [seed]
+  (let/* [([word _] (random/next (random/seed seed)))
+    (n (i64/from-i32 seed))]
+    (and (round-trip word)
+      (round-trip n)
+      (round-trip (i64/% n (i64/from-i32 1000000)))
+      (round-trip (i64/% n (i64/from-i32 1000))))))
+
+(fn/private round-trip [(ticks i64/T)] bool/T
+  (parsed (text/of (d/of-nanoseconds ticks)) ticks))
