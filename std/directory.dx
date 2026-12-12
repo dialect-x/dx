@@ -56,8 +56,8 @@
           (if (> size (- remaining 24))
             (return (incomplete entries at cookie full (+ 24 size))) ())
           (let/* [(start (+ at 24)) (end (+ start size))
-            (name (try-result (result/map-error (utf8/decode-range data start end)
-              (variant/fn Error InvalidUtf8))))]
+            (name (try-result (utf8/decode-range data start end)
+              :map-error (variant/fn Error InvalidUtf8)))]
             (do
               (if (invalid-name name 0)
                 (return (variant result/T Err (variant Error Malformed start))) ())

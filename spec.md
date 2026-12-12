@@ -92,11 +92,13 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 Child traits can use inherited associated types in new method signatures. Two inheritance paths to the same declaration agree. Unrelated declarations of the same name are ambiguous when used. [Fallible folds](.claude/skills/dx/references/standard-library.md#shared-folds) use this in `fold/TryFold`, which extends `fold/Foldable`. Shared traversal stops on the first error and leaves any remaining iterator items available.
 
+[Mapped error propagation](.claude/skills/dx/references/types.md#translating-errors-during-propagation) uses `(try-result value :map-error mapper)`. Only the failure branch evaluates and calls the mapper. Direct lambda mappers in commands use local slots. The Wasm reader, JSON-RPC decoder and file operations use this form.
+
 ## Next small milestone
 
-Make typed error propagation with context easier to write. Several library functions nest `try-result` and `result/map-error` to attach information at a call site. Try a mapper argument on `try-result` in a real decoder, for example `(try-result (decode child) :map-error (lambda [err] (variant DecodeError AtField key err)))`.
+Allow option values to exit a result-returning function with a typed error. Try `(try-option value :error expression)` where the expression runs only on `None`. The ordinary one-argument form still propagates `None` in option-returning functions.
 
-Evaluate the input once. Invoke the mapper only on failure and return the transformed error from the nearest function or lambda. Preserve the existing one-argument form and ordinary `result/map-error` for callers that keep the result. Check named callbacks, captured context, error types, source locations and early return order. Compare the generated command with the existing nested form for allocations and size before migrating library uses.
+Exercise this in the JSON-RPC decoder and command-line argument parser. In particular, computing a command suggestion should happen only when lookup fails. Test single evaluation, captured context, the nearest lambda boundary, inferred errors and a mistyped fallback. Compare against the equivalent explicit match for generated size and allocations. Keep `result/of-option` for eager conversion without an early return.
 
 ## Design goals
 

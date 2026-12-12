@@ -123,7 +123,7 @@
 
 (fn/private (scoped-file Item E) [(opened (result/T File i32/T)) (use (-> File (result/T Item E))) (io-error (-> i32/T E))] (result/T Item E)
   (let/* [
-    (file (try-result (result/map-error opened io-error)))
+    (file (try-result opened :map-error io-error))
     (value (try (use file)
       (catch/all [caught] (do (close-if-open file) (rethrow caught)))))
     (closed (close-if-open file))]

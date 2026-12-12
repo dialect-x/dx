@@ -46,7 +46,7 @@
 
 ; Wasm names use the UTF-8 byte count, including for a source map URL.
 (fn encode-name [(name text/T)] (result/T bytes/T WriteError)
-  (let/* [(data (try-result (result/map-error (utf8/encode name) (lambda [at] (variant WriteError InvalidText at)))))
+  (let/* [(data (try-result (utf8/encode name) :map-error (lambda [at] (variant WriteError InvalidText at))))
     (n (bytes/length data))
     (prefix (leb128/size-u32 n))]
     (if (> n (- 2147483647 prefix)) (variant result/T Err (variant WriteError SectionTooLarge))
@@ -182,15 +182,15 @@
 
 (fn defined-functions [(bytes bytes/T)] (result/T (array/T DefinedFunction) DefinedFunctionError)
   (let/* [
-    (directory (try-result (result/map-error (function-directory bytes) section-error)))
-    (decls (try-result (result/map-error (function-entries bytes directory 3) section-error)))
-    (code (try-result (result/map-error (function-entries bytes directory 10) section-error)))
+    (directory (try-result (function-directory bytes) :map-error section-error))
+    (decls (try-result (function-entries bytes directory 3) :map-error section-error))
+    (code (try-result (function-entries bytes directory 10) :map-error section-error))
     (count (get decls count))]
     (if (!= count (get code count))
       (variant result/T Err (variant DefinedFunctionError CountMismatch count (get code count)))
       (let/* [
-        (indices (try-result (result/map-error (read-indices bytes decls) section-error)))
-        (bodies (try-result (result/map-error (index-bodies bytes code) section-error)))]
+        (indices (try-result (read-indices bytes decls) :map-error section-error))
+        (bodies (try-result (index-bodies bytes code) :map-error section-error))]
         (variant result/T Ok
           (array/init count (lambda [i] (new DefinedFunction (array/get indices i) (array/get bodies i)))))))))
 
@@ -329,7 +329,7 @@
           (collect-custom bytes (get payload rest) name out))))))
 
 (fn custom-sections [(bytes bytes/T) (name text/T)] (result/T (array/T bytes/T) NameSectionError)
-  (let directory (try-result (result/map-error (sections bytes) name-section-read-error))
+  (let directory (try-result (sections bytes) :map-error name-section-read-error)
     (collect-custom bytes directory name (vector/create))))
 
 (fn/private find-debug-name [(bytes bytes/T) (directory (list/T Section)) (query NameQuery) (found (option/T text/T))]
@@ -341,11 +341,11 @@
         (find-debug-name bytes (get payload rest) query updated)))))
 
 (fn/private debug-name [(bytes bytes/T) (query NameQuery)] (result/T (option/T text/T) NameSectionError)
-  (let directory (try-result (result/map-error (sections bytes) name-section-read-error))
+  (let directory (try-result (sections bytes) :map-error name-section-read-error)
     (find-debug-name bytes directory query (variant option/T None))))
 
 (fn source-map-url [(bytes bytes/T)] (result/T (option/T text/T) NameSectionError)
-  (let directory (try-result (result/map-error (sections bytes) name-section-read-error))
+  (let directory (try-result (sections bytes) :map-error name-section-read-error)
     (match (try-result (next-custom bytes directory "sourceMappingURL"))
       ((None) (variant result/T Ok (variant option/T None)))
       ((Some payload)
@@ -412,7 +412,7 @@
               (list/prepend (new Export (get name value) kind (get index value)) entries))))))))
 
 (fn exports [(bytes bytes/T)] (result/T (list/T Export) ExportError)
-  (let directory (try-result (result/map-error (sections bytes) (lambda [e] (variant ExportError Read e))))
+  (let directory (try-result (sections bytes) :map-error (lambda [e] (variant ExportError Read e)))
     (exports-in bytes directory)))
 
 (fn/private exports-in [(bytes bytes/T) (sections (list/T Section))] (result/T (list/T Export) ExportError)
@@ -522,14 +522,14 @@
 (struct/private Reference [(value RefType) (end i32/T)])
 
 (fn/private explicit-heap [(bytes bytes/T) (at i32/T) (end i32/T)] (result/T Heap ValueTypeError)
-  (let n (try-result (result/map-error (read-s33 bytes at end) type-read-error))
+  (let n (try-result (read-s33 bytes at end) :map-error type-read-error)
     (let value (get n value)
       (if (i64/< value (i64/from-i32 -128))
         (variant (result/T Heap ValueTypeError) Err (variant ValueTypeError UnsupportedValueType at))
         (if (i64/< value (i64/from-i32 0))
           (let code (+ 128 (i64/low-bits value))
             (if (= code 98)
-              (let index (try-result (result/map-error (read-u32 bytes (get n end) end) type-read-error))
+              (let index (try-result (read-u32 bytes (get n end) end) :map-error type-read-error)
                 (variant (result/T Heap ValueTypeError) Ok (new Heap (variant HeapType Exact (get index value)) (get index end))))
               (let heap (try-result (abstract-heap code at))
                 (variant (result/T Heap ValueTypeError) Ok (new Heap heap (get n end))))))
@@ -564,7 +564,7 @@
 
 (fn/private table-descriptor [(bytes bytes/T) (at i32/T) (end i32/T)] (result/T Descriptor ImportError)
   (let code (try-result (import-byte bytes at end))
-    (let ref (try-result (result/map-error (reference-type bytes at end code) import-type-error))
+    (let ref (try-result (reference-type bytes at end code) :map-error import-type-error)
       (let flags-at (get ref end)
         (let flags (try-result (import-byte bytes flags-at end))
           (if (< 7 flags)
@@ -579,7 +579,7 @@
       (variant (result/T bool/T ImportError) Ok (= flag 1)))))
 
 (fn/private global-descriptor [(bytes bytes/T) (at i32/T) (end i32/T)] (result/T Descriptor ImportError)
-  (let [ty after] (try-result (result/map-error (value-type bytes at end) import-type-error))
+  (let [ty after] (try-result (value-type bytes at end) :map-error import-type-error)
     (let mutable (try-result (mutability bytes after end))
       (let descriptor (match ty
         ((Vector) (variant ImportDescriptor VectorGlobal mutable))
@@ -670,7 +670,7 @@
                   (pair/make (variant ImportGroup Single entry) (get desc end)))))))))))
 
 (fn import-groups [(bytes bytes/T)] (result/T (list/T ImportGroup) ImportError)
-  (let directory (try-result (result/map-error (sections bytes) (lambda [e] (variant ImportError Read e))))
+  (let directory (try-result (sections bytes) :map-error (lambda [e] (variant ImportError Read e)))
     (import-groups-in bytes directory)))
 
 (fn/private import-groups-in [(bytes bytes/T) (sections (list/T Section))] (result/T (list/T ImportGroup) ImportError)
@@ -718,8 +718,8 @@
   (if (= remaining 0)
     (if (= at end) (variant result/T Err (locals-read-error (variant ReadError UnexpectedEnd at)))
       (variant result/T Ok (new Locals (list/reverse groups) total at)))
-    (let count (try-result (result/map-error (read-u32 bytes at end) locals-read-error))
-      (let [ty next] (try-result (result/map-error (value-type bytes (get count end) end) locals-type-error))
+    (let count (try-result (read-u32 bytes at end) :map-error locals-read-error)
+      (let [ty next] (try-result (value-type bytes (get count end) end) :map-error locals-type-error)
         (let sum (+ total (get count value))
           (if (i32/greater-unsigned total sum) (variant result/T Err (variant LocalsError TooManyLocals at))
             (local-groups bytes next end (- remaining 1) sum (list/prepend (new LocalGroup (get count value) ty) groups))))))))
@@ -728,7 +728,7 @@
   (let/* [(at (get body offset)) (length (get body length)) (size (bytes/length bytes))]
     (if (or (i32/greater-unsigned at size) (i32/greater-unsigned length (- size at)))
       (variant result/T Err (locals-read-error (variant ReadError PayloadOutOfBounds at)))
-      (let/* [(end (+ at length)) (count (try-result (result/map-error (read-u32 bytes at end) locals-read-error)))]
+      (let/* [(end (+ at length)) (count (try-result (read-u32 bytes at end) :map-error locals-read-error))]
         (local-groups bytes (get count end) end (get count value) 0 ((list/empty LocalGroup)))))))
 
 (struct MemoryArgument [(memory i32/T) (alignment-log2 i32/T) (offset i64/T)])
@@ -857,12 +857,12 @@
       (lambda [pos] (resume-handler bytes pos end)))))
 
 (fn/private memory-argument [(bytes bytes/T) (at i32/T) (end i32/T)] (ReadStep MemoryArgument InstructionError)
-  (let/* [(flags (try-result (result/map-error (read-u32 bytes at end) instruction-read-error)))
+  (let/* [(flags (try-result (read-u32 bytes at end) :map-error instruction-read-error))
     (bits (get flags value))]
     (if (i32/greater-unsigned bits 127) (variant result/T Err (variant InstructionError InvalidMemoryFlags at))
       (let/* [(memory (if (= (i32/& bits 64) 0) (new leb128/U32 0 (get flags end))
-        (try-result (result/map-error (read-u32 bytes (get flags end) end) instruction-read-error))))
-        (offset (try-result (result/map-error (read-u64 bytes (get memory end) end) instruction-read-error)))]
+        (try-result (read-u32 bytes (get flags end) end) :map-error instruction-read-error)))
+        (offset (try-result (read-u64 bytes (get memory end) end) :map-error instruction-read-error))]
         (variant result/T Ok (pair/make (new MemoryArgument (get memory value) (i32/& bits 63) (get offset value)) (get offset end)))))))
 
 (fn/private instruction-type-error [(e ValueTypeError)] InstructionError
@@ -875,8 +875,8 @@
     (let flags (bytes/get bytes at)
       (if (> flags 3) (variant result/T Err (variant InstructionError InvalidCastFlags at))
         (let/* [(label (try-result (instruction-index bytes (+ at 1) end)))
-          (source (try-result (result/map-error (explicit-heap bytes (get label end) end) instruction-type-error)))
-          (target (try-result (result/map-error (explicit-heap bytes (get source end) end) instruction-type-error)))
+          (source (try-result (explicit-heap bytes (get label end) end) :map-error instruction-type-error))
+          (target (try-result (explicit-heap bytes (get source end) end) :map-error instruction-type-error))
           (from (new RefType (!= (i32/& flags 1) 0) (get source value)))
           (to (new RefType (!= (i32/& flags 2) 0) (get target value)))
           (depth (get label value))
@@ -889,9 +889,9 @@
     (let code (bytes/get bytes at)
       (if (= code 64) (variant result/T Ok (pair/make (variant BlockType Empty) (+ at 1)))
         (if (and (< 64 code) (< code 128))
-          (let [ty next] (try-result (result/map-error (value-type bytes at end) instruction-type-error))
+          (let [ty next] (try-result (value-type bytes at end) :map-error instruction-type-error)
             (variant result/T Ok (pair/make (variant BlockType Value ty) next)))
-          (let n (try-result (result/map-error (read-s33 bytes at end) instruction-read-error))
+          (let n (try-result (read-s33 bytes at end) :map-error instruction-read-error)
             (if (i64/< (get n value) (i64/from-i32 0)) (variant result/T Err (variant InstructionError InvalidBlockType at))
               (variant result/T Ok (pair/make (variant BlockType TypeIndex (i64/low-bits (get n value))) (get n end))))))))))
 
@@ -1297,32 +1297,32 @@
               (read-instructions bytes next end rest (list/prepend op (get frame parent)))))))
         (26 (read-instructions bytes next end frames (list/prepend (variant Instruction Drop) acc)))
         (27 (read-instructions bytes next end frames (list/prepend (variant Instruction Select) acc)))
-        (28 (let count (try-result (result/map-error (read-u32 bytes next end) instruction-read-error))
+        (28 (let count (try-result (read-u32 bytes next end) :map-error instruction-read-error)
           (if (!= (get count value) 1) (variant result/T Err (variant InstructionError InvalidSelectArity next))
-            (let [ty after] (try-result (result/map-error (value-type bytes (get count end) end) instruction-type-error))
+            (let [ty after] (try-result (value-type bytes (get count end) end) :map-error instruction-type-error)
               (read-instructions bytes after end frames (list/prepend (variant Instruction TypedSelect ty) acc))))))
-        (32 (let index (try-result (result/map-error (read-u32 bytes next end) instruction-read-error))
+        (32 (let index (try-result (read-u32 bytes next end) :map-error instruction-read-error)
           (read-instructions bytes (get index end) end frames (list/prepend (variant Instruction LocalGet (get index value)) acc))))
-        (33 (let index (try-result (result/map-error (read-u32 bytes next end) instruction-read-error))
+        (33 (let index (try-result (read-u32 bytes next end) :map-error instruction-read-error)
           (read-instructions bytes (get index end) end frames (list/prepend (variant Instruction LocalSet (get index value)) acc))))
-        (34 (let index (try-result (result/map-error (read-u32 bytes next end) instruction-read-error))
+        (34 (let index (try-result (read-u32 bytes next end) :map-error instruction-read-error)
           (read-instructions bytes (get index end) end frames (list/prepend (variant Instruction LocalTee (get index value)) acc))))
-        (12 (let depth (try-result (result/map-error (read-u32 bytes next end) instruction-read-error))
+        (12 (let depth (try-result (read-u32 bytes next end) :map-error instruction-read-error)
           (read-instructions bytes (get depth end) end frames (list/prepend (variant Instruction Br (get depth value)) acc))))
         ((:or 13 213 214)
-          (let/* [(depth (try-result (result/map-error (read-u32 bytes next end) instruction-read-error)))
+          (let/* [(depth (try-result (read-u32 bytes next end) :map-error instruction-read-error))
             (label (get depth value))
             (op (match (bytes/get bytes at)
               (13 (variant Instruction BrIf at label))
               (213 (variant Instruction BrOnNull at label))
               (_ (variant Instruction BrOnNonNull at label))))]
             (read-instructions bytes (get depth end) end frames (list/prepend op acc))))
-        (14 (let/* [(count (try-result (result/map-error (read-u32 bytes next end) instruction-read-error)))
+        (14 (let/* [(count (try-result (read-u32 bytes next end) :map-error instruction-read-error))
           ([labels after] (try-result (vector-items (get count end) (get count value) ((list/empty i32/T))
             (lambda [(pos i32/T)] (ReadStep i32/T InstructionError)
-              (let depth (try-result (result/map-error (read-u32 bytes pos end) instruction-read-error))
+              (let depth (try-result (read-u32 bytes pos end) :map-error instruction-read-error)
                 (variant result/T Ok (pair/make (get depth value) (get depth end))))))))
-          (fallback (try-result (result/map-error (read-u32 bytes after end) instruction-read-error)))]
+          (fallback (try-result (read-u32 bytes after end) :map-error instruction-read-error))]
           (read-instructions bytes (get fallback end) end frames
             (list/prepend (variant Instruction BrTable labels (get fallback value)) acc))))
         ((:or 17 19 225 230)
@@ -1352,27 +1352,27 @@
             (read-instructions bytes after end frames
               (list/prepend (variant Instruction ResumeThrow (get ty value) (get tag value) handlers) acc))))
         ((:or 35 36 37 38)
-          (let/* [(index (try-result (result/map-error (read-u32 bytes next end) instruction-read-error)))
+          (let/* [(index (try-result (read-u32 bytes next end) :map-error instruction-read-error))
             (i (get index value))
             (op (match (bytes/get bytes at)
               (35 (variant Instruction GlobalGet i)) (36 (variant Instruction GlobalSet i))
               (37 (variant Instruction TableGet i)) (_ (variant Instruction TableSet i))))]
             (read-instructions bytes (get index end) end frames (list/prepend op acc))))
-        (208 (let heap (try-result (result/map-error (explicit-heap bytes next end) instruction-type-error))
+        (208 (let heap (try-result (explicit-heap bytes next end) :map-error instruction-type-error)
           (read-instructions bytes (get heap end) end frames (list/prepend (variant Instruction RefNull (get heap value)) acc))))
         (209 (read-instructions bytes next end frames (list/prepend (variant Instruction RefIsNull) acc)))
-        (210 (let index (try-result (result/map-error (read-u32 bytes next end) instruction-read-error))
+        (210 (let index (try-result (read-u32 bytes next end) :map-error instruction-read-error)
           (read-instructions bytes (get index end) end frames (list/prepend (variant Instruction RefFunc (get index value)) acc))))
         (211 (read-instructions bytes next end frames (list/prepend (variant Instruction RefEq) acc)))
         (212 (read-instructions bytes next end frames (list/prepend (variant Instruction RefAsNonNull) acc)))
-        (251 (let sub (try-result (result/map-error (read-u32 bytes next end) instruction-read-error))
+        (251 (let sub (try-result (read-u32 bytes next end) :map-error instruction-read-error)
           (match (get sub value)
             ((:range 0 19)
               (let [op after] (try-result (aggregate-instruction bytes (get sub end) end (get sub value)))
                 (read-instructions bytes after end frames (list/prepend op acc))))
             ((:range 20 23)
               (let/* [(code (get sub value))
-                (heap (try-result (result/map-error (explicit-heap bytes (get sub end) end) instruction-type-error)))
+                (heap (try-result (explicit-heap bytes (get sub end) end) :map-error instruction-type-error))
                 (target (new RefType (!= (i32/& code 1) 0) (get heap value)))
                 (op (if (< code 22) (variant Instruction RefTest target) (variant Instruction RefCast target)))]
                 (read-instructions bytes (get heap end) end frames (list/prepend op acc))))
@@ -1390,7 +1390,7 @@
         (253
           (let [op after] (try-result (simd-instruction bytes at end))
             (read-instructions bytes after end frames (list/prepend op acc))))
-        (252 (let sub (try-result (result/map-error (read-u32 bytes next end) instruction-read-error))
+        (252 (let sub (try-result (read-u32 bytes next end) :map-error instruction-read-error)
           (match (get sub value)
             ((:range 0 7)
               (let op (match (get sub value)
@@ -1408,23 +1408,23 @@
                 (19 (variant Instruction I64Add128 at)) (20 (variant Instruction I64Sub128 at))
                 (21 (variant Instruction I64MulWideS at)) (_ (variant Instruction I64MulWideU at)))
                 (read-instructions bytes (get sub end) end frames (list/prepend op acc))))
-            ((:or 8 12) (let/* [(segment (try-result (result/map-error (read-u32 bytes (get sub end) end) instruction-read-error)))
-              (target (try-result (result/map-error (read-u32 bytes (get segment end) end) instruction-read-error)))
+            ((:or 8 12) (let/* [(segment (try-result (read-u32 bytes (get sub end) end) :map-error instruction-read-error))
+              (target (try-result (read-u32 bytes (get segment end) end) :map-error instruction-read-error))
               (op (if (= (get sub value) 8) (variant Instruction MemoryInit (get segment value) (get target value))
                 (variant Instruction TableInit (get segment value) (get target value))))]
               (read-instructions bytes (get target end) end frames (list/prepend op acc))))
-            ((:or 9 13) (let/* [(segment (try-result (result/map-error (read-u32 bytes (get sub end) end) instruction-read-error)))
+            ((:or 9 13) (let/* [(segment (try-result (read-u32 bytes (get sub end) end) :map-error instruction-read-error))
               (op (if (= (get sub value) 9) (variant Instruction DataDrop (get segment value))
                 (variant Instruction ElemDrop (get segment value))))]
               (read-instructions bytes (get segment end) end frames (list/prepend op acc))))
-            ((:or 10 14) (let/* [(dest (try-result (result/map-error (read-u32 bytes (get sub end) end) instruction-read-error)))
-              (src (try-result (result/map-error (read-u32 bytes (get dest end) end) instruction-read-error)))]
+            ((:or 10 14) (let/* [(dest (try-result (read-u32 bytes (get sub end) end) :map-error instruction-read-error))
+              (src (try-result (read-u32 bytes (get dest end) end) :map-error instruction-read-error))]
               (read-instructions bytes (get src end) end frames (list/prepend
                 (if (= (get sub value) 14) (variant Instruction TableCopy (get dest value) (get src value))
                   (variant Instruction MemoryCopy (get dest value) (get src value))) acc))))
-            (11 (let mem (try-result (result/map-error (read-u32 bytes (get sub end) end) instruction-read-error))
+            (11 (let mem (try-result (read-u32 bytes (get sub end) end) :map-error instruction-read-error)
               (read-instructions bytes (get mem end) end frames (list/prepend (variant Instruction MemoryFill (get mem value)) acc))))
-            ((:or 15 16 17) (let table (try-result (result/map-error (read-u32 bytes (get sub end) end) instruction-read-error))
+            ((:or 15 16 17) (let table (try-result (read-u32 bytes (get sub end) end) :map-error instruction-read-error)
               (read-instructions bytes (get table end) end frames (list/prepend
                 (match (get sub value)
                   (15 (variant Instruction TableGrow (get table value)))
@@ -1458,13 +1458,13 @@
               (61 (variant Instruction I64Store16 arg))
               (_ (variant Instruction I64Store32 arg))))]
             (read-instructions bytes after end frames (list/prepend op acc))))
-        (63 (let mem (try-result (result/map-error (read-u32 bytes next end) instruction-read-error))
+        (63 (let mem (try-result (read-u32 bytes next end) :map-error instruction-read-error)
           (read-instructions bytes (get mem end) end frames (list/prepend (variant Instruction MemorySize (get mem value)) acc))))
-        (64 (let mem (try-result (result/map-error (read-u32 bytes next end) instruction-read-error))
+        (64 (let mem (try-result (read-u32 bytes next end) :map-error instruction-read-error)
           (read-instructions bytes (get mem end) end frames (list/prepend (variant Instruction MemoryGrow (get mem value)) acc))))
-        (65 (let n (try-result (result/map-error (read-integer bytes next end false) instruction-read-error))
+        (65 (let n (try-result (read-integer bytes next end false) :map-error instruction-read-error)
           (read-instructions bytes (get n end) end frames (list/prepend (variant Instruction I32Const (i64/low-bits (get n value))) acc))))
-        (66 (let n (try-result (result/map-error (read-integer bytes next end true) instruction-read-error))
+        (66 (let n (try-result (read-integer bytes next end true) :map-error instruction-read-error)
           (read-instructions bytes (get n end) end frames (list/prepend (variant Instruction I64Const (get n value)) acc))))
         ((:or 67 68)
           (let/* [(wide (= (bytes/get bytes at) 68))
@@ -1613,7 +1613,7 @@
     (if (= after end) (variant result/T Ok ops) (variant result/T Err (variant InstructionError TrailingBytes after)))))
 
 (fn body-instructions [(bytes bytes/T) (body CodeBody)] (result/T (list/T Instruction) InstructionError)
-  (let locals (try-result (result/map-error (body-locals bytes body) (lambda [e] (variant InstructionError Locals e))))
+  (let locals (try-result (body-locals bytes body) :map-error (lambda [e] (variant InstructionError Locals e)))
     (body-sequence bytes (get locals instructions-offset) (+ (get body offset) (get body length)))))
 
 (enum ElementMode (Active i32/T (list/T Instruction)) (Passive) (Declarative))
@@ -1644,7 +1644,7 @@
         (if (< flags 4)
           (if (= code 0) (variant result/T Ok (pair/make (new RefType false (variant HeapType Func)) (+ at 1)))
             (variant result/T Err (variant ElementError InvalidKind at)))
-          (let ref (try-result (result/map-error (reference-type bytes at end code) (lambda [e] (match e ((Read cause) (variant ElementError Read cause)) ((UnsupportedValueType pos) (variant ElementError UnsupportedReference pos))))))
+          (let ref (try-result (reference-type bytes at end code) :map-error (lambda [e] (match e ((Read cause) (variant ElementError Read cause)) ((UnsupportedValueType pos) (variant ElementError UnsupportedReference pos)))))
             (variant result/T Ok (pair/make (get ref value) (get ref end)))))))))
 
 (fn/private element-segment [(bytes bytes/T) (at i32/T) (end i32/T)] (ReadStep ElementSegment ElementError)
@@ -1663,11 +1663,11 @@
             (variant result/T Ok (pair/make (new ElementSegment mode ty (variant ElementItems Expressions items)) stop))))))))
 
 (fn element-segments [(bytes bytes/T)] (result/T (list/T ElementSegment) ElementError)
-  (let directory (try-result (result/map-error (function-directory bytes) (lambda [e] (variant ElementError Section e))))
+  (let directory (try-result (function-directory bytes) :map-error (lambda [e] (variant ElementError Section e)))
     (element-segments-in bytes directory)))
 
 (fn/private element-segments-in [(bytes bytes/T) (directory (list/T Section))] (result/T (list/T ElementSegment) ElementError)
-  (let/* [(entries (try-result (result/map-error (function-entries bytes directory 9) (lambda [e] (variant ElementError Section e)))))
+  (let/* [(entries (try-result (function-entries bytes directory 9) :map-error (lambda [e] (variant ElementError Section e))))
     ([items stop] (try-result (vector-items (get entries start) (get entries count) ((list/empty ElementSegment))
       (lambda [pos] (element-segment bytes pos (get entries end))))))]
     (if (= stop (get entries end)) (variant result/T Ok items) (variant result/T Err (variant ElementError TrailingBytes stop)))))
@@ -1688,8 +1688,8 @@
 
 (fn/private open-globals [(bytes bytes/T) (names (map/T i32/T text/T))] (result/T GlobalReader GlobalError)
   (let/* [
-    (directory (try-result (result/map-error (sections bytes) global-read-error)))
-    (groups (try-result (result/map-error (import-groups-in bytes directory) (lambda [e] (variant GlobalError Imports e)))))
+    (directory (try-result (sections bytes) :map-error global-read-error))
+    (groups (try-result (import-groups-in bytes directory) :map-error (lambda [e] (variant GlobalError Imports e))))
     (entries (flatten-imports groups))]
     (open-globals-in bytes directory entries names)))
 
@@ -1710,7 +1710,7 @@
         ((None) (variant result/T Ok (new GlobalReader names values (vector/length values) (variant option/T None) 0 0 0)))
         ((Some section)
           (let/* [(at (get section payload-offset)) (end (+ at (get section length)))
-            (count (try-result (result/map-error (read-u32 bytes at end) global-read-error)))]
+            (count (try-result (read-u32 bytes at end) :map-error global-read-error))]
             (if (and (= (get count value) 0) (!= (get count end) end))
               (variant result/T Err (variant GlobalError InvalidDeclaration (get count end)))
               (variant result/T Ok (new GlobalReader names values (vector/length values) (variant option/T None) (get count end) end (get count value))))))))))
@@ -1732,13 +1732,13 @@
         (210 (let n (try-result (constant-u32 bytes imm end))
           (return (scan-constant-from bytes (get n end) end (list/prepend (get n value) refs) at))))
         ((:or 35 224) (get (try-result (constant-u32 bytes imm end)) end))
-        (65 (get (try-result (result/map-error (read-integer bytes imm end false) global-read-error)) end))
-        (66 (get (try-result (result/map-error (read-integer bytes imm end true) global-read-error)) end))
+        (65 (get (try-result (read-integer bytes imm end false) :map-error global-read-error) end))
+        (66 (get (try-result (read-integer bytes imm end true) :map-error global-read-error) end))
         (67 (try-result (fixed-immediate-end imm end 4)))
         (68 (try-result (fixed-immediate-end imm end 8)))
         ((:or 106 107 108 124 125 126) imm)
-        (208 (get (try-result (result/map-error (explicit-heap bytes imm end)
-          (lambda [e] (match e ((Read cause) (global-read-error cause)) (_ (variant GlobalError UnsupportedInitializer at)))))) end))
+        (208 (get (try-result (explicit-heap bytes imm end)
+          :map-error (lambda [e] (match e ((Read cause) (global-read-error cause)) (_ (variant GlobalError UnsupportedInitializer at))))) end))
         (251 (let sub (try-result (constant-u32 bytes imm end))
           (match (get sub value)
             ((:or 0 1 6 7 32 33) (get (try-result (constant-u32 bytes (get sub end) end)) end))
@@ -1810,7 +1810,7 @@
             ((Link value (Empty)) :when (< limit 0) (variant result/T Ok (pair/make value at)))
             (_ (variant result/T Err (variant GlobalError InvalidDeclaration at)))))
           (_ :when (= opcode (if wide 66 65))
-            (let n (try-result (result/map-error (read-integer bytes (+ at 1) end wide) global-read-error))
+            (let n (try-result (read-integer bytes (+ at 1) end wide) :map-error global-read-error)
               (integer-initializer bytes reader (get n end) wide (list/prepend (variant IntegerInitializer Literal (get n value)) stack) limit)))
           (35 (let/* [(source (try-result (constant-u32 bytes (+ at 1) end)))
             (value (try-result (initializer-source reader (get source value) wide)))]
@@ -1860,7 +1860,7 @@
       (let/* [(failure (variant GlobalError UnsupportedInitializer start))
         (types (match (get reader types)
           ((Some section) section)
-          ((None) (let section (try-result (result/map-error (type-section bytes) (lambda [_] failure)))
+          ((None) (let section (try-result (type-section bytes) :map-error (lambda [_] failure))
             (do (set reader types (variant option/T Some section)) section)))))]
         (result/of-option (indexed-heap-kind types index) failure)))
     (_ (variant result/T Ok heap))))
@@ -1868,8 +1868,8 @@
 (fn/private read-global-entry [(bytes bytes/T) (reader GlobalReader)] (result/T unit/T GlobalError)
   (let/* [
     (at (get reader cursor)) (end (get reader end))
-    (desc (try-result (result/map-error (global-descriptor bytes at end)
-      (lambda [e] (match e ((Read cause) (global-read-error cause)) (_ (variant GlobalError InvalidDeclaration at)))))))
+    (desc (try-result (global-descriptor bytes at end)
+      :map-error (lambda [e] (match e ((Read cause) (global-read-error cause)) (_ (variant GlobalError InvalidDeclaration at))))))
     (start (get desc end))]
     (do
       (if (= start end) (return (variant result/T Err (global-read-error (variant ReadError UnexpectedEnd end)))) ())
@@ -1898,8 +1898,8 @@
                 (return (variant result/T Err (variant GlobalError UnsupportedInitializer start)))))))
         ((ReferenceGlobal ty mutable) :when (match (bytes/get bytes start) ((:or 35 208 210) true) (_ false))
           (let/* [([init next] (match (bytes/get bytes start)
-            (208 (let heap (try-result (result/map-error (explicit-heap bytes (+ start 1) end)
-              (lambda [e] (match e ((Read cause) (global-read-error cause)) (_ (variant GlobalError UnsupportedInitializer start))))))
+            (208 (let heap (try-result (explicit-heap bytes (+ start 1) end)
+              :map-error (lambda [e] (match e ((Read cause) (global-read-error cause)) (_ (variant GlobalError UnsupportedInitializer start)))))
               (pair/make (variant CallbackInitializer Null (get heap value)) (get heap end))))
             (_ (let n (try-result (constant-u32 bytes (+ start 1) end))
               (pair/make (if (= (bytes/get bytes start) 35) (variant CallbackInitializer Seed (get n value))
@@ -2780,7 +2780,7 @@
     (inner (match scope
       ((Module _) (variant SignatureScope Inside types i))
       (_ (variant SignatureScope Leaves))))
-    (shape (try-result (result/map-error (signature-layout sig inner) (lambda [_] failure))))]
+    (shape (try-result (signature-layout sig inner) :map-error (lambda [_] failure)))]
     (if (= (get (get shape result) count) 1) (variant result/T Ok shape) (variant result/T Err failure))))
 
 (fn/private packed-value [(ty RefType) (init IntegerInitializer)] Expression
@@ -2801,9 +2801,9 @@
   (let/* [
     (reader (match (get ctx globals)
       ((Some reader) reader)
-      ((None) (let reader (try-result (result/map-error (open-globals (get ctx bytes) (match (get ctx bindings) ((Some b) (get (get b names) globals)) (_ (map/create)))) (lambda [e] (variant ExpressionError Globals e))))
+      ((None) (let reader (try-result (open-globals (get ctx bytes) (match (get ctx bindings) ((Some b) (get (get b names) globals)) (_ (map/create)))) :map-error (lambda [e] (variant ExpressionError Globals e)))
         (do (set ctx globals (variant option/T Some reader)) reader)))))
-    (value (try-result (result/map-error (global-at (get ctx bytes) reader i) (lambda [e] (variant ExpressionError Globals e)))))
+    (value (try-result (global-at (get ctx bytes) reader i) :map-error (lambda [e] (variant ExpressionError Globals e))))
     (origin (match value
       ((:or (ImportedGc entry _) (ImportedCallback entry _) (ImportedWide entry) (ImportedVector entry) (ImportedFloat entry _)) :when (or (! store) (mutable-import entry)) i)
       ((GcNull ty false) :when (! store)
@@ -2898,9 +2898,9 @@
             (start (if explicit
               (if (and (< (+ at 1) end) (= (bytes/get bytes (+ at 1)) 0)) (+ at 2)
                 (return (variant result/T Err fail))) at))
-            (desc (try-result (result/map-error (table-descriptor bytes start end) (lambda [_] fail))))
+            (desc (try-result (table-descriptor bytes start end) :map-error (lambda [_] fail)))
             (after (if explicit
-              (let [_ stop] (try-result (result/map-error (scan-constant bytes (get desc end) end (list/empty)) (lambda [_] fail)))
+              (let [_ stop] (try-result (scan-constant bytes (get desc end) end (list/empty)) :map-error (lambda [_] fail))
                 (+ stop 1)) (get desc end)))]
             (do
               (vector/push types (new TableDefinition (get desc value) (if explicit
@@ -2920,7 +2920,7 @@
 
 (fn/private table-global [(bytes bytes/T) (bindings DeclarationBindings) (index i32/T) (slot SlotType)
   (fail ExpressionError)] (result/T text/T ExpressionError)
-  (let reader (try-result (result/map-error (declaration-globals bytes bindings) (lambda [_] fail)))
+  (let reader (try-result (declaration-globals bytes bindings) :map-error (lambda [_] fail))
     (match (vector/maybe-get (get reader values) index)
       ((Some (ImportedCallback entry ref)) :when (! (mutable-import entry))
         (let source (try-result (function-slot (get (get bindings interface) types) ref fail))
@@ -2947,7 +2947,7 @@
             (return (variant _ Err fail)))
           ((None) "")
           ((Some span)
-            (let ops (try-result (result/map-error (body-sequence bytes (get span first) (get span second)) (lambda [_] fail)))
+            (let ops (try-result (body-sequence bytes (get span first) (get span second)) :map-error (lambda [_] fail))
               (match ops
                 ((Link (GlobalGet i) (Link (End) (Empty))) (try-result (table-global bytes bindings i slot fail)))
                 (_ (try-result (table-constant bindings ops slot false fail))))))))
@@ -3061,7 +3061,7 @@
 (fn/private scan-elements [(bytes bytes/T) (bindings DeclarationBindings)] (result/T unit/T ExpressionError)
   (let tables (get bindings tables)
     (if (get tables scanned-elements) (variant result/T Ok ())
-      (let segments (try-result (result/map-error (element-segments-in bytes (get tables directory)) (lambda [e] (variant ExpressionError Elements e))))
+      (let segments (try-result (element-segments-in bytes (get tables directory)) :map-error (lambda [e] (variant ExpressionError Elements e)))
         (do (set tables scanned-elements true) (active-elements bytes bindings segments))))))
 
 (fn/private declare-table [(bytes bytes/T) (bindings DeclarationBindings) (index i32/T)] (result/T unit/T ExpressionError)
@@ -3448,21 +3448,21 @@
             ((:or (Function ty) (ExactFunction ty))
               (let/* [(i (get indices function))
                 (item (new FunctionImport entry ty))
-                (sig (try-result (result/map-error (function-type-at (get interface types) ty)
-                  (lambda [_] (variant DeclarationError Expression (variant ExpressionError UnsupportedCall i))))))]
-                (do (try-result (result/map-error (declare-host-function bindings i item sig) (lambda [e] (variant DeclarationError Expression e))))
+                (sig (try-result (function-type-at (get interface types) ty)
+                  :map-error (lambda [_] (variant DeclarationError Expression (variant ExpressionError UnsupportedCall i)))))]
+                (do (try-result (declare-host-function bindings i item sig) :map-error (lambda [e] (variant DeclarationError Expression e)))
                   (set indices function (+ i 1)))))
             ((:or (Global _ _) (ReferenceGlobal _ _) (VectorGlobal _))
               (let i (get indices global)
-                (do (try-result (result/map-error (write-global-import bindings i entry) (lambda [e] (variant DeclarationError Expression e))))
+                (do (try-result (write-global-import bindings i entry) :map-error (lambda [e] (variant DeclarationError Expression e)))
                   (set indices global (+ i 1)))))
             ((Memory _)
               (let i (get indices memory)
-                (do (try-result (result/map-error (declare-memory bindings i) (lambda [e] (variant DeclarationError Expression e))))
+                (do (try-result (declare-memory bindings i) :map-error (lambda [e] (variant DeclarationError Expression e)))
                   (set indices memory (+ i 1)))))
             ((Table _ _)
               (let i (get indices table)
-                (do (try-result (result/map-error (write-table bytes bindings i) (lambda [e] (variant DeclarationError Expression e))))
+                (do (try-result (write-table bytes bindings i) :map-error (lambda [e] (variant DeclarationError Expression e)))
                   (set indices table (+ i 1)))))
             ((Tag _)
               (let i (get indices tag)
@@ -3484,10 +3484,10 @@
             ((None) (if (i32/less-unsigned position (array/length (get interface local-types)))
               (array/get (get interface local-types) position)
               (return (variant result/T Err (variant ExpressionError UnsupportedCall index)))))))
-          (sig (try-result (result/map-error (function-type-at (get interface types) type-index)
-            (lambda [e] (variant ExpressionError UnsupportedCall index)))))
+          (sig (try-result (function-type-at (get interface types) type-index)
+            :map-error (lambda [e] (variant ExpressionError UnsupportedCall index))))
           (failure (variant ExpressionError UnsupportedCall index))
-          (signature (try-result (result/map-error (signature-layout sig (variant SignatureScope Direct bindings false)) (lambda [_] failure))))]
+          (signature (try-result (signature-layout sig (variant SignatureScope Direct bindings false)) :map-error (lambda [_] failure)))]
           (do (match imported
             ((Some item) (try-result (declare-host-function bindings index item sig)))
             ((None) (schedule-definition bindings index sig)))
@@ -3625,9 +3625,9 @@
   (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
   (let/* [(failure (variant ExpressionError UnsupportedSuspend index))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise failure)))))
-    (sig (try-result (result/map-error (declare-tag bindings index) (lambda [_] failure))))
+    (sig (try-result (declare-tag bindings index) :map-error (lambda [_] failure)))
     (scope (variant SignatureScope Module (get (get bindings interface) types)))
-    (shape (try-result (result/map-error (signature-layout sig scope) (lambda [_] failure))))
+    (shape (try-result (signature-layout sig scope) :map-error (lambda [_] failure)))
     (params (get shape parameters))]
     (reconstruct-call (variant CallTarget Suspend (source-tag bindings index)) rest ctx position stack
       (get params count) (get shape result) false (variant option/T Some params))))
@@ -3636,7 +3636,7 @@
   (result/T (pair/T text/T ParameterLayout) ExpressionError)
   (let/* [(failure (variant ExpressionError UnsupportedThrow index))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
-    (sig (try-result (result/map-error (declare-tag bindings index) (lambda [_] failure))))
+    (sig (try-result (declare-tag bindings index) :map-error (lambda [_] failure)))
     (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
     (layout (try-result (parameter-layout (get sig parameters) (variant SignatureScope Module (get (get bindings interface) types)) 0 (map/create))))]
     (variant _ Ok (pair/make (source-tag bindings index) layout))))
@@ -3651,11 +3651,11 @@
 
 (fn/private function-declarations [(ctx Reconstructor) (failure ExpressionError)] (result/T DeclaredFunctions ExpressionError)
   (let/* [(bytes (get ctx bytes)) (indices ((set/create i32/T)))
-    (directory (try-result (result/map-error (sections bytes) (lambda [e] failure))))
+    (directory (try-result (sections bytes) :map-error (lambda [e] failure)))
     (interface (match (get ctx bindings)
       ((Some bindings) (get bindings interface))
-      ((None) (try-result (result/map-error (function-interface-in bytes directory) (lambda [e] failure))))))
-    (names (try-result (result/map-error (exports-in bytes directory) (lambda [e] failure))))]
+      ((None) (try-result (function-interface-in bytes directory) :map-error (lambda [e] failure)))))
+    (names (try-result (exports-in bytes directory) :map-error (lambda [e] failure)))]
     (do
       (list/fold names () (lambda [acc entry] (match (get entry kind)
         ((Function) (do (set/insert indices (get entry index)) ())) (_ ()))))
@@ -3669,8 +3669,8 @@
       (start (if explicit
         (if (and (< (+ at 1) end) (= (bytes/get bytes (+ at 1)) 0)) (+ at 2)
           (return (variant result/T Err (variant GlobalError InvalidDeclaration at)))) at))
-      (desc (try-result (result/map-error (if table (table-descriptor bytes start end) (global-descriptor bytes start end))
-        (lambda [e] (match e ((Read cause) (global-read-error cause)) (_ (variant GlobalError InvalidDeclaration start)))))))]
+      (desc (try-result (if table (table-descriptor bytes start end) (global-descriptor bytes start end))
+        :map-error (lambda [e] (match e ((Read cause) (global-read-error cause)) (_ (variant GlobalError InvalidDeclaration start))))))]
       (if (and table (! explicit))
         (initializer-refs bytes (get desc end) end (- remaining 1) table refs)
         (let [found stop] (try-result (scan-constant bytes (get desc end) end refs))
@@ -3715,7 +3715,7 @@
     ((Some entry) (pair/make (get entry type-index) (match (get (get entry entry) descriptor) ((ExactFunction _) true) (_ false))))
     ((None) (match (array/maybe-get (get interface local-types) (- index (vector/length (get interface imports))))
       ((Some ty) (pair/make ty true)) ((None) (return (variant result/T Err failure))))))
-    (do (try-result (result/map-error (function-type-at (get interface types) type-index) (lambda [e] failure)))
+    (do (try-result (function-type-at (get interface types) type-index) :map-error (lambda [e] failure))
       (variant result/T Ok (if exact (variant HeapType Exact type-index) (variant HeapType TypeIndex type-index))))))
 
 (fn/private recovery-types [(ctx Reconstructor) (failure ExpressionError)] (result/T TypeSection ExpressionError)
@@ -3724,7 +3724,7 @@
     ((None) (let info (get ctx branches)
       (match (get info types)
         ((Some section) (variant result/T Ok section))
-        ((None) (let section (try-result (result/map-error (type-section (get ctx bytes)) (lambda [e] failure)))
+        ((None) (let section (try-result (type-section (get ctx bytes)) :map-error (lambda [e] failure))
           (do (set info types (variant option/T Some section)) (variant result/T Ok section)))))))))
 
 (fn/private type-group-at [(groups (array/T RecGroup)) (index i32/T) (low i32/T) (high i32/T)] (option/T RecGroup)
@@ -3958,7 +3958,7 @@
       (raise (variant ExpressionError UnsupportedOperandType position)))))
 
 (fn/private handoff-tag [(bindings DeclarationBindings) (tag i32/T) (bad ExpressionError)] (result/T CallSignature ExpressionError)
-  (let sig (try-result (result/map-error (declare-tag bindings tag) (lambda [_] bad)))
+  (let sig (try-result (declare-tag bindings tag) :map-error (lambda [_] bad))
     (signature-layout sig (variant SignatureScope Module (get (get bindings interface) types)))))
 
 ; The label receives the tag payload followed by a fresh continuation.
@@ -3994,7 +3994,7 @@
             (write-catch-bindings out payload 0 (list/empty))))
           (ref (new RefType false (get (get cb type) heap)))
           (k (variant Expression Reference (variant ReferenceValue Dynamic ref (variant Expression Fragment "caught"))))
-          (values (try-result (result/map-error (transfer-arguments ctx target (list/prepend k args) position) (lambda [_] bad))))]
+          (values (try-result (transfer-arguments ctx target (list/prepend k args) position) :map-error (lambda [_] bad)))]
           (do (text/append out (if (= (get payload count) 0) "caught] " " caught] "))
             (write-expression (list/prepend (variant Expression Transfer target values) (list/empty)) out)
             (text/append out ")")
@@ -4095,7 +4095,7 @@
   (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
   (let/* [(failure (variant ExpressionError UnsupportedCall target))
     (types (try-result (recovery-types ctx failure)))
-    (sig (try-result (result/map-error (function-type-at types target) (lambda [e] failure))))
+    (sig (try-result (function-type-at types target) :map-error (lambda [e] failure)))
     (shape (try-result (callback-layout types target sig)))
     (params (get shape parameters)) (arity (get params count)) (results (get shape result))]
     (if (and tail (! (same-results results (get ctx result)))) (variant result/T Err (variant ExpressionError UnsupportedSignature))
@@ -4255,8 +4255,7 @@
     (sig (match ty
       ((Empty) (new FunctionType (list/empty) (list/empty)))
       ((Value value) (new FunctionType (list/empty) (list/prepend value (list/empty))))
-      ((TypeIndex index) (try-result (result/map-error
-        (function-type-at (try-result (recovery-types ctx fail)) index) (lambda [_] fail))))))
+      ((TypeIndex index) (try-result (function-type-at (try-result (recovery-types ctx fail)) index) :map-error (lambda [_] fail)))))
     (layout (match (get sig results)
       ((Empty) (uniform-results 0 (variant SlotType Word)))
       ((Link ty (Empty)) (uniform-results 1 (try-result (block-slot ctx ty fail))))
@@ -4381,7 +4380,7 @@
         (args (match clause
           ((:or (Catch tag _) (CatchRef tag _))
             (let/* [(bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
-              (sig (try-result (result/map-error (declare-tag bindings tag) (lambda [_] failure))))
+              (sig (try-result (declare-tag bindings tag) :map-error (lambda [_] failure)))
               (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
               (layout (try-result (parameter-layout (get sig parameters) (variant SignatureScope Module (get (get bindings interface) types)) 0 (map/create))))]
               (let capture (match clause ((CatchRef _ _) true) (_ false))
@@ -4400,7 +4399,7 @@
             (do (if (= (branch-arity target) 0) () (return (variant result/T Err (variant ExpressionError BranchTypeMismatch depth))))
               (text/append out " (catch/all ") ((list/empty Expression))))
           (_ (return (variant result/T Err failure)))))
-        (values (try-result (result/map-error (transfer-arguments ctx target args position) (lambda [_] (variant ExpressionError BranchTypeMismatch depth)))))]
+        (values (try-result (transfer-arguments ctx target args position) :map-error (lambda [_] (variant ExpressionError BranchTypeMismatch depth))))]
         (do (write-expression (list/prepend (variant Expression Transfer target values) (list/empty)) out)
           (text/append out ")")
           (write-catches ctx rest position))))))
@@ -4729,7 +4728,7 @@
             (failure (variant ExpressionError UnsupportedCall target))
             (types (try-result (recovery-types ctx failure)))
             (sig (try-result (plain-function-type types target failure)))
-            (shape (try-result (result/map-error (signature-layout sig (variant SignatureScope Module types)) (lambda [_] failure))))
+            (shape (try-result (signature-layout sig (variant SignatureScope Module types)) :map-error (lambda [_] failure)))
             (params (get shape parameters))
             (results (get shape result))
             (_ (match (get ctx bindings)
@@ -5617,11 +5616,10 @@
 (fn/private recover-expression [(bytes bytes/T) (body CodeBody) (result-type ResultLayout) (layout ParameterLayout) (bindings (option/T DeclarationBindings))]
   (result/T text/T ExpressionError)
   (let/* [
-    (locals (try-result (result/map-error (body-locals bytes body)
-      (lambda [e] (variant ExpressionError Instructions (variant InstructionError Locals e))))))
-    (ops (try-result (result/map-error
-      (body-sequence bytes (get locals instructions-offset) (+ (get body offset) (get body length)))
-      (lambda [e] (variant ExpressionError Instructions e)))))]
+    (locals (try-result (body-locals bytes body)
+      :map-error (lambda [e] (variant ExpressionError Instructions (variant InstructionError Locals e)))))
+    (ops (try-result (body-sequence bytes (get locals instructions-offset) (+ (get body offset) (get body length)))
+      :map-error (lambda [e] (variant ExpressionError Instructions e))))]
     (let/* [(cells (text/builder))
       (branches (new BodyInfo (match bindings ((Some b) (get b hints)) ((None) (expression-hints bytes)))
         (variant option/T None) (variant option/T None) (variant option/T None) false ((set/create i32/T)) ((set/create i32/T))))
@@ -5654,7 +5652,7 @@
       (value-types bytes next end (- remaining 1) (list/prepend ty items)))))
 
 (fn/private type-vector [(bytes bytes/T) (at i32/T) (end i32/T)] (ReadStep (list/T ValueType) ValueTypeError)
-  (let count (try-result (result/map-error (read-u32 bytes at end) type-read-error))
+  (let count (try-result (read-u32 bytes at end) :map-error type-read-error)
     (value-types bytes (get count end) end (get count value) ((list/empty ValueType)))))
 
 (fn/private composite-tag [(bytes bytes/T) (at i32/T) (end i32/T)] (result/T i32/T TypeSectionError)
@@ -5663,8 +5661,8 @@
     (result/map-error (type-byte bytes at end) section-type-error)))
 
 (fn/private function-signature [(bytes bytes/T) (at i32/T) (end i32/T)] (ReadStep FunctionType TypeSectionError)
-  (let [params after] (try-result (result/map-error (type-vector bytes at end) section-type-error))
-    (let [results next] (try-result (result/map-error (type-vector bytes after end) section-type-error))
+  (let [params after] (try-result (type-vector bytes at end) :map-error section-type-error)
+    (let [results next] (try-result (type-vector bytes after end) :map-error section-type-error)
       (variant result/T Ok (pair/make (new FunctionType params results) next)))))
 
 (fn function-type [(bytes bytes/T) (at i32/T) (end i32/T)] (result/T (pair/T FunctionType i32/T) TypeSectionError)
@@ -5684,8 +5682,8 @@
         (variant result/T Ok (pair/make (variant StorageType Value ty) next))))))
 
 (fn/private field-type [(bytes bytes/T) (at i32/T) (end i32/T)] (ReadStep FieldType TypeSectionError)
-  (let [storage after] (try-result (result/map-error (storage-type bytes at end) section-type-error))
-    (let flag (try-result (result/map-error (type-byte bytes after end) section-type-error))
+  (let [storage after] (try-result (storage-type bytes at end) :map-error section-type-error)
+    (let flag (try-result (type-byte bytes after end) :map-error section-type-error)
       (if (< 1 flag) (variant result/T Err (variant TypeSectionError InvalidMutability after))
         (variant result/T Ok (pair/make (new FieldType storage (= flag 1)) (+ after 1)))))))
 
@@ -5705,7 +5703,7 @@
         (struct-fields bytes (get count end) end (get count value) ((list/empty FieldType)))))
       (94 (let [field next] (try-result (field-type bytes (+ at 1) end))
         (variant result/T Ok (pair/make (variant CompositeType Array field) next))))
-      (93 (let target (try-result (result/map-error (explicit-heap bytes (+ at 1) end) section-type-error))
+      (93 (let target (try-result (explicit-heap bytes (+ at 1) end) :map-error section-type-error)
         (match (get target value)
           ((TypeIndex index) (variant result/T Ok (pair/make (variant CompositeType Continuation index) (get target end))))
           (_ (variant result/T Err (variant TypeSectionError UnsupportedValueType (+ at 1)))))))
@@ -5757,7 +5755,7 @@
         (type-groups bytes next end (- remaining 1) groups types)))))
 
 (fn type-section [(bytes bytes/T)] (result/T TypeSection TypeSectionError)
-  (let directory (try-result (result/map-error (sections bytes) type-section-read-error))
+  (let directory (try-result (sections bytes) :map-error type-section-read-error)
     (type-section-in bytes directory)))
 
 (fn/private type-section-in [(bytes bytes/T) (directory (list/T Section))] (result/T TypeSection TypeSectionError)
@@ -5807,7 +5805,7 @@
           ((Some entry) (get entry type-index))
           ((None) (if (i32/less-unsigned position (array/length local)) (array/get local position)
             (return (variant (result/T ExportSignature InterfaceError) Err (variant InterfaceError UnknownFunctionIndex index))))))
-          (let sig (try-result (result/map-error (function-type-at types type-index) (lambda [e] (variant InterfaceError Signature e))))
+          (let sig (try-result (function-type-at types type-index) :map-error (lambda [e] (variant InterfaceError Signature e)))
             (variant result/T Ok (variant ExportSignature Function sig index))))))
     ((Table) (variant result/T Ok (variant ExportSignature Table (get entry index))))
     ((Memory) (variant result/T Ok (variant ExportSignature Memory (get entry index))))
@@ -5824,16 +5822,16 @@
             (do (map/put names name sig) (index-export-names rest interface))))))))
 
 (fn function-interface [(bytes bytes/T)] (result/T FunctionInterface InterfaceError)
-  (let directory (try-result (result/map-error (sections bytes) (lambda [e] (variant InterfaceError Read e))))
+  (let directory (try-result (sections bytes) :map-error (lambda [e] (variant InterfaceError Read e)))
     (function-interface-in bytes directory)))
 
 (fn/private function-interface-in [(bytes bytes/T) (directory (list/T Section))] (result/T FunctionInterface InterfaceError)
   (let/* [
-    (types (try-result (result/map-error (type-section-in bytes directory) (lambda [e] (variant InterfaceError Types e)))))
-    (groups (try-result (result/map-error (import-groups-in bytes directory) (lambda [e] (variant InterfaceError Imports e)))))
-    (decls (try-result (result/map-error (function-entries bytes directory 3) (lambda [e] (variant InterfaceError Functions e)))))
-    (local (try-result (result/map-error (read-indices bytes decls) (lambda [e] (variant InterfaceError Functions e)))))
-    (entries (try-result (result/map-error (exports-in bytes directory) (lambda [e] (variant InterfaceError Exports e)))))
+    (types (try-result (type-section-in bytes directory) :map-error (lambda [e] (variant InterfaceError Types e))))
+    (groups (try-result (import-groups-in bytes directory) :map-error (lambda [e] (variant InterfaceError Imports e))))
+    (decls (try-result (function-entries bytes directory 3) :map-error (lambda [e] (variant InterfaceError Functions e))))
+    (local (try-result (read-indices bytes decls) :map-error (lambda [e] (variant InterfaceError Functions e))))
+    (entries (try-result (exports-in bytes directory) :map-error (lambda [e] (variant InterfaceError Exports e))))
     (imports (flatten-imports groups))
     (memories ((vector/create Import))) (tables ((vector/create Import))) (tags ((vector/create Import)))]
     (do (list/fold imports () (lambda [acc entry] (match (get entry descriptor)
@@ -6138,7 +6136,7 @@
   (result/T (vector/T MemoryType) DeclarationError)
   (if (= count 0)
     (if (= at end) (variant result/T Ok types) (variant result/T Err (variant DeclarationError MemorySection at)))
-    (let desc (try-result (result/map-error (memory-descriptor bytes at end) (lambda [e] (variant DeclarationError MemorySection at))))
+    (let desc (try-result (memory-descriptor bytes at end) :map-error (lambda [e] (variant DeclarationError MemorySection at)))
       (do (match (get desc value) ((Memory ty) (vector/push types ty)) (_ (trap)))
         (local-memory-types bytes (get desc end) end (- count 1) types)))))
 
@@ -6166,12 +6164,12 @@
 
 (fn/private active-data-header [(bytes bytes/T) (pos i32/T) (end i32/T) (memory i32/T) (index i32/T) (bindings DeclarationBindings)]
   (result/T i32/T DeclarationError)
-  (let/* [(address (try-result (result/map-error (declare-memory bindings memory) (lambda [e] (variant DeclarationError Expression e)))))
+  (let/* [(address (try-result (declare-memory bindings memory) :map-error (lambda [e] (variant DeclarationError Expression e))))
     (wide (match address ((Address64) true) ((Address32) false)))
     (failure (variant DeclarationError DataSection pos))
     (_ (if (and (< pos end) (= (bytes/get bytes pos) (if wide 66 65))) () (return (variant result/T Err failure))))
-    (offset (try-result (result/map-error (read-integer bytes (+ pos 1) end wide)
-      (lambda [e] failure))))
+    (offset (try-result (read-integer bytes (+ pos 1) end wide)
+      :map-error (lambda [e] failure)))
     (stop (get offset end)) (value (get offset value)) (out (get bindings source))]
     (if (and (< stop end) (= (bytes/get bytes stop) 11))
       (do (text/append out "(data d") (text/append out (text/of-i32 index))
@@ -6202,13 +6200,13 @@
 
 (fn/private preserve-local-globals [(bytes bytes/T) (directory (list/T Section)) (bindings DeclarationBindings)] (result/T unit/T ExpressionError)
   (let/* [(interface (get bindings interface)) (types (get interface types))
-    (reader (try-result (result/map-error (open-globals-in bytes directory (get interface import-entries) (get (get bindings names) globals)) (lambda [e] (variant ExpressionError Globals e)))))]
+    (reader (try-result (open-globals-in bytes directory (get interface import-entries) (get (get bindings names) globals)) :map-error (lambda [e] (variant ExpressionError Globals e))))]
     (do
       (set bindings reader (variant option/T Some reader))
       (set reader types (variant option/T Some types))
       (while (!= (get reader remaining) 0)
         (let/* [(index (vector/length (get reader values)))
-          (value (try-result (result/map-error (global-at bytes reader index) (lambda [e] (variant ExpressionError Globals e)))))
+          (value (try-result (global-at bytes reader index) :map-error (lambda [e] (variant ExpressionError Globals e))))
           (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))]
           (match value
             ((OtherType) (return (variant result/T Err failure)))
@@ -6241,7 +6239,7 @@
   (if (= remaining 0)
     (if (= pos end) (variant result/T Ok indices) (variant result/T Err (variant DeclarationError TagSection pos)))
     (if (and (< pos end) (= (bytes/get bytes pos) 0))
-      (let ty (try-result (result/map-error (read-u32 bytes (+ pos 1) end) (lambda [_] (variant DeclarationError TagSection (+ pos 1)))))
+      (let ty (try-result (read-u32 bytes (+ pos 1) end) :map-error (lambda [_] (variant DeclarationError TagSection (+ pos 1))))
         (do (vector/push indices (get ty value)) (local-tag-types bytes (get ty end) end (- remaining 1) indices)))
       (variant result/T Err (variant DeclarationError TagSection pos)))))
 
@@ -6257,7 +6255,7 @@
           ((None) (match (vector/maybe-get (get bindings local-tags) (- index (vector/length imports)))
             ((Some ty) ty) (_ (return (variant result/T Err failure)))))))
         (_ (if (final-root-type types type-index) () (return (variant result/T Err failure))))
-        (sig (try-result (result/map-error (function-type-at types type-index) (lambda [_] failure))))
+        (sig (try-result (function-type-at types type-index) :map-error (lambda [_] failure)))
         (out (get bindings source))]
         (do (text/append out (match entry ((Some _) "(import-tag ") (_ "(tag ")))
           (text/append out (source-tag bindings index))
@@ -6266,12 +6264,12 @@
               (text/append out "\" \"") (write-label out (get item name)) (text/append out "\"")))
             (_ ()))
           (text/append out " [")
-          (try-result (result/map-error (write-import-parameters out types (get sig parameters)) (lambda [_] failure)))
+          (try-result (write-import-parameters out types (get sig parameters)) :map-error (lambda [_] failure))
           (text/append out "]")
           (match (get sig results)
             ((Empty) ())
             ((Link ty (Empty)) (do (text/append out " ")
-              (try-result (result/map-error (write-import-type out types ty) (lambda [_] failure)))))
+              (try-result (write-import-type out types ty) :map-error (lambda [_] failure))))
             (_ (return (variant result/T Err failure))))
           (text/append out ")\n") (map/put (get bindings declared-tags) index sig) (variant result/T Ok sig))))))
 
@@ -6282,19 +6280,19 @@
         (do (try-result (declare-tag bindings index))
           (variant result/T Ok (new SelectedExport name index (variant SelectedTarget Tag)))))
       ((Some (Table index))
-        (do (try-result (result/map-error (declare-table bytes bindings index) (lambda [e] (variant DeclarationError Expression e))))
+        (do (try-result (declare-table bytes bindings index) :map-error (lambda [e] (variant DeclarationError Expression e)))
           (variant result/T Ok (new SelectedExport name index (variant SelectedTarget Table)))))
       ((Some (Memory index))
-        (do (try-result (result/map-error (declare-memory bindings index) (lambda [e] (variant DeclarationError Expression e))))
+        (do (try-result (declare-memory bindings index) :map-error (lambda [e] (variant DeclarationError Expression e)))
           (variant result/T Ok (new SelectedExport name index (variant SelectedTarget Memory)))))
       ((Some (Global index))
-        (do (try-result (result/map-error (select-global bytes bindings index)
-          (lambda [e] (variant DeclarationError Expression (variant ExpressionError Globals e)))))
+        (do (try-result (select-global bytes bindings index)
+          :map-error (lambda [e] (variant DeclarationError Expression (variant ExpressionError Globals e))))
           (variant result/T Ok (new SelectedExport name index (variant SelectedTarget Global)))))
       ((Some (Function sig index))
         (match (vector/maybe-get (get interface imports) index)
           ((Some item)
-            (do (try-result (result/map-error (declare-host-function bindings index item sig) (lambda [e] (variant DeclarationError Expression e))))
+            (do (try-result (declare-host-function bindings index item sig) :map-error (lambda [e] (variant DeclarationError Expression e)))
               ; The imported index already has its native result vector.
               (variant result/T Ok (new SelectedExport name index (variant SelectedTarget Function false)))))
           ((None)
@@ -6314,7 +6312,7 @@
   (if (= count 0) (variant result/T Ok ())
     (let/* [(local (- count 1)) (index (+ base local)) (ty (array/get locals local))
       (types (get (get bindings interface) types))
-      (sig (try-result (result/map-error (function-type-at types ty) (lambda [e] (variant DeclarationError Interface (variant InterfaceError Signature e))))))]
+      (sig (try-result (function-type-at types ty) :map-error (lambda [e] (variant DeclarationError Interface (variant InterfaceError Signature e)))))]
       (if (final-root-type types ty)
         (do (schedule-definition bindings index sig) (schedule-local-functions bindings locals base local))
         (variant result/T Err (variant DeclarationError Expression (variant ExpressionError UnsupportedSignature)))))))
@@ -6333,7 +6331,7 @@
         (return (variant result/T Err (variant DeclarationError Expression (variant ExpressionError UnsupportedTable first-table)))) ())
       (try-result (iter/try-fold (iter/range 0 (vector/length (get bindings local-memories))) ()
         (lambda [_ i]
-          (do (try-result (result/map-error (declare-memory bindings (+ first-memory i)) (lambda [e] (variant DeclarationError Expression e))))
+          (do (try-result (declare-memory bindings (+ first-memory i)) :map-error (lambda [e] (variant DeclarationError Expression e)))
             (variant result/T Ok ())))))
       (iter/try-fold (iter/range 0 (vector/length (get bindings local-tags))) ()
         (lambda [_ i] (do (try-result (declare-tag bindings (+ first-tag i))) (variant result/T Ok ())))))))
@@ -6344,9 +6342,9 @@
     ((Some section)
       (let/* [(at (get section payload-offset)) (end (+ at (get section length)))
         (failure (variant DeclarationError StartSection at))
-        (index (try-result (result/map-error (read-u32 bytes at end) (lambda [_] failure))))
+        (index (try-result (read-u32 bytes at end) :map-error (lambda [_] failure)))
         (_ (if (!= (get index end) end) (return (variant result/T Err failure)) ()))
-        (sig (try-result (result/map-error (call-signature bindings (get index value)) (lambda [_] failure))))]
+        (sig (try-result (call-signature bindings (get index value)) :map-error (lambda [_] failure)))]
         (if (and (= (get (get sig parameters) count) 0) (= (get (get sig result) count) 0))
           (let out (get bindings source)
             (do (text/append out "(start ") (text/append out (source-function bindings (get index value)))
@@ -6377,22 +6375,22 @@
 
 (fn/private recover-declarations [(bytes bytes/T) (selection (option/T (array/T text/T)))] (result/T text/T DeclarationError)
   (let/* [
-    (directory (try-result (result/map-error (sections bytes)
-      (lambda [e] (variant DeclarationError Interface (variant InterfaceError Read e))))))
-    (interface (try-result (result/map-error (function-interface-in bytes directory) (lambda [e] (variant DeclarationError Interface e)))))]
-    (let entries (try-result (result/map-error (function-entries bytes directory 10) declaration-section-error))
+    (directory (try-result (sections bytes)
+      :map-error (lambda [e] (variant DeclarationError Interface (variant InterfaceError Read e)))))
+    (interface (try-result (function-interface-in bytes directory) :map-error (lambda [e] (variant DeclarationError Interface e))))]
+    (let entries (try-result (function-entries bytes directory 10) :map-error declaration-section-error)
       (if (!= (get entries count) (array/length (get interface local-types)))
         (variant result/T Err (variant DeclarationError Bodies
           (variant DefinedFunctionError CountMismatch (array/length (get interface local-types)) (get entries count))))
         (let/* [
-          (bodies (try-result (result/map-error (index-bodies bytes entries) declaration-section-error)))
+          (bodies (try-result (index-bodies bytes entries) :map-error declaration-section-error))
           (out (text/builder))
-          (table-section (try-result (result/map-error (function-entries bytes directory 4) declaration-section-error)))
-          (tag-section (try-result (result/map-error (function-entries bytes directory 13) (lambda [e] (variant DeclarationError Section e)))))
+          (table-section (try-result (function-entries bytes directory 4) :map-error declaration-section-error))
+          (tag-section (try-result (function-entries bytes directory 13) :map-error (lambda [e] (variant DeclarationError Section e))))
           (local-tags (try-result (local-tag-types bytes (get tag-section start) (get tag-section end) (get tag-section count) (vector/create))))
-          (mem-section (try-result (result/map-error (function-entries bytes directory 5) (lambda [e] (variant DeclarationError Section e)))))
+          (mem-section (try-result (function-entries bytes directory 5) :map-error (lambda [e] (variant DeclarationError Section e))))
           (local-memories (try-result (local-memory-types bytes (get mem-section start) (get mem-section end) (get mem-section count) ((vector/create MemoryType)))))
-          (data-section (try-result (result/map-error (function-entries bytes directory 11) (lambda [e] (variant DeclarationError Section e)))))
+          (data-section (try-result (function-entries bytes directory 11) :map-error (lambda [e] (variant DeclarationError Section e))))
           (data-count (try-result (declared-data-count bytes directory (get data-section count))))
           (bindings (new DeclarationBindings (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory) (decode-branch-hints bytes (branch-hint-payload bytes directory)
             (vector/length (get interface imports)) bodies) (variant option/T None) ((map/create text/T bool/T))
@@ -6405,16 +6403,16 @@
               (do (try-result (preserve-imports bytes bindings))
                 (try-result (schedule-local-functions bindings (get interface local-types) (vector/length (get interface imports)) (array/length bodies)))
                 (try-result (preserve-local-storage bytes bindings))
-                (try-result (result/map-error (preserve-local-globals bytes directory bindings) (lambda [e] (variant DeclarationError Expression e))))
-                (try-result (result/map-error (scan-elements bytes bindings) (lambda [e] (variant DeclarationError Expression e))))
+                (try-result (preserve-local-globals bytes directory bindings) :map-error (lambda [e] (variant DeclarationError Expression e)))
+                (try-result (scan-elements bytes bindings) :map-error (lambda [e] (variant DeclarationError Expression e)))
                 (array/of-iter (iter/map (iter/of-list (get interface exports)) (lambda [entry] (get entry name))))))))
           (selected (try-result (array/try-map names (lambda [name] (select-export bytes bindings name)))))]
           (do
             (try-result (recover-start bytes directory bindings))
-            (try-result (result/map-error (recover-definitions bytes bodies bindings) (lambda [e] (variant DeclarationError Expression e))))
+            (try-result (recover-definitions bytes bodies bindings) :map-error (lambda [e] (variant DeclarationError Expression e)))
             (try-result (recover-data bytes (get data-section start) (get data-section end) (get data-section count) 0 bindings))
-            (try-result (result/map-error (write-global-bindings bytes bindings (match selection ((None) true) (_ false)))
-              (lambda [e] (variant DeclarationError Expression e))))
+            (try-result (write-global-bindings bytes bindings (match selection ((None) true) (_ false)))
+              :map-error (lambda [e] (variant DeclarationError Expression e)))
             (write-aggregates bindings)
             (write-selected-exports bindings selected)
             (variant result/T Ok (text/of-builder out))))))))

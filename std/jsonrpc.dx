@@ -184,7 +184,7 @@
           (_ (raise (variant ResponseError InvalidVersion))))
         (let/* [(id (match (try-result (unique-field fields "id"))
           ((None) (raise (variant ResponseError MissingId)))
-          ((Some v) (try-result (result/map-error (read-id v) (lambda [_] (variant ResponseError InvalidId)))))))
+          ((Some v) (try-result (read-id v) :map-error (lambda [_] (variant ResponseError InvalidId))))))
           (outcome (try-result (read-outcome fields)))]
           (variant result/T Ok (new Response id outcome)))))
     (_ (raise (variant ResponseError ExpectedObject)))))
