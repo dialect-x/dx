@@ -50,6 +50,26 @@ async function compare(ok, launcher = false) {
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
 }
 async function checkCallbacks() {
+  // The captured value determines the earlier return's element type.
+  {
+    const body = '      (if flag (return (array/literal _)) (array/literal _ x)))'
+    for (const path of [file, dep]) {
+      if (path === dep) writeFileSync(file, '(import dep) (fn run [] i32/T (dep/use))')
+      for (const [item, ok] of [['42', true], ['false', false], ['43', true]]) {
+        writeFileSync(path, [
+          '(fn use [] i32/T',
+          '  (let x ' + item,
+          '    (let f (lambda [(flag bool/T)]',
+          body,
+          '      (array/get (f false) 0))))',
+        ].join('\n'))
+        await compare(ok)
+        if (ok && path === file) {
+          assert.deepEqual(await request('type 4 ' + (body.indexOf('_') + 1)), {ok: true, type: 'i32/T'})
+        }
+      }
+    }
+  }
   // A body edit can change the element inferred for an earlier empty exit.
   {
     const header = '(fn/private items [(flag bool/T)] (array/T _) '

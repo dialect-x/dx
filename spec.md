@@ -72,18 +72,25 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Private helpers](.claude/skills/dx/references/language.md#inferred-private-results) infer array elements across explicit returns and the final expression for both `_` and `(array/T _)` results. A later argument can also type both empty operands of `select`. Its operands and condition still run in source order.
 
+[Lambda results](.claude/skills/dx/references/types.md#choosing-a-callback) infer array elements across explicit returns and the final expression. Sibling callbacks in a conditional or array can supply the element type. Captures and return destinations remain local to each lambda.
+
 ## Next small milestone
 
-Extend array inference across explicit returns in local lambdas. In the example below the empty return still fails, including when the binding is `(f (-> bool/T (array/T _)))`.
+Pass evidence from later arguments through a generic callback result. The first empty array below still lacks an element type even though `fallback` determines `A`.
 
 ```text
-(fn run [] i32/T
-  (let f (lambda [(flag bool/T)]
-    (if flag (return (array/literal _)) (array/literal _ 42)))
-    (array/length (f true))))
+(fn (run A) [(get (-> bool/T A)) (fallback A)] A
+  (get true))
+
+(fn count [] i32/T
+  (let xs (run
+    (lambda [flag]
+      (if flag (return (array/literal _)) (array/literal _)))
+    (array/literal _ 42))
+    (array/length xs)))
 ```
 
-Check both branch orders, a direct application, and a closure that captures an outer variable. Keep evidence local to each callable and check the diagnostic for two untyped empty arrays. Reuse the private result machinery where possible.
+Check both argument orders and a callback whose result spells out `(array/T A)`. Preserve source order, keep missing and conflicting evidence diagnostic, and check the inferred types of both literals after a body edit.
 
 ## Design goals
 

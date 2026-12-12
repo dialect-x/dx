@@ -313,8 +313,7 @@ fn Scope::resolve_partial_result(
   self : Scope,
   arm : InferredArm,
 ) -> CheckedExpr raise CompileError {
-  guard self.partial_returns is Some({ context, exits, }) &&
-    context.slot is Some(slot) else {
+  guard self.partial_returns is Some({ context, exits, }) else {
     abort("missing partial result")
   }
   try {
@@ -326,9 +325,11 @@ fn Scope::resolve_partial_result(
     context.resolve(self, arm)
   } catch {
     err =>
-      raise match self.missing_nominal_slot(context, slot, err) {
-        Some(hole) => self.missing_result_slot(hole)
-        None => err
+      raise if context.slot is Some(slot) &&
+        self.missing_nominal_slot(context, slot, err) is Some(hole) {
+        self.missing_result_slot(hole)
+      } else {
+        err
       }
   }
 }

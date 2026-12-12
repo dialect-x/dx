@@ -450,10 +450,9 @@ fn Scope::infer_array_prefix(
     prefix.push(arm)
     if arm is Ready(value) && !(value.ty is Never(_)) {
       if callbacks is Some(group) && value.ty is ClosureType(id, _) {
-        self.observe_nominal_type(
-          group.results,
-          self.records.signatures[id].last().unwrap(),
-        )
+        let output = self.records.signatures[id].last().unwrap()
+        group.results.observe_array(Some(output))
+        self.observe_nominal_type(group.results, output)
       }
       context.hint = Some(value.ty)
       break

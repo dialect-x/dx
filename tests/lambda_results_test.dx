@@ -37,3 +37,50 @@
 
 (test "a callback and its enclosing helper keep independent exits"
   (= (option/value-or (nested 42) 0) 42))
+
+(test "lambda exits infer arrays in either order"
+  (let/* [(f (lambda [(flag bool/T)]
+    (if flag (return (array/literal _)) (array/literal _ 42))))
+    ((g (-> bool/T (array/T _))) (lambda [flag]
+      (if flag (return (array/literal _ true)) (array/literal _))))]
+    (and (= (array/length (f true)) 0)
+      (= (array/get (f false) 0) 42)
+      (array/get (g true) 0)
+      (= (array/length (g false)) 0))))
+
+(test "a direct lambda returns to its call with an inferred empty array"
+  (= (+ 1 (array/length
+    (apply (lambda [flag] _
+      (if flag (return (array/literal _)) (array/literal _ 42))) true))) 1))
+
+(fn/private (collect A) [(x A)] _
+  (lambda [(keep bool/T)]
+    (if keep (array/literal _ x) (return (array/literal _)))))
+
+(test "an escaping lambda infers its element from a captured type parameter"
+  (let f (collect 42)
+    (and (= (array/length (f false)) 0) (= (array/get (f true) 0) 42))))
+
+(test "nested lambdas infer independent array elements"
+  (let outer (lambda [(flag bool/T)]
+    (let inner (lambda [(take bool/T)]
+      (if take (return (array/literal _ true)) (array/literal _)))
+      (if flag (return (array/literal _))
+        (array/literal _ (array/length (inner true))))))
+    (and (= (array/get (outer false) 0) 1) (= (array/length (outer true)) 0))))
+
+(test "sibling lambdas exchange input and array element types"
+  (let f (if true
+    (lambda [(n i32/T)] (return (array/literal _)))
+    (lambda [n] (array/literal _ n)))
+    (= (array/length (f 42)) 0)))
+
+(fn/private singleton [(x i32/T)] (array/T i32/T)
+  (array/literal _ x))
+
+(test "an array of callbacks can use a named sibling's result"
+  (let fs (array/literal _
+    (lambda [(x i32/T)] (array/literal _))
+    singleton)
+    (and (= (array/length (apply (array/get fs 0) 42)) 0)
+      (= (array/get (apply (array/get fs 1) 42) 0) 42))))

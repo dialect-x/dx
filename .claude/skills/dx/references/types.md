@@ -958,6 +958,19 @@ An inferred lambda may also use `try-result` or `try-option` before the final ex
       (_ false))))
 ```
 
+An early `return` and the final expression of a lambda can determine each other’s array element type. This works for a captured value as well as a parameter. If every exit returns an empty array, supply the element type on a literal or in the signature.
+
+```dx
+(fn (collector A) [(item A)] (-> bool/T (array/T A))
+  (let collect (lambda [(keep bool/T)]
+    (if keep (array/literal _ item) (return (array/literal _))))
+    collect))
+
+(test "a captured item supplies the element type of the early return"
+  (let f (collector 42)
+    (and (= (array/length (f false)) 0) (= (array/get (f true) 0) 42))))
+```
+
 ### Choosing a callback
 
 An annotated lambda can supply input types to another arm of an `if`, `match` or `select`. Either arm can come first. Here the second lambda supplies `i32/T` for `x` in the first lambda. Both capture `offset` from the enclosing function.
@@ -971,6 +984,19 @@ An annotated lambda can supply input types to another arm of an `if`, `match` or
 
 (test "a later arm supplies the parameter type"
   (and (= (adjust true 1) 42) (= (adjust false 2) 39)))
+```
+
+Sibling callbacks can also supply each other’s array element type. One arm can provide the input type while the other uses that input to build an array.
+
+```dx
+(fn size [(skip bool/T)] i32/T
+  (let collect (if skip
+    (lambda [(n i32/T)] (array/literal _))
+    (lambda [n] (array/literal _ n)))
+    (array/length (collect 42))))
+
+(test "the two arms determine one callback signature"
+  (and (= (size true) 0) (= (size false) 1)))
 ```
 
 A named function or a local closure can also supply a sibling’s signature. The checker uses the binding visible at the reference, including a captured local that shadows a global. A known result can provide the input type for a returned lambda. A generic function reference can specialize against a known sibling. Two unspecialized identity functions alone leave the type ambiguous.

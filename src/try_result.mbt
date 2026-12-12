@@ -132,6 +132,13 @@ fn ArmContext::lower(
 }
 
 ///|
+fn ArmContext::observe_array(self : ArmContext, ty : ValueType?) -> Unit {
+  if self.array_hint is None && ty is Some(ArrayType(_, _)) {
+    self.array_hint = ty
+  }
+}
+
+///|
 fn ArmContext::check_arm(
   self : ArmContext,
   scope : Scope,
@@ -150,9 +157,8 @@ fn ArmContext::check_arm(
     if arm is Ready({ ty: ClosureType(index, _), .. }) {
       self.observe_callback(scope, index)
     }
-    if arm is Ready({ ty: ArrayType(_, _) as ty, .. }) &&
-      self.array_hint is None {
-      self.array_hint = Some(ty)
+    if arm is Ready(value) {
+      self.observe_array(Some(value.ty))
     }
     return arm
   }

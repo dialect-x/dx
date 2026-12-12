@@ -540,7 +540,8 @@ fn Scope::sibling_callback_arm(
     share=true,
     siblings=Some(group),
   )
-  if group.results.nominal_arguments.is_empty() &&
+  if (!group.results.pending_array || group.results.array_hint is Some(_)) &&
+    group.results.nominal_arguments.is_empty() &&
     group.results.pending_fields.is_empty() {
     Ready(finish())
   } else {
@@ -592,6 +593,7 @@ fn ArmContext::observe_callback(
   if group.results.hint is None {
     let output = signature.last().unwrap()
     group.results.hint = Some(output)
+    group.results.observe_array(Some(output))
     scope.observe_nominal_type(group.results, output)
   }
 }
@@ -912,6 +914,9 @@ fn Scope::begin_lambda(
       }
     }
     let checked = inner.check_flow(body, hint=expected)
+    if siblings is Some(group) {
+      group.results.observe_array(expected)
+    }
     return () => finish_lambda(checked)
   }
   let raises = []
@@ -919,7 +924,12 @@ fn Scope::begin_lambda(
     Some(group) =>
       // Sibling callbacks have one signature. Share nominal slots, but keep
       // deferred fields, raises, and local bindings with their own body.
-      { ..group.results, raises: Some(raises), pending_fields: [], }
+      {
+        ..group.results,
+        raises: Some(raises),
+        pending_fields: [],
+        pending_array: false,
+      }
     None => inner.records.callable_result_context(result_hint, raises)
   }
   // The local signature can fix part of a result constructor even when
@@ -935,14 +945,20 @@ fn Scope::begin_lambda(
   let inner = match result_slot {
     Some(slot) if !(slot is Symbol("_")) =>
       inner.with_partial_result(slot, context)
-    _ => inner
+    // Even without a written result, an early return can constrain a
+    // later arm or need its type. Keep callback hints on the same context.
+    _ => {
+      let context = { ..context, slot: result_slot, }
+      { ..inner, partial_returns: Some({ context, exits: [], }), }
+    }
   }
-  let context = match inner.partial_returns {
-    Some(returns) => returns.context
-    None => context
-  }
+  let context = inner.partial_returns.unwrap().context
   let arm = context.check_arm(inner, body)
   if siblings is Some(group) {
+    if context.pending_array {
+      group.results.pending_array = true
+    }
+    group.results.observe_array(context.array_hint)
     // A callback with only raised exits identifies the result owner.
     // Its success type must still come from a sibling.
     if !raises.is_empty() &&
@@ -966,11 +982,10 @@ fn Scope::begin_lambda(
         context.nominal_arguments,
       )
     }
-    let checked = if inner.partial_returns is Some(_) {
-      inner.resolve_partial_result(arm)
-    } else {
-      context.resolve(inner, arm)
+    if siblings is Some(group) && context.pending_array {
+      context.observe_array(group.results.array_hint)
     }
+    let checked = inner.resolve_partial_result(arm)
     // An all-exit body has no fallthrough type. Only a callback contract
     // can complete its return type from the now known nominal arguments.
     if checked.ty is Never(_) &&

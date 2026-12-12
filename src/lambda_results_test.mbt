@@ -57,3 +57,67 @@ test "partial lambda results locate missing evidence and type conflicts" {
     assert_eq(error, Some(expected))
   }
 }
+
+///|
+test "lambda array exits diagnose missing and conflicting evidence" {
+  for
+    (annotation, early, tail, expected) in [
+      ("", "", "(array/literal _)", @dx.CannotInferArrayAt("", 3, 37)),
+      ("_", "", "(array/literal _)", @dx.CannotInferLambdaResultAt("", 2, 34)),
+      (
+        "(array/T _)",
+        "",
+        "(array/literal _)",
+        @dx.CannotInferLambdaResultAt("", 2, 43),
+      ),
+      (
+        "",
+        "",
+        "(let inner (lambda [] (array/literal _ 42)) (array/literal _))",
+        @dx.CannotInferArrayAt("", 3, 37),
+      ),
+      (
+        "",
+        " true",
+        "(array/literal _ 42)",
+        @dx.LambdaResultTypeAt("", 3, 5, "(array/T bool/T)", "(array/T i32/T)"),
+      ),
+    ] {
+    let source =
+      #|(fn run [] unit/T
+      $|  (let f (lambda [(flag bool/T)] \{annotation}
+      $|    (if flag (return (array/literal _\{early})) \{tail}))
+      #|    ()))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(error, Some(expected))
+  }
+}
+
+///|
+test "lambda array exits preserve captured types in both literal queries" {
+  let source =
+    #|(fn (run A) [(x A)] i32/T
+    #|  (let f (lambda [(flag bool/T)]
+    #|    (if flag (return (array/literal _)) (array/literal _ x)))
+    #|    (array/length (f true))))
+    #|(fn main [] unit/T (do (run true) (run 42) ()))
+  for command in [false, true] {
+    let wat = @dx.compile_source_with_loader(source, _ => "", command~)
+    for column in [37, 56] {
+      let answers = []
+      let got = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(3, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, ["A"])
+      assert_eq(got, wat)
+    }
+  }
+}
