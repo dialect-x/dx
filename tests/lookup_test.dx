@@ -59,3 +59,45 @@
   (let entries (array/literal (pair/T i32/T bool/T))
     (and (match (l/get entries 0) ((None) true) (_ false))
       (match (l/get (list/of-array entries) 0) ((None) true) (_ false)))))
+
+(test "layered lookup keeps live overrides and searches defaults in order"
+  (let/* [(table ((map/create text/T i32/T)))
+    (defaults (list/of-array (array/literal _ (pair/make "answer" 0))))
+    (layers (array/literal _ (l/of table) (l/of defaults)
+      (l/of (array/literal _ (pair/make "answer" 1)))))
+    (items (list/of-array layers))]
+    (and
+      (match (l/get layers "answer") ((Some 0) true) (_ false))
+      (do (map/put table "answer" 42) (and (answer layers) (answer items)))
+      (do (map/remove table "answer")
+        (match (l/get items "answer") ((Some 0) true) (_ false))))))
+
+(struct Unreachable [])
+
+(fn/private unexpected [(_ Unreachable) (_ i32/T)] (option/T (option/T bool/T))
+  (trap))
+
+(impl l/Lookup Unreachable
+  (type Key i32/T)
+  (type Value (option/T bool/T))
+  (get unexpected))
+
+(test "a stored None stops the search before the next source"
+  (let/* [(table ((map/create i32/T (option/T bool/T))))
+    (entries (array/literal (pair/T i32/T (option/T bool/T)) (pair/make 1 (variant _ None))))
+    (layers (array/literal _ (l/of table) (l/of entries) (l/of (new Unreachable))))]
+    (and
+      (match (l/get layers 1) ((Some (None)) true) (_ false))
+      (match (l/get (list/of-array layers) 1) ((Some (None)) true) (_ false)))))
+
+(test "empty and nested groups preserve equality-only keys"
+  (let/* [(key (new Key 17 false))
+    (empty (array/literal (l/T Key text/T)))
+    (entries (array/literal _ (pair/make key "value")))
+    (sources (array/literal _ (l/of empty) (l/of entries)))
+    (group (l/of (list/of-array sources)))]
+    (and
+      (match (l/get empty key) ((None) true) (_ false))
+      (match (l/get group (new Key 17 false))
+        ((Some value) (equal/same value "value"))
+        (_ false)))))

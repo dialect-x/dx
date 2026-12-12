@@ -35,3 +35,21 @@
   (type Key K)
   (type Value V)
   (get get-list))
+
+(trait/view (T K V) :of (Lookup (Key K) (Value V)) :pack of)
+
+(fn/private (get-layers K V) [(items (array/T (T K V))) (key K)] (option/T V)
+  (array/find-map items (lambda [source] (method Lookup get source key))))
+
+(impl Lookup (array/T (T K V)) :params [K V]
+  (type Key K)
+  (type Value V)
+  (get get-layers))
+
+(fn/private (get-list-layers K V) [(items (list/T (T K V))) (key K)] (option/T V)
+  (list/find-map items (lambda [source] (method Lookup get source key))))
+
+(impl Lookup (list/T (T K V)) :params [K V]
+  (type Key K)
+  (type Value V)
+  (get get-list-layers))

@@ -102,6 +102,8 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Shared key lookup](.claude/skills/dx/references/standard-library.md#shared-key-lookup) infers `Key` and `Value` from a `lookup/Lookup` receiver. `lookup/get` uses the map’s hash index or returns the first equal key’s value in an array or list of pairs. The returned option distinguishes missing keys from stored `None` values.
 
+[Layered lookup](.claude/skills/dx/references/standard-library.md#layered-lookup) uses `lookup/of` to pack sources as live `(lookup/T K V)` views. Arrays and lists of views implement `lookup/Lookup` and stop at the first hit. `array/find-map` joins the list and iterator operations for ordered searches that return a transformed value.
+
 [Shared folds](.claude/skills/dx/references/standard-library.md#shared-folds) use `fold/Foldable` to infer callback inputs across arrays, lists, vectors, iterators, homogeneous pairs and user-defined collections. Import `std/fold` for `fold/left`, `fold/for-each` and `fold/count-if`. The command binary stays identical when the import is unused.
 
 Child traits can use inherited associated types in new method signatures. Two inheritance paths to the same declaration agree. Unrelated declarations of the same name are ambiguous when used. [Fallible folds](.claude/skills/dx/references/standard-library.md#shared-folds) use this in `fold/TryFold`, which extends `fold/Foldable`. Shared traversal stops on the first error and leaves any remaining iterator items available.
@@ -140,7 +142,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Use generic trait views to search a sequence of different lookup sources with the same key and value types. Try a map of overrides followed by a list or array of defaults. Infer both view parameters, stop at the first hit including a stored `None`, and observe map updates through the view. Reject mismatched keys or values. Check that plain `lookup/get` calls do not pay for unused views.
+Support lazy fallback in `std/option` and `std/result`. Keep eager `value-or` for cheap defaults. Add `value-or-else` with a zero-argument callback for a missing option and a callback receiving the error for a failed result. Infer callback types from the source, including when it is a layered lookup or a generic caller. Check single evaluation, skipped effects and diagnostics for mismatched return types. Exercise the API in a real script or library.
 
 ## Design goals
 

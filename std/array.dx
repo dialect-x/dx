@@ -94,6 +94,16 @@
 (fn (find T) [(items (array/T T)) (keep (-> T bool/T))] (option/T T)
   (find-from items 0 keep))
 
+(fn/private (find-map-from A B) [(items (array/T A)) (index i32/T) (transform (-> A (option/T B)))] (option/T B)
+  (if (= index (array/length items)) (variant option/T None)
+    (let candidate (transform (array/get items index))
+      (match candidate
+        ((Some _) candidate)
+        ((None) (find-map-from items (+ index 1) transform))))))
+
+(fn (find-map A B) [(items (array/T A)) (transform (-> A (option/T B)))] (option/T B)
+  (find-map-from items 0 transform))
+
 (fn/private (bound-range Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key)) (low i32/T) (high i32/T) (after-equal bool/T)] i32/T
   (if (= low high) low
     (let/* [(mid (+ low (i32/shift-right-unsigned (- high low) 1)))

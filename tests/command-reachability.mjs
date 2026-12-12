@@ -1357,9 +1357,20 @@ try {
 (impl Source i32/T (type Item i32/T) (read read))
 (fn unused [] (View i32/T) (pack 42))`), bytes)
     new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports._start()
-    // Importing the fold instances also loads their collection dependencies.
+    // Importing collection traits also loads their implementations and dependencies.
     assert.deepEqual(build('(import std/fold)\n(fn main [] unit/T ())'), empty)
     assert.deepEqual(build('(import std/lookup)\n(fn main [] unit/T ())'), empty)
+    const direct = `(import std/lookup)
+(import std/option)
+(import std/pair)
+(fn main [] unit/T
+  (let entries (array/literal _ (pair/make 1 42))
+    (match (lookup/get entries 1) ((Some 42) ()) (_ (trap)))))`
+    const plain = build(direct)
+    assert.deepEqual(build(direct + `
+(fn unused [(entries (array/T (pair/T i32/T i32/T)))] (option/T i32/T)
+  (lookup/get (array/literal _ (lookup/of entries)) 1))`), plain)
+    new WebAssembly.Instance(new WebAssembly.Module(plain)).exports._start()
     const inc = '(fn inc [(x i32/T)] i32/T (+ x 1))\n'
     assert.deepEqual(build(inc + '(fn main [] unit/T (do (inc 41) ()))'), empty)
     const helpers = inc + `(fn sum [(x i32/T) (y i32/T) (z i32/T)] i32/T

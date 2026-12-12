@@ -37,3 +37,29 @@ test "std/lookup preserves the map hash requirement" {
   }
   assert_eq(error, Some(@dx.MissingImpl("std/hash/Hash", "Key")))
 }
+
+///|
+test "std/lookup views infer both associated types and reject mixed layers" {
+  for
+    (pair, actual) in [
+      ("false true", "(l/T bool/T bool/T)"),
+      ("2 3", "(l/T i32/T i32/T)"),
+    ] {
+    let source =
+      #|(import std/lookup :as l)
+      #|(import std/pair)
+      #|(fn bad [] unit/T
+      #|  (let a (l/of (array/literal _ (pair/make 1 true)))
+      $|    (do (array/literal _ a (l/of (array/literal _ (pair/make \{pair})))) ())))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      error,
+      Some(@dx.ArrayElementTypeAt("", 5, 28, 2, "(l/T i32/T bool/T)", actual)),
+    )
+  }
+}

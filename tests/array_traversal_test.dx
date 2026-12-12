@@ -1,4 +1,5 @@
 (import std/array)
+(import std/option)
 (import std/result :as r)
 (import std/text)
 
@@ -62,3 +63,14 @@
       (= (array/get count 0) 0)
       (match (array/try-init 5 make) ((Err message) (text/= message "stop")) (_ false))
       (= (array/get count 0) 3))))
+
+(test "find-map returns the first transformed hit and visits each earlier slot once"
+  (let/* [(seen (array/literal _ 0))
+    (hit (array/find-map (array/literal _ 1 2 3) (lambda [n] (option/T bool/T)
+      (do
+        (array/set seen 0 (+ (* 10 (array/get seen 0)) n))
+        (if (= n 1) (variant _ None) (variant _ Some (= n 2)))))))]
+    (and (= (array/get seen 0) 12)
+      (match hit ((Some true) true) (_ false))
+      (match (array/find-map (array/literal i32/T) (lambda [_] (option/T bool/T) (trap)))
+        ((None) true) (_ false)))))

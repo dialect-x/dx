@@ -158,7 +158,7 @@ An earlier item can depend on a later one. These examples infer the array types 
 
 The same rule handles complementary `Ok` and `Err` payloads, anonymous records, generic function values and unannotated lambdas. The expected type still takes precedence. Evaluation stays left to right, including when an earlier item returns or traps. See the [executable examples](../../../../tests/array_literals_test.dx). An empty literal can use the type of another argument in a generic call or another field of a record. Supply an explicit element type if no item or enclosing expression determines it.
 
-Indices and counts use i32. Out-of-bounds reads, writes and bulk ranges trap at runtime. Import `std/array` for `array/maybe-get`, `array/clone`, `array/init` and `array/map`. Use `(array/init n (lambda [i] ...))` for per-index construction, including fresh mutable objects. Use `(array/map xs transform)` to produce a fresh array in source order. `(array/fold xs initial step)` passes the accumulator first. `(array/find xs predicate)` returns an option and stops at the first successful predicate. For a sorted array, `(array/lower-bound xs key)` finds the first insertion position under the element type’s `order/Ord` implementation. `array/upper-bound` finds the insertion position after equal elements. `(array/equal-range xs key)` returns a `(pair/T i32/T i32/T)` containing both indices. For example, in `[1, 3, 3, 7]` the range for 3 is [1, 3) and the range for 4 is [3, 3). All three searches use O(log n) comparisons. A clone has independent element slots and retains the original element references.
+Indices and counts use i32. Out-of-bounds reads, writes and bulk ranges trap at runtime. Import `std/array` for `array/maybe-get`, `array/clone`, `array/init` and `array/map`. Use `(array/init n (lambda [i] ...))` for per-index construction, including fresh mutable objects. Use `(array/map xs transform)` to produce a fresh array in source order. `(array/fold xs initial step)` passes the accumulator first. `(array/find xs predicate)` returns an option and stops at the first successful predicate. Use `(array/find-map xs transform)` when the callback returns an option. It runs once per visited element in order and stops at the first `Some`, returning that option unchanged. For a sorted array, `(array/lower-bound xs key)` finds the first insertion position under the element type’s `order/Ord` implementation. `array/upper-bound` finds the insertion position after equal elements. `(array/equal-range xs key)` returns a `(pair/T i32/T i32/T)` containing both indices. For example, in `[1, 3, 3, 7]` the range for 3 is [1, 3) and the range for 4 is [3, 3). All three searches use O(log n) comparisons. A clone has independent element slots and retains the original element references.
 
 ### Array traversal
 
@@ -362,6 +362,29 @@ Use `(lookup/get source key)` when a caller can accept several kinds of key-valu
 ```
 
 The outer option records whether the key exists. With optional values, `(Some (None))` means the key exists and stores `None`. See the [lookup tests](../../../../tests/lookup_test.dx) for custom keys and nested options.
+
+### Layered lookup
+
+Use `lookup/of` to give different sources the same read-only [trait view](types.md#generic-trait-views). It infers both parameters of `(lookup/T K V)`. Put the views in an array or list, highest priority first. The collection itself supports `lookup/get`, so a group can also be a layer.
+
+```dx
+(import std/lookup)
+(import std/map)
+(import std/option)
+(import std/pair)
+
+(test "overrides stay live after the layers are assembled"
+  (let/* [(overrides ((map/create text/T i32/T)))
+    (defaults (array/literal _ (pair/make "port" 8080)))
+    (settings (array/literal _ (lookup/of overrides) (lookup/of defaults)))]
+    (and
+      (= (option/value-or (lookup/get settings "port") 0) 8080)
+      (do
+        (map/put overrides "port" 9000)
+        (= (option/value-or (lookup/get settings "port") 0) 9000)))))
+```
+
+Only a missing key advances the search. A stored `None` shadows later defaults. An empty group returns `None` for every key. All layers must agree on key and value types. For a single source, call `lookup/get` directly.
 
 ## Maps, sets and ordering
 
