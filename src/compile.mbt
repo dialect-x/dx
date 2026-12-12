@@ -97,6 +97,8 @@ pub(all) suberror CompileError {
   InvalidTrait
   MethodDispatch(String, String)
   MethodDispatchAt(String, Int32, Int32, String, String)
+  InvalidAssociatedType(String)
+  AssociatedTypeAt(String, Int32, Int32, String)
   InvalidTraitObject(String)
   InvalidTraitObjectAt(String, Int32, Int32, String)
   InvalidImpl

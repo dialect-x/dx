@@ -78,25 +78,24 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Generic trait methods](.claude/skills/dx/references/types.md#generic-trait-methods) infer their own type arguments at each call. Receiver arguments precede method arguments when specializing the implementation. The checker validates bounds, default functions and unused implementations. Packed trait objects require fixed signatures.
 
+[Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it. Whole constructors use `:params [E]` to name their receiver arguments. The same fold contract works directly with `array/fold` and `list/fold`. Inside a bounded function the element stays abstract until specialization.
+
 ## Next small milestone
 
-Let a collection trait name its element type. Today `Fold` can be generic over the accumulator but its callback must still name a particular element type. Both `array/fold` and `list/fold` already take the element and accumulator as independent type parameters. Aim to use those functions directly.
-
-Start with one associated type on a concrete receiver. Try this spelling for the contract and implementation.
+Allow an external signature to name an associated type. Try `(type/of Trait Member Receiver)` in the same order as a method call. For example, a wrapper should be able to return the first item without fixing its type.
 
 ```text
-(trait Fold
+(trait First
   (type Item)
-  ((fold A) [Self A (-> A Item A)] A))
+  (first [Self] Item))
 
-(impl Fold (array/T i32/T)
-  (type Item i32/T)
-  (fold fold-ints))
+(fn (head (T First)) [(xs T)] (type/of First Item T)
+  (method First first xs))
 ```
 
-Use the existing [fold example](.claude/skills/dx/references/types.md#generic-trait-methods) for the first executable check. Infer the callback input on a concrete call. Reject missing, duplicate and unknown associated types and a mismatched target even if unused. Keep the associated name local to the trait. Check a second implementation with a different element type.
+Start with a bounded parameter and concrete receiver applications. Resolve the declaring trait and check the bound before looking up the definition. Keep receiver identity in the type, including when two different parameters share a bound. Check unused generic declarations, imported aliases and source locations for unknown members and missing bounds. Treat the receiver as an input to type inference. Several collections can have the same element type.
 
-Then support whole constructors with explicit receiver binders, keeping the existing meaning of a concrete type application. Check a generic count through a bounded receiver, with the element type abstract until specialization. Exercise both arrays and lists, imported traits, defaults, inheritance and type queries. Decide how callers name an associated type outside the declaration after testing those cases.
+Handle inferred private results as part of this work. Replacing `fn` with `fn/private` and the result with `_` currently reports an unknown type named `(First T Item)`. Preserve the projection structurally when rebuilding a signature, including inside arrays and callbacks. Verify both concrete instantiations and editor queries.
 
 ## Design goals
 

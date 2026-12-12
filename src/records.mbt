@@ -50,10 +50,11 @@ priv struct TypeEnv {
   named_closures : Map[Int32, CheckedExpr]
   case_closures : Map[(Int32, Int32), CheckedExpr]
   lambdas : Array[LambdaDef]
+  trait_items : Map[String, Array[String]]
   trait_parents : Map[String, Array[String]]
   traits : Map[String, Map[String, MethodSig]]
   conditional_impls : Map[(String, String), ConditionalImpl]
-  impls : Map[(String, ValueType), Map[String, String]]
+  impls : Map[(String, ValueType), ConcreteImpl]
   resolved_aliases : Map[String, ValueType]
   aliases : Map[String, TypeAlias]
   templates : Map[String, NominalTemplate]
@@ -160,6 +161,7 @@ fn TypeEnv::collect(
     named_closures: Map([]),
     case_closures: Map([]),
     lambdas: [],
+    trait_items: Map([]),
     trait_parents: Map([]),
     traits: Map([]),
     conditional_impls: Map([]),

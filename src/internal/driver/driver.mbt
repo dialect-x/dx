@@ -356,7 +356,9 @@ pub fn compile(
             column,
             "cannot infer type argument '\{param}' for '\{symbol}'",
           )
-        InvalidTraitObjectAt(name, line, column, message) =>
+        InvalidAssociatedType(message) => message
+        AssociatedTypeAt(name, line, column, message)
+        | InvalidTraitObjectAt(name, line, column, message) =>
           location(file_paths.get(name).unwrap_or(name), line, column, message)
         UnknownTraitAt(name, line, column, owner) =>
           location(

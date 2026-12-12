@@ -1424,6 +1424,28 @@ async function checkAll() {
     writeFileSync(dep, '(import std/equal) (struct Key [] :derive [equal/Eq])')
     await compare(true)
   }
+  // The implementation alone can change a method's result type.
+  {
+    const call = '(fn run [] unit/T (do (method d/Read read 0) ()))'
+    writeFileSync(file, '(import dep :as d)\n' + call)
+    for (const [item, target, value, ok] of [
+      ['i32/T', 'i32/T', '42', true],
+      ['bool/T', 'i32/T', '42', false],
+      ['bool/T', 'bool/T', 'true', true],
+      ['i32/T', 'i32/T', '43', true],
+    ]) {
+      writeFileSync(dep, [
+        '(trait Read (type Item) (read [Self] Item))',
+        `(fn/private pick [(n i32/T)] ${target} ${value})`,
+        `(impl Read i32/T (type Item ${item}) (read pick))`,
+      ].join('\n'))
+      await compare(ok)
+      if (ok) {
+        assert.deepEqual(await request('type 2 ' + (call.indexOf('read') + 1)),
+          {ok: true, type: `(-> i32/T ${item})`})
+      }
+    }
+  }
   // Recheck a generic method contract and its callers after dependency edits.
   writeFileSync(file, [
     '(import dep :as d)',

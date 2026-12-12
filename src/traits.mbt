@@ -29,7 +29,14 @@ priv struct MethodSig {
 }
 
 ///|
+priv struct ConcreteImpl {
+  methods : Map[String, String]
+  items : Map[String, ValueType]
+}
+
+///|
 priv struct ConditionalImpl {
+  items : AssociatedTypes
   methods : Map[String, String]
   bounds : Array[Set[String]]
 }
@@ -112,7 +119,12 @@ fn TypeEnv::collect_traits(
         self.trait_parents[owner] = parents
       }
       let methods : Map[String, MethodSig] = Map([])
+      let items = associated_names(declarations, registry.documents)
+      self.trait_items[owner] = items
       for declaration in declarations {
+        if declaration is List([Symbol("type"), Symbol(_)]) {
+          continue
+        }
         guard declaration
           is List([head, List([Symbol("list"), .. args]), result, .. options]) else {
           raise InvalidTrait
@@ -124,7 +136,12 @@ fn TypeEnv::collect_traits(
         if params.contains("Self") {
           raise DuplicateName("Self")
         }
-        let scope = ["Self", ..params]
+        for param in params {
+          if items.contains(param) {
+            raise DuplicateName(param)
+          }
+        }
+        let scope = ["Self", ..items, ..params]
         if methods.contains(label) {
           raise DuplicateName(label)
         }
@@ -193,6 +210,7 @@ fn TypeEnv::collect_traits(
           registry.privacy,
           binding,
           [receiver],
+          self.method_bindings(owner, receiver),
         )
       }
     }
@@ -220,6 +238,23 @@ fn TypeEnv::collect_traits(
         Some(name) => self.family_params(name).map(p => Rigid(p))
         None => []
       }
+      let (names, entries) = impl_params(entries, registry.documents)
+      if !names.is_empty() && names.length() != params.length() {
+        raise associated_type_error(
+          registry.documents,
+          head,
+          "expected \{params.length()} receiver type parameter" +
+          (if params.length() == 1 { "" } else { "s" }) +
+          ", got \{names.length()}",
+        )
+      }
+      let items = self.associated_types(
+        owner,
+        head,
+        entries,
+        names,
+        registry.documents,
+      )
       let receiver = match family {
         Some("array/T") if symbolic => Some(self.array_type(params[0]))
         Some(name) if symbolic =>
@@ -227,9 +262,17 @@ fn TypeEnv::collect_traits(
         Some(_) => None
         None => Some(self.parse_type(annotation))
       }
+      let resolved = if receiver is Some(_) {
+        items.resolve(self, params)
+      } else {
+        Map([])
+      }
       let table : Map[String, String] = Map([])
       let bounds : Array[Set[String]] = params.map(_ => Set([]))
       for entry in entries {
+        if entry is List([Symbol("type"), Symbol(_), _]) {
+          continue
+        }
         guard entry is List([Symbol(label) as token, Symbol(target)]) else {
           raise InvalidImpl
         }
@@ -271,6 +314,7 @@ fn TypeEnv::collect_traits(
             registry.privacy,
             binding,
             params,
+            resolved.copy(),
           )
         }
         table[label] = target
@@ -285,7 +329,7 @@ fn TypeEnv::collect_traits(
         if self.conditional_impls.contains(key) {
           raise DuplicateImpl(owner, name)
         }
-        self.conditional_impls[key] = { methods: table, bounds, }
+        self.conditional_impls[key] = { methods: table, bounds, items, }
         if self.trait_parents.get(owner) is Some(parents) {
           family_parents.push((head, key, parents))
         }
@@ -294,7 +338,7 @@ fn TypeEnv::collect_traits(
         if self.impls.contains(key) {
           raise DuplicateImpl(owner, ty.name())
         }
-        self.impls[key] = table
+        self.impls[key] = { methods: table, items: resolved, }
         if self.trait_parents.get(owner) is Some(parents) {
           concrete_parents.push((head, ty, parents))
         }
@@ -475,6 +519,7 @@ fn TypeEnv::check_method_signature(
   privacy : PrivateFunctions,
   binding : MethodBinding,
   prefix : Array[ValueType],
+  bindings : Map[String, ValueType],
 ) -> Unit raise CompileError {
   let method_args = if sig.params.is_empty() {
     []
@@ -486,7 +531,7 @@ fn TypeEnv::check_method_signature(
   guard decl.params.length() == count else {
     raise binding.mismatch(privacy, ParameterCount(count, decl.params.length()))
   }
-  let bindings = Map([("Self", receiver)])
+  bindings["Self"] = receiver
   for i, param in sig.params {
     bindings[param] = method_args[i]
   }
@@ -700,13 +745,13 @@ fn Scope::method_call(
     value.ty
   }
   self.require_impl(owner, receiver, callee)
-  if !sig.params.is_empty() {
+  if !sig.params.is_empty() || !self.records.trait_items[declaring].is_empty() {
     // Use the trait contract while checking operands. The selected target
     // can have different parameter names and additional receiver arguments.
     let template = FunctionTemplate::{
       keyword: head,
       name: label,
-      type_params: ["Self", ..sig.params],
+      type_params: ["Self", ..self.records.trait_items[declaring], ..sig.params],
       bounds: sig.bounds,
       params: sig.args.map(ty => (Symbol("_"), ty)),
       result: sig.result,
@@ -722,7 +767,7 @@ fn Scope::method_call(
       method_call=Some((declaring, receiver, operands)),
     )
   }
-  let bindings = Map([("Self", receiver)])
+  let bindings = self.records.method_bindings(declaring, receiver)
   for i = operands.length(); i < values.length(); i = i + 1 {
     let arg = values[i]
     let expected = self.records.resolve_type(sig.args[i], bindings)
@@ -762,7 +807,7 @@ fn Scope::dispatch_method(
   let sig = self.records.traits[declaring][label]
   let override_target = if self.records.impls.get((declaring, receiver))
     is Some(table) {
-    table.get(label).map(target => (target, []))
+    table.methods.get(label).map(target => (target, []))
   } else {
     let (name, args) = self.records.impl_application(receiver).unwrap()
     self.records.conditional_impls[(declaring, name)].methods

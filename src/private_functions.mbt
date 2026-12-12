@@ -335,6 +335,14 @@ fn PrivateFunctions::prepare_declarations(
       }
       List([Symbol("impl") as head, trait_name, ty, .. methods]) => {
         let parts = [head, trait_name, ty]
+        let methods = if methods
+          is [Keyword("params") as marker, params, .. entries] {
+          parts.push(marker)
+          parts.push(params)
+          entries
+        } else {
+          methods
+        }
         for entry in methods {
           parts.push(
             match entry {

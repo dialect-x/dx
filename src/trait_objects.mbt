@@ -146,6 +146,11 @@ fn bound_object_method(
   function_head : Form,
   hidden? : Form,
 ) -> BoundObjectMethod raise CompileError {
+  if declaration is List([Symbol("type") as token, Symbol(_)]) {
+    raise trait_object_error(
+      documents, token, "associated types cannot be packed into a trait object",
+    )
+  }
   if declaration is List([List([Symbol(_) as token, _, ..]), ..]) {
     raise trait_object_error(
       documents, token, "generic methods cannot be packed into a trait object",

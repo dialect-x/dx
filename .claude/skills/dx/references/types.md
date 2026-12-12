@@ -827,6 +827,44 @@ Implementation functions take type parameters in this order.
 
 The same rules apply to static methods. Calls specialize to direct Wasm calls. Packed trait objects and views require fixed method signatures and reject generic methods.
 
+### Associated types
+
+Use an associated type when the receiver determines a type once for all its methods. In this example the collection determines `Item`. Each call chooses its own accumulator `A`. The standard library functions already take the element and accumulator types in that order, so both implementations can refer to them directly.
+
+```dx
+(import std/array)
+(import std/list)
+
+(trait Fold
+  (type Item)
+  ((fold A) [Self A (-> A Item A)] A))
+
+(impl Fold array/T :params [E]
+  (type Item E)
+  (fold array/fold))
+
+(impl Fold list/T :params [E]
+  (type Item E)
+  (fold list/fold))
+
+(fn (count (T Fold)) [(xs T)] i32/T
+  (method Fold fold xs 0 (lambda [n _] (+ n 1))))
+
+(test "one fold contract for arrays and lists"
+  (let/* [(xs (array/literal _ 20 22))
+    (ys (list/prepend true (list/empty)))]
+    (and (= (count xs) 2)
+      (= (count ys) 1)
+      (= (method Fold fold xs 0 (lambda [n x] (+ n x))) 42)
+      (method Fold fold ys false (lambda [ok b] (or ok b))))))
+```
+
+For a whole constructor, `:params [E]` names its type arguments in order and scopes the names to the associated definitions. For a concrete receiver, write the type directly. For example, a trait declaring `(type Item)` and `(first [Self] Item)` can have `(impl First (array/T i32/T) (type Item i32/T) (first first-int))`.
+
+The trait may declare several associated types. Each implementation must define each one exactly once. Method signatures can use them before their declaration. Inherited methods use the definitions of their declaring trait. A public trait on a public receiver cannot expose a private type.
+
+In a generic body, two receivers with independent type parameters can have different item types even if both implement `Fold`. A callback can consume an inferred item. The name `Item` is local to the trait, and there is no syntax yet to name its type in an external signature. Packed trait objects and views currently reject associated types.
+
 ### Static trait methods
 
 Use a static method to construct a value when the caller knows the destination type. Put `:static` after the result type. In `(method/static Trait label Type arg ...)`, the type selects the implementation at compile time. The remaining arguments match the declared parameters. A method with an empty parameter list needs only the type after its label.

@@ -18,6 +18,16 @@ priv struct NominalScope {
 }
 
 ///|
+// Private traits and private receivers can bind file-local associated types.
+fn Form::includes_private_name(self : Form) -> Bool {
+  match self {
+    Symbol(name) => name.has_prefix("{")
+    List(parts) => parts.any(part => part.includes_private_name())
+    _ => false
+  }
+}
+
+///|
 fn NominalScope::with_header(self : NominalScope, head : Form) -> NominalScope {
   let params : Set[String] = Set([])
   if head is List([_, .. vars]) {
@@ -741,11 +751,16 @@ fn NominalScope::declaration(
           out.push(self.trait_name(Symbol(parent), public_api~))
         }
       }
+      for item in associated_names(methods, self.documents) {
+        scope.params.insert(item)
+      }
       for entry in methods {
         if entry is List([label, List([tag, .. args]), result, .. options]) {
           let scope = if label is List(_) {
-            let method_scope = self.with_header(label)
-            method_scope.params.insert("Self")
+            let method_scope = scope.with_header(label)
+            for name in scope.params {
+              method_scope.params.insert(name)
+            }
             method_scope
           } else {
             scope
@@ -776,15 +791,27 @@ fn NominalScope::declaration(
       List(out)
     }
     List([Symbol("impl") as head, owner, ty, .. methods]) => {
-      let out = [
-        head,
-        self.trait_name(owner) catch {
-          error => raise trait_lookup_error(self.documents, head, error)
-        },
-        self.annotation(ty, false),
-      ]
-      for entry in methods {
+      let owner = self.trait_name(owner) catch {
+        error => raise trait_lookup_error(self.documents, head, error)
+      }
+      let receiver = self.annotation(ty, false)
+      let out = [head, owner, receiver]
+      let (params, entries) = impl_params(methods, self.documents)
+      if !params.is_empty() {
+        out.append(methods[:2])
+      }
+      let scope = {
+        ..self,
+        params: Set::from_array(params),
+        in_signature: true,
+      }
+      for entry in entries {
         match entry {
+          List([Symbol("type") as marker, name, value]) => {
+            let public_api = !owner.includes_private_name() &&
+              !receiver.includes_private_name()
+            out.push(List([marker, name, scope.annotation(value, public_api)]))
+          }
           List([label, target]) =>
             out.push(List([label, self.import_name(target)]))
           _ => out.push(entry)

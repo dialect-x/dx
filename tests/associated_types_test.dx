@@ -1,0 +1,62 @@
+(import std/array)
+(import std/list)
+
+(trait Fold
+  ((fold A) [Self A (-> A Item A)] A)
+  (type Item)
+  (size [Self] i32/T :default count))
+
+(fn/private (count (T Fold)) [(xs T)] i32/T
+  (method Fold fold xs 0 (lambda [n _] (+ n 1))))
+
+(impl Fold array/T :params [E]
+  (type Item E)
+  (fold array/fold))
+
+(impl Fold list/T :params [E]
+  (fold list/fold)
+  (type Item E))
+
+(trait Sized :extends Fold)
+(impl Sized array/T)
+
+(test "a bounded fold uses independent element and accumulator types"
+  (let/* [(xs (array/literal _ 20 22))
+    (ys (list/prepend true (list/prepend false (list/empty))))]
+    (and (= (count xs) 2)
+      (= (method Fold size ys) 2)
+      (= (method Sized size xs) 2)
+      (= (method Sized fold xs 0 (lambda [n x] (+ n x))) 42)
+      (method Fold fold ys false (lambda [ok b] (or ok b))))))
+
+(trait First
+  (type Item)
+  (first [Self] Item))
+
+(fn/private first-int [(xs (array/T i32/T))] i32/T (array/get xs 0))
+(fn/private first-bool [(xs (array/T bool/T))] bool/T (array/get xs 0))
+
+(impl First (array/T i32/T) (type Item i32/T) (first first-int))
+(impl First (array/T bool/T) (type Item bool/T) (first first-bool))
+
+(test "concrete applications of one constructor can choose different associated types"
+  (and (= (method First first (array/literal _ 42)) 42)
+    (method First first (array/literal _ true))))
+
+(struct (Entry K V) [(key K) (value V)])
+(trait Lookup
+  (type Key)
+  (type Value)
+  (read [Self Key] Value))
+
+(fn/private (read A B) [(entry (Entry A B)) (key A)] B
+  (get entry value))
+
+(impl Lookup Entry :params [X Y]
+  (type Value Y)
+  (type Key X)
+  (read read))
+
+(test "receiver parameters bind by position and associated types bind by name"
+  (and (method Lookup read (new Entry 1 true) 1)
+    (= (method Lookup read (new Entry true 42) false) 42)))

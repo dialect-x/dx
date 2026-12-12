@@ -1608,13 +1608,10 @@ fn Scope::prepare_call(
   positions~ : Array[(Int32, String?)?]? = None,
   evaluation_order~ : Array[Int32]? = None,
 ) -> CheckStep raise CompileError {
-  let bindings : Map[String, ValueType] = Map([])
-  let (method_owner, operands) = match method_call {
-    Some((owner, receiver, checked)) => {
-      bindings["Self"] = receiver
-      (Some(owner), checked)
-    }
-    None => (None, [])
+  let (bindings, method_owner, operands) = match method_call {
+    Some((owner, receiver, checked)) =>
+      (self.records.method_bindings(owner, receiver), Some(owner), checked)
+    None => (Map([]), None, [])
   }
   if explicit is Some(types) {
     for i, param in template.type_params {
@@ -2020,7 +2017,7 @@ fn Scope::finish_call(
       owner,
       template.name,
       types[0],
-      types[1:].to_owned(),
+      types[1 + self.records.trait_items[owner].length():].to_owned(),
       operands,
     )
   }
