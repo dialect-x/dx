@@ -693,3 +693,31 @@
     (input true)]
     (r/map saved step))
     (= (r/value-or value 0) 42)))
+
+(struct (Sample A) [(stamp i32/T :default 0) (item A)])
+
+(fn/private (read-sample A B) [(sample (Sample A)) (step (-> A B))] B
+  (step (get sample item)))
+
+(test "reordered record fields run once in written order before the callback"
+  (let/* [(log (array/literal _ 0))
+    (out (let step (lambda [n] (do (digit log 3) (+ n 41)))
+      (read-sample (new Sample {item (digit log 1) stamp (digit log 2)}) step)))]
+    (and (= out 42) (= (array/get log 0) 123))))
+
+(test "a later record keeps its payload type after the source name is hidden"
+  (= (let/* [(step (lambda [flag] (if flag 42 0)))
+    (item true)
+    (sample (new Sample {:item}))
+    (item 0)]
+    (read-sample sample step)) 42))
+
+(struct (Setting A) [(enabled bool/T :default true) (value (o/T A) :optional)])
+
+(fn/private (read-setting A B) [(entry (Setting A)) (step (-> A B))] (o/T B)
+  (o/map (get entry value) step))
+
+(test "a supplied optional field gives the callback its unwrapped type"
+  (let result (let step (lambda [n] (+ n 1))
+    (read-setting (new {value 41}) step))
+    (= (o/value-or result 0) 42)))

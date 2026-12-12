@@ -315,9 +315,15 @@ priv enum SiblingEvidence {
 }
 
 ///|
+priv enum SiblingConstructor {
+  CaseSite(VariantCall)
+  RecordSite(Form, Form, ArrayView[Form])
+}
+
+///|
 priv enum SiblingTarget {
   FunctionResult(FunctionTemplate, ArrayView[Form]?, Array[(Int32, String?)?]?)
-  VariantResult(VariantCall, Map[String, Map[String, ValueType]])
+  ConstructorResult(SiblingConstructor, Map[String, Map[String, ValueType]])
 }
 
 ///|
@@ -379,16 +385,28 @@ fn Scope::predict_sibling(
       self.records.infer_item_parameters(template, known)
       self.records.argument_hint(template.result, template.type_params, known)
     }
-    VariantResult(site, partial) => {
-      // Prepare the case signature only. Its payloads still belong to the
-      // ordinary checker, including their side effects and diagnostics.
-      guard self.make_variant(site, hint=None) is Construct(ctor) else {
-        return None
+    ConstructorResult(site, partial) => {
+      // Prepare only the signature. The ordinary checker still evaluates
+      // the operands and owns diagnostics and type queries.
+      let step = match site {
+        CaseSite(call) => self.make_variant(call, hint=None)
+        RecordSite(head, annotation, args) =>
+          self.make_record(head, annotation, args, hint=None)
       }
+      guard step is Construct(ctor) else { return None }
       match ctor.types {
         Known(ty, _) => Some(ty)
         Infer(owner, template, fields, bindings) => {
-          let known = infer(template.params, bindings, i => fields[i])
+          let known = infer(template.params, bindings, i => {
+            // Reordered patterns already follow source order. Otherwise
+            // use the declaration index to skip omitted defaults.
+            if ctor.field_order is None &&
+              ctor.target is NamedRecordTarget(_, order) {
+              fields[order[i]]
+            } else {
+              fields[i]
+            }
+          })
           if ctor.slots is Some(slots) {
             self.records.project_constructor(slots, template, known)
           }
@@ -424,7 +442,14 @@ fn Scope::evidence_type(
         continue
       }
       if ready {
-        let ty = self.predict_sibling(call) catch { _ => None }
+        let ty = self.predict_sibling(call) catch {
+          // Field names and required fields are fixed by the declaration.
+          // Further type information cannot repair an invalid field list.
+          MissingFieldAt(_, _, _, _, _)
+          | UnknownFieldAt(_, _, _, _, _)
+          | DuplicateFieldAt(_, _, _, _, _) as err => raise err
+          _ => None
+        }
         call.result = Some(ty)
       } else {
         pending.push((call, true))
@@ -450,28 +475,52 @@ fn Scope::generic_sibling(
   pending : Array[(SiblingCall, Int32, Form)],
   expected : (Form, Array[String])?,
 ) -> SiblingEvidence? raise CompileError {
-  if arg.variant_call() is Some(site) {
-    // A case name alone never selects an enum. Only the receiving
-    // parameter can supply a missing owner for a direct argument.
+  fn expected_owner(record : Bool) -> Form? raise CompileError {
+    guard expected is Some((pattern, params)) &&
+      self.records.expand_outer_aliases(pattern, params)
+      is List([Symbol(owner), ..]) &&
+      self.records.templates.get(owner) is Some(template) &&
+      template.is_record == record else {
+      return None
+    }
+    Some(Symbol(owner))
+  }
+  let construction = if arg.variant_call() is Some(site) {
     let site = if site.annotation is Symbol("_") {
-      guard expected is Some((pattern, params)) &&
-        self.records.expand_outer_aliases(pattern, params)
-        is List([Symbol(owner), ..]) &&
-        self.records.templates.get(owner) is Some(template) &&
-        !template.is_record else {
-        return None
-      }
-      { ..site, annotation: Symbol(owner), }
+      guard expected_owner(false) is Some(annotation) else { return None }
+      { ..site, annotation, }
     } else {
       site
     }
+    Some((SiblingConstructor::CaseSite(site), site.args))
+  } else {
+    match arg {
+      List([Symbol("new") as head, .. args]) if args
+        is [List([Keyword("fields"), ..])] => {
+        guard expected_owner(true) is Some(annotation) else { return None }
+        Some((RecordSite(head, annotation, args), args))
+      }
+      List([Symbol("new") as head, annotation, .. args]) =>
+        Some((RecordSite(head, annotation, args), args))
+      _ => None
+    }
+  }
+  if construction is Some((site, args)) {
     let call : SiblingCall = {
-      target: VariantResult(site, Map([])),
+      target: ConstructorResult(site, Map([])),
       inputs: [],
       result: None,
     }
-    for i = site.args.length() - 1; i >= 0; i = i - 1 {
-      pending.push((call, i, site.args[i]))
+    if site is RecordSite(_, _, _) &&
+      args is [List([Keyword("fields"), .. entries])] {
+      guard entries.length() % 2 == 0 else { return None }
+      for i = entries.length() / 2 - 1; i >= 0; i = i - 1 {
+        pending.push((call, i, entries[2 * i + 1]))
+      }
+    } else {
+      for i = args.length() - 1; i >= 0; i = i - 1 {
+        pending.push((call, i, args[i]))
+      }
     }
     return Some(GenericResult(call))
   }
@@ -699,7 +748,7 @@ fn Scope::single_callback_hints(
         _ => continue
       }
     } else if evidence
-      is GenericResult({ target: VariantResult(_, partial), .. }) &&
+      is GenericResult({ target: ConstructorResult(_, partial), .. }) &&
       !partial.is_empty() {
       let pattern = self.records.expand_outer_aliases(pattern, params)
       self.records.share_nominal_result(

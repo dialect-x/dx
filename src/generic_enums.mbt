@@ -588,7 +588,9 @@ fn Scope::constructor_bindings(
 ///|
 priv enum ConstructorTarget {
   RecordTarget(Form)
-  NamedRecordTarget(ArrayView[Form])
+  // Written labels and their declaration indices, including gaps for
+  // defaults even when the supplied values need no reordering.
+  NamedRecordTarget(ArrayView[Form], Array[Int32])
   EnumCaseTarget(Int32, Form, Form?)
 }
 
@@ -844,7 +846,7 @@ fn Scope::constructor_mismatch(
         cause,
         leading=if apply_head is Some(_) { 1 } else { 0 },
       )
-    RecordTarget(_) | NamedRecordTarget(_) => {
+    RecordTarget(_) | NamedRecordTarget(_, _) => {
       // An omitted default can leave gaps before the written operand.
       // Resolve the declaration index first, then find the original label.
       let field = match ctor.field_order {
@@ -874,7 +876,7 @@ fn Scope::constructor_mismatch(
           privacy.local_type_name(doc, actual.name()),
         )
       }
-      guard ctor.target is NamedRecordTarget(entries) else { return cause }
+      guard ctor.target is NamedRecordTarget(entries, _) else { return cause }
       for j = 0; j < entries.length(); j = j + 2 {
         if entries[j] is Symbol(key) && key == label {
           return self.field_mismatch(entries[j], name, expected, actual, cause)
@@ -919,7 +921,7 @@ fn Scope::constrain_field(
             let expected = match
               self.records.argument_hint(patterns[i], template.params, bindings) {
               Some(ty) => ty
-              None if ctor.target is (RecordTarget(_) | NamedRecordTarget(_)) => {
+              None if ctor.target is (RecordTarget(_) | NamedRecordTarget(_, _)) => {
                 // Display unresolved parameters without constraining inference.
                 let partial = bindings.copy()
                 for param in template.params {
@@ -1173,15 +1175,20 @@ fn Scope::finish_constructor(
       }
       construct_variant(ty, index, tag, operands)
     }
-    RecordTarget(_) | NamedRecordTarget(_) => {
+    RecordTarget(_) | NamedRecordTarget(_, _) => {
       guard ty is Record(index, _) else { raise UnknownType(ty.name()) }
       if self.registry.probe is Some(query) &&
-        query.field is Some((operands, field)) &&
-        physical_equal(operands, ctor.operands) {
-        self.registry.observe_type(
-          query.token,
-          self.records.types[index].fields[field].1,
-        )
+        query.answer is None &&
+        ctor.target is NamedRecordTarget(entries, order) {
+        for i = 0; i < entries.length(); i = i + 2 {
+          if physical_equal(entries[i], query.token) {
+            self.registry.observe_type(
+              query.token,
+              self.records.types[index].fields[order[i / 2]].1,
+            )
+            break
+          }
+        }
       }
       if ctor.optional_slots is Some(slots) {
         for slot in slots {

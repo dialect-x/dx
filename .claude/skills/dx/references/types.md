@@ -865,6 +865,19 @@ An enum case can supply the input of a local callback. In `option/map`, the firs
       (= (result/value-or (increment) 0) 42))))
 ```
 
+A record argument can supply the callback input through positional or named fields. A named constructor can omit the record name when the receiving parameter identifies the record. A supplied `:optional` field contributes its payload type. Fields run once in written order, even when you skip defaults or change the order of the labels.
+
+```dx
+(struct (Box A) [(enabled bool/T :default true) (item A)])
+
+(fn (through A B) [(box (Box A)) (step (-> A B))] B
+  (step (get box item)))
+
+(test "the item field supplies the callback input"
+  (= (let step (lambda [n] (+ n 1))
+    (through (new {item 41}) step)) 42))
+```
+
 The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. For repeated calls or a call inside another expression, supply the input types on the lambda or annotate the binding.
 
 ```dx

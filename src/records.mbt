@@ -1467,27 +1467,16 @@ fn Scope::begin_record_constructor(
   } else {
     types
   }
-  let step = self.begin_constructor(
+  self.begin_constructor(
     name,
     written_types,
-    NamedRecordTarget(entries),
+    NamedRecordTarget(entries, order),
     values[:],
     field_order?=if reordered { Some(order) } else { None },
     slots~,
     optional_slots?,
     partial~,
   )
-  if self.registry.probe is Some(query) &&
-    query.answer is None &&
-    step is Construct(ctor) {
-    for i = 0; i < entries.length(); i = i + 2 {
-      if physical_equal(entries[i], query.token) {
-        query.field = Some((ctor.operands, order[i / 2]))
-        break
-      }
-    }
-  }
-  step
 }
 
 ///|

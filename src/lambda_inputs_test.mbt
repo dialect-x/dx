@@ -997,3 +997,92 @@ test "enum siblings share known payloads before the surrounding result fixes the
     }
   }
 }
+
+///|
+test "record siblings supply local callback inputs and retain field queries" {
+  for
+    (input, fields) in [
+      ("(new Box true 41)", []),
+      ("(new Box {item 41 flag true})", [(24, "i32/T"), (32, "bool/T")]),
+      ("(new Box {item 41})", [(24, "i32/T")]),
+      ("(new {item 41})", [(20, "i32/T")]),
+      ("(new (Box _) {item 41})", [(28, "i32/T")]),
+    ] {
+    let source =
+      $|(struct (Box A) [(flag bool/T :default true) (item A)])
+      $|(fn (through A B) [(box (Box A)) (step (-> A B))] B (step (get box item)))
+      $|(fn answer [] i32/T
+      $|  (let step (lambda [n] (+ n 1))
+      $|    (through \{input} step)))
+      $|(fn main [] unit/T (do (answer) ()))
+    let explicit = source.replace(old="[n]", new="[(n i32/T)]")
+    for command in [false, true] {
+      let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+      let queries = [(4, 22, "i32/T")]
+      for (column, ty) in fields {
+        queries.push((5, column, ty))
+      }
+      for (line, column, ty) in queries {
+        let answers = []
+        let wat = @dx.compile_source_with_loader(
+          source,
+          _ => "",
+          command~,
+          type_at=(line, column, fn(t) { answers.push(t) }),
+        )
+        assert_eq(answers, [ty], msg=input)
+        assert_eq(wat, expected, msg=input)
+      }
+    }
+  }
+}
+
+///|
+test "record siblings preserve field errors after skipped defaults" {
+  let source =
+    #|(struct (Box A) [(flag bool/T :default true) (item A)])
+    #|(fn (through A B) [(box (Box A)) (step (-> A B))] B (step (get box item)))
+    #|(fn answer [] i32/T
+    #|  (let step (lambda [n] (+ n 1))
+    #|    (through (new (Box i32/T) {item true}) step)))
+    #|(fn main [] unit/T (do (answer) ()))
+  for command in [false, true] {
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", command~))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      error,
+      Some(@dx.FieldTypeAt("", 5, 32, "(Box i32/T)", "item", "i32/T", "bool/T")),
+    )
+  }
+}
+
+///|
+test "record siblings report invalid field lists before a missing callback input" {
+  for
+    (fields, expected) in [
+      ("flag true", @dx.MissingFieldAt("", 5, 23, "Box", "item")),
+      ("typo 1", @dx.UnknownFieldAt("", 5, 24, "Box", "typo")),
+      ("item 1 item 2", @dx.DuplicateFieldAt("", 5, 31, "Box", "item")),
+    ] {
+    let source =
+      $|(struct (Box A) [(flag bool/T :default true) (item A)])
+      $|(fn (through A B) [(box (Box A)) (step (-> A B))] B (step (get box item)))
+      $|(fn answer [] i32/T
+      $|  (let step (lambda [n] (+ n 1))
+      $|    (through (new Box {\{fields}}) step)))
+      $|(fn main [] unit/T (do (answer) ()))
+    for input in [source, source.replace(old="[n]", new="[(n i32/T)]")] {
+      let error = try {
+        ignore(@dx.compile_source_with_loader(input, _ => "", command=true))
+        None
+      } catch {
+        err => Some(err)
+      }
+      assert_eq(error, Some(expected))
+    }
+  }
+}

@@ -6,9 +6,6 @@ priv struct TypeProbe {
   owner : String
   declaration : String?
   mut generic_alias : FunctionTemplate?
-  // Constructor inference can copy the pending step. Its operand buffer
-  // stays shared until completion, when the stored field types are known.
-  mut field : (Array[CheckedExpr], Int32)?
   mut answer : String?
 }
 
@@ -41,7 +38,6 @@ fn SourceDocument::type_probe(
           owner,
           declaration: queried_declaration(forms, token, owner~),
           generic_alias: None,
-          field: None,
           answer: None,
         })
       }
