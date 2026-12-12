@@ -218,7 +218,7 @@ fn NominalScope::annotation(
         raise associated_type_error(
           self.documents,
           head,
-          "type/of requires a function or test scope",
+          "type/of requires a function, method or test scope",
         )
       }
       let trait_name = self.trait_name(owner, public_api~)

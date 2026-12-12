@@ -216,7 +216,7 @@ fn TypeEnv::check_projections(
 ) -> Unit raise CompileError {
   for site in self.privacy.projections {
     let (_, params, bounds, equalities) = generic_header(site.signature)
-    if !symbolic && !params.is_empty() {
+    if !symbolic && (!params.is_empty() || site.enclosing_trait is Some(_)) {
       continue
     }
     guard site.trait_name is Symbol(owner) else { raise InvalidTrait }
@@ -226,7 +226,10 @@ fn TypeEnv::check_projections(
     ignore(self.item_owner(owner, site.item))
     // An earlier method bound can already depend on the receiver's items.
     let bindings = match site.enclosing_trait {
-      Some(enclosing) => self.method_bindings(enclosing, Rigid("Self"))
+      Some(enclosing) => {
+        bounds["Self"] = [enclosing]
+        self.method_bindings(enclosing, Rigid("Self"))
+      }
       None => Map([])
     }
     ignore(self.symbolic_bindings(params, equalities, bindings~))

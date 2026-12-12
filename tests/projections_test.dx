@@ -58,3 +58,36 @@
 (test "a local annotation can use the enclosing receiver bound"
   (let (n (type/of First Item (array/T i32/T))) 42
     (= (array/get (copy-first (array/literal _ n)) 0) n)))
+
+(trait Inspect
+  ((peek (S First)) [Self S] (type/of First Item S))
+  ((map (S First) A) [Self (-> (type/of First Item S) A) S] A)
+  ((choose (S First)) [(type/of First Item S) S] (type/of First Item S) :static))
+
+(fn (peek-source (X First)) [(n i32/T) (xs X)] (type/of First Item X)
+  (head xs))
+
+(fn (map-source (X First) B) [(n i32/T) (f (-> (type/of First Item X) B)) (xs X)] B
+  (apply-first f xs))
+
+(impl Inspect i32/T (peek peek-source) (map map-source) (choose choose))
+
+(test "a projected method result follows the source, independently of Self"
+  (and (method Inspect peek 0 (array/literal _ true))
+    (= (method Inspect peek 0 (array/literal _ 42)) 42)))
+
+(test "a later method argument supplies a projected callback input"
+  (= (method Inspect map 0 (lambda [b] (if b 42 0)) (array/literal _ true)) 42))
+
+(test "static methods evaluate projected inputs before their receivers"
+  (let/* [(log (array/literal _ 0))
+    (value (method/static Inspect choose i32/T (mark log 1) (array/literal _ (mark log 2))))]
+    (and (= value 1) (= (array/get log 0) 12))))
+
+(trait Derived :extends First
+  (read [Self] (type/of First Item Self)))
+
+(impl Derived array/T (read first))
+
+(test "a method projects through Self using its parent bound"
+  (= (method Derived read (array/literal _ 42)) 42))

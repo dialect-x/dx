@@ -104,9 +104,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Receiver items in method bounds](.claude/skills/dx/references/types.md#using-the-receivers-item-in-a-method-bound) let a destination require a source with a matching item. In `(Source (Item Item))`, the right-hand side refers to the enclosing trait's item. This also works for inherited items, default methods and the whole receiver through `Self`.
 
+[Method projections](.claude/skills/dx/references/types.md#projecting-an-item-in-a-method-signature) support `(type/of Source Item S)` in trait method parameters and results. A later argument can determine an earlier callback's input. Declaration checks also cover unused traits and projections on `Self` through a parent.
+
 ## Next small milestone
 
-Allow `(type/of Source Item S)` in method argument and result types when the method declares `(S Source)`. Check the declaration even without implementations or calls. Exercise a projected callback before its receiver, imported source types, concrete calls, missing bounds and wrong callback inputs.
+Extend `dx type` from method calls to the method name in a trait declaration and the method label in an implementation. Show a symbolic signature at the declaration, then substitute the receiver and its items at the implementation. Include generic methods, static dispatch, imported traits and a receiver whose type parameter has the same spelling as a method parameter. Verify that a query leaves generated Wasm unchanged.
 
 ## Design goals
 

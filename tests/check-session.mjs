@@ -900,6 +900,31 @@ async function checkItems() {
     writeFileSync(file, ['(import dep :as d)', declaration, forward, call].join('\n'))
     await compare(declaration === read)
   }
+  // A projected method result must follow edits to the source's item.
+  {
+    const signature = '  ((peek (S d/Source)) [Self S] (type/of d/Source Item S)))'
+    const run = '(fn/private run [] _ (method Inspect peek 0 true))'
+    writeFileSync(file, [
+      '(import dep :as d)',
+      '(trait Inspect',
+      signature,
+      '(fn (peek-source (X d/Source)) [(n i32/T) (x X)] (type/of d/Source Item X) (method d/Source read x))',
+      '(impl Inspect i32/T (peek peek-source))',
+      run,
+    ].join('\n'))
+    for (const [item, value] of [['i32/T', '42'], ['bool/T', 'false'], ['i32/T', '42']]) {
+      writeFileSync(dep, [
+        '(trait Source (type Item) (read [Self] Item))',
+        `(fn read [(x bool/T)] ${item} ${value})`,
+        `(impl Source bool/T (type Item ${item}) (read read))`,
+      ].join('\n'))
+      await compare(true)
+      assert.deepEqual(await request('type 3 ' + (signature.indexOf('type/of') + 1)),
+        {ok: true, type: '(type/of d/Source Item S)'})
+      assert.deepEqual(await request('type 6 ' + (run.indexOf('peek') + 1)),
+        {ok: true, type: `(-> i32/T bool/T ${item})`})
+    }
+  }
   // Only the imported source changes. The method must use each concrete
   // destination's item, including after an invalid implementation is fixed.
   {

@@ -867,7 +867,7 @@ In a generic body, two receivers with independent type parameters can have diffe
 
 ### Naming an associated type
 
-Use `(type/of Trait Member Receiver)` in a function signature or in a type annotation inside a function or test. The receiver can be a concrete type or a parameter with the required bound. The compiler checks the bound even if the function is never called.
+Use `(type/of Trait Member Receiver)` in a function or trait method signature, or in a type annotation inside a function or test. The receiver can be a concrete type or a parameter with the required bound. The compiler checks the bound even if the function is never called.
 
 ```dx
 (trait First
@@ -895,6 +895,33 @@ Use `(type/of Trait Member Receiver)` in a function signature or in a type annot
 The result inferred for `defer` is `(-> (type/of First Item T))`. The receiver determines the item type. An item alone cannot identify the receiver, since several types may have the same item. A later argument can supply the receiver type for an earlier callback or value. Arguments still run in source order.
 
 An inherited member refers to its declaring trait. Use `./dx type FILE LINE COLUMN` on `type/of` or the member name to inspect the resolved type. A symbolic result keeps the receiver parameter and uses the declaring trait’s local import alias.
+
+### Projecting an item in a method signature
+
+A method can name the item of a different argument. Here the `Inspect` receiver is an integer and the source is an array. The source determines the return type of `peek` and the callback input of `visit`.
+
+```dx
+(trait Source (type Item) (read [Self] Item))
+(fn (head A) [(xs (array/T A))] A (array/get xs 0))
+(impl Source array/T :params [A] (type Item A) (read head))
+
+(trait Inspect
+  ((peek (S Source)) [Self S] (type/of Source Item S))
+  ((visit (S Source) B) [Self (-> (type/of Source Item S) B) S] B))
+
+(fn (peek-source (X Source)) [(n i32/T) (xs X)] (type/of Source Item X)
+  (method Source read xs))
+(fn (visit-source (X Source) A) [(n i32/T) (f (-> (type/of Source Item X) A)) (xs X)] A
+  (f (method Source read xs)))
+(impl Inspect i32/T (peek peek-source) (visit visit-source))
+
+(test "the source determines a projected method type"
+  (let xs (array/literal _ true)
+    (and (method Inspect peek 0 xs)
+      (= (method Inspect visit 0 (lambda [b] (if b 42 0)) xs) 42))))
+```
+
+The compiler checks the projection even for an unused trait without implementations. A method can also project from `Self` through a parent trait. A static method names its dispatch type separately and evaluates value arguments in source order.
 
 ### Fixing an associated type
 

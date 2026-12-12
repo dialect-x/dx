@@ -17,6 +17,7 @@ fn NominalScope::method_signature(
     self
   }
   let label = scope.function_header(label, public_api)
+  let scope = { ..scope, function_head: Some(label), }
   let types = [tag]
   for arg in args {
     types.push(scope.annotation(arg, public_api))
