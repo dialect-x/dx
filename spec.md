@@ -102,18 +102,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Folding a collection of results](.claude/skills/dx/references/standard-library.md#shared-folds) uses `fold/try-values`. A `fold/TryFold` receiver with item `(result/T A E)` supplies both the callback input and the error type. Traversal stops on the first input or callback error and leaves the rest of an iterator unread.
 
+[Receiver items in method bounds](.claude/skills/dx/references/types.md#using-the-receivers-item-in-a-method-bound) let a destination require a source with a matching item. In `(Source (Item Item))`, the right-hand side refers to the enclosing trait's item. This also works for inherited items, default methods and the whole receiver through `Self`.
+
 ## Next small milestone
 
-Let a generic trait method relate another receiver’s item to its own associated type. The following contract currently fails on the second `Item` in the equality.
-
-```text
-(trait Source (type Item) (read [Self] Item))
-(trait Sink
-  (type Item)
-  ((copy (S (Source (Item Item)))) [Self S] unit/T))
-```
-
-The first `Item` names the member of `Source`. The second refers to the enclosing `Sink` member. Exercise a generic destination with separate integer and boolean implementations, a renamed method parameter and an imported source. Check the implementation against the declared contract before specialization, reject stronger requirements and verify mismatched calls in the CLI and resident checker. Keep inference directional so knowing an item alone cannot select a receiver.
+Allow `(type/of Source Item S)` in method argument and result types when the method declares `(S Source)`. Check the declaration even without implementations or calls. Exercise a projected callback before its receiver, imported source types, concrete calls, missing bounds and wrong callback inputs.
 
 ## Design goals
 

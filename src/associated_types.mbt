@@ -176,6 +176,7 @@ fn TypeEnv::method_bindings(
 priv struct ProjectionUse {
   head : Form
   signature : Form
+  enclosing_trait : String?
   owner : Form
   trait_name : Form
   item : Form
@@ -223,7 +224,12 @@ fn TypeEnv::check_projections(
       raise unknown_trait_at_token(self.privacy.documents, site.owner, owner)
     }
     ignore(self.item_owner(owner, site.item))
-    let bindings = self.symbolic_bindings(params, equalities)
+    // An earlier method bound can already depend on the receiver's items.
+    let bindings = match site.enclosing_trait {
+      Some(enclosing) => self.method_bindings(enclosing, Rigid("Self"))
+      None => Map([])
+    }
+    ignore(self.symbolic_bindings(params, equalities, bindings~))
     let receiver = self.resolve_type(site.receiver, bindings)
     if self.missing_impl(owner, receiver, Some(bounds)) is Some(path) {
       let (required, actual) = path[0]

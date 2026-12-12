@@ -950,6 +950,31 @@ In the following example, the source and destination may be different types. The
 
 A bare `(U Sink)` leaves its item independent of the source. An array of booleans fails the equality when the source is an integer. References can chain through earlier parameters. Self references and forward references are rejected. See [the transfer tests](../../../../tests/transfer_test.dx) for forwarding and generic method examples.
 
+### Using the receiver’s item in a method bound
+
+A method can require a source whose item matches the destination's own item. In `(Source (Item Item))`, the first `Item` names a member of `Source`. The second means the `Item` of the enclosing `Sink`. The destination determines this type before the compiler checks the source.
+
+```dx
+(trait Source (type Item) (read [Self] Item))
+(trait Sink
+  (type Item)
+  ((copy (S (Source (Item Item)))) [Self S] unit/T))
+
+(fn read-int [(x i32/T)] i32/T x)
+(impl Source i32/T (type Item i32/T) (read read-int))
+
+(fn (store E (From (Source (Item E)))) [(xs (array/T E)) (source From)] unit/T
+  (array/set xs 0 (method Source read source)))
+(impl Sink array/T :params [A] (type Item A) (copy store))
+
+(test "copy an integer into the destination"
+  (let xs (array/literal _ 0)
+    (do (method Sink copy xs 42)
+      (= (array/get xs 0) 42))))
+```
+
+Use `(Item Self)` when the source must provide the whole destination type. A method can also refer to an unambiguous inherited item. An implementation may rename parameters or require less evidence. It cannot fix the source item to an integer if the method promises to accept any item matching the destination.
+
 ### Inferring an item parameter
 
 Use an earlier parameter as the item type when other arguments or the result need to name it. Here the receiver determines `E` before the lambda is checked.

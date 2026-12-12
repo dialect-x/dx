@@ -78,3 +78,52 @@
 (test "nested array aliases infer from a concrete item"
   (let box (new Box {value (array/literal _ (array/literal _ 42))})
     (= (top-left box) 42)))
+
+(trait Sink
+  (type Item)
+  ((copy (A (Read (Item Item)))) [Self A] unit/T))
+
+(fn (store X (Y (Read (Item X)))) [(box (Box X)) (source Y)] unit/T
+  (set box value (method Read get source)))
+
+(impl Sink Box :params [E] (type Item E) (copy store))
+
+(fn (copy-from (T Sink) (S (Read (Item (type/of Sink Item T))))) [(dst T) (src S)] unit/T
+  (method Sink copy dst src))
+
+(test "a method relates the source item to each destination's item"
+  (let/* [(n (new Box 0)) (b (new Box false))]
+    (do
+      (copy-from n (array/literal _ 42))
+      (method Sink copy b (new Box true))
+      (and (= (get n value) 42) (get b value)))))
+
+(trait Output
+  (type Item)
+  (put [Self Item] unit/T))
+
+(trait Accept :extends Output
+  ((accept (S (Read (Item Item)))) [Self S] unit/T :default accept-from))
+
+(fn (accept-from (T Output) (S (Read (Item (type/of Output Item T))))) [(dst T) (src S)] unit/T
+  (method Output put dst (method Read get src)))
+
+(impl Output array/T :params [T] (type Item T) (put write-first))
+(impl Accept array/T)
+
+(test "a default method uses a parent item mentioned only in its bound"
+  (let xs (array/literal _ 0)
+    (do (method Accept accept xs (new Box 42))
+      (= (array/get xs 0) 42))))
+
+(trait Replace
+  ((replace (S (Read (Item Self)))) [Self S] Self))
+
+(fn (replace-box E (S (Read (Item (Box E))))) [(old (Box E)) (src S)] (Box E)
+  (method Read get src))
+
+(impl Replace Box (replace replace-box))
+
+(test "a source can supply the whole receiver"
+  (let replacement (new Box 42)
+    (ref/same (method Replace replace (new Box 0) (array/literal _ replacement)) replacement)))

@@ -75,6 +75,7 @@ fn PrivateFunctions::resolve_child_signatures(
               used.push((name, ty))
               scope.params.insert(name)
             }
+            List([Symbol("type/of"), _, _, receiver]) => visit(receiver)
             List([_, .. args]) =>
               for arg in args {
                 visit(arg)
@@ -83,7 +84,13 @@ fn PrivateFunctions::resolve_child_signatures(
           }
         }
         for entry_form in methods {
-          if entry_form is List([_, List([_, .. args]), result, ..]) {
+          if entry_form is List([label, List([_, .. args]), result, ..]) {
+            if label is List(_) {
+              let (_, _, _, equalities) = generic_header(label)
+              for eq in equalities {
+                visit(eq.ty)
+              }
+            }
             for arg in args {
               visit(arg)
             }

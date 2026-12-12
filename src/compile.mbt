@@ -4458,7 +4458,10 @@ fn collect_functions(
   // The symbolic pass also infers bounds on derived implementations.
   // Populate those before the concrete environment copies the bounds.
   let symbolic_types = if !symbolic &&
-    registry.templates.values().any(t => !t.type_params.is_empty()) {
+    (
+      registry.templates.values().any(t => !t.type_params.is_empty()) ||
+      privacy.projections.any(site => site.enclosing_trait is Some(_))
+    ) {
     let env = TypeEnv::collect(forms, privacy)
     env.collect_traits(forms, registry, symbolic=true)
     Some(env)

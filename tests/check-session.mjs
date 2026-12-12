@@ -900,6 +900,32 @@ async function checkItems() {
     writeFileSync(file, ['(import dep :as d)', declaration, forward, call].join('\n'))
     await compare(declaration === read)
   }
+  // Only the imported source changes. The method must use each concrete
+  // destination's item, including after an invalid implementation is fixed.
+  {
+    const use = '(fn run [] unit/T (method Sink copy (new Box 0) true))'
+    const main = requirement => [
+      '(import dep :as d)',
+      '(trait Sink (type Item) ((copy (S (d/Source (Item Item)))) [Self S] unit/T))',
+      '(struct (Box S) [(mut value S)])',
+      `(fn (write A (B (d/Source (Item ${requirement})))) [(x (Box A)) (y B)] unit/T ())`,
+      '(impl Sink Box :params [X] (type Item X) (copy write))',
+      use,
+    ].join('\n')
+    for (const [item, requirement, ok] of [
+      ['i32/T', 'A', true],
+      ['bool/T', 'A', false],
+      ['i32/T', 'A', true],
+      ['i32/T', 'i32/T', false],
+      ['i32/T', 'A', true],
+    ]) {
+      writeFileSync(dep, `(trait Source (type Item))\n(impl Source bool/T (type Item ${item}))`)
+      writeFileSync(file, main(requirement))
+      await compare(ok)
+      if (ok) assert.deepEqual(await request('type 6 ' + (use.indexOf('copy') + 1)),
+        {ok: true, type: '(-> (Box i32/T) bool/T unit/T)'})
+    }
+  }
   // A child signature must follow the current parent across dependency edits.
   {
     writeFileSync(file, [

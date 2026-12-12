@@ -228,7 +228,6 @@ fn TypeEnv::collect_traits(
           self.check_method_signature(
             sig,
             template,
-            receiver,
             registry.privacy,
             binding,
             [receiver],
@@ -334,7 +333,6 @@ fn TypeEnv::collect_traits(
             self.check_method_signature(
               sig,
               template,
-              ty,
               registry.privacy,
               binding,
               params,
@@ -444,6 +442,7 @@ fn MethodSig::method_types(
   self : MethodSig,
   env : TypeEnv,
   outer : Array[String],
+  bindings : Map[String, ValueType],
 ) -> Array[ValueType] raise CompileError {
   let used = Set::from_array(outer)
   let names = self.params.map(name => {
@@ -454,10 +453,8 @@ fn MethodSig::method_types(
     used.insert(id)
     id
   })
-  if self.equalities.is_empty() {
-    return names.map(name => Rigid(name))
-  }
-  let bindings = env.symbolic_bindings(self.params, self.equalities, names~)
+  // Receiver items and Self are already bound. Extend that scope in order.
+  ignore(env.symbolic_bindings(self.params, self.equalities, names~, bindings~))
   self.params.map(name => bindings[name])
 }
 
@@ -492,33 +489,6 @@ fn TypeEnv::resolve_method(
         }
       }
     }
-  }
-  if target.equalities.is_empty() {
-    return target
-  }
-  // Resolve both sides with the same symbolic receivers, even when the
-  // implementation uses different parameter names.
-  let offered = self.symbolic_bindings(sig.params, sig.equalities)
-  let renamed = Map([])
-  for i, name in sig.params {
-    renamed[target.type_params[prefix + i]] = offered[name]
-  }
-  for eq in target.equalities {
-    let index = target.type_params.search(eq.param).unwrap()
-    let owner = self.item_owner(eq.owner, eq.token)
-    // Receiver parameters are outside the method's contract.
-    if index >= prefix && eq.ty.parameters_bound(target.type_params, renamed) {
-      let param = sig.params[index - prefix]
-      if offered[param].fixed_item(owner, eq.item) ==
-        Some(self.resolve_type(eq.ty, renamed)) {
-        continue
-      }
-    }
-    raise associated_type_error(
-      registry.privacy.documents,
-      binding.token,
-      "implementation requires an additional constraint on associated type '\{eq.item}'",
-    )
   }
   target
 }
@@ -577,7 +547,6 @@ fn TypeEnv::check_method_signature(
   self : TypeEnv,
   sig : MethodSig,
   template : FunctionTemplate,
-  receiver : ValueType,
   privacy : PrivateFunctions,
   binding : MethodBinding,
   prefix : Array[ValueType],
@@ -586,16 +555,27 @@ fn TypeEnv::check_method_signature(
   let method_args = if sig.params.is_empty() {
     []
   } else {
-    sig.method_types(self, prefix.map(t => t.name()))
+    sig.method_types(self, prefix.map(t => t.name()), bindings)
   }
   let decl = template.instantiate([..prefix, ..method_args], self)
+  // Compare requirements only after resolving the receiver's own items.
+  // The instantiated target binds renamed parameters to these same types.
+  for eq in template.equalities {
+    let index = template.type_params.search(eq.param).unwrap()
+    let owner = self.item_owner(eq.owner, eq.token)
+    if index < prefix.length() ||
+      decl.bindings[eq.param].fixed_item(owner, eq.item) !=
+      Some(self.resolve_type(eq.ty, decl.bindings)) {
+      raise associated_type_error(
+        privacy.documents,
+        binding.token,
+        "implementation requires an additional constraint on associated type '\{eq.item}'",
+      )
+    }
+  }
   let count = sig.args.length()
   guard decl.params.length() == count else {
     raise binding.mismatch(privacy, ParameterCount(count, decl.params.length()))
-  }
-  bindings["Self"] = receiver
-  for i, param in sig.params {
-    bindings[param] = method_args[i]
   }
   for i, (_, actual) in decl.params {
     let expected = self.resolve_type(sig.args[i], bindings)

@@ -15,6 +15,7 @@ priv struct NominalScope {
   signature_types : Array[SignatureTypeUse]
   projections : Array[ProjectionUse]
   function_head : Form?
+  enclosing_trait : String?
   in_signature : Bool
   params : Set[String]
 }
@@ -225,6 +226,7 @@ fn NominalScope::annotation(
       self.projections.push({
         head,
         signature,
+        enclosing_trait: self.enclosing_trait,
         owner,
         trait_name,
         item,
@@ -794,12 +796,14 @@ fn NominalScope::declaration(
     }
     List([Symbol("trait" | "trait/private" as tag), name, .. methods]) => {
       let public_api = tag == "trait"
+      let out = [Symbol("trait"), self.trait_name(name)]
+      guard out[1] is Symbol(owner) else { raise InvalidTrait }
       let scope = {
         ..self,
         params: Set::from_array(["Self"]),
         in_signature: true,
+        enclosing_trait: Some(owner),
       }
-      let out = [Symbol("trait"), self.trait_name(name)]
       let (parents, methods) = trait_header(methods)
       if !parents.is_empty() {
         out.push(Keyword("extends"))
@@ -811,7 +815,6 @@ fn NominalScope::declaration(
         scope.params.insert(item)
       }
       if !parents.is_empty() && !methods.is_empty() {
-        guard out[1] is Symbol(owner) else { raise InvalidTrait }
         privacy.child_scopes[owner] = (scope, public_api)
       }
       for entry in methods {
@@ -1238,6 +1241,7 @@ fn scope_private_types(
     signature_types: privacy.signature_types,
     projections: privacy.projections,
     function_head: None,
+    enclosing_trait: None,
     in_signature: false,
   }
   let exported : Set[String] = Set([])

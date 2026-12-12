@@ -79,12 +79,6 @@ fn TypeEnv::validate_equalities(
             head,
             "associated type projection requires an earlier type parameter",
           )
-        Symbol(name) if outer.contains(name) =>
-          raise associated_type_error(
-            self.privacy.documents,
-            part,
-            "associated type constraint cannot refer to an enclosing trait parameter",
-          )
         List([_, .. parts]) =>
           for i = parts.length() - 1; i >= 0; i = i - 1 {
             pending.push(parts[i])
@@ -92,7 +86,7 @@ fn TypeEnv::validate_equalities(
         _ => ()
       }
     }
-    self.validate_annotation(eq.ty, params)
+    self.validate_annotation(eq.ty, [..outer, ..params])
   }
 }
 
@@ -102,8 +96,8 @@ fn TypeEnv::symbolic_bindings(
   params : Array[String],
   equalities : Array[ItemEquality],
   names? : Array[String],
+  bindings~ : Map[String, ValueType] = Map([]),
 ) -> Map[String, ValueType] raise CompileError {
-  let bindings = Map([])
   let ids = names.unwrap_or(params)
   for i, param in params {
     bindings[param] = self.symbolic_parameter(
