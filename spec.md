@@ -148,11 +148,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation. Moon selects the compiler on every invocation. Ordinary Wasm builds may assemble verified cached WAT in parallel with compiler selection. Only a successful match releases the candidate bytes or diagnostics. In a repeat comparison, warm hello and report builds took 78.7 and 116.5 ms. Runs took 87.8 and 102.9 ms. The 50 ms startup target remains open.
 
-[Nested initializers](bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated local bindings use an explicit checker stack. Tests compare inferred and annotated callback output and type queries at 1,024 levels of `let` and `let/*`. Callback inference shares the unconditional exit scan across nested initializers.
+[Nested initializers](bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`. Callback inference shares the unconditional exit scan across nested initializers. The [command tests](tests/command-reachability.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
 
 ## Next small milestone
 
-Exercise deep lexical bindings through an executable command. Mix plain and typed bindings with `let/*`, use a captured outer value and observe initializer order through mutation. Check both a normal result and an early exit that skips a later effect. Compare inferred and annotated callback builds on the default stack and address any remaining depth limits in emission or command optimization.
+Support a payload-free enum case such as `(mode Mode :default (variant _ Quick))` as a parameter default. Resolve the case against the declared type, including aliases. Reject unknown cases, payload cases and inaccessible constructors at declaration time even for unused functions. Compare omitted, labeled and positional calls across a namespace boundary and keep the full signature for function values. Keep arbitrary computations out of defaults.
 
 ## Design goals
 

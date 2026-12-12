@@ -1342,6 +1342,7 @@ test "sequence siblings check nested initializers without recursive descent" {
       ("(let x ", " x)"),
       ("(let/* [(x ", ")] x)"),
       ("(let (x i32/T) ", " x)"),
+      ("(let (x i32/T) (do () ", ") x)"),
     ] {
     let input = prefix.repeat(1024) + "x" + suffix.repeat(1024)
     let source =

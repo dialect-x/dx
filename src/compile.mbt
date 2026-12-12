@@ -1658,14 +1658,40 @@ fn expand_let_sequence(
 }
 
 ///|
-fn Scope::check_nested_let(
+fn Scope::check_do_prefix(
+  self : Scope,
+  prefix : ArrayView[Form],
+) -> (Array[CheckedExpr], Int32?) raise CompileError {
+  let operands = []
+  let mut exit_at = None
+  for form in prefix {
+    let expr = self.check_flow(form)
+    operands.push({ op: Plain("drop"), ty: UnitType, operands: [expr], })
+    if exit_at is None && expr.ty is Never(_) {
+      exit_at = Some(operands.length())
+    }
+  }
+  (operands, exit_at)
+}
+
+///|
+priv enum InitializerFrame {
+  Binding(Form, ValueType?, ValueType?)
+  Sequence(Array[CheckedExpr], Int32?)
+}
+
+///|
+fn Scope::check_initializer(
   self : Scope,
   init : Form,
   hint~ : ValueType? = None,
 ) -> CheckedExpr raise CompileError {
   // A binder is invisible in its own initializer. Descend in the current
   // scope, carrying result hints, then resume each chain with its first value.
-  let parents = []
+  guard init is List([Symbol("let" | "let/*" | "do"), ..]) else {
+    return self.check_flow(init, hint~)
+  }
+  let parents : Array[InitializerFrame] = []
   let mut leaf = init
   let mut expected = hint
   while true {
@@ -1673,9 +1699,21 @@ fn Scope::check_nested_let(
       leaf = expand_let_sequence(head, args, self.registry.documents)
       continue
     }
+    if leaf is List([Symbol("do"), .. prefix, last]) {
+      // Prefixes run on descent. Only the tail inherits the result hint.
+      let (operands, exit_at) = self.check_do_prefix(prefix)
+      parents.push(Sequence(operands, exit_at))
+      leaf = last
+      continue
+    }
     guard leaf
       is List(
-        [Symbol("let"), binder, List([Symbol("let" | "let/*"), ..]) as child, _],
+        [
+          Symbol("let"),
+          binder,
+          List([Symbol("let" | "let/*" | "do"), ..]) as child,
+          _,
+        ],
       ) else {
       break
     }
@@ -1686,21 +1724,27 @@ fn Scope::check_nested_let(
         Some(self.records.resolve_type(ty, self.decl.bindings))
       _ => break
     }
-    parents.push((leaf, expected, annotation))
+    parents.push(Binding(leaf, expected, annotation))
     expected = annotation
     leaf = child
   }
   let mut value = self.check_flow(leaf, hint=expected)
-  while parents.pop() is Some((parent, hint, annotation)) {
-    value = self.run_check(
-      self.check_let_chain(
-        parent,
-        hint~,
-        shared=None,
-        first_value=Some((annotation, value)),
-      ),
-    )
-    value = value.widen_for_hint(hint)
+  while parents.pop() is Some(frame) {
+    match frame {
+      Sequence(operands, exit_at) =>
+        value = sequence_result(operands, exit_at, value)
+      Binding(parent, hint, annotation) => {
+        value = self.run_check(
+          self.check_let_chain(
+            parent,
+            hint~,
+            shared=None,
+            first_value=Some((annotation, value)),
+          ),
+        )
+        value = value.widen_for_hint(hint)
+      }
+    }
   }
   value
 }
@@ -1791,11 +1835,7 @@ fn Scope::check_let_chain(
           (name, None, inner.run_check(step))
         } else {
           let ty = inner.records.resolve_type(annotation, inner.decl.bindings)
-          let value = if init is List([Symbol("let" | "let/*"), ..]) {
-            inner.check_nested_let(init, hint=Some(ty))
-          } else {
-            inner.check_flow(init, hint=Some(ty))
-          }
+          let value = inner.check_initializer(init, hint=Some(ty))
           (name, Some(ty), value)
         }
       Symbol(name) => {
@@ -1822,10 +1862,8 @@ fn Scope::check_let_chain(
               slot.known,
             ),
           )
-        } else if init is List([Symbol("let" | "let/*"), ..]) {
-          inner.check_nested_let(init)
         } else {
-          inner.check_flow(init)
+          inner.check_initializer(init)
         }
         (name, None, value)
       }
@@ -2523,15 +2561,7 @@ fn Scope::check_expression(
     List([]) | List([Symbol("do")]) =>
       { ty: UnitType, op: Plain("i32.const 0"), operands: [], }
     List([Symbol("do"), .. prefix, last]) => {
-      let operands = []
-      let mut exit_at = None
-      for form in prefix {
-        let expr = self.check_flow(form)
-        operands.push({ op: Plain("drop"), ty: UnitType, operands: [expr], })
-        if exit_at is None && expr.ty is Never(_) {
-          exit_at = Some(operands.length())
-        }
-      }
+      let (operands, exit_at) = self.check_do_prefix(prefix)
       return self.check_sequence_tail(
         last,
         hint~,

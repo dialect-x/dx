@@ -105,7 +105,7 @@ For small datasets with reusable views, follow [test-groups.dx](../../../tools/t
 
 Use [field shorthand](references/types.md#field-shorthand) for same-name fields in `new`, `with` and record patterns. For syntax shared across patterns, test that record-only forms are rejected in positional pair patterns. When expanding syntax in the reader, test both diagnostic locations and `form_ranges` so selectors see each written token once.
 
-For [callback inference benchmarks](../../../bench/README.md#callback-inputs-in-the-resident-checker), exercise deep initializers on the default stack with `node --liftoff-only bench/callback-inputs.mjs`. Optimized execution can hide stack growth. Test both a flat chain of bodies and a chain nested in initializer position.
+For [callback inference benchmarks](../../../bench/README.md#callback-inputs-in-the-resident-checker), exercise deep initializers on the default stack with `node --liftoff-only bench/callback-inputs.mjs`. Optimized execution can hide stack growth. Test a flat chain of bodies and a chain nested in initializer position. Interleave bindings with effectful `do` prefixes to expose recursion between checker paths. Run `tests/commands.sh command-reachability` to verify order and early exit.
 
 When inferring callback dependencies, collect evidence from checked arms in their lexical scopes. Test a pattern variable shadowing a global and verify that checking order preserves runtime argument order.
 
