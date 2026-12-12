@@ -2782,10 +2782,19 @@ fn Scope::check_expression(
       guard args is [arg] else { raise WrongArity("try-option", 1) }
       self.check_try_option(head, arg, hint)
     }
-    List([Symbol("try-result") as head, .. args]) => {
-      guard args is [arg] else { raise WrongArity("try-result", 1) }
-      self.check_try_result(head, arg, hint)
-    }
+    List([Symbol("try-result") as head, .. args]) =>
+      match args {
+        [arg] => self.check_try_result(head, arg, hint)
+        [arg, Keyword("map-error"), mapper] =>
+          self.check_mapped_result(head, arg, mapper, hint)
+        [_, Keyword(_), ..] =>
+          raise self.registry.label_error(
+            head,
+            Argument(1, false),
+            "expected :map-error followed by one callback",
+          )
+        _ => raise WrongArity("try-result", 1)
+      }
     List([Symbol("match") as head, input, .. arms]) => {
       let context = shared.unwrap_or(ArmContext::new(hint, propagated_result))
       let arm = self.check_match(head, input, arms, context) catch {

@@ -539,9 +539,13 @@ fn Scope::propagate_variant(
   dst : Int32,
   success : ValueType,
   error_payload : ValueType?,
+  mapped? : (Int32, CheckedExpr),
 ) -> Array[CheckedExpr] {
   let failure_tag = if error_payload is Some(_) { 1 } else { 0 }
-  let slot = self.allocate_slot(value.ty)
+  let slot = match mapped {
+    Some((slot, _)) => slot
+    None => self.allocate_slot(value.ty)
+  }
   let saved : CheckedExpr = { ty: value.ty, op: LocalGet(slot), operands: [], }
   let tag : CheckedExpr = {
     ty: I32,
@@ -553,13 +557,15 @@ fn Scope::propagate_variant(
   } else {
     { ty: I32, op: Plain("i32.eqz"), operands: [tag], }
   }
-  let propagated : CheckedExpr = if src == dst {
+  let propagated : CheckedExpr = if src == dst && mapped is None {
     saved
   } else {
     let operands : Array[CheckedExpr] = [
       { ty: I32, op: Plain("i32.const \{failure_tag}"), operands: [], },
     ]
-    if error_payload is Some(err) {
+    if mapped is Some((_, payload)) {
+      operands.push(payload)
+    } else if error_payload is Some(err) {
       operands.push(variant_payload(saved, src, failure_tag, err))
     }
     { ty: target, op: VariantNew(dst, failure_tag), operands, }

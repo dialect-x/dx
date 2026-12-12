@@ -192,6 +192,28 @@ try {
     return binary
   }
   {
+    // A capturing mapper can run directly in the failure branch.
+    const mapped = `(import std/result)
+(fn load [(x i32/T)] (result/T i32/T i32/T)
+  (if (< x 0) (raise x) (variant result/T Ok x)))
+(fn adjust [(x i32/T) (delta i32/T)] (result/T i32/T i32/T)
+  (let n (try-result (load x) :map-error (lambda [e] (+ e delta)))
+    (variant result/T Ok (+ n 1))))
+(fn main [] unit/T
+  (do
+    (match (adjust -1 43) ((Err e) (if (= e 42) () (trap))) ((Ok _) (trap)))
+    (if (= (result/value-or (adjust 41 43) 0) 42) () (trap))))`
+    const nested = mapped.replace('(load x) :map-error (lambda [e] (+ e delta))',
+      '(result/map-error (load x) (lambda [e] (+ e delta)))')
+    const direct = build(mapped)
+    const previous = build(nested)
+    assert.ok(direct.length <= previous.length)
+    for (const bytes of [direct, previous]) {
+      const {instance} = await WebAssembly.instantiate(bytes)
+      instance.exports._start()
+    }
+  }
+  {
     // Both the boolean adapter and a call with no live result locals must
     // survive import compaction. An ignored result cannot suppress a trap.
     const resultModule = new WebAssembly.Module(build(`(import std/pair)

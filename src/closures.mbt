@@ -692,11 +692,12 @@ fn Scope::begin_lambda(
   guard params is List([Symbol("list"), .. args]) else {
     raise UnknownExpression
   }
-  if contract is Some(parts) &&
-    args.length() + 1 != parts.length() &&
-    self.registry.token_location(head, target=Argument(0, false))
-    is Some((file, line, column, _)) {
-    raise LambdaArityAt(file, line, column, parts.length() - 1, args.length())
+  if contract is Some(parts) && args.length() + 1 != parts.length() {
+    if self.registry.token_location(head, target=Argument(0, false))
+      is Some((file, line, column, _)) {
+      raise LambdaArityAt(file, line, column, parts.length() - 1, args.length())
+    }
+    raise WrongArity("lambda", parts.length() - 1)
   }
   if signature is Some(parts) &&
     args.length() + 1 != parts.length() &&
@@ -731,6 +732,9 @@ fn Scope::begin_lambda(
           raise LambdaResultTypeAt(file, line, column, expected, got)
         }
         raise LambdaParameterTypeAt(file, line, column, slot + 1, expected, got)
+      }
+      if inline_args is Some(_) {
+        raise TypeMismatch(want.name(), actual.name())
       }
     }
     actual

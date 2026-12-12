@@ -7,7 +7,7 @@
   (if retry "retry" "stop"))
 
 (fn/private increment [(v (r/T i32/T bool/T))] (r/T i32/T text/T)
-  (let n (try-result (r/map-error v describe))
+  (let n (try-result v :map-error describe)
     (variant r/T Ok (+ n 1))))
 
 (test "try-result propagates the mapped error and continues on success"
@@ -144,3 +144,41 @@
       (if (< n 0) (raise (variant o/T None))
         (variant r/T Ok n))))
     (match (f 0) ((Err (Some 0)) true) (_ false))))
+
+(fn/private mark [(log (array/T i32/T)) (n i32/T)] unit/T
+  (array/set log 0 (+ (* 10 (array/get log 0)) n)))
+
+(fn/private mapped [(log (array/T i32/T)) (v (r/T i32/T i32/T))] (r/T i32/T i32/T)
+  (let n (try-result (do (mark log 1) v)
+    :map-error (do (mark log 2)
+      (lambda [e] (do (mark log 3) (+ 40 e)))))
+    (do (mark log 4) (variant r/T Ok n))))
+
+(test "mapper construction and invocation only run on error"
+  (let log (array/literal _ 0)
+    (and (= (r/value-or (mapped log (variant r/T Ok 42)) 0) 42)
+      (= (array/get log 0) 14)
+      (match (mapped log (variant r/T Err 2))
+        ((Err 42) true)
+        (_ false))
+      (= (array/get log 0) 14123))))
+
+(test "mapped propagation exits only the inferred lambda"
+  (let/* [(context 40)
+    (read (lambda [(v (r/T bool/T i32/T))]
+      (let b (try-result v :map-error (lambda [e] (+ e context)))
+        (variant r/T Ok (! b)))))]
+    (and (match (read (variant r/T Err 2)) ((Err 42) true) (_ false))
+      (r/value-or (read (variant r/T Ok false)) false))))
+
+(fn/private (keep E) [(err E)] E err)
+
+(test "generic error mapper keeps the payload when both result types agree"
+  (let f (lambda [(v (r/T i32/T bool/T))] (r/T i32/T bool/T)
+    (variant r/T Ok (try-result v :map-error keep)))
+    (match (f (variant r/T Err true)) ((Err e) e) (_ false))))
+
+(test "a typed mapper supplies the missing error type of Ok"
+  (let f (lambda [] (r/T i32/T text/T)
+    (variant r/T Ok (try-result (variant r/T Ok 42) :map-error describe)))
+    (= (r/value-or (f) 0) 42)))

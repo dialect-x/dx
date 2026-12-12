@@ -513,7 +513,7 @@ Use `(result/map-error value transform)` to convert a `(result/T T E)` into a `(
 
 Use `(raise error)` to exit the nearest function or lambda with an `Err`. The declared return type supplies the success and error types. For example, `(fn fail [] (result/T i32/T text/T) (raise "missing"))` returns an error that a caller can match.
 
-Use `try-result` inside a function or lambda returning the standard `result/T`. It evaluates the operand once and unwraps `Ok`. On `Err`, the nearest function or lambda returns immediately with the same error payload. Its error type must match exactly. The success types can differ, as in this function that decodes bytes and returns a length.
+Use `(try-result value)` inside a function or lambda returning the standard `result/T`. It evaluates the operand once and unwraps `Ok`. On `Err`, the nearest function or lambda returns immediately with the same error payload. Its error type must match exactly. To translate the error, use [`(try-result value :map-error mapper)`](types.md#translating-errors-during-propagation). The success types can differ, as in this function that decodes bytes and returns a length.
 
 ```lisp
 (import std/utf8)

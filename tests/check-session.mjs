@@ -916,6 +916,18 @@ async function checkAll() {
   await compare(false)
   assert.equal((await request()).diagnostic,
     `${file}:4:22: 'try-result' cannot propagate bool/T because this function returns errors of type text/T`)
+  // A change to the mapper signature can invalidate the propagation site.
+  for (const output of ['text/T', 'bool/T', 'text/T']) {
+    const value = output === 'text/T' ? '"bad"' : 'false'
+    writeFileSync(dep, `(fn describe [(code i32/T)] ${output} ${value})`)
+    writeFileSync(file, [
+      '(import dep :as d)',
+      '(import std/result :as r)',
+      '(fn run [(x (r/T i32/T i32/T))] (r/T i32/T text/T)',
+      '  (variant r/T Ok (try-result x :map-error d/describe)))',
+    ].join('\n'))
+    await compare(output === 'text/T')
+  }
   for (const [expression, expected] of [
     ['(+ (+ 1 2) (+ 4 false))', "19: argument 2 of '+' expects i32/T, got bool/T"],
     ['(+ 42 (= 1 2))', "9: argument 2 of '+' expects i32/T, got bool/T"],

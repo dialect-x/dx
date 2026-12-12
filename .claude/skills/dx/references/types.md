@@ -1121,7 +1121,7 @@ Inside a named block, the checker must resolve any `leave` before closing the bl
       (_ false))))
 ```
 
-An inferred lambda may also use `try-result` or `try-option` before the final expression determines the return type. The operand must supply enough information to determine the success payload at that point. A `try-result` operand can also supply the error type of the lambda’s final `Ok`. Its success type may change. All propagated errors must agree within each lambda.
+An inferred lambda may also use `try-result` or `try-option` before the final expression determines the return type. The operand must supply enough information to determine the success payload at that point. A `try-result` operand can also supply the error type of the lambda’s final `Ok`. With `:map-error`, the mapper’s output supplies that type. Its success type may change. All propagated errors must agree within each lambda.
 
 ```dx
 (import std/result :as r)
@@ -1331,17 +1331,18 @@ With an inferred element type `_`, one lambda can specify its parameter as `[(n 
 
 See [the executable propagation examples](../../../../tests/propagation_test.dx).
 
-`try-result` forwards errors unchanged. Its operand and the enclosing function or lambda must have the same error type. The checker points at the operand and names both error types using the current file’s imports. MoonBit clients receive `PropagationErrorTypeAt(module, line, column, expected, actual, lambda~)` when source positions are available. Compiling parsed forms directly keeps `TypeMismatch(expected, actual)`. A `raise` payload must also match the enclosing error type.
+The one-argument form of `try-result` forwards errors unchanged. Its operand and the enclosing function or lambda must have the same error type. The checker points at the operand and names both error types using the current file’s imports. MoonBit clients receive `PropagationErrorTypeAt(module, line, column, expected, actual, lambda~)` when source positions are available. Compiling parsed forms directly keeps `TypeMismatch(expected, actual)`. A `raise` payload must also match the enclosing error type.
 
-Use `result/map-error` to translate an error before propagation. The callback runs only on failure.
+### Translating errors during propagation
+
+Use `(try-result value :map-error mapper)` to translate an error and immediately return it from the nearest function or lambda. If `value` has type `(result/T A E)` and the enclosing callable returns `(result/T B F)`, the mapper has type `(-> E F)`. The expression evaluates `value` once. On success it yields the payload of type `A` and skips the mapper expression entirely. On failure it evaluates the mapper and calls it once, even if `E` and `F` coincide. Use `result/map-error` when the transformed result itself is needed. When migrating a nested call, check whether constructing the mapper has side effects. Ordinary function arguments run eagerly. Bind the mapper first if construction must also run on success.
 
 ```dx
 (import std/result :as r)
 (import std/text)
 
 (fn read-count [(input (r/T i32/T bool/T))] (r/T i32/T text/T)
-  (let n (try-result (r/map-error input
-    (lambda [retry] (if retry "retry" "stop"))))
+  (let n (try-result input :map-error (lambda [retry] (if retry "retry" "stop")))
     (variant r/T Ok n)))
 
 (test "translate a flag before propagating the error"
@@ -1350,7 +1351,11 @@ Use `result/map-error` to translate an error before propagation. The callback ru
     (_ false)))
 ```
 
-When a generic function call is the operand of `try-result`, its error type can be inferred from the enclosing function’s result. Its success type can differ from the enclosing success type. For example, in `text/of-iter`, `(try-result (iter/try-fold items 0 step))` passes an i32 accumulator to the callback even though the enclosing function returns `(result/T text/T i32/T)`. A known type at the use site, such as `(as i32/T (try-result (fail false)))`, can also supply the missing success type. A direct `(try-result (variant result/T Ok 41))` can infer its success type from the payload and its error type from the enclosing function. A bare `Err` still needs a success context or an explicit result type.
+A typed mapper can supply the missing error type of an `Ok` constructor. An untyped lambda can infer its input from the operand. If neither supplies the source error type, annotate the operand or the lambda parameter.
+
+### Inferring propagation operands
+
+When a generic function call is the operand of one-argument `try-result`, its error type can be inferred from the enclosing function’s result. Its success type can differ from the enclosing success type. For example, in `text/of-iter`, `(try-result (iter/try-fold items 0 step))` passes an i32 accumulator to the callback even though the enclosing function returns `(result/T text/T i32/T)`. A known type at the use site, such as `(as i32/T (try-result (fail false)))`, can also supply the missing success type. A direct `(try-result (variant result/T Ok 41))` can infer its success type from the payload and its error type from the enclosing function. A bare `Err` still needs a success context or an explicit result type.
 
 For `(try-result (if condition yes no))`, an `Ok` arm can provide the success type for a bare `Err` in another arm. Either branch order works, including nested `if/likely` and `if/unlikely` forms. If all arms construct bare errors, supply a success type at the use site. The final expression of a `do`, `let` or `let/*` inside `try-result` also receives the propagated error type. When the sequence is itself a branch, its tail can borrow the success type from a sibling or supply that type to a sibling. Earlier statements and binding initializers use their own type context. An unreachable tail after an unconditional exit cannot supply the success type to another arm.
 
