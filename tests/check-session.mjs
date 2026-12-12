@@ -563,6 +563,32 @@ ${binding}
 }
 async function checkAll() {
   {
+    const manifest = join(dir, 'dx.lib')
+    const lock = join(dir, 'dx.lock')
+    writeFileSync(file, '(fn main [] unit/T ())')
+    writeFileSync(manifest, '(library "app")')
+    await compare(true)
+    writeFileSync(lock, 'stale')
+    await compare(false)
+    assert.match((await request()).diagnostic, /stale dx.lock/)
+    rmSync(lock)
+    await compare(true)
+    rmSync(manifest)
+    writeFileSync(file, source)
+    writeFileSync(dep, '(fn value [] i32/T false)')
+    await compare(false)
+    const first = await request()
+    writeFileSync(dep, '(fn value [] i32/T (missing))')
+    await compare(false)
+    assert.notDeepEqual(await request(), first)
+    writeFileSync(dep, '(fn value [] i32/T 7)')
+    await compare(true)
+    rmSync(dep)
+    await compare(false)
+    writeFileSync(dep, '(fn value [] i32/T 8)')
+    await compare(true)
+  }
+  {
     const body = '(fn add [(x i32/T)] i32/T (+ x 1))'
     const caller = '(fn use [] i32/T (math/add 41))'
     const inline = `(namespace math\n  ${body})\n${caller}`

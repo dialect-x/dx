@@ -9,12 +9,15 @@ const entry = process.argv[2]
 
 // Map insertion order follows the compiler's reads. Stop at the first edit:
 // the new import graph may no longer reach the remaining paths.
-let successfulInputs
+let snapshot
 let reads
 const compiler = createCompilerSession(path => {
-  if (!reads.has(path)) reads.set(path, readFile(path))
+  if (typeof reads.get(path) !== 'string') reads.set(path, readFile(path))
   return reads.get(path)
-}, undefined, path => reads.set(path, null))
+}, undefined, (path, present) => {
+  // A stale lockfile can produce a diagnostic without its contents being read.
+  if (!reads.has(path)) reads.set(path, present)
+})
 
 // Keep recent hits and misses for one verified snapshot. Cursor positions
 // are unbounded even in a tiny file, so evict older entries.
@@ -24,26 +27,25 @@ function check(position) {
   const key = position && position.line + ':' + position.column
   reads = new Map()
   try {
-    if (successfulInputs) {
+    if (snapshot) {
       let unchanged = true
-      for (const [path, previous] of successfulInputs) {
-        // The optional entry manifest may have appeared or disappeared.
-        // Re-resolve before trying to read a file that is no longer required.
-        if (previous === null || path.endsWith('/dx.lib')) {
-          if (existsSync(path) !== (previous !== null)) {
-            unchanged = false
-            break
-          }
+      for (const [path, previous] of snapshot.inputs) {
+        // A probe may never have led to a read. Optional inputs that
+        // disappeared need resolution again before attempting to read them.
+        const probe = typeof previous === 'boolean'
+        if (!probe && (path.endsWith('/dx.lib') || path.endsWith('/dx.lock')) && !existsSync(path)) {
+          unchanged = false
+          break
         }
-        const source = previous === null ? null : readFile(path)
-        reads.set(path, source)
+        const source = probe ? existsSync(path) : readFile(path)
+        if (!probe) reads.set(path, source)
         if (source !== previous) {
           unchanged = false
           break
         }
       }
       if (unchanged) {
-        if (!position) return {ok: true}
+        if (!position) return snapshot.reply
         const hit = answers.get(key)
         if (hit) {
           answers.delete(key)
@@ -52,20 +54,23 @@ function check(position) {
         }
       } else answers.clear()
     }
-    successfulInputs = undefined
+    snapshot = undefined
     if (position) {
       const type = compiler.type_at(entry, position.line, position.column)
       const reply = {ok: true, type: type || null}
-      successfulInputs = reads
+      snapshot = {inputs: reads, reply: {ok: true}}
       if (answers.size === capacity) answers.delete(answers.keys().next().value)
       answers.set(key, reply)
       return reply
     }
     const diagnostic = compiler.check(entry)
-    if (!diagnostic) successfulInputs = reads
-    return diagnostic ? {ok: false, diagnostic} : {ok: true}
+    // Only completed checks reach here. Filesystem and UTF-8 exceptions
+    // leave no reusable result, so repairs are always observed.
+    const reply = diagnostic ? {ok: false, diagnostic} : {ok: true}
+    snapshot = {inputs: reads, reply}
+    return reply
   } finally {
-    if (!successfulInputs) answers.clear()
+    if (!snapshot) answers.clear()
     reads = undefined
   }
 }

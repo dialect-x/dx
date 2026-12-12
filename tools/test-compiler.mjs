@@ -54,7 +54,9 @@ export function testCompiler() {
     const hit = cached(path, entry, compiler, list, block)
     if (hit) return hit
     inputs = Object.create(null)
-    session ??= createCompilerSession(read, binary, path => { inputs[resolve(path)] = null })
+    session ??= createCompilerSession(read, binary, (path, present) => {
+      if (!present) inputs[resolve(path)] = null
+    })
     if (block) inputs[entry] = hash(block.source)
     const [wat, tests] = JSON.parse(block
       ? session.test_block(file, block.source, list)

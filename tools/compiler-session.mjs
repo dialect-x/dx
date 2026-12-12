@@ -32,14 +32,14 @@ export function compilerBinary() {
 
 export class CompilerError extends Error {}
 
-export function createCompilerSession(readFile, binary = compilerBinary(), missing = () => {}) {
+export function createCompilerSession(readFile, binary = compilerBinary(), observeFile = () => {}) {
   const module = new WebAssembly.Module(binary,
     {builtins: ['js-string'], importedStringConstants: '_'})
   return new WebAssembly.Instance(module, {
     dx: {read_file: readFile, has_manifest(path) {
-      if (existsSync(path)) return true
-      missing(path)
-      return false
+      const present = existsSync(path)
+      observeFile(path, present)
+      return present
     }, fail: message => { throw new CompilerError(message) }},
     'moonbitlang/async': {'runtime/get_platform': () => ({linux: 0, darwin: 1, win32: 2}[process.platform] ?? 0)},
   }).exports

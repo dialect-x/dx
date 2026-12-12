@@ -73,7 +73,7 @@ Run `moon bench src/session_bench_wbtest.mbt --target wasm-gc` to compare two ed
 
 ## Editor check latency
 
-Run `node bench/check-session.mjs --wasm` to edit a temporary copy of `tools/wasm-to-dx.dx`. After three warmups it measures ten valid body edits, five invalid edits and ten unchanged checks. Each edit compares the entire session response with a fresh check, including the diagnostic location. An initial local run measured warm medians of 246 ms for valid edits, 133 ms for invalid edits and 0.43 ms for unchanged checks. Stage timings pointed to the function body pass as the largest cost. Rerun locally before comparing changes.
+Run `node bench/check-session.mjs --wasm` to edit a temporary copy of `tools/wasm-to-dx.dx`. After three warmups it measures ten valid body edits, five invalid edits and a repeat of each check. Each edit compares the entire session response with a fresh check, including the diagnostic location. An initial local run measured warm medians of 246 ms for valid edits, 133 ms for invalid edits and 0.43 ms for unchanged checks. Stage timings pointed to the function body pass as the largest cost. Rerun locally before comparing changes.
 
 With concrete body reuse, a later stdio run measured 22.3 ms for valid edits, 19.7 ms for invalid edits and 0.26 ms for unchanged checks. To control for load, a separate comparison alternated two release compiler instances in one process with the same input in memory. After six warmups, the medians for 20 valid edits fell from 165.8 ms to 39.8 ms and for ten invalid edits from 134.8 ms to 18.5 ms. Both builds returned identical diagnostics. The paired run used Linux x86-64, an Intel i9-9980HK, Node 26.15.0 and Moon 0.1.20261207. These edits leave the specialization queue unchanged. Dependency edits still use the full concrete pass.
 
@@ -85,9 +85,20 @@ With a single cached position, rotating through those three positions took a med
 
 Run `node bench/check-session.mjs` to compare `./dx check --stdio` with one-shot `./dx check` on a 64-module chain. It alternates invocation order, edits a leaf on disk and checks both valid and invalid revisions. After three warmup edits, the initial medians across 15 edits were 11.7 ms for the session and 226.9 ms for the one-shot command. The first session check took 559 ms with a built checker artifact. Session timing includes sending the request and reading its complete reply. One-shot timing includes process startup.
 
-The benchmark also repeats each successful session request before the next edit. On a local run with the runtime suite active, the median of ten unchanged requests fell from 14.7 ms to 0.84 ms after reusing the last successful result. The 15 edited requests measured 15.4 ms before and 17.4 ms after. These timings include file reads and the JSON reply. A changed file still invokes the compiler.
+The benchmark repeats each session request before the next edit. On a local run with the runtime suite active, the median of ten unchanged requests fell from 14.7 ms to 0.84 ms after reusing the last successful result. The 15 edited requests measured 15.4 ms before and 17.4 ms after. These timings include file reads and the JSON reply. A changed file still invokes the compiler.
 
 The checker benchmark validates the complete diagnostic against the one-shot command after each edit. Its `valid_edit` and `invalid_edit` fields separate the two workloads. The first request includes startup with the current compiler build state.
+
+Run `node bench/check-session.mjs --payments` to edit the payment amount expression in a temporary copy of `examples/json-total.dx`. The entry includes derived decoders and calls a generic fold. A valid edit adds an integer to the amount and an invalid edit replaces the expression with a boolean. The default workload edits a leaf in a chain of 64 modules.
+
+The following local medians in milliseconds include I/O and the complete stdio reply. Both runs compared every check and repeat with the one-shot CLI. The last two columns compare repeating an invalid revision before and after retaining the last diagnostic.
+
+| Workload | Valid edit | Invalid edit | Valid repeat | Invalid repeat before | Invalid repeat after |
+|---|---:|---:|---:|---:|---:|
+| Payment totals | 70.5 | 71.7 | 0.31 | 68.73 | 0.55 |
+| Import chain | 36.1 | 33.7 | 1.46 | 10.86 | 1.45 |
+
+These are separate runs on one machine. Reusing a diagnostic saves work on identical inputs only. Changed payment expressions still exceed the 50 ms goal. Compare `invalid_edit.session_ms` and `unchanged_invalid_ms` separately.
 
 ### Checker regression suite
 

@@ -36,9 +36,11 @@ The [JSON Lines totals command](examples/json-total.dx) displays typed decoding 
 
 [Custom JSON decoders](.claude/skills/dx/references/standard-library.md#custom-json-decoders) can return `Validation` with a reason when an otherwise valid input violates a domain rule. Combinators retain the field and index path.
 
+The [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic. The [editor benchmark](bench/README.md#editor-check-latency) distinguishes new edits from repeated checks on the payment command and a multi-file project.
+
 ## Next small milestone
 
-Measure the edit-to-diagnostic path on the payment example and a multi-file project against the warm checker target below. Use the measurements to prioritize work on incremental checking.
+Reduce warm latency for actual edits to the payment total. The first measurements for valid and invalid changes both exceeded 70 ms. Profile declaration preparation and concrete body checking separately. Compare the generic fold edit with an independent scalar edit and check whether the specialization queue forces a full body pass. Preserve diagnostics, including the order of failures, when changing specialization dependencies. Compare with fresh CLI results and rerun the import-chain workload.
 
 ## Design goals
 

@@ -3,27 +3,31 @@ import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {basename, join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
-const wasm = process.argv[2] === '--wasm'
-assert.ok(process.argv.length === (wasm ? 3 : 2), 'Usage: node bench/check-session.mjs [--wasm]')
+const workloads = {
+  '--wasm': ['tools/wasm-to-dx.dx', '(bytes/repeat 0 size)', n => `(bytes/repeat ${n} size)`],
+  '--payments': ['examples/json-total.dx', '(get item cents)', n => `(+ (get item cents) ${n})`],
+}
+const workload = Object.hasOwn(workloads, process.argv[2]) && workloads[process.argv[2]]
+assert.ok(process.argv.length === (workload ? 3 : 2), 'Usage: node bench/check-session.mjs [--wasm|--payments]')
 const work = mkdtempSync(join(tmpdir(), 'dx-check-edits-'))
 const file = join(work, 'main.dx')
-const leaf = wasm ? file : join(work, 'step0.dx')
-const client = wasm ? readFileSync(new URL('../tools/wasm-to-dx.dx', import.meta.url), 'utf8') : ''
+const leaf = workload ? file : join(work, 'step0.dx')
+const client = workload ? readFileSync(new URL('../' + workload[0], import.meta.url), 'utf8') : ''
 function edit(value) {
-  if (wasm) {
-    const body = '(bytes/repeat 0 size)'
-    assert.equal(client.split(body).length, 2, 'Update the wasm-to-dx edit site')
-    writeFileSync(file, client.replace(body, value === 'false' ? value : `(bytes/repeat ${value} size)`))
+  if (workload) {
+    const [path, body, replacement] = workload
+    assert.equal(client.split(body).length, 2, 'Update the edit site in ' + path)
+    writeFileSync(file, client.replace(body, value === 'false' ? value : replacement(value)))
   } else {
     writeFileSync(leaf, `(fn value [] i32/T ${value})`)
   }
 }
-if (!wasm) {
+if (!workload) {
   writeFileSync(file, '(import std/text) (import step63) (fn main [] text/T (text/of-i32 (step63/value)))')
   for (let i = 1; i < 64; i++) {
     writeFileSync(join(work, `step${i}.dx`), `(import step${i - 1}) (fn value [] i32/T (+ 1 (step${i - 1}/value)))`)
@@ -51,7 +55,7 @@ function single() {
   assert.ok(diagnostic.includes(leaf), diagnostic)
   return {ok: false, diagnostic}
 }
-const samples = {session: [], single: [], unchanged: []}
+const samples = {session: [], single: [], unchanged: [], unchangedInvalid: []}
 const edits = {valid: {session: [], single: []}, invalid: {session: [], single: []}}
 try {
   assert.deepEqual(await check(), {ok: true})
@@ -71,11 +75,9 @@ try {
       }
     }
     assert.deepEqual(responses.session, responses.single)
-    if (!invalid) {
-      const begin = performance.now()
-      assert.deepEqual(await check(), {ok: true})
-      if (i >= 3) samples.unchanged.push(performance.now() - begin)
-    }
+    const begin = performance.now()
+    assert.deepEqual(await check(), responses.single)
+    if (i >= 3) samples[invalid ? 'unchangedInvalid' : 'unchanged'].push(performance.now() - begin)
   }
   proc.stdin.end()
   assert.deepEqual(await closed, [0, null])
@@ -84,9 +86,12 @@ try {
     return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2
   }
   const editMedians = group => ({session_ms: median(group.session), single_ms: median(group.single)})
-  console.log(JSON.stringify({workload: wasm ? 'wasm-to-dx' : 'import-chain', valid_edit: editMedians(edits.valid), invalid_edit: editMedians(edits.invalid),
+  console.log(JSON.stringify({
+    workload: workload ? basename(workload[0], '.dx') : 'import-chain',
+    valid_edit: editMedians(edits.valid), invalid_edit: editMedians(edits.invalid),
     first_session_ms: first, session_ms: median(samples.session),
-    single_ms: median(samples.single), unchanged_ms: median(samples.unchanged), samples}, null, 2))
+    single_ms: median(samples.single), unchanged_ms: median(samples.unchanged),
+    unchanged_invalid_ms: median(samples.unchangedInvalid), samples}, null, 2))
 } finally {
   proc.kill()
   rmSync(work, {recursive: true, force: true})
