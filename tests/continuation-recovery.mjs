@@ -338,13 +338,115 @@ export function checkContinuations(path, reverse, compile) {
     assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'})
   }
 
-  // A valid switch handler cannot be dropped when recovering a resume.
+  // Recover the client independently and run it with the original worker.
+  assemble(worker)
+  const original = path + '.worker.wasm'
+  copyFileSync(path, original)
+  assemble(handler)
+  const resumed = reverse('continue')
+  assert.equal(resumed.status, 0, resumed.stderr)
+  assemble(compile(resumed.stdout))
+  validate()
+  assert.equal(run('continue', '--preload', 'protocol=' + protocol, '--preload', 'worker=' + original), '42')
+
+  const routes = `(module
+    (type $start (func (param i32) (result i32)))
+    (type $reply (func (param i64) (result i32)))
+    (type $k (cont $start)) (type $r (cont $reply))
+    (tag $first (result i64)) (tag $second (result i64))
+    (func $work (type $start)
+      local.get 0 i32.eqz if i32.const 7 return end
+      local.get 0 i32.const 1 i32.eq
+      if (result i64) suspend $first else suspend $second end
+      i32.wrap_i64 i32.const 1 i32.add)
+    (elem declare func $work)
+    (func $dispatch (type $start)
+      i64.const 41
+      block $outer (result (ref $r))
+        i64.const 20
+        block $inner (result (ref $r))
+          local.get 0 ref.func $work cont.new $k
+          resume $k (on $first $inner) (on $second $outer) (on $first $outer) return
+        end
+        resume $r return
+      end
+      resume $r)
+    (func (export "plain") (result i32) i32.const 0 call $dispatch)
+    (func (export "inner") (result i32) i32.const 1 call $dispatch)
+    (func (export "outer") (result i32) i32.const 2 call $dispatch))`
+  function checkRoutes() {
+    validate()
+    assert.equal(run('plain'), '7')
+    assert.equal(run('inner'), '21')
+    assert.equal(run('outer'), '42')
+  }
+  assemble(routes)
+  checkRoutes()
+  const routed = reverse()
+  assert.equal(routed.status, 0, routed.stderr)
+  assemble(compile(routed.stdout))
+  checkRoutes()
+
+  // A payload and continuation currently travel together in a GC pair.
+  // Wasmtime accepts the native multi-value original. Validate the rebuilt
+  // binary separately until the engine can mix GC and stack switching.
+  assemble(`(module
+    (type $start (func (result i32)))
+    (type $reply (func (param i64) (result i32)))
+    (type $k (cont $start)) (type $r (cont $reply))
+    (tag $ask (param i32) (result i64))
+    (func $work (type $start)
+      i32.const 40 suspend $ask i32.wrap_i64 i32.const 1 i32.add)
+    (elem declare func $work)
+    (func (export "answer") (result i32) (local $rest (ref $r))
+      block $caught (result i32 (ref $r))
+        ref.func $work cont.new $k resume $k (on $ask $caught) return
+      end
+      local.set $rest i64.extend_i32_s i64.const 1 i64.add
+      local.get $rest resume $r))`)
+  validate()
+  assert.equal(run('answer'), '42')
+  const payload = reverse('answer')
+  assert.equal(payload.status, 0, payload.stderr)
+  assert.match(payload.stdout, /\(pair\/make caught0 caught\)/)
+  assemble(compile(payload.stdout))
+  validate()
+
   assemble(`(module (type $fn (func (result i32))) (type $k (cont $fn))
     (tag $t (result i32))
     (func $s (type $fn) i32.const 42) (elem declare func $s)
     (func (export "run") (result i32) ref.func $s cont.new $k resume $k (on $t switch)))`)
   validate()
-  assert.deepEqual(reverse('run'), {status: 1, stdout: '', stderr: 'unsupported control flow at instruction 2\n'})
+  assert.equal(run('run'), '42')
+  const switching = reverse('run')
+  assert.equal(switching.status, 0, switching.stderr)
+  assert.match(switching.stdout, /:switch/)
+  assemble(compile(switching.stdout))
+  validate()
+
+  assert.equal(run('run'), '42')
+
+  const mismatch = 'branch values do not match the label at depth 0'
+  for (const [tag, target, depth, error] of [
+    ['', '(ref $k)', 3, 'branch depth exceeds enclosing labels'],
+    ['', '(ref $wide)', 0, mismatch],
+    ['(result i64)', '(ref $k)', 0, mismatch],
+    ['(param i32)', '(ref $k)', 0, mismatch],
+    ['(param i64)', 'i32 (ref $k)', 0, mismatch],
+    ['(result i64)', '(ref $narrow)', 0, mismatch],
+    ['', 'i32', 0, mismatch],
+  ]) {
+    assemble(`(module (type $fn (func (result i32))) (type $k (cont $fn))
+      (type $other (func (result i64))) (type $wide (cont $other))
+      (type $unary (func (param i32) (result i32))) (type $narrow (cont $unary))
+      (tag $t ${tag})
+      (func $s (type $fn) i32.const 42) (elem declare func $s)
+      (func (export "bad") (result i32)
+        block (result ${target})
+          ref.func $s cont.new $k resume $k (on $t ${depth}) return
+        end drop i32.const 0))`)
+    assert.deepEqual(reverse('bad'), {status: 1, stdout: '', stderr: error + '\n'})
+  }
 
   for (const [body, error] of [
     ['ref.null $two call $take', 'unsupported operand type at instruction 1'],
