@@ -87,7 +87,7 @@ test "nested receiver overlap agrees with finite array witnesses" {
       if slot < 4 {
         term
       } else {
-        Apply("array/T", [term])
+        Apply(Named("array/T"), [term])
       }
     })
     let witnesses = Set([])
@@ -125,8 +125,8 @@ test "nominal receiver overlap agrees with finite record witnesses" {
         let term : ReceiverTerm = match field {
           0 => Closed(I32)
           1 => Closed(BoolType)
-          2 => Apply("Maybe", [Closed(I32)])
-          3 => Apply("array/T", [Closed(BoolType)])
+          2 => Apply(Named("Maybe"), [Closed(I32)])
+          3 => Apply(Named("array/T"), [Closed(BoolType)])
           _ => {
             if !names.contains(field) {
               names.push(field)
@@ -144,7 +144,10 @@ test "nominal receiver overlap agrees with finite record witnesses" {
         }
       }
       patterns.push(
-        (ReceiverPattern::new([Apply(name, terms)], names.length()), witnesses),
+        (
+          ReceiverPattern::new([Apply(Named(name), terms)], names.length()),
+          witnesses,
+        ),
       )
     }
   }
@@ -168,7 +171,7 @@ test "nominal receiver overlap shares repeated subterms" {
     let xs : Array[ReceiverTerm] = [Param(0)]
     let ys : Array[ReceiverTerm] = [Param(0)]
     for i in 0..<depth {
-      let pair = ReceiverTerm::Apply("Pair", [Param(i), Param(i)])
+      let pair = ReceiverTerm::Apply(Named("Pair"), [Param(i), Param(i)])
       xs.push(Param(i + 1))
       ys.push(pair)
       xs.push(pair)
@@ -186,61 +189,75 @@ test "nominal receiver overlap shares repeated subterms" {
 }
 
 ///|
-/// A callback with 0–2 inputs has 1–3 slots including its result.
-/// Enumerate all signatures over i32 and bool, assigning each variable
-/// independently. The witness string includes every slot in order.
+/// Enumerate signatures with up to three slots. A negative result count
+/// denotes a closure. All native input/result splits have separate witnesses.
 test "callback receiver matches and overlap agree with finite signatures" {
   let patterns = []
-  for length in 1..<=3 {
-    for code in 0..<(1 << (2 * length)) {
-      let slots = Array::makei(length, i => (code >> (2 * i)) & 3)
-      let names = []
-      let terms = slots.map(slot => {
-        match slot {
-          0 => ReceiverTerm::Closed(I32)
-          1 => Closed(BoolType)
-          _ => {
-            if !names.contains(slot) {
-              names.push(slot)
-            }
-            Param(names.search(slot).unwrap())
-          }
-        }
-      })
-      let pattern = ReceiverPattern::new([Apply("->", terms)], names.length())
-      let witnesses = Set([])
-      for x in [0, 1] {
-        for y in [0, 1] {
-          let choices = [0, 1, x, y]
-          witnesses.insert(slots.map(s => choices[s].to_string()).join(""))
-        }
+  for length in 0..<=3 {
+    for count in (if length == 0 { 0 } else { -1 })..<=length {
+      let head : ReceiverHead = if count < 0 {
+        Callback
+      } else {
+        NativeFunction(count)
       }
-      for n in 1..<=3 {
-        for bits in 0..<(1 << n) {
-          let digits = Array::makei(n, i => (bits >> i) & 1)
-          let signature = digits.map(d => {
-            if d == 0 {
-              ValueType::I32
-            } else {
-              BoolType
+      for code in 0..<(1 << (2 * length)) {
+        let slots = Array::makei(length, i => (code >> (2 * i)) & 3)
+        let names = []
+        let terms = slots.map(slot => {
+          match slot {
+            0 => ReceiverTerm::Closed(I32)
+            1 => Closed(BoolType)
+            _ => {
+              if !names.contains(slot) {
+                names.push(slot)
+              }
+              Param(names.search(slot).unwrap())
             }
-          })
-          let matches = pattern.arguments([ClosureType(0, "test")], _ => {
-            Some(("->", signature))
-          })
-          assert_eq(
-            matches is Some(_),
-            witnesses.contains(digits.map(d => d.to_string()).join("")),
-          )
-          if matches is Some(params) {
-            assert_true(
-              params ==
-              names.map(name => signature[slots.search(name).unwrap()]),
+          }
+        })
+        let pattern = ReceiverPattern::new([Apply(head, terms)], names.length())
+        let witnesses = Set([])
+        for x in [0, 1] {
+          for y in [0, 1] {
+            let choices = [0, 1, x, y]
+            witnesses.insert(
+              count.to_string() +
+              ":" +
+              slots.map(s => choices[s].to_string()).join(""),
             )
           }
         }
+        for n in 0..<=3 {
+          for bits in 0..<(1 << n) {
+            let digits = Array::makei(n, i => (bits >> i) & 1)
+            let signature = digits.map(d => {
+              if d == 0 {
+                ValueType::I32
+              } else {
+                BoolType
+              }
+            })
+            let matches = pattern.arguments([ClosureType(0, "test")], _ => {
+              Some((head, signature))
+            })
+            assert_eq(
+              matches is Some(_),
+              witnesses.contains(
+                count.to_string() +
+                ":" +
+                digits.map(d => d.to_string()).join(""),
+              ),
+            )
+            if matches is Some(params) {
+              assert_true(
+                params ==
+                names.map(name => signature[slots.search(name).unwrap()]),
+              )
+            }
+          }
+        }
+        patterns.push((pattern, witnesses))
       }
-      patterns.push((pattern, witnesses))
     }
   }
   for (left, xs) in patterns {

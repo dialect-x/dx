@@ -246,9 +246,18 @@ fn NominalScope::annotation(
           allow_holes~,
         ),
       ]
-      for arg in args {
+      for i, arg in args {
         parts.push(
-          if allow_holes && arg is Symbol("_") {
+          if arg.native_results_slot(name, i, args.length()) is Some(results) {
+            List(
+              [
+                Symbol("list"),
+                ..results.map(ty => {
+                  self.annotation(ty, public_api, allow_holes~)
+                }),
+              ],
+            )
+          } else if allow_holes && arg is Symbol("_") {
             arg
           } else {
             self.annotation(arg, public_api, allow_holes~)

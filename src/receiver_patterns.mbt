@@ -1,10 +1,20 @@
 ///|
 /// Keep patterns independent of Wasm layouts. Only symbolic signature checks
 /// and type queries need to turn open types into actual type indices.
+#derive(Eq)
+priv enum ReceiverHead {
+  Named(String)
+  Callback
+  // Results follow inputs in the child list. Keep their count in the
+  // head so a value parameter can never bind an entire result vector.
+  NativeFunction(Int32)
+}
+
+///|
 priv enum ReceiverTerm {
   Param(Int32)
   Closed(ValueType)
-  Apply(String, Array[ReceiverTerm])
+  Apply(ReceiverHead, Array[ReceiverTerm])
 }
 
 ///|
@@ -25,14 +35,21 @@ fn ReceiverPattern::new(
 
 ///|
 /// A function signature is a nested pattern, not a top-level impl family.
-/// Its final slot is always the result, including for nullary callbacks.
 fn TypeEnv::receiver_parts(
   self : TypeEnv,
   ty : ValueType,
-) -> (String, Array[ValueType])? {
+) -> (ReceiverHead, Array[ValueType])? {
   match ty {
-    ClosureType(i, _) => Some(("->", self.signatures[i]))
-    _ => self.impl_application(ty)
+    ClosureType(i, _) => Some((Callback, self.signatures[i]))
+    NativeRef(i, _) => {
+      let parts = self.native_signatures[i]
+      if parts is [.. inputs, ResultVector(results)] {
+        Some((NativeFunction(results.length()), [..inputs, ..results]))
+      } else {
+        Some((NativeFunction(1), parts))
+      }
+    }
+    _ => self.impl_application(ty).map(pair => (Named(pair.0), pair.1))
   }
 }
 
@@ -50,15 +67,18 @@ fn TypeEnv::closed_receiver(self : TypeEnv, ty : ValueType) -> ReceiverTerm {
 ///|
 fn TypeEnv::receiver_application(
   self : TypeEnv,
-  name : String,
+  head : ReceiverHead,
   args : Array[ValueType],
 ) -> ValueType raise CompileError {
-  if name == "->" {
-    self.closure_type(args)
-  } else if name == "array/T" {
-    self.array_type(args[0])
-  } else {
-    self.instantiate_nominal(name, self.templates[name], args)
+  match head {
+    Callback => self.closure_type(args)
+    NativeFunction(1) => self.native_type(args)
+    NativeFunction(count) => {
+      let split = args.length() - count
+      self.native_type([..args[:split], ResultVector(args[split:].to_owned())])
+    }
+    Named("array/T") => self.array_type(args[0])
+    Named(name) => self.instantiate_nominal(name, self.templates[name], args)
   }
 }
 
@@ -85,7 +105,7 @@ fn ReceiverPattern::slots(
 fn ReceiverPattern::arguments(
   self : ReceiverPattern,
   args : Array[ValueType],
-  application : (ValueType) -> (String, Array[ValueType])?,
+  application : (ValueType) -> (ReceiverHead, Array[ValueType])?,
 ) -> Array[ValueType]? {
   if self.whole {
     return Some(args)
@@ -263,15 +283,25 @@ fn TypeEnv::impl_pattern(
     if arg is List([Symbol(name) as token, .. args]) {
       if name == "->" {
         guard !args.is_empty() else { raise InvalidFunction }
-        return Apply(name, args.map(parse))
+        return Apply(Callback, args.map(parse))
+      }
+      if name == "FnRef" {
+        guard args is [.. inputs, result] else { raise InvalidFunction }
+        if result.native_results_slot(name, inputs.length(), args.length())
+          is Some(results) {
+          let terms = inputs.map(parse)
+          terms.append(results.map(parse))
+          return Apply(NativeFunction(results.length()), terms)
+        }
+        return Apply(NativeFunction(1), args.map(parse))
       }
       if name == "array/T" {
         guard args.length() == 1 else { raise WrongArity(name, 1) }
-        return Apply(name, [parse(args[0])])
+        return Apply(Named(name), [parse(args[0])])
       }
       if self.templates.contains(name) {
         ignore(self.template_for(name, args.length(), token~))
-        return Apply(name, args.map(parse))
+        return Apply(Named(name), args.map(parse))
       }
       if self.aliases.contains(name) {
         self.validate_annotation(arg, names)
@@ -295,7 +325,7 @@ fn TypeEnv::impl_pattern(
         raise associated_type_error(
           self.privacy.documents,
           arg,
-          "receiver parameters can only be nested in arrays, structs, enums or ordinary function types",
+          "receiver parameters can only be nested in arrays, structs, enums, ordinary functions or FnRef signatures",
         )
       }
       self.closed_receiver(self.parse_type(arg))
@@ -319,5 +349,5 @@ fn TypeEnv::receiver_type(
   pattern : ReceiverPattern,
   params : Array[ValueType],
 ) -> ValueType raise CompileError {
-  self.receiver_application(name, pattern.slots(self, params))
+  self.receiver_application(Named(name), pattern.slots(self, params))
 }

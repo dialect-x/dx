@@ -1569,7 +1569,36 @@ An implementation can bind parameters in an ordinary function type nested under 
 
 Read the inputs from left to right, then the result. `(-> R)` has no inputs and can coexist with `(-> A R)`. The pattern `(-> A A)` requires identical input and result types. It overlaps with `(-> I O)` when both are the same type, so the compiler rejects those two implementations of the same trait on callback arrays.
 
-The outer implementation family must still be an array or a nominal type. Nested `FnRef`, `cont/T` and `Nullable` types can be fixed but cannot introduce receiver parameters. See the [callback receiver tests](../../../../tests/callback_impl_test.dx).
+Native function references follow the same binding order. Each native result occupies its own slot. For example, a handler can return the original input alongside a flag.
+
+```dx
+(import std/pair)
+
+(type/alias (Checked A B) (FnRef A [A B]))
+(trait Check
+  (type Input)
+  (type Flag)
+  (check [Self Input] Flag))
+
+(fn (flag A B) [(fs (array/T (Checked A B))) (x A)] B
+  (let [_ answer] (apply (array/get fs 0) x) answer))
+
+(impl Check (array/T (Checked I F)) :params [I F]
+  (type Input I)
+  (type Flag F)
+  (check flag))
+
+(fn positive [(n i32/T)] (pair/T i32/T bool/T)
+  (pair/make n (> n 0)))
+
+(test "the second native result determines the flag type"
+  (let fs (array/literal (Checked i32/T bool/T) (ref/values positive))
+    (method Check check fs 42)))
+```
+
+The signatures `(FnRef A [A B])` and `(FnRef A A B)` have different arities. The first takes one input and returns two values. The second takes two inputs and returns one value. Write `[]` for no results and a bare type for one. Ordinary callbacks and native references match independently.
+
+The outer implementation family must still be an array or a nominal type. Nested `cont/T` and `Nullable` types can be fixed but cannot introduce receiver parameters. See the [ordinary](../../../../tests/callback_impl_test.dx) and [native](../../../../tests/native_impl_test.dx) callback tests.
 
 ### Option propagation
 

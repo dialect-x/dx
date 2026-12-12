@@ -1,0 +1,63 @@
+(import std/pair)
+
+(namespace handlers
+  (import std/pair)
+  (trait Invoke
+    (type Input)
+    (type Output)
+    (run [Self Input] Output))
+
+  (fn/private (single A B) [(fs (array/T (FnRef A B))) (x A)] B
+    (apply (array/get fs 0) x))
+
+  (impl Invoke (array/T (FnRef I O)) :params [I O]
+    (type Input I)
+    (type Output O)
+    (run single))
+
+  (fn/private (notify A) [(fs (array/T (FnRef A []))) (x A)] unit/T
+    (apply (array/get fs 0) x))
+
+  (impl Invoke (array/T (FnRef I [])) :params [I]
+    (type Input I)
+    (type Output unit/T)
+    (run notify))
+
+  (type/alias (Split A B) (FnRef A [A B bool/T]))
+
+  (fn/private (middle A B) [(fs (array/T (Split A B))) (x A)] B
+    (let [_ [value _]] (apply (array/get fs 0) x) value))
+
+  (impl Invoke (array/T (Split I O)) :params [I O]
+    (type Input I)
+    (type Output O)
+    (run middle)))
+
+(global (mut calls) i32/T 0)
+
+(fn/private record [(n i32/T)] unit/T
+  (global/set calls (+ (global/get calls) n)))
+
+(fn/private parts [(n i32/T)] (pair/T i32/T (pair/T i64/T bool/T))
+  (do (record 1) (pair/make n (pair/make (i64/from-i32 (+ n 2)) true))))
+
+(fn/private positive [(n i32/T)] bool/T (> n 0))
+
+(fn/private (invoke I O (T (handlers/Invoke (Input I) (Output O)))) [(fs T) (x I)] O
+  (method handlers/Invoke run fs x))
+
+(test "a native receiver projects its input and middle result through an alias"
+  (let/* [(before (global/get calls))
+    (fs (array/literal (handlers/Split i32/T i64/T) (ref/values parts)))
+    (x (invoke fs 40))]
+    (and (= (i64/low-bits x) 42) (= (global/get calls) (+ before 1)))))
+
+(test "native receiver calls distinguish zero results from one value"
+  (let/* [(before (global/get calls))
+    (actions (array/literal (FnRef i32/T []) (ref/values record)))
+    (predicates (array/literal (FnRef i32/T bool/T) (ref/func positive)))]
+    (do
+      (invoke actions 3)
+      (and (= (global/get calls) (+ before 3))
+        (invoke predicates 1)
+        (! (invoke predicates 0))))))

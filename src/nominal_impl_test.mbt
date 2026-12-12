@@ -102,7 +102,7 @@ test "nominal receiver checks nested constructor arity and unused parameters" {
       (
         "(Pair (array/T K) (Nullable (array/T K)))",
         @dx.InvalidAssociatedType(
-          "receiver parameters can only be nested in arrays, structs, enums or ordinary function types",
+          "receiver parameters can only be nested in arrays, structs, enums, ordinary functions or FnRef signatures",
         ),
       ),
     ] {
