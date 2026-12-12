@@ -1,4 +1,4 @@
-import {execFile, spawnSync} from 'node:child_process'
+import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {availableParallelism, tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -58,6 +58,19 @@ if (jobs > 1 && values.native) {
   const heavy = new Set(['files', 'proposals', 'process-host', 'lines'])
   queue.sort((a, b) => Number(heavy.has(names[b])) - Number(heavy.has(names[a])))
 }
+const libraryGroups = new Set(['git-graph', 'git-libraries', 'libraries'])
+let libraryEnv
+// These groups edit consumer repositories only. Build the CLI and resident checker once,
+// then run each CLI request with its real inputs, caches and Wasm host.
+function libraryEnvironment() {
+  if (libraryEnv) return libraryEnv
+  const build = (...args) => execFileSync('moon', args, {cwd: repo, env, encoding: 'utf8'})
+  const driver = build('run', 'src/cmd/dx', '--target', 'wasm-gc', '--build-only', '--quiet')
+  const checker = build('build', 'src/cmd/check_session', '--target', 'wasm-gc', '--release', '--quiet', '--output-json')
+  libraryEnv = {...env, DX_TEST_DRIVER: driver, DX_TEST_CHECKER: checker,
+    DX_TEST_CLI: JSON.parse(driver).artifacts_path[0]}
+  return libraryEnv
+}
 const results = []
 let next = 0
 
@@ -66,7 +79,8 @@ async function worker() {
     const index = queue[next++]
     const [program, ...args] = groups.get(names[index])
     // Isolated checkouts exercise build races outside the shared Moon lock.
-    const childEnv = ['search-cache', 'run-compiler'].includes(names[index]) ? process.env : env
+    const childEnv = ['search-cache', 'run-compiler'].includes(names[index]) ? process.env :
+      env.DX_TEST_LOCK && libraryGroups.has(names[index]) ? libraryEnvironment() : env
     const since = performance.now()
     results[index] = await new Promise(resolve => {
       execFile(program, args, {cwd: repo, env: childEnv, maxBuffer: 16 * 1024 * 1024}, (error, stdout, stderr) => {
@@ -87,6 +101,13 @@ try {
     env.DX_TEST_LOCK = join(work, 'moon.lock')
     // A clean build invokes moon tool embed recursively under that lock.
     writeFileSync(join(work, 'moon'), `#!/bin/sh
+if [ -n "$DX_TEST_CLI" ]; then
+  case "$*" in
+    "run src/cmd/dx --target wasm-gc --build-only --quiet") printf '%s' "$DX_TEST_DRIVER"; exit ;;
+    "build src/cmd/check_session --target wasm-gc --release --quiet --output-json") printf '%s' "$DX_TEST_CHECKER"; exit ;;
+    "run src/cmd/dx --target wasm-gc -- "*) shift 5; exec moonrun "$DX_TEST_CLI" -- "$@" ;;
+  esac
+fi
 case "$1" in
   run|build) exec flock "$DX_TEST_LOCK" "$DX_TEST_MOON" "$@" ;;
   *) exec "$DX_TEST_MOON" "$@" ;;
