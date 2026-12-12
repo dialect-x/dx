@@ -107,3 +107,101 @@ test "enum parameter defaults leave function values at full arity" {
   }
   assert_eq(error, Some(@dx.WrongArity("f", 1)))
 }
+
+///|
+test "enum field defaults lower like explicit cases across imports" {
+  let library =
+    #|(struct Config [(mode Choice :default (variant _ Quick))])
+    #|(struct (Task A) [(state (Status A) :default (variant _ Pending)) (item A)])
+    #|(type/alias Choice Mode)
+    #|(type/alias (Status A) (Progress A))
+    #|(enum Mode (Full) (Quick))
+    #|(enum (Progress A) (Ready A) (Pending))
+  let source =
+    #|(import lib :as l)
+    #|(fn config [] l/Config (new l/Config {}))
+    #|(fn task [] (l/Task i32/T) (new l/Task {item 42}))
+  let explicit = source
+    .replace(old="{}", new="{mode (variant _ Quick)}")
+    .replace(old="{item", new="{state (variant _ Pending) item")
+  assert_eq(
+    @dx.compile_source_with_loader(source, _ => library),
+    @dx.compile_source_with_loader(explicit, _ => library),
+  )
+}
+
+///|
+test "enum field defaults validate unused records before construction" {
+  for
+    (decl, message) in [
+      (
+        "(struct R [(mode Mode :default (variant _ Unknown))])", "unknown case 'Unknown' in default for 'mode'",
+      ),
+      (
+        "(struct (R A) [(mode Mode :default (variant _ Full))])", "case 'Full' in default for 'mode' requires a payload",
+      ),
+      (
+        "(struct (R A) [(mode (State A) :default (variant _ Ready))])", "case 'Ready' in default for 'mode' requires a payload",
+      ),
+      (
+        "(struct (R A) [(mode A :default (variant _ Quick))])", "variant default for 'mode' needs an enum type",
+      ),
+    ] {
+    let forms = @dx.read(
+      decl + " (enum Mode (Quick) (Full i32/T)) (enum (State A) (Ready A))",
+    )
+    let error = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(@dx.InvalidParameterDefault(message)), msg=decl)
+  }
+}
+
+///|
+test "enum field defaults keep opaque constructors private" {
+  let library =
+    #|(struct Box [(mode Choice :default (variant _ Quick))])
+    #|(enum/opaque Mode (Quick))
+    #|(type/alias Choice Mode)
+  for
+    source in [
+      "(struct R [(mode lib/Choice :default (variant _ Quick))])", "(struct (R A) [(mode lib/Choice :default (variant _ Quick))])",
+      "(fn box [] lib/Box (new lib/Box {mode (variant _ Quick)}))", "(fn box [] lib/Box (with (new lib/Box {}) {mode (variant _ Quick)}))",
+    ] {
+    let forms = @dx.read("(import lib) " + source)
+    let error = try {
+      ignore(@dx.compile_wat_with_modules(forms, { "lib": library }))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(@dx.OpaqueEnum("lib/Mode")), msg=source)
+  }
+}
+
+///|
+test "enum field defaults report missing arguments at the constructor" {
+  let library =
+    #|(struct (Bag A) [(state (State A) :default (variant _ Empty))])
+    #|(enum (State A) (Ready A) (Empty))
+  for (expr, column) in [("(new l/Bag {})", 9), ("(new (l/Bag _) {})", 16)] {
+    let error = try {
+      ignore(
+        @dx.compile_source_with_loader(
+          "(import lib :as l)\n(fn main [] i32/T (let x\n   " + expr + " 42))",
+          _ => library,
+        ),
+      )
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      error,
+      Some(@dx.CannotInferTypeArgumentAt("", 3, column, "l/Bag", "A")),
+    )
+  }
+}

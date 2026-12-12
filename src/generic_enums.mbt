@@ -91,6 +91,7 @@ fn TypeEnv::template_for(
 fn TypeEnv::validate_template(
   self : TypeEnv,
   template : NominalTemplate,
+  pending_defaults : Array[() -> Unit raise CompileError],
 ) -> Unit raise CompileError {
   for variant in template.members {
     for annotation in variant.annotations {
@@ -109,6 +110,9 @@ fn TypeEnv::validate_template(
           variant.label,
           annotation,
           fallback,
+          template.identity,
+          template.defaults,
+          pending_defaults,
         )
       }
     }
@@ -603,6 +607,7 @@ priv struct PendingConstructor {
   partial : Map[String, RecordHint]?
   field_order : Array[Int32]?
   optional_slots : Array[Int32]?
+  default_slots : Map[Int32, FieldDefault]?
   target : ConstructorTarget
   args : ArrayView[Form]
   operands : Array[CheckedExpr]
@@ -619,6 +624,7 @@ fn Scope::begin_constructor(
   slots~ : ConstructorSlots? = None,
   field_order? : Array[Int32],
   optional_slots? : Array[Int32],
+  default_slots? : Map[Int32, FieldDefault],
   partial~ : Map[String, RecordHint]? = None,
 ) -> CheckStep raise CompileError {
   let arity = match types {
@@ -657,6 +663,7 @@ fn Scope::begin_constructor(
     partial,
     field_order,
     optional_slots,
+    default_slots,
     target,
     args,
     operands: [],
@@ -752,7 +759,16 @@ fn Scope::constructor_operand(
   ctor : PendingConstructor,
   i : Int32,
 ) -> CheckStep raise CompileError {
-  match ctor.field_context(i) {
+  let context = ctor.field_context(i)
+  if ctor.default_slots is Some(slots) && slots.get(i) is Some(Variant(_, tag)) {
+    let ty = match context {
+      Known(ty) => ty
+      Infer(pattern, _, bindings) =>
+        self.records.resolve_type(pattern, bindings)
+    }
+    return default_variant(ty, tag)
+  }
+  match context {
     Known(ty) => Expression(ctor.args[i], Some(ty))
     Infer(pattern, params, bindings) =>
       self.generic_operand_step(
@@ -1075,24 +1091,15 @@ fn DeferredField::check(
       return None
     }
   }
-  // An explicit empty array has its own source marker. An inserted
-  // default must instead report missing arguments on the constructor.
+  // Inserted defaults must report missing arguments on the constructor.
   if force &&
     expected is None &&
-    ctor.args[i] is List([Symbol("array/literal"), Symbol("_")]) &&
-    ctor.types is Infer(_, template, _, bindings) &&
-    template.is_record {
-    let field = match ctor.field_order {
-      Some(order) => order[i]
-      None => i
-    }
-    if template.defaults.get(template.members[field].label)
-      is Some(Literal(_, value)) &&
-      physical_equal(value, ctor.args[i]) {
-      ignore(
-        self.scope.constructor_type_arguments(ctor.slots, template, bindings),
-      )
-    }
+    ctor.default_slots is Some(slots) &&
+    slots.contains(i) &&
+    ctor.types is Infer(_, template, _, bindings) {
+    ignore(
+      self.scope.constructor_type_arguments(ctor.slots, template, bindings),
+    )
   }
   let value = match operand {
     ContextualOperand(scope) =>

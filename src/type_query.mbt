@@ -189,6 +189,43 @@ fn TypeProbe::trait_member(
 }
 
 ///|
+/// Defaults belong to the declaration. An omission at a concrete call site
+/// must not specialize the signature shown here.
+fn TypeProbe::observe_variant_default(
+  self : TypeProbe,
+  records : TypeEnv,
+  header : Form,
+  members : ArrayView[Form],
+) -> Unit raise CompileError {
+  for entry in members {
+    guard entry
+      is List(
+        [
+          ..,
+          ty,
+          Keyword("default"),
+          List([Symbol("variant"), hole, Symbol(label) as token]),
+        ],
+      ) &&
+      (physical_equal(self.token, token) || physical_equal(self.token, hole)) else {
+      continue
+    }
+    let (_, params, _, equalities) = generic_header(header)
+    let bindings = records.symbolic_bindings(params, equalities)
+    let result = records.resolve_type(ty, bindings)
+    if physical_equal(self.token, hole) {
+      self.answer = Some(
+        records.privacy.local_type_name(self.owner, result.name()),
+      )
+    } else if result is EnumType(index, _) &&
+      records.enums[index].tags.get(label) is Some(tag) {
+      self.variant_signature(records, result, tag)
+    }
+    return
+  }
+}
+
+///|
 /// Resolve generic members with symbolic parameters only after emission, so
 /// additional abstract layouts cannot affect the executable module.
 fn TypeProbe::observe_member_declaration(
@@ -212,6 +249,17 @@ fn TypeProbe::observe_member_declaration(
   }
   for form in forms {
     match form {
+      List(
+        [
+          Symbol("fn" | "fn/private" | "struct"),
+          header,
+          List([Symbol("list"), .. entries]),
+          ..,
+        ],
+      ) =>
+        self.observe_variant_default(records, header, entries) catch {
+          _ => return
+        }
       List([Symbol("trait"), Symbol(owner), .. entries]) =>
         self.trait_member(records, owner, None, entries) catch {
           _ => return

@@ -126,7 +126,21 @@ Put the width before `:default`. When a width or field type is invalid, the comp
 
 The constructor fills in three retries and an active job. Write `(new Job {item "index" retries 0})` to override the retry count. Use `(new Config {})` when every field has a default. The positional form still takes all fields in declaration order. Supplied expressions run once in written order.
 
-A default may appear before a required field. Scalar defaults require concrete types. For an array field such as `(items (array/T A) :default (array/literal _))`, each named construction that omits the field creates a fresh array. A `with` update retains the existing array unless you replace it. The compiler checks [literal defaults](language.md#parameter-defaults) at declaration time, even for unused records in imported modules. Each instance has its own mutable fields. See the [executable cases](../../../../tests/fields_test.dx) and [positional option builder](../../../../std/args.dx).
+A default may appear before a required field. Scalar defaults require concrete types. For an array field such as `(items (array/T A) :default (array/literal _))`, each named construction that omits the field creates a fresh array. A `with` update retains the existing array unless you replace it. The compiler checks [defaults](language.md#parameter-defaults) at declaration time, even for unused records in imported modules. Each instance has its own mutable fields. See the [executable cases](../../../../tests/fields_test.dx) and [positional option builder](../../../../std/args.dx).
+
+Use `(variant _ Case)` for a case without a payload. The field type determines the enum, even through an alias or a later declaration. A generic default needs its type arguments from supplied fields, the expected result or explicit arguments.
+
+```dx
+(struct Config [(mode Mode :default (variant _ Quick))])
+(enum Mode (Full) (Quick))
+
+(test "omitting mode selects Quick"
+  (match (get (new Config {}) mode)
+    ((Quick) true)
+    ((Full) false)))
+```
+
+Constructor access for the default is checked in the record’s namespace. Other namespaces can omit the field without gaining permission to construct an opaque case. A `with` update keeps the current value unless it supplies a replacement. See the [enum default tests](../../../../tests/enum_defaults_test.dx).
 
 ### Optional fields
 

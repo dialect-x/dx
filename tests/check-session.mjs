@@ -1465,6 +1465,26 @@ async function checkAll() {
     `${dep}:3:24: unknown case 'Quick' in default for 'mode'`)
   writeFileSync(dep, modes.replace('(Full) (Quick)', '(Quick) (Full)'))
   await compare(true)
+  // Forward references must use the current enum after a dependency edit.
+  const jobs = [
+    '(struct (Job A) [(item A) (mode Choice',
+    '  :default (variant _ Quick))])',
+    '(type/alias Choice Mode)',
+    '(enum Mode (Full) (Quick))',
+  ].join('\n')
+  writeFileSync(file, '(import dep :as d) (fn run [] (d/Job i32/T) (new d/Job {item 42}))')
+  writeFileSync(dep, jobs)
+  await compare(true)
+  writeFileSync(dep, jobs.replace('(Quick)', '(Quick i32/T)'))
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${dep}:2:3: case 'Quick' in default for 'mode' requires a payload`)
+  writeFileSync(dep, jobs.replace('(Quick)', '(Slow)'))
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${dep}:2:3: unknown case 'Quick' in default for 'mode'`)
+  writeFileSync(dep, jobs.replace('(Full) (Quick)', '(Quick) (Full)'))
+  await compare(true)
   // A default may depend on the outer shape of an imported generic alias.
   const batches = [
     '(type/alias (Items A) (array/T A))',

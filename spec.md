@@ -150,11 +150,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Nested initializers](bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`. Callback inference shares the unconditional exit scan across nested initializers. The [command tests](tests/command-reachability.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
 
-[Enum parameter defaults](.claude/skills/dx/references/language.md#parameter-defaults) use `(variant _ Case)` for cases without payloads. An omitted argument uses the declaring namespace’s constructor access. Explicit arguments use the caller’s access. Generic defaults require independent evidence for the type arguments.
+[Parameter](.claude/skills/dx/references/language.md#parameter-defaults) and [named field defaults](.claude/skills/dx/references/types.md#field-defaults) accept `(variant _ Case)` for cases without payloads. Omission uses the declaring namespace’s constructor access. Explicit values use the caller’s access. Generic defaults require independent evidence for the type arguments. In a default, `dx type` shows the declared enum type at `_` and the constructor signature at the case name.
 
 ## Next small milestone
 
-Extend payload-free enum defaults to named record fields. Share declaration checks with parameters, including aliases and opaque constructor access. Cover forward enum declarations, generic records, reordered fields, copies and imported constructors. Prove that omissions lower like explicit cases and that changing an imported case invalidates the default.
+Give payload-free enums an opt-in way to enumerate every value in declaration order. Start with [measure](examples/measure.dx), whose CLI repeats each unit in a separate array. Keep the spelling function explicit and verify help, completion, parsing and failure behavior. Test that each call returns a fresh array, reject payload cases at the declaration and check that unused enumeration code disappears from commands.
 
 ## Design goals
 

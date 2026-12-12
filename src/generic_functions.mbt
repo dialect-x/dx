@@ -1352,8 +1352,7 @@ fn Scope::call_operand(
       call.argument_pattern(i),
       call.contextual,
     )
-    guard ty is EnumType(index, _) else { raise ExpectedEnum(ty.name()) }
-    return Done(construct_variant(ty, index, tag, []))
+    return default_variant(ty, tag)
   }
   self.generic_operand_step(
     call.args[i],
@@ -1378,10 +1377,16 @@ fn parameter_error(
 }
 
 ///|
+fn default_variant(ty : ValueType, tag : Int32) -> CheckStep raise CompileError {
+  guard ty is EnumType(index, _) else { raise ExpectedEnum(ty.name()) }
+  Done(construct_variant(ty, index, tag, []))
+}
+
+///|
 fn TypeEnv::default_variant_tag(
   self : TypeEnv,
   documents : Array[SourceDocument]?,
-  function_name : String,
+  declaring_owner : String,
   params : Array[String],
   label : String,
   ty : Form,
@@ -1412,7 +1417,7 @@ fn TypeEnv::default_variant_tag(
         "variant default for '\{label}' needs an enum type",
       )
   }
-  if self.privacy.outside_opaque_owner(function_name, owner) {
+  if self.privacy.outside_opaque_owner(declaring_owner, owner) {
     raise OpaqueEnum(owner)
   }
   guard tag is Some(tag) else {

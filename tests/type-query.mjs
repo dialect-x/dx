@@ -119,6 +119,18 @@ try {
   assert.equal(typeAt(1, choices[0].indexOf('Yes') + 1), '(-> Answer)')
   assert.equal(query(0, 2, choices[1].indexOf('Both') + 1).stdout, '(-> bool/T i32/T Answer)\n')
   assert.equal(typeAt(3, choices[2].indexOf('Both') + 1), '(-> bool/T i32/T Answer)')
+  const defaults = [
+    '(import std/option :as o)',
+    '(type/alias (Maybe A) (o/T A))',
+    '(struct (Box A) [(mut item (Maybe A) :default (variant _ None))])',
+    '(fn/private (pick B) [(item (Maybe B) :default (variant _ None))] (Maybe B) item)',
+    '(fn use [] (o/T i32/T) (pick))',
+  ]
+  writeFileSync(join(cwd, file), defaults.join('\n'))
+  for (const [line, param] of [[3, 'A'], [4, 'B']]) {
+    assert.equal(typeAt(line, defaults[line - 1].indexOf('_') + 1), `(o/T ${param})`)
+    assert.equal(typeAt(line, defaults[line - 1].indexOf('None') + 1), `(-> (o/T ${param}))`)
+  }
   const fields = [
     '(import std/option :as o)',
     '(struct (Entry A) [(mut count i32/T) (item (o/T A) :optional)])',

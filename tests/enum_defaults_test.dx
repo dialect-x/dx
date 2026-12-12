@@ -42,3 +42,35 @@
 
 (test "a caller type parameter cannot capture the enum in a closed alias"
   (match (color 1) ((Red) false) ((Blue) true)))
+
+(namespace jobs
+  (struct Job [(mode Choice :default (variant _ Quick)) (id i32/T)])
+  (type/alias Choice Mode)
+  (enum Mode (Full) (Quick))
+  (struct (Task A) [(state (Status A) :default (variant _ Pending))
+    (first A) (mode Mode :default (variant _ Full)) (last A)])
+  (type/alias (Status A) (Progress A))
+  (enum (Progress A) (Ready A) (Pending))
+  (struct Request [(key Key :default (variant _ Secret))])
+  (enum/opaque Key (Secret))
+  (fn valid [(key Key)] bool/T (match key ((Secret) true))))
+
+(test "record defaults resolve aliases before a later enum declaration"
+  (let job (new jobs/Job {id 1})
+    (match (get job mode) ((Quick) true) ((Full) false))))
+
+(test "copying a record retains an explicit override"
+  (let/* [(job (new jobs/Job {id 1 mode (variant _ Full)}))
+    (copy (with job {id 2}))]
+    (and (= (get copy id) 2)
+      (match (get copy mode) ((Full) true) ((Quick) false)))))
+
+(test "reordered generic fields keep distinct case defaults in their own slots"
+  (let task (new jobs/Task {last 42 first 1})
+    (and (= (get task last) 42)
+      (= (get task first) 1)
+      (match (get task state) ((Pending) true) ((Ready _) false))
+      (match (get task mode) ((Full) true) ((Quick) false)))))
+
+(test "a named construction can omit an opaque field across namespaces"
+  (jobs/valid (get (new jobs/Request {}) key)))

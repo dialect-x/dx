@@ -8,6 +8,7 @@ priv struct NominalIdentity {
 ///|
 priv enum FieldDefault {
   Literal(Form, Form)
+  Variant(Form, Int32)
   Optional(Form)
 }
 
@@ -182,8 +183,9 @@ fn TypeEnv::collect(
       records.validate_annotation(definition.target, definition.params)
     }
   }
+  let pending_defaults = []
   for _, template in templates {
-    records.validate_template(template)
+    records.validate_template(template, pending_defaults)
   }
   for form in forms {
     if form is List([Symbol("enum"), Symbol(name), .. cases]) {
@@ -214,10 +216,23 @@ fn TypeEnv::collect(
         }
         record.fields.push((label, ty))
         if record.defaults.get(label) is Some(fallback) {
-          records.check_field_default([], label, annotation, fallback)
+          records.check_field_default(
+            [],
+            label,
+            annotation,
+            fallback,
+            record.identity,
+            record.defaults,
+            pending_defaults,
+          )
         }
       }
     }
+  }
+  // A field may refer to a later enum. Keep the original order of type
+  // allocation and resolve its tag after all case tables are populated.
+  for check in pending_defaults {
+    check()
   }
   records
 }
@@ -573,8 +588,28 @@ fn TypeEnv::check_field_default(
   label : String,
   annotation : Form,
   fallback : FieldDefault,
+  identity : NominalIdentity?,
+  defaults : Map[String, FieldDefault],
+  pending : Array[() -> Unit raise CompileError],
 ) -> Unit raise CompileError {
   match fallback {
+    Literal(
+      marker,
+      List([Symbol("variant"), Symbol("_"), Symbol(case_name)]) as value,
+    ) =>
+      pending.push(() => {
+        let tag = self.default_variant_tag(
+          self.privacy.documents,
+          identity.map(id => id.owner).unwrap_or(""),
+          params,
+          label,
+          annotation,
+          marker,
+          case_name,
+        )
+        defaults[label] = Variant(value, tag)
+      })
+    Variant(_, _) => ()
     Literal(marker, value) =>
       self.check_literal_default(
         self.privacy.documents,
@@ -1431,12 +1466,25 @@ fn Scope::begin_record_constructor(
       values.push(entries[2 * i + 1])
     }
   }
+  let mut default_slots : Map[Int32, FieldDefault]? = None
   let mut written = 0
   for i, label in labels {
     if indices[label] >= 0 {
       let value = match defaults.get(label) {
-        Some(Literal(_, value)) => value
-        Some(Optional(_)) => omitted_option()
+        Some(fallback) => {
+          // Track contextual defaults in operand order. Missing type evidence
+          // belongs to the constructor, not the declaration's placeholder.
+          if fallback is Variant(_, _) ||
+            fallback is Literal(_, List([Symbol("array/literal"), Symbol("_")])) {
+            let slots = default_slots.unwrap_or_else(() => Map([]))
+            slots[values.length()] = fallback
+            default_slots = Some(slots)
+          }
+          match fallback {
+            Literal(_, value) | Variant(value, _) => value
+            Optional(_) => omitted_option()
+          }
+        }
         None => {
           if self.field_location(
               self.registry.privacy.source_form(fields),
@@ -1475,6 +1523,7 @@ fn Scope::begin_record_constructor(
     field_order?=if reordered { Some(order) } else { None },
     slots~,
     optional_slots?,
+    default_slots?,
     partial~,
   )
 }

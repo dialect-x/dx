@@ -127,7 +127,7 @@ Local bindings include parameters, captures, destructuring and match variables. 
 
 Query a field at its declaration, named constructor label, record pattern, `get`, `set` or `with`. A label reports the stored field type. A constructor shorthand such as `:item` refers to the supplied local. For an optional field, the local can be `bool/T` while the field stores `(option/T bool/T)`.
 
-Query an enum case at its declaration, in a `variant` or `variant/fn` expression, or inside a match pattern. The signature lists payload types in order followed by the enum result. A case with no payload has a zero-argument signature such as `(-> (o/T i32/T))`. Declarations show symbolic parameters. Nested patterns and each `:or` alternative show the type at that position.
+Query an enum case at its declaration, in a `variant` or `variant/fn` expression, or inside a match pattern. The signature lists payload types in order followed by the enum result. A case with no payload has a zero-argument signature such as `(-> (o/T i32/T))`. Declarations show symbolic parameters. In a field or parameter default such as `(variant _ Quick)`, query `_` for the declared enum type and `Quick` for its zero-argument constructor signature. Nested patterns and each `:or` alternative show the type at that position.
 
 Query a trait method at its declaration, the method label in an `impl`, or a call. The declaration keeps `Self` and the trait's associated types symbolic. The implementation substitutes its receiver and item definitions. A call also includes the inferred method arguments. For example, in [std/fold.dx](../../../../std/fold.dx) the two `fold` labels give these signatures.
 
