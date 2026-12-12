@@ -62,6 +62,21 @@ Wasm modules can exchange continuations through function imports and exports. Fo
 
 Use `(cont/bind k arg ...)` to supply a prefix of the arguments. For example, if `k` has type `(cont/T bool/T i64/T text/T)`, then `(cont/bind k true)` has type `(cont/T i64/T text/T)`. Binding evaluates `k` first, then each argument in order. The callback runs when the resulting continuation is resumed. Binding consumes the input even when the prefix is empty. Binding or resuming a consumed continuation traps.
 
+When binding a fresh continuation, the supplied prefix and the expected type of the remaining continuation can specialize a generic callback together. Here `40` determines `A`, and the remaining input type determines `B`. The callback still receives both values when resumed.
+
+```dx
+(import std/pair)
+(fn/private (both A B) [(x A) (y B)] (pair/T A B)
+  (pair/make x y))
+(fn/private begin-job [] (cont/T i64/T [i32/T i64/T])
+  (cont/bind (cont/new (ref/values both)) 40))
+(fn answer [] i32/T
+  (let [x y] (cont/resume (begin-job) (i64/literal "2"))
+    (+ x (i64/low-bits y))))
+```
+
+An empty prefix can use the entire expected signature. A full prefix can determine every parameter from the supplied values. If a type parameter remains unknown, add a continuation annotation.
+
 ### Suspending at a tag
 
 Declare the payload with `tag` and pass matching arguments to `cont/suspend`. A resume can end with one or more `(:on tag [payload ... rest] body)` clauses. The first matching clause runs. Its binders receive the payload in declaration order followed by the suspended continuation. Use `_` to discard a binding.

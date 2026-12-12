@@ -1180,6 +1180,39 @@ fn resume_operand_count(args : ArrayView[Form]) -> Int32 {
 }
 
 ///|
+// The unbound parameters keep their original type variables. For a values
+// entry only the right spine of a pair contributes additional result slots.
+fn TypeEnv::bound_result(
+  self : TypeEnv,
+  template : FunctionTemplate,
+  supplied : Int32,
+  values : Bool,
+) -> Form raise CompileError {
+  let remaining = template.params[supplied:].map(p => p.1)
+  let result = if values {
+    let slots = []
+    let mut tail = self.expand_outer_aliases(
+      template.result,
+      template.type_params,
+    )
+    while tail is List([Symbol("pair/T"), left, right]) {
+      slots.push(left)
+      tail = self.expand_outer_aliases(right, template.type_params)
+    }
+    if !slots.is_empty() {
+      List([Symbol("list"), ..slots, tail])
+    } else if tail is Symbol("unit/T") {
+      List([Symbol("list")])
+    } else {
+      tail
+    }
+  } else {
+    template.result
+  }
+  List([Symbol("cont/T"), ..remaining, result])
+}
+
+///|
 fn Scope::new_continuation(
   self : Scope,
   value : CheckedExpr,

@@ -2447,7 +2447,7 @@ fn Scope::check_expression(
           args,
           hint,
           propagated_result,
-          resuming=false,
+          operation="apply",
         )
         is Some(step) {
         return step
@@ -2708,7 +2708,7 @@ fn Scope::check_expression(
       ],
     ) => {
       let token = source_callee.unwrap_or(head)
-      if name == "cont/resume" &&
+      if name is ("cont/resume" | "cont/bind") &&
         target is List([Symbol(ctor), source]) &&
         self.visible_call_name(ctor) is Some("cont/new") &&
         self.immediate_native_call(
@@ -2717,7 +2717,7 @@ fn Scope::check_expression(
           args,
           hint,
           propagated_result,
-          resuming=true,
+          operation=name,
         )
         is Some(step) {
         return step

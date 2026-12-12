@@ -156,6 +156,45 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   for (const name of ['run', 'scalar', 'result-only', 'empty']) assert.equal(run(name), '42')
 
+  // The prefix runs at bind time. The remaining input runs before the
+  // callback body. An empty prefix still produces a one-shot continuation.
+  const genericBound = compile(`(import std/pair)
+    (import std/cont :as c)
+    (global (mut trace) i32/T 0)
+    (fn/private mark [(x i32/T)] i32/T
+      (do (global/set trace (+ (* (global/get trace) 10) x)) x))
+    (fn/private (both A B) [(x A) (y B)] (pair/T A B)
+      (do (mark 3) (pair/make x y)))
+    (fn/private begin-job [] (c/T i64/T [i32/T i64/T])
+      (c/bind (c/new (ref/values both)) (mark 1)))
+    (fn partial [] i32/T
+      (let/* [(k (begin-job))
+        (before (global/get trace))
+        ([x y] (c/resume k (i64/from-i32 (mark 2))))]
+        (if (and (= before 1) (= (global/get trace) 123))
+          (+ (+ x (i64/low-bits y)) 39) 0)))
+    (fn/private (identity A) [(x A)] A x)
+    (fn/private (pick A B) [(ignored A) (value B)] B value)
+    (fn/private pending [] (c/T i32/T i32/T)
+      (c/bind (c/new (ref/func pick)) (i64/literal "99")))
+    (fn independent [] i32/T (c/resume (pending) 42))
+    (fn full [] i32/T
+      (let k (c/bind (c/new (ref/func identity)) 42)
+        (c/resume k)))
+    (fn twice [] i32/T
+      (let k (c/bind (c/new (ref/func identity)) 42)
+        (do (c/resume k) (c/resume k))))
+    (fn/private make [] (c/T (pair/T i32/T i64/T) [i32/T i64/T])
+      (c/bind (c/new (ref/values identity))))
+    (fn empty [] i32/T
+      (let [x y] (c/resume (make) (pair/make 40 (i64/literal "2")))
+        (+ x (i64/low-bits y))))`)
+  assert.match(genericBound, /cont\.bind /)
+  assemble(genericBound)
+  validate()
+  for (const name of ['partial', 'independent', 'full', 'empty']) assert.equal(run(name), '42')
+  checkTrap('twice', /continuation already consumed/)
+
   // Binding preserves both result slots and executes the callback once.
   assemble(`(module
     (type $sig (func (param i32) (result i32 i64)))

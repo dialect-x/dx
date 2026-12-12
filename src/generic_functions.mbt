@@ -657,8 +657,9 @@ priv enum DeferredArgument {
 
 ///|
 priv struct NativeApply {
-  // A resume retains its full source arguments for ordinary handler checking.
-  resume_args : ArrayView[Form]?
+  // Keep the original arguments, including any trailing resume handlers.
+  args : ArrayView[Form]
+  operation : String
   head : Form
   values : Bool
 }
@@ -896,20 +897,39 @@ fn FunctionRegistry::argument_mismatch(
 }
 
 ///|
-fn TypeEnv::predict_call_result(
-  self : TypeEnv,
+fn Scope::predict_call_result(
+  self : Scope,
   template : FunctionTemplate,
   expected : ValueType,
+  native : NativeApply?,
   error_only~ : Bool = false,
 ) -> Map[String, ValueType] raise CompileError {
   let predicted : Map[String, ValueType] = Map([])
-  self.unify_argument(
-    template.result,
-    expected,
-    template.type_params,
-    predicted,
-    error_only~,
-  ) catch {
+  try {
+    // A type parameter can stand for an entire result vector, including
+    // unit or a pair suffix. Match the original callback against the
+    // residual signature with the supplied inputs left open.
+    if !error_only &&
+      native is Some({ operation: "cont/bind", args, values, .. }) &&
+      expected is (Continuation(i, _) | Nullable(Continuation(i, _))) {
+      let parts : Array[ValueType?] = Array::make(args.length(), None)
+      for ty in self.records.native_signatures[i] {
+        parts.push(Some(ty))
+      }
+      return self.reference_bindings(
+        self.registry.templates[template.name],
+        { parts, slots: [], },
+        values,
+      )
+    }
+    self.records.unify_argument(
+      template.result,
+      expected,
+      template.type_params,
+      predicted,
+      error_only~,
+    )
+  } catch {
     TypeMismatch(_, _)
     | ExpectedArray(_)
     | ExpectedNullable(_)
@@ -1648,12 +1668,12 @@ fn Scope::immediate_native_call(
   args : ArrayView[Form],
   hint : ValueType?,
   propagated_result : ValueType?,
-  resuming~ : Bool,
+  operation~ : String,
 ) -> CheckStep? raise CompileError {
   // Widening a named reference cannot introduce null. Only cont.new
   // accepts this wrapper. A computed reference takes the ordinary path.
   let source = match source {
-    List([Symbol(wrapper), inner]) if resuming &&
+    List([Symbol(wrapper), inner]) if operation != "apply" &&
       self.visible_call_name(wrapper) is Some("ref/nullable") => inner
     _ => source
   }
@@ -1664,15 +1684,16 @@ fn Scope::immediate_native_call(
     !template.type_params.is_empty() else {
     return None
   }
-  let inputs = if resuming { args[:resume_operand_count(args)] } else { args }
+  let inputs = if operation == "cont/resume" {
+    args[:resume_operand_count(args)]
+  } else {
+    args
+  }
   let native : NativeApply = {
     head,
     values: kind == "ref/values",
-    resume_args: if resuming {
-      Some(args)
-    } else {
-      None
-    },
+    operation,
+    args,
   }
   Some(
     self.apply_template(
@@ -1700,20 +1721,25 @@ fn Scope::apply_template(
   propagated_result : ValueType?,
   native~ : NativeApply? = None,
 ) -> CheckStep raise CompileError {
-  guard args.length() == template.params.length() else {
+  let binding = native is Some({ operation: "cont/bind", .. })
+  guard args.length() == template.params.length() ||
+    (binding && args.length() < template.params.length()) else {
     raise self.registry.call_arity(
       head,
-      if native is Some({ resume_args: Some(_), .. }) {
-        "cont/resume"
-      } else {
-        "apply"
-      },
+      native.map(site => site.operation).unwrap_or("apply"),
       template.params.length(),
       args.length(),
     )
   }
+  // Infer a bind as a call returning the residual continuation. Only this
+  // temporary pattern changes. Specialization uses the original declaration.
+  let result = match native {
+    Some({ operation: "cont/bind", values, .. }) =>
+      self.records.bound_result(template, args.length(), values)
+    _ => template.result
+  }
   self.prepare_call(
-    { ..template, defaults: [], },
+    { ..template, defaults: [], result, },
     token,
     args,
     hint~,
@@ -1759,6 +1785,7 @@ fn Scope::call_result_context(
   bindings : Map[String, ValueType],
   hint : ValueType?,
   propagated_result : ValueType?,
+  native~ : NativeApply? = None,
 ) -> Map[String, ValueType]? raise CompileError {
   // Result context guides operands while their actual types constrain the call.
   // A strict call may exit in an operand, so its declared result can be unused.
@@ -1769,9 +1796,10 @@ fn Scope::call_result_context(
   if bindings.length() < template.type_params.length() &&
     context is Some(expected) &&
     !template.result.parameters_bound(template.type_params, bindings) {
-    let predicted = self.records.predict_call_result(
+    let predicted = self.predict_call_result(
       template,
       expected,
+      native,
       error_only=hint is None,
     )
     if predicted.is_empty() {
@@ -1812,7 +1840,11 @@ fn Scope::prepare_call(
   }
   self.bind_call_types(template, callee, explicit, bindings)
   let prediction = self.call_result_context(
-    template, bindings, hint, propagated_result,
+    template,
+    bindings,
+    hint,
+    propagated_result,
+    native=native_apply,
   )
   Call({
     method_owner,
@@ -2000,7 +2032,12 @@ fn Scope::finish_expected_call(
   expected : ValueType?,
 ) -> CheckedExpr raise CompileError {
   if expected is Some(ty) {
-    for param, predicted in self.records.predict_call_result(call.template, ty) {
+    for
+      param, predicted in self.predict_call_result(
+        call.template,
+        ty,
+        call.native_apply,
+      ) {
       if !call.contextual.contains(param) {
         call.contextual[param] = predicted
       }
@@ -2155,25 +2192,26 @@ fn Scope::finish_call(
   if !self.registry.privacy.projections.is_empty() {
     self.check_projected_inputs(call, operands)
   }
-  if call.native_apply is Some({ head, values, resume_args, }) {
+  if call.native_apply is Some({ head, values, operation, args, }) {
     let reference = self.specialized_reference(
       call.callee,
-      template,
+      self.registry.templates[template.name],
       types,
       values~,
     )
-    let (callee, args, op) = match resume_args {
-      Some(args) => (self.new_continuation(reference), args, "cont/resume")
-      None => (reference, call.args, "apply")
-    }
+    let continuation = operation != "apply"
     let invocation = self.prepare_apply(
-      callee,
+      if continuation {
+        self.new_continuation(reference)
+      } else {
+        reference
+      },
       args,
-      op,
+      operation,
       head,
       leading=1,
       operands~,
-      continuation=resume_args is Some(_),
+      continuation~,
     )
     return invocation.finish(self)
   }

@@ -192,3 +192,40 @@ test "immediate generic resumption separates handlers from arguments in diagnost
     assert_eq(error, Some(expected), msg=args)
   }
 }
+
+///|
+test "generic continuation binding combines prefix types and remaining inputs" {
+  let source =
+    #|(import std/pair)
+    #|(fn/private (both A B) [(x A) (y B)] (pair/T A B) (pair/make x y))
+    #|(fn make [] (cont/T i64/T [i32/T i64/T])
+    #|  (cont/bind (cont/new (ref/values both)) 40))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_true(wat.contains("(func (param i32) (param i64) (result i32 i64))"))
+  assert_true(wat.contains("(func (param i64) (result i32 i64))"))
+  assert_true(wat.contains("(cont.bind $cont"))
+}
+
+///|
+test "generic continuation binding rejects conflicting prefix and suffix types" {
+  let prefix =
+    #|(fn (same A) [(x A) (y A)] A x)
+    #|(fn make [] (cont/T bool/T bool/T)
+  for
+    (args, expected) in [
+      ("1", @dx.TypeMismatch("(cont/T bool/T bool/T)", "(cont/T i32/T i32/T)")),
+      ("true 1", @dx.TypeMismatch("bool/T", "i32/T")),
+      ("true false true", @dx.WrongArity("cont/bind", 2)),
+    ] {
+    let forms = @dx.read(
+      prefix + "\n  (cont/bind (cont/new (ref/func same)) " + args + "))",
+    )
+    let error = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=args)
+  }
+}
