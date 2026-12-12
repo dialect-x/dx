@@ -79,9 +79,10 @@
   (with (integer name short label min max :help help :required required) {repeatable true}))
 
 (fn/private (append A) [(entries (Occurrences A)) (name text/T) (value A)] unit/T
-  (let items (match (map/get entries name)
-    ((Some vs) vs)
-    ((None) (let vs ((vector/create A)) (do (map/put entries name vs) vs))))
+  (let items (option/value-or-else (map/get entries name)
+    (lambda []
+      (let vs ((vector/create A))
+        (do (map/put entries name vs) vs))))
     (vector/push items value)))
 
 (fn/private (snapshot A) [(entries (Occurrences A)) (name text/T)] (array/T A)

@@ -1,0 +1,59 @@
+(import std/lookup)
+(import std/map)
+(import std/option :as o)
+(import std/pair)
+(import std/result :as r)
+
+(fn/private (record A) [(log (array/T i32/T)) (digit i32/T) (value A)] A
+  (do (array/set log 0 (+ (* 10 (array/get log 0)) digit)) value))
+
+(test "present values skip fallback bodies even for false and nested absence"
+  (and
+    (! (o/value-or-else (variant (o/T bool/T) Some false) (lambda [] (trap))))
+    (match (r/value-or-else (variant (r/T (o/T i32/T) text/T) Ok (variant _ None))
+      (lambda [_] (trap)))
+      ((None) true)
+      (_ false))))
+
+(test "each input runs once before its selected fallback"
+  (let/* [(log (array/literal _ 0))
+    (n (o/value-or-else (record log 1 (variant (o/T i32/T) None))
+      (lambda [] (record log 2 40))))
+    (out (r/value-or-else (record log 3 (variant (r/T i32/T bool/T) Err true))
+      (lambda [error] (record log 4 (if error (+ n 2) 0)))))]
+    (and (= out 42) (= (array/get log 0) 1234))))
+
+(fn/private (recover A E) [(input (r/T A E)) (make (-> E A))] A
+  (r/value-or-else input (lambda [error] (make error))))
+
+(fn/private (or-default A) [(input (o/T A)) (fallback A)] A
+  (o/value-or-else input (lambda [] fallback)))
+
+(test "generic callers preserve the error and payload types"
+  (and
+    (= (recover (variant (r/T i32/T i32/T) Err 41) (lambda [n] (+ n 1))) 42)
+    (recover (variant (r/T bool/T i32/T) Err 41) (lambda [n] (> n 0)))
+    (or-default (variant (o/T bool/T) None) true)))
+
+(test "layered settings distinguish absent, invalid and successful values"
+  (let/* [(overrides ((map/create text/T (r/T i32/T bool/T))))
+    (defaults (array/literal _ (pair/make "port" (variant (r/T i32/T bool/T) Ok 9000))))
+    (settings (array/literal _ (lookup/of overrides) (lookup/of defaults)))
+    (read (lambda [(key text/T)] i32/T
+      (r/value-or-else
+        (o/value-or-else (lookup/get settings key) (lambda [] (variant _ Ok 8080)))
+        (lambda [retry] (if retry 8000 0)))))]
+    (and
+      (= (read "missing") 8080)
+      (= (read "port") 9000)
+      (do (map/put overrides "port" (variant _ Err true))
+        (= (read "port") 8000)))))
+
+(fn/private (with-handler A E) [(input (r/T A E)) (handler (-> E A))] A
+  (r/value-or-else input handler))
+
+(test "a callback passed as a parameter retains its captures"
+  (let x 40
+    (and
+      (= (with-handler (variant (r/T i32/T i32/T) Err 2) (lambda [n] (+ x n))) 42)
+      (= (with-handler (variant (r/T i32/T i32/T) Ok 42) (lambda [_] (trap))) 42))))

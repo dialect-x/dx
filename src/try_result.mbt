@@ -826,3 +826,115 @@ fn Scope::check_raise(
     [result.as_result(target)]
   })
 }
+
+///|
+/// Both arguments have already been checked in source order. Only the
+/// callback body is lazy. A computed callback may itself call or trap.
+fn Scope::lower_lazy_default(
+  self : Scope,
+  name : String,
+  operands : Array[CheckedExpr],
+) -> CheckedExpr? {
+  guard operands is [value, fallback] && !(fallback.ty is Never(_)) else {
+    return None
+  }
+  let owner = self.registry.privacy.function_owners.get(name)
+  let (src, success, item, error) = match (name, owner) {
+    ("option/value-or-else", Some("std/option")) => {
+      guard self.option_parts(value.ty) is Some((id, item)) else { return None }
+      (id, 1, item, None)
+    }
+    ("result/value-or-else", Some("std/result")) => {
+      guard self.result_parts(value.ty) is Some((id, item, err)) else {
+        return None
+      }
+      (id, 0, item, Some(err))
+    }
+    _ => return None
+  }
+  if self.known_variant(value, src, success) {
+    guard value.operands is [_, payload] else { return None }
+    if fallback.discardable_leaf() {
+      return Some(payload)
+    }
+    let slot = self.allocate_slot(item)
+    return Some(
+      sequence_result(
+        [
+          { ty: UnitType, op: LocalSet(slot), operands: [payload], },
+          { ty: UnitType, op: Plain("drop"), operands: [fallback], },
+        ],
+        None,
+        { ty: item, op: LocalGet(slot), operands: [], },
+      ),
+    )
+  }
+  guard fallback.op is ClosureNew(index) else { return None }
+  if self.known_variant(value, src, 1 - success) {
+    return self.invoke_default(
+      fallback,
+      index,
+      item,
+      value.operands[1:].to_owned(),
+    )
+  }
+  // The input is dynamic. Save it once before testing the tag. A literal
+  // closure only copies lexical values, so its captures can wait for a miss.
+  let slot = self.allocate_slot(value.ty)
+  let saved : CheckedExpr = { ty: value.ty, op: LocalGet(slot), operands: [], }
+  let tag : CheckedExpr = {
+    ty: I32,
+    op: Plain("struct.get $e\{src} 0"),
+    operands: [saved],
+  }
+  let payload = variant_payload(saved, src, success, item)
+  let args = match error {
+    None => []
+    Some(ty) => [variant_payload(saved, src, 1, ty)]
+  }
+  guard self.invoke_default(fallback, index, item, args) is Some(miss) else {
+    return None
+  }
+  let branch = if success == 1 {
+    checked_if(tag, payload, miss)
+  } else {
+    checked_if(tag, miss, payload)
+  }
+  Some(
+    sequence_result(
+      [{ ty: UnitType, op: LocalSet(slot), operands: [value], }],
+      None,
+      branch,
+    ),
+  )
+}
+
+///|
+fn Scope::invoke_default(
+  self : Scope,
+  fallback : CheckedExpr,
+  index : Int32,
+  item : ValueType,
+  args : Array[CheckedExpr],
+) -> CheckedExpr? {
+  if self.known_target(fallback) is Some(target) {
+    return Some(target.invoke(self.registry, item, args))
+  }
+  // A lifted lambda takes its captured values before the error. Evaluate
+  // the error first, just as the unspecialized call would.
+  let captures = fallback.operands[1:]
+  guard !captures.is_empty() else { return None }
+  if args.is_empty() {
+    return Some(strict_operation(item, LambdaCall(index), captures.to_owned()))
+  }
+  let order = [captures.length()]
+  for i in 0..<captures.length() {
+    order.push(i)
+  }
+  Some(
+    self.ordered_operation(
+      strict_operation(item, LambdaCall(index), [..args, ..captures]),
+      order,
+    ),
+  )
+}

@@ -112,6 +112,8 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Lazy option errors](.claude/skills/dx/references/types.md#returning-an-error-for-a-missing-option) use `(try-option value :error expression)` inside a result-returning function or lambda. Only `None` evaluates the error expression. Command lookup uses this to compute spelling suggestions on demand. JSON-RPC decoding distinguishes missing fields from malformed values.
 
+[Lazy defaults](.claude/skills/dx/references/standard-library.md#option-and-result) use `option/value-or-else` with a zero-argument callback or `result/value-or-else` with an error handler. Commands discard the callback body for a fresh success. For a runtime input they test the tag once and can call a literal lambda directly on failure, passing its captures without a closure allocation. Both argument expressions still run in order.
+
 [Known propagation outcomes](.claude/skills/dx/references/language.md#bindings-and-conditionals) in commands can eliminate an immediate `Some` or `Ok` and its failure branch. An immediate `None` or `Err` can remove subsequent calls and their imports. The compiler checks both paths before discarding unreachable work. [Executable tests](tests/command-reachability.mjs) cover effects, traps, runtime branches and local exits from immediate lambdas.
 
 [Compound item constraints](.claude/skills/dx/references/types.md#inferring-parameters-inside-an-item) infer earlier parameters inside a type such as `(Item (array/T E))` or `(Item (-> A B))`. Generic functions and methods can forward the same equality. Repeated parameters must agree and nested projections still require a known receiver.
@@ -142,7 +144,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 ## Next small milestone
 
-Support lazy fallback in `std/option` and `std/result`. Keep eager `value-or` for cheap defaults. Add `value-or-else` with a zero-argument callback for a missing option and a callback receiving the error for a failed result. Infer callback types from the source, including when it is a layered lookup or a generic caller. Check single evaluation, skipped effects and diagnostics for mismatched return types. Exercise the API in a real script or library.
+Extend runtime type checks for native function references whose signatures include dX closures. Accept a nested closure only when all its input and result types have stable runtime identity. Verify `ref/test`, `ref/cast` and `:is` on factories and consumers across separately compiled modules. Include captured values, nullability, same-layout scalar mismatches and rejected local record signatures. Keep direct casts from `eq/T` to closures out of this step.
 
 ## Design goals
 

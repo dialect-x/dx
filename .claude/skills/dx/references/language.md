@@ -148,6 +148,8 @@ For an ignored runtime `if`, the compiler can discard unused arithmetic in each 
 
 A command that immediately unwraps a fresh `Some` with `try-option` or a fresh `Ok` with `try-result` can use the payload directly. The compiler still checks the fallback or mapper. Imports used only by that skipped branch need no host binding. The payload still runs once, including any side effects and traps.
 
+The same optimization applies to [lazy defaults](standard-library.md#option-and-result) on a fresh `Some` or `Ok`. A computed callback still runs its construction effects after the payload. For a fresh `None` or `Err`, the compiler can call a literal fallback lambda directly and pass captures as ordinary arguments. The error payload is evaluated first. When the outcome is known only at runtime, the command saves the input once and branches on its tag. A literal fallback still needs no closure allocation.
+
 When the input is a fresh `None` or `Err`, a command can also omit the rest of a binding sequence or strict call after propagation. Earlier arguments, the error payload and any fallback or mapper still run in source order. The skipped expressions must type-check against the declared success type. A failure inside an immediate lambda returns from that lambda, so its caller can continue.
 
 A discarded `new` or `variant` needs no fresh object. For example, given `(struct Point [(x i32/T) (y i32/T)])`, discarding `(new Point {y (observe 1) x (observe 2)})` still calls the host with 1 before 2. A trap or early return in a field stops evaluation of later fields. Two live allocations with identical contents still have distinct identities under `ref/same`.

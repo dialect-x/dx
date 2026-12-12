@@ -220,6 +220,65 @@ try {
     }
   }
   {
+    // The callback body is lazy, but constructing the callback is strict.
+    const program = body => `(import std/option :as o)
+(import std/result :as r)
+(import-fn missing "absent" "missing" [i32/T] i32/T)
+(import-fn observe "host" "observe" [i32/T] i32/T)
+(fn read [(x i32/T)] i32/T ${body})
+(fn main [] unit/T (do (observe (read 42)) ()))`
+    async function check(expr, expected, trap = false) {
+      const seen = []
+      const bytes = build(program(expr))
+      const {instance} = await WebAssembly.instantiate(bytes, {host: {observe(x) { seen.push(x); return x }}})
+      if (trap) assert.throws(() => instance.exports._start(), WebAssembly.RuntimeError)
+      else instance.exports._start()
+      assert.deepEqual(seen, expected)
+      return bytes
+    }
+    const direct = build(program('(observe x)'))
+    for (const [name, input, fallback] of [
+      ['o', '(variant o/T Some (observe x))', '(lambda [] (missing x))'],
+      ['r', '(variant (r/T i32/T i32/T) Ok (observe x))', '(lambda [e] (missing (+ e x)))'],
+    ]) {
+      const call = arg => `(${name}/value-or-else ${input} ${arg})`
+      assert.deepEqual(await check(call(fallback), [42, 42]), direct)
+      await check(call(`(do (observe 1) ${fallback})`), [42, 1, 42])
+      await check(call(`(do (i32/div (observe 2) 0) ${fallback})`), [42, 2], true)
+    }
+    await check('(o/value-or-else (variant (o/T i32/T) None) (lambda [] (observe 7)))', [7, 7])
+    await check('(r/value-or-else (variant (r/T i32/T i32/T) Err (observe 1)) (lambda [e] (observe (+ e 2))))', [1, 3, 3])
+    await check('(o/value-or-else (variant (o/T i32/T) None) (lambda [] (observe x)))', [42, 42])
+    await check('(r/value-or-else (variant (r/T i32/T i32/T) Err (observe 1)) (lambda [e] (observe (- x e))))', [1, 41, 41])
+    await check('(do (o/value-or-else (variant (o/T unit/T) Some (do (observe 1) ())) (do (observe 2) (lambda [] (trap)))) 42)', [1, 2, 42])
+    await check('(r/value-or-else (variant (r/T i32/T i32/T) Err (observe 1)) observe)', [1, 1, 1])
+  }
+  {
+    // A runtime input must be evaluated once. A return inside the fallback
+    // exits the callback, and the caller continues after it.
+    const program = expr => `(import std/option :as o)
+(import std/result :as r)
+(import-fn log "host" "log" [i32/T] i32/T)
+(fn read [(flag i32/T) (n i32/T)] i32/T
+  (+ 1 ${expr}))
+(export "read" read)
+(fn main [] unit/T ())`
+    for (const [expr, expected] of [
+      ['(o/value-or-else (if (= (log flag) 0) (variant (o/T i32/T) None) (variant _ Some 41)) (lambda [] (return (log n))))', 8],
+      ['(r/value-or-else (if (= (log flag) 0) (variant (r/T i32/T i32/T) Err 2) (variant _ Ok 41)) (lambda [e] (return (log (- n e)))))', 6],
+    ]) {
+      const events = []
+      const {instance} = await WebAssembly.instantiate(build(program(expr)), {host: {log(x) { events.push(x); return x }}})
+      assert.equal(instance.exports.read(1, 7), 42)
+      assert.equal(instance.exports.read(0, 7), expected)
+      assert.deepEqual(events, [1, 0, expected - 1])
+    }
+    const trap = '(o/value-or-else (if (= flag 0) (variant (o/T i32/T) None) (variant _ Some n)) (lambda [] (trap)))'
+    const {instance} = await WebAssembly.instantiate(build(program(trap)))
+    assert.equal(instance.exports.read(1, 41), 42)
+    assert.throws(() => instance.exports.read(0, 41), WebAssembly.RuntimeError)
+  }
+  {
     // A known failure cuts off the rest of a sequence or strict call.
     // Instantiate without the skipped import, even for a trapping fallback.
     const prefix = `(import std/result :as r)

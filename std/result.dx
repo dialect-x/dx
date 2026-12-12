@@ -11,6 +11,9 @@
 (fn (value-or Item E) [(value (T Item E)) (fallback Item)] Item
   (match value ((Ok item) item) ((Err _) fallback)))
 
+(fn (value-or-else Item E) [(value (T Item E)) (fallback (-> E Item))] Item
+  (match value ((Ok item) item) ((Err error) (fallback error))))
+
 (fn/private (collect-from Item E) [(items (array/T (T Item E))) (index i32/T) (out (array/T Item))] (T (array/T Item) E)
   (if (= index (array/length items)) (variant T Ok out)
     (let item (try-result (array/get items index))

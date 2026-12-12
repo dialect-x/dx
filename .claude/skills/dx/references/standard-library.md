@@ -606,6 +606,26 @@ Both return `(iter/T (result/T text/T (utf8/ReadError E)))`. Construction is laz
 
 ## Option and result
 
+Use `option/value-or` and `result/value-or` for a default you already have. Both arguments are evaluated on every call. Use `value-or-else` when computing the default takes work or has effects. The option callback takes no arguments. The result callback receives the error and returns a plain success value. Use `result/or-else` when recovery can itself fail.
+
+```dx
+(import std/option)
+(import std/result)
+
+(fn port [(configured (option/T (result/T i32/T bool/T)))] i32/T
+  (result/value-or-else
+    (option/value-or-else configured (lambda [] (variant _ Ok 8080)))
+    (lambda [retry] (if retry 8000 0))))
+
+(test "missing and invalid settings use different defaults"
+  (and
+    (= (port (variant _ None)) 8080)
+    (= (port (variant _ Some (variant _ Err true))) 8000)
+    (= (port (variant _ Some (variant _ Ok 9000))) 9000)))
+```
+
+Only the callback body is lazy. Put the work inside the lambda. In `(option/value-or-else input (make-fallback))`, the call to `make-fallback` always runs after evaluating `input`. The returned function runs once for `None` and never for `Some`.
+
 Use `option/map` for a callback returning a plain value and `option/and-then` for one returning an option. Both propagate `None` without calling the callback.
 
 Use `result/map` to change the success type and preserve the error payload. The callback can infer its parameter from the input result, as in `(result/map value (lambda [x] (> x 0)))`.

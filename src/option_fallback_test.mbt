@@ -124,3 +124,64 @@ test "known failure checks the continuation with its declared success type" {
     )
   }
 }
+
+///|
+test "lazy defaults require the success type at the fallback body" {
+  for
+    (module_name, ty, param, column) in [
+      ("option", "(m/T i32/T)", "", 33),
+      ("result", "(m/T i32/T bool/T)", "e", 34),
+    ] {
+    let source =
+      $|(import std/\{module_name} :as m)
+      $|(fn wrong [(x \{ty})] i32/T
+      $|  (m/value-or-else x (lambda [\{param}] true)))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      error,
+      Some(@dx.LambdaResultTypeAt("", 3, column, "i32/T", "bool/T")),
+    )
+  }
+}
+
+///|
+test "lazy defaults on known failures call captured lambdas without allocating closures" {
+  for
+    body in [
+      "(o/value-or-else (variant (o/T i32/T) None) (lambda [] (+ x y)))", "(r/value-or-else (variant (r/T i32/T i32/T) Err (observe x)) (lambda [e] (+ (- x y) e)))",
+    ] {
+    let source =
+      #|(import std/option :as o)
+      #|(import std/result :as r)
+      #|(import-fn observe "host" "observe" [i32/T] i32/T)
+      $|(fn read [(x i32/T) (y i32/T)] i32/T \{body})
+      #|(fn main [] unit/T (do (observe (read 41 1)) ()))
+    let wat = @dx.compile_source_with_loader(source, _ => "", command=true)
+    assert_true(wat.contains("$direct"))
+    for op in ["struct.new", "call_ref", "ref.func"] {
+      assert_false(wat.contains(op))
+    }
+  }
+}
+
+///|
+test "lazy defaults dispatch directly for literal handlers on dynamic inputs" {
+  let source =
+    #|(import std/option :as o)
+    #|(import std/result :as r)
+    #|(fn read [(x (o/T i32/T)) (y (r/T i32/T bool/T)) (n i32/T)] i32/T
+    #|  (+ (o/value-or-else x (lambda [] n))
+    #|    (r/value-or-else y (lambda [flag] (if flag n (trap))))))
+    #|(fn main [] unit/T
+    #|  (if (= (read (variant _ None) (variant _ Err true) 21) 42) () (trap)))
+  let wat = @dx.compile_source_with_loader(source, _ => "", command=true)
+  assert_true(wat.contains("$direct"))
+  for op in ["struct.new $env", "call_ref", "ref.func"] {
+    assert_false(wat.contains(op))
+  }
+}
