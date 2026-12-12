@@ -1,0 +1,76 @@
+import {checkLeb128} from './leb128.mjs'
+import assert from 'node:assert/strict'
+
+export function checkByteFields(compile) {
+  checkLeb128(compile)
+  for (const endian of ['le', 'be']) checkOrder(compile, endian)
+}
+
+function checkOrder(compile, endian) {
+  const little = endian === 'le'
+  const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
+    (import std/bytes)
+    (import std/option)
+    (fn make [(n i32/T)] bytes/T (bytes/create n))
+    (fn put [(b bytes/T) (i i32/T) (n i32/T)] unit/T (bytes/set b i n))
+    (fn byte-at [(b bytes/T) (i i32/T)] i32/T (bytes/get b i))
+    (fn write16 [(b bytes/T) (i i32/T) (v i32/T)] bool/T (bytes/write-i16-${endian} b i v))
+    (fn write32 [(b bytes/T) (i i32/T) (v i32/T)] bool/T (bytes/write-i32-${endian} b i v))
+    (fn write64 [(b bytes/T) (i i32/T) (v i64/T)] bool/T (bytes/write-i64-${endian} b i v))
+    (fn read64 [(b bytes/T) (i i32/T) (fallback i64/T)] i64/T
+      (option/value-or (bytes/read-i64-${endian} b i) fallback))
+    (fn/private result [(v (option/T i32/T))] i64/T
+      (match v ((Some n) (i64/from-i32 n)) ((None) (i64/literal "4294967296"))))
+    (fn u16 [(b bytes/T) (i i32/T)] i64/T (result (bytes/read-u16-${endian} b i)))
+    (fn i16 [(b bytes/T) (i i32/T)] i64/T (result (bytes/read-i16-${endian} b i)))
+    (fn read32 [(b bytes/T) (i i32/T)] i64/T (result (bytes/read-i32-${endian} b i)))`))).exports
+  const pattern = Uint8Array.of(0, 0xff, 0x80, 0, 0xff, 0xff, 0xff, 0xff)
+  const view = new DataView(pattern.buffer)
+  for (let length = 0; length <= pattern.length; length++) {
+    const b = api.make(length)
+    for (let i = 0; i < length; i++) api.put(b, i, pattern[i])
+    for (const [read, width, method] of [[api.u16, 2, 'getUint16'], [api.i16, 2, 'getInt16'], [api.read32, 4, 'getInt32']]) {
+      for (const i of [-2147483648, -1, ...pattern.keys(), length, 2147483647]) {
+        const expected = i >= 0 && i + width <= length ? BigInt(view[method](i, little)) : 4294967296n
+        assert.equal(read(b, i), expected)
+      }
+    }
+    for (const [write, width, method] of [[api.write16, 2, 'setInt16'], [api.write32, 4, 'setInt32']]) {
+      for (const offset of [-2147483648, -1, ...pattern.keys(), length, 2147483647]) {
+        for (const value of [0, -1, 0x12345678, -32768, -2147483648, 2147483647]) {
+          const expected = pattern.slice(0, length)
+          expected.forEach((byte, i) => api.put(b, i, byte))
+          const fits = offset >= 0 && offset + width <= length
+          assert.equal(write(b, offset, value), Number(fits))
+          if (fits) {
+            const encoded = new DataView(expected.buffer)
+            encoded[method](offset, value, little)
+            if (width === 2) {
+              assert.equal(api.i16(b, offset), BigInt(encoded.getInt16(offset, little)))
+              assert.equal(api.u16(b, offset), BigInt(encoded.getUint16(offset, little)))
+            } else {
+              assert.equal(api.read32(b, offset), BigInt(value))
+            }
+          }
+          assert.deepEqual(expected.map((_, i) => api['byte-at'](b, i)), expected)
+        }
+      }
+    }
+  }
+  const wide = api.make(10)
+  const expected = new Uint8Array(10).fill(0xab)
+  expected.forEach((v, i) => api.put(wide, i, v))
+  const wideView = new DataView(expected.buffer)
+  for (const offset of [0, 1, 2, 3, -1, 2147483647, -2147483648]) {
+    const fits = offset >= 0 && offset + 8 <= expected.length
+    for (const value of [0n, -1n, 0x123456789abcdef0n, -9007199254740993n, -(1n << 63n), (1n << 63n) - 1n]) {
+      assert.equal(api.write64(wide, offset, value), Number(fits))
+      if (fits) wideView.setBigInt64(offset, value, little)
+      assert.deepEqual(expected.map((_, i) => api['byte-at'](wide, i)), expected)
+      for (const fallback of [0n, -1n]) {
+        assert.equal(api.read64(wide, offset, fallback), fits ? wideView.getBigInt64(offset, little) : fallback)
+      }
+    }
+  }
+
+}

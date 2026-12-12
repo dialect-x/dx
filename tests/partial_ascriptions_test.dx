@@ -1,0 +1,46 @@
+(import std/pair :as p)
+(import std/result :as r)
+
+(test "an ascribed callback infers its result from a captured value"
+  (let offset 1
+    (= (apply (as (-> i32/T _) (lambda [x] (+ x offset))) 41) 42)))
+
+(test "ascription supplies the owner for a record with independent holes"
+  (let pair (as (p/T _ _) (new {first 42 second true}))
+    (and (= (get pair first) 42) (get pair second))))
+
+(type/alias (Outcome E A) (r/T A E))
+
+(fn/private choose [(b bool/T)] i32/T
+  (r/value-or
+    (as (Outcome text/T _) (if b (variant r/T Ok 42) (variant r/T Ok 7)))
+    0))
+
+(test "ascription supplies the missing error type across branches"
+  (and (= (choose true) 42) (= (choose false) 7)))
+
+(fn/private (wrap A) [(x A)] (p/T A bool/T)
+  (as (p/T A _) (p/make x true)))
+
+(test "partial ascriptions preserve enclosing type parameters"
+  (and (get (wrap true) first) (= (get (wrap 42) first) 42)))
+
+(test "nested partial ascriptions evaluate the operand once"
+  (let counter (array/literal _ 0)
+    (let xs (as (array/T _) (as _ (do
+      (array/set counter 0 (+ (array/get counter 0) 1))
+      counter)))
+      (and (ref/same xs counter) (= (array/get xs 0) 1)))))
+
+(test "a directly applied partial ascription uses the argument and captures its environment"
+  (let offset 2
+    (= (apply (as (-> _ i32/T) (lambda [x] (+ offset x))) 40) 42)))
+
+(type/alias (Mapper Out In) (-> In Out))
+
+(test "a partially ascribed callback can infer a pair through a reversed alias"
+  (let value (apply
+    (as (Mapper (r/T _ text/T) (p/T _ _))
+      (lambda [[ok n]] (variant _ Ok (if ok n 0))))
+    (p/make true 42))
+    (= (r/value-or value 0) 42)))

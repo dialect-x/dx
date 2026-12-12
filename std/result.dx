@@ -1,0 +1,44 @@
+(import std/option)
+(import std/equal)
+(import std/hash)
+(import std/order)
+
+(enum (T Item E) (Ok Item) (Err E) :derive [equal/Eq hash/Hash order/Ord])
+
+(fn (of-option Item E) [(value (option/T Item)) (error E)] (T Item E)
+  (match value ((Some item) (variant T Ok item)) ((None) (variant T Err error))))
+
+(fn (value-or Item E) [(value (T Item E)) (fallback Item)] Item
+  (match value ((Ok item) item) ((Err _) fallback)))
+
+(fn/private (collect-from Item E) [(items (array/T (T Item E))) (index i32/T) (out (array/T Item))] (T (array/T Item) E)
+  (if (= index (array/length items)) (variant T Ok out)
+    (let item (try-result (array/get items index))
+      (do (array/set out index item)
+        (collect-from items (+ index 1) out)))))
+
+(fn (collect Item E) [(items (array/T (T Item E)))] (T (array/T Item) E)
+  (let length (array/length items)
+    (if (= length 0) (variant T Ok (array/literal Item))
+      (let first (try-result (array/get items 0))
+        (collect-from items 1 (array/repeat first length))))))
+
+(fn (map Item U E) [(value (T Item E)) (transform (-> Item U))] (T U E)
+  (match value
+    ((Ok item) (variant T Ok (transform item)))
+    ((Err error) (variant T Err error))))
+
+(fn (map-error Item E F) [(value (T Item E)) (transform (-> E F))] (T Item F)
+  (match value
+    ((Ok item) (variant T Ok item))
+    ((Err error) (variant T Err (transform error)))))
+
+(fn (and-then Item U E) [(value (T Item E)) (next (-> Item (T U E)))] (T U E)
+  (match value
+    ((Ok item) (next item))
+    ((Err error) (variant T Err error))))
+
+(fn (or-else Item E F) [(value (T Item E)) (recover (-> E (T Item F)))] (T Item F)
+  (match value
+    ((Ok item) (variant T Ok item))
+    ((Err error) (recover error))))

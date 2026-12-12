@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict'
+import {spawnSync} from 'node:child_process'
+import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {run, sourceText} from '../tools/select.mjs'
+import {repair} from '../tools/indent-dx.mjs'
+
+const dir = mkdtempSync(join(tmpdir(), 'dx edit '))
+const dx = fileURLToPath(new URL('../dx', import.meta.url))
+const path = join(dir, 'code.dx')
+const session = createCompilerSession(sourceText)
+const read = () => readFileSync(path, 'utf8')
+function command(...args) {
+  return spawnSync(dx, args, {cwd: dir, encoding: 'utf8'})
+}
+function query(...args) {
+  const rows = []
+  const count = run(['--json', ...args, path], session, line => rows.push(JSON.parse(line)))
+  assert.equal(count, rows.length)
+  return rows
+}
+try {
+  const src = [
+    '; (fn f (g x))',
+    '(fn (f T) [(x T)] T',
+    '  (do "(g 🙂)" (g (g x))))',
+    '(fn/private h [] i32/T (g 1))',
+    '',
+  ].join('\r\n')
+  writeFileSync(path, src)
+  const result = command('select', '--json', '(inside (child (form fn f) (form do)) (form g))', 'code.dx')
+  assert.equal(result.status, 0, result.stderr)
+  const matches = result.stdout.trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(matches.map(m => [m.path, m.line, m.column, m.text]),
+    [['code.dx', 3, 15, '(g (g x))'], ['code.dx', 3, 18, '(g x)']])
+  for (const m of matches) assert.equal(src.slice(m.start, m.end), m.text)
+  assert.equal(query('(child (form fn f) (form g))').length, 0)
+  assert.equal(query('(child (form fn f) (form do) (form g))').length, 1)
+  assert.equal(query('(inside (form fn f) (child (form g) (atom x)))').length, 1)
+  assert.equal(query('(inside (form fn/private h) (form g))').length, 1)
+  assert.equal(query('(inside (form fn f) (atom list))').length, 0)
+  assert.equal(query('(child (form fn f) (form) (form x))').length, 1)
+  assert.equal(query('(replace (inside (form fn f) (atom g)) z)').length, 2)
+  assert.equal(read(), src)
+  assert.throws(() => query('--write', '(replace (form g) x)'), /Overlapping/)
+  assert.throws(() => query('--write', '(replace (form fn f) x y)'), /Expected/)
+  assert.throws(() => query('--write', '(replace (form fn f) ('), /unclosed/)
+  assert.throws(() => query('(unknown g)'), /selector/)
+  assert.throws(() => query('--write', '(form fn)'), /requires/)
+  assert.equal(read(), src)
+  const link = join(dir, 'link.dx')
+  symlinkSync(path, link)
+  assert.throws(() => run(['--write', '(replace (atom g) z)', link], session), /link/)
+  assert.equal(query('--write', '(replace (inside (form fn f) (atom g)) z)').length, 2)
+  assert.equal(read(), src.replace('(g (g x))', '(z (z x))'))
+  const literal = command('select', '--write', '(replace (inside (form fn/private h) (atom 1)) "🙂")', 'code.dx')
+  assert.equal(literal.status, 0, literal.stderr)
+  assert.equal(read(), src.replace('(g (g x))', '(z (z x))').replace('(g 1)', '(g "🙂")'))
+  assert.throws(() => query('(form fn) (form g)'), /one selector/)
+  assert.equal(query('(atom g)').length, 1)
+  writeFileSync(path, '(a(b)c)')
+  assert.throws(() => query('--write', '(replace (form b) x)'), /merge/)
+  assert.equal(read(), '(a(b)c)')
+
+  const table = [
+    '(struct Log [(topic text/T) (state Status) (count i32/T)])',
+    '(new Log "alpha" (variant Status ; comment',
+    '  Ready) 3)',
+    '(new Log "alpha" (variant Status Pending) 3)',
+    '(new Log "beta" (variant Status Ready) (+ 1 2))',
+  ].join('\n')
+  writeFileSync(path, table)
+  const ready = '(where (rows Log) state (variant Status Ready))'
+  assert.deepEqual(query(`(column ${ready} topic)`).map(m => m.text), ['"alpha"', '"beta"'])
+  assert.equal(query('(where (rows Log) count 3)').length, 2)
+  assert.equal(query('(where (rows Log) topic alpha)').length, 0)
+  assert.equal(query('(rows Log)').length, 3)
+  assert.throws(() => query('(rows Other)'), /local struct/)
+  assert.throws(() => query('(column (rows Log) typo)'), /Unknown column/)
+  assert.throws(() => query('(where (rows Log) state)'), /Expected/)
+  const patch = `(replace (column (where ${ready} topic "alpha") count) 4)`
+  assert.equal(query(patch)[0].text, '3')
+  assert.equal(read(), table)
+  query('--write', patch)
+  assert.equal(read(), table.replace('Ready) 3', 'Ready) 4'))
+  for (const bad of ['(new Log "short")', '(new Log {topic "x"})']) {
+    writeFileSync(path, table + '\n' + bad)
+    assert.throws(() => query('--write', patch), /positional/)
+    assert.equal(read(), table + '\n' + bad)
+  }
+
+  const broken = '(fn f [] i32/T\r\n  (+ 1 2 ; ))\r\n; gap\r\n(fn g [] text/T "🙂;)"'
+  const fixed = broken.replace('2 ;', '2)) ;') + ')'
+  writeFileSync(path, broken)
+  const preview = command('fix', 'code.dx')
+  assert.equal(preview.status, 0, preview.stderr)
+  assert.equal(preview.stdout, fixed)
+  assert.equal(read(), broken)
+  assert.equal(command('fix', '--write', 'code.dx').status, 0)
+  assert.equal(read(), fixed)
+  assert.equal(query('(form fn g)').length, 1)
+  assert.equal(command('fix', 'code.dx').stdout, fixed)
+  assert.equal(query('--write', '(replace (child (form fn f) (form +)) (+ 1 3))')[0].text, '(+ 1 2)')
+  assert.equal(read(), fixed.replace('1 2', '1 3'))
+  assert.equal(repair('(f [{x 1'), '(f [{x 1}])')
+  assert.throws(() => repair('(f\n x'), /ambiguous/)
+  assert.throws(() => repair('(f\n(x)'), /unclear/)
+  assert.throws(() => repair('(f [x)'), /expected/)
+  assert.throws(() => repair('(f "open'), /unterminated/)
+  writeFileSync(path, '(fn f [] i32/T\n 1')
+  assert.equal(command('fix', '--write', 'code.dx').status, 1)
+  assert.equal(read(), '(fn f [] i32/T\n 1')
+} finally {
+  rmSync(dir, {recursive: true, force: true})
+}

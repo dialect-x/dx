@@ -1,0 +1,12 @@
+(import std/cli)
+(import std/iter)
+
+(fn/private repeat [(count i32/T) (message text/T)] unit/T
+  (iter/for-each (iter/range 0 count) (lambda [_] (cli/println message))))
+
+(fn main [] unit/T
+  (cli/parse-as "repeat" "Print a message several times."
+    (cli/combine
+      (cli/required-integer-option "count" "n" :min 1 :max 100 :help "Number of lines.")
+      (cli/required "message" "Text to print.")
+      repeat)))

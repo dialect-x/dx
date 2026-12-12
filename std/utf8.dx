@@ -1,0 +1,134 @@
+(import std/result)
+(import std/text)
+
+(fn/private width [(scalar i32/T)] i32/T
+  (if (< scalar 128) 1 (if (< scalar 2048) 2 (if (< scalar 65536) 3 4))))
+
+(fn/private unit-count [(scalar i32/T)] i32/T (if (< scalar 65536) 1 2))
+
+(fn/private encoded-size [(s text/T) (at i32/T) (length i32/T) (total i32/T)] (result/T i32/T i32/T)
+  (if (= at length) (variant (result/T i32/T i32/T) Ok total)
+    (match (text/scalar-at s at)
+      ((None) (variant (result/T i32/T i32/T) Err at))
+      ((Some scalar) (encoded-size s (+ at (unit-count scalar)) length (+ total (width scalar)))))))
+
+(fn/private continuation [(scalar i32/T) (shift i32/T)] i32/T
+  (+ 128 (i32/& (i32/>>> scalar shift) 63)))
+
+(fn/private write-scalar [(out bytes/T) (i i32/T) (scalar i32/T) (n i32/T)] unit/T
+  (if (= n 1) (bytes/set out i scalar)
+    (do (bytes/set out i (+ (if (= n 2) 192 (if (= n 3) 224 240))
+      (i32/>>> scalar (* 6 (- n 1)))))
+      (if (= n 4) (bytes/set out (+ i 1) (continuation scalar 12)) ())
+      (if (< 2 n) (bytes/set out (+ i (- n 2)) (continuation scalar 6)) ())
+      (bytes/set out (+ i (- n 1)) (continuation scalar 0)))))
+
+(fn/private encode-into [(s text/T) (at i32/T) (length i32/T) (out bytes/T) (i i32/T)] bytes/T
+  (if (= at length) out
+    (let scalar (match (text/scalar-at s at) ((Some n) n) ((None) (trap)))
+      (let n (width scalar)
+        (do (write-scalar out i scalar n)
+          (encode-into s (+ at (unit-count scalar)) length out (+ i n)))))))
+
+(fn encode [(s text/T)] (result/T bytes/T i32/T)
+  (let length (text/code-unit-length s)
+    (match (encoded-size s 0 length 0)
+      ((Err at) (variant (result/T bytes/T i32/T) Err at))
+      ((Ok n) (variant (result/T bytes/T i32/T) Ok (encode-into s 0 length (bytes/repeat 0 n) 0))))))
+
+(fn/private read-tail [(data bytes/T) (at i32/T) (remaining i32/T) (value i32/T)] i32/T
+  (if (= remaining 0) value
+    (let b (bytes/get data at)
+      (if (= (i32/& b 192) 128)
+        (read-tail data (+ at 1) (- remaining 1) (+ (* value 64) (i32/& b 63)))
+        -1))))
+
+; For an incomplete scalar, check every available byte, including the bounds
+; on the second byte that rule out overlong, surrogate and out-of-range values.
+(fn/private partial-prefix [(data bytes/T) (at i32/T) (end i32/T) (lead i32/T)] bool/T
+  (if (= (+ at 1) end) true
+    (let second (bytes/get data (+ at 1))
+      (and (or (!= lead 224) (i32/>= second 160))
+        (or (!= lead 237) (< second 160))
+        (or (!= lead 240) (i32/>= second 144))
+        (or (!= lead 244) (< second 144))
+        (i32/>= (read-tail data (+ at 1) (- (- end at) 1) 0) 0)))))
+
+; A nonnegative value is a scalar, -1 is malformed and -2 needs more bytes.
+(fn/private byte-scalar [(data bytes/T) (at i32/T) (length i32/T)] i32/T
+  (let lead (bytes/get data at)
+    (match lead
+      ((:range 0 127) lead)
+      ((:range 194 244)
+        (let n (match lead ((:range 194 223) 2) ((:range 224 239) 3) (_ 4))
+          (if (< (- length at) n) (if (partial-prefix data at length lead) -2 -1)
+            (let scalar (read-tail data (+ at 1) (- n 1) (i32/& lead (if (= n 2) 31 (if (= n 3) 15 7))))
+              (if (or (< scalar 0) (< (width scalar) n) (< 1114111 scalar)
+                (and (< 55295 scalar) (< scalar 57344)))
+                -1 scalar)))))
+      (_ -1))))
+
+(fn/private decoded-size [(data bytes/T) (at i32/T) (length i32/T) (total i32/T)] (result/T i32/T i32/T)
+  (if (= at length) (variant (result/T i32/T i32/T) Ok total)
+    (let scalar (byte-scalar data at length)
+      (if (< scalar 0) (variant (result/T i32/T i32/T) Err at)
+        (decoded-size data (+ at (width scalar)) length (+ total (unit-count scalar)))))))
+
+(fn/private decode-into [(data bytes/T) (at i32/T) (length i32/T) (units (array/T i32/T)) (i i32/T)] text/T
+  (if (= at length) (text/from-code-units units 0 i)
+    (let scalar (byte-scalar data at length)
+      (do (if (< scalar 65536) (array/set units i scalar)
+        (let payload (- scalar 65536)
+          (do (array/set units i (+ 55296 (i32/>>> payload 10)))
+            (array/set units (+ i 1) (+ 56320 (i32/& payload 1023))))))
+        (decode-into data (+ at (width scalar)) length units (+ i (unit-count scalar)))))))
+
+(fn decode-range [(data bytes/T) (start i32/T) (end i32/T)] (result/T text/T i32/T)
+  (if (i32/greater-unsigned start (bytes/length data)) (variant (result/T text/T i32/T) Err start)
+    (if (or (< end start) (i32/greater-unsigned end (bytes/length data))) (variant (result/T text/T i32/T) Err end)
+      (let n (try-result (decoded-size data start end 0))
+        (variant (result/T text/T i32/T) Ok (decode-into data start end (array/new-default i32/T n) 0))))))
+
+(fn decode [(data bytes/T)] (result/T text/T i32/T)
+  (decode-range data 0 (bytes/length data)))
+
+; Base locates the pending prefix, the next chunk, or the first error.
+(struct/opaque Decoder [(mut pending bytes/T) (mut base i64/T) (mut failed bool/T)])
+
+(fn decoder [] Decoder (new Decoder (bytes/repeat 0 0) (i64/from-i32 0) false))
+
+; Pending bytes are private and replaced as a whole on each decode.
+(fn clone [(d Decoder)] Decoder (new Decoder (get d pending) (get d base) (get d failed)))
+
+(struct ChunkError [(offset i64/T) (prefix text/T)])
+
+(fn/private stream-prefix [(d Decoder) (data bytes/T) (at i32/T) (units i32/T)] (result/T text/T ChunkError)
+  (let/* [(end (bytes/length data)) (scalar (if (= at end) -2 (byte-scalar data at end)))]
+    (if (i32/>= scalar 0)
+      (stream-prefix d data (+ at (width scalar)) (+ units (unit-count scalar)))
+      (do
+        (set d base (i64/+ (get d base) (i64/from-i32 at)))
+        (if (= scalar -1)
+          (do (set d failed true)
+            (variant result/T Err (new ChunkError (get d base)
+              (decode-into data 0 at (array/new-default i32/T units) 0))))
+          (let n (- end at)
+            (do
+              (if (or (!= n 0) (!= (bytes/length (get d pending)) 0))
+                (let tail (bytes/repeat 0 n)
+                  (do (bytes/copy tail 0 data at n) (set d pending tail))) ())
+              (variant result/T Ok (decode-into data 0 at (array/new-default i32/T units) 0)))))))))
+
+(fn decode-chunk [(d Decoder) (chunk bytes/T)] (result/T text/T ChunkError)
+  (if (get d failed) (variant result/T Err (new ChunkError (get d base) ""))
+    (let/* [(pending (get d pending)) (n (bytes/length pending))]
+      (if (= n 0) (stream-prefix d chunk 0 0)
+        (let combined (bytes/repeat 0 (+ n (bytes/length chunk)))
+          (do (bytes/copy combined 0 pending 0 n)
+            (bytes/copy combined n chunk 0 (bytes/length chunk))
+            (stream-prefix d combined 0 0)))))))
+
+(fn finish [(d Decoder)] (result/T unit/T i64/T)
+  (if (or (get d failed) (!= (bytes/length (get d pending)) 0))
+    (do (set d failed true) (variant result/T Err (get d base)))
+    (variant result/T Ok ())))

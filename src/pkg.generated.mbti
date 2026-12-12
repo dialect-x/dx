@@ -1,0 +1,232 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "mirek/dx"
+
+import {
+  "mirek/dx/internal/generic_checks",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn compile_source_with_loader(String, (String) -> String raise CompileError, command? : Bool, emit_wat? : Bool, test_case? : (String, String, Int32, Int32, String) -> Unit, command_body? : (Int32, String, Int32) -> Unit, session? : CompileSession, type_at? : (Int32, Int32, (String) -> Unit)) -> String raise CompileError
+
+pub fn compile_wat(Array[Form]) -> String raise CompileError
+
+pub fn compile_wat_with_loader(Array[Form], (String) -> String raise CompileError, command? : Bool) -> String raise CompileError
+
+pub fn compile_wat_with_modules(Array[Form], Map[String, String]) -> String raise CompileError
+
+pub fn form_ranges(String) -> Array[(Int32, Int32)] raise ReadError
+
+pub fn has_test_declaration(String) -> Bool
+
+pub fn read(String) -> Array[Form] raise ReadError
+
+pub fn source_position(String, Int32) -> (Int32, Int32)
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror CompileError {
+  ExpectedOneExpression
+  ExpectedI32
+  InvalidLaneIndex
+  ExpectedShuffleMask
+  InvalidI64Literal
+  InvalidV128Literal
+  InvalidF32Literal
+  ExpectedNumberLiteral
+  ExpectedBinaryAdd
+  UnknownExpression
+  FunctionResultTypeAt(String, Int32, Int32, String, String)
+  LambdaResultTypeAt(String, Int32, Int32, String, String)
+  GuardTypeAt(String, Int32, Int32, String)
+  MatchArmTypeAt(String, Int32, Int32, Int32, String, String)
+  UnboundNameAt(String, Int32, Int32, String)
+  InvalidParameterDefault(String)
+  ParameterDefaultAt(String, Int32, Int32, String)
+  CallArityRangeAt(String, Int32, Int32, String, Int32, Int32, Int32)
+  InvalidArgumentLabel(String)
+  ArgumentLabelAt(String, Int32, Int32, String, String)
+  LabeledArgumentTypeAt(String, Int32, Int32, String, String, String, String)
+  ArgumentTypeAt(String, Int32, Int32, String, Int32, String, String)
+  CallArityAt(String, Int32, Int32, String, Int32, Int32, type_arguments~ : Bool)
+  OutsideLoop(String)
+  InvalidBlockLabel
+  UnknownBlockLabel(String)
+  InvalidLoopLabel
+  UnknownLoopLabel(String)
+  InvalidTest(String)
+  InvalidTestAt(String, Int32, Int32, String)
+  InvalidFunction
+  InvalidExport
+  InvalidStart
+  InvalidModuleName
+  DuplicateModuleName
+  InvalidModuleExports
+  InvalidCommandMain
+  UnknownElements(String)
+  InvalidElements
+  UnknownElementTarget(String)
+  GenericElementTarget(String)
+  InvalidData
+  UnknownData(String)
+  InvalidCatch
+  InvalidTag
+  ExpectedExceptionTag(String)
+  InvalidSwitchTag
+  InvalidSwitchTarget
+  InvalidResumeHandler
+  UnknownTag(String)
+  InvalidTableCall
+  InvalidTable
+  UnknownTable(String)
+  InvalidMemory
+  UnknownMemory(String)
+  InvalidGlobal
+  ImmutableGlobal(String)
+  MutableGlobalInitializer(String)
+  UnknownGlobal(String)
+  DuplicateStart
+  UnknownStartTarget(String)
+  InvalidStartSignature(String)
+  DuplicateExport(String)
+  GenericExportTarget(String)
+  UnknownExportTarget(String)
+  ExpectedPair(String)
+  ExpectedWasmResultPair(String)
+  InvalidImport
+  UnknownModule(String)
+  MissingImport(String)
+  InvalidModule(String)
+  ModuleReadError(String, ReadError)
+  SourceFileError(String, String)
+  InvalidTrait
+  InvalidTraitObject(String)
+  InvalidTraitObjectAt(String, Int32, Int32, String)
+  InvalidImpl
+  ImplSignatureAt(String, Int32, Int32, String, String, String, MethodMismatch)
+  UnknownTraitAt(String, Int32, Int32, String)
+  UnknownMethodAt(String, Int32, Int32, String, String)
+  AmbiguousMethodAt(String, Int32, Int32, String, String)
+  UnknownTrait(String)
+  CyclicTrait(String)
+  AmbiguousMethod(String, String)
+  UnknownMethod(String, String)
+  MissingMethod(String, String)
+  InvalidMethodDefault(String, String, String)
+  DerivedFieldMissingImplAt(String, Int32, Int32, String, String, String, String, required_by~ : Array[(String, String)])
+  DerivedFieldMissingImpl(String, String, String, String)
+  UnsupportedDerive(String)
+  UnsupportedDeriveAt(String, Int32, Int32, String)
+  MutableDerivedHashField(String, String)
+  MutableDerivedOrderField(String, String)
+  MissingImpl(String, String)
+  MissingImplAt(String, Int32, Int32, String, String, String, required_by~ : Array[(String, String)])
+  DuplicateImpl(String, String)
+  ExpectedGCReference(String)
+  InvalidCastTarget(String)
+  ExpectedNullable(String)
+  ExpectedArray(String)
+  NonDefaultableElement(String)
+  ExpectedNumericElement(String)
+  PropagationErrorTypeAt(String, Int32, Int32, String, String, lambda~ : Bool)
+  PropagationReturnAt(String, Int32, Int32, String, String, String)
+  ExpectedOption(String)
+  ExpectedOptionReturn(String)
+  ExpectedResult(String)
+  ExpectedResultReturn(String)
+  ExpectedCallable(String)
+  CannotInfer(String)
+  LambdaArityAt(String, Int32, Int32, Int32, Int32)
+  LambdaParameterTypeAt(String, Int32, Int32, Int32, String, String)
+  CannotInferLambdaInputAt(String, Int32, Int32)
+  CannotInferLambdaParameterAt(String, Int32, Int32, String)
+  CannotInferLambdaResultAt(String, Int32, Int32)
+  CannotInferFunctionResultAt(String, Int32, Int32, String)
+  TypeArgumentMismatchAt(String, Int32, Int32, String, String, String)
+  CannotInferArrayAt(String, Int32, Int32)
+  EnumContextAt(String, Int32, Int32, String?)
+  ArrayElementTypeAt(String, Int32, Int32, Int32, String, String)
+  CannotInferAnnotationAt(String, Int32, Int32, String?)
+  CannotInferTypeArgumentAt(String, Int32, Int32, String, String)
+  InvalidParameter
+  InvalidRecord
+  InvalidField(String)
+  InvalidFieldAt(String, Int32, Int32, String)
+  InvalidTypeAlias
+  TypeAliasArityAt(String, Int32, Int32, String, Int32, Int32)
+  CyclicTypeAlias(Array[String])
+  CyclicTypeAliasAt(String, Int32, Int32, Array[String])
+  ExpandingType(String)
+  InvalidEnum
+  InvalidPattern
+  PatternBindingType(String, String, String)
+  PatternBindingTypeAt(String, Int32, Int32, String, String, String)
+  MissingPatternBinding(String)
+  MissingPatternBindingAt(String, Int32, Int32, String)
+  ExtraPatternBindingAt(String, Int32, Int32, String)
+  UnreachablePattern
+  UnreachablePatternAt(String, Int32, Int32)
+  ExpectedEnum(String)
+  UnknownCase(String, String)
+  UnknownCaseAt(String, Int32, Int32, String, String)
+  MissingCase(String, String)
+  MissingCaseAt(String, Int32, Int32, String, String)
+  ExpectedRecord(String)
+  UnknownField(String, String)
+  UnknownFieldAt(String, Int32, Int32, String, String)
+  FieldTypeAt(String, Int32, Int32, String, String, String, String)
+  MissingField(String, String)
+  MissingFieldAt(String, Int32, Int32, String, String)
+  DuplicateFieldAt(String, Int32, Int32, String, String)
+  ImmutableField(String, String)
+  InvalidName(String)
+  DuplicateName(String)
+  UnknownType(String)
+  UnknownTypeAt(String, Int32, Int32, String)
+  PrivateTraitInInterface(String)
+  PrivateTypeInInterface(String)
+  OpaqueRecord(String)
+  OpaqueEnum(String)
+  WrongArity(String, Int32)
+  TypeMismatch(String, String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) suberror ReadError {
+  UnexpectedClose(Int32, Char)
+  Unclosed(Int32, Char)
+  InvalidString(Int32)
+  InvalidKeyword(Int32)
+}
+
+// Types and methods
+pub struct CompileSession {
+  // private fields
+}
+pub fn CompileSession::new() -> Self
+pub fn CompileSession::with_store(@generic_checks.Store) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Form {
+  Null
+  Boolean(Bool)
+  Number(Double)
+  Text(String)
+  Keyword(String)
+  Symbol(String)
+  List(Array[Form])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MethodMismatch {
+  UnknownTarget
+  TypeParameterCount(Int32, Int32)
+  UnsatisfiedBound(String)
+  ParameterCount(Int32, Int32)
+  ParameterType(Int32, String, String)
+  ReturnType(String, String)
+}
+
+// Type aliases
+
+// Traits

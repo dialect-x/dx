@@ -1,0 +1,563 @@
+///|
+pub suberror Diagnostic {
+  Diagnostic(String)
+}
+
+///|
+pub fn compile(
+  source : String,
+  label : String,
+  root : @path.Path?,
+  modules : Map[String, String],
+  read_source : (String) -> String raise @language.CompileError,
+  type_at? : (Int32, Int32, (String) -> Unit),
+  test_case? : (String, String, Int32, Int32, String) -> Unit,
+  command_body? : (Int32, String, Int32) -> Unit,
+  session? : @language.CompileSession,
+  command~ : Bool = false,
+  emit_wat~ : Bool = true,
+) -> String raise Diagnostic {
+  let file_paths : Map[String, String] = Map([])
+  file_paths[""] = label
+  let mut last_file : (String, String)? = None
+  @language.compile_source_with_loader(
+    source,
+    name => {
+      if modules.get(name) is Some(source) {
+        return source
+      }
+      guard root is Some(dir) else { raise @language.UnknownModule(name) }
+      if name.contains("\\") ||
+        name.contains(":") ||
+        name.contains("\u0000") ||
+        name.split("/").any(part => part == "." || part == "..") {
+        raise @language.InvalidImport
+      }
+      let path = dir.join(@path.Path(name + ".dx")).to_string()
+      let source = read_source(path)
+      file_paths[name] = path
+      last_file = Some((name, source))
+      source
+    },
+    command~,
+    emit_wat~,
+    type_at?,
+    test_case?,
+    command_body?=command_body.map(report => {
+      fn(index, owner, offset) {
+        report(index, file_paths.get(owner).unwrap_or(owner), offset)
+      }
+    }),
+    session?,
+  ) catch {
+    error => {
+      let message = match error {
+        InvalidTestAt(name, line, column, message) =>
+          location(file_paths.get(name).unwrap_or(name), line, column, message)
+        UnknownTypeAt(name, line, column, written) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "unknown type '" + written + "'",
+          )
+        TypeAliasArityAt(name, line, column, written, expected, supplied) => {
+          let message = if expected == 0 && supplied == 0 {
+            "use the type alias '" + written + "' without parentheses"
+          } else {
+            let noun = if expected == 1 { "argument" } else { "arguments" }
+            "type alias '\{written}' expects \{expected} type \{noun}, got \{supplied}"
+          }
+          location(file_paths.get(name).unwrap_or(name), line, column, message)
+        }
+        CyclicTypeAliasAt(name, line, column, cycle) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "cyclic type alias: " + cycle.join(" -> "),
+          )
+        UnknownCaseAt(name, line, column, owner, label) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "unknown case '\{label}' for \{owner}",
+          )
+        MissingCaseAt(name, line, column, subject, witness) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "match on \{subject} is missing case \{witness}",
+          )
+        PatternBindingTypeAt(name, line, column, binder, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "pattern binding '\{binder}' has type \{actual}, expected \{expected} from the first alternative",
+          )
+        MissingPatternBindingAt(name, line, column, binder) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "alternative does not bind '\{binder}'",
+          )
+        ExtraPatternBindingAt(name, line, column, binder) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "alternative introduces extra binding '\{binder}'",
+          )
+        UnreachablePatternAt(name, line, column) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "unreachable match pattern",
+          )
+        PropagationErrorTypeAt(name, line, column, expected, actual, lambda~) => {
+          let owner = if lambda { "lambda" } else { "function" }
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "'try-result' cannot propagate \{actual} because this \{owner} returns errors of type \{expected}",
+          )
+        }
+        PropagationReturnAt(name, line, column, symbol, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "'\{symbol}' requires a function or lambda returning \{expected}, got \{actual}",
+          )
+        FunctionResultTypeAt(name, line, column, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "function result expects \{expected}, got \{actual}",
+          )
+        LambdaResultTypeAt(name, line, column, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "lambda result expects \{expected}, got \{actual}",
+          )
+        MatchArmTypeAt(name, line, column, arm, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "match arm \{arm} expects \{expected}, got \{actual}",
+          )
+        GuardTypeAt(name, line, column, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            ":when guard expects bool/T, got \{actual}",
+          )
+        FieldTypeAt(name, line, column, record, label, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "field '\{label}' of record '\{record}' expects \{expected}, got \{actual}",
+          )
+        MissingFieldAt(name, line, column, record, label) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "record '\{record}' requires field '\{label}'",
+          )
+        DuplicateFieldAt(name, line, column, record, label) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "field '\{label}' supplied twice for record '\{record}'",
+          )
+        UnknownFieldAt(name, line, column, record, label) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "record '\{record}' has no field '\{label}'",
+          )
+        UnboundNameAt(name, line, column, symbol) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "unbound name '\{symbol}'",
+          )
+        TypeArgumentMismatchAt(name, line, column, written, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            if written == expected {
+              "expected \{expected} in type argument, got \{actual}"
+            } else {
+              "type argument '\{written}' expects \{expected}, got \{actual}"
+            },
+          )
+        LambdaArityAt(name, line, column, expected, actual) => {
+          let noun = if expected == 1 { "parameter" } else { "parameters" }
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "expected \{expected} lambda \{noun}, got \{actual}",
+          )
+        }
+        LambdaParameterTypeAt(name, line, column, index, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "expected \{expected} for lambda parameter \{index}, got \{actual}",
+          )
+        CannotInferFunctionResultAt(name, line, column, label) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "cannot infer the result type of '\{label}'. Replace '_' with an explicit result type",
+          )
+        CannotInferLambdaResultAt(name, line, column) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "cannot infer the lambda result type. Write the result type between the parameter list and the body",
+          )
+        CannotInferLambdaInputAt(name, line, column) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "cannot infer '_' in lambda parameter type. Replace it with an explicit type",
+          )
+        CannotInferLambdaParameterAt(name, line, column, label) => {
+          let (parameter, example) = match label {
+            "pair parameter" => (label, "([a b] (pair/T i32/T i32/T))")
+            "record parameter" => (label, "({:x :y} Point)")
+            _ => ("parameter '\{label}'", "(\{label} i32/T)")
+          }
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "cannot infer the type of lambda \{parameter}. Add an annotation such as '\{example}'",
+          )
+        }
+        CannotInferAnnotationAt(name, line, column, binder) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            match binder {
+              Some(name) => "cannot infer '_' in the type of local '\{name}'"
+              None => "cannot infer '_' in type ascription"
+            },
+          )
+        ArrayElementTypeAt(name, line, column, index, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "in array element \{index}, expected \{expected}, got \{actual}",
+          )
+        EnumContextAt(name, line, column, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            match actual {
+              None => "cannot infer enum type, replace '_' with an enum name"
+              Some(ty) => "expected an enum type for '_', got \{ty}"
+            },
+          )
+        CannotInferArrayAt(name, line, column) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "cannot infer array element type, replace '_' with an element type",
+          )
+        CannotInferTypeArgumentAt(name, line, column, symbol, param) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "cannot infer type argument '\{param}' for '\{symbol}'",
+          )
+        InvalidTraitObjectAt(name, line, column, message) =>
+          location(file_paths.get(name).unwrap_or(name), line, column, message)
+        UnknownTraitAt(name, line, column, owner) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "unknown trait '\{owner}'",
+          )
+        UnknownMethodAt(name, line, column, owner, label) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "trait '\{owner}' has no method '\{label}'",
+          )
+        AmbiguousMethodAt(name, line, column, owner, label) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "method '\{label}' is ambiguous in trait '\{owner}'",
+          )
+        UnsupportedDeriveAt(name, line, column, requested) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "cannot derive trait " + requested,
+          )
+        DerivedFieldMissingImplAt(
+          name,
+          line,
+          column,
+          record,
+          field,
+          required,
+          actual,
+          required_by~,
+        ) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            with_requirements(
+              derived_field_message(record, field, required, actual),
+              required_by,
+            ),
+          )
+        ImplSignatureAt(name, line, column, owner, label, target, reason) => {
+          let detail = match reason {
+            UnknownTarget => "unknown function"
+            TypeParameterCount(expected, actual) => {
+              let plural = if expected == 1 { "" } else { "s" }
+              "expected \{expected} type parameter\{plural}, got \{actual}"
+            }
+            UnsatisfiedBound(bound) =>
+              "trait '\{owner}' does not imply required bound '\{bound}'"
+            ParameterCount(expected, actual) => {
+              let plural = if expected == 1 { "" } else { "s" }
+              "expected \{expected} parameter\{plural}, got \{actual}"
+            }
+            ParameterType(1, expected, actual) =>
+              "expected receiver \{expected}, got \{actual}"
+            ParameterType(i, expected, actual) =>
+              "expected parameter \{i} of type \{expected}, got \{actual}"
+            ReturnType(expected, actual) =>
+              "expected result \{expected}, got \{actual}"
+          }
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "'\{target}' cannot implement '\{label}' of trait '\{owner}': \{detail}",
+          )
+        }
+        MissingImplAt(
+          name,
+          line,
+          column,
+          symbol,
+          required,
+          actual,
+          required_by~,
+        ) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            with_requirements(
+              "'\{symbol}' requires \{actual} to implement \{required}",
+              required_by,
+            ),
+          )
+        InvalidFieldAt(name, line, column, message)
+        | ParameterDefaultAt(name, line, column, message) =>
+          location(file_paths.get(name).unwrap_or(name), line, column, message)
+        CallArityRangeAt(name, line, column, symbol, minimum, maximum, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "'\{symbol}' expects \{minimum} to \{maximum} arguments, got \{actual}",
+          )
+        ArgumentLabelAt(name, line, column, symbol, message) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "'\{symbol}': \{message}",
+          )
+        LabeledArgumentTypeAt(
+          name,
+          line,
+          column,
+          symbol,
+          label,
+          expected,
+          actual,
+        ) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "argument :\{label} of '\{symbol}' expects \{expected}, got \{actual}",
+          )
+        ArgumentTypeAt(name, line, column, symbol, index, expected, actual) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "argument \{index} of '\{symbol}' expects \{expected}, got \{actual}",
+          )
+        CallArityAt(
+          name,
+          line,
+          column,
+          symbol,
+          expected,
+          actual,
+          type_arguments~,
+        ) => {
+          let kind = if type_arguments { "type argument" } else { "argument" }
+          let plural = if expected == 1 { "" } else { "s" }
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "'\{symbol}' expects \{expected} \{kind}\{plural}, got \{actual}",
+          )
+        }
+        ModuleReadError(name, reason) => {
+          let text = if name == "" {
+            Some(source)
+          } else if modules.get(name) is Some(text) {
+            Some(text)
+          } else if last_file is Some((loaded, text)) && name == loaded {
+            Some(text)
+          } else {
+            None
+          }
+          match text {
+            Some(text) =>
+              format_read_error(
+                file_paths.get(name).unwrap_or(name),
+                text,
+                reason,
+              )
+            None => format_error(error)
+          }
+        }
+        err => format_error(err)
+      }
+      raise Diagnostic(message)
+    }
+  }
+}
+
+///|
+fn with_requirements(
+  message : String,
+  required_by : Array[(String, String)],
+) -> String {
+  let out = StringBuilder()
+  out.write_string(message)
+  for (bound, target) in required_by {
+    out.write_string("\n  required by \{bound} for \{target}")
+  }
+  out.to_string()
+}
+
+///|
+fn derived_field_message(
+  record : String,
+  field : String,
+  required : String,
+  actual : String,
+) -> String {
+  "cannot derive implementation for " +
+  record +
+  ": field " +
+  field +
+  " requires " +
+  actual +
+  " to implement " +
+  required
+}
+
+///|
+pub fn format_error(err : @language.CompileError) -> String {
+  match err {
+    DerivedFieldMissingImpl(record, field, required, actual) =>
+      derived_field_message(record, field, required, actual)
+    MutableDerivedHashField(record, field) =>
+      "cannot derive hashing for " + record + ": mutable field " + field
+    MutableDerivedOrderField(record, field) =>
+      "cannot derive ordering for " + record + ": mutable field " + field
+    InvalidTest(message) => message
+    InvalidField(message) | InvalidParameterDefault(message) => message
+    InvalidSwitchTag => "a switch tag must have an empty payload and one result"
+    InvalidSwitchTarget =>
+      "the final parameter of a switch target must accept the outgoing continuation"
+    ExpectedExceptionTag(name) =>
+      "tag '" +
+      name +
+      "' declares a reply type and cannot be used as an exception"
+    UnsupportedDerive(name) => "cannot derive trait " + name
+    InvalidModuleExports => "expected one (module/exports explicit) declaration"
+    InvalidCommandMain =>
+      "a command requires (fn main [] unit/T ...) as its entry point"
+    SourceFileError(path, reason) => path + ": " + reason
+    _ => @debug.to_string(err)
+  }
+}
+
+///|
+pub fn format_read_error(
+  label : String,
+  source : String,
+  err : @language.ReadError,
+) -> String {
+  let (offset, message) = match err {
+    UnexpectedClose(i, c) =>
+      (i, "unexpected closing delimiter " + c.to_string())
+    Unclosed(i, c) => (i, "unclosed delimiter, expected " + c.to_string())
+    InvalidKeyword(i) => (i, "expected a name after ':'")
+    InvalidString(i) => (i, "invalid string literal")
+  }
+  let (line, column) = @language.source_position(source, offset)
+  location(label, line, column, message)
+}
+
+///|
+fn location(
+  label : String,
+  line : Int32,
+  column : Int32,
+  message : String,
+) -> String {
+  "\{label}:\{line}:\{column}: \{message}"
+}

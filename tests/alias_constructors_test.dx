@@ -1,0 +1,110 @@
+(import std/pair :as p)
+(import std/option :as o)
+(import std/result :as r)
+(import std/text)
+
+(type/alias (Reply A) (r/T A text/T))
+(type/alias (Entry A) (p/T text/T A))
+(type/alias (Reverse A B) (p/T B A))
+(type/alias (Identity A) A)
+(type/alias (Both X) (Identity (Reverse X X)))
+(type/alias (Tagged A) (Entry (o/T A)))
+
+(test "an alias fixes an unused variant parameter"
+  (let answer (variant (Reply _) Ok 42)
+    (= (r/value-or answer 0) 42)))
+
+(test "a record alias fixes a field and infers the other"
+  (let entry (new (Entry _) {second 42 first "key"})
+    (and (text/= (get entry first) "key") (= (get entry second) 42))))
+
+(test "written slots follow the alias declaration order"
+  (let entry (new (Reverse _ bool/T) true 42)
+    (and (get entry first) (= (get entry second) 42))))
+
+(test "a nested alias infers from the inner payload"
+  (let entry (new (Tagged _) "key" (variant o/T Some 42))
+    (= (o/value-or (get entry second) 0) 42)))
+
+(test "a repeated parameter supplies a missing payload type"
+  (let both (new (Both _) (variant o/T None) (variant o/T Some 42))
+    (= (o/value-or (get both first) (o/value-or (get both second) 0)) 42)))
+
+(fn/private failure [] (Reply i32/T)
+  (variant (Reply _) Err "bad"))
+
+(test "expected result fills the unused alias slot"
+  (match (failure) ((Err message) (text/= message "bad")) (_ false)))
+
+(test "sibling branch constrains an alias through the underlying enum"
+  (let answer (if false (variant (Reply _) Err "bad") (variant r/T Ok 42))
+    (= (r/value-or answer 0) 42)))
+
+(struct (Row A) [(item A)])
+(type/alias (Record A) (p/T (Row A) text/T))
+
+(test "nested abbreviated record receives the alias pattern"
+  (let record (new (Record _) (new {item 42}) "value")
+    (= (get (get record first) item) 42)))
+
+(type/alias (Callback A) (p/T (-> i32/T A) text/T))
+
+(test "nested callback receives the alias input type"
+  (let record (new (Callback _) (lambda [x] (+ x 1)) "next")
+    (= (apply (get record first) 41) 42)))
+
+(struct (Fields A B) [(item A) (callback (o/T B) :optional)])
+(type/alias (Handler A) (Fields bool/T (-> i32/T A)))
+
+(test "reordered optional payloads use alias context before wrapping"
+  (let fields (new (Handler _) {callback (lambda [n] (+ n 1)) item true})
+    (match (get fields callback)
+      ((Some f) (= (apply f 41) 42))
+      (_ false))))
+
+(struct Problem [(code i32/T)])
+(type/alias (Outcome E) (r/T i32/T E))
+
+(fn/private fail [] (r/T i32/T Problem)
+  (let n (try-result (if true
+    (variant (Outcome _) Err (new {code 42}))
+    (variant r/T Ok 1)))
+    (variant r/T Ok n)))
+
+(test "propagated error context guides nested alias payloads"
+  (match (fail) ((Err problem) (= (get problem code) 42)) (_ false)))
+
+(type/alias Count i32/T)
+(type/alias (Fixed A) (p/T Count A))
+(type/alias (Shadow Count) (Fixed Count))
+
+(test "chained alias does not capture an outer parameter shadowing a closed type"
+  (let item (new (Shadow _) 42 true)
+    (and (get item second) (= (get item first) 42))))
+
+(test "bare aliases infer from fields and variant payloads"
+  (let/* [(entry (new Entry {second 42 first "count"}))
+    (answer (variant Reply Ok (get entry second)))]
+    (= (r/value-or answer 0) 42)))
+
+(test "bare aliases preserve nested contextual types"
+  (let handler (new Handler {callback (lambda [x] (+ x 1)) item false})
+    (match (get handler callback)
+      ((Some apply-handler) (= (apply-handler 41) 42))
+      (_ false))))
+
+(test "bare aliases share repeated parameters across deferred fields"
+  (let pair (new Both (variant o/T None) (variant o/T Some 42))
+    (= (o/value-or (get pair first) (o/value-or (get pair second) 0)) 42)))
+
+(test "bare aliases get omitted payload types from siblings"
+  (let answer (if true (variant Reply Ok 42) (variant Reply Err "missing"))
+    (= (r/value-or answer 0) 42)))
+
+(type/alias/private (Hidden A) (Reverse A bool/T))
+
+(fn/private (make-tagged A) [(x A)] (Hidden A)
+  (new Hidden true x))
+
+(test "a private bare alias works inside a generic function"
+  (= (get (make-tagged 42) second) 42))

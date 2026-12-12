@@ -1,0 +1,560 @@
+///|
+test "partial lambda inputs preserve independent symbolic types and generated code" {
+  let source =
+    #|(import std/pair)
+    #|(fn (pick A) [(a A)] A
+    #|  (apply (lambda [([ok x] (pair/T _ _)) (y _)] (if ok x y))
+    #|    (pair/make true a) a))
+    #|(fn main [] unit/T (do (pick 42) (pick false) ()))
+  let explicit = source
+    .replace(old="(pair/T _ _)", new="(pair/T bool/T A)")
+    .replace(old="(y _)", new="(y A)")
+  for command in [false, true] {
+    let wat = @dx.compile_source_with_loader(explicit, _ => "", command~)
+    for (column, expected) in [(35, "bool/T"), (37, "A"), (44, "A")] {
+      let answers = []
+      let got = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(3, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected])
+      assert_eq(got, wat)
+    }
+  }
+}
+
+///|
+test "partial lambda inputs report unresolved or conflicting components" {
+  let prefix = "(import std/option) (import std/pair)\n(fn run [] unit/T "
+  for
+    (body, expected) in [
+      (
+        "(let f (lambda [(x (option/T _))] x) ())",
+        @dx.CannotInferLambdaInputAt("", 2, 48),
+      ),
+      (
+        "(apply (lambda [(_ (array/T _))] ()) (array/literal _))",
+        @dx.CannotInferLambdaInputAt("", 2, 47),
+      ),
+      (
+        "(apply (lambda [(_ (option/T _))] ()) (variant _ None))",
+        @dx.CannotInferLambdaInputAt("", 2, 48),
+      ),
+      (
+        "(apply (lambda [(_ (option/T _))] ()) (trap))",
+        @dx.CannotInferLambdaInputAt("", 2, 48),
+      ),
+      (
+        "(apply (lambda [(_ (pair/T _ bool/T))] ()) (pair/make true 1))",
+        @dx.TypeArgumentMismatchAt("", 2, 48, "bool/T", "bool/T", "i32/T"),
+      ),
+    ] {
+    let error = try {
+      ignore(
+        @dx.compile_source_with_loader(
+          prefix + body + ")",
+          _ => "",
+          emit_wat=false,
+        ),
+      )
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(error, Some(expected))
+  }
+}
+
+///|
+test "immediate local lambda queries keep the signature without changing emitted code" {
+  let source =
+    #|(fn answer [] i32/T
+    #|  (let add (lambda [x] (+ x 1))
+    #|    (add 41)))
+    #|(export "run" answer)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, ty) in [
+        (2, 8, "(-> i32/T i32/T)"),
+        (2, 21, "i32/T"),
+        (3, 6, "(-> i32/T i32/T)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [ty])
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "immediate local lambda conflicts point at the supplied argument" {
+  for
+    (call, name, column) in [
+      ("(f 1 false)", "f", 61),
+      ("(apply f 1 false)", "apply", 67),
+    ] {
+    let source = "(fn test-call [] i32/T (let f (lambda [x (y i32/T)] x) " +
+      call +
+      "))"
+    let actual = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      actual,
+      Some(@dx.ArgumentTypeAt("", 1, column, name, 2, "i32/T", "bool/T")),
+    )
+  }
+}
+
+///|
+test "immediate local lambda requires one independent call" {
+  for
+    body in [
+      "(f (f 1))", "(apply f f)", "(f (new Box {:f}))", "(do (f 1) (f 2))", "(let f 1 f)",
+      "(f (trap))", "(f (lambda [] f))", "(let n (f 1) (f n))", "(let g f (apply f 1))",
+      "(let f (lambda [(n i32/T)] n) (f 1))", "(let n 1 (f (f n)))", "(let g f (g (f 1)))",
+      "(let g f (let n (g 1) (g n)))", "(let g f (let h (lambda [] f) (g 1)))", "(let g f (let g (lambda [(x i32/T)] x) (g 1)))",
+      "(let g f (let h g (h (new Box {:f}))))", "(let if f (if true 1 0))",
+    ] {
+    let forms = @dx.read(
+      "(struct Box [(f i32/T)]) (fn run [] i32/T (let f (lambda [x] x) " +
+      body +
+      "))",
+    )
+    let actual = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(actual, Some(@dx.CannotInfer("x")), msg=body)
+  }
+}
+
+///|
+test "immediate local lambda cannot take arguments from a special form" {
+  for name in ["if", "if/likely", "if/unlikely", "select"] {
+    let forms = @dx.read(
+      (
+        $|(fn run [] i32/T (let \{name} (lambda [x y z] z) (\{name} true 42 0)))
+      ),
+    )
+    let actual = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(actual, Some(@dx.CannotInfer("x")), msg=name)
+  }
+}
+
+///|
+test "partial local lambda bindings expose each symbolic hole and preserve code" {
+  let source =
+    #|(import std/pair)
+    #|(fn (pick A) [(a A)] A
+    #|  (let (f (-> (pair/T _ _) _))
+    #|    (lambda [[ok x]] (if ok x a))
+    #|    (f (pair/make true a))))
+    #|(fn main [] unit/T (do (pick 1) (pick false) ()))
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (3, 9, "(-> (pair/T bool/T A) A)"),
+        (3, 23, "bool/T"),
+        (3, 25, "A"),
+        (3, 28, "A"),
+        (5, 6, "(-> (pair/T bool/T A) A)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected])
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "partial local lambda bindings keep fixed parts and reject missing evidence" {
+  for
+    (expr, expected) in [
+      (
+        "(let (f (-> _ bool/T i32/T)) (lambda [x (b i32/T)] x) (f 1 2))",
+        @dx.TypeArgumentMismatchAt("", 1, 32, "bool/T", "bool/T", "i32/T"),
+      ),
+      (
+        "(let (f (-> _ bool/T)) (lambda [x] i32/T x) (f 1))",
+        @dx.TypeArgumentMismatchAt("", 1, 32, "bool/T", "bool/T", "i32/T"),
+      ),
+      (
+        "(let (f (-> _ i32/T)) (lambda [x] 42) (f (trap)))",
+        @dx.CannotInferAnnotationAt("", 1, 30, Some("f")),
+      ),
+      (
+        "(let (f (-> _ i32/T)) (lambda [x] x) (f (f 42)))",
+        @dx.CannotInferLambdaParameterAt("", 1, 49, "x"),
+      ),
+    ] {
+    let actual = try {
+      ignore(
+        @dx.compile_source_with_loader(
+          "(fn run [] i32/T " + expr + ")",
+          _ => "",
+          emit_wat=false,
+        ),
+      )
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(actual, Some(expected))
+  }
+}
+
+///|
+test "partial local lambda bindings reject a phantom alias parameter" {
+  let source =
+    #|(type/alias (Fn A B) (-> A A))
+    #|(fn run [] i32/T
+    #|  (let (pass (Fn _ _)) (lambda [x] x) (pass 42)))
+  let actual = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(actual, Some(@dx.CannotInferAnnotationAt("", 3, 20, Some("pass"))))
+}
+
+///|
+test "partial ascriptions on immediate lambdas retain the ascription token" {
+  let source =
+    #|(fn run [] i32/T
+    #|  (apply (as (-> _ i32/T) (lambda [x] 42)) 1))
+  let answers = []
+  let plain = @dx.compile_source_with_loader(source, _ => "")
+  let queried = @dx.compile_source_with_loader(
+    source,
+    _ => "",
+    type_at=(2, 18, fn(ty) { answers.push(ty) }),
+  )
+  assert_eq(answers, ["i32/T"])
+  assert_eq(queried, plain)
+  let error = try {
+    ignore(
+      @dx.compile_source_with_loader(
+        source.replace(old=" 1))", new=" (trap)))"),
+        _ => "",
+        emit_wat=false,
+      ),
+    )
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(error, Some(@dx.CannotInferAnnotationAt("", 2, 18, None)))
+}
+
+///|
+test "local lambda across bindings checks the definition and call in distinct scopes" {
+  let source =
+    #|(fn answer [] i32/T
+    #|  (let/* [(base 42)
+    #|      (pick (lambda [x] (if x base 0)))
+    #|      (base true)]
+    #|    (pick base)))
+    #|(export "run" answer)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (3, 8, "(-> bool/T i32/T)"),
+        (3, 22, "bool/T"),
+        (3, 31, "i32/T"),
+        (5, 6, "(-> bool/T i32/T)"),
+        (5, 11, "bool/T"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "local lambda across bindings uses partial annotations and later generic arguments" {
+  let source =
+    #|(import std/pair)
+    #|(fn (pick A) [(a A)] A
+    #|  (let (f (-> (pair/T _ _) _))
+    #|    (lambda [[ok x]] (if ok x a))
+    #|    (let arg (pair/make true a)
+    #|      (apply f arg))))
+    #|(fn main [] unit/T (do (pick 1) (pick false) ()))
+  for command in [false, true] {
+    for (column, expected) in [(23, "bool/T"), (25, "A"), (28, "A")] {
+      let answers = []
+      ignore(
+        @dx.compile_source_with_loader(
+          source,
+          _ => "",
+          command~,
+          type_at=(3, column, fn(t) { answers.push(t) }),
+        ),
+      )
+      assert_eq(answers, [expected])
+    }
+  }
+}
+
+///|
+test "single use lambda aliases expose one signature at every name" {
+  let source =
+    #|(fn answer [] i32/T
+    #|  (let/* [(base 42)
+    #|    (pick (lambda [x] (if x base 0)))
+    #|    (step pick)
+    #|    (base true)
+    #|    (run step)]
+    #|    (apply run base)))
+    #|(export "run" answer)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for (line, column) in [(3, 6), (4, 6), (4, 11), (6, 6), (6, 10), (7, 12)] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, ["(-> bool/T i32/T)"])
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "single use lambda aliases report arguments at the written call" {
+  for
+    (body, name, column) in [
+      ("(run 42 false)", "run", 13),
+      ("(apply run 42 false)", "apply", 19),
+    ] {
+    let source =
+      $|(fn answer [] i32/T
+      $|  (let/* [(f (lambda [x (y i32/T)] x))
+      $|    (run f)]
+      $|    \{body}))
+    let actual = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      actual,
+      Some(@dx.ArgumentTypeAt("", 4, column, name, 2, "i32/T", "bool/T")),
+    )
+  }
+}
+
+///|
+test "annotated lambda aliases expose generic holes at their original locations" {
+  let source =
+    #|(type/alias (Flip B A) (-> A B))
+    #|(fn (pick A) [(a A)] A
+    #|  (let/* [(keep (lambda [x] (if x a a)))
+    #|    ((step (Flip _ bool/T)) keep)
+    #|    ((run (-> _ _)) step)]
+    #|    (apply run true)))
+    #|(fn main [] unit/T (do (pick 1) (pick false) ()))
+  let plain = source
+    .replace(old="(step (Flip _ bool/T))", new="step")
+    .replace(old="(run (-> _ _))", new="run")
+  for command in [false, true] {
+    let expected = @dx.compile_source_with_loader(plain, _ => "", command~)
+    for
+      (line, column, ty) in [
+        (4, 7, "(-> bool/T A)"),
+        (4, 18, "A"),
+        (5, 7, "(-> bool/T A)"),
+        (5, 15, "bool/T"),
+        (5, 17, "A"),
+      ] {
+      let answers = []
+      let result = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [ty])
+      assert_eq(result, expected)
+    }
+  }
+}
+
+///|
+test "annotated lambda aliases check every written constraint" {
+  for (slot, column) in [("(-> _ bool/T)", 17), ("(-> i32/T bool/T)", 21)] {
+    let source =
+      $|(fn answer [] i32/T
+      $|  (let/* [(f (lambda [x] x))
+      $|    ((step (-> _ i32/T)) f)
+      $|    ((run \{slot}) step)]
+      $|    (run 41)))
+    let actual = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      actual,
+      Some(
+        @dx.TypeArgumentMismatchAt("", 4, column, "bool/T", "bool/T", "i32/T"),
+      ),
+    )
+  }
+}
+
+///|
+test "annotated lambda aliases preserve missing and phantom inputs" {
+  for
+    (slot, arg, column) in [
+      ("(-> _ i32/T)", "(trap)", 15),
+      ("(Phantom _ _)", "42", 22),
+    ] {
+    let source =
+      $|(type/alias (Phantom A B) (-> A A))
+      $|(fn answer [] i32/T
+      $|  (let/* [(f (lambda [x] x))
+      $|    ((run \{slot}) f)]
+      $|    (run \{arg})))
+    let actual = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      actual,
+      Some(@dx.CannotInferAnnotationAt("", 4, column, Some("run"))),
+    )
+  }
+}
+
+///|
+test "annotated lambda aliases locate the wrong arity at the alias" {
+  let source =
+    #|(fn answer [] i32/T
+    #|  (let/* [(f (lambda [x] x))
+    #|    ((run (-> _ _ _)) f)]
+    #|    (run 42)))
+  let actual = try {
+    ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(actual, Some(@dx.LambdaArityAt("", 3, 7, 2, 1)))
+}
+
+///|
+test "a fixed callback parameter supplies a local lambda signature" {
+  let source =
+    #|(fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T
+    #|  (action n))
+    #|(fn answer [] i32/T
+    #|  (let add (lambda [x] (+ x 1))
+    #|    (invoke add 41)))
+    #|(export "run" answer)
+    #|(fn main [] unit/T ())
+  let explicit = source.replace(old="[x]", new="[(x i32/T)]")
+  for command in [false, true] {
+    let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+    for
+      (line, column, ty) in [
+        (4, 8, "(-> i32/T i32/T)"),
+        (4, 21, "i32/T"),
+        (5, 13, "(-> i32/T i32/T)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [ty])
+      assert_eq(wat, expected)
+    }
+  }
+}
+
+///|
+test "a fixed callback parameter requires one use and an unshadowed callee" {
+  for
+    body in [
+      "(invoke f f)", "(let other f (invoke f 2))", "(let invoke (lambda [(n i32/T)] n) (invoke f 2))",
+      "(let f 42 (invoke f 2))", "(invoke f (f 1))",
+    ] {
+    let source =
+      $|(fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))
+      $|(fn answer [] i32/T (let f (lambda [x] x) \{body}))
+    let forms = @dx.read(source)
+    let actual = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(actual, Some(@dx.CannotInfer("x")), msg=body)
+  }
+}
+
+///|
+test "a fixed callback parameter locates a conflicting lambda result" {
+  let source =
+    #|(fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T
+    #|  (action n))
+    #|(fn answer [] i32/T
+    #|  (let add (lambda [x] bool/T true)
+    #|    (invoke add 41)))
+  let actual = try {
+    ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(actual, Some(@dx.LambdaResultTypeAt("", 4, 24, "i32/T", "bool/T")))
+}

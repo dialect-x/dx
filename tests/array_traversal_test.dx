@@ -1,0 +1,51 @@
+(import std/array)
+(import std/result :as r)
+(import std/text)
+
+(test "array visitors read each slot once in order, including later mutations"
+  (let/* [(items (array/literal _ 1 2 3))
+    (seen (array/literal _ 0))]
+    (do
+      (array/for-each items (lambda [n]
+        (do
+          (array/set seen 0 (+ (* 10 (array/get seen 0)) n))
+          (if (= n 1) (array/set items 2 4) ()))))
+      (= (array/get seen 0) 124))))
+
+(test "empty traversal uses the identity without invoking the callback"
+  (let items (array/literal i32/T)
+    (do
+      (array/for-each items (lambda [_] unit/T (trap)))
+      (and
+        (! (array/any items (lambda [_] bool/T (trap))))
+        (array/all items (lambda [_] bool/T (trap)))
+        (match (array/try-fold items 42 (lambda [_ _] (r/T i32/T text/T) (trap)))
+          ((Ok 42) true) (_ false))
+        (match (array/try-for-each items (lambda [_] (r/T unit/T text/T) (trap)))
+          ((Ok _) true) (_ false))))))
+
+(test "array predicates stop as soon as the answer is known"
+  (let items (array/literal _ 1 2 3)
+    (and
+      (array/any items (lambda [n] (if (= n 3) (trap) (= n 2))))
+      (! (array/all items (lambda [n] (if (= n 3) (trap) (= n 1)))))
+      (array/all items (lambda [n] (> n 0)))
+      (! (array/any items (lambda [n] (< n 0)))))))
+
+(test "fallible traversal returns the first error and skips later effects"
+  (let/* [(seen (array/literal _ 0))
+    (items (array/literal _ 1 2 3))
+    (outcome (array/try-for-each items (lambda [n]
+      (do
+        (array/set seen 0 (+ (* 10 (array/get seen 0)) n))
+        (if (= n 2) (variant r/T Err "stop") (variant r/T Ok ()))))))]
+    (and (= (array/get seen 0) 12)
+      (match outcome ((Err message) (text/= message "stop")) (_ false)))))
+
+(test "try-fold threads the accumulator and propagates a typed error"
+  (let sum (lambda [(items (array/T i32/T))]
+    (array/try-fold items 1 (lambda [acc n]
+      (if (< n 0) (raise n) (variant r/T Ok (+ acc n))))))
+    (and
+      (match (sum (array/literal _ 20 21)) ((Ok 42) true) (_ false))
+      (match (sum (array/literal _ 1 -2 -3)) ((Err -2) true) (_ false)))))

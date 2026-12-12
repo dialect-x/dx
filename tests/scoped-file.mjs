@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict'
+
+export function checkScopedFile(compile) {
+  const source = `
+(import std/cli)
+(import std/result)
+(import-fn callback "test" "callback" [] i32/T)
+(fn/private use [(f cli/File)] (result/T i32/T i32/T)
+  (let n (callback)
+    (if (< n 0) (variant result/T Err (- 0 n)) (variant result/T Ok n))))
+(fn run [] i32/T
+  (match (cli/with-open-read "file" use) ((Ok n) n) ((Err e) (- 0 e))))
+(fn alias [] cli/File
+  (match (cli/with-open-read "file" (lambda [(f cli/File)] (result/T cli/File i32/T) (variant result/T Ok f)))
+    ((Ok f) f) ((Err _) (trap))))
+(fn read-status [(f cli/File)] i32/T
+  (match (cli/read-file f) ((Ok _) 0) ((Err e) e)))
+(fn/private step [(n i64/T) (b bytes/T)] (result/T i64/T i32/T)
+  (let status (callback)
+    (if (< status 0) (variant result/T Err (- 0 status))
+      (variant result/T Ok (i64/+ (i64/* n (i64/from-i32 10)) (i64/from-i32 (bytes/length b)))))))
+(fn fold [] i64/T
+  (match (cli/fold-file "file" (i64/from-i32 1) step)
+    ((Ok n) n) ((Err e) (i64/from-i32 (- 0 e)))))
+(fn write [] i32/T
+  (match (cli/write-file "file" (bytes/repeat 122 5000)) ((Ok _) 0) ((Err e) e)))
+(fn writer-alias [] cli/Writer
+  (match (cli/with-open-write "file" (lambda [(w cli/Writer)] (result/T cli/Writer i32/T)
+    (variant result/T Ok w))) ((Ok w) w) ((Err _) (trap))))
+(fn empty-write [(w cli/Writer)] i32/T
+  (match (cli/write-chunk w (bytes/repeat 0 0)) ((Ok _) 0) ((Err e) e)))
+(fn/private write-parts [(w cli/Writer)] (result/T i32/T i32/T)
+  (do (try-result (cli/write-chunk w (bytes/repeat 65 2)))
+    (try-result (cli/write-chunk w (bytes/repeat 0 0)))
+    (try-result (cli/write-chunk w (bytes/repeat 66 3)))
+    (let n (callback)
+      (if (< n 0) (variant result/T Err (- 0 n)) (variant result/T Ok n)))))
+(fn parts [] i32/T
+  (match (cli/with-open-write "file" write-parts) ((Ok n) n) ((Err e) (- 0 e))))
+(fn create [] i32/T
+  (match (cli/with-create-new "file" write-parts) ((Ok n) n) ((Err e) (- 0 e))))
+(fn early-close [] i32/T
+  (match (cli/with-open-read "file" cli/close-file) ((Ok _) 0) ((Err e) e)))`
+  const module = new WebAssembly.Module(compile(source))
+  const tag = new WebAssembly.Tag({parameters: ['i32']})
+  const exception = new WebAssembly.Exception(tag, [123])
+  let api, mode = 'success', openError = 0, closeError = 0
+  const events = []
+  const reads = []
+  const writes = []
+  let written = 0, scopedWrite = false, writeFlags = 9
+  const output = []
+  const wasi = {
+    path_open(dir, flags, ptr, len, oflags, rights, inherited, fdflags, out) {
+      events.push('open')
+      assert.equal(oflags, (scopedWrite || mode === 'write') ? writeFlags : 0)
+      assert.equal(rights, (scopedWrite || mode === 'write') ? 64n : 2n)
+      if (openError) return openError
+      new DataView(api.memory.buffer).setUint32(out, 4, true)
+      return 0
+    },
+    fd_read(fd, iov, count, nread) {
+      assert.equal(fd, 4)
+      assert.equal(count, 1)
+      assert.ok(reads.length)
+      const n = reads.shift()
+      events.push('read')
+      if (n < 0) return -n
+      new DataView(api.memory.buffer).setUint32(nread, n, true)
+      return 0
+    },
+    fd_write(fd, iov, count, out) {
+      assert.equal(fd, 4)
+      assert.equal(count, 1)
+      events.push('write')
+      const view = new DataView(api.memory.buffer)
+      const start = view.getUint32(iov, true)
+      const size = view.getUint32(iov + 4, true)
+      if (scopedWrite) {
+        output.push(...new Uint8Array(api.memory.buffer, start, size))
+        view.setUint32(out, size, true)
+        return 0
+      }
+      assert.equal(start, 16 + written % 4096)
+      assert.equal(size, Math.min(4096 - written % 4096, 5000 - written))
+      assert.ok(writes.length)
+      const n = writes.shift()
+      if (n < 0) return -n
+      if (n <= size) {
+        assert.ok(new Uint8Array(api.memory.buffer, start, n).every(byte => byte === 122))
+        written += n
+      }
+      view.setUint32(out, n, true)
+      return 0
+    },
+    fd_close(fd) { assert.equal(fd, 4); events.push('close'); return closeError },
+  }
+  // std/cli imports its WASI functions as a group. Fail on any unexpected call.
+  for (const {module: owner, name} of WebAssembly.Module.imports(module)) {
+    if (owner === 'wasi_snapshot_preview1' && !(name in wasi)) wasi[name] = () => assert.fail(name)
+  }
+  api = new WebAssembly.Instance(module, {wasi_snapshot_preview1: wasi, test: {
+    callback() {
+      events.push('callback')
+      if (mode === 'throw') throw exception
+      return mode === 'error' ? -17 : 42
+    },
+  }}).exports
+  const occurred = (...expected) => assert.deepEqual(events.splice(0), expected)
+  openError = 44
+  assert.equal(api.run(), -44)
+  occurred('open')
+  openError = 0
+  for (closeError of [0, 29]) {
+    mode = 'success'
+    assert.equal(api.run(), closeError ? -29 : 42)
+    occurred('open', 'callback', 'close')
+    mode = 'error'
+    assert.equal(api.run(), -17)
+    occurred('open', 'callback', 'close')
+    mode = 'throw'
+    assert.throws(() => api.run(), error => error === exception)
+    occurred('open', 'callback', 'close')
+    assert.equal(api['early-close'](), closeError)
+    occurred('open', 'close')
+  }
+  closeError = 0
+  const escaped = api.alias()
+  occurred('open', 'close')
+  assert.equal(api['read-status'](escaped), 8)
+  occurred()
+  mode = 'success'
+  reads.push(2, 3, 0)
+  assert.equal(api.fold(), 123n)
+  occurred('open', 'read', 'callback', 'read', 'callback', 'read', 'close')
+  reads.push(0)
+  assert.equal(api.fold(), 1n)
+  occurred('open', 'read', 'close')
+  closeError = 29
+  reads.push(-5)
+  assert.equal(api.fold(), -5n)
+  occurred('open', 'read', 'close')
+  mode = 'error'
+  reads.push(1)
+  assert.equal(api.fold(), -17n)
+  occurred('open', 'read', 'callback', 'close')
+  mode = 'write'
+  for (const [counts, close, expected] of [
+    [[100, 3996, 904], 0, 0], [[4096, 904], 5, 5], [[42, -51], 5, 51],
+    [[0], 0, 29], [[4097], 0, 29],
+  ]) {
+    written = 0
+    closeError = close
+    writes.push(...counts)
+    assert.equal(api.write(), expected)
+    occurred('open', ...counts.map(() => 'write'), 'close')
+  }
+  scopedWrite = true
+  closeError = 0
+  const writer = api['writer-alias']()
+  occurred('open', 'close')
+  assert.equal(api['empty-write'](writer), 8)
+  occurred()
+  for (const [run, flags] of [[api.parts, 9], [api.create, 5]]) {
+    writeFlags = flags
+    openError = 20
+    assert.equal(run(), -20)
+    occurred('open')
+    openError = 0
+    for (closeError of [0, 29]) {
+      for (mode of ['success', 'error', 'throw']) {
+        if (mode === 'throw') assert.throws(run, error => error === exception)
+        else assert.equal(run(), mode === 'error' ? -17 : closeError ? -29 : 42)
+        occurred('open', 'write', 'write', 'callback', 'close')
+        assert.deepEqual(output.splice(0), [65, 65, 66, 66, 66])
+      }
+    }
+  }
+}

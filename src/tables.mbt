@@ -1,0 +1,534 @@
+///|
+priv struct ModuleTables {
+  segments : Map[String, Int32]
+  annotations : Map[String, Form]
+  segment_annotations : Map[Int32, Form]
+  indices : Map[String, Int32]
+  locals : Array[(String, ValueType, Form?)]
+}
+
+///|
+fn table_limit(form : Form) -> Int64 raise CompileError {
+  guard form is Number(n) && n >= 0 && n <= 4294967295 && n == n.trunc() else {
+    raise InvalidTable
+  }
+  n.to_int64()
+}
+
+///|
+fn ValueType::is_function_reference(self : ValueType) -> Bool {
+  self
+  is (FuncRef | NonNullFuncRef | NativeRef(_, _) | Nullable(NativeRef(_, _)))
+}
+
+///|
+fn ValueType::table_signature(self : ValueType) -> ValueType? {
+  match self {
+    NativeRef(_, _) => Some(self)
+    Nullable(NativeRef(_, _) as signature) => Some(signature)
+    _ => None
+  }
+}
+
+///|
+fn TypeEnv::null_function_constant(
+  self : TypeEnv,
+  form : Form,
+  expected : ValueType,
+  malformed : CompileError,
+) -> String raise CompileError {
+  match form {
+    List([Symbol("ref/null-func")]) if expected is FuncRef => "ref.null func"
+    List([Symbol("ref/null"), annotation]) => {
+      let ty = self.parse_type(annotation) catch { _ => raise malformed }
+      guard ty is NativeRef(_, _) &&
+        expected is (Nullable(NativeRef(_, _)) | FuncRef) else {
+        raise malformed
+      }
+      let actual = Nullable(ty)
+      if !actual.widens_to(expected) {
+        require_type(actual, expected)
+      }
+      "ref.null " + ty.heap_name().unwrap()
+    }
+    _ => raise malformed
+  }
+}
+
+///|
+fn collect_tables(
+  forms : Array[Form],
+  package_tables : Set[String],
+  records : TypeEnv,
+  import_fields : Map[Int32, String],
+) -> ModuleTables raise CompileError {
+  let indices : Map[String, Int32] = Map([])
+  let annotations : Map[String, Form] = Map([])
+  let locals = []
+  for kind in ["import-table", "table"] {
+    for position, form in forms {
+      guard form is List([Symbol(tag), .. args]) && tag == kind else {
+        continue
+      }
+      let (name, host, descriptor) = match (kind, args) {
+        ("import-table", [Symbol(name), Text(owner), Text(field), .. rest]) =>
+          (name, Some((owner, field)), rest)
+        ("import-table", _) => raise InvalidImport
+        (_, [Symbol(name), .. rest]) => (name, None, rest)
+        _ => raise InvalidTable
+      }
+      guard descriptor is [annotation, low, .. rest] else { raise InvalidTable }
+      validate_function_name(name, package_member=package_tables.contains(name))
+      let minimum = table_limit(low)
+      let (limits, target) = match rest {
+        [.. limits, Keyword("init"), initializer] if kind == "table" =>
+          (limits, Some(initializer))
+        _ => (rest, None)
+      }
+      let bounds = match limits {
+        [] => minimum.to_string()
+        [high] => {
+          let maximum = table_limit(high)
+          guard maximum >= minimum else { raise InvalidTable }
+          minimum.to_string() + " " + maximum.to_string()
+        }
+        _ => raise InvalidTable
+      }
+      let ty = records.parse_type(annotation) catch { _ => raise InvalidTable }
+      guard ty.is_function_reference() else { raise InvalidTable }
+      if !(ty is (FuncRef | Nullable(_))) && kind == "table" && target is None {
+        raise InvalidTable
+      }
+      annotations[name] = annotation
+      if host is Some((owner, field)) {
+        let out = StringBuilder()
+        write_import_prefix(out, owner, field)
+        out.write_string(" (table " + bounds + " " + ty.wat() + "))")
+        import_fields[position] = out.to_string()
+      } else {
+        locals.push((bounds, ty, target))
+      }
+      guard !indices.contains(name) else { raise DuplicateName(name) }
+      indices[name] = indices.length()
+    }
+  }
+  {
+    segments: Map([]),
+    annotations,
+    segment_annotations: Map([]),
+    indices,
+    locals,
+  }
+}
+
+///|
+fn FunctionRegistry::emit_local_tables(
+  self : FunctionRegistry,
+  out : StringBuilder,
+  records : TypeEnv,
+) -> Unit raise CompileError {
+  for table in self.tables.locals {
+    let (bounds, ty, target) = table
+    out.write_string(" (table " + bounds + " " + ty.wat())
+    match target {
+      Some(List([Symbol("ref/values"), Symbol(name)])) => {
+        guard ty == FuncRef || ty == NonNullFuncRef else { raise InvalidTable }
+        out.write_string(
+          " (ref.func " + self.values_reference(name, records) + ")",
+        )
+      }
+      Some(List([Symbol("ref/func"), Symbol(name)])) => {
+        let index = self.initializer_target(name, ty, records)
+        self.referenced_functions.insert(index)
+        out.write_string(" (ref.func \{self.host_target(index)})")
+      }
+      Some(List([Symbol("global/get"), .. args])) => {
+        let read = constant_global_read(
+          args,
+          ty,
+          self,
+          self.globals.length(),
+          InvalidTable,
+        )
+        out.write_string(" (" + read + ")")
+      }
+      Some(init) => {
+        let constant = records.null_function_constant(init, ty, InvalidTable)
+        out.write_string(" (\{constant})")
+      }
+      None => ()
+    }
+    out.write_char(')')
+  }
+}
+
+///|
+fn ModuleTables::index(
+  self : ModuleTables,
+  name : String,
+) -> Int32 raise CompileError {
+  guard self.indices.get(name) is Some(index) else { raise UnknownTable(name) }
+  index
+}
+
+///|
+fn ModuleTables::segment(
+  self : ModuleTables,
+  form : Form,
+) -> Int32 raise CompileError {
+  guard form is Symbol(name) else { raise InvalidElements }
+  guard self.segments.get(name) is Some(id) else { raise UnknownElements(name) }
+  id
+}
+
+///|
+fn Scope::segment_element_type(
+  self : Scope,
+  id : Int32,
+) -> ValueType raise CompileError {
+  self.records.parse_type(self.registry.tables.segment_annotations[id])
+}
+
+///|
+fn Scope::table_transfer(
+  self : Scope,
+  op : String,
+  args : ArrayView[Form],
+) -> CheckedExpr raise CompileError {
+  guard args is [dest, src, .. values] && values.length() == 3 else {
+    raise WrongArity(op, 5)
+  }
+  guard dest is Symbol(dst_name) else { raise InvalidTable }
+  let dst = self.registry.tables.index(dst_name)
+  let destination = self.table_element_type(dst_name)
+  let instruction = if op == "table/init" {
+    let segment = self.registry.tables.segment(src)
+    let element = self.segment_element_type(segment)
+    if element != destination && !element.widens_to(destination) {
+      raise InvalidElements
+    }
+    "table.init \{dst} $segment\{segment}"
+  } else {
+    guard src is Symbol(name) else { raise InvalidTable }
+    let source = self.registry.tables.index(name)
+    let element = self.table_element_type(name)
+    if element != destination && !element.widens_to(destination) {
+      raise InvalidTable
+    }
+    "table.copy \{dst} \{source}"
+  }
+  let operands = []
+  for form in values {
+    operands.push(self.strict_operand(form, I32))
+  }
+  strict_operation(UnitType, Plain(instruction), operands).with_unit_result()
+}
+
+///|
+fn FunctionRegistry::element_target(
+  self : FunctionRegistry,
+  target : String,
+) -> Int32 raise CompileError {
+  guard self.templates.get(target) is Some(def) else {
+    raise UnknownElementTarget(target)
+  }
+  guard def.type_params.is_empty() else {
+    raise GenericElementTarget(
+      self.privacy.original.get(target).unwrap_or(target),
+    )
+  }
+  self.indices[(target, [])]
+}
+
+///|
+fn FunctionRegistry::values_reference(
+  self : FunctionRegistry,
+  name : String,
+  records : TypeEnv,
+  register~ : Bool = true,
+) -> String raise CompileError {
+  let index = self.element_target(name)
+  let ty = if register {
+    self.functions[index].result
+  } else {
+    self.templates[name].instantiate([], records).result
+  }
+  guard ty == UnitType ||
+    records.abi_pair(self.privacy, ty, enum_refs=true) is Some(_) else {
+    raise ExpectedWasmResultPair(ty.name())
+  }
+  if !register {
+    return ""
+  }
+  if self.imported.contains(name) &&
+    (ty == UnitType || self.multi_result_imports.contains(index)) {
+    if !(self.command_globals is Some(graph) && graph.owner is Some(_)) {
+      self.referenced_functions.insert(index)
+    }
+    self.host_target(index)
+  } else {
+    if self.command_globals is Some(graph) && graph.owner is Some(owner) {
+      graph.callbacks[owner] = Values(index)
+    } else {
+      self.values_references.insert(index)
+    }
+    self.host_values_target(index)
+  }
+}
+
+///|
+fn emit_elements(
+  out : StringBuilder,
+  forms : Array[Form],
+  registry : FunctionRegistry,
+  records : TypeEnv,
+) -> Unit raise CompileError {
+  for form in forms {
+    let (items, declared, passive) = match form {
+      List([Symbol("elements"), .. args]) => {
+        guard args is [Symbol(name), base, List([Symbol("list"), .. items])] else {
+          raise InvalidElements
+        }
+        let table = registry.tables.index(name)
+        out.write_string(" (elem (table \{table}) ")
+        emit_segment_offset(out, base, registry, InvalidElements)
+        (items, Some(registry.tables.annotations[name]), None)
+      }
+      List([Symbol("passive-elements"), .. args]) => {
+        let (name, annotation, items) = match args {
+          [Symbol(name), List([Symbol("list"), .. items])] =>
+            (name, None, items)
+          [Symbol(name), annotation, List([Symbol("list"), .. items])] =>
+            (name, Some(annotation), items)
+          _ => raise InvalidElements
+        }
+        validate_function_name(
+          name,
+          package_member=registry.privacy.package_elements.contains(name),
+        )
+        let segments = registry.tables.segments
+        guard !segments.contains(name) else { raise DuplicateName(name) }
+        let id = segments.length()
+        segments[name] = id
+        out.write_string(" (elem $segment\{id}")
+        (items, annotation, Some(id))
+      }
+      _ => continue
+    }
+    let nullable_entries = items.any(item => {
+      item is List([Symbol("ref/null-func" | "ref/null"), ..])
+    })
+    let annotation = declared.unwrap_or(
+      if nullable_entries {
+        Symbol("funcref")
+      } else {
+        Symbol("non-null-funcref")
+      },
+    )
+    let ty = records.parse_type(annotation) catch { _ => raise InvalidElements }
+    guard ty.is_function_reference() else { raise InvalidElements }
+    if passive is Some(id) {
+      registry.tables.segment_annotations[id] = annotation
+    }
+    let typed = passive is Some(_) || !(ty is FuncRef) || nullable_entries
+    out.write_string(if typed { " " + ty.wat() } else { " func" })
+    for item in items {
+      match item {
+        List([Symbol("ref/values"), Symbol(target)]) => {
+          guard ty == FuncRef || ty == NonNullFuncRef else {
+            raise InvalidElements
+          }
+          let name = registry.values_reference(target, records)
+          out.write_string(
+            if typed {
+              " (ref.func \{name})"
+            } else {
+              " \{name}"
+            },
+          )
+        }
+        Symbol(target) => {
+          let index = registry.initializer_target(target, ty, records)
+          let entry = registry.host_target(index)
+          out.write_string(
+            if typed {
+              " (ref.func \{entry})"
+            } else {
+              " \{entry}"
+            },
+          )
+        }
+        _ => {
+          let constant = records.null_function_constant(
+            item,
+            ty,
+            InvalidElements,
+          )
+          out.write_string(" (\{constant})")
+        }
+      }
+    }
+    out.write_char(')')
+  }
+}
+
+///|
+fn Scope::table_call(
+  self : Scope,
+  op : String,
+  args : ArrayView[Form],
+) -> CheckedExpr raise CompileError {
+  guard args
+    is [Symbol(name), index, List([Symbol("list"), .. params]), ret, .. values] else {
+    raise InvalidTableCall
+  }
+  let table = self.registry.tables.index(name)
+  let result = self.records.resolve_type(ret, self.decl.bindings) catch {
+    _ => raise InvalidTableCall
+  }
+  let element = self.table_element_type(name)
+  let signature_type = element.table_signature()
+  let native = signature_type is Some(_)
+  let pair_types = if op == "table/call-values" {
+    guard !native else { raise InvalidTableCall }
+    guard self.records.abi_pair(self.registry.privacy, result)
+      is Some((_, first, second)) else {
+      raise InvalidTableCall
+    }
+    Some((first, second))
+  } else {
+    guard native ||
+      result == UnitType ||
+      self.records.is_abi_value(result, boolean=true) else {
+      raise InvalidTableCall
+    }
+    None
+  }
+  let values_abi = pair_types is Some(_) || result == UnitType
+  let types = []
+  for param in params {
+    let ty = self.records.resolve_type(param, self.decl.bindings) catch {
+      _ => raise InvalidTableCall
+    }
+    guard native || self.records.is_abi_value(ty, boolean=true) else {
+      raise InvalidTableCall
+    }
+    types.push(ty)
+  }
+  guard values.length() == types.length() else {
+    raise WrongArity(op, types.length() + 4)
+  }
+  let call_signature = if signature_type is Some(NativeRef(sig, _) as signature) {
+    let parts = types.copy()
+    parts.push(result)
+    require_type(self.records.native_type(parts), signature)
+    table.to_string() + " (type $native\{sig})"
+  } else if !self.checking_template &&
+    !values_abi &&
+    (result == BoolType || types.contains(BoolType)) {
+    // Erased tables need the same signature marker as a typed callback.
+    let parts = types.copy()
+    parts.push(result)
+    let sig = self.records.native_index(parts)
+    table.to_string() + " (type $native\{sig})"
+  } else if !self.checking_template &&
+    values_abi &&
+    self.registry.values_signature(types, native_results(pair_types))
+    is Some(name) {
+    table.to_string() + " (type \{name})"
+  } else {
+    let signature = StringBuilder()
+    signature.write_string(table.to_string())
+    for ty in types {
+      signature.write_string(" (param " + ty.wat() + ")")
+    }
+    if pair_types is Some((first, second)) {
+      signature.write_string(
+        " (result " + first.wat() + " " + second.wat() + ")",
+      )
+    } else if result != UnitType {
+      signature.write_string(" (result " + result.wat() + ")")
+    }
+    signature.to_string()
+  }
+  let index = self.strict_operand(index, I32)
+  let slot = self.allocate_slot(I32)
+  let operands = []
+  for i, arg in values {
+    operands.push(self.strict_operand(arg, types[i]))
+  }
+  if index.ty is Never(_) {
+    return { ..index, ty: Never(result), }
+  }
+  operands.push({ ty: I32, op: LocalGet(slot), operands: [], })
+  let op = if !native && result == UnitType {
+    IndirectProcedure(call_signature)
+  } else if pair_types is Some(pair) && result is Record(heap, _) {
+    let normalizer = if self.checking_template {
+      None
+    } else {
+      self.registry.pair_normalizer(pair)
+    }
+    IndirectPair(call_signature, heap, normalizer)
+  } else {
+    IndirectCall(call_signature)
+  }
+  let call = strict_operation(result, op, operands)
+  {
+    ty: call.ty,
+    op: ResultBlock,
+    operands: [{ ty: UnitType, op: LocalSet(slot), operands: [index], }, call],
+  }
+}
+
+///|
+fn Scope::table_element_type(
+  self : Scope,
+  name : String,
+) -> ValueType raise CompileError {
+  self.records.parse_type(self.registry.tables.annotations[name])
+}
+
+///|
+fn TypeEnv::native_bindings(
+  self : TypeEnv,
+  template : FunctionTemplate,
+  sig : Int32,
+) -> Map[String, ValueType] raise CompileError {
+  self.callback_bindings(
+    template,
+    template.name,
+    Some(self.native_signatures[sig].map(t => Some(t))),
+  )
+}
+
+///|
+fn FunctionRegistry::initializer_target(
+  self : FunctionRegistry,
+  name : String,
+  expected : ValueType,
+  records : TypeEnv,
+) -> Int32 raise CompileError {
+  if expected.table_signature() is Some(NativeRef(sig, _) as signature) {
+    guard self.templates.get(name) is Some(template) else {
+      raise UnknownElementTarget(name)
+    }
+    let bindings = records.native_bindings(template, sig)
+    let args = []
+    for param in template.type_params {
+      guard bindings.get(param) is Some(ty) else { raise CannotInfer(param) }
+      args.push(ty)
+    }
+    let index = self.specialize(template, args, records)
+    let actual = self.function_reference_type(
+      self.functions[index],
+      records,
+      index,
+      Some(signature),
+      false,
+    )
+    require_type(actual, signature)
+    return index
+  }
+  self.element_target(name)
+}

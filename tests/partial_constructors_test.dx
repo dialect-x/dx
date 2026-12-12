@@ -1,0 +1,62 @@
+(import std/option :as o)
+(import std/pair :as p)
+(import std/result :as r)
+
+(test "partial record infers its first slot from a positional field"
+  (let pair (new (p/T _ bool/T) 42 true)
+    (and (get pair second) (= (get pair first) 42))))
+
+(test "partial variant fixes the absent payload type"
+  (let value (variant (r/T _ text/T) Ok 42)
+    (= (r/value-or value 0) 42)))
+
+(struct (Entry A B) [(first A) (second (o/T B) :optional)])
+
+(test "partial record infers from a reordered optional field"
+  (let entry (new (Entry bool/T _) {second 42 first true})
+    (and (get entry first) (= (o/value-or (get entry second) 0) 42))))
+
+(fn/private missing [] (Entry i32/T bool/T)
+  (new (Entry i32/T _) {first 42}))
+
+(test "omitted optional field receives its type from the result"
+  (match (get (missing) second) ((None) true) (_ false)))
+
+(struct (Tagged A Tag) [(value A)])
+
+(test "a phantom argument supplied in a sibling survives branch merging"
+  (let item (if true (new (Tagged _ _) 42) (new (Tagged _ text/T) 0))
+    (= (get item value) 42)))
+
+(test "a partial result supplies the missing argument of a sibling variant"
+  (let value (if true (variant (r/T _ _) Ok 42) (variant (r/T i32/T _) Err false))
+    (= (r/value-or value 0) 42)))
+
+(test "outer explicit slot guides a nested constructor"
+  (let item (new (p/T (Tagged i32/T bool/T) _) (new (Tagged _ _) 42) true)
+    (= (get (get item first) value) 42)))
+
+(fn/private propagate [] (r/T i32/T text/T)
+  (let x (try-result (variant (r/T i32/T _) Ok 42))
+    (variant (r/T _ _) Ok x)))
+
+(test "try-result supplies the missing error slot"
+  (= (r/value-or (propagate) 0) 42))
+
+(test "nested array hole in a record field infers the element type"
+  (let pair (new (p/T (array/T _) bool/T) (array/literal i32/T 42) true)
+    (and (get pair second) (= (array/get (get pair first) 0) 42))))
+
+(test "nested record hole in a variant infers the payload"
+  (let result (variant (r/T (p/T _ bool/T) text/T) Ok (p/make 42 true))
+    (match result
+      ((Ok pair) (and (get pair second) (= (get pair first) 42)))
+      (_ false))))
+
+(test "nested callback hole guides a constructor field"
+  (let pair (new (p/T (-> i32/T _) _) (lambda [x] (+ x 1)) true)
+    (and (get pair second) (= (apply (get pair first) 41) 42))))
+
+(test "nested partial argument supplies a phantom parameter to a bare record"
+  (let pair (new (p/T (Tagged _ bool/T) _) (new Tagged 42) true)
+    (and (get pair second) (= (get (get pair first) value) 42))))

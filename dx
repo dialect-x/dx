@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+set -eu
+usage() {
+  echo 'Usage: dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--list] [--filter TEXT] [--seed N] [--cases N] [FILE | DIR ...] | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+}
+if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
+[[ $# -ge 2 || ${1-} == test ]] || { usage; exit 2; }
+mode=$1
+shift
+case ${BASH_SOURCE[0]} in
+  */*) repo=${BASH_SOURCE[0]%/*} ;;
+  *) repo=. ;;
+esac
+repo=$(cd -- "${repo:-/}" && pwd)
+# Keep the build output on a separate pipe. Search and the checker use stdin.
+session_build() {
+  local status=0
+  cd "$repo"
+  source tools/build-session.sh </dev/null || status=$?
+  printf '\n%d\n' "$status"
+}
+run_session_tool() {
+  DX_SESSION_BUILD_FD=3 exec node "$@" 3< <(session_build)
+}
+if [[ $mode == test ]]; then
+  if [[ ${1-} == -h || ${1-} == --help ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
+  run_session_tool "$repo/tools/test.mjs" "$@"
+fi
+if [[ $mode == type ]]; then exec node "$repo/tools/type.mjs" "$@"; fi
+if [[ $mode == search ]]; then run_session_tool "$repo/tools/search.mjs" "$@"; fi
+if [[ $mode == fix ]]; then exec node "$repo/tools/fix.mjs" "$@"; fi
+if [[ $mode == select ]]; then exec node "$repo/tools/select.mjs" "$@"; fi
+if [[ $mode == fmt ]]; then
+  flags=()
+  if [[ ${1-} == --check ]]; then flags+=(--check); shift; fi
+  [[ $# == 1 && $1 != --* ]] || { usage; exit 2; }
+  exec node "$repo/tools/indent-dx.mjs" "${flags[@]}" "$1"
+fi
+stdio=0
+if [[ $mode == check && ${1-} == --stdio ]]; then stdio=1; shift; fi
+if [[ $mode == check && ( $# != 1 || $1 == --* ) ]]; then usage; exit 2; fi
+# Built modules use the restricted linker, with no inherited Preview 1 host.
+if [[ $mode == inspect || ( $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ) ]]; then
+  [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The restricted linker currently supports Linux x86-64.' >&2; exit 2; }
+  sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
+  [[ -f $sdk/lib/libwasmtime.so ]] || { echo 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' >&2; exit 2; }
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  "${CC:-cc}" -O2 -I"$sdk/include" "$repo/tools/capability-host.c" "$sdk/lib/libwasmtime.so" -Wl,-rpath,"$sdk/lib" -ldl -o "$work/host"
+  "$work/host" "$mode" "$@"
+  exit
+fi
+grants=()
+programs=()
+wasmtime_env=()
+grant_dir=
+dir_writable=0
+while [[ ${1-} == --allow-run || ${1-} == --env || ${1-} == --read-dir || ${1-} == --write-dir ]]; do
+  if [[ $1 == --allow-run ]]; then
+    [[ $# -ge 3 && $2 == /* ]] || { echo '--allow-run requires an absolute executable path' >&2; exit 2; }
+    programs+=("$2")
+    shift 2
+    continue
+  fi
+  if [[ $1 == --read-dir || $1 == --write-dir ]]; then
+    [[ $# -ge 3 && -n $2 && -z $grant_dir ]] || { usage; exit 2; }
+    grant_dir=$2
+    if [[ $1 == --write-dir ]]; then dir_writable=1; fi
+    shift 2
+    continue
+  fi
+  [[ $# -ge 3 && $2 =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]] || { usage; exit 2; }
+  if [[ " ${grants[*]} " != *" $2 "* ]]; then
+    grants+=("$2")
+    wasmtime_env+=(--env "$2")
+  fi
+  shift 2
+done
+entry=$1
+shift
+case $entry in /*) ;; *) entry=$PWD/$entry ;; esac
+if [[ $mode == check ]]; then
+  cd "$repo"
+  if (( stdio )); then run_session_tool tools/check-session.mjs "$entry"; fi
+  exec moon run src/cmd/dx --target wasm-gc -- --check-file "$entry" >&2
+fi
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+map_flags=()
+format=wasm
+case $mode in
+  run) ;;
+  build)
+    output=
+    while [[ $# -gt 0 ]]; do
+      if [[ $1 == --source-map ]]; then map_flags=(--source-map); shift; continue; fi
+      [[ $# -ge 2 || ${1-} == test ]] || { usage; exit 2; }
+      case $1 in
+        -o) output=$2 ;;
+        --format) format=$2 ;;
+        *) usage; exit 2 ;;
+      esac
+      shift 2
+    done
+    case $format in
+      wasm|wat) output=${output:-${entry%.dx}.$format} ;;
+      native) output=${output:-${entry%.dx}.bin} ;;
+      *) usage; exit 2 ;;
+    esac
+    if [[ ( ${#grants[@]} -gt 0 || ${#programs[@]} -gt 0 || -n $grant_dir ) && $format != native ]]; then
+      echo 'Configure grants on the Wasm host, or use --format native.' >&2
+      exit 2
+    fi
+    if (( ${#map_flags[@]} )) && [[ $format != wasm || $entry -ef $output.map || -d $output.map ]]; then
+      echo 'Source maps require Wasm output and a writable sidecar path.' >&2
+      exit 2
+    fi
+    if [[ $entry -ef $output || -d $output ]]; then
+      echo "Invalid output path: $output" >&2
+      exit 2
+    fi ;;
+  *) usage; exit 2 ;;
+esac
+# On a run, WAT source locations are inert comments. Build and source-map
+# outputs still use the compiler launcher's marker transformation.
+# One atomic sidecar per entry. Read the header and bytes from the same
+# descriptor, then verify the private copy that Wasmtime will open.
+read_assembly() {
+  local source binary
+  read -r source binary && [[ $source == "$wat_hash" && $binary =~ ^[0-9a-f]{64}$ ]] &&
+    cat > "$work/command.wasm" &&
+    (cd -- "$work" && printf '%s  command.wasm\n' "$binary" | sha256sum --check --strict --status)
+}
+assemble_run() {
+  local binary temp
+  if [[ -f $record.wasm ]] && read_assembly < "$record.wasm"; then return 0; fi
+  # Leave continuation encoding to the running engine across proposal revisions.
+  command -v wasm-tools >/dev/null && ! grep -Eq '\(switch |resume_throw_ref ' "$work/command.wat" || return 1
+  wasm-tools parse "$work/command.wat" -o "$work/command.wasm" >/dev/null || return 1
+  binary=$(sha256sum < "$work/command.wasm") || return 1
+  temp=$(mktemp "$record.wasm.XXXXXXXX") || return 1
+  if ! { printf '%s %s\n' "$wat_hash" "${binary%% *}" && cat "$work/command.wasm"; } > "$temp" ||
+     ! mv -f -- "$temp" "$record.wasm"; then
+    rm -f -- "$temp"
+  fi
+}
+cached_run() {
+  local key record wat_hash
+  command -v jq >/dev/null && command -v sha256sum >/dev/null || return 1
+  key=$(printf %s "$entry" | sha256sum) || return 1
+  record=$repo/_build/dx-commands-v1/${key%% *}.json
+  [[ -f $record ]] || return 1
+  jq -sj --arg entry "$entry" -f "$repo/tools/cached-run.jq" \
+    "$record" > "$work/command.wat" 2> "$work/checksums" || return 1
+  {
+    read -r compiler_hash _ && read -r wat_hash _ &&
+      (set -o pipefail; cd -- "$work" && { printf '%s  command.wat\n' "$wat_hash"; cat; } | sha256sum --check --strict --status)
+  } < "$work/checksums" || return 1
+  if [[ -z $grant_dir ]] && ! grep -Fq '(import "dx_process_v1" "run"' "$work/command.wat" && assemble_run; then
+    run_module=$work/command.wasm
+  fi
+}
+# The usual artifact path is only a prediction. Hash a private snapshot
+# during the build and accept it only after comparing with Moon's output.
+snapshot_compiler() {
+  local predicted=$repo/_build/wasm-gc/debug/build/cmd/dx/dx.wasm
+  [[ -f $predicted ]] && cp -- "$predicted" "$work/previous.wasm" &&
+    sha256sum < "$work/previous.wasm" > "$work/previous.sha256"
+}
+compiler_matches() {
+  local artifact
+  [[ -n $compiler_hash ]] || return 1
+  artifact=$(jq -er '.artifacts_path[0]' <<< "$build") || return 1
+  if [[ -f $work/previous.sha256 && $(< "$work/previous.sha256") == "$compiler_hash  -" ]] &&
+     cmp -s -- "$work/previous.wasm" "$artifact"; then
+    return 0
+  fi
+  [[ $(sha256sum < "$artifact") == "$compiler_hash  -" ]]
+}
+if [[ $mode == run ]]; then
+  # Validate the command while Moon refreshes the compiler. Always join the
+  # build before checking its bytes or falling back to Node.
+  run_module=$work/command.wat
+  (cd -- "$repo" && moon run src/cmd/dx --target wasm-gc --build-only --quiet) > "$work/build.json" &
+  builder=$!
+  snapshot_compiler 2>/dev/null &
+  snapshot=$!
+  cached_run 2>/dev/null || compiler_hash=
+  wait "$snapshot" || true
+  wait "$builder"
+  build=$(< "$work/build.json")
+  if ! compiler_matches 2>/dev/null; then
+    run_module=$work/command.wat
+    node "$repo/tools/compile-command.mjs" "$entry" "$work" "" "$build" > "$work/command.wat"
+  fi
+else
+  node "$repo/tools/compile-command.mjs" "$entry" "$work" "${map_flags[@]}" > "$work/command.wat"
+fi
+process_flags=()
+if grep -Fq '(import "dx_process_v1" "run"' "$work/command.wat"; then
+  process_flags+=(-DDX_PROCESS)
+fi
+if [[ $mode == run && -z $grant_dir && ${#process_flags[@]} == 0 ]]; then
+  wasmtime run -W gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y "${wasmtime_env[@]}" "$run_module" "$@"
+elif [[ $format == wat ]]; then
+  cp -- "$work/command.wat" "$output"
+else
+  # Older assemblers accept switch but encode it as today's resume_throw_ref.
+  # Ignore quoted import, export and debug names when inspecting generated WAT.
+  if awk '/\(switch \$cont/ { gsub(/"([^"\\]|\\.)*"/, ""); if (/\(switch \$cont[0-9]+ /) found=1 } END { exit !found }' "$work/command.wat"; then
+    encoding=$(printf '(module (func (switch 0 0)))' | wasm-tools parse - | tail -c4 | od -An -tx1 | tr -d ' \n')
+    if [[ $encoding != e600000b ]]; then
+      echo 'This wasm-tools cannot encode switch opcode 0xe6. Use wasm-tools 1.264.0 or another assembler version with that encoding.' >&2
+      exit 2
+    fi
+  fi
+  # The WAT writer starts explicitly named modules with (module $".
+  # Assemble and discard generated names in one pass for ordinary builds.
+  if (( ${#map_flags[@]} )) || [[ $(head -c 10 "$work/command.wat") == '(module $"' ]]; then
+    wasm-tools parse "$work/command.wat" -o "$work/command.wasm"
+  else
+    wasm-tools strip -d '^name$' "$work/command.wat" -o "$work/command.wasm"
+  fi
+  if [[ $format == native || $mode == run ]]; then
+    [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The embedded command runner currently supports Linux x86-64.' >&2; exit 2; }
+    # The pinned C SDK can compile continuation opcodes but aborts on execution.
+    if ! wasm-tools validate --features all,-stack-switching "$work/command.wasm"; then
+      echo 'The embedded runner requires a module valid without stack switching. Use dx run without a directory grant or build portable Wasm.' >&2
+      exit 2
+    fi
+    sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
+    [[ -f $sdk/lib/libwasmtime.a ]] || { echo 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' >&2; exit 2; }
+    { for name in "${grants[@]}"; do printf '"%s",\n' "$name"; done; echo NULL; } > "$work/env-names.h"
+    printf '%s\0' "$grant_dir" | xxd -i -n dx_directory > "$work/directory.h"
+    printf 'static const bool dx_writable = %s;\n' "$dir_writable" >> "$work/directory.h"
+    { for path in "${programs[@]}"; do printf '%s\0' "$path"; done; printf '\0'; } | xxd -i -n dx_paths > "$work/run-paths.h"
+    xxd -i -n dx_program "$work/command.wasm" > "$work/program.h"
+    "${CC:-cc}" "${process_flags[@]}" -O2 -s -I"$work" -I"$sdk/include" "$repo/tools/native-command.c" \
+      "$sdk/lib/libwasmtime.a" -pthread -ldl -lm -o "$work/command.bin"
+    if [[ $mode == run ]]; then
+      "$work/command.bin" "$@"
+    else
+      install -m 755 -- "$work/command.bin" "$output"
+    fi
+  elif (( ${#map_flags[@]} )); then
+    node "$repo/tools/source-map.mjs" "$work" "$output"
+  else
+    cp -- "$work/command.wasm" "$output"
+  fi
+fi

@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict'
+
+export function checkProjectedArrays(compile) {
+  const binary = compile(`
+(import std/array :as a)
+(import std/bytes)
+(import std/vector)
+(import std/option)
+(fn/private (wrap A) [(x A)] (array/T A) (array/literal _ x))
+(fn/private first [(rows (array/T (array/T i32/T)))] i32/T
+  (+ (array/length (array/get rows 0)) (array/get (array/get rows 1) 0)))
+(fn nested [] i32/T
+  (first (array/literal _ (array/literal _) (wrap 42))))
+(fn lookup [(i i32/T)] i32/T
+  (let/* [(items (array/literal i32/T 42))
+    (xs ((vector/create i32/T)))
+    (data (bytes/repeat 42 1))]
+    (do (vector/push xs 42)
+      (let value (option/value-or (a/maybe-get items i) -1)
+        (if (and (= value (option/value-or (vector/maybe-get xs i) -1))
+          (= value (option/value-or (bytes/maybe-get data i) -1)))
+          value (trap))))))
+(import std/equal)
+(import std/order)
+(import std/pair)
+(import-fn visit "test" "visit" [i32/T] unit/T)
+(struct Row [(serial i32/T)])
+(fn/private score [(left i32/T) (right i32/T)] i32/T (+ (* 10 left) right))
+(fn labeled [] i32/T
+  (score :left (do (visit 4) 4) :right (do (visit 2) 2)))
+(fn create [(length i32/T)] (array/T Row)
+  (a/init length (lambda [i] (new Row i))))
+(fn by-key [(rows (array/T Row)) (direction i32/T)] (array/T Row)
+  (a/sorted-by rows (lambda [row]
+    (let serial (get row serial)
+      (do (visit serial) (* direction (i32/rem serial 5)))))))
+(fn/private project [(row Row) (dir i32/T)] i32/T
+  (do (visit (get row serial)) (* dir (i32/rem (get row serial) 5))))
+(fn lower [(rows (array/T Row)) (k i32/T) (dir i32/T)] i32/T
+  (a/lower-bound-by rows k (lambda [row] (project row dir))))
+(fn upper [(rows (array/T Row)) (k i32/T) (dir i32/T)] i32/T
+  (a/upper-bound-by rows k (lambda [row] (project row dir))))
+(fn/private bounds [(rows (array/T Row)) (k i32/T) (dir i32/T)] (pair/T i32/T i32/T)
+  (a/equal-range-by rows k (lambda [row] (project row dir))))
+(export-values "bounds" bounds)
+(struct Desc [(value i32/T)])
+(fn/private same [(x Desc) (y Desc)] bool/T (= (get x value) (get y value)))
+(fn/private descending [(x Desc) (y Desc)] order/T (order/compare (get y value) (get x value)))
+(impl equal/Eq Desc (equal same))
+(impl order/Ord Desc (compare descending))
+(fn/private rank [(row Row)] Desc (new Desc (i32/rem (get row serial) 5)))
+(fn/private descending-bounds [(rows (array/T Row)) (target i32/T)] (pair/T i32/T i32/T)
+  (let ordered (a/sorted-by rows rank)
+    (a/equal-range-by ordered (new Desc target) rank)))
+(export-values "descending-bounds" descending-bounds)
+(fn at [(rows (array/T Row)) (i i32/T)] Row (array/get rows i))`)
+  const visits = []
+  let failAt = -1
+  const failure = new Error('key extraction interrupted')
+  const api = new WebAssembly.Instance(new WebAssembly.Module(binary), {test: {
+    visit(i) {
+      visits.push(i)
+      if (i === failAt) throw failure
+    },
+  }}).exports
+  assert.equal(api.labeled(), 42)
+  assert.deepEqual(visits, [4, 2])
+  visits.length = 0
+  assert.equal(api.nested(), 42)
+  for (const index of [-2147483648, -1, 0, 1, 2147483647]) {
+    assert.equal(api.lookup(index), index === 0 ? 42 : -1)
+  }
+  for (const length of [0, 1, 17, 128, 1024]) {
+    const rows = api.create(length)
+    const indices = Array.from({length}, (_, i) => i)
+    const original = indices.map(i => api.at(rows, i))
+    for (const direction of [1, -1, 0]) {
+      visits.length = 0
+      const sorted = api['by-key'](rows, direction)
+      assert.notEqual(sorted, rows)
+      assert.deepEqual(visits, indices)
+      const expected = [...indices].sort((a, b) => direction * (a % 5 - b % 5))
+      for (let key = -6; key <= 6; key++) {
+        const first = expected.filter(i => direction * (i % 5) < key).length
+        const end = expected.filter(i => direction * (i % 5) <= key).length
+        const limit = Math.ceil(Math.log2(length + 1))
+        for (const [search, index] of [[api.lower, first], [api.upper, end]]) {
+          visits.length = 0
+          assert.equal(search(sorted, key, direction), index)
+          assert.ok(visits.length <= limit)
+          assert.equal(new Set(visits).size, visits.length)
+        }
+        visits.length = 0
+        assert.deepEqual(api.bounds(sorted, key, direction), [first, end])
+        assert.ok(visits.length <= limit + Math.ceil(Math.log2(length - first + 1)))
+      }
+      for (const i of indices) {
+        assert.equal(api.at(sorted, i), original[expected[i]])
+        assert.equal(api.at(rows, i), original[i])
+      }
+    }
+  }
+  const rows = api.create(8)
+  assert.deepEqual(api['descending-bounds'](rows, 2), [2, 4])
+  const original = Array.from({length: 8}, (_, i) => api.at(rows, i))
+  visits.length = 0
+  failAt = 3
+  assert.throws(() => api['by-key'](rows, 1), err => err === failure)
+  assert.deepEqual(visits, [0, 1, 2, 3])
+  original.forEach((row, i) => assert.equal(api.at(rows, i), row))
+}

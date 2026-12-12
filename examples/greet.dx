@@ -1,0 +1,21 @@
+(import std/cli)
+
+(enum Language (English) (French))
+
+(fn/private code [(language Language)] text/T
+  (match language ((English) "en") ((French) "fr")))
+
+(fn/private greet [(loud bool/T) (language Language)] unit/T
+  (cli/println
+    (match language
+      ((English) (if loud "HELLO" "Hello"))
+      ((French) (if loud "BONJOUR" "Bonjour")))))
+
+(fn main [] unit/T
+  (cli/parse-as "greet" "Print a greeting."
+    (cli/combine
+      (cli/flag "loud" "l" "Use capitals.")
+      (cli/choice-or "language" (variant Language English)
+        (array/literal _ (variant Language French)) code "L" "CODE" "Greeting language.")
+      greet)
+    :version "1.0"))

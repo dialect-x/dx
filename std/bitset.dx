@@ -1,0 +1,40 @@
+(import std/option)
+
+(struct/opaque T [(capacity i32/T) (words (array/T i32/T))])
+
+(fn create [(capacity i32/T)] (option/T T)
+  (if (< capacity 0) (variant (option/T T) None)
+    (let count (if (= capacity 0) 0 (+ 1 (i32/>> (- capacity 1) 5)))
+      (variant (option/T T) Some
+        (new T capacity (array/new-default i32/T count))))))
+
+(fn capacity [(set T)] i32/T (get set capacity))
+
+(fn/private count-words [(words (array/T i32/T)) (i i32/T) (total i32/T)] i32/T
+  (if (= i (array/length words)) total
+    (count-words words (+ i 1) (+ total (i32/count-ones (array/get words i))))))
+
+(fn count [(set T)] i32/T (count-words (get set words) 0 0))
+
+(fn/private in-range [(set T) (index i32/T)] bool/T
+  (i32/less-unsigned index (get set capacity)))
+
+(fn contains [(set T) (index i32/T)] bool/T
+  (and (in-range set index)
+    (let word (array/get (get set words) (i32/>> index 5))
+      (= 1 (i32/& 1 (i32/>>> word index))))))
+
+(fn/private update [(set T) (index i32/T) (insert bool/T)] bool/T
+  (if (in-range set index)
+    (let/*
+      [
+        (words (get set words))
+        (slot (i32/>> index 5))
+        (word (array/get words slot))
+        (mask (i32/<< 1 index))
+        (next (if insert (i32/| word mask) (i32/& word (i32/^ mask -1))))]
+      (if (= next word) false (do (array/set words slot next) true)))
+    false))
+
+(fn insert [(set T) (index i32/T)] bool/T (update set index true))
+(fn remove [(set T) (index i32/T)] bool/T (update set index false))

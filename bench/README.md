@@ -1,0 +1,199 @@
+# WasmGC performance baseline
+
+Run `node bench/run.mjs > /tmp/dx-bench.json` from the repository root. The runner uses the MoonBit compiler from the current checkout, works in a temporary directory and writes JSON after the measurements pass their correctness checks. The report includes raw wall-clock samples in milliseconds, their median, tool versions, CPU, kernel, binary sizes and SHA-256 hashes.
+
+## Workloads
+
+| Workload | Timed interval |
+|---|---|
+| Small module | Compile two functions that return 42 through a private helper. |
+| Generic collection | Compile the [map client](map.dx), including its bundled dX dependencies. |
+| Import graph | Compile 256 supplied source modules. Each imports its predecessor and shares a dependency on the first module. The root computes 256. |
+| Map execution | Insert, replace, look up and remove 4,096 distinct three-code-unit text keys. Each phase has its own timer and runs its loop inside Wasm. Each round starts with a fresh map. Insertion includes table growth. Keys are prepared once and lookups sum the values. |
+
+Compilation timing includes the MoonBit CLI process, WAT emission, assembly and reading the Wasm binary. Each output is instantiated and exercised after the timer stops. The runner checks byte reproducibility across rounds. Map timings measure execution inside Wasm.
+
+Each workload has ten warmup rounds and nine measured rounds. Compare results on the same machine under similar load.
+
+## Source checking
+
+On the Wasm recovery client `tools/wasm-to-dx.dx`, the median elapsed time was 694 ms for checking and 761 ms for WAT compilation. Both commands used `moon run src/cmd/dx --`, followed by `--check-file` or `--file` and the client path, with stdout redirected to `/dev/null`. The comparison alternated command order, discarded two warmups per command and timed nine runs each. It includes CLI startup and source loading. The ordinary compiler emitted 1,524,366 bytes of WAT. Its output matched the pre-change file byte for byte.
+
+## Historical self-hosted reference run
+
+The [recorded run](baseline.json) used Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz, Linux 7.3.8-1-cachyos, Node v26.14.0, MoonBit CLI 0.1.20261207 and wasm-opt 125. These are medians for this machine.
+
+| Workload | Median (ms) | Emitted Wasm (bytes) |
+|---|---:|---:|
+| Compiler rebuild | 494.016 | 125,691 |
+| Small module | 0.160 | 53 |
+| Generic collection | 4.860 | 1,926 |
+| Import graph | 9.697 | 5,051 |
+| Map insert | 0.366 | — |
+| Map replace | 0.139 | — |
+| Map lookup | 0.187 | — |
+| Map remove | 0.122 | — |
+
+## Import resolver comparison
+
+The self-hosted resolver switched its loaded-name table from `SourceModules` to `(map/T unit/T)`. The [before](baseline.json) and [after](resolver-map.json) reports used the same harness, host and tool versions. Every sample rebuilt to a fixed point within its own revision.
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Compiler Wasm size | 125,691 bytes | 125,641 bytes |
+| Median compiler rebuild | 494.016 ms | 494.933 ms |
+| Median 256-module compilation | 9.697 ms | 10.699 ms |
+| 256-module sample range | 8.170–12.619 ms | 8.138–13.214 ms |
+
+All three client binaries matched byte for byte across revisions. The compiler shrank by 50 bytes. The graph median rose by about 1 ms in this run pair. The overlapping samples and variation in map timings even for identical client bytes leave the timing effect uncertain.
+
+## Editing one imported function
+
+Run `node bench/edit-command.mjs` to compare the current launcher with and without a saved command record. The command imports a chain of 64 source files and prints its result through `std/cli`. The leaf returns an i32 literal. Each edit changes only that literal. Every measured pair must produce identical WAT. Times below are local medians in milliseconds over ten paired edits after two warmups.
+
+| Measurement | Fresh or previous | With reuse |
+| --- | ---: | ---: |
+| Compile inside one MoonBit process | 45 | 32 |
+| Run `./dx build --format wat` with the WasmGC compiler | 338 | 330 |
+| Run the previous launcher and the current launcher on the same edits | 586 | 332 |
+
+The command measurements include startup, compiler lookup, cache validation and writing the WAT file. They used fixed CPU affinity and alternating measurement order. The previous launcher used a linear-memory Wasm compiler and reused whole-command WAT only. The second row isolates generic-check reuse with the current compiler target. A second same-target comparison measured 370 ms fresh and 324 ms with reuse. Process startup and CPU scheduling contribute to the variation.
+
+An earlier profile of the unoptimized edit path measured 24 ms parsing, 88 ms loading and resolving imports, 305 ms processing declarations and checking, and 11 ms emitting WAT. Symbolic generic checks and their setup accounted for 267 ms within the checking interval. These internal measurements exclude process startup and assembly.
+
+## Wasm source recovery
+
+Run `node bench/recover.mjs` to recover 600 exported functions with one reader instance. Each sample includes binary decoding, source emission, and taking the final text snapshot. Assembly, reader compilation and copying the result back into JavaScript take place outside the timer. The benchmark checks the complete generated source and reports its digest and byte count alongside 45 samples after 40 warmups.
+
+On the initial builder migration, the old and new readers both emitted 45,759 bytes from 15,704 bytes of Wasm. Alternating readers on one CPU core gave medians of 1.80 and 1.78 ms on Node 26.14.0 across 44 measured calls per reader. Treat the warmed throughput as comparable on this workload.
+
+## Parsed source reuse
+
+Run `moon bench src/session_bench_wbtest.mbt --target wasm-gc` to compare two edits at the leaf of a 64-module import chain. Both cases keep generic checks warm. One reparses all reachable source, while the other also retains matching parsed forms and their diagnostic locations. Each timed call compiles the command in process and checks the full WAT against a fresh build for that revision. On the initial run the means were 16.30 ms with reparsing and 11.88 ms with parsed source reuse. The timer excludes CLI startup and file I/O.
+
+## Editor check latency
+
+Run `node bench/check-session.mjs --wasm` to edit a temporary copy of `tools/wasm-to-dx.dx`. After three warmups it measures ten valid body edits, five invalid edits and ten unchanged checks. Each edit compares the entire session response with a fresh check, including the diagnostic location. An initial local run measured warm medians of 246 ms for valid edits, 133 ms for invalid edits and 0.43 ms for unchanged checks. Stage timings pointed to the function body pass as the largest cost. Rerun locally before comparing changes.
+
+With concrete body reuse, a later stdio run measured 22.3 ms for valid edits, 19.7 ms for invalid edits and 0.26 ms for unchanged checks. To control for load, a separate comparison alternated two release compiler instances in one process with the same input in memory. After six warmups, the medians for 20 valid edits fell from 165.8 ms to 39.8 ms and for ten invalid edits from 134.8 ms to 18.5 ms. Both builds returned identical diagnostics. The paired run used Linux x86-64, an Intel i9-9980HK, Node 26.15.0 and Moon 0.1.20261207. These edits leave the specialization queue unchanged. Dependency edits still use the full concrete pass.
+
+Run `node bench/type-query.mjs` to measure three distinct local type queries in `tools/find-files.dx`. The first request includes startup. The next two first visits run the checker in the open session. After two rounds, the benchmark reports medians for 15 revisits and 15 immediate repeats. It also queries 14 previously unseen columns in two identifiers to measure uncached positions in the warm checker. It checks every returned type.
+
+The warm checker reuses imported generic body checks when the existing dependency and source checks succeed. Entry-file generic bodies still run symbolically so their local types remain visible. In a local comparison of two release compiler instances, alternating which ran first, the median of 44 direct `type_at` calls per instance fell from 35.0 ms to 26.2 ms. This comparison bypassed the editor position cache. Timing varies with concurrent builds.
+
+With a single cached position, rotating through those three positions took a median 46.72 ms per revisit during a local runtime suite run. With a bounded cache of 64 positions, revisits during another runtime suite run took 0.41 ms. Treat these as illustrative timings under concurrent load. The cache helps revisits only. A first visit still requires type checking, and a changed entry or imported file invalidates the entire set.
+
+Run `node bench/check-session.mjs` to compare `./dx check --stdio` with one-shot `./dx check` on a 64-module chain. It alternates invocation order, edits a leaf on disk and checks both valid and invalid revisions. After three warmup edits, the initial medians across 15 edits were 11.7 ms for the session and 226.9 ms for the one-shot command. The first session check took 559 ms with a built checker artifact. Session timing includes sending the request and reading its complete reply. One-shot timing includes process startup.
+
+The benchmark also repeats each successful session request before the next edit. On a local run with the runtime suite active, the median of ten unchanged requests fell from 14.7 ms to 0.84 ms after reusing the last successful result. The 15 edited requests measured 15.4 ms before and 17.4 ms after. These timings include file reads and the JSON reply. A changed file still invokes the compiler.
+
+The checker benchmark validates the complete diagnostic against the one-shot command after each edit. Its `valid_edit` and `invalid_edit` fields separate the two workloads. The first request includes startup with the current compiler build state.
+
+### Checker regression suite
+
+Run `node tests/check-session.mjs` for the edit sequence. Each revision compares the real stdio process against a separate WasmGC instance running the driver without a compilation session. The test keeps process checks for successful execution, a rejected call and file read errors. Add `--verify-cli` to compare every revision with `./dx check` as well.
+
+On an Intel Core i9-9980HK with Node 26.15.0 and MoonBit CLI 0.1.20261207, the same 36 comparisons took a median 12.05 s with a fresh CLI process for every revision and 3.62 s with the shared compiler. Three paired runs alternated order with built artifacts. The old run spent about 11.1 s waiting for one-shot processes. These are suite times, distinct from the latency of an individual edit.
+
+On the same machine, the 64-module benchmark measured 721 ms to the first session reply with built artifacts. Median resident times were 12.7 ms for valid edits, 30.7 ms for invalid edits and 1.04 ms for unchanged successful requests. The corresponding one-shot edit medians were 493 ms and 492 ms. Treat these as local observations. The two paths produced identical diagnostics.
+
+### CLI file fixtures
+
+Run `node tests/cli-files.mjs WORKDIR` with a fresh scratch directory. The runner snapshots one build of the MoonBit CLI and launches it with `moonrun` for each fixture. Each case sees current file contents and fresh process state. The separate `./dx check` assertions still exercise the launcher and compare stderr exactly.
+
+One local comparison with built artifacts took 50.4 s with `moon run` per fixture and 42.7 s with the shared build. Both runs passed and all 44 files under the resulting fixture directories matched byte for byte. Treat this as one observation of suite time.
+
+### Full runtime suite
+
+Run `time tests/run-wasm.sh` with built artifacts. CLI fixtures and runtime checks use separate temporary directories and run concurrently. The runner waits for both before cleaning up and checks both exit statuses.
+
+In one local comparison on 16 logical CPUs with Moon 0.1.20261207, Node 26.15.0 and wasm-tools 1.264.0, the serial suite was still running at the last process sample of 85 seconds. The concurrent suite took 56.5 seconds. Both passed. Treat the serial measurement as a lower bound.
+
+## Focused runtime checks
+
+Run `tests/run-wasm.sh wasm-bodies wasm-interface float-recovery` to exercise binary decoding, declaration recovery and floating-point round trips. The focused runner and the full runtime suite reuse a WasmGC compiler instance across fixtures. The float fixtures compare the first recovered module’s WAT with a fresh file compilation and execute each original and rebuilt module.
+
+Local elapsed times in seconds for one pass per group were as follows. Some passes overlapped other builds and waited on the MoonBit lock, so these measurements include scheduling delays.
+
+| Group | Fresh compiler per fixture | Resident compiler |
+| --- | ---: | ---: |
+| wasm-bodies | 64.5 | 1.4 |
+| wasm-interface | 188.2 | 3.6 |
+| float-recovery | 16.6 | 1.6 |
+
+## Command size
+
+Run `node bench/command-size.mjs` to build and execute an empty command, a greeting, and variants with unused globals or unused JSON and WebSocket imports. Add `--native` on Linux x86-64 with the Wasmtime SDK installed to measure the standalone greeting too. Every stage checks stdout and exit status. The report includes the code section size and the count of result blocks in the disassembly. The benchmark checks exports, compares binaries with and without an explicit export policy and requires all greetings to be the same size at each stage. The default greeting must remain byte-identical in both variants. One adds unused numeric and text globals and a callback to an unavailable host function. The other imports JSON and WebSocket modules without calling them.
+
+| Program | Default Wasm | Binaryen dead code removal | Binaryen size optimization |
+| --- | ---: | ---: | ---: |
+| Empty | 55 B | | |
+| Hello | 1,893 B | 1,892 B | 1,584 B |
+| Hello with unused globals | 1,893 B | 1,892 B | 1,584 B |
+| Hello with unused JSON and WebSocket imports | 1,893 B | 1,892 B | 1,584 B |
+
+These are uncompressed sizes with Moon 0.1.20261207 and wasm-tools 1.264.0. The standalone greeting bundled Wasmtime 48.0.11 and measured 25,206,824 bytes. Portable Wasm uses the host engine for GC. The greeting at every stage imports just `fd_write` and `proc_exit`.
+
+The [command reachability tests](../tests/command-reachability.mjs) compare whole binaries after pruning locals and nested captures. A discarded text binding previously made an empty command 61 bytes. It now matches the 55-byte empty command. A lambda that mentioned an outer text binding only under `if false` dropped from 180 to 117 bytes, matching the version without the capture.
+
+To reproduce the greeting, save this as `hello.dx`.
+
+```dx
+(import std/cli)
+(fn main [] unit/T (cli/println "Hello, world!"))
+```
+
+```sh
+./dx build hello.dx -o hello.wasm
+moon-wasm-opt --all-features --disable-custom-descriptors -Oz hello.wasm -o small.wasm
+wasmtime run -W gc=y,function-references=y small.wasm
+```
+
+The benchmark runs `--remove-unused-module-elements` and `-Oz` independently. These external experiments use fixed programs. Do not assume the optimizer preserves debug information or source maps. Disable custom descriptors here because the optimizer can otherwise generate exact reference types unavailable in the tested host configuration.
+
+Before tree shaking, default builds exported 127 names and measured 93,292 bytes for the greeting. Pruning unreachable functions and literal initialization with explicit exports reduced that to 32,453 bytes. Filtering heap declarations and text helpers brought the type section from 26,257 to 532 bytes and the code section from 1,748 to 1,348 bytes. Commands now select this policy automatically. Pruning eight unused WASI imports reduced the default greeting from 2,580 to 2,265 bytes. The import section dropped from 362 to 70 bytes. Omitting generated debug names saved another 216 bytes. Emitting anonymous sequences directly and omitting discarded unit values reduced the code section from 1,348 to 1,202 bytes, with the same 20 defined functions. The greeting went from 38 result blocks to zero. The external dead code removal pass now saves one byte. The [example script](../examples/hello.dx) also reads command arguments and measured 3,923 bytes.
+
+## Warm command launches
+
+Run `node bench/warm-run.mjs` from the checkout. The optional sample count defaults to 15. The benchmark warms each case, reverses the order each round and checks every output, including the NUL after the completion candidate. The cache case runs the compiler launcher and validates its WAT. The engine cases run that WAT directly and as Wasm assembled once with wasm-tools. The Node validation case supplies the previously selected compiler, excluding Moon lookup. It includes Node startup and differs from the shell validation used for a full warm run. The full case runs `./dx run` through exit. Node startup is included in the cache case. Compare paired runs on the same machine because absolute timings vary with host load and CPU frequency.
+
+Linux x64, Intel Core i9-9980HK, Node v26.15.0, Moon 0.1.20261207 and Wasmtime 48.0.11 produced these medians in milliseconds.
+
+| Workload | Cache | Engine | Full | Full repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Hello with one literal argument | 195.3 | 59.8 | 265.9 | 267.9 |
+| Test report completion for `list pro` | 195.9 | 65.7 | 278.2 | 275.8 |
+
+The first run used 15 timed samples and the repeat used 7. Node startup alone took 81.4 ms and 89.8 ms respectively. Both full cases exceed the 50 ms target. Investigate the launcher's fixed costs first, preserving source and compiler invalidation checks.
+
+### Verified warm runs
+
+The launcher validates the command record while Moon refreshes the compiler. It now hashes a private copy of the previous compiler in parallel and compares the bytes against the selected compiler after Moon finishes. For a paired comparison, pass a previous launcher executable as the second argument after the sample count. Keep the compiler checkout and command cache shared. Preserve each launcher's matching helpers, including `tools/cached-run.jq`. Check that both launchers hit their expected cache paths before comparing times. A mismatched helper can silently fall back to Node while producing identical output.
+
+Nine alternating samples per case on Linux x64, Intel Core i9-9980HK, Node v26.15.0, Moon 0.1.20261207, Wasmtime 48.0.11 and wasm-tools 1.264.0 gave these medians in milliseconds. The previous launcher validated after Moon finished and passed WAT to Wasmtime. The updated launcher also reuses verified assembled Wasm.
+
+| Workload | Previous full | New full | Node validation | WAT engine | Wasm engine |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hello | 268.1 | 177.8 | 193.9 | 113.8 | 43.3 |
+| Test report completion | 297.4 | 180.5 | 196.8 | 137.8 | 47.9 |
+
+Full runs saved 34% and 39% respectively. Compiler lookup alone took 72.7 ms and Node startup took 111.9 ms. The 50 ms goal remains open. Compare paired timings within a run as machine load can change substantially between sessions.
+
+### Overlapping compiler hashing
+
+A second comparison on the same machine and tool versions used seven alternating samples. Both launchers used the assembled cache. The baseline hashed the compiler after Moon returned. The updated launcher takes a temporary copy of the expected artifact while Moon runs, verifies its SHA-256 digest and compares the copy with Moon's actual selection before use. A missing copy, changed compiler or unavailable `cmp` falls back to hashing the selected artifact. Moon still runs on every invocation.
+
+| Workload | Sequential hash | Overlapping hash | Wasm engine |
+| --- | ---: | ---: | ---: |
+| Hello | 174.9 ms | 148.9 ms | 44.0 ms |
+| Test report completion | 179.8 ms | 154.3 ms | 48.1 ms |
+
+Standalone compiler lookup took 72.5 ms and SHA-256 took 38.2 ms. The benchmark checks the digest against Node's crypto implementation. The copy adds temporary I/O proportional to the compiler size (3.1 MiB here). Measure again on disk-backed temporary directories before assuming the same benefit. Run `tests/commands.sh run-compiler run-cache` to check concurrent rebuilds and cache integrity.
+
+## Cached repository search
+
+Run `node bench/search.mjs` on an idle checkout. It warms the matcher once per workload and times 12 complete CLI invocations each, reversing the order between rounds. The single-file search includes process startup and cache validation. The repository search also includes traversal and matching. Check the path counts and output digests on the same source tree before comparing medians. Use `node tests/search.mjs` for behavior and `tests/commands.sh --native directory` to compare file discovery on a controlled tree.
+
+Add `--profile` for six additional pairs per workload. Each pair runs the launcher and the direct Node entry point in alternating order and checks both outputs. The launcher starts Moon alongside Node. Direct execution waits until JavaScript requests the compiler. Both paths use the same Moon build command and content key.
+
+Stage medians are milliseconds. `startup` covers Node startup through argument handling. `compilerWait` covers the remaining build wait and reading the artifact. `matcher` covers hashing, cache lookup and Wasm module loading. `instance` covers instantiation. `scan` includes pattern setup, traversal, matching and printing. The parent measures `total` through process exit, including shell and process overhead. The stage medians are independent. Run `node tests/search-cache.mjs` to verify freshness on an isolated copy.

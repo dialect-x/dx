@@ -1,0 +1,97 @@
+(import std/option :as o)
+(import std/array :as a)
+
+(fn/private (identity A) [(x A)] A x)
+(fn/private (invoke A B) [(f (-> A B)) (item A)] B (f item))
+(fn/private (relay A) [(x A)] A (apply identity x))
+
+(test "generic apply specializes the same function at several types"
+  (and (apply identity true) (= (relay (apply identity 42)) 42)))
+
+(test "a later argument determines an earlier callback input"
+  (and (= (apply invoke (lambda [x] (+ x 1)) 41) 42)
+    (= (apply invoke identity 42) 42)))
+
+(test "imported generic functions resolve through their module aliases"
+  (= (apply o/value-or (variant o/T None) 42) 42))
+
+(fn/private (wrap A) [(item (o/T A) :optional)] (o/T A) item)
+
+(test "function values take the declared option and direct calls accept its payload"
+  (and (= (o/value-or (apply wrap (variant o/T Some 42)) 0) 42)
+    (= (o/value-or (wrap 42) 0) 42)))
+
+(test "a captured closure shadows the generic declaration"
+  (let identity (lambda [(x i32/T)] (+ x 1))
+    (apply (lambda [] (= (apply identity 41) 42)))))
+
+(fn/private (empty A) [] (array/T A) (array/literal A))
+(fn/private numbers [] (array/T i32/T) (apply empty))
+
+(test "result context supplies missing type arguments"
+  (= (a/length (numbers)) 0))
+
+(global (mut count) i32/T 0)
+
+(fn/private next [] i32/T
+  (do (global/set count (+ 1 (global/get count))) (global/get count)))
+
+(fn/private (first A) [(x A) (y A)] A x)
+
+(test "generic apply evaluates each argument once in order"
+  (do (global/set count 0)
+    (and (= (apply first (next) (next)) 1) (= (global/get count) 2))))
+
+(fn/private (native-relay A) [(x A)] A
+  (apply (ref/func identity) x))
+
+(test "native apply specializes inside a generic function and resolves imported aliases"
+  (and (native-relay true)
+    (= (apply (ref/func o/value-or) (variant o/T None) (native-relay 42)) 42)))
+
+(test "native apply supplies earlier callback inputs from later arguments"
+  (and (= (apply (ref/func invoke) (lambda [n] (+ n 1)) 41) 42)
+    (= (apply (ref/func invoke) identity 42) 42)))
+
+(test "native references name declarations even when a local shadows the name"
+  (let identity (lambda [(x i32/T)] (+ x 1))
+    (and (= (apply identity 41) 42)
+      (= (apply (ref/func identity) 41) 41))))
+
+(fn/private native-empty [] (array/T i32/T)
+  (apply (ref/func empty)))
+
+(test "native apply infers from the result and keeps optional inputs positional"
+  (and (= (a/length (native-empty)) 0)
+    (= (o/value-or (apply (ref/func wrap) (variant o/T Some 42)) 0) 42)))
+
+(test "native apply evaluates arguments once in source order"
+  (do (global/set count 0)
+    (and (= (apply (ref/func first) (next) (next)) 1) (= (global/get count) 2))))
+
+(test "local generic aliases specialize each call and callback independently"
+  (let/* [(same identity) (again same) (same (lambda [(x i32/T)] (+ x 1)))]
+    (and (again true)
+      (= (apply again 42) 42)
+      (= ((again i32/T) 42) 42)
+      (= (invoke again 42) 42)
+      (= (same 41) 42))))
+
+(test "generic aliases survive nested scopes without capturing shadowed names"
+  (let/* [(keep identity)
+    (identity (lambda [(n i32/T)] (+ n 1)))
+    (run (lambda [(n i32/T)] (and (keep true) (= (keep n) (identity 41)))))]
+    (and (run 42)
+      (let keep (lambda [(n i32/T)] (+ n 1)) (= (keep 41) 42)))))
+
+(fn/private (returned A) [(_ A)] (-> A A)
+  (let keep identity keep))
+
+(test "an expected signature specializes a returned alias"
+  (and (apply (returned false) true)
+    (= (apply (returned 0) 42) 42)))
+
+(test "a direct alias retains optional parameters and apply accepts the declared type"
+  (let box wrap
+    (and (= (o/value-or (box 42) 0) 42)
+      (o/value-or (apply box (variant o/T Some true)) false))))

@@ -1,0 +1,14 @@
+import {
+  "mirek/dx" @language,
+  "mirek/dx/internal/driver",
+  "moonbitlang/core/path",
+  "moonbitlang/core/json",
+}
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "wasm-gc": { "use-js-builtin-string": true } },
+)
+
+supported_targets = "-all+wasm-gc"

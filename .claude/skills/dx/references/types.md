@@ -1,0 +1,1013 @@
+# Types, patterns and polymorphism
+
+In a type alias target or function signature, supply the declared number of arguments to each alias. The compiler checks generic signatures before specialization. A bare type parameter can shadow an alias of the same name. An error points to the use-site name, including its local import prefix, and reports the expected and supplied counts. Write a zero-parameter alias as a bare name.
+
+## Module-backed types
+
+Use `i32/T`, `i64/T`, `f32/T`, `f64/T`, `v128/T`, `i31/T`, `eq/T`, `bool/T`, `unit/T`, `text/T` and `bytes/T` directly in annotations. An array takes one element type, as in `(array/T text/T)`. In a file with `(import std/i64 :as n)`, `n/T` names the type and `n/*` multiplies two values of that type. Generated WAT uses WebAssembly’s native type names.
+
+## Records
+
+In a named `new`, a missing required field points to the opening brace. Fields with defaults and optional fields can be omitted. Supplying a field twice in `new` or `with` points to the second label, including the colon in shorthand such as `:item`. These diagnostics and unknown-field errors use the import names visible in the file containing the expression.
+
+For a field type mismatch, the diagnostic names the field and shows the expected and actual types. It points to the label in a named construction or the argument in a positional construction. For `(note (option/T i32/T) :optional)`, `(new Row {note 3})` takes the payload and wraps it. A copy such as `(with row {note (variant option/T Some 3)})` replaces the stored option directly. A type error inside the value expression can have a more precise location, such as a mismatched branch of an `if`.
+
+Each field name must be unique within its record. If a field is declared twice, the compiler points to the second name, including when that declaration starts with `mut`.
+
+Construct by field name with `(new Point {y 4 x 3})` or by position with `(new Point 3 4)`. Named construction requires every field without `:default` or `:optional` exactly once, including mutable fields. Values run from left to right in written order. Each receives its declared field type as context, and generic constructors can infer type arguments across fields. Write `(new {y 4 x 3})` when the expected type identifies the record, for example as a function result or argument. A concrete sibling can supply the record type in an unannotated `if`, `match` or `select`. For example, `(if flag (new {x 1}) existing)` takes its record type from `existing`. Generic call arguments and record fields may likewise supply the type for an earlier constructor. Expressions still evaluate in written order. For a parameter declared as `(Box A)`, `(new {value 42})` infers `A` as `i32/T` from the field. A generic type alias may supply the record owner. Nested record arguments work the same way. For example, `(Box (Row A))` supplies both record types for `(new {value (new {item 42})})`. Type arguments absent from fields need another source, such as a concrete argument in the parameter annotation or a later call argument. An argument to a function taking `(Box A)` can use `(if flag (new {value 1}) (new {value 2}))`. The parameter supplies the record owner and both branches constrain `A`. This also works with `match`, `select`, and a branch ending in `let` or `do`. For parameters `(token (Token A Tag))` and `(tag Tag)`, a conditional constructing the token may infer `A` from its fields and `Tag` from the separate argument in either order. The same applies to record constructor fields. An unconstrained phantom still produces an inference error. A standalone constructor needs its type name. An empty record accepts `(new Empty {})`. The same ownership rules apply to both forms.
+
+In a command, `(get (new Point {y 4 x 3}) x)` can return 3 without allocating a point. All field values are still type-checked. Initializers with effects run in written order, and a trap or early return stops later work. A packed field read still keeps only the low 8 or 16 bits and returns an unsigned value.
+
+`(with base {label replacement ...})` returns a fresh record of the base’s type. Use `(with base {})` for a shallow copy. The base runs once. Inherited fields retain their values from before the first replacement, including references to nested objects. Replacements run left to right and each receives its field’s expected type. Either immutable or mutable fields can be replaced. Only the owner can copy an opaque record.
+
+In an unannotated `if`, `match` or `select`, a sibling can supply a record type parameter that its fields leave undetermined. Given `(struct (Tagged V Tag) [(value V)])` and an `existing` value of type `(Tagged i32/T bool/T)`, the expression `(if flag (new Tagged 1) existing)` infers that same type. Both the field type and the phantom tag must agree across branches.
+
+Records and enums can [derive display](standard-library.md#derived-display) independently of equality or alongside it with `:derive [text/Display equal/Eq]`.
+
+A record can derive equality. In a file containing `(import std/equal :as e)`, write `(struct Row [(mut ready bool/T) (label text/T)] :derive [e/Eq])`. Use `(e/same a b)` at the call site. The compiler requires an `equal/Eq` implementation for every field and identifies the record and field when evidence is missing. A handwritten implementation for the same record conflicts with the derived one.
+
+A missing implementation for a derived field points to its written type, including in an imported module. For an applied type, the location is the head of the annotation. A nested failure names the missing trait and type, then lists the requirements leading back to that field. An enum diagnostic identifies the constructor and the one-based payload index, such as `Pair[2]`. If a trait name in `:derive` is unsupported, the compiler points to that name within the list.
+
+For generic records, the compiler infers bounds from the selected equality implementations of the fields. In `(struct (Tagged Value Tag) [(value Value)] :derive [e/Eq])`, only `Value` needs `e/Eq`. An alias preserves these requirements. A field whose equality implementation requires ordering passes that ordering bound on to the corresponding parameter. Requirements propagate across recursive and forward record declarations. A concrete field with missing evidence is an error even in an unused generic record.
+
+The generated method compares left and right field values in declaration order. It stops at the first unequal pair, uses custom equality when a field defines it, and returns true for empty records. Mutable fields are read at comparison time. Private and opaque records can derive equality inside their defining module. Recursive comparisons follow the fields and may diverge on cyclic values.
+
+To derive ordering for an immutable record, import `std/order` and `std/equal` and write, for example, `(struct Version [(major i32/T) (minor i32/T)] :derive [equal/Eq order/Ord])`. Each field supplies its own `order/Ord` implementation. Comparison visits fields from left to right, stops on `Less` or `Greater`, and returns `Equal` for an empty record. Field types determine bounds on generic parameters. A handwritten `equal/Eq` implementation also satisfies the parent requirement. The standard `pair/T` derives this ordering.
+
+Use `:derive [equal/Eq hash/Hash]` on a record with immutable fields. Each trait must be imported by the declaring module and either order is valid. To provide handwritten equality, derive `hash/Hash` alone and supply the `equal/Eq` implementation separately. Equal values must have equal hashes. A map key’s hash and equality must stay stable while the key is stored, including when its fields reference other objects.
+
+The derived hash starts at zero and combines each field’s hash as `acc * 31 + fieldHash` with wrapping i32 arithmetic. Empty records hash to zero. A generic record inherits the hashing bounds required by its field types. A mutable field prevents derivation.
+
+Declare an immutable nominal record with `(struct Point [(x i32/T) (y i32/T)])`. Use `(new Point 2 5)` to initialize fields in declaration order and `(get p y)` to read by field name. Field annotations and function signatures can reference records declared later in the same module. Record identity is checked by declared name in dX. Functions use non-null WasmGC references for record parameters and results.
+
+`(let p (new Point 2 5) (get p y))` evaluates the initializer once, infers its type, then evaluates the body with the new binding in scope. A shadowed name refers to its outer binding inside the initializer.
+
+Use a brace binder to select fields from a record. In `(let {y high x low} point (- high low))`, each field name comes before its local name. Unlisted fields are skipped. A mutable field supplies its current value, and a reference-valued field retains the original object’s identity. The initializer runs once, including for `{}`. Every selected field must exist and be accessible, including fields discarded with `_`. Each field can appear once per record pattern, and each local name can appear once across the binder.
+
+Record and pair patterns can nest, as in `{coordinates [x y]}`. Use the same binder in a `let/*` entry, a typed parameter such as `({x left} Point)`, or a contextually typed lambda such as `(lambda [{x left}] left)`. The reader expands brace binders to forms headed by `map`.
+
+Use `(let [key value] entry body)` when `entry` is a `(pair/T K V)` from `std/pair`. The first name has type `K`, the second has type `V`, and a lambda in the body can capture either. The initializer runs once, even for `[_ _]`. Names must be distinct except for `_`, which discards the corresponding field.
+
+
+Use a typed pair pattern in a named function to unpack an argument at entry. For example, `(fn (first A B) [([item _] (pair/T A B))] A item)` infers both type arguments when called with a pair. Each pattern takes one Wasm parameter. Patterns support nesting and closure capture, and binder names must be distinct across the whole parameter list.
+
+A lambda can bind a pair parameter directly. In `(iter/map (iter/zip left right) (lambda [[a b]] (+ a b)))`, the iterator supplies the pair type. For a standalone lambda, write `(lambda [([a b] (pair/T i32/T i32/T))] (+ a b))`. Each bracketed pair binds two fields from a single `pair/T` argument. Nest patterns for nested pairs, use `_` to discard a field, and use each other name only once across the parameter list. Inner lambdas can capture the fields. As in a `let` binder, the reader reserves the head `list` for the bracketed pattern.
+
+Fields are immutable by default. Declare a mutable field as `(mut name type)`. A write `(set obj name value)` checks the receiver and field type, updates the existing object and returns unit. All aliases see the update. An unknown label in `get`, `set`, named construction, record updates or field patterns reports the label’s file, line and column together with the record type. This includes field binders in function parameters and nested enum patterns.
+
+```lisp
+(struct Counter [(mut value i32/T)])
+(fn advance [(c Counter) (limit i32/T)] unit/T
+  (while (< (get c value) limit)
+    (set c value (+ (get c value) 1))))
+```
+
+`(do first ... last)` evaluates forms once in order and returns the final value. Both `(do)` and `()` produce the single unit value. `(while condition body)` checks the bool condition before each iteration and requires a unit body. The loop returns unit. Within its body, `(break)` exits and `(continue)` transfers control to the condition. These forms can occupy a value-producing conditional or match arm. A nested loop’s body takes precedence, while its condition can still branch to the enclosing loop. A lambda starts a fresh scope. The Wasm calling convention represents unit with i32 zero.
+
+The source types i32 and bool are distinct. Both use an i32 at the Wasm function boundary.
+
+A private record uses the same field syntax as a public record. For example, the helper below accepts a private record.
+
+```lisp
+(struct/private State [(value i32/T)])
+(fn/private read [(state State)] i32/T (get state value))
+(fn answer [] i32/T (read (new State 42)))
+```
+
+The name belongs to its source file, including in closures and explicit generic applications. Other files can declare their own `State`. Public function parameters and results, record fields, enum payloads and trait methods cannot expose the private type, even inside a type argument. A generic type parameter named `State` shadows the record in annotations. The operand of `new` names a nominal record constructor. See [MoonBit type visibility](../../../../src/private_types.mbt).
+
+Public, private and opaque records can declare type parameters. A private generic record has a distinct identity in each declaring module. An opaque generic record exposes its name and type parameters to clients, and its defining module controls construction, reads and writes for every specialization. For example, `(struct (Box T) [(mut value T)])` declares a mutable field whose type is fixed by the constructor application, as in `(new (Box i32/T) 42)`. A generic function taking `(Box T)` can infer `T` from its argument. Each specialization has a concrete WasmGC field layout. Recursive applications must pass the growth check shared with enums.
+
+Use `(struct/opaque Counter [(mut value i32/T)])` for a public type with a module-private representation. The defining module can expose a factory, readers and updates. If the module path is `devices/counter`, clients use `counter/Counter` in function signatures, collections and fields. Construction and field access check the module where the calling function or closure was defined. This also applies to specialized generic bodies. Opaque fields may contain a `struct/private` or `enum/private`.
+
+### Field shorthand
+
+Use `:field` inside the field braces of `new` or `with` when the value has the same name as the field. For example, `(new Job {:item retries 2})` expands to `(new Job {item item retries 2})`. A contextual constructor can use `(new {:item})`. In a copy, `(with job {:item})` replaces just the item. See the [option declarations](../../../../std/args.dx) and [executable cases](../../../../tests/fields_test.dx).
+
+The value follows ordinary name lookup, including shadowing and closure capture. Shorthand can mix with explicit fields in any order. Each supplied field counts once for duplicate checking. A missing field and an unbound name both point to the original keyword. Supply an explicit value as `item expression`, without a leading colon.
+
+In a record pattern, `:field` binds a local with the field's name. For example, `(let {:x y height} point (+ x height))` binds `x` and `height`. This also works in `let/*`, typed parameters, contextual lambdas and match arms. A shorthand binds the current field value. It imposes no condition on that value, so `((Some {:id visible true}) id)` tests only `visible`. Duplicate fields and duplicate bindings are checked just as for explicit names.
+
+Record pattern shorthand is interpreted during pattern checking. The reader leaves ordinary maps intact. In a pair, write `[x y]` to bind by position. To unpack records nested in a pair, use `[{:x} {:y}]`. See [field tests](../../../../tests/fields_test.dx) and the [report printer](../../../../tools/test-report.dx).
+
+### Packed fields
+
+Use `:packed 8` or `:packed 16` on an `i32/T` field to store its low byte or low 16 bits. Construction, defaults, `set` and replacements in `with` truncate to that width. A read or destructuring binding produces a zero-extended `i32/T`. Use `i32/sign-extend-8` or `i32/sign-extend-16` to interpret those bits as signed.
+
+```dx
+(struct Header [(mut flags i32/T :packed 8 :default 0) (offset i32/T :packed 16)])
+
+(fn signed-offset [(header Header)] i32/T
+  (i32/sign-extend-16 (get header offset)))
+```
+
+Put the width before `:default`. When a width or field type is invalid, the compiler points to `:packed` in the defining file. Repeating the marker points to the second occurrence. These checks also run for unused generic records. An alias for `i32/T` works. A generic record may have packed fields whose types are known at declaration time. An unconstrained type parameter cannot be packed. See [field tests](../../../../tests/fields_test.dx).
+
+### Field defaults
+
+```dx
+(struct (Job A) [(mut retries i32/T :default 3) (item A) (active bool/T :default true)])
+
+(fn schedule [] (Job text/T)
+  (new {item "index"}))
+```
+
+The constructor fills in three retries and an active job. Write `(new Job {item "index" retries 0})` to override the retry count. Use `(new Config {})` when every field has a default. The positional form still takes all fields in declaration order. Supplied expressions run once in written order.
+
+A default may appear before a required field. Scalar defaults require concrete types. For an array field such as `(items (array/T A) :default (array/literal _))`, each named construction that omits the field creates a fresh array. A `with` update retains the existing array unless you replace it. The compiler checks [literal defaults](language.md#parameter-defaults) at declaration time, even for unused records in imported modules. Each instance has its own mutable fields. See the [executable cases](../../../../tests/fields_test.dx) and [positional option builder](../../../../std/args.dx).
+
+### Optional fields
+
+Use `:optional` on a field of type `(option/T A)` when omission matters. An alias for that type works too. The compiler checks the declaration even if the record is never constructed.
+
+```dx
+(import std/option)
+
+(struct (Entry A) [(key text/T) (mut value (option/T A) :optional)])
+
+(fn missing [] (Entry i32/T) (new {key "jobs"}))
+
+(fn present [(value i32/T)] (Entry i32/T)
+  (new Entry {key "jobs" :value}))
+```
+
+Named construction checks each supplied expression against the payload type. It wraps the result in `Some` once, so an explicit `None` for a nested option becomes `Some None`. Omission supplies the outer `None`. A generic parameter that occurs only in an omitted field needs another source of type information, such as the result annotation on `missing`.
+
+Positional constructors, copies and setters use the stored option. Write `(with entry {value (variant option/T None)})` to clear a value in a copy. An unmentioned field in a copy keeps its current value. See [optional field tests](../../../../tests/optional_fields_test.dx).
+
+## Enums and matching
+
+An unannotated `match` can infer an enum result from its arms. With `std/option` imported as `o` and `std/result` as `r`, this expression has type `(r/T i32/T bool/T)` when `item` has type `(o/T i32/T)`.
+
+```dx
+(match item
+  ((Some n) :when (< 0 n) (variant r/T Ok n))
+  ((Some _) (variant r/T Err true))
+  ((None) (variant r/T Err false)))
+```
+
+For zero or a negative value, the guard falls through and the second arm returns `Err true`. The result context extends into nested `if` and `match` arms and the last expression of a `let` or `do`. If every arm returns `(variant o/T None)`, supply the element type through an annotation.
+
+Generic functions returning enums participate in the same inference. Given `(fn (absent T) [] (o/T T) (variant o/T None))`, the expression `(if flag (absent) (variant o/T Some 42))` has type `(o/T i32/T)`. Two calls returning the same result enum can supply complementary type arguments through their operands, even when a function declares its result through a type alias that reorders the arguments. Calls in `select` still evaluate both candidates. If neither arm supplies the missing argument, the compiler reports it at the call site.
+
+A later argument of a generic function can also supply missing type arguments for an earlier constructor or factory call. Given `choose` with parameters `(o/T T)` and `(o/T T)`, both `(choose (absent) (variant o/T Some 42))` and `(choose (variant o/T None) (variant o/T Some 42))` infer `T` as `i32/T`. The checker uses the parameter types at each position, so a plain `T` parameter can also supply the element type of an earlier `(o/T T)`. At runtime the arguments evaluate left to right.
+
+The same call can supply types for bare lambda parameters. For example, with `invoke` taking `(-> T U)` and `T`, `(invoke (lambda [x] (+ x 1)) 41)` returns 42. A pair argument can supply the types for a destructured lambda parameter. In `(compose g f x)` where the body computes `(g (f x))`, the type of `x` can determine the input of a lambda passed as `f`, and its result can determine the input of a lambda passed as `g`. If a bare parameter’s type remains unknown, annotate it, for example `(lambda [(x i32/T)] (+ x 1))`.
+
+A named generic function can use this context too. If `h/id` is an imported identity function, `(let n (invoke h/id 42) n)` specializes it to `(-> i32/T i32/T)`. A captured or local binding named `id` remains the value of an unqualified `id`. If no operand determines the specialization, the diagnostic names the unresolved type parameter at the callback’s use site. Trait requirements are checked at that site as well.
+
+A constructor can likewise infer a callback from another field. For a generic `Mapper` record with fields `(callback (-> A B))` and `(seed A)`, write `(new Mapper (lambda [x] (+ x 1)) 41)` or `(new Mapper h/id 42)`. An enum case with the same payload types uses the same rule. All fields evaluate in source order, and creating a record or variant containing a callback leaves its body to run when called.
+
+Later fields can also determine missing arguments of a generic factory or nested constructor. With fields `(previous (o/T T))` and `(item T)`, both `(new Seed (absent) 42)` and `(new Seed (variant o/T None) 42)` infer `(Seed i32/T)`. The same rule applies to enum payloads. The factory’s trait bounds and the nested constructor’s field types are checked against the inferred type.
+
+With `std/order` and `std/equal` imported, an enum can use `:derive [equal/Eq order/Ord]`. Constructor declaration order determines the ordering between different constructors. Within the same constructor, comparison visits payloads in source order and stops on the first `Less` or `Greater`. Matching nullary constructors compare `Equal`. Generic enums infer bounds from payloads, including recursive ones. For example, `option/T` orders `None` before every `Some`, and `result/T` orders `Ok` before every `Err`.
+
+Import `std/hash` and `std/equal` to use `:derive [equal/Eq hash/Hash]` on an enum. The initial hash is the constructor’s zero-based index in declaration order. Each payload contributes its own hash using the same wrapping multiply-by-31 and addition as record fields. Different constructors can still collide, and maps use equality to distinguish their keys. A parameter used only as a phantom acquires no hash bound. Every stored payload must support hashing.
+
+An enum can derive `equal/Eq` inside its defining module. For example, after `(import std/equal :as e)`, write `(enum (Reply A) (Waiting) (Received A A) :derive [e/Eq])`. Different constructors compare unequal. Matching constructors compare each payload through its own equality implementation, in declaration order, stopping at the first difference. A matching constructor with zero payloads compares equal. Recursive, private and opaque enums follow the same rules. The compiler infers bounds across all constructors, including in unused generic declarations. A missing implementation for the second payload of `Received` is reported as `Received[2]`.
+
+Match a record directly with `(match flags ({active true value v} v) ({active false} fallback))`. The subject runs once. Coverage, guards and alternative patterns follow the same rules as for record payloads. Outside the module defining an opaque record a wildcard arm can match the whole value; projecting its fields requires the owner.
+
+An enum constructor pattern can bind fields of a record payload. For example, `((Some {count n}) :when (> n 0) n)` binds the current count and runs the body when it is positive. An unguarded `((Some {}) body)` covers every `Some` containing that record. A field can bind a name, use `_`, or test a pattern for its declared type. For example, `{kind (:or (I32) (I64))}` matches either integer kind. Pair and record fields can themselves be destructured. Visibility and duplicate-name checks match those for `let`. A guard and its body observe the same bound values, including object identity if the guard replaces a mutable reference field. A failed guard leaves subsequent arms free to inspect the updated record.
+
+To test a boolean field, write arms such as `((Some {active true}) 1)` and `((Some {active false}) 0)`. Unlisted fields can take either value. Coverage compares fields in declaration order, so reordering two tests in braces yields the same pattern. An uncovered combination is printed as a record pattern, including the relevant field names. A failed guard may change mutable fields reachable through the matched record. When checking subsequent arms the compiler allows for those changes, even if the guard happened to leave the field alone.
+
+Use `(:or (North) (South))` to share an enum match arm. An enum payload can also contain its own alternatives. For example, `((Numeric (:or (I32) (I64))) true)` recognizes two numeric kinds. In `(Pair (:or (Left x) (Right x)) (:or (Left y) (Right y)))`, each field selects its binding independently. Alternatives may use the same outer constructor. Alternatives can inspect payloads recursively. In `(:or (Left (Number x)) (Right true (Number x)))`, the arm receives `x` only when the nested value is a `Number` and the other listed tests pass. Every alternative must bind the same names with the same types. Bindings can come from different field positions. An unguarded arm covers the union of the listed patterns. The first matching alternative supplies the bindings. For example, if both flags are true in `(:or (Entry true x _ _) (Entry _ _ true x))`, the guard and body receive the second field. A false guard continues to the next arm without retrying later alternatives. A fully covered alternative is rejected even in a guarded arm. The scrutinee is evaluated once.
+
+```lisp
+(enum IntList (Nil) (Cons i32/T IntList))
+(fn sum [(xs IntList)] i32/T
+  (match xs
+    ((Nil) 0)
+    ((Cons head tail) (+ head (sum tail)))))
+```
+
+An enum declares one or more named constructors with positional payload types. A type may reference itself or a later declaration. `(variant IntList Cons 2 (variant IntList Nil))` constructs a one-element list. Constructor names are scoped to their enum. Different declared enums remain distinct even if their constructors have identical shapes.
+
+Write `((Some n) :when (> n 0) n)` for a guarded enum arm. The guard sees pattern bindings, runs once after a successful pattern test, and falls through on false. Supply unguarded arms for exhaustive coverage. A guarded wildcard can precede another arm. Use `(option/filter value keep)` to keep a present value that satisfies a predicate.
+
+A match evaluates the input once. Test constructors and their payloads in source order. The first matching arm runs. Cover every possible combination explicitly or use a final wildcard arm for the remainder. For example, `(match option ((Some x) x) (_ 0))` returns zero for `None`. A wildcard may be the only arm. An early unguarded wildcard or a redundant wildcard raises `UnreachablePattern`. Bind payloads to fresh names within the arm or discard individual fields with `_`. All arms that produce values must agree on the type. Each variant lowers to a WasmGC struct subtype with an immutable tag and typed payload fields.
+
+Use `(pattern :when condition body)` for boolean, i32 and i64 arms. A false guard continues to the next arm. A repeated literal remains reachable until an unguarded arm covers it. An integer match needs an unguarded wildcard unless its ranges cover the domain. Use `((i64/literal "9007199254740993") body)` for an exact i64 pattern, and an ordinary number for i32.
+
+For a text subject use quoted literal arms and a final unguarded wildcard, as in `(match cmd ("run" :when ready 1) ("run" 2) (_ 0))`. Literals match equal UTF-16 contents across allocations. Use `text/=` for a standalone comparison. Group alternatives as `((:or "run" "exec") body)`. An exact i64 group uses `((:or (i64/literal "-1") (i64/literal "9007199254740993")) body)`. Both forms check alternatives left to right and evaluate a matching arm’s guard once.
+
+When the text subject is a literal or a known local alias of one, command builds can omit nonmatching arms and their host imports. The compiler still checks every pattern, guard and body. Matching guards run in order until one succeeds. A false guard falls through even if the pattern is known to match.
+
+For an i32 subject use literal arms and a final wildcard, as in `(match n (-1 a) (0 b) (_ c))`. Group two or more distinct literals with `((:or -1 0 1) body)`. A matching group evaluates its guard once. A false guard continues to the next arm. Equivalent numeric spellings cover the same value. The [Wasm reader](../../../../std/wasm.dx) uses this form to decode abstract heap types.
+
+Use `(:range 48 57)` for the inclusive signed i32 interval from 48 through 57. A range can appear as an arm, inside a top-level `:or`, or as an integer constructor field. For i64, write both bounds as exact literals, as in `(:range (i64/literal "-9223372036854775808") (i64/literal "-1"))`. Partially overlapping ranges select the first matching arm whose guard succeeds. An unguarded set of ranges covering the entire signed domain is exhaustive. Otherwise finish with an unguarded wildcard.
+
+For a boolean subject use `(match flag (true a) (false b))`, in either arm order. A final wildcard covers the remaining value. A wildcard-only match still evaluates the subject. The compiler reports the missing boolean literal for an incomplete match.
+
+Match nullable constructor fields with `null` or `(non-null name)`. In `((Entry (non-null box)) body)` the body and any guard can use `box` at its underlying non-null type. Use `(non-null _)` to discard the reference. Several nullable fields form independent pattern positions.
+
+A quoted string in an enum payload pattern matches by UTF-16 contents, as in `((Some "run") body)`. A guarded literal can fall through to another arm matching the same string. Cover the remaining strings with a binder or wildcard. A wildcard on the enclosing constructor or match also covers them.
+
+Match an i32 payload with an ordinary numeric literal, as in `((Some 0) empty-case)`. Match an i64 payload with the explicit decimal-string form, as in `((Some (i64/literal "9007199254740993")) large-case)`. A later binder can handle every other integer. Repeated equivalent literals are reachable only while earlier guards can fall through.
+
+`(:as pattern name)` binds the whole matched value alongside the names in `pattern`. Use it in an enum payload, a record field, or around an entire enum, record, reference or scalar arm. In an integer match, `((:as (:range 48 57) ch) (- ch 48))` binds the digit character code. A guarded scalar arm can use that same binding in both its guard and body. For example, `(:as (non-null item) original)` binds `item` at its non-null type and `original` at the subject’s declared type. `(:as _ value)` can capture an opaque enum without inspecting its cases. For example, `{item (:as (Some x) opt)}` binds both `x` and its enclosing option. The new name has the declared type of the field and follows the ordinary duplicate-name and guard rules.
+
+A boolean subject accepts `(:or true false)` and `(:or false true)`. Either group is exhaustive without a guard. With a guard, a false result continues to the next arm. A repeated literal in the group is unreachable.
+
+An enum payload pattern may use `true` or `false` in a boolean field. Cover both values, use a binder or discard the field with `_`. The checker tracks combinations of boolean values across fields, including inside nested constructors.
+
+A constructor pattern can appear in any enum-typed payload. In `(match v ((Some (Ok x)) x) ((Some (Err _)) 0) ((None) 0))`, the two `Some` arms cover distinct inner constructors. A name binds one field and must be unique across the entire pattern. Use `_` to ignore a field of any type. An arm that adds no values to those already covered is rejected.
+
+Declare a file-local enum with `(enum/private State (Idle) (Busy i32/T))` or a generic one with `(enum/private (Tree T) (Empty) (Node T (Tree T)))`. Inside the file, use the ordinary `variant` and `match` forms. Each private enum has its own identity and constructor labels. Public interfaces may use a type parameter with the same name. In an applied type such as `(Tree T)`, the head always resolves to the nominal type constructor.
+
+Declare a public enum with module-private cases using `(enum/opaque (T Item) (Empty) (Held Item))`. Clients can name the type, pass it through functions, and bind it as a whole inside another pattern. Construction and constructor patterns require the declaring module, including nested patterns, alternatives, and generic specializations. A type alias preserves that ownership. The hidden payload can contain file-private types.
+
+### Parameterized enums
+
+Declare type parameters on the enum name. Apply the name to concrete types anywhere a type annotation or constructor owner is accepted.
+
+```lisp
+(enum (Option T) (None) (Some T))
+(enum (List T) (End) (Link T (List T)))
+(fn someInt [(n i32/T)] (Option i32/T) (variant (Option i32/T) Some n))
+```
+
+Each application has a distinct source type. Matching a value of type `(Option i32/T)` binds an i32 in the `Some` arm. Arity and payload annotations are checked even for unused declarations. The compiler emits one concrete enum definition per referenced specialization. Recursive declarations can reuse or permute their parameters. A recursive cycle that wraps a circulating parameter in another type is rejected because it would require unbounded specialization.
+
+When a result or parameter fixes a generic constructor’s type arguments, write the owner directly, as in `(variant option/T None)` or `(new pair/T first second)`. In a local initializer, `(variant option/T Some 42)` and `(new pair/T 42 true)` infer their type arguments from the operands. Supply explicit type arguments when a parameter remains unknown, as in `(variant (option/T i32/T) None)`.
+
+For a mix of fixed and inferred types, use [partial type arguments](#partial-type-arguments) on the record or enum name. With `std/pair` imported as `p` and `std/result` as `r`, these expressions each infer `i32/T` for the first slot.
+
+```dx
+(new (p/T _ bool/T) 42 true)
+(variant (r/T _ text/T) Ok 42)
+```
+
+The expected type can supply a missing slot even when the selected variant or an omitted optional field provides no value for it. Branches with the same nominal type share evidence. Written slots must agree across branches, including slots that have no effect on the stored fields. See [constructor tests](../../../../tests/partial_constructors_test.dx).
+
+### Inferring the enum name
+
+Use `(variant _ Case payload ...)` when the expected type identifies the enum. A declared return type, a typed parameter or a sibling branch can supply it. In this example the first branch supplies the payload type and the second supplies the enum name.
+
+```dx
+(import std/option :as o)
+
+(test "the first branch supplies the item type"
+  (let v (if true (variant _ Some 42) (variant o/T None))
+    (= (o/value-or v 0) 42)))
+```
+
+In a standalone initializer such as `(let v (variant o/T Some 42) ...)`, keep the enum name. A case name alone cannot select an enum. In `(variant (r/T _ text/T) Ok 42)`, the hole requests only the missing type argument. A whole-owner hole can also receive the result context from `try-result`. Opaque enums still restrict construction to their defining module.
+
+Source diagnostics point to the case name for unknown cases and arity errors, including nested patterns. When a constructor argument has the wrong type, the error points to the offending argument. An unresolved enum name points to the written `_`.
+
+### Constructor functions
+
+Write `(variant/fn Owner Case)` to get a function that accepts the payloads in order and returns the enum. A case with no payload gives a zero-argument function. Use `variant` for a value and `variant/fn` for a callback.
+
+```dx
+(import std/array)
+(import std/option :as o)
+
+(test "map wraps every value in Some"
+  (let items (array/map (array/literal _ 41 42) (variant/fn o/T Some))
+    (match (array/get items 1) ((Some 42) true) (_ false))))
+```
+
+Here `array/map` supplies the callback input type. For a standalone callback, supply the complete owner as in `(variant/fn (o/T i32/T) Some)`. A callback with a known enum result can use `(variant/fn _ Some)`. Generic aliases and partially specified owners work too. See [std/csv](../../../../std/csv.dx) for `result/map-error` with a typed error constructor. The compiler shares the generated function body across uses of the same case and concrete enum type.
+
+Calling a constructor immediately with `apply` uses the same type inference and emits the same construction as `variant`. No closure is allocated for the constructor. Supply one positional argument per payload. The arguments run once in written order. An expected enum or a sibling branch can supply the owner for `_`.
+
+```dx
+(import std/option :as o)
+
+(test "a payload and an empty case share the inferred option type"
+  (let item (if true
+    (apply (variant/fn _ Some) 42)
+    (apply (variant/fn o/T None)))
+    (= (o/value-or item 0) 42)))
+```
+
+### Constructor aliases
+
+A generic alias that resolves to a generic record or enum can supply fixed types and leave others for inference. When the operands or surrounding expression determine all the alias parameters, use the bare name. Both constructors below infer `i32/T`.
+
+```dx
+(import std/result :as r)
+(import std/pair :as p)
+
+(type/alias (Reply A) (r/T A text/T))
+(type/alias (Entry A) (p/T text/T A))
+
+(fn answer [] (Reply i32/T)
+  (let entry (new Entry "count" 42)
+    (variant Reply Ok (get entry second))))
+```
+
+To provide some types explicitly, write one slot per alias parameter in declaration order. For an alias `Swapped A B` of `(p/T B A)`, write `(new (Swapped _ bool/T) true 42)`. A bare name requests inference only in constructor position. A parameter or result annotation still needs a fully applied type such as `(Reply i32/T)`. An empty application like `(Reply)` is an arity error.
+
+The alias may reorder, nest or repeat its parameters. For example, `(type/alias (Both A) (p/T A A))` requires both fields to have the same type. The first field can supply a type for the second or vice versa. An unresolved type points to the written underscore or, for a bare constructor, the name as spelled in the caller. An alias preserves the original record or enum’s visibility. See [alias constructor tests](../../../../tests/alias_constructors_test.dx).
+
+For unguarded i32 match lowering, start at `Scope::check_i32_match` in [enums.mbt](../../../../src/enums.mbt). Dense cases index a Wasm `br_table` after subtracting the lowest label. Sparse cases share one saved scrutinee across equality tests. In the same file, `Scope::check_match` uses the stored enum tag for flat constructor matches with at least three named arms. Nested patterns retain ordered checks so a payload cast follows a successful tag check.
+
+## Nullable values and reference patterns
+
+Guards also work on nullable-reference patterns. In `((non-null x) :when (> (get x n) 0) x)`, both the guard and the body see the non-null type of `x`. A false guard continues with the original reference. Cover null and non-null with unguarded arms or a final wildcard.
+
+Use `(Nullable (FnRef i32/T i32/T))` for a callback that may be absent. With `Step` as an alias for `(FnRef i32/T i32/T)`, `(ref/null Step)` constructs the absent value and `(ref/nullable (ref/func inc))` constructs a present one. In `(match callback (null -1) ((non-null step) (step 41)))`, the binding `step` retains the full signature. Default-initialized arrays of optional callbacks contain nulls. Use `ref/is-null` to test presence. Wasm excludes function references from `ref.eq`, so dX rejects `ref/same` on either form.
+
+### Reference patterns and checked casts
+
+The cast checker recognizes types with a stable Wasm identity. When extending it, first compare independent producer and consumer modules with the same and different source types. Include an unused type argument or an empty array to exercise identity independently of stored values. The compiler records package names during type resolution and emits the markers with each Wasm recursion group. [Cast eligibility](../../../../src/nullable.mbt) · [Heap type emission](../../../../src/heap_groups.mbt) · [Enum linking tests](../../../../verify/nominal-enums.mjs)
+
+Use `(eq/of-ref obj)` to give a record, enum, array, text, `bytes/T`, closure or i31 the common type `eq/T`. A nullable reference widens to `(Nullable eq/T)`. Widen both sides to compare different source types with `ref/same`, or widen each element in `(array/literal eq/T (eq/of-ref box) (eq/of-ref items))`. An imported function can accept and return `eq/T`. dX closure objects support widening. Native Wasm function references have a separate heap hierarchy.
+
+Use `(struct s)` for a WasmGC struct. Records, enum values and closure objects can bind as `structref`. The binding supports identity comparison and widening to `eq/T`. An unguarded arm for each of `(struct _)`, `(array _)`, and `(i31 _)` covers a non-null `eq/T`. Include `null` for `(Nullable eq/T)`. A guard only selects an arm when its predicate succeeds, so its kind remains available to subsequent arms.
+
+Match an unknown WasmGC array with `((array a) (array/length a))` on an `eq/T` or `(Nullable eq/T)` subject, including inside enum fields. The name has type `arrayref`. Its length counts Wasm elements, so `"A🙂"` has length three and a two-byte `bytes/T` buffer has length two. Use `(array _)` to check the heap kind alone.
+
+A function reference can be tested with `(ref/test (FnRef bool/T bool/T) value)` or narrowed with `ref/cast`. The input can be erased or typed, including nullable function references. The target accepts scalar parameter and result types (i32, i64, f32, f64, v128, bool and unit), abstract references (`eq/T`, `i31/T`, `arrayref`, `structref`, `exception`), erased function references and nested `FnRef` types. The checker examines every nested parameter and result. For records, enums and arrays, the same eligibility rule applies as for a direct cast to that concrete type. This includes package records with a stable nominal identity, generic package enums whose arguments retain their identity, and arrays of supported scalars, packed types, abstract references, functions or package types. A top-level record without a package identity cannot be used as evidence of a callback signature. A callback can accept or return `text/T` or `bytes/T`, including nullable forms. Closure types inside the signature remain unsupported. A nullable target preserves null. For a non-null target, `(apply (ref/cast (FnRef i32/T i32/T) f) 42)` calls the original function or traps at the cast. The function and equality-reference hierarchies are checked separately.
+
+A higher-order callback can be narrowed in the same way. This example invokes a relay only when it accepts and returns a step with the expected signature.
+
+```dx
+(type/alias Step (FnRef i32/T i32/T))
+(type/alias Relay (FnRef Step Step))
+
+(fn run-relay [(f funcref) (step Step)] i32/T
+  (match f
+    ((:is Relay relay) (apply (relay step) 41))
+    (_ -1)))
+```
+
+A relay accepting a nullable step has a different signature, as does a relay accepting a boolean function. A nullable outer target such as `(Nullable Relay)` allows the relay itself to be absent.
+
+Use `((:is (FnRef bool/T bool/T) f) (apply f true))` to test and bind a callback in one arm on a `funcref` or `non-null-funcref` subject. A guarded arm can fall through. An unguarded arm covers that signature, including aliases. Use `(non-null _)` for all other present functions, plus a null arm for a nullable subject, or use a fallback. The same pattern works in an enum field, including alternatives that agree on the binding’s type.
+
+Text and bytes have distinct packed array types. Both patterns below narrow the original reference. A later `(array _)` arm still covers other arrays. Placing that arm first would make both packed patterns unreachable.
+
+```dx
+(fn size [(v eq/T)] i32/T
+  (match v
+    ((:is text/T s) (text/code-unit-length s))
+    ((:is bytes/T b) (bytes/length b))
+    ((array a) (array/length a))
+    (_ -1)))
+```
+
+A cast tests the Wasm type. The host must still supply well-formed UTF-16 for text. See [packed references across modules](wasm-interop.md#packed-references-across-modules).
+
+To bind an array with a known element type, use `((:is (array/T bool/T) flags) (array/get flags 0))`. The pattern works on equality references at the top level and inside an enum constructor. A remaining `(array a)` arm covers other Wasm arrays, including packed bytes and text.
+
+An empty array still has its declared type. This example checks both the callback signature and element nullability before writing through the original reference.
+
+```dx
+(type/alias Step (FnRef i32/T i32/T))
+(type/alias Slots (array/T (Nullable Step)))
+
+(fn install [(v eq/T) (step Step)] bool/T
+  (match v
+    ((:is Slots xs) :when (> (array/length xs) 0)
+      (do (array/set xs 0 (ref/nullable step)) true))
+    (_ false)))
+```
+
+To extract a small integer from an `eq/T` reference, write `(match value ((i31 n) (i32/from-i31 n)) (_ fallback))`. The same pattern works inside constructors, as in `((Item (i31 n)) (i32/from-i31 n))`. A guard can use the narrowed binding. A failed guard leaves i31 values available to later arms. On a `(Nullable eq/T)` subject, `null` matches absence and `(non-null x)` binds the remaining present values as `eq/T`.
+
+Use `(Nullable T)` when T has a WasmGC heap representation, including `eq/T`. Construct null with `(ref/null T)`, widen via `ref/nullable`, test with `ref/is-null`, and narrow via `ref/require-non-null` (which traps on null). Use `(match value (null fallback) ((non-null x) body))` for checked access. The binding exists only in its arm and can be captured by a closure. Numeric types and unconstrained type parameters cannot be wrapped.
+
+Use `i31/from-i32` to keep the low 31 bits of an i32 in a WasmGC reference. Read it with `i32/from-i31` (signed) or `i32/from-i31-unsigned`. Two i31 references compare equal with `ref/same` when their payload bits match.
+
+Use `(ref/same a b)` for object identity when both operands have the same GC-backed type. Compare text contents with `text/=` or `equal/text` from `std/equal`. dX closures are heap objects. Raw `funcref` values cannot be operands of Wasm `ref.eq`.
+
+Use `(ref/cast Target value)` to narrow an equality reference. Supported targets include `eq/T`, `i31/T`, `text/T`, `bytes/T`, `arrayref`, `structref`, and nongeneric records and enums declared in a package. A package record or enum application is also a target when each type argument has a stable identity. Supported arguments include scalar types, text, bytes, i31, abstract Wasm references, and named package records and enums with stable arguments. Nullable and array layers preserve their order. Native callback, closure and continuation arguments include the kind of callable and its ordered signature, including nested results. An unused type argument still distinguishes applications. Array elements can be i32, i64, f32, f64, v128, bool, unit, text, bytes, these package types, abstract references, erased function references or native callbacks with supported signatures. Closure and continuation elements are excluded. Array layers can nest. Each layer and each reference element retains its nullability. A `(Nullable Target)` annotation also accepts null. A successful cast preserves the value and a failed cast traps. Use `(ref/test Target value)` for a boolean with the same target and nullability rules. Package record and enum identity follows the declared name and package path across independent compilations. In a top-level arm of a match on `eq/T` or `(Nullable eq/T)`, use `((:is geometry/Point p) (get p x))` to bind the narrowed record. Use `_` in place of the binder to test just the type. An unguarded arm covers that record, including aliases for it. A subsequent `(struct s)` can still match other struct references. The same rules apply inside enum constructors. For example, `((:or (Left (:is geometry/Point p)) (Right (:is geometry/Point p))) (get p x))` reads the point from either constructor. The two alternatives must give `p` the same dX type. A narrowed enum can be matched on its visible cases. A narrowed opaque enum can be passed to its package’s public functions.
+
+## Generic functions
+
+Declare type parameters on the function name. A call infers them from its expected result and argument types, including type arguments inside an enum. Repeated occurrences of a parameter must agree.
+
+```lisp
+(fn (unwrap T) [(x (Option T)) (fallback T)] T
+  (match x ((None) fallback) ((Some value) value)))
+(fn (none T) [] (Option T) (variant (Option T) None))
+(fn answer [] i32/T (unwrap (none) 42))
+```
+
+An unexported generic `fn/private` can use `_` for its entire result or within a result such as `(array/T _)`. The compiler infers one signature from the body before checking individual calls. In this example the result is `(-> A)` for every `A`.
+
+```dx
+(fn/private (constant A) [(value A)] _ (lambda [] value))
+
+(test "a generic helper returns a typed closure"
+  (and (= (apply (constant 42)) 42)
+    (apply (constant true))))
+```
+
+The body may rely on declared bounds. For example, with `std/equal` imported, `(fn/private (same (A equal/Eq)) [(x A) (y A)] _ (equal/same x y))` infers `bool/T`. Without the bound the declaration fails even if all callers supply integers. See [inferred private results](language.md#inferred-private-results) for recursion and type queries.
+
+Write `((name Type ...) arg ...)` to specify type arguments. A result-only parameter needs explicit arguments when the surrounding expression gives no expected type. Each generic body is checked with abstract type parameters, including unused functions. Concrete calls share a private Wasm function for each distinct combination of source types. Recursive generic calls may keep or permute their arguments. A cycle that repeatedly wraps a circulating type argument is rejected.
+
+`and` and `or` accept boolean operands and evaluate left to right until the result is known. `(and)` is true and `(or)` is false. All operands are type-checked. A non-returning first operand exits the whole expression. For a later operand, the earlier booleans decide whether it is reached. For example, `(and ready (trap))` returns false when `ready` is false and traps otherwise.
+
+### Partial type arguments
+
+In a direct generic call or a record or enum constructor, put `_` in each type slot to infer. Give exactly one slot per declared type parameter. This helps when only part of the result is determined by the input.
+
+```dx
+(import std/result :as r)
+
+(fn (ok A E) [(x A)] (r/T A E) (variant r/T Ok x))
+
+(fn answer [] i32/T
+  (let result ((ok _ text/T) 42)
+    (r/value-or result 0)))
+```
+
+The argument fixes `A` to `i32/T` and the explicit slot fixes `E` to `text/T`. An expected result, sibling expression or the error type propagated by `try-result` can also constrain a hole. Written types stay fixed. Trait bounds apply to both written and inferred types. A slot with no constraint produces a diagnostic at its `_`.
+
+Each nested `_` stands for its own type. In `(pair/T _ (array/T _))`, the first component and the array element can differ. A written component must agree with the inferred type. The compiler follows aliases and checks names in the caller’s scope.
+
+```dx
+(import std/result :as r)
+
+(fn (keep T) [(value T)] T value)
+
+(fn answer [] i32/T
+  (let/* [(step ((keep (-> i32/T _)) (lambda [n] (+ n 1))))
+    (value ((keep (r/T _ text/T)) (variant r/T Ok (step 41))))]
+    (r/value-or value 0)))
+```
+
+The function input fixes `n` to i32. The lambda body supplies the result type. In the second binding, the written error type lets the bare `Ok` constructor infer its full result. When the parameter is itself the type variable, the written components also guide constructors across `if` or `match` branches. For example, `((keep (r/T _ text/T)) (if b (variant r/T Ok 1) (variant r/T Ok 2)))` supplies a common error type even though both branches succeed. An alias can reorder the type arguments. When the operand needs more context, give the constructor its own partial annotation, for example `(variant (r/T _ text/T) Ok 42)`.
+
+When a written component conflicts with the value, the diagnostic points to that component. For example, `((keep (pair/T _ bool/T)) (pair/make 42 "oops"))` points to `bool/T` and reports the actual type `text/T`. If the component was written as an imported alias `d/Flag`, the message includes that spelling and the resolved type. A type fixed inside an alias definition is reported at the alias use.
+
+A hole in an unused alias parameter has no evidence, even when the other parameters are known. The diagnostic points at that underscore. Named function parameters require complete annotations. See [inferred private results](language.md#inferred-private-results) for the result position. See the [call tests](../../../../tests/partial_calls_test.dx) and [constructor tests](../../../../tests/partial_constructors_test.dx).
+
+### Partial local annotations
+
+Use `_` in a local type to leave a component to the initializer. The fixed components can supply a lambda input, a record owner or an enum argument missing from a variant payload.
+
+```dx
+(import std/result :as r)
+
+(fn answer [] i32/T
+  (let/* [((step (-> i32/T _)) (lambda [n] (+ n 1)))
+    ((value (r/T _ text/T)) (variant r/T Ok (step 41)))]
+    (r/value-or value 0)))
+```
+
+Each initializer runs once in the scope of the preceding bindings. The new name becomes visible after its type is complete. Ordinary uses in the body cannot fill a hole. For example, `(let (xs (array/T _)) (array/literal _) (array/length xs))` needs an explicit element type on either the binding or the literal. An initializer that always exits supplies no type evidence. Use a complete annotation in that case.
+
+A lambda used once in a final call can also use the call arguments to fill missing input types, even across independent bindings. This works with either call spelling. Each argument is checked once. The compiler checks the completed signature against both the binding and the lambda annotations.
+
+```dx
+(import std/result :as r)
+
+(test "a call supplies the input and the binding supplies the error type"
+  (let value
+    (let (wrap (-> _ (r/T _ bool/T)))
+      (lambda [x] (variant _ Ok x))
+      (apply wrap 42))
+    (= (r/value-or value 0) 42)))
+```
+
+The call determines that `x` has type `i32/T`. The `Ok` payload then supplies the missing result component. Use `dx type` on each underscore to inspect its inferred type. If a call argument mentions the function itself, or the body uses it more than once, supply the inputs explicitly.
+
+Each hole is independent, including in reordered aliases. An unused alias parameter cannot be inferred. The same rule applies to [partial private results](language.md#inferred-private-results). See the [local binding tests](../../../../tests/partial_locals_test.dx).
+
+### Partial type ascriptions
+
+Use `(as Type expression)` to guide inference without naming a local. Each `_` can represent a different type. As with a [partial local annotation](#partial-local-annotations), an immediately applied lambda can take missing input types from the arguments. For example, `(apply (as (-> _ i32/T) (lambda [x] (+ x 1))) 41)` infers `i32/T` for `x`.
+
+```dx
+(import std/result :as r)
+
+(fn answer [] i32/T
+  (r/value-or
+    (as (r/T _ text/T)
+      (variant r/T Ok (apply (as (-> i32/T _) (lambda [n] (+ n 1))) 41)))
+    0))
+```
+
+The inner annotation supplies the parameter type for `n`. The outer one supplies the error type missing from `Ok`. Neither ascription changes the runtime value. The compiler checks the operand once and erases the annotation before emitting Wasm.
+
+A direct empty array literal and an expression that always exits cannot determine a missing element type. Choose a complete annotation in those cases. Global and segment constant expressions also need complete types. A partial [array type](standard-library.md#arrays) guides the elements too. For example, `(as (array/T (r/T _ text/T)) (array/literal _ (variant r/T Ok 42)))` supplies the absent error type. See the [executable tests](../../../../tests/partial_ascriptions_test.dx).
+
+## Function values
+
+Call a local function value with ordinary call syntax, as in `(step acc item)`. A parameter, let binding, or captured variable shadows a top-level function of the same written name. Calling a non-function binding is a type error. Use `apply` when the callee is an expression, as in `(apply (make-step seed) item)`. Both forms support tail calls.
+
+A monomorphic function name is a typed function value. Pass it as a callback, as in `(list/filter-map items convert)`, or invoke it with `(apply convert item)`. A local binding of the same name takes precedence, including inside nested lambdas. Imported functions use their file-local qualifier. A defining module can return its private function as a callback. When a named function escapes as a value, the compiler shares one closure adapter per target. If `apply` can resolve the name statically, it emits a direct call.
+
+An unannotated `let` or `let/*` binding of a bare generic function name keeps its type parameters. Each call, `apply` or callback use chooses its own types. The alias retains the declaration it referred to when bound, even across shadowing and nested lambdas. An alias of an alias works the same way.
+
+```dx
+(import std/iter)
+(import std/vector)
+
+(fn flatten [(rows (vector/T (vector/T i32/T)))] (iter/T i32/T)
+  (let walk iter/of-vector
+    (iter/flat-map (walk rows) walk)))
+
+(test "a generic alias walks rows and elements"
+  (let rows ((vector/create (vector/T i32/T)))
+    (do (vector/push rows (vector/of-iter (iter/range 1 4)))
+      (= (iter/fold (flatten rows) 0 (lambda [acc n] (+ acc n))) 6))))
+```
+
+Here `walk` takes a vector of vectors at the first call and a vector of integers as the callback. Trait requirements are checked at each use. An unused alias needs no specialization. Returning it or storing it as a value needs enough context to determine a concrete function signature. A binding with a type annotation fixes one signature. The rule does not generalize lambdas or computed expressions. `ref/func` continues to name a declaration directly.
+
+Use `./dx type FILE LINE COLUMN` on the binding or initializer to see the generic signature and on a call to see its specialization.
+
+In command builds a local alias of a known function or constructor can be called directly. This also works across chains of immutable bindings and for calls inside a capturing lambda. The compiler keeps a function value when it escapes. A selection between different functions at runtime still calls the selected value.
+
+A binding such as `(let f (do (log 1) increment) (f (f 40)))` calls `log` once, before either call to `increment`. A computed callee such as `(apply (do (log 1) increment) (next))` calls `log` before `next`. Command builds can omit the closure in both examples. If both arms of an `if` select the same function, effects in the condition and selected arm still run in order.
+
+```dx
+(fn increment [(x i32/T)] i32/T (+ x 1))
+
+(test "local aliases support both call spellings"
+  (let/* [(step increment)
+    (again step)]
+    (= (apply again (step 40)) 42)))
+```
+
+A generic name in `apply` takes its type arguments from the operands and expected result. The same trait bounds apply as in ordinary calls. A later argument can supply an earlier callback’s input type.
+
+```dx
+(fn (identity A) [(x A)] A x)
+(fn (invoke A B) [(f (-> A B)) (x A)] B (f x))
+
+(test "apply infers both generic functions"
+  (= (apply invoke identity 42) 42))
+```
+
+Like other calls through function values, `apply` requires all arguments in order. Supply the declared option value for an optional parameter. Use an ordinary named call to omit arguments, use labels or pass just an optional payload.
+
+A [native reference](wasm-interop.md#typed-callbacks) can use a later argument to specialize an earlier generic callback. In the example below, `42` determines `A`. The identity function then determines `B`. Constructor fields can supply the same context. Arguments still execute in written order.
+
+```dx
+(fn (identity T) [(x T)] T x)
+(fn (invoke A B) [(f (FnRef A B)) (item A)] B (f item))
+(fn answer [] i32/T
+  (let n (invoke (ref/func identity) 42) n))
+```
+
+A named generic function takes its type arguments from the expected callback signature. For example, with `(fn (identity T) [(x T)] T x)`, `(list/map numbers identity)` resolves `T` from the element type of `numbers`. To store a callback without surrounding type information, give its signature explicitly with `(as (-> i64/T i64/T) identity)`. Every type argument must be determined and satisfy its trait bounds. Each concrete specialization shares one closure adapter.
+
+`(-> A B R)` is a function type with parameters A and B and result R. A zero-argument function returning R has type `(-> R)`. Use `apply` to invoke a lambda. When a declaration or call supplies its function type, omit annotations as in the example below. In an untyped initializer, write the parameter types, as in `(lambda [(n i32/T)] (+ n offset))`. The body and explicit returns determine the result. Supply the result type for a trap-only body, as in `(lambda [] i64/T (trap))`.
+
+```lisp
+(fn adder [(offset i32/T)] (-> i32/T i32/T)
+  (lambda [n] (+ n offset)))
+(fn answer [] i32/T (apply (adder 2) 40))
+```
+
+Lambda parameter annotations can leave holes too. The callback signature, an immediate argument or a sibling lambda with a known input can supply the type. In `(_ (option/T _))` the first underscore discards the parameter and the second infers the payload type. A parameter like `(x _)` infers the whole input, just like bare `x`. An untyped local lambda needs enough information at its definition. Later calls do not determine its inputs.
+
+```dx
+(import std/result)
+
+(test "the parameter supplies the error type and the argument supplies the success type"
+  (= (apply (lambda [(x (result/T _ bool/T))] (result/value-or x 0))
+    (variant _ Ok 42)) 42))
+```
+
+A lambda result can leave individual types open. The written parts guide the body, and each `_` gets its own type from the callback signature, early returns or final expression. Here `result/T` identifies the constructors. The early return supplies `bool/T` and the final expression supplies `i32/T`. A type query on either underscore shows its inferred type.
+
+```dx
+(import std/result)
+
+(test "a lambda can infer its two result components separately"
+  (let read (lambda [(x i32/T)] (result/T _ _)
+    (if (= x 0) (return (variant _ Err false)) (variant _ Ok x)))
+    (and (= (result/value-or (read 0) 7) 7)
+      (= (result/value-or (read 42) 0) 42))))
+```
+
+When `apply` calls a lambda directly, each argument supplies the type of its bare parameter. This works for `_` and destructuring patterns too. An explicit parameter annotation can instead supply context to its argument, for example an empty array. The enclosing result type can guide the lambda body. Arguments see the caller’s bindings and run once from left to right before the body.
+
+```dx
+(test "an immediate lambda captures the offset and infers the input"
+  (let offset 1
+    (= (apply (lambda [x] (+ x offset)) 41) 42)))
+```
+
+In command builds, a directly applied lambda uses the caller’s local slots and needs no closure allocation. It still has its own lexical scope and return type. A `return`, `raise`, `try-option` or `try-result` in its body exits only the lambda. A nested function that escapes keeps the bindings it captures.
+
+```dx
+(test "return leaves the lambda before the caller adds one"
+  (= (+ 1 (apply (lambda [x] (return x)) 41)) 42))
+```
+
+A lambda bound by `let` or `let/*` can infer its inputs from a single final call such as `(add 41)` or `(apply add 41)`. The call may use a chain of plain immutable aliases. Each name in the chain must be used only by the next alias or by the final call. Other mentions, including field shorthand, can prevent inference. Bare parameters, destructuring patterns and holes in parameter types all work. The lambda gets the same command optimization as a direct application.
+
+A local lambda passed once as a direct argument to a named function can also infer its inputs from a fixed callback parameter. Positional and labeled arguments work. The receiver must have a known signature without generic parameters or defaults. This inference applies to an unannotated binding. Repeated uses or a shadowed receiver need an explicit type.
+
+```dx
+(fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))
+
+(test "a named function supplies a local callback signature"
+  (= (let add (lambda [x] (+ x 1))
+    (invoke add 41)) 42))
+```
+
+The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. For repeated calls or a call inside another expression, supply the input types on the lambda or annotate the binding.
+
+```dx
+(test "a local function captures the outer binding with the same name"
+  (let add 1
+    (= (let add (lambda [x] (+ add x))
+      (add 41)) 42)))
+```
+
+Commands can inline a local lambda even when more bindings follow it before the final call. The lambda captures the values visible at its definition. The arguments use the bindings visible at the call. Here `add` captures 40 and receives 2.
+
+```dx
+(test "an inlined lambda keeps its original capture"
+  (= (let/* [(base 40)
+    (add (lambda [x] (+ base x)))
+    (base 2)]
+    (add base)) 42))
+```
+
+Use `dx type` on an alias, its source or a `_` in its signature. Plain and annotated aliases can appear in the same chain. Each annotation contributes its fixed types. The compiler checks every original signature against the inferred function type, so a later annotation cannot override an earlier one.
+
+Here `step` supplies the result type and `run` supplies the input type. All three names have type `(-> i32/T i32/T)`.
+
+```dx
+(test "two aliases supply complementary parts of a signature"
+  (= (let/* [(add (lambda [x] (+ x 1)))
+    ((step (-> _ i32/T)) add)
+    ((run (-> i32/T _)) step)]
+    (apply run 41)) 42))
+```
+
+Repeated calls to a known local lambda share one Wasm function in a command. Local aliases in the same function can pass captures as extra arguments. These arguments are invisible to dX callers. A captured reference still points to the same object, so later updates remain visible. If the lambda is also passed or returned as a value, the closure keeps its own captures and forwards them to the shared function. Runtime choices between different closures still use dynamic dispatch.
+
+```dx
+(test "an alias keeps the original offset"
+  (let/* [(offset 1)
+    (add (lambda [(x i32/T)] (+ x offset)))
+    (again add)
+    (offset 40)]
+    (= (again (apply add offset)) 42)))
+```
+
+An argument such as `(trap)` or `(return 42)` never produces a value. Annotate its parameter. Later arguments and the body still have to type-check even when execution cannot reach them.
+
+A direct callback argument can use a partially known signature. For example, `(list/map numbers (lambda [n] (> n 0)))` infers the input from the list and the output from the comparison. An input whose type is still unknown needs an annotation.
+
+When a surrounding signature fixes a callback type, the compiler checks the parameter count and explicit annotations before checking the body. For example, if the expected callback is `(-> i32/T i32/T)`, the error in `(lambda [(x bool/T)] 42)` points to `bool/T`. If only the branches of an `if` establish the callback type, conflicting signatures are reported at the disagreeing branch.
+
+If the input type remains ambiguous, the diagnostic points to the parameter and suggests an annotation. Annotate a destructuring pattern as a whole. The example type is illustrative. Choose the actual input type, including for a discarded parameter. If every path traps or raises and there is no expected result, write the result type between the parameter list and the body.
+
+```dx
+(import std/pair)
+
+(struct Point [(x i32/T) (y i32/T)])
+
+(test "annotations type discarded and destructured inputs"
+  (let/* [(constant (lambda [(_ i32/T)] 42))
+    (sum (lambda [([a b] (pair/T i32/T i32/T))] (+ a b)))
+    (total (lambda [({:x :y} Point)] (+ x y)))]
+    (and (= (constant 0) (sum (pair/make 20 22)))
+      (= (total (new Point 19 23)) 42))))
+```
+
+A lambda captures referenced lexical bindings at creation. An escaped closure keeps its captured values alive; captured record references observe field updates. `apply` evaluates the callee once, then its arguments from left to right. For a materialized closure, a WasmGC struct holds the typed function reference and captures, and a typed Wasm call executes it.
+
+### Tail calls
+
+`(trap)` takes no arguments and immediately traps when reached. It has the internal bottom type and compiles to Wasm `unreachable`. A non-returning `if` or `while` condition transfers control before either arm or the loop body runs.
+
+`(return value)` evaluates its operand once and exits the innermost function or lambda. Its operand type must equal that function’s declared result. A return can be the entire body, or one arm of an expression such as `(if done (return answer) fallback)`. For `if` and `match`, the arms that reach the end determine the expression’s type, regardless of order. When every arm transfers control, the expression has the internal bottom type. Later expressions are still type-checked. A call in the returned operand’s tail position can transfer directly to its callee.
+
+A direct call, closure application or method call can have a non-returning argument. For `apply`, the closure expression runs first. For `method`, the receiver determines the implementation. Earlier arguments run once before an argument transfers control. Later arguments are still type-checked and can supply generic type information. If every occurrence of a type variable is in an exiting argument, provide it explicitly, for example `((identity i64/T) (return true))` inside a bool-returning function.
+
+A direct call or closure application in tail position transfers control using `return_call` or `return_call_ref`. Tail position includes both results of an `if`, each match arm, the body of a `let` and the last expression of a `do` when the enclosing expression is itself in tail position. Conditions, initializers and call arguments complete before the enclosing operation continues.
+
+## Traits
+
+```lisp
+(trait Eq (equal [Self Self] bool/T))
+(fn int-equal [(a i32/T) (b i32/T)] bool/T (= a b))
+(impl Eq i32/T (equal int-equal))
+(fn (same (T Eq)) [(a T) (b T)] bool/T (method Eq equal a b))
+```
+
+### Trait objects
+
+Declare an object with one or more methods in its owning module. The trait names the bound on concrete implementations. The name after `:type` declares the opaque packed type. Use `T` for a module’s principal type. The name after `:pack` and each method label declare public functions in that module.
+
+```lisp
+(trait/object Score :type T :pack pack (score [Self] i32/T))
+```
+
+A client can supply implementations and collect different receivers in one array.
+
+```lisp
+(import app/scoring :as s)
+(struct Counter [(mut n i32/T)])
+(fn/private current [(c Counter)] i32/T (get c n))
+(impl s/Score Counter (score current))
+(fn/private twice [(n i32/T)] i32/T (* 2 n))
+(impl s/Score i32/T (score twice))
+
+(fn total [] i32/T
+  (let items (array/literal s/T (s/pack 11) (s/pack (new Counter 20)))
+    (+ (s/score (array/get items 0)) (s/score (array/get items 1)))))
+```
+
+For a counter with read and update operations, declare both signatures together.
+
+```lisp
+(trait/object Count :type T :pack pack
+  (current [Self] i32/T)
+  (add [Self i32/T] unit/T))
+```
+
+Packing checks every method, evaluates the receiver once and binds each method to that value. An update through `add` is visible through `current` and through the original receiver. Implementations may list methods in any order. Each required label needs an implementation or a default.
+
+Place `:extends` after the pack function name to implement parent traits on the packed type. The parents can come from other modules and can themselves extend other traits. A child can add methods or inherit its entire interface.
+
+```lisp
+(import api/reading :as r)
+(trait/object Count :type T :pack pack :extends r/Read
+  (add [Self i32/T] unit/T))
+```
+
+If `r/Read` declares `current`, then `(method r/Read current obj)` reads the receiver updated by `(add obj 2)`. A function bounded by `r/Read` accepts `obj` directly. When the parent module also declares a packed type, `(r/pack obj)` produces a value of that type sharing the underlying receiver. The child module generates ordinary functions for the methods it declares locally.
+
+Each inherited signature resolves in its declaring module. A diamond supplies one implementation per ancestor. If a more specific trait redeclares a label, naming the parent or the more specific trait selects its respective implementation. Unrelated parents with the same label require the caller to name the intended parent. The receiver-only rule for `Self` applies to every inherited signature, even a method that has a default implementation.
+
+Use `trait/object&private` to make the trait, packed type, pack function and method functions file-local. `trait/private&object` has the same meaning. The formatter writes the modifiers in alphabetical order.
+
+The packed type itself implements the trait, so generic callers can use ordinary `method` syntax. The method can take additional fixed-type arguments after `Self` and return a fixed type, including a record. Using `Self` anywhere inside an additional argument or the result is a compile-time error. Packing also resolves ordinary defaults and conditional implementations, including bounds on generic record arguments. The MoonBit compiler lowers the bound method to a typed closure. The Wasm call uses a signature-checked reference call.
+
+### Packing an existing trait
+
+Use `trait/view` when the trait already exists. For example, `std/display` declares its principal type and pack function in two forms.
+
+```lisp
+(import std/text)
+(trait/view T :of text/Display :pack of)
+```
+
+A view creates an opaque nominal type and a generic pack function. Call methods through the original trait or pass the packed value to a function with that trait bound. Methods declared by the trait and its ancestors share the captured receiver and use the concrete implementation’s overrides and defaults. Two views of the same trait have distinct types. Use `trait/private&view` to keep the type and pack function file-local. As with a trait object, every method must use `Self` only as its receiver.
+
+### Trait declarations and implementations
+
+Declare a file-local trait with `(trait/private Read (read [Self] i32/T))`. Within that file, use `Read` in private function bounds, method calls, implementations and the parent list of another private trait. Its method signatures may use file-local types. Each module owns its own declaration, so two modules can independently implement their private `Read` for i32. Imported modules cannot name it. Public function bounds, public trait parent lists and the prerequisites of an implementation for a public trait on a public type constructor must all be publicly visible.
+
+Declare a prerequisite with `(trait Ordered :extends Equal (compare [Self Self] i32/T))`. The parent can appear later in the module or come from an import. Every receiver implementing Ordered must also implement Equal. A generic function bounded by Ordered can call a function bounded by Equal or call an Equal method directly. A whole-constructor implementation must guarantee the parent for every type argument its own bounds admit. The compiler checks parents after collecting implementations, so an implementation of Equal can follow one of Ordered. If Equal is missing, the diagnostic points to Ordered in the `impl` declaration. If the Equal implementation requires a stronger bound, the diagnostic names the unsatisfied bound and its type parameter first, then the parent requirement.
+
+List multiple prerequisites after `:extends`, as in `(trait Key :extends Hashable Equal)`. A receiver must implement every parent. If two paths reach the same method declaration, `method` calls its implementation once. If one parent redeclares a method inherited from another, the more specific declaration wins regardless of parent order. If unrelated parents declare the same label, name the intended trait in the call, for example `(method Hashable code key)`.
+
+In `(impl s/Score Counter (score current))`, the compiler checks `current` against the signature of `score` with `Self` bound to `Counter`. A signature mismatch points at `current`. Parameter numbering starts at one for the receiver. A whole-constructor implementation is checked with the constructor’s parameter names. Source-aware MoonBit clients receive `ImplSignatureAt(module, line, column, trait_name, label, target, detail)`. The same diagnostic points at a written `:default` function, including imported names. The detail is `UnknownTarget`, `TypeParameterCount(expected, actual)`, `UnsatisfiedBound(trait_name)` for a default requiring a stronger bound, `ParameterCount(expected, actual)`, `ParameterType(index, expected, actual)` or `ReturnType(expected, actual)`.
+
+A method declaration may end with `:default` and the name of a generic function. For example, `(score [Self i32/T] i32/T :default default-score)` lets an implementation omit `score`. The function takes one type parameter for the receiver. Its parameter and result types must match the method for every receiver, and the declaring trait must imply any bounds on that parameter. The compiler checks the default even if every implementation overrides it. The target name resolves in the module declaring the trait, so it can name a private helper.
+
+A default may call required methods on its receiver. Calling an inherited method uses the override from the receiver’s implementation of the declaring trait, or specializes the default for that receiver when the implementation omits the method. For example, `order/min` and `order/max` call default methods of `order/Ord`. Each default calls `compare` once and returns the left operand on a tie.
+
+An `impl` supplies each required method declared by that trait and may override its defaults. An inherited method uses the parent’s implementation. For example, if Equal declares `equal`, then `(method Ordered equal a b)` checks that `a` implements Ordered and invokes the Equal implementation. If Ordered declares its own method with that label, naming Ordered selects its declaration and naming Equal selects the parent’s. A derived trait may add zero methods.
+
+Each method has a `Self` receiver. A concrete implementation maps every method to a monomorphic function of the required signature. A whole-constructor implementation maps its methods to generic functions. There is one implementation per trait and concrete source type. A type parameter can declare multiple bounds as `(T TraitA TraitB)`. Bounds are checked when calling other generic functions too. Concrete methods lower to direct Wasm calls. The primitive `=` compares two i32 values.
+
+For a conditional trait implementation, give `impl` the bare generic type constructor. The target function’s type parameters correspond positionally to the constructor arguments. Bounds on any method target apply to the whole implementation. See [pair.dx](../../../../std/pair.dx) for structural equality and [traits.mbt](../../../../src/traits.mbt) for resolution. A concrete application of an already covered constructor cannot supply an overlapping implementation.
+
+The same rule applies to built-in arrays. For example, `(impl Display array/T (display display-array))` uses a generic method that takes `(array/T Item)`. Nested arrays resolve their element bounds recursively.
+
+Declare a trait under its local name in its defining module. For example, `std/equal` declares `Eq` and uses `(method Eq equal x y)` internally. Clients use `equal/Eq` in bounds, implementations and method calls. Method labels stay local to the trait.
+
+### Option propagation
+
+In a function or lambda returning `(option/T B)`, `(try-option value)` evaluates an `(option/T A)` once. It yields the payload of `Some` or returns `None` immediately from that function or lambda. The two payload types can differ. The expected type at the use site can supply a missing operand payload type. A standalone lambda needs a known return type at the point of propagation.
+
+```dx
+(import std/option :as o)
+
+(fn positive [(input (o/T i32/T))] (o/T bool/T)
+  (variant o/T Some (> (try-option input) 0)))
+
+(test "absence skips the comparison"
+  (match (positive (variant o/T None)) ((None) true) (_ false)))
+
+(test "the output payload can differ from the input"
+  (match (positive (variant o/T Some 1)) ((Some true) true) (_ false)))
+```
+
+Use `match` when the absent case needs its own handling. For two sequential reads, see [iter/zip-with](../../../../std/iter.dx). A missing first value prevents the second read.
+
+### Result propagation and inference
+
+In an unannotated lambda, a final `if` or `match` can combine a bare `Ok` with a direct `raise` in either order. The success payload supplies the first argument of `result/T` and the raised value supplies the second. This works through the final expressions of `do`, `let` and `let/*`. A condition or binding initializer has its own type context.
+
+A complete result type in another branch can supply the expected type of a raised value, even when the raise comes first. If every branch raises, supply a result annotation or a callback signature. If the raised value itself needs context, give it a concrete type or supply the error type in another branch.
+
+Directly raised constructors in sibling result branches share their own type arguments. For example, `(raise (variant o/T None))` and `(raise (variant o/T Some 9))` establish `(o/T i32/T)` in either order. One branch can omit the owner with `_` when another identifies it. The error type can itself be a result with independent success and error types. Only the selected payload executes.
+
+Inside a named block, the checker must resolve any `leave` before closing the block. If the lambda result is still unknown there, give a raised payload that needs context an explicit type, or annotate the lambda result.
+
+```dx
+(import std/result :as r)
+(import std/text)
+
+(test "infer the lambda result from Ok and raise"
+  (let check (lambda [(n i32/T)]
+    (if (< n 0) (raise "negative") (variant r/T Ok n)))
+    (match (check -1)
+      ((Err message) (text/= message "negative"))
+      (_ false))))
+```
+
+An inferred lambda may also use `try-result` or `try-option` before the final expression determines the return type. The operand must supply enough information to determine the success payload at that point. A `try-result` operand can also supply the error type of the lambda’s final `Ok`. Its success type may change. All propagated errors must agree within each lambda.
+
+```dx
+(import std/result :as r)
+(import std/text)
+
+(test "propagate text errors while changing the success type"
+  (let positive (lambda [(v (r/T i32/T text/T))]
+    (let n (try-result v) (variant r/T Ok (> n 0))))
+    (match (positive (variant r/T Err "stop"))
+      ((Err s) (text/= s "stop"))
+      (_ false))))
+```
+
+### Choosing a callback
+
+An annotated lambda can supply input types to another arm of an `if`, `match` or `select`. Either arm can come first. Here the second lambda supplies `i32/T` for `x` in the first lambda. Both capture `offset` from the enclosing function.
+
+```dx
+(fn adjust [(add bool/T) (offset i32/T)] i32/T
+  (let step (if add
+    (lambda [x] (+ x offset))
+    (lambda [(x i32/T)] (- x offset)))
+    (step 41)))
+
+(test "a later arm supplies the parameter type"
+  (and (= (adjust true 1) 42) (= (adjust false 2) 39)))
+```
+
+A named function or a local closure can also supply a sibling’s signature. The checker uses the binding visible at the reference, including a captured local that shadows a global. A known result can provide the input type for a returned lambda. A generic function reference can specialize against a known sibling. Two unspecialized identity functions alone leave the type ambiguous.
+
+```dx
+(fn increment [(x i32/T)] i32/T (+ x 1))
+
+(fn change [(increase bool/T)] i32/T
+  (let step (if increase increment (lambda [x] (- x 1)))
+    (step 41)))
+
+(test "a named function supplies the other arm’s input"
+  (and (= (change true) 42) (= (change false) 40)))
+```
+
+Annotations combine by position across branches and across elements of an inferred array. For example, `[(x i32/T) y]` and `[n (enabled bool/T)]` establish the inputs `i32/T` and `bool/T` for both lambdas. Explicit annotations must agree. If no sibling or enclosing signature determines a parameter type, annotate it.
+
+A generic parameter such as `(-> T U)` can supply a lambda’s input before its result is known. Here `41` determines `T` in both arms, and their comparisons determine `U`. The same inference works when the value argument comes first.
+
+```dx
+(fn (invoke T U) [(step (-> T U)) (value T)] U
+  (step value))
+
+(fn check-limit [(above bool/T) (limit i32/T)] bool/T
+  (let answer (invoke
+    (if above (lambda [n] (> n limit)) (lambda [n] (< n limit)))
+    41)
+    answer))
+
+(test "both callbacks infer an integer input and boolean result"
+  (and (check-limit true 40) (check-limit false 42)))
+```
+
+The same rule applies to `match`, `select`, and the final expression in `let`, `let/*` and `do`. Each lambda keeps its own captures. The arms must agree on one function type. When a callback returns `(r/T A E)`, an `Ok` in one arm can determine `A` and an `Err` in another can determine `E`. A sibling argument or constructor field can also supply a missing type.
+
+An enclosing generic signature can leave some or all inputs unknown. In this example, `increment` determines the open input of `twice`. The lambda takes the same input and both choices must return that type.
+
+```dx
+(fn (twice A) [(step (-> A A))] (-> A A)
+  (lambda [x] (step (step x))))
+
+(fn increment [(x i32/T)] i32/T (+ x 1))
+
+(test "a choice supplies the input of a generic callback"
+  (let shift (twice (if false increment (lambda [x] (- x 1))))
+    (= (shift 44) 42)))
+```
+
+For a parameter of type `(-> A bool/T B)`, a sibling annotation such as `[(x i32/T) flag]` supplies the first input while the enclosing signature supplies the second. A later callback can also supply the type of an earlier callback in a composition. The checker uses the actual bindings in each branch. In this example, `base` supplies the integer input for `n`. The selected function’s result supplies the integer input for `x`. The argument expressions still run once in written order.
+
+```dx
+(fn (compose A B C) [(g (-> B C)) (f (-> A B))] (-> A C)
+  (lambda [x] (g (f x))))
+
+(fn inc [(n i32/T)] i32/T (+ n 1))
+
+(test "a local function in a later match supplies an earlier input"
+  (let step (compose
+    (lambda [x] (* 2 x))
+    (let base inc
+      (match true
+        (true base)
+        (false (lambda [n] n)))))
+    (= (step 20) 42)))
+```
+
+If two `match` arms return incompatible types, the diagnostic identifies the later arm by its one-based position and points to its body, including after a `:when` guard. The comparison follows source order even when the earlier arm needed type information from the later one.
+
+### Partially known callback results
+
+A generic call can supply the owner and some type arguments of an unannotated callback’s return value. In this example `r/and-then` supplies `text/T` from the input. The comparison supplies `bool/T`, so `changed` has type `(r/T bool/T text/T)`.
+
+```dx
+(import std/result :as r)
+
+(test "change the success type in a callback"
+  (let/* [(input (variant (r/T i32/T text/T) Ok 42))
+    (changed (r/and-then input
+      (lambda [n] (variant _ Ok (> n 0)))))]
+    (match changed ((Ok true) true) (_ false))))
+```
+
+The same rule lets `r/or-else` retain the success type while a callback changes the error type. A later argument can supply a shared type parameter. Argument expressions still run in source order. Callback and result aliases can supply a constructor owner. For a record, use `(new {value expression})` when the callback result identifies the record. See [callback result tests](../../../../tests/callback_results_test.dx).
+
+Two callbacks in one generic call can contribute different arguments of the same result type. In this example the first callback supplies `A` and the second supplies `E`. Both receive their input type from the later argument `42`. Each callback keeps its own bindings and captures.
+
+```dx
+(import std/result :as r)
+
+(fn (choose I A E) [(yes (-> I (r/T A E))) (no (-> I (r/T A E))) (x I) (ok bool/T)] (r/T A E)
+  (if ok (yes x) (no x)))
+
+(test "callbacks supply complementary result types"
+  (let answer (choose
+    (lambda [n] (variant r/T Ok n))
+    (lambda [n] (variant r/T Err "stop"))
+    42 true)
+    (match answer ((Ok 42) true) (_ false))))
+```
+
+Either callback may come first. A callback that only raises can use its sibling’s success type when their signatures share that type parameter. If both callbacks only construct `Ok`, the compiler still needs an error type from another argument or the calling context.
+
+The same inference works for callback fields of a generic record and callback payloads of a single enum variant. Named fields may appear in either order. Each lambda gets its parameter types from its own field declaration, including through aliases. A later field can determine a shared input type.
+
+```dx
+(import std/result :as r)
+
+(struct (Cases A E) [(ok (-> i32/T (r/T A E))) (bad (-> text/T (r/T A E)))])
+
+(test "infer both result arguments from named callback fields"
+  (let cases (new Cases {
+    bad (lambda [message] (variant _ Err message))
+    ok (lambda [n] (variant _ Ok (+ n 1)))})
+    (match (apply (get cases ok) 41)
+      ((Ok 42) true)
+      (_ false))))
+```
+
+Here `cases` has type `(Cases i32/T text/T)`. Constructing the record captures each lambda’s environment. Calling a field with `apply` runs that body.
+
+Array elements share a single callback signature. In `(-> i32/T (r/T _ _))` the first hole is the success type and the second is the error type. They can differ. Here the two callbacks determine `i32/T` and `text/T` respectively.
+
+```dx
+(import std/result :as r)
+
+(test "an array of callbacks shares result type arguments"
+  (let actions (array/literal (-> i32/T (r/T _ _))
+    (lambda [n] (variant r/T Ok (+ n 1)))
+    (lambda [n] (variant r/T Err "stop")))
+    (match (apply (array/get actions 0) 41)
+      ((Ok 42) true)
+      (_ false))))
+```
+
+With an inferred element type `_`, one lambda can specify its parameter as `[(n i32/T)]` and the other can use `[n]`. Either order works. An explicitly named constructor in one lambda can identify the enum for `(variant _ ...)` in another. A named function with a concrete signature can also complete an earlier callback’s result.
+
+### Propagation diagnostics
+
+See [the executable propagation examples](../../../../tests/propagation_test.dx).
+
+`try-result` forwards errors unchanged. Its operand and the enclosing function or lambda must have the same error type. The checker points at the operand and names both error types using the current file’s imports. MoonBit clients receive `PropagationErrorTypeAt(module, line, column, expected, actual, lambda~)` when source positions are available. Compiling parsed forms directly keeps `TypeMismatch(expected, actual)`. A `raise` payload must also match the enclosing error type.
+
+Use `result/map-error` to translate an error before propagation. The callback runs only on failure.
+
+```dx
+(import std/result :as r)
+(import std/text)
+
+(fn read-count [(input (r/T i32/T bool/T))] (r/T i32/T text/T)
+  (let n (try-result (r/map-error input
+    (lambda [retry] (if retry "retry" "stop"))))
+    (variant r/T Ok n)))
+
+(test "translate a flag before propagating the error"
+  (match (read-count (variant r/T Err false))
+    ((Err message) (text/= message "stop"))
+    (_ false)))
+```
+
+When a generic function call is the operand of `try-result`, its error type can be inferred from the enclosing function’s result. Its success type can differ from the enclosing success type. For example, in `text/of-iter`, `(try-result (iter/try-fold items 0 step))` passes an i32 accumulator to the callback even though the enclosing function returns `(result/T text/T i32/T)`. A known type at the use site, such as `(as i32/T (try-result (fail false)))`, can also supply the missing success type. A direct `(try-result (variant result/T Ok 41))` can infer its success type from the payload and its error type from the enclosing function. A bare `Err` still needs a success context or an explicit result type.
+
+For `(try-result (if condition yes no))`, an `Ok` arm can provide the success type for a bare `Err` in another arm. Either branch order works, including nested `if/likely` and `if/unlikely` forms. If all arms construct bare errors, supply a success type at the use site. The final expression of a `do`, `let` or `let/*` inside `try-result` also receives the propagated error type. When the sequence is itself a branch, its tail can borrow the success type from a sibling or supply that type to a sibling. Earlier statements and binding initializers use their own type context. An unreachable tail after an unconditional exit cannot supply the success type to another arm.
+
+Nested mixtures of `if` and `match` inside `try-result` share this context. For example, an inner `match` with an error in every arm can use the success type from a later outer `Ok`. An arm can use a pattern-bound value in either payload. Guards must return `bool/T`, and guarded patterns still need coverage for the case where the guard fails. A generic call such as `(fail reason)` can likewise obtain its missing success type from a sibling arm. The call’s arguments retain their own types and are checked in the scope where they occur.
+
+Source checks report an unknown parameter or result type at the type token, including nested annotations in unused generic functions. A qualified type is printed with the importing file’s own spelling.

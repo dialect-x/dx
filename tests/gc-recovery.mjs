@@ -1,0 +1,1430 @@
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+
+function assemble(wat) {
+  return execFileSync('wasm-tools', ['parse'], {input: wat})
+}
+
+export function checkGcRecovery(compile, recover) {
+  const globals = compile(`(import-global seed "m" "seed" i32/T)
+(global packed i31/T (i31/from-i32 (+ (global/get seed) 1)))
+(global (mut current) (Nullable i31/T) (ref/nullable (global/get packed)))
+(global empty (Nullable i31/T) (ref/null i31/T))
+(fn load-current [] (Nullable i31/T) (global/get current))
+(fn clear [] unit/T (global/set current (global/get empty)))
+(fn store [(v i31/T)] unit/T (global/set current (ref/nullable v)))`)
+  for (const seed of [-1, 1073741823, 2147483647]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(globals), {m: {seed}}).exports
+    assert.equal(api["load-current"](), Number(BigInt.asIntN(31, BigInt(seed) + 1n)))
+    api.clear()
+    assert.equal(api["load-current"](), null)
+    api.store(-7)
+    assert.equal(api["load-current"](), -7)
+  }
+  const factory = assemble(`(module
+    (type $s (struct)) (type $a (array i32))
+    (func (export "record") (result eqref) struct.new $s)
+    (func (export "array") (param i32) (result eqref) local.get 0 array.new_default $a))`)
+  const make = new WebAssembly.Instance(new WebAssembly.Module(factory)).exports
+  for (const [type, value] of [['eqref', make.record()], ['i31ref', -7],
+    ['structref', make.record()], ['arrayref', make.array(3)]]) {
+    const original = assemble(`(module
+      (func (export "choose") (param ${type} i32) (result ${type})
+        (local $saved ${type})
+        local.get 1 if local.get 0 local.set $saved end
+        local.get $saved
+        ref.null none local.set $saved)
+      (func (export "pick") (param ${type} i32) (result ${type})
+        local.get 0 ref.null none local.get 1 select (result ${type}))
+      (func (export "tee") (param ${type}) (result ${type})
+        (local $saved ${type})
+        local.get 0 local.tee $saved
+        local.get $saved local.get 0 ref.eq i32.eqz if unreachable end
+        ref.null none local.set $saved))`)
+    for (const name of ['choose', 'tee', 'pick']) {
+      for (const bytes of [original, compile(recover(original, name))]) {
+        const f = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
+        if (name !== 'tee') {
+          assert.equal(f(value, 0), null)
+          assert.equal(f(value, 1), value)
+        } else assert.equal(f(value), value)
+      }
+    }
+  }
+  const channels = assemble(`(module
+    (import "m" "output" (global $out (ref eq)))
+    (import "m" "input" (global $in (ref eq)))
+    (func (export "channel") (param i32) (result (ref eq))
+      global.get $out global.get $in local.get 0 select (result (ref eq))))`)
+  const names = {output: make.array(4), input: make.array(3)}
+  for (const bytes of [channels, compile(recover(channels, 'channel'))]) {
+    const {channel} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {m: names}).exports
+    assert.equal(channel(0), names.input)
+    assert.equal(channel(-1), names.output)
+  }
+  const select = assemble(`(module
+    (import "m" "left" (func $left (result (ref struct))))
+    (import "m" "right" (func $right (result arrayref)))
+    (import "m" "flag" (func $flag (result i32)))
+    (func (export "choose") (result (ref eq))
+      call $left call $right ref.as_non_null call $flag select (result (ref eq)))
+    (func (export "maybe") (result eqref)
+      call $left call $right call $flag select (result eqref)))`)
+  for (const name of ['choose', 'maybe']) {
+    for (const bytes of [select, compile(recover(select, name))]) {
+      const left = make.record(), right = make.array(0), visits = []
+      let second = right, flag = 1
+      const m = {
+        left() { visits.push('left'); return left },
+        right() { visits.push('right'); return second },
+        flag() { visits.push('flag'); return flag },
+      }
+      const run = new WebAssembly.Instance(new WebAssembly.Module(bytes), {m}).exports[name]
+      for (flag of [1, 0, -1]) {
+        assert.equal(run(), flag ? left : right)
+        assert.deepEqual(visits.splice(0), ['left', 'right', 'flag'])
+      }
+      second = null
+      flag = 1
+      if (name === 'choose') {
+        assert.throws(run, WebAssembly.RuntimeError)
+        assert.deepEqual(visits, ['left', 'right'])
+      } else {
+        flag = 0
+        assert.equal(run(), null)
+        assert.deepEqual(visits, ['left', 'right', 'flag'])
+      }
+    }
+  }
+  const swap = assemble(`(module
+    (global $saved (mut (ref eq)) (ref.i31 (i32.const 0)))
+    (func $get (result (ref eq)) global.get $saved)
+    (func $set (param (ref eq)) local.get 0 global.set $saved)
+    (func (export "swap") (param (ref eq)) (result (ref eq))
+      call $get local.get 0 call $set))`)
+  const roundTrip = recover(swap, 'swap')
+  assert.match(roundTrip, /\(global \(mut saved\) eq\/T \(eq\/of-ref \(i31\/from-i32 0\)\)\)/)
+  for (const bytes of [swap, compile(roundTrip)]) {
+    const {swap: exchange} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    const record = make.record()
+    assert.equal(exchange(record), 0)
+    assert.equal(exchange(-7), record)
+    assert.equal(exchange(42), -7)
+  }
+  for (const heap of ['eq', 'i31']) {
+    for (const nullable of [false, true]) {
+      const type = `(ref ${nullable ? 'null ' : ''}${heap})`
+      const original = assemble(`(module
+        (import "m" "seed" (global $seed i32))
+        (global $cell (mut ${type}) (ref.i31 (i32.add (global.get $seed) (i32.const 1))))
+        (func (export "exchange") (param ${type}) (result ${type})
+          global.get $cell local.get 0 global.set $cell))`)
+      for (const bytes of [original, compile(recover(original, 'exchange'))]) {
+        const {exchange} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {m: {seed: 1073741823}}).exports
+        assert.equal(exchange(13), -1073741824)
+        if (nullable) {
+          assert.equal(exchange(null), 13)
+          assert.equal(exchange(-1), null)
+        } else assert.equal(exchange(-1), 13)
+      }
+    }
+  }
+  const textGlobals = compile(`(global message eq/T (eq/of-ref "A🙂"))
+(global optional (Nullable eq/T) (eq/of-ref (ref/nullable "β")))
+(fn chars [] i32/T (array/length (ref/cast arrayref (global/get message))))
+(fn message-value [] eq/T (global/get message))
+(fn optional-value [] (Nullable eq/T) (global/get optional))`)
+  const textApi = new WebAssembly.Instance(new WebAssembly.Module(textGlobals)).exports
+  assert.equal(textApi.chars(), 3)
+  const units = assemble(`(module (type $text (array (mut i16)))
+    (func (export "unit") (param (ref $text) i32) (result i32)
+      local.get 0 local.get 1 array.get_u $text))`)
+  const {unit} = new WebAssembly.Instance(new WebAssembly.Module(units)).exports
+  assert.deepEqual([0, 1, 2].map(i => unit(textApi['message-value'](), i)), [65, 0xd83d, 0xde42])
+  assert.equal(unit(textApi['optional-value'](), 0), 0x3b2)
+  const seeds = new WebAssembly.Instance(new WebAssembly.Module(assemble(`(module
+    (type $record (struct))
+    (global (export "record") (ref struct) (struct.new $record))
+    (global (export "empty") structref (ref.null struct))
+    (global (export "live") (mut structref) (ref.null struct)))`))).exports
+  for (const [field, type] of [['record', '(ref struct)'], ['empty', 'structref']]) {
+    const aliases = assemble(`(module
+      (import "m" "seed" (global $seed ${type}))
+      (global $alias ${type} (global.get $seed))
+      (global $slot (mut eqref) (global.get $alias))
+      (func (export "swap") (param eqref) (result eqref)
+        global.get $slot local.get 0 global.set $slot))`)
+    const source = recover(aliases, 'swap')
+    for (const bytes of [aliases, compile(source)]) {
+      const {swap} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {m: {seed: seeds[field]}}).exports
+      assert.equal(swap(17), seeds[field].value)
+      assert.equal(swap(null), 17)
+      assert.equal(swap(make.array(0)), null)
+    }
+  }
+  for (const initial of ['(ref.i31 (i32.const -5))', '(ref.null i31)']) {
+    const aliases = assemble(`(module
+      (global $packed i31ref ${initial})
+      (global $alias eqref (global.get $packed))
+      (func (export "value") (result eqref) global.get $alias))`)
+    for (const bytes of [aliases, compile(recover(aliases, 'value'))]) {
+      const {value} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      assert.equal(value(), initial.startsWith('(ref.i31') ? -5 : null)
+    }
+  }
+  // The initializer carries a concrete heap index, while the global exposes
+  // the abstract nullable type. The alias must retain that declared type.
+  for (const [shape, heap] of [['(struct)', 'struct'], ['(array i32)', 'array']]) {
+    const indexedNull = assemble(`(module (type $concrete ${shape})
+      (global $seed (ref null ${heap}) (ref.null $concrete))
+      (global $alias eqref (global.get $seed))
+      (func (export "value") (result eqref) global.get $alias))`)
+    for (const bytes of [indexedNull, compile(recover(indexedNull, 'value'))]) {
+      assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.value(), null)
+    }
+  }
+  const live = assemble(`(module
+    (import "m" "slot" (global $slot (mut structref)))
+    (func (export "swap") (param structref) (result structref)
+      global.get $slot local.get 0 global.set $slot))`)
+  for (const bytes of [live, compile(recover(live, 'swap'))]) {
+    seeds.live.value = null
+    const {swap} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {m: {slot: seeds.live}}).exports
+    const record = make.record()
+    assert.equal(swap(record), null)
+    assert.equal(seeds.live.value, record)
+    assert.equal(swap(null), record)
+  }
+  for (const [declaration, message] of [
+    ['(global $src (mut eqref) (ref.null eq))', 'mutable global'],
+    ['(import "m" "seed" (global $src (mut eqref)))', 'mutable global'],
+    ['(global $src eqref (ref.null eq))', 'unsupported global type'],
+  ]) {
+    const malformed = assemble(`(module ${declaration}
+      (global $alias (ref eq) (global.get $src))
+      (func (export "value") (result (ref eq)) global.get $alias))`)
+    assert.equal(WebAssembly.validate(malformed), false)
+    assert.equal(recover(malformed, 'value'), message)
+  }
+  const values = [[null, 'null'], [0, 'i31'], [-1073741824, 'i31'],
+    [make.record(), 'struct'], [make.array(3), 'array']]
+
+  for (const heap of ['eq', 'i31', 'struct', 'array']) {
+    for (const nullable of [false, true]) {
+      const target = `(ref ${nullable ? 'null ' : ''}${heap})`
+      const original = assemble(`(module
+        (import "m" "read" (func $read (param eqref) (result eqref)))
+        (import "m" "done" (func $done (result i32)))
+        (func (export "test") (param eqref) (result i32)
+          local.get 0 call $read ref.test ${target})
+        (func (export "cast") (param eqref) (result eqref)
+          local.get 0 call $read ref.cast ${target})
+        (func (export "discard") (param eqref) (result i32)
+          local.get 0 call $read ref.cast ${target} drop call $done)
+        (func (export "branch") (param eqref) (result i32)
+          (block (result ${target})
+            local.get 0 call $read br_on_cast 0 (ref null eq) ${target}
+            drop i32.const 0 return)
+          drop i32.const 1))`)
+      for (const name of ['test', 'cast', 'discard', 'branch']) {
+        const rebuilt = compile(recover(original, name))
+        for (const bytes of [original, rebuilt]) {
+          const calls = []
+          const fn = new WebAssembly.Instance(new WebAssembly.Module(bytes), {m: {
+            read(value) { calls.push(value); return value },
+            done() { calls.push('done'); return 42 },
+          }}).exports[name]
+          for (const [value, kind] of values) {
+            const hit = kind === 'null' ? nullable : heap === 'eq' || heap === kind
+            if (name === 'test' || name === 'branch') assert.equal(fn(value), Number(hit))
+            else if (!hit) assert.throws(() => fn(value), WebAssembly.RuntimeError)
+            else assert.equal(fn(value), name === 'discard' ? 42 : value)
+            assert.equal(calls.length, name === 'discard' && hit ? 2 : 1)
+            assert.equal(calls[0], value)
+            if (calls.length === 2) assert.equal(calls[1], 'done')
+            calls.length = 0
+          }
+        }
+      }
+    }
+  }
+
+  const lengths = assemble(`(module
+    (func (export "length") (param eqref) (result i32)
+      local.get 0 ref.cast (ref null array) array.len)
+    (func (export "dropLength") (param arrayref) (result i32)
+      local.get 0 array.len drop i32.const 42))`)
+  for (const name of ['length', 'dropLength']) {
+    for (const bytes of [lengths, compile(recover(lengths, name))]) {
+      const fn = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
+      for (const n of [0, 3, 257]) assert.equal(fn(make.array(n)), name === 'length' ? n : 42)
+      assert.throws(() => fn(null), WebAssembly.RuntimeError)
+      if (name === 'length') assert.throws(() => fn(make.record()), WebAssembly.RuntimeError)
+    }
+  }
+
+  const comparison = assemble(`(module
+    (import "m" "left" (func $left (result structref)))
+    (import "m" "right" (func $right (result eqref)))
+    (func (export "same") (result i32) call $left call $right ref.eq))`)
+  for (const bytes of [comparison, compile(recover(comparison, 'same'))]) {
+    const calls = []
+    const record = make.record()
+    let a, b
+    const {same} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {m: {
+      left() { calls.push('left'); return a },
+      right() { calls.push('right'); return b },
+    }}).exports
+    for ([a, b] of [[record, record], [record, make.record()], [null, null], [null, 0]]) {
+      assert.equal(same(), Number(a === b))
+      assert.deepEqual(calls.splice(0), ['left', 'right'])
+    }
+  }
+}
+
+export function checkNumericRecords(compile, {recover, recoverAll}) {
+  const module = assemble(`(module
+    (type $s (struct (field i32) (field i64) (field f32) (field f64) (field v128)))
+    (type $empty (struct))
+    (import "env" "tick" (func $tick (param i32) (result i32)))
+    (func (export "order") (result i32)
+      i32.const 1 call $tick i32.const 2 call $tick i64.extend_i32_s
+      i32.const 3 call $tick f32.convert_i32_s i32.const 4 call $tick f64.convert_i32_s
+      i32.const 5 call $tick i32x4.splat struct.new $s struct.get $s 0)
+    (func (export "bits") (result i64)
+      i32.const 42 i64.const -3 f32.const -0 f64.const -nan:0x8123456789abc
+      v128.const i32x4 1 2 3 4 struct.new $s struct.get $s 3 i64.reinterpret_f64)
+    (func (export "default") (result i32)
+      struct.new_default $s struct.get $s 4 v128.any_true)
+    (func (export "saved") (result i64) (local (ref null $s))
+      i32.const 1 i64.const -11 f32.const 2 f64.const 3 v128.const i32x4 0 1 2 3
+      struct.new $s local.set 0 local.get 0 struct.get $s 1)
+    (func (export "same") (result i32) (local (ref $s))
+      struct.new_default $s local.tee 0 local.get 0 ref.eq)
+    (func (export "distinct") (result i32)
+      struct.new $empty struct.new $empty ref.eq)
+    (func (export "erase") (result structref) struct.new_default $s)
+    (func (export "null") (result f32) ref.null $s struct.get $s 2)
+    (func (export "trap") (result i32)
+      i32.const 1 call $tick i64.const 0 f32.const 1 f64.const 2
+      i32.const 1 i32.const 0 i32.div_s i32x4.splat struct.new $s struct.get $s 0))`)
+  assert.ok(WebAssembly.validate(module))
+  const source = recoverAll(module)
+  assert.equal((source.match(/\(struct\/private /g) ?? []).length, 2)
+  const selected = recover(module, 'order')
+  assert.equal((selected.match(/\(struct\/private /g) ?? []).length, 1)
+  assert.match(selected, /\(field1 i64\/T\)/)
+  assert.match(selected, /\(field4 v128\/T\)/)
+  const subset = compile(selected)
+  for (const binary of [module, compile(source), subset]) {
+    const trace = []
+    const api = new WebAssembly.Instance(new WebAssembly.Module(binary), {
+      env: {tick(x) { trace.push(x); return x + 40 }},
+    }).exports
+    assert.equal(api.order(), 41)
+    assert.deepEqual(trace.splice(0), [1, 2, 3, 4, 5])
+    if (binary === subset) continue
+    assert.equal(api.bits(), BigInt.asIntN(64, 0xfff8123456789abcn))
+    assert.equal(api.default(), 0)
+    assert.equal(api.saved(), -11n)
+    assert.equal(api.same(), 1)
+    assert.equal(api.distinct(), 0)
+    assert.notEqual(api.erase(), null)
+    assert.throws(api.null, WebAssembly.RuntimeError)
+    assert.throws(api.trap, WebAssembly.RuntimeError)
+    assert.deepEqual(trace, [1])
+  }
+  const cells = assemble(`(module
+    (type $a (struct (field (mut i32)) (field i64)))
+    (type $b (struct (field (mut i32)) (field i64)))
+    (type $c (struct (field i32) (field i64)))
+    (func (export "edit") (param i32) (result i32) (local (ref $a)) (local (ref null $b))
+      i32.const 7 i64.const 99 struct.new $a local.tee 1 local.set 2
+      local.get 2 struct.get $b 0
+      local.get 1 local.get 0 struct.set $a 0
+      local.get 2 struct.get $a 0 i32.sub)
+    (func (export "immutable") (result i64) struct.new_default $c struct.get $c 1)
+    (func (export "missing") ref.null $b i32.const 1 struct.set $b 0))`)
+  assert.ok(WebAssembly.validate(cells))
+  const edits = recoverAll(cells)
+  assert.equal((edits.match(/\(struct\/private /g) ?? []).length, 2)
+  assert.match(edits, /\(mut field0 i32\/T\)/)
+  for (const binary of [cells, compile(edits)]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+    assert.equal(api.edit(20), -13)
+    assert.equal(api.edit(-11), 18)
+    assert.equal(api.immutable(), 0n)
+    assert.throws(api.missing, WebAssembly.RuntimeError)
+  }
+  for (const body of [
+    'struct.new_default 0 i32.const 1 struct.set 0 0 i32.const 42',
+    'struct.new_default 2 i64.const 1 struct.set 2 0 i32.const 42',
+    'struct.new_default 2 struct.set 2 0 i32.const 42',
+    'struct.new_default 0 i32.const 1 struct.set 2 0 i32.const 42',
+    'struct.new 128 struct.get 0 0',
+    'struct.new 0 struct.get 0 0',
+    'i64.const 1 struct.new 0 struct.get 0 0',
+    'i32.const 1 struct.new 0 struct.get 0 1',
+    'i32.const 1 struct.new 0 struct.get 0 4294967295',
+    'i32.const 1 struct.get 0 0',
+    'i32.const 1 struct.new 0 struct.get 1 0',
+  ]) {
+    const invalid = assemble(`(module (type (struct (field i32))) (type (struct (field f32))) (type (struct (field (mut i32))))
+      (func (export "bad") (result i32) ${body}))`)
+    assert.equal(WebAssembly.validate(invalid), false, body)
+    assert.match(recover(invalid, 'bad'), /^(invalid|missing operand)$/, body)
+  }
+  // Recover the parent before any child instruction has populated the layout cache.
+  const graph = assemble(`(module
+    (type $left (struct (field i32)))
+    (type $right (struct (field i32)))
+    (type $row (array (mut (ref null $left))))
+    (type $node (struct (field (ref null $right)) (field (mut (ref null $row)))))
+    (type $pair (struct (field (ref $left)) (field (ref $right))))
+    (func (export "empty") (result i32)
+      struct.new_default $node struct.get $node 1 ref.is_null)
+    (func (export "same") (result i32) (local (ref $left)) (local (ref $pair))
+      i32.const 42 struct.new $left local.tee 0 local.get 0 struct.new $pair local.set 1
+      local.get 1 struct.get $pair 0 local.get 1 struct.get $pair 1 ref.eq)
+    (func (export "distinct") (result i32)
+      i32.const 42 struct.new $left i32.const 42 struct.new $right ref.eq)
+    (func (export "read") (param i32) (result i32) (local (ref $node))
+      struct.new_default $node local.tee 1
+      local.get 0 struct.new $right i32.const 2 array.new $row struct.set $node 1
+      local.get 1 struct.get $node 1 i32.const 1 array.get $row struct.get $left 0)
+    (func (export "missing") (result i32)
+      struct.new_default $node struct.get $node 0 struct.get $right 0))`)
+  assert.ok(WebAssembly.validate(graph))
+  const empty = recover(graph, 'empty')
+  assert.equal((empty.match(/\(struct\/private /g) ?? []).length, 2, empty)
+  assert.equal((empty.match(/\(type\/alias\/private /g) ?? []).length, 1, empty)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compile(empty))).exports.empty(), 1)
+  const recoveredGraph = recoverAll(graph)
+  assert.equal((recoveredGraph.match(/\(struct\/private /g) ?? []).length, 3, recoveredGraph)
+  for (const binary of [graph, compile(recoveredGraph)]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+    assert.equal(api.empty(), 1)
+    assert.equal(api.same(), 1)
+    assert.equal(api.distinct(), 0)
+    assert.equal(api.read(-42), -42)
+    assert.throws(() => api.missing(), WebAssembly.RuntimeError)
+  }
+  const recordApi = assemble(`(module
+    (type $leaf (struct (field i32)))
+    (type $items (array (mut (ref $leaf))))
+    (type $rows (array (mut (ref null $items))))
+    (func $first (param (ref $rows)) (result (ref $leaf))
+      local.get 0 i32.const 0 array.get $rows i32.const 0 array.get $items)
+    (func (export "new") (param i32) (result (ref $leaf))
+      local.get 0 struct.new $leaf array.new_fixed $items 1 array.new_fixed $rows 1 call $first)
+    (func (export "id") (param (ref null $leaf)) (result (ref null $leaf)) local.get 0)
+    (func (export "value") (param (ref $leaf)) (result i32) local.get 0 struct.get $leaf 0))`)
+  assert.ok(WebAssembly.validate(recordApi))
+  const apiSource = recoverAll(recordApi)
+  assert.equal((apiSource.match(/\(type\/alias /g) ?? []).length, 2, apiSource)
+  const rebuilt = compile(apiSource)
+  const original = new WebAssembly.Instance(new WebAssembly.Module(recordApi)).exports
+  const restored = new WebAssembly.Instance(new WebAssembly.Module(rebuilt)).exports
+  for (const api of [original, restored]) {
+    assert.equal(api.id(null), null)
+    for (const other of [original, restored]) {
+      const item = other.new(42)
+      assert.equal(api.id(item), item)
+      assert.equal(api.value(item), 42)
+    }
+  }
+  const client = assemble(`(module
+    (type $leaf (struct (field i32)))
+    (type $wrapper (struct (field (ref $leaf))))
+    (import "lib" "new" (func $make (param i32) (result (ref $leaf))))
+    (import "lib" "value" (func $value (param (ref $leaf)) (result i32)))
+    (func (export "run") (param i32) (result i32)
+      local.get 0 call $make struct.new $wrapper struct.get $wrapper 0 call $value))`)
+  assert.ok(WebAssembly.validate(client))
+  for (const lib of [original, restored]) {
+    const {run} = new WebAssembly.Instance(new WebAssembly.Module(client), {lib}).exports
+    assert.equal(run(-123), -123)
+  }
+  // A generated standalone record cannot name a package-owned import type.
+  assert.equal(recover(client, 'run'), 'signature')
+  const arrayClient = assemble(`(module
+    (type $leaf (struct (field i32)))
+    (type $items (array (mut (ref $leaf))))
+    (import "lib" "items" (func $items (result (ref $items))))
+    (func (export "run") (result i32) call $items array.len))`)
+  assert.ok(WebAssembly.validate(arrayClient))
+  assert.equal(recover(arrayClient, 'run'), 'signature')
+  for (const results of ['(ref $leaf) i32', 'i32 (ref null $items)']) {
+    const pair = assemble(`(module
+      (type $leaf (struct (field i32)))
+      (type $items (array (mut (ref $leaf))))
+      (func (export "run") (result ${results}) unreachable))`)
+    assert.ok(WebAssembly.validate(pair))
+    assert.equal(recover(pair, 'run'), 'signature')
+  }
+  const chain = Array.from({length: 132}, (_, i) =>
+    `(type (struct (field (ref null ${i}))))`).join(' ')
+  const deep = assemble(`(module (type (struct)) ${chain}
+    (func (export "depth") (result i32) struct.new_default 132 struct.get 132 0 ref.is_null))`)
+  assert.ok(WebAssembly.validate(deep))
+  const depth = recover(deep, 'depth')
+  assert.equal((depth.match(/\(struct\/private /g) ?? []).length, 133)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compile(depth))).exports.depth(), 1)
+  checkRecursiveRecords(compile, recover, recoverAll)
+  checkRecordGroups(compile, recover, recoverAll)
+  checkMixedGroups(compile, recover, recoverAll)
+  checkArrayGroups(compile, recover, recoverAll)
+  checkPackedRecords(compile, recover, recoverAll)
+  for (const type of [
+    '(rec (type (struct (field (ref null 1)))) (type (struct)))',
+    '(rec (type (struct)) (type (struct (field (ref null 0)))))',
+    '(rec (type (struct (field (ref null 1)))) (type (struct (field (ref null 0)))) (type (struct)))',
+    '(rec (type (struct (field (ref null 0)))) (type (struct (field (ref null 1)))))',
+    '(rec (type (struct (field (ref null 1)))) (type (sub (struct (field (ref null 0))))))',
+    '(type (struct (field externref)))', '(type (sub (struct (field i32))))',
+    '(rec (type (struct (field i32))) (type (array i32)))']) {
+    const unsupported = assemble(`(module ${type}
+      (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
+    assert.ok(WebAssembly.validate(unsupported), type)
+    assert.equal(recover(unsupported, 'run'), 'invalid')
+  }
+}
+
+function checkPackedRecords(compile, recover, recoverAll) {
+  const module = assemble(`(module
+    (type $small (struct (field (mut i8))))
+    (type $same (struct (field (mut i8))))
+    (type $large (struct (field (mut i16))))
+    (type $word (struct (field (mut i32))))
+    (type $pair (struct (field i8) (field i16)))
+    (func (export "small") (param i32) (result (ref $small)) local.get 0 struct.new $small)
+    (func (export "large") (param i32) (result (ref $large)) local.get 0 struct.new $large)
+    (func (export "word") (param i32) (result (ref $word)) local.get 0 struct.new $word)
+    (func (export "read8") (param (ref $small)) (result i32) local.get 0 struct.get_s $small 0)
+    (func (export "read16") (param (ref $large)) (result i32) local.get 0 struct.get_u $large 0)
+    (func (export "edit8") (param (ref $same) i32) (result i32 i32)
+      local.get 0 local.get 1 struct.set $small 0
+      local.get 0 struct.get_s $small 0 local.get 0 struct.get_u $same 0)
+    (func (export "edit16") (param (ref $large) i32) (result i32 i32)
+      local.get 0 local.get 1 struct.set $large 0
+      local.get 0 struct.get_s $large 0 local.get 0 struct.get_u $large 0)
+    (func (export "both") (param i32) (result i32 i32) (local (ref $pair))
+      local.get 0 local.get 0 struct.new $pair local.tee 1 struct.get_s $pair 0
+      local.get 1 struct.get_u $pair 1)
+    (func (export "zero") (result i32) struct.new_default $pair struct.get_s $pair 1)
+    (func (export "missing") (result i32) ref.null $small struct.get_u $small 0))`)
+  assert.ok(WebAssembly.validate(module))
+  const source = recoverAll(module)
+  assert.equal((source.match(/\(struct(?:\/private)? /g) ?? []).length, 4, source)
+  assert.match(source, /\(mut field0 i32\/T :packed 8\)/)
+  assert.match(source, /\(mut field0 i32\/T :packed 16\)/)
+  const instantiate = binary => new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+  const apis = [instantiate(module), instantiate(compile(source))]
+  const subset = instantiate(compile(recover(module, 'both')))
+  for (const n of [-65537, -1, 0, 127, 128, 255, 256, 32768, 65535, 65536, 0x1234abcd]) {
+    const byte = n << 24 >> 24
+    const half = n << 16 >> 16
+    assert.deepEqual(subset.both(n), [byte, n & 65535])
+    for (const api of apis) {
+      assert.deepEqual(api.both(n), [byte, n & 65535])
+      for (const other of apis) {
+        assert.equal(api.read8(other.small(n)), byte)
+        assert.equal(api.read16(other.large(n)), n & 65535)
+        assert.deepEqual(api.edit8(other.small(0), n), [byte, n & 255])
+        assert.deepEqual(api.edit16(other.large(0), n), [half, n & 65535])
+      }
+    }
+  }
+  for (const api of apis) {
+    assert.equal(api.zero(), 0)
+    assert.throws(api.missing, WebAssembly.RuntimeError)
+    assert.throws(() => api.edit8(api.large(0), 1), TypeError)
+    assert.throws(() => api.edit16(api.word(0), 1), TypeError)
+  }
+  // Standalone recovery cannot supply a package identity at these boundaries.
+  for (const [body, error] of [
+    ['(import "lib" "make" (func $make (result (ref $s)))) (func (export "run") (result i32) call $make struct.get_u $s 0)', 'signature'],
+    ['(func (export "run") (result (ref $s) i32) unreachable)', 'signature'],
+    ['(func (export "run") (result i32 (ref $s)) unreachable)', 'signature'],
+    ['(func (export "run") (param eqref) (result i32) local.get 0 ref.test (ref $s))', 'invalid'],
+    ['(func (export "run") (param eqref) (result i32) local.get 0 ref.cast (ref $s) struct.get_s $s 0)', 'invalid'],
+  ]) {
+    const boundary = assemble(`(module (type $s (struct (field i8))) ${body})`)
+    assert.ok(WebAssembly.validate(boundary))
+    assert.equal(recover(boundary, 'run'), error, body)
+  }
+  for (const [storage, op] of [['i8', 'struct.get'], ['i16', 'struct.get'],
+    ['i32', 'struct.get_s'], ['i32', 'struct.get_u'], ['f32', 'struct.get_s']]) {
+    const invalid = assemble(`(module (type (struct (field ${storage})))
+      (func (export "bad") (result i32) struct.new_default 0 ${op} 0 0))`)
+    assert.equal(WebAssembly.validate(invalid), false)
+    assert.equal(recover(invalid, 'bad'), 'invalid')
+  }
+}
+
+function checkArrayGroups(compile, recover, recoverAll) {
+  const instance = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  // The two outer arrays have equal expanded name lengths. Their nullable
+  // links occur at different depths and therefore sort by spelling.
+  const types = (prefix, order = [0, 1, 2, 3]) => {
+    const members = [
+      '(type $a (array (mut (ref $node))))',
+      '(type $b (array (mut (ref null $node))))',
+      '(type $c (array (mut (ref null $a))))',
+      '(type $d (array (mut (ref $b))))',
+    ]
+    return `(rec (type $node (struct (field (mut (ref null $c))) (field (mut (ref null $d)))))
+      ${order.map(i => members[i]).join(' ')})`.replaceAll('$', '$' + prefix)
+  }
+  const binary = assemble(`(module
+    ${types('')} ${types('copy')}
+    (func (export "new") (result (ref $node)) struct.new_default $node)
+    (func (export "full") (param (ref $node)) (result (ref $a))
+      local.get 0 array.new_fixed $copya 1)
+    (func (export "maybe") (result (ref $copyb))
+      i32.const 1 array.new_default $b)
+    (func (export "outer") (param (ref null $a)) (result (ref $copyc))
+      local.get 0 array.new_fixed $c 1)
+    (func (export "rows") (param (ref $b)) (result (ref $d))
+      local.get 0 array.new_fixed $copyd 1)
+    (func (export "attach") (param (ref $copynode) (ref $c) (ref $d))
+      local.get 0 local.get 1 struct.set $node 0
+      local.get 0 local.get 2 struct.set $copynode 1)
+    (func (export "left") (param (ref $node)) (result (ref $copynode))
+      local.get 0 struct.get $node 0 i32.const 0 array.get $copyc i32.const 0 array.get $a)
+    (func (export "right") (param (ref $node)) (result (ref null $node))
+      local.get 0 struct.get $copynode 1 i32.const 0 array.get $d i32.const 0 array.get $copyb)
+    (func (export "put") (param (ref $copyb) (ref null $node))
+      local.get 0 i32.const 0 local.get 1 array.set $b)
+    (func (export "local") (result i32)
+      struct.new_default $node array.new_fixed $copya 1 array.new_fixed $c 1
+      i32.const 0 array.get $c array.len))`)
+  assert.ok(WebAssembly.validate(binary))
+  const selected = recover(binary, 'local')
+  assert.equal((selected.match(/\(type\/alias\/private /g) ?? []).length, 4, selected)
+  assert.equal(instance(compile(selected)).local(), 1)
+  const source = recoverAll(binary)
+  assert.equal((source.match(/\(type\/alias /g) ?? []).length, 4, source)
+  assert.equal((source.match(/\(struct /g) ?? []).length, 1, source)
+  const modules = [instance(binary), instance(compile(source))]
+  const standalone = instance(compile(recover(binary, 'rows')))
+  for (const make of modules) for (const use of modules) {
+    const node = make.new()
+    const full = use.full(node)
+    const maybe = make.maybe()
+    const outer = make.outer(full)
+    const rows = use.rows(maybe)
+    use.attach(node, outer, rows)
+    assert.equal(make.left(node), node)
+    assert.equal(make.right(node), null)
+    use.put(maybe, node)
+    assert.equal(make.right(node), node)
+    make.attach(node, use.outer(null), standalone.rows(maybe))
+    assert.throws(() => use.left(node), WebAssembly.RuntimeError)
+    assert.equal(use.right(node), node)
+    assert.throws(() => use.put(full, null), TypeError)
+    assert.throws(() => use.attach(node, rows, outer), TypeError)
+  }
+  // Equal-width arrays with identical nullability follow their element
+  // positions, including when record numbers cross a decimal boundary.
+  const byRecord = order => `(rec
+    (type $left (struct (field (ref null $rightArray))))
+    (type $right (struct (field (ref null $leftArray))))
+    ${order.map(name => `(type $${name}Array (array (mut (ref null $${name}))))`).join(' ')})`
+  const twins = assemble(`(module ${'(type (struct)) '.repeat(9)}
+    ${byRecord(['left', 'right'])}
+    (func (export "left") (result (ref $leftArray)) i32.const 1 array.new_default $leftArray)
+    (func (export "right") (result (ref $rightArray)) i32.const 1 array.new_default $rightArray)
+    (func (export "put") (param (ref $leftArray) (ref $rightArray))
+      local.get 0 i32.const 0 local.get 1 struct.new $left array.set $leftArray)
+    (func (export "read") (param (ref $leftArray)) (result (ref null $rightArray))
+      local.get 0 i32.const 0 array.get $leftArray struct.get $left 0))`)
+  assert.ok(WebAssembly.validate(twins))
+  const a = instance(twins)
+  const b = instance(compile(recoverAll(twins)))
+  const left = a.left()
+  const right = b.right()
+  b.put(left, right)
+  assert.equal(a.read(left), right)
+  assert.throws(() => a.put(right, left), TypeError)
+
+  for (const group of [
+    byRecord(['right', 'left']),
+    types('', [1, 0, 2, 3]), types('', [0, 1, 3, 2]), types('', [2, 0, 1, 3]),
+    types('').replace('(ref null $node)', '(ref $node)'),
+  ]) {
+    const unsupported = assemble(`(module ${group}
+      (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
+    assert.ok(WebAssembly.validate(unsupported), group)
+    assert.equal(recover(unsupported, 'run'), 'invalid', group)
+  }
+}
+
+function checkMixedGroups(compile, recover, recoverAll) {
+  const instance = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const group = (node, edges, nullable) => `(rec
+    (type ${node} (struct (field (mut (ref null ${edges})))))
+    (type ${edges} (array (mut (ref ${nullable ? 'null ' : ''}${node})))))`
+  const providers = []
+  for (const nullable of [false, true]) {
+    const binary = assemble(`(module
+      ${group('$node', '$edges', nullable)}
+      ${group('$copy', '$links', nullable)}
+      (func (export "new") (result (ref $node)) struct.new_default $node)
+      (func (export "edges") (param (ref $copy)) (result (ref $links))
+        local.get 0 i32.const 2 array.new $edges)
+      (func (export "set") (param (ref $edges) (ref ${nullable ? 'null ' : ''}$copy))
+        local.get 0 i32.const 1 local.get 1 array.set $links)
+      (func (export "get") (param (ref $links)) (result (ref ${nullable ? 'null ' : ''}$node))
+        local.get 0 i32.const 1 array.get $edges)
+      (func (export "attach") (param (ref $node) (ref $edges))
+        local.get 0 local.get 1 struct.set $copy 0)
+      (func (export "read") (param (ref $copy)) (result (ref null $links))
+        local.get 0 struct.get $node 0)
+      (func (export "cycle") (result i32) (local (ref $edges)) (local (ref $node))
+        struct.new_default $copy local.tee 1 i32.const 1 array.new $edges local.set 0
+        local.get 1 local.get 0 struct.set $node 0
+        local.get 1 struct.get $copy 0 i32.const 0 array.get $links local.get 1 ref.eq))`)
+    assert.ok(WebAssembly.validate(binary))
+    const selected = recover(binary, 'cycle')
+    assert.equal((selected.match(/\(struct\/private /g) ?? []).length, 1, selected)
+    assert.equal((selected.match(/\(type\/alias\/private /g) ?? []).length, 1, selected)
+    assert.equal(instance(compile(selected)).cycle(), 1)
+    const source = recoverAll(binary)
+    assert.equal((source.match(/\(struct /g) ?? []).length, 1, source)
+    assert.equal((source.match(/\(type\/alias /g) ?? []).length, 1, source)
+    assert.doesNotMatch(source, /@[0-9]/)
+    const modules = [instance(binary), instance(compile(source))]
+    providers.push(modules)
+    for (const producer of modules) for (const consumer of modules) {
+      const node = producer.new()
+      assert.equal(consumer.read(node), null)
+      const edges = consumer.edges(node)
+      producer.attach(node, edges)
+      assert.equal(consumer.read(node), edges)
+      assert.equal(producer.get(edges), node)
+      const other = consumer.new()
+      producer.set(edges, other)
+      assert.equal(consumer.get(edges), other)
+      if (nullable) {
+        consumer.set(edges, null)
+        assert.equal(producer.get(edges), null)
+      } else assert.throws(() => consumer.set(edges, null), TypeError)
+    }
+  }
+  for (const strict of providers[0]) for (const optional of providers[1]) {
+    assert.throws(() => strict.read(optional.new()), TypeError)
+    assert.throws(() => optional.get(strict.edges(strict.new())), TypeError)
+  }
+
+  // Start from the array member, crossing a decimal boundary among records.
+  const larger = assemble(`(module
+    ${'(type (struct)) '.repeat(9)}
+    (rec (type $node (struct (field (ref null $edges))))
+         (type $link (struct (field (ref $node))))
+         (type $edges (array (mut (ref null $link)))))
+    (func (export "empty") (result (ref $edges)) i32.const 1 array.new_default $edges)
+    (func (export "node") (param (ref $edges)) (result (ref $node))
+      local.get 0 struct.new $node)
+    (func (export "put") (param (ref $edges) (ref $node))
+      local.get 0 i32.const 0 local.get 1 struct.new $link array.set $edges)
+    (func (export "read") (param (ref $node)) (result (ref $node))
+      local.get 0 struct.get $node 0 i32.const 0 array.get $edges struct.get $link 0))`)
+  assert.ok(WebAssembly.validate(larger))
+  const empty = recover(larger, 'empty')
+  assert.equal((empty.match(/\(struct /g) ?? []).length, 2, empty)
+  const original = instance(larger)
+  const recovered = instance(compile(recoverAll(larger)))
+  const edges = instance(compile(empty)).empty()
+  const node = original.node(edges)
+  assert.throws(() => recovered.read(node), WebAssembly.RuntimeError)
+  recovered.put(edges, node)
+  assert.equal(original.read(node), node)
+  const other = recovered.node(edges)
+  original.put(edges, other)
+  assert.equal(recovered.read(node), other)
+
+  // A standalone record lacks the package identity required by these uses.
+  for (const [body, error] of [
+    ['(func (export "run") (param eqref) (result i32) local.get 0 ref.test (ref $a))', 'invalid'],
+    ['(func (export "run") (param eqref) (result i32) local.get 0 ref.cast (ref $a) array.len)', 'invalid'],
+    ['(import "m" "make" (func $make (result (ref $a)))) (func (export "run") call $make drop)', 'signature'],
+    ['(func (export "run") (result (ref $a) i32) unreachable)', 'signature'],
+    ['(func (export "run") (result i32 (ref null $a)) unreachable)', 'signature'],
+  ]) {
+    const unsupported = assemble(`(module ${group('$n', '$a', true)} ${body})`)
+    assert.ok(WebAssembly.validate(unsupported))
+    assert.equal(recover(unsupported, 'run'), error, body)
+  }
+
+  // A standalone array with the same element is distinct in Wasm.
+  for (const types of [
+    `${group('$n', '$a', true)} (type $other (array (mut (ref null $n))))`,
+    '(rec (type $other (array (mut (ref null $n)))) (type $n (struct (field (ref null $other)))))',
+    '(rec (type $n (struct (field (ref null $other)))) (type $other (array (ref null $n))))',
+  ]) {
+    const unsupported = assemble(`(module ${types}
+      (func (export "run") (result i32) i32.const 0 array.new_default $other array.len))`)
+    assert.ok(WebAssembly.validate(unsupported))
+    assert.equal(recover(unsupported, 'run'), 'invalid')
+  }
+}
+
+function checkRecordGroups(compile, recover, recoverAll) {
+  // Lexicographic order must agree with Wasm member order at indices 9 and 10.
+  const pair = (a, b) => `(rec
+    (type ${a} (struct (field i32) (field (mut (ref null ${b})))))
+    (type ${b} (struct (field (ref ${a})))))`
+  const binary = assemble(`(module
+    ${'(type (struct)) '.repeat(9)}
+    ${pair('$a', '$b')} ${pair('$sameA', '$sameB')}
+    (func (export "left") (param i32) (result (ref $a))
+      local.get 0 ref.null $b struct.new $a)
+    (func (export "right") (param (ref $sameA)) (result (ref $sameB))
+      local.get 0 struct.new $b)
+    (func (export "connect") (param (ref $a) (ref null $sameB))
+      local.get 0 local.get 1 struct.set $sameA 1)
+    (func (export "next") (param (ref $sameA)) (result (ref null $b))
+      local.get 0 struct.get $a 1)
+    (func (export "back") (param (ref $b)) (result (ref $sameA))
+      local.get 0 struct.get $sameB 0)
+    (func (export "read") (param (ref $sameB)) (result i32)
+      local.get 0 struct.get $b 0 struct.get $a 0)
+    (func (export "cycle") (result i32) (local (ref $sameA))
+      struct.new_default $sameA local.tee 0 local.get 0 struct.new $b struct.set $a 1
+      local.get 0 struct.get $sameA 1 struct.get $b 0 local.get 0 ref.eq))`)
+  assert.ok(WebAssembly.validate(binary))
+  const instance = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const privateSource = recover(binary, 'cycle')
+  assert.equal((privateSource.match(/\(struct\/private /g) ?? []).length, 2, privateSource)
+  assert.equal(instance(compile(privateSource)).cycle(), 1)
+  const one = recover(binary, 'left')
+  assert.equal((one.match(/\(struct /g) ?? []).length, 2, one)
+  const original = instance(binary)
+  assert.equal(original.next(instance(compile(one)).left(5)), null)
+  const source = recoverAll(binary)
+  assert.equal((source.match(/\(struct /g) ?? []).length, 2, source)
+  const modules = [original, instance(compile(source))]
+  for (const producer of modules) {
+    for (const consumer of modules) {
+      const left = producer.left(42)
+      const right = consumer.right(left)
+      assert.equal(producer.back(right), left)
+      assert.equal(producer.read(right), 42)
+      consumer.connect(left, right)
+      assert.equal(producer.next(left), right)
+      producer.connect(left, null)
+      assert.equal(consumer.next(left), null)
+    }
+  }
+
+  // The first members match, but the second group changes field nullability.
+  const different = assemble(`(module
+    ${pair('$a', '$b')}
+    (rec (type $x (struct (field i32) (field (mut (ref null $y)))))
+         (type $y (struct (field (ref null $x)))))
+    (func (export "new") (result (ref $a)) struct.new_default $a)
+    (func (export "other") (result (ref $x)) struct.new_default $x)
+    (func (export "read") (param (ref $x)) (result i32) local.get 0 struct.get $x 0))`)
+  assert.ok(WebAssembly.validate(different))
+  const distinct = recoverAll(different)
+  assert.equal((distinct.match(/\(struct /g) ?? []).length, 4, distinct)
+  const separate = instance(compile(distinct))
+  assert.equal(separate.read(instance(different).other()), 0)
+  assert.throws(() => separate.read(separate.new()), TypeError)
+
+  // Equal-looking fields in different positions still have distinct identities.
+  const ring = assemble(`(module
+    (rec (type $a (struct (field (ref null $b))))
+         (type $b (struct (field (ref null $c))))
+         (type $c (struct (field (ref null $a)))))
+    (func (export "a") (result (ref $a)) struct.new_default $a)
+    (func (export "b") (param (ref $a)) (result (ref $b))
+      local.get 0 struct.new $c struct.new $b)
+    (func (export "read") (param (ref $b)) (result (ref null $a))
+      local.get 0 struct.get $b 0 struct.get $c 0))`)
+  assert.ok(WebAssembly.validate(ring))
+  const generated = recoverAll(ring)
+  assert.equal((generated.match(/\(struct /g) ?? []).length, 3, generated)
+  const before = instance(ring)
+  const after = instance(compile(generated))
+  const a = before.a()
+  assert.equal(before.read(after.b(a)), a)
+  assert.equal(after.read(before.b(a)), a)
+  assert.throws(() => after.read(a), TypeError)
+}
+
+function checkRecursiveRecords(compile, recover, recoverAll) {
+  const original = assemble(`(module
+    (type $node (struct (field i32) (field (mut (ref null $node)))))
+    (rec (type $same (struct (field i32) (field (mut (ref null $same))))))
+    (type $head (struct (field i32) (field (mut (ref null $node)))))
+    (func (export "new") (param i32) (result (ref $node))
+      local.get 0 ref.null $node struct.new $node)
+    (func (export "next") (param (ref $same)) (result (ref null $same))
+      local.get 0 struct.get $node 1)
+    (func (export "link") (param (ref $node) (ref null $same))
+      local.get 0 local.get 1 struct.set $same 1)
+    (func (export "value") (param (ref null $same)) (result i32)
+      local.get 0 struct.get $node 0)
+    (func (export "head") (param (ref $node)) (result (ref $head))
+      i32.const 0 local.get 0 struct.new $head)
+    (func (export "first") (param (ref $head)) (result (ref null $node))
+      local.get 0 struct.get $head 1)
+    (func (export "loop") (result i32) (local (ref $same))
+      struct.new_default $same local.tee 0 local.get 0 struct.set $node 1
+      local.get 0 struct.get $same 1 local.get 0 ref.eq))`)
+  assert.ok(WebAssembly.validate(original))
+  const selected = recover(original, 'loop')
+  assert.equal((selected.match(/\(struct\/private /g) ?? []).length, 1, selected)
+  const instance = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  assert.equal(instance(compile(selected)).loop(), 1)
+  const source = recoverAll(original)
+  assert.equal((source.match(/\(struct /g) ?? []).length, 2, source)
+  assert.doesNotMatch(source, /@self/)
+  const modules = [instance(original), instance(compile(source))]
+  for (const producer of modules) {
+    assert.equal(producer.loop(), 1)
+    for (const consumer of modules) {
+      const a = producer.new(7)
+      const b = consumer.new(42)
+      assert.equal(consumer.next(a), null)
+      assert.throws(() => consumer.value(null), WebAssembly.RuntimeError)
+      consumer.link(a, b)
+      assert.equal(producer.next(a), b)
+      assert.equal(producer.value(consumer.next(a)), 42)
+      producer.link(b, a)
+      assert.equal(consumer.next(consumer.next(a)), a)
+      producer.link(a, null)
+      assert.equal(consumer.next(a), null)
+      const head = producer.head(a)
+      assert.equal(consumer.first(head), a)
+      assert.throws(() => consumer.next(head), TypeError)
+    }
+  }
+  // Required self links cannot be defaulted. Their type is still usable
+  // through a nullable parameter, including in records with several links.
+  const links = assemble(`(module
+    (type $required (struct (field (ref $required)) (field (ref null $required))))
+    (type $optional (struct (field (ref null $optional)) (field (ref null $optional))))
+    (func (export "required") (param (ref null $required)) (result i32) local.get 0 ref.is_null)
+    (func (export "empty") (result (ref $optional)) struct.new_default $optional)
+    (func (export "right") (param (ref $optional)) (result (ref null $optional))
+      local.get 0 struct.get $optional 1))`)
+  assert.ok(WebAssembly.validate(links))
+  const both = recoverAll(links)
+  assert.equal((both.match(/\(struct /g) ?? []).length, 2, both)
+  const rebuilt = instance(compile(both))
+  assert.equal(rebuilt.required(null), 1)
+  assert.equal(rebuilt.right(instance(links).empty()), null)
+  assert.throws(() => rebuilt.required(rebuilt.empty()), TypeError)
+  const invalidDefault = assemble(`(module (type (struct (field (ref 0))))
+    (func (export "bad") (result i32) struct.new_default 0 ref.is_null))`)
+  assert.equal(WebAssembly.validate(invalidDefault), false)
+  assert.equal(recover(invalidDefault, 'bad'), 'invalid')
+  const forward = assemble(`(module
+    (type (struct (field (ref null 1)))) (type (struct))
+    (func (export "bad") (result i32) struct.new_default 0 ref.is_null))`)
+  assert.equal(WebAssembly.validate(forward), false)
+  assert.equal(recover(forward, 'bad'), 'invalid')
+}
+
+export function checkNumericArrays(compile, {recover, recoverAll}) {
+  const module = assemble(`(module
+    (type $a (array (mut i32)))
+    (type $b (array (mut i32)))
+    (import "env" "tick" (func $tick (param i32) (result i32)))
+    (func (export "length") (param i32) (result i32)
+      i32.const 7 call $tick local.get 0 call $tick array.new $a array.len)
+    (func (export "read") (param i32) (result i32)
+      i32.const 42 i32.const 3 array.new $a local.get 0 array.get $b)
+    (func (export "zero") (result i32) i32.const 1 array.new_default $a i32.const 0 array.get $a)
+    (func (export "empty") (result i32) array.new_fixed $b 0 array.len)
+    (func (export "same") (result i32) (local (ref null $a))
+      array.new_fixed $b 0 local.tee 0 local.get 0 ref.eq)
+    (func (export "distinct") (result i32) array.new_fixed $a 0 array.new_fixed $b 0 ref.eq)
+    (func (export "erase") (result arrayref) i32.const 2 array.new_default $a)
+    (func (export "edit") (param i32) (result i32) (local (ref $a)) (local (ref null $b))
+      i32.const 4 call $tick i32.const 5 call $tick i32.const 6 call $tick
+      array.new_fixed $b 3 local.tee 1 local.set 2
+      local.get 2 i32.const 0 array.get $a
+      local.get 1 i32.const 0 local.get 0 array.set $b
+      local.get 2 i32.const 0 array.get $a i32.sub)
+    (func (export "move") (param i32) (result i32) (local (ref $a))
+      i32.const 1 i32.const 2 i32.const 3 i32.const 4 array.new_fixed $a 4 local.set 1
+      local.get 1 i32.const 1 i32.const 9 i32.const 2 array.fill $b
+      local.get 1 i32.const 1 local.get 1 i32.const 0 i32.const 3 array.copy $b $a
+      local.get 1 local.get 0 array.get $a)
+    (func (export "nil") (result i32) ref.null $b i32.const 0 array.get $b)
+    (func (export "nullLength") (result i32) ref.null $a array.len)
+    (func (export "badWrite") array.new_fixed $a 0 i32.const 0 i32.const 8 call $tick array.set $a)
+    (func (export "badFill") array.new_fixed $a 0 i32.const 1 i32.const 4 i32.const 0 array.fill $a)
+    (func (export "badCopy") array.new_fixed $a 0 i32.const 0 array.new_fixed $b 0 i32.const 0 i32.const 1 array.copy $a $b))`)
+  assert.ok(WebAssembly.validate(module))
+  const source = recoverAll(module)
+  assert.equal((source.match(/\(type\/alias\/private /g) ?? []).length, 1)
+  for (const binary of [module, compile(source)]) {
+    const trace = []
+    const api = new WebAssembly.Instance(new WebAssembly.Module(binary), {
+      env: {tick(x) { trace.push(x); return x }},
+    }).exports
+    for (const n of [0, 3]) {
+      assert.equal(api.length(n), n)
+      assert.deepEqual(trace.splice(0), [7, n])
+    }
+    assert.equal(api.read(2), 42)
+    for (const i of [-1, 3]) assert.throws(() => api.read(i), WebAssembly.RuntimeError)
+    assert.equal(api.zero(), 0)
+    assert.equal(api.empty(), 0)
+    assert.equal(api.same(), 1)
+    assert.equal(api.distinct(), 0)
+    assert.notEqual(api.erase(), null)
+    assert.equal(api.edit(10), -6)
+    assert.deepEqual(trace.splice(0), [4, 5, 6])
+    assert.deepEqual([0, 1, 2, 3].map(api.move), [1, 1, 9, 9])
+    for (const name of ['nil', 'nullLength', 'badWrite', 'badFill', 'badCopy']) {
+      assert.throws(api[name], WebAssembly.RuntimeError, name)
+    }
+    assert.deepEqual(trace, [8])
+  }
+  const selected = recover(module, 'length')
+  assert.doesNotMatch(selected, /ref\/cast/)
+  assert.ok(WebAssembly.validate(compile(selected)))
+
+  for (const [type, literal, projection, result, expected] of [
+    ['i64', 'i64.const -7000000000', '', 'i64', -7000000000n],
+    ['f32', 'f32.const -0', 'i32.reinterpret_f32', 'i32', -2147483648],
+    ['f64', 'f64.const -nan:0x8123456789abc', 'i64.reinterpret_f64', 'i64', BigInt.asIntN(64, 0xfff8123456789abcn)],
+    ['v128', 'v128.const i32x4 1 2 3 4', 'i32x4.extract_lane 2', 'i32', 3],
+  ]) {
+    const input = assemble(`(module (type $a (array (mut ${type})))
+      (func (export "value") (result ${result}) (local (ref null $a))
+        i32.const 1 array.new_default $a local.set 0
+        local.get 0 i32.const 0 ${literal} array.set $a
+        local.get 0 i32.const 0 array.get $a ${projection})
+      (func (export "fixed") (result ${result})
+        ${literal} array.new_fixed $a 1 i32.const 0 array.get $a ${projection})
+      (func (export "repeat") (result ${result})
+        ${literal} i32.const 2 array.new $a i32.const 1 array.get $a ${projection}))`)
+    assert.ok(WebAssembly.validate(input))
+    for (const bytes of [input, compile(recoverAll(input))]) {
+      const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+      for (const name of ['value', 'fixed', 'repeat']) assert.equal(api[name](), expected, type)
+    }
+  }
+  for (const body of [
+    'i32.const 1 array.new_default 3 array.len',
+    'i32.const 1 array.new_default 2 array.len',
+    'i32.const 1 array.new_default 0 struct.get 0 0',
+    'i64.const 0 i32.const 1 array.new 0 array.len',
+    'i64.const 1 array.new_default 0 array.len',
+    'i32.const 1 array.new_fixed 0 2 array.len',
+    'array.new_fixed 0 4294967295 array.len',
+    'array.new_fixed 1 0 i32.const 0 array.get 0',
+    'array.new_fixed 0 0 i64.const 1 array.get 0',
+    'array.new_fixed 0 0 i32.const 0 i64.const 1 array.set 0 i32.const 0',
+    'array.new_fixed 0 0 i32.const 0 i64.const 1 i32.const 0 array.fill 0 i32.const 0',
+    'array.new_fixed 0 0 i32.const 0 array.new_fixed 1 0 i32.const 0 i32.const 0 array.copy 0 1 i32.const 0',
+  ]) {
+    const invalid = assemble(`(module (type (array (mut i32))) (type (array (mut i64))) (type (struct))
+      (func (export "bad") (result i32) ${body}))`)
+    assert.equal(WebAssembly.validate(invalid), false, body)
+    assert.match(recover(invalid, 'bad'), /^(invalid|missing operand)$/, body)
+  }
+  for (const type of ['(type (array i32))', '(type (array (mut i16)))', '(type (array (mut externref)))',
+    '(type (sub (array (mut i32))))', '(rec (type (array (mut i32))) (type (struct)))']) {
+    const unsupported = assemble(`(module ${type}
+      (func (export "run") (result i32) i32.const 1 array.new_default 0 array.len))`)
+    assert.ok(WebAssembly.validate(unsupported))
+    assert.equal(recover(unsupported, 'run'), 'invalid', type)
+  }
+  const data = assemble(`(module
+    (type $words (array (mut i32)))
+    (type $vectors (array (mut v128)))
+    (data "unused")
+    (data $seed "xabcdefghijklmnop")
+    (func (export "word") (param i32) (result i32)
+      local.get 0 i32.const 1 array.new_data $words $seed i32.const 0 array.get $words)
+    (func (export "vector") (param i32) (result i32)
+      local.get 0 i32.const 1 array.new_data $vectors $seed i32.const 0 array.get $vectors
+      i32x4.extract_lane 3)
+    (func (export "init") (param i32 i32) (result i32) (local (ref $vectors))
+      i32.const 2 array.new_default $vectors local.tee 2
+      local.get 0 local.get 1 i32.const 1 array.init_data $vectors $seed
+      local.get 2 i32.const 1 array.get $vectors i32x4.extract_lane 0)
+    (func (export "empty") (param i32) (result i32)
+      local.get 0 i32.const 0 array.new_data $words $seed array.len)
+    (func (export "drop") data.drop $seed))`)
+  assert.ok(WebAssembly.validate(data))
+  const loaded = recoverAll(data)
+  assert.match(loaded, /array\/from-data v128\/T d1/)
+  assert.match(loaded, /array\/init-data d1/)
+  for (const bytes of [data, compile(loaded)]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(api.word(13), 0x706f6e6d)
+    assert.equal(api.vector(1), 0x706f6e6d)
+    assert.equal(api.init(1, 1), 0x64636261)
+    assert.equal(api.init(0, 1), 0)
+    assert.equal(api.empty(17), 0)
+    assert.throws(() => api.empty(18), WebAssembly.RuntimeError)
+    assert.throws(() => api.word(14), WebAssembly.RuntimeError)
+    assert.throws(() => api.vector(2), WebAssembly.RuntimeError)
+    assert.throws(() => api.init(2, 1), WebAssembly.RuntimeError)
+    assert.throws(() => api.init(1, 2), WebAssembly.RuntimeError)
+    api.drop()
+    assert.equal(api.empty(0), 0)
+    assert.throws(() => api.vector(0), WebAssembly.RuntimeError)
+    assert.throws(() => api.init(0, 0), WebAssembly.RuntimeError)
+  }
+  for (const body of ['i32.const 0 i32.const 1 array.new_data 0 1 drop',
+    'array.new_fixed 0 0 i32.const 0 i32.const 0 i32.const 1 array.init_data 0 1']) {
+    const invalid = assemble(`(module (type (array (mut i32))) (data "abcd")
+      (func (export "bad") ${body}))`)
+    assert.equal(WebAssembly.validate(invalid), false)
+    assert.equal(recover(invalid, 'bad'), 'data index')
+  }
+}
+
+export function checkByteArrays(compile, {recover, recoverAll}) {
+  const module = assemble(`(module
+    (type $a (array (mut i8)))
+    (type $b (array (mut i8)))
+    (type $words (array (mut i32)))
+    (import "env" "tick" (func $tick (param i32) (result i32)))
+    (data $seed "Dx!")
+    (func (export "both") (param i32) (result i32 i32) (local (ref $a))
+      local.get 0 i32.const 1 array.new $a local.tee 1 i32.const 0 array.get_s $a
+      local.get 1 i32.const 0 array.get_u $b)
+    (func (export "fixed") (param i32) (result i32)
+      i32.const 511 call $tick i32.const -128 call $tick i32.const 256 call $tick
+      array.new_fixed $a 3 local.get 0 array.get_u $b)
+    (func (export "edit") (param i32) (result i32) (local (ref $a)) (local (ref null $b))
+      i32.const 4 array.new_default $a local.tee 1 local.set 2
+      local.get 1 i32.const 0 i32.const 257 array.set $b
+      local.get 2 i32.const 1 i32.const -2 i32.const 2 array.fill $a
+      local.get 1 i32.const 1 local.get 2 i32.const 0 i32.const 3 array.copy $a $b
+      local.get 2 local.get 0 array.get_u $b)
+    (func (export "readBefore") (result i32) (local (ref $b))
+      i32.const 255 array.new_fixed $a 1 local.tee 0 i32.const 0 array.get_s $a
+      local.get 0 i32.const 0 i32.const 3 array.set $b)
+    (func (export "data") (param i32) (result i32) (local (ref $a))
+      i32.const 1 i32.const 2 array.new_data $a $seed local.tee 1
+      i32.const 1 i32.const 0 i32.const 1 array.init_data $b $seed
+      local.get 1 local.get 0 array.get_u $a)
+    (func (export "length") (result i32) array.new_fixed $b 0 array.len)
+    (func (export "word") (result i32) i32.const 511 array.new_fixed $words 1 i32.const 0 array.get $words)
+    (func (export "different") (result i32) array.new_fixed $a 0 array.new_fixed $b 0 ref.eq)
+    (func (export "same") (result i32) (local (ref null $b))
+      array.new_fixed $a 0 local.tee 0 local.get 0 ref.eq)
+    (func (export "missing") (result i32) ref.null $b i32.const 0 array.get_s $b)
+    (func (export "bad") array.new_fixed $a 0 i32.const 0 array.get_u $a drop))`)
+  assert.ok(WebAssembly.validate(module))
+  const source = recoverAll(module)
+  assert.equal((source.match(/\(type\/alias\/private \w+ bytes\/T\)/g) ?? []).length, 1)
+  assert.match(source, /bytes\/literal/)
+  assert.match(source, /bytes\/length/)
+  assert.match(source, /bytes\/get-signed/)
+  const selected = compile(recover(module, 'length'))
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(selected)).exports.length(), 0)
+  for (const bytes of [module, compile(source)]) {
+    const trace = []
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+      env: {tick(x) { trace.push(x); return x }},
+    }).exports
+    for (let value = -256; value < 512; value++) {
+      assert.deepEqual(api.both(value), [value << 24 >> 24, value & 255])
+    }
+    for (const [i, n] of [255, 128, 0].entries()) {
+      assert.equal(api.fixed(i), n)
+      assert.deepEqual(trace.splice(0), [511, -128, 256])
+    }
+    assert.deepEqual([0, 1, 2, 3].map(api.edit), [1, 1, 254, 254])
+    assert.equal(api.readBefore(), -1)
+    assert.deepEqual([0, 1].map(api.data), [120, 68])
+    assert.equal(api.length(), 0)
+    assert.equal(api.word(), 511)
+    assert.equal(api.different(), 0)
+    assert.equal(api.same(), 1)
+    assert.throws(api.missing, WebAssembly.RuntimeError)
+    assert.throws(api.bad, WebAssembly.RuntimeError)
+  }
+  for (const body of [
+    'array.new_fixed 0 0 i32.const 0 array.get 0',
+    'array.new_fixed 1 0 i32.const 0 array.get_s 1',
+    'array.new_fixed 1 0 i32.const 0 array.get_u 1',
+    'array.new_fixed 0 0 i32.const 0 array.get 1',
+    'array.new_fixed 0 0 i32.const 0 array.new_fixed 1 0 i32.const 0 i32.const 0 array.copy 0 1 i32.const 0',
+    'i64.const 1 array.new_fixed 0 1 array.len',
+  ]) {
+    const invalid = assemble(`(module (type (array (mut i8))) (type (array (mut i32)))
+      (func (export "bad") (result i32) ${body}))`)
+    assert.equal(WebAssembly.validate(invalid), false, body)
+    assert.equal(recover(invalid, 'bad'), 'invalid', body)
+  }
+}
+
+export function checkFunctionArrays(compile, {recover, recoverAll}) {
+  const module = assemble(`(module
+    (type $maybe (array (mut funcref)))
+    (type $full (array (mut (ref func))))
+    (func $one (result i32) i32.const 1)
+    (func $two (result i32) i32.const 2)
+    (elem $fullList func $one $two)
+    (elem $mixed funcref (ref.null func) (ref.func $one))
+    (elem $present funcref (ref.func $two))
+    (func (export "get") (param i32) (result funcref)
+      i32.const 0 i32.const 2 array.new_elem $maybe $mixed local.get 0 array.get $maybe)
+    (func (export "widen") (result funcref)
+      i32.const 1 i32.const 1 array.new_elem $maybe $fullList i32.const 0 array.get $maybe)
+    (func (export "copy") (result funcref) (local (ref $maybe))
+      i32.const 2 array.new_default $maybe local.tee 0 i32.const 0
+      i32.const 0 i32.const 2 array.new_elem $full $fullList i32.const 0 i32.const 2 array.copy $maybe $full
+      local.get 0 i32.const 0 array.get $maybe)
+    (func (export "init") (result funcref) (local (ref $maybe))
+      ref.null func i32.const 1 array.new $maybe local.tee 0
+      i32.const 0 i32.const 0 i32.const 1 array.init_elem $maybe $present
+      local.get 0 i32.const 0 array.get $maybe)
+    (func (export "fixed") (result (ref func))
+      ref.func $two ref.func $one array.new_fixed $full 2 i32.const 0 array.get $full)
+    (func (export "set") (param funcref) (result funcref) (local (ref $maybe))
+      i32.const 2 array.new_default $maybe local.tee 1 i32.const 0 local.get 0 array.set $maybe
+      local.get 1 i32.const 0 array.get $maybe)
+    (func (export "empty") (result i32) i32.const 0 i32.const 0 array.new_elem $maybe $mixed array.len)
+    (func (export "drop") elem.drop $mixed elem.drop $present))`)
+  assert.ok(WebAssembly.validate(module))
+  const source = recoverAll(module)
+  assert.match(source, /array\/from-elements funcref e0/)
+  assert.match(source, /passive-elements e2 funcref/)
+  for (const bytes of [module, compile(source)]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(api.get(0), null)
+    assert.equal(api.get(1)(), 1)
+    assert.equal(api.widen()(), 2)
+    assert.equal(api.copy(), api.get(1))
+    assert.equal(api.init(), api.widen())
+    assert.equal(api.fixed(), api.widen())
+    assert.equal(api.set(api.get(1)), api.get(1))
+    assert.equal(api.set(null), null)
+    assert.throws(() => api.get(2), WebAssembly.RuntimeError)
+    api.drop()
+    assert.equal(api.empty(), 0)
+    assert.throws(() => api.get(0), WebAssembly.RuntimeError)
+    assert.throws(api.init, WebAssembly.RuntimeError)
+    assert.equal(api.copy()(), 1)
+  }
+  const selected = compile(recover(module, 'widen'))
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(selected)).exports.widen()(), 2)
+  for (const [body, expected = 'invalid'] of [
+    ['i32.const 0 array.new_default 1 drop'],
+    ['ref.null func array.new_fixed 1 1 drop'],
+    ['i32.const 0 i32.const 0 array.new_elem 1 0 drop'],
+    ['i32.const 0 i32.const 0 array.new_elem 2 0 drop'],
+    ['i32.const 0 i32.const 0 array.new_elem 0 1 drop', '1'],
+    ['i32.const 0 i32.const 0 array.new_data 0 0 drop'],
+    ['array.new_fixed 1 0 i32.const 0 i32.const 0 i32.const 0 array.init_elem 1 0'],
+    ['array.new_fixed 1 0 i32.const 0 array.new_fixed 0 0 i32.const 0 i32.const 0 array.copy 1 0'],
+  ]) {
+    const invalid = assemble(`(module (type (array (mut funcref))) (type (array (mut (ref func))))
+      (type (array (mut i32))) (elem funcref (ref.null func)) (data "")
+      (func (export "bad") ${body}))`)
+    assert.equal(WebAssembly.validate(invalid), false, body)
+    assert.equal(recover(invalid, 'bad'), expected, body)
+  }
+}
+
+export function checkTypedArrays(compile, {recover, recoverAll}) {
+  const module = assemble(`(module
+    (type $step (func (param i32) (result i32)))
+    (type $same (func (param i32) (result i32)))
+    (type $full (array (mut (ref $step))))
+    (type $maybe (array (mut (ref null $same))))
+    (type $erased (array (mut funcref)))
+    (import "env" "inc" (func $inc (type $step)))
+    (func $neg (type $same) i32.const 0 local.get 0 i32.sub)
+    (elem $entries (ref $step) (ref.func $inc) (ref.func $neg))
+    (elem $options (ref null $same) (ref.func $neg) (ref.null $step) (ref.func $inc))
+    (elem $empty (ref null $step))
+    (func (export "apply") (param i32 i32) (result i32)
+      local.get 1 i32.const 0 i32.const 3 array.new_elem $maybe $options
+      local.get 0 array.get $maybe call_ref $step)
+    (func (export "init") (param i32) (result i32) (local (ref $maybe))
+      i32.const 2 array.new_default $maybe local.tee 1
+      i32.const 0 i32.const 0 i32.const 2 array.init_elem $maybe $entries
+      i32.const 41 local.get 1 local.get 0 array.get $maybe call_ref $same)
+    (func (export "copy") (result i32) (local (ref $maybe))
+      ref.null $step i32.const 1 array.new $maybe local.tee 0 i32.const 0
+      ref.func $inc array.new_fixed $full 1 i32.const 0 i32.const 1 array.copy $maybe $full
+      i32.const 20 local.get 0 i32.const 0 array.get $maybe call_ref $step)
+    (func (export "erased") (result funcref)
+      i32.const 0 i32.const 2 array.new_elem $erased $entries i32.const 1 array.get $erased)
+    (func (export "widen") (result i32)
+      i32.const 10 i32.const 0 i32.const 1 array.new_elem $maybe $entries i32.const 0 array.get $maybe call_ref $step)
+    (func (export "empty") (result i32)
+      i32.const 0 i32.const 0 array.new_elem $maybe $empty array.len)
+    (func (export "drop") elem.drop $options))`)
+  assert.ok(WebAssembly.validate(module))
+  const source = recoverAll(module)
+  assert.match(source, /passive-elements e2 \(Nullable \(FnRef i32\/T i32\/T\)\) \[\]/)
+  assert.match(source, /ref\/null \(FnRef i32\/T i32\/T\)/)
+  const selected = compile(recover(module, 'apply'))
+  for (const bytes of [module, compile(source), selected]) {
+    const trace = []
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
+      env: {inc(x) { trace.push(x); return x + 1 }},
+    }).exports
+    assert.equal(api.apply(0, 19), -19)
+    assert.throws(() => api.apply(1, 19), WebAssembly.RuntimeError)
+    assert.throws(() => api.apply(3, 19), WebAssembly.RuntimeError)
+    assert.equal(api.apply(2, 19), 20)
+    assert.deepEqual(trace, [19])
+    if (bytes === selected) continue
+    assert.equal(api.empty(), 0)
+    assert.equal(api.init(0), 42)
+    assert.equal(api.init(1), -41)
+    assert.equal(api.copy(), 21)
+    assert.equal(api.erased()(6), -6)
+    assert.equal(api.widen(), 11)
+    api.drop()
+    assert.throws(() => api.apply(0, 3), WebAssembly.RuntimeError)
+    assert.equal(api.init(0), 42)
+  }
+  for (const sig of ['(param i64) (result i32)', '(param i32) (result i64)']) {
+    for (const [entry, body, expected = 'invalid'] of [
+      ['(ref $other)', 'i32.const 0 i32.const 0 array.new_elem $dst 0 drop'],
+      ['(ref $other)', 'array.new_fixed $dst 0 i32.const 0 i32.const 0 i32.const 0 array.init_elem $dst 0'],
+      ['(ref $other)', 'array.new_fixed $dst 0 i32.const 0 array.new_fixed $src 0 i32.const 0 i32.const 0 array.copy $dst $src'],
+      ['(ref null $step) (ref.null $other)', 'elem.drop 0', '0'],
+      ['(ref $step) (ref.func $wrong)', 'elem.drop 0', '0'],
+      ['(ref null $step)', 'i32.const 0 i32.const 0 array.new_elem $full 0 drop'],
+      ['(ref $step)', 'ref.null $other array.new_fixed $dst 1 drop'],
+      ['(ref $step)', 'i32.const 0 array.new_default $full drop'],
+    ]) {
+      const invalid = assemble(`(module
+        (type $step (func (param i32) (result i32))) (type $other (func ${sig}))
+        (type $dst (array (mut (ref null $step)))) (type $src (array (mut (ref $other))))
+        (type $full (array (mut (ref $step))))
+        (func $wrong (type $other) unreachable)
+        (elem ${entry}) (func (export "bad") ${body}))`)
+      assert.equal(WebAssembly.validate(invalid), false, body)
+      assert.equal(recover(invalid, 'bad'), expected, body)
+    }
+  }
+}
+
+export function checkArrayBoundary(compile, {recover, recoverAll}) {
+  const producer = assemble(`(module
+    (type $words (array (mut i32)))
+    (type $buf (array (mut i8)))
+    (type $more (array (mut i32)))
+    (func (export "make") (param i32) (result (ref $buf) (ref $words))
+      local.get 0 array.new_fixed $buf 1 local.get 0 array.new_fixed $words 1)
+    (func (export "swap") (param (ref $buf) (ref $words)) (result (ref $more) (ref $buf))
+      local.get 1 local.get 0)
+    (func (export "reset") (param (ref null $buf)) (result (ref null $buf))
+      local.get 0)
+    (func (export "clear") (result (ref null $words)) ref.null $more))`)
+  const consumer = assemble(`(module
+    (type $buf (array (mut i8)))
+    (type $words (array (mut i32)))
+    (import "p" "make" (func $make (param i32) (result (ref $buf) (ref $words))))
+    (import "p" "swap" (func $swap (param (ref $buf) (ref $words)) (result (ref $words) (ref $buf))))
+    (import "p" "reset" (func $reset (param (ref null $buf)) (result (ref null $buf))))
+    (import "p" "clear" (func $clear (result (ref null $words))))
+    (export "again" (func $reset))
+    (func (export "sum") (param i32) (result i32) (local (ref $buf))
+      local.get 0 call $make call $swap local.set 1
+      i32.const 0 array.get $words
+      local.get 1 call $reset i32.const 0 array.get_u $buf i32.add)
+    (func (export "read") (param (ref null $words)) (result i32)
+      local.get 0 i32.const 0 array.get $words)
+    (func (export "set") (param (ref $words) i32)
+      local.get 0 i32.const 0 local.get 1 array.set $words)
+    (func (export "isBuf") (param eqref) (result i32) local.get 0 ref.test (ref $buf))
+    (func (export "maybeBuf") (param eqref) (result (ref null $buf)) local.get 0 ref.cast (ref null $buf))
+    (func (export "fromBuf") (param (ref $buf)) (result i32) local.get 0 ref.test (ref $words))
+    (func (export "checked") (param eqref) (result i32)
+      local.get 0 ref.cast (ref $words) i32.const 0 array.get $words)
+    (func (export "branch") (param eqref) (result i32)
+      block (result (ref $buf))
+        local.get 0 br_on_cast 0 (ref null eq) (ref $buf) drop i32.const -1 return
+      end i32.const 0 array.get_u $buf)
+    (func (export "nil") (result i32) call $clear ref.is_null))`)
+  for (const bytes of [producer, consumer]) assert.ok(WebAssembly.validate(bytes))
+  const recoveredProducer = compile(recoverAll(producer))
+  const recoveredConsumer = compile(recoverAll(consumer))
+  const reexport = new WebAssembly.Module(compile(recover(consumer, 'again')))
+  for (const provider of [producer, recoveredProducer]) {
+    const p = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
+    const [buf, words] = p.make(511)
+    assert.equal(new WebAssembly.Instance(reexport, {p}).exports.again(buf), buf)
+    for (const client of [consumer, recoveredConsumer]) {
+      const api = new WebAssembly.Instance(new WebAssembly.Module(client), {p}).exports
+      assert.equal(api.sum(511), 766)
+      assert.equal(api.isBuf(buf), 1)
+      assert.equal(api.isBuf(words), 0)
+      assert.equal(api.isBuf(null), 0)
+      assert.equal(api.fromBuf(buf), 0)
+      assert.equal(api.branch(buf), 255)
+      assert.equal(api.branch(words), -1)
+      assert.equal(api.branch(null), -1)
+      assert.equal(api.maybeBuf(buf), buf)
+      assert.equal(api.maybeBuf(null), null)
+      assert.throws(() => api.maybeBuf(words), WebAssembly.RuntimeError)
+      assert.throws(() => api.checked(buf), WebAssembly.RuntimeError)
+      assert.throws(() => api.checked(null), WebAssembly.RuntimeError)
+      assert.equal(api.nil(), 1)
+      assert.equal(api.again(null), null)
+      assert.equal(api.again(buf), buf)
+      assert.throws(() => api.read(null), WebAssembly.RuntimeError)
+      assert.throws(() => api.read(buf), TypeError)
+      api.set(words, 81)
+      assert.equal(api.read(p.swap(buf, words)[0]), 81)
+      api.set(words, -7)
+      assert.equal(api.read(words), -7)
+      assert.equal(api.checked(words), -7)
+    }
+  }
+  // Isolate each result mismatch. Parameter types must agree at link time.
+  for (const [first, second] of [['i16', 'i32'], ['i8', 'i64']]) {
+    const bad = assemble(`(module
+      (type $a (array (mut ${first}))) (type $b (array (mut ${second})))
+      (func (export "make") (param i32) (result (ref $a) (ref $b)) unreachable))`)
+    const {make} = new WebAssembly.Instance(new WebAssembly.Module(bad)).exports
+    const p = new WebAssembly.Instance(new WebAssembly.Module(recoveredProducer)).exports
+    for (const client of [consumer, recoveredConsumer]) {
+      const module = new WebAssembly.Module(client)
+      assert.throws(() => new WebAssembly.Instance(module, {p: {...p, make}}), WebAssembly.LinkError)
+    }
+  }
+
+  const hooks = assemble(`(module
+    (type $step (func (param i32) (result i32)))
+    (type $hooks (array (mut (ref null $step))))
+    (func $double (type $step) local.get 0 i32.const 2 i32.mul)
+    (elem $entries (ref null $step) (ref.func $double) (ref.null $step))
+    (func (export "get") (result (ref $hooks))
+      i32.const 0 i32.const 2 array.new_elem $hooks $entries))`)
+  const invoke = assemble(`(module
+    (type $padding (array (mut f64)))
+    (type $step (func (param i32) (result i32)))
+    (type $hooks (array (mut (ref null $step))))
+    (import "hooks" "get" (func $get (result (ref $hooks))))
+    (func (export "run") (param i32) (result i32)
+      i32.const 21 call $get local.get 0 array.get $hooks call_ref $step))`)
+  const rebuiltHooks = compile(recoverAll(hooks))
+  const rebuiltInvoke = compile(recoverAll(invoke))
+  for (const provider of [hooks, rebuiltHooks]) {
+    const exports = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
+    for (const client of [invoke, rebuiltInvoke]) {
+      const {run} = new WebAssembly.Instance(new WebAssembly.Module(client), {hooks: exports}).exports
+      assert.equal(run(0), 42)
+      assert.throws(() => run(1), WebAssembly.RuntimeError)
+    }
+  }
+  for (const type of ['(array i32)', '(array (mut i16))', '(array (mut externref))']) {
+    const unsupported = assemble(`(module (type $a ${type})
+      (func (export "id") (param (ref $a)) (result (ref $a)) local.get 0))`)
+    assert.ok(WebAssembly.validate(unsupported))
+    assert.equal(recover(unsupported, 'id'), 'signature')
+  }
+}

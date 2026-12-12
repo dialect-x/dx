@@ -1,0 +1,81 @@
+(import std/gen)
+(import std/equal)
+(import std/option)
+(import std/pair)
+(import std/random)
+(import std/result)
+
+(fn/private same-state [(a random/T) (b random/T)] bool/T
+  (i64/= (get (random/next a) first) (get (random/next b) first)))
+
+(fn/private manual [(source random/T) (bound i32/T)] (pair/T i32/T random/T)
+  (match (random/below source bound)
+    ((Some pair) pair)
+    ((None) (trap))))
+
+(fn/private agrees [(items (array/T i32/T)) (key i32/T) (i i32/T)
+  (source random/T) (after random/T)] bool/T
+  (if (= i (array/length items))
+    (let [n rest] (manual source 13)
+      (and (= key (- n 1)) (same-state rest after)))
+    (let [n rest] (manual source 1431655766)
+      (and (= n (array/get items i))
+        (agrees items key (+ i 1) rest after)))))
+
+(test "length elements key and remaining stream match direct draws" [seed]
+  (let/* [(source (random/seed seed))
+    (arrays (gen/array (gen/below 1431655766) 32))
+    (keys (gen/map (gen/below 13) (lambda [n] (- n 1))))
+    ([length rest] (manual source 32))]
+    (match (gen/try-draw (gen/both arrays keys) source)
+      ((Ok [[items key] after])
+        (and (= (array/length items) length) (agrees items key 0 rest after)))
+      ((Err _) false))))
+
+(test "zero repetitions keep state while a sampled zero length advances it"
+  (let/* [(source (random/seed 0)) (item (gen/below 10))]
+    (and
+      (match (gen/try-draw (gen/repeat item 0) source)
+        ((Ok [items after]) (and (= (array/length items) 0) (ref/same source after)))
+        (_ false))
+      (match (gen/try-draw (gen/array item 1) source)
+        ((Ok [items after])
+          (and (= (array/length items) 0) (same-state (get (random/next source) second) after)))
+        (_ false)))))
+
+(test "invalid generators fail before callbacks or draws"
+  (let/* [(source (random/seed 1))
+    (bad (gen/below -3))
+    (unused (gen/map (gen/below 5) (lambda [x] i32/T (trap))))]
+    (and
+      (match (gen/try-draw (gen/both unused bad) source)
+        ((Err (InvalidBound -3)) true) (_ false))
+      (match (gen/try-draw (gen/repeat bad 0) source)
+        ((Err (InvalidBound -3)) true) (_ false))
+      (match (gen/try-draw (gen/repeat unused -1) source)
+        ((Err (NegativeLength -1)) true) (_ false))
+      (match (gen/try-draw (gen/array unused 0) source)
+        ((Err (InvalidBound 0)) true) (_ false))
+      (match (gen/try-draw (gen/map (gen/below 0) (lambda [x] true)) source)
+        ((Err (InvalidBound 0)) true) (_ false)))))
+
+(test "nested draws replay with independent arrays" [seed]
+  (let/* [(rows (gen/repeat (gen/array (gen/below 11) 8) 3))
+    (a (gen/sample rows seed)) (b (gen/sample rows seed))]
+    (and (equal/same a b)
+      (! (ref/same a b))
+      (! (ref/same (array/get a 0) (array/get a 1)))
+      (! (ref/same (array/get a 0) (array/get b 0))))))
+
+(test "integer ranges reject reversed bounds"
+  (let source (random/seed 0)
+    (and (match (random/integer source 2 1) ((None) true) (_ false))
+      (match (gen/try-draw (gen/integer 2 1) source)
+        ((Err (InvalidRange 2 1)) true) (_ false)))))
+
+(test "full width and singleton ranges include signed extremes" [seed]
+  (let/* [(word (get (random/next (random/seed seed)) first))
+    (all (gen/sample (gen/integer) seed))]
+    (and (= all (+ -2147483648 (i64/low-bits word)))
+      (= (gen/sample (gen/integer :max -2147483648) seed) -2147483648)
+      (= (gen/sample (gen/integer :min 2147483647) seed) 2147483647))))

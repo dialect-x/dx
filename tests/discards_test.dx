@@ -1,0 +1,44 @@
+(import std/array)
+(import std/result :as r)
+
+(fn/private (keep A B) [(_ A) (_ B) (value A)] A value)
+
+(global (mut seen) i32/T 0)
+
+(fn/private mark [(n i32/T)] i32/T
+  (do (global/set seen (+ (* (global/get seen) 10) n)) n))
+
+(test "discarded parameters keep argument order and the slot of the named value"
+  (do (global/set seen 0)
+    (and (= (keep (mark 1) (mark 2) :value (mark 3)) 3)
+      (= (global/get seen) 123))))
+
+(fn/private stop [] i32/T
+  ((keep i32/T bool/T) (mark 1) (return 42) (mark 3)))
+
+(test "an exit from a discarded argument skips later arguments"
+  (do (global/set seen 0)
+    (and (= (stop) 42) (= (global/get seen) 1))))
+
+(test "typed discards preserve later lambda parameters and a captured value"
+  (let/* [(offset 40)
+    (add (lambda [(_ bool/T) (_ i32/T) (n i32/T)] (+ n offset)))]
+    (= (add false 99 2) 42)))
+
+(test "a callback can discard both inferred parameters"
+  (let value (array/try-fold (array/literal _ 1 2 3) 0
+    (lambda [_ _] (variant (r/T i32/T bool/T) Ok 42)))
+    (match value ((Ok 42) true) (_ false))))
+
+(test "discarded bindings run their initializers once"
+  (do (global/set seen 0)
+    (let/* [(_ (mark 1))
+      ((_ i32/T) (mark 2))]
+      (= (global/get seen) 12))))
+
+(fn/private early [] i32/T
+  (let _ (return 42) (mark 9)))
+
+(test "an exit from a discarded initializer skips the body"
+  (do (global/set seen 0)
+    (and (= (early) 42) (= (global/get seen) 0))))

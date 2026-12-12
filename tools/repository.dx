@@ -1,0 +1,32 @@
+(import std/directory)
+(import std/iter)
+(import std/option)
+(import std/text)
+
+(fn/private visible [(item directory/Visit)] bool/T
+  (let name (get item name)
+    (! (or (text/starts-with name ".") (text/= name "_build") (text/= name "node_modules")))))
+
+(fn/private matches [(name text/T) (items (array/T text/T)) (i i32/T)] bool/T
+  (if (= i (array/length items)) false
+    (if (text/ends-with name (array/get items i)) true
+      (matches name items (+ i 1)))))
+
+; Keep listing errors in the stream. An explicitly requested generated file
+; is eligible even when encountered while scanning another argument.
+(fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))
+  (explicit (option/T (-> text/T bool/T)) :optional)] (iter/T directory/Step)
+  (let steps (directory/walk root read :descend visible)
+    (iter/filter steps (lambda [step]
+      (match step
+        ((Err _) true)
+        ((Ok item)
+          (match (get item kind)
+            ((File)
+              (and (visible item)
+                (or (= (array/length suffixes) 0) (matches (get item name) suffixes 0))
+                (or (! (text/ends-with (get item name) "_source.mbt"))
+                  (match explicit
+                    ((None) false)
+                    ((Some requested) (apply requested (get item path)))))))
+            (_ false))))))))

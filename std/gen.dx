@@ -1,0 +1,78 @@
+(import std/option)
+(import std/pair)
+(import std/random)
+(import std/result)
+
+(enum Error (InvalidBound i32/T) (InvalidRange i32/T i32/T) (NegativeLength i32/T))
+
+; Validate once, before running any draws or user callbacks.
+(type/alias/private (Draw A) (-> random/T (pair/T A random/T)))
+(struct/opaque (T A) [(plan (result/T (Draw A) Error))])
+
+(fn (try-draw A) [(generator (T A)) (source random/T)] (result/T (pair/T A random/T) Error)
+  (let draw (try-result (get generator plan))
+    (variant result/T Ok (draw source))))
+
+(fn (sample A) [(generator (T A)) (seed i32/T)] A
+  (match (try-draw generator (random/seed seed))
+    ((Ok [item _]) item)
+    ((Err _) (trap))))
+
+(fn/private bounded [(source random/T) (min i32/T) (max i32/T)] (pair/T i32/T random/T)
+  (match (random/integer source min max)
+    ((Some pair) pair)
+    ((None) (trap))))
+
+(fn integer [(min i32/T :default -2147483648) (max i32/T :default 2147483647)] (T i32/T)
+  (if (> min max)
+    (new T (variant result/T Err (variant Error InvalidRange min max)))
+    (new T (variant result/T Ok (lambda [source] (bounded source min max))))))
+
+(fn below [(bound i32/T)] (T i32/T)
+  (if (<= bound 0)
+    (new T (variant result/T Err (variant Error InvalidBound bound)))
+    (integer 0 (- bound 1))))
+
+(fn (map A B) [(generator (T A)) (transform (-> A B))] (T B)
+  (new T
+    (result/map (get generator plan)
+      (lambda [draw]
+        (lambda [source]
+          (let [value rest] (draw source)
+            (pair/make (transform value) rest)))))))
+
+(fn/private (combine A B) [(left (T A)) (right (T B))] (result/T (Draw (pair/T A B)) Error)
+  (let/* [(first (try-result (get left plan))) (second (try-result (get right plan)))]
+    (variant result/T Ok
+      (lambda [source]
+        (let/* [([a rest] (first source)) ([b final] (second rest))]
+          (pair/make (pair/make a b) final))))))
+
+(fn (both A B) [(left (T A)) (right (T B))] (T (pair/T A B))
+  (new T (combine left right)))
+
+(fn/private (fill A) [(draw (Draw A)) (items (array/T A)) (index i32/T) (source random/T)] random/T
+  (if (= index (array/length items)) source
+    (let [value rest] (draw source)
+      (do (array/set items index value)
+        (fill draw items (+ index 1) rest)))))
+
+(fn/private (generate A) [(draw (Draw A)) (length i32/T) (source random/T)] (pair/T (array/T A) random/T)
+  (if (= length 0) (pair/make (array/literal _) source)
+    (let/* [([first rest] (draw source)) (items (array/repeat first length))]
+      (pair/make items (fill draw items 1 rest)))))
+
+(fn (repeat A) [(item (T A)) (length i32/T)] (T (array/T A))
+  (if (< length 0)
+    (new T (variant result/T Err (variant Error NegativeLength length)))
+    (new T (result/map (get item plan)
+      (lambda [draw] (lambda [source] (generate draw length source)))))))
+
+(fn (array A) [(item (T A)) (bound i32/T)] (T (array/T A))
+  (if (<= bound 0)
+    (new T (variant result/T Err (variant Error InvalidBound bound)))
+    (new T (result/map (get item plan)
+      (lambda [draw]
+        (lambda [source]
+          (let [length rest] (bounded source 0 (- bound 1))
+            (generate draw length rest))))))))

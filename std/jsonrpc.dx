@@ -1,0 +1,282 @@
+(import std/array)
+(import std/equal)
+(import std/hash)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(enum Id (Null) (String text/T) (Number text/T) :derive [equal/Eq hash/Hash])
+(enum Params (Positional (array/T json/T)) (Named (array/T json/Member)))
+(struct Request [(method text/T) (params (option/T Params) :optional) (id (option/T Id) :optional)])
+(enum RequestError
+  (ExpectedObject)
+  (InvalidVersion)
+  (InvalidMethod)
+  (InvalidParams)
+  (InvalidId)
+  (Duplicate text/T))
+
+(fn is-notification [(request Request)] bool/T
+  (match (get request id) ((None) true) ((Some _) false)))
+
+(fn/private valid-number [(token text/T)] bool/T
+  (match (json/read-number token)
+    ((Ok n) (text/= n token))
+    ((Err _) false)))
+
+(fn/private read-id [(value json/T)] (result/T Id RequestError)
+  (match value
+    ((Null) (variant result/T Ok (variant Id Null)))
+    ((String s) (variant result/T Ok (variant Id String s)))
+    ((Number token)
+      (if (valid-number token) (variant result/T Ok (variant Id Number token))
+        (raise (variant RequestError InvalidId))))
+    (_ (raise (variant RequestError InvalidId)))))
+
+(fn/private read-params [(value json/T)] (result/T Params RequestError)
+  (match value
+    ((Array items) (variant result/T Ok (variant Params Positional items)))
+    ((Object fields) (variant result/T Ok (variant Params Named fields)))
+    (_ (raise (variant RequestError InvalidParams)))))
+
+(fn/private read-members [(members (array/T json/Member)) (at i32/T) (version bool/T)
+  (name (option/T text/T)) (params (option/T Params)) (id (option/T Id))] (result/T Request RequestError)
+  (if (= at (array/length members))
+    (if version
+      (match name
+        ((None) (raise (variant RequestError InvalidMethod)))
+        ((Some label) (variant result/T Ok (new Request label params id))))
+      (raise (variant RequestError InvalidVersion)))
+    (let/* [(field (array/get members at)) (key (get field key)) (value (get field value)) (next (+ at 1))]
+      (match key
+        ("jsonrpc"
+          (if version (raise (variant RequestError Duplicate key))
+            (match value
+              ((String "2.0") (read-members members next true name params id))
+              (_ (raise (variant RequestError InvalidVersion))))))
+        ("method"
+          (match name
+            ((Some _) (raise (variant RequestError Duplicate key)))
+            ((None)
+              (match value
+                ((String label) (read-members members next version (variant option/T Some label) params id))
+                (_ (raise (variant RequestError InvalidMethod)))))))
+        ("params"
+          (match params
+            ((Some _) (raise (variant RequestError Duplicate key)))
+            ((None) (read-members members next version name (variant option/T Some (try-result (read-params value))) id))))
+        ("id"
+          (match id
+            ((Some _) (raise (variant RequestError Duplicate key)))
+            ((None) (read-members members next version name params (variant option/T Some (try-result (read-id value)))))))
+        (_ (read-members members next version name params id))))))
+
+(fn read-request [(value json/T)] (result/T Request RequestError)
+  (match value
+    ((Object members)
+      (read-members members 0 false (variant option/T None) (variant option/T None) (variant option/T None)))
+    (_ (raise (variant RequestError ExpectedObject)))))
+
+(fn/private id-value [(id Id)] json/T
+  (match id
+    ((Null) (variant json/T Null))
+    ((String s) (variant json/T String s))
+    ((Number n) (variant json/T Number n))))
+
+(fn/private params-value [(params Params)] json/T
+  (match params
+    ((Positional items) (variant json/T Array items))
+    ((Named members) (variant json/T Object members))))
+
+(fn write-request [(request Request)] (result/T text/T json/WriteError)
+  (let fields ((vector/create json/Member))
+    (do
+      (vector/push fields (new json/Member "jsonrpc" (variant json/T String "2.0")))
+      (vector/push fields (new json/Member "method" (variant json/T String (get request method))))
+      (match (get request params)
+        ((None) ())
+        ((Some params) (vector/push fields (new json/Member "params" (params-value params)))))
+      (match (get request id)
+        ((None) ())
+        ((Some id) (vector/push fields (new json/Member "id" (id-value id)))))
+      (json/write (variant json/T Object (array/of-vector fields))))))
+
+(struct Error [(code i32/T) (message text/T) (data (option/T json/T) :optional)])
+(struct Response [(id Id) (outcome (result/T json/T Error))])
+
+(enum ResponseError
+  (ExpectedObject)
+  (InvalidVersion)
+  (MissingId)
+  (InvalidId)
+  (MissingOutcome)
+  (ConflictingOutcome)
+  (InvalidError)
+  (InvalidCode)
+  (InvalidMessage)
+  (Duplicate text/T))
+
+; A present null is different from an absent field, even for result and data.
+(fn/private scan-field [(fields (array/T json/Member)) (key text/T) (at i32/T)
+  (found (option/T json/T))] (result/T (option/T json/T) ResponseError)
+  (if (= at (array/length fields)) (variant result/T Ok found)
+    (let field (array/get fields at)
+      (if (text/= (get field key) key)
+        (match found
+          ((Some _) (raise (variant ResponseError Duplicate key)))
+          ((None) (scan-field fields key (+ at 1) (variant option/T Some (get field value)))))
+        (scan-field fields key (+ at 1) found)))))
+
+(fn/private unique-field [(fields (array/T json/Member)) (key text/T)] (result/T (option/T json/T) ResponseError)
+  (scan-field fields key 0 (variant option/T None)))
+
+(fn/private read-code [(token text/T)] (result/T i32/T ResponseError)
+  (match (text/parse-i32 token)
+    ((Some code)
+      (if (or (text/= (text/of-i32 code) token) (text/= token "-0"))
+        (variant result/T Ok code)
+        (raise (variant ResponseError InvalidCode))))
+    ((None) (raise (variant ResponseError InvalidCode)))))
+
+(fn/private read-error [(value json/T)] (result/T Error ResponseError)
+  (match value
+    ((Object fields)
+      (let/* [(code (match (try-result (unique-field fields "code"))
+        ((Some (Number token)) (try-result (read-code token)))
+        (_ (raise (variant ResponseError InvalidCode)))))
+        (message (match (try-result (unique-field fields "message"))
+          ((Some (String s)) s)
+          (_ (raise (variant ResponseError InvalidMessage)))))
+        (data (try-result (unique-field fields "data")))]
+        (variant result/T Ok (new Error code message data))))
+    (_ (raise (variant ResponseError InvalidError)))))
+
+(fn/private read-outcome [(fields (array/T json/Member))] (result/T (result/T json/T Error) ResponseError)
+  (let/* [(success (try-result (unique-field fields "result")))
+    (failure (try-result (unique-field fields "error")))]
+    (match success
+      ((Some value)
+        (match failure
+          ((Some _) (raise (variant ResponseError ConflictingOutcome)))
+          ((None) (variant result/T Ok (variant result/T Ok value)))))
+      ((None)
+        (match failure
+          ((Some value) (variant result/T Ok (variant result/T Err (try-result (read-error value)))))
+          ((None) (raise (variant ResponseError MissingOutcome))))))))
+
+(fn read-response [(value json/T)] (result/T Response ResponseError)
+  (match value
+    ((Object fields)
+      (do
+        (match (try-result (unique-field fields "jsonrpc"))
+          ((Some (String "2.0")) ())
+          (_ (raise (variant ResponseError InvalidVersion))))
+        (let/* [(id (match (try-result (unique-field fields "id"))
+          ((None) (raise (variant ResponseError MissingId)))
+          ((Some v) (try-result (result/map-error (read-id v) (lambda [_] (variant ResponseError InvalidId)))))))
+          (outcome (try-result (read-outcome fields)))]
+          (variant result/T Ok (new Response id outcome)))))
+    (_ (raise (variant ResponseError ExpectedObject)))))
+
+(enum BatchError (ExpectedArray) (EmptyBatch) (InvalidItem i32/T ResponseError))
+
+(fn/private read-items [(items (array/T json/T)) (at i32/T) (out (vector/T Response))]
+  (result/T (array/T Response) BatchError)
+  (if (= at (array/length items)) (variant result/T Ok (array/of-vector out))
+    (match (read-response (array/get items at))
+      ((Err error) (raise (variant BatchError InvalidItem at error)))
+      ((Ok response)
+        (do (vector/push out response)
+          (read-items items (+ at 1) out))))))
+
+(fn read-batch [(value json/T)] (result/T (array/T Response) BatchError)
+  (match value
+    ((Array items)
+      (if (= (array/length items) 0) (raise (variant BatchError EmptyBatch))
+        (read-items items 0 ((vector/create Response)))))
+    (_ (raise (variant BatchError ExpectedArray)))))
+
+(fn reply [(request Request) (outcome (result/T json/T Error))] (option/T Response)
+  (option/map (get request id) (lambda [id] (new Response id outcome))))
+
+(fn/private error-value [(error Error)] json/T
+  (let/* [(code (new json/Member "code" (variant json/T Number (text/of-i32 (get error code)))))
+    (message (new json/Member "message" (variant json/T String (get error message))))]
+    (variant json/T Object
+      (match (get error data)
+        ((None) (array/literal json/Member code message))
+        ((Some data) (array/literal json/Member code message (new json/Member "data" data)))))))
+
+(fn/private response-value [(response Response)] json/T
+  (variant json/T Object
+    (array/literal json/Member
+      (new json/Member "jsonrpc" (variant json/T String "2.0"))
+      (new json/Member "id" (id-value (get response id)))
+      (match (get response outcome)
+        ((Ok value) (new json/Member "result" value))
+        ((Err error) (new json/Member "error" (error-value error)))))))
+
+(fn write-response [(response Response)] (result/T text/T json/WriteError)
+  (json/write (response-value response)))
+
+(fn/private rejected [(code i32/T) (message text/T)] json/T
+  (let error (new Error {:code :message})
+    (response-value (new Response (variant Id Null) (variant result/T Err error)))))
+
+(type/alias Handler (-> Request (result/T json/T Error)))
+
+(fn/private single [(value json/T) (handler Handler)] (option/T json/T)
+  (match (read-request value)
+    ((Err _) (variant option/T Some (rejected -32600 "Invalid Request")))
+    ((Ok request)
+      (option/map (reply request (apply handler request)) response-value))))
+
+(fn/private batch [(items (array/T json/T)) (handler Handler)] (option/T json/T)
+  (if (= (array/length items) 0)
+    (variant option/T Some (rejected -32600 "Invalid Request"))
+    (let replies ((vector/create json/T))
+      (do
+        (array/fold items () (lambda [_ value]
+          (match (single value handler)
+            ((None) ())
+            ((Some response) (vector/push replies response)))))
+        (if (= (vector/length replies) 0) (variant option/T None)
+          (variant option/T Some (variant json/T Array (array/of-vector replies))))))))
+
+(fn handle [(message text/T) (handler Handler)] (result/T (option/T text/T) json/WriteError)
+  (let response (match (json/read message)
+    ((Err _) (variant (option/T json/T) Some (rejected -32700 "Parse error")))
+    ((Ok (Array items)) (batch items handler))
+    ((Ok value) (single value handler)))
+    (match response
+      ((None) (variant result/T Ok (variant option/T None)))
+      ((Some value) (variant result/T Ok (variant option/T Some (try-result (json/write value))))))))
+
+(struct/opaque (Pending Context) [(entries (map/T Id Context))])
+(enum TrackError (Notification) (InvalidId) (DuplicateId))
+
+(fn (pending Context) [] (Pending Context)
+  (new (Pending Context) ((map/create Id Context))))
+
+(fn (pending-count Context) [(pending (Pending Context))] i32/T
+  (map/size (get pending entries)))
+
+(fn (track Context) [(pending (Pending Context)) (request Request) (context Context)] (result/T unit/T TrackError)
+  (match (get request id)
+    ((None) (raise (variant TrackError Notification)))
+    ((Some id)
+      (do
+        (match id
+          ((Number token) (if (valid-number token) () (raise (variant TrackError InvalidId))))
+          (_ ()))
+        (if (map/contains (get pending entries) id) (raise (variant TrackError DuplicateId))
+          (variant result/T Ok (map/put (get pending entries) id context)))))))
+
+(fn (cancel Context) [(pending (Pending Context)) (id Id)] (option/T Context)
+  (map/take (get pending entries) id))
+
+(fn (complete Context) [(pending (Pending Context)) (response Response)] (option/T Context)
+  (map/take (get pending entries) (get response id)))

@@ -1,0 +1,30 @@
+(import std/cli)
+(import std/result)
+(import std/text)
+
+(fn/private number [(previous i64/T) (line text/T)] (result/T i64/T unit/T)
+  (let current (i64/+ previous (i64/from-i32 1))
+    (do (cli/print (text/of-i64 current))
+      (cli/print "\t")
+      (cli/println line)
+      (variant result/T Ok current))))
+
+(fn/private run [(file text/T) (start i32/T)] unit/T
+  (let previous (i64/from-i32 (- start 1))
+    (match (if (text/= file "-")
+      (cli/fold-stdin-lines previous number)
+      (cli/fold-file-lines file previous number))
+      ((Ok _) ())
+      ((Err (InvalidUtf8 at))
+        (do (cli/eprint "Invalid UTF-8 at byte ")
+          (cli/eprint (text/of-i64 at))
+          (cli/eprint "\n")
+          (cli/exit 1)))
+      ((Err _) (cli/exit 1)))))
+
+(fn main [] unit/T
+  (cli/parse-as "number-lines" "Print numbered lines."
+    (cli/combine
+      (cli/optional-or "file" "-" "Input file or - for stdin.")
+      (cli/optional-integer-or "start" 1 "First line number." :min 0)
+      run)))

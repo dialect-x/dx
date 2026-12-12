@@ -1,0 +1,44 @@
+(import std/pair)
+(import std/option :as o)
+
+(struct Point [(x i32/T) (y i32/T)])
+
+(test "immediate application infers inputs and captures outer bindings"
+  (let offset 1
+    (= (apply (lambda [x] (+ x offset)) 41) 42)))
+
+(test "argument expressions use the outer scope and nested closures keep the new bindings"
+  (let x 40
+    (let add (apply (lambda [x] (lambda [(y i32/T)] (+ x y))) (+ x 1))
+      (= (apply add 1) 42))))
+
+(test "pair and record patterns infer their types from separate arguments"
+  (= (apply (lambda [[a b] {:x :y} _] (+ (+ a b) (+ x y)))
+    (pair/make 10 11) (new Point 12 9) false)
+    42))
+
+(fn/private wrap [] (o/T i32/T)
+  (apply (lambda [x] (variant _ Some x)) 42))
+
+(test "the enclosing result supplies the constructor and explicit inputs guide arguments"
+  (= (apply (lambda [x (y (o/T i32/T))] (+ x (o/value-or y 0)))
+    (o/value-or (wrap) 0) (variant _ None))
+    42))
+
+(global (mut count) i32/T 0)
+
+(fn/private next [] i32/T
+  (do (global/set count (+ 1 (global/get count))) (global/get count)))
+
+(test "arguments run once from left to right before the lambda body"
+  (do (global/set count 0)
+    (= (apply (lambda [a b] (+ (* 100 a) (+ (* 10 b) (next)))) (next) (next))
+      123)))
+
+(fn/private escape [] i32/T
+  (apply (lambda [a (_ bool/T) b] (trap))
+    (next) (return (global/get count)) (next)))
+
+(test "return in an argument exits the caller and skips later effects"
+  (do (global/set count 0)
+    (and (= (escape) 1) (= (global/get count) 1))))

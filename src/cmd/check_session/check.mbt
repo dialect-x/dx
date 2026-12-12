@@ -1,0 +1,136 @@
+///|
+let session : @language.CompileSession = @language.CompileSession::new()
+
+///|
+fn read_file(path : String) -> String = "dx" "read_file"
+
+///|
+#export_name("check")
+pub fn check(entry : String) -> String {
+  check_entry(entry, session~)
+}
+
+///|
+/// Run the one-shot driver without a parse or type-check cache.
+#export_name("check_fresh")
+pub fn check_fresh(entry : String) -> String {
+  check_entry(entry)
+}
+
+///|
+fn check_entry(entry : String, session? : @language.CompileSession) -> String {
+  @driver.compile(
+    read_file(entry),
+    entry,
+    Some(@path.Path(entry).dirname()),
+    Map([]),
+    path => read_file(path),
+    emit_wat=false,
+    session?,
+  ) catch {
+    @driver.Diagnostic(message) => message
+  }
+}
+
+///|
+fn fail(message : String) -> String = "dx" "fail"
+
+///|
+#export_name("compile")
+pub fn compile(source : String, dependencies : String) -> String {
+  let modules : Map[String, String] = @json.from_json(@json.parse(dependencies)) catch {
+    _ => return fail("invalid dependencies")
+  }
+  @driver.compile(
+    source,
+    "<input>",
+    None,
+    modules,
+    path => read_file(path),
+    session~,
+  ) catch {
+    @driver.Diagnostic(message) => fail(message)
+  }
+}
+
+///|
+/// Compile successive command revisions in memory with the entry's import root.
+#export_name("compile_command")
+pub fn compile_command(entry : String, source : String) -> String {
+  @driver.compile(
+    source,
+    entry,
+    Some(@path.Path(entry).dirname()),
+    Map([]),
+    path => read_file(path),
+    command=true,
+    session~,
+  ) catch {
+    @driver.Diagnostic(message) => fail(message)
+  }
+}
+
+///|
+#export_name("form_ranges")
+pub fn form_ranges(label : String, source : String) -> String {
+  let ranges = @language.form_ranges(source) catch {
+    e => return fail(@driver.format_read_error(label, source, e))
+  }
+  @json.to_json(ranges).stringify()
+}
+
+///|
+#export_name("tests")
+pub fn tests(entry : String, list_only : Bool) -> String {
+  compile_tests(entry, read_file(entry), list_only)
+}
+
+///|
+#export_name("test_block")
+pub fn test_block(entry : String, source : String, list_only : Bool) -> String {
+  if !@language.has_test_declaration(source) {
+    return "[null,[]]"
+  }
+  compile_tests(entry, source, list_only)
+}
+
+///|
+fn compile_tests(entry : String, source : String, list_only : Bool) -> String {
+  let cases = []
+  let wat = @driver.compile(
+    source,
+    entry,
+    Some(@path.Path(entry).dirname()),
+    Map([]),
+    path => read_file(path),
+    test_case=fn(name, label, line, column, expression) {
+      cases.push((name, label, line, column, expression))
+    },
+    emit_wat=!list_only,
+    session~,
+  ) catch {
+    @driver.Diagnostic(message) => return fail(message)
+  }
+  @json.to_json((wat, cases)).stringify()
+}
+
+///|
+#export_name("type_at")
+pub fn type_at(entry : String, line : Int32, column : Int32) -> String {
+  let mut answer = ""
+  ignore(
+    @driver.compile(
+      read_file(entry),
+      entry,
+      Some(@path.Path(entry).dirname()),
+      Map([]),
+      path => read_file(path),
+      emit_wat=false,
+      session~,
+      type_at=(line, column, fn(ty) { answer = ty }),
+    ),
+  ) catch {
+    @driver.Diagnostic(message) => return fail(message)
+  }
+  answer
+}

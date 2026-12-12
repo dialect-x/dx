@@ -1,0 +1,188 @@
+(import std/iter)
+(import std/list)
+(import std/vector)
+(import std/equal)
+(import std/option)
+(import std/order)
+(import std/pair)
+(import std/result)
+
+(fn (maybe-get T) [(items (array/T T)) (index i32/T)] (option/T T)
+  (if (< index 0) (variant (option/T T) None)
+    (if (< index (array/length items))
+      (variant (option/T T) Some (array/get items index))
+      (variant (option/T T) None))))
+
+(fn (clone T) [(items (array/T T))] (array/T T)
+  (let length (array/length items)
+    (if (= length 0) (array/literal T)
+      (let result (array/repeat (array/get items 0) length)
+        (do (array/copy result 0 items 0 length) result)))))
+
+(fn/private (init-rest T) [(items (array/T T)) (index i32/T) (make (-> i32/T T))] (array/T T)
+  (if (= index (array/length items)) items
+    (do (array/set items index (make index))
+      (init-rest items (+ index 1) make))))
+
+(fn (init T) [(length i32/T) (make (-> i32/T T))] (array/T T)
+  (if (< length 0) (trap)
+    (if (= length 0) (array/literal T)
+      (init-rest (array/repeat (make 0) length) 1 make))))
+
+(fn (map A B) [(items (array/T A)) (transform (-> A B))] (array/T B)
+  (init (array/length items) (lambda [index] (transform (array/get items index)))))
+
+(fn/private (try-map-rest A B E) [(items (array/T A)) (transform (-> A (result/T B E)))
+  (out (array/T B)) (index i32/T)] (result/T (array/T B) E)
+  (if (= index (array/length items)) (variant result/T Ok out)
+    (let value (try-result (transform (array/get items index)))
+      (do (array/set out index value)
+        (try-map-rest items transform out (+ index 1))))))
+
+(fn (try-map A B E) [(items (array/T A)) (transform (-> A (result/T B E)))] (result/T (array/T B) E)
+  (let length (array/length items)
+    (if (= length 0) (variant result/T Ok (array/literal B))
+      (let first (try-result (transform (array/get items 0)))
+        (try-map-rest items transform (array/repeat first length) 1)))))
+
+(fn/private (fold-from A B) [(items (array/T A)) (index i32/T) (acc B) (step (-> B A B))] B
+  (if (= index (array/length items)) acc
+    (fold-from items (+ index 1) (step acc (array/get items index)) step)))
+
+(fn (fold A B) [(items (array/T A)) (initial B) (step (-> B A B))] B
+  (fold-from items 0 initial step))
+
+(fn/private (try-fold-from A B E) [(items (array/T A)) (index i32/T) (acc B) (step (-> B A (result/T B E)))] (result/T B E)
+  (if (= index (array/length items)) (variant result/T Ok acc)
+    (let next (try-result (step acc (array/get items index)))
+      (try-fold-from items (+ index 1) next step))))
+
+(fn (try-fold A B E) [(items (array/T A)) (initial B) (step (-> B A (result/T B E)))] (result/T B E)
+  (try-fold-from items 0 initial step))
+
+(fn/private (visit-from T) [(items (array/T T)) (index i32/T) (visit (-> T unit/T))] unit/T
+  (if (= index (array/length items)) ()
+    (do (visit (array/get items index))
+      (visit-from items (+ index 1) visit))))
+
+(fn (for-each T) [(items (array/T T)) (visit (-> T unit/T))] unit/T
+  (visit-from items 0 visit))
+
+(fn (try-for-each T E) [(items (array/T T)) (visit (-> T (result/T unit/T E)))] (result/T unit/T E)
+  (try-fold items () (lambda [_ item] (visit item))))
+
+(fn/private (check-until T) [(items (array/T T)) (index i32/T) (test (-> T bool/T)) (stop bool/T)] bool/T
+  (if (= index (array/length items)) (! stop)
+    (if (equal/same (test (array/get items index)) stop) stop
+      (check-until items (+ index 1) test stop))))
+
+(fn (any T) [(items (array/T T)) (test (-> T bool/T))] bool/T
+  (check-until items 0 test true))
+
+(fn (all T) [(items (array/T T)) (test (-> T bool/T))] bool/T
+  (check-until items 0 test false))
+
+(fn/private (find-from T) [(items (array/T T)) (index i32/T) (keep (-> T bool/T))] (option/T T)
+  (if (= index (array/length items)) (variant option/T None)
+    (let item (array/get items index)
+      (if (keep item) (variant option/T Some item)
+        (find-from items (+ index 1) keep)))))
+
+(fn (find T) [(items (array/T T)) (keep (-> T bool/T))] (option/T T)
+  (find-from items 0 keep))
+
+(fn/private (bound-range Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key)) (low i32/T) (high i32/T) (after-equal bool/T)] i32/T
+  (if (= low high) low
+    (let/* [(mid (+ low (i32/shift-right-unsigned (- high low) 1)))
+      (advance (match (order/compare (project (array/get items mid)) key)
+        ((Less) true) ((Equal) after-equal) ((Greater) false)))]
+      (if advance (bound-range items key project (+ mid 1) high after-equal)
+        (bound-range items key project low mid after-equal)))))
+
+(fn (lower-bound-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] i32/T
+  (bound-range items key project 0 (array/length items) false))
+
+(fn (upper-bound-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] i32/T
+  (bound-range items key project 0 (array/length items) true))
+
+(fn (equal-range-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] (pair/T i32/T i32/T)
+  (let start (lower-bound-by items key project)
+    (pair/make start (bound-range items key project start (array/length items) true))))
+
+(fn (lower-bound (T order/Ord)) [(items (array/T T)) (key T)] i32/T
+  (lower-bound-by items key (lambda [item] item)))
+
+(fn (upper-bound (T order/Ord)) [(items (array/T T)) (key T)] i32/T
+  (upper-bound-by items key (lambda [item] item)))
+
+(fn (equal-range (T order/Ord)) [(items (array/T T)) (key T)] (pair/T i32/T i32/T)
+  (equal-range-by items key (lambda [item] item)))
+
+(fn/private (merge (T order/Ord)) [(source (array/T T)) (dest (array/T T)) (left i32/T) (middle i32/T) (right i32/T) (end i32/T) (out i32/T)] unit/T
+  (if (= left middle) (array/copy dest out source right (- end right))
+    (if (= right end) (array/copy dest out source left (- middle left))
+      (let/* [(a (array/get source left)) (b (array/get source right))]
+        (match (order/compare a b)
+          ((Greater)
+            (do (array/set dest out b)
+              (merge source dest left middle (+ right 1) end (+ out 1))))
+          (_
+            (do (array/set dest out a)
+              (merge source dest (+ left 1) middle right end (+ out 1)))))))))
+
+; Both arrays start with the same values. Each level writes its result
+; into dest, so its two child ranges are sorted into source.
+(fn/private (sort-range (T order/Ord)) [(source (array/T T)) (dest (array/T T)) (start i32/T) (end i32/T)] unit/T
+  (let length (- end start)
+    (if (< length 2) ()
+      (let middle (+ start (i32/shift-right-unsigned length 1))
+        (do
+          (sort-range dest source start middle)
+          (sort-range dest source middle end)
+          (merge source dest start middle middle end start))))))
+
+(fn (sort (T order/Ord)) [(items (array/T T))] unit/T
+  (let length (array/length items)
+    (if (> length 1) (sort-range (clone items) items 0 length) ())))
+
+(fn (sorted (T order/Ord)) [(items (array/T T))] (array/T T)
+  (let result (clone items)
+    (do (sort result) result)))
+
+(struct/private (Keyed Item Key) [(item Item) (key Key)])
+
+(fn/private (same-key Item (Key equal/Eq)) [(a (Keyed Item Key)) (b (Keyed Item Key))] bool/T
+  (equal/same (get a key) (get b key)))
+
+(fn/private (compare-key Item (Key order/Ord)) [(a (Keyed Item Key)) (b (Keyed Item Key))] order/T
+  (order/compare (get a key) (get b key)))
+
+(impl equal/Eq Keyed (equal same-key))
+(impl order/Ord Keyed (compare compare-key))
+
+(fn (sorted-by Item (Key order/Ord)) [(items (array/T Item)) (key (-> Item Key))] (array/T Item)
+  (let entries (map items (lambda [item] (new Keyed item (key item))))
+    (do
+      (sort entries)
+      (map entries (lambda [entry] (get entry item))))))
+
+(fn (of-vector Item) [(xs (vector/T Item))] (array/T Item)
+  (match (vector/maybe-get xs 0)
+    ((None) (array/literal Item))
+    ((Some first)
+      (let out (array/repeat first (vector/length xs))
+        (do (vector/copy-into xs out 0) out)))))
+
+(fn (of-iter Item) [(items (iter/T Item))] (array/T Item)
+  (of-vector (vector/of-iter items)))
+
+(fn (of-list Item) [(items (list/T Item))] (array/T Item)
+  (match items
+    ((Empty) (array/literal Item))
+    ((Link first rest)
+      (let/* [(size (list/fold rest 1 (lambda [n _] (+ n 1))))
+        (out (array/repeat first size))]
+        (do
+          (list/fold rest 1 (lambda [i item]
+            (do (array/set out i item) (+ i 1))))
+          out)))))

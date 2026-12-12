@@ -1,0 +1,39 @@
+(import std/option)
+(import std/result)
+
+(test "a direct lambda can return early without leaving the test"
+  (= (option/value-or
+    (apply (lambda [x] (option/T _)
+      (if (= x 0) (return (variant _ None)) (variant _ Some x))) 0)
+    42) 42))
+
+(fn/private make [(offset i32/T)] _
+  (lambda [(x i32/T)] (result/T _ _)
+    (if (= x 0)
+      (return (variant _ Err false))
+      (variant _ Ok (+ x offset)))))
+
+(test "an escaping closure joins early and final payloads"
+  (let f (make 2)
+    (and (= (result/value-or (f 40) 0) 42)
+      (= (result/value-or (f 0) 7) 7))))
+
+(fn/private (invoke A B) [(f (-> A (result/T B bool/T))) (x A)] (result/T B bool/T)
+  (f x))
+
+(test "the generic callback supplies the missing error type"
+  (= (result/value-or
+    (invoke (lambda [x] (result/T _ _) (variant _ Ok x)) 42)
+    0) 42))
+
+(test "a complete context can fill a payload absent from the body"
+  (let (f (-> (option/T i32/T))) (lambda [] (option/T _) (variant _ None))
+    (= (option/value-or (f) 42) 42)))
+
+(fn/private nested [(x i32/T)] (option/T _)
+  (let f (lambda [(_ i32/T)] (result/T _ bool/T)
+    (return (variant _ Ok x)))
+    (return (variant _ Some (result/value-or (f 0) 0)))))
+
+(test "a callback and its enclosing helper keep independent exits"
+  (= (option/value-or (nested 42) 0) 42))

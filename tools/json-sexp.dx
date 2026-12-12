@@ -1,0 +1,22 @@
+(import std/cli)
+(import std/json)
+(import std/result)
+(import std/sexp)
+(import std/text)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Err _) (fail "cannot read UTF-8 input"))
+    ((Ok source)
+      (match (json/read source)
+        ((Err at) (fail (text/format "invalid JSON at UTF-16 offset " at)))
+        ((Ok value)
+          (match (sexp/of-json value)
+            ((Err _) (fail "tree too deep"))
+            ((Ok tree)
+              (match (sexp/write tree)
+                ((Err _) (fail "cannot encode tree"))
+                ((Ok data) (cli/println data))))))))))

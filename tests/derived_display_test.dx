@@ -1,0 +1,82 @@
+(import std/list)
+(import std/vector)
+(import std/text :as t)
+(import std/equal)
+(import std/option)
+(import std/pair)
+
+(struct/private Point [(x i32/T) (y i32/T)] :derive [t/Display equal/Eq])
+(struct/private Empty [] :derive [t/Display])
+(struct/private Marker [])
+(struct/private (Entry A Tag) [(key text/T) (value A)] :derive [t/Display])
+(enum/private (Message A) (Stop) (Put text/T A) :derive [t/Display])
+(enum/private (Chain A) (End) (Link A (Chain A)) :derive [t/Display])
+
+(test "private names and field order survive aliased derivation"
+  (let p (new Point {y 2 x 40})
+    (and (equal/same p (new Point 40 2))
+      (t/= (t/of p) "(Point {x 40 y 2})")
+      (t/= (t/of (new Empty)) "(Empty {})"))))
+
+(test "a derived display only needs bounds for stored values"
+  (let item (new (Entry (option/T Point) Marker) "λ"
+    (variant _ Some (new Point 1 2)))
+    (t/= (t/of item) "(Entry {key λ value (Some (Point {x 1 y 2}))})")))
+
+(test "derive renders nullary and multi-payload cases"
+  (and (t/= (t/of (variant (Message i32/T) Stop)) "Stop")
+    (t/= (t/of (variant Message Put "π" (array/literal bool/T true false)))
+      "(Put π [true false])")))
+
+(test "recursive cases delegate to the selected implementation"
+  (let chain (variant (Chain i32/T) Link 2 (variant _ Link 1 (variant _ End)))
+    (t/= (t/of chain) "(Link 2 (Link 1 End))")))
+
+(struct/private Label [(name text/T)])
+(global (mut renders) i32/T 0)
+(fn/private render [(item Label)] text/T
+  (do (global/set renders (+ 1 (global/get renders)))
+    (t/format (get item name) (global/get renders))))
+(impl t/Display Label (display render))
+(struct/private Pair [(left Label) (right Label)] :derive [t/Display])
+
+(test "field display methods run exactly once in declaration order"
+  (do (global/set renders 0)
+    (t/= (t/of (new Pair {right (new Label "b") left (new Label "a")}))
+      "(Pair {left a1 right b2})")))
+
+(struct/opaque State [(mut data (pair/T unit/T i32/T))] :derive [t/Display])
+
+(test "display reads current fields and renders both pair components"
+  (let state (new State (pair/make () 0))
+    (and (t/= (t/of state) "(State {data (Pair () 0)})")
+      (do (set state data (pair/make () 42))
+        (t/= (t/of state) "(State {data (Pair () 42)})")))))
+
+(struct/private (Rows A) [(items (vector/T (list/T A)))] :derive [t/Display])
+
+(test "empty collections show their kind"
+  (and (t/= (t/of ((list/empty bool/T))) "(list)")
+    (t/= (t/of ((vector/create text/T))) "(vector)")))
+
+(test "nested collection display formats each element once in order"
+  (let/* [(rows ((vector/create (list/T Label))))
+    (first (list/prepend (new Label "a") (list/prepend (new Label "b") (list/empty))))]
+    (do (global/set renders 0)
+      (vector/push rows first)
+      (vector/push rows (list/prepend (new Label "c") (list/empty)))
+      (and (t/= (t/of (new Rows rows)) "(Rows {items (vector (list a1 b2) (list c3))})")
+        (= (global/get renders) 3)))))
+
+(struct/private Growing [(run (-> unit/T))])
+(fn/private grow [(item Growing)] text/T
+  (do (apply (get item run)) "item"))
+(impl t/Display Growing (display grow))
+
+(test "vector display visits only elements present at entry"
+  (let items ((vector/create Growing))
+    (do
+      (vector/push items (new Growing (lambda []
+        (vector/push items (new Growing (lambda [] ()))))))
+      (and (t/= (t/of items) "(vector item)")
+        (t/= (t/of items) "(vector item item)")))))

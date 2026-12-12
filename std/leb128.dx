@@ -1,0 +1,125 @@
+(import std/result)
+
+; Preserve all 32 bits, including values above the signed i32 range.
+(struct U32 [(value i32/T) (end i32/T)])
+(enum Error
+  (InvalidRange i32/T i32/T)
+  (UnexpectedEnd i32/T)
+  (TooLong i32/T)
+  (Overflow i32/T))
+
+(fn/private valid [(data bytes/T) (at i32/T) (limit i32/T)] bool/T
+  (and (>= at 0) (<= at limit) (<= limit (bytes/length data))))
+
+(fn/private read-next [(data bytes/T) (at i32/T) (limit i32/T) (shift i32/T) (bits i32/T)] (result/T U32 Error)
+  (if (= at limit) (variant result/T Err (variant Error UnexpectedEnd at))
+    (let byte (bytes/get data at)
+      (if (and (= shift 28) (>= byte 128)) (variant result/T Err (variant Error TooLong at))
+        (if (and (= shift 28) (> byte 15)) (variant result/T Err (variant Error Overflow at))
+          (let value (i32/| bits (i32/<< (i32/& byte 127) shift))
+            (if (< byte 128) (variant result/T Ok (new U32 value (+ at 1)))
+              (read-next data (+ at 1) limit (+ shift 7) value))))))))
+
+(fn read-u32 [(data bytes/T) (at i32/T) (limit i32/T)] (result/T U32 Error)
+  (if (valid data at limit) (read-next data at limit 0 0)
+    (variant result/T Err (variant Error InvalidRange at limit))))
+
+(fn size-u32 [(value i32/T)] i32/T
+  (if (i32/less-unsigned value 128) 1
+    (if (i32/less-unsigned value 16384) 2
+      (if (i32/less-unsigned value 2097152) 3
+        (if (i32/less-unsigned value 268435456) 4 5)))))
+
+(fn/private put [(data bytes/T) (at i32/T) (value i32/T)] i32/T
+  (let rest (i32/>>> value 7)
+    (if (= rest 0) (do (bytes/set data at value) (+ at 1))
+      (do (bytes/set data at (i32/| 128 (i32/& value 127)))
+        (put data (+ at 1) rest)))))
+
+; Check the complete range before changing any byte.
+(fn write-u32 [(data bytes/T) (at i32/T) (limit i32/T) (value i32/T)] (result/T i32/T Error)
+  (if (! (valid data at limit)) (variant result/T Err (variant Error InvalidRange at limit))
+    (if (< (- limit at) (size-u32 value)) (variant result/T Err (variant Error UnexpectedEnd limit))
+      (variant result/T Ok (put data at value)))))
+
+(fn encode-u32 [(value i32/T)] bytes/T
+  (let out (bytes/repeat 0 (size-u32 value))
+    (do (put out 0 value) out)))
+
+(struct Word64 [(value i64/T) (end i32/T)])
+
+; The last group has fewer than seven usable bits. Signed fields must
+; repeat the sign bit in every unused position. An unsigned field fills with zero.
+(fn/private overflows [(byte i32/T) (sign-bit i32/T)] bool/T
+  (if (= sign-bit 0) (> byte 1)
+    (and (>= byte sign-bit) (< byte (- 128 sign-bit)))))
+
+(fn/private read-wide [(data bytes/T) (at i32/T) (limit i32/T) (shift i32/T) (bits i64/T)
+  (last-shift i32/T) (sign-bit i32/T)] (result/T Word64 Error)
+  (if (= at limit) (variant result/T Err (variant Error UnexpectedEnd at))
+    (let byte (bytes/get data at)
+      (do
+        (if (and (= shift last-shift) (>= byte 128)) (raise (variant Error TooLong at)) ())
+        (if (and (= shift last-shift) (overflows byte sign-bit)) (raise (variant Error Overflow at)) ())
+        (let/* [(low (i32/& byte 127))
+          (chunk (if (and (!= sign-bit 0) (< byte 128) (>= low 64)) (- low 128) low))
+          (value (i64/| bits (i64/<< (i64/from-i32 chunk) (i64/from-i32 shift))))]
+          (if (< byte 128) (variant result/T Ok (new Word64 value (+ at 1)))
+            (read-wide data (+ at 1) limit (+ shift 7) value last-shift sign-bit)))))))
+
+(fn/private bounded-wide [(data bytes/T) (at i32/T) (limit i32/T) (last-shift i32/T) (sign-bit i32/T)]
+  (result/T Word64 Error)
+  (if (valid data at limit) (read-wide data at limit 0 (i64/from-i32 0) last-shift sign-bit)
+    (variant result/T Err (variant Error InvalidRange at limit))))
+
+(fn read-u64 [(data bytes/T) (at i32/T) (limit i32/T)] (result/T Word64 Error)
+  (bounded-wide data at limit 63 0))
+
+(fn read-s32 [(data bytes/T) (at i32/T) (limit i32/T)] (result/T Word64 Error)
+  (bounded-wide data at limit 28 8))
+
+(fn read-s33 [(data bytes/T) (at i32/T) (limit i32/T)] (result/T Word64 Error)
+  (bounded-wide data at limit 28 16))
+
+(fn read-s64 [(data bytes/T) (at i32/T) (limit i32/T)] (result/T Word64 Error)
+  (bounded-wide data at limit 63 1))
+
+(fn size-u64 [(value i64/T)] i32/T
+  ; Set bit zero so even zero has one significant bit. Round up to groups of seven.
+  (let zeros (i64/low-bits (i64/count-leading-zeros (i64/| value (i64/from-i32 1))))
+    (i32// (- 70 zeros) 7)))
+
+(fn size-s64 [(value i64/T)] i32/T
+  ; Invert negative values to count redundant sign bits, then keep one sign bit.
+  (let/* [(magnitude (i64/^ value (i64/>> value (i64/from-i32 63))))
+    (zeros (i64/low-bits (i64/count-leading-zeros magnitude)))]
+    (i32// (- 71 zeros) 7)))
+
+(fn/private put-wide [(data bytes/T) (at i32/T) (value i64/T) (remaining i32/T) (signed bool/T)] i32/T
+  (let low (i32/& (i64/low-bits value) 127)
+    (if (= remaining 1) (do (bytes/set data at low) (+ at 1))
+      (let rest (if signed (i64/>> value (i64/from-i32 7)) (i64/>>> value (i64/from-i32 7)))
+        (do (bytes/set data at (i32/| 128 low))
+          (put-wide data (+ at 1) rest (- remaining 1) signed))))))
+
+(fn/private write-wide [(data bytes/T) (at i32/T) (limit i32/T) (value i64/T) (size i32/T) (signed bool/T)]
+  (result/T i32/T Error)
+  (if (! (valid data at limit)) (variant result/T Err (variant Error InvalidRange at limit))
+    (if (< (- limit at) size) (variant result/T Err (variant Error UnexpectedEnd limit))
+      (variant result/T Ok (put-wide data at value size signed)))))
+
+(fn write-u64 [(data bytes/T) (at i32/T) (limit i32/T) (value i64/T)] (result/T i32/T Error)
+  (write-wide data at limit value (size-u64 value) false))
+
+(fn write-s64 [(data bytes/T) (at i32/T) (limit i32/T) (value i64/T)] (result/T i32/T Error)
+  (write-wide data at limit value (size-s64 value) true))
+
+(fn/private encode-wide [(value i64/T) (size i32/T) (signed bool/T)] bytes/T
+  (let out (bytes/repeat 0 size)
+    (do (put-wide out 0 value size signed) out)))
+
+(fn encode-u64 [(value i64/T)] bytes/T
+  (encode-wide value (size-u64 value) false))
+
+(fn encode-s64 [(value i64/T)] bytes/T
+  (encode-wide value (size-s64 value) true))

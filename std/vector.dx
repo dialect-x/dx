@@ -1,0 +1,69 @@
+(import std/equal)
+(import std/order)
+(import std/iter)
+(import std/option)
+
+(struct/opaque (T Item) [(mut items (array/T Item)) (mut size i32/T)])
+
+(fn (create Item) [] (T Item)
+  (new T (array/literal Item) 0))
+
+(fn (of-iter Item) [(items (iter/T Item))] (T Item)
+  (iter/fold items ((create Item))
+    (lambda [xs item] (do (push xs item) xs))))
+
+(fn (length Item) [(xs (T Item))] i32/T (get xs size))
+
+(fn/private next-capacity [(size i32/T)] i32/T
+  (if (= size 0) 1
+    (if (< size 1073741824) (* size 2)
+      (if (< size 2147483647) 2147483647 (trap)))))
+
+(fn (push Item) [(xs (T Item)) (item Item)] unit/T
+  (let/* [(items (get xs items)) (size (get xs size))]
+    (do
+      (if (= size (array/length items))
+        (let grown (array/repeat item (next-capacity size))
+          (do (array/copy grown 0 items 0 size) (set xs items grown)))
+        (array/set items size item))
+      (set xs size (+ size 1)))))
+
+(fn (maybe-get Item) [(xs (T Item)) (index i32/T)] (option/T Item)
+  (if (i32/less-unsigned index (get xs size))
+    (variant option/T Some (array/get (get xs items) index))
+    (variant option/T None)))
+
+(fn (copy-into Item) [(xs (T Item)) (out (array/T Item)) (start i32/T)] unit/T
+  (array/copy out start (get xs items) 0 (get xs size)))
+
+(fn/private (fold-range Item Acc) [(items (array/T Item)) (i i32/T) (end i32/T) (acc Acc) (step (-> Acc Item Acc))] Acc
+  (if (= i end) acc
+    (fold-range items (+ i 1) end (step acc (array/get items i)) step)))
+
+(fn (fold Item Acc) [(xs (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
+  (fold-range (get xs items) 0 (get xs size) initial step))
+
+(fn/private (same-range (Item equal/Eq))
+  [(a (array/T Item)) (b (array/T Item)) (i i32/T) (end i32/T)] bool/T
+  (or (= i end)
+    (and (equal/same (array/get a i) (array/get b i))
+      (same-range a b (+ i 1) end))))
+
+(fn/private (same (Item equal/Eq)) [(a (T Item)) (b (T Item))] bool/T
+  (and (= (length a) (length b))
+    (same-range (get a items) (get b items) 0 (length a))))
+
+(impl equal/Eq T (equal same))
+
+(fn/private (compare-range (Item order/Ord))
+  [(a (array/T Item)) (b (array/T Item)) (i i32/T) (n i32/T) (m i32/T)] order/T
+  (if (or (= i n) (= i m)) (order/compare n m)
+    (let result (order/compare (array/get a i) (array/get b i))
+      (match result
+        ((Equal) (compare-range a b (+ i 1) n m))
+        (_ result)))))
+
+(fn/private (compare (Item order/Ord)) [(a (T Item)) (b (T Item))] order/T
+  (compare-range (get a items) (get b items) 0 (length a) (length b)))
+
+(impl order/Ord T (compare compare))

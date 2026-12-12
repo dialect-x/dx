@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+"$repo/dx" run "$repo/examples/quote-args.dx" '' 'a"b' $'one\ntwo' '🙂' > quoted
+node --input-type=module - <<'JS'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+const lines = readFileSync('quoted', 'utf8').trimEnd().split('\n')
+assert.deepEqual(lines.map(line => JSON.parse(line)), ['', 'a"b', 'one\ntwo', '🙂'])
+JS
+
+printf '%s\n' ',"a,b","a""b","🙂' 'end",' > expected-csv
+"$repo/dx" run "$repo/examples/csv-row.dx" '' 'a,b' 'a"b' $'🙂\nend' '' > out
+cmp expected-csv out
+# Split a multibyte scalar inside a quoted field at the 4096-byte read boundary.
+printf '%4092s,"🙂\r\n""ok"""\r\nx,\nmissing' '' > csv-input
+printf '%s\n' '["🙂\r\n\"ok\""]' '[""]' '[null]' > expected-column
+check_csv_columns() {
+  local status=0
+  "$@" -h > out
+  "$@" --help | cmp - out
+  grep -Fxq 'Usage: csv-columns [OPTIONS] --column <INDEX>' out
+  grep -Fq -- '-c, --column <INDEX> (repeatable) (required)' out
+  grep -Fq 'range: 0..2147483647' out
+  "$@" > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fxq 'csv-columns: missing required option --column' err
+  status=0
+  "$@" -c0 --column=bad -c2 > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fxq "csv-columns: invalid --column 'bad', expected an integer in 0..2147483647" err
+  status=0
+  "$@" -c1 < csv-input > out
+  cmp expected-column out
+  printf 'a,"b,c",d\nx,,y\n' | "$@" -c2 --column=1 -c 2 -c5 > out
+  printf '%s\n' '["d","b,c","d",null]' '["y","","y",null]' | cmp - out
+  printf 'ok\n"x' | "$@" -c0 > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '["ok"]\n' | cmp - out
+  printf 'invalid CSV at UTF-16 offset 5\n' | cmp - err
+  status=0
+  printf 'x,\xf0\x9f' | "$@" -c1 > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf 'invalid UTF-8 at byte 2\n' | cmp - err
+  status=0
+  printf 'ok\npartial\xff' | "$@" -c0 > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf '["ok"]\n' | cmp - out
+  printf 'invalid UTF-8 at byte 10\n' | cmp - err
+}
+csv_script="$repo/examples/csv-columns.dx"
+check_csv_columns "$repo/dx" run "$csv_script"
+"$repo/dx" build "$csv_script" -o csv-columns.wasm
+check_csv_columns wasmtime run -W gc=y,function-references=y,tail-call=y csv-columns.wasm
+
+cat > rpc-input <<'RPC'
+{"jsonrpc":"2.0","method":"echo"}
+[{"jsonrpc":"2.0","method":"echo","id":9007199254740993,"params":{"word":"🙂"}},{"jsonrpc":"2.0","method":"missing"}]
+{"jsonrpc":"2.0","method":"missing","id":null}
+{
+{"jsonrpc":"2.0","method":"echo","id":"ok","params":[]}
+RPC
+cat > rpc-expected <<'RPC'
+[{"jsonrpc":"2.0","id":9007199254740993,"result":{"word":"🙂"}}]
+{"jsonrpc":"2.0","id":null,"error":{"code":-32601,"message":"Method not found"}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}
+{"jsonrpc":"2.0","id":"ok","result":[]}
+RPC
+"$repo/dx" run "$repo/examples/jsonrpc.dx" < rpc-input > out
+cmp rpc-expected out
+"$repo/dx" build "$repo/examples/jsonrpc.dx" -o rpc.wasm
+wasmtime run -W gc=y,function-references=y,tail-call=y rpc.wasm < rpc-input > out
+cmp rpc-expected out
+
+check_json_field() {
+  local status=0
+  "$@" -h > out
+  "$@" --help | cmp - out
+  grep -Fq 'Object key to select.' out
+  printf '{"-h":42}\n' | "$@" -- -h > out
+  printf '42\n' | cmp - out
+  "$@" </dev/null > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fq 'key' err
+  status=0
+  printf '%s\r\n%s\n%s\n%s' '{"k":null}' '{}' '{"k":1,"\u006b":2}' '{"k": [true, 9007199254740993]}' |
+    "$@" k > out
+  printf 'null\n1\n[true,9007199254740993]\n' | cmp - out
+  printf '{"k":false}\n{"🙂":}\n{"k":true}' | "$@" k > out 2> err || status=$?
+  [[ $status == 1 ]]
+  printf 'false\n' | cmp - out
+  printf 'line 2, column 7: invalid JSON\n' | cmp - err
+}
+json_script="$repo/examples/json-field.dx"
+check_json_field "$repo/dx" run "$json_script"
+"$repo/dx" build "$json_script" -o json-field.wasm
+check_json_field wasmtime run -W gc=y,function-references=y,tail-call=y json-field.wasm

@@ -1,0 +1,32 @@
+(import std/array)
+(import std/gen)
+(import std/option)
+(import std/random)
+
+(test "zero seed has stable words and immutable state"
+  (let/* [(initial (random/seed 0))
+    ([a rest] (random/next initial))
+    ([b _] (random/next rest))
+    ([again _] (random/next initial))]
+    (and (i64/= a (i64/literal "-2152535657050944081"))
+      (i64/= b (i64/literal "7960286522194355700"))
+      (i64/= a again))))
+
+(test "invalid bounds have no sample"
+  (let source (random/seed -1)
+    (and (match (random/below source 0) ((None) true) (_ false))
+      (match (random/below source -2147483648) ((None) true) (_ false)))))
+
+(test "signed seeds agree with their full width representation" [seed]
+  (let/* [([a _] (random/next (random/seed seed)))
+    ([b _] (random/next (random/of-i64 (i64/from-i32 seed))))]
+    (i64/= a b)))
+
+(test "equal-range agrees with linear counts on generated arrays" [seed]
+  (let/* [(arrays (gen/array (gen/below 11) 64))
+    (keys (gen/integer -1 11))
+    ([items key] (gen/sample (gen/both arrays keys) seed))
+    ([low high] (array/equal-range (array/sorted items) key))
+    (less (array/fold items 0 (lambda [n x] (+ n (if (< x key) 1 0)))))
+    (same (array/fold items 0 (lambda [n x] (+ n (if (= x key) 1 0)))))]
+    (and (= low less) (= high (+ less same)))))

@@ -1,0 +1,65 @@
+// Alternate cached launches with their individual stages. These timings overlap
+// (e.g. validation includes Node startup), so do not add the medians together.
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import {execFileSync} from 'node:child_process'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {cpus, platform, arch, tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+const cwd = fileURLToPath(new URL('../', import.meta.url))
+const work = mkdtempSync(join(tmpdir(), 'dx-warm-'))
+const baseline = process.argv[3]
+const samples = Number(process.argv[2] ?? 15)
+const run = (cmd, ...args) => execFileSync(cmd, args, {cwd, encoding: 'utf8'})
+const version = cmd => run(cmd, '--version').split('\n')[0]
+const engine = ['run', '-W', 'gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y']
+try {
+  assert.ok(Number.isSafeInteger(samples) && samples > 0)
+  console.log({platform: platform(), arch: arch(), cpu: cpus()[0].model, node: process.version,
+    wasmtime: version('wasmtime'), moon: version('moon'), samples})
+  const cases = [
+    ['hello', 'examples/hello.dx', ['hello'], 'hello\n'],
+    ['completion', 'tools/test-report.dx', ['--dx-complete', 'list', 'pro'], 'protocols\0']
+  ]
+  const tasks = [['node', () => run(process.execPath, '-e', ''), '']]
+  const lookup = () => run('moon', 'run', 'src/cmd/dx', '--target', 'wasm-gc', '--build-only', '--quiet')
+  const build = lookup()
+  const artifact = JSON.parse(build).artifacts_path[0]
+  const hash = createHash('sha256').update(readFileSync(artifact)).digest('hex')
+  tasks.push(['compiler lookup', lookup, build],
+    ['compiler hash', () => run('sha256sum', '--', artifact).slice(0, 64), hash])
+  for (const [name, entry, args, expected] of cases) {
+    const wat = join(work, name + '.wat')
+    const compile = () => run(process.execPath, 'tools/compile-command.mjs', join(cwd, entry), work)
+    const source = compile()
+    writeFileSync(wat, source)
+    const wasm = join(work, name + '.wasm')
+    run('wasm-tools', 'parse', wat, '-o', wasm)
+    tasks.push([name + ' Node cache', compile, source],
+      [name + ' Node validation', () => run(process.execPath, 'tools/compile-command.mjs', join(cwd, entry), work, '', build), source],
+      [name + ' Wasm engine', () => run('wasmtime', ...engine, wasm, ...args), expected],
+      [name + ' WAT engine', () => run('wasmtime', ...engine, wat, ...args), expected],
+      [name + ' full', () => run('./dx', 'run', entry, ...args), expected])
+    if (baseline) tasks.push([name + ' baseline', () => run(baseline, 'run', entry, ...args), expected])
+  }
+  const times = Object.fromEntries(tasks.map(([key]) => [key, []]))
+  for (let round = -1; round < samples; round++) {
+    for (const [key, invoke, expected] of tasks) {
+      const start = performance.now()
+      const actual = invoke()
+      const elapsed = performance.now() - start
+      assert.equal(actual, expected)
+      if (round >= 0) times[key].push(elapsed)
+    }
+    tasks.reverse()
+  }
+  for (const [key, values] of Object.entries(times)) {
+    values.sort((a, b) => a - b)
+    const median = (values[Math.floor((samples - 1) / 2)] + values[Math.floor(samples / 2)]) / 2
+    console.log(key, median.toFixed(1), 'ms median')
+  }
+} finally {
+  rmSync(work, {recursive: true, force: true})
+}

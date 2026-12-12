@@ -1,0 +1,8 @@
+(import std/equal)
+(import std/hash)
+(import std/order)
+
+(struct (T A B) [(first A) (second B)] :derive [equal/Eq hash/Hash order/Ord])
+
+(fn (make A B) [(first A) (second B)] (T A B)
+  (new T first second))

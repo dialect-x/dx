@@ -1,0 +1,40 @@
+(import std/pair)
+
+; Words are ordered from least to most significant.
+(type/alias T (pair/T i64/T i64/T))
+
+(fn + [(a T) (b T)] T
+  (let/* [([al ah] a) ([bl bh] b) (low (i64/+ al bl))
+    (carry (if (i64/less-unsigned low al) 1 0))]
+    (pair/make low (i64/+ (i64/+ ah bh) (i64/from-i32 carry)))))
+
+(fn - [(a T) (b T)] T
+  (let/* [([al ah] a) ([bl bh] b)
+    (borrow (if (i64/less-unsigned al bl) 1 0))]
+    (pair/make (i64/- al bl) (i64/- (i64/- ah bh) (i64/from-i32 borrow)))))
+
+(fn mul-unsigned [(a i64/T) (b i64/T)] T
+  (let/* [
+    (shift (i64/from-i32 32))
+    (mask (i64/literal "4294967295"))
+    (al (i64/& a mask))
+    (bl (i64/& b mask))
+    (ah (i64/>>> a shift))
+    (bh (i64/>>> b shift))
+    (low (i64/* a b))
+    (lo-hi (i64/* al bh))
+    (hi-lo (i64/* bl ah))
+    ; The carry out of the middle 32-bit limb contributes to the high word.
+    (middle (i64/+ (i64/>>> (i64/* al bl) shift) (i64/+ (i64/& lo-hi mask) (i64/& hi-lo mask))))
+    (high (i64/+ (i64/* ah bh) (i64/+ (i64/>>> lo-hi shift) (i64/>>> hi-lo shift))))]
+    (pair/make low (i64/+ high (i64/>>> middle shift)))))
+
+(fn mul-signed [(a i64/T) (b i64/T)] T
+  (let/* [([low high] (mul-unsigned a b)) (zero (i64/from-i32 0))
+    (adjust-a (if (i64/< a zero) b zero))
+    (adjust-b (if (i64/< b zero) a zero))]
+    (pair/make low (i64/- (i64/- high adjust-a) adjust-b))))
+
+(fn * [(a T) (b T)] T
+  (let/* [([al ah] a) ([bl bh] b) ([low high] (mul-unsigned al bl))]
+    (pair/make low (i64/+ high (i64/+ (i64/* al bh) (i64/* ah bl))))))

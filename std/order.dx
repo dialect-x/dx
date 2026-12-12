@@ -1,0 +1,68 @@
+(import std/equal)
+
+(enum T (Less) (Equal) (Greater))
+
+(trait Ord :extends equal/Eq
+  (compare [Self Self] T)
+  (min [Self Self] Self :default default-min)
+  (max [Self Self] Self :default default-max))
+
+(fn/private (default-min (Item Ord)) [(left Item) (right Item)] Item
+  (match (method Ord compare left right)
+    ((Greater) right)
+    (_ left)))
+
+(fn/private (default-max (Item Ord)) [(left Item) (right Item)] Item
+  (match (method Ord compare left right)
+    ((Less) right)
+    (_ left)))
+
+(fn (min (Item Ord)) [(left Item) (right Item)] Item
+  (method Ord min left right))
+
+(fn (max (Item Ord)) [(left Item) (right Item)] Item
+  (method Ord max left right))
+
+(fn (compare (Item Ord)) [(left Item) (right Item)] T
+  (method Ord compare left right))
+
+(fn/private compare-i32 [(left i32/T) (right i32/T)] T
+  (if (< left right) (variant T Less)
+    (if (= left right) (variant T Equal) (variant T Greater))))
+
+(fn/private compare-i64 [(left i64/T) (right i64/T)] T
+  (if (i64/< left right) (variant T Less)
+    (if (i64/= left right) (variant T Equal) (variant T Greater))))
+
+(fn/private compare-i31 [(left i31/T) (right i31/T)] T
+  (compare-i32 (i32/from-i31 left) (i32/from-i31 right)))
+
+(impl Ord i31/T (compare compare-i31))
+(impl Ord i32/T (compare compare-i32))
+(impl Ord i64/T (compare compare-i64))
+
+(fn/private compare-text-units [(left text/T) (right text/T) (index i32/T) (end i32/T)] T
+  (if (= index end)
+    (compare-i32 (text/code-unit-length left) (text/code-unit-length right))
+    (let/* [(a (text/code-unit-at left index)) (b (text/code-unit-at right index))]
+      (if (= a b) (compare-text-units left right (+ index 1) end)
+        (compare-i32 a b)))))
+
+(fn/private compare-text [(left text/T) (right text/T)] T
+  (let/* [(a (text/code-unit-length left)) (b (text/code-unit-length right))]
+    (compare-text-units left right 0 (if (< a b) a b))))
+
+(impl Ord text/T (compare compare-text))
+
+(fn/private (compare-array-items (Item Ord)) [(left (array/T Item)) (right (array/T Item)) (index i32/T) (end i32/T)] T
+  (if (= index end) (compare-i32 (array/length left) (array/length right))
+    (let ordering (compare (array/get left index) (array/get right index))
+      (match ordering
+        ((Equal) (compare-array-items left right (+ index 1) end))
+        (_ ordering)))))
+
+(fn/private (compare-array (Item Ord)) [(left (array/T Item)) (right (array/T Item))] T
+  (let/* [(a (array/length left)) (b (array/length right))]
+    (compare-array-items left right 0 (if (< a b) a b))))
+
+(impl Ord array/T (compare compare-array))

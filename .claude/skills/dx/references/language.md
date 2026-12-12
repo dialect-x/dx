@@ -1,0 +1,277 @@
+# dX syntax, expressions and namespaces
+
+Use the [live spec](../../../../spec.md) for the current milestone. dX source uses S-expressions and the `.dx` extension. For a file, run `moon run src/cmd/dx -- --file path/to/main.dx`. Add `--root DIR` to resolve imports from another directory. The resolver in [imports.mbt](../../../../src/imports.mbt) calls the host loader once per reachable user module. To compile an expression from the repository root, run `moon run src/cmd/dx -- '(+ 40 2)'`.
+
+Indent dX source with two spaces per level. Put each continued child form one level deeper than its parent’s line. Run `node tools/indent-dx.mjs` to format dX files or add `--check` to check them.
+
+## Reader
+
+[read](../../../../src/reader.mbt) returns all top-level forms in source order. The seven form kinds are null (`null`), boolean (`true`, `false`), number (`-2.5`, `1e3`), string (`"Ada"`), keyword (`:name`), symbol (`+`, `http/get`), and list (`(f a b)`).
+
+- Parentheses group forms. Whitespace and commas separate them. A semicolon outside a string starts a comment through the end of the line.
+- Strings and numbers use JSON syntax. The reader stores numbers as IEEE 754 doubles. It reads a token such as `1x` as a symbol. A leading colon with a nonempty remainder creates a keyword. A bare colon is a read error.
+- Slashes are ordinary symbol characters. The keyword `:name`, the symbol `name` and the string `"name"` produce distinct forms.
+- Brackets and braces expand during reading. `[a b]` becomes `(list a b)` and `{:a 1}` becomes `(map :a 1)`. Directly after `new`, its record type or the base expression of `with`, braces introduce named fields, so `(new Box {value 9})` constructs by name and `(new Box (map f xs))` evaluates an ordinary positional argument. In a field label position, [shorthand](types.md#field-shorthand) expands `:value` into `value value` and keeps the written token as the source location for both symbols.
+- Syntax errors carry zero-based offsets in UTF-16 code units. An unexpected closing delimiter points to the closer. An unclosed group points to its opener.
+
+The [MoonBit reader](../../../../src/reader.mbt) recognizes JSON numbers. Tokens such as `01`, `1e+` and `0x10` are symbols. Inspect the reader with `moon run src/cmd/dx -- --read '[a {:b 1}]'`. Each output line is a JSON event. A list starts with `["list"]` and finishes with `["end"]`. Number events carry the hexadecimal binary64 bit pattern so signed zero and overflow compare exactly.
+
+## Functions and expressions
+
+[compile_wat](../../../../src/compile.mbt) emits WAT for WasmGC. A single expression is shorthand for an exported zero-argument `main` returning i32. Alternatively, supply a module of `fn`, `struct` and `enum` declarations:
+
+```lisp
+(fn abs [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))
+```
+
+A top-level `(module/name "daily counts")` gives the Wasm binary a debug name. Each source file can supply one nonempty string. Linking uses the entry file’s name. Imports still resolve by path.
+
+An entry file can declare `(module/exports explicit)` once to choose the Wasm library interface. For example, `(fn answer [] i32/T 42) (export "answer" answer)` exposes one function in that mode. Public source-module functions remain available to dX callers. Explicit export labels in the linked sources remain visible. The entry file selects the policy for the build. Command builds also provide their WASI entry point.
+
+Defining a function never runs its body. A [global initializer](wasm-interop.md#module-globals) must be a constant expression even if the global is unused. To run code once per instance, declare a [startup function](wasm-interop.md#module-startup) with `start`. For example, a module that registers handlers should expose a registration function for the caller to invoke from startup or `main`.
+
+Commands use explicit Wasm exports automatically. The compiler checks every declaration before tree shaking. Command builds then follow calls and closures from `main`, startup and explicit exports, keeping targets referenced by live initializers and function references. The compiler omits unreachable bodies, closure environments, literal initialization and unused heap types. A reachable type keeps its dependencies, including its complete recursion group and nominal identity. Unused function imports and their boolean adapters are removed. Commands also remove unused [local globals](wasm-interop.md#module-globals). Non-function host imports remain in the binary. Library compilation retains its existing policy. See the [command size benchmark](../../../../bench/README.md#command-size).
+
+A lambda’s result type comes from its annotation or its calling context. If its body yields the wrong type, the diagnostic gives the expected and actual types and points to the body expression in its defining file. For an explicit `return`, it points to the returned operand. Named functions use the same locations, including private functions and generic functions in imported files.
+
+A function declaration has a name, a bracketed list of `(parameter type)` pairs, a result type and one body expression. In a library build, a public monomorphic function from an imported module exports its qualified name by default. A root function exports its local name. Use `(fn/private twice [(x i32/T)] i32/T (+ x x))` for a file-local helper. The same form accepts a generic header and trait bounds. Ordinary function names use ASCII letters, digits, underscores, hyphens and slashes. Modules also support the symbolic names described below. The forms `and`, `or`, `lambda`, `apply`, `trait`, `trait/private`, `impl`, `method`, `try-result`, `import`, `import-fn`, `import-values`, `import-global`, `global`, `global/get`, `global/set`, `export`, `export-values`, `start`, `enum`, `variant`, `match`, `return`, `fn`, `fn/private`, `struct`, `struct/private`, `struct/opaque`, `enum/private`, `enum/opaque`, `new`, `get`, `set`, `do`, `while`, `trap`, `break`, `continue`, `let`, `let/*` and `if` are reserved as function names. Parameters are scoped to their own function. Function names within a module and bound names within one signature must each be unique. Discards may repeat. All signatures are visible before checking any body, permitting forward calls and recursion.
+
+An imported source module can declare `+`, `-`, `*`, `=` and `!=` as function names. Write `(fn + [(a T) (b T)] T ...)` in the module and call it as `(math/+ x y)` after `(import pkg/math)`. Inside the defining module, `(+ x y)` selects that declaration, including inside other arithmetic expressions. Use `i32/+`, `i32/-` and `i32/*` for the primitive operations there. Ordinary import aliases, private visibility, generic arguments and function references apply to these names. Constant initializers require constant operations.
+
+### Inferred private results
+
+Write `_` for a private helper’s entire result type or for individual parts of that type. Keep the parameters typed. The compiler uses the body, including explicit returns, to determine the result. A caller can appear earlier in the file. Call arguments and expected results at use sites cannot supply missing information.
+
+```dx
+(fn/private twice [(x i32/T)] _ (increment (increment x)))
+(fn/private increment [(x i32/T)] _ (+ x 1))
+
+(test "forward calls use inferred results"
+  (= (twice 40) 42))
+```
+
+The written part of a result annotation gives the body context. Here `option/T` identifies the owner of both variants. The payload of `Some` supplies the missing item type for both the early return and the final expression.
+
+```dx
+(import std/option)
+
+(fn/private (keep-if A) [(keep bool/T) (item A)] (option/T _)
+  (if keep (variant _ Some item) (return (variant _ None))))
+
+(test "the item type comes from the helper body"
+  (and (= (option/value-or (keep-if true 42) 0) 42)
+    (option/value-or (keep-if false false) true)))
+```
+
+Each hole is independent. In `(result/T _ _)`, a single `Ok` payload leaves the error type unknown. Supply it explicitly, for example `(result/T _ text/T)`, or return an error in another branch. Use `./dx type FILE LINE COLUMN` on a hole to see its individual type.
+
+A [generic private helper](types.md#generic-functions) can use its type parameters and their trait bounds to infer the result. Write a result type on public functions and explicitly exported helpers. Give enough helpers in a recursive group explicit results to break each cycle. A body such as `(trap)` provides no result evidence.
+
+### Expressions
+
+| Expression | Type rule | Lowering |
+|---|---|---|
+| Bare numeric literal | Its parsed value is integral and in the signed i32 range. | `i32.const` |
+| `(f64/literal -1.5)` | Accepts a numeric literal and produces its binary64 value, including signed zero. | `f64.const` |
+| `(f64/= x y)` | IEEE equality of two f64 values, returning bool. | `f64.eq` |
+| `(i32/truncate-saturating-f64 x)` | Truncates toward zero, clamps to signed i32 bounds, and maps NaN to zero. | `i32.trunc_sat_f64_s` |
+| `(f64/from-i32 x)` | Converts a signed i32 exactly to f64. | `f64.convert_i32_s` |
+| `(i32/& a b)`, `(i32/| a b)`, `(i32/^ a b)` | Bitwise operations on two i32 values. Both operands execute. | `i32.and`, `i32.or`, `i32.xor` |
+| `(i32/<< x n)`, `(i32/>> x n)`, `(i32/>>> x n)` | Shift by the low five bits of `n`. Right shift copies the sign bit. Unsigned right shift fills with zeros. | `i32.shl`, `i32.shr_s`, `i32.shr_u` |
+| `(i32/rotate-left x n)`, `(i32/rotate-right x n)` | Rotate a 32-bit word by the low five bits of `n`. | `i32.rotl`, `i32.rotr` |
+| `(i32// a b)`, `(i32/% a b)` | Signed i32 quotient (truncated toward zero) and remainder. Both trap on a zero divisor. Dividing the minimum i32 by −1 traps for the quotient and yields zero for the remainder. | `i32.div_s`, `i32.rem_s` |
+| `(f64/high-bits x)`, `(f64/low-bits x)` | Return the specified 32-bit word of an f64 as i32, preserving the sign bit and NaN payload. | `i64.reinterpret_f64`, `i32.wrap_i64` |
+| `(f64/from-bits high low)` | Two i32 words supply the upper and lower halves of the IEEE 754 representation. Produces f64. | `f64.reinterpret_i64` |
+| `true`, `false` | bool | i32 constants 1 and 0 |
+| Parameter name | Declared type | `local.get` by parameter index |
+| `(+ a b)`, `(- a b)`, `(* a b)` | Two i32 operands produce i32. Arithmetic wraps. | `i32.add`, `i32.sub`, `i32.mul` |
+| `(< a b)` | Two i32 operands produce bool. | `i32.lt_s` |
+| `(if cond yes no)` | A bool condition selects between two branches of the same type. | Result-valued Wasm `if` |
+| `(name arg ...)` | Arity and argument types match the declaration. | Direct `call` by function index |
+
+Use `(! value)` to negate a boolean, as in `(! (set/contains names "temp"))`. It takes one `bool/T` and returns `bool/T`.
+
+Use `(select when-true when-false condition)` for eager selection. Both candidates have the same type. Their evaluation precedes the condition. Use `if` when only the chosen branch should run.
+
+In `if`, `if/likely` and `if/unlikely`, direct enum constructors can infer missing type arguments across branches, including the leaves of nested conditionals. For example, `(if flag (variant option/T None) (variant option/T Some 42))` infers `(option/T i32/T)`. Only the chosen branch evaluates its payload.
+
+A generic enum constructor in a `select` can take missing type arguments from the other candidate. For example, `(select (variant result/T Ok 42) (variant result/T Err false) flag)` infers `(result/T i32/T bool/T)`. If both candidates are `(variant option/T None)`, supply an expected option type or annotate one constructor, as in `(variant (option/T i32/T) None)`.
+
+Use `(block :done Type body)` to name an expression that can finish early with `(leave :done value)`. Omit `Type` when exit values and fallthrough determine the result. Use the annotation to give ambiguous constructors a concrete type. See [blocks.mbt](../../../../src/blocks.mbt) for checking and target lookup.
+
+Use `(while :outer condition body)` when a nested loop needs to `(break :outer)` or `(continue :outer)`. An unlabeled transfer targets the innermost loop. Loop names have lexical scope in the body and can be shadowed. See [loops.mbt](../../../../src/loops.mbt) for target resolution and Wasm lowering.
+
+## Bindings and conditionals
+
+Commands type-check both branches of an `if` before selecting the arm of a literal `true` or `false` condition. A comparison of two known `i32/T` values also gives a constant condition. This includes signed and unsigned comparisons and values from folded literal text operations. For example, `(if (= (text/code-unit-length "A🙂") 3) 42 (unused))` returns 42 without calling `unused`. Binding the length to a local first gives the same result. Comparisons and literal text indices can use known integers through immutable aliases and closure captures. Dynamic uses still share the stored value, and an out-of-range index still traps. An import used only in the other arm is unnecessary at runtime. This also applies to literal short-circuit conditions in `and` and `or`. The compiler also removes local slots and closure fields needed only by the discarded arm, including captures forwarded through nested lambdas.
+
+Use `(if/likely condition consequent alternative)` or `if/unlikely` when the condition is expected to be true or false, respectively. Both have the typing and evaluation rules of `if`. The portable Wasm binary carries a `metadata.code.branch_hint` entry at each surviving hinted `if` opcode. Runtimes may ignore this metadata.
+
+In commands an unread local can disappear along with a literal, alias, function reference or closure stored in it. The compiler still checks the initializer. A command can also omit scalar operations whose results are discarded and which cannot trap or cause effects. This includes wrapping integer arithmetic, bit operations, comparisons, floating-point arithmetic and saturating conversions. For example, `(do (+ (observe 1) (* 2 (global/get n))) ())` compiles like `(do (observe 1) ())`. The call still runs once. The addition and multiplication disappear along with the local global `n` if nothing else needs it.
+
+The same rule applies to the final expression of a discarded `do`, `let` or `let/*`. In `(do (do (observe 1) (+ 2 (global/get n))) ())`, only the call needs to run. Earlier statements keep their order, including writes and any initializers needed by the remaining code.
+
+For an ignored runtime `if`, the compiler can discard unused arithmetic in each arm independently. In `(do (if flag (+ 2 (global/get n)) (* 3 (observe 1))) ())`, only a false flag invokes `observe`. The addition, multiplication and read of `n` disappear. If both arms contain only skippable scalar calculations, the branch and its hint disappear too. This applies recursively to nested conditionals. Observable calls and possible traps in the condition still execute once when control reaches that conditional. For example, ignoring the value of `(if flag (if (ready) 1 2) 3)` keeps the call to `ready` guarded by `flag`.
+
+A discarded `new` or `variant` needs no fresh object. For example, given `(struct Point [(x i32/T) (y i32/T)])`, discarding `(new Point {y (observe 1) x (observe 2)})` still calls the host with 1 before 2. A trap or early return in a field stops evaluation of later fields. Two live allocations with identical contents still have distinct identities under `ref/same`.
+
+Commands can discard an unused field read from a non-null record, including packed and mutable fields. The receiver still evaluates for effects and possible traps. For example, discarding `(get (ref/require-non-null p) x)` still traps on null.
+
+The same rule covers unused `array/length`, `bytes/length` and `text/code-unit-length` results. For example, discarding `(text/code-unit-length (array/get names i))` still checks the index and traps if it is out of range.
+
+A command can also omit a direct call whose result is unused when the compiler proves the callee terminates without effects or traps. This works through acyclic calls to named functions and known local lambdas. The compiler checks every initializer in `let` and `let/*`, every statement in `do`, return operands and both arms of a dynamic conditional. It can discard local stores confined to the call. Writes to globals, arrays and shared records remain observable, including through captures. For example, given `(fn inc [(n i32/T)] i32/T (+ n 1))`, discarding `(inc (observe 1))` still evaluates the host call `(observe 1)` exactly once. Another use of `inc` or an explicit export can keep its definition in the binary.
+
+Host calls, recursive calls and potentially trapping operations such as integer division, remainder and non-saturating float-to-integer conversions execute in source order even when the result is ignored. An unused closure can disappear while an earlier call that produced a captured value still runs.
+
+Use `let/*` for sequential local bindings. In `(let/* [(x 20) (y (+ x 2))] (+ x y))`, the result is 42. Each initializer runs once in source order and sees the preceding bindings. A later binding may shadow an earlier one, and `(let/* [] body)` evaluates the body directly. A pair binding uses the same pattern as `let`, for example `([left right] (pair/make 19 23))`.
+
+Use `_` for a value you do not need. A discard creates no variable to read or capture. It can occur any number of times in a function or lambda parameter list, a pattern, `let` or `let/*`. Discarded arguments still occupy their positions, participate in type inference and run in written order. A discarded initializer can also have effects or exit early. Type queries on a discard show the type of that position.
+
+```dx
+(fn keep-last [(_ i32/T) (_ bool/T) (value i32/T)] i32/T value)
+
+(test "discards keep argument positions"
+  (= (keep-last 7 true :value 42) 42))
+```
+
+See the [discard tests](../../../../tests/discards_test.dx) for captured values, sequential bindings and early exits.
+
+A bracketed local binder can nest on either side of a pair. For example, `(let [item [left right]] packet (+ item (+ left right)))` binds three fields from one evaluation of `packet`. Every bracket must correspond to a `pair/T`. A named leaf may occur once per binder, while `_` may occur any number of times. These rules also apply to each binding in `let/*`. A later binding may reuse an earlier name.
+
+A non-exhaustive match points to its `match` keyword and reports the type and an uncovered case. For example, matching a nullable value with only a `(non-null x)` arm reports `null` as missing.
+
+An unreachable match pattern reports its starting line and column. For example, in `(match x (1 10) ((:or 2 1) 20) (_ 30))`, the diagnostic points to the second `1`. For a nested `:or` in an enum payload or named record field, the diagnostic points to the redundant alternative, including when a previous arm covered it. An earlier guarded arm leaves the same pattern available to a later arm.
+
+A missing or extra name across or-pattern alternatives points to the alternative and identifies the name. Source-aware clients receive `MissingPatternBindingAt` or `ExtraPatternBindingAt`. When a shared binding changes type, `PatternBindingTypeAt` points to its name in the conflicting alternative and reports the expected and actual types.
+
+Source-aware MoonBit clients can match `GuardTypeAt`, `UnreachablePatternAt` and `MissingCaseAt`. Each carries the original module name, one-based line, and Unicode scalar column. `MissingCaseAt` also carries the subject type and uncovered case.
+
+A `:when` match guard must produce `bool/T` or terminate control flow. A guard that produces another type reports its starting line and column and its inferred type. Errors within the guard point to the inner expression.
+
+When `if` arms infer incompatible types, the compiler points to the start of the alternative and reports both types. For `select`, it points to the second candidate. A terminating arm can join a normally returning arm. Errors inside an arm retain their own source locations.
+
+A non-boolean `if` condition reports its starting line and column, the expected `bool/T`, and the inferred type. Nested conditionals and both likelihood annotations use the same diagnostic. The condition in `while` and `select` and each operand of `and` or `or` also carry their source positions. In a labeled loop, the label is operand 1 and the condition is operand 2. A missing or extra operand in `if`, `while` or `select` reports the supplied count at the keyword.
+
+When one arm of an `if` produces a native callback and the other produces a nullable callback with the same signature, the inferred type retains that signature in either order. For example, `(if enabled (ref/func inc) (ref/null (FnRef i32/T i32/T)))` can be matched immediately and its present callback invoked. Two non-null callbacks with different signatures infer `non-null-funcref`. When either of those types permits null, their common type is `funcref`. The same rule applies to `select`. Match a `funcref` with `null` and `(non-null f)`, including inside enum payloads. The present binding has type `non-null-funcref` and can be stored in a non-null table. Direct invocation requires a known signature.
+
+## Source diagnostics
+
+Function and lambda result errors, call argument type errors, and match errors involving missing cases, guard types or incompatible alternative bindings display nominal types using the imports in the file where the error occurs. Locally declared types use their bare names. This applies to the components of compound types as well. When several prefixes import the same module, diagnostics prefer the default prefix if present, then the alphabetically first alias. A type from a transitive dependency with no direct import keeps its resolved name.
+
+A malformed escape in a closed string literal points to the offending character. An unterminated string points to its opening quote. The MoonBit reader returns UTF-16 offsets in `InvalidString`, and the CLI renders one-based Unicode scalar columns.
+
+When a generic call lacks a trait implementation, the compiler points to the callee and names the type and required trait. For nested requirements, read the failure from the innermost type out to the call’s argument type. With imports named `e`, `p` and `xs`, the diagnostic for a list of pairs can look like this.
+
+```text
+main.dx:6:4: 'e/same' requires Key to implement e/Eq
+  required by e/Eq for (p/T i32/T Key)
+  required by e/Eq for (xs/T (p/T i32/T Key))
+```
+
+MoonBit source clients can inspect the `required_by` field of `MissingImplAt` and `DerivedFieldMissingImplAt`. It contains enclosing (trait, type) pairs in that same order. Direct failures have an empty array.
+
+An unconstrained type argument reports its parameter name at the callee token. Both diagnostics preserve the written callee, including an import alias. A named function used as a closure is checked at its own name. In `(method Trait name receiver ...)`, a missing implementation or incorrect arity points to `name`. In both `method` calls and `impl` declarations, an unknown trait points to its written name in the declaring file, preserving the import alias. An unknown method or a name inherited ambiguously from unrelated parents points to the method name. A mistyped argument points to its expression, counting the receiver as argument one. Source-aware MoonBit clients can match `MissingImplAt(module, line, column, callee, required, actual, required_by~)` or `CannotInferTypeArgumentAt(module, line, column, callee, parameter)`.
+
+An unbound name in value or call position reports the file, one-based line and column, and the name as written. Ordinary and explicit generic calls preserve the import alias in that diagnostic. For example, the final `x` in `(do (let x 1 x) x)` is outside the binding. Columns count Unicode scalar values and CRLF counts as one line break. A filesystem import reports its own file path. MoonBit callers with source text can use `compile_source_with_loader` and match `UnboundNameAt(module, line, column, name)`. The entry module has the empty name. Named functions report `CallArityAt` when the number of value arguments or explicit type arguments is wrong. The diagnostic includes the expected and supplied counts. Callers compiling prebuilt forms receive `UnknownExpression` or `WrongArity`.
+
+When an argument’s type disagrees with a known parameter type, the CLI points to the start of that argument. It reports the callee’s written name, the one-based argument number, and the expected and supplied types. This covers named functions, local closures, native function references, scalar operations and binary operators. In `(+ 1 (* 2 false))` the diagnostic points at `false` in `*`. In `(+ 1 (= 2 3))` the comparison is valid, so the diagnostic points at the opening parenthesis of the second argument to `+`. In `(apply callback a b)`, `a` is argument 1. MoonBit source clients can match `ArgumentTypeAt(module, line, column, callee, argument, expected, actual)`.
+
+The MoonBit checker uses an explicit work stack for nested named function calls and type ascriptions. Each call checks operands in source order and uses evidence from earlier operands to infer later ones. Regression tests execute 100 nested type-ascribed `pair/make` calls and exercise 4,000 nested generic calls, including early return and a diagnostic for an invalid innermost operand.
+
+Direct `new` and `variant` expressions also use the checker work stack. Constructors check fields from left to right, whether a type comes from an annotation, the surrounding expression, or earlier fields. The WasmGC suite constructs 160 nested records and enum values, including cases where every generic argument is inferred. Record reads and writes use the same work stack. A `set` evaluates its receiver before the new value. An early return in the receiver skips the write and the new value’s effects, while the compiler still checks the new value’s type.
+
+Calls through a closure or native function reference use the same expression work stack as named calls. This covers both `(f x)` and `(apply f x)`. The callee runs once before its arguments. An early return skips the remaining runtime work, while the compiler checks each argument against the signature. A call in tail position emits `return_call_ref`. The WasmGC suite exercises 4,000 nested applications.
+
+## Argument labels
+
+At a direct call to a dX function, write a keyword before a value to check the name of that parameter. This is useful for adjacent values of the same type.
+
+```dx
+(fn clamp [(x i32/T) (low i32/T) (high i32/T)] i32/T
+  (if (< x low) low (if (> x high) high x)))
+
+(fn answer [] i32/T (clamp 50 :high 42 :low 0))
+```
+
+Start with positional arguments, then supply labels in any order. Each expression runs once in written order until an early exit. The compiler passes the results in declaration order. A positional value following a label fills the immediately following parameter, which must exist and still be unfilled. For clarity, keep using labels once you change order.
+
+Supply every required argument exactly once. Omitted parameters marked `:optional` or `:default` receive their declared omission behavior. An unknown or repeated label points to the offending keyword. A type mismatch points to the value and names the written label. Positional values keep their one-based parameter position, including skipped parameters. A labeled call missing a required argument names the missing parameter and points to the first label that skipped it, or to the callee if the argument list ended early. Renaming a parameter requires updating callers that use its label.
+
+Both inferred and explicitly specialized calls support labels across imports. Discarded and destructured parameters, host imports, built-in instructions and calls through function values use positional arguments. A discard has no `:_` label. Labels have no runtime representation.
+
+## Parameter defaults
+
+Declare a trailing parameter as `(name type :default literal)` on `fn` or `fn/private`. All parameters following it must use `:default` or `:optional`.
+
+```dx
+(fn clamp [(x i32/T) (low i32/T :default 0) (high i32/T :default 100)] i32/T
+  (if (< x low) low (if (> x high) high x)))
+
+(fn answer [] i32/T (clamp 50 :high 42))
+```
+
+Here `(clamp 50 :high 42)` is equivalent to `(clamp 50 0 42)`. Calling `(clamp 50)` uses both defaults. Arguments supplied by the caller keep their source order and run exactly once. Passing `:high 42 :low 1` sets both bounds.
+
+The compiler checks every default at its declaration, including in unused and generic functions. Scalar defaults require a concrete type or a concrete alias. Accepted values are i32 numbers, booleans, text, `()` and the explicit `i64/literal`, `f32/literal`, `f64/literal` and `v128/literal` forms. A function may have generic parameters elsewhere. A default cannot refer to another parameter or execute an expression.
+
+Use `(array/literal _)` to allocate a fresh empty array on every omission. The parameter type must be an array or an alias for one. Its element type can be generic. In this example, `(for-item 42)` gets the element type from the seed.
+
+```dx
+(fn (for-item A) [(seed A) (values (array/T A) :default (array/literal _))] (array/T A)
+  values)
+```
+
+An empty default supplies no evidence for `A`. If other arguments and the expected result leave it unknown, supply the type explicitly. Passing an array preserves its identity. See the [array default tests](../../../../tests/array_defaults_test.dx).
+
+Direct calls supply missing literals at compile time. Imports and explicit generic calls work the same way. Function values, callbacks and Wasm exports retain the full parameter list. For example, `(let f clamp (f 50 0 42))` supplies all three values.
+
+## Optional parameters
+
+Use `:optional` when the function must distinguish omission from an explicit value. Import `std/option` and declare the parameter as `(name (option/T Item) :optional)`. A concrete or generic type alias works here too, including an alias imported from another module. Names inside an alias keep their original meaning even if the function has a type parameter of the same name.
+
+```dx
+(import std/option :as o)
+(import std/text)
+
+(type/alias (Maybe A) (o/T A))
+
+(fn (choose A) [(first A) (replacement (Maybe A) :optional)] A
+  (o/value-or replacement first))
+
+(test "omitted" (text/= (choose "abc") "abc"))
+(test "empty" (text/= (choose "abc" :replacement "") ""))
+```
+
+A direct call supplies the item positionally or by label. The compiler checks it against the item type and wraps it in `Some` once. Omission supplies `None`. Keep all required parameters before the first optional or defaulted parameter. A function value or Wasm export still takes the full option argument. See [parameter tests](../../../../tests/parameters_test.dx).
+
+## Namespaces
+
+A namespace owns its declarations, private helpers and imports. A library can supply many namespaces. A Wasm module is the artifact emitted by the compiler.
+
+Write `(namespace app/math :as m ...)` at file scope to define a namespace and import it in the same place. Without `:as m`, the last path segment gives the local name `math`. Define functions and types with local names. Call them through the prefix from outside. The body has its own scope and must import its dependencies. It cannot capture the enclosing file's declarations.
+
+```dx
+(namespace app/math :as m
+  (fn/private twice [(x i32/T)] i32/T (+ x x))
+  (fn answer [] i32/T (twice 21)))
+
+(test "call an inline namespace" (= (m/answer) 42))
+```
+
+To extract this namespace, move just its body into `app/math.dx` under the project root and replace the wrapper with `(import app/math :as m)`. Keep the test and other callers unchanged. The compiler uses the same owner, visibility, type identities and qualified exports in either form. Source queries and source maps follow the physical file. Put client tests outside the wrapper. As with imported files, tests inside the namespace do not become tests of the importing file.
+
+Declare inline namespaces at the top level of a physical file. Use a slash-separated path for a hierarchy. Nested wrappers are unsupported. The compiler registers a file's inline namespaces before resolving its imports, so siblings may import each other by path. A registered path takes precedence over disk lookup. The compiler does not probe for an unused same-named file. A second definition or an attempt to replace an already loaded namespace fails. Avoid defining the same path in separate files. The `std` prefix is reserved.
+
+The resolver visits each path once, including cyclic imports. Multiple clients can give one namespace different aliases. Its implicit Wasm library exports keep canonical names such as `app/math/twice`. Two namespaces can each have a private function with the same name. Conflicting local import labels and duplicate function names within one namespace are errors. See [namespace resolution](../../../../src/imports.mbt) and [private names](../../../../src/private_functions.mbt).
+
+Use `compile_wat_with_modules(forms, modules)` in MoonBit. The CLI accepts `--module-source app/math source` for inline source. Bundled standard-library names take precedence. Unreachable sources are skipped. Imported files accept declarations and imports. A malformed source reports `ModuleReadError` with the module name and the reader's UTF-16 offset.
+
+Declare a transparent type alias with `(type/alias Count i32/T)`. A function can accept `Count` and return its argument as `i32/T` without a conversion. Targets can also be compound types, for example `(type/alias Counts (array/T Count))`, or refer to a type declared later in the same file. Alias chains must end in a valid type. Declare a parameterized alias with `(type/alias (Items A) (array/T A))`, then use `(Items i32/T)` as an array type. For example, `(fn (first A) [(xs (Items A))] A (array/get xs 0))` infers `A` from an array argument. Alias arguments can repeat or change order in the target. Each argument resolves in the caller’s scope and the target resolves in the declaring module. Generic parameters shadow bare type names. Aliases for specialized records and enums can be used directly with `new` and `variant`.
+
+For an alias cycle, the CLI prints the file, one-based line and column of the closing reference, followed by the cycle in dependency order. Module aliases in the source resolve to their declaring module paths in the cycle. For example, a closing reference spelled `r/B` can report `pkg/right/B -> pkg/left/A -> pkg/right/B`. The MoonBit source API returns `CyclicTypeAliasAt(module, line, column, path)`. Compiling parsed forms returns `CyclicTypeAlias(path)`. A recursive nominal type may use an alias for itself in its fields or payloads.
+
+Each module declares its aliases with local names. After `(import data/numbers :as n)`, use `n/Count` wherever a dX value-type annotation accepts the underlying type. A public alias can expose an opaque type and preserves its construction and field-access restrictions. Its target must be visible in a public signature. Use `type/alias/private` for a file-local alias. For example, `(type/alias/private (Local A) (Box A))` can name a private record and serve as the return type of a private helper. Public signatures must spell the type using publicly accessible names.
+
+Host imports, indirect calls, globals and exception tags accept aliases in their value-type annotations. For example, a module can declare `(import-fn widen "env" "widen" [n/Count] n/Wide)` when the imported types resolve to i32 and i64. Signature checking uses the underlying types. A single-result function or indirect call can use a unit alias for an empty Wasm result. For two native results, `import-values` and `table/call-values` accept an alias for a specialization of `std/pair` whose two fields have supported Wasm value types.
+
+An imported module declares records, opaque records and enums with local names. For example, `std/pair` declares `(struct (T A B) [(first A) (second B)])`. Clients can construct `(pair/T i32/T bool/T)` and read its fields. Clients of `std/map` use `(map/T K V)` through functions such as `map/get` because its record is opaque. For example, `std/option` declares `(enum (T Item) (None) (Some Item))`. Its own functions use `(T i32/T)`, and clients use `(option/T i32/T)`. A generic parameter named `T` shadows the bare enum name within its declaration. Use `T` for the primary type when its name would repeat the module name. For example, `(result/T i32/T text/T)` carries an i32 success or a text error. Other types in the same module use descriptive names.

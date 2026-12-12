@@ -1,0 +1,273 @@
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/queue)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+(struct/opaque (T Item) [(pull (-> (option/T Item)))])
+(struct/private (ListCursor Item) [(mut rest (list/T Item))])
+
+(struct/private (UnfoldState State) [(mut remaining (option/T State))])
+
+(fn (unfold State Item) [(initial State) (step (-> State (option/T (pair/T Item State))))] (T Item)
+  (let cursor (new (UnfoldState State) (variant option/T Some initial))
+    (new T
+      (lambda []
+        (match (get cursor remaining)
+          ((None) (variant option/T None))
+          ((Some state)
+            (match (step state)
+              ((None)
+                (do (set cursor remaining (variant option/T None)) (variant option/T None)))
+              ((Some entry)
+                (let [value next-state] entry
+                  (do
+                    (set cursor remaining (variant option/T Some next-state))
+                    (variant option/T Some value)))))))))))
+
+(fn (of-queue Item) [(items (queue/T Item))] (T Item)
+  (unfold items (lambda [q] (queue/pop q))))
+
+(fn (of-list Item) [(items (list/T Item))] (T Item)
+  (let cursor (new ListCursor items)
+    (new T
+      (lambda []
+        (match (get cursor rest)
+          ((Empty) (variant option/T None))
+          ((Link item rest)
+            (do
+              (set cursor rest rest)
+              (variant option/T Some item))))))))
+
+(struct/private IndexCursor [(mut index i32/T)])
+
+(fn range [(start i32/T) (end i32/T)] (T i32/T)
+  (let cursor (new IndexCursor start)
+    (new T
+      (lambda []
+        (let index (get cursor index)
+          (if (< index end)
+            (do
+              (set cursor index (+ index 1))
+              (variant option/T Some index))
+            (variant option/T None)))))))
+
+(fn (of-array Item) [(items (array/T Item))] (T Item)
+  (let cursor (new IndexCursor 0)
+    (new T
+      (lambda []
+        (let index (get cursor index)
+          (if (= index (array/length items)) (variant option/T None)
+            (do
+              (set cursor index (+ index 1))
+              (variant option/T Some (array/get items index)))))))))
+
+(fn (of-vector Item) [(items (vector/T Item))] (T Item)
+  (let/* [(cursor (new IndexCursor 0)) (end (vector/length items))]
+    (new T
+      (lambda []
+        (let index (get cursor index)
+          (if (= index end) (variant option/T None)
+            (do
+              (set cursor index (+ index 1))
+              (vector/maybe-get items index))))))))
+
+(fn (of-map K V) [(items (map/T K V))] (T (pair/T K V))
+  (of-array (map/entries-unsorted items)))
+
+(fn (of-set Item) [(items (set/T Item))] (T Item)
+  (of-array (set/values-unsorted items)))
+
+(fn of-text [(s text/T)] (T i32/T)
+  (let cursor (new IndexCursor 0)
+    (new T
+      (lambda []
+        (let at (get cursor index)
+          (if (= at (text/code-unit-length s)) (variant option/T None)
+            (let item (text/scalar-at s at)
+              (match item
+                ((Some scalar)
+                  (do (set cursor index (+ at (if (< scalar 65536) 1 2))) item))
+                ((None) (trap))))))))))
+
+(fn of-bytes [(data bytes/T)] (T i32/T)
+  (map (range 0 (bytes/length data)) (lambda [index] (bytes/get data index))))
+
+(fn (next Item) [(items (T Item))] (option/T Item)
+  (apply (get items pull)))
+
+(fn (map A B) [(items (T A)) (transform (-> A B))] (T B)
+  (new T (lambda [] (option/map (next items) transform))))
+
+(fn (enumerate Item) [(items (T Item))] (T (pair/T i32/T Item))
+  (let cursor (new IndexCursor 0)
+    (map items (lambda [item]
+      (let index (get cursor index)
+        (do (set cursor index (+ index 1)) (pair/make index item)))))))
+
+(fn (zip-with A B C) [(left (T A)) (right (T B)) (combine (-> A B C))] (T C)
+  (unfold ()
+    (lambda [_]
+      (let/* [(a (try-option (next left)))
+        (b (try-option (next right)))]
+        (variant option/T Some (pair/make (combine a b) ()))))))
+
+(fn (zip A B) [(left (T A)) (right (T B))] (T (pair/T A B))
+  (zip-with left right (lambda [a b] (pair/make a b))))
+
+(fn (find Item) [(items (T Item)) (keep (-> Item bool/T))] (option/T Item)
+  (let candidate (next items)
+    (match candidate
+      ((None) candidate)
+      ((Some item) (if (keep item) candidate (find items keep))))))
+
+(fn (any Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
+  (match (find items test)
+    ((Some _) true)
+    ((None) false)))
+
+(fn (all Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
+  (match (find items (lambda [item] (! (test item))))
+    ((Some _) false)
+    ((None) true)))
+
+(fn (filter Item) [(items (T Item)) (keep (-> Item bool/T))] (T Item)
+  (new T (lambda [] (find items keep))))
+
+(fn (find-map A B) [(items (T A)) (transform (-> A (option/T B)))] (option/T B)
+  (match (next items)
+    ((None) (variant option/T None))
+    ((Some item)
+      (let candidate (transform item)
+        (match candidate
+          ((Some _) candidate)
+          ((None) (find-map items transform)))))))
+
+(fn (filter-map A B) [(items (T A)) (transform (-> A (option/T B)))] (T B)
+  (new T (lambda [] (find-map items transform))))
+
+(struct/private (FlatCursor Item) [(mut inner (option/T (T Item)))])
+
+(fn/private (pull-flat A B) [(items (T A)) (transform (-> A (T B))) (cursor (FlatCursor B))] (option/T B)
+  (match (get cursor inner)
+    ((Some inner)
+      (let candidate (next inner)
+        (match candidate
+          ((Some _) candidate)
+          ((None)
+            (do
+              (set cursor inner (variant option/T None))
+              (pull-flat items transform cursor))))))
+    ((None)
+      (match (next items)
+        ((None) (variant option/T None))
+        ((Some item)
+          (do
+            (set cursor inner (variant option/T Some (transform item)))
+            (pull-flat items transform cursor)))))))
+
+(fn (flat-map A B) [(items (T A)) (transform (-> A (T B)))] (T B)
+  (let cursor (new (FlatCursor B) (variant option/T None))
+    (new T (lambda [] (pull-flat items transform cursor)))))
+
+(fn (chain Item) [(left (T Item)) (right (T Item))] (T Item)
+  (flat-map (of-array (array/literal (T Item) left right)) (lambda [cursor] cursor)))
+
+(struct/private (ScanState Acc) [(mut value Acc)])
+
+(fn (scan Item Acc) [(items (T Item)) (initial Acc) (step (-> Acc Item Acc))] (T Acc)
+  (let state (new (ScanState Acc) initial)
+    (map items (lambda [item]
+      (let value (step (get state value) item)
+        (do (set state value value) value))))))
+
+(fn (fold Item Acc) [(items (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
+  (match (next items)
+    ((None) initial)
+    ((Some item) (fold items (step initial item) step))))
+
+(fn (try-fold Item Acc E) [(items (T Item)) (initial Acc) (step (-> Acc Item (result/T Acc E)))] (result/T Acc E)
+  (match (next items)
+    ((None) (variant result/T Ok initial))
+    ((Some item)
+      (let acc (try-result (step initial item))
+        (try-fold items acc step)))))
+
+(fn (for-each Item) [(items (T Item)) (visit (-> Item unit/T))] unit/T
+  (fold items () (lambda [_ item] (visit item))))
+
+(fn (try-for-each Item E) [(items (T Item)) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
+  (try-fold items () (lambda [_ item] (visit item))))
+
+(struct/private Limit [(mut remaining i32/T)])
+
+(fn (skip Item) [(items (T Item)) (count i32/T)] (T Item)
+  (if (<= count 0) items
+    (let limit (new Limit count)
+      (filter items
+        (lambda [_]
+          (let remaining (get limit remaining)
+            (if (= remaining 0) true
+              (do (set limit remaining (- remaining 1)) false))))))))
+
+(fn (take Item) [(items (T Item)) (count i32/T)] (T Item)
+  (let limit (new Limit count)
+    (new T
+      (lambda []
+        (let remaining (get limit remaining)
+          (if (<= remaining 0) (variant option/T None)
+            (do
+              (set limit remaining (- remaining 1))
+              (let candidate (next items)
+                (match candidate
+                  ((None) (do (set limit remaining 0) candidate))
+                  ((Some _) candidate))))))))))
+
+(struct/private Prefix [(mut active bool/T)])
+
+(fn (take-while Item) [(items (T Item)) (accept (-> Item bool/T))] (T Item)
+  (let prefix (new Prefix true)
+    (new T
+      (lambda []
+        (if (get prefix active)
+          (let candidate (next items)
+            (match candidate
+              ((None) (do (set prefix active false) candidate))
+              ((Some item)
+                (if (accept item) candidate
+                  (do (set prefix active false) (variant option/T None))))))
+          (variant option/T None))))))
+
+(fn (skip-while Item) [(items (T Item)) (accept (-> Item bool/T))] (T Item)
+  (let prefix (new Prefix true)
+    (new T
+      (lambda []
+        (if (get prefix active)
+          (let first (find items (lambda [item] (! (accept item))))
+            (do (set prefix active false) first))
+          (next items))))))
+
+; A yielded node is expanded only when the next node is requested.
+(enum/private (Walk Item)
+  (First Item)
+  (Expand Item (list/T (T Item))))
+
+(fn/private (next-branch Item) [(stack (list/T (T Item)))] (option/T (pair/T Item (Walk Item)))
+  (match stack
+    ((Empty) (variant option/T None))
+    ((Link siblings rest)
+      (match (next siblings)
+        ((None) (next-branch rest))
+        ((Some item) (variant option/T Some (pair/make item (variant (Walk Item) Expand item stack))))))))
+
+(fn (of-tree Item) [(root Item) (children (-> Item (T Item)))] (T Item)
+  (unfold (variant (Walk Item) First root)
+    (lambda [state]
+      (match state
+        ((First item)
+          (variant option/T Some (pair/make item (variant (Walk Item) Expand item (variant (list/T (T Item)) Empty)))))
+        ((Expand item stack) (next-branch (list/prepend (children item) stack)))))))

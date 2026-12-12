@@ -1,0 +1,11 @@
+(namespace numbers/math :as m
+  (fn/private inc [(x i32/T)] i32/T (+ x 1))
+
+  (fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T
+    (action (inc n))))
+
+(fn/private inc [(x i32/T)] i32/T (- x 1))
+
+(test "inline helpers and their clients have separate private names"
+  (= (let add (lambda [x] (+ x 1))
+    (m/invoke add (inc 41))) 42))

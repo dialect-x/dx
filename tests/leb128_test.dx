@@ -1,0 +1,39 @@
+(import std/leb128)
+(import std/result)
+
+(test "LEB128 encodes 624485 in three bytes"
+  (let data (leb128/encode-u32 624485)
+    (and (= (bytes/length data) 3)
+      (= (bytes/get data 0) 229)
+      (= (bytes/get data 1) 142)
+      (= (bytes/get data 2) 38))))
+
+(fn/private consecutive [] (result/T bool/T leb128/Error)
+  (let/* [(data (bytes/repeat 0 7))
+    (next (try-result (leb128/write-u32 data 0 7 -1)))
+    (end (try-result (leb128/write-u32 data next 7 128)))
+    (first (try-result (leb128/read-u32 data 0 end)))
+    (second (try-result (leb128/read-u32 data (get first end) end)))]
+    (variant result/T Ok
+      (and (= (get first value) -1) (= (get second value) 128) (= (get second end) 7)))))
+
+(test "LEB128 can read consecutive values using absolute offsets"
+  (match (consecutive) ((Ok passed) passed) (_ false)))
+
+(test "LEB128 unsigned high bit needs a tenth byte"
+  (let/* [(high (i64/from-bits -2147483648 0))
+    (data (leb128/encode-u64 high))]
+    (match (leb128/read-u64 data 0 (bytes/length data))
+      ((Ok n) (and (= (get n end) 10) (= (bytes/get data 9) 1) (i64/= (get n value) high)))
+      (_ false))))
+
+(test "LEB128 sign extension distinguishes s32 and s33"
+  (let data (leb128/encode-s64 (i64/literal "4294967295"))
+    (and (match (leb128/read-s32 data 0 5) ((Err (Overflow 4)) true) (_ false))
+      (match (leb128/read-s33 data 0 5)
+        ((Ok n) (i64/= (get n value) (i64/literal "4294967295")))
+        (_ false)))))
+
+(test "LEB128 signed negative one uses one byte"
+  (let data (leb128/encode-s64 (i64/from-i32 -1))
+    (and (= (bytes/length data) 1) (= (bytes/get data 0) 127))))

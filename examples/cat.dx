@@ -1,0 +1,12 @@
+(import std/cli)
+(import std/result)
+
+(fn/private copy [(_ unit/T) (bytes bytes/T)] (result/T unit/T i32/T)
+  (do (cli/write-bytes bytes) (variant result/T Ok ())))
+
+(fn main [] unit/T
+  (let args (cli/args)
+    (if (!= (array/length args) 1) (cli/exit 2)
+      (match (cli/fold-file (array/get args 0) () copy)
+        ((Err e) (cli/exit e))
+        ((Ok _) ())))))

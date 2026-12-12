@@ -1,0 +1,122 @@
+(import std/option)
+(import std/pair)
+(import std/result)
+
+(fn/private step [] (-> (option/T i32/T) i32/T)
+  (lambda [(x (option/T _))] (option/value-or x 0)))
+
+(test "a callback signature fills a nested parameter type"
+  (= (apply (step) (variant _ Some 42)) 42))
+
+(test "a written error type guides the immediate constructor"
+  (= (apply (lambda [(x (result/T _ bool/T))] (result/value-or x 0))
+    (variant _ Ok 42)) 42))
+
+(test "destructured pair components infer independent types"
+  (= (apply (lambda [([ok x] (pair/T _ _))] (if ok x 0))
+    (pair/make true 42)) 42))
+
+(test "discarding a value and inferring its type are independent"
+  (= (apply (lambda [(_ _) (_ (option/T _)) (n _)] n)
+    true (variant _ Some false) 42) 42))
+
+(fn/private (invoke A B) [(f (-> A B)) (x A)] B (f x))
+
+(test "a later argument supplies the callback input"
+  (= (invoke (lambda [(x (option/T _))] (option/value-or x 0))
+    (variant (option/T i32/T) Some 42)) 42))
+
+(test "sibling callbacks share inputs in either order"
+  (let/* [(f (if true
+    (lambda [(x (option/T _))] (option/value-or x 0))
+    (lambda [(_ (option/T i32/T))] 0)))
+    (g (if false
+      (lambda [(_ (option/T i32/T))] 0)
+      (lambda [(x (option/T _))] (option/value-or x 0))))]
+    (= (+ (f (variant _ Some 40)) (g (variant _ Some 2))) 42)))
+
+(test "an immediate local call uses the outer bindings for the lambda and the arguments"
+  (let/* [(add 2) (x 40)]
+    (= (let add (lambda [x] (+ add x)) (add x)) 42)))
+
+(test "local apply infers patterns and nested type arguments"
+  (= (let/* [(offset 1)
+    (read (lambda [[ok n] (fallback (option/T _))]
+      (if ok (+ n offset) (option/value-or fallback 0))))]
+    (apply read (pair/make true 41) (variant _ Some 0))) 42))
+
+(fn/private (run-local A) [(item A)] A
+  (let keep (lambda [x] x)
+    (keep item)))
+
+(test "local calls keep the enclosing type parameter"
+  (and (run-local true) (= (run-local 42) 42)))
+
+(fn/private local-result [] (option/T i32/T)
+  (let wrap (lambda [ok] (if ok (variant _ Some 1) (variant _ None)))
+    (wrap false)))
+
+(test "an immediate local call passes the result context to its body"
+  (= (option/value-or (local-result) 42) 42))
+
+(test "a local lambda can return a closure capturing an inferred input"
+  (= (apply (let bind (lambda [x] (lambda [(y i32/T)] (+ x y)))
+    (bind 40)) 2) 42))
+
+(test "return inside an inferred local lambda exits only the lambda"
+  (= (+ 1 (let pick (lambda [x] (return x)) (apply pick 41))) 42))
+
+(fn/private exit-before-body [] i32/T
+  (+ 100 (let skip (lambda [x (y i32/T)] (+ x y))
+    (skip 1 (return 42)))))
+
+(test "a return in the argument exits the caller"
+  (= (exit-before-body) 42))
+
+(test "a delayed call captures the old value and receives the new type"
+  (= (let/* [(value 42)
+    (pick (lambda [flag] (if flag value 0)))
+    (value true)]
+    (pick value)) 42))
+
+(test "a delayed call can return a closure over both scopes"
+  (let read
+    (let/* [(value 40)
+      ((make (-> _ _)) (lambda [n] (lambda [] (+ value n))))
+      (value 2)]
+      (apply make value))
+    (= (read) 42)))
+
+(test "an inferred alias can outlive the original name"
+  (= (let/* [(f (lambda [x] (+ x 1)))
+    (step f)
+    (f 41)
+    (run step)]
+    (run f)) 42))
+
+(test "an alias can shadow itself and still use the original capture"
+  (= (let/* [(base 40)
+    (f (lambda [x] (+ base x)))
+    (f f)
+    (base 2)]
+    (apply f base)) 42))
+
+(test "aliases supply complementary input and output constraints"
+  (= (let/* [(pick (lambda [x] (option/value-or x 42)))
+    ((step (-> (option/T _) _)) pick)
+    ((run (-> _ i32/T)) step)]
+    (run (variant _ Some 41))) 41))
+
+(test "an alias can supply the missing element type of an empty array"
+  (= (let/* [(size (lambda [xs] (array/length xs)))
+    ((run (-> (array/T i32/T) _)) size)]
+    (apply run (array/literal _))) 0))
+
+(fn/private invoke-offset [(n i32/T) (f (-> i32/T i32/T)) (extra i32/T)] i32/T
+  (+ extra (f n)))
+
+(test "a named callback uses the definition scope and labeled arguments"
+  (= (let/* [(base 39)
+    (add (lambda [x] (+ base x)))
+    (base 2)]
+    (invoke-offset :extra 1 :f add :n base)) 42))

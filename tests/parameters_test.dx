@@ -1,0 +1,96 @@
+(import std/option :as o)
+
+(fn/private (wrap A) [(item (o/T A) :optional)] (o/T A) item)
+
+(fn/private missing [] (o/T i32/T) (wrap))
+
+(test "optional parameter infers its type from a supplied value"
+  (= (o/value-or (wrap 3) 0) 3))
+
+(test "omitted optional parameter uses the expected result type"
+  (= (o/value-or (missing) 42) 42))
+
+(test "function values retain their declared option parameter"
+  (let (f (-> (o/T i32/T) (o/T i32/T))) wrap
+    (= (o/value-or (f (variant o/T Some 2)) 0) 2)))
+
+(global (mut counter) i32/T 0)
+
+(fn/private next [] i32/T
+  (do (global/set counter (+ (global/get counter) 1)) (global/get counter)))
+
+(fn/private combine [(first (o/T i32/T) :optional) (skip i32/T :default 0) (last (o/T i32/T) :optional)] i32/T
+  (+ (* 10 (o/value-or first 0)) (+ skip (o/value-or last 0))))
+
+(test "optional arguments run once in order across a skipped default"
+  (= (combine (next) :last (next)) 12))
+
+(test "reordered optional arguments run once in source order"
+  (do (global/set counter 0)
+    (and (= (combine :last (next) :first (next)) 21) (= (global/get counter) 2))))
+
+(fn/private exit-early [] i32/T
+  (combine :last (next) :skip (return (global/get counter)) :first (next)))
+
+(test "reordered arguments stop at the first written exit"
+  (do (global/set counter 0)
+    (and (= (exit-early) 1) (= (global/get counter) 1))))
+
+(fn/private (use A) [(value A) (visit (-> A i32/T))] i32/T (apply visit value))
+
+(test "reordered callback receives its parameter type from a later value"
+  (= (use :visit (lambda [x] (+ x 1)) :value 41) 42))
+
+(type/alias Count (o/T i32/T))
+(type/alias (Identity A) A)
+(type/alias (Maybe A) (Identity (o/T A)))
+(struct (Row A) [(item A)])
+(type/alias (MaybeRow A) (Maybe (Row A)))
+
+(fn/private count [(n Count :optional)] i32/T (o/value-or n 0))
+
+(test "concrete alias accepts omission and retains the option in a function value"
+  (let (f (-> Count i32/T)) count
+    (and (= (count) 0) (= (count :n 42) (f (variant o/T Some 42))))))
+
+(fn/private (pick A) [(row (MaybeRow A) :optional)] (MaybeRow A) row)
+
+(fn/private absent [] (MaybeRow i32/T) (pick))
+
+(test "generic alias gives a nested constructor context before wrapping"
+  (match (pick :row (new {item 42}))
+    ((Some row) (= (get row item) 42))
+    (_ false)))
+
+(test "omitted generic alias uses the result context"
+  (match (absent) ((None) true) (_ false)))
+
+(fn/private (visit A) [(x A) (f (Maybe (-> A i32/T)) :optional)] i32/T
+  (match f ((Some callback) (apply callback x)) (_ 0)))
+
+(test "optional alias gives a reordered callback context"
+  (= (visit :f (lambda [n] (+ n 1)) :x 41) 42))
+
+(type/alias Total i32/T)
+(type/alias Underlying (o/T Total))
+(type/alias DefaultTotal Underlying)
+(type/alias (WithTotal A) (Maybe (-> A Total)))
+(struct (Summary Total) [(value Total) (sum DefaultTotal :optional)])
+
+(fn/private (sum Total Underlying) [(x Total) (y Underlying) (n DefaultTotal :optional)
+  (f (WithTotal Total) :optional)] i32/T
+  (match f ((Some callback) (apply callback x)) (_ (o/value-or n 0))))
+
+(test "alias payload types keep their declaration scope under shadowing"
+  (let s (new Summary {value true sum 42})
+    (and (= (sum true false 42) (o/value-or (get s sum) 0))
+      (= (sum false 0 :f (lambda [b] (if b 1 2))) 2))))
+
+(struct Item [(n i32/T)])
+(type/alias DefaultItem (o/T Item))
+
+(fn/private (read Item) [(fallback Item) (item DefaultItem :optional)] i32/T
+  (match item ((Some value) (get value n)) (_ 0)))
+
+(test "closed nominal type survives a same-named type parameter"
+  (= (read true (new {n 42})) 42))

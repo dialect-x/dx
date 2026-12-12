@@ -1,0 +1,110 @@
+(import std/option :as o)
+(import std/result :as r)
+(import std/equal :as e)
+(import std/pair :as p)
+
+(fn/private (first A B) [(x A) (y B)] A x)
+
+(test "an explicit type and an inferred type can appear in either order"
+  (and (= ((first _ bool/T) 42 true) 42)
+    (= ((first i32/T _) :y false :x 42) 42)))
+
+(test "imported function preserves a fixed type with a later inferred argument"
+  (let pair ((p/make bool/T _) :second 42 :first true)
+    (and (get pair first) (= (get pair second) 42))))
+
+(fn/private (maybe A B) [(tag A) (item (o/T B) :optional)] (o/T B) item)
+
+(fn/private absent [] (o/T i32/T) ((maybe bool/T _) true))
+
+(test "expected result resolves an omitted optional parameter"
+  (and (= (o/value-or (absent) 42) 42)
+    (= (o/value-or ((maybe _ _) :item 42 :tag true) 0) 42)))
+
+(fn/private (empty A B) [(tag A)] (o/T B) (variant o/T None))
+
+(test "a later argument supplies the result of a partial factory"
+  (= (o/value-or ((empty bool/T _) false) 42) 42))
+
+(test "a sibling branch supplies the missing result type"
+  (let item (if true ((empty bool/T _) true) (variant o/T Some 1))
+    (= (o/value-or item 42) 42)))
+
+(fn/private (ok A E) [(x A)] (r/T A E) (variant r/T Ok x))
+
+(fn/private propagate [] (r/T i32/T text/T)
+  (let x (try-result ((ok i32/T _) 41))
+    (variant r/T Ok (+ x 1))))
+
+(test "try-result provides the error type of a partial call"
+  (= (r/value-or (propagate) 0) 42))
+
+(fn/private (same (A e/Eq) B) [(a A) (b A) (tag B)] bool/T
+  (e/same a b))
+
+(test "inferred holes satisfy bounds in a generic body"
+  ((same _ bool/T) 42 42 false))
+
+(test "an explicit error type leaves the success type to the payload"
+  (let answer ((ok _ text/T) 42)
+    (= (r/value-or answer 0) 42)))
+
+(fn/private (tagged A B) [(item A)] (p/T A (o/T B))
+  (p/make item (variant o/T None)))
+
+(fn/private answer [] (p/T i32/T (o/T bool/T))
+  ((tagged i32/T _) 42))
+
+(test "mixed result context keeps the written type and fills only the hole"
+  (let pair (answer)
+    (and (= (get pair first) 42)
+      (match (get pair second) ((None) true) (_ false)))))
+
+(type/alias (Reversed A B) (p/T B A))
+
+(fn/private (keep T) [(x T)] T x)
+
+(fn/private (nested A) [(item A)] (p/T A bool/T)
+  ((keep (p/T A _)) (p/make item true)))
+
+(test "nested holes in a call are independent and follow alias order"
+  (let pair ((keep (Reversed _ (array/T _))) (p/make (array/literal i32/T 42) true))
+    (and (get pair second) (= (array/get (get pair first) 0) 42))))
+
+(test "a nested hole can appear beside the enclosing type parameter"
+  (let pair (nested 42)
+    (and (= (get pair first) 42) (get pair second))))
+
+(test "a partial callback type preserves its fixed result"
+  (let step ((keep (-> _ i32/T)) (lambda [(x i32/T)] i32/T (+ x 1)))
+    (= (step 41) 42)))
+
+(test "a written callback input guides an unannotated lambda"
+  (let step ((keep (-> i32/T _)) (lambda [x] (+ x 1)))
+    (= (step 41) 42)))
+
+(test "a nested call slot supplies a record owner before field inference"
+  (let pair ((keep (p/T _ bool/T)) (new {first 42 second true}))
+    (and (= (get pair first) 42) (get pair second))))
+
+(test "nested result type provides the absent error type to a bare variant"
+  (let answer ((keep (r/T _ text/T)) (variant r/T Ok 42))
+    (= (r/value-or answer 0) 42)))
+
+(type/alias (Outcome E A) (r/T A E))
+
+(fn/private choose [(first bool/T)] i32/T
+  (let value ((keep (Outcome text/T _))
+    (if first (variant r/T Ok 42) (variant r/T Ok 7)))
+    (r/value-or value 0)))
+
+(test "a reordered nested alias supplies the absent error type to both branches"
+  (and (= (choose true) 42) (= (choose false) 7)))
+
+(test "a nested slot guides variants in a match under a let"
+  (let result ((keep (r/T _ text/T))
+    (let flag true
+      (match flag
+        (true (variant r/T Ok 42))
+        (false (variant r/T Ok 0)))))
+    (= (r/value-or result 0) 42)))

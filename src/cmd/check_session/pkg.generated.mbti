@@ -1,0 +1,27 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "mirek/dx/cmd/check_session"
+
+// Values
+pub fn check(String) -> String
+
+pub fn check_fresh(String) -> String
+
+pub fn compile(String, String) -> String
+
+pub fn compile_command(String, String) -> String
+
+pub fn form_ranges(String, String) -> String
+
+pub fn test_block(String, String, Bool) -> String
+
+pub fn tests(String, Bool) -> String
+
+pub fn type_at(String, Int32, Int32) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

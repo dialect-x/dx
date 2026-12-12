@@ -1,0 +1,60 @@
+(import test-groups :as groups)
+(import std/option)
+(import std/array)
+(import std/cli)
+(import std/csv)
+(import std/iter)
+(import std/text)
+
+(fn/private area-name [(area groups/Area)] text/T
+  (match area
+    ((Collections) "collections")
+    ((Encoding) "encoding")
+    ((Streams) "streams")
+    ((Protocols) "protocols")
+    ((Wasm) "wasm")))
+
+(fn/private print-row [({:name :area :coverage} groups/Row)] unit/T
+  (cli/println (csv/write-row
+    (array/literal text/T name (area-name area) coverage))))
+
+(enum Format (Csv) (Names) (Description))
+
+(fn/private format-name [(format Format)] text/T
+  (match format ((Csv) "csv") ((Names) "names") ((Description) "description")))
+
+(fn/private output [(format Format) (rows (iter/T groups/Row))] unit/T
+  (match format
+    ((Names) (iter/for-each (groups/names rows) (lambda [name] (cli/println name))))
+    ((Description) (iter/for-each rows (lambda [row] (cli/println (get row coverage)))))
+    ((Csv) (do (cli/println "name,area,coverage") (iter/for-each rows print-row)))))
+
+(fn/private select-rows [(needle text/T) (areas (array/T groups/Area))] (iter/T groups/Row)
+  (iter/filter (groups/in-areas areas) (lambda [row] (text/contains (get row name) needle))))
+
+(fn/private list-groups [(format (option/T Format)) (rows (iter/T groups/Row))] unit/T
+  (output (option/value-or format (variant Format Csv)) rows))
+
+(fn/private show [(format (option/T Format)) (row groups/Row)] unit/T
+  (output (option/value-or format (variant Format Description)) (iter/of-array (array/literal _ row))))
+
+(fn main [] unit/T
+  (cli/run-with "test-report" "Explore focused WasmGC tests."
+    (cli/choice "format"
+      (array/literal Format (variant Format Csv) (variant Format Names) (variant Format Description))
+      format-name "f" "FORMAT" "Choose the output format.")
+    (array/literal _
+      (cli/command "list" "List test groups (default CSV)."
+        (cli/combine
+          (cli/option-or "filter" "" "s" :help "Only show names containing TEXT.")
+          (cli/rest-choices "area"
+            (array/literal groups/Area
+              (variant groups/Area Collections) (variant groups/Area Encoding)
+              (variant groups/Area Streams) (variant groups/Area Protocols) (variant groups/Area Wasm))
+            area-name "Include groups from any listed area.")
+          select-rows)
+        list-groups)
+      (cli/command "show" "Describe one test group."
+        (cli/required-choice "group" (array/of-iter (groups/rows)) (lambda [row] (get row name)) "Test group name.")
+        show))
+    :version "0.1.0" :version-short "V"))

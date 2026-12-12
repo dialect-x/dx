@@ -1,0 +1,712 @@
+///|
+fn TypeEnv::impl_application(
+  self : TypeEnv,
+  ty : ValueType,
+) -> (String, Array[ValueType])? {
+  match ty {
+    ArrayType(i, _) => Some(("array/T", [self.array_elements[i]]))
+    _ => self.application(ty)
+  }
+}
+
+///|
+fn TypeEnv::family_params(self : TypeEnv, family : String) -> Array[String] {
+  if family == "array/T" {
+    ["Item"]
+  } else {
+    self.templates[family].params
+  }
+}
+
+///|
+priv struct MethodSig {
+  fallback : MethodBinding?
+  args : Array[Form]
+  result : Form
+}
+
+///|
+priv struct ConditionalImpl {
+  methods : Map[String, String]
+  bounds : Array[Set[String]]
+}
+
+///|
+fn trait_header(
+  parts : ArrayView[Form],
+) -> (Array[String], ArrayView[Form]) raise CompileError {
+  guard parts is [Keyword("extends"), .. rest] else { return ([], parts) }
+  let parents = []
+  for part in rest {
+    guard part is Symbol(parent) else { break }
+    parents.push(parent)
+  }
+  guard !parents.is_empty() else { raise InvalidTrait }
+  (parents, rest[parents.length():])
+}
+
+///|
+priv enum TraitVisit {
+  EnterTrait(String)
+  LeaveTrait(String)
+}
+
+///|
+fn TypeEnv::validate_parents(self : TypeEnv) -> Unit raise CompileError {
+  let checked : Set[String] = Set([])
+  let active : Set[String] = Set([])
+  let pending : Array[TraitVisit] = []
+  for child in self.trait_parents.keys() {
+    pending.push(EnterTrait(child))
+    while pending.pop() is Some(step) {
+      match step {
+        EnterTrait(id) if !checked.contains(id) => {
+          if !self.traits.contains(id) {
+            raise UnknownTrait(id)
+          }
+          if active.contains(id) {
+            raise CyclicTrait(id)
+          }
+          active.insert(id)
+          pending.push(LeaveTrait(id))
+          if self.trait_parents.get(id) is Some(parents) {
+            for parent in parents {
+              pending.push(EnterTrait(parent))
+            }
+          }
+        }
+        LeaveTrait(id) => {
+          active.remove(id)
+          checked.insert(id)
+        }
+        _ => ()
+      }
+    }
+  }
+}
+
+///|
+fn TypeEnv::collect_traits(
+  self : TypeEnv,
+  forms : Array[Form],
+  registry : FunctionRegistry,
+  symbolic~ : Bool = false,
+) -> Unit raise CompileError {
+  for form in forms {
+    if form is List([Symbol("trait"), .. parts]) {
+      guard parts is [Symbol(owner), .. declarations] &&
+        !declarations.is_empty() else {
+        raise InvalidTrait
+      }
+      if self.traits.contains(owner) {
+        raise DuplicateName(owner)
+      }
+      let (parents, declarations) = trait_header(declarations)
+      if !parents.is_empty() {
+        if Set::from_array(parents).length() != parents.length() {
+          raise InvalidTrait
+        }
+        self.trait_parents[owner] = parents
+      }
+      let methods : Map[String, MethodSig] = Map([])
+      for declaration in declarations {
+        guard declaration
+          is List(
+            [
+              Symbol(label),
+              List([Symbol("list"), Symbol("Self"), .. args]),
+              result,
+              .. options,
+            ],
+          ) else {
+          raise InvalidTrait
+        }
+        if methods.contains(label) {
+          raise DuplicateName(label)
+        }
+        for annotation in args {
+          self.validate_annotation(annotation, ["Self"])
+        }
+        self.validate_annotation(result, ["Self"])
+        let fallback = match options {
+          [] => None
+          [Keyword("default") as token, Symbol(target)] =>
+            Some(MethodBinding::{ owner, label, token, target, })
+          _ => raise InvalidTrait
+        }
+        methods[label] = { args: args.to_owned(), result, fallback, }
+      }
+      self.traits[owner] = methods
+    }
+  }
+  self.validate_parents()
+  for _, template in registry.templates {
+    for _, bounds in template.bounds {
+      for bound in bounds {
+        if !self.traits.contains(bound) {
+          raise UnknownTrait(bound)
+        }
+      }
+    }
+  }
+  for owner, methods in self.traits {
+    for _, sig in methods {
+      guard sig.fallback is Some(binding) else { continue }
+      let template = binding.resolve(registry, 1)
+      let param = template.type_params[0]
+      if template.bounds.get(param) is Some(required) {
+        for bound in required {
+          if !self.implies_trait(owner, bound) {
+            raise binding.mismatch(registry.privacy, UnsatisfiedBound(bound))
+          }
+        }
+      }
+      if symbolic && template.result.first_type_hole() is None {
+        let receiver = ValueType::Rigid(param)
+        let decl = template.instantiate([receiver], self)
+        self.check_method_signature(
+          sig,
+          decl,
+          receiver,
+          registry.privacy,
+          binding,
+        )
+      }
+    }
+  }
+  // Parent implementations may follow the child, and derived bounds need
+  // the complete set of implementations before checking the parent rules.
+  let concrete_parents = []
+  let family_parents = []
+  for form in forms {
+    if form is List([Symbol("impl") as head, .. parts]) {
+      guard parts is [Symbol(owner), annotation, .. entries] else {
+        raise InvalidImpl
+      }
+      guard self.traits.get(owner) is Some(methods) else {
+        raise trait_lookup_error(registry.documents, head, UnknownTrait(owner))
+      }
+      // A bare generic constructor covers all its applications. Method targets
+      // bind its arguments positionally and supply constraints on those arguments.
+      let family = match annotation {
+        Symbol(name) if name == "array/T" || self.templates.contains(name) =>
+          Some(name)
+        _ => None
+      }
+      let params : Array[ValueType] = match family {
+        Some(name) => self.family_params(name).map(p => Rigid(p))
+        None => []
+      }
+      let receiver = match family {
+        Some("array/T") if symbolic => Some(self.array_type(params[0]))
+        Some(name) if symbolic =>
+          Some(self.instantiate_nominal(name, self.templates[name], params))
+        Some(_) => None
+        None => Some(self.parse_type(annotation))
+      }
+      let table : Map[String, String] = Map([])
+      let bounds : Array[Set[String]] = params.map(_ => Set([]))
+      for entry in entries {
+        guard entry is List([Symbol(label) as token, Symbol(target)]) else {
+          raise InvalidImpl
+        }
+        guard methods.get(label) is Some(sig) else {
+          raise UnknownMethod(owner, label)
+        }
+        if table.contains(label) {
+          raise DuplicateName(label)
+        }
+        let binding = MethodBinding::{ owner, label, token, target, }
+        let template = binding.resolve(registry, params.length())
+        for i, param in template.type_params {
+          if template.bounds.get(param) is Some(required) {
+            for bound in required {
+              if registry.privacy.private_traits.get(bound) is Some(label) &&
+                !registry.privacy.private_traits.contains(owner) &&
+                family is Some(name) &&
+                !registry.privacy.private_type_keys.contains(name) {
+                raise PrivateTraitInInterface(label)
+              }
+              bounds[i].insert(bound)
+            }
+          }
+        }
+        // The preliminary result pass needs the trait contract. Validate
+        // the implementation once its signature has been inferred.
+        if receiver is Some(ty) && template.result.first_type_hole() is None {
+          let decl = template.instantiate(params, self)
+          self.check_method_signature(sig, decl, ty, registry.privacy, binding)
+        }
+        table[label] = target
+      }
+      for label, sig in methods {
+        if sig.fallback is None && !table.contains(label) {
+          raise MissingMethod(owner, label)
+        }
+      }
+      if family is Some(name) {
+        let key = (owner, name)
+        if self.conditional_impls.contains(key) {
+          raise DuplicateImpl(owner, name)
+        }
+        self.conditional_impls[key] = { methods: table, bounds, }
+        if self.trait_parents.get(owner) is Some(parents) {
+          family_parents.push((head, key, parents))
+        }
+      } else if receiver is Some(ty) {
+        let key = (owner, ty)
+        if self.impls.contains(key) {
+          raise DuplicateImpl(owner, ty.name())
+        }
+        self.impls[key] = table
+        if self.trait_parents.get(owner) is Some(parents) {
+          concrete_parents.push((head, ty, parents))
+        }
+      }
+    }
+  }
+  if symbolic {
+    self.infer_derived_bounds(registry)
+  }
+  for key, _ in self.impls {
+    let (owner, ty) = key
+    if self.impl_application(ty) is Some((name, _)) &&
+      self.conditional_impls.contains((owner, name)) {
+      raise DuplicateImpl(owner, ty.name())
+    }
+  }
+  for (head, ty, parents) in concrete_parents {
+    for parent in parents {
+      if self.missing_impl(parent, ty, None) is Some(path) {
+        raise registry.privacy.parent_impl_error(head, path)
+      }
+    }
+  }
+  for (head, key, parents) in family_parents {
+    let (_, family) = key
+    let child = self.conditional_impls[key]
+    for parent in parents {
+      guard self.conditional_impls.get((parent, family)) is Some(rule) else {
+        raise registry.privacy.parent_impl_error(head, [(parent, family)])
+      }
+      for i, bounds in rule.bounds {
+        for required in bounds {
+          if !child.bounds[i].iter().any(b => self.implies_trait(b, required)) {
+            let param = self.family_params(family)[i]
+            raise registry.privacy.parent_impl_error(head, [
+              (required, param),
+              (parent, family),
+            ])
+          }
+        }
+      }
+    }
+  }
+}
+
+///|
+fn PrivateFunctions::parent_impl_error(
+  self : PrivateFunctions,
+  head : Form,
+  path : Array[(String, String)],
+) -> CompileError {
+  guard source_anchor(self.documents, head) is Some((doc, offset)) else {
+    let (required, actual) = path[0]
+    return MissingImpl(required, actual)
+  }
+  let token = next_token(doc.source, next_token(doc.source, offset).end)
+  let written = doc.source[token.start:token.end].to_owned()
+  let (line, column) = source_position(doc.source, token.start)
+  let (bound, target, required_by) = self.local_requirements(doc.name, path)
+  MissingImplAt(doc.name, line, column, written, bound, target, required_by~)
+}
+
+///|
+priv struct MethodBinding {
+  owner : String
+  label : String
+  token : Form
+  target : String
+}
+
+///|
+fn MethodBinding::resolve(
+  self : MethodBinding,
+  registry : FunctionRegistry,
+  count : Int32,
+) -> FunctionTemplate raise CompileError {
+  guard registry.templates.get(self.target) is Some(template) else {
+    raise self.mismatch(registry.privacy, UnknownTarget)
+  }
+  if template.type_params.length() != count {
+    raise self.mismatch(
+      registry.privacy,
+      TypeParameterCount(count, template.type_params.length()),
+    )
+  }
+  template
+}
+
+///|
+fn MethodBinding::mismatch(
+  self : MethodBinding,
+  privacy : PrivateFunctions,
+  reason : MethodMismatch,
+) -> CompileError {
+  let { owner, label, token, target, } = self
+  guard source_anchor(privacy.documents, token) is Some((doc, offset)) else {
+    let name = privacy.original.get(target).unwrap_or(target)
+    return match reason {
+      ParameterCount(n, _) => WrongArity(name, n)
+      ParameterType(_, want, got) | ReturnType(want, got) =>
+        TypeMismatch(want, got)
+      _ =>
+        if token is Keyword("default") {
+          InvalidMethodDefault(owner, label, name)
+        } else {
+          InvalidImpl
+        }
+    }
+  }
+  // Both the method label in an impl and :default survive name resolution.
+  // The next token is the function name as written in the declaring module.
+  let written = next_token(doc.source, next_token(doc.source, offset).end)
+  let (line, column) = source_position(doc.source, written.start)
+  fn display_name(name : String) -> String {
+    privacy.local_type_name(doc.name, name)
+  }
+  let detail = match reason {
+    UnknownTarget | TypeParameterCount(_, _) | ParameterCount(_, _) => reason
+    UnsatisfiedBound(bound) =>
+      UnsatisfiedBound(privacy.local_trait_name(doc.name, bound))
+    ParameterType(i, want, got) =>
+      ParameterType(i, display_name(want), display_name(got))
+    ReturnType(want, got) => ReturnType(display_name(want), display_name(got))
+  }
+  ImplSignatureAt(
+    doc.name,
+    line,
+    column,
+    privacy.local_trait_name(doc.name, owner),
+    label,
+    doc.source[written.start:written.end].to_owned(),
+    detail,
+  )
+}
+
+///|
+fn TypeEnv::check_method_signature(
+  self : TypeEnv,
+  sig : MethodSig,
+  decl : Function,
+  receiver : ValueType,
+  privacy : PrivateFunctions,
+  binding : MethodBinding,
+) -> Unit raise CompileError {
+  let count = 1 + sig.args.length()
+  guard decl.params.length() == count else {
+    raise binding.mismatch(privacy, ParameterCount(count, decl.params.length()))
+  }
+  let bindings = Map([("Self", receiver)])
+  for i, (_, actual) in decl.params {
+    let expected = if i == 0 {
+      receiver
+    } else {
+      self.resolve_type(sig.args[i - 1], bindings)
+    }
+    if actual != expected {
+      raise binding.mismatch(
+        privacy,
+        ParameterType(i + 1, expected.name(), actual.name()),
+      )
+    }
+  }
+  let result = self.resolve_type(sig.result, bindings)
+  if decl.result != result {
+    raise binding.mismatch(
+      privacy,
+      ReturnType(result.name(), decl.result.name()),
+    )
+  }
+}
+
+///|
+fn TypeEnv::implies_trait(
+  self : TypeEnv,
+  bound : String,
+  required : String,
+) -> Bool {
+  if bound == required {
+    return true
+  }
+  let seen : Set[String] = Set([])
+  let pending = [bound]
+  while pending.pop() is Some(current) {
+    if current == required {
+      return true
+    }
+    if seen.contains(current) {
+      continue
+    }
+    seen.insert(current)
+    if self.trait_parents.get(current) is Some(parents) {
+      pending.append(parents)
+    }
+  }
+  false
+}
+
+///|
+/// Build a leaf-first requirement path only on failure.
+fn TypeEnv::missing_impl(
+  self : TypeEnv,
+  owner : String,
+  ty : ValueType,
+  context : Map[String, Array[String]]?,
+  infer~ : ((String, String) -> Unit)? = None,
+) -> Array[(String, String)]? {
+  if ty is Rigid(param) {
+    if infer is Some(require) {
+      require(param, owner)
+      return None
+    }
+    if context is Some(bindings) &&
+      bindings.get(param) is Some(bounds) &&
+      bounds.any(b => self.implies_trait(b, owner)) {
+      return None
+    }
+  } else if self.impls.contains((owner, ty)) {
+    return None
+  }
+  if self.impl_application(ty) is Some((name, args)) &&
+    self.conditional_impls.get((owner, name)) is Some(rule) {
+    for i, arg in args {
+      for bound in rule.bounds[i] {
+        if self.missing_impl(bound, arg, context, infer~) is Some(path) {
+          path.push((owner, ty.name()))
+          return Some(path)
+        }
+      }
+    }
+    return None
+  }
+  Some([(owner, ty.name())])
+}
+
+///|
+fn Scope::require_impl(
+  self : Scope,
+  owner : String,
+  ty : ValueType,
+  callee : Form,
+  target~ : SourceTarget = Token,
+) -> Unit raise CompileError {
+  let context = self.registry.templates.get(self.decl.name).map(t => t.bounds)
+  guard self.records.missing_impl(owner, ty, context) is Some(path) else {
+    return
+  }
+  let (required, actual) = path[0]
+  guard self.registry.token_location(callee, target~)
+    is Some((doc, line, column, name)) else {
+    raise MissingImpl(required, actual)
+  }
+  let (bound, target, required_by) = self.registry.privacy.local_requirements(
+    doc, path,
+  )
+  raise MissingImplAt(doc, line, column, name, bound, target, required_by~)
+}
+
+///|
+fn PrivateFunctions::local_requirements(
+  self : PrivateFunctions,
+  doc : String,
+  path : Array[(String, String)],
+) -> (String, String, Array[(String, String)]) {
+  let (required, actual) = path[0]
+  let required_by = []
+  for i in 1..<path.length() {
+    let (bound, target) = path[i]
+    required_by.push(
+      (self.local_trait_name(doc, bound), self.local_type_name(doc, target)),
+    )
+  }
+  (
+    self.local_trait_name(doc, required),
+    self.local_type_name(doc, actual),
+    required_by,
+  )
+}
+
+///|
+fn TypeEnv::method_owner(
+  self : TypeEnv,
+  owner : String,
+  label : String,
+) -> String raise CompileError {
+  guard self.traits.contains(owner) else { raise UnknownTrait(owner) }
+  if self.traits[owner].contains(label) {
+    return owner
+  }
+  let seen : Set[String] = Set([])
+  let pending = [owner]
+  let candidates = []
+  while pending.pop() is Some(current) {
+    if seen.contains(current) {
+      continue
+    }
+    seen.insert(current)
+    if self.traits[current].contains(label) {
+      candidates.push(current)
+    } else if self.trait_parents.get(current) is Some(parents) {
+      pending.append(parents)
+    }
+  }
+  guard !candidates.is_empty() else { raise UnknownMethod(owner, label) }
+  if candidates.length() == 1 {
+    return candidates[0]
+  }
+  // A redeclaration on a more specific parent shadows its ancestor,
+  // even when the ancestor is also reachable along another path.
+  for candidate in candidates {
+    if candidates.all(other => self.implies_trait(candidate, other)) {
+      return candidate
+    }
+  }
+  raise AmbiguousMethod(owner, label)
+}
+
+///|
+fn Scope::method_call(
+  self : Scope,
+  head : Form,
+  owner : String,
+  label : String,
+  callee : Form,
+  args : ArrayView[Form],
+) -> CheckedExpr raise CompileError {
+  let declaring = self.records.method_owner(owner, label) catch {
+    error => raise trait_lookup_error(self.registry.documents, head, error)
+  }
+  let sig = self.records.traits[declaring][label]
+  guard args.length() == 1 + sig.args.length() else {
+    raise self.registry.call_arity(
+      callee,
+      label,
+      1 + sig.args.length(),
+      args.length(),
+    )
+  }
+  let value = self.check(args[0])
+  self.require_impl(owner, value.ty, callee)
+  let bindings = Map([("Self", value.ty)])
+  let operands = [value]
+  for i, arg in args[1:] {
+    let expected = self.records.resolve_type(sig.args[i], bindings)
+    let operand = self.check_flow(arg, hint=Some(expected))
+    if !(operand.ty is Never(_)) {
+      require_type(operand.ty, expected) catch {
+        TypeMismatch(_, _) as cause =>
+          raise self.registry.argument_mismatch(
+            callee,
+            i + 1,
+            expected,
+            operand.ty,
+            cause,
+          )
+        error => raise error
+      }
+    }
+    operands.push(operand)
+  }
+  let ty = self.records.resolve_type(sig.result, bindings)
+  if self.checking_template {
+    return strict_operation(ty, Plain(""), operands)
+  }
+  let override_target = if self.records.impls.get((declaring, value.ty))
+    is Some(table) {
+    table.get(label).map(target => (target, []))
+  } else {
+    let (name, args) = self.records.impl_application(value.ty).unwrap()
+    self.records.conditional_impls[(declaring, name)].methods
+    .get(label)
+    .map(target => (target, args))
+  }
+  let (target, types) = match override_target {
+    Some(entry) => entry
+    None => (sig.fallback.unwrap().target, [value.ty])
+  }
+  let idx = self.registry.specialize(
+    self.registry.templates[target],
+    types,
+    self.records,
+    conditional=true,
+  )
+  self.registry.direct_call(idx, operands)
+}
+
+///|
+// Measure type arguments, without traversing fields of recursive nominal types.
+fn TypeEnv::max_type_depth(self : TypeEnv, args : Array[ValueType]) -> Int32 {
+  let mut depth = 0
+  for arg in args {
+    let children = match arg {
+      Nullable(inner) => [inner]
+      ArrayType(i, _) => [self.array_elements[i]]
+      Continuation(i, _) | NativeRef(i, _) => self.native_signatures[i]
+      ClosureType(i, _) => self.signatures[i]
+      _ =>
+        match self.application(arg) {
+          Some((_, parts)) => parts
+          None => continue
+        }
+    }
+    let nested = 1 + self.max_type_depth(children)
+    if nested > depth {
+      depth = nested
+    }
+  }
+  depth
+}
+
+///|
+fn unknown_trait_at_token(
+  documents : Array[SourceDocument]?,
+  token : Form,
+  resolved : String,
+) -> CompileError {
+  if token is Symbol(written) &&
+    source_token_position(documents, token) is Some((file, line, column)) {
+    UnknownTraitAt(file, line, column, written)
+  } else {
+    UnknownTrait(resolved)
+  }
+}
+
+///|
+fn trait_lookup_error(
+  documents : Array[SourceDocument]?,
+  head : Form,
+  error : CompileError,
+) -> CompileError {
+  guard source_anchor(documents, head) is Some((doc, offset)) else {
+    return error
+  }
+  let owner = next_token(doc.source, next_token(doc.source, offset).end)
+  let written = doc.source[owner.start:owner.end].to_owned()
+  match error {
+    UnknownTrait(_) => {
+      let (line, col) = source_position(doc.source, owner.start)
+      UnknownTraitAt(doc.name, line, col, written)
+    }
+    UnknownMethod(_, label) | AmbiguousMethod(_, label) => {
+      let label_token = next_token(doc.source, owner.end)
+      let (line, col) = source_position(doc.source, label_token.start)
+      if error is UnknownMethod(_, _) {
+        UnknownMethodAt(doc.name, line, col, written, label)
+      } else {
+        AmbiguousMethodAt(doc.name, line, col, written, label)
+      }
+    }
+    _ => error
+  }
+}

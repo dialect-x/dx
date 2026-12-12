@@ -1,0 +1,593 @@
+# Running and distributing scripts
+
+Ordinary `./dx build` binaries omit the Wasm `name` section. Use `--source-map` or an explicit `(module/name "daily counts")` to retain debug names. WAT output keeps symbolic identifiers. When testing tree shaking, compare ordinary binaries and inspect imports and exports. Generated WAT identifiers can change when a dead declaration shifts the original indices. For local or capture pruning, pair a byte comparison with an execution test that leaves a live binding after a removed one. Include ignored handler payloads and a side effect or trap in an unread binding.
+
+`./dx run` and `./dx build` use Node.js to cache command WAT in `_build/dx-commands-v1/`. The launcher checks the compiler binary and the contents of the entry and every file import read by the compiler. If only a monomorphic body with an explicit result type changes, the launcher can reuse the previous generic-body and recursion checks. A different compiler or a change to a signature, generic body, trait or import invalidates those checks. Changes to a command’s arguments or its directory grants take effect at launch.
+
+For a cached run with jq and GNU sha256sum, the shell reads the record once and verifies the module and source hashes against the compiler selected by Moon. Source checks and hashing a private copy of the previous compiler overlap Moon's build. Moon always selects the compiler. The launcher compares the copy byte for byte with that selection before reusing its hash. Run `tests/commands.sh run-compiler` to exercise edits during the build, failed builds and alternate compiler paths. On a verified WAT hit, ordinary Wasmtime runs can reuse a `.json.wasm` cache file containing a checksum header and the assembled module. The launcher checks the WAT digest and the private copy of the binary before execution. It can regenerate missing or damaged bytes with wasm-tools and falls back to WAT if assembly is unavailable. Commands with directory grants or process imports keep their embedded runner. On a command record miss it passes that same compiler selection to Node. Builds keep the Node path so source map and trap marker handling stay unchanged. Use `node tests/run-cache.mjs` for executable cache checks, `node tests/command-cache.mjs` for build checks and `node bench/warm-run.mjs` to measure both scripts.
+
+Use `./dx build FILE --source-map -o app.wasm` to write a version 3 source map beside the portable binary as `app.wasm.map`. The binary embeds the sidecar’s relative URL. Each emitted named function and source-authored lambda defined in FILE or a user module has a range from its first Wasm instruction through the end of the body. That range points to the opening token of its dX body in the defining file. A closure points to its own body, including when it captures a local or is emitted in several specializations of the same generic function. Embedded library functions, generated helpers and the WASI wrapper remain unmapped. Inside a mapped body, the byte for an explicit `(trap)` points to its opening parenthesis. The following instruction resumes the body location. Original columns count UTF-16 code units. Source paths are relative to the sidecar directory, so keep the source reachable from that location when moving a build.
+
+Use `./dx fmt FILE` to format one source file with two-space indentation. `./dx fmt --check FILE` prints the path on stderr and exits with status 1 if formatting would change it. Both resolve relative paths from the caller’s working directory. An unexpected, mismatched or unclosed delimiter or an unterminated string stops formatting before any write. Both modes return status 1 with a path, one-based line and Unicode scalar column in the original input. Use `dx check` for full syntax and type checking.
+
+Use `./dx check FILE` to validate a library or script and its imports. It is silent on success and reports file compilation errors on stderr. The compiler checks all reachable module declarations, including unused function bodies, and skips function and module WAT rendering. Checking never invokes the script.
+
+Run `./dx check --stdio FILE` to keep a checker open for edits to one entry. Send `check` followed by a newline after saving. Each request rereads the entry and its reachable imports, then writes one JSON line to stdout: `{"ok":true}` or `{"ok":false,"diagnostic":"..."}`. After a successful check, identical file contents reuse that result. A changed import is checked against the current dependency graph. Requests run in order. A diagnostic leaves the session available for the next edit. Close stdin to exit. The session host uses Node.js with WasmGC and WebAssembly JS string builtins (tested on Node 26).
+
+Write a command as `(fn main [] unit/T ...)`. Run it with `./dx run FILE [ARG ...]`. The MoonBit command mode exports a zero-argument, zero-result Wasm `_start` that calls main after module initialization. A separate dX `start` function may initialize the module. Command programs reserve the Wasm entry point and require a locally defined main. Commands use [tree shaking](language.md) by default. A public dX function is available to dX importers. To call it from the host, declare a Wasm export such as `(export "answer" answer)`. A source check recognizes a local zero-argument `main` returning `unit/T` as a script when checking export labels.
+
+Import `std/cli` for `cli/args` (an array of text excluding the executable name), the four output functions, and `cli/exit`. Use `cli/print` or `cli/println` for stdout and `cli/eprint` or `cli/eprintln` for stderr. Each accepts any value implementing `text/Display` and formats it once. The line functions append one LF. For example, `(cli/println 42)` writes the digits followed by a newline. A normal return exits successfully. Output uses synchronous WASI Preview 1 writes and retries short writes. WASI receives UTF-8 bytes in the library’s exported linear memory. The runner forwards arguments and the three standard streams, with no directory preopens or inherited environment variables by default. Command arguments must be valid UTF-8.
+
+Portable commands using one-shot continuations require Wasmtime with `-W stack-switching=y`. Plain `./dx run` sets it automatically. The embedded runner used by native builds and directory grants has no stack-switching runtime in the pinned SDK.
+
+## Restricted Wasm commands
+
+On Linux x86-64, `dx inspect` and `dx run` on a built `.wasm` command use the same restricted linker. Install a C compiler and use the Wasmtime v48.0.11 C SDK with `lib/libwasmtime.so` at `$WASMTIME_C_API` or `${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11`. The launcher compiles the small host into a temporary directory per invocation. A pure module with a `() -> ()` export named `_start` needs no grants.
+
+```sh
+./dx build examples/capabilities.dx -o demo.wasm
+./dx inspect demo.wasm  # reports both denials and exits 1
+./dx inspect --allow-wasi wasi:random/random@0.2.0 --allow-ffi sqlite3:sqlite3_libversion_number demo.wasm
+./dx run --allow-wasi wasi:random/random@0.2.0 --allow-ffi sqlite3:sqlite3_libversion_number demo.wasm
+```
+
+The [example](../../../../examples/capabilities.dx) requests a random value and checks that the installed SQLite version is at least 3.0.0. Success is silent. These are the entire current registry.
+
+| Grant | Core Wasm import | Result |
+|---|---|---|
+| `--allow-wasi wasi:random/random@0.2.0` | `wasi:random/random@0.2.0` / `get-random-u64` | Zero arguments, `i64` bits from Linux `getrandom` |
+| `--allow-ffi sqlite3:sqlite3_libversion_number` | `ffi:sqlite3` / `sqlite3_libversion_number` | Zero arguments, `i32` SQLite version number |
+
+The first adapter implements one scalar operation from the [WASI random interface](https://github.com/WebAssembly/wasi-random/blob/v0.2.0/wit/random.wit) for core WasmGC. It does not implement component loading. The [SQLite function](https://www.sqlite.org/c3ref/libversion.html) uses the system `libsqlite3.so.0` in `/usr/lib` or `/usr/lib/x86_64-linux-gnu`. Prefer an exact symbol. `--allow-ffi sqlite3` grants every registered SQLite binding, including future additions. No guest-selected paths or symbols are accepted.
+
+Place repeatable flags before the file. Both spaces and `=` work. `--deny-wasi` and `--deny-ffi` override allows in their own namespace in either order. Unknown selectors, wildcards and extra arguments are errors. There is no policy file yet. Inspection prints each import decision. A grant still requires successful signature validation. Check the exit status. Inspection neither loads SQLite nor runs guest initialization. Execution validates the whole module and its import types before loading SQLite, instantiating the guest or calling `_start`.
+
+**Use native bindings only with trusted code.** Libraries run with host privileges. The restricted linker supplies no Preview 1 imports, filesystem, sockets, process access, arguments, environment or standard streams. It sets no execution budget. Source scripts run via `dx run FILE.dx` and packaged native commands still use the existing Preview 1 command host and its separate resource flags.
+
+## Querying types
+
+Use `./dx type FILE LINE COLUMN` to print a type. Lines and columns start at one. Columns count Unicode scalars. Place the cursor inside an identifier. For example, try these positions in [the file finder](../../../../tools/find-files.dx).
+
+| Line | Column | Identifier | Output |
+|---|---|---|---|
+| 7 | 14 | `show` | `(-> (result/T directory/Visit directory/WalkError) unit/T)` |
+| 9 | 7 | `Err` | `(-> directory/WalkError (result/T directory/Visit directory/WalkError))` |
+| 9 | 13 | `problem` | `directory/WalkError` |
+| 11 | 39 | `path` | `text/T` |
+| 17 | 6 | `main` | `(-> unit/T)` |
+
+Local bindings include parameters, captures, destructuring and match variables. A local callback shadows a named function. Query a named function at its declaration, direct call or use as a value. This includes private functions and host imports. Generic declarations retain their symbolic parameters. A call shows the inferred signature in declaration order, including parameters with defaults. A target inside `ref/func` reports its native `FnRef` type. Imported nominal types use the caller's qualifier.
+
+Query a field at its declaration, named constructor label, record pattern, `get`, `set` or `with`. A label reports the stored field type. A constructor shorthand such as `:item` refers to the supplied local. For an optional field, the local can be `bool/T` while the field stores `(option/T bool/T)`.
+
+Query an enum case at its declaration, in a `variant` or `variant/fn` expression, or inside a match pattern. The signature lists payload types in order followed by the enum result. A case with no payload has a zero-argument signature such as `(-> (o/T i32/T))`. Declarations show symbolic parameters. Nested patterns and each `:or` alternative show the type at that position.
+
+The whole module must check successfully. A source error or a position with no type exits with status 1. Invalid arguments exit with status 2. Literals and arbitrary expressions are outside this query.
+
+For repeated queries, send `type LINE COLUMN` lines to `./dx check --stdio FILE`. Replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss. Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`. The checker rereads the entry and dependencies before reusing any of the 64 most recent positions. This includes misses. Edits invalidate the whole set. A subsequent edit can recover in the same process. Test with `tests/commands.sh type-query check-session`.
+
+## Running tests
+
+Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [FILE | DIR ...]`. With no paths the runner searches the working directory. It walks directories in sorted order for `*_test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal. An explicit source file can have any name. A `.md` path selects [documentation tests](#testing-markdown). Use `--` before a path starting with a dash.
+
+```dx
+(test "addition"
+  (= (+ 20 22) 42))
+```
+
+Test names must be nonblank strings, unique within a source file or a single documentation block. Each body is one expression of type `bool/T`. Use a `let` or a helper for setup. Tests can call private definitions and import modules. Only entry-file tests run. `./dx check FILE` checks those bodies, and regular builds omit them.
+
+When the result is a direct `=`, `i32/=`, `i64/=`, `f32/=`, `f64/=` or `text/=` comparison, put the actual expression on the left and the expected expression on the right. Setup in `let`, `let/*` or `do` can precede it. The compiler evaluates each operand once, left to right. For example, `(test "sum" (= (+ 20 21) 42))` reports
+
+```text
+  (= (+ 20 21) 42)
+  expected: 42
+    actual: 41
+```
+
+Text failures show quoted excerpts around the first difference and its zero-based UTF-16 offset, adjusted to the start of the differing Unicode scalar. If one string is a prefix of the other, the offset is the end of the shorter string. Comparisons inside other boolean operations and traps retain the expression report.
+
+Use `equal/same` to compare arrays, records and other types implementing `equal/Eq`. The compiler follows import aliases. For example,
+
+```dx
+(import std/equal :as e)
+(import std/text)
+
+(test "numbers"
+  (let items (array/literal _ 2 3)
+    (e/same items (array/literal _ 2 3))))
+```
+
+The runner calls the selected equality implementation once. On failure it shows integers, booleans and text directly. Other values use `text/of` if the program includes `std/text` and the type implements `text/Display`. The renderer sees each value after comparison, in operand order. Two unequal values may share a rendering. The report then shows that rendering once. Types without a renderer still get location and expression diagnostics.
+
+The runner reserves the export prefix `dx.failure:` in test builds.
+
+The filter is a case-sensitive substring of the name. It selects execution after type checking. `--list` reports the selected names with one-based expression locations and runs no tests. A false result or a trap prints the original expression and its location. Remaining tests continue. Exit status is 0 on success, 1 on test or file errors or no matches, and 2 for invalid options.
+
+The runner uses the MoonBit compiler session, wasm-tools and Node's WasmGC engine. Each test gets a fresh module instance, including fresh globals and memory. A module start function runs on each instantiation. A function called `main` is not invoked automatically. For WASI Preview 1 the host provides no directory or environment grants and no user arguments. An explicit exit fails that test. Run trusted code only. Use separate host fixtures for custom imports and Wasm proposals beyond Node's support.
+
+`_build/dx-tests-v1` holds compiled modules and test locations. A cache hit checks the compiler, entry file, transitive file imports and saved record by content. Every selected test executes again. See [runner checks](../../../../tests/dx-test.mjs).
+
+### Testing Markdown
+
+Run `./dx test README.md` to check the introductory example. For all the dX guides, run `./dx test README.md .claude/skills/dx/references/*.md`. Directory discovery continues to look only for `*_test.dx` files.
+
+Use a closed code fence of at least three backticks or tildes with `dx` as its first info word. The opening and closing lines can have up to three leading spaces. The closing fence needs the same character and at least the opening length. Only blocks with a top-level `test` declaration enter the test compiler. Prose, comments, strings, other languages and examples without tests do not create tests. Here is a complete example.
+
+````markdown
+```dx
+(fn/private twice [(x i32/T)] i32/T (+ x x))
+
+(test "doubling" [n]
+  (= (twice n) (* 2 n)))
+```
+````
+
+Each block is a separate compilation unit. Repeat imports and helper declarations where needed. Relative imports resolve from the document's directory. A broken block reports its error and leaves other blocks runnable. `--list` and failures use the original Markdown file and coordinates. Use distinct names across blocks to select one example with `--filter`. Seeded cases accept the usual replay flags.
+
+The cache checks each block's source, line position, compiler and transitive imports. Editing one block leaves unrelated blocks reusable if their contents and positions stay the same. `./dx fmt FILE.md` formats the contents of closed `dx` and `lisp` fences. Both commands skip fences quoted inside longer examples.
+
+### Seeded tests
+
+Give a named test one binder in brackets to run its boolean expression for a series of signed i32 seeds. Use the seed directly, [sample a typed generator](standard-library.md#typed-generators) or start a [random stream](standard-library.md#reproducible-random-values).
+
+```dx
+(import std/random)
+
+(test "a die roll stays in range" [seed]
+  (match (random/below (random/seed seed) 6)
+    ((Some [n _]) (and (>= n 0) (< n 6)))
+    ((None) false)))
+```
+
+The default is 100 cases starting at 0. Each case adds one to the seed, wrapping from 2147483647 to -2147483648. `--seed N` sets the first seed. `--cases N` sets a positive count up to 2147483647. These flags apply to every selected property. Ordinary tests still run once. A property counts as one named test in lists and summaries.
+
+Each case gets a fresh module instance. A false result or trap stops that property at its first failure and reports the case number and replay flags. Other tests continue. To rerun just one seed, use the reported flags with the file and a name filter. For example, `./dx test --filter equal-range --seed -7 --cases 1 tests/random_test.dx`. Reproduction assumes the same code and deterministic inputs. See the [generated array property](../../../../tests/random_test.dx).
+
+## Command integration tests
+
+Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host. Pass `--list` with either mode to see the available groups. Group names select the same checks used by the full suite.
+
+| Change | Focused command |
+| --- | --- |
+| Search or shared compiler startup | `tests/commands.sh search search-cache dx-test check-session` |
+| Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
+| Compiler cache or diagnostics | `tests/commands.sh check-session command-cache run-cache` |
+| Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
+| Typed integer, text and choice options | `tests/commands.sh integer-options text-options choice-options` |
+| Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
+| Files, environment or process grants | `tests/commands.sh --native files environment process-host` |
+| Generated source positions | `tests/commands.sh source-map packaging` |
+| Command test driver | `tests/commands.sh command-runner` |
+
+The default uses up to four available workers and falls back to one when `flock` is unavailable. Use `--timings` to see elapsed seconds by group and end-to-end wall time. Group durations overlap in parallel runs. Use `--jobs 1` to isolate failures and `--jobs 4` for a four-worker run. Results print in the order requested. A failed group reports its name and exit code, and the suite returns a failure after collecting the other results.
+
+Keep tests that consume one another’s files in the same group. Each [shell group](../../../../tests/commands) creates a fresh working directory. Parallel runs use a suite-local `flock` for `moon run` and `moon build` so lock messages cannot change stderr assertions. Leave recursive `moon tool embed` invocations outside that lock. The `search-cache` group works on an isolated checkout and bypasses the suite lock so it can test concurrent cold builds. Verify driver changes in a checkout with no `_build` directory as well as with cached artifacts. Compiler execution through `moonrun`, Wasm validation and native packaging can overlap.
+
+## Declaring a CLI
+
+Use `cli/parse-as` to receive a typed value with no name lookup. A single field works on its own. Use `(cli/combine a b make)`, `(cli/combine3 a b c make)` or `(cli/combine4 a b c d make)` to pass two to four typed values to a function in declaration order. See the [file finder](../../../../tools/find-files.dx) for a flag, repeatable option and positional argument combined in one call. Its result becomes the combined parser's result, so you can nest combinations to construct records or call a handler directly.
+
+```dx
+(import std/cli)
+
+(fn show [(verbose bool/T) (path text/T)] unit/T
+  (if verbose (cli/println path) ()))
+
+(fn main [] unit/T
+  (cli/parse-as "show" "Display a path when requested."
+    (cli/combine (cli/flag "verbose" "v" "Print the path.")
+      (cli/required "path" "Path to display.")
+      show)))
+```
+
+| Declaration | Handler receives |
+| --- | --- |
+| `cli/flag` | `bool/T` |
+| `cli/counted-flag` | An `i32/T` count of all occurrences |
+| `cli/options` | An array of all explicit text values |
+| `cli/choices` | An array of all explicit typed selections |
+| `cli/choice-or` | The type of the default and alternatives |
+| `cli/choice` | An optional selection from a named option |
+| `cli/required-choice-option` | A required named selection passed directly to the handler |
+| `cli/optional-choice` | An optional selection from a positional argument |
+| `cli/optional-choice-or` | A positional selection with a typed default |
+| `cli/required-choice` | A selected value from a required positional |
+| `cli/rest-choices` | An array of selected positional values in argument order |
+| `cli/empty` | `unit/T` with no arguments |
+| `cli/required` | `text/T` |
+| `(cli/required-option "input" "i" "FILE")` | `text/T` from a required named option |
+| `(cli/option-or "format" "csv" "f")` | `text/T` with a fallback of `"csv"` |
+| `(cli/optional-or "root" ".")` | A positional `text/T` with a fallback of `"."` |
+| `cli/option`, `cli/optional` | `(option/T text/T)` |
+| `(cli/integer "lines" "n" :min 0)` | `(option/T i32/T)` with `None` for omission and `Some 0` for `-n0` |
+| `(cli/integers "column" "c" "INDEX" :min 0 :required true)` | `(array/T i32/T)` of one or more explicit values, as in [csv-columns](../../../../examples/csv-columns.dx) |
+| `(cli/integer-or "jobs" 4 "j" :min 1)` | `i32/T` with a fallback of 4 |
+| `(cli/required-integer-option "count" "n" :min 1)` | `i32/T` from a required named option, as in [repeat](../../../../examples/repeat.dx) |
+| `cli/optional-integer` | `(option/T i32/T)` from a positional, preserving omission |
+| `(cli/optional-integer-or "start" 1 :min 0)` | A positional `i32/T` with a default of 1, as in [number-lines](../../../../examples/number-lines.dx) |
+| `cli/required-integer` | `i32/T` from a required positional |
+| `cli/rest` | `(array/T text/T)` |
+| `(cli/rest-integers "byte" :min 0 :max 255 :required true)` | `(array/T i32/T)` in input order, as in [utf8-decode](../../../../examples/utf8-decode.dx) |
+
+Use `cli/rest`, `cli/rest-choices` or `cli/rest-integers` for the last positional declaration. Each accepts zero or more values by default. Add `:required true` for one or more. Help shows `[byte...]` or `<byte...>` respectively. A required list cannot follow an optional positional. Options may appear between values. Put negative numbers after `--`.
+
+The compiler checks handler argument types. The existing `args` parser validates the entire command before running any handler. Help, completion and usage errors exit before decoding. Try `./dx run tools/imports.dx --help`. For a long `--version` option pass `:version "1.0"` after the parser in `cli/parse-as`. See [greet](../../../../examples/greet.dx).
+
+For an optional positional argument, use `cli/optional` when the handler needs to distinguish omission. Use `cli/optional-or` to pass a concrete default and show it in generated help. An explicit empty string stays empty. In a pure parser, `(args/optional "root" :fallback ".")` gives the same behavior. Use `args/expect-value` to read the result. The default must be an allowed choice and does not count as an explicit occurrence in `args/has`, `args/count` or `args/values`.
+
+Use `cli/required-option` when omitting a named option should be a usage error. Use `cli/option-or` when it should select a default. The fallback comes immediately after the long name, followed by optional short name, label and help. The last explicit value wins, including an empty string. A bare option at the end of the command still requires a value. The [file finder](../../../../tools/find-files.dx) uses `(cli/options "suffix" "s")` to match any supplied suffix in a single walk.
+
+For `-vvv`, use `(cli/counted-flag "verbose" "v")` to receive 3. Use `(cli/options "include" "I" "DIR")` to collect `-Ia --include= -I a` as three strings, including the empty middle value. Use `cli/choices` with the same arguments as `cli/choice` to collect all selected values. Each occurrence is validated. Missing flags give zero and missing repeated options give an empty array. Shared options keep their order across the command name. After `--` they are positional arguments.
+
+These declarations show `(repeatable)` in generated help. For the pure parser use `args/counted-flag` with `args/count` and `args/options` with `args/values` or `args/selections`.
+
+Use the declaration array below for direct access to parsed arguments.
+
+Use `cli/parse` in a command's entry point. Give it the displayed program name, a summary and an optional array of declarations. For a command without custom arguments, `(cli/parse "ping" "Check readiness.")` handles `-h` and `--help` and rejects unexpected arguments before the command runs.
+
+```dx
+(import std/args)
+(import std/cli)
+
+(fn main [] unit/T
+  (let opts (cli/parse "greet" "Print a greeting."
+    (array/literal _
+      (args/version "1.0")
+      (args/flag "loud" "l" "Use capitals.")))
+    (cli/println (if (args/has opts "loud") "HELLO" "Hello"))))
+```
+
+Try the typed equivalent in [greet](../../../../examples/greet.dx) with `./dx run examples/greet.dx --help` or `./dx run examples/greet.dx -l`. Both `-h` and `--help` print usage to stdout and exit 0. Invalid arguments print a diagnostic to stderr and exit 2. On success you get an `args/T`. Look up values by the declared name without dashes.
+
+A misspelling such as `./dx run examples/greet.dx --luod` prints this diagnostic to stderr and exits with status 2.
+
+```text
+greet: unknown option '--luod'
+Did you mean '--loud'?
+Try 'greet --help' for usage.
+```
+
+Match `(UnknownOption key hint)` or `(UnknownCommand key hint)` in a pure parser error. The key retains the spelling before any attached option value. The hint has type `(option/T text/T)`. A suggested name must be the only visible name one insertion, deletion, substitution or adjacent swap away. The parser checks names at least three characters long against input at least two characters long, excluding the leading `--`. It considers built-in help, shared options and options local to the selected command. Short flags never receive hints. Completion still uses prefixes.
+
+| Declaration | Meaning |
+| --- | --- |
+| `(args/version "1.0" "V")` | Print the program name and version for `--version` or `-V`. Omit `"V"` for long form only. |
+| `(args/flag "verbose" "v" "Show details.")` | Check `(args/has opts "verbose")` or count repeats with `args/count`. |
+| `(args/option "tag" "t" :help "Add a tag.")` | Read optional text with `args/value` or all explicit occurrences with `args/values` in input order. |
+| `(args/option "output" "o" "FILE" :required true)` | Require `--output FILE` or `-o FILE`. Read the supplied text with `(args/expect-value opts "output")`. |
+| `(args/option "format" "f" :fallback "csv")` | Use the last explicit value or the declared default. Help shows the default. |
+| `(args/integer "count" "n" :min 1 :required true)` | Generated usage includes `--count <N>`. Omission produces `MissingOption`. Read the value with `args/expect-number`. Combining `:required true` and `:fallback` produces `BadSpec`. |
+| `(args/integer "lines" "n" :min 0)` | `(args/number opts "lines")` returns `None` when omitted. Every occurrence must be in range. The last one wins. |
+| `(args/integers "offset" "o" :min -5 :max 5)` | Help marks the option repeatable. Read all validated values with `(args/numbers opts "offset")`. Add `:required true` to require at least one occurrence. |
+| `(args/integer "jobs" "j" :min 1 :max 32 :fallback 4 :help "Worker count.")` | Check each value against inclusive bounds. `(args/expect-number opts "jobs")` returns the last value or the default 4. It traps for an undeclared or noninteger key. Use `args/number` for optional lookup. Help includes bounds and default. |
+| `(args/optional-integer "start" :min 0 :fallback 1)` | Accept an optional positional i32. Omit the fallback to receive `None` from `args/number` when absent. |
+| `(args/required-integer "index" :min 0)` | Require a positional i32. Read it with `(args/expect-number opts "index")`. Help includes the inclusive range. |
+| `(args/required "src" "Source file.")` | Require a positional value. |
+| `(args/optional "dst" "Destination.")` | Accept a positional value if present. |
+| `(args/rest "files" "Additional files.")` | Collect remaining positionals. Add `:required true` to require at least one. |
+| `(args/rest-integers "delta" :min -5 :max 5)` | Validate each positional against inclusive bounds. Read the numbers with `args/numbers` and the original spellings with `args/values`. Both preserve duplicates. An omitted required list yields `MissingArgument`. |
+| `(args/one-of spec (array/literal text/T "csv" "json"))` | Restrict a text declaration to listed choices and show them in help. |
+
+The only required parameter of `args/flag`, `args/option`, `args/integer`, `args/integers`, `args/required-integer`, `args/optional-integer`, `args/required`, `args/optional`, `args/rest` and `args/rest-integers` is the name. The default help string and short alias are empty. An option displays `TEXT` by default. An integer option displays `N` and accepts the full signed i32 range unless you narrow it with inclusive bounds. Only an explicit `:fallback` supplies a default and displays it in help. The fallback must be in range. Use `args/expect-number` only when the value is guaranteed.
+
+Use `args/required-integer` for a positional number with no fallback. Its optional `:min` and `:max` default to the signed i32 limits. To pass a negative positional, use `--` before it so the parser treats it as data. The parser preserves the original spelling in `args/value`.
+
+For a repeated integer option, `-o05 --offset=-2 -o 5` gives the numbers 5, −2 and 5 in that order. Each occurrence is checked before the handler runs. `args/numbers` returns a fresh array of explicit integers and `args/values` preserves their original spellings. Both arrays are empty when the option is absent. A fallback on `args/integer` affects only the scalar lookup. `args/integers` and `cli/integers` have no fallback.
+
+Required named options appear in the usage line and carry a required marker in the option list. Omission yields `MissingOption "--output"`. A bare `-o` at the end yields `MissingValue "--output"`. An explicit `--output=` supplies empty text. Combining `:required true` with a fallback yields `BadSpec`. Shared options can appear on either side of the subcommand. Only the selected command’s local options are required. Help, version and completion work before all required values have been supplied.
+
+A text option accepts `:fallback` and `:help` in either order. Omission leaves `args/value` at `None` when the user supplies nothing. An empty default or an explicit `--format=` produces `Some ""`. A fallback must satisfy `args/one-of` choices. Invalid defaults produce `BadSpec` before parsing. Only explicit occurrences affect `args/has`, `args/count` and `args/values`.
+
+Use `(args/expect-value opts "format")` for a required positional, a required named option or an option with a declared text fallback. It traps if the value is absent. Use `args/value` when omission is possible. See [test-report](../../../../tools/test-report.dx) for a filter that defaults to the empty substring.
+
+The [greeting example](../../../../examples/greet.dx) prints `greet 1.0` for `--version` and exits 0 before checking for missing arguments. The version must be nonempty. Use `:help` to override the generated description. Without this declaration you can use `version` as an ordinary option name. A version request accepts no value. After `--` it is a positional argument.
+
+Use `(args/flag "verbose" :help "Show details.")` for a long option without a short name. Reserve `h` and `help` for automatic help. Arrange positional declarations in required, optional, then rest order. Options can appear between positionals. Use `--tag=value`, `--tag value`, `-tvalue`, `-t=value` or `-t value`. Short flags can cluster as in `-vvv`. A value may start with a dash. A lone `-` is positional. Use `--` before a child command to pass through its options literally.
+
+For tests or custom presentation, `(args/parse name summary specs argv)` accepts an array of text excluding the program name. Match `(Ok (Run opts))`, `(Ok (Help message))`, `(Ok (Version value))` or `(Err error)`. Render with `(args/help name summary specs)` or `(args/diagnostic name error)`. These functions perform no I/O.
+
+## Typed choices
+
+Use `cli/required-choice-option` when the caller must choose explicitly. In [measure](../../../../examples/measure.dx), the handler receives a `Unit` enum. The spelling function supplies both the list in help and the candidates for completion. Omitting `--unit` or passing an unknown spelling exits with status 2 before the handler runs.
+
+```lisp
+(cli/required-choice-option "unit"
+  (array/literal _ (variant Unit Bytes) (variant Unit CodeUnits))
+  spelling "u" "UNIT" "Count UTF-8 bytes or UTF-16 code units.")
+```
+
+For a named option with a typed default, use `cli/choice-or`. The [greeting example](../../../../examples/greet.dx) passes a `Language` enum to its handler.
+
+```dx
+(cli/choice-or "language" (variant Language English)
+  (array/literal _ (variant Language French)) code "L" "CODE" "Greeting language.")
+```
+
+The default is the first choice. List only the remaining values in the array. The spelling function runs once per value and must give each a distinct name. The parser uses those names for help, completion and validation. The last explicit selection wins. Use `args/choice-or` with the same arguments for a pure `args/Choices` declaration.
+
+For a positional argument, use `cli/optional-choice` to preserve omission or `cli/optional-choice-or` for a concrete default. With the same `Language` and `code` as the greeting example, this declaration accepts `en` or `fr` and defaults to English.
+
+```dx
+(cli/optional-choice-or "target" (variant Language English)
+  (array/literal _ (variant Language French)) code "Output language.")
+```
+
+For an optional selection without a default, give `cli/optional-choice` the complete list of values. Its handler receives `(option/T Language)`. The pure equivalents are `args/optional-choice-or` and `(args/choices (args/optional "target") values code)`. A default appears in help and completion but does not count as an explicit occurrence. Repeated spellings invalidate a declaration. Run `tests/commands.sh choice-options` for the packaged two-language example.
+
+Use `args/choices` to associate spellings with enum cases, records or other values. Give the parser the resulting `args/choice-spec` and keep the typed declaration for lookup. The same spellings appear in help, validation errors and completion in declaration order.
+
+```dx
+(import std/args)
+(import std/cli)
+
+(enum Mode (Fast) (Full))
+
+(fn spelling [(mode Mode)] text/T
+  (match mode ((Fast) "fast") ((Full) "full")))
+
+(fn main [] unit/T
+  (let/* [(modes (args/choices (args/option "mode" "m" :fallback "fast")
+    (array/literal Mode (variant Mode Fast) (variant Mode Full)) spelling))
+    (opts (cli/parse "check" "Select checks." (array/literal _ (args/choice-spec modes))))]
+    (match (args/expect-choice opts modes)
+      ((Fast) (cli/println "Quick check"))
+      ((Full) (cli/println "All checks")))))
+```
+
+`(args/choice opts modes)` returns an option containing the last explicit selection or the declared fallback. With neither, it returns `None`. Use `args/expect-choice` for a required positional or an option with a fallback. It traps on absence.
+
+Use `(args/selections opts modes)` for repeated options and `args/rest` positionals. Like `args/values`, it returns a fresh array of explicit occurrences in argument order, including duplicates. A default supplies no occurrences. Use the same typed declaration that supplied the parser spec. An unrecognized spelling from an unrelated spec traps.
+
+In [test-report](../../../../tools/test-report.dx), `list` accepts zero or more areas and `show` requires one group. Try `./dx run tools/test-report.dx list streams protocols -fnames`. The view prints the union in table order, so a repeated area never duplicates a row.
+
+Both `args/choices` and `args/one-of` require a nonempty list with distinct spellings. Parsing returns `BadSpec` for an empty list, duplicates or an unlisted fallback. The declaration snapshots the input array and computes each spelling once. The selected values retain their original identities.
+
+## Subcommands
+
+Use `cli/run-with` for typed handlers. The shared parser supplies the first argument to every handler. Each `cli/command` pairs a local parser with a handler whose second argument matches that parser. Use `(cli/empty)` for either position when there are no fields.
+
+```dx
+(import std/cli)
+(import std/text)
+
+(fn/private greet [(loud bool/T) (name text/T)] unit/T
+  (cli/println (text/format (if loud "HELLO " "Hello ") name)))
+
+(fn/private bye [(loud bool/T) (unused unit/T)] unit/T
+  (cli/println (if loud "BYE" "Bye")))
+
+(fn main [] unit/T
+  (cli/run-with "hello" "Send a greeting."
+    (cli/flag "loud" "l" "Use capitals.")
+    (array/literal _
+      (cli/command "greet" "Say hello." (cli/required "name") greet)
+      (cli/command "bye" "Say goodbye." (cli/empty) bye))
+    :version "1.0" :version-short "V"))
+```
+
+Both `hello -l greet Ada` and `hello greet --loud Ada` print `HELLO Ada`. Use `hello greet -h` for command help. The parser validates declarations for every command, then decodes only the selected command and the shared fields. Help, version, completion and usage errors skip decoding. The optional `:version-short` also works with `cli/parse-as` when `:version` is set.
+
+In [test-report](../../../../tools/test-report.dx), `cli/choice` supplies an optional format enum to both commands. The `list` parser combines a defaulted filter with `cli/rest-choices` to produce an iterator. The `show` parser uses `cli/required-choice` to return one catalog row. Each choice parser takes a name, an array and a spelling function. A named option also accepts a short name and a value label before the help text.
+
+### Handling parsed arguments directly
+
+For direct dispatch, pass handlers with type `(-> args/T unit/T)` to `args/command`. The first argument can also be a closure capturing local data. Omit the final array of declarations when a command only uses shared options.
+
+```dx
+(import std/args)
+(import std/cli)
+
+(fn/private greet [(opts args/T)] unit/T
+  (cli/println (if (args/has opts "loud") "HELLO" "Hello")))
+
+(fn main [] unit/T
+  (cli/run "hello" "Send a greeting."
+    (array/literal _ (args/flag "loud" "l" "Use capitals."))
+    (array/literal _
+      (args/command greet "greet" "Say hello.")
+      (args/command
+        (lambda [opts] (cli/println (if (args/has opts "loud") "BYE" "Bye")))
+        "bye" "Say goodbye."))))
+```
+
+The first array contains shared flags and value options. Pass `(array/literal _)` for none. Both `-l greet` and `greet --loud` print `HELLO`. Use `--help` to list commands and `greet --help` to see the selected command's arguments and shared options. Command-specific options must follow the name.
+
+Put `(args/version "0.1.0" "V")` in the shared array to accept a version request on either side of the command name. Try `./dx run tools/test-report.dx show --version`. The CLI prints the root program name and the version on stdout and skips the handler. Pure parsers return the declared version string without the program name.
+
+Shared values accumulate in argv order across the command name. `args/value` and `args/number` use the last supplied value. An option expecting a value consumes a command-looking word as its value. The first `--` disables all option processing for the rest of the invocation, even before the command name. Shared declarations cannot be positional or reuse a command's argument name or short alias. Different commands can reuse local names. Missing and unknown commands exit 2. Invalid command arguments point to the relevant help page. All declarations are checked before dispatch, including duplicate names and invalid options in unselected commands.
+
+For typed routing, replace the handler with an enum tag. `(cli/dispatch name summary shared commands)` returns a pair of the tag and parsed arguments. The pure form `(args/dispatch name summary shared commands argv)` returns `(Ok (Selected tag opts))`, `(Ok (Usage message))`, `(Ok (Version value))` or `(Err error)`. Render errors with `args/diagnostic` using the root name. `(args/commands-help name summary shared commands)` renders the command list directly.
+
+## Shell completion
+
+`cli/parse-as`, `cli/run-with`, `cli/parse`, `cli/dispatch` and `cli/run` handle completion from their existing declarations. In Bash, source [test-report.bash](../../../../tools/test-report.bash) to try `test-report list pro` followed by Tab. The `show` command gets its choices from the test catalog so adding a row updates validation, help and completions together.
+
+For a trusted executable, source the [Bash adapter](../../../../tools/dx-completion.bash) and register a function that invokes a fixed command. For an installed command named `greet`, run the following from the project root.
+
+```bash
+source tools/dx-completion.bash
+_greet_complete() { _dx_complete greet; }
+complete -F _greet_complete greet
+```
+
+The adapter also accepts a fixed launcher and script path as separate arguments. Each request starts the program. Keep setup before parsing free of side effects. The CLI exits before dispatching a handler. No shell startup file is modified.
+
+For other shells or editor integrations, pass `--dx-complete` first, followed by argument words through the cursor. Exclude the program name. Include an empty last word after a space. Stdout contains NUL-terminated candidates. The adapter handles Bash splitting `--format=val` at the equals sign. It does not implement arbitrary shell quoting, expansion or file completion.
+
+- `(args/complete specs words)` returns an array of matching words for one command.
+- `(args/complete-commands shared commands words)` also resolves subcommands without calling their handlers.
+- A leading dash requests options. Otherwise the parser suggests command names or declared positional choices. Value-taking options suggest their declared choices, including attached forms such as `-fn` and `--format=n`. A completed `--` stops option suggestions. Invalid preceding arguments, an unconstrained value or an exhausted positional list yield no suggestions.
+
+Run `tests/run-wasm.sh args` for pure parsing and `bash tests/completion.bash` for Bash integration.
+
+## Arguments, streams and file access
+
+`(cli/stdin-chunks)` returns `(iter/T (result/T text/T cli/TextReadError))`. Construction performs no reads. Each pull returns nonempty decoded text, reading again if a scalar straddles two reads. EOF ends the cursor. A malformed sequence yields its valid prefix first if present, then one `Err (InvalidUtf8 byte-offset)`. The zero-based i64 offset counts bytes from the start of the stream, including when EOF cuts a scalar short. A failed read yields `Err (Io errno)`. The cursor stops after either error and leaves stdin open. Use one cursor throughout a stream because it can hold pending bytes.
+
+Read a whole UTF-8 file with `(cli/read-file-text path)` or stdin with `(cli/read-stdin-text)`. Both return `(result/T text/T cli/TextReadError)`. A successful read preserves every scalar, including a BOM, NUL, and the original line terminators. Match `(Io errno)` for I/O failures or `(InvalidUtf8 byte-offset)` for the first malformed sequence. File reads use the directory grant and close the descriptor before returning. A failed close replaces a successful read. An earlier read or decoding error takes precedence.
+
+Use `(cli/fold-stdin initial step)` to process binary stdin in chunks. Each successful step supplies the accumulator for the next chunk. EOF returns the last accumulator, including the initial value for empty input. A read or step error stops the fold immediately and leaves stdin open.
+
+Use `(cli/stdin-lines)` for a lazy cursor of `(result/T text/T cli/TextReadError)`. It reads on demand and leaves stdin open. A CR completes the current line immediately. The next pull skips a following LF, even across a read boundary. A clean EOF delivers a final unterminated line. On a read or UTF-8 failure, completed lines remain available, the partial line is discarded and the cursor yields one error before stopping.
+
+Use `(cli/fold-stdin-lines initial step)` to process UTF-8 lines. The callback receives the accumulator and one line without its LF, CRLF or CR terminator. Empty input returns the initial value. A final unterminated line is delivered at EOF. A line may span many reads. The fold stores fragments of the current line and joins them when the line ends.
+
+A step returning `(result/T Acc E)` gives the fold result type `(result/T Acc (cli/LineError E))`. Match `(Io errno)`, `(InvalidUtf8 byte-offset)` or `(Consumer error)`. The offset is a zero-based i64 from the start of the fold. Completed lines reach the consumer before a later decoding error, even in the same read. A consumer error takes precedence over any pending error and prevents further reads. The decoder may already have processed more bytes from the current read.
+
+Use `(cli/fold-file-lines path initial step)` for a file under a granted directory. It has the same UTF-8 and line-ending rules as stdin. The file closes after the fold, including on a consumer exception. A failed open skips the consumer. An open, read or close failure carries the WASI errno in `Io`. A close failure takes precedence only when the fold succeeded.
+
+Grant one directory with `--read-dir DIR` for read-only access or `--write-dir DIR` for read and write access. Place the grant before the entry file in `dx run` or a native build. The embedded Linux x86-64 host preopens DIR as guest `.` with the selected permissions. Relative host paths resolve from the process working directory. The default guest has no directory. `(cli/open-read "relative/path")` returns `(result/T cli/File i32/T)`. `cli/read-file` reads up to 4,096 bytes, with an empty successful chunk at EOF. `cli/close-file` releases the descriptor. Errors carry a WASI errno, including a bad-descriptor error when reusing a closed handle.
+
+Use `(cli/write-file path bytes)` to create or truncate a file under a writable grant. It returns `(result/T unit/T i32/T)` and handles short writes. Empty input creates an empty file. The file closes before the call returns. A write error takes precedence over a close error. A failure after opening can leave a truncated or partially written file.
+
+Use `(cli/with-open-write path callback)` to create or truncate a file once and pass a `cli/Writer` to the callback. Call `(cli/write-chunk writer bytes)` for each chunk in order. An empty chunk succeeds while the writer is open. The callback returns `(result/T Item i32/T)` and follows the same cleanup and error rules as a scoped read. A writer retained past the callback returns WASI error 8 on any write.
+
+Use `(cli/with-create-new path callback)` to reserve a new destination in a single exclusive open. If the path already exists, it returns WASI error 20, preserves the file, and skips the callback. After creation the writer follows the same cleanup rules as `cli/with-open-write`. A callback error can leave a partially written new file.
+
+Use `(cli/with-open-read path callback)` to scope an open file to a callback. For example, `(cli/with-open-read path cli/read-file)` reads one chunk and closes the file. The callback returns `(result/T Item i32/T)`. An open error skips the callback. A callback error takes precedence over a close error, and a thrown dX exception is rethrown after cleanup. A close error replaces a successful result. A callback may close the file early. All aliases refer to the same handle and observe it as closed when the scope exits. Wasm traps and process exit terminate execution outside this exception-handling protocol.
+
+For chunk-by-chunk processing, use `(cli/fold-file path initial step)`. Each successful nonempty read calls `step` with the current accumulator and the bytes. EOF returns the accumulator, including the initial value for an empty file. A read or callback error stops the fold immediately. The file follows the same cleanup rules as `cli/with-open-read`.
+
+Read a granted environment variable with `(cli/env "NAME")`. The result is `(option/T text/T)`: `None` means absent and `Some ""` means present with an empty value. Use `./dx run --env NAME FILE` to forward one host variable. Repeat the flag for additional names. Arguments after FILE belong to the script. For packaged programs, `./dx build --env NAME FILE --format native` embeds the allowed names and looks up their values each time the executable starts. For portable modules, pass `--env NAME` to Wasmtime at launch. Grants accept conventional ASCII environment identifiers.
+
+Use `(cli/read-bytes)` for one synchronous stdin read of up to 4,096 bytes. It returns `(result/T bytes/T i32/T)`. An empty successful chunk marks EOF, a nonempty chunk can be short, and an error carries the WASI errno. Each successful read returns its own byte buffer. `(cli/write-bytes chunk)` writes the bytes to stdout and retries partial writes. A UTF-8 sequence can straddle reads.
+
+Create a `utf8/Decoder` with `(utf8/decoder)`. Feed chunks in order with `(utf8/decode-chunk decoder bytes)`. This returns `(result/T text/T utf8/ChunkError)`. A successful call yields the available text and retains up to three trailing bytes for the next chunk. Empty chunks are allowed. On failure, `(get error offset)` is the absolute zero-based i64 byte offset of the first malformed sequence. `(get error prefix)` holds the valid text decoded during this call before that sequence. Further feeds return the same offset with an empty prefix. At EOF, `(utf8/finish decoder)` returns `(result/T unit/T i64/T)` and reports the same offset or the start of an incomplete scalar.
+
+### Listing a directory
+
+`(cli/read-directory path)` returns `(result/T (array/T directory/Entry) directory/Error)`. Use `"."` for the granted root. Each entry has a UTF-8 `name` and a `kind` of `Directory`, `File`, `Symlink` or `(Other code)`. The array preserves host order and includes hidden entries except `.` and `..`. The open requests a directory without following its final symlink. The descriptor closes after reading, including on failure. A read error takes precedence over a close error.
+
+The [example](../../../../examples/list-directory.dx) sorts by name for display. On Linux x86-64 run it from the repository root with `./dx run --read-dir . examples/list-directory.dx std`. For a portable module, build with `./dx build examples/list-directory.dx -o list.wasm` and supply the directory when launching, for example `wasmtime run --dir std::. list.wasm`.
+
+`(directory/decode-page data capacity cookie)` is pure. Supply the bytes actually read, the requested capacity and the starting cookie (initially zero). Consume the page’s complete `entries` before matching `next`. `Done` ends the listing. `(More cookie)` requests another read at the supplied opaque i64 cookie. `(Grow needed)` retries at the original cookie with a larger buffer. A full page can split any part of a [WASI Preview 1 directory record](https://github.com/WebAssembly/wasi-libc/blob/main/libc-bottom-half/headers/public/wasi/wasip1.h). The adapter starts with 4096 bytes and limits a single record including its header to 1 MiB.
+
+Match `(Io errno)` for host failures, `(Malformed offset)` for invalid records, `(InvalidUtf8 offset)` for invalid names and `TooLarge` for excessive record lengths. Offsets count bytes from the beginning of the failing page.
+
+### Walking a directory
+
+`(directory/walk root cli/read-directory)` returns a lazy `(iter/T directory/Step)` over descendants. The first pull lists the root. Each visited directory is sorted by name without modifying the reader’s array. Entries appear in depth-first order, with directories before children. A visit has `path`, `name` and `kind` fields. Paths include the supplied root except for `"."`, which yields names without a leading `./`.
+
+```dx
+(import std/cli)
+(import std/directory)
+(import std/iter)
+(import std/text)
+
+(fn visible [(visit directory/Visit)] bool/T
+  (! (text/starts-with (get visit name) ".")))
+
+(fn main [] unit/T
+  (let items (directory/walk "." cli/read-directory :descend visible)
+    (iter/for-each items (lambda [step]
+      (match step
+        ((Ok visit) (cli/println (get visit path)))
+        ((Err error) (cli/eprintln (text/format "Cannot list " (get error path)))))))))
+```
+
+The optional `:descend` predicate runs for each child directory only when another item is requested. Returning false skips its children. The directory itself has already been yielded. To hide entries from output too, use `iter/filter` as in [find-files](../../../../tools/find-files.dx). Symlinks are yielded without descent. Use `iter/take` or `iter/find` to stop before opening later directories.
+
+Each failed listing produces one `Err` containing `path` and the original `cause`. Pull again to continue with siblings. A root failure ends the walk after the error. Inject a `directory/Reader` for virtual trees and tests. It takes a path and returns the same result as `cli/read-directory` with entry names that are single path components. The [walk tests](../../../../tests/directory_walk_test.dx) count reads and pruning decisions.
+
+## Packaging
+
+Use `./dx build FILE -o app.wasm` for portable WasmGC, or `--format wat` for WAT. On Linux x86-64, `--format native` embeds the module and a static Wasmtime runtime in an executable. Build prerequisites are in the [README](../../../../README.md#running-scripts).
+
+## Structural editing
+
+Run `./dx select [--json] [--write] QUERY FILE...` with a quoted S-expression. The compiler reader parses both the query and the files. Queries are data. Names match source spellings, including import aliases and modifiers. The matcher has no knowledge of binding identity or shadowing.
+
+| Query | What it selects |
+| --- | --- |
+| `(form)` | Any written group, including brackets and braces |
+| `(form cli/println)` | Parenthesized forms headed by `cli/println` |
+| `(form fn main)` | Forms headed by `fn` with second item `main` or a generic name list starting with `main` |
+| `(atom cli/println)` | Exact unquoted tokens, including uses as values |
+| `(inside (form fn main) (form cli/println))` | Matching calls at any depth below `main` |
+| `(child (form fn main) (form let))` | Matching immediate children of the declaration |
+
+Chain two or more selectors in `child` or `inside`. Nest them to mix relationships. For example, `(inside (form fn main) (child (form if) (atom true)))` finds a literal `true` directly in an `if` anywhere inside `main`. Brackets count as a level. The reader exposes no synthetic `list` or `map` tokens in the query tree. Comments and strings cannot introduce matches.
+
+Matches appear in source order. `--json` prints one object per line with path, one-based line and Unicode scalar column, zero-based half-open UTF-16 start and end offsets, exact source text and, for a patch, replacement text. Exit codes are 0 for matches, 1 for none and 2 for errors.
+
+### Applying a patch
+
+```sh
+./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' examples/hello.dx
+```
+
+`(replace SELECTOR FORM)` previews a literal substitution for every match. FORM can be a single atom, string or group. Add `--write` before the query to apply it to one regular file. The tool rejects overlapping hits, token merges, malformed syntax and writes through links. It reparses the result before replacing the file. Outside matched ranges, comments, indentation and line endings stay intact. Review the preview and follow up with `./dx fmt --check FILE` and `./dx check FILE` for formatting and type checks.
+
+### Repairing missing closers
+
+`./dx fix FILE` prints the proposed source. It uses two-space indentation and inserts closing delimiters before a recognized top-level declaration or at EOF, ahead of any trailing comment. It leaves readable source alone. It refuses mismatched closers, unterminated strings and inconsistent indentation. The reader verifies the proposal but cannot infer the intended expression boundary in general. Review it before running `./dx fix --write FILE`.
+
+### Typed tables
+
+A local immutable struct supplies a typed header. Keep positional constructors in a module and put computed views beside them. For example, [test-groups.dx](../../../../tools/test-groups.dx) exposes `rows`, `in-areas` and `names`. Each call to `rows` returns a fresh iterator. The [report command](../../../../tools/test-report.dx) imports the module, selects areas and uses `csv/write-row` to quote values.
+
+```sh
+./dx run tools/test-report.dx list
+./dx run tools/test-report.dx --format names list protocols
+./dx run tools/test-report.dx show csv -fcsv
+./dx select '(rows Row)' tools/test-groups.dx
+./dx select '(where (rows Row) area (variant Area Protocols))' tools/test-groups.dx
+./dx select '(column (where (rows Row) area (variant Area Protocols)) name)' tools/test-groups.dx
+./dx select '(replace (column (where (rows Row) name "websocket") coverage) "WebSocket frames and streams")' tools/test-groups.dx
+```
+
+- `(rows Row)` selects every written `(new Row ...)` in the file, including constructors in helper functions. It needs a single top-level `struct Row` with immutable fields and positional constructors with the right field count. Keep unrelated constructors in separate modules.
+- `(where ROWS FIELD VALUE)` selects matching rows. Nest filters for conjunction. It compares written tokens and delimiters, ignoring spacing, commas and comments. A string and a symbol differ. A computed expression such as `(+ 1 2)` differs from `3`.
+- `(column ROWS FIELD)` selects the field expression in each row. Use it inside `replace` to preview individual cell changes. Unknown columns and incompatible shapes fail before writing.
+
+Source queries never run the module. They do not check cell types or resolve imported schemas. Use `./dx check tools/test-groups.dx` to validate the table and `./dx run tools/test-report.dx list` to evaluate its views.
+
+### Directory and data queries
+
+```sh
+./dx select '(file)' std
+./dx select '(inside (file "digraph.dx") (form import))' std
+./dx select --json '(form import)' std | ./dx run tools/imports.dx std/digraph
+./dx select --json '(form import)' std | ./dx run tools/imports.dx --reverse std/json
+./dx select '(inside (file "package.json") (form field "name"))' .
+```
+
+A directory query walks entries in sorted depth-first order. It skips hidden entries, `node_modules`, `_build` and links encountered while walking. `(file)` lists regular files without reading contents. `(file "NAME")` filters by exact basename. Place that filter first in `inside` to restrict which files are opened. Source selectors on directories read `.dx` and `.sexp` by default. Use `-` to read dX or S-expression text from stdin. Writes require one explicit regular source file.
+
+Directly naming a `.json` file or using its exact basename in a directory query runs the [JSON adapter](../../../../tools/json-sexp.dx) on its contents. This view is read-only. A path ending in `#sexp` identifies positions in the generated S-expression. `(form field "name")` matches a quoted string as the second item. JSON keys remain data even when they contain syntax. Use the adapter directly to inspect its output.
+
+The JSON lines from `--json` include the written head and, when available, the name of a form. The [import report](../../../../tools/imports.dx) consumes import matches from the repository-relative `std` directory. It uses module spellings as IDs and includes the start node. This is a source-level view of edges. Modules with no incoming or outgoing edges are absent, and alternate path spellings are not resolved.
+
+### Literal search
+
+`./dx search [-l] [--] TERM [PATH ...]` matches one nonempty UTF-8 literal per query. It prints each matching line once as path, one-based line number and text. It handles LF, CR and CRLF. Use `-l` for one path per matching file, `--` before a literal `-l`, and `-` as a path to read stdin. Exit codes are 0 for matches, 1 for none and 2 for errors.
+
+With no paths the command searches the current directory and its `.claude/skills` if present. Search and the file finder share `tools/repository.dx`. The dX walker visits siblings in name order, descends depth first and skips hidden entries, `_build`, `node_modules`, symlinks and generated `*_source.mbt` files. Explicit files bypass traversal filters. The host supplies one directory listing at a time and skips files containing NUL bytes. It does not interpret ignore files or regular expressions. The host loads one file at a time and caches the compiled matcher by compiler, matcher and repository module content under `_build/dx-search`. Search needs a buildable compiler, Node and `wasm-tools`.
+
+### Child processes
+
+Import `std/process`. The following example passes an argument literally to the executable.
+
+```lisp
+(import std/process)
+(import std/result)
+(fn echo [(message text/T)] (result/T process/Status process/Error)
+  (process/run "/bin/echo" (array/literal text/T message)))
+```
+
+Add `--allow-run /bin/echo` before the script name in `dx run`. Repeat the flag for additional exact absolute paths. No PATH search or shell expansion occurs. The child inherits stdin, stdout, stderr, the working directory and only the environment names granted with `--env`. The command waits for termination. Match `(Ok (Exited code))` even on nonzero exit, `(Ok (Signaled number))` for a signal, or `Err` for a launch failure. Errors include `Denied`, `InvalidArgument`, `TooLarge` and `(Host errno)`.
+
+`process/shell` invokes `/bin/sh -c SCRIPT dx ARG...`. Supply data through positional parameters such as `"$1"` or `"$@"` and keep it out of the script string. See [shell.dx](../../../../examples/shell.dx). Empty arguments are preserved. Embedded NUL characters and malformed text are rejected. The adapter caps the full argument vector at 4,096 strings and 1 MiB of UTF-8 including terminators. The OS can impose smaller limits.
+
+**Use these grants only with trusted scripts and executables.** A child runs with host user privileges, independently of the Wasm directory grants. An executable may open other files or start more processes. In particular, `--allow-run /bin/sh` permits arbitrary shell commands. When building with `--format native`, the allowed paths are embedded in the binary and apply on the recipient's machine.
+
+The first implementation uses the Linux x86-64 embedded host with the Wasmtime C SDK and glibc's `posix_spawn_file_actions_addclosefrom_np`. Even a denied call needs that host. Portable modules import `dx_process_v1.run(size, limit)` and export `dx_process_memory`. Ordinary WASI Preview 1 runtimes need an additional adapter for this import. Portable builds reject embedded grants. The host reads a NUL-terminated sequence of program and arguments from byte zero, checks the path against the grants and closes nonstandard descriptors for the child.
+
+### Capturing stdout
+
+Use `(process/capture program arguments limit)` or `(process/capture-shell script arguments limit)` with the same grants as above. The result is `(result/T process/Output process/Error)`. Read `(get out stdout)` as exact bytes and `(get out status)` for exit or signal status. Nonzero exits preserve output. Stdin and stderr remain inherited.
+
+The inclusive byte limit ranges from 0 through 2147483643. Choose a small bound because the guest reserves space up front. One byte over the limit produces `(Err (OutputLimit))` and discards the output. The host drains the pipe before waiting and kills and reaps the direct child on overflow. There is no timeout. A descendant holding stdout open can delay completion.
+
+The host takes limit -1 for inherited stdout. For capture it reuses argument memory for a little-endian four-byte length followed by the payload. See [capture.dx](../../../../examples/capture.dx) for a complete command.

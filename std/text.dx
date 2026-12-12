@@ -1,0 +1,368 @@
+(import std/ascii)
+(import std/array)
+(import std/iter)
+(import std/list)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/vector)
+
+(struct/opaque Builder [(fragments (vector/T text/T)) (mut units i32/T)])
+
+(fn builder [] Builder
+  (new Builder ((vector/create text/T)) 0))
+
+(fn builder-length [(out Builder)] i32/T
+  (get out units))
+
+(fn append [(out Builder) (fragment text/T)] unit/T
+  (let n (text/code-unit-length fragment)
+    (if (= n 0) ()
+      (do (if (> n (- 2147483647 (get out units))) (trap) ())
+        (vector/push (get out fragments) fragment)
+        (set out units (+ (get out units) n))))))
+
+(fn of-builder [(out Builder)] text/T
+  (let fragments (get out fragments)
+    (match (vector/length fragments)
+      (0 "")
+      (1 (match (vector/maybe-get fragments 0) ((Some value) value) ((None) (trap))))
+      (_ (let units (array/new-default i32/T (get out units))
+        (do (vector/fold fragments 0 (lambda [at value] (copy-units value units at 0)))
+          (text/from-code-units units 0 (get out units))))))))
+
+(fn scalar-at [(s text/T) (at i32/T)] (option/T i32/T)
+  (let length (text/code-unit-length s)
+    (if (i32/greater-equal-unsigned at length) (variant _ None)
+      (let high (text/code-unit-at s at)
+        (match high
+          ((:range 55296 56319)
+            (if (= (+ at 1) length) (variant _ None)
+              (let low (text/code-unit-at s (+ at 1))
+                (match low
+                  ((:range 56320 57343)
+                    (variant _ Some (+ 65536 (+ (* (- high 55296) 1024) (- low 56320)))))
+                  (_ (variant _ None))))))
+          ((:range 56320 57343) (variant _ None))
+          (_ (variant _ Some high)))))))
+
+(fn of-iter [(items (iter/T i32/T))] (result/T text/T i32/T)
+  (let/* [(units ((vector/create i32/T)))
+    (_ (try-result (iter/try-fold items 0 (lambda [index scalar]
+      (if (or (i32/greater-unsigned scalar 1114111) (and (>= scalar 55296) (<= scalar 57343)))
+        (variant result/T Err index)
+        (do
+          (if (< scalar 65536) (vector/push units scalar)
+            (let payload (- scalar 65536)
+              (do (vector/push units (+ 55296 (i32/>>> payload 10)))
+                (vector/push units (+ 56320 (i32/& payload 1023))))))
+          (variant result/T Ok (+ index 1))))))))]
+    (variant result/T Ok (text/from-code-units (array/of-vector units) 0 (vector/length units)))))
+
+(struct Word [(value text/T) (start i32/T) (end i32/T)])
+(struct/private WordCursor [(source text/T) (mut unit-offset i32/T) (mut scalar-offset i32/T)])
+
+(fn/private next-word [(c WordCursor)] (option/T (pair/T Word WordCursor))
+  (let/* [(s (get c source)) (length (text/code-unit-length s)) (before (get c unit-offset))]
+    (do
+      (while (and (< (get c unit-offset) length) (ascii/is-whitespace (text/code-unit-at s (get c unit-offset))))
+        (set c unit-offset (+ (get c unit-offset) 1)))
+      (let/* [(first (get c unit-offset)) (start (+ (get c scalar-offset) (- first before)))]
+        (if (= first length) (variant option/T None)
+          (do
+            (set c scalar-offset start)
+            (while (and (< (get c unit-offset) length) (! (ascii/is-whitespace (text/code-unit-at s (get c unit-offset)))))
+              (let at (get c unit-offset)
+                (do
+                  (set c unit-offset (+ at (match (text/code-unit-at s at) ((:range 55296 56319) 2) (_ 1))))
+                  (set c scalar-offset (+ (get c scalar-offset) 1)))))
+            (variant option/T Some (pair/make
+              (new Word (text/slice s first (get c unit-offset)) start (get c scalar-offset)) c))))))))
+
+(fn words [(source text/T)] (iter/T Word)
+  (iter/unfold (new WordCursor source 0 0) next-word))
+
+(fn/private matches-units [(source text/T) (start i32/T) (needle text/T) (i i32/T)] bool/T
+  (or (= i (text/code-unit-length needle))
+    (and (= (text/code-unit-at source (+ start i)) (text/code-unit-at needle i))
+      (matches-units source start needle (+ i 1)))))
+
+(fn starts-with [(source text/T) (prefix text/T)] bool/T
+  (if (< (text/code-unit-length source) (text/code-unit-length prefix)) false
+    (matches-units source 0 prefix 0)))
+
+(fn ends-with [(source text/T) (suffix text/T)] bool/T
+  (let start (- (text/code-unit-length source) (text/code-unit-length suffix))
+    (if (< start 0) false (matches-units source start suffix 0))))
+
+; The table records the longest proper prefix which also ends at each position.
+(fn/private build-prefixes [(needle text/T) (table (array/T i32/T)) (i i32/T) (matched i32/T)] unit/T
+  (if (= i (text/code-unit-length needle)) ()
+    (if (= (text/code-unit-at needle i) (text/code-unit-at needle matched))
+      (do (array/set table i (+ matched 1)) (build-prefixes needle table (+ i 1) (+ matched 1)))
+      (if (= matched 0) (build-prefixes needle table (+ i 1) 0)
+        (build-prefixes needle table i (array/get table (- matched 1)))))))
+
+(fn/private find-prefix [(source text/T) (needle text/T) (table (array/T i32/T)) (i i32/T) (matched i32/T)] (option/T i32/T)
+  (if (= i (text/code-unit-length source)) (variant (option/T i32/T) None)
+    (if (= (text/code-unit-at source i) (text/code-unit-at needle matched))
+      (if (= (+ matched 1) (text/code-unit-length needle))
+        (variant (option/T i32/T) Some (- i matched))
+        (find-prefix source needle table (+ i 1) (+ matched 1)))
+      (if (= matched 0) (find-prefix source needle table (+ i 1) 0)
+        (find-prefix source needle table i (array/get table (- matched 1)))))))
+
+(fn index-of [(source text/T) (needle text/T)] (option/T i32/T)
+  (let n (text/code-unit-length needle)
+    (if (= n 0) (variant (option/T i32/T) Some 0)
+      (if (< (text/code-unit-length source) n) (variant (option/T i32/T) None)
+        (let table (array/new-default i32/T n)
+          (do (build-prefixes needle table 1 0) (find-prefix source needle table 0 0)))))))
+
+(fn split-once [(source text/T) (separator text/T)] (option/T (pair/T text/T text/T))
+  (let at (try-option (index-of source separator))
+    (variant option/T Some (pair/make (text/slice source 0 at)
+      (text/slice source (+ at (text/code-unit-length separator)) (text/code-unit-length source))))))
+
+(fn contains [(source text/T) (needle text/T)] bool/T
+  (match (index-of source needle) ((Some _) true) ((None) false)))
+
+(fn/private split-fields [(source text/T) (separator text/T) (prefixes (array/T i32/T)) (start i32/T) (out (vector/T text/T))] unit/T
+  (match (find-prefix source separator prefixes start 0)
+    ((None) (vector/push out (text/slice source start (text/code-unit-length source))))
+    ((Some at)
+      (do (vector/push out (text/slice source start at))
+        (split-fields source separator prefixes (+ at (text/code-unit-length separator)) out)))))
+
+(fn/private split-scalars [(source text/T) (start i32/T) (out (vector/T text/T))] unit/T
+  (if (= start (text/code-unit-length source)) ()
+    (let/* [(code-unit (text/code-unit-at source start))
+      (end (+ start (if (and (>= code-unit 55296) (<= code-unit 56319)) 2 1)))]
+      (do (vector/push out (text/slice source start end)) (split-scalars source end out)))))
+
+(fn split [(source text/T) (separator text/T)] (array/T text/T)
+  (let/* [(n (text/code-unit-length separator)) (out ((vector/create text/T)))]
+    (do
+      (if (= n 0) (split-scalars source 0 out)
+        (if (> n (text/code-unit-length source)) (vector/push out source)
+          (let prefixes (array/new-default i32/T n)
+            (do (build-prefixes separator prefixes 1 0)
+              (split-fields source separator prefixes 0 out)))))
+      (array/of-vector out))))
+
+(fn/private line-end [(s text/T) (at i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) at
+    (match (text/code-unit-at s at)
+      ((:or 10 13) at)
+      (_ (line-end s (+ at 1))))))
+
+(fn/private collect-lines [(source text/T) (start i32/T) (out (vector/T text/T))] unit/T
+  (let length (text/code-unit-length source)
+    (if (>= start length) ()
+      (let end (line-end source start)
+        (do (vector/push out (text/slice source start end))
+          (if (= end length) ()
+            (let crlf (and (= (text/code-unit-at source end) 13)
+              (< (+ end 1) length) (= (text/code-unit-at source (+ end 1)) 10))
+              (collect-lines source (+ end (if crlf 2 1)) out))))))))
+
+(fn lines [(source text/T)] (array/T text/T)
+  (let out ((vector/create text/T))
+    (do (collect-lines source 0 out) (array/of-vector out))))
+
+(struct/private (LineCursor E) [(chunks (iter/T (result/T text/T E))) (mut chunk text/T)
+  (mut at i32/T) (mut after-cr bool/T) (mut prefix Builder) (mut done bool/T)])
+(type/alias/private (LineStep E) (option/T (pair/T (result/T text/T E) (LineCursor E))))
+
+(fn/private (emit-line E) [(c (LineCursor E)) (last text/T)] (LineStep E)
+  (let prefix (get c prefix)
+    (let line (if (= (builder-length prefix) 0) last
+      (do (append prefix last) (set c prefix (builder)) (of-builder prefix)))
+      (variant option/T Some (pair/make (variant (result/T text/T E) Ok line) c)))))
+
+; Deliver CR immediately. Swallow a following LF only when the next line is requested.
+(fn/private (pull-line E) [(c (LineCursor E))] (LineStep E)
+  (let/* [(s (get c chunk)) (at (get c at)) (length (text/code-unit-length s))]
+    (if (get c done) (variant option/T None)
+      (if (= at length)
+        (match (iter/next (get c chunks))
+          ((None)
+            (do (set c done true)
+              (if (= (builder-length (get c prefix)) 0) (variant option/T None)
+                (emit-line c ""))))
+          ((Some (Err error))
+            (do (set c done true)
+              (variant option/T Some (pair/make (variant (result/T text/T E) Err error) c))))
+          ((Some (Ok chunk))
+            (do (set c chunk chunk) (set c at 0) (pull-line c))))
+        (let/* [(skip (and (get c after-cr) (= (text/code-unit-at s at) 10)))
+          (start (if skip (+ at 1) at))
+          (end (line-end s start))
+          (part (if (and (= start 0) (= end length)) s (text/slice s start end)))]
+          (if (= end length)
+            (do (set c after-cr false) (set c at end)
+              (append (get c prefix) part)
+              (pull-line c))
+            (do (set c after-cr (= (text/code-unit-at s end) 13))
+              (set c at (+ end 1))
+              (emit-line c part))))))))
+
+(fn (try-lines E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T text/T E))
+  (iter/unfold (new (LineCursor E) chunks "" 0 false (builder) false) pull-line))
+
+(fn/private joined-length [(fields (array/T text/T)) (separator-size i32/T) (index i32/T) (total i32/T)] i32/T
+  (if (= index (array/length fields)) total
+    (let/* [(gap (if (= index 0) 0 separator-size))
+      (n (text/code-unit-length (array/get fields index)))]
+      (if (> gap (- (- 2147483647 total) n)) (trap)
+        (joined-length fields separator-size (+ index 1) (+ (+ total gap) n))))))
+
+(fn/private copy-units [(source text/T) (out (array/T i32/T)) (at i32/T) (i i32/T)] i32/T
+  (if (= i (text/code-unit-length source)) at
+    (do (array/set out at (text/code-unit-at source i))
+      (copy-units source out (+ at 1) (+ i 1)))))
+
+(fn/private join-fields [(fields (array/T text/T)) (separator text/T) (out (array/T i32/T)) (index i32/T) (at i32/T)] unit/T
+  (if (= index (array/length fields)) ()
+    (let/* [(start (if (= index 0) at (copy-units separator out at 0)))
+      (end (copy-units (array/get fields index) out start 0))]
+      (join-fields fields separator out (+ index 1) end))))
+
+(fn join [(fields (array/T text/T)) (separator text/T)] text/T
+  (match (array/length fields)
+    (0 "")
+    (1 (array/get fields 0))
+    (_ (let/* [(n (joined-length fields (text/code-unit-length separator) 0 0))
+      (units (array/new-default i32/T n))]
+      (do (join-fields fields separator units 0 0) (text/from-code-units units 0 n))))))
+
+; Keep the dividend nonpositive so the minimum i32/T fits throughout.
+(fn/private write-decimal-digits [(units (array/T i32/T)) (at i32/T) (value i32/T)] i32/T
+  (do (array/set units at (- 48 (i32/% value 10)))
+    (let next (i32// value 10)
+      (if (= next 0) at (write-decimal-digits units (- at 1) next)))))
+
+(fn/private finish-decimal [(units (array/T i32/T)) (first i32/T) (negative bool/T)] text/T
+  (let start (if negative (do (array/set units (- first 1) 45) (- first 1)) first)
+    (text/from-code-units units start (array/length units))))
+
+(fn of-i32 [(value i32/T)] text/T
+  (let units (array/new-default i32/T 11)
+    (let negative (< value 0)
+      (let first (write-decimal-digits units 10 (if negative value (- 0 value)))
+        (finish-decimal units first negative)))))
+
+(fn/private write-i64-decimal-digits [(units (array/T i32/T)) (at i32/T) (value i64/T)] i32/T
+  (let ten (i64/literal "10")
+    (do (array/set units at (- 48 (i64/low-bits (i64/% value ten))))
+      (let next (i64// value ten)
+        (if (i64/= next (i64/literal "0")) at
+          (write-i64-decimal-digits units (- at 1) next))))))
+
+(fn of-i64 [(value i64/T)] text/T
+  (let units (array/new-default i32/T 20)
+    (let zero (i64/literal "0")
+      (let negative (i64/< value zero)
+        (let first (write-i64-decimal-digits units 19 (if negative value (i64/- zero value)))
+          (finish-decimal units first negative))))))
+
+; Keep the accumulator nonpositive so -2147483648 fits without negation.
+(fn/private parse-decimal-digits [(source text/T) (at i32/T) (negative bool/T) (value i32/T)] (option/T i32/T)
+  (if (= at (text/code-unit-length source))
+    (variant (option/T i32/T) Some (if negative value (- 0 value)))
+    (let/* [(code (text/code-unit-at source at)) (digit (- code 48))]
+      (if (! (ascii/is-digit code))
+        (variant (option/T i32/T) None)
+        (if (or (< value -214748364)
+          (and (= value -214748364) (< (if negative 8 7) digit)))
+          (variant (option/T i32/T) None)
+          (parse-decimal-digits source (+ at 1) negative (- (* value 10) digit)))))))
+
+(fn parse-i32 [(source text/T)] (option/T i32/T)
+  (let size (text/code-unit-length source)
+    (let negative (and (< 0 size) (= (text/code-unit-at source 0) 45))
+      (let start (if negative 1 0)
+        (if (= start size) (variant (option/T i32/T) None)
+          (parse-decimal-digits source start negative 0))))))
+
+(fn/private parse-i64-digits [(source text/T) (at i32/T) (negative bool/T) (value i64/T)] (option/T i64/T)
+  (if (= at (text/code-unit-length source))
+    (variant (option/T i64/T) Some (if negative value (i64/- (i64/literal "0") value)))
+    (let/* [(code (text/code-unit-at source at)) (digit (- code 48))]
+      (let limit (i64/literal "-922337203685477580")
+        (if (or (! (ascii/is-digit code)) (i64/< value limit)
+          (and (i64/= value limit) (< (if negative 8 7) digit)))
+          (variant (option/T i64/T) None)
+          (parse-i64-digits source (+ at 1) negative
+            (i64/- (i64/* value (i64/literal "10")) (i64/from-i32 digit))))))))
+
+(fn parse-i64 [(source text/T)] (option/T i64/T)
+  (let size (text/code-unit-length source)
+    (let negative (and (< 0 size) (= (text/code-unit-at source 0) 45))
+      (let start (if negative 1 0)
+        (if (= start size) (variant (option/T i64/T) None)
+          (parse-i64-digits source start negative (i64/literal "0")))))))
+
+(trait Display (display [Self] text/T))
+
+(fn (of (Item Display)) [(value Item)] text/T
+  (method Display display value))
+
+(fn/private display-unit [(_ unit/T)] text/T "()")
+
+(fn/private display-bool [(value bool/T)] text/T
+  (if value "true" "false"))
+
+(fn/private display-text [(value text/T)] text/T value)
+
+(fn/private display-i31 [(value i31/T)] text/T (of-i32 (i32/from-i31 value)))
+
+(impl Display unit/T (display display-unit))
+(impl Display i31/T (display display-i31))
+(impl Display bool/T (display display-bool))
+(impl Display i32/T (display of-i32))
+(impl Display i64/T (display of-i64))
+(impl Display text/T (display display-text))
+
+(fn/private (display-pair (A Display) (B Display)) [(p (pair/T A B))] text/T
+  (join (array/literal text/T "(Pair " (of (get p first)) " " (of (get p second)) ")") ""))
+
+(impl Display pair/T (display display-pair))
+
+(fn/private (display-option (Item Display)) [(value (option/T Item))] text/T
+  (match value
+    ((None) "None")
+    ((Some item) (join (array/literal text/T "(Some " (of item) ")") ""))))
+
+(fn/private (display-result (Item Display) (E Display)) [(value (result/T Item E))] text/T
+  (match value
+    ((Ok item) (join (array/literal text/T "(Ok " (of item) ")") ""))
+    ((Err error) (join (array/literal text/T "(Err " (of error) ")") ""))))
+
+(impl Display option/T (display display-option))
+(impl Display result/T (display display-result))
+
+(fn/private (display-array (Item Display)) [(items (array/T Item))] text/T
+  (let contents (join (array/map items of) " ")
+    (join (array/literal text/T "[" contents "]") "")))
+
+(impl Display array/T (display display-array))
+
+(fn/private begin-sequence [(prefix text/T)] Builder
+  (let out (builder)
+    (do (append out prefix) out)))
+
+(fn/private (append-item (Item Display)) [(out Builder) (item Item)] Builder
+  (do (append out " ") (append out (of item)) out))
+
+(fn/private end-sequence [(out Builder)] text/T
+  (do (append out ")") (of-builder out)))
+
+(fn/private (display-list (Item Display)) [(items (list/T Item))] text/T
+  (end-sequence (list/fold items (begin-sequence "(list") append-item)))
+
+(fn/private (display-vector (Item Display)) [(items (vector/T Item))] text/T
+  (end-sequence (vector/fold items (begin-sequence "(vector") append-item)))
+
+(impl Display list/T (display display-list))
+(impl Display vector/T (display display-vector))

@@ -1,0 +1,67 @@
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/result)
+(import std/text)
+
+; Tags are syntax. External names and values belong in quoted leaves.
+(enum T (String text/T) (Node text/T (array/T T)))
+(enum Error (TooDeep) (InvalidTag text/T))
+
+(fn children [(value T)] (iter/T T)
+  (match value
+    ((String _) (iter/of-array (array/literal T)))
+    ((Node _ items) (iter/of-array items))))
+
+(fn walk [(value T)] (iter/T T) (iter/of-tree value children))
+
+(fn/private tag-chars [(tag text/T) (at i32/T)] bool/T
+  (if (= at (text/code-unit-length tag)) (> at 0)
+    (match (text/code-unit-at tag at)
+      ((:or (:range 65 90) (:range 97 122) 95) (tag-chars tag (+ at 1)))
+      ((:or (:range 48 57) 45 47) (and (> at 0) (tag-chars tag (+ at 1))))
+      (_ false))))
+
+(fn/private emit [(out text/Builder) (value T) (depth i32/T)] (result/T unit/T Error)
+  (if (> depth 128) (raise (variant Error TooDeep))
+    (match value
+      ((String s) (variant result/T Ok (text/append out (json/quote s))))
+      ((Node tag items)
+        (if (or (! (tag-chars tag 0)) (text/= tag "true") (text/= tag "false") (text/= tag "null"))
+          (raise (variant Error InvalidTag tag))
+          (do
+            (text/append out "(")
+            (text/append out tag)
+            (try-result (array/try-for-each items
+              (lambda [(child T)] (result/T unit/T Error)
+                (do (text/append out " ") (emit out child (+ depth 1))))))
+            (variant result/T Ok (text/append out ")"))))))))
+
+(fn write [(value T)] (result/T text/T Error)
+  (let out (text/builder)
+    (do (try-result (emit out value 0))
+      (variant result/T Ok (text/of-builder out)))))
+
+(fn/private convert [(value json/T) (depth i32/T)] (result/T T Error)
+  (if (> depth 128) (raise (variant Error TooDeep))
+    (match value
+      ((Null) (variant result/T Ok (variant T Node "nil" (array/literal T))))
+      ((Bool b)
+        (if (= depth 128) (raise (variant Error TooDeep))
+          (variant result/T Ok (variant T Node "bool" (array/literal T (variant T String (if b "true" "false")))))))
+      ((String s) (variant result/T Ok (variant T String s)))
+      ((Number n)
+        (if (= depth 128) (raise (variant Error TooDeep))
+          (variant result/T Ok (variant T Node "number" (array/literal T (variant T String n))))))
+      ((Array items)
+        (let values (try-result (array/try-map items (lambda [item] (convert item (+ depth 1)))))
+          (variant result/T Ok (variant T Node "array" values))))
+      ((Object members)
+        (let fields (try-result (array/try-map members
+          (lambda [(member json/Member)] (result/T T Error)
+            (let child (try-result (convert (get member value) (+ depth 2)))
+              (variant result/T Ok
+                (variant T Node "field" (array/literal T (variant T String (get member key)) child)))))))
+          (variant result/T Ok (variant T Node "object" fields)))))))
+
+(fn of-json [(value json/T)] (result/T T Error) (convert value 0))

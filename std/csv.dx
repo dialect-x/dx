@@ -1,0 +1,132 @@
+(import std/array)
+(import std/iter)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(type/alias Row (array/T text/T))
+
+(fn/private needs-quotes [(s text/T) (at i32/T)] bool/T
+  (if (= at (text/code-unit-length s)) false
+    (match (text/code-unit-at s at)
+      ((:or 10 13 34 44) true)
+      (_ (needs-quotes s (+ at 1))))))
+
+(fn/private escape [(out text/Builder) (s text/T) (start i32/T) (at i32/T)] unit/T
+  (if (= at (text/code-unit-length s))
+    (text/append out (text/slice s start at))
+    (if (= (text/code-unit-at s at) 34)
+      (do (text/append out (text/slice s start at))
+        (text/append out "\"\"")
+        (escape out s (+ at 1) (+ at 1)))
+      (escape out s start (+ at 1)))))
+
+(fn/private encode-field [(s text/T)] text/T
+  (if (needs-quotes s 0)
+    (let out (text/builder)
+      (do (text/append out "\"")
+        (escape out s 0 0)
+        (text/append out "\"")
+        (text/of-builder out)))
+    s))
+
+(fn write-row [(fields Row)] text/T
+  (if (and (= (array/length fields) 1) (text/= (array/get fields 0) ""))
+    "\"\""
+    (text/join (array/map fields encode-field) ",")))
+
+(enum (ReadError E) (Input E) (Syntax i64/T))
+(type/alias/private (Step E) (option/T (pair/T (result/T Row E) (Cursor E))))
+
+(struct/private (Cursor E) [(chunks (iter/T (result/T text/T E))) (syntax (-> i64/T E))
+  (mut chunk text/T) (mut base i64/T)
+  (mut at i32/T) (mut after-cr bool/T) (mut done bool/T)])
+
+(enum/private Mode (Start) (Bare) (Quoted) (Closed))
+
+; Only a quote ends an ordinary run inside a quoted field.
+(fn/private run-end [(s text/T) (at i32/T) (quoted bool/T)] i32/T
+  (if (= at (text/code-unit-length s)) at
+    (match (text/code-unit-at s at)
+      (34 at)
+      ((:range 55296 57343)
+        (match (text/scalar-at s at)
+          ((None) at)
+          ((Some _) (run-end s (+ at 2) quoted))))
+      ((:or 10 13 44) (if quoted (run-end s (+ at 1) quoted) at))
+      (_ (run-end s (+ at 1) quoted)))))
+
+(fn/private (complete E) [(c (Cursor E)) (fields (vector/T text/T)) (field text/Builder) (mode Mode)] (Step E)
+  (do
+    (match mode
+      ((Start) (if (= (vector/length fields) 0) () (vector/push fields "")))
+      (_ (vector/push fields (text/of-builder field))))
+    (variant option/T Some (pair/make (variant (result/T Row E) Ok (array/of-vector fields)) c))))
+
+(fn/private (fail E) [(c (Cursor E)) (error E)] (Step E)
+  (do (set c done true)
+    (variant option/T Some (pair/make (variant (result/T Row E) Err error) c))))
+
+(fn/private (invalid E) [(c (Cursor E)) (at i32/T)] (Step E)
+  (fail c (apply (get c syntax) (i64/+ (get c base) (i64/from-i32 at)))))
+
+(fn/private (parse E) [(c (Cursor E)) (fields (vector/T text/T)) (field text/Builder) (mode Mode)] (Step E)
+  (let/* [(s (get c chunk)) (at (get c at))]
+    (if (= at (text/code-unit-length s))
+      (match (iter/next (get c chunks))
+        ((Some (Err error)) (fail c error))
+        ((Some (Ok chunk))
+          (do (set c base (i64/+ (get c base) (i64/from-i32 at)))
+            (set c chunk chunk)
+            (set c at 0)
+            (parse c fields field mode)))
+        ((None)
+          (do (set c done true)
+            (match mode
+              ((Quoted) (invalid c at))
+              ((Start) (if (= (vector/length fields) 0) (variant option/T None)
+                (complete c fields field mode)))
+              (_ (complete c fields field mode))))))
+      (let unit (text/code-unit-at s at)
+        (if (get c after-cr)
+          (do (set c after-cr false)
+            (if (= unit 10) (set c at (+ at 1)) ())
+            (parse c fields field mode))
+          (let end (run-end s at (match mode ((Quoted) true) (_ false)))
+            (if (> end at)
+              (match mode
+                ((Closed) (invalid c at))
+                (_ (do (text/append field (text/slice s at end))
+                  (set c at end)
+                  (parse c fields field (match mode ((Quoted) mode) (_ (variant Mode Bare)))))))
+              (do (set c at (+ at 1))
+                (match unit
+                  ((:range 55296 57343) (invalid c at))
+                  (34 (match mode
+                    ((Start) (parse c fields field (variant Mode Quoted)))
+                    ((Bare) (invalid c at))
+                    ((Quoted) (parse c fields field (variant Mode Closed)))
+                    ((Closed) (do (text/append field "\"") (parse c fields field (variant Mode Quoted))))))
+                  (44 (do (vector/push fields (text/of-builder field))
+                    (parse c fields (text/builder) (variant Mode Start))))
+                  (_ (do (set c after-cr (= unit 13)) (complete c fields field mode))))))))))))
+
+(fn/private (next-row E) [(c (Cursor E))] (Step E)
+  (if (get c done) (variant option/T None)
+    (parse c ((vector/create text/T)) (text/builder) (variant Mode Start))))
+
+(fn/private (read-rows E) [(chunks (iter/T (result/T text/T E))) (syntax (-> i64/T E))] (iter/T (result/T Row E))
+  (iter/unfold (new (Cursor E) chunks syntax "" (i64/literal "0") 0 false false) next-row))
+
+(fn rows [(chunks (iter/T text/T))] (iter/T (result/T Row i64/T))
+  (read-rows
+    (iter/map chunks (variant/fn (result/T text/T i64/T) Ok))
+    (lambda [at] at)))
+
+(fn (try-rows E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T Row (ReadError E)))
+  (read-rows
+    (iter/map chunks (lambda [chunk]
+      (result/map-error chunk (variant/fn (ReadError E) Input))))
+    (variant/fn (ReadError E) Syntax)))

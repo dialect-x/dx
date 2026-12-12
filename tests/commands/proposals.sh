@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+cat > continuation.dx <<'DX'
+(import std/cli)
+(tag first [])
+(tag second [i32/T] i32/T)
+(fn/private choose [(n i32/T)] i32/T
+  (+ 2
+    (if (= n 1) (do (cont/suspend first) 0)
+      (if (= n 2) (cont/suspend second 40) 0))))
+(fn/private run [(n i32/T)] i32/T
+  (if false (let unused "discard" 0)
+    (cont/resume (cont/new (ref/func choose)) n
+      (:on first [_] 7)
+      (:on second [x rest] (cont/resume rest x))
+      (:on first [_] -1))))
+(fn/private local-run [(n i32/T)] i32/T
+  (let resume (lambda [(input i32/T)]
+    (cont/resume (cont/new (ref/func choose)) input
+      (:on first [_] (+ input 6))
+      (:on second [x rest] (+ n x))))
+    (resume n)))
+(fn/private shared-run [(first-offset i32/T) (second-offset i32/T)] i32/T
+  (let resume (lambda [(input i32/T)]
+    (cont/resume (cont/new (ref/func choose)) input
+      (:on first [_] (+ input first-offset))
+      (:on second [x rest] (+ second-offset x))))
+    (+ (resume 0) (+ (resume 1) (resume 2)))))
+(fn main [] unit/T
+  (cli/exit (if (and (= (shared-run 6 2) 51) (= (run 0) 2) (= (run 1) 7)
+    (= (local-run 0) 2) (= (local-run 1) 7) (= (local-run 2) 42)) (run 2) 1)))
+DX
+check_exit_42() {
+  local status=0
+  "$@" || status=$?
+  [[ $status == 42 ]]
+}
+check_exit_42 "$repo/dx" run continuation.dx
+"$repo/dx" build continuation.dx -o continuation.wasm
+check_exit_42 wasmtime run -W stack-switching=y continuation.wasm
+if [[ ${1-} == --native ]]; then
+  status=0
+  "$repo/dx" build continuation.dx --format native -o continuation 2>err || status=$?
+  [[ $status == 2 && ! -e continuation ]]
+  grep -q 'without stack switching' err
+fi
+cat > small-pages.dx <<'DX'
+(import std/cli)
+(memory tiny 1 2 :page-size 1)
+(fn main [] unit/T
+  (do
+    (if (= (memory/grow tiny 1) 1) () (cli/exit 1))
+    (memory/store-byte tiny 1 42)
+    (if (= (memory/grow tiny 1) -1) () (cli/exit 2))
+    (cli/exit (memory/load-byte tiny 1))))
+DX
+check_exit_42 "$repo/dx" run small-pages.dx
+"$repo/dx" build small-pages.dx -o small-pages.wasm
+check_exit_42 wasmtime run -W custom-page-sizes=y small-pages.wasm
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" build small-pages.dx --format native -o small-pages
+  check_exit_42 env -i PATH=/nonexistent ./small-pages
+fi
+cat > wide.dx <<'DX'
+(import std/cli)
+(import std/pair)
+(fn main [] unit/T
+  (let n (i64/literal "-1")
+    (let [lo hi] (i64/mul-wide-unsigned n n)
+      (cli/exit (if (and (i64/= lo (i64/literal "1")) (i64/= hi (i64/literal "-2"))) 42 1)))))
+DX
+check_exit_42 "$repo/dx" run wide.dx
+"$repo/dx" build wide.dx -o wide.wasm
+check_exit_42 wasmtime run -W wide-arithmetic=y wide.wasm
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" build wide.dx --format native -o wide
+  check_exit_42 env -i PATH=/nonexistent ./wide
+fi
+cat > exceptional.dx <<'DX'
+(import std/cli)
+(tag request [] i64/T)
+(tag failed [i32/T])
+(tag recovered [i32/T] i32/T)
+(fn/private work [] i32/T
+  (try (i64/low-bits (cont/suspend request))
+    (catch failed [code] (+ 1 (cont/suspend recovered code)))))
+(fn/private capture [] exception
+  (try (throw failed 40) (catch/all [original] original)))
+(fn/private run [(forward bool/T)] i32/T
+  (cont/resume (cont/new (ref/func work))
+    (:on request [rest]
+      (if forward
+        (cont/resume-throw-ref rest (capture)
+          (:on recovered [code next] (cont/resume next (+ code 1))))
+        (cont/resume-throw rest failed 40
+          (:on recovered [code next] (cont/resume next (+ code 1))))))))
+(fn main [] unit/T
+  (cli/exit (if (= (run false) 42) (run true) 1)))
+DX
+check_exit_42 "$repo/dx" run exceptional.dx
+"$repo/dx" build exceptional.dx -o exceptional.wasm
+check_exit_42 wasmtime run -W stack-switching=y exceptional.wasm
+cat > transfer.dx <<'DX'
+(module/exports explicit)
+(import std/cli)
+(tag handoff [] i32/T)
+(fn/private peer [(back (cont/T i32/T i32/T))] i32/T (cont/resume back 40))
+(fn/private work [] i32/T
+  (+ 2 (cont/switch (cont/new (ref/func peer)) handoff)))
+(fn/private send-flag [(back (cont/T bool/T i32/T))] i32/T (cont/resume back true))
+(fn/private flag [] i32/T
+  (if (cont/switch (cont/new (ref/func send-flag)) handoff) 42 0))
+(fn/private send-wide [(back (cont/T i64/T i32/T))] i32/T
+  (cont/resume back (i64/literal "42")))
+(fn/private wide [] i32/T
+  (i64/low-bits (cont/switch (cont/new (ref/func send-wide)) handoff)))
+(fn main [] unit/T
+  (let/*
+    [(a (cont/resume (cont/new (ref/func work)) (:on handoff :switch)))
+      (b (cont/resume (cont/new (ref/func flag)) (:on handoff :switch)))
+      (c (cont/resume (cont/new (ref/func wide)) (:on handoff :switch)))]
+    (cli/exit (if (and (= a b) (= b c)) c 1))))
+DX
+check_exit_42 "$repo/dx" run transfer.dx
+"$repo/dx" build transfer.dx -o transfer.wasm
+check_exit_42 wasmtime run -W stack-switching=y transfer.wasm

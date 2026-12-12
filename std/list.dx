@@ -1,0 +1,160 @@
+(import std/iter)
+(import std/equal)
+(import std/option)
+(import std/order)
+(import std/pair)
+
+(enum (T Item) (Empty) (Link Item (T Item)))
+
+(fn (empty Item) [] (T Item) (variant (T Item) Empty))
+
+(fn (prepend Item) [(item Item) (items (T Item))] (T Item)
+  (variant (T Item) Link item items))
+
+(fn (head Item) [(items (T Item))] (option/T Item)
+  (match items
+    ((Empty) (variant (option/T Item) None))
+    ((Link first _) (variant (option/T Item) Some first))))
+
+(fn (tail Item) [(items (T Item))] (T Item)
+  (match items ((Empty) items) ((Link _ rest) rest)))
+
+(fn (fold A B) [(items (T A)) (initial B) (step (-> B A B))] B
+  (match items
+    ((Empty) initial)
+    ((Link head tail) (fold tail (step initial head) step))))
+
+(fn (reverse Item) [(items (T Item))] (T Item)
+  (fold items (empty)
+    (lambda [rest item]
+      (prepend item rest))))
+
+(fn (drop Item) [(items (T Item)) (count i32/T)] (T Item)
+  (if (< count 1) items
+    (match items ((Empty) items) ((Link _ rest) (drop rest (- count 1))))))
+
+(fn/private (take-into Item) [(items (T Item)) (count i32/T) (acc (T Item))] (T Item)
+  (if (< count 1) (reverse acc)
+    (match items ((Empty) (reverse acc))
+      ((Link first rest) (take-into rest (- count 1) (prepend first acc))))))
+
+(fn (take Item) [(items (T Item)) (count i32/T)] (T Item)
+  (take-into items count (empty)))
+
+(fn (map A B) [(items (T A)) (transform (-> A B))] (T B)
+  (reverse
+    (fold items (empty)
+      (lambda [rest item]
+        (prepend (transform item) rest)))))
+
+; The accumulator shares the tail-call discipline of list/fold. Reverse once
+; at the end so the result and predicate evaluation both follow source order.
+(fn/private (filter-into Item) [(items (T Item)) (keep (-> Item bool/T)) (acc (T Item))] (T Item)
+  (match items ((Empty) (reverse acc))
+    ((Link first rest)
+      (filter-into rest keep (if (keep first) (prepend first acc) acc)))))
+
+(fn (filter Item) [(items (T Item)) (keep (-> Item bool/T))] (T Item)
+  (filter-into items keep (empty)))
+
+(fn (filter-map A B) [(items (T A)) (transform (-> A (option/T B)))] (T B)
+  (reverse
+    (fold items (empty)
+      (lambda [acc item]
+        (match (transform item)
+          ((None) acc)
+          ((Some value) (prepend value acc)))))))
+
+(fn (find-map A B) [(items (T A)) (transform (-> A (option/T B)))] (option/T B)
+  (match items
+    ((Empty) (variant option/T None))
+    ((Link first rest)
+      (let candidate (transform first)
+        (match candidate
+          ((Some _) candidate)
+          ((None) (find-map rest transform)))))))
+
+(fn/private (partition-into Item) [(items (T Item)) (keep (-> Item bool/T))
+  (matched (T Item)) (remaining (T Item))] (pair/T (T Item) (T Item))
+  (match items
+    ((Empty) (pair/make (reverse matched) (reverse remaining)))
+    ((Link first rest)
+      (if (keep first)
+        (partition-into rest keep (prepend first matched) remaining)
+        (partition-into rest keep matched (prepend first remaining))))))
+
+(fn (partition Item) [(items (T Item)) (keep (-> Item bool/T))] (pair/T (T Item) (T Item))
+  (partition-into items keep (empty) (empty)))
+
+(fn (find Item) [(items (T Item)) (keep (-> Item bool/T))] (option/T Item)
+  (match items ((Empty) (variant (option/T Item) None))
+    ((Link first rest)
+      (if (keep first) (variant (option/T Item) Some first) (find rest keep)))))
+
+(fn/private (zip-into A B C) [(left (T A)) (right (T B))
+  (combine (-> A B C)) (acc (T C))] (T C)
+  (match left
+    ((Empty) (reverse acc))
+    ((Link a more-a)
+      (match right
+        ((Empty) (reverse acc))
+        ((Link b more-b)
+          (zip-into more-a more-b combine (prepend (combine a b) acc)))))))
+
+(fn (zip-with A B C) [(left (T A)) (right (T B)) (combine (-> A B C))] (T C)
+  (zip-into left right combine (empty)))
+
+(fn (zip A B) [(left (T A)) (right (T B))] (T (pair/T A B))
+  (zip-with left right (lambda [a b] (pair/make a b))))
+
+(fn/private (unzip-into A B) [(items (T (pair/T A B)))
+  (left (T A)) (right (T B))] (pair/T (T A) (T B))
+  (match items
+    ((Empty) (pair/make (reverse left) (reverse right)))
+    ((Link item rest)
+      (let [a b] item
+        (unzip-into rest (prepend a left) (prepend b right))))))
+
+(fn (unzip A B) [(items (T (pair/T A B)))] (pair/T (T A) (T B))
+  (unzip-into items (empty) (empty)))
+
+(fn/private (same (Item equal/Eq)) [(left (T Item)) (right (T Item))] bool/T
+  (match left
+    ((Empty) (match right ((Empty) true) ((Link _ _) false)))
+    ((Link a rest-a)
+      (match right
+        ((Empty) false)
+        ((Link b rest-b)
+          (if (equal/same a b) (same rest-a rest-b) false))))))
+
+(impl equal/Eq T (equal same))
+
+(fn/private (compare (Item order/Ord)) [(left (T Item)) (right (T Item))] order/T
+  (match left
+    ((Empty)
+      (match right
+        ((Empty) (variant order/T Equal))
+        ((Link _ _) (variant order/T Less))))
+    ((Link a rest-a)
+      (match right
+        ((Empty) (variant order/T Greater))
+        ((Link b rest-b)
+          (let ordering (order/compare a b)
+            (match ordering
+              ((Equal) (compare rest-a rest-b))
+              (_ ordering))))))))
+
+(impl order/Ord T (compare compare))
+
+(fn (of-iter Item) [(items (iter/T Item))] (T Item)
+  (reverse
+    (iter/fold items (empty)
+      (lambda [acc item] (prepend item acc)))))
+
+(fn/private (prepend-array-prefix Item) [(items (array/T Item)) (end i32/T) (rest (T Item))] (T Item)
+  (if (= end 0) rest
+    (let i (- end 1)
+      (prepend-array-prefix items i (prepend (array/get items i) rest)))))
+
+(fn (of-array Item) [(items (array/T Item))] (T Item)
+  (prepend-array-prefix items (array/length items) (empty)))

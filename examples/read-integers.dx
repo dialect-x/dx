@@ -1,0 +1,29 @@
+(import std/cli)
+(import std/iter)
+(import std/result)
+(import std/text)
+
+(struct/private InvalidInteger [(line i64/T) (word text/Word)])
+
+(fn/private scan-line [(previous i64/T) (line text/T)] (result/T i64/T InvalidInteger)
+  (let number (i64/+ previous (i64/literal "1"))
+    (do
+      (try-result (iter/try-for-each (text/words line)
+        (lambda [word]
+          (match (text/parse-i64 (get word value))
+            ((None) (variant result/T Err (new InvalidInteger number word)))
+            ((Some n) (variant result/T Ok (cli/println (text/of-i64 n))))))))
+      (variant result/T Ok number))))
+
+(fn main [] unit/T
+  (match (cli/fold-stdin-lines (i64/literal "0") scan-line)
+    ((Ok _) ())
+    ((Err (Consumer problem))
+      (let word (get problem word)
+        (do
+          (cli/eprintln (text/format "line " (get problem line)
+            ", column " (+ (get word start) 1) ": invalid integer: " (get word value)))
+          (cli/exit 1))))
+    ((Err (InvalidUtf8 at))
+      (do (cli/eprintln (text/format "invalid UTF-8 at byte " at)) (cli/exit 1)))
+    ((Err (Io _)) (do (cli/eprint "could not read stdin\n") (cli/exit 1)))))

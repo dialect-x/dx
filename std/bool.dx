@@ -1,0 +1,5 @@
+(fn = [(left bool/T) (right bool/T)] bool/T
+  (if left (bool/! (bool/! right)) (bool/! right)))
+
+(fn != [(left bool/T) (right bool/T)] bool/T
+  (bool/! (= left right)))

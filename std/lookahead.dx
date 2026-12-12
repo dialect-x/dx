@@ -1,0 +1,46 @@
+(import std/iter)
+(import std/option)
+(import std/pair)
+
+(enum/private (Buffer Item) (Unread) (Cached (option/T Item)))
+(struct/opaque (T Item) [(source (iter/T Item)) (mut buffer (Buffer Item))])
+
+(fn (of-iter Item) [(items (iter/T Item))] (T Item)
+  (new T items (variant Buffer Unread)))
+
+(fn (peek Item) [(cursor (T Item))] (option/T Item)
+  (match (get cursor buffer)
+    ((Cached value) value)
+    ((Unread)
+      (let value (iter/next (get cursor source))
+        (do (set cursor buffer (variant Buffer Cached value)) value)))))
+
+(fn (next Item) [(cursor (T Item))] (option/T Item)
+  (let value (peek cursor)
+    (do
+      (match value
+        ((Some _) (set cursor buffer (variant Buffer Unread)))
+        ((None) ()))
+      value)))
+
+(fn (next-if Item) [(cursor (T Item)) (accept (-> Item bool/T))] (option/T Item)
+  (let value (peek cursor)
+    (match value
+      ((Some item)
+        (let buffered (get cursor buffer)
+          (if (accept item)
+            (do
+              (if (ref/same buffered (get cursor buffer))
+                (set cursor buffer (variant Buffer Unread)) ())
+              value)
+            (variant option/T None))))
+      ((None) value))))
+
+(fn (skip-while Item) [(cursor (T Item)) (accept (-> Item bool/T))] unit/T
+  (while (match (next-if cursor accept) ((Some _) true) ((None) false))
+    ()))
+
+(fn (take-while Item) [(cursor (T Item)) (accept (-> Item bool/T))] (iter/T Item)
+  (iter/unfold cursor
+    (lambda [c]
+      (option/map (next-if c accept) (lambda [item] (pair/make item c))))))

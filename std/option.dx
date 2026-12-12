@@ -1,0 +1,29 @@
+(import std/result)
+(import std/equal)
+(import std/hash)
+(import std/order)
+
+(enum (T Item) (None) (Some Item) :derive [equal/Eq hash/Hash order/Ord])
+
+(fn (value-or Item) [(value (T Item)) (fallback Item)] Item
+  (match value ((None) fallback) ((Some item) item)))
+
+(fn (map Item U) [(value (T Item)) (transform (-> Item U))] (T U)
+  (match value
+    ((Some item) (variant T Some (transform item)))
+    ((None) (variant T None))))
+
+(fn (filter Item) [(value (T Item)) (keep (-> Item bool/T))] (T Item)
+  (match value
+    ((Some item) :when (keep item) value)
+    (_ (variant T None))))
+
+(fn (and-then Item U) [(value (T Item)) (next (-> Item (T U)))] (T U)
+  (match value
+    ((Some item) (next item))
+    ((None) (variant T None))))
+
+(fn (of-result Item E) [(value (result/T Item E))] (T Item)
+  (match value
+    ((Ok item) (variant T Some item))
+    ((Err _) (variant T None))))

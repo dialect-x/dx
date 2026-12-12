@@ -1,0 +1,445 @@
+(import std/array)
+(import std/result :as r)
+(import std/text)
+
+(fn/private positive [(x (r/T i32/T text/T))] (r/T bool/T text/T)
+  (let changed (r/and-then x
+    (lambda [n] (variant r/T Ok (> n 0))))
+    changed))
+
+(test "and-then supplies the error type while the callback changes the success type"
+  (and
+    (match (positive (variant r/T Ok 42)) ((Ok true) true) (_ false))
+    (match (positive (variant r/T Err "stop")) ((Err s) (text/= s "stop")) (_ false))))
+
+(test "or-else supplies the success type while the callback changes the error type"
+  (let/* [(input (variant (r/T i32/T text/T) Err "bad"))
+    (changed (r/or-else input (lambda [s] (variant _ Err (text/= s "bad")))))]
+    (match changed ((Err true) true) (_ false))))
+
+(type/alias (Reply A) (r/T A text/T))
+(type/alias (Step B) (-> i32/T (Reply B)))
+
+(fn/private (run U) [(step (Step U))] (Reply U)
+  (step 42))
+
+(test "callback and result aliases supply the variant owner through sequence tails"
+  (let x (run (lambda [n]
+    (let ok (> n 0)
+      (if ok (variant _ Ok ok) (raise "negative")))))
+    (match x ((Ok true) true) (_ false))))
+
+(struct (Token A Tag) [(value A)])
+
+(fn/private (build A Tag) [(tag Tag) (step (-> Tag (Token A Tag)))] (Token A Tag)
+  (step tag))
+
+(test "a callback infers a record field while another argument supplies a phantom type"
+  (let token (build 42 (lambda [n] (new {value (> n 0)})))
+    (get token value)))
+
+(fn/private (chain U E) [(step (-> i32/T (r/T U E))) (v (r/T i32/T E))] (r/T U E)
+  (r/and-then v step))
+
+(test "a later argument supplies the error type for a callback with known inputs"
+  (let/* [(input (variant (r/T i32/T text/T) Ok 42))
+    (changed (chain (lambda [n] (variant r/T Ok (> n 0))) input))]
+    (match changed ((Ok true) true) (_ false))))
+
+(fn/private (choose A E) [(left (-> i32/T (r/T A E))) (right (-> i32/T (r/T A E))) (first bool/T)] (r/T A E)
+  (if first (left 40) (right 41)))
+
+(test "callbacks complete each other's result slots in either order"
+  (let/* [(a (choose (lambda [n] (variant r/T Ok (+ n 2)))
+    (lambda [n] (variant r/T Err "bad")) true))
+    (b (choose (lambda [n] (variant _ Err "stop"))
+      (lambda [n] (variant _ Ok (+ n 1))) true))]
+    (and
+      (match a ((Ok 42) true) (_ false))
+      (match b ((Err s) (text/= s "stop")) (_ false)))))
+
+(type/alias (Outcome E A) (r/T A E))
+(type/alias (Handler E A) (-> i32/T (Outcome E A)))
+
+(fn/private (both E A) [(left (Handler E A)) (right (Handler E A))] (r/T A E)
+  (let first (try-result (left 1)) (right 2)))
+
+(test "deferred callbacks preserve distinct captures and execute each body once"
+  (let/* [(calls (array/literal i32/T 0))
+    (offset 40)
+    (message "failed")
+    (answer (both
+      (lambda [n]
+        (let x (+ n offset)
+          (do
+            (array/set calls 0 (+ (array/get calls 0) n))
+            (variant _ Ok x))))
+      (lambda [n]
+        (let x message
+          (do
+            (array/set calls 0 (+ (* 10 (array/get calls 0)) n))
+            (variant _ Err x))))))]
+    (and (= (array/get calls 0) 12)
+      (match answer ((Err s) (text/= s "failed")) (_ false)))))
+
+(fn/private (choose-at I A E) [(left (-> I (r/T A E))) (right (-> I (r/T A E))) (x I) (first bool/T)] (r/T A E)
+  (if first (left x) (right x)))
+
+(test "a later input establishes both parameters before callbacks exchange result types"
+  (let x (choose-at
+    (lambda [n] (variant r/T Ok (+ n 1)))
+    (lambda [n] (variant r/T Err (< n 0)))
+    41 true)
+    (match x ((Ok 42) true) (_ false))))
+
+(test "an all-raise callback obtains its missing success type from its sibling"
+  (let/* [(left (choose (lambda [n] (raise "first"))
+    (lambda [n] (variant r/T Ok n)) true))
+    (right (choose (lambda [n] (variant r/T Ok n))
+      (lambda [n] (raise "second")) false))]
+    (and
+      (match left ((Err s) (text/= s "first")) (_ false))
+      (match right ((Err s) (text/= s "second")) (_ false)))))
+
+(struct (Cases A E) [(ok (-> i32/T (r/T A E))) (bad (-> text/T (r/T A E)))])
+(type/alias (ReverseCases E A) (Cases A E))
+
+(test "positional callback fields share results and keep their own captures"
+  (let/* [(offset 2)
+    (suffix "!")
+    (cases (new Cases
+      (lambda [n] (variant r/T Ok (+ n offset)))
+      (lambda [s] (variant r/T Err (text/join (array/literal text/T s suffix) "")))))]
+    (and
+      (match (apply (get cases ok) 40) ((Ok 42) true) (_ false))
+      (match (apply (get cases bad) "stop") ((Err s) (text/= s "stop!")) (_ false)))))
+
+(test "named callback fields keep declaration types through a reversed alias"
+  (let/* [(reason "stop")
+    (minimum 40)
+    (cases (new ReverseCases {
+      bad (lambda [s] (variant _ Err (text/= s reason)))
+      ok (lambda [n] (variant _ Ok (+ n minimum)))}))]
+    (and
+      (match (apply (get cases ok) 2) ((Ok 42) true) (_ false))
+      (match (apply (get cases bad) "stop") ((Err true) true) (_ false)))))
+
+(struct (At I A E) [(ok (-> I (r/T A E))) (bad (-> I (r/T A E))) (input I)])
+
+(test "a later record field supplies the input of both callbacks"
+  (let cases (new At
+    (lambda [n] (variant _ Ok (+ n 1)))
+    (lambda [n] (raise (< n 0)))
+    41)
+    (and
+      (match (apply (get cases ok) (get cases input)) ((Ok 42) true) (_ false))
+      (match (apply (get cases bad) -1) ((Err true) true) (_ false)))))
+
+(enum (Dispatch A E) (Handlers (-> i32/T (r/T A E)) (-> i32/T (r/T A E))))
+
+(test "variant callback payloads infer complementary result slots"
+  (let cases (variant Dispatch Handlers
+    (lambda [n] (variant _ Err (< n 0)))
+    (lambda [n] (variant _ Ok (+ n 1))))
+    (match cases
+      ((Handlers bad ok)
+        (and
+          (match (bad -1) ((Err true) true) (_ false))
+          (match (ok 41) ((Ok 42) true) (_ false)))))))
+
+(test "array callbacks fill independent holes in either order and keep their captures"
+  (let/* [(offset 40)
+    (reason "bad")
+    (left (array/literal (-> i32/T (r/T _ _))
+      (lambda [n] (variant r/T Ok (+ offset n)))
+      (lambda [n] (variant r/T Err reason))))
+    (right (array/literal (Handler _ _)
+      (lambda [n] (variant _ Err reason))
+      (lambda [n] (variant _ Ok (+ n offset)))))]
+    (and
+      (match (apply (array/get left 0) 2) ((Ok 42) true) (_ false))
+      (match (apply (array/get left 1) 2) ((Err s) (text/= s reason)) (_ false))
+      (match (apply (array/get right 0) 2) ((Err s) (text/= s reason)) (_ false))
+      (match (apply (array/get right 1) 2) ((Ok 42) true) (_ false)))))
+
+(test "typed lambda parameters suffice for an inferred array of callbacks"
+  (let actions (array/literal _
+    (lambda [(n i32/T)] (variant r/T Err (< n 0)))
+    (lambda [(n i32/T)] (variant r/T Ok (+ n 1))))
+    (and
+      (match (apply (array/get actions 0) -1) ((Err true) true) (_ false))
+      (match (apply (array/get actions 1) 41) ((Ok 42) true) (_ false)))))
+
+(test "an array callback that raises shares its success type with a sibling"
+  (let actions (array/literal (Handler _ _)
+    (lambda [n] (raise "stop"))
+    (lambda [n] (variant _ Ok n)))
+    (match (apply (array/get actions 0) 0) ((Err s) (text/= s "stop")) (_ false))))
+
+(fn/private bad-input [(n i32/T)] (r/T i32/T text/T)
+  (variant r/T Err "bad"))
+
+(test "a named function supplies a previous array callback's missing error type"
+  (let actions (array/literal _
+    (lambda [(n i32/T)] (variant r/T Ok n))
+    bad-input)
+    (match (apply (array/get actions 0) 42) ((Ok 42) true) (_ false))))
+
+(test "a later parameter annotation lets an earlier array callback supply the success type"
+  (let actions (array/literal _
+    (lambda [n] (variant _ Ok (+ n 1)))
+    (lambda [(n i32/T)] (variant r/T Err "stop")))
+    (match (apply (array/get actions 0) 41) ((Ok 42) true) (_ false))))
+
+(test "a later array callback supplies the owner of an earlier constructor"
+  (let actions (array/literal _
+    (lambda [(n i32/T)] (variant _ Ok (+ n 1)))
+    (lambda [n] (variant r/T Err "stop")))
+    (match (apply (array/get actions 0) 41) ((Ok 42) true) (_ false))))
+
+(test "an inferred array can begin with a callback that only raises"
+  (let actions (array/literal _
+    (lambda [(n i32/T)] (raise "stop"))
+    (lambda [n] (variant r/T Ok n)))
+    (match (apply (array/get actions 0) 41) ((Err s) (text/= s "stop")) (_ false))))
+
+(type/alias (Transform I O) (-> I O))
+
+(fn/private (invoke I O) [(step (Transform I O)) (value I)] O
+  (step value))
+
+(fn/private (feed I O) [(value I) (step (-> I O))] O
+  (step value))
+
+(fn/private choose-step [(flag bool/T) (left i32/T) (right i32/T)] bool/T
+  (let/* [(a (invoke
+    (if flag (lambda [x] (+ x left)) (lambda [x] (- x right))) 41))
+    (b (feed 41
+      (if/likely flag
+        (let offset left (lambda [x] (+ x offset)))
+        (do () (lambda [x] (- x right))))))]
+    (and (= a b) (= a (if flag 42 39)))))
+
+(test "conditional callbacks capture independently in either argument order"
+  (and (choose-step true 1 2) (choose-step false 1 2)))
+
+(test "select and match pass input types into callbacks with inferred results"
+  (let/* [(a (invoke (select (lambda [x] (> x 0)) (lambda [x] (< x 0)) true) 42))
+    (b (feed (variant (r/T i32/T text/T) Ok 1)
+      (match (variant (r/T bool/T text/T) Ok true)
+        ((Ok flag) (lambda [x] (match x ((Ok _) flag) (_ false))))
+        ((Err _) (lambda [_] false)))))]
+    (and a b)))
+
+(fn/private (decide A E) [(step (-> i32/T (r/T A E)))] (r/T A E)
+  (step 41))
+
+(test "conditional callbacks can complete a shared result from opposite arms"
+  (let/* [(delta 1)
+    (message "stop")
+    (ok (decide
+      (if true
+        (lambda [n] (variant _ Ok (+ n delta)))
+        (lambda [_] (variant _ Err message)))))
+    (err (decide
+      (if true
+        (lambda [_] (variant _ Err message))
+        (lambda [n] (variant _ Ok (+ n delta))))))]
+    (and
+      (match ok ((Ok 42) true) (_ false))
+      (match err ((Err s) (text/= s "stop")) (_ false)))))
+
+(test "a later argument completes the results of both conditional callbacks"
+  (let changed (chain
+    (if true
+      (lambda [n] (variant _ Ok (+ n 1)))
+      (lambda [n] (variant _ Ok n)))
+    (variant (r/T i32/T text/T) Ok 41))
+    (match changed ((Ok 42) true) (_ false))))
+
+(test "a conditional record field uses a later input and a sibling error type"
+  (let cases (new At
+    (if false
+      (lambda [n] (variant _ Ok n))
+      (lambda [n] (variant _ Ok (+ n 1))))
+    (lambda [_] (variant _ Err "bad"))
+    41)
+    (match (apply (get cases ok) (get cases input)) ((Ok 42) true) (_ false))))
+
+(test "two conditional operands supply complementary callback result types"
+  (let value (choose
+    (if true
+      (lambda [x] (variant _ Ok (+ x 2)))
+      (lambda [x] (variant _ Ok x)))
+    (if false
+      (lambda [_] (variant _ Err true))
+      (lambda [_] (variant _ Err false)))
+    true)
+    (match value ((Ok 42) true) (_ false))))
+
+(fn/private sibling-steps [(flag bool/T) (left i32/T) (right i32/T)] bool/T
+  (let/* [(forward (if flag
+    (lambda [x] (+ x left))
+    (lambda [(x i32/T)] (- x right))))
+    (reverse (if/likely flag
+      (lambda [(x i32/T)] i32/T (+ x left))
+      (lambda [x] (- x right))))
+    (expected (if flag 42 39))]
+    (and (= (forward 41) expected) (= (reverse 41) expected))))
+
+(test "sibling callbacks infer parameters in both orders with independent captures"
+  (and (sibling-steps true 1 2) (sibling-steps false 1 2)))
+
+(test "sibling callbacks share inputs across nested choices and sequence tails"
+  (let/* [(seed (variant (r/T i32/T text/T) Ok 2))
+    (step (match seed
+      ((Ok offset)
+        (if true
+          (let n offset (lambda [x] (+ n x)))
+          (lambda [x] (- x offset))))
+      ((Err _) (lambda [(x i32/T)] x))))
+    (other (select (lambda [x] (+ x 1)) (lambda [(x i32/T)] x) true))]
+    (and (= (step 40) 42) (= (other 41) 42))))
+
+(test "sibling callbacks supply complementary result types"
+  (let f (if true
+    (lambda [n] (variant r/T Ok (+ n 1)))
+    (lambda [(_ i32/T)] (variant r/T Err "bad")))
+    (match (f 41) ((Ok 42) true) (_ false))))
+
+(test "sibling callbacks combine parameter annotations by position"
+  (let step (if true
+    (lambda [(x i32/T) y] (if y x 0))
+    (lambda [x (y bool/T)] (if y 0 x)))
+    (= (step 42 true) 42)))
+
+(test "array callbacks combine parameter annotations by position"
+  (let steps (array/literal _
+    (lambda [x (y bool/T)] (if y x 0))
+    (lambda [(x i32/T) y] (if y 0 x)))
+    (= (apply (array/get steps 1) 42 false) 42)))
+
+(fn/private increment [(x i32/T)] i32/T (+ x 1))
+
+(fn/private named-choice [(flag bool/T)] bool/T
+  (let/* [(left (if flag increment (lambda [x] (- x 1))))
+    (right (if flag (lambda [x] (- x 1)) increment))]
+    (and (= (left 41) (if flag 42 40)) (= (right 41) (if flag 40 42)))))
+
+(test "named sibling callbacks supply lambda inputs in either order"
+  (and (named-choice true) (named-choice false)))
+
+(fn/private captured-choice [(flag bool/T)] bool/T
+  (let/* [(offset 2)
+    (increment (lambda [(x bool/T)] (if x offset 0)))
+    (outer (lambda [(add bool/T)]
+      (let step (if add (lambda [b] (if b 40 1)) increment)
+        (step true))))]
+    (= (outer flag) (if flag 40 2))))
+
+(test "a captured sibling callback shadows a global with a different signature"
+  (and (captured-choice true) (captured-choice false)))
+
+(fn/private checked [(x i32/T)] (r/T i32/T text/T)
+  (variant r/T Ok x))
+
+(test "a named sibling supplies the missing result argument"
+  (let step (if true (lambda [x] (variant _ Ok (+ x 1))) checked)
+    (match (step 41) ((Ok 42) true) (_ false))))
+
+(fn/private (identity A) [(x A)] A x)
+
+(test "generic siblings specialize against a known function or lambda"
+  (let/* [(left (if true identity increment))
+    (right (if false (lambda [(x i32/T)] (+ x 1)) identity))]
+    (and (= (left 42) 42) (= (right 41) 41))))
+
+(fn/private adder [(x i32/T)] (-> i32/T i32/T)
+  (lambda [y] (+ x y)))
+
+(test "the result of a named sibling types a returned lambda"
+  (let/* [(left (if true (lambda [x] (lambda [y] (- x y))) adder))
+    (right (if false adder (lambda [x] (lambda [y] (- y x)))))]
+    (and (= (apply (left 43) 1) 42) (= (apply (right 1) 43) 42))))
+
+(fn/private (twice A) [(step (Transform A A))] (Transform A A)
+  (lambda [x] (step (step x))))
+
+(fn/private choose-twice [(flag bool/T)] bool/T
+  (let/* [(add (twice (if flag increment (lambda [x] (- x 1)))))
+    (sub (twice (if flag (lambda [x] (- x 1)) increment)))
+    (same (twice (if flag identity increment)))]
+    (and (= (add 40) (if flag 42 38))
+      (and (= (sub 40) (if flag 38 42)) (= (same 40) (if flag 40 42))))))
+
+(test "generic sibling callbacks infer an open input in both orders"
+  (and (choose-twice true) (choose-twice false)))
+
+(fn/private (pick A B) [(step (-> A bool/T B))] (-> A bool/T B) step)
+
+(struct (Picker A B) [(step (-> A bool/T B))])
+
+(test "generic sibling callbacks combine an enclosing input with an arm annotation"
+  (let/* [(offset 1)
+    (step (pick (if true
+      (lambda [x flag] (if flag (+ x offset) x))
+      (lambda [(x i32/T) flag] (if flag x 0)))))
+    (picker (new Picker (if false
+      (lambda [(x i32/T) flag] (if flag x 0))
+      (lambda [x flag] (if flag (+ x offset) x)))))]
+    (and (= (step 41 true) 42) (= (apply (get picker step) 41 true) 42))))
+
+(fn/private (compose-steps A B C) [(g (-> B C)) (f (-> A B))] (-> A C)
+  (lambda [x] (g (f x))))
+
+(test "a later callback choice supplies an earlier lambda input"
+  (let/* [(f (compose-steps (lambda [x] (* 2 x))
+    (if true increment (lambda [n] n))))
+    (g (compose-steps (lambda [x] (> x 0))
+      (if false (lambda [n] n) (lambda [(x i32/T)] (- x 1)))))]
+    (and (= (f 20) 42) (g 2))))
+
+(test "callback choice conditions run once in argument order"
+  (let/* [(calls (array/literal i32/T 0))
+    (f (compose-steps
+      (if (do (array/set calls 0 (+ (* 10 (array/get calls 0)) 1)) true)
+        (lambda [x] (* 2 x))
+        (lambda [x] x))
+      (if (do (array/set calls 0 (+ (* 10 (array/get calls 0)) 2)) true)
+        increment
+        (lambda [n] n))))]
+    (and (= (array/get calls 0) 12) (= (f 20) 42))))
+
+(fn/private (pipe-steps A B C) [(f (-> A B)) (g (-> B C))] (-> A C)
+  (lambda [x] (g (f x))))
+
+(struct (Pipeline A B C) [(last (-> B C)) (first (-> A B))])
+
+(test "a local callback choice supplies a dependent lambda in either argument order"
+  (let/* [(f (compose-steps (lambda [x] (* 2 x))
+    (let base increment (if true base (lambda [n] n)))))
+    (g (pipe-steps
+      (let/* [(delta 2) (base (lambda [(n i32/T)] (+ n delta)))]
+        (if false (lambda [n] n) base))
+      (lambda [x] (* 2 x))))]
+    (and (= (f 20) 42) (= (g 19) 42))))
+
+(test "pattern-bound callbacks shadow globals and preserve captures in deferred fields"
+  (let/* [(delta 2)
+    (input (variant (r/T (-> bool/T i32/T) text/T) Ok
+      (lambda [b] (if b delta 0))))
+    (p (new Pipeline (lambda [x] (+ x 40))
+      (match input
+        ((Ok increment) (if true increment (lambda [b] (if b 1 0))))
+        ((Err _) (lambda [_] 0)))))]
+    (= (apply (get p last) (apply (get p first) true)) 42)))
+
+(test "deferred match and let evaluate once in argument order"
+  (let/* [(calls (array/literal i32/T 0))
+    (f (compose-steps
+      (let delta (do (array/set calls 0 (+ (* 10 (array/get calls 0)) 1)) 1)
+        (lambda [x] (+ x delta)))
+      (match (do (array/set calls 0 (+ (* 10 (array/get calls 0)) 2)) true)
+        (true increment)
+        (false (lambda [n] n)))))]
+    (and (= (f 40) 42) (= (array/get calls 0) 12))))

@@ -1,0 +1,23 @@
+(import std/wasm :as w)
+(import std/pair)
+(import std/utf8)
+
+(fn url-section [(url bytes/T)] bytes/T
+  (let/* [(name (match (utf8/decode url) ((Ok value) value) (_ (trap))))
+    (payload (match (w/encode-name name) ((Ok data) data) (_ (trap))))]
+    (match (w/encode-custom-section "sourceMappingURL" payload)
+      ((Ok bytes) bytes)
+      (_ (trap)))))
+
+(fn size [(data bytes/T)] i32/T (bytes/length data))
+(fn byte [(data bytes/T) (at i32/T)] i32/T (bytes/get data at))
+
+(fn buffer [(size i32/T)] bytes/T (bytes/repeat 0 size))
+(fn put [(b bytes/T) (i i32/T) (v i32/T)] unit/T (bytes/set b i v))
+(fn bodies [(b bytes/T)] (array/T w/CodeBody)
+  (match (w/code-bodies b) ((Ok xs) xs) (_ (trap))))
+(fn/private locate [(b bytes/T) (xs (array/T w/CodeBody)) (ordinal i32/T)] (pair/T i32/T i32/T)
+  (let/* [(body (array/get xs ordinal))
+    (locals (match (w/body-locals b body) ((Ok layout) layout) (_ (trap))))]
+    (pair/make (get locals instructions-offset) (+ (get body offset) (get body length)))))
+(export-values "locate" locate)

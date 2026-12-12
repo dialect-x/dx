@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict'
+import {spawnSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
+import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+const repo = fileURLToPath(new URL('../', import.meta.url))
+const cwd = mkdtempSync(join(tmpdir(), 'dx docs '))
+const file = 'guide/notes.md'
+const entry = join(cwd, file)
+function cache(index) {
+  const key = createHash('sha256').update(entry + '\0' + index).digest('hex')
+  return join(repo, '_build', 'dx-tests-v1', key + '.json')
+}
+function run(status, ...args) {
+  const r = spawnSync(join(repo, 'dx'), ['test', ...args], {cwd, encoding: 'utf8'})
+  assert.equal(r.status, status, r.stdout + r.stderr)
+  return r
+}
+const source = [
+  'Doc 🙂 (test "prose" false)',
+  '````markdown', '```dx', '(test "quoted" false)', '```', '````',
+  '~~~js', '(test "foreign" false)', '~~~',
+  '```dx', '(import missing)', '; (test "comment" false)', '(unfinished', '```',
+  '```dx', '(import helper)', '(fn/private value [] i32/T (helper/n))',
+  '(test "same"', '  (= (value) 42))', '```',
+  '  ~~~dx', '(import helper)', '(fn/private value [] i32/T 4)',
+  '(test "same" [seed]', '  (= (value) (+ 4 seed)))', '  ~~~~',
+].join('\r\n')
+try {
+  mkdirSync(join(cwd, 'guide'))
+  const helper = join(cwd, 'guide/helper.dx')
+  writeFileSync(helper, '(fn n [] i32/T 42)')
+  writeFileSync(entry, source)
+  assert.match(run(1, 'guide').stderr, /No tests found/)
+  assert.equal(run(0, '--list', file).stdout,
+    file + ':19:3 same\n' + file + ':25:3 same\n')
+  const failure = run(1, file, '--cases', '3')
+  assert.match(failure.stdout, /1 passed, 1 failed, 0 file errors/)
+  assert.match(failure.stderr, /guide\/notes.md:25:3: FAIL same/)
+  assert.match(failure.stderr, /case 2 of 3, replay with --seed 1 --cases 1/)
+  assert.equal(run(1, '--seed', '1', '--cases', '1', file).stderr,
+    failure.stderr.replace('case 2 of 3', 'case 1 of 1'))
+  const unchanged = statSync(cache(2)).ino
+  writeFileSync(entry, source.replace('(+ 4 seed)', '4'))
+  assert.match(run(0, file).stdout, /2 passed/)
+  assert.equal(statSync(cache(2)).ino, unchanged)
+  writeFileSync(helper, '(fn n [] i32/T 41)')
+  assert.match(run(1, file).stderr, /guide\/notes.md:19:3: FAIL same/)
+  writeFileSync(entry, '\n' + source.replace('(= (value) 42)', '42').replace('(+ 4 seed)', '4'))
+  const invalid = run(1, file)
+  assert.match(invalid.stderr, /notes.md:20:3: test expects bool\/T, got i32\/T/)
+  assert.match(invalid.stdout, /1 passed, 0 failed, 1 file error/)
+  writeFileSync(entry, 'intro\n```dx\n(test "unfinished" true\n```')
+  assert.match(run(1, file).stderr, /notes.md:3:1:/)
+
+  const example = ['````text', '```dx', ' (ignored)', '```', '````', '~~~dx', '(test "x"', 'true)', '~~~'].join('\r\n')
+  writeFileSync(entry, example)
+  const fmt = spawnSync(join(repo, 'dx'), ['fmt', file], {cwd})
+  assert.equal(fmt.status, 0, String(fmt.stderr))
+  assert.equal(readFileSync(entry, 'utf8'), example.replace('true)', '  true)'))
+  const guides = join(repo, '.claude/skills/dx/references')
+  const docs = run(0, join(repo, 'README.md'),
+    ...readdirSync(guides).filter(name => name.endsWith('.md')).map(name => join(guides, name)))
+  assert.match(docs.stdout, /README\.md · /)
+  assert.match(docs.stdout, /standard-library\.md · /)
+} finally {
+  for (const index of [1, 2, 3]) rmSync(cache(index), {force: true})
+  rmSync(cwd, {recursive: true, force: true})
+}

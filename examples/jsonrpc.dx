@@ -1,0 +1,31 @@
+(import std/cli)
+(import std/json)
+(import std/jsonrpc :as rpc)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn/private invoke [(request rpc/Request)] (result/T json/T rpc/Error)
+  (match (get request method)
+    ("echo"
+      (match (get request params)
+        ((Some (Positional xs)) (variant result/T Ok (variant json/T Array xs)))
+        ((Some (Named fields)) (variant result/T Ok (variant json/T Object fields)))
+        ((None) (variant result/T Ok (variant json/T Null)))))
+    (_ (raise (new rpc/Error {code -32601 message "Method not found"})))))
+
+(fn/private process-line [(_ unit/T) (line text/T)] (result/T unit/T json/WriteError)
+  (match (try-result (rpc/handle line invoke))
+    ((None) (variant result/T Ok ()))
+    ((Some message) (variant result/T Ok (cli/println message)))))
+
+(fn main [] unit/T
+  (match (cli/fold-stdin-lines () process-line)
+    ((Ok _) ())
+    ((Err error)
+      (do
+        (match error
+          ((Io _) (cli/eprintln "could not read stdin"))
+          ((InvalidUtf8 at) (cli/eprintln (text/format "invalid UTF-8 at byte " at)))
+          ((Consumer _) (cli/eprintln "could not encode reply")))
+        (cli/exit 1)))))

@@ -1,0 +1,114 @@
+# dX language specification
+
+## Current bootstrap
+
+The MoonBit compiler checks dX source and lowers it to WebAssembly text targeting WasmGC. The same compiler powers scripts, reusable command builds and the resident checker. The standard library is written in dX and embedded at build time.
+
+Start with the [quick start](README.md#quick-start). The following references describe implemented behavior. Goals and milestones below describe work in progress.
+
+| Topic | Reference |
+|---|---|
+| Forms, bindings, control flow and namespaces | [Language](.claude/skills/dx/references/language.md) |
+| Type checking, generics, inference and traits | [Types](.claude/skills/dx/references/types.md) |
+| Arithmetic and conversions | [Numerics](.claude/skills/dx/references/numerics.md) |
+| Collections, text, protocols and data formats | [Standard library](.claude/skills/dx/references/standard-library.md) |
+| Imports, exports and low-level operations | [WebAssembly interop](.claude/skills/dx/references/wasm-interop.md) |
+| Decoding and recovering modules | [WebAssembly reader](.claude/skills/dx/references/wasm-reader.md) |
+| Running, building, testing and editing | [Commands](.claude/skills/dx/references/commands.md) |
+
+An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and an imported file share a resolver. A top-level `(namespace math ...)` can move to `math.dx` with `(import math)` at its old location.
+
+## Next small milestone
+
+Resolve a local library from a sibling directory without copying its sources. Use `(import numbers/math :as m)` to call an exposed namespace from a second checkout. The low-level driver already accepts its contents via `--module-source`. Start with an explicit path dependency, no network access and one shared resolver. Verify provider edits, private names and signature diagnostics through the command and resident checker before adding Git sources.
+
+## Design goals
+
+Make CLI authoring a first-class use of dX. A small script should declare inputs once, receive typed values and get useful help, errors and shell completion automatically. Keep parsing pure and testable. Exercise both scripts and packaged executables. Use real tools to identify boilerplate and prefer composable declarations as commands grow.
+
+Make dX a language we reach for both to write a short script and to maintain a compiler. Keep the S-expression grammar small, preserve sound static types and target WasmGC throughout. Develop one compiler in MoonBit until the [self-hosting criteria](#self-hosting) are met. Continue the [compiler coverage milestones](#milestones) alongside the following work.
+
+### Priorities for everyday use
+
+1. **Fast feedback.** Aim for a median under 50 ms to run a cached small script, measured from invocation through exit. Aim for the same budget from an edit to the next diagnostic in a warm checker. Measure cold startup, unchanged checks, valid and invalid dependency edits separately. Record the machine, toolchain, workload and sample count. Keep diagnostic accuracy and cache invalidation under test.
+2. **A useful standard library.** Cover routine text, collections, bytes, file traversal, data formats, time and command-line work in dX. Use familiar names, predictable iteration order where specified and typed errors with enough context to act on them.
+3. **Concise scripts.** Reduce boilerplate in real examples. Start with typed formatting via `text/Display` and propagating errors with context. Evaluate interpolation, return type inference, record access, iteration forms, pipelines and derived codecs against concrete programs. These are design candidates. Check evaluation order, type errors and source positions before adopting syntax.
+4. **Testing and interactive work.** Build on replayable property tests and checked examples with type and documentation queries, editor support and an interactive evaluator sharing the compiler.
+5. **System access and distribution.** Extend explicit host grants to support processes, networking and concurrent work where feasible. Keep portable WasmGC commands usable without rebuilding. Measure startup and artifact size, and add standalone packaging one verified platform at a time.
+
+### Tree shaking and initialization
+
+Keep the cost of unused functionality close to zero. Check all declarations, then emit the command reachable from `main`, explicit host exports and observable initialization. Public visibility within dX alone should never force code into a command. Preserve function identity, nominal type identity, traps, evaluation order and host effects.
+
+Keep global initializers in the constant expression subset. Put effectful setup in `start` or `main`. An unused function may contain effects and can still be removed if it cannot run. Do not drop an executed expression just because its result is unused. Active data and element segments can modify imported storage or trap during instantiation. Preserve them unless their removal is proven unobservable. Measure binary size and compile time together when extending these rules.
+
+### Development tools
+
+Make command authoring a first-class workflow. Aim for one declaration per argument and pass checked values directly to ordinary dX functions. Keep scripts, portable WasmGC commands and native launchers consistent. Extend command declarations with typed defaults and more shell adapters. Keep help, validation and completion in sync by deriving them from the same data. Evaluate ergonomics by migrating real tools and checking how much manual parsing remains.
+
+Use the compiler reader as the shared source of syntax and ranges for structural tools. Prefer small, composable dX scripts when the necessary library and host capabilities exist. Keep the selection and editing rules independent of filesystem access. Evolve the selector language toward reusable dX transformations as common edits establish a need. Measure repeated use on the standard library. Keep previews, exact original source outside edited ranges and regression tests for rejected edits.
+
+### Data modules
+
+Use lazy child adapters for hierarchical data and explicit identity for graphs. Keep application metadata, persistence and policy outside the traversal primitives. Model shared parents, references and cycles without copying entire subtrees. For example, a hierarchical knowledge store could keep its records in typed tables and index relationships by stable IDs. Prefer read-only file adapters until a format has a reliable mapping from view positions back to source. Measure the effect on recurring repository tasks before adding query syntax.
+
+Keep small, human-maintained tables in importable dX modules when typed columns and reusable views help. Use an immutable row struct, literal constructors, a fresh iterator per query and pure functions for filtering and projection. Put reporting and persistence in thin commands. Support source inspection and patch previews without evaluating code. Use the compiler to check types and compiled views to compute values. Keep external CSV and JSON interchangeable at the boundaries where practical. Explore schema-driven import and export when another dataset needs them.
+
+### Protocols and host access
+
+For built core Wasm commands, require explicit grants for each host interface and separate resource limits for files, network destinations and processes. Native bindings have an independent host-controlled registry. Inspect and validate the full import set before loading guest-requested libraries or starting a guest. The [restricted runner](.claude/skills/dx/references/commands.md#restricted-wasm-commands) implements scalar WASI randomness and SQLite version lookup. Next exercise an empty filesystem grant and a read-only directory before adding network access.
+
+Keep protocol rules and data transformations in pure dX modules. A parser consumes data and returns values or typed errors. A stateful protocol accepts events and returns actions for its caller. Internal mutation is fine when it stays local. Pass time, random bytes and other external inputs explicitly. Exercise the same protocol tests without a network, clock, scheduler or filesystem.
+
+Keep synchronous and asynchronous adapters thin. They own I/O, scheduling, cancellation, backpressure and resource cleanup. They pass events to the same protocol implementation. A transport can supply framing, such as length headers for a pipe or message boundaries for a WebSocket. Avoid baking a transport into a message codec.
+
+dX commands currently import `wasi_snapshot_preview1` for stream and file I/O. WasmGC provides the in-memory representation of dX values. The host supplies network operations. A future adapter needs an explicit bridge to host services such as [WASI 0.2 hostname lookup](https://github.com/WebAssembly/wasi-sockets/blob/main/wit/ip-name-lookup.wit). Keep lookup and address permissions independent. A test that connects to a numeric loopback address should work with lookup disabled.
+
+The proposed sequence starts with messages that work over existing streams.
+
+1. **JSON-RPC 2.0.** The pure library handles requests, notifications, success and error replies and batches. The client correlates out-of-order replies with outstanding requests. The stdin example supplies newline framing.
+2. **WebSocket.** The pure codec reads and writes frame headers, masks chunks, tracks fragmented messages, streams data and validates Close payloads. The closing handshake accepts transport events and returns actions without host access. Test fragmented frames, interleaved control frames, incremental UTF-8 validation, masking rules for each role, close handling and size limits before allocation. Have the client adapter supply a fresh unpredictable masking key per frame. Keep the HTTP upgrade and TLS transport separate.
+3. **Network host.** Prove one explicitly granted loopback connection and one denied connection. Gate hostname resolution independently. Test cancellation and cleanup with deterministic host events. Keep the WasmGC target and document what the host must provide before promising network portability.
+
+### Programs that guide the design
+
+Use each program to expose a missing capability. Keep runnable examples and failure cases. Revisit priorities when a real workload changes the tradeoffs.
+
+| Program | Evidence of progress |
+|---|---|
+| JSON and CSV filter | Stream input, select fields, preserve data accurately and locate malformed records. |
+| Directory search | Traverse a granted directory, handle inaccessible entries and stop at the grant boundary. |
+| HTTP client and small server | Exchange a typed payload locally and handle timeouts, cancellation and denied network access. |
+| Test runner | Run the same dX test suite from source and a built command, isolate failures and reproduce a failing case. |
+| Formatter and language server | Format real projects idempotently, resolve symbols across modules and refresh diagnostics after edits. |
+| Compiler | Evaluate a bootstrap using the same conformance suite and representative compile-time and binary-size measurements. |
+
+## Milestones
+
+Development velocity is a project-wide goal alongside WebAssembly coverage, type soundness and WasmGC runtime quality. Spend time early on improvements that shorten a recurring edit–check–run cycle. Measure representative changes before and after, prioritizing time to the first useful failure and time to a verified milestone. Use the same behavioral assertions for focused runs and full conformance. Batch related changes for the broad run and retain negative cases, cross-module checks and executable round trips.
+
+Each row has an observable exit condition. Implement one feature family at a time and test its supported behavior, diagnostics and runtime results.
+
+| Area | Working milestone |
+|---|---|
+| Typed scalar functions (landed) | Factorial compiles, runs and rejects a non-boolean condition. A forward call resolves to the intended function. |
+| GC records and lexical bindings (landed) | Pass a nominal record between functions, bind an inferred local, read and update a mutable field, and reject an invalid field or mutation. |
+| Algebraic data and matching (nested constructor patterns landed) | Represent an enum, destructure payloads with exhaustive matches, and run a recursive list traversal. Reject a missing case. |
+| MoonBit-style polymorphism (initial milestone landed) | Instantiate a generic enum and function at two types, infer arguments from calls, and diagnose inconsistent substitutions. Check trait implementations, bounds and method resolution with generic equality. |
+| Higher-order functions and errors | Run a capturing closure through a function-typed parameter. Type-check and execute typed raises, propagation and handlers. Cover package visibility, methods and signature checking across modules. |
+| Scalar and control coverage | Cover all integer and float widths, conversions, multiple results, loops, branches, blocks, tail and indirect calls. Compare signedness, traps and result values with executable WebAssembly fixtures. Preserve literal precision across widths. |
+| WasmGC and module coverage | Cover recursion groups, subtyping, arrays, nullability, casts, function references, tables, globals, imports/exports, memories and segments. Validate representative positive and negative modules with a Wasm validator. |
+| Remaining instruction and proposal coverage | Exercise exception handling, bulk memory, memory64, multiple memories, SIMD, atomics, stack switching, wide arithmetic, hints, custom pages and opt-in extensions. Check each family’s feature flags and validation behavior. |
+| Binary and tooling parity | Implement assembly, validation, decoding and reverse conversion in MoonBit. Round-trip dX, WAT and Wasm fixtures with metadata. Cover source diagnostics, recovery, source maps, editor and CLI workflows with acceptance cases. |
+| Standard library and packages | Grow from option, result and collections into iterators, text, bytes, numeric conversions, ordering, maps, sets and parser utilities. Exercise each module from a client. Add source modules, visibility and package dependency resolution as the library requires them. |
+| Performance and verification | Track compiler time, emitted binary size and execution time on fixed workloads as the compiler and library grow. Use the [WasmGC baseline](bench/README.md) to compare changes under the same workload. Verify a scalar lowering rule and a library law. The [integer widening proof](verify/README.md) covers the scalar rule. The [list constructor laws](verify/README.md#list-constructor-laws) cover the library milestone. |
+
+The MoonBit compiler compiles and runs a loop exit under 512 nested conditionals. The MoonBit checker uses an explicit work stack for nested conditions and branches, checking the condition type before either arm.
+
+The MoonBit compiler executes 12,000 nested integer additions, including a private record constructed and read at the deepest point. The MoonBit compiler uses explicit work stacks for binary integer operand checking, private-name resolution in expression bodies, and WAT emission. The depth regression assembles the generated WAT and checks both runtime effects and operand diagnostics.
+
+Track each feature with its dX spelling, validation rules and executable tests. Exercise optional WebAssembly proposals with a runtime or validator that supports them.
+
+## Self-hosting
+
+Evaluate a dX-written compiler when the compiler-facing syntax and type rules are stable, the standard library can support compiler workloads, and a candidate passes the MoonBit conformance corpus. At that point choose a single implementation for continued feature development.

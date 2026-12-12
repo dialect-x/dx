@@ -1,0 +1,104 @@
+(import std/array)
+(import std/bytes)
+(import std/iter)
+(import std/path)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+(enum Kind (Directory) (File) (Symlink) (Other i32/T))
+(struct Entry [(name text/T) (kind Kind)])
+(enum Error (Io i32/T) (InvalidUtf8 i32/T) (Malformed i32/T) (TooLarge))
+(enum Next (Done) (More i64/T) (Grow i32/T))
+(struct Page [(entries (array/T Entry)) (next Next)])
+
+(fn/private kind [(code i32/T)] Kind
+  (match code
+    (3 (variant Kind Directory))
+    (4 (variant Kind File))
+    (7 (variant Kind Symlink))
+    (_ (variant Kind Other code))))
+
+(fn/private page [(entries (vector/T Entry)) (next Next)] (result/T Page Error)
+  (variant result/T Ok (new Page (array/of-vector entries) next)))
+
+; A full buffer may end inside the last header or filename. Retry that entry
+; from the preceding cookie. Grow only if even the first entry did not fit.
+(fn/private incomplete [(entries (vector/T Entry)) (at i32/T) (cookie i64/T)
+  (full bool/T) (needed i32/T)] (result/T Page Error)
+  (if (! full) (variant result/T Err (variant Error Malformed at))
+    (if (> at 0) (page entries (variant Next More cookie))
+      (page entries (variant Next Grow needed)))))
+
+(fn/private invalid-name [(name text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length name)) false
+    (let c (text/code-unit-at name i)
+      (or (= c 0) (= c 47) (invalid-name name (+ i 1))))))
+
+; Preview 1 dirent is 24 bytes followed immediately by the UTF-8 name.
+(fn/private decode [(data bytes/T) (at i32/T) (cookie i64/T) (full bool/T)
+  (entries (vector/T Entry))] (result/T Page Error)
+  (let remaining (- (bytes/length data) at)
+    (do
+      (if (= remaining 0)
+        (return (page entries (if full (variant Next More cookie) (variant Next Done)))) ())
+      (if (< remaining 24) (return (incomplete entries at cookie full 24)) ())
+      (let/* [(size (option/value-or (bytes/read-i32-le data (+ at 16)) 0))
+        (next (option/value-or (bytes/read-i64-le data at) cookie))]
+        (do
+          (if (or (= size 0) (i64/= next cookie))
+            (return (variant result/T Err (variant Error Malformed at))) ())
+          ; Cap each record at 1 MiB before adding the header to the unsigned length.
+          (if (i32/greater-unsigned size (- 1048576 24))
+            (return (variant result/T Err (variant Error TooLarge))) ())
+          (if (> size (- remaining 24))
+            (return (incomplete entries at cookie full (+ 24 size))) ())
+          (let/* [(start (+ at 24)) (end (+ start size))
+            (name (try-result (result/map-error (utf8/decode-range data start end)
+              (variant/fn Error InvalidUtf8))))]
+            (do
+              (if (invalid-name name 0)
+                (return (variant result/T Err (variant Error Malformed start))) ())
+              (if (or (text/= name ".") (text/= name "..")) ()
+                (vector/push entries (new Entry name (kind (bytes/get data (+ at 20))))))
+              (decode data end next full entries))))))))
+
+(fn decode-page [(data bytes/T) (capacity i32/T) (cookie i64/T)] (result/T Page Error)
+  (if (or (<= capacity 0) (> (bytes/length data) capacity))
+    (variant result/T Err (variant Error Malformed 0))
+    (decode data 0 cookie (= (bytes/length data) capacity) (vector/create))))
+
+(struct Visit [(path text/T) (name text/T) (kind Kind)])
+(struct WalkError [(path text/T) (cause Error)])
+(type/alias Step (result/T Visit WalkError))
+(type/alias Reader (-> text/T (result/T (array/T Entry) Error)))
+(type/alias Descend (-> Visit bool/T))
+
+(fn/private children [(parent text/T) (read Reader)] (iter/T Step)
+  (match (read parent)
+    ((Err cause)
+      (iter/of-array (array/literal Step (variant result/T Err (new WalkError parent cause)))))
+    ((Ok entries)
+      (let sorted (array/sorted-by entries (lambda [entry] (get entry name)))
+        (iter/map (iter/of-array sorted)
+          (lambda [entry]
+            (let/* [(name (get entry name))
+              (child (if (text/= parent ".") name (path/join parent name)))]
+              (variant result/T Ok (new Visit child name (get entry kind))))))))))
+
+; Skip the synthetic root. Its first expansion happens on demand, and every
+; directory after that is yielded before the decision to read its children.
+(fn walk [(root text/T) (read Reader) (descend (option/T Descend) :optional)] (iter/T Step)
+  (let start (variant Step Ok (new Visit root "" (variant Kind Directory)))
+    (iter/skip
+      (iter/of-tree start (lambda [step]
+        (match step
+          ((Ok visit) :when (match (get visit kind) ((Directory) true) (_ false))
+            (if (or (text/= (get visit name) "")
+              (match descend ((None) true) ((Some keep) (apply keep visit))))
+              (children (get visit path) read)
+              (iter/of-array (array/literal Step))))
+          (_ (iter/of-array (array/literal Step))))))
+      1)))

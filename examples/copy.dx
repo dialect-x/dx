@@ -1,0 +1,14 @@
+(import std/cli)
+(import std/result)
+
+(fn/private copy-to-file [(writer cli/Writer)] (result/T unit/T i32/T)
+  (cli/fold-stdin () (lambda [_ chunk] (cli/write-chunk writer chunk))))
+
+(fn main [] unit/T
+  (let/* [(args (cli/args))
+    (copied (match (array/length args)
+      (0 (cli/fold-stdin () (lambda [acc chunk]
+        (do (cli/write-bytes chunk) (variant result/T Ok acc)))))
+      (1 (cli/with-open-write (array/get args 0) copy-to-file))
+      (_ (variant result/T Err 2))))]
+    (match copied ((Ok _) ()) ((Err e) (cli/exit e)))))

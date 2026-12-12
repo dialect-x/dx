@@ -1,0 +1,5 @@
+(import std/cli)
+(import std/csv)
+
+(fn main [] unit/T
+  (cli/println (csv/write-row (cli/args))))

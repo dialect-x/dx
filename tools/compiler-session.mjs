@@ -1,0 +1,42 @@
+import {spawnSync} from 'node:child_process'
+import {closeSync, readFileSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+
+function buildSession() {
+  if (process.env.DX_SESSION_BUILD_FD === '3') {
+    delete process.env.DX_SESSION_BUILD_FD
+    const data = readFileSync(3, 'utf8')
+    closeSync(3)
+    const end = /\n(\d+)\n$/.exec(data)
+    if (!end) throw new Error('Incomplete compiler build output')
+    return {status: Number(end[1]), stdout: data.slice(0, end.index)}
+  }
+  return spawnSync('bash', ['tools/build-session.sh'], {
+    cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
+  })
+}
+
+export function compilerBinary() {
+  const build = buildSession()
+  if (build.error) throw build.error
+  if (build.status !== 0) {
+    process.stderr.write(build.stdout)
+    process.exit(build.status ?? 1)
+  }
+  const artifact = build.stdout.trim().split('\n').map(line => JSON.parse(line))
+    .find(row => row.$message_type === 'artifact' && row.package === 'mirek/dx/cmd/check_session')
+  return readFileSync(artifact.path)
+}
+
+export class CompilerError extends Error {}
+
+export function createCompilerSession(readFile, binary = compilerBinary()) {
+  const module = new WebAssembly.Module(binary,
+    {builtins: ['js-string'], importedStringConstants: '_'})
+  return new WebAssembly.Instance(module, {
+    dx: {read_file: readFile, fail: message => { throw new CompilerError(message) }},
+    'moonbitlang/async': {'runtime/get_platform': () => ({linux: 0, darwin: 1, win32: 2}[process.platform] ?? 0)},
+  }).exports
+}

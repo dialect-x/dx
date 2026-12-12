@@ -1,0 +1,81 @@
+# Compiler verification
+
+## List constructor laws
+
+Run `moon test --filter 'list head and tail of prepend reduce for arbitrary inputs'` from the repository root. The test uses the dX reader to parse the embedded copy of [std/list.dx](../std/list.dx) that the compiler imports. It binds one free term to an arbitrary well-typed item and a distinct free term to an arbitrary finite list of that item type. It reduces the actual body of `prepend`, then passes the resulting term to the bodies of `head` and `tail`.
+
+| Expression | Reduced value |
+| --- | --- |
+| `(list/head (list/prepend item items))` | `Some item` |
+| `(list/tail (list/prepend item items))` | The original `items` |
+
+The proof assumes successful allocation, ordinary immutable enum construction with ordered fields, and first-match selection with lexical bindings. It substitutes symbols, constructs tagged values and selects matching arms. It cannot inspect a free input. Because the reductions need only the newly constructed outer node, the same steps apply to every item and list length. An unsupported expression on the reduction path fails the check. Changing the nonempty arm of `head` to return `None` in an isolated copy made the head assertion fail with MoonBit 0.1.20261207. [Symbolic check](../src/list_law_wbtest.mbt)
+
+The executable check runs the compiled functions at i32 boundaries and on WasmGC records with identical field values and distinct identities. It observes both the selected record and the original tail by identity for empty and nonempty tails. These cases exercise the compiler and runtime separately from the source-level reduction. Run `tests/run-wasm.sh` for the executable checks. [Runtime cases](../tests/run-moonbit.mjs)
+
+## Integer widening proof
+
+Run the optional proof from the repository root with the usual dX toolchain, Node and a Python virtual environment.
+
+```sh
+python3 -m venv /tmp/dx-proof-env
+/tmp/dx-proof-env/bin/python -m pip install z3-solver==5.5.0.0
+/tmp/dx-proof-env/bin/python verify/widening.py
+```
+
+The checker compiles six unary functions with the MoonBit compiler and assembles its WAT before decoding each binary. Each function is exported as `check`.
+
+| Fixture | Property for every input |
+|---|---|
+| Signed and unsigned widening | The low 32 bits equal the i32 input. Signed widening copies bit 31 into every high bit. Unsigned widening clears the high word. |
+| Widen then wrap | Both round trips recover the original i32. |
+| Wrap then widen | For every i64 input, the result depends only on its low word, interpreted with the chosen signedness. |
+
+The decoder checks the module header, function signature, export and body. Its instruction model supports `local.get 0`, `i64.extend_i32_s`, `i64.extend_i32_u`, `i32.wrap_i64` and `end`. It accepts one straight-line function with no declared locals or imports and skips custom sections. An unsupported module shape or opcode fails the check.
+
+The historical two-compiler comparison returned `unsat` for all twelve queries asking whether the decoded body differed from the property. As a negative control, the checker changes the signed extension opcode to unsigned in a copy of each compiler’s signed fixture. Z3 returned input −1 in both runs. Replaying that input in Node returned −1 from the original module and 4,294,967,295 from the mutated one.
+
+The proof covers the emitted fixture bodies across their entire input domains. It assumes the decoder, the bit-vector interpretation of the supported Wasm instructions and Z3 are correct. Runtime replay provides a separate check of the two concrete counterexamples.
+
+## Two-word addition and subtraction proof
+
+Run `/tmp/dx-proof-env/bin/python verify/wide.py` in the widening proof environment above. The checker compiles two public Wasm wrappers around the actual [wide library](../std/wide.dx). Binaryen’s `-O3` inlines the pair construction and field accesses. For each optimized export, the checker validates the binary, locates its body in the wasm-tools disassembly and symbolically executes its scalar instructions. Unsupported instructions fail the check.
+
+Z3 checks whether the two returned words, concatenated high then low, can differ from addition or subtraction modulo 2¹²⁸. Both queries return `unsat`. Replacing each export’s unsigned comparison with a signed one gives a satisfiable query. The checker replays each witness against the original, optimized and mutated binaries in Node and compares both result words with the model. The full-domain proof applies to the optimized exports. The unoptimized exports participate in the concrete replay.
+
+## Nominal record identity
+
+Two entry-local records with one i32 field provide the structural baseline.
+
+The MoonBit compiler’s encoding joins the UTF-8 package path and type name with byte 0xff, which cannot occur in either encoded component. Each byte maps to four parameter types using two bits per parameter. Consecutive chunks of up to 32 bytes form sibling function types in the record’s recursion group. This preserves every input byte and bounds each marker signature at 128 parameters. It adds no instance field.
+
+In the probe, separately compiled copies of `app/a`’s `Point` link under both import orders. `app/b`’s `Point` has the same fields and fails the import type check. The reference tests also distinguish different component boundaries, different Unicode spellings, and long names differing only in the final chunk. The matching group accepts values after Binaryen `-O3`. The one-record producer module grows by 49 bytes for `app/a` and `Point`. A host declaring just the structural layout fails to match the marked group. Mutually recursive records share a group with a delimiter per source node. The test reverses their declaration order in a second compilation and checks typed linking, nullable reference tests and trapping casts. Anonymous entry-local declarations still need a cross-module identity design.
+
+
+## Scalar array identity
+
+The check compiles producers and consumers independently for seven scalar element types. It exercises all 49 typed links and casts, mutates arrays through narrowed bindings, and checks how Binaryen optimization affects boolean, integer and unit arrays. On the three i32-storage fixtures, the type section occupies 29 bytes for integers, 34 for booleans and 35 for unit. The binaries occupy 121, 126 and 127 bytes respectively. The extra types add no storage to array instances.
+
+
+## Arrays of package types and enum identity
+
+The [record verifier](nominal-records.mjs) compares eight independently compiled array types across two packages. It varies the nullability of the record or inner-array element, checks imports in both parameter and result positions, and tests mutation through the narrowed reference. Each linking fixture returns an empty array, so type recognition depends only on the Wasm type.
+
+Run `node verify/nominal-enums.mjs` for a recursive enum and record emitted in opposite declaration orders. It checks payload, recursive and empty cases, array and record patterns, typed linking and nullable reference tests. An optimized producer must pass the same checks.
+
+
+The enum verifier also checks the typed factory that previously let an integer `Some(42)` reach a consumer as a boolean. It checks `None` and two phantom parameters in both orders. For a scalar application the compiler appends byte 0xff and one byte per type argument to the package/name identity. In order, codes 0 through 6 denote i32, i64, f32, f64, v128, bool and unit. The two-case `app/term` fixture’s type section grows from 30 bytes for an entry-local enum to 85 bytes for a package enum. A single phantom scalar parameter takes it to 93 bytes.
+
+
+Run `node verify/generic-records.mjs` to check package records with scalar type arguments. It exercises reordered and phantom arguments and checks the caller observes mutation of the original record. The pair fixture links a one-object import and a two-result import, rejects swapped providers, and checks ordinary calls, typed references, indirect calls, tail calls and re-exports. It uses an i64 above the exact JavaScript Number range so a width or field-order error is observable.
+
+
+The generic record verifier checks a twenty-by-twenty matrix of phantom reference and callable arguments through two independent compilations using different import aliases. Nullable and array layers have separate prefix bytes. A named type argument encodes its kind, UTF-8 package path, declared name and ordered arguments. Byte 0xff separates the name components and byte 0xfe closes the nested argument list. In the `Tag` fixture, with the same recursive record declaration loaded in both modules, the type section occupies 124 bytes for an i32 argument and 176 bytes for a nullable `app/a` record argument.
+
+
+Callable arguments start with a distinct byte for a closure (36), native function (37) or continuation (38). The ordered constituent types include the final result and end with 0xfe. The fixture distinguishes nested signatures with different arities, calls a boxed callback across modules, and runs the continuation comparison in Wasmtime with stack switching enabled.
+
+
+## Native callbacks and closures
+
+Run `node verify/native-callbacks.mjs` to compare boolean, unit and integer positions across independent dX compilations. It checks inferred references, direct function exports, typed factory and table imports, and captured closure state. The matrix runs against original and optimized providers. For one exported identity function, the i32 module uses 6 type-section bytes and 36 bytes total. The boolean module uses 13 type-section bytes and 62 bytes total with assembler names included. The casts exercise erased references, null, recovery of the original exported function, and a trap on a different signature. Separate invocations cover i64, f32, f64 and v128 results. The pattern cases cover nullable and non-null subjects, guarded and shared arms, and direct invocation of a narrowed enum field. A 129-parameter case crosses a marker chunk boundary. A Wasmtime preload test resumes a matching callback as a continuation and rejects the mismatched factory at instantiation.

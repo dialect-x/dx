@@ -1,0 +1,37 @@
+# Working on dX
+
+At the start of every conversation, read `.local/README.md` if it exists.
+
+Indent dX source with two spaces per level. Put each continued child form one level deeper than its parent’s line. Run `node tools/indent-dx.mjs` to format dX files or add `--check` to check them.
+
+Read the bootstrap section at the top of `spec.md` for current behavior and the next small milestone. Update that section alongside language changes. Use the [dx skill](.claude/skills/dx/SKILL.md) for implemented behavior.
+
+If a launcher unexpectedly loses execute permission, inspect its contents and compare it with a known working copy before changing permissions or running it. Preserve any replacement content separately.
+
+Prefer `./dx search TERM [PATH ...]` for literal searches across repository files, including MoonBit, scripts and documentation. Use `-l` to list matching paths. Use another tool for regular expressions or when the dX compiler cannot build.
+
+Use `./dx select '(form fn NAME)' FILE` to locate declarations and `./dx select '(inside (form fn NAME) (atom TOKEN))' FILE` for scoped token searches. See [structural editing](.claude/skills/dx/references/commands.md#structural-editing) for patch previews. If a missing closer blocks formatting, inspect `./dx fix FILE` before applying repairs.
+
+When changing dX syntax, migrate the compiler, libraries, examples and documentation together. Remove superseded spellings. Define standard-library conversions in the destination module as `of-source`, so callers write `list/of-iter` or `array/of-iter`. Standard-library function names must never start with `to-`.
+
+Develop the compiler in MoonBit under `src/` and the standard library in dX under `std/`. Implement new features once in MoonBit. Run `tests/run-wasm.sh` for executable WasmGC checks. Use `moon fmt`, `moon check`, `moon test` and `moon info` from the repository root. Keep the generated package interface in sync with public API changes.
+
+Treat developer feedback time as a standing engineering goal. Start with the affected test group and a relevant `moon test --filter '…'`. For example, run `tests/run-wasm.sh iterators` for iterator changes or `tests/run-wasm.sh float-recovery` for float round trips. Use `arrays` for array identity, `packed-refs` for text and byte reference interop, `bytes` for packed fields, `websocket` for frames, `jsonrpc` for protocol messages, `stdin` for stream and line reads, `directory` for directory pages, `utf8` for incremental decoding, `csv` for CSV streams, `text` for text operations, `wasm-sections` for module metadata and debug names, `gc-recovery` for GC references, records, arrays and function tables, `atomic-recovery` for atomic memory, `simd-recovery` for vector round trips, and `wasm-bodies` or `wasm-interface` for function reader changes. Pass several groups to run them together. Run the full suite at integration milestones and for broad compiler or ABI changes. Keep compiler sources stable during the full run. Later CLI checks rebuild from the working tree, so overlapping edits can mix compiler versions. When a step repeatedly dominates iteration time, measure it, share setup or isolate the relevant assertions, then verify the same behavior and diagnostics.
+
+Use `tests/commands.sh --list` for focused command checks. For example, `tests/commands.sh check-session command-cache` covers checker and launcher caching. Use `tests/commands.sh --native --timings` for full integration with native packaging. See the [command test guide](.claude/skills/dx/references/commands.md#command-integration-tests) for serial execution and test isolation.
+
+When adding a focused WasmGC group, register it in both `tests/focused.mjs` and `tools/test-groups.dx`. Run `tests/commands.sh test-report` to check that the CLI lists the same groups as the test runner.
+
+Write pure library examples as named boolean tests in `tests/*_test.dx` where practical. Use `./dx test --filter TEXT FILE` while editing and `./dx test` for discovery. Run `./dx test FILE.md` explicitly after editing documentation examples with named tests. Keep host-level checks for CLI output, process status, foreign interfaces and independent comparisons.
+
+Create new files with exclusive writes (for example, Python `open(path, "x")` or Bash `set -C` before redirecting). If a path exists, inspect the file and its callers before editing. Untracked files can contain existing work.
+
+When adding a construct, give it a focused MoonBit test and exercise its ordinary entry point.
+
+## Periodic retrospective
+
+Run a brief retrospective automatically at each milestone, before handing off substantive work, and after two unsuccessful attempts at the same problem. During longer work, do this about every 30 minutes of active work. Combine overlapping checkpoints.
+
+1. Review the available conversation since the last checkpoint alongside changes, diagnostics, test results and timings. Look for user corrections, dead ends, missed assumptions, repeated failures and avoidable delays. Identify what actually changed the outcome.
+2. Turn a verified lesson into a short rule describing when it applies, what to do and how to check it. Prefer an executable regression test or tool fix when possible. Put reusable project guidance here, domain guidance in the relevant skill and detailed examples in its references. Keep personal context, transcripts and exploratory notes out of shared guidance.
+3. Apply the rule to the current work and check the result. At later checkpoints, revise or remove stale, duplicate or counterproductive advice. Leave the documents alone when there is no durable lesson. Report material changes briefly at handoff.

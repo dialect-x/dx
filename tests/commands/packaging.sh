@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+mkdir 'source dir'
+cat > expected-fmt <<'DX'
+(fn message [] text/T
+  ; Keep the literal and its delimiters intact.
+  (let x "  ( ; \" )"
+    x))
+DX
+sed 's/^ *//' expected-fmt > 'source dir/format me.dx'
+cp 'source dir/format me.dx' original-fmt
+if "$repo/dx" fmt --check 'source dir/format me.dx' 2>fmt-error; then exit 1; fi
+cmp original-fmt 'source dir/format me.dx'
+grep -Fxq 'source dir/format me.dx' fmt-error
+"$repo/dx" fmt 'source dir/format me.dx'
+cmp expected-fmt 'source dir/format me.dx'
+"$repo/dx" fmt --check 'source dir/format me.dx'
+"$repo/dx" fmt 'source dir/format me.dx'
+cmp expected-fmt 'source dir/format me.dx'
+cat > 'source dir/helper.dx' <<'DX'
+(fn suffix [] text/T "🙂")
+DX
+cat > 'source dir/script.dx' <<'DX'
+(module/exports explicit)
+(import std/cli)
+(import helper)
+(fn main [] unit/T
+  (let args (cli/args)
+    (do (cli/print (array/get args 0))
+      (cli/println (helper/suffix))
+      (cli/eprint (array/get args 1))
+      (cli/exit 23))))
+DX
+# Cross the scratch page, carry a flag-like argument, and compare both streams.
+arg=$(printf 'λ%.0s' {1..35000})
+printf '%s🙂\n' "$arg" > expected
+printf '%s' '--message' > expected-err
+check() {
+  local status=0
+  "$@" "$arg" --message > out 2> err || status=$?
+  [[ $status == 23 ]]
+  cmp expected out
+  cmp expected-err err
+}
+check "$repo/dx" run 'source dir/script.dx'
+"$repo/dx" build 'source dir/script.dx' -o portable.wasm
+check wasmtime run -W gc=y,function-references=y,tail-call=y portable.wasm
+"$repo/dx" build 'source dir/script.dx' --format wat -o command.wat
+wasm-tools parse command.wat -o debug.wasm
+wasm-tools strip -d '^name$' debug.wasm -o roundtrip.wasm
+[[ $(wc -c < roundtrip.wasm) -lt $(wc -c < debug.wasm) ]]
+printf '(module/name "named") (fn main [] unit/T ())' > named.dx
+"$repo/dx" build named.dx -o named.wasm
+wasm-tools print named.wasm > named.wat
+grep -Fq '(module $named' named.wat
+cmp portable.wasm roundtrip.wasm
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" build 'source dir/script.dx' --format native -o packaged
+  check env -i PATH=/nonexistent ./packaged
+fi
+cat > 'source dir/bad-name.dx' <<'DX'
+(fn main [] unit/T
+  (do (let name 1 name) name ()))
+DX
+for mode in run build; do
+  if "$repo/dx" "$mode" 'source dir/bad-name.dx' > out 2> err; then exit 1; fi
+  [[ ! -s out ]]
+  grep -Fxq "$work/source dir/bad-name.dx:2:25: unbound name 'name'" err
+done
+cat > 'source dir/use-pattern.dx' <<'DX'
+(import pattern)
+(fn main [] unit/T (do (pattern/probe) ()))
+DX
+check_match_diagnostic() {
+  local expression=$1 expected=$2
+  printf '(fn probe [] i32/T\n  %s)\n' "$expression" > 'source dir/pattern.dx'
+  if "$repo/dx" build 'source dir/use-pattern.dx' > out 2> err; then exit 1; fi
+  [[ ! -s out ]]
+  grep -Fxq "$work/source dir/pattern.dx:$expected" err
+}
+check_match_diagnostic '(match 1 (_ :when
+    42 0) (_ 1))' '3:5: :when guard expects bool/T, got i32/T'
+check_match_diagnostic '(match 1 (1 0) ((:or 2
+    1) 1) (_ 2))' '3:5: unreachable match pattern'
+check_match_diagnostic '(match true (false 0))' '2:4: match on bool/T is missing case true'
+printf '(fn main [] unit/T ())' > empty.dx
+"$repo/dx" run empty.dx
+printf '(fn main [] i32/T 1)' > bad.dx
+if "$repo/dx" build bad.dx -o portable.wasm > out 2> err; then exit 1; fi
+grep -Fq 'requires (fn main [] unit/T' err
+cmp portable.wasm roundtrip.wasm

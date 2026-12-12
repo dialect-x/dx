@@ -1,0 +1,39 @@
+(import std/bool)
+
+(trait Eq (equal [Self Self] bool/T))
+
+(fn (same (T Eq)) [(left T) (right T)] bool/T
+  (method Eq equal left right))
+
+(fn/private same-i31 [(left i31/T) (right i31/T)] bool/T (ref/same left right))
+
+(fn i32 [(left i32/T) (right i32/T)] bool/T (= left right))
+(fn i64 [(left i64/T) (right i64/T)] bool/T (i64/= left right))
+(fn bool [(left bool/T) (right bool/T)] bool/T (bool/= left right))
+
+(fn text [(left text/T) (right text/T)] bool/T
+  (text/= left right))
+
+; Compare UTF-16 suffixes beginning at the same code-unit index.
+(fn text-suffix [(left text/T) (right text/T) (start i32/T)] bool/T
+  (and (= (text/code-unit-length left) (text/code-unit-length right))
+    (or (= start (text/code-unit-length left))
+      (and (= (text/code-unit-at left start) (text/code-unit-at right start))
+        (text-suffix left right (+ start 1))))))
+
+(impl Eq i31/T (equal same-i31))
+(impl Eq i32/T (equal i32))
+(impl Eq i64/T (equal i64))
+(impl Eq bool/T (equal bool))
+(impl Eq text/T (equal text))
+
+(fn/private (same-array-items (Item Eq)) [(left (array/T Item)) (right (array/T Item)) (index i32/T)] bool/T
+  (if (= index (array/length left)) true
+    (if (same (array/get left index) (array/get right index))
+      (same-array-items left right (+ index 1)) false)))
+
+(fn/private (same-array (Item Eq)) [(left (array/T Item)) (right (array/T Item))] bool/T
+  (and (= (array/length left) (array/length right))
+    (same-array-items left right 0)))
+
+(impl Eq array/T (equal same-array))

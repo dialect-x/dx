@@ -1,0 +1,44 @@
+(type/alias (Items A) (array/T A))
+
+(fn/private (items A) [(values (Items A) :default (array/literal _))] (Items A) values)
+
+(fn/private (for-item A) [(seed A) (values (Items A) :default (array/literal _))] (Items A)
+  values)
+
+(fn/private empty [] (Items text/T) (items))
+
+(test "default arrays are fresh across calls with inferred element types"
+  (and (! (ref/same (empty) (empty)))
+    (! (ref/same (for-item 1) (for-item 2)))
+    (= (array/length ((items bool/T))) 0)))
+
+(test "a supplied argument overrides an array default without copying"
+  (let xs (array/literal _ 42)
+    (and (ref/same xs (items xs))
+      (ref/same xs (for-item :values xs :seed 0)))))
+
+(struct (Batch A) [(mut values (Items A) :default (array/literal _)) (seed A)])
+
+(test "default array fields are fresh and copies retain their references"
+  (let/* [(a (new Batch {seed 1})) (b (new Batch {seed 2})) (copy (with a {seed 3}))]
+    (and (! (ref/same (get a values) (get b values)))
+      (ref/same (get a values) (get copy values))
+      (= (array/length (get b values)) 0))))
+
+(test "explicit array fields override the default and guide generic inference"
+  (let/* [(xs (array/literal _ true)) (batch (new Batch {seed false values xs}))]
+    (ref/same xs (get batch values))))
+
+(struct Pair [(left (Items i32/T) :default (array/literal _))
+  (right (Items i32/T) :default (array/literal _))])
+
+(test "two defaults in one constructor allocate independently"
+  (let pair (new Pair {})
+    (! (ref/same (get pair left) (get pair right)))))
+
+(fn/private distinct [(left (Items i32/T) :default (array/literal _))
+  (right (Items i32/T) :default (array/literal _))] bool/T
+  (! (ref/same left right)))
+
+(test "two defaults in one call allocate independently"
+  (and (distinct) (distinct :right (array/literal _))))

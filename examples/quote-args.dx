@@ -1,0 +1,7 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+
+(fn main [] unit/T
+  (array/for-each (cli/args)
+    (lambda [arg] (cli/println (json/quote arg)))))

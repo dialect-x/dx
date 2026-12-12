@@ -1,0 +1,30 @@
+(import std/array)
+(import std/cli)
+(import std/csv)
+(import std/iter)
+(import std/json)
+(import std/text)
+
+(fn/private select-columns [(fields csv/Row) (columns (array/T i32/T))] text/T
+  (let items (array/map columns
+    (lambda [index]
+      (match (array/maybe-get fields index)
+        ((None) "null")
+        ((Some value) (json/quote value)))))
+    (text/format "[" (text/join items ",") "]")))
+
+(fn/private run [(columns (array/T i32/T))] unit/T
+  (iter/for-each (csv/try-rows (cli/stdin-chunks))
+    (lambda [row]
+      (match row
+        ((Err (Input (Io _))) (do (cli/eprintln "could not read stdin") (cli/exit 1)))
+        ((Err (Input (InvalidUtf8 at)))
+          (do (cli/eprint "invalid UTF-8 at byte ") (cli/eprintln at) (cli/exit 1)))
+        ((Err (Syntax at))
+          (do (cli/eprint "invalid CSV at UTF-16 offset ") (cli/eprintln at) (cli/exit 1)))
+        ((Ok fields) (cli/println (select-columns fields columns)))))))
+
+(fn main [] unit/T
+  (run (cli/parse-as "csv-columns" "Print selected CSV columns as a JSON array per row."
+    (cli/integers "column" "c" "INDEX" :min 0 :required true
+      :help "Zero-based column index. Missing fields become null."))))

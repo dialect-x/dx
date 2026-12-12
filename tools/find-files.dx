@@ -1,0 +1,23 @@
+(import repository)
+(import std/cli)
+(import std/directory)
+(import std/iter)
+(import std/text)
+
+(fn/private show [(step directory/Step)] unit/T
+  (match step
+    ((Err problem)
+      (do (cli/eprintln (text/format "Cannot list directory: " (get problem path))) (cli/exit 1)))
+    ((Ok item) (cli/println (get item path)))))
+
+(fn/private run [(first bool/T) (suffixes (array/T text/T)) (root text/T)] unit/T
+  (let files (repository/files root cli/read-directory :suffixes suffixes)
+    (iter/for-each (if first (iter/take files 1) files) show)))
+
+(fn main [] unit/T
+  (cli/parse-as "find-files" "List repository files under a granted directory."
+    (cli/combine3
+      (cli/flag "first" "f" "Stop at the first matching file.")
+      (cli/options "suffix" "s" :help "Match files ending in any supplied suffix.")
+      (cli/optional-or "root" "." "Relative directory.")
+      run)))

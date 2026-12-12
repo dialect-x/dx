@@ -1,0 +1,669 @@
+(import std/array)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(enum/private Kind (Flag) (VersionOption text/T) (Option text/T (option/T text/T)) (Integer text/T i32/T i32/T (option/T i32/T)) (Required) (RequiredInteger i32/T i32/T) (OptionalInteger i32/T i32/T (option/T i32/T)) (Optional (option/T text/T)) (Rest) (RestIntegers i32/T i32/T))
+(struct/opaque Spec [(kind Kind) (name text/T) (short text/T :default "") (help text/T)
+  (choices (array/T text/T) :default (array/literal _)) (required bool/T :default false) (repeatable bool/T :default false) (index (option/T (map/T text/T i32/T)) :optional)])
+(struct/opaque (Choices A) [(spec Spec) (items (array/T A))])
+(type/alias/private (Occurrences A) (map/T text/T (vector/T A)))
+(struct/opaque T [(entries (Occurrences text/T)) (numbers (Occurrences i32/T))
+  (fallbacks (map/T text/T Kind))])
+(enum Action (Run T) (Help text/T) (Version text/T))
+(struct/opaque (Command A) [(tag A) (name text/T) (summary text/T) (specs (array/T Spec))])
+(enum (Dispatch A) (Selected A T) (Usage text/T) (Version text/T))
+(enum Error
+  (UnknownCommand text/T (option/T text/T))
+  (InCommand text/T Error)
+  (BadSpec text/T)
+  (UnknownOption text/T (option/T text/T))
+  (MissingOption text/T)
+  (MissingValue text/T)
+  (UnexpectedValue text/T)
+  (MissingArgument text/T)
+  (UnexpectedArgument text/T)
+  (InvalidInteger text/T text/T i32/T i32/T)
+  (InvalidChoice text/T text/T (array/T text/T)))
+
+(fn/private empty [] T
+  (new T (map/create) (map/create) (map/create)))
+
+(fn flag [(name text/T) (short text/T :default "") (help text/T :default "")] Spec
+  (new Spec {kind (variant Kind Flag) :name :short :help}))
+
+(fn counted-flag [(name text/T) (short text/T :default "") (help text/T :default "")] Spec
+  (with (flag name short help) {repeatable true}))
+
+(fn version [(value text/T) (short text/T :default "") (help text/T :default "Show version and exit.")] Spec
+  (new Spec {kind (variant Kind VersionOption value) name "version" :short :help}))
+
+(fn option [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
+  (help text/T :default "") (fallback (option/T text/T) :optional) (required bool/T :default false)] Spec
+  (new Spec {kind (variant Kind Option label fallback) :required :name :short :help}))
+
+(fn options [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
+  (help text/T :default "")] Spec
+  (with (option name short label help) {repeatable true}))
+
+(fn integer [(name text/T) (short text/T :default "") (label text/T :default "N")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)
+  (fallback (option/T i32/T) :optional) (help text/T :default "") (required bool/T :default false)] Spec
+  (new Spec {kind (variant Kind Integer label min max fallback) :required :name :short :help}))
+
+(fn integers [(name text/T) (short text/T :default "") (label text/T :default "N")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)
+  (help text/T :default "") (required bool/T :default false)] Spec
+  (with (integer name short label min max :help help :required required) {repeatable true}))
+
+(fn/private (append A) [(entries (Occurrences A)) (name text/T) (value A)] unit/T
+  (let items (match (map/get entries name)
+    ((Some vs) vs)
+    ((None) (let vs ((vector/create A)) (do (map/put entries name vs) vs))))
+    (vector/push items value)))
+
+(fn/private (snapshot A) [(entries (Occurrences A)) (name text/T)] (array/T A)
+  (match (map/get entries name)
+    ((None) (array/literal A))
+    ((Some items) (array/of-vector items))))
+
+(fn numbers [(args T) (name text/T)] (array/T i32/T)
+  (snapshot (get args numbers) name))
+
+(fn number [(args T) (name text/T)] (option/T i32/T)
+  (match (map/get (get args numbers) name)
+    ((Some items) (vector/maybe-get items (- (vector/length items) 1)))
+    ((None) (match (map/get (get args fallbacks) name)
+      ((Some (:or (Integer _ _ _ fallback) (OptionalInteger _ _ fallback))) fallback)
+      (_ (variant _ None))))))
+
+(fn expect-number [(args T) (name text/T)] i32/T
+  (match (number args name) ((Some item) item) ((None) (trap))))
+
+(fn/private positional-spec [(kind Kind) (name text/T) (help text/T)] Spec
+  (new Spec {:kind :name :help}))
+
+(fn required [(name text/T) (help text/T :default "")] Spec
+  (positional-spec (variant Kind Required) name help))
+
+(fn required-integer [(name text/T) (help text/T :default "")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)] Spec
+  (positional-spec (variant Kind RequiredInteger min max) name help))
+
+(fn optional-integer [(name text/T) (help text/T :default "")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)
+  (fallback (option/T i32/T) :optional)] Spec
+  (positional-spec (variant Kind OptionalInteger min max fallback) name help))
+
+(fn optional [(name text/T) (help text/T :default "") (fallback (option/T text/T) :optional)] Spec
+  (positional-spec (variant Kind Optional fallback) name help))
+
+(fn rest [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
+  (new Spec {kind (variant Kind Rest) :name :help :required}))
+
+(fn rest-integers [(name text/T) (help text/T :default "")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)
+  (required bool/T :default false)] Spec
+  (new Spec {kind (variant Kind RestIntegers min max) :name :help :required}))
+
+(fn/private indexed [(spec Spec) (choices (array/T text/T))] Spec
+  (let index ((map/create text/T i32/T))
+    (do
+      (iter/for-each (iter/enumerate (iter/of-array choices))
+        (lambda [entry] (map/put index (get entry second) (get entry first))))
+      (with spec {:choices index (variant option/T Some index)}))))
+
+(fn one-of [(spec Spec) (choices (array/T text/T))] Spec
+  (indexed spec (array/clone choices)))
+
+(fn (choices A) [(spec Spec) (values (array/T A)) (spelling (-> A text/T))] (Choices A)
+  (let items (array/clone values)
+    (new Choices (indexed spec (array/map items spelling)) items)))
+
+(fn (choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
+  (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Choices A)
+  (default-choices fallback alternatives spelling
+    (lambda [word] (option name short label help :fallback word))))
+
+(fn (optional-choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
+  (help text/T :default "")] (Choices A)
+  (default-choices fallback alternatives spelling
+    (lambda [word] (optional name help :fallback word))))
+
+(fn/private (default-choices A) [(fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
+  (declare (-> text/T Spec))] (Choices A)
+  (let/* [(items (array/init (+ 1 (array/length alternatives))
+    (lambda [i] (if (= i 0) fallback (array/get alternatives (- i 1))))))
+    (words (array/map items spelling))
+    (spec (declare (array/get words 0)))]
+    (new Choices (indexed spec words) items)))
+
+(fn (choice-spec A) [(choices (Choices A))] Spec
+  (get choices spec))
+
+(fn/private (resolve-choice A) [(choices (Choices A)) (word text/T)] (option/T A)
+  (match (get (choice-spec choices) index)
+    ((Some index)
+      (option/map (map/get index word)
+        (lambda [i] (array/get (get choices items) i))))
+    ((None) (variant option/T None))))
+
+(fn (choice A) [(args T) (choices (Choices A))] (option/T A)
+  (option/and-then (value args (get (choice-spec choices) name))
+    (lambda [word] (resolve-choice choices word))))
+
+; Like values, include only explicit arguments. Parsing already checked each spelling.
+(fn (selections A) [(args T) (choices (Choices A))] (array/T A)
+  (array/map (values args (get (choice-spec choices) name))
+    (lambda [word]
+      (match (resolve-choice choices word) ((Some item) item) ((None) (trap))))))
+
+(fn (expect-choice A) [(args T) (choices (Choices A))] A
+  (match (choice args choices) ((Some item) item) ((None) (trap))))
+
+(fn values [(args T) (name text/T)] (array/T text/T)
+  (snapshot (get args entries) name))
+
+(fn count [(args T) (name text/T)] i32/T
+  (match (map/get (get args entries) name)
+    ((None) 0)
+    ((Some items) (vector/length items))))
+
+(fn has [(args T) (name text/T)] bool/T (map/contains (get args entries) name))
+
+(fn value [(args T) (name text/T)] (option/T text/T)
+  (match (map/get (get args entries) name)
+    ((None) (match (map/get (get args fallbacks) name)
+      ((Some (:or (Option _ fallback) (Optional fallback))) fallback)
+      (_ (variant _ None))))
+    ((Some items) (vector/maybe-get items (- (vector/length items) 1)))))
+
+(fn expect-value [(args T) (name text/T)] text/T
+  (match (value args name) ((Some item) item) ((None) (trap))))
+
+(fn/private named [(kind Kind)] bool/T
+  (match kind ((:or (Flag) (VersionOption _)) true) ((Option _ _) true) ((Integer _ _ _ _) true) (_ false)))
+
+(fn/private label [(spec Spec)] text/T
+  (if (named (get spec kind)) (text/format "--" (get spec name)) (get spec name)))
+
+(fn/private short-label [(spec Spec)] text/T
+  (if (text/= (get spec short) "") "    " (text/format "-" (get spec short) ", ")))
+
+(fn/private describe [(out text/Builder) (spec Spec)] unit/T
+  (let choices (get spec choices)
+    (do (text/append out "  ")
+      (if (named (get spec kind)) (text/append out (short-label spec)) ())
+      (text/append out (label spec))
+      (match (get spec kind)
+        ((:or (Option name _) (Integer name _ _ _)) (text/append out (text/format " <" name ">")))
+        (_ ()))
+      (if (get spec repeatable) (text/append out " (repeatable)") ())
+      (if (get spec required) (text/append out " (required)") ())
+      (if (text/= (get spec help) "") ()
+        (text/append out (text/format "\n      " (get spec help))))
+      (match (get spec kind)
+        ((:or (Option _ (Some fallback)) (Optional (Some fallback)))
+          (text/append out (text/format " (default: " (if (text/= fallback "") "\"\"" fallback) ")")))
+        ((:or (RequiredInteger min max) (RestIntegers min max) (OptionalInteger min max (None)) (Integer _ min max (None)))
+          (text/append out (text/format " (range: " min ".." max ")")))
+        ((:or (Integer _ min max (Some fallback)) (OptionalInteger min max (Some fallback)))
+          (text/append out (text/format " (range: " min ".." max ", default: " fallback ")")))
+        (_ ()))
+      (if (> (array/length choices) 0)
+        (text/append out (text/format " (choices: " (text/join choices ", ") ")"))
+        ())
+      (text/append out "\n"))))
+
+(fn/private required-usage [(out text/Builder) (specs (array/T Spec))] unit/T
+  (array/for-each specs
+    (lambda [spec]
+      (match (get spec kind)
+        ((:or (Option display _) (Integer display _ _ _)) :when (get spec required) (text/append out (text/format " " (label spec) " <" display ">")))
+        (_ ())))))
+
+(fn help [(name text/T) (summary text/T) (specs (array/T Spec))] text/T
+  (command-help name summary (array/literal _) specs))
+
+(fn/private command-help [(name text/T) (summary text/T) (shared (array/T Spec)) (specs (array/T Spec))] text/T
+  (let out (text/builder)
+    (do (text/append out (text/format "Usage: " name " [OPTIONS]"))
+      (required-usage out shared)
+      (required-usage out specs)
+      (array/for-each specs
+        (lambda [spec]
+          (let key (get spec name)
+            (match (get spec kind)
+              ((:or (Required) (RequiredInteger _ _)) (text/append out (text/format " <" key ">")))
+              ((:or (Optional _) (OptionalInteger _ _ _)) (text/append out (text/format " [" key "]")))
+              ((:or (Rest) (RestIntegers _ _))
+                (text/append out (if (get spec required)
+                  (text/format " <" key "...>") (text/format " [" key "...]"))))
+              (_ ())))))
+      (if (text/= summary "") () (text/append out (text/format "\n\n" summary)))
+      (if (array/any specs (lambda [spec] (! (named (get spec kind)))))
+        (do (text/append out "\n\nArguments:\n")
+          (array/for-each specs
+            (lambda [spec] (if (named (get spec kind)) () (describe out spec)))))
+        (text/append out "\n"))
+      (text/append out "\nOptions:\n")
+      (array/for-each specs
+        (lambda [spec] (if (named (get spec kind)) (describe out spec) ())))
+      (describe out (flag "help" "h" "Show this help and exit."))
+      (if (= (array/length shared) 0) ()
+        (do (text/append out "\nShared options:\n")
+          (array/for-each shared (lambda [spec] (describe out spec)))))
+      (text/of-builder out))))
+
+; After the first mismatch only one edit is allowed. Compare the remaining
+; suffix directly so long arguments never need a distance matrix.
+(fn/private same-tail [(a text/T) (i i32/T) (b text/T) (j i32/T)] bool/T
+  (or (= i (text/code-unit-length a))
+    (and (= (text/code-unit-at a i) (text/code-unit-at b j))
+      (same-tail a (+ i 1) b (+ j 1)))))
+
+(fn/private one-edit [(a text/T) (b text/T) (i i32/T)] bool/T
+  (let/* [(n (text/code-unit-length a)) (m (text/code-unit-length b)) (next (+ i 1))]
+    (if (or (= i n) (= i m)) (!= n m)
+      (if (= (text/code-unit-at a i) (text/code-unit-at b i)) (one-edit a b next)
+        (if (> n m) (same-tail a next b i)
+          (if (< n m) (same-tail a i b next)
+            (or (same-tail a next b next)
+              (and (< next n)
+                (= (text/code-unit-at a i) (text/code-unit-at b next))
+                (= (text/code-unit-at a next) (text/code-unit-at b i))
+                (same-tail a (+ i 2) b (+ i 2))))))))))
+
+(fn/private correction [(key text/T) (names (array/T text/T)) (prefix i32/T)] (option/T text/T)
+  (let/* [(n (text/code-unit-length key))
+    (matches (iter/filter (iter/of-array names)
+      (lambda [name]
+        (let m (text/code-unit-length name)
+          (and (>= n (+ prefix 2)) (>= m (+ prefix 3))
+            (>= (- n m) -1) (<= (- n m) 1)
+            (one-edit key name prefix))))))]
+    (match (iter/next matches)
+      ((Some name)
+        (match (iter/next matches)
+          ((None) (variant option/T Some name))
+          (_ (variant option/T None))))
+      (_ (variant option/T None)))))
+
+(fn/private unknown [(kind text/T) (key text/T) (hint (option/T text/T))] text/T
+  (let message (text/format "unknown " kind " '" key "'")
+    (match hint
+      ((Some name) (text/format message "\nDid you mean '" name "'?"))
+      ((None) message))))
+
+(fn diagnostic [(name text/T) (error Error)] text/T
+  (match error
+    ((InCommand key cause) (diagnostic (text/format name " " key) cause))
+    (_ (text/format name ": " (error-message error) "\nTry '" name " --help' for usage."))))
+
+(fn/private error-message [(error Error)] text/T
+  (match error
+    ((UnknownCommand key hint) (unknown "command" key hint))
+    ((InCommand _ cause) (error-message cause))
+    ((BadSpec key) (text/format "invalid argument declaration '" key "'"))
+    ((UnknownOption key hint) (unknown "option" key hint))
+    ((MissingOption key) (text/format "missing required option " key))
+    ((MissingValue key) (text/format "missing value for " key))
+    ((UnexpectedValue key) (text/format key " does not take a value"))
+    ((MissingArgument key) (text/format "missing argument <" key ">"))
+    ((UnexpectedArgument arg) (text/format "unexpected argument '" arg "'"))
+    ((InvalidInteger key arg min max)
+      (text/format "invalid " key " '" arg "', expected an integer in " min ".." max))
+    ((InvalidChoice key arg choices)
+      (text/format "invalid " key " '" arg "', expected one of " (text/join choices ", ")))))
+
+(enum/private Scope (Root (array/T text/T)) (Single) (Child (map/T text/T Spec)))
+(enum/private Stop (Complete) (ShowHelp) (ShowVersion text/T) (CommandAt i32/T bool/T) (Suggestions (array/T text/T)))
+(struct/private Parser [(cursor i32/T) (scope Scope) (output T) (options (map/T text/T Spec)) (positional (vector/T Spec)) (argv (array/T text/T))])
+(fn/private valid-name [(name text/T) (at i32/T)] bool/T
+  (if (= at (text/code-unit-length name)) (> at 0)
+    (match (text/code-unit-at name at)
+      ((:or (:range 65 90) (:range 97 122) (:range 48 57)) (valid-name name (+ at 1)))
+      ((:or 45 95) (and (> at 0) (valid-name name (+ at 1))))
+      (_ false))))
+
+(fn/private inherited [(p Parser) (key text/T)] (option/T Spec)
+  (match (get p scope)
+    ((Child shared) (map/get shared key))
+    (_ (variant option/T None))))
+
+(fn/private accepts [(spec Spec) (value text/T)] bool/T
+  (match (get spec index)
+    ((Some index) (map/contains index value))
+    ((None) true)))
+
+(fn/private invalid-integer [(spec Spec) (min i32/T) (max i32/T) (fallback (option/T i32/T))] bool/T
+  (or (> min max) (> (array/length (get spec choices)) 0)
+    (match fallback
+      ((Some n) (or (get spec required) (< n min) (> n max)))
+      ((None) false))))
+
+(fn/private register [(p Parser) (names (map/T text/T unit/T)) (spec Spec)] (result/T unit/T Error)
+  (let/* [(name (get spec name)) (kind (get spec kind)) (short (get spec short))
+    (opts (get p options)) (pos (get p positional))
+    (alias (text/format "-" short))]
+    (if (or (! (valid-name name 0)) (map/contains names name)
+      (match (get spec index)
+        ((Some index) (or (= (map/size index) 0) (!= (map/size index) (array/length (get spec choices)))))
+        ((None) false))
+      (match (get p scope)
+        ((Root _) (! (named kind)))
+        ((Child shared)
+          (or (map/contains shared (text/format "--" name))
+            (and (! (text/= short "")) (map/contains shared alias))))
+        ((Single) false))
+      (and (named kind) (or (text/= name "help") (text/= name "dx-complete")))
+      (and (! (text/= short "")) (or (!= (text/code-unit-length short) 1) (! (valid-name short 0))
+        (text/= short "h") (map/contains opts alias)))
+      (match kind
+        ((VersionOption value) (or (text/= value "") (> (array/length (get spec choices)) 0)))
+        ((Flag) (> (array/length (get spec choices)) 0))
+        ((Optional (Some value)) (! (accepts spec value)))
+        ((Option display fallback)
+          (or (text/= display "")
+            (match fallback
+              ((Some value) (or (get spec required) (! (accepts spec value))))
+              ((None) false))))
+        ((:or (RequiredInteger min max) (RestIntegers min max)) (invalid-integer spec min max (variant _ None)))
+        ((OptionalInteger min max fallback) (invalid-integer spec min max fallback))
+        ((Integer display min max fallback)
+          (or (text/= display "") (invalid-integer spec min max fallback)))
+        (_ false))
+      (and (! (named kind))
+        (match (vector/maybe-get pos (- (vector/length pos) 1))
+          ((Some previous)
+            (match (get previous kind)
+              ((:or (Rest) (RestIntegers _ _)) true)
+              ((:or (Optional _) (OptionalInteger _ _ _))
+                (or (get spec required) (match kind ((:or (Required) (RequiredInteger _ _)) true) (_ false))))
+              (_ false)))
+          (_ false))))
+      (raise (variant Error BadSpec name))
+      (do
+        (map/put names name ())
+        (if (named kind)
+          (do (map/put opts (label spec) spec)
+            (if (text/= short "") () (map/put opts alias spec)))
+          (vector/push pos spec))
+        (variant result/T Ok ())))))
+
+(fn/private record [(p Parser) (spec Spec) (arg text/T)] (result/T unit/T Error)
+  (let/* [(choices (get spec choices)) (name (get spec name)) (entries (get (get p output) entries))]
+    (do
+      (match (get spec kind)
+        ((:or (Integer _ min max _) (OptionalInteger min max _) (RequiredInteger min max) (RestIntegers min max))
+          (match (text/parse-i32 arg)
+            ((Some n) :when (and (<= min n) (<= n max)) (append (get (get p output) numbers) name n))
+            (_ (raise (variant Error InvalidInteger (label spec) arg min max)))))
+        (_ ()))
+      (if (! (accepts spec arg))
+        (raise (variant Error InvalidChoice (label spec) arg (array/clone choices)))
+        (do (append entries name arg) (variant result/T Ok ()))))))
+
+(fn/private lookup [(p Parser) (key text/T)] (result/T Spec Error)
+  (match (map/get (get p options) key)
+    ((Some spec) (variant result/T Ok spec))
+    ((None)
+      (match (inherited p key)
+        ((Some spec) (variant result/T Ok spec))
+        ((None)
+          (let hint (if (and (< (get p cursor) 0) (text/starts-with key "--"))
+            (correction key (option-names p) 2)
+            (variant option/T None))
+            (raise (variant Error UnknownOption key hint))))))))
+
+(fn/private take-value [(p Parser) (spec Spec) (attached (option/T text/T)) (next i32/T) (pos i32/T)] (result/T Stop Error)
+  (match attached
+    ((Some arg) :when (= (get p cursor) (- next 1))
+      (let word (array/get (get p argv) (- next 1))
+        (suggest (get spec choices) arg (text/slice word 0 (- (text/code-unit-length word) (text/code-unit-length arg))))))
+    ((Some arg) (do (try-result (record p spec arg)) (scan p next pos true)))
+    ((None) :when (= (get p cursor) next)
+      (suggest (get spec choices) (array/get (get p argv) next) ""))
+    ((None)
+      (match (array/maybe-get (get p argv) next)
+        ((Some arg) :when (! (text/= arg "--"))
+          (do (try-result (record p spec arg)) (scan p (+ next 1) pos true)))
+        (_ (raise (variant Error MissingValue (label spec))))))))
+
+(fn/private long-option [(p Parser) (arg text/T) (next i32/T) (pos i32/T)] (result/T Stop Error)
+  (let/* [(parts (text/split-once arg "="))
+    (key (match parts ((Some [k _]) k) (_ arg)))]
+    (if (text/= key "--help")
+      (match parts
+        ((None) (variant result/T Ok (variant Stop ShowHelp)))
+        (_ (raise (variant Error UnexpectedValue key))))
+      (let spec (try-result (lookup p key))
+        (match (get spec kind)
+          ((VersionOption value)
+            (match parts
+              ((Some _) (raise (variant Error UnexpectedValue key)))
+              ((None) (variant result/T Ok (variant Stop ShowVersion value)))))
+          ((Flag)
+            (match parts
+              ((Some _) (raise (variant Error UnexpectedValue key)))
+              ((None) (do (try-result (record p spec "")) (scan p next pos true)))))
+          (_
+            (take-value p spec
+              (match parts ((Some [_ v]) (variant option/T Some v)) (_ (variant option/T None)))
+              next pos)))))))
+
+(fn/private short-options [(p Parser) (arg text/T) (at i32/T) (next i32/T) (pos i32/T)] (result/T Stop Error)
+  (let n (text/code-unit-length arg)
+    (if (= at n) (scan p next pos true)
+      (if (> (text/code-unit-at arg at) 127) (raise (variant Error UnknownOption arg (variant option/T None)))
+        (let/* [(end (+ at 1)) (key (text/format "-" (text/slice arg at end)))]
+          (if (text/= key "-h") (variant result/T Ok (variant Stop ShowHelp))
+            (let spec (try-result (lookup p key))
+              (match (get spec kind)
+                ((VersionOption value) (variant result/T Ok (variant Stop ShowVersion value)))
+                ((Flag) (do (try-result (record p spec "")) (short-options p arg end next pos)))
+                (_
+                  (let attached
+                    (if (= end n) (variant (option/T text/T) None)
+                      (let start (if (= (text/code-unit-at arg end) 61) (+ end 1) end)
+                        (variant (option/T text/T) Some (text/slice arg start n))))
+                    (take-value p spec attached next pos)))))))))))
+
+(fn/private suggest [(choices (array/T text/T)) (prefix text/T) (base text/T)] (result/T Stop Error)
+  (let matches (iter/filter (iter/of-array choices) (lambda [word] (text/starts-with word prefix)))
+    (variant result/T Ok (variant Stop Suggestions
+      (array/of-iter (iter/map matches (lambda [word] (text/format base word))))))))
+
+(fn/private option-names [(p Parser)] (array/T text/T)
+  (let names ((vector/create text/T))
+    (do
+      (vector/push names "--help")
+      (vector/push names "-h")
+      (array/for-each (map/keys (get p options)) (lambda [key] (vector/push names key)))
+      (match (get p scope)
+        ((Child shared)
+          (array/for-each (map/keys shared) (lambda [key] (vector/push names key))))
+        (_ ()))
+      (array/of-vector names))))
+
+(fn/private at-cursor [(p Parser) (at i32/T) (pos i32/T) (options bool/T)] (result/T Stop Error)
+  (let word (array/get (get p argv) at)
+    (if (and options (text/starts-with word "-"))
+      (if (text/starts-with word "--")
+        (if (text/contains word "=")
+          (long-option p word (+ at 1) pos)
+          (suggest (option-names p) word ""))
+        (if (> (text/code-unit-length word) 2)
+          (short-options p word 1 (+ at 1) pos)
+          (suggest (option-names p) word "")))
+      (match (get p scope)
+        ((Root commands) (suggest commands word ""))
+        (_ (match (vector/maybe-get (get p positional) pos)
+          ((Some spec) (suggest (get spec choices) word ""))
+          (_ (variant result/T Ok (variant Stop Suggestions (array/literal _))))))))))
+
+(fn/private scan [(p Parser) (at i32/T) (pos i32/T) (options bool/T)] (result/T Stop Error)
+  (let/* [(argv (get p argv)) (spec (vector/maybe-get (get p positional) pos))]
+    (if (= at (get p cursor)) (at-cursor p at pos options)
+      (if (= at (array/length argv))
+        (match spec
+          ((Some item)
+            (match (get item kind)
+              ((:or (Required) (RequiredInteger _ _)) (raise (variant Error MissingArgument (get item name))))
+              (_ (variant result/T Ok (variant Stop Complete)))))
+          (_ (variant result/T Ok (variant Stop Complete))))
+        (let/* [(arg (array/get argv at)) (next (+ at 1))]
+          (if (and options (text/= arg "--")) (scan p next pos false)
+            (if (and options (text/starts-with arg "--")) (long-option p arg next pos)
+              (if (and options (text/starts-with arg "-") (! (text/= arg "-"))) (short-options p arg 1 next pos)
+                (match (get p scope)
+                  ((Root _) (variant result/T Ok (variant Stop CommandAt at options)))
+                  (_ (match spec
+                    ((None) (raise (variant Error UnexpectedArgument arg)))
+                    ((Some item)
+                      (do (try-result (record p item arg))
+                        (scan p next (match (get item kind) ((:or (Rest) (RestIntegers _ _)) pos) (_ (+ pos 1))) options))))))))))))))
+
+(fn/private defaults [(output T) (specs (array/T Spec))] unit/T
+  (array/for-each specs
+    (lambda [spec]
+      (match (get spec kind)
+        ((:or (Option _ (Some _)) (Optional (Some _)) (Integer _ _ _ (Some _)) (OptionalInteger _ _ (Some _)))
+          (map/put (get output fallbacks) (get spec name) (get spec kind)))
+        (_ ())))))
+
+(fn/private prepare [(cursor i32/T) (scope Scope) (output T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Parser Error)
+  (let/* [(p (new Parser cursor scope output (map/create) (vector/create) argv))
+    (names ((map/create text/T unit/T)))]
+    (do
+      (try-result (array/try-for-each specs
+        (lambda [spec] (register p names spec))))
+      (variant result/T Ok p))))
+
+(fn/private check-required [(output T) (specs (array/T Spec))] (result/T unit/T Error)
+  (match (array/find specs
+    (lambda [spec]
+      (and (get spec required) (! (has output (get spec name))))))
+    ((Some missing)
+      (raise (if (named (get missing kind))
+        (variant Error MissingOption (label missing))
+        (variant Error MissingArgument (get missing name)))))
+    ((None) (variant result/T Ok ()))))
+
+(fn parse [(name text/T) (summary text/T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Action Error)
+  (let/* [(output (empty))
+    (p (try-result (prepare -1 (variant Scope Single) output specs argv)))]
+    (do (defaults output specs)
+      (match (try-result (scan p 0 0 true))
+        ((ShowVersion value) (variant result/T Ok (variant Action Version value)))
+        ((ShowHelp) (variant result/T Ok (variant Action Help (help name summary specs))))
+        ((Complete)
+          (do (try-result (check-required output specs))
+            (variant result/T Ok (variant Action Run output))))
+        ((:or (CommandAt _ _) (Suggestions _)) (trap))))))
+
+(fn (command A) [(tag A) (name text/T) (summary text/T)
+  (specs (array/T Spec) :default (array/literal _))] (Command A)
+  (new Command tag name summary specs))
+
+(fn (commands-help A) [(name text/T) (summary text/T) (shared (array/T Spec)) (commands (array/T (Command A)))] text/T
+  (let out (text/builder)
+    (do
+      (text/append out (text/format "Usage: " name " [OPTIONS]"))
+      (required-usage out shared)
+      (text/append out " <COMMAND> [ARGS...]\n")
+      (if (text/= summary "") () (text/append out (text/format "\n" summary "\n")))
+      (text/append out "\nCommands:\n")
+      (array/for-each commands
+        (lambda [cmd]
+          (text/append out (text/format "  " (get cmd name) "\n      " (get cmd summary) "\n"))))
+      (text/append out "\nOptions:\n")
+      (array/for-each shared (lambda [spec] (describe out spec)))
+      (describe out (flag "help" "h" "Show this help and exit."))
+      (text/append out (text/format "\nRun '" name " <COMMAND> --help' for details.\n"))
+      (text/of-builder out))))
+
+(fn/private (prepare-commands A) [(name text/T) (root Parser) (commands (array/T (Command A)))]
+  (result/T (map/T text/T (pair/T (Command A) Parser)) Error)
+  (let table ((map/create text/T (pair/T (Command A) Parser)))
+    (do
+      (if (= (array/length commands) 0) (raise (variant Error BadSpec name)) ())
+      (try-result (array/try-for-each commands
+        (lambda [cmd]
+          (let key (get cmd name)
+            (if (or (! (valid-name key 0)) (map/contains table key))
+              (raise (variant Error BadSpec key))
+              (match (prepare (get root cursor) (variant Scope Child (get root options)) (get root output) (get cmd specs) (get root argv))
+                ((Err error) (raise (variant Error InCommand key error)))
+                ((Ok p)
+                  (do (map/put table key (pair/make cmd p))
+                    (variant result/T Ok ())))))))))
+      (variant result/T Ok table))))
+
+(fn (dispatch A) [(name text/T) (summary text/T) (shared (array/T Spec)) (commands (array/T (Command A))) (argv (array/T text/T))]
+  (result/T (Dispatch A) Error)
+  (let/* [(output (empty))
+    (root (try-result (prepare -1 (variant Scope Root (array/literal _)) output shared argv)))
+    (table (try-result (prepare-commands name root commands)))]
+    (do
+      (defaults output shared)
+      (match (try-result (scan root 0 0 true))
+        ((Suggestions _) (trap))
+        ((Complete) (raise (variant Error MissingArgument "COMMAND")))
+        ((ShowVersion value) (variant result/T Ok (variant Dispatch Version value)))
+        ((ShowHelp)
+          (variant result/T Ok (variant Dispatch Usage (commands-help name summary shared commands))))
+        ((CommandAt at options)
+          (let key (array/get argv at)
+            (match (map/get table key)
+              ((None) (raise (variant Error UnknownCommand key (correction key (map/keys table) 0))))
+              ((Some [cmd p])
+                (do (defaults output (get cmd specs))
+                  (match (scan p (+ at 1) 0 options)
+                    ((Err error) (raise (variant Error InCommand key error)))
+                    ((Ok (ShowVersion value)) (variant result/T Ok (variant Dispatch Version value)))
+                    ((Ok (ShowHelp))
+                      (variant result/T Ok (variant Dispatch Usage
+                        (command-help (text/format name " " key) (get cmd summary) shared (get cmd specs)))))
+                    ((Ok (Complete))
+                      (do (try-result (check-required output shared))
+                        (match (check-required output (get cmd specs))
+                          ((Err error) (raise (variant Error InCommand key error)))
+                          ((Ok _) (variant result/T Ok (variant Dispatch Selected (get cmd tag) output))))))
+                    ((Ok (:or (CommandAt _ _) (Suggestions _))) (trap))))))))))))
+
+(fn/private words-at-cursor [(words (array/T text/T))] (array/T text/T)
+  (if (= (array/length words) 0) (array/literal _ "") words))
+
+(fn/private suggestions [(stop (result/T Stop Error))] (array/T text/T)
+  (match stop
+    ((Ok (Suggestions items)) items)
+    (_ (array/literal _))))
+
+(fn complete [(specs (array/T Spec)) (words (array/T text/T))] (array/T text/T)
+  (let/* [(argv (words-at-cursor words)) (output (empty))]
+    (match (prepare (- (array/length argv) 1) (variant Scope Single) output specs argv)
+      ((Ok p) (suggestions (scan p 0 0 true)))
+      (_ (array/literal _)))))
+
+(fn (complete-commands A) [(shared (array/T Spec)) (commands (array/T (Command A))) (words (array/T text/T))]
+  (array/T text/T)
+  (let/* [(argv (words-at-cursor words)) (output (empty))
+    (scope (variant Scope Root (array/map commands (lambda [cmd] (get cmd name)))))]
+    (match (prepare (- (array/length argv) 1) scope output shared argv)
+      ((Ok root)
+        (match (prepare-commands "" root commands)
+          ((Ok table)
+            (match (scan root 0 0 true)
+              ((Ok (CommandAt at options))
+                (match (map/get table (array/get argv at))
+                  ((Some [_ p]) (suggestions (scan p (+ at 1) 0 options)))
+                  (_ (array/literal _))))
+              ((Ok (Suggestions items)) items)
+              (_ (array/literal _))))
+          (_ (array/literal _))))
+      (_ (array/literal _)))))

@@ -1,0 +1,81 @@
+(import std/array)
+(import std/hash)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/queue)
+(import std/set)
+(import std/vector)
+
+(struct/private (Links Key) [(edges (set/T Key)) (out (vector/T Key)) (in (vector/T Key))])
+(struct/opaque (T Key) [(nodes (map/T Key (Links Key)))])
+
+(fn (create (Key hash/Hash)) [] (T Key)
+  (new T ((map/create Key (Links Key)))))
+
+(fn (size Key) [(graph (T Key))] i32/T (map/size (get graph nodes)))
+
+(fn (contains (Key hash/Hash)) [(graph (T Key)) (key Key)] bool/T
+  (map/contains (get graph nodes) key))
+
+(fn/private (ensure (Key hash/Hash)) [(graph (T Key)) (key Key)] (Links Key)
+  (let nodes (get graph nodes)
+    (match (map/get nodes key)
+      ((Some links) links)
+      ((None)
+        (let links (new (Links Key) (set/create) (vector/create) (vector/create))
+          (do (map/put nodes key links) links))))))
+
+(fn (add-node (Key hash/Hash)) [(graph (T Key)) (key Key)] bool/T
+  (let before (size graph)
+    (do (ensure graph key) (!= before (size graph)))))
+
+(fn (connect (Key hash/Hash)) [(graph (T Key)) (from Key) (to Key)] bool/T
+  (let links (ensure graph from)
+    (if (set/insert (get links edges) to)
+      (do (vector/push (get links out) to)
+        (vector/push (get (ensure graph to) in) from)
+        true)
+      false)))
+
+(fn (neighbors (Key hash/Hash)) [(graph (T Key)) (key Key)] (array/T Key)
+  (match (map/get (get graph nodes) key)
+    ((None) (array/literal Key))
+    ((Some links) (array/of-vector (get links out)))))
+
+(fn (predecessors (Key hash/Hash)) [(graph (T Key)) (key Key)] (array/T Key)
+  (match (map/get (get graph nodes) key)
+    ((None) (array/literal Key))
+    ((Some links) (array/of-vector (get links in)))))
+
+(fn/private (walk (Key hash/Hash)) [(graph (T Key)) (start Key) (backward bool/T)] (iter/T Key)
+  (let/* [(seen ((set/create Key)))
+    (empty ((queue/empty Key)))
+    (initial (if (contains graph start)
+      (do (set/insert seen start) (queue/push empty start))
+      empty))]
+    (iter/unfold initial
+      (lambda [pending]
+        (match (queue/pop pending)
+          ((None) (variant option/T None))
+          ((Some entry)
+            (let [key rest] entry
+              (let/* [(adjacent (if backward (predecessors graph key) (neighbors graph key)))
+                (more (array/fold adjacent rest
+                  (lambda [q node] (if (set/insert seen node) (queue/push q node) q))))]
+                (variant option/T Some (pair/make key more))))))))))
+
+(fn (breadth-first (Key hash/Hash)) [(graph (T Key)) (start Key)] (iter/T Key)
+  (walk graph start false))
+
+(fn (reverse-breadth-first (Key hash/Hash)) [(graph (T Key)) (start Key)] (iter/T Key)
+  (walk graph start true))
+
+; From any one node, every other node must be reachable in both directions.
+(fn (is-strongly-connected (Key hash/Hash)) [(graph (T Key))] bool/T
+  (let count (size graph)
+    (if (<= count 1) (= count 1)
+      (let start (array/get (map/keys-unsorted (get graph nodes)) 0)
+        (and (= count (iter/fold (breadth-first graph start) 0 (lambda [n _] (+ n 1))))
+          (= count (iter/fold (reverse-breadth-first graph start) 0 (lambda [n _] (+ n 1)))))))))

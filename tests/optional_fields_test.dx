@@ -1,0 +1,78 @@
+(import std/option :as o)
+(import std/text)
+(import std/jsonrpc :as rpc)
+(import std/json)
+
+(type/alias (Maybe A) (o/T A))
+(type/alias (Identity A) A)
+(struct (Box A) [(mut item (Identity (Maybe A)) :optional)])
+
+(fn/private missing [] (Box i32/T) (new {}))
+
+(test "optional field inference uses a supplied payload or the expected type"
+  (let item 42
+    (let b (new Box {:item})
+      (and (= (o/value-or (get b item) 0) 42)
+        (= (o/value-or (get (missing) item) 7) 7)))))
+
+(test "optional mutable fields and copies take the stored option"
+  (let b (missing)
+    (do (set b item (variant o/T Some 8))
+      (let copy (with b {item (variant o/T None)})
+        (and (= (o/value-or (get copy item) 0) 0)
+          (= (o/value-or (get b item) 0) 8))))))
+
+(test "nested optional field distinguishes explicit None from omission"
+  (let (box (Box (o/T i32/T))) (new Box {item (variant o/T None)})
+    (match (get box item)
+      ((Some (None)) true)
+      (_ false))))
+
+(struct (Task A) [(callback (o/T (-> A i32/T)) :optional) (input A)])
+
+(test "optional callback receives context from a later required field"
+  (let t (new Task {callback (lambda [x] (+ x 1)) input 41})
+    (match (get t callback)
+      ((Some f) (= (apply f (get t input)) 42))
+      (_ false))))
+
+(test "omitted callback infers from a sibling"
+  (let t (new Task {input 41})
+    (match (get t callback) ((None) true) (_ false))))
+
+(test "a missing JSON-RPC id is distinct from an explicit null id"
+  (let/* [(note (new rpc/Request {method "ping"}))
+    (request (new rpc/Request {id (variant rpc/Id Null) method "ping"}))]
+    (and (rpc/is-notification note) (! (rpc/is-notification request))
+      (match (rpc/write-request request)
+        ((Ok value) (text/= value "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":null}"))
+        (_ false)))))
+
+(test "JSON-RPC error data preserves explicit null"
+  (let err (new rpc/Error {code -32601 message "missing" data (variant json/T Null)})
+    (match (get err data)
+      ((Some (Null)) true)
+      (_ false))))
+
+(struct Schedule [(mut tries (o/T i32/T) :optional) (delay i32/T :default 5)
+  (limit (o/T i32/T) :optional)])
+
+(global (mut calls) i32/T 0)
+
+(fn/private tick [] i32/T
+  (do (global/set calls (+ (global/get calls) 1)) (global/get calls)))
+
+(test "reordered optional fields evaluate each payload once in source order"
+  (let plan (new Schedule {limit (tick) tries (tick)})
+    (and (= (o/value-or (get plan tries) 0) 2)
+      (= (get plan delay) 5) (= (o/value-or (get plan limit) 0) 1)
+      (= (global/get calls) 2))))
+
+(struct (Row A) [(item A)])
+(struct (Container A) [(child (Maybe (Row A)) :optional)])
+
+(test "optional fields guide nested constructors before type arguments are known"
+  (let parent (new Container {child (new {item 42})})
+    (match (get parent child)
+      ((Some {:item}) (= item 42))
+      ((None) false))))

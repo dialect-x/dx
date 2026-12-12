@@ -1,0 +1,202 @@
+import {readdirSync, statSync} from 'node:fs'
+import {join, resolve} from 'node:path'
+import {readFile} from './check-source.mjs'
+import {codeBlocks} from './markdown.mjs'
+import {testCompiler} from './test-compiler.mjs'
+
+const usage = 'Usage: dx test [--list] [--filter TEXT] [--seed N] [--cases N] [FILE | DIR ...]'
+let list = false
+let filter = ''
+let firstSeed = 0
+let cases = 100
+const paths = []
+const args = process.argv.slice(2)
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i]
+  if (arg === '--list') list = true
+  else if (arg === '--filter' && i + 1 < args.length) filter = args[++i]
+  else if (arg === '--seed' || arg === '--cases') {
+    const raw = args[++i]
+    const n = Number(raw)
+    const min = arg === '--seed' ? -2147483648 : 1
+    if (!/^-?[0-9]+$/.test(raw) || n < min || n > 2147483647) {
+      console.error(`${arg} expects an integer in ${min}..2147483647`)
+      process.exit(2)
+    }
+    if (arg === '--seed') firstSeed = n
+    else cases = n
+  } else if (arg === '--help' || arg === '-h') {
+    console.log(usage)
+    process.exit(0)
+  } else if (arg === '--') {
+    paths.push(...args.slice(i + 1))
+    break
+  } else if (arg.startsWith('-')) {
+    console.error(usage)
+    process.exit(2)
+  } else paths.push(arg)
+}
+
+const files = new Map()
+function discover(path) {
+  if (!statSync(path).isDirectory()) {
+    files.set(resolve(path), path)
+    return
+  }
+  const entries = readdirSync(path, {withFileTypes: true})
+  entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+  for (const entry of entries) {
+    const name = entry.name
+    if (name.startsWith('.') || name === '_build' || name === 'node_modules') continue
+    if (entry.isDirectory() || (entry.isFile() && name.endsWith('_test.dx'))) {
+      discover(join(path, name))
+    }
+  }
+}
+
+async function instantiate(module, wasi) {
+  if (!wasi) return new WebAssembly.Instance(module)
+  const {WASI} = await import('node:wasi')
+  const host = new WASI({version: 'preview1', args: ['dx-test'], env: {}, preopens: {}, returnOnExit: true})
+  const imports = host.getImportObject()
+  imports.wasi_snapshot_preview1.proc_exit = code => { throw new Error('exit ' + code) }
+  const instance = new WebAssembly.Instance(module, imports)
+  host.initialize(instance)
+  return instance
+}
+
+function textDifference(exports, actual, expected) {
+  const length = exports['dx.failure:length']
+  const unit = exports['dx.failure:unit']
+  const shared = Math.min(length(actual), length(expected))
+  let at = 0
+  while (at < shared && unit(actual, at) === unit(expected, at)) at++
+  if (at === length(actual) && at === length(expected)) {
+    return '\n  both values display as ' + excerpt(actual)
+  }
+  // A pair of supplementary scalars can share just their high surrogate.
+  if (at && (unit(actual, at - 1) & 0xfc00) === 0xd800) at--
+  function excerpt(value) {
+    const size = length(value)
+    let start = Math.max(0, at - 80)
+    if (start && (unit(value, start) & 0xfc00) === 0xdc00) start--
+    let end = Math.min(size, at + 80)
+    if (end < size && (unit(value, end) & 0xfc00) === 0xdc00) end++
+    let text = ''
+    for (let i = start; i < end; i++) text += String.fromCharCode(unit(value, i))
+    return (start ? '…' : '') + JSON.stringify(text) + (end < size ? '…' : '')
+  }
+  return '\n  expected: ' + excerpt(expected) + '\n    actual: ' + excerpt(actual) +
+    '\n  first difference at UTF-16 offset ' + at
+}
+
+function number(value) {
+  return Object.is(value, -0) ? '-0' : String(value)
+}
+
+function comparison(exports) {
+  for (const kind of ['i32', 'i64', 'f32', 'f64', 'bool', 'text']) {
+    const read = exports['dx.failure:' + kind]
+    if (!read) continue
+    const [seen, actual, expected] = read()
+    if (seen) {
+      if (kind === 'bool') return '\n  expected: ' + Boolean(expected) + '\n    actual: ' + Boolean(actual)
+      if (kind === 'text') return textDifference(exports, actual, expected)
+      return '\n  expected: ' + number(expected) + '\n    actual: ' + number(actual)
+    }
+  }
+  return ''
+}
+
+let selected = 0
+let failed = 0
+let errors = 0
+function* entries(file) {
+  if (!/\.md$/i.test(file)) {
+    yield undefined
+    return
+  }
+  const source = readFile(file)
+  let index = 0
+  for (const block of codeBlocks(source)) {
+    if (block.language !== 'dx') continue
+    const body = source.slice(block.start, block.end)
+    index++
+    if (!body.includes('test')) continue
+    // Preserve diagnostic and test body locations without temporary files.
+    yield {index, source: '\n'.repeat(block.line) + body}
+  }
+}
+
+async function run(compiler, file, block) {
+  const {module, tests} = compiler(file, list, block)
+  const matches = tests.filter(([name]) => name.includes(filter))
+  if (!matches.length) return
+  if (list) {
+    for (const [name, , line, column] of matches) console.log(`${file}:${line}:${column} ${name}`)
+    selected += matches.length
+    return
+  }
+  const wasi = WebAssembly.Module.imports(module).some(i => i.module === 'wasi_snapshot_preview1')
+  for (const [name, label, line, column, expression] of matches) {
+    selected++
+    let property = false
+    let count = 1
+    for (let i = 0; i < count; i++) {
+      const seed = (firstSeed + i) | 0
+      let reason = 'returned false'
+      let details = ''
+      try {
+        const instance = await instantiate(module, wasi)
+        const check = instance.exports[label]
+        // The test ABI has either no arguments or a single i32 seed.
+        property = check.length === 1
+        count = property ? cases : 1
+        if ((property ? check(seed) : check()) === 1) {
+          if (i + 1 === count) {
+            const suffix = property ? ` (${count} ${count === 1 ? 'case' : 'cases'})` : ''
+            console.log(`ok ${file} · ${name}${suffix}`)
+          }
+          continue
+        }
+        details = comparison(instance.exports)
+      } catch (error) {
+        reason = error.message ?? String(error)
+      }
+      failed++
+      const replay = property ? `\n  case ${i + 1} of ${count}, replay with --seed ${seed} --cases 1` : ''
+      console.error(`${file}:${line}:${column}: FAIL ${name} (${reason})\n  ${expression}${details}${replay}`)
+      break
+    }
+  }
+}
+
+try {
+  for (const path of paths.length ? paths : ['.']) discover(path)
+  if (files.size) {
+    const compiler = testCompiler()
+    for (const file of files.values()) {
+      let broken = false
+      function report(error) {
+        broken = true
+        console.error(error.message.includes(file) ? error.message : file + ": " + error.message)
+      }
+      try {
+        for (const block of entries(file)) {
+          try { await run(compiler, file, block) }
+          catch (error) { report(error) }
+        }
+      } catch (error) { report(error) }
+      if (broken) errors++
+    }
+  }
+  if (!selected && !errors) {
+    console.error(filter ? 'No tests match ' + JSON.stringify(filter) : 'No tests found')
+    process.exitCode = 1
+  }
+  if (!list && selected) console.log(`${selected - failed} passed, ${failed} failed, ${errors} file error${errors === 1 ? '' : 's'}`)
+  if (errors || failed) process.exitCode = 1
+} catch (error) {
+  console.error(error.message)
+  process.exitCode = 1
+}

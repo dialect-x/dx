@@ -1,0 +1,132 @@
+(import std/option)
+
+(fn create [(length i32/T)] bytes/T (bytes/repeat 0 length))
+
+(fn/private pack [(items (array/T i32/T)) (out bytes/T) (i i32/T)] bytes/T
+  (if (= i (array/length items)) out
+    (do (bytes/set out i (array/get items i))
+      (pack items out (+ i 1)))))
+
+(fn of-array [(items (array/T i32/T))] bytes/T
+  (pack items (create (array/length items)) 0))
+
+(fn maybe-get [(data bytes/T) (index i32/T)] (option/T i32/T)
+  (if (i32/less-unsigned index (bytes/length data))
+    (variant (option/T i32/T) Some (bytes/get data index))
+    (variant (option/T i32/T) None)))
+
+(fn/private copy-range [(data bytes/T) (start i32/T) (length i32/T)] bytes/T
+  (let result (create length)
+    (do (bytes/copy result 0 data start length) result)))
+
+(fn clone [(data bytes/T)] bytes/T (copy-range data 0 (bytes/length data)))
+
+(fn slice [(data bytes/T) (start i32/T) (end i32/T)] (option/T bytes/T)
+  (if (or (< start 0) (< end start) (< (bytes/length data) end))
+    (variant (option/T bytes/T) None)
+    (variant (option/T bytes/T) Some (copy-range data start (- end start)))))
+
+(fn/private fits [(data bytes/T) (offset i32/T) (width i32/T)] bool/T
+  (and (>= offset 0) (<= offset (- (bytes/length data) width))))
+
+(fn/private u16-le [(data bytes/T) (offset i32/T)] i32/T
+  (i32/| (bytes/get data offset) (i32/<< (bytes/get data (+ offset 1)) 8)))
+
+(fn read-u16-le [(data bytes/T) (offset i32/T)] (option/T i32/T)
+  (if (fits data offset 2)
+    (variant option/T Some (u16-le data offset))
+    (variant option/T None)))
+
+(fn read-i16-le [(data bytes/T) (offset i32/T)] (option/T i32/T)
+  (if (fits data offset 2)
+    (variant option/T Some (i32/sign-extend-16 (u16-le data offset)))
+    (variant option/T None)))
+
+(fn/private i32-le [(data bytes/T) (offset i32/T)] i32/T
+  (i32/| (u16-le data offset) (i32/<< (u16-le data (+ offset 2)) 16)))
+
+(fn read-i32-le [(data bytes/T) (offset i32/T)] (option/T i32/T)
+  (if (fits data offset 4)
+    (variant option/T Some (i32-le data offset))
+    (variant option/T None)))
+
+(fn/private put-u16-le [(data bytes/T) (offset i32/T) (value i32/T)] unit/T
+  (do (bytes/set data offset value)
+    (bytes/set data (+ offset 1) (i32/>>> value 8))))
+
+(fn write-i16-le [(data bytes/T) (offset i32/T) (value i32/T)] bool/T
+  (if (fits data offset 2)
+    (do (put-u16-le data offset value) true)
+    false))
+
+(fn/private put-i32-le [(data bytes/T) (offset i32/T) (value i32/T)] unit/T
+  (do (put-u16-le data offset value)
+    (put-u16-le data (+ offset 2) (i32/>>> value 16))))
+
+(fn write-i32-le [(data bytes/T) (offset i32/T) (value i32/T)] bool/T
+  (if (fits data offset 4)
+    (do (put-i32-le data offset value) true)
+    false))
+
+(fn read-i64-le [(data bytes/T) (offset i32/T)] (option/T i64/T)
+  (if (fits data offset 8)
+    (variant option/T Some (i64/from-bits (i32-le data (+ offset 4)) (i32-le data offset)))
+    (variant option/T None)))
+
+(fn write-i64-le [(data bytes/T) (offset i32/T) (value i64/T)] bool/T
+  (if (fits data offset 8)
+    (do (put-i32-le data offset (i64/low-bits value))
+      (put-i32-le data (+ offset 4) (i64/high-bits value))
+      true)
+    false))
+
+(fn/private u16-be [(data bytes/T) (offset i32/T)] i32/T
+  (i32/| (bytes/get data (+ offset 1)) (i32/<< (bytes/get data offset) 8)))
+
+(fn read-u16-be [(data bytes/T) (offset i32/T)] (option/T i32/T)
+  (if (fits data offset 2)
+    (variant option/T Some (u16-be data offset))
+    (variant option/T None)))
+
+(fn read-i16-be [(data bytes/T) (offset i32/T)] (option/T i32/T)
+  (if (fits data offset 2)
+    (variant option/T Some (i32/sign-extend-16 (u16-be data offset)))
+    (variant option/T None)))
+
+(fn/private i32-be [(data bytes/T) (offset i32/T)] i32/T
+  (i32/| (u16-be data (+ offset 2)) (i32/<< (u16-be data offset) 16)))
+
+(fn read-i32-be [(data bytes/T) (offset i32/T)] (option/T i32/T)
+  (if (fits data offset 4)
+    (variant option/T Some (i32-be data offset))
+    (variant option/T None)))
+
+(fn/private put-u16-be [(data bytes/T) (offset i32/T) (value i32/T)] unit/T
+  (do (bytes/set data offset (i32/>>> value 8))
+    (bytes/set data (+ offset 1) value)))
+
+(fn write-i16-be [(data bytes/T) (offset i32/T) (value i32/T)] bool/T
+  (if (fits data offset 2)
+    (do (put-u16-be data offset value) true)
+    false))
+
+(fn/private put-i32-be [(data bytes/T) (offset i32/T) (value i32/T)] unit/T
+  (do (put-u16-be data offset (i32/>>> value 16))
+    (put-u16-be data (+ offset 2) value)))
+
+(fn write-i32-be [(data bytes/T) (offset i32/T) (value i32/T)] bool/T
+  (if (fits data offset 4)
+    (do (put-i32-be data offset value) true)
+    false))
+
+(fn read-i64-be [(data bytes/T) (offset i32/T)] (option/T i64/T)
+  (if (fits data offset 8)
+    (variant option/T Some (i64/from-bits (i32-be data offset) (i32-be data (+ offset 4))))
+    (variant option/T None)))
+
+(fn write-i64-be [(data bytes/T) (offset i32/T) (value i64/T)] bool/T
+  (if (fits data offset 8)
+    (do (put-i32-be data offset (i64/high-bits value))
+      (put-i32-be data (+ offset 4) (i64/low-bits value))
+      true)
+    false))

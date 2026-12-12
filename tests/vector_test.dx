@@ -1,0 +1,86 @@
+(import std/iter :as cursor)
+(import std/vector :as v)
+(import std/equal)
+(import std/order)
+
+(struct/private (Row A) [(xs (v/T A))] :derive [equal/Eq order/Ord])
+
+(test "derived comparison uses vector contents and shorter prefixes sort first"
+  (let/* [(a ((v/create i32/T))) (b ((v/create i32/T)))
+    (x (new Row a)) (y (new Row b))]
+    (and (equal/same x y)
+      (match (order/compare x y) ((Equal) true) (_ false))
+      (do (v/push a 2) (v/push b 2) (v/push b 0)
+        (and (! (equal/same x y))
+          (match (order/compare x y) ((Less) true) (_ false))
+          (match (order/compare y x) ((Greater) true) (_ false))))
+      (do (v/push a 1) (v/push b 3)
+        (match (order/compare x y) ((Greater) true) (_ false))))))
+
+(global (mut visits) i32/T 0)
+(struct/private Item [(n i32/T)])
+(fn/private visit [] unit/T (global/set visits (+ 1 (global/get visits))))
+(fn/private same [(a Item) (b Item)] bool/T
+  (do (visit) (= (get a n) (get b n))))
+(fn/private compare [(a Item) (b Item)] order/T
+  (do (visit) (order/compare (get a n) (get b n))))
+(impl equal/Eq Item (equal same))
+(impl order/Ord Item (compare compare))
+
+(fn/private triple [(middle i32/T)] (v/T Item)
+  (let xs ((v/create Item))
+    (do (v/push xs (new Item 1))
+      (v/push xs (new Item middle))
+      (v/push xs (new Item 3))
+      xs)))
+
+(test "comparison skips spare capacity and stops at the first difference"
+  (let/* [(a (triple 2)) (b (triple 2)) (c (triple 4))]
+    (do (global/set visits 0)
+      (and (equal/same a b) (= (global/get visits) 3)
+        (match (order/compare a b) ((Equal) true) (_ false))
+        (= (global/get visits) 6)
+        (! (equal/same a c)) (= (global/get visits) 8)
+        (match (order/compare a c) ((Less) true) (_ false))
+        (= (global/get visits) 10)
+        (do (v/push b (new Item 4))
+          (and (! (equal/same a b)) (= (global/get visits) 10)))))))
+
+(struct/private Cell [(mut value i32/T)])
+
+(test "vector cursors keep their own positions and initial length across growth"
+  (let/* [(xs ((v/create Cell)))
+    (empty (cursor/of-vector xs))
+    (a (new Cell 1))
+    (b (new Cell 2))
+    (_ (v/push xs a))
+    (_ (v/push xs b))
+    (first (cursor/of-vector xs))
+    (second (cursor/of-vector xs))]
+    (and
+      (match (cursor/next first) ((Some item) (ref/same item a)) (_ false))
+      (do (v/push xs (new Cell 3))
+        (set b value 42)
+        (match (cursor/next first)
+          ((Some item) (and (ref/same item b) (= (get item value) 42)))
+          (_ false)))
+      (match (cursor/next empty) ((None) true) (_ false))
+      (match (cursor/next first) ((None) true) (_ false))
+      (match (cursor/next first) ((None) true) (_ false))
+      (let copy (v/of-iter second)
+        (and (= (v/length copy) 2)
+          (match (v/maybe-get copy 0) ((Some item) (ref/same item a)) (_ false))
+          (match (v/maybe-get copy 1) ((Some item) (ref/same item b)) (_ false)))))))
+
+(test "vector cursor round trip preserves order and creates independent storage"
+  (let/* [(xs (v/of-iter (cursor/range 1 9)))
+    (copy (v/of-iter (cursor/of-vector xs)))]
+    (and (equal/same xs copy)
+      (do (v/push copy 9) (= (v/length xs) 8)))))
+
+(test "one generic cursor alias handles both levels of a vector of vectors"
+  (let/* [(rows ((v/create (v/T i32/T)))) (walk cursor/of-vector)]
+    (do (v/push rows (v/of-iter (cursor/range 1 3)))
+      (v/push rows (v/of-iter (cursor/range 3 5)))
+      (equal/same (v/of-iter (cursor/flat-map (walk rows) walk))
+        (v/of-iter (cursor/range 1 5))))))

@@ -1,0 +1,106 @@
+// Exercise the launcher's content-based dependency cache through a real command build.
+import assert from 'node:assert/strict'
+import {execFile, execFileSync, spawnSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
+import {mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {promisify} from 'node:util'
+import {fileURLToPath} from 'node:url'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const work = mkdtempSync(join(tmpdir(), 'dx command cache-'))
+const entry = join(work, 'main.dx')
+const leaf = join(work, 'leaf.dx')
+const output = join(work, 'main.wat')
+const args = ['build', entry, '--format', 'wat', '-o', output]
+const launcher = join(root, 'dx')
+const key = createHash('sha256').update(entry).digest('hex')
+const record = join(root, '_build', 'dx-commands-v1', key + '.json')
+const freshArgs = ['run', 'src/cmd/dx', '--', '--command-file', entry]
+function fresh() {
+  return execFileSync('moon', freshArgs, {cwd: root, encoding: 'utf8'})
+}
+function build() {
+  execFileSync(launcher, args)
+  return readFileSync(output, 'utf8')
+}
+try {
+  writeFileSync(entry, '(import wrapper) (fn main [] unit/T (wrapper/show))')
+  writeFileSync(join(work, 'wrapper.dx'), '(import std/cli) (import leaf) (fn show [] unit/T (cli/print (leaf/message)))')
+  const leafSource = value => '(fn message [] text/T "' + value + '")'
+  writeFileSync(leaf, leafSource('first'))
+  const first = build()
+  assert.equal(fresh(), first)
+  utimesSync(record, 100, 100)
+  writeFileSync(join(work, 'unused.dx'), 'unrelated')
+  assert.equal(build(), first)
+  assert.equal(statSync(record).mtimeMs, 100000)
+  const time = statSync(leaf).mtime
+  writeFileSync(leaf, leafSource('other'))
+  utimesSync(leaf, time, time)
+  const second = build()
+  assert.notEqual(second, first)
+  assert.equal(second, fresh())
+  const checked = JSON.parse(JSON.parse(readFileSync(record)).snapshot)
+  assert.ok(checked.some(([name, source]) => name === 'leaf' && source === leafSource('first')))
+  assert.ok(checked.some(([name, source]) => name === 'std/cli' && source === ''))
+  writeFileSync(leaf, '(fn message [] text/T\n  42)')
+  const incrementalError = spawnSync(launcher, args, {encoding: 'utf8'})
+  const freshError = spawnSync('moon', freshArgs, {cwd: root, encoding: 'utf8'})
+  assert.equal(incrementalError.status, 1)
+  assert.equal(freshError.status, 1)
+  const diagnostic = leaf + ':2:3: function result expects text/T, got i32/T'
+  assert.ok(incrementalError.stderr.trimEnd().endsWith(diagnostic))
+  assert.equal(freshError.stdout, '')
+  assert.ok(freshError.stderr.trimEnd().endsWith(diagnostic), freshError.stderr)
+  assert.equal(readFileSync(output, 'utf8'), second)
+  unlinkSync(leaf)
+  assert.notEqual(spawnSync(launcher, args).status, 0)
+  writeFileSync(leaf, leafSource('other'))
+  writeFileSync(record, '{')
+  assert.equal(build(), second)
+  assert.ok(JSON.parse(readFileSync(record)).inputs[leaf])
+  // Changing a generic body, bound, or recursion cycle must recheck unused declarations.
+  const valid = '(enum (Box T) (Wrap T)) (trait Show (show [Self] i32/T)) ' +
+    '(fn (id A) [(x A)] A x) (fn (wrap B) [(x B)] B (id x)) ' + leafSource('fixed')
+  writeFileSync(leaf, valid)
+  assert.equal(build(), fresh())
+  for (const invalid of [
+    valid.replace('[(x A)] A x', '[(x A)] A 42'),
+    valid.replace('(id A)', '(id (A Show))'),
+    valid + ' (fn (grow A) [(x A)] unit/T (grow (variant (Box A) Wrap x)))',
+  ]) {
+    writeFileSync(leaf, invalid)
+    const incremental = spawnSync(launcher, args, {encoding: 'utf8'})
+    const cold = spawnSync('moon', freshArgs, {cwd: root, encoding: 'utf8'})
+    assert.equal(incremental.status, 1)
+    assert.equal(cold.status, 1)
+    assert.equal(incremental.stderr.trimEnd().split('\n').at(-1), cold.stderr.trimEnd().split('\n').at(-1))
+  }
+  writeFileSync(leaf, valid.replace('fixed', 'repaired'))
+  const otherOutput = join(work, 'concurrent.wat')
+  const run = promisify(execFile)
+  await Promise.all([run(launcher, args), run(launcher, [...args.slice(0, -1), otherOutput])])
+  const repaired = fresh()
+  assert.equal(readFileSync(output, 'utf8'), repaired)
+  assert.equal(readFileSync(otherOutput, 'utf8'), repaired)
+  // An entry for a different compiler must miss both cache levels.
+  const stale = JSON.parse(readFileSync(record))
+  stale.compiler = 'another compiler'
+  stale.wat = '(module)'
+  stale.digest = createHash('sha256').update(stale.wat).digest('hex')
+  writeFileSync(record, JSON.stringify(stale))
+  assert.equal(build(), repaired)
+  assert.notEqual(JSON.parse(readFileSync(record)).compiler, stale.compiler)
+  const damaged = JSON.parse(readFileSync(record))
+  damaged.snapshotDigest = 'corrupt'
+  writeFileSync(record, JSON.stringify(damaged))
+  writeFileSync(leaf, valid.replace('fixed', 'last'))
+  assert.equal(build(), fresh())
+  const regenerated = JSON.parse(JSON.parse(readFileSync(record)).snapshot)
+  assert.ok(regenerated.some(([name, source]) => name === 'leaf' && source.includes('"last"')))
+} finally {
+  rmSync(work, {recursive: true, force: true})
+  rmSync(record, {force: true})
+}

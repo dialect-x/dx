@@ -1,0 +1,4 @@
+(import-fn version "ffi:sqlite3" "sqlite3_libversion_number" [] i32/T)
+(import-fn random "wasi:random/random@0.2.0" "get-random-u64" [] i64/T)
+(fn main [] unit/T
+  (do (random) (if (>= (version) 3000000) () (trap))))

@@ -1,0 +1,23 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private invalid [(at i64/T)] unit/T
+  (do (cli/eprint "Invalid UTF-8 at byte ")
+    (cli/eprint (text/of-i64 at))
+    (cli/eprint "\n")
+    (cli/exit 1)))
+
+(fn/private count [(decoder utf8/Decoder) (units i64/T)] unit/T
+  (match (cli/read-bytes)
+    ((Err _) (cli/exit 1))
+    ((Ok bytes)
+      (if (= (bytes/length bytes) 0)
+        (match (utf8/finish decoder)
+          ((Ok _) (cli/println (text/of-i64 units)))
+          ((Err at) (invalid at)))
+        (match (utf8/decode-chunk decoder bytes)
+          ((Err problem) (invalid (get problem offset)))
+          ((Ok part) (count decoder (i64/+ units (i64/from-i32 (text/code-unit-length part))))))))))
+
+(fn main [] unit/T (count (utf8/decoder) (i64/from-i32 0)))

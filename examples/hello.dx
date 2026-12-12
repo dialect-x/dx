@@ -1,0 +1,5 @@
+(import std/cli)
+
+(fn main [] unit/T
+  (let args (cli/args)
+    (cli/println (if (= (array/length args) 0) "Hello from dX!" (array/get args 0)))))

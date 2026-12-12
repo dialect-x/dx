@@ -1,0 +1,100 @@
+// Exercise the executable path, including fallback when optional tools fail.
+import assert from 'node:assert/strict'
+import {execFileSync, spawnSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
+import {mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const work = mkdtempSync(join(tmpdir(), 'dx warm cache 🙂-'))
+const entry = join(work, 'main.dx')
+const leaf = join(work, 'leaf.dx')
+const hash = value => createHash('sha256').update(value).digest('hex')
+const record = join(root, '_build', 'dx-commands-v1', hash(entry) + '.json')
+const assembly = record + '.wasm'
+const env = {...process.env, DX_RUN_SAMPLE: 'granted'}
+const literal = '--env=unchanged * 🙂'
+const invoke = (...flags) => execFileSync(join(root, 'dx'), ['run', ...flags, entry, literal], {env, cwd: work, encoding: 'utf8', stdio: 'pipe'})
+const shim = (tool, code) => writeFileSync(join(work, tool), '#!/bin/sh\n' + code + '\n', {mode: 0o755})
+const update = text => writeFileSync(leaf, '(fn message [] text/T "' + text + '")')
+try {
+  writeFileSync(entry, `(import std/cli)
+(import std/option)
+(import wrapper)
+(fn main [] unit/T
+  (do (cli/println (wrapper/message))
+    (cli/println (option/value-or (cli/env "DX_RUN_SAMPLE") "hidden"))
+    (cli/println (array/get (cli/args) 0))))`)
+  writeFileSync(join(work, 'wrapper.dx'), '(import leaf) (fn message [] text/T (leaf/message))')
+  update('first')
+  const expected = (msg, grant = 'hidden') => msg + '\n' + grant + '\n' + literal + '\n'
+  assert.equal(invoke(), expected('first'))
+  const supportsFastPath = spawnSync('jq', ['-n', 'empty | stderr']).status === 0 &&
+    spawnSync('sha256sum', ['--strict', '--status', '--check'], {input: hash(readFileSync(entry)) + '  ' + entry + '\n'}).status === 0
+  env.PATH = work + ':' + env.PATH
+  if (supportsFastPath) shim('node', 'exit 71')
+  assert.equal(invoke('--env', 'DX_RUN_SAMPLE'), expected('first', 'granted'))
+  assert.equal(invoke(), expected('first'))
+  const assembled = supportsFastPath && spawnSync('wasm-tools', ['--version']).status === 0
+  if (assembled) {
+    const cached = readFileSync(assembly)
+    const split = cached.indexOf(10)
+    const bytes = cached.subarray(split + 1)
+    assert.equal(bytes.readUInt32LE(), 0x6d736100)
+    assert.equal(cached.toString('utf8', 0, split), JSON.parse(readFileSync(record)).digest + ' ' + hash(bytes))
+    // No assembler invocation on a hit. A damaged copy falls back to WAT.
+    const engine = execFileSync('sh', ['-c', 'command -v wasmtime'], {encoding: 'utf8'}).trim()
+    env.DX_TEST_ENGINE = engine
+    shim('wasmtime', 'printf "%s" "$4" > module-path; exec "$DX_TEST_ENGINE" "$@"')
+    shim('wasm-tools', 'touch attempted; exit 70')
+    assert.equal(invoke(), expected('first'))
+    assert.ok(readFileSync(join(work, 'module-path'), 'utf8').endsWith('/command.wasm'))
+    assert.throws(() => statSync(join(work, 'attempted')), {code: 'ENOENT'})
+    writeFileSync(assembly, cached.subarray(0, -1))
+    assert.equal(invoke(), expected('first'))
+    statSync(join(work, 'attempted'))
+    assert.ok(readFileSync(join(work, 'module-path'), 'utf8').endsWith('/command.wat'))
+    unlinkSync(join(work, 'wasmtime'))
+    unlinkSync(join(work, 'wasm-tools'))
+    assert.equal(invoke(), expected('first'))
+    assert.deepEqual(readFileSync(assembly), cached)
+  }
+  shim('moon', 'echo "build failed" >&2; exit 72')
+  assert.throws(invoke, error => error.status === 72 && error.stderr.includes('build failed') && !error.stdout.length)
+  unlinkSync(join(work, 'moon'))
+  if (supportsFastPath) unlinkSync(join(work, 'node'))
+  shim('jq', 'exit 1')
+  assert.equal(invoke(), expected('first'))
+  unlinkSync(join(work, 'jq'))
+  const old = statSync(leaf).mtime
+  update('other')
+  utimesSync(leaf, old, old)
+  assert.equal(invoke(), expected('other'))
+  // The first edited launch replaces the WAT record. The following hit
+  // must reject the still-valid assembly for the previous revision.
+  assert.equal(invoke(), expected('other'))
+  for (const change of [
+    data => ({...data, wat: '(module)'}),
+    data => ({...data, compiler: '0'.repeat(64), wat: '(module)', digest: hash('(module)')}),
+    () => null
+  ]) {
+    const data = change(JSON.parse(readFileSync(record)))
+    writeFileSync(record, data ? JSON.stringify(data) : '{')
+    assert.equal(invoke(), expected('other'))
+  }
+  const withDefault = value => '(fn message [(s text/T :default "' + value + '")] text/T s)'
+  writeFileSync(leaf, withDefault('alpha'))
+  assert.equal(invoke(), expected('alpha'))
+  writeFileSync(leaf, withDefault('bravo'))
+  assert.equal(invoke(), expected('bravo'))
+  writeFileSync(leaf, '(fn message [] text/T 42)')
+  assert.throws(invoke, error => error.status === 1 && error.stderr.includes('function result expects text/T'))
+  unlinkSync(leaf)
+  assert.throws(invoke, error => error.status !== 0)
+} finally {
+  rmSync(work, {recursive: true, force: true})
+  rmSync(assembly, {force: true})
+  rmSync(record, {force: true})
+}

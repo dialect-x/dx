@@ -1,0 +1,69 @@
+(import std/pair :as p)
+(import std/result :as r)
+
+(test "partial local array annotation infers the element"
+  (let (items (array/T _)) (array/literal _ 42)
+    (= (array/get items 0) 42)))
+
+(test "sequential partial locals guide callbacks and shadow after initialization"
+  (let/* [(x 41)
+    ((step (-> i32/T _)) (lambda [n] (+ n 1)))
+    ((x (p/T _ bool/T)) (new {first (step x) second true}))]
+    (and (= (get x first) 42) (get x second))))
+
+(type/alias (Outcome E A) (r/T A E))
+
+(test "a fixed error type guides both branches of a local initializer"
+  (let (value (Outcome text/T _))
+    (if true (variant r/T Ok 42) (variant r/T Ok 0))
+    (= (r/value-or value 0) 42)))
+
+(fn/private (pack A) [(item A)] (p/T A bool/T)
+  (let (pair (p/T A _)) (p/make item true) pair))
+
+(test "a partial local keeps the enclosing type parameter"
+  (and (get (pack true) first) (= (get (pack 42) first) 42)))
+
+(test "an initializer runs once and holes are independent"
+  (let counter (array/literal _ 0)
+    (let (pair (p/T _ _))
+      (do (array/set counter 0 (+ 1 (array/get counter 0))) (p/make 42 true))
+      (and (= (array/get counter 0) 1) (= (get pair first) 42) (get pair second)))))
+
+(test "an immediate call supplies missing local input types"
+  (and (= (let (inc (-> _ i32/T)) (lambda [x] (+ x 1)) (inc 41)) 42)
+    (let (keep _) (lambda [x] x) (apply keep true))))
+
+(fn/private (run A) [(value A)] A
+  (let (take (-> (p/T bool/T _) _))
+    (lambda [[ok item]] (if ok item value))
+    (take (p/make true value))))
+
+(test "a nested binding hole can refer to the surrounding type parameter"
+  (and (run true) (= (run 42) 42)))
+
+(type/alias (Transform Out In) (-> In Out))
+
+(test "a reversed callback alias guides a partially known result"
+  (let value
+    (let (wrap (Transform (r/T _ text/T) _))
+      (lambda [x] (variant _ Ok x))
+      (apply wrap 42))
+    (= (r/value-or value 0) 42)))
+
+(test "binding and lambda annotations supply complementary constructor arguments"
+  (= (let/* [((unwrap (-> (r/T _ bool/T) i32/T))
+    (lambda [(v (r/T i32/T _))] (r/value-or v 0)))]
+    (unwrap (variant _ Ok 42))) 42))
+
+(test "fixed binding inputs still supply the element type of an empty argument"
+  (= (let (count (-> (array/T bool/T) _ _))
+    (lambda [items n] (+ n (array/length items)))
+    (count (array/literal _) 42)) 42))
+
+(test "the binding and lambda can supply different result components"
+  (let value
+    (let (wrap (-> _ (r/T _ bool/T)))
+      (lambda [x] (r/T i32/T _) (variant _ Ok x))
+      (wrap 42))
+    (= (r/value-or value 0) 42)))

@@ -1,0 +1,16 @@
+[
+  {"source": "", "tokens": [["End", 0, 0]]},
+  {"source": ",; no tokens", "tokens": [["End", 12, 12]]},
+  {"source": "(one,[two]{three})", "tokens": [["Open", 0, 1], ["Atom", 1, 4], ["Open", 5, 6], ["Atom", 6, 9], ["Close", 9, 10], ["Open", 10, 11], ["Atom", 11, 16], ["Close", 16, 17], ["Close", 17, 18], ["End", 18, 18]]},
+  {"source": "\ud83d\ude42; ignored\r\n:id", "tokens": [["Atom", 0, 2], ["Atom", 13, 16], ["End", 16, 16]]},
+  {"source": "\"a\\\";b\"\u03bb", "tokens": [["Quoted", 0, 7], ["Atom", 7, 8], ["End", 8, 8]]},
+  {"source": "\"a\\\\\"(x)", "tokens": [["Quoted", 0, 5], ["Open", 5, 6], ["Atom", 6, 7], ["Close", 7, 8], ["End", 8, 8]]},
+  {"source": "x \"\ud83d\ude42", "tokens": [["Atom", 0, 1], ["Unterminated", 2, 5], ["End", 5, 5]]},
+  {"source": "\"a\\", "tokens": [["Unterminated", 0, 3], ["End", 3, 3]]},
+  {"source": "[]\u03bb\u00a0x\u2028y\u3000z", "tokens": [["Open", 0, 1], ["Close", 1, 2], ["Atom", 2, 3], ["Atom", 4, 5], ["Atom", 6, 7], ["Atom", 8, 9], ["End", 9, 9]]},
+  {"source": "\t\n\u000b\f\r \u0085\u1680\u2000\u200a\u2029\u202f\u205f,ok", "tokens": [["Atom", 14, 16], ["End", 16, 16]]},
+  {"source": ";a\rfoo;\ud83d\ude42\n\"\\q\"", "tokens": [["Atom", 3, 6], ["Quoted", 10, 14], ["End", 14, 14]]},
+  {"source": "(]\"", "tokens": [["Open", 0, 1], ["Close", 1, 2], ["Unterminated", 2, 3], ["End", 3, 3]]},
+  {"source": "\"x\n;\"", "tokens": [["Quoted", 0, 5], ["End", 5, 5]]},
+  {"source": "\ufeffx\u200by", "tokens": [["Atom", 0, 4], ["End", 4, 4]]}
+]

@@ -1,0 +1,529 @@
+(import std/args)
+(import std/directory)
+(import std/vector)
+(import std/utf8)
+(import std/array)
+(import std/iter)
+(import std/option)
+(import std/pair)
+(import std/text)
+(import std/result)
+(import-fn fd-read "wasi_snapshot_preview1" "fd_read" [i32/T i32/T i32/T i32/T] i32/T)
+(import-fn fd-write "wasi_snapshot_preview1" "fd_write" [i32/T i32/T i32/T i32/T] i32/T)
+(import-fn exit "wasi_snapshot_preview1" "proc_exit" [i32/T] unit/T)
+(import-fn args-sizes "wasi_snapshot_preview1" "args_sizes_get" [i32/T i32/T] i32/T)
+(import-fn get-args "wasi_snapshot_preview1" "args_get" [i32/T i32/T] i32/T)
+(import-fn env-sizes "wasi_snapshot_preview1" "environ_sizes_get" [i32/T i32/T] i32/T)
+(import-fn get-env "wasi_snapshot_preview1" "environ_get" [i32/T i32/T] i32/T)
+(import-fn path-open "wasi_snapshot_preview1" "path_open" [i32/T i32/T i32/T i32/T i32/T i64/T i64/T i32/T i32/T] i32/T)
+(import-fn fd-readdir "wasi_snapshot_preview1" "fd_readdir" [i32/T i32/T i32/T i64/T i32/T] i32/T)
+(import-fn fd-close "wasi_snapshot_preview1" "fd_close" [i32/T] i32/T)
+(memory scratch 1)
+(export "memory" (memory scratch))
+
+; Synchronous reads and writes use an iovec at 0, the result count at 8 and bytes at 16.
+(fn/private copy [(bytes bytes/T) (start i32/T) (i i32/T) (length i32/T)] unit/T
+  (if (= i length) ()
+    (do (memory/store-byte scratch (+ 16 i) (bytes/get bytes (+ start i)))
+      (copy bytes start (+ i 1) length))))
+
+(fn/private flush [(fd i32/T) (at i32/T) (length i32/T)] (result/T unit/T i32/T)
+  (if (= length 0) (variant result/T Ok ())
+    (do
+      (memory/store-i32 scratch 0 at)
+      (memory/store-i32 scratch 4 length)
+      (let error (fd-write fd 0 1 8)
+        (if (!= error 0) (variant result/T Err error)
+          (let n (memory/load-i32 scratch 8)
+            (if (or (= n 0) (i32/greater-unsigned n length)) (variant result/T Err 29)
+              (flush fd (+ at n) (- length n)))))))))
+
+(fn/private chunks [(fd i32/T) (bytes bytes/T) (at i32/T)] (result/T unit/T i32/T)
+  (let remaining (- (bytes/length bytes) at)
+    (if (= remaining 0) (variant result/T Ok ())
+      (let n (if (< remaining 4096) remaining 4096)
+        (do (copy bytes at 0 n) (try-result (flush fd 16 n)) (chunks fd bytes (+ at n)))))))
+
+(fn/private write-stream [(fd i32/T) (bytes bytes/T)] unit/T
+  (match (chunks fd bytes 0) ((Ok _) ()) ((Err _) (exit 1))))
+
+(fn/private write [(fd i32/T) (s text/T)] unit/T
+  (match (utf8/encode s)
+    ((Ok bytes) (write-stream fd bytes))
+    ((Err _) (exit 1))))
+
+(fn (print (Item text/Display)) [(value Item)] unit/T
+  (write 1 (text/of value)))
+
+(fn (println (Item text/Display)) [(value Item)] unit/T
+  (do (print value) (write 1 "\n")))
+
+(fn (eprint (Item text/Display)) [(value Item)] unit/T
+  (write 2 (text/of value)))
+
+(fn (eprintln (Item text/Display)) [(value Item)] unit/T
+  (do (eprint value) (write 2 "\n")))
+
+(fn/private argument-length [(at i32/T) (end i32/T)] i32/T
+  (if (i32/>= at end) (trap)
+    (if (= (memory/load-byte scratch at) 0) at (argument-length (+ at 1) end))))
+
+(fn/private copy-from-memory [(bytes bytes/T) (start i32/T) (i i32/T)] unit/T
+  (if (= i (bytes/length bytes)) ()
+    (do (bytes/set bytes i (memory/load-byte scratch (+ start i)))
+      (copy-from-memory bytes start (+ i 1)))))
+
+(fn/private read-descriptor [(fd i32/T)] (result/T bytes/T i32/T)
+  (do
+    (memory/store-i32 scratch 0 16)
+    (memory/store-i32 scratch 4 4096)
+    (let error (fd-read fd 0 1 8)
+      (if (!= error 0) (variant result/T Err error)
+        (let n (memory/load-i32 scratch 8)
+          (if (i32/greater-unsigned n 4096) (trap)
+            (let bytes (bytes/repeat 0 n)
+              (do (copy-from-memory bytes 16 0) (variant result/T Ok bytes)))))))))
+
+(fn read-bytes [] (result/T bytes/T i32/T) (read-descriptor 0))
+
+(struct/opaque File [(mut fd i32/T)])
+
+(fn/private reserve [(end i32/T)] bool/T
+  (if (< end 0) false
+    (let/* [(pages (+ 1 (i32/>>> (- end 1) 16))) (extra (- pages (memory/size scratch)))]
+      (or (i32/<= extra 0) (!= (memory/grow scratch extra) -1)))))
+
+; The dX host installs its single directory at descriptor 3.
+(fn/private open-file [(path text/T) (flags i32/T) (rights i32/T) (lookup i32/T :default 1)] (result/T File i32/T)
+  (match (utf8/encode path)
+    ((Err _) (variant result/T Err 25))
+    ((Ok bytes)
+      (let n (bytes/length bytes)
+        (if (! (reserve (+ 16 n))) (variant result/T Err 48)
+          (do (copy bytes 0 0 n)
+            (let error (path-open 3 lookup 16 n flags (i64/from-i32 rights) (i64/from-i32 0) 0 8)
+              (if (!= error 0) (variant result/T Err error)
+                (variant result/T Ok (new File (memory/load-i32 scratch 8)))))))))))
+
+(fn open-read [(path text/T)] (result/T File i32/T) (open-file path 0 2))
+
+(fn read-file [(file File)] (result/T bytes/T i32/T)
+  (if (= (get file fd) -1) (variant result/T Err 8)
+    (read-descriptor (get file fd))))
+
+(fn close-file [(file File)] (result/T unit/T i32/T)
+  (let fd (get file fd)
+    (if (= fd -1) (variant result/T Err 8)
+      (do (set file fd -1)
+        (let error (fd-close fd)
+          (if (= error 0) (variant result/T Ok ()) (variant result/T Err error)))))))
+
+(fn/private close-if-open [(file File)] (result/T unit/T i32/T)
+  (if (= (get file fd) -1) (variant result/T Ok ()) (close-file file)))
+
+(fn/private (scoped-file Item E) [(opened (result/T File i32/T)) (use (-> File (result/T Item E))) (io-error (-> i32/T E))] (result/T Item E)
+  (let/* [
+    (file (try-result (result/map-error opened io-error)))
+    (value (try (use file)
+      (catch/all [caught] (do (close-if-open file) (rethrow caught)))))
+    (closed (close-if-open file))]
+    (match value
+      ((Err _) value)
+      ((Ok _) (match closed ((Ok _) value) ((Err e) (variant result/T Err (io-error e))))))))
+
+(fn (with-open-read Item) [(path text/T) (use (-> File (result/T Item i32/T)))] (result/T Item i32/T)
+  (scoped-file (open-read path) use (lambda [e] e)))
+
+(fn/private read-page [(fd i32/T) (capacity i32/T) (cookie i64/T)] (result/T directory/Page directory/Error)
+  (if (! (reserve (+ 16 capacity))) (variant result/T Err (variant directory/Error Io 48))
+    (let error (fd-readdir fd 16 capacity cookie 8)
+      (if (!= error 0) (variant result/T Err (variant directory/Error Io error))
+        (let n (memory/load-i32 scratch 8)
+          (if (i32/greater-unsigned n capacity) (variant result/T Err (variant directory/Error Malformed 0))
+            (let data (bytes/repeat 0 n)
+              (do (copy-from-memory data 16 0)
+                (directory/decode-page data capacity cookie)))))))))
+
+(fn/private read-pages [(fd i32/T) (capacity i32/T) (cookie i64/T)
+  (out (vector/T directory/Entry))] (result/T (array/T directory/Entry) directory/Error)
+  (let page (try-result (read-page fd capacity cookie))
+    (do
+      (array/for-each (get page entries) (lambda [entry] (vector/push out entry)))
+      (match (get page next)
+        ((Done) (variant result/T Ok (array/of-vector out)))
+        ((More next) (read-pages fd capacity next out))
+        ((Grow needed) (read-pages fd needed cookie out))))))
+
+; OFLAGS_DIRECTORY, RIGHTS_FD_READDIR, no LOOKUP_SYMLINK_FOLLOW.
+(fn read-directory [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+  (scoped-file (open-file path 2 16384 :lookup 0)
+    (lambda [(file File)] (result/T (array/T directory/Entry) directory/Error)
+      (read-pages (get file fd) 4096 (i64/from-i32 0) (vector/create)))
+    (variant/fn directory/Error Io)))
+
+(struct/opaque Writer [(file File)])
+
+(fn write-chunk [(writer Writer) (bytes bytes/T)] (result/T unit/T i32/T)
+  (let fd (get (get writer file) fd)
+    (if (= fd -1) (variant result/T Err 8) (chunks fd bytes 0))))
+
+(fn/private (with-writer Item) [(path text/T) (flags i32/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
+  (scoped-file (open-file path flags 64)
+    (lambda [(file File)] (result/T Item i32/T) (use (new Writer file)))
+    (lambda [e] e)))
+
+; WASI open flags CREAT | TRUNC and CREAT | EXCL, respectively.
+(fn (with-open-write Item) [(path text/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
+  (with-writer path 9 use))
+
+(fn (with-create-new Item) [(path text/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
+  (with-writer path 5 use))
+
+(fn write-file [(path text/T) (bytes bytes/T)] (result/T unit/T i32/T)
+  (with-open-write path
+    (lambda [(writer Writer)] (result/T unit/T i32/T) (write-chunk writer bytes))))
+
+(fn/private (fold-chunks Acc) [(fd i32/T) (acc Acc) (step (-> Acc bytes/T (result/T Acc i32/T)))] (result/T Acc i32/T)
+  (let chunk (try-result (read-descriptor fd))
+    (if (= (bytes/length chunk) 0) (variant result/T Ok acc)
+      (let next (try-result (step acc chunk))
+        (fold-chunks fd next step)))))
+
+(fn (fold-stdin Acc) [(initial Acc) (step (-> Acc bytes/T (result/T Acc i32/T)))] (result/T Acc i32/T)
+  (fold-chunks 0 initial step))
+
+(fn (fold-file Acc) [(path text/T) (initial Acc) (step (-> Acc bytes/T (result/T Acc i32/T)))] (result/T Acc i32/T)
+  (with-open-read path (lambda [(file File)] (result/T Acc i32/T)
+    (fold-chunks (get file fd) initial step))))
+
+(enum TextReadError (Io i32/T) (InvalidUtf8 i64/T))
+
+(enum/private Input (Reading i32/T utf8/Decoder) (Failed TextReadError) (Done))
+(type/alias/private Chunk (result/T text/T TextReadError))
+(type/alias/private ChunkStep (option/T (pair/T Chunk Input)))
+
+(fn/private failed-chunk [(error TextReadError)] ChunkStep
+  (variant option/T Some (pair/make (variant Chunk Err error) (variant Input Done))))
+
+(fn/private decoded-chunk [(part text/T) (next Input)] ChunkStep
+  (variant option/T Some (pair/make (variant Chunk Ok part) next)))
+
+(fn/private pull-text [(state Input)] ChunkStep
+  (match state
+    ((Done) (variant option/T None))
+    ((Failed error) (failed-chunk error))
+    ((Reading fd decoder)
+      (match (read-descriptor fd)
+        ((Err errno) (failed-chunk (variant TextReadError Io errno)))
+        ((Ok bytes)
+          (if (= (bytes/length bytes) 0)
+            (match (utf8/finish decoder)
+              ((Ok _) (variant option/T None))
+              ((Err at) (failed-chunk (variant TextReadError InvalidUtf8 at))))
+            (match (utf8/decode-chunk decoder bytes)
+              ((Ok part)
+                (if (= (text/code-unit-length part) 0) (pull-text state)
+                  (decoded-chunk part state)))
+              ((Err problem)
+                (let/* [(prefix (get problem prefix))
+                  (error (variant TextReadError InvalidUtf8 (get problem offset)))]
+                  (if (= (text/code-unit-length prefix) 0) (failed-chunk error)
+                    (decoded-chunk prefix (variant Input Failed error))))))))))))
+
+(fn/private text-chunks [(fd i32/T)] (iter/T Chunk)
+  (iter/unfold (variant Input Reading fd (utf8/decoder)) pull-text))
+
+(fn stdin-chunks [] (iter/T (result/T text/T TextReadError))
+  (text-chunks 0))
+
+(fn/private collect-text [(chunks (iter/T Chunk))] (result/T text/T TextReadError)
+  (let out (text/builder)
+    (do
+      (try-result (iter/try-for-each chunks
+        (lambda [chunk] (result/map chunk (lambda [part] (text/append out part))))))
+      (variant result/T Ok (text/of-builder out)))))
+
+(fn read-stdin-text [] (result/T text/T TextReadError)
+  (collect-text (stdin-chunks)))
+
+(fn read-file-text [(path text/T)] (result/T text/T TextReadError)
+  (scoped-file (open-read path) (lambda [(file File)] (result/T text/T TextReadError)
+    (collect-text (text-chunks (get file fd))))
+    (variant/fn TextReadError Io)))
+
+(enum (LineError E) (Io i32/T) (InvalidUtf8 i64/T) (Consumer E))
+
+(fn stdin-lines [] (iter/T (result/T text/T TextReadError))
+  (text/try-lines (stdin-chunks)))
+
+(fn/private (fold-lines Acc E) [(lines (iter/T Chunk)) (initial Acc)
+  (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
+  (iter/try-fold lines initial
+    (lambda [acc line]
+      (match line
+        ((Err (Io errno)) (variant (result/T Acc (LineError E)) Err (variant (LineError E) Io errno)))
+        ((Err (InvalidUtf8 at)) (variant (result/T Acc (LineError E)) Err (variant (LineError E) InvalidUtf8 at)))
+        ((Ok value) (result/map-error (step acc value) (variant/fn (LineError E) Consumer)))))))
+
+(fn (fold-stdin-lines Acc E) [(initial Acc) (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
+  (fold-lines (stdin-lines) initial step))
+
+(fn (fold-file-lines Acc E) [(path text/T) (initial Acc) (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
+  (scoped-file (open-read path) (lambda [(file File)] (result/T Acc (LineError E))
+    (fold-lines (text/try-lines (text-chunks (get file fd))) initial step))
+    (variant/fn (LineError E) Io)))
+
+(fn write-bytes [(bytes bytes/T)] unit/T (write-stream 1 bytes))
+
+(fn/private argument [(at i32/T) (base i32/T) (end i32/T)] text/T
+  (if (or (< at base) (i32/>= at end)) (trap)
+    (let bytes (bytes/repeat 0 (- (argument-length at end) at))
+      (do (copy-from-memory bytes at 0)
+        (match (utf8/decode bytes) ((Ok s) s) ((Err _) (trap)))))))
+
+(fn/private strings [(environment bool/T)] (array/T text/T)
+  (if (!= (if environment (env-sizes 0 4) (args-sizes 0 4)) 0) (trap)
+    (let/* [(count (memory/load-i32 scratch 0)) (size (memory/load-i32 scratch 4))]
+      (if (or (i32/greater-unsigned count 536870907) (< size 0)) (trap)
+        (let/* [(base (+ 16 (* count 4))) (end (+ base size))]
+          (if (or (< end base) (! (reserve end))) (trap)
+            (if (!= (if environment (get-env 16 base) (get-args 16 base)) 0) (trap)
+              (let skip (if (or environment (= count 0)) 0 1)
+                (array/init (- count skip) (lambda [i]
+                  (argument (memory/load-i32 scratch (+ 16 (* (+ i skip) 4))) base end)))))))))))
+
+(fn args [] (array/T text/T) (strings false))
+
+(fn/private find-env [(entries (array/T text/T)) (name text/T) (i i32/T)] (option/T text/T)
+  (if (= i (array/length entries)) (variant option/T None)
+    (let/* [(entry (array/get entries i)) (n (text/code-unit-length name))
+      (length (text/code-unit-length entry))]
+      (if (and (< n length) (= (text/code-unit-at entry n) 61) (text/starts-with entry name))
+        (variant option/T Some (text/slice entry (+ n 1) length))
+        (find-env entries name (+ i 1))))))
+
+(fn env [(name text/T)] (option/T text/T)
+  (if (or (= (text/code-unit-length name) 0) (text/contains name "=")) (variant option/T None)
+    (find-env (strings true) name 0)))
+
+; A completion request always exits before a command handler can run.
+(fn/private completion-words [(argv (array/T text/T))] (option/T (array/T text/T))
+  (match (array/maybe-get argv 0)
+    ((Some key) :when (text/= key "--dx-complete")
+      (variant option/T Some
+        (array/init (- (array/length argv) 1) (lambda [i] (array/get argv (+ i 1))))))
+    (_ (variant option/T None))))
+
+(fn/private (reply A) [(items (array/T text/T))] A
+  (let nul (text/from-code-units (array/literal i32/T 0) 0 1)
+    (do (array/for-each items
+      (lambda [word]
+        (if (text/contains word nul) () (print (text/format word nul)))))
+      (exit 0)
+      (trap))))
+
+(fn/private show-version [(name text/T) (value text/T)] unit/T
+  (do (println (text/format name " " value)) (exit 0)))
+
+(fn parse [(name text/T) (summary text/T) (specs (array/T args/Spec) :default (array/literal _))] args/T
+  (let argv (args)
+    (match (completion-words argv)
+      ((Some words) (reply (args/complete specs words)))
+      ((None)
+        (match (args/parse name summary specs argv)
+          ((Ok (Run parsed)) parsed)
+          ((Ok (Version value)) (do (show-version name value) (trap)))
+          ((Ok (Help message)) (do (print message) (exit 0) (trap)))
+          ((Err error) (do (eprintln (args/diagnostic name error)) (exit 2) (trap))))))))
+
+(fn (dispatch A) [(name text/T) (summary text/T) (shared (array/T args/Spec)) (commands (array/T (args/Command A)))] (pair/T A args/T)
+  (let argv (args)
+    (match (completion-words argv)
+      ((Some words) (reply (args/complete-commands shared commands words)))
+      ((None)
+        (match (args/dispatch name summary shared commands argv)
+          ((Ok (Selected tag parsed)) (pair/make tag parsed))
+          ((Ok (Version value)) (do (show-version name value) (trap)))
+          ((Ok (Usage message)) (do (print message) (exit 0) (trap)))
+          ((Err error) (do (eprintln (args/diagnostic name error)) (exit 2) (trap))))))))
+
+(type/alias Command (args/Command (-> args/T unit/T)))
+
+(fn run [(name text/T) (summary text/T) (shared (array/T args/Spec)) (commands (array/T Command))] unit/T
+  (let selected (dispatch name summary shared commands)
+    (let handler (get selected first)
+      (handler (get selected second)))))
+
+(struct/opaque (Parser A) [(specs (array/T args/Spec)) (decode (-> args/T A))])
+
+(fn/private (field A) [(spec args/Spec) (decode (-> args/T A))] (Parser A)
+  (new Parser (array/literal _ spec) decode))
+
+(fn flag [(name text/T) (short text/T :default "") (help text/T :default "")] (Parser bool/T)
+  (field (args/flag name short help) (lambda [opts] (args/has opts name))))
+
+(fn counted-flag [(name text/T) (short text/T :default "") (help text/T :default "")] (Parser i32/T)
+  (field (args/counted-flag name short help) (lambda [opts] (args/count opts name))))
+
+(fn required [(name text/T) (help text/T :default "")] (Parser text/T)
+  (field (args/required name help) (lambda [opts] (args/expect-value opts name))))
+
+(fn required-integer [(name text/T) (help text/T :default "")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)] (Parser i32/T)
+  (field (args/required-integer name help min max) (lambda [opts] (args/expect-number opts name))))
+
+(fn optional-integer [(name text/T) (help text/T :default "")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)] (Parser (option/T i32/T))
+  (field (args/optional-integer name help min max) (lambda [opts] (args/number opts name))))
+
+(fn optional-integer-or [(name text/T) (fallback i32/T) (help text/T :default "")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)] (Parser i32/T)
+  (field (args/optional-integer name help min max fallback) (lambda [opts] (args/expect-number opts name))))
+
+(fn optional [(name text/T) (help text/T :default "")] (Parser (option/T text/T))
+  (field (args/optional name help) (lambda [opts] (args/value opts name))))
+
+(fn optional-or [(name text/T) (fallback text/T) (help text/T :default "")] (Parser text/T)
+  (field (args/optional name help :fallback fallback) (lambda [opts] (args/expect-value opts name))))
+
+(fn rest [(name text/T) (help text/T :default "") (required bool/T :default false)] (Parser (array/T text/T))
+  (field (args/rest name help required) (lambda [opts] (args/values opts name))))
+
+(fn rest-integers [(name text/T) (help text/T :default "")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)
+  (required bool/T :default false)] (Parser (array/T i32/T))
+  (field (args/rest-integers name help min max required)
+    (lambda [opts] (args/numbers opts name))))
+
+(fn option [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
+  (help text/T :default "")] (Parser (option/T text/T))
+  (field (args/option name short label help) (lambda [opts] (args/value opts name))))
+
+(fn options [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
+  (help text/T :default "")] (Parser (array/T text/T))
+  (field (args/options name short label help) (lambda [opts] (args/values opts name))))
+
+(fn required-option [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
+  (help text/T :default "")] (Parser text/T)
+  (field (args/option name short label help :required true)
+    (lambda [opts] (args/expect-value opts name))))
+
+(fn option-or [(name text/T) (fallback text/T) (short text/T :default "")
+  (label text/T :default "TEXT") (help text/T :default "")] (Parser text/T)
+  (field (args/option name short label help :fallback fallback)
+    (lambda [opts] (args/expect-value opts name))))
+
+(fn (choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
+  (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser A)
+  (let choices (args/choice-or name fallback alternatives spelling short label help)
+    (field (args/choice-spec choices) (lambda [opts] (args/expect-choice opts choices)))))
+
+(fn integer [(name text/T) (short text/T :default "") (label text/T :default "N")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)
+  (help text/T :default "")] (Parser (option/T i32/T))
+  (field (args/integer name short label min max :help help) (lambda [opts] (args/number opts name))))
+
+(fn integers [(name text/T) (short text/T :default "") (label text/T :default "N")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)
+  (help text/T :default "") (required bool/T :default false)] (Parser (array/T i32/T))
+  (field (args/integers name short label min max help required)
+    (lambda [opts] (args/numbers opts name))))
+
+(fn required-integer-option [(name text/T) (short text/T :default "") (label text/T :default "N")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)
+  (help text/T :default "")] (Parser i32/T)
+  (field (args/integer name short label min max :help help :required true)
+    (lambda [opts] (args/expect-number opts name))))
+
+(fn integer-or [(name text/T) (fallback i32/T) (short text/T :default "") (label text/T :default "N")
+  (min i32/T :default -2147483648) (max i32/T :default 2147483647)
+  (help text/T :default "")] (Parser i32/T)
+  (field (args/integer name short label min max fallback help) (lambda [opts] (args/expect-number opts name))))
+
+(fn/private (fields A) [(parser (Parser A))] (iter/T args/Spec)
+  (iter/of-array (get parser specs)))
+
+(fn (combine A B C) [(left (Parser A)) (right (Parser B)) (make (-> A B C))] (Parser C)
+  (let/* [(first (get left decode)) (second (get right decode))
+    (specs (array/of-iter (iter/chain (fields left) (fields right))))]
+    (new Parser specs (lambda [opts] (make (first opts) (second opts))))))
+
+(fn (combine3 A B C D) [(left (Parser A)) (middle (Parser B)) (right (Parser C))
+  (make (-> A B C D))] (Parser D)
+  (let/* [(first (get left decode)) (second (get middle decode)) (third (get right decode))
+    (specs (array/of-iter (iter/chain (fields left) (iter/chain (fields middle) (fields right)))))]
+    (new Parser specs (lambda [opts] (make (first opts) (second opts) (third opts))))))
+
+(fn (combine4 A B C D E) [(a (Parser A)) (b (Parser B)) (c (Parser C)) (d (Parser D))
+  (make (-> A B C D E))] (Parser E)
+  (let/* [(first (get a decode)) (second (get b decode))
+    (third (get c decode)) (fourth (get d decode))
+    (specs (array/of-iter (iter/chain
+      (iter/chain (fields a) (fields b))
+      (iter/chain (fields c) (fields d)))))]
+    (new Parser specs (lambda [opts] (make (first opts) (second opts) (third opts) (fourth opts))))))
+
+(fn empty [] (Parser unit/T)
+  (new Parser (array/literal args/Spec) (lambda [opts] ())))
+
+(fn (choice A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
+  (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser (option/T A))
+  (let choices (args/choices (args/option name short label help) values spelling)
+    (field (args/choice-spec choices) (lambda [opts] (args/choice opts choices)))))
+
+(fn (required-choice-option A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
+  (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser A)
+  (let choices (args/choices (args/option name short label help :required true) values spelling)
+    (field (args/choice-spec choices) (lambda [opts] (args/expect-choice opts choices)))))
+
+(fn (choices A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
+  (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser (array/T A))
+  (let choices (args/choices (args/options name short label help) values spelling)
+    (field (args/choice-spec choices) (lambda [opts] (args/selections opts choices)))))
+
+(fn (required-choice A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
+  (help text/T :default "")] (Parser A)
+  (let choices (args/choices (args/required name help) values spelling)
+    (field (args/choice-spec choices) (lambda [opts] (args/expect-choice opts choices)))))
+
+(fn (optional-choice A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
+  (help text/T :default "")] (Parser (option/T A))
+  (let choices (args/choices (args/optional name help) values spelling)
+    (field (args/choice-spec choices) (lambda [opts] (args/choice opts choices)))))
+
+(fn (optional-choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
+  (help text/T :default "")] (Parser A)
+  (let choices (args/optional-choice-or name fallback alternatives spelling help)
+    (field (args/choice-spec choices) (lambda [opts] (args/expect-choice opts choices)))))
+
+(fn (rest-choices A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
+  (help text/T :default "") (required bool/T :default false)] (Parser (array/T A))
+  (let choices (args/choices (args/rest name help required) values spelling)
+    (field (args/choice-spec choices) (lambda [opts] (args/selections opts choices)))))
+
+(fn/private (declarations A) [(parser (Parser A)) (version (option/T text/T)) (short text/T)] (array/T args/Spec)
+  (let fields (get parser specs)
+    (match version
+      ((None) fields)
+      ((Some value)
+        (array/init (+ 1 (array/length fields))
+          (lambda [i] (if (= i 0) (args/version value short) (array/get fields (- i 1)))))))))
+
+(fn (parse-as A) [(name text/T) (summary text/T) (parser (Parser A))
+  (version (option/T text/T) :optional) (version-short text/T :default "")] A
+  (let decode (get parser decode)
+    (decode (parse name summary (declarations parser version version-short)))))
+
+(type/alias (Route S) (args/Command (-> S args/T unit/T)))
+
+(fn (command S A) [(name text/T) (summary text/T) (local (Parser A)) (handle (-> S A unit/T))] (Route S)
+  (let decode (get local decode)
+    (args/command (lambda [shared opts] (handle shared (decode opts))) name summary (get local specs))))
+
+(fn (run-with S) [(name text/T) (summary text/T) (shared (Parser S)) (commands (array/T (Route S)))
+  (version (option/T text/T) :optional) (version-short text/T :default "")] unit/T
+  (let/* [(selected (dispatch name summary (declarations shared version version-short) commands))
+    (handle (get selected first))
+    (opts (get selected second))
+    (decode (get shared decode))]
+    (handle (decode opts) opts)))

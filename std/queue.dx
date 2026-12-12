@@ -1,0 +1,71 @@
+(import std/equal)
+(import std/iter)
+(import std/list)
+(import std/option)
+(import std/order)
+(import std/pair)
+
+(enum/opaque (T Item)
+  (Empty)
+  (Ready Item (list/T Item) (list/T Item)))
+
+(fn (empty Item) [] (T Item)
+  (variant T Empty))
+
+(fn (push Item) [(queue (T Item)) (value Item)] (T Item)
+  (match queue
+    ((Empty) (variant T Ready value (list/empty) (list/empty)))
+    ((Ready first front rear) (variant T Ready first front (list/prepend value rear)))))
+
+(fn (of-iter Item) [(items (iter/T Item))] (T Item)
+  (iter/fold items ((empty Item))
+    (lambda [queue item] (push queue item))))
+
+(fn (peek Item) [(queue (T Item))] (option/T Item)
+  (match queue
+    ((Empty) (variant option/T None))
+    ((Ready first _ _) (variant option/T Some first))))
+
+(fn/private (advance Item) [(front (list/T Item)) (rear (list/T Item))] (T Item)
+  (match front
+    ((Link head tail) (variant T Ready head tail rear))
+    ((Empty)
+      (match (list/reverse rear)
+        ((Link head tail) (variant T Ready head tail (list/empty)))
+        ((Empty) (variant T Empty))))))
+
+(fn (pop Item) [(queue (T Item))] (option/T (pair/T Item (T Item)))
+  (match queue
+    ((Empty) (variant option/T None))
+    ((Ready first front rear)
+      (variant option/T Some (pair/make first (advance front rear))))))
+
+(fn/private (same (Item equal/Eq)) [(left (T Item)) (right (T Item))] bool/T
+  (match left
+    ((Empty) (match right ((Empty) true) (_ false)))
+    ((Ready a front-a rear-a)
+      (match right
+        ((Empty) false)
+        ((Ready b front-b rear-b)
+          (if (equal/same a b)
+            (same (advance front-a rear-a) (advance front-b rear-b))
+            false))))))
+
+(impl equal/Eq T (equal same))
+
+(fn/private (compare (Item order/Ord)) [(left (T Item)) (right (T Item))] order/T
+  (match left
+    ((Empty)
+      (match right
+        ((Empty) (variant order/T Equal))
+        (_ (variant order/T Less))))
+    ((Ready a front-a rear-a)
+      (match right
+        ((Empty) (variant order/T Greater))
+        ((Ready b front-b rear-b)
+          (let ordering (order/compare a b)
+            (match ordering
+              ((Equal) (compare (advance front-a rear-a) (advance front-b rear-b)))
+              (_ ordering))))))))
+
+(impl order/Ord T (compare compare))

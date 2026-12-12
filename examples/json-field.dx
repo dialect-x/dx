@@ -1,0 +1,39 @@
+(import std/cli)
+(import std/json)
+(import std/result)
+
+(enum/private Problem (Syntax i64/T i32/T) (Encoding i64/T))
+
+(fn/private emit-field [(key text/T) (previous i64/T) (line text/T)] (result/T i64/T Problem)
+  (let number (i64/+ previous (i64/literal "1"))
+    (match (json/read line)
+      ((Err at) (variant _ Err (variant _ Syntax number (+ at 1))))
+      ((Ok value)
+        (match (json/field value key)
+          ((None) (variant _ Ok number))
+          ((Some field)
+            (match (json/write field)
+              ((Ok output) (do (cli/println output) (variant _ Ok number)))
+              ((Err _) (variant _ Err (variant _ Encoding number))))))))))
+
+(fn/private run [(key text/T)] unit/T
+  (match (cli/fold-stdin-lines (i64/literal "0")
+    (lambda [(n i64/T) (line text/T)] (result/T i64/T Problem) (emit-field key n line)))
+    ((Ok _) ())
+    ((Err error)
+      (do
+        (match error
+          ((Consumer (Syntax line column))
+            (do (cli/eprint "line ") (cli/eprint line)
+              (cli/eprint ", column ") (cli/eprint column)
+              (cli/eprintln ": invalid JSON")))
+          ((Consumer (Encoding line))
+            (do (cli/eprint "could not encode field on line ") (cli/eprintln line)))
+          ((InvalidUtf8 at)
+            (do (cli/eprint "invalid UTF-8 at byte ") (cli/eprintln at)))
+          ((Io _) (cli/eprintln "could not read stdin")))
+        (cli/exit 1)))))
+
+(fn main [] unit/T
+  (run (cli/parse-as "json-field" "Print a field from each JSON object on stdin."
+    (cli/required "key" "Object key to select."))))

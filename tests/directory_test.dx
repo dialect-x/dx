@@ -1,0 +1,57 @@
+(import std/directory :as dir)
+(import std/bytes)
+(import std/text)
+
+(fn/private entry [(length i32/T) (size i32/T)] bytes/T
+  (let data (bytes/repeat 97 length)
+    (do
+      (bytes/write-i64-le data 0 (i64/from-i32 3))
+      (bytes/write-i32-le data 16 size)
+      (bytes/set data 20 4)
+      data)))
+
+(test "short read ends a directory even when empty"
+  (match (dir/decode-page (bytes/create 0) 4096 (i64/from-i32 0))
+    ((Ok page) (and (= (array/length (get page entries)) 0)
+      (match (get page next) ((Done) true) (_ false))))
+    (_ false)))
+
+(test "exact fill resumes after the last complete name"
+  (match (dir/decode-page (entry 25 1) 25 (i64/from-i32 0))
+    ((Ok page)
+      (and (text/= (get (array/get (get page entries) 0) name) "a")
+        (match (get page next) ((More cookie) (i64/= cookie (i64/from-i32 3))) (_ false))))
+    (_ false)))
+
+(test "partial first name requests room for the complete record"
+  (match (dir/decode-page (entry 25 8) 25 (i64/from-i32 0))
+    ((Ok page) (match (get page next) ((Grow 32) true) (_ false)))
+    (_ false)))
+
+(fn/private malformed [(data bytes/T)] bool/T
+  (match (dir/decode-page data 4096 (i64/from-i32 0))
+    ((Err (Malformed _)) true)
+    (_ false)))
+
+(test "short final fragments and empty names are malformed"
+  (and (malformed (bytes/create 23)) (malformed (entry 25 2)) (malformed (entry 24 0))))
+
+(test "invalid components and nonadvancing cookies are rejected"
+  (let data (entry 25 1)
+    (do (bytes/set data 24 47)
+      (and (malformed data)
+        (do (bytes/set data 24 0) (malformed data))
+        (match (dir/decode-page (entry 25 1) 25 (i64/from-i32 3))
+          ((Err (Malformed 0)) true) (_ false))))))
+
+(test "invalid UTF-8 reports the offset in the page"
+  (let data (entry 26 2)
+    (do (bytes/set data 25 255)
+      (match (dir/decode-page data 30 (i64/from-i32 0))
+        ((Err (InvalidUtf8 25)) true)
+        (_ false)))))
+
+(test "unsigned length cannot overflow a record boundary"
+  (match (dir/decode-page (entry 24 -1) 24 (i64/from-i32 0))
+    ((Err (TooLarge)) true)
+    (_ false)))

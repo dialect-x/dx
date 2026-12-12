@@ -1,0 +1,397 @@
+///|
+priv struct LocalCall {
+  head : Form
+  callee : Form
+  args : ArrayView[Form]
+  leading : Int32
+  // In reverse binding order, from the call back to the definition.
+  aliases : Array[(Form, Form)]
+}
+
+///|
+/// Work back from the final call. Each direct alias consumes exactly one
+/// use of its source. Other mentions, including field shorthand, rule out
+/// inference until a shadowing binder separates the two scopes.
+fn single_chain_call(chain : Form) -> (Form, LocalCall)? {
+  let bindings = []
+  let mut tail = chain
+  while tail is List([Symbol("let"), binder, init, body]) {
+    bindings.push((binder, init))
+    tail = body
+  }
+  let (head, callee, args, leading) = match tail {
+    List([Symbol("apply") as head, Symbol(_) as callee, .. args]) =>
+      (head, callee, args, 1)
+    List([Symbol(_) as head, .. args]) => (head, head, args, 0)
+    _ => return None
+  }
+  guard callee is Symbol(name) else { return None }
+  let mut target = name
+  let aliases = []
+  let other : Set[String] = Set([])
+  let pending = args.to_owned()
+  while bindings.pop() is Some((binder, init)) {
+    while pending.pop() is Some(form) {
+      match form {
+        Symbol(id) | Keyword(id) => other.insert(id)
+        List(children) => pending.append(children)
+        _ => ()
+      }
+    }
+    match binder {
+      Symbol(id) | List([Symbol(id), _]) if !binder.is_binding_pattern() => {
+        if id == target {
+          guard id != "_" && !other.contains(id) else { return None }
+          if init is Symbol(source) {
+            aliases.push((binder, init))
+            target = source
+            continue
+          }
+          return Some((binder, { head, callee, args, leading, aliases, }))
+        }
+        other.remove(id)
+      }
+      _ => pending.push(binder)
+    }
+    pending.push(init)
+  }
+  None
+}
+
+///|
+priv struct ImmediateContext {
+  probe_name : Bool
+  annotations : Array[(Form, String?)]
+  slots : ArrayView[Form]
+}
+
+///|
+fn Form::needs_lambda_input(self : Form) -> Bool {
+  self is Symbol(_) ||
+  self.is_binding_pattern() ||
+  self.partial_lambda_input() is Some(_)
+}
+
+///|
+/// Borrow input evidence only for a lambda whose signature is incomplete.
+/// Retain the original annotation for final unification, including alias
+/// parameters which disappear when expanding the function signature.
+fn Scope::immediate_context(
+  self : Scope,
+  forms : ArrayView[Form],
+  annotation : PartialAnnotation?,
+  probe_name~ : Bool = false,
+  aliases~ : ArrayView[(Form, Form)] = [],
+) -> ImmediateContext? raise CompileError {
+  guard forms is [List([Symbol("list"), .. args]), ..] &&
+    args.iter().any(p => p.needs_lambda_input()) else {
+    return None
+  }
+  let annotations = []
+  let mut slots : ArrayView[Form] = []
+  if annotation is Some(a) {
+    annotations.push((a.slot, a.binder))
+    let params = self.partial_params()
+    self.records.validate_annotation(a.slot, params)
+    match self.records.expand_outer_aliases(a.slot, params) {
+      Symbol("_") => ()
+      List([Symbol("->"), .. parts]) if parts.length() == args.length() + 1 &&
+        parts[:args.length()].iter().any(t => t.first_type_hole() is Some(_)) =>
+        slots = parts
+      _ => return None
+    }
+  }
+  // Merge evidence in definition order. The written slots remain separate
+  // for checking every constraint and answering queries at original tokens.
+  for i = aliases.length() - 1; i >= 0; i = i - 1 {
+    guard aliases[i].0 is List([Symbol(name) as token, slot]) else { continue }
+    let params = self.partial_params()
+    self.records.validate_annotation(slot, params)
+    annotations.push((slot, Some(name)))
+    match self.records.expand_outer_aliases(slot, params) {
+      List([Symbol("->"), .. parts]) => {
+        if parts.length() != args.length() + 1 {
+          let expected = parts.length() - 1
+          if source_token_position(self.registry.documents, token)
+            is Some((file, line, column)) {
+            raise LambdaArityAt(file, line, column, expected, args.length())
+          }
+          raise WrongArity("lambda", expected)
+        }
+        if slots.is_empty() {
+          slots = parts
+        } else {
+          let merged = []
+          for j, part in parts {
+            merged.push(self.combine_lambda_hints(slots[j], part))
+          }
+          slots = merged[:]
+        }
+      }
+      _ => ()
+    }
+  }
+  Some({ probe_name, annotations, slots, })
+}
+
+///|
+fn Scope::local_lambda_call(
+  self : Scope,
+  binder : Form,
+  init : Form,
+  call : LocalCall,
+  hint : ValueType?,
+) -> CheckStep? raise CompileError {
+  guard init is List([Symbol("lambda") as token, .. forms]) else { return None }
+  let (name, id, annotation) = match binder {
+    Symbol(name) => (name, binder, None)
+    List([Symbol(name) as id, slot]) if !binder.is_binding_pattern() &&
+      slot.first_type_hole() is Some(first) =>
+      (name, id, Some(PartialAnnotation::{ slot, first, binder: Some(name), }))
+    _ => return None
+  }
+  let probe_name = match self.registry.probe {
+    None => false
+    Some(probe) => {
+      fn selected(token : Form) -> Bool {
+        physical_equal(probe.token, token)
+      }
+      selected(id) ||
+      selected(call.callee) ||
+      call.aliases.any(pair => {
+        let binding = match pair.0 {
+          List([token, _]) => token
+          token => token
+        }
+        selected(binding) || selected(pair.1)
+      })
+    }
+  }
+  guard name != "_" &&
+    self.immediate_context(
+      forms,
+      annotation,
+      probe_name~,
+      aliases=call.aliases[:],
+    )
+    is Some(context) else {
+    return None
+  }
+  // A special form or primitive need not refer to the same-named local.
+  if call.leading == 0 {
+    guard call.callee is Symbol(written) else { return None }
+    let resolved = self.visible_call_name(written).unwrap_or(written)
+    validate_function_name(resolved) catch {
+      _ => return None
+    }
+  }
+  Some(
+    self.immediate_apply(
+      call.head,
+      token,
+      forms,
+      call.args,
+      hint,
+      leading=call.leading,
+      immediate=Some(context),
+    ),
+  )
+}
+
+///|
+/// Merge hints only. Both source annotations are checked independently
+/// against the completed signature, with their original source positions.
+fn Scope::combine_lambda_hints(
+  self : Scope,
+  written : Form,
+  context : Form,
+) -> Form raise CompileError {
+  if written is Symbol("_") {
+    return context
+  }
+  if context is Symbol("_") || written.first_type_hole() is None {
+    return written
+  }
+  let params = self.partial_params()
+  let left = self.records.expand_outer_aliases(written, params)
+  let right = self.records.expand_outer_aliases(context, params)
+  if left is Symbol("_") {
+    return right
+  }
+  guard left is List([Symbol(a) as head, .. xs]) &&
+    right is List([Symbol(b), .. ys]) &&
+    a == b &&
+    xs.length() == ys.length() else {
+    return written
+  }
+  let merged = [head]
+  for i, item in xs {
+    merged.push(self.combine_lambda_hints(item, ys[i]))
+  }
+  List(merged)
+}
+
+///|
+/// A merged slot may originate on either side of the binding. Blame the
+/// original underscore, including when an alias reorders its parameters.
+fn Scope::missing_call_input(
+  self : Scope,
+  call : ImmediateApply,
+  hole : Form,
+) -> CompileError {
+  if call.immediate is Some({ annotations, .. }) {
+    fn contains(slot : Form) -> Bool {
+      match slot {
+        List(parts) => parts.any(contains)
+        _ => physical_equal(slot, hole)
+      }
+    }
+    for (slot, binder) in annotations {
+      if contains(slot) {
+        return self.missing_annotation({ slot, first: hole, binder, }, hole)
+      }
+    }
+  }
+  self.missing_lambda_input(hole)
+}
+
+///|
+/// Move the checked body to the caller's frame. The environment occupied
+/// slot zero. Each capture already has an initializer in the caller's
+/// index space. Never remap that initializer a second time.
+fn Scope::inline_local_call(
+  self : Scope,
+  index : Int32,
+  args : Array[CheckedExpr],
+) -> CheckedExpr {
+  let def = self.records.lambdas[index]
+  let (signature, body) = def.code.unwrap()
+  let parts = self.records.signatures[signature]
+  let first = self.param_count + self.extra_locals.length()
+  for i in 0..<args.length() {
+    self.extra_locals.push(parts[i])
+  }
+  self.extra_locals.append(def.locals)
+  fn relocate(slot : Int32) -> Int32 {
+    first + slot - 1
+  }
+  let mut local_exit = false
+  let work = [(body, false)]
+  let done : Array[CheckedExpr] = []
+  while work.pop() is Some((expr, visited)) {
+    if expr.op is CaptureGet(_, slot) {
+      done.push({ ..slot.initializer, ty: expr.ty, })
+      continue
+    }
+    // Visit the last operand first, so popping reconstructs source order.
+    if !visited && (!expr.operands.is_empty() || expr.op is HandleSuspension(_)) {
+      work.push((expr, true))
+      // Rebuild handler bodies before the ordinary operands below.
+      if expr.op is HandleSuspension(arms) {
+        for arm in arms {
+          work.push((arm.body, false))
+        }
+      }
+      for child in expr.operands {
+        work.push((child, false))
+      }
+      continue
+    }
+    let op = match expr.op {
+      LocalGet(slot) => Instruction::LocalGet(relocate(slot))
+      LiteralGet(slot, value) => LiteralGet(relocate(slot), value)
+      LocalSet(slot) => LocalSet(relocate(slot))
+      LocalTee(slot) => LocalTee(relocate(slot))
+      ReturnValue | Plain("return") => {
+        local_exit = true
+        InlineExit
+      }
+      TaggedCatch(arms) =>
+        TaggedCatch(arms.map(arm => { ..arm, slots: arm.slots.map(relocate), }))
+      HandleSuspension(arms) =>
+        HandleSuspension(
+          arms.map(arm => {
+            ..arm,
+            slots: arm.slots.map(relocate),
+            body: done.pop().unwrap(),
+          }),
+        )
+      other => other
+    }
+    done.push({
+      ty: expr.ty,
+      op,
+      operands: expr.operands.map(_ => done.pop().unwrap()),
+    })
+  }
+  inline_lambda_body(done.pop().unwrap(), args, first, local_exit)
+}
+
+///|
+/// Collect evidence only. The ordinary call checker still evaluates the
+/// operands and validates the call in source order. Never resolve a name
+/// against a declaration if a later local could replace it.
+fn Scope::single_callback_hints(
+  self : Scope,
+  chain : Form,
+) -> Map[String, (Form, Form)] raise CompileError {
+  let bindings = []
+  let mut tail = chain
+  while tail is List([Symbol("let"), binder, init, body]) {
+    bindings.push((binder, init))
+    tail = body
+  }
+  guard tail is List([Symbol(name) as head, .. args]) &&
+    self.local_binding(name) is None &&
+    self.visible_call_name(name) is Some(resolved) else {
+    return Map([])
+  }
+  validate_function_name(resolved) catch {
+    _ => return Map([])
+  }
+  for (binder, _) in bindings {
+    match binder {
+      Symbol(id) | List([Symbol(id), _]) if id != name &&
+        !binder.is_binding_pattern() => ()
+      _ => return Map([])
+    }
+  }
+  guard self.registry.templates.get(self.function_key(resolved))
+    is Some(template) &&
+    template.type_params.is_empty() &&
+    template.defaults.is_empty() else {
+    return Map([])
+  }
+  let (ordered, _, _) = self.registry.call_operands(template, head, false, args)
+  guard ordered.length() == template.params.length() else { return Map([]) }
+  let wanted : Map[String, Form] = Map([])
+  let pending = []
+  for i, arg in ordered {
+    if arg is Symbol(id) && !wanted.contains(id) {
+      wanted[id] = template.params[i].1
+    } else {
+      pending.push(arg)
+    }
+  }
+  let hints = Map([])
+  while !wanted.is_empty() && bindings.pop() is Some((binder, init)) {
+    while pending.pop() is Some(form) {
+      match form {
+        Symbol(id) | Keyword(id) => wanted.remove(id)
+        List(parts) => pending.append(parts)
+        _ => ()
+      }
+    }
+    match binder {
+      Symbol(id) | List([Symbol(id), _]) => {
+        if wanted.get(id) is Some(slot) && binder is Symbol(_) {
+          hints[id] = (binder, slot)
+        }
+        wanted.remove(id)
+      }
+      _ => ()
+    }
+    pending.push(init)
+  }
+  hints
+}

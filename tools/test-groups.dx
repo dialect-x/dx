@@ -1,0 +1,41 @@
+(import std/array)
+(import std/iter)
+(import std/equal)
+
+(enum Area (Collections) (Encoding) (Streams) (Protocols) (Wasm) :derive [equal/Eq])
+(struct Row [(name text/T) (area Area) (coverage text/T)])
+
+(fn rows [] (iter/T Row)
+  (iter/of-array
+    (array/literal Row
+      (new Row "arrays" (variant Area Collections) "Projected arrays and reference element identity")
+      (new Row "iterators" (variant Area Collections) "Lazy iteration and early termination")
+      (new Row "trees" (variant Area Collections) "Tree traversal, S-expressions and directed graphs")
+      (new Row "bytes" (variant Area Encoding) "Packed integers in both byte orders and signed and unsigned LEB128")
+      (new Row "text" (variant Area Encoding) "Text operations")
+      (new Row "utf8" (variant Area Encoding) "Incremental UTF-8 decoding")
+      (new Row "directory" (variant Area Streams) "Directory entries and descriptor cleanup")
+      (new Row "stdin" (variant Area Streams) "Input chunks and line endings")
+      (new Row "process" (variant Area Streams) "Child arguments and process status")
+      (new Row "args" (variant Area Streams) "Command arguments and generated help")
+      (new Row "csv" (variant Area Streams) "CSV records, fields and streams")
+      (new Row "random" (variant Area Streams) "SplitMix64 streams and bounded draws")
+      (new Row "json" (variant Area Encoding) "JSON parsing and serialization")
+      (new Row "jsonrpc" (variant Area Protocols) "JSON-RPC messages and batches")
+      (new Row "websocket" (variant Area Protocols) "WebSocket frames and message streams")
+      (new Row "packed-refs" (variant Area Wasm) "Packed text and bytes across casts and module boundaries")
+      (new Row "float-recovery" (variant Area Wasm) "Float round trips")
+      (new Row "gc-recovery" (variant Area Wasm) "GC references, records, arrays and function tables")
+      (new Row "atomic-recovery" (variant Area Wasm) "Atomic memory round trips")
+      (new Row "simd-recovery" (variant Area Wasm) "SIMD arithmetic and memory round trips")
+      (new Row "wasm-bodies" (variant Area Wasm) "Function sections")
+      (new Row "wasm-sections" (variant Area Wasm) "Module sections and debug names")
+      (new Row "wasm-interface" (variant Area Wasm) "Function interfaces"))))
+
+(fn in-areas [(areas (array/T Area))] (iter/T Row)
+  (if (= (array/length areas) 0) (rows)
+    (iter/filter (rows) (lambda [row]
+      (array/any areas (lambda [area] (equal/same (get row area) area)))))))
+
+(fn names [(items (iter/T Row))] (iter/T text/T)
+  (iter/map items (lambda [row] (get row name))))

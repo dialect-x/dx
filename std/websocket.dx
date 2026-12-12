@@ -1,0 +1,448 @@
+(import std/bytes)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(enum Role (Client) (Server))
+(enum Opcode (Continuation) (Text) (Binary) (Close) (Ping) (Pong))
+(struct Header [(final bool/T) (opcode Opcode) (length i64/T) (mask (option/T i32/T)) (size i32/T)])
+(enum HeaderError
+  (Incomplete i32/T)
+  (InvalidLimit)
+  (ReservedBits)
+  (UnknownOpcode i32/T)
+  (FragmentedControl)
+  (WrongMask)
+  (OversizedControl)
+  (InvalidCloseLength)
+  (InvalidLength)
+  (NonMinimalLength)
+  (TooLarge i64/T))
+
+(fn/private decode-opcode [(code i32/T)] (result/T Opcode HeaderError)
+  (match code
+    (0 (variant result/T Ok (variant Opcode Continuation)))
+    (1 (variant result/T Ok (variant Opcode Text)))
+    (2 (variant result/T Ok (variant Opcode Binary)))
+    (8 (variant result/T Ok (variant Opcode Close)))
+    (9 (variant result/T Ok (variant Opcode Ping)))
+    (10 (variant result/T Ok (variant Opcode Pong)))
+    (_ (raise (variant HeaderError UnknownOpcode code)))))
+
+(fn/private read-length [(data bytes/T) (tag i32/T)] (result/T i64/T HeaderError)
+  (match tag
+    (126
+      (match (bytes/read-u16-be data 2)
+        ((None) (raise (variant HeaderError Incomplete 4)))
+        ((Some n)
+          (if (< n 126)
+            (raise (variant HeaderError NonMinimalLength))
+            (variant result/T Ok (i64/from-i32 n))))))
+    (127
+      (if (and (> (bytes/length data) 2) (>= (bytes/get data 2) 128))
+        (raise (variant HeaderError InvalidLength))
+        (match (bytes/read-i64-be data 2)
+          ((None) (raise (variant HeaderError Incomplete 10)))
+          ((Some n)
+            (if (i64/< n (i64/from-i32 65536))
+              (raise (variant HeaderError NonMinimalLength))
+              (variant result/T Ok n))))))
+    (_ (variant result/T Ok (i64/from-i32 tag)))))
+
+(fn/private key-offset [(tag i32/T)] i32/T (match tag (126 4) (127 10) (_ 2)))
+
+(fn/private finish-header [(data bytes/T) (final bool/T) (opcode Opcode) (masked bool/T) (tag i32/T) (limit i64/T)] (result/T Header HeaderError)
+  (let/* [(length (try-result (read-length data tag))) (offset (key-offset tag))]
+    (if (i64/< limit length)
+      (raise (variant HeaderError TooLarge length))
+      (if masked
+        (match (bytes/read-i32-be data offset)
+          ((None) (raise (variant HeaderError Incomplete (+ offset 4))))
+          ((Some key) (variant result/T Ok (new Header final opcode length (variant option/T Some key) (+ offset 4)))))
+        (variant result/T Ok (new Header final opcode length (variant option/T None) offset))))))
+
+(fn/private check-control-length [(code i32/T) (tag i32/T)] (result/T unit/T HeaderError)
+  (if (and (>= code 8) (> tag 125))
+    (raise (variant HeaderError OversizedControl))
+    (if (and (= code 8) (= tag 1))
+      (raise (variant HeaderError InvalidCloseLength))
+      (variant result/T Ok ()))))
+
+(fn/private read-second [(role Role) (data bytes/T) (limit i64/T) (final bool/T) (code i32/T) (opcode Opcode)] (result/T Header HeaderError)
+  (if (< (bytes/length data) 2)
+    (raise (variant HeaderError Incomplete 2))
+    (let/* [(second (bytes/get data 1)) (masked (>= second 128)) (tag (i32/& second 127))]
+      (if (match role ((Client) masked) ((Server) (! masked)))
+        (raise (variant HeaderError WrongMask))
+        (do (try-result (check-control-length code tag))
+          (finish-header data final opcode masked tag limit))))))
+
+(fn read-header [(role Role) (data bytes/T) (limit i64/T)] (result/T Header HeaderError)
+  (if (i64/< limit (i64/from-i32 0))
+    (raise (variant HeaderError InvalidLimit))
+    (if (= (bytes/length data) 0)
+      (raise (variant HeaderError Incomplete 1))
+      (let first (bytes/get data 0)
+        (if (! (= (i32/& first 112) 0))
+          (raise (variant HeaderError ReservedBits))
+          (let/* [(final (>= first 128)) (code (i32/& first 15)) (opcode (try-result (decode-opcode code)))]
+            (if (and (>= code 8) (! final))
+              (raise (variant HeaderError FragmentedControl))
+              (read-second role data limit final code opcode))))))))
+
+(enum Sender (FromClient i32/T) (FromServer))
+
+(fn/private encode-opcode [(opcode Opcode)] i32/T
+  (match opcode
+    ((Continuation) 0)
+    ((Text) 1)
+    ((Binary) 2)
+    ((Close) 8)
+    ((Ping) 9)
+    ((Pong) 10)))
+
+(fn/private length-tag [(length i64/T)] i32/T
+  (if (i64/< length (i64/from-i32 126)) (i64/low-bits length)
+    (if (i64/< length (i64/from-i32 65536)) 126 127)))
+
+(fn/private encode-header [(sender Sender) (final bool/T) (code i32/T) (tag i32/T) (length i64/T)] bytes/T
+  (let/* [(offset (key-offset tag))
+    (size (match sender ((FromClient _) (+ offset 4)) ((FromServer) offset)))
+    (data (bytes/create size))]
+    (do
+      (bytes/set data 0 (+ code (if final 128 0)))
+      (bytes/set data 1 (+ tag (if (= size offset) 0 128)))
+      (match tag
+        (126 (bytes/write-i16-be data 2 (i64/low-bits length)))
+        (127 (bytes/write-i64-be data 2 length))
+        (_ true))
+      (match sender
+        ((FromClient key) (bytes/write-i32-be data offset key))
+        ((FromServer) true))
+      data)))
+
+(fn write-header [(sender Sender) (final bool/T) (opcode Opcode) (length i64/T)] (result/T bytes/T HeaderError)
+  (if (i64/< length (i64/from-i32 0))
+    (raise (variant HeaderError InvalidLength))
+    (let/* [(code (encode-opcode opcode)) (tag (length-tag length))]
+      (if (and (>= code 8) (! final))
+        (raise (variant HeaderError FragmentedControl))
+        (do (try-result (check-control-length code tag))
+          (variant result/T Ok (encode-header sender final code tag length)))))))
+
+(struct Masked [(data bytes/T) (next i32/T)])
+
+(fn/private apply-mask [(key i32/T) (position i32/T) (data bytes/T) (out bytes/T) (i i32/T)] Masked
+  (if (= i (bytes/length data))
+    (new Masked out position)
+    (let byte (i32/>>> key (* 8 (- 3 position)))
+      (do (bytes/set out i (i32/^ (bytes/get data i) byte))
+        (apply-mask key (i32/& (+ position 1) 3) data out (+ i 1))))))
+
+(fn mask-chunk [(key i32/T) (position i32/T) (data bytes/T)] Masked
+  (apply-mask key (i32/& position 3) data (bytes/create (bytes/length data)) 0))
+
+(enum MessageKind (TextMessage) (BinaryMessage))
+(enum/private Pending (Idle) (Open MessageKind i64/T) (Ended))
+(struct/opaque Messages [(limit i64/T) (pending Pending)])
+(enum Part (Data MessageKind i64/T bool/T) (Control Opcode))
+(struct Step [(part Part) (next Messages)])
+(enum MessageError
+  (InvalidMessageLimit)
+  (NegativeLength)
+  (UnexpectedContinuation)
+  (ExpectedContinuation)
+  (MessageTooLarge i64/T i64/T)
+  (AfterClose))
+
+(fn messages [(limit i64/T)] (result/T Messages MessageError)
+  (if (i64/< limit (i64/from-i32 0))
+    (raise (variant MessageError InvalidMessageLimit))
+    (variant result/T Ok (new Messages limit (variant Pending Idle)))))
+
+(fn/private fragment [(limit i64/T) (kind MessageKind) (used i64/T) (header Header)] (result/T Step MessageError)
+  (let length (get header length)
+    (if (i64/< (i64/- limit used) length)
+      (raise (variant MessageError MessageTooLarge used length))
+      (let/* [(total (i64/+ used length)) (final (get header final))
+        (pending (if final (variant Pending Idle) (variant Pending Open kind total)))]
+        (variant result/T Ok (new Step (variant Part Data kind total final) (new Messages limit pending)))))))
+
+(fn/private begin-message [(state Messages) (kind MessageKind) (header Header)] (result/T Step MessageError)
+  (match (get state pending)
+    ((Idle) (fragment (get state limit) kind (i64/from-i32 0) header))
+    (_ (raise (variant MessageError ExpectedContinuation)))))
+
+(fn advance [(state Messages) (header Header)] (result/T Step MessageError)
+  (match (get state pending)
+    ((Ended) (raise (variant MessageError AfterClose)))
+    (_
+      (if (i64/< (get header length) (i64/from-i32 0))
+        (raise (variant MessageError NegativeLength))
+        (let opcode (get header opcode)
+          (match opcode
+            ((Text) (begin-message state (variant MessageKind TextMessage) header))
+            ((Binary) (begin-message state (variant MessageKind BinaryMessage) header))
+            ((Continuation)
+              (match (get state pending)
+                ((Open kind used) (fragment (get state limit) kind used header))
+                (_ (raise (variant MessageError UnexpectedContinuation)))))
+            ((:or (Ping) (Pong)) (variant result/T Ok (new Step (variant Part Control opcode) state)))
+            ((Close)
+              (variant result/T Ok
+                (new Step (variant Part Control opcode) (new Messages (get state limit) (variant Pending Ended)))))))))))
+
+(enum ClosePayload (NoStatus) (Status i32/T text/T))
+(enum CloseError
+  (BadSize i32/T)
+  (BadCode i32/T)
+  (BadUtf8 i32/T)
+  (BadText i32/T)
+  (ReasonTooLong))
+
+(fn/private valid-code [(code i32/T)] bool/T
+  (or (and (>= code 1000) (<= code 1003))
+    (and (>= code 1007) (<= code 1014))
+    (and (>= code 3000) (<= code 4999))))
+
+(fn read-close [(data bytes/T)] (result/T ClosePayload CloseError)
+  (let size (bytes/length data)
+    (if (= size 0)
+      (variant result/T Ok (variant ClosePayload NoStatus))
+      (if (> size 125)
+        (raise (variant CloseError BadSize size))
+        (match (bytes/read-u16-be data 0)
+          ((None) (raise (variant CloseError BadSize size)))
+          ((Some code)
+            (if (valid-code code)
+              (match (utf8/decode-range data 2 size)
+                ((Err at) (raise (variant CloseError BadUtf8 at)))
+                ((Ok reason) (variant result/T Ok (variant ClosePayload Status code reason))))
+              (raise (variant CloseError BadCode code)))))))))
+
+(fn/private encode-close [(code i32/T) (reason text/T)] (result/T bytes/T CloseError)
+  (if (> (text/code-unit-length reason) 123)
+    (raise (variant CloseError ReasonTooLong))
+    (match (utf8/encode reason)
+      ((Err at) (raise (variant CloseError BadText at)))
+      ((Ok body)
+        (let size (bytes/length body)
+          (if (> size 123)
+            (raise (variant CloseError ReasonTooLong))
+            (let data (bytes/create (+ size 2))
+              (do (bytes/write-i16-be data 0 code)
+                (bytes/copy data 2 body 0 size)
+                (variant result/T Ok data)))))))))
+
+(fn write-close [(payload ClosePayload)] (result/T bytes/T CloseError)
+  (match payload
+    ((NoStatus) (variant result/T Ok (bytes/create 0)))
+    ((Status code reason)
+      (if (valid-code code)
+        (encode-close code reason)
+        (raise (variant CloseError BadCode code))))))
+
+(enum/private Target (Stream MessageKind bool/T) (Collect Opcode bytes/T))
+(enum/private Reading (Ready) (Body Target (option/T i32/T) i32/T i64/T))
+(struct/opaque Receiver [(messages Messages) (reading Reading) (decoder utf8/Decoder)])
+(enum Payload
+  (TextChunk text/T bool/T)
+  (BinaryChunk bytes/T bool/T)
+  (PendingControl)
+  (PingData bytes/T)
+  (PongData bytes/T)
+  (CloseData ClosePayload))
+(struct Chunk [(payload Payload) (remaining i64/T) (next Receiver)])
+(enum ReceiveError
+  (Order MessageError)
+  (ExpectedHeader)
+  (IncompleteFrame i64/T)
+  (IncompleteMessage)
+  (ExcessPayload i64/T i32/T)
+  (OversizedControlPayload)
+  (InvalidClose CloseError)
+  (InvalidText i64/T))
+
+(fn receiver [(limit i64/T)] (result/T Receiver MessageError)
+  (let state (try-result (messages limit))
+    (variant result/T Ok (new Receiver state (variant Reading Ready) (utf8/decoder)))))
+
+(fn begin-frame [(state Receiver) (header Header)] (result/T Receiver ReceiveError)
+  (match (get state reading)
+    ((Body _ _ _ left) (raise (variant ReceiveError IncompleteFrame left)))
+    ((Ready)
+      (match (advance (get state messages) header)
+        ((Err error) (raise (variant ReceiveError Order error)))
+        ((Ok step)
+          (let/* [(length (get header length))
+            (target
+              (match (get step part)
+                ((Data kind _ final) (variant Target Stream kind final))
+                ((Control opcode)
+                  (if (i64/< (i64/from-i32 125) length)
+                    (raise (variant ReceiveError OversizedControlPayload))
+                    (variant Target Collect opcode (bytes/create 0))))))
+            (body (variant Reading Body target (get header mask) 0 length))]
+            (variant result/T Ok (new Receiver (get step next) body (get state decoder)))))))))
+
+(fn/private text-chunk [(state Receiver) (reading Reading) (data bytes/T) (left i64/T) (end bool/T)] (result/T Chunk ReceiveError)
+  (let decoder (utf8/clone (get state decoder))
+    (match (utf8/decode-chunk decoder data)
+      ((Err error) (raise (variant ReceiveError InvalidText (get error offset))))
+      ((Ok value)
+        (do
+          (if end
+            (match (utf8/finish decoder)
+              ((Err at) (raise (variant ReceiveError InvalidText at)))
+              ((Ok _) ()))
+            ())
+          (let next (new Receiver (get state messages) reading (if end (utf8/decoder) decoder))
+            (variant result/T Ok (new Chunk (variant Payload TextChunk value end) left next))))))))
+
+(fn/private control-data [(opcode Opcode) (data bytes/T)] (result/T Payload ReceiveError)
+  (match opcode
+    ((Ping) (variant result/T Ok (variant Payload PingData data)))
+    ((Pong) (variant result/T Ok (variant Payload PongData data)))
+    ((Close)
+      (match (read-close data)
+        ((Err problem) (raise (variant ReceiveError InvalidClose problem)))
+        ((Ok payload) (variant result/T Ok (variant Payload CloseData payload)))))
+    (_ (trap))))
+
+(fn/private collect [(prefix bytes/T) (chunk bytes/T)] bytes/T
+  (let/* [(n (bytes/length prefix)) (m (bytes/length chunk)) (data (bytes/create (+ n m)))]
+    (do (bytes/copy data 0 prefix 0 n)
+      (bytes/copy data n chunk 0 m)
+      data)))
+
+(fn/private deliver [(state Receiver) (target Target) (mask (option/T i32/T)) (decoded Masked) (left i64/T)] (result/T Chunk ReceiveError)
+  (let/* [(done (i64/= left (i64/from-i32 0))) (data (get decoded data))
+    (position (get decoded next)) (messages (get state messages)) (decoder (get state decoder))]
+    (match target
+      ((Stream kind final)
+        (let/* [(reading (if done (variant Reading Ready) (variant Reading Body target mask position left)))
+          (end (and done final))]
+          (match kind
+            ((TextMessage) (text-chunk state reading data left end))
+            ((BinaryMessage)
+              (variant result/T Ok (new Chunk (variant Payload BinaryChunk data end) left (new Receiver messages reading decoder)))))))
+      ((Collect opcode prefix)
+        (let body (collect prefix data)
+          (if done
+            (let payload (try-result (control-data opcode body))
+              (variant result/T Ok (new Chunk payload left (new Receiver messages (variant Reading Ready) decoder))))
+            (let reading (variant Reading Body (variant Target Collect opcode body) mask position left)
+              (variant result/T Ok (new Chunk (variant Payload PendingControl) left (new Receiver messages reading decoder))))))))))
+
+(fn receive [(state Receiver) (chunk bytes/T)] (result/T Chunk ReceiveError)
+  (match (get state reading)
+    ((Ready) (raise (variant ReceiveError ExpectedHeader)))
+    ((Body part mask position left)
+      (let size (i64/from-i32 (bytes/length chunk))
+        (if (i64/< left size)
+          (raise (variant ReceiveError ExcessPayload left (bytes/length chunk)))
+          (let decoded (match mask
+            ((None) (new Masked chunk 0))
+            ((Some key) (mask-chunk key position chunk)))
+            (deliver state part mask decoded (i64/- left size))))))))
+
+(fn finish [(state Receiver)] (result/T unit/T ReceiveError)
+  (match (get state reading)
+    ((Body _ _ _ left) (raise (variant ReceiveError IncompleteFrame left)))
+    ((Ready)
+      (match (get (get state messages) pending)
+        ((Open _ _) (raise (variant ReceiveError IncompleteMessage)))
+        (_ (variant result/T Ok ()))))))
+
+; The adapter reports a send only after the complete Close frame is written.
+(enum/opaque Closing
+  (Active Role)
+  (Sending Role (option/T ClosePayload))
+  (Sent Role)
+  (AwaitEof ClosePayload)
+  (Released))
+(enum CloseEvent
+  (RequestClose ClosePayload)
+  (PeerClose ClosePayload)
+  (CloseSent)
+  (SendFailed)
+  (Eof)
+  (Timeout))
+(enum CloseFailure (WriteFailed) (UnexpectedEof) (TimedOut))
+(enum CloseOutcome
+  (Complete ClosePayload)
+  (Aborted CloseFailure (option/T ClosePayload)))
+(enum CloseAction (NoAction) (SendClose bytes/T) (Release CloseOutcome))
+(struct CloseStep [(next Closing) (stop-writes bool/T) (action CloseAction)])
+
+(fn closing [(role Role)] Closing (variant Closing Active role))
+
+(fn/private quiet [(state Closing)] CloseStep
+  (new CloseStep state false (variant CloseAction NoAction)))
+
+(fn/private release [(outcome CloseOutcome) (stop bool/T)] CloseStep
+  (new CloseStep (variant Closing Released) stop (variant CloseAction Release outcome)))
+
+(fn/private exchanged [(role Role) (peer ClosePayload)] CloseStep
+  (match role
+    ((Server) (release (variant CloseOutcome Complete peer) false))
+    ((Client) (quiet (variant Closing AwaitEof peer)))))
+
+(fn/private start-close [(role Role) (body ClosePayload) (peer (option/T ClosePayload))] (result/T CloseStep CloseError)
+  (let bytes (try-result (write-close body))
+    (variant result/T Ok
+      (new CloseStep (variant Closing Sending role peer) true (variant CloseAction SendClose bytes)))))
+
+; Echo the code without reflecting peer text. 1010 is a client-only code.
+(fn/private reply [(payload ClosePayload)] ClosePayload
+  (match payload
+    ((NoStatus) (variant ClosePayload NoStatus))
+    ((Status 1010 _) (variant ClosePayload NoStatus))
+    ((Status code _) (variant ClosePayload Status code ""))))
+
+(fn/private awaiting-send [(state Closing) (role Role) (peer (option/T ClosePayload)) (event CloseEvent)] CloseStep
+  (match event
+    ((CloseSent)
+      (match peer
+        ((Some payload) (exchanged role payload))
+        ((None) (quiet (variant Closing Sent role)))))
+    ((PeerClose payload)
+      (match peer
+        ((Some _) (quiet state))
+        ((None) (quiet (variant Closing Sending role (variant option/T Some payload))))))
+    ((SendFailed) (release (variant CloseOutcome Aborted (variant CloseFailure WriteFailed) peer) false))
+    ((Eof) (release (variant CloseOutcome Aborted (variant CloseFailure UnexpectedEof) peer) false))
+    ((Timeout) (release (variant CloseOutcome Aborted (variant CloseFailure TimedOut) peer) false))
+    ((RequestClose _) (quiet state))))
+
+(fn/private awaiting-peer [(state Closing) (role Role) (event CloseEvent)] CloseStep
+  (match event
+    ((PeerClose payload) (exchanged role payload))
+    ((Eof) (release (variant CloseOutcome Aborted (variant CloseFailure UnexpectedEof) (variant option/T None)) false))
+    ((Timeout) (release (variant CloseOutcome Aborted (variant CloseFailure TimedOut) (variant option/T None)) false))
+    (_ (quiet state))))
+
+(fn close-step [(state Closing) (event CloseEvent)] (result/T CloseStep CloseError)
+  (match state
+    ((Active role)
+      (match event
+        ((RequestClose payload)
+          (match role
+            ((Server)
+              (match payload
+                ((Status 1010 _) (raise (variant CloseError BadCode 1010)))
+                (_ (start-close role payload (variant option/T None)))))
+            ((Client) (start-close role payload (variant option/T None)))))
+        ((PeerClose payload) (start-close role (reply payload) (variant option/T Some payload)))
+        ((Eof)
+          (variant result/T Ok
+            (release (variant CloseOutcome Aborted (variant CloseFailure UnexpectedEof) (variant option/T None)) true)))
+        (_ (variant result/T Ok (quiet state)))))
+    ((Sending role peer) (variant result/T Ok (awaiting-send state role peer event)))
+    ((Sent role) (variant result/T Ok (awaiting-peer state role event)))
+    ((AwaitEof peer)
+      (match event
+        ((:or (Eof) (Timeout)) (variant result/T Ok (release (variant CloseOutcome Complete peer) false)))
+        (_ (variant result/T Ok (quiet state)))))
+    ((Released) (variant result/T Ok (quiet state)))))

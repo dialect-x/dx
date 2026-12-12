@@ -1,0 +1,93 @@
+(import std/result)
+(import std/utf8)
+(import-fn spawn "dx_process_v1" "run" [i32/T i32/T] i32/T)
+(memory arguments 1)
+(export "dx_process_memory" (memory arguments))
+
+(enum Status (Exited i32/T) (Signaled i32/T))
+(enum Error (Denied) (InvalidArgument) (TooLarge) (OutputLimit) (Host i32/T))
+
+(struct Output [(status Status) (stdout bytes/T)])
+
+(fn/private reserve [(size i32/T)] (result/T unit/T Error)
+  (let extra (- (+ 1 (i32/>>> (- size 1) 16)) (memory/size arguments))
+    (if (and (> extra 0) (= (memory/grow arguments extra) -1))
+      (raise (variant Error TooLarge))
+      (variant result/T Ok ()))))
+
+(fn/private copy [(data bytes/T) (start i32/T) (at i32/T)] (result/T i32/T Error)
+  (if (= at (bytes/length data))
+    (do (memory/store-byte arguments (+ start at) 0)
+      (variant result/T Ok (+ (+ start at) 1)))
+    (let byte (bytes/get data at)
+      (if (= byte 0) (raise (variant Error InvalidArgument))
+        (do (memory/store-byte arguments (+ start at) byte)
+          (copy data start (+ at 1)))))))
+
+(fn/private push [(start i32/T) (arg text/T)] (result/T i32/T Error)
+  (if (>= (text/code-unit-length arg) (- 1048576 start))
+    (raise (variant Error TooLarge))
+    (match (utf8/encode arg)
+      ((Err _) (raise (variant Error InvalidArgument)))
+      ((Ok data)
+        (if (>= (bytes/length data) (- 1048576 start))
+          (raise (variant Error TooLarge))
+          (do (try-result (reserve (+ (+ start (bytes/length data)) 1)))
+            (copy data start 0)))))))
+
+(fn/private pack [(start i32/T) (args (array/T text/T)) (at i32/T)] (result/T i32/T Error)
+  (if (< at (array/length args))
+    (pack (try-result (push start (array/get args at))) args (+ at 1))
+    (variant result/T Ok start)))
+
+(fn/private execute [(size i32/T) (limit i32/T)] (result/T Status Error)
+  (let code (spawn size limit)
+    (match code
+      (-1 (raise (variant Error Denied)))
+      (-2 (raise (variant Error InvalidArgument)))
+      (-3 (raise (variant Error TooLarge)))
+      (-4 (raise (variant Error OutputLimit)))
+      (_ (if (< code 0)
+        (raise (variant Error Host (- -256 code)))
+        (if (< code 256)
+          (variant result/T Ok (variant Status Exited code))
+          (variant result/T Ok (variant Status Signaled (- code 256)))))))))
+
+(fn/private direct [(program text/T) (args (array/T text/T))] (result/T i32/T Error)
+  (if (or (= (text/code-unit-length program) 0) (!= (text/code-unit-at program 0) 47))
+    (raise (variant Error InvalidArgument))
+    (if (> (array/length args) 4095) (raise (variant Error TooLarge))
+      (pack (try-result (push 0 program)) args 0))))
+
+(fn/private script-args [(script text/T) (args (array/T text/T))] (result/T i32/T Error)
+  (if (> (array/length args) 4092) (raise (variant Error TooLarge))
+    (let/* [(a (try-result (push 0 "/bin/sh")))
+      (b (try-result (push a "-c")))
+      (c (try-result (push b script)))
+      (d (try-result (push c "dx")))]
+      (pack d args 0))))
+
+(fn run [(program text/T) (args (array/T text/T))] (result/T Status Error)
+  (execute (try-result (direct program args)) -1))
+
+(fn shell [(script text/T) (args (array/T text/T))] (result/T Status Error)
+  (execute (try-result (script-args script args)) -1))
+
+(fn/private read-output [(out bytes/T) (at i32/T)] bytes/T
+  (if (= at (bytes/length out)) out
+    (do (bytes/set out at (memory/load-byte arguments (+ 4 at)))
+      (read-output out (+ at 1)))))
+
+(fn/private collect [(size i32/T) (limit i32/T)] (result/T Output Error)
+  (if (or (< limit 0) (> limit 2147483643)) (raise (variant Error InvalidArgument))
+    (do
+      (try-result (reserve (+ limit 4)))
+      (let/* [(status (try-result (execute size limit))) (n (memory/load-i32 arguments 0))]
+        (if (i32/greater-unsigned n limit) (raise (variant Error OutputLimit))
+          (variant result/T Ok (new Output status (read-output (bytes/repeat 0 n) 0))))))))
+
+(fn capture [(program text/T) (args (array/T text/T)) (limit i32/T)] (result/T Output Error)
+  (collect (try-result (direct program args)) limit))
+
+(fn capture-shell [(script text/T) (args (array/T text/T)) (limit i32/T)] (result/T Output Error)
+  (collect (try-result (script-args script args)) limit))

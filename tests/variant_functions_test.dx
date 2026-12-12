@@ -1,0 +1,92 @@
+(import std/array)
+(import std/option :as o)
+(import std/result :as r)
+
+(enum Pair (Both i32/T bool/T) (Empty))
+
+(test "constructor functions build nullary and multiple payload cases"
+  (let/* [(both (variant/fn Pair Both))
+    (empty (variant/fn Pair Empty))]
+    (and (match (both 42 true) ((Both 42 true) true) (_ false))
+      (match (empty) ((Empty) true) (_ false)))))
+
+(test "array map accepts an imported generic constructor"
+  (let items (array/map (array/literal _ 41 42) (variant/fn (o/T i32/T) Some))
+    (match (array/get items 1) ((Some 42) true) (_ false))))
+
+(enum (Problem E) (Input E) (Syntax i32/T))
+
+(fn/private (promote A E) [(value (r/T A E))] (r/T A (Problem E))
+  (r/map-error value (variant/fn (Problem E) Input)))
+
+(test "a constructor callback works inside a symbolic generic body"
+  (and
+    (match (promote (variant (r/T i32/T bool/T) Err true))
+      ((Err (Input true)) true) (_ false))
+    (match (promote (variant (r/T bool/T i32/T) Err 42))
+      ((Err (Input 42)) true) (_ false))))
+
+(fn/private build [] (-> i32/T (o/T i32/T)) (variant/fn _ Some))
+
+(test "the expected callback result can supply the owner"
+  (match (apply (build) 42) ((Some 42) true) (_ false)))
+
+(type/alias (Reply A) (r/T A text/T))
+
+(test "a constructor function infers its payload type from the input array"
+  (let/* [(some (array/map (array/literal _ 42) (variant/fn o/T Some)))
+    (ok (array/map (array/literal _ 42) (variant/fn Reply Ok)))
+    (err (array/map (array/literal _ true) (variant/fn (r/T i32/T _) Err)))]
+    (and (= (o/value-or (array/get some 0) 0) 42)
+      (= (r/value-or (array/get ok 0) 0) 42)
+      (match (array/get err 0) ((Err true) true) (_ false)))))
+
+(fn/private (invoke A B) [(callback (-> A B)) (x A)] B (callback x))
+
+(test "a later argument can specialize an earlier constructor callback"
+  (let value (invoke (variant/fn o/T Some) 42)
+    (match value ((Some 42) true) (_ false))))
+
+(test "two constructors with the same signature use distinct adapters"
+  (let/* [(ok (variant/fn (r/T i32/T i32/T) Ok))
+    (err (variant/fn (r/T i32/T i32/T) Err))]
+    (and (match (ok 42) ((Ok 42) true) (_ false))
+      (match (err 42) ((Err 42) true) (_ false)))))
+
+(fn/private inferred [] (o/T i32/T)
+  (apply (variant/fn _ Some) 42))
+
+(test "immediate constructor calls infer owners, aliases and partial types"
+  (let/* [(some (apply (variant/fn o/T Some) 42))
+    (ok (apply (variant/fn Reply Ok) true))
+    (err (apply (variant/fn (r/T i32/T _) Err) false))]
+    (and (= (o/value-or some 0) (o/value-or (inferred) 1))
+      (r/value-or ok false)
+      (match err ((Err false) true) (_ false)))))
+
+(test "an empty case and a payload case share type information in either order"
+  (let/* [(a (if true (apply (variant/fn _ Some) 42) (apply (variant/fn o/T None))))
+    (b (if false (apply (variant/fn o/T None)) (apply (variant/fn _ Some) 42)))
+    (items (array/literal _ (apply (variant/fn _ None)) (apply (variant/fn o/T Some) 42)))]
+    (and (= (o/value-or a 0) 42)
+      (= (o/value-or b 0) 42)
+      (= (o/value-or (array/get items 0) 1) 1)
+      (= (o/value-or (array/get items 1) 0) 42))))
+
+(enum (Task A) (Run (-> A i32/T) A))
+
+(test "a later constructor payload supplies an earlier callback input"
+  (let offset 1
+    (match (apply (variant/fn Task Run) (lambda [x] (+ x offset)) 41)
+      ((Run f item) (= (f item) 42)))))
+
+(global (mut count) i32/T 0)
+
+(fn/private next [] i32/T
+  (do (global/set count (+ 1 (global/get count))) (global/get count)))
+
+(test "immediate constructor arguments run once in written order"
+  (do (global/set count 0)
+    (match (apply (variant/fn Pair Both) (next) (= (next) 2))
+      ((Both 1 true) (= (global/get count) 2))
+      (_ false))))

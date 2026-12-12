@@ -1,0 +1,112 @@
+(import std/option)
+(import std/result)
+(import std/equal)
+
+(fn/private run [(n i32/T)] _ (apply (adder 2) (identity n)))
+(fn/private adder [(n i32/T)] _ (lambda [(x i32/T)] (+ n x)))
+(fn/private (identity A) [(x A)] _ x)
+
+(test "a forward helper returns a closure"
+  (= (run 40) 42))
+
+(fn/private choice [(x i32/T)] _
+  (if (= x 0) (return 42) x))
+
+(fn/private read [(n i32/T) (offset i32/T :default 2)] _
+  (variant (option/T i32/T) Some (+ (choice n) offset)))
+
+(test "default arguments and early returns keep their types"
+  (and (= (choice 0) 42)
+    (= (option/value-or (read 40) 0) 42)))
+
+(fn/private shadow [] _
+  (let shadow (lambda [(x i32/T)] x)
+    (apply shadow 42)))
+
+(test "a local call with the helper name is not recursion"
+  (= (shadow) 42))
+
+(fn/private even [(n i32/T)] _
+  (if (= n 0) true (odd (- n 1))))
+
+(fn/private odd [(n i32/T)] bool/T
+  (if (= n 0) false (even (- n 1))))
+
+(test "a written result breaks a cycle"
+  (even 42))
+
+(fn/private parse [(n i32/T)] _
+  (if (= n 0) (raise false) (variant result/T Ok n)))
+
+(fn/private double [(n i32/T)] _
+  (variant result/T Ok (* 2 (try-result (parse n)))))
+
+(test "raises and propagation infer the error type"
+  (and (= (result/value-or (double 21) 0) 42)
+    (= (result/value-or (double 0) 42) 42)))
+
+(struct/private (Entry K V) [(key K) (value V)])
+
+(fn/private (package A B) [(left A) (right B)] _
+  (swap (identity left) right))
+
+(fn/private (swap X Y) [(x X) (y Y)] _
+  (new Entry y x))
+
+(test "a generic forward call preserves reordered record parameters"
+  (let/* [(one (package 42 true))
+    (two (package false 42))]
+    (and (get one key) (= (get one value) 42)
+      (= (get two key) 42) (bool/! (get two value)))))
+
+(fn/private (shared (A equal/Eq)) [(a A) (b A)] _
+  (if (equal/same a b)
+    (variant (option/T A) Some a)
+    (variant (option/T A) None)))
+
+(test "a bounded inferred result retains the item type"
+  (and (= (option/value-or (shared 42 42) 0) 42)
+    (option/value-or (shared false true) true)))
+
+(fn/private (constant A) [(x A)] _ (lambda [] x))
+
+(fn/private (invoke A B) [(f (-> A B)) (item A)] _ (f item))
+
+(test "a generic helper can return a closure and supply a callback"
+  (and (= (apply (constant 42)) 42)
+    (apply (constant true))
+    (invoke identity true)
+    (= (invoke identity 42) 42)))
+
+(fn/private (wrap A) [(x A)] (option/T _) (variant _ Some x))
+
+(fn/private (forward T) [(x T)] (option/T _) (wrap x))
+
+(test "partial generic results preserve each specialization"
+  (and (= (option/value-or (forward 42) 0) 42)
+    (option/value-or (forward true) false)))
+
+(fn/private choose [(n i32/T)] (option/T _)
+  (if (= n 0) (return (variant _ None)) (variant _ Some n)))
+
+(type/alias (Reversed Error Value) (result/T Value Error))
+
+(fn/private split [(n i32/T)] (Reversed _ _)
+  (if (= n 0) (return (variant _ Err false)) (return (variant _ Ok n))))
+
+(test "exits share payload evidence with other exits and fallthrough"
+  (and (= (option/value-or (choose 0) 42) 42)
+    (= (option/value-or (choose 42) 0) 42)
+    (= (result/value-or (split 0) 42) 42)
+    (= (result/value-or (split 42) 0) 42)))
+
+(fn/private increment [] (-> i32/T _) (lambda [n] (return (+ n 1))))
+
+(fn/private items [] (array/T (option/T _))
+  (array/literal _ (variant _ Some (apply (increment) 41))))
+
+(fn/private entry [] (Entry bool/T _)
+  (new {key true value (option/value-or (array/get (items) 0) 0)}))
+
+(test "partial results guide a callback, array elements and a record"
+  (= (get (entry) value) 42))

@@ -1,0 +1,3 @@
+(import std/text)
+
+(trait/view T :of text/Display :pack of)

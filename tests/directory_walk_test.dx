@@ -1,0 +1,90 @@
+(import std/array)
+(import std/directory :as dir)
+(import std/equal)
+(import std/iter)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(global (mut reads) i32/T 0)
+(global (mut decisions) i32/T 0)
+
+(fn/private read-tree [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
+  (do
+    (global/set reads (+ (global/get reads) 1))
+    (match path
+      ("." (variant result/T Ok (array/literal dir/Entry
+        (new dir/Entry "z" (variant dir/Kind File))
+        (new dir/Entry "shortcut" (variant dir/Kind Symlink))
+        (new dir/Entry "blocked" (variant dir/Kind Directory))
+        (new dir/Entry "a" (variant dir/Kind Directory)))))
+      ("a" (variant result/T Ok (array/literal dir/Entry
+        (new dir/Entry "β" (variant dir/Kind File))
+        (new dir/Entry "sub" (variant dir/Kind Directory)))))
+      ("a/sub" (variant result/T Ok (array/literal dir/Entry)))
+      ("blocked" (variant result/T Err (variant dir/Error Io 2)))
+      (_ (trap)))))
+
+(fn/private keep [(item dir/Visit)] bool/T
+  (do
+    (global/set decisions (+ (global/get decisions) 1))
+    (! (text/= (get item name) "blocked"))))
+
+(fn/private name [(step dir/Step)] text/T
+  (match step
+    ((Ok item) (get item path))
+    ((Err error) (text/format "!" (get error path)))))
+
+(test "walk is lazy through the first visit and take stops before expansion"
+  (let items (dir/walk "." read-tree :descend keep)
+    (and (= (global/get reads) 0)
+      (equal/same (array/of-iter (iter/map (iter/take items 1) name)) (array/literal _ "a"))
+      (= (global/get reads) 1)
+      (= (global/get decisions) 0)
+      (match (iter/next items) ((Some step) (text/= (name step) "a/sub")) (_ false))
+      (= (global/get reads) 2)
+      (= (global/get decisions) 1))))
+
+(test "walk sorts siblings and reports errors before resuming without following links"
+  (let items (dir/walk "." read-tree)
+    (and (equal/same (array/of-iter (iter/map items name))
+      (array/literal _ "a" "a/sub" "a/β" "blocked" "!blocked" "shortcut" "z"))
+      (match (iter/next items) ((None) true) (_ false))
+      (= (global/get reads) 4))))
+
+(test "pruning retains the directory but never asks for its children"
+  (let items (dir/walk "." read-tree :descend keep)
+    (and (equal/same (array/of-iter (iter/map items name))
+      (array/literal _ "a" "a/sub" "a/β" "blocked" "shortcut" "z"))
+      (= (global/get reads) 3)
+      (= (global/get decisions) 3))))
+
+(test "a failed root yields one error with the original cause and path"
+  (let items (dir/walk "blocked" read-tree)
+    (and
+      (match (iter/next items)
+        ((Some (Err error))
+          (and (text/= (get error path) "blocked")
+            (match (get error cause) ((Io 2) true) (_ false))))
+        (_ false))
+      (match (iter/next items) ((None) true) (_ false))
+      (= (global/get reads) 1))))
+
+(test "a non-dot root stays in every descendant path"
+  (equal/same (array/of-iter (iter/map (dir/walk "a" read-tree) name))
+    (array/literal _ "a/sub" "a/β")))
+
+(test "sorting a directory leaves the reader's array in its original order"
+  (let/* [(entries (array/literal dir/Entry
+    (new dir/Entry "z" (variant dir/Kind File)) (new dir/Entry "a" (variant dir/Kind File))))
+    (items (dir/walk "." (lambda [_] (variant result/T Ok entries))))]
+    (and (equal/same (array/of-iter (iter/map items name)) (array/literal _ "a" "z"))
+      (text/= (get (array/get entries 0) name) "z"))))
+
+(fn/private deep [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
+  (if (>= (text/code-unit-length path) 1024)
+    (variant result/T Ok (array/literal dir/Entry))
+    (variant result/T Ok (array/literal dir/Entry (new dir/Entry "d" (variant dir/Kind Directory))))))
+
+(test "a deep chain exhausts its pending siblings"
+  (= (iter/fold (dir/walk "r" deep) 0 (lambda [count _] (+ count 1))) 512))

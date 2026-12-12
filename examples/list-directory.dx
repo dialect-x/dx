@@ -1,0 +1,20 @@
+(import std/args)
+(import std/array)
+(import std/cli)
+(import std/directory)
+(import std/option)
+(import std/text)
+
+(fn/private display [(entry directory/Entry)] unit/T
+  (let suffix (match (get entry kind) ((Directory) "/") ((Symlink) "@") (_ ""))
+    (cli/println (text/format (get entry name) suffix))))
+
+(fn main [] unit/T
+  (let/* [(opts (cli/parse "list-directory" "List a granted directory in name order."
+    (array/literal _ (args/optional "path" "Relative directory (default .)."))))
+    (path (option/value-or (args/value opts "path") "."))]
+    (match (cli/read-directory path)
+      ((Ok entries)
+        (array/for-each (array/sorted-by entries (lambda [entry] (get entry name))) display))
+      ((Err _)
+        (do (cli/eprintln (text/format "Cannot list directory: " path)) (cli/exit 1))))))

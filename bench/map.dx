@@ -1,0 +1,28 @@
+(import std/option)
+(import std/map)
+
+; Prepare distinct three-unit keys before timing map operations.
+(fn/private make-keys [(keys (array/T text/T)) (i i32/T)] (array/T text/T)
+  (if (= i (array/length keys)) keys
+    (let units (array/literal i32/T 107 (+ 32 (i32/shift-right-unsigned i 7)) (+ 32 (i32/and i 127)))
+      (do (array/set keys i (text/from-code-units units 0 3))
+        (make-keys keys (+ i 1))))))
+
+(fn keys [(count i32/T)] (array/T text/T) (make-keys (array/repeat "" count) 0))
+(fn empty [] (map/T text/T i32/T) ((map/create text/T i32/T)))
+(fn size [(m (map/T text/T i32/T))] i32/T (map/size m))
+
+(fn put [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (offset i32/T)] unit/T
+  (if (< i (array/length keys))
+    (do (map/put m (array/get keys i) (+ i offset)) (put m keys (+ i 1) offset))
+    ()))
+
+(fn sum [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (total i32/T)] i32/T
+  (if (= i (array/length keys)) total
+    (let value (option/value-or (map/get m (array/get keys i)) -1)
+      (sum m keys (+ i 1) (+ total value)))))
+
+(fn remove [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (removed i32/T)] i32/T
+  (if (= i (array/length keys)) removed
+    (let found (map/remove m (array/get keys i))
+      (remove m keys (+ i 1) (+ removed (if found 1 0))))))

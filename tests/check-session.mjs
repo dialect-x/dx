@@ -1,0 +1,1224 @@
+import assert from 'node:assert/strict'
+import {spawn, spawnSync} from 'node:child_process'
+import {once} from 'node:events'
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {createInterface} from 'node:readline'
+import {fileURLToPath} from 'node:url'
+
+import {readFile, SourceError} from '../tools/check-source.mjs'
+import {createCompilerSession} from '../tools/compiler-session.mjs'
+
+const verifyCLI = process.argv.includes('--verify-cli')
+const reference = createCompilerSession(readFile)
+const dx = fileURLToPath(new URL('../dx', import.meta.url))
+const dir = mkdtempSync(join(tmpdir(), 'dx check '))
+const file = join(dir, 'main.dx')
+const dep = join(dir, 'dep.dx')
+const proc = spawn(dx, ['check', '--stdio', file], {stdio: ['pipe', 'pipe', 'inherit']})
+const closed = once(proc, 'close')
+const lines = createInterface({input: proc.stdout})[Symbol.asyncIterator]()
+const source = '(import dep :as d) (fn run [] i32/T (d/value))'
+async function request(command = 'check') {
+  proc.stdin.write(command + '\n')
+  const {value, done} = await lines.next()
+  assert.equal(done, false, 'checker exited before replying')
+  return JSON.parse(value)
+}
+// Share only the loaded Wasm code. The reference bypasses CompileSession
+// and reads the whole dependency graph again, even for unchanged revisions.
+async function compare(ok, launcher = false) {
+  let diagnostic
+  try {
+    diagnostic = reference.check_fresh(file)
+  } catch (error) {
+    if (!(error instanceof SourceError)) throw error
+    diagnostic = error.message
+    // Cross-check Node's filesystem diagnostics with the independent CLI reader.
+    launcher = true
+  }
+  assert.equal(!diagnostic, ok, diagnostic)
+  if (launcher || verifyCLI) {
+    const result = spawnSync(dx, ['check', file], {encoding: 'utf8'})
+    if (result.error) throw result.error
+    assert.equal(result.status, ok ? 0 : 1, result.stderr)
+    assert.equal(result.stdout, '')
+    const stderr = result.stderr.replace(/^Blocking waiting for file lock [^\n]*\n/gm, '')
+    assert.equal(stderr.trimEnd(), diagnostic)
+  }
+  assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
+}
+async function checkCallbacks() {
+  // Changing a payload changes the inferred result even though the
+  // written owner, the caller, and the function header are unchanged.
+  {
+    const header = '(fn/private item [] (o/T _) '
+    const column = header.indexOf('_') + 1
+    for (const [path, caller] of [
+      [file, '(fn use [] i32/T (o/value-or (item) 0))'],
+      [file, '(fn (use A) [(x A)] (o/T i32/T) (item))'],
+      [dep, '(fn use [] i32/T (o/value-or (item) 0))'],
+    ]) {
+      if (path === dep) writeFileSync(file, '(import dep) (fn run [] i32/T (dep/use))')
+      for (const [payload, ok] of [['Some 42', true], ['Some false', false], ['None', false], ['Some 43', true]]) {
+        writeFileSync(path, '(import std/option :as o)\n' + caller + '\n' + header + '(variant _ ' + payload + '))')
+        await compare(ok)
+        if (ok && path === file) {
+          assert.deepEqual(await request('type 3 ' + column), {ok: true, type: 'i32/T'})
+        }
+        if (payload === 'None') {
+          assert.equal((await request()).diagnostic,
+            `${path}:3:${column}: cannot infer the result type of 'item'. Replace '_' with an explicit result type`)
+        }
+      }
+    }
+  }
+  // Change the result under an unchanged concrete or generic caller.
+  // Check both the entry and an imported module with a private helper.
+  {
+    const header = '(fn/private (pick A B) [(x A) (y B)] _ '
+    const column = header.indexOf('_') + 1
+    for (const [path, caller] of [
+      [file, '(fn use [] i32/T (pick 42 true))'],
+      [file, '(fn (use T) [(x T)] T (pick x true))'],
+      [dep, '(fn use [] i32/T (pick 42 true))'],
+    ]) {
+      if (path === dep) writeFileSync(file, '(import dep) (fn run [] i32/T (dep/use))')
+      for (const [body, ok] of [['x', true], ['y', false], ['(pick x y)', false], ['x', true]]) {
+        writeFileSync(path, caller + '\n' + header + body + ')')
+        await compare(ok)
+        if (ok && path === file) {
+          assert.deepEqual(await request('type 2 ' + column), {ok: true, type: 'A'})
+        }
+        if (body.startsWith('(')) {
+          assert.equal((await request()).diagnostic,
+            `${path}:2:${column}: cannot infer the result type of 'pick'. Replace '_' with an explicit result type`)
+        }
+      }
+    }
+  }
+  // An inferred helper's body is part of the contract of every caller.
+  for (const caller of ['(fn use [] i32/T (value))', '(fn (use A) [(x A)] i32/T (value))']) {
+    const prefix = '(fn/private value [] _ '
+    for (const [body, ok] of [['42', true], ['true', false], ['(value)', false], ['(trap)', false], ['43', true]]) {
+      writeFileSync(file, caller + '\n' + prefix + body + ')')
+      await compare(ok)
+      const column = prefix.indexOf('_') + 1
+      if (ok) {
+        assert.deepEqual(await request('type 2 ' + column), {ok: true, type: 'i32/T'})
+      } else if (body.startsWith('(')) {
+        assert.equal((await request()).diagnostic,
+          `${file}:2:${column}: cannot infer the result type of 'value'. Replace '_' with an explicit result type`)
+      }
+    }
+  }
+  {
+    const line = '  (apply (variant/fn _ Both) 42 true))'
+    const source = '(enum Pair (Both i32/T bool/T))\n(fn run [] Pair\n'
+    for (const [edited, error] of [
+      [line, null],
+      [line.replace('true', '1'), "33: argument 2 of 'apply' expects bool/T, got i32/T"],
+      [line.replace(' true', ''), "4: 'apply' expects 2 arguments, got 1"],
+      [line.replace('Both', 'Bothh'), "24: unknown case 'Bothh' for Pair"],
+      [line, null],
+    ]) {
+      writeFileSync(file, source + edited)
+      await compare(error === null)
+      if (error) {
+        assert.equal((await request()).diagnostic, `${file}:3:${error}`)
+      } else {
+        assert.deepEqual(await request('type 3 24'), {ok: true, type: '(-> i32/T bool/T Pair)'})
+      }
+    }
+  }
+  for (const [target, label, kind] of [
+    ['d/choose', 'd/choose', '->'],
+    ['(ref/func d/choose)', 'apply', 'FnRef'],
+  ]) {
+    const call = `  (apply ${target} 42 true))`
+    const column = call.indexOf('d/choose') + 1
+    writeFileSync(file, '(import dep :as d)\n(fn run [] i32/T\n' + call)
+    for (const [params, error] of [
+      ['A B', null],
+      ['A', `argument 2 of '${label}' expects i32/T, got bool/T`],
+      ['A B C', "cannot infer type argument 'C' for 'd/choose'"],
+      ['A B', null],
+    ]) {
+      const second = params.includes('B') ? 'B' : 'A'
+      writeFileSync(dep, `(fn (choose ${params}) [(x A) (y ${second})] A x)`)
+      await compare(error === null)
+      if (error) {
+        const at = call.indexOf(second === 'A' ? 'true' : 'd/choose') + 1
+        assert.equal((await request()).diagnostic, `${file}:3:${at}: ${error}`)
+      } else {
+        assert.deepEqual(await request(`type 3 ${column}`), {ok: true, type: `(${kind} i32/T bool/T i32/T)`})
+      }
+    }
+  }
+  {
+    const optional = ['(import std/option :as o)',
+      '(fn (wrap A) [(x (o/T A) :optional)] (o/T A) x)',
+      '(fn run [] (o/T i32/T) (apply wrap 42))'].join('\n')
+    writeFileSync(file, optional)
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:3:36: argument 1 of 'wrap' expects (o/T i32/T), got i32/T`)
+    writeFileSync(file, optional.replace('wrap 42', 'wrap (variant _ Some 42)'))
+    await compare(true)
+  }
+  {
+    const binding = '    ((run (-> _ unit/T)) show)]'
+    const hole = binding.indexOf('_') + 1
+    for (const [arg, ty] of [['42', 'i32/T'], ['true', 'bool/T'], ['(trap)', null], ['0', 'i32/T']]) {
+      writeFileSync(file, `(fn demo [] unit/T
+  (let/* [(show (lambda [x] ()))
+${binding}
+    (run ${arg})))`)
+      await compare(ty !== null)
+      if (ty) {
+        assert.deepEqual(await request('type 3 ' + hole), {ok: true, type: ty})
+        assert.deepEqual(await request('type 4 6'), {ok: true, type: `(-> ${ty} unit/T)`})
+      } else {
+        assert.equal((await request()).diagnostic, `${file}:3:${hole}: cannot infer '_' in the type of local 'run'`)
+      }
+    }
+    for (const [arg, ty] of [['42', 'i32/T'], ['true', 'bool/T'], ['(trap)', null], ['0', 'i32/T']]) {
+      const binding = '  (let (show (-> _ unit/T)) (lambda [x] ())'
+      writeFileSync(file, `(fn demo [] unit/T\n${binding}\n    (apply show ${arg})))`)
+      await compare(ty !== null)
+      const column = binding.indexOf('_') + 1
+      if (ty) {
+        assert.deepEqual(await request('type 2 ' + column), {ok: true, type: ty})
+      } else {
+        assert.equal((await request()).diagnostic, `${file}:2:${column}: cannot infer '_' in the type of local 'show'`)
+      }
+    }
+    for (const [arg, ty] of [['41', 'i32/T'], ['true', 'bool/T'], ['(trap)', null], ['42', 'i32/T']]) {
+      writeFileSync(file, `(fn demo [] unit/T
+  (let show (lambda [x] ())
+    (show ${arg})))`)
+      await compare(ty !== null)
+      if (ty) {
+        for (const pos of ['2 8', '3 6']) {
+          assert.deepEqual(await request('type ' + pos), {ok: true, type: `(-> ${ty} unit/T)`})
+        }
+      } else {
+        assert.match((await request()).diagnostic, /cannot infer the type of lambda parameter 'x'/)
+      }
+    }
+  }
+  {
+    for (const [arg, error] of [
+      ['41', null],
+      ['true', "41: argument 1 of '+' expects i32/T, got bool/T"],
+      ['(trap)', "35: cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'"],
+      ['(apply (lambda [y] y) 41)', null],
+    ]) {
+      writeFileSync(file, `(fn demo [] i32/T (apply (lambda [x] (+ x 1)) ${arg}))`)
+      await compare(error === null)
+      if (error) {
+        assert.equal((await request()).diagnostic, `${file}:1:${error}`)
+      } else {
+        assert.deepEqual(await request('type 1 41'), {ok: true, type: 'i32/T'})
+      }
+    }
+  }
+  {
+    writeFileSync(file, '(import dep)')
+    for (const [params, message] of [
+      ['[x y]', 'expected 1 lambda parameter, got 2'],
+      ['[(_ bool/T)]', 'expected i32/T for lambda parameter 1, got bool/T'],
+      ['[_]', null],
+      ['[_] bool/T', 'lambda result expects i32/T, got bool/T'],
+      ['[]', 'expected 1 lambda parameter, got 0'],
+      ['[(x i32/T)]', null],
+    ]) {
+      const line = `  (lambda ${params} 42))`
+      writeFileSync(dep, '(fn make [] (-> i32/T i32/T)\n' + line)
+      await compare(message === null)
+      if (message) {
+        const column = line.indexOf(params.includes('bool/T') ? 'bool/T' : '[') + 1
+        assert.equal((await request()).diagnostic, `${dep}:2:${column}: ${message}`)
+      }
+    }
+    for (const [first, second] of [['bool/T', 'i32/T'], ['i32/T', 'bool/T']]) {
+      const line = `  (let g (if flag (lambda [(x ${first})] 42) (lambda [(x ${second})] 42)) ()))`
+      writeFileSync(file, '(fn run [(flag bool/T)] unit/T\n' + line)
+      await compare(false)
+      assert.equal((await request()).diagnostic,
+        `${file}:2:${line.lastIndexOf('(lambda') + 1}: argument 3 of 'if' expects (-> ${first} i32/T), got (-> ${second} i32/T)`)
+    }
+  }
+  {
+    const source = ['(import std/pair)',
+      '(struct Point [(x i32/T) (y i32/T)])',
+      '(fn run [] unit/T',
+      '  (do (lambda [(_ i32/T)] ())',
+      '    (lambda [(n i32/T) BINDER] ()) ()))'].join('\n')
+    for (const [binder, label, annotated] of [
+      ['_', "parameter '_'", '(_ i32/T)'],
+      ['[a b]', 'pair parameter', '([a b] (pair/T i32/T i32/T))'],
+      ['{:x :y}', 'record parameter', '({:x :y} Point)'],
+    ]) {
+      writeFileSync(file, source.replace('BINDER', binder))
+      await compare(false)
+      assert.equal((await request()).diagnostic,
+        `${file}:5:24: cannot infer the type of lambda ${label}. Add an annotation such as '${annotated}'`)
+      writeFileSync(file, source.replace('BINDER', annotated))
+      await compare(true)
+    }
+    for (const [payload, ok] of [['Some 42', true], ['None', false], ['Some false', true]]) {
+      const line = `(fn run [] unit/T (let f (lambda [] (option/T _) (variant _ ${payload})) ()))`
+      writeFileSync(file, '(import std/option)\n' + line)
+      await compare(ok)
+      if (!ok) assert.ok((await request()).diagnostic.startsWith(
+        `${file}:2:${line.indexOf('_') + 1}: cannot infer the lambda result type`))
+    }
+    for (const [payload, ok] of [['Some 42', true], ['None', false], ['Some false', true]]) {
+      const line = `(fn run [] unit/T (apply (lambda [(_ (option/T _))] ()) (variant _ ${payload})))`
+      writeFileSync(file, '(import std/option)\n' + line)
+      await compare(ok)
+      if (!ok) assert.equal((await request()).diagnostic,
+        `${file}:2:${line.indexOf('_))') + 1}: cannot infer '_' in lambda parameter type. Replace it with an explicit type`)
+    }
+    const trap = '(fn run [] unit/T (let f (lambda []\n  (trap)) ()))'
+    writeFileSync(file, trap)
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:2:3: cannot infer the lambda result type. Write the result type between the parameter list and the body`)
+    writeFileSync(file, trap.replace('[]\n', '[] i32/T\n'))
+    await compare(true)
+  }
+  {
+    const compose = '(fn (compose A B C) [(g (-> B C)) (f (-> A B))] (-> A C) (lambda [x] (g (f x))))'
+    const choice = ['(import dep :as h)',
+      '(fn run [(flag bool/T)] unit/T',
+      '  (let step (h/compose',
+      '    (lambda [x] x)',
+      '    (let base h/inc',
+      '      (match flag (true base) (false (lambda [n] n))))) ()))'].join('\n')
+    writeFileSync(file, choice)
+    for (const type of ['text/T', 'i32/T']) {
+      writeFileSync(dep, `(fn inc [(n ${type})] ${type} n)\n${compose}`)
+      await compare(true)
+      assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${type} ${type})`})
+      for (const pos of ['4 14', '6 47']) {
+        assert.deepEqual(await request('type ' + pos), {ok: true, type})
+      }
+    }
+    writeFileSync(file, choice.replace('[n] n', '[n] true'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:6:38: match arm 2 expects (-> i32/T i32/T), got (-> i32/T bool/T)`)
+    writeFileSync(file, choice.replace('true base', 'true (lambda [z] z)'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:4:14: cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'`)
+    writeFileSync(file, choice)
+    await compare(true)
+  }
+  {
+    const twice = '(fn (twice A) [(step (-> A A))] (-> A A) (lambda [x] (step (step x))))'
+    const choice = ['(import dep :as h)',
+      '(fn run [(flag bool/T)] unit/T',
+      '  (let f (h/twice (if flag h/inc (lambda [x] x))) ()))'].join('\n')
+    writeFileSync(file, choice)
+    for (const type of ['bool/T', 'i32/T']) {
+      writeFileSync(dep, `(fn inc [(n ${type})] ${type} n)\n${twice}`)
+      await compare(true)
+      assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${type} ${type})`})
+      assert.deepEqual(await request('type 3 43'), {ok: true, type})
+    }
+    const conflict = choice.replace('[x] x', '[x] false')
+    writeFileSync(file, conflict)
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:3:34: argument 3 of 'if' expects (-> i32/T i32/T), got (-> i32/T bool/T)`)
+    writeFileSync(file, conflict.replace('h/inc', '(lambda [(n i32/T)] true)'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:3:19: argument 1 of 'h/twice' expects (-> i32/T i32/T), got (-> i32/T bool/T)`)
+    writeFileSync(file, choice)
+    await compare(true)
+  }
+  {
+    const choice = ['(import dep :as h)',
+      '(fn run [(flag bool/T)] unit/T',
+      '  (let step (if flag (lambda [x] x) h/known) ()))'].join('\n')
+    writeFileSync(file, choice)
+    for (const ty of ['bool/T', 'text/T', 'i32/T']) {
+      writeFileSync(dep, `(fn known [(x ${ty})] ${ty} x)\n(fn (id A) [(x A)] A x)`)
+      await compare(true)
+      assert.deepEqual(await request('type 3 31'), {ok: true, type: ty})
+      for (const column of [8, 37]) {
+        assert.deepEqual(await request(`type 3 ${column}`), {ok: true, type: `(-> ${ty} ${ty})`})
+      }
+    }
+    writeFileSync(file, choice.replace('[x] x', '[x] false'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:3:41: argument 3 of 'if' expects (-> i32/T bool/T), got (-> i32/T i32/T)`)
+    writeFileSync(file, choice.replace('(lambda [x] x) h/known', 'h/id h/id'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:3:22: cannot infer type argument 'A' for 'h/id'`)
+    writeFileSync(file, choice.replace('(lambda [x] x)', 'h/id'))
+    await compare(true)
+    assert.deepEqual(await request('type 3 22'), {ok: true, type: '(-> i32/T i32/T)'})
+  }
+  {
+    const choice = ['(fn run [(flag bool/T)] unit/T',
+      '  (let step (if flag',
+      '    (lambda [x] x)',
+      '    (lambda [(x i32/T)] x))',
+      '    ()))'].join('\n')
+    for (const ty of ['i32/T', 'bool/T', 'text/T']) {
+      writeFileSync(file, choice.replace('i32/T', ty))
+      await compare(true)
+      assert.deepEqual(await request('type 2 8'), {ok: true, type: `(-> ${ty} ${ty})`})
+      for (const column of [14, 17]) {
+        assert.deepEqual(await request(`type 3 ${column}`), {ok: true, type: ty})
+      }
+    }
+    writeFileSync(file, choice.replace('[x]', '[(x bool/T)]'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:4:5: argument 3 of 'if' expects (-> bool/T bool/T), got (-> i32/T i32/T)`)
+    writeFileSync(file, choice.replace('[(x i32/T)]', '[x]'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:3:14: cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'`)
+    writeFileSync(file, choice)
+    await compare(true)
+  }
+  {
+    writeFileSync(dep, '(fn (invoke T U) [(step (-> T U)) (value T)] U (step value))')
+    const choice = ['(import dep :as h)',
+      '(fn run [(flag bool/T)] unit/T',
+      '  (let answer (h/invoke',
+      '    (if flag (lambda [x] x) (lambda [x] false)) 42) ()))'].join('\n')
+    for (const value of ['true', '42', 'false']) {
+      writeFileSync(file, choice.replace('42', value))
+      await compare(value !== '42')
+      if (value === '42') {
+        assert.equal((await request()).diagnostic,
+          `${file}:4:29: argument 3 of 'if' expects (-> i32/T i32/T), got (-> i32/T bool/T)`)
+      } else {
+        assert.deepEqual(await request('type 3 8'), {ok: true, type: 'bool/T'})
+      }
+    }
+    writeFileSync(file, choice.replace('[x] false', '[x] x'))
+    await compare(true)
+    assert.deepEqual(await request('type 3 8'), {ok: true, type: 'i32/T'})
+  }
+  {
+    const discard = ['(fn keep [(_ i32/T) (_ bool/T) (x i32/T)] i32/T x)',
+      '(fn run [] i32/T',
+      '  (let f (lambda [(_ i32/T) (_ bool/T)] 42)',
+      '    (keep 1 true (f 1 false))))'].join('\n')
+    writeFileSync(file, discard)
+    await compare(true)
+    for (const [pos, type] of [['1 12', 'i32/T'], ['1 22', 'bool/T'],
+      ['3 20', 'i32/T'], ['3 30', 'bool/T'], ['3 8', '(-> i32/T bool/T i32/T)']]) {
+      assert.deepEqual(await request('type ' + pos), {ok: true, type})
+    }
+    writeFileSync(file, discard.replace('42', '_'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:3:${discard.split('\n')[2].indexOf('42') + 1}: unbound name '_'`)
+    writeFileSync(file, discard.replace('(_ i32/T) (_ bool/T)] 42', '(n i32/T) (_ bool/T)] n'))
+    await compare(true)
+    assert.deepEqual(await request('type 3 8'), {ok: true, type: '(-> i32/T bool/T i32/T)'})
+  }
+  {
+    // Change only the body, retaining the same enclosing signature.
+    const inferredRaise = ['(import std/result :as r)',
+      '(fn make [] (-> bool/T (r/T i32/T text/T))',
+      '  (let f (lambda [(bad bool/T)]',
+      '      (if bad (raise "stop") (variant (r/T i32/T text/T) Ok 42)))',
+      '    f))'].join('\n')
+    writeFileSync(file, inferredRaise)
+    await compare(true)
+    const inferredType = {ok: true, type: '(-> bool/T (r/T i32/T text/T))'}
+    assert.deepEqual(await request('type 3 8'), inferredType)
+    writeFileSync(file, inferredRaise.replace('"stop"', 'false'))
+    await compare(false, true)
+    assert.equal((await request()).diagnostic,
+      `${file}:4:22: argument 1 of 'raise' expects text/T, got bool/T`)
+    const bareRaise = inferredRaise.replace('(variant (r/T i32/T text/T)', '(variant r/T')
+    writeFileSync(file, bareRaise)
+    await compare(true)
+    assert.deepEqual(await request('type 3 8'), inferredType)
+    writeFileSync(file, bareRaise.replace('(raise "stop") (variant r/T Ok 42)',
+      '(variant r/T Ok 42) (raise "stop")'))
+    await compare(true)
+    assert.deepEqual(await request('type 3 8'), inferredType)
+  }
+  {
+    const raised = ['(import std/result :as r)', '(import std/option :as o)',
+      '(fn run [] unit/T',
+      '  (let f (lambda [(n i32/T)]',
+      '      (if (= n 0) (raise (variant o/T None))',
+      '        (if (< n 0) (raise (variant o/T Some 9)) (variant r/T Ok n))))',
+      '    ()))'].join('\n')
+    for (const [payload, item] of [['Some 9', 'i32/T'], ['None', null], ['Some true', 'bool/T']]) {
+      writeFileSync(file, raised.replace('Some 9', payload))
+      await compare(item !== null)
+      if (item === null) {
+        assert.match((await request()).diagnostic, /cannot infer type argument 'Item' for 'o\/T'/)
+      } else {
+        assert.deepEqual(await request('type 4 8'),
+          {ok: true, type: `(-> i32/T (r/T i32/T (o/T ${item})))`})
+      }
+    }
+  }
+  {
+    const propagate = ['(import std/result :as r)',
+      '(fn run [] unit/T',
+      '  (let f (lambda [(x (r/T i32/T text/T))]',
+      '      (let n (try-result x) (variant r/T Ok (> n 0))))',
+      '    ()))'].join('\n')
+    for (const error of ['text/T', 'bool/T', 'text/T']) {
+      writeFileSync(file, propagate.replace('text/T', error))
+      await compare(true)
+      assert.deepEqual(await request('type 3 8'),
+        {ok: true, type: `(-> (r/T i32/T ${error}) (r/T bool/T ${error}))`})
+    }
+  }
+  {
+    const chain = ['(import std/result :as r)',
+      '(fn run [(x (r/T i32/T text/T))] unit/T',
+      '  (let changed (r/and-then x',
+      '    (lambda [n] (variant r/T Ok (> n 0))))',
+      '    ()))'].join('\n')
+    for (const error of ['text/T', 'i32/T']) {
+      writeFileSync(file, chain.replace('text/T', error))
+      await compare(true)
+      assert.deepEqual(await request('type 3 8'),
+        {ok: true, type: `(r/T bool/T ${error})`})
+    }
+    writeFileSync(file, chain.replace('Ok (> n 0)', 'Err false'))
+    await compare(false, true)
+    assert.equal((await request()).diagnostic,
+      `${file}:4:34: argument 1 of 'Err' expects text/T, got bool/T`)
+  }
+  {
+    const choose = ['(import std/result :as r)',
+      '(fn (choose A E) [(first (-> i32/T (r/T A E))) (second (-> i32/T (r/T A E))) (ok bool/T)] (r/T A E)',
+      '  (if ok (first 42) (second 0)))',
+      '(fn run [(ok bool/T)] unit/T',
+      '  (let changed (choose (lambda [n] (variant r/T Ok n))',
+      '    (lambda [n] (variant r/T Err "stop")) ok) ()))'].join('\n')
+    writeFileSync(file, choose)
+    await compare(true)
+    assert.deepEqual(await request('type 5 8'), {ok: true, type: '(r/T i32/T text/T)'})
+    writeFileSync(file, choose.replace('Err "stop"', 'Ok n'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:5:45: cannot infer type argument 'E' for 'r/T'`)
+    writeFileSync(file, choose.replace('Ok n', 'Err false').replace('Err "stop"', 'Ok n'))
+    await compare(true)
+    assert.deepEqual(await request('type 5 8'), {ok: true, type: '(r/T i32/T bool/T)'})
+  }
+  {
+    const fields = ['(import std/result :as r)',
+      '(struct (Cases A E) [(ok (-> i32/T (r/T A E))) (bad (-> text/T (r/T A E)))])',
+      '(fn run [] unit/T',
+      '  (let cases (new Cases {',
+      '    bad (lambda [s] (variant r/T Err s))',
+      '    ok (lambda [n] (variant r/T Ok n))}) ()))'].join('\n')
+    writeFileSync(file, fields)
+    await compare(true)
+    assert.deepEqual(await request('type 4 8'), {ok: true, type: '(Cases i32/T text/T)'})
+    writeFileSync(file, fields.replace('Ok n', 'Err "also"'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:5:30: cannot infer type argument 'Item' for 'r/T'`)
+    writeFileSync(file, fields.replace('Ok n', 'Ok (> n 0)'))
+    await compare(true)
+    assert.deepEqual(await request('type 4 8'), {ok: true, type: '(Cases bool/T text/T)'})
+  }
+  {
+    const callbacks = ['(import std/result :as r)',
+      '(fn run [] unit/T',
+      '  (let actions (array/literal (-> i32/T (r/T _ _))',
+      '    (lambda [n] (variant r/T Ok n))',
+      '    (lambda [n] (variant r/T Err "bad"))) ()))'].join('\n')
+    writeFileSync(file, callbacks)
+    await compare(true)
+    assert.deepEqual(await request('type 3 8'),
+      {ok: true, type: '(array/T (-> i32/T (r/T i32/T text/T)))'})
+    writeFileSync(file, callbacks.replace('Err "bad"', 'Ok 42'))
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:4:26: cannot infer type argument 'E' for 'r/T'`)
+    writeFileSync(file, callbacks.replace('(-> i32/T (r/T _ _))', '_')
+      .replace('Ok n', 'Err false').replace('Err "bad"', 'Ok n')
+      .replace('lambda [n]', 'lambda [(n i32/T)]'))
+    await compare(true)
+    assert.deepEqual(await request('type 3 8'),
+      {ok: true, type: '(array/T (-> i32/T (r/T i32/T bool/T)))'})
+  }
+}
+async function checkAll() {
+  {
+    const body = '(fn add [(x i32/T)] i32/T (+ x 1))'
+    const caller = '(fn use [] i32/T (math/add 41))'
+    const inline = `(namespace math\n  ${body})\n${caller}`
+    const math = join(dir, 'math.dx')
+    writeFileSync(file, inline)
+    await compare(true)
+    assert.deepEqual(await request('type 2 7'), {ok: true, type: '(-> i32/T i32/T)'})
+    writeFileSync(file, inline.replace('(+ x 1)', 'false'))
+    await compare(false)
+    writeFileSync(math, body)
+    writeFileSync(file, '(import math)\n' + caller)
+    await compare(true)
+    writeFileSync(math, body.replace('(+ x 1)', 'false'))
+    await compare(false)
+    writeFileSync(file, inline)
+    await compare(true)
+    rmSync(math)
+    rmSync(file)
+  }
+  await compare(false)
+  writeFileSync(file, source)
+  writeFileSync(dep, '(fn value [] i32/T 42)')
+  await compare(true, true)
+  await compare(true)
+  writeFileSync(file, '(import dep :as d)\n(fn main [] unit/T (let x (d/value) ()))')
+  const query = () => request('type 2 25')
+  assert.deepEqual(await query(), {ok: true, type: 'i32/T'})
+  assert.deepEqual(await query(), {ok: true, type: 'i32/T'})
+  assert.deepEqual(await request('type 2 26'), {ok: true, type: null})
+  assert.deepEqual(await query(), {ok: true, type: 'i32/T'})
+  writeFileSync(dep, '(fn value [] bool/T true)')
+  assert.deepEqual(await query(), {ok: true, type: 'bool/T'})
+  writeFileSync(dep, '(fn value [] bool/T 1)')
+  const failed = await query()
+  assert.equal(failed.ok, false)
+  assert.deepEqual(failed, await request())
+  writeFileSync(dep, '(fn value [] i32/T 42)')
+  assert.deepEqual(await query(), {ok: true, type: 'i32/T'})
+  assert.deepEqual(await request('type 2 26'), {ok: true, type: null})
+  writeFileSync(file, '(import dep :as d)\n(fn main [] unit/T (let xy false ()))')
+  await compare(true)
+  assert.deepEqual(await request('type 2 26'), {ok: true, type: 'bool/T'})
+  assert.deepEqual(await query(), {ok: true, type: 'bool/T'})
+  assert.equal((await request('type 2 0')).ok, false)
+  await compare(true)
+  for (const [module, alias, type, keyword] of [
+    ['option', 'o', '(o/T i32/T)', 'try-option'],
+    ['result', 'r', '(r/T i32/T bool/T)', 'try-result'],
+  ]) {
+    const prefix = '(import std/' + module + ' :as ' + alias + ')\n'
+    const wrongReturn = `(fn bad [(v ${type})] i32/T (${keyword} v))`
+    writeFileSync(file, prefix + wrongReturn)
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:2:${wrongReturn.indexOf(keyword) + 1}: '${keyword}' requires a function or lambda returning ${alias}/T, got i32/T`)
+    const wrongOperand = `(fn bad [] ${type} (${keyword} false))`
+    writeFileSync(file, prefix + wrongOperand)
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:2:${wrongOperand.indexOf('false') + 1}: argument 1 of '${keyword}' expects ${alias}/T, got bool/T`)
+  }
+  writeFileSync(file, '(import std/result :as r)\n(fn bad [] i32/T (raise 1))')
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${file}:2:19: 'raise' requires a function or lambda returning r/T, got i32/T`)
+  const raising = '(import std/result :as r)\n(fn run [] (r/T i32/T text/T)\n  (raise false))'
+  writeFileSync(file, raising)
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${file}:3:10: argument 1 of 'raise' expects text/T, got bool/T`)
+  writeFileSync(file, raising.replace('false', '"bad"'))
+  await compare(true)
+  assert.deepEqual(await request('type 3 4'), {ok: true, type: null})
+  // A warm checker must use the alias and result type at the propagation site.
+  const forward = [
+    '(import std/result :as r)', '(import std/option :as maybe)', '(import std/pair :as p)',
+    '(fn (forward A) [(x (r/T A (maybe/T bool/T)))] (r/T A (p/T i32/T text/T))',
+    '  (variant r/T Ok (try-result x)))'
+  ].join('\n')
+  writeFileSync(file, '(import std/option :as other) (import dep)')
+  writeFileSync(dep, forward)
+  await compare(false, true)
+  assert.equal((await request()).diagnostic,
+    `${dep}:5:31: 'try-result' cannot propagate (maybe/T bool/T) because this function returns errors of type (p/T i32/T text/T)`)
+  writeFileSync(dep, forward.replace('(p/T i32/T text/T)', '(maybe/T bool/T)'))
+  await compare(true)
+  writeFileSync(dep, forward.replaceAll('maybe', 'opt'))
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${dep}:5:31: 'try-result' cannot propagate (opt/T bool/T) because this function returns errors of type (p/T i32/T text/T)`)
+  writeFileSync(file, ['(import std/result :as r)',
+    '(fn make [(v (r/T i32/T bool/T))] (-> (r/T i32/T text/T))',
+    '  (lambda [] (r/T i32/T text/T)',
+    '    (variant r/T Ok (try-result v))))'].join('\n'))
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${file}:4:33: 'try-result' cannot propagate bool/T because this lambda returns errors of type text/T`)
+  writeFileSync(file, ['(import std/result :as r)',
+    '(fn get-it [] (r/T i32/T bool/T) (variant r/T Ok 1))',
+    '(fn run [] (r/T i32/T text/T)',
+    '  (let n (try-result (get-it)) (variant r/T Ok n)))'].join('\n'))
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${file}:4:22: 'try-result' cannot propagate bool/T because this function returns errors of type text/T`)
+  for (const [expression, expected] of [
+    ['(+ (+ 1 2) (+ 4 false))', "19: argument 2 of '+' expects i32/T, got bool/T"],
+    ['(+ 42 (= 1 2))', "9: argument 2 of '+' expects i32/T, got bool/T"],
+    ['(i32/count-ones false)', "19: argument 1 of 'i32/count-ones' expects i32/T, got bool/T"],
+    ['(+ 1)', "4: '+' expects 2 arguments, got 1"],
+    ['(i64/+ 1 2)', "10: argument 1 of 'i64/+' expects i64/T, got i32/T"],
+    ['(+ (i32/count-ones 1 2) 3)', "7: 'i32/count-ones' expects 1 argument, got 2"],
+    ['(+ 1 (i32/* false 2))', "15: argument 1 of 'i32/*' expects i32/T, got bool/T"]
+  ]) {
+    writeFileSync(file, `(fn bad [] i32/T\n  ${expression})`)
+    await compare(false)
+    assert.equal((await request()).diagnostic, `${file}:2:${expected}`)
+  }
+  await checkCallbacks()
+  // A cached call site follows the dependency's current nominal signature.
+  writeFileSync(file, '(import dep :as model)\n(fn run [] unit/T (let x (model/make) ()))')
+  const signature = () => request('type 2 27')
+  writeFileSync(dep, '(struct T []) (fn make [] T (new T))')
+  assert.deepEqual(await signature(), {ok: true, type: '(-> model/T)'})
+  writeFileSync(dep, '(fn make [] bool/T true)')
+  assert.deepEqual(await signature(), {ok: true, type: '(-> bool/T)'})
+  writeFileSync(dep, '(fn make [] bool/T 1)')
+  await compare(false)
+  assert.deepEqual(await signature(), await request())
+  writeFileSync(dep, '(fn make [] i32/T 42)')
+  assert.deepEqual(await signature(), {ok: true, type: '(-> i32/T)'})
+  // A warm query still needs the entry's symbolic body. A changed
+  // dependency must also recheck its unused generic declarations.
+  const forwarded = '(fn (forward B) [(x B)] B (d/id x))'
+  writeFileSync(file, '(import dep :as d)\n' + forwarded)
+  const genericSource = '(fn (id A) [(x A)] A x) (fn (unused A) [(v A)] A v)'
+  writeFileSync(dep, genericSource)
+  await compare(true)
+  const symbolic = () => request('type 2 ' + (forwarded.indexOf('d/id') + 1))
+  assert.deepEqual(await symbolic(), {ok: true, type: '(-> B B)'})
+  writeFileSync(dep, genericSource.replace('A v)', 'A false)'))
+  const rejected = await symbolic()
+  assert.equal(rejected.ok, false)
+  assert.deepEqual(rejected, await request())
+  await compare(false)
+  writeFileSync(dep, genericSource)
+  assert.deepEqual(await symbolic(), {ok: true, type: '(-> B B)'})
+  const matchCase = '(fn run [(v (m/T bool/T))] unit/T (match v ((Item _) ())))'
+  writeFileSync(file, '(import dep :as m)\n' + matchCase)
+  const caseType = () => request('type 2 ' + (matchCase.indexOf('Item') + 1))
+  writeFileSync(dep, '(enum (T A) (Item A))')
+  assert.deepEqual(await caseType(), {ok: true, type: '(-> bool/T (m/T bool/T))'})
+  writeFileSync(dep, '(enum (T A) (Item text/T))')
+  assert.deepEqual(await caseType(), {ok: true, type: '(-> text/T (m/T bool/T))'})
+  writeFileSync(dep, '(enum (T A) (Changed A))')
+  const missingCase = await caseType()
+  assert.deepEqual(missingCase, {ok: false, diagnostic:
+    `${file}:2:${matchCase.indexOf('Item') + 1}: unknown case 'Item' for (m/T bool/T)`})
+  assert.deepEqual(missingCase, await request())
+  writeFileSync(dep, '(enum (T A) (Item A))')
+  assert.deepEqual(await caseType(), {ok: true, type: '(-> bool/T (m/T bool/T))'})
+  writeFileSync(dep, '(enum (T A) (Item A A) (Empty))')
+  for (const [body, token, reason] of [
+    ['(variant m/T Item 42 false)', 'false', "argument 2 of 'Item' expects i32/T, got bool/T"],
+    ['(variant m/T Missing)', 'Missing', "unknown case 'Missing' for m/T"],
+    ['(variant m/T Item 1)', 'Item', "'Item' expects 2 arguments, got 1"],
+  ]) {
+    const line = `(fn run [] unit/T (let v ${body} ()))`
+    writeFileSync(file, '(import dep :as m)\n' + line)
+    await compare(false)
+    assert.equal((await request()).diagnostic, `${file}:2:${line.indexOf(token) + 1}: ${reason}`)
+  }
+  for (const [pattern, token, reason] of [
+    ['(:or (Empty) (Item _))', 'Item', "'Item' expects 2 arguments, got 1"],
+    ['(:or (Empty) (Missing))', 'Missing', "unknown case 'Missing' for (m/T bool/T)"],
+  ]) {
+    const line = `(fn run [(v (m/T bool/T))] unit/T (match v (${pattern} ())))`
+    writeFileSync(file, '(import dep :as m)\n' + line)
+    await compare(false)
+    assert.equal((await request()).diagnostic, `${file}:2:${line.indexOf(token) + 1}: ${reason}`)
+  }
+  const inferred = '(fn run [] (m/T i32/T) (variant _ Item 42))'
+  writeFileSync(file, '(import dep :as m)\n' + inferred)
+  writeFileSync(dep, '(enum (T A) (Item A))')
+  const inferredType = () => request('type 2 ' + (inferred.indexOf('Item') + 1))
+  assert.deepEqual(await inferredType(), {ok: true, type: '(-> i32/T (m/T i32/T))'})
+  writeFileSync(dep, '(enum (T A) (Item bool/T))')
+  await compare(false)
+  assert.equal((await inferredType()).diagnostic,
+    `${file}:2:${inferred.indexOf('42') + 1}: argument 1 of 'Item' expects bool/T, got i32/T`)
+  writeFileSync(file, '(fn f [] bool/T (variant _ Item true))')
+  await compare(false)
+  assert.equal((await request()).diagnostic, `${file}:1:26: expected an enum type for '_', got bool/T`)
+  writeFileSync(file, '(enum Flag (Set))\n(fn f [] unit/T (let v (variant _ Set) ()))')
+  await compare(false)
+  assert.equal((await request()).diagnostic, `${file}:2:33: cannot infer enum type, replace '_' with an enum name`)
+  // A parameter rename changes the labels accepted by an unchanged generic caller.
+  writeFileSync(file, '(import dep :as d)\n(fn (unused A) [(x A)] A (d/value :item x))')
+  writeFileSync(dep, '(fn (value A) [(item A)] A item)')
+  await compare(true)
+  writeFileSync(dep, '(fn (value A) [(data A)] A data)')
+  await compare(false, true)
+  assert.match((await request()).diagnostic, /unknown argument label :item/)
+  writeFileSync(dep, '(fn (value A) [(item A)] A item)')
+  await compare(true)
+  // A label still names the same parameter after a dependency changes order.
+  writeFileSync(file, '(import dep :as d) (fn run [] i32/T (d/value :n 42 :active true))')
+  writeFileSync(dep, '(fn value [(n i32/T) (active bool/T)] i32/T n)')
+  await compare(true)
+  writeFileSync(dep, '(fn value [(active bool/T) (n i32/T)] i32/T n)')
+  await compare(true)
+  writeFileSync(dep, '(fn value [(active bool/T) (n bool/T)] i32/T 0)')
+  await compare(false)
+  assert.match((await request()).diagnostic, /argument :n of 'd\/value' expects bool\/T, got i32\/T/)
+  writeFileSync(dep, '(fn value [(active bool/T) (n i32/T)] i32/T n)')
+  await compare(true)
+  writeFileSync(dep, '(fn (choose T) [(flag bool/T) (fallback T) (step i32/T :default 1)] T fallback)')
+  for (const [call, token, reason] of [
+    ['((d/choose i32/T) :fallback false :flag true)', 'false', "argument :fallback of 'd/choose' expects i32/T, got bool/T"],
+    ['(d/choose :fallback 42 :flag 0)', '0', "argument :flag of 'd/choose' expects bool/T, got i32/T"],
+    ['(d/choose :flag true 42 :step false)', 'false', "argument :step of 'd/choose' expects i32/T, got bool/T"],
+    ['((d/choose i32/T) :flag true false)', 'false', "argument 2 of 'd/choose' expects i32/T, got bool/T"],
+    ['(d/choose :flag true :flag false)', ':flag', "'d/choose': argument :flag supplied twice"],
+    ['(d/choose :flag true)', 'd/choose', "'d/choose': missing required argument :fallback"],
+    ['(d/choose :step 1 :flag true)', ':step', "'d/choose': missing required argument :fallback"],
+    ['(d/choose :other true 42)', ':other', "'d/choose': unknown argument label :other"],
+    ['(d/choose true 42 :step (if 0 1 2))', '0', "argument 1 of 'if' expects bool/T, got i32/T"]
+  ]) {
+    const line = '(fn run [] i32/T ' + call + ')'
+    writeFileSync(file, '(import dep :as d)\n' + line)
+    await compare(false)
+    assert.equal((await request()).diagnostic, `${file}:2:${line.lastIndexOf(token) + 1}: ${reason}`)
+  }
+  writeFileSync(file, '(import dep :as d) (fn run [] i32/T (d/choose :fallback 42 :flag true))')
+  await compare(true)
+  // Default values belong to the signature, including for unused generic callers.
+  writeFileSync(file, '(import dep :as d)\n(fn (unused A) [(x A)] i32/T (d/value))')
+  writeFileSync(dep, '(fn value [(n i32/T :default 42)] i32/T n)')
+  await compare(true)
+  writeFileSync(dep, '(fn value [(n i32/T)] i32/T n)')
+  await compare(false)
+  writeFileSync(dep, '(fn value [(n i32/T :default false)] i32/T n)')
+  await compare(false)
+  assert.match((await request()).diagnostic, /dep.dx:1:21: default for 'n' expects i32\/T, got bool\/T/)
+  writeFileSync(dep, '(fn value [(n i32/T :default 43)] i32/T n)')
+  await compare(true)
+  // A default may depend on the outer shape of an imported generic alias.
+  const batches = [
+    '(type/alias (Items A) (array/T A))',
+    '(struct (Batch A) [(seed A) (values (Items A)',
+    '    :default (array/literal _))])',
+    '(fn (fresh A) [(items (Items A)',
+    '    :default (array/literal _))] (Items A) items)',
+  ].join('\n')
+  const buildBatch = '(import dep :as d)\n(fn run [] (d/Batch i32/T) (new d/Batch {seed 42}))'
+  writeFileSync(file, buildBatch)
+  writeFileSync(dep, batches)
+  await compare(true)
+  writeFileSync(dep, batches.replace('(array/T A)', 'A'))
+  await compare(false, true)
+  assert.match((await request()).diagnostic, /dep.dx:3:5: empty array default for 'values' needs an array type/)
+  writeFileSync(dep, batches)
+  writeFileSync(file, '(import dep :as d)\n(fn run [] i32/T (array/length (d/fresh)))')
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:2:33: cannot infer type argument 'A' for 'd/fresh'`)
+  writeFileSync(file, '(import dep :as d)\n(fn run [] (array/T i32/T) (d/fresh))')
+  await compare(true)
+  // Imported field defaults are part of a generic constructor's contract.
+  writeFileSync(file, '(import dep :as d) (fn (unused A) [(x A)] (d/Box A) (new {item x}))')
+  const box = '(struct (Box A) [(mut n i32/T :default 3) (item A)])'
+  writeFileSync(dep, box)
+  await compare(true)
+  writeFileSync(dep, box.replace(' :default 3', ''))
+  await compare(false)
+  writeFileSync(dep, box.replace('3)', 'false)'))
+  await compare(false)
+  assert.match((await request()).diagnostic, /dep.dx:1:31: default for 'n' expects i32\/T, got bool\/T/)
+  writeFileSync(dep, box)
+  await compare(true)
+  // A positional field remains checked when the command reads only its sibling.
+  for (const [value, valid] of [['3', true], ['false', false], ['4', true]]) {
+    const line = `(fn answer [] i32/T (get (new d/Box ${value} 42) item))`
+    writeFileSync(file, '(import dep :as d)\n' + line)
+    await compare(valid)
+    if (!valid) assert.equal((await request()).diagnostic,
+      `${file}:2:${line.indexOf(value) + 1}: field 'n' of record 'd/Box' expects i32/T, got bool/T`)
+  }
+  // A missing field has no label to anchor. Keep each brace distinct through
+  // module rewriting, including an earlier valid initializer on the same line.
+  writeFileSync(dep, '(import std/option) (struct (Box A) [(n i32/T :default 3) (note (option/T A) :optional) (item A)])')
+  const recordHeader = '(import dep :as d)\n(fn (edit A) [(item A)] (d/Box A)\n  (let b (new d/Box {:item}) '
+  const recordType = '(d/Box A)'
+  for (const [expr, anchor, message] of [
+    ['(new {:item})'],
+    ['(new {})', '{', `record '${recordType}' requires field 'item'`],
+    ['(new {n 1 note item})', '{', `record '${recordType}' requires field 'item'`],
+    ['(new {item item :item})', ':item', `field 'item' supplied twice for record '${recordType}'`],
+    ['(with b {n 1 n 2})', 'n 2', `field 'n' supplied twice for record '${recordType}'`],
+    ['(with b {:item :item})', ':item', `field 'item' supplied twice for record '${recordType}'`],
+    ['(new {typo item})', 'typo', `record '${recordType}' has no field 'typo'`],
+    ['(with b {:item})'],
+  ]) {
+    const source = recordHeader + expr + '))'
+    writeFileSync(file, source)
+    await compare(!message)
+    if (message) {
+      const col = source.split('\n')[2].lastIndexOf(anchor) + 1
+      assert.deepEqual(await request(), {ok: false, diagnostic: `${file}:3:${col}: ${message}`})
+    }
+  }
+  // Constructors accept optional payloads. Copies require the stored option.
+  const typedHeader = '(import dep :as d) (import std/option :as o)\n(fn change [(b (d/Box i32/T)) (item bool/T)] (d/Box i32/T)\n  '
+  for (const [expr, message] of [
+    ['(new {item 1})'],
+    ['(new {item 1 n false})', "16: field 'n' of record '(d/Box i32/T)' expects i32/T, got bool/T"],
+    ['(new {note true item 1})', "9: field 'note' of record '(d/Box i32/T)' expects i32/T, got bool/T"],
+    ['(new {note (variant o/T Some 1) item 1})', "9: field 'note' of record '(d/Box i32/T)' expects i32/T, got (o/T i32/T)"],
+    ['(with b {note 1})', "12: field 'note' of record '(d/Box i32/T)' expects (o/T i32/T), got i32/T"],
+    ['(with b {note (variant o/T Some 1)})'],
+    ['(with b {:item})', "12: field 'item' of record '(d/Box i32/T)' expects i32/T, got bool/T"],
+    ['(new {:item})', "9: field 'item' of record '(d/Box i32/T)' expects i32/T, got bool/T"],
+    ['(let q (new d/Box {item 1 note true}) b)', "29: field 'note' of record 'd/Box' expects i32/T, got bool/T"],
+    ['(new {item (if true 1 false)})', "25: argument 3 of 'if' expects i32/T, got bool/T"],
+    ['(let q (new d/Box {note (array/literal _) item (array/literal i32/T)}) b)'],
+  ]) {
+    writeFileSync(file, typedHeader + expr + ')')
+    await compare(!message)
+    if (message) assert.deepEqual(await request(), {ok: false, diagnostic: `${file}:3:${message}`})
+  }
+  // Resolving a shorthand against an imported field depends on name and visibility.
+  writeFileSync(file, '(import dep :as d)\n(fn read [(row d/Row)] i32/T\n  (let {:id} row id))')
+  writeFileSync(dep, '(struct Row [(id i32/T)])')
+  await compare(true)
+  writeFileSync(dep, '(struct Row [(key i32/T)])')
+  await compare(false, true)
+  assert.match((await request()).diagnostic, /main.dx:3:9: .*id/)
+  writeFileSync(dep, '(struct/opaque Row [(id i32/T)])')
+  await compare(false)
+  writeFileSync(dep, '(struct Row [(id i32/T)])')
+  await compare(true)
+  // The packed marker survives type resolution, generic validation and derivation.
+  for (const path of [file, dep]) {
+    if (path === dep) writeFileSync(file, '(import dep :as d)\n(fn main [] i32/T 0)')
+    const packed = '(import std/equal)\n(struct (Box A) [\n  (tag i32/T :packed 8)\n  (value A)] :derive [equal/Eq])'
+    writeFileSync(path, packed)
+    await compare(true)
+    for (const [replacement, column, message] of [
+      ['i32/T :packed 7', 14, "packed field 'tag' expects a width of 8 or 16"],
+      ['i32/T :packed', 14, "packed field 'tag' expects a width of 8 or 16"],
+      ['i32/T :packed true', 14, "packed field 'tag' expects a width of 8 or 16"],
+      ['i32/T :packed 8 :packed 16', 24, "duplicate :packed on field 'tag'"],
+      ['i32/T :default 0 :packed 8', 25, "put :packed before :default on field 'tag'"],
+      ['A :packed 8', 10, "packed field 'tag' requires i32/T"],
+      ['bool/T :packed 8', 15, "packed field 'tag' requires i32/T"],
+    ]) {
+      writeFileSync(path, packed.replace('i32/T :packed 8', replacement))
+      await compare(false)
+      assert.deepEqual(await request(), {ok: false, diagnostic: `${path}:3:${column}: ${message}`})
+    }
+    writeFileSync(path, packed.replace('(value A)', '(mut tag A)'))
+    await compare(false)
+    assert.deepEqual(await request(), {ok: false, diagnostic: `${path}:4:8: duplicate field 'tag'`})
+    writeFileSync(path, packed.replace(':packed 8', ':packed 16'))
+    await compare(true)
+  }
+  // The stored field type stays the same when the optional marker changes.
+  const entry = '(import std/option :as o)\n(struct (Entry A) [(value (o/T A) :optional)])'
+  writeFileSync(file, '(import dep :as d) (fn (wrap A) [(value A)] (d/Entry A) (new {:value}))')
+  writeFileSync(dep, entry)
+  await compare(true)
+  writeFileSync(dep, entry.replace(' :optional', ''))
+  await compare(false)
+  writeFileSync(dep, entry.replace('(o/T A)', 'i32/T'))
+  await compare(false, true)
+  assert.match((await request()).diagnostic, /dep.dx:2:33: optional field 'value' expects/)
+  writeFileSync(dep, entry)
+  await compare(true)
+  // Direct calls depend on optional wrapping even when the Wasm signature stays the same.
+  const optional = '(import std/option :as o) (fn value [(n (o/T i32/T) :optional)] i32/T (o/value-or n 0))'
+  writeFileSync(dep, optional)
+  writeFileSync(file, '(import dep :as d)\n(fn (unused A) [(x A)] i32/T (d/value :n 7))')
+  await compare(true)
+  writeFileSync(dep, optional.replace(' :optional', ''))
+  await compare(false)
+  writeFileSync(dep, optional)
+  await compare(true)
+  writeFileSync(file, '(import dep :as d)\n(fn main [] i32/T (d/value :n\n  false))')
+  await compare(false)
+  assert.match((await request()).diagnostic, /main.dx:3:3: argument :n of 'd\/value' expects i32\/T, got bool\/T/)
+  // An alias can change the payload, or stop being an option entirely.
+  const aliases = '(import std/option :as o)\n(type/alias (Maybe A) (o/T A))\n(type/alias Count (Maybe i32/T))'
+  const caller = '(import dep :as d)\n(fn value [(n d/Count :optional)] i32/T 0)\n(fn main [] i32/T (+ (value) (value :n 7)))'
+  writeFileSync(dep, aliases)
+  writeFileSync(file, caller)
+  await compare(true)
+  writeFileSync(dep, aliases.replace('i32/T', 'bool/T'))
+  await compare(false)
+  assert.match((await request()).diagnostic, /main.dx:3:40: argument :n of 'value' expects bool\/T, got i32\/T/)
+  writeFileSync(dep, aliases.replace('(o/T A)', 'A'))
+  await compare(false)
+  assert.match((await request()).diagnostic, /main.dx:2:23: optional parameter 'n' expects/)
+  writeFileSync(dep, aliases)
+  writeFileSync(file, caller.replace('d/Count', '(d/Maybe i32/T bool/T)'))
+  await compare(false)
+  writeFileSync(file, caller)
+  await compare(true)
+  const shadow = [
+    '(import dep :as d)',
+    '(struct Item [(n i32/T)])',
+    '(type/alias Default (d/Maybe Item))',
+    '(fn (take Item) [(x Item) (y Default :optional)] i32/T 0)',
+    '(fn main [] i32/T (take true (new {n 42})))',
+  ].join('\n')
+  writeFileSync(file, shadow)
+  await compare(true)
+  writeFileSync(file, shadow.replace('(new {n 42})', 'false'))
+  await compare(false)
+  assert.match((await request()).diagnostic, /main.dx:5:30: argument 2 of 'take' expects Item, got bool\/T/)
+  writeFileSync(file, shadow)
+  await compare(true)
+  // A generic alias must follow signature and visibility changes in its owner.
+  const keepDecl = '(fn (keep A) [(x A)] A x)'
+  writeFileSync(dep, keepDecl)
+  writeFileSync(file, '(import dep :as d)\n(fn run [] i32/T\n  (let pass d/keep (if (pass true) (pass 42) 0)))')
+  await compare(true)
+  writeFileSync(dep, '(fn keep [(x bool/T)] bool/T x)')
+  await compare(false)
+  writeFileSync(dep, keepDecl.replace('(fn ', '(fn/private '))
+  await compare(false)
+  writeFileSync(dep, keepDecl)
+  await compare(true)
+  // A dependency edit can remove the only constraint for a placeholder.
+  const generic = '(fn (take A B) [(item A) (flag B)] A item)'
+  const partial = '(import dep :as d)\n(fn run [] i32/T\n  ((d/take i32/T\n    _) :flag true :item 42))'
+  writeFileSync(dep, generic)
+  writeFileSync(file, partial)
+  await compare(true)
+  writeFileSync(dep, generic.replace('flag B', 'flag bool/T'))
+  await compare(false)
+  assert.match((await request()).diagnostic, /main.dx:4:5: cannot infer type argument 'B' for 'd\/take'/)
+  writeFileSync(file, partial.replace('    _)', '      _)'))
+  await compare(false)
+  assert.match((await request()).diagnostic, /main.dx:4:7: cannot infer type argument 'B'/)
+  writeFileSync(dep, generic)
+  await compare(true)
+  // A resolved type can change without moving the caller's partial annotation.
+  const slots = [
+    '(type/alias Flag bool/T)',
+    '(struct (Entry A B) [(a A) (b B)])',
+    '(type/alias (Reverse B A) (Entry A B))',
+    '(fn (keep T) [(x T)] T x)',
+  ].join('\n')
+  const nested = [
+    '(import dep :as d)',
+    '(fn run [] i32/T',
+    '  (let x ((d/keep (d/Reverse',
+    '    d/Flag _)) (new d/Entry 1 "oops")) 0))',
+  ].join('\n')
+  writeFileSync(dep, slots)
+  writeFileSync(file, nested)
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
+  writeFileSync(dep, slots.replace('bool/T', 'text/T'))
+  await compare(true)
+  writeFileSync(file, nested.replace('    d/Flag', '      d/Flag'))
+  writeFileSync(dep, slots)
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:4:7: type argument 'd/Flag' expects bool/T, got text/T`)
+  const binding = '(import dep :as d)\n(fn run [] i32/T\n  (let (x (d/Reverse\n    d/Flag _)) (new d/Entry 1 "oops") 0))'
+  writeFileSync(file, binding)
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
+  writeFileSync(dep, slots.replace('bool/T', 'text/T'))
+  await compare(true)
+  writeFileSync(file, '(fn run [] i32/T (let (xs (array/T\n    _)) (array/literal _) 0))')
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:2:5: cannot infer '_' in the type of local 'xs'`)
+  const ascribed = '(import dep :as d)\n(fn run [] i32/T\n  (let x (as (d/Reverse\n    d/Flag _) (new d/Entry 1 "oops")) 0))'
+  writeFileSync(file, ascribed)
+  await compare(true)
+  writeFileSync(dep, slots)
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:4:5: type argument 'd/Flag' expects bool/T, got text/T`)
+  writeFileSync(file, '(fn run [] i32/T (array/length (as (array/T\n    _) (array/literal _))))')
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:2:5: cannot infer '_' in type ascription`)
+  const rows = '(enum (Reply A E) (Ok A) (Err E))\n(type/alias (Rows A) (array/T (Reply A bool/T)))'
+  const items = '(import dep :as d)\n(fn run [] i32/T (array/length (as (d/Rows _) (array/literal _ (variant d/Reply Ok 1)\n    (variant d/Reply Err true)))))'
+  writeFileSync(dep, rows)
+  writeFileSync(file, items)
+  await compare(true)
+  writeFileSync(dep, rows.replace('bool/T', 'text/T'))
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:3:26: argument 1 of 'Err' expects text/T, got bool/T`)
+  writeFileSync(file, items.replace('Err true', 'Err "changed"'))
+  await compare(true)
+  const measure = '(fn (measure A) [(items (array/T A)) (seed A)] i32/T (array/length items))'
+  writeFileSync(dep, measure)
+  writeFileSync(file, '(import dep :as d)\n(fn run [] i32/T (d/measure (array/literal\n    _) 42))')
+  await compare(true)
+  writeFileSync(dep, measure.replace('seed A', 'seed i32/T'))
+  await compare(false, true)
+  assert.equal((await request()).diagnostic, `${file}:3:5: cannot infer array element type, replace '_' with an element type`)
+  writeFileSync(dep, measure)
+  await compare(true)
+  // A field or variant may stop constraining a slot without changing its arity.
+  for (const [declaration, expression] of [
+    ['(struct (T A B) [(value B)])', '(new (d/T bool/T\n    _) 1)'],
+    ['(enum (T A B) (Item B))', '(variant (d/T bool/T\n    _) Item 1)'],
+  ]) {
+    writeFileSync(dep, declaration)
+    const source = '(import dep :as d)\n(fn run [] i32/T (let item ' + expression + ' 0))'
+    writeFileSync(file, source)
+    await compare(true)
+    writeFileSync(dep, declaration.replace(/(Item|value) B/, '$1 i32/T'))
+    await compare(false)
+    assert.match((await request()).diagnostic, /main.dx:3:5: cannot infer type argument 'B' for 'd\/T'/)
+    const bare = source.replace('(d/T bool/T\n    _)', 'd/T')
+    writeFileSync(file, bare)
+    await compare(false)
+    const column = bare.split('\n')[1].indexOf('d/T') + 1
+    assert.equal((await request()).diagnostic, `${file}:2:${column}: cannot infer type argument 'A' for 'd/T'`)
+    writeFileSync(dep, declaration)
+    writeFileSync(file, source)
+    await compare(true)
+  }
+  // The alias can change which slot is observable without changing the enum.
+  const choice = '(enum (Choice A B) (Left A) (Right B))\n(type/alias (Reply Item) (Choice Item i32/T))'
+  writeFileSync(dep, choice)
+  writeFileSync(file, '(import dep :as d)\n(fn run [] i32/T (let item (variant (d/Reply\n    _) Left 1) 0))')
+  await compare(true)
+  writeFileSync(dep, choice.replace('Choice Item i32/T', 'Choice i32/T Item'))
+  await compare(false)
+  assert.match((await request()).diagnostic, /main.dx:3:5: cannot infer type argument 'Item' for 'd\/Reply'/)
+  writeFileSync(dep, choice)
+  await compare(true)
+  // Bare constructors have no underscore. Point at the written owner.
+  const bareAlias = '(import dep :as model)\n(fn run [] i32/T (let item (variant ; unresolved\n    model/Reply Left 1) 0))'
+  writeFileSync(file, bareAlias)
+  await compare(true)
+  writeFileSync(dep, choice.replace('Choice Item i32/T', 'Choice i32/T Item'))
+  await compare(false)
+  assert.match((await request()).diagnostic, /main.dx:3:5: cannot infer type argument 'Item' for 'model\/Reply'/)
+  writeFileSync(file, bareAlias.replaceAll('model', 'm').replace('    m/', '      m/'))
+  await compare(false)
+  assert.match((await request()).diagnostic, /main.dx:3:7: cannot infer type argument 'Item' for 'm\/Reply'/)
+  writeFileSync(dep, choice)
+  await compare(true)
+  // Dropping an import makes its deleted file irrelevant in the same revision.
+  writeFileSync(file, '(fn run [] i32/T 7)')
+  rmSync(dep)
+  await compare(true)
+  await compare(true)
+  writeFileSync(file, source)
+  await compare(false)
+  writeFileSync(dep, '(fn value [] i32/T 42)')
+  await compare(true)
+  for (const edit of ['(fn value [] bool/T true)', '(', Buffer.from([0xff])]) {
+    writeFileSync(dep, edit)
+    await compare(false)
+  }
+  rmSync(dep)
+  mkdirSync(dep)
+  await compare(false)
+  rmSync(dep, {recursive: true})
+  await compare(false)
+  writeFileSync(dep, '(fn value [] i32/T 43)')
+  await compare(true)
+  for (const edit of ['(import ../dep)', '\ufeff' + source]) {
+    writeFileSync(file, edit)
+    await compare(false)
+  }
+  writeFileSync(file, '(import dep :as local)\n(fn (unused T) [(x (local/Gone T))] T x)')
+  await compare(false)
+  assert.deepEqual(await request(), {ok: false, diagnostic: file + ":2:21: unknown type 'local/Gone'"})
+  writeFileSync(dep, '(struct T []) (fn use [(x T)] i32/T 1)')
+  for (const label of ['model', 'other']) {
+    writeFileSync(file, `(import dep :as ${label}) (import std/json :as j)\n(fn run [(v j/T)] i32/T\n  (${label}/use v))`)
+    await compare(false)
+    const col = label.length + 9
+    assert.deepEqual(await request(), {ok: false,
+      diagnostic: `${file}:3:${col}: argument 1 of '${label}/use' expects ${label}/T, got j/T`})
+  }
+  // Editing a derived implementation in a dependency invalidates callers.
+  writeFileSync(file, '(import dep :as d) (import std/text :as t)\n(fn show [(v d/Row)] text/T (t/of v))')
+  const displayRow = '(import std/text :as fmt)\n(struct Row [(value i32/T)] :derive [fmt/Display])'
+  for (const [model, ok] of [
+    [displayRow, true],
+    [displayRow.replace(' :derive [fmt/Display]', ''), false],
+    [displayRow.replace('i32/T', '(-> i32/T)'), false],
+    [displayRow, true],
+  ]) {
+    writeFileSync(dep, model)
+    await compare(ok)
+  }
+  for (const [model, eq] of [['model', 'e'], ['data', 'compare']]) {
+    writeFileSync(dep, '(struct Key [])')
+    writeFileSync(file, [
+      `(import dep :as ${model})`, `(import std/equal :as ${eq})`,
+      '(import std/list :as xs)', '(import std/pair :as p)',
+      `(fn same [(v (xs/T (p/T i32/T ${model}/Key)))] bool/T`,
+      `  (${eq}/same v v))`,
+    ].join('\n'))
+    await compare(false)
+    assert.deepEqual(await request(), {ok: false, diagnostic: [
+      `${file}:6:4: '${eq}/same' requires ${model}/Key to implement ${eq}/Eq`,
+      `  required by ${eq}/Eq for (p/T i32/T ${model}/Key)`,
+      `  required by ${eq}/Eq for (xs/T (p/T i32/T ${model}/Key))`,
+    ].join('\n')})
+    writeFileSync(dep, '(import std/equal) (struct Key [] :derive [equal/Eq])')
+    await compare(true)
+  }
+  writeFileSync(file, [
+    '(import dep :as d)', '(trait Read (read [Self] i32/T :default ; target',
+    '  d/value))', '(fn ok [(v i32/T)] i32/T v)', '(impl Read i32/T (read ok))',
+  ].join('\n'))
+  writeFileSync(dep, '(fn (value T) [(x T)] bool/T true)')
+  await compare(false)
+  assert.deepEqual(await request(), {ok: false, diagnostic:
+    `${file}:3:3: 'd/value' cannot implement 'read' of trait 'Read': expected result i32/T, got bool/T`})
+  writeFileSync(dep, '(fn (value T) [(x T)] i32/T 42)')
+  await compare(true)
+  // Exercise the concrete body cache across multiple edits, a newly
+  // specialized dependency, a broken import and its repair.
+  const library = '(fn (id A) [(v A)] A v) (fn value [] i32/T 7)'
+  writeFileSync(dep, library)
+  for (const [left, right, ok] of [
+    ['1', '(f)', true], ['(+ 1 2)', '(+ (f) 1)', true],
+    ['false', '(f)', false], ['1', 'false', false],
+    ['(dep/id 2)', '(f)', true], ['(dep/id false)', '(f)', false],
+    ['(dep/value)', '(f)', true],
+  ]) {
+    writeFileSync(file, `(import dep)\n(fn/private f [] i32/T ${left})\n(fn g [] i32/T ${right})`)
+    await compare(ok)
+  }
+  writeFileSync(dep, library.replace('i32/T 7', 'i32/T false'))
+  await compare(false)
+  writeFileSync(dep, library)
+  await compare(true)
+  writeFileSync(dep, '(fn value [] i32/T 43)')
+  writeFileSync(file, source)
+  assert.equal((await request('unknown')).ok, false)
+  await compare(true)
+  proc.stdin.end('check\r\ninvalid\ncheck')
+  const remaining = []
+  for await (const line of lines) remaining.push(JSON.parse(line))
+  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check or type LINE COLUMN'}, {ok: true}])
+}
+try {
+  if (process.argv.includes('--callbacks')) {
+    await checkCallbacks()
+    proc.stdin.end()
+  } else {
+    await checkAll()
+  }
+  assert.deepEqual(await closed, [0, null])
+} finally {
+  proc.kill()
+  rmSync(dir, {recursive: true, force: true})
+}

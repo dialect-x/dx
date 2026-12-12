@@ -1,0 +1,577 @@
+///|
+fn PrivateFunctions::prepare(
+  self : PrivateFunctions,
+  forms : Array[Form],
+  owner : String,
+) -> Array[Form] raise CompileError {
+  let inherited = []
+  let expanded = expand_trait_objects(forms, self.documents, inherited)
+  let prepared = self.prepare_derivations(expanded, owner)
+  for (index, view_bound) in inherited {
+    // The object expansion ends in its record, pack function and own impl.
+    guard prepared[index] is List([Symbol("struct"), object_type, List(fields)]) &&
+      prepared[index + 1]
+      is List([Symbol("fn" | "fn/private"), _, _, _, List(construction)]) &&
+      prepared[index + 2] is List(entries) &&
+      entries is [Symbol("impl"), Symbol(trait_name), ..] else {
+      raise InvalidTrait
+    }
+    self.inherited_objects.push({
+      owner,
+      object_type,
+      trait_name,
+      fields,
+      construction,
+      root_impl: view_bound.map(token => (token, entries)),
+    })
+  }
+  prepared
+}
+
+///|
+fn PrivateFunctions::prepare_derivations(
+  self : PrivateFunctions,
+  forms : Array[Form],
+  owner : String,
+) -> Array[Form] raise CompileError {
+  let requests = []
+  for index, form in forms {
+    if form
+      is List(
+        [
+          Symbol(
+            "struct"
+            | "struct/private"
+            | "struct/opaque"
+            | "enum"
+            | "enum/private"
+            | "enum/opaque" as tag,
+          ),
+          _,
+          ..,
+          Keyword("derive"),
+          traits,
+        ],
+      ) {
+      guard traits is List([Symbol("list"), .. names]) && !names.is_empty() else {
+        raise if tag.has_prefix("enum") { InvalidEnum } else { InvalidRecord }
+      }
+      for item in names {
+        guard item is Symbol(name) else {
+          raise if tag.has_prefix("enum") { InvalidEnum } else { InvalidRecord }
+        }
+        requests.push((index, name, item))
+      }
+    }
+  }
+  if requests.is_empty() {
+    return self.prepare_declarations(forms, owner)
+  }
+  let stripped = forms.copy()
+  for (index, _, _) in requests {
+    guard forms[index] is List([.. declaration, _, _]) else {
+      raise InvalidRecord
+    }
+    stripped[index] = List(declaration.to_owned())
+  }
+  let prepared = self.prepare_declarations(stripped, owner)
+  let imports = self.imports_by_owner[owner]
+  for (index, requested, token) in requests {
+    let parts = requested.split("/").collect()
+    let (trait_name, method_name, result_type) = match parts[:] {
+      [label, "Display"] if imports.get(label.to_owned()) == Some("text") =>
+        ("text/Display", "display", "text/T")
+      [label, "Eq"] if imports.get(label.to_owned()) == Some("equal") =>
+        ("equal/Eq", "equal", "bool/T")
+      [label, "Hash"] if imports.get(label.to_owned()) == Some("std/hash") =>
+        ("std/hash/Hash", "hash", "i32/T")
+      [label, "Ord"] if imports.get(label.to_owned()) == Some("order") =>
+        ("order/Ord", "compare", "order/T")
+      _ => {
+        if source_token_position(self.documents, token)
+          is Some((doc, line, column)) {
+          raise UnsupportedDeriveAt(doc, line, column, requested)
+        }
+        raise UnsupportedDerive(requested)
+      }
+    }
+    guard prepared[index]
+      is List([Symbol("struct" | "enum" as kind), ty, .. members]) else {
+      raise InvalidRecord
+    }
+    let (name, params) = match ty {
+      Symbol(name) => (name, [])
+      List([Symbol(name), first, .. rest]) => (name, [first, ..rest])
+      _ => raise InvalidRecord
+    }
+    if self.documents is Some(_) {
+      self.derive_sources[name] = forms[index]
+    }
+    // Internal punctuation keeps the method distinct from every source function name.
+    let target = "[" + owner + "]:derive/" + method_name + ":" + name
+    if self.original.contains(target) {
+      raise DuplicateImpl(trait_name, name)
+    }
+    self.original[target] = requested
+    self.function_owners[target] = owner
+    self.derivations.push((name, trait_name, target))
+    let body = if method_name == "display" {
+      // The generated call goes through the declaring module's import alias.
+      let format = Form::Symbol(parts[0].to_owned() + "/format")
+      if kind == "enum" {
+        derived_enum_display(format, members)
+      } else {
+        guard members is [List([Symbol("list"), .. fields])] else {
+          raise InvalidRecord
+        }
+        self.derived_record_display(
+          format,
+          self.local_type_name(owner, name),
+          fields,
+        )
+      }
+    } else if kind == "enum" {
+      match method_name {
+        "equal" => derived_enum_compare(members, ordered=false)
+        "compare" => derived_enum_compare(members, ordered=true)
+        "hash" => derived_enum_hash(members)
+        _ => raise UnsupportedDerive(requested)
+      }
+    } else if method_name != "equal" {
+      guard members is [List([Symbol("list"), .. fields])] else {
+        raise InvalidRecord
+      }
+      if method_name == "compare" {
+        self.derived_record_order(name, fields)
+      } else {
+        self.derived_record_hash(name, fields)
+      }
+    } else {
+      guard members is [List([Symbol("list"), .. fields])] else {
+        raise InvalidRecord
+      }
+      let comparisons : Array[Form] = [Symbol("and")]
+      for field in fields {
+        let (label, _, _) = record_field(field, documents=self.documents)
+        comparisons.push(
+          derived_comparison(
+            List([Symbol("get"), Symbol("left"), Symbol(label)]),
+            List([Symbol("get"), Symbol("right"), Symbol(label)]),
+          ),
+        )
+      }
+      List(comparisons)
+    }
+    prepared.push(
+      List([
+        Symbol("fn/private"),
+        if params.is_empty() {
+          Symbol(target)
+        } else {
+          List([Symbol(target), ..params])
+        },
+        if method_name is ("hash" | "display") {
+          List([Symbol("list"), List([Symbol("value"), ty])])
+        } else {
+          List([
+            Symbol("list"),
+            List([Symbol("left"), ty]),
+            List([Symbol("right"), ty]),
+          ])
+        },
+        Symbol(result_type),
+        body,
+      ]),
+    )
+    prepared.push(
+      List([
+        Symbol("impl"),
+        Symbol(trait_name),
+        Symbol(name),
+        List([Symbol(method_name), Symbol(target)]),
+      ]),
+    )
+  }
+  prepared
+}
+
+///|
+/// Render values through the same variadic formatter as a handwritten
+/// method. Each field is read just before its display method runs.
+fn PrivateFunctions::derived_record_display(
+  self : PrivateFunctions,
+  format : Form,
+  name : String,
+  fields : ArrayView[Form],
+) -> Form raise CompileError {
+  if fields.is_empty() {
+    return Text("(" + name + " {})")
+  }
+  let pieces : Array[Form] = [format, Text("(" + name + " {")]
+  for i, field in fields {
+    let (label, _, _) = record_field(field, documents=self.documents)
+    let space = if i == 0 { "" } else { " " }
+    pieces.push(Text(space + label + " "))
+    pieces.push(List([Symbol("get"), Symbol("value"), Symbol(label)]))
+  }
+  pieces.push(Text("})"))
+  List(pieces)
+}
+
+///|
+fn derived_enum_display(
+  format : Form,
+  cases : ArrayView[Form],
+) -> Form raise CompileError {
+  let arms : Array[Form] = [Symbol("match"), Symbol("value")]
+  for item in cases {
+    guard item is List([Symbol(name) as label, .. payload]) else {
+      raise InvalidEnum
+    }
+    if payload.is_empty() {
+      arms.push(List([List([label]), Text(name)]))
+      continue
+    }
+    let pattern = [label]
+    let pieces : Array[Form] = [format, Text("(" + name)]
+    for i in 0..<payload.length() {
+      let binding = Form::Symbol("item" + i.to_string())
+      pattern.push(binding)
+      pieces.push(Text(" "))
+      pieces.push(binding)
+    }
+    pieces.push(Text(")"))
+    arms.push(List([List(pattern), List(pieces)]))
+  }
+  List(arms)
+}
+
+///|
+fn PrivateFunctions::derived_record_order(
+  self : PrivateFunctions,
+  name : String,
+  fields : ArrayView[Form],
+) -> Form raise CompileError {
+  let operands = []
+  for field in fields {
+    let (label, _, mutable) = record_field(field, documents=self.documents)
+    if mutable {
+      raise MutableDerivedOrderField(name, label)
+    }
+    operands.push(
+      (
+        Form::List([Symbol("get"), Symbol("left"), Symbol(label)]),
+        Form::List([Symbol("get"), Symbol("right"), Symbol(label)]),
+      ),
+    )
+  }
+  lexicographic_order(operands)
+}
+
+///|
+fn order_value(label : String) -> Form {
+  List([Symbol("variant"), Symbol("order/T"), Symbol(label)])
+}
+
+///|
+fn lexicographic_order(operands : Array[(Form, Form)]) -> Form {
+  let mut rest = order_value("Equal")
+  for i = operands.length() - 1; i >= 0; i = i - 1 {
+    let (left, right) = operands[i]
+    let comparison = Form::List([
+      Symbol("method"),
+      Symbol("order/Ord"),
+      Symbol("compare"),
+      left,
+      right,
+    ])
+    rest = if i == operands.length() - 1 {
+      comparison
+    } else {
+      List([
+        Symbol("let"),
+        Symbol("ordering"),
+        comparison,
+        List([
+          Symbol("match"),
+          Symbol("ordering"),
+          List([List([Symbol("Equal")]), rest]),
+          List([Symbol("_"), Symbol("ordering")]),
+        ]),
+      ])
+    }
+  }
+  rest
+}
+
+///|
+fn PrivateFunctions::derived_record_hash(
+  self : PrivateFunctions,
+  name : String,
+  fields : ArrayView[Form],
+) -> Form raise CompileError {
+  let mut hash = Form::Number(0)
+  for field in fields {
+    let (label, _, mutable) = record_field(field, documents=self.documents)
+    if mutable {
+      raise MutableDerivedHashField(name, label)
+    }
+    let value = Form::List([Symbol("get"), Symbol("value"), Symbol(label)])
+    hash = mix_derived_hash(hash, value)
+  }
+  hash
+}
+
+///|
+fn mix_derived_hash(hash : Form, value : Form) -> Form {
+  let code = Form::List([
+    Symbol("method"),
+    Symbol("std/hash/Hash"),
+    Symbol("hash"),
+    value,
+  ])
+  List([Symbol("i32/+"), List([Symbol("i32/*"), hash, Number(31)]), code])
+}
+
+///|
+fn derived_enum_hash(cases : ArrayView[Form]) -> Form raise CompileError {
+  let arms : Array[Form] = [Symbol("match"), Symbol("value")]
+  for tag, item in cases {
+    guard item is List([Symbol(_) as label, .. payload]) else {
+      raise InvalidEnum
+    }
+    let pattern = [label]
+    let mut hash = Form::Number(tag.to_double())
+    for i in 0..<payload.length() {
+      let binding = Form::Symbol("item" + i.to_string())
+      pattern.push(binding)
+      hash = mix_derived_hash(hash, binding)
+    }
+    arms.push(List([List(pattern), hash]))
+  }
+  List(arms)
+}
+
+///|
+fn derived_comparison(left : Form, right : Form) -> Form {
+  List([Symbol("method"), Symbol("equal/Eq"), Symbol("equal"), left, right])
+}
+
+///|
+fn derived_enum_compare(
+  cases : ArrayView[Form],
+  ordered~ : Bool,
+) -> Form raise CompileError {
+  let arms : Array[Form] = [Symbol("match"), Symbol("left")]
+  // Only interior constructors need a numeric rank to order different cases.
+  let needs_rank = ordered && cases.length() > 2
+  let ranks : Array[Form] = [Symbol("match"), Symbol("right")]
+  for tag, case in cases {
+    guard case is List([Symbol(_) as label, .. payload]) else {
+      raise InvalidEnum
+    }
+    let left = [label]
+    let right = [label]
+    let operands = []
+    for i in 0..<payload.length() {
+      let a = Form::Symbol("a" + i.to_string())
+      let b = Form::Symbol("b" + i.to_string())
+      left.push(a)
+      right.push(b)
+      operands.push((a, b))
+    }
+    if needs_rank {
+      let pattern = [label]
+      for _ in payload {
+        pattern.push(Symbol("_"))
+      }
+      ranks.push(List([List(pattern), Number(tag.to_double())]))
+    }
+    let same = if ordered {
+      lexicographic_order(operands)
+    } else {
+      let comparisons : Array[Form] = [Symbol("and")]
+      for (a, b) in operands {
+        comparisons.push(derived_comparison(a, b))
+      }
+      Form::List(comparisons)
+    }
+    let check : Array[Form] = [
+      Symbol("match"),
+      Symbol("right"),
+      List([List(right), same]),
+    ]
+    if cases.length() > 1 {
+      let different = if !ordered {
+        Form::Boolean(false)
+      } else if tag == 0 {
+        order_value("Less")
+      } else if tag == cases.length() - 1 {
+        order_value("Greater")
+      } else {
+        List([
+          Symbol("if"),
+          List([Symbol("<"), Number(tag.to_double()), Symbol("rank")]),
+          order_value("Less"),
+          order_value("Greater"),
+        ])
+      }
+      check.push(List([Symbol("_"), different]))
+    }
+    arms.push(List([List(left), List(check)]))
+  }
+  if needs_rank {
+    List([Symbol("let"), Symbol("rank"), List(ranks), List(arms)])
+  } else {
+    List(arms)
+  }
+}
+
+///|
+fn TypeEnv::derived_fields(
+  self : TypeEnv,
+  ty : ValueType,
+) -> Array[(String, ValueType)] {
+  match ty {
+    Record(i, _) => self.types[i].fields
+    EnumType(i, _) => {
+      let fields = []
+      for item in self.enums[i].cases {
+        for j, field in item.payload {
+          fields.push((item.label + "[" + (j + 1).to_string() + "]", field))
+        }
+      }
+      fields
+    }
+    _ => abort("expected a derived nominal type")
+  }
+}
+
+///|
+fn derived_field_annotation(declaration : Form, field : String) -> Form? {
+  match declaration {
+    List(
+      [
+        Symbol("struct" | "struct/opaque" | "struct/private"),
+        _,
+        List([Symbol("list"), .. fields]),
+        ..,
+      ],
+    ) =>
+      for entry in fields {
+        let (label, annotation, _) = record_field(entry) catch { _ => continue }
+        if label == field {
+          return Some(annotation)
+        }
+      }
+    List([_, _, .. cases, Keyword("derive"), _]) =>
+      for item in cases {
+        guard item is List([Symbol(label), .. payload]) else { continue }
+        for i, annotation in payload {
+          if label + "[" + (i + 1).to_string() + "]" == field {
+            return Some(annotation)
+          }
+        }
+      }
+    _ => ()
+  }
+  None
+}
+
+///|
+fn PrivateFunctions::derived_field_error(
+  self : PrivateFunctions,
+  name : String,
+  field : String,
+  path : Array[(String, String)],
+) -> CompileError {
+  let (required, actual) = path[0]
+  let cause = DerivedFieldMissingImpl(name, field, required, actual)
+  guard self.derive_sources.get(name) is Some(declaration) &&
+    derived_field_annotation(declaration, field) is Some(annotation) else {
+    return cause
+  }
+  let head = match annotation {
+    List([head, ..]) => head
+    _ => annotation
+  }
+  guard source_token_position(self.documents, head) is Some((doc, line, column)) else {
+    return cause
+  }
+  let (bound, target, required_by) = self.local_requirements(doc, path)
+  DerivedFieldMissingImplAt(
+    doc,
+    line,
+    column,
+    self.local_type_name(doc, name),
+    field,
+    bound,
+    target,
+    required_by~,
+  )
+}
+
+///|
+fn TypeEnv::check_derived_fields(
+  self : TypeEnv,
+  privacy : PrivateFunctions,
+) -> Unit raise CompileError {
+  for (name, trait_name, _) in privacy.derivations {
+    if self.templates.contains(name) {
+      continue
+    }
+    let receiver = self.parse_type(Symbol(name))
+    for (field, ty) in self.derived_fields(receiver) {
+      if self.missing_impl(trait_name, ty, None) is Some(path) {
+        raise privacy.derived_field_error(name, field, path)
+      }
+    }
+  }
+}
+
+///|
+/// Derived families may depend on each other. Start with no bounds and propagate
+/// obligations until every field can use its required implementation.
+fn TypeEnv::infer_derived_bounds(
+  self : TypeEnv,
+  registry : FunctionRegistry,
+) -> Unit raise CompileError {
+  let pending = []
+  for (name, trait_name, target) in registry.privacy.derivations {
+    guard self.templates.get(name) is Some(template) else { continue }
+    let args = template.params.map(p => ValueType::Rigid(p))
+    let fields = self.derived_fields(
+      self.instantiate_nominal(name, template, args),
+    )
+    let rule = self.conditional_impls[(trait_name, name)]
+    let implementation = registry.templates[target]
+    pending.push((name, trait_name, fields, rule, implementation))
+  }
+  let mut changed = true
+  while changed {
+    changed = false
+    for (name, trait_name, fields, rule, implementation) in pending {
+      let needed = []
+      for (field, ty) in fields {
+        if self.missing_impl(
+            trait_name,
+            ty,
+            None,
+            infer=Some((param, bound) => needed.push((param, bound))),
+          )
+          is Some(path) {
+          raise registry.privacy.derived_field_error(name, field, path)
+        }
+      }
+      for (param, bound) in needed {
+        let slot = implementation.type_params.search(param).unwrap()
+        if !rule.bounds[slot].contains(bound) {
+          rule.bounds[slot].insert(bound)
+          let bounds = implementation.bounds.get_or_init(param, () => [])
+          bounds.push(bound)
+          changed = true
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,46 @@
+(import std/array)
+(import std/list)
+(import std/option)
+(import std/text)
+
+(fn/private trim-slashes [(path text/T) (end i32/T)] i32/T
+  (if (and (> end 0) (= (text/code-unit-at path (- end 1)) 47))
+    (trim-slashes path (- end 1))
+    end))
+
+(fn/private component-start [(path text/T) (end i32/T)] i32/T
+  (if (and (> end 0) (!= (text/code-unit-at path (- end 1)) 47))
+    (component-start path (- end 1))
+    end))
+
+(fn file-name [(path text/T)] (option/T text/T)
+  (let end (trim-slashes path (text/code-unit-length path))
+    (if (= end 0) (variant option/T None)
+      (variant option/T Some (text/slice path (component-start path end) end)))))
+
+(fn parent [(path text/T)] text/T
+  (let/* [(end (trim-slashes path (text/code-unit-length path)))
+    (start (component-start path end))
+    (prefix (trim-slashes path start))]
+    (if (> prefix 0) (text/slice path 0 prefix)
+      (if (text/starts-with path "/") "/" "."))))
+
+(fn join [(base text/T) (child text/T)] text/T
+  (if (or (text/= base "") (text/starts-with child "/")) child
+    (if (text/= child "") base
+      (text/join (array/literal text/T base child)
+        (if (text/ends-with base "/") "" "/")))))
+
+(fn normalize [(path text/T)] text/T
+  (let/* [(absolute (text/starts-with path "/"))
+    (parts (array/fold (text/split path "/") ((list/empty text/T)) (lambda [stack part]
+      (match part
+        ((:or "" ".") stack)
+        (".." (match stack
+          ((Link last rest) :when (! (text/= last "..")) rest)
+          (_ (if absolute stack (list/prepend part stack)))))
+        (_ (list/prepend part stack))))))]
+    (match parts
+      ((Empty) (if absolute "/" "."))
+      (_ (let relative (text/join (array/of-list (list/reverse parts)) "/")
+        (if absolute (join "/" relative) relative))))))

@@ -1,0 +1,146 @@
+(import std/array)
+(import std/option :as o)
+(import std/result :as r)
+(import std/text)
+
+(fn/private describe [(retry bool/T)] text/T
+  (if retry "retry" "stop"))
+
+(fn/private increment [(v (r/T i32/T bool/T))] (r/T i32/T text/T)
+  (let n (try-result (r/map-error v describe))
+    (variant r/T Ok (+ n 1))))
+
+(test "try-result propagates the mapped error and continues on success"
+  (and
+    (match (increment (variant r/T Err true))
+      ((Err message) (text/= message "retry"))
+      (_ false))
+    (match (increment (variant r/T Ok 41))
+      ((Ok 42) true)
+      (_ false))))
+
+(test "inferred raises run only the selected branch once in either order"
+  (let/* [(calls (array/literal i32/T 0))
+    (mark (lambda [(n i32/T)]
+      (do (array/set calls 0 (+ (* 10 (array/get calls 0)) n)) n)))
+    (left (lambda [(bad bool/T)]
+      (if bad (raise (mark 1)) (variant r/T Ok (mark 2)))))
+    (right (lambda [(ok bool/T)]
+      (if ok (variant r/T Ok (mark 3)) (raise (mark 4)))))]
+    (and
+      (match (left true) ((Err 1) true) (_ false))
+      (match (left false) ((Ok 2) true) (_ false))
+      (match (right true) ((Ok 3) true) (_ false))
+      (match (right false) ((Err 4) true) (_ false))
+      (= (array/get calls 0) 1234))))
+
+(test "nested inferred lambdas raise to the nearest result and retain shadowed bindings"
+  (let outer (lambda [(code i32/T)]
+    (let/* [(inner (lambda [(bad bool/T)]
+      (let/* [(n (if bad (raise code) 42))
+        (code "shadow")]
+        (variant (r/T i32/T i32/T) Ok n))))
+      (v (inner true))]
+      (match v
+        ((Err value) (variant (r/T i32/T text/T) Ok value))
+        (_ (raise "unexpected success")))))
+    (match (outer 17) ((Ok 17) true) (_ false))))
+
+(test "a sibling supplies the expected enum type of a raised value"
+  (let f (lambda [(bad bool/T)]
+    (if bad (raise (variant _ Some 9))
+      (variant (r/T i32/T (o/T i32/T)) Ok 0)))
+    (match (f true) ((Err (Some 9)) true) (_ false))))
+
+(test "inferred propagation allows the success payload to change"
+  (let/* [(positive (lambda [(v (r/T i32/T text/T))]
+    (let n (try-result v)
+      (variant r/T Ok (> n 0)))))
+    (present (lambda [(v (o/T i32/T))]
+      (let n (try-option v)
+        (variant (o/T bool/T) Some (> n 0)))))]
+    (and
+      (match (positive (variant r/T Err "bad")) ((Err msg) (text/= msg "bad")) (_ false))
+      (match (positive (variant r/T Ok 1)) ((Ok true) true) (_ false))
+      (match (present (variant o/T None)) ((None) true) (_ false))
+      (match (present (variant o/T Some 0)) ((Some false) true) (_ false)))))
+
+(test "a leave inside an inferred raise still targets the enclosing block"
+  (let f (lambda [(bad bool/T)]
+    (block :done
+      (if bad (raise (leave :done (variant (r/T i32/T text/T) Ok 21)))
+        (variant (r/T i32/T text/T) Ok 42))))
+    (match (f true) ((Ok 21) true) (_ false))))
+
+(fn/private nested-return [] (r/T i32/T text/T)
+  (raise (return (variant r/T Ok 42))))
+
+(test "a return in a raised payload exits before the error is built"
+  (match (nested-return) ((Ok 42) true) (_ false)))
+
+(test "a pattern-bound error supplies the missing result type through sequence tails"
+  (let f (lambda [(reason (o/T text/T))]
+    (let message 0
+      (match reason
+        ((Some message) (do () (raise message)))
+        ((None) (variant r/T Ok (+ message 42))))))
+    (and
+      (match (f (variant o/T Some "stop")) ((Err s) (text/= s "stop")) (_ false))
+      (match (f (variant o/T None)) ((Ok 42) true) (_ false)))))
+
+(test "a concrete raise can type an earlier contextual payload"
+  (let f (lambda [(n i32/T)]
+    (if (= n 0) (raise (variant _ Some 9))
+      (if (< n 0) (raise (variant (o/T i32/T) None))
+        (variant r/T Ok n))))
+    (match (f 0) ((Err (Some 9)) true) (_ false))))
+
+(test "nested lambdas infer independent propagated error types"
+  (let outer (lambda [(v (r/T i32/T text/T))]
+    (let/* [(n (try-result v))
+      (inner (lambda [(x (r/T i32/T bool/T))]
+        (variant r/T Ok (try-result x))))]
+      (match (inner (variant r/T Err true))
+        ((Err true) (variant r/T Ok n))
+        (_ (raise "unexpected")))))
+    (and
+      (match (outer (variant r/T Ok 42)) ((Ok 42) true) (_ false))
+      (match (outer (variant r/T Err "stop")) ((Err s) (text/= s "stop")) (_ false)))))
+
+(test "raised variants share item types in either order and execute only once"
+  (let/* [(calls (array/literal i32/T 0))
+    (mark (lambda [(n i32/T)]
+      (do (array/set calls 0 (+ (* 10 (array/get calls 0)) n)) n)))
+    (left (lambda [(n i32/T)]
+      (if (= n 0) (raise (variant o/T None))
+        (if (< n 0) (raise (variant o/T Some (mark 1)))
+          (variant r/T Ok (mark 2))))))
+    (right (lambda [(n i32/T)]
+      (if (< n 0) (raise (variant o/T Some (mark 3)))
+        (if (= n 0) (raise (variant o/T None))
+          (variant r/T Ok (mark 4))))))]
+    (and
+      (match (left 0) ((Err (None)) true) (_ false))
+      (match (left -1) ((Err (Some 1)) true) (_ false))
+      (match (left 1) ((Ok 2) true) (_ false))
+      (match (right 0) ((Err (None)) true) (_ false))
+      (match (right -1) ((Err (Some 3)) true) (_ false))
+      (match (right 1) ((Ok 4) true) (_ false))
+      (= (array/get calls 0) 1234))))
+
+(test "raised results share both slots independently of the enclosing result"
+  (let f (lambda [(n i32/T)]
+    (if (= n 0) (raise (variant r/T Err "stop"))
+      (if (< n 0) (raise (variant r/T Ok true))
+        (variant r/T Ok n))))
+    (and
+      (match (f 0) ((Err (Err s)) (text/= s "stop")) (_ false))
+      (match (f -1) ((Err (Ok true)) true) (_ false))
+      (match (f 42) ((Ok 42) true) (_ false)))))
+
+(test "a raised variant with an omitted owner supplies the missing item"
+  (let f (lambda [(n i32/T)]
+    (if (= n 0) (raise (variant _ Some n))
+      (if (< n 0) (raise (variant o/T None))
+        (variant r/T Ok n))))
+    (match (f 0) ((Err (Some 0)) true) (_ false))))

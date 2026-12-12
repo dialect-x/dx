@@ -1,0 +1,74 @@
+(import std/pair :as p)
+(import std/result :as r)
+(import std/option :as o)
+
+(type/alias (Rows E A) (array/T (r/T A E)))
+
+(fn/private (keep T) [(x T)] T x)
+
+(test "partial array ascription fills the error type for bare successes"
+  (let items (as (array/T (r/T _ text/T))
+    (array/literal _ (variant r/T Ok 42) (variant r/T Ok 7)))
+    (= (r/value-or (array/get items 0) 0) 42)))
+
+(test "local array alias supplies a fixed component across both branches"
+  (let (items (Rows text/T _))
+    (array/literal _ (if true (variant r/T Ok 42) (variant r/T Ok 7)))
+    (= (r/value-or (array/get items 0) 0) 42)))
+
+(test "explicit generic array operand supplies the record owner"
+  (let items ((keep (array/T (p/T _ bool/T))) (array/literal _ (new {first 42 second true})))
+    (and (get (array/get items 0) second) (= (get (array/get items 0) first) 42))))
+
+(test "partial array element signature guides untyped callbacks"
+  (let (steps (array/T (-> i32/T _))) (array/literal _ (lambda [n] (+ n 1)) (lambda [n] n))
+    (= (apply (array/get steps 0) 41) 42)))
+
+(test "a later row and a partial annotation supply separate evidence"
+  (let (table (array/T (Rows text/T _)))
+    (array/literal _ (array/literal _) (array/literal _ (variant r/T Ok 42)))
+    (and (= (array/length (array/get table 0)) 0)
+      (= (r/value-or (array/get (array/get table 1) 0) 0) 42))))
+
+(global (mut order) i32/T 0)
+
+(fn/private mark [(digit i32/T)] i32/T
+  (do (global/set order (+ (* 10 (global/get order)) digit)) digit))
+
+(test "partial arrays preserve order when the second item determines the success type"
+  (let (items (Rows i32/T _))
+    (array/literal _ (variant r/T Err (mark 1)) (variant r/T Ok (mark 2)) (variant r/T Ok (mark 3)))
+    (and (= (global/get order) 123) (= (r/value-or (array/get items 1) 0) 2))))
+
+(test "an array slot with no known argument still uses sibling evidence"
+  (let (items (array/T (o/T _))) (array/literal _ (variant o/T None) (variant o/T Some 42))
+    (= (o/value-or (array/get items 1) 0) 42)))
+
+(fn/private increment [(n i32/T)] i32/T (+ n 1))
+
+(fn/private (later A) [(unused A)] i32/T
+  (let (steps (array/T _)) (array/literal _ (lambda [x] x) increment)
+    (apply (array/get steps 0) (apply (array/get steps 1) 41))))
+
+(test "enclosing generics do not prevent a later callback guiding an earlier lambda"
+  (and (= (later true) 42) (= (later 0) 42)))
+
+(test "a partial literal type supplies the absent variant argument directly"
+  (let items (array/literal (r/T _ text/T) (variant r/T Ok 42))
+    (= (r/value-or (array/get items 0) 0) 42)))
+
+(test "a partial literal type guides a callback without an outer annotation"
+  (let steps (array/literal (-> i32/T _) (lambda [n] (+ n 1)))
+    (= (apply (array/get steps 0) 41) 42)))
+
+(fn/private empty [] (array/T (p/T i32/T bool/T))
+  (array/literal (p/T _ bool/T)))
+
+(test "the expected type fills a missing argument in an empty literal"
+  (= (array/length (empty)) 0))
+
+(fn/private (prior A) [(items (array/T A)) (seed A)] (array/T A) items)
+
+(test "an empty partially annotated literal can wait for a later argument"
+  (let items (prior (array/literal (p/T _ bool/T)) (p/make 42 true))
+    (= (array/length items) 0)))

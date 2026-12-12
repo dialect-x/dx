@@ -1,0 +1,285 @@
+(import std/array)
+(import std/bool)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(fn/private hex-digit [(n i32/T)] i32/T
+  (text/code-unit-at "0123456789abcdef" (i32/& n 15)))
+
+(fn/private unicode-escape [(unit i32/T)] text/T
+  (text/from-code-units
+    (array/literal i32/T 92 117
+      (hex-digit (i32/>>> unit 12)) (hex-digit (i32/>>> unit 8))
+      (hex-digit (i32/>>> unit 4)) (hex-digit unit))
+    0 6))
+
+(fn/private escaped-unit [(unit i32/T)] text/T
+  (match unit
+    (34 "\\\"") (92 "\\\\") (8 "\\b") (9 "\\t") (10 "\\n") (12 "\\f") (13 "\\r")
+    (_ (unicode-escape unit))))
+
+; Keep ordinary runs together. Only a matched surrogate pair can occur in a raw run.
+(fn/private append-run [(out text/Builder) (value text/T) (start i32/T) (end i32/T)] unit/T
+  (if (= start end) ()
+    (text/append out (if (and (= start 0) (= end (text/code-unit-length value)))
+      value (text/slice value start end)))))
+
+(fn/private write-string [(out text/Builder) (value text/T) (start i32/T) (at i32/T)] unit/T
+  (if (= at (text/code-unit-length value))
+    (append-run out value start at)
+    (let unit (text/code-unit-at value at)
+      (if (and (>= unit 55296) (<= unit 56319) (< (+ at 1) (text/code-unit-length value))
+        (match (text/code-unit-at value (+ at 1)) ((:range 56320 57343) true) (_ false)))
+        (write-string out value start (+ at 2))
+        (if (or (< unit 32) (= unit 34) (= unit 92) (and (>= unit 55296) (<= unit 57343)))
+          (do
+            (append-run out value start at)
+            (text/append out (escaped-unit unit))
+            (write-string out value (+ at 1) (+ at 1)))
+          (write-string out value start (+ at 1)))))))
+
+(fn/private append-quoted [(out text/Builder) (value text/T)] unit/T
+  (do
+    (text/append out "\"")
+    (write-string out value 0 0)
+    (text/append out "\"")))
+
+(fn quote [(value text/T)] text/T
+  (let out (text/builder)
+    (do (append-quoted out value) (text/of-builder out))))
+
+(fn/private skip-space [(s text/T) (at i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) at
+    (match (text/code-unit-at s at)
+      ((:or 9 10 13 32) (skip-space s (+ at 1)))
+      (_ at))))
+
+(fn/private read-hex [(s text/T) (at i32/T) (left i32/T) (value i32/T)] (result/T i32/T i32/T)
+  (if (= left 0) (variant result/T Ok value)
+    (if (= at (text/code-unit-length s)) (variant result/T Err at)
+      (let/* [(c (text/code-unit-at s at))
+        (digit (match c
+          ((:range 48 57) (- c 48))
+          ((:range 65 70) (- c 55))
+          ((:range 97 102) (- c 87))
+          (_ (return (variant result/T Err at)))))]
+        (read-hex s (+ at 1) (- left 1) (+ (* value 16) digit))))))
+
+(fn/private read-escape [(s text/T) (at i32/T)] (result/T i32/T i32/T)
+  (if (= at (text/code-unit-length s)) (variant result/T Err at)
+    (let code (text/code-unit-at s at)
+      (match code
+        ((:or 34 47 92) (variant result/T Ok code))
+        (98 (variant result/T Ok 8))
+        (102 (variant result/T Ok 12))
+        (110 (variant result/T Ok 10))
+        (114 (variant result/T Ok 13))
+        (116 (variant result/T Ok 9))
+        (117 (read-hex s (+ at 1) 4 0))
+        (_ (variant result/T Err at))))))
+
+; An unmatched high surrogate precedes any later syntax failure.
+(fn/private error-offset [(pending-high i32/T) (at i32/T)] i32/T
+  (if (< pending-high 0) at pending-high))
+
+(fn/private read-body [(s text/T) (at i32/T) (units (vector/T i32/T)) (pending-high i32/T)] (result/T i32/T i32/T)
+  (if (= at (text/code-unit-length s)) (variant result/T Err (error-offset pending-high at))
+    (let c (text/code-unit-at s at)
+      (match c
+        (34
+          (if (>= pending-high 0) (variant result/T Err pending-high)
+            (variant result/T Ok (+ at 1))))
+        ((:range 0 31) (variant result/T Err (error-offset pending-high at)))
+        (_
+          (let/* [(escaped (= c 92))
+            (unit (if escaped
+              (match (read-escape s (+ at 1))
+                ((Ok n) n)
+                ((Err offset) (return (variant result/T Err (error-offset pending-high offset)))))
+              c))
+            (next (if escaped
+              (+ at (if (= (text/code-unit-at s (+ at 1)) 117) 6 2))
+              (+ at 1)))
+            (low (match unit ((:range 56320 57343) true) (_ false)))]
+            (if (bool/!= (>= pending-high 0) low)
+              (variant result/T Err (error-offset pending-high at))
+              (do (vector/push units unit)
+                (read-body s next units (match unit ((:range 55296 56319) at) (_ -1)))))))))))
+
+(fn/private decoded [(units (vector/T i32/T))] text/T
+  (text/from-code-units (array/of-vector units) 0 (vector/length units)))
+
+(fn read-string [(s text/T)] (result/T text/T i32/T)
+  (let/* [(at (skip-space s 0))
+    (units ((vector/create i32/T)))]
+    (if (!= (peek-unit s at) 34) (raise at)
+      (let/* [(end (try-result (read-body s (+ at 1) units -1)))
+        (next (skip-space s end))]
+        (if (= next (text/code-unit-length s)) (variant result/T Ok (decoded units)) (raise next))))))
+
+(fn/private peek-unit [(s text/T) (at i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) -1 (text/code-unit-at s at)))
+
+(fn/private skip-digits [(s text/T) (at i32/T)] i32/T
+  (match (peek-unit s at)
+    ((:range 48 57) (skip-digits s (+ at 1)))
+    (_ at)))
+
+(fn/private number-end [(s text/T) (start i32/T)] (result/T i32/T i32/T)
+  (let/* [(integer (if (= (peek-unit s start) 45) (+ start 1) start))
+    (after-integer (match (peek-unit s integer)
+      (48 (+ integer 1))
+      ((:range 49 57) (skip-digits s (+ integer 1)))
+      (_ (return (variant result/T Err integer)))))
+    (after-fraction (if (= (peek-unit s after-integer) 46)
+      (let/* [(first (+ after-integer 1)) (end (skip-digits s first))]
+        (if (= end first) (return (variant result/T Err first)) end))
+      after-integer))]
+    (match (peek-unit s after-fraction)
+      ((:or 69 101)
+        (let/* [(sign (+ after-fraction 1))
+          (first (match (peek-unit s sign) ((:or 43 45) (+ sign 1)) (_ sign)))
+          (end (skip-digits s first))]
+          (if (= first end) (variant result/T Err first) (variant result/T Ok end))))
+      (_ (variant result/T Ok after-fraction)))))
+
+(fn read-number [(s text/T)] (result/T text/T i32/T)
+  (let/* [(start (skip-space s 0))
+    (end (try-result (number-end s start)))
+    (next (skip-space s end))]
+    (if (!= next (text/code-unit-length s)) (variant result/T Err next)
+      (variant result/T Ok (if (and (= start 0) (= end next)) s (text/slice s start end))))))
+
+(struct Member [(key text/T) (value T)])
+(enum T (Null) (Bool bool/T) (String text/T) (Number text/T) (Array (array/T T)) (Object (array/T Member)))
+
+(fn field [(value T) (key text/T)] (option/T T)
+  (match value
+    ((Object members)
+      (option/map
+        (array/find members (lambda [member] (text/= (get member key) key)))
+        (lambda [member] (get member value))))
+    (_ (variant option/T None))))
+
+(enum/private Frames
+  (Root)
+  (Elements (vector/T T) Frames)
+  (Members (vector/T Member) text/T Frames))
+
+(fn/private read-member [(s text/T) (at i32/T) (items (vector/T Member)) (parent Frames)] (result/T T i32/T)
+  (if (!= (peek-unit s at) 34) (raise at)
+    (let/* [(units ((vector/create i32/T)))
+      (end (try-result (read-body s (+ at 1) units -1)))
+      (colon (skip-space s end))]
+      (if (!= (peek-unit s colon) 58) (raise colon)
+        (read-value s (skip-space s (+ colon 1)) (variant Frames Members items (decoded units) parent))))))
+
+(fn/private word-end [(s text/T) (at i32/T) (word text/T) (index i32/T)] (result/T i32/T i32/T)
+  (if (= index (text/code-unit-length word)) (variant result/T Ok at)
+    (if (= (peek-unit s at) (text/code-unit-at word index))
+      (word-end s (+ at 1) word (+ index 1)) (raise at))))
+
+(fn/private accept [(s text/T) (end i32/T) (value T) (frames Frames)] (result/T T i32/T)
+  (let at (skip-space s end)
+    (match frames
+      ((Root)
+        (if (= at (text/code-unit-length s)) (variant result/T Ok value) (raise at)))
+      ((Elements items parent)
+        (do (vector/push items value)
+          (match (peek-unit s at)
+            (44 (read-value s (skip-space s (+ at 1)) frames))
+            (93 (accept s (+ at 1) (variant T Array (array/of-vector items)) parent))
+            (_ (raise at)))))
+      ((Members items key parent)
+        (do (vector/push items (new Member key value))
+          (match (peek-unit s at)
+            (44 (read-member s (skip-space s (+ at 1)) items parent))
+            (125 (accept s (+ at 1) (variant T Object (array/of-vector items)) parent))
+            (_ (raise at))))))))
+
+(fn/private read-value [(s text/T) (at i32/T) (frames Frames)] (result/T T i32/T)
+  (match (peek-unit s at)
+    (110 (accept s (try-result (word-end s at "null" 0)) (variant T Null) frames))
+    (116 (accept s (try-result (word-end s at "true" 0)) (variant T Bool true) frames))
+    (102 (accept s (try-result (word-end s at "false" 0)) (variant T Bool false) frames))
+    (34
+      (let/* [(units ((vector/create i32/T))) (end (try-result (read-body s (+ at 1) units -1)))]
+        (accept s end (variant T String (decoded units)) frames)))
+    ((:or 45 (:range 48 57))
+      (let end (try-result (number-end s at))
+        (accept s end (variant T Number (text/slice s at end)) frames)))
+    (123
+      (let next (skip-space s (+ at 1))
+        (if (= (peek-unit s next) 125)
+          (accept s (+ next 1) (variant T Object (array/literal Member)) frames)
+          (read-member s next (vector/create) frames))))
+    (91
+      (let next (skip-space s (+ at 1))
+        (if (= (peek-unit s next) 93)
+          (accept s (+ next 1) (variant T Array (array/literal T)) frames)
+          (read-value s next (variant Frames Elements (vector/create) frames)))))
+    (_ (raise at))))
+
+(fn read [(s text/T)] (result/T T i32/T)
+  (read-value s (skip-space s 0) (variant Frames Root)))
+
+(enum WriteError (InvalidNumber i32/T) (Cycle))
+
+(enum/private OutputFrames
+  (Done)
+  (ArrayTail (array/T T) i32/T OutputFrames)
+  (ObjectTail (array/T Member) i32/T OutputFrames))
+
+(fn/private active-container [(value T) (frames OutputFrames)] bool/T
+  (match frames
+    ((Done) false)
+    ((ArrayTail items _ parent)
+      (if (match value ((Array xs) (ref/same xs items)) (_ false)) true
+        (active-container value parent)))
+    ((ObjectTail items _ parent)
+      (if (match value ((Object xs) (ref/same xs items)) (_ false)) true
+        (active-container value parent)))))
+
+(fn/private write-next [(out text/Builder) (frames OutputFrames) (depth i32/T)] (result/T text/T WriteError)
+  (match frames
+    ((Done) (variant result/T Ok (text/of-builder out)))
+    ((ArrayTail items index parent)
+      (if (= index (array/length items))
+        (do (text/append out "]") (write-next out parent (- depth 1)))
+        (do (if (> index 0) (text/append out ",") ())
+          (write-value out (array/get items index) (variant OutputFrames ArrayTail items (+ index 1) parent) depth))))
+    ((ObjectTail items index parent)
+      (if (= index (array/length items))
+        (do (text/append out "}") (write-next out parent (- depth 1)))
+        (let member (array/get items index)
+          (do (if (> index 0) (text/append out ",") ())
+            (append-quoted out (get member key))
+            (text/append out ":")
+            (write-value out (get member value) (variant OutputFrames ObjectTail items (+ index 1) parent) depth)))))))
+
+(fn/private write-value [(out text/Builder) (value T) (frames OutputFrames) (depth i32/T)] (result/T text/T WriteError)
+  ; A cycle revisits an active container. Inspect the path at increasing depths
+  ; so a deep acyclic tree takes linear total path comparisons along a branch.
+  (do
+    (if (and (> depth 0) (= (i32/& depth (- depth 1)) 0)
+      (match value ((Array xs) (> (array/length xs) 0)) ((Object xs) (> (array/length xs) 0)) (_ false))
+      (active-container value frames))
+      (raise (variant WriteError Cycle)) ())
+    (match value
+      ((Array xs)
+        (do (text/append out "[") (write-next out (variant OutputFrames ArrayTail xs 0 frames) (+ depth 1))))
+      ((Object xs)
+        (do (text/append out "{") (write-next out (variant OutputFrames ObjectTail xs 0 frames) (+ depth 1))))
+      ((Number token)
+        (let end (match (number-end token 0)
+          ((Ok n) n) ((Err at) (raise (variant WriteError InvalidNumber at))))
+          (if (!= end (text/code-unit-length token)) (raise (variant WriteError InvalidNumber end))
+            (do (text/append out token) (write-next out frames depth)))))
+      ((String s) (do (append-quoted out s) (write-next out frames depth)))
+      ((Bool b) (do (text/append out (if b "true" "false")) (write-next out frames depth)))
+      ((Null) (do (text/append out "null") (write-next out frames depth))))))
+
+(fn write [(value T)] (result/T text/T WriteError)
+  (write-value (text/builder) value (variant OutputFrames Done) 0))

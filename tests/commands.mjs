@@ -1,0 +1,111 @@
+import {execFile, spawnSync} from 'node:child_process'
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {availableParallelism, tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {parseArgs} from 'node:util'
+
+const repo = fileURLToPath(new URL('../', import.meta.url))
+const {values, positionals} = parseArgs({allowPositionals: true, options: {
+  native: {type: 'boolean'}, timings: {type: 'boolean'}, jobs: {type: 'string'},
+  list: {type: 'boolean'},
+}})
+const groups = new Map()
+for (const name of ['search-cache', 'command-cache', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'check-session', 'dx-test', 'doc-test', 'type-query', 'command-runner']) {
+  groups.set(name, [process.execPath, `tests/${name}.mjs`])
+}
+groups.set('library', ['./dx', 'test', join(repo, 'tests')])
+for (const name of ['format-errors', 'select', 'test-report']) {
+  groups.set(name, [process.execPath, `tests/${name}.mjs`])
+}
+groups.set('completion', ['bash', 'tests/completion.bash'])
+for (const name of ['tree-tools', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
+if (values.native) groups.set('process-host', ['bash', 'tests/process-host.sh'])
+if (values.native) groups.set('capabilities', ['bash', 'tests/capabilities.sh'])
+for (const name of ['packaging', 'paths', 'proposals', 'display', 'files', 'directory', 'arguments', 'integer-options', 'text-options', 'choice-options', 'subcommands', 'repeated', 'formats', 'lines', 'environment']) {
+  groups.set(name, ['bash', `tests/commands/${name}.sh`, ...(values.native ? ['--native'] : [])])
+}
+
+if (values.list) {
+  console.log([...groups.keys()].join('\n'))
+  process.exit(0)
+}
+const names = positionals.length ? [...new Set(positionals)] : [...groups.keys()]
+for (const name of names) {
+  if (!groups.has(name)) {
+    console.error(`Unknown command test group '${name}'. See tests/commands.sh --list.`)
+    process.exit(2)
+  }
+}
+const canLock = spawnSync('bash', ['-c', 'command -v flock'], {stdio: 'ignore'}).status === 0
+const jobs = Number(values.jobs ?? (canLock ? Math.min(4, availableParallelism()) : 1))
+if (!Number.isSafeInteger(jobs) || jobs < 1) {
+  console.error('--jobs requires a positive integer')
+  process.exit(2)
+}
+if (jobs > 1 && names.length > 1 && !canLock) {
+  console.error('Parallel command tests require flock. Use --jobs 1 for a serial run.')
+  process.exit(2)
+}
+const work = mkdtempSync(join(tmpdir(), 'dx-command-suite-'))
+const env = {...process.env}
+const start = performance.now()
+const elapsed = since => ((performance.now() - since) / 1000).toFixed(2)
+// Start the longest native builds early. Report in requested order even
+// when a later group finishes first.
+const queue = names.map((_, i) => i)
+if (jobs > 1 && values.native) {
+  const heavy = new Set(['files', 'proposals', 'process-host', 'lines'])
+  queue.sort((a, b) => Number(heavy.has(names[b])) - Number(heavy.has(names[a])))
+}
+const results = []
+let next = 0
+
+async function worker() {
+  while (next < names.length) {
+    const index = queue[next++]
+    const [program, ...args] = groups.get(names[index])
+    // Isolated checkouts exercise build races outside the shared Moon lock.
+    const childEnv = ['search-cache', 'run-compiler'].includes(names[index]) ? process.env : env
+    const since = performance.now()
+    results[index] = await new Promise(resolve => {
+      execFile(program, args, {cwd: repo, env: childEnv, maxBuffer: 16 * 1024 * 1024}, (error, stdout, stderr) => {
+        resolve({error, stdout, stderr, seconds: elapsed(since)})
+      })
+    })
+  }
+}
+
+try {
+  if (jobs > 1 && names.length > 1) {
+    // Concurrent Moon invocations print lock notices into stderr that CLI
+    // tests compare byte for byte. Serialize builds, leaving the actual
+    // compiler (moonrun), Wasm engines and packaged commands concurrent.
+    const moon = spawnSync('bash', ['-c', 'command -v moon'], {encoding: 'utf8'})
+    if (moon.status !== 0) throw new Error('moon not found')
+    env.DX_TEST_MOON = moon.stdout.trimEnd()
+    env.DX_TEST_LOCK = join(work, 'moon.lock')
+    // A clean build invokes moon tool embed recursively under that lock.
+    writeFileSync(join(work, 'moon'), `#!/bin/sh
+case "$1" in
+  run|build) exec flock "$DX_TEST_LOCK" "$DX_TEST_MOON" "$@" ;;
+  *) exec "$DX_TEST_MOON" "$@" ;;
+esac
+`, {mode: 0o700})
+    env.PATH = work + ':' + env.PATH
+  }
+  await Promise.all(Array.from({length: Math.min(jobs, names.length)}, worker))
+  for (const [i, {error, stdout, stderr, seconds}] of results.entries()) {
+    process.stdout.write(stdout)
+    process.stderr.write(stderr)
+    if (values.timings) console.error(`${names[i]} ${seconds}s`)
+    if (error) {
+      console.error(`${names[i]} failed (${error.signal ?? error.code})`)
+      process.exitCode = 1
+    }
+  }
+  if (values.timings) console.error(`total ${elapsed(start)}s`)
+  if (!process.exitCode) console.log('dX command checks passed')
+} finally {
+  rmSync(work, {recursive: true, force: true})
+}

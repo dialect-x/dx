@@ -1,0 +1,51 @@
+(import std/option :as o)
+(import std/result :as r)
+
+(enum Switch (On) (Off))
+
+(fn/private (pick A) [(x A) (y A)] A x)
+(fn/private (unwrap A) [(x (o/T A))] A
+  (match x ((Some n) n) ((None) (trap))))
+
+(fn/private nested [] (o/T (r/T i32/T bool/T))
+  (variant _ Some (variant _ Ok 42)))
+
+(test "result context fixes both enum owners"
+  (match (nested) ((Some (Ok 42)) true) (_ false)))
+
+(test "a later sibling can supply the type of the first enum"
+  (let/* [(a (pick (variant _ None) (variant o/T Some 1)))
+    (b (if true (variant _ On) (variant Switch Off)))
+    (c (match b ((On) (variant _ Some 42)) ((Off) (variant (o/T i32/T) None))))]
+    (and (match a ((None) true) (_ false)) (= (o/value-or c 0) 42))))
+
+(test "generic parameter supplies owner and payload fixes type parameter"
+  (= (unwrap (variant _ Some 42)) 42))
+
+(test "array elements share the enum owner"
+  (let items (array/literal _ (variant _ None) (variant o/T Some 42))
+    (and (match (array/get items 0) ((None) true) (_ false))
+      (= (o/value-or (array/get items 1) 0) 42))))
+
+(type/alias (Reply A) (r/T A text/T))
+(fn/private read [] (Reply i32/T)
+  (let n (try-result (variant _ Ok 41))
+    (variant _ Ok (+ n 1))))
+
+(test "a partial alias and propagation supply enum owners"
+  (let (answer (Reply _)) (variant _ Ok 42)
+    (and (= (r/value-or answer 0) 42) (= (r/value-or (read) 0) 42))))
+
+(test "a later owner and an earlier payload can determine each other"
+  (let/* [(v (if true (variant _ Some 42) (variant o/T None)))
+    (w (if false (variant o/T None) (variant _ Some 42)))
+    (a (array/literal _ (variant _ Some 42) (variant o/T None)))]
+    (and (= (unwrap v) 42) (= (unwrap w) 42) (= (unwrap (array/get a 0)) 42))))
+
+(fn/private record [(log (array/T i32/T)) (n i32/T)] i32/T
+  (do (array/set log 0 (+ (* 10 (array/get log 0)) n)) n))
+
+(test "delayed enum inference preserves operand order"
+  (let/* [(log (array/literal _ 0))
+    (first (pick (variant _ Some (record log 1)) (variant o/T Some (record log 2))))]
+    (and (= (unwrap first) 1) (= (array/get log 0) 12))))

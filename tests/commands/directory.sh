@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+
+mkdir -p 'grant dir/empty' 'grant dir/many' outside
+touch 'grant dir/λ🙂' 'grant dir/.hidden' 'outside/secret'
+ln -s empty 'grant dir/link'
+ln -s ../outside 'grant dir/escape'
+printf '%s\n' .hidden empty/ escape@ link@ many/ λ🙂 > expected
+touch "grant dir/many/"{001..420}"-λ🙂"
+printf '%s\n' {001..420}"-λ🙂" > many
+
+source_file="$repo/examples/list-directory.dx"
+"$repo/dx" build "$source_file" -o list.wasm
+check_directory() {
+  "$@" > out
+  cmp expected out
+  "$@" empty > out
+  [[ ! -s out ]]
+  "$@" many > out
+  cmp many out
+  for path in missing λ🙂 link escape ../outside "$work/outside"; do
+    if "$@" "$path" > out 2> err; then exit 1; fi
+    [[ ! -s out ]]
+    grep -Fxq "Cannot list directory: $path" err
+  done
+}
+check_directory wasmtime run --dir 'grant dir::.' list.wasm
+if "$repo/dx" run "$source_file" > out 2> err; then exit 1; fi
+[[ ! -s out ]]
+grep -Fxq 'Cannot list directory: .' err
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" run --read-dir 'grant dir' "$source_file" > out
+  cmp expected out
+  "$repo/dx" build --read-dir 'grant dir' "$source_file" --format native -o list
+  check_directory env -i PATH=/nonexistent ./list
+fi
+
+# Compare traversal on a directory where every file contains the search term.
+mkdir -p tree/{a/sub,.hidden,node_modules,_build,empty}
+for name in 'a/sub/β.dx' 'a/z.dx' 'a/α.txt' 'b c.dx' 'gen_source.mbt' '.skip' \
+  '.hidden/test.dx' 'node_modules/test.dx' '_build/test.dx'; do
+  printf 'marker\n' > "tree/$name"
+done
+ln -s .. tree/a/cycle
+ln -s 'b c.dx' tree/alias
+printf '%s\n' 'a/sub/β.dx' a/z.dx a/α.txt 'b c.dx' > expected
+(cd tree && "$repo/dx" search -l marker .) > search
+cmp expected search
+finder="$repo/tools/find-files.dx"
+"$repo/dx" build "$finder" -o finder.wasm
+find_files() { wasmtime run --dir tree::. finder.wasm "$@"; }
+find_files > found
+cmp search found
+find_files -s .dx a > found
+printf '%s\n' 'a/sub/β.dx' a/z.dx | cmp - found
+find_files -h > found
+grep -E '^  -' found | cut -c3-4 > flags
+printf '%s\n' -f -s -h | cmp - flags
+grep -Fq -- '--suffix <TEXT> (repeatable)' found
+grep -Fq "Relative directory. (default: .)" found
+find_files --help | cmp found -
+status=0
+find_files --suffix > found 2> err || status=$?
+[[ $status == 2 && ! -s found ]]
+grep -Fxq 'find-files: missing value for --suffix' err
+find_files -fs.dx a > found
+printf '%s\n' 'a/sub/β.dx' | cmp - found
+find_files -s.dx --suffix=.txt -s .dx > found
+cmp search found
+find_files -s.missing --suffix= > found
+cmp search found
+find_files --first -s.missing -s.txt > found
+printf '%s\n' a/α.txt | cmp - found
+find_files --first --suffix=.txt > found
+printf '%s\n' a/α.txt | cmp - found
+find_files --suffix=.missing > found
+[[ ! -s found ]]
+if find_files ../outside > found 2> err; then exit 1; fi
+[[ ! -s found ]]
+grep -Fxq 'Cannot list directory: ../outside' err
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" run --read-dir tree "$finder" > found
+  cmp search found
+fi

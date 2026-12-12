@@ -1,0 +1,79 @@
+(import repository)
+(import std/array)
+(import std/directory)
+(import std/iter)
+(import std/result)
+(import std/vector)
+
+(import-fn list-dir "search" "list" [text/T (vector/T directory/Entry)] unit/T)
+(import-fn visit "search" "visit" [text/T] unit/T)
+(import-fn requested "search" "requested" [text/T] bool/T)
+
+; The host copies the UTF-8 pattern and then one file into linear memory.
+(import-fn hit "search" "hit" [i32/T i32/T i32/T] unit/T)
+(memory scratch 1)
+(export "memory" (memory scratch))
+
+(struct/opaque Pattern [(length i32/T) (prefix (array/T i32/T))])
+
+(fn/private advance [(pattern Pattern) (matched i32/T) (byte i32/T)] i32/T
+  (if (= (memory/load-byte scratch matched) byte)
+    (+ matched 1)
+    (if (= matched 0) 0 (advance pattern (array/get (get pattern prefix) (- matched 1)) byte))))
+
+(fn/private prepare [(pattern Pattern) (index i32/T) (matched i32/T)] Pattern
+  (if (>= index (get pattern length)) pattern
+    (let n (advance pattern matched (memory/load-byte scratch index))
+      (do (array/set (get pattern prefix) index n)
+        (prepare pattern (+ index 1) n)))))
+
+(fn pattern [(size i32/T)] Pattern
+  (prepare (new Pattern size (array/new-default i32/T size)) 1 0))
+
+(fn/private lines [(p Pattern) (end i32/T) (first bool/T) (at i32/T) (start i32/T) (line i32/T) (matched i32/T)] unit/T
+  (let/* [(byte (if (= at end) -1 (memory/load-byte scratch at)))
+    (found (= matched (get p length)))]
+    (if (or (= byte -1) (= byte 10) (= byte 13))
+      (do
+        (if found (hit line start at) ())
+        (if (or (= at end) (and first found)) ()
+          (let next (if (and (= byte 13) (< (+ at 1) end) (= (memory/load-byte scratch (+ at 1)) 10))
+            (+ at 2) (+ at 1))
+            (lines p end first next next (+ line 1) 0))))
+      (lines p end first (+ at 1) start line (if found matched (advance p matched byte))))))
+
+(fn scan [(p Pattern) (size i32/T) (first bool/T)] unit/T
+  (let start (get p length)
+    (lines p (+ start size) first start start 1 0)))
+
+; Names travel as UTF-16 code units through the space after the pattern.
+; Finish copying a path before the host reuses this space for a file.
+(fn path-text [(base i32/T) (size i32/T)] text/T
+  (let units (array/init size (lambda [i] (memory/load-u16 scratch (+ base (* i 2)))))
+    (text/from-code-units units 0 size)))
+
+(fn path-size [(path text/T)] i32/T (text/code-unit-length path))
+
+(fn/private write-units [(path text/T) (base i32/T) (i i32/T)] unit/T
+  (if (< i (text/code-unit-length path))
+    (do (memory/store-i16 scratch (+ base (* i 2)) (text/code-unit-at path i))
+      (write-units path base (+ i 1))) ()))
+
+(fn write-path [(path text/T) (base i32/T)] unit/T
+  (write-units path base 0))
+
+(fn add-entry [(items (vector/T directory/Entry)) (name text/T) (is-dir bool/T)] unit/T
+  (vector/push items (new directory/Entry name
+    (if is-dir (variant directory/Kind Directory) (variant directory/Kind File)))))
+
+(fn/private read [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+  (let items ((vector/create directory/Entry))
+    (do (list-dir path items)
+      (variant result/T Ok (array/of-vector items)))))
+
+(fn walk [(root text/T)] unit/T
+  (iter/for-each (repository/files root read :explicit requested)
+    (lambda [step]
+      (match step
+        ((Ok item) (visit (get item path)))
+        ((Err _) (trap))))))

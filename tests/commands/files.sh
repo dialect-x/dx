@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+arg=$(printf 'λ%.0s' {1..35000})
+# The first 4096-byte read ends inside the emoji. Include binary bytes as well.
+{ printf 'a%.0s' {1..4095}; printf '🙂%s\0\377' "$arg"; } > pipeline-input
+check_pipeline() {
+  cat pipeline-input | "$@" > out
+  cmp pipeline-input out
+  "$@" < /dev/null > out
+  [[ ! -s out ]]
+}
+check_pipeline "$repo/dx" run "$repo/examples/copy.dx"
+"$repo/dx" build "$repo/examples/copy.dx" -o copy.wasm
+check_pipeline wasmtime run -W gc=y,function-references=y,tail-call=y copy.wasm
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" build "$repo/examples/copy.dx" --format native -o copy-command
+  check_pipeline env -i PATH=/nonexistent ./copy-command
+fi
+# File-backed stdin gives a full first chunk. An error leaves the second chunk unread.
+cat > stop.dx <<'DX'
+(import std/cli)
+(import std/result)
+(fn main [] unit/T
+  (match (cli/fold-stdin 17 (lambda [acc chunk] (variant result/T Err (+ acc (bytes/length chunk)))))
+    ((Err code) (match (cli/read-bytes)
+      ((Ok rest) (if (and (= code 4113) (= (bytes/length rest) 1)) () (cli/exit 1)))
+      (_ (cli/exit 2))))
+    (_ (cli/exit 3))))
+DX
+head -c 4097 pipeline-input > stop-input
+"$repo/dx" run stop.dx < stop-input
+{ printf 'a%.0s' {1..4095}; printf '🙂%s' "$arg"; } > unicode-input
+"$repo/dx" build "$repo/examples/utf8-length.dx" -o length.wasm
+measure=(wasmtime run -W gc=y,function-references=y,tail-call=y length.wasm)
+[[ $("${measure[@]}" < unicode-input) == 39097 ]]
+printf '\360\237' >> unicode-input
+status=0
+"${measure[@]}" < unicode-input > out 2> err || status=$?
+[[ $status == 1 && ! -s out ]]
+grep -Fxq 'Invalid UTF-8 at byte 74099' err
+cat > write-file.dx <<'DX'
+(import std/cli)
+(import std/text)
+(fn/private fill [(data bytes/T) (i i32/T)] bytes/T
+  (if (= i (bytes/length data)) data
+    (do (bytes/set data i (i32/& i 255)) (fill data (+ i 1)))))
+(fn main [] unit/T
+  (let/* [(args (cli/args))
+    (size (match (text/parse-i32 (array/get args 1)) ((Some n) n) (_ (trap))))]
+    (match (cli/write-file (array/get args 0) (fill (bytes/repeat 0 size) 0))
+      ((Ok _) ())
+      ((Err errno) (cli/exit errno)))))
+DX
+mkdir 'write dir'
+cat > create-new.dx <<'DX'
+(import std/cli)
+(fn main [] unit/T
+  (match (cli/with-create-new "created" (lambda [(writer cli/Writer)]
+    (cli/write-chunk writer (bytes/repeat 90 3))))
+    ((Ok _) ())
+    ((Err e) (cli/exit e))))
+DX
+"$repo/dx" build create-new.dx -o create-new.wasm
+create_new() { wasmtime run --dir 'write dir::.' create-new.wasm; }
+create_new
+printf ZZZ > expected-created
+cmp expected-created 'write dir/created'
+printf original > 'write dir/created'
+status=0
+create_new || status=$?
+[[ $status == 20 ]]
+printf original > expected-created
+cmp expected-created 'write dir/created'
+check_writer() {
+  local destination='write dir/δ'
+  for size in 8201 17 0; do
+    "$@" 'δ' "$size"
+    python3 -c 'import pathlib, sys; n = int(sys.argv[2]); assert pathlib.Path(sys.argv[1]).read_bytes() == (bytes(range(256)) * (n // 256 + 1))[:n]' "$destination" "$size"
+  done
+}
+"$repo/dx" build write-file.dx -o write-file.wasm
+wasmtime run --dir 'write dir::.' copy.wasm 'copied' < pipeline-input
+cmp pipeline-input 'write dir/copied'
+wasmtime run --dir 'write dir::.' copy.wasm 'copied' < /dev/null
+[[ ! -s 'write dir/copied' ]]
+check_writer wasmtime run --dir 'write dir::.' write-file.wasm
+if [[ ${1-} == --native ]]; then
+  "$repo/dx" run --write-dir 'write dir' write-file.dx from-source 1
+  [[ $(wc -c < 'write dir/from-source') == 1 ]]
+  "$repo/dx" build --write-dir 'write dir' write-file.dx --format native -o writer
+  check_writer env -i PATH=/nonexistent ./writer
+  printf 'original' > 'write dir/saved'
+  if "$repo/dx" run --read-dir 'write dir' write-file.dx saved 2; then exit 1; fi
+  [[ $(cat 'write dir/saved') == original ]]
+  if ./writer ../outside-write 1; then exit 1; fi
+  [[ ! -e outside-write ]]
+fi
+if [[ ${1-} == --native ]]; then
+  mkdir 'input dir'
+  cp pipeline-input 'input dir/λ🙂'
+  touch 'input dir/empty'
+  ln -s ../pipeline-input 'input dir/outside'
+  check_files() {
+    "$@" 'λ🙂' > out
+    cmp pipeline-input out
+    "$@" empty > out
+    [[ ! -s out ]]
+    for path in missing ../pipeline-input outside "$work/pipeline-input"; do
+      if "$@" "$path" > out; then exit 1; fi
+      [[ ! -s out ]]
+    done
+  }
+  "$repo/dx" run --read-dir 'input dir' "$repo/examples/cat.dx" 'λ🙂' > out
+  cmp pipeline-input out
+  if "$repo/dx" run "$repo/examples/cat.dx" 'λ🙂' > out; then exit 1; fi
+  "$repo/dx" build --read-dir 'input dir' "$repo/examples/cat.dx" --format native -o reader
+  check_files env -i PATH=/nonexistent ./reader
+  # Check the host grant independently of the access rights requested by std/cli.
+  cat > create.dx <<'DX'
+(import std/cli)
+(import-fn attempt "wasi_snapshot_preview1" "path_open" [i32/T i32/T i32/T i32/T i32/T i64/T i64/T i32/T i32/T] i32/T)
+(fn main [] unit/T
+  (do (memory/store-byte cli/scratch 16 120)
+    (if (= (attempt 3 0 16 1 1 (i64/from-i32 64) (i64/from-i32 0) 0 8) 0) (cli/exit 99) ())))
+DX
+  "$repo/dx" run --read-dir 'input dir' create.dx
+  [[ ! -e 'input dir/x' ]]
+  # A writable scratch preopen accepts the exact same request.
+  mkdir writable
+  "$repo/dx" build create.dx -o create.wasm
+  status=0
+  wasmtime run -W gc=y,function-references=y,tail-call=y --dir writable::. create.wasm || status=$?
+  [[ $status == 99 && -f writable/x ]]
+fi

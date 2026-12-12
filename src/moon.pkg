@@ -1,0 +1,419 @@
+import {
+  "mirek/dx/internal/generic_checks" @generic_store,
+  "moonbitlang/core/json",
+  "moonbitlang/core/immut/hashset",
+  "moonbitlang/core/encoding/utf8",
+}
+
+rule(
+  name: "embed-csv",
+  command: "moon tool embed --text --name csv_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-csv", input: "../std/csv.dx", output: "csv_source.mbt")
+
+rule(
+  name: "embed-json",
+  command: "moon tool embed --text --name json_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-json",
+  input: "../std/json.dx",
+  output: "json_source.mbt",
+)
+
+rule(
+  name: "embed-jsonrpc",
+  command: "moon tool embed --text --name jsonrpc_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-jsonrpc",
+  input: "../std/jsonrpc.dx",
+  output: "jsonrpc_source.mbt",
+)
+
+rule(
+  name: "embed-websocket",
+  command: "moon tool embed --text --name websocket_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-websocket",
+  input: "../std/websocket.dx",
+  output: "websocket_source.mbt",
+)
+
+rule(
+  name: "embed-process",
+  command: "moon tool embed --text --name process_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-process",
+  input: "../std/process.dx",
+  output: "process_source.mbt",
+)
+
+rule(
+  name: "embed-args",
+  command: "moon tool embed --text --name args_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-args",
+  input: "../std/args.dx",
+  output: "args_source.mbt",
+)
+
+rule(
+  name: "embed-digraph",
+  command: "moon tool embed --text --name digraph_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-digraph",
+  input: "../std/digraph.dx",
+  output: "digraph_source.mbt",
+)
+
+rule(
+  name: "embed-sexp",
+  command: "moon tool embed --text --name sexp_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-sexp",
+  input: "../std/sexp.dx",
+  output: "sexp_source.mbt",
+)
+
+rule(
+  name: "embed-ascii",
+  command: "moon tool embed --text --name ascii_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-ascii",
+  input: "../std/ascii.dx",
+  output: "ascii_source.mbt",
+)
+
+rule(
+  name: "embed-path",
+  command: "moon tool embed --text --name path_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-path",
+  input: "../std/path.dx",
+  output: "path_source.mbt",
+)
+
+rule(
+  name: "embed-bool",
+  command: "moon tool embed --text --name bool_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-bool",
+  input: "../std/bool.dx",
+  output: "bool_source.mbt",
+)
+
+rule(
+  name: "embed-list",
+  command: "moon tool embed --text --name list_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-list",
+  input: "../std/list.dx",
+  output: "list_source.mbt",
+)
+
+rule(
+  name: "embed-iter",
+  command: "moon tool embed --text --name iter_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-iter",
+  input: "../std/iter.dx",
+  output: "iter_source.mbt",
+)
+
+rule(
+  name: "embed-display",
+  command: "moon tool embed --text --name display_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-display",
+  input: "../std/display.dx",
+  output: "display_source.mbt",
+)
+
+rule(
+  name: "embed-lookahead",
+  command: "moon tool embed --text --name lookahead_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-lookahead",
+  input: "../std/lookahead.dx",
+  output: "lookahead_source.mbt",
+)
+
+rule(
+  name: "embed-option",
+  command: "moon tool embed --text --name option_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-option",
+  input: "../std/option.dx",
+  output: "option_source.mbt",
+)
+
+rule(
+  name: "embed-result",
+  command: "moon tool embed --text --name result_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-result",
+  input: "../std/result.dx",
+  output: "result_source.mbt",
+)
+
+rule(
+  name: "embed-equal",
+  command: "moon tool embed --text --name equal_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-equal",
+  input: "../std/equal.dx",
+  output: "equal_source.mbt",
+)
+
+rule(
+  name: "embed-order",
+  command: "moon tool embed --text --name order_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-order",
+  input: "../std/order.dx",
+  output: "order_source.mbt",
+)
+
+rule(
+  name: "embed-hash",
+  command: "moon tool embed --text --name hash_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-hash",
+  input: "../std/hash.dx",
+  output: "hash_source.mbt",
+)
+
+rule(
+  name: "embed-random",
+  command: "moon tool embed --text --name random_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-random",
+  input: "../std/random.dx",
+  output: "random_source.mbt",
+)
+
+rule(
+  name: "embed-gen",
+  command: "moon tool embed --text --name gen_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-gen", input: "../std/gen.dx", output: "gen_source.mbt")
+
+rule(
+  name: "embed-text",
+  command: "moon tool embed --text --name text_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-text",
+  input: "../std/text.dx",
+  output: "text_source.mbt",
+)
+
+rule(
+  name: "embed-array",
+  command: "moon tool embed --text --name array_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-array",
+  input: "../std/array.dx",
+  output: "array_source.mbt",
+)
+
+rule(
+  name: "embed-directory",
+  command: "moon tool embed --text --name directory_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-directory",
+  input: "../std/directory.dx",
+  output: "directory_source.mbt",
+)
+
+rule(
+  name: "embed-cli",
+  command: "moon tool embed --text --name cli_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-cli", input: "../std/cli.dx", output: "cli_source.mbt")
+
+rule(
+  name: "embed-wide",
+  command: "moon tool embed --text --name wide_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-wide",
+  input: "../std/wide.dx",
+  output: "wide_source.mbt",
+)
+
+rule(
+  name: "embed-queue",
+  command: "moon tool embed --text --name queue_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-queue",
+  input: "../std/queue.dx",
+  output: "queue_source.mbt",
+)
+
+rule(
+  name: "embed-vector",
+  command: "moon tool embed --text --name vector_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-vector",
+  input: "../std/vector.dx",
+  output: "vector_source.mbt",
+)
+
+rule(
+  name: "embed-map",
+  command: "moon tool embed --text --name map_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-map", input: "../std/map.dx", output: "map_source.mbt")
+
+rule(
+  name: "embed-set",
+  command: "moon tool embed --text --name set_source -i $input -o $output",
+)
+
+dev_build(rule: "embed-set", input: "../std/set.dx", output: "set_source.mbt")
+
+rule(
+  name: "embed-pair",
+  command: "moon tool embed --text --name pair_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-pair",
+  input: "../std/pair.dx",
+  output: "pair_source.mbt",
+)
+
+rule(
+  name: "embed-bitset",
+  command: "moon tool embed --text --name bitset_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-bitset",
+  input: "../std/bitset.dx",
+  output: "bitset_source.mbt",
+)
+
+rule(
+  name: "embed-bytes",
+  command: "moon tool embed --text --name bytes_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-bytes",
+  input: "../std/bytes.dx",
+  output: "bytes_source.mbt",
+)
+
+rule(
+  name: "embed-leb128",
+  command: "moon tool embed --text --name leb128_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-leb128",
+  input: "../std/leb128.dx",
+  output: "leb128_source.mbt",
+)
+
+rule(
+  name: "embed-utf8",
+  command: "moon tool embed --text --name utf8_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-utf8",
+  input: "../std/utf8.dx",
+  output: "utf8_source.mbt",
+)
+
+rule(
+  name: "embed-wasm",
+  command: "moon tool embed --text --name wasm_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-wasm",
+  input: "../std/wasm.dx",
+  output: "wasm_source.mbt",
+)
+
+rule(
+  name: "embed-scanner-corpus",
+  command: "moon tool embed --text --name scanner_corpus -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-scanner-corpus",
+  input: "../tests/scanner-corpus.json",
+  output: "scanner_corpus_wbtest.mbt",
+)
+
+rule(
+  name: "embed-leaf-corpus",
+  command: "moon tool embed --text --name leaf_corpus -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-leaf-corpus",
+  input: "../tests/leaf-corpus.json",
+  output: "leaf_corpus_wbtest.mbt",
+)
+
+import {
+  "moonbitlang/core/bench",
+} for "wbtest"

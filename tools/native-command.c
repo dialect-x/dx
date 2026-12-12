@@ -1,0 +1,68 @@
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <wasmtime.h>
+#include <wasi.h>
+#include "program.h"
+#include "directory.h"
+
+#include "command-engine.h"
+
+#ifdef DX_PROCESS
+#include "process-host.h"
+#endif
+
+static void grant_environment(wasi_config_t *wasi) {
+  static const char *const allowed[] = {
+#include "env-names.h"
+  };
+  const char *names[sizeof allowed / sizeof *allowed];
+  const char *values[sizeof allowed / sizeof *allowed];
+  size_t count = 0;
+  for (size_t i = 0; allowed[i]; i++) {
+    const char *value = getenv(allowed[i]);
+    if (value) {
+      names[count] = allowed[i];
+      values[count++] = value;
+    }
+  }
+  if (!wasi_config_set_env(wasi, count, names, values)) {
+    fputs("Granted environment must be valid UTF-8\n", stderr);
+    exit(1);
+  }
+}
+
+int main(void) {
+  wasm_engine_t *engine = command_engine();
+  wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
+  wasmtime_context_t *context = wasmtime_store_context(store);
+  wasmtime_linker_t *linker = wasmtime_linker_new(engine);
+  wasi_config_t *wasi = wasi_config_new();
+  grant_environment(wasi);
+  if (*dx_directory && !wasi_config_preopen_dir(wasi, (const char *)dx_directory, ".", dx_writable)) {
+    fprintf(stderr, "Could not preopen granted directory: %s\n", dx_directory);
+    return 1;
+  }
+  wasi_config_inherit_argv(wasi);
+  wasi_config_inherit_stdin(wasi);
+  wasi_config_inherit_stdout(wasi);
+  wasi_config_inherit_stderr(wasi);
+  check(wasmtime_context_set_wasi(context, wasi), NULL);
+  check(wasmtime_linker_define_wasi(linker), NULL);
+
+#ifdef DX_PROCESS
+  link_process(linker);
+#endif
+  wasmtime_module_t *module;
+  check(wasmtime_module_new(engine, dx_program, dx_program_len, &module), NULL);
+  wasmtime_instance_t instance;
+  wasm_trap_t *trap = NULL;
+  wasmtime_error_t *error = wasmtime_linker_instantiate(linker, context, module, &instance, &trap);
+  check(error, trap);
+  run_start(context, &instance);
+  wasmtime_module_delete(module);
+  wasmtime_linker_delete(linker);
+  wasmtime_store_delete(store);
+  wasm_engine_delete(engine);
+  return 0;
+}

@@ -1,0 +1,5 @@
+(fn is-whitespace [(code i32/T)] bool/T
+  (match code ((:or (:range 9 13) 32) true) (_ false)))
+
+(fn is-digit [(code i32/T)] bool/T
+  (match code ((:range 48 57) true) (_ false)))

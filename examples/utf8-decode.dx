@@ -1,0 +1,10 @@
+(import std/bytes)
+(import std/cli)
+(import std/utf8)
+
+(fn main [] unit/T
+  (let values (cli/parse-as "utf8-decode" "Decode decimal bytes as UTF-8."
+    (cli/rest-integers "byte" "Decimal byte." :min 0 :max 255 :required true))
+    (match (utf8/decode (bytes/of-array values))
+      ((Ok message) (cli/println message))
+      ((Err at) (do (cli/eprint "Invalid UTF-8 at byte ") (cli/eprintln at) (cli/exit 1))))))

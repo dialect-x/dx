@@ -1,0 +1,609 @@
+(import std/args)
+(import std/equal)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(fn/private options [] (array/T args/Spec)
+  (array/literal _
+    (args/flag "verbose" "v")
+    (args/integer "jobs" "j" :fallback 4 :max 8 :min 1)
+    (args/one-of (args/option "format" "f") (array/literal _ "csv" "json"))
+    (args/required "file")))
+
+(test "integer fallback does not count as an explicit option"
+  (match (args/parse "demo" "" (options) (array/literal _ "input"))
+    ((Ok (Run opts))
+      (and (= (args/expect-number opts "jobs") 4)
+        (! (args/has opts "jobs"))))
+    (_ false)))
+
+(test "clustered flags and attached integer preserve the literal boundary"
+  (match (args/parse "demo" "" (options) (array/literal _ "-vvj3" "--" "--help"))
+    ((Ok (Run opts))
+      (and (= (args/count opts "verbose") 2)
+        (= (args/expect-number opts "jobs") 3)
+        (text/= (option/value-or (args/value opts "file") "") "--help")))
+    (_ false)))
+
+(test "help is available before the required file"
+  (match (args/parse "demo" "" (options) (array/literal _ "-h"))
+    ((Ok (Help message)) (text/contains message "--jobs <N>"))
+    (_ false)))
+
+(test "out of range integer reports the declared bounds"
+  (match (args/parse "demo" "" (options) (array/literal _ "--jobs=9" "input"))
+    ((Err (InvalidInteger name value low high))
+      (and (text/= name "--jobs") (text/= value "9") (= low 1) (= high 8)))
+    (_ false)))
+
+(test "completion keeps the attached option prefix"
+  (let matches (args/complete (options) (array/literal _ "--format=j"))
+    (equal/same matches (array/literal _ "--format=json"))))
+
+(fn/private version-options [] (array/T args/Spec)
+  (array/literal _
+    (args/version "1.2.3" "V")
+    (args/flag "verbose" "v")
+    (args/required "file")))
+
+(fn/private version-request [(argv (array/T text/T))] bool/T
+  (match (args/parse "demo" "" (version-options) argv)
+    ((Ok (Version value)) (text/= value "1.2.3"))
+    (_ false)))
+
+(test "version exits before required arguments and works in a cluster"
+  (and (version-request (array/literal _ "--version"))
+    (version-request (array/literal _ "-vV"))))
+
+(test "version stops at the literal boundary"
+  (match (args/parse "demo" "" (version-options) (array/literal _ "--" "--version"))
+    ((Ok (Run opts)) (text/= (option/value-or (args/value opts "file") "") "--version"))
+    (_ false)))
+
+(test "version rejects attached values"
+  (match (args/parse "demo" "" (version-options) (array/literal _ "--version=1"))
+    ((Err (UnexpectedValue key)) (text/= key "--version"))
+    (_ false)))
+
+(test "version spelling remains available for ordinary options"
+  (match (args/parse "demo" "" (array/literal _ (args/option "version")) (array/literal _ "--version=old"))
+    ((Ok (Run opts)) (text/= (option/value-or (args/value opts "version") "") "old"))
+    (_ false)))
+
+(fn/private invalid-version [(specs (array/T args/Spec))] bool/T
+  (match (args/parse "demo" "" specs (array/literal _ "--version"))
+    ((Err (BadSpec _)) true)
+    (_ false)))
+
+(test "version declarations reject conflicts and empty values"
+  (and (invalid-version (array/literal _ (args/version "1") (args/flag "version")))
+    (invalid-version (array/literal _ (args/flag "verbose" "V") (args/version "2" "V")))
+    (invalid-version (array/literal _ (args/version "")))
+    (invalid-version (array/literal _ (args/one-of (args/version "1") (array/literal _ "1"))))))
+
+(test "version help comes from the declaration"
+  (text/contains (args/help "demo" "" (version-options)) "-V, --version\n      Show version and exit."))
+
+(test "version is offered by completion"
+  (equal/same (args/complete (version-options) (array/literal _ "--vers")) (array/literal _ "--version")))
+
+(test "shared version conflicts are diagnosed before dispatch"
+  (let commands (array/literal _ (args/command 1 "run" "" (array/literal _ (args/flag "version"))))
+    (match (args/dispatch "demo" "" (array/literal _ (args/version "1")) commands (array/literal _ "--version"))
+      ((Err (InCommand name (BadSpec key))) (and (text/= name "run") (text/= key "version")))
+      (_ false))))
+
+(fn/private format-option [] args/Spec
+  (args/one-of (args/option "format" "f" :fallback "csv") (array/literal _ "csv" "json")))
+
+(test "text fallback preserves explicit occurrence information"
+  (match (args/parse "demo" "" (array/literal _ (format-option)) (array/literal _))
+    ((Ok (Run opts))
+      (and (text/= (args/expect-value opts "format") "csv")
+        (! (args/has opts "format"))
+        (= (args/count opts "format") 0)
+        (= (array/length (args/values opts "format")) 0)))
+    (_ false)))
+
+(test "text fallback distinguishes empty and omitted"
+  (let specs (array/literal _ (args/option "a" :fallback "") (args/option "b"))
+    (match (args/parse "demo" "" specs (array/literal _))
+      ((Ok (Run opts))
+        (and (text/= (args/expect-value opts "a") "")
+          (match (args/value opts "b") ((None) true) (_ false))
+          (text/contains (args/help "demo" "" specs) "(default: \"\")")))
+      (_ false))))
+
+(test "text fallback rejects choices outside the declared set before parsing"
+  (let bad (args/one-of (args/option "format" :fallback "xml") (array/literal _ "json"))
+    (match (args/parse "demo" "" (array/literal _ bad) (array/literal _ "--help"))
+      ((Err (BadSpec name)) (text/= name "format"))
+      (_ false))))
+
+(test "text fallback does not replace an explicit empty value"
+  (let spec (args/option "filter" :fallback "abc")
+    (match (args/parse "demo" "" (array/literal _ spec) (array/literal _ "--filter="))
+      ((Ok (Run opts)) (and (args/has opts "filter") (text/= (args/expect-value opts "filter") "")))
+      (_ false))))
+
+(fn/private shared-format [(argv (array/T text/T))] text/T
+  (let commands (array/literal _ (args/command 1 "run" ""))
+    (match (args/dispatch "demo" "" (array/literal _ (format-option)) commands argv)
+      ((Ok (Selected _ opts)) (args/expect-value opts "format"))
+      (_ (trap)))))
+
+(test "shared text fallback yields to explicit values on either side of the command"
+  (and (text/= (shared-format (array/literal _ "run")) "csv")
+    (text/= (shared-format (array/literal _ "-fjson" "run")) "json")
+    (text/= (shared-format (array/literal _ "-fcsv" "run" "--format=json")) "json")
+    (text/contains (args/help "demo" "" (array/literal _ (format-option))) "(default: csv)")))
+
+(test "option corrections retain the unknown key and ignore attached values"
+  (match (args/parse "demo" "" (options) (array/literal _ "--fomrat=json"))
+    ((Err (UnknownOption key (Some hint)))
+      (and (text/= key "--fomrat") (text/= hint "--format")))
+    (_ false)))
+
+(test "equally close options leave the correction empty"
+  (let specs (array/literal _ (args/flag "color") (args/flag "colon"))
+    (match (args/parse "demo" "" specs (array/literal _ "--colot"))
+      ((Err (UnknownOption _ (None))) true)
+      (_ false))))
+
+(test "equally close commands leave the correction empty"
+  (let commands (array/literal _
+    (args/command 1 "list" "")
+    (args/command 2 "lint" ""))
+    (match (args/dispatch "demo" "" (array/literal _) commands (array/literal _ "lit"))
+      ((Err (UnknownCommand _ (None))) true)
+      (_ false))))
+
+(test "completion keeps prefix semantics for misspelled options"
+  (and (= (array/length (args/complete (options) (array/literal _ "--fomrat"))) 0)
+    (= (array/length (args/complete (options) (array/literal _ "--fomrat" "--"))) 0)))
+
+(fn/private level-name [(level i32/T)] text/T
+  (if (= level 1) "low" "high"))
+
+(fn/private levels [(spec args/Spec)] (args/Choices i32/T)
+  (args/choices spec (array/literal _ 1 2) level-name))
+
+(test "typed positional distinguishes omission and the selected value"
+  (let/* [(level (levels (args/optional "level")))
+    (specs (array/literal _ (args/choice-spec level)))]
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts)) (match (args/choice opts level) ((None) true) (_ false)))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "high"))
+        ((Ok (Run opts)) (= (args/expect-choice opts level) 2))
+        (_ false)))))
+
+(test "typed choices use the text fallback and the last explicit occurrence"
+  (let/* [(level (levels (args/option "level" "l" :fallback "low")))
+    (specs (array/literal _ (args/choice-spec level)))]
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts)) (and (! (args/has opts "level")) (= (args/expect-choice opts level) 1)))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "-llow" "--level=high"))
+        ((Ok (Run opts)) (and (= (args/count opts "level") 2) (= (args/expect-choice opts level) 2)))
+        (_ false)))))
+
+(test "typed choices share declaration order with help errors and completion"
+  (let/* [(level (levels (args/option "level")))
+    (specs (array/literal _ (args/choice-spec level)))]
+    (and
+      (text/contains (args/help "demo" "" specs) "(choices: low, high)")
+      (equal/same (args/complete specs (array/literal _ "--level="))
+        (array/literal _ "--level=low" "--level=high"))
+      (match (args/parse "demo" "" specs (array/literal _ "--level=other"))
+        ((Err (InvalidChoice name word choices))
+          (and (text/= name "--level") (text/= word "other")
+            (equal/same choices (array/literal _ "low" "high"))))
+        (_ false)))))
+
+(fn/private invalid-choices [(spec args/Spec)] bool/T
+  (match (args/parse "demo" "" (array/literal _ spec) (array/literal _ "-h"))
+    ((Err (BadSpec name)) (text/= name "level"))
+    (_ false)))
+
+(test "empty and duplicate choice spellings and invalid defaults fail before help"
+  (let spec (args/optional "level")
+    (and
+      (invalid-choices (args/choice-spec (args/choices spec (array/literal i32/T) level-name)))
+      (invalid-choices (args/choice-spec (args/choices spec (array/literal _ 2 3) level-name)))
+      (invalid-choices (args/one-of spec (array/literal _ "same" "same")))
+      (invalid-choices (args/one-of spec (array/literal text/T)))
+      (invalid-choices (args/choice-spec (levels (args/option "level" :fallback "other")))))))
+
+(test "mutating input and error arrays cannot desynchronize indexed choices"
+  (let/* [(items (array/literal _ 1 2))
+    (level (args/choices (args/required "level") items level-name))
+    (specs (array/literal _ (args/choice-spec level)))]
+    (do
+      (array/set items 0 2)
+      (match (args/parse "demo" "" specs (array/literal _ "other"))
+        ((Err (InvalidChoice _ _ choices)) (array/set choices 0 "other"))
+        (_ (trap)))
+      (and (text/contains (args/help "demo" "" specs) "(choices: low, high)")
+        (match (args/parse "demo" "" specs (array/literal _ "low"))
+          ((Ok (Run opts)) (= (args/expect-choice opts level) 1))
+          (_ false))))))
+
+(test "typed selections preserve explicit occurrences and exclude defaults"
+  (let/* [(level (levels (args/option "level" "l" :fallback "low")))
+    (specs (array/literal _ (args/choice-spec level)))]
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts)) (= (array/length (args/selections opts level)) 0))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "-lhigh" "--level=low" "-llow"))
+        ((Ok (Run opts)) (equal/same (args/selections opts level) (array/literal _ 2 1 1)))
+        (_ false)))))
+
+(test "typed rest validates every positional and completes after a selection"
+  (let/* [(level (levels (args/rest "level")))
+    (specs (array/literal _ (args/choice-spec level)))]
+    (and
+      (match (args/parse "demo" "" specs (array/literal _ "high" "low"))
+        ((Ok (Run opts)) (equal/same (args/selections opts level) (array/literal _ 2 1)))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "low" "other"))
+        ((Err (InvalidChoice _ word _)) (text/= word "other"))
+        (_ false))
+      (equal/same (args/complete specs (array/literal _ "low" "h")) (array/literal _ "high")))))
+
+(fn/private destination [] args/Spec
+  (args/option "output" "o" "FILE" :required true))
+
+(test "required option distinguishes absence from missing value and explicit empty text"
+  (let specs (array/literal _ (destination))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Err (MissingOption key)) (text/= key "--output"))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "-o"))
+        ((Err (MissingValue key)) (text/= key "--output"))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "--output="))
+        ((Ok (Run opts)) (text/= (args/expect-value opts "output") ""))
+        (_ false)))))
+
+(test "required option appears in usage and permits help version and completion"
+  (let specs (array/literal _ (destination) (args/version "1"))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _ "-h"))
+        ((Ok (Help usage))
+          (and (text/starts-with usage "Usage: demo [OPTIONS] --output <FILE>")
+            (text/contains usage "-o, --output <FILE> (required)")))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "--version"))
+        ((Ok (Version _)) true)
+        (_ false))
+      (text/= (array/get (args/complete specs (array/literal _ "--out")) 0) "--output"))))
+
+(test "required option rejects a fallback"
+  (let spec (args/option "out" :required true :fallback "")
+    (match (args/parse "demo" "" (array/literal _ spec) (array/literal _ "--help"))
+      ((Err (BadSpec _)) true)
+      (_ false))))
+
+(test "required option validates shared and local declarations after dispatch"
+  (let/* [(shared (array/literal _ (destination)))
+    (local (array/literal _ (args/option "mode" "m" :required true)))
+    (commands (array/literal _ (args/command 1 "run" "" local)))]
+    (and
+      (match (args/dispatch "demo" "" shared commands (array/literal _ "run" "-mfast"))
+        ((Err (MissingOption key)) (text/= key "--output"))
+        (_ false))
+      (match (args/dispatch "demo" "" shared commands (array/literal _ "-ofile" "run"))
+        ((Err (InCommand name (MissingOption key))) (and (text/= name "run") (text/= key "--mode")))
+        (_ false))
+      (match (args/dispatch "demo" "" shared commands (array/literal _ "run" "-mfast" "-ofile"))
+        ((Ok (Selected _ opts)) (text/= (args/expect-value opts "output") "file"))
+        (_ false))
+      (match (args/dispatch "demo" "" shared commands (array/literal _ "run" "-h"))
+        ((Ok (Usage msg)) (text/contains msg "--output <FILE> --mode <TEXT>"))
+        (_ false)))))
+
+(test "required integer checks both bounds and retains the source value"
+  (let specs (array/literal _ (args/required-integer "index" :min 1 :max 8))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _ "01"))
+        ((Ok (Run opts)) (and (= (args/expect-number opts "index") 1)
+          (text/= (args/expect-value opts "index") "01")))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "8"))
+        ((Ok (Run opts)) (= (args/expect-number opts "index") 8))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "9"))
+        ((Err (InvalidInteger key arg 1 8)) (and (text/= key "index") (text/= arg "9")))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Err (MissingArgument key)) (text/= key "index"))
+        (_ false)))))
+
+(test "required integer accepts a signed positional after the literal boundary"
+  (let specs (array/literal _ (args/required-integer "offset"))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _ "--" "-2147483648"))
+        ((Ok (Run opts)) (= (args/expect-number opts "offset") -2147483648))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "2147483648"))
+        ((Err (InvalidInteger _ _ _ _)) true)
+        (_ false)))))
+
+(test "required integer rejects inverted bounds and invalid positional order"
+  (and
+    (match (args/parse "demo" "" (array/literal _ (args/required-integer "n" :min 2 :max 1)) (array/literal _ "-h"))
+      ((Err (BadSpec _)) true)
+      (_ false))
+    (match (args/parse "demo" "" (array/literal _ (args/optional "x") (args/required-integer "n")) (array/literal _))
+      ((Err (BadSpec _)) true)
+      (_ false))))
+
+(test "choice-or snapshots alternatives and spells each value once including the default"
+  (let/* [(calls (array/literal _ 0))
+    (items (array/literal _ 2))
+    (level (args/choice-or "level" 1 items
+      (lambda [n]
+        (do (array/set calls 0 (+ (array/get calls 0) 1)) (level-name n)))))
+    (specs (array/literal _ (args/choice-spec level)))]
+    (do
+      (array/set items 0 1)
+      (and
+        (match (args/parse "demo" "" specs (array/literal _))
+          ((Ok (Run opts)) (= (args/expect-choice opts level) 1))
+          (_ false))
+        (match (args/parse "demo" "" specs (array/literal _ "--level=high"))
+          ((Ok (Run opts)) (= (args/expect-choice opts level) 2))
+          (_ false))
+        (= (array/get calls 0) 2)))))
+
+(test "choice-or rejects alternatives that repeat the default spelling"
+  (invalid-choices (args/choice-spec (args/choice-or "level" 2 (array/literal _ 3) level-name))))
+
+(test "repeatable declarations show help and preserve clustered and empty occurrences"
+  (let specs (array/literal _
+    (args/counted-flag "verbose" "v")
+    (args/options "include" "I" "DIR")
+    (args/flag "quiet" "q"))
+    (let message (args/help "demo" "" specs)
+      (and
+        (text/contains message "-v, --verbose (repeatable)")
+        (text/contains message "-I, --include <DIR> (repeatable)")
+        (! (text/contains message "--quiet (repeatable)"))
+        (match (args/parse "demo" "" specs (array/literal _ "-vvIa" "--include=" "-I" "a"))
+          ((Ok (Run opts))
+            (and (= (args/count opts "verbose") 2)
+              (equal/same (args/values opts "include") (array/literal _ "a" "" "a"))))
+          (_ false))))))
+
+(test "repeatable choices complete again after an earlier occurrence"
+  (let/* [(level (levels (args/options "level" "l")))
+    (specs (array/literal _ (args/choice-spec level)))]
+    (and
+      (text/contains (args/help "demo" "" specs) "--level <TEXT> (repeatable)")
+      (equal/same (args/complete specs (array/literal _ "-llow" "--level=h")) (array/literal _ "--level=high"))
+      (match (args/parse "demo" "" specs (array/literal _ "-llow" "-lhigh" "-llow"))
+        ((Ok (Run opts)) (equal/same (args/selections opts level) (array/literal _ 1 2 1)))
+        (_ false)))))
+
+(fn/private limits [(argv (array/T text/T))] (result/T args/Action args/Error)
+  (args/parse "demo" ""
+    (array/literal _
+      (args/integer "limit" "l" :min -1 :max 9)
+      (args/integer "jobs" "j" :min 1 :max 8))
+    argv))
+
+(test "optional integers can be absent even when zero is outside the bounds"
+  (match (limits (array/literal _))
+    ((Ok (Run opts))
+      (and (! (args/has opts "limit"))
+        (match (args/number opts "limit") ((None) true) (_ false))
+        (match (args/number opts "jobs") ((None) true) (_ false))))
+    (_ false)))
+
+(test "optional integers preserve explicit zero and use the last occurrence"
+  (match (limits (array/literal _ "-l-1" "-j8" "--limit=0"))
+    ((Ok (Run opts))
+      (and (args/has opts "limit")
+        (= (args/expect-number opts "limit") 0)
+        (= (args/expect-number opts "jobs") 8)))
+    (_ false)))
+
+(test "optional integers validate every occurrence before overwriting it"
+  (match (limits (array/literal _ "-j0" "-j4"))
+    ((Err (InvalidInteger key arg 1 8)) (and (text/= key "--jobs") (text/= arg "0")))
+    (_ false)))
+
+(test "optional integer help has bounds without implicit defaults"
+  (match (limits (array/literal _ "-h"))
+    ((Ok (Help message))
+      (and (text/contains message "--jobs <N> (range: 1..8)")
+        (! (text/contains message "default:"))))
+    (_ false)))
+
+(test "optional integer rejects reversed bounds even without an argument"
+  (match (args/parse "demo" "" (array/literal _ (args/integer "n" :min 2 :max 1)) (array/literal _))
+    ((Err (BadSpec key)) (text/= key "n"))
+    (_ false)))
+
+(test "positional fallback preserves omission and explicit empty arguments"
+  (let specs (array/literal _ (args/optional "root" :fallback "."))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts)) (and (! (args/has opts "root")) (text/= (args/expect-value opts "root") ".")))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "--" ""))
+        ((Ok (Run opts)) (and (args/has opts "root") (text/= (args/expect-value opts "root") "")))
+        (_ false)))))
+
+(test "positional fallback respects choices and completion"
+  (let/* [(level (levels (args/optional "level" :fallback "low")))
+    (specs (array/literal _ (args/choice-spec level)))
+    (invalid (levels (args/optional "level" :fallback "unknown")))]
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts)) (= (args/expect-choice opts level) 1))
+        (_ false))
+      (= (array/length (args/complete specs (array/literal _ "h"))) 1)
+      (match (args/parse "demo" "" (array/literal _ (args/choice-spec invalid)) (array/literal _))
+        ((Err _) true)
+        (_ false)))))
+
+(test "optional-choice-or uses one spelling for parsing, help and completion"
+  (let/* [(level (args/optional-choice-or "level" 1 (array/literal _ 2) level-name))
+    (specs (array/literal _ (args/choice-spec level)))]
+    (and
+      (text/contains (args/help "demo" "" specs) "(default: low) (choices: low, high)")
+      (text/= (array/get (args/complete specs (array/literal _ "--" "l")) 0) "low")
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts)) (and (! (args/has opts "level")) (= (args/expect-choice opts level) 1)))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "--" "high"))
+        ((Ok (Run opts)) (= (args/expect-choice opts level) 2))
+        (_ false)))))
+
+(test "optional-choice-or rejects an alternative with the default spelling"
+  (invalid-choices (args/choice-spec (args/optional-choice-or "level" 2 (array/literal _ 3) level-name))))
+
+(test "required integer option distinguishes explicit zero from omission"
+  (let specs (array/literal _ (args/integer "count" "n" :min 0 :required true))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Err (MissingOption key)) (text/= key "--count"))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "-n0"))
+        ((Ok (Run opts)) (= (args/expect-number opts "count") 0))
+        (_ false)))))
+
+(test "required integer option cannot have a fallback"
+  (let specs (array/literal _ (args/integer "count" :fallback 2 :required true))
+    (match (args/parse "demo" "" specs (array/literal _ "-h"))
+      ((Err (BadSpec _)) true)
+      (_ false))))
+
+(test "repeatable integers preserve values, spellings and independent snapshots"
+  (let specs (array/literal _ (args/integers "offset" "o" :min -2 :max 5))
+    (match (args/parse "demo" "" specs (array/literal _ "-o05" "--offset=-2" "-o" "5"))
+      ((Ok (Run opts))
+        (let copy (args/numbers opts "offset")
+          (do
+            (array/set copy 0 99)
+            (and (equal/same (args/numbers opts "offset") (array/literal _ 5 -2 5))
+              (equal/same (args/values opts "offset") (array/literal _ "05" "-2" "5"))
+              (= (args/expect-number opts "offset") 5)
+              (= (args/count opts "offset") 3)))))
+      (_ false))))
+
+(test "integer defaults stay separate from explicit occurrences"
+  (let specs (array/literal _ (args/integer "jobs" "j" :fallback 4) (args/integers "offset" "o"))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts))
+          (and (= (args/expect-number opts "jobs") 4)
+            (= (array/length (args/numbers opts "jobs")) 0)
+            (= (array/length (args/numbers opts "offset")) 0)))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "-j0" "-j3"))
+        ((Ok (Run opts))
+          (and (equal/same (args/numbers opts "jobs") (array/literal _ 0 3))
+            (= (args/expect-number opts "jobs") 3)))
+        (_ false)))))
+
+(test "repeatable integers reject the first invalid value and respect inclusive bounds"
+  (let specs (array/literal _ (args/integers "offset" "o" :min -2 :max 5))
+    (match (args/parse "demo" "" specs (array/literal _ "-o5" "-o-3" "--offset=bad" "-o1"))
+      ((Err (InvalidInteger key raw low high))
+        (and (text/= key "--offset") (text/= raw "-3") (= low -2) (= high 5)))
+      (_ false))))
+
+(test "shared integers retain order across a command and remain available for completion"
+  (let/* [(shared (array/literal _ (args/integers "offset" "o" :required true)))
+    (commands (array/literal _ (args/command 1 "run" "")))]
+    (and
+      (match (args/dispatch "demo" "" shared commands (array/literal _ "-o1" "run" "-o" "-2" "-o1"))
+        ((Ok (Selected _ opts)) (equal/same (args/numbers opts "offset") (array/literal _ 1 -2 1)))
+        (_ false))
+      (equal/same (args/complete shared (array/literal _ "-o1" "--off")) (array/literal _ "--offset")))))
+
+(test "optional integer distinguishes omission, fallback and explicit zero"
+  (let specs (array/literal _ (args/optional-integer "x") (args/optional-integer "y" :min 0 :max 2 :fallback 1))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts)) (and (match (args/number opts "x") ((None) true) (_ false))
+          (= (args/expect-number opts "y") 1)
+          (= (array/length (args/numbers opts "y")) 0)))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "--" "-3" "0"))
+        ((Ok (Run opts)) (and (= (args/expect-number opts "x") -3) (= (args/expect-number opts "y") 0)))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "5" "3"))
+        ((Err (InvalidInteger key _ 0 2)) (text/= key "y"))
+        (_ false)))))
+
+(test "optional integer rejects invalid defaults and required followers before help"
+  (and
+    (match (args/parse "demo" "" (array/literal _ (args/optional-integer "n" :min 1 :fallback 0)) (array/literal _ "-h"))
+      ((Err (BadSpec _)) true)
+      (_ false))
+    (match (args/parse "demo" "" (array/literal _ (args/optional-integer "n") (args/required "path")) (array/literal _))
+      ((Err (BadSpec _)) true)
+      (_ false))))
+
+(test "rest integers preserve spelling, order and duplicate values across options"
+  (let specs (array/literal _ (args/flag "verbose" "v") (args/rest-integers "delta" :min -2 :max 5))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _ "05" "-v" "0" "--" "-2" "5"))
+        ((Ok (Run opts)) (and (args/has opts "verbose")
+          (equal/same (args/numbers opts "delta") (array/literal _ 5 0 -2 5))
+          (equal/same (args/values opts "delta") (array/literal _ "05" "0" "-2" "5"))))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _))
+        ((Ok (Run opts)) (= (array/length (args/numbers opts "delta")) 0))
+        (_ false))
+      (text/contains (args/help "demo" "" specs) "[delta...]")
+      (equal/same (args/complete specs (array/literal _ "1" "2" "--v")) (array/literal _ "--verbose"))
+      (= (array/length (args/complete specs (array/literal _ "1" "6" "--v"))) 0)
+      (= (array/length (args/complete specs (array/literal _ "1" "--" "--v"))) 0))))
+
+(test "required rest integers report the missing positional or first invalid argument"
+  (let specs (array/literal _ (args/rest-integers "byte" :min 0 :max 255 :required true))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _ "--"))
+        ((Err (MissingArgument key)) (text/= key "byte"))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "-h"))
+        ((Ok (Help help)) (and (text/contains help "<byte...>") (text/contains help "(range: 0..255)")))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "0" "255" "256" "bad"))
+        ((Err (InvalidInteger key word 0 255)) (and (text/= key "byte") (text/= word "256")))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "255" "NaN"))
+        ((Err (InvalidInteger _ word 0 255)) (text/= word "NaN"))
+        (_ false)))))
+
+(test "rest specifications reject inverted bounds and ambiguous positional order"
+  (and
+    (match (args/parse "demo" "" (array/literal _ (args/rest-integers "x" :min 1 :max 0)) (array/literal _ "-h"))
+      ((Err (BadSpec _)) true) (_ false))
+    (match (args/parse "demo" "" (array/literal _ (args/rest-integers "x") (args/optional "y")) (array/literal _))
+      ((Err (BadSpec _)) true) (_ false))
+    (match (args/parse "demo" "" (array/literal _ (args/optional "x") (args/rest-integers "y" :required true)) (array/literal _))
+      ((Err (BadSpec _)) true) (_ false))))
+
+(test "required rest choices validate in subcommands and complete after earlier values"
+  (let/* [(level (levels (args/rest "level" :required true)))
+    (commands (array/literal _ (args/command 1 "run" "" (array/literal _ (args/choice-spec level)))))
+    (shared (array/literal args/Spec))]
+    (and
+      (match (args/dispatch "demo" "" shared commands (array/literal _ "run"))
+        ((Err (InCommand "run" (MissingArgument "level"))) true)
+        (_ false))
+      (match (args/dispatch "demo" "" shared commands (array/literal _ "run" "low"))
+        ((Ok (Selected _ opts)) (equal/same (args/selections opts level) (array/literal _ 1)))
+        (_ false))
+      (equal/same (args/complete-commands shared commands (array/literal _ "run" "low" "h")) (array/literal _ "high")))))

@@ -1,0 +1,63 @@
+(import std/array)
+(import std/equal)
+(import std/map)
+(import std/hash)
+(import std/iter)
+(import std/order)
+
+(struct/opaque (T Item) [(members (map/T Item unit/T))])
+
+(fn (create (Item hash/Hash)) [] (T Item) (new T ((map/create Item unit/T))))
+
+(fn (of-iter (Item hash/Hash)) [(items (iter/T Item))] (T Item)
+  (iter/fold items ((create Item))
+    (lambda [out item] (do (insert out item) out))))
+
+(fn (size Item) [(items (T Item))] i32/T (map/size (get items members)))
+
+(fn (contains (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T (map/contains (get items members) item))
+
+(fn (insert (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T
+  (let/* [(members (get items members)) (before (map/size members))]
+    (do
+      (map/put members item ())
+      (!= before (map/size members)))))
+
+(fn (remove (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T (map/remove (get items members) item))
+
+(fn (values (Item order/Ord)) [(items (T Item))] (array/T Item) (map/keys (get items members)))
+
+(fn (values-unsorted Item) [(items (T Item))] (array/T Item)
+  (map/keys-unsorted (get items members)))
+
+(fn/private (collect (Item hash/Hash)) [(source (T Item)) (out (T Item)) (keep (-> Item bool/T))] (T Item)
+  (array/fold (values-unsorted source) out
+    (lambda [acc item]
+      (do (if (keep item) (map/put (get acc members) item ()) ()) acc))))
+
+(fn (union (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
+  (let all (lambda [(item Item)] bool/T true)
+    (collect right (collect left ((create Item)) all) all)))
+
+(fn/private (common (Item hash/Hash)) [(source (T Item)) (other (T Item))] (T Item)
+  (collect source ((create Item)) (lambda [item] (contains other item))))
+
+(fn (intersection (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
+  (if (< (size right) (size left)) (common right left) (common left right)))
+
+(fn (difference (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
+  (collect left ((create Item)) (lambda [item] (! (contains right item)))))
+
+(fn/private (contains-all (Item hash/Hash)) [(items (array/T Item)) (index i32/T) (other (T Item))] bool/T
+  (or (= index (array/length items))
+    (and (contains other (array/get items index))
+      (contains-all items (+ index 1) other))))
+
+(fn (is-subset (Item hash/Hash)) [(left (T Item)) (right (T Item))] bool/T
+  (and (<= (size left) (size right))
+    (contains-all (values-unsorted left) 0 right)))
+
+(fn/private (same (Item hash/Hash)) [(left (T Item)) (right (T Item))] bool/T
+  (and (= (size left) (size right)) (is-subset left right)))
+
+(impl equal/Eq T (equal same))
