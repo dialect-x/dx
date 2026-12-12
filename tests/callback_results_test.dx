@@ -721,3 +721,37 @@
   (let result (let step (lambda [n] (+ n 1))
     (read-setting (new {value 41}) step))
     (= (o/value-or result 0) 42)))
+
+(fn/private logged-branch [(log (array/T i32/T)) (flag bool/T)] i32/T
+  (let step (lambda [n] (do (digit log 4) (+ n 1)))
+    (through (if (do (digit log 1) flag) (digit log 2) (digit log 3)) step)))
+
+(test "a conditional input runs the condition and chosen arm once before its callback"
+  (let/* [(left (array/literal _ 0))
+    (right (array/literal _ 0))]
+    (and
+      (= (logged-branch left true) 13)
+      (= (array/get left 0) 124)
+      (= (logged-branch right false) 14)
+      (= (array/get right 0) 134))))
+
+(test "select evaluates both candidates then its condition before the callback"
+  (let/* [(log (array/literal _ 0))
+    (out (let step (lambda [n] (do (digit log 4) (+ n 1)))
+      (through (select (digit log 1) (digit log 2) (do (digit log 3) false)) step)))]
+    (and (= out 13) (= (array/get log 0) 1234))))
+
+(fn/private choose-or-return [(early bool/T)] i32/T
+  (let step (lambda [n] (+ n 1))
+    (through (if early (return 7) 41) step)))
+
+(test "a returning arm skips the callback"
+  (and (= (choose-or-return true) 7) (= (choose-or-return false) 42)))
+
+(fn/private choose-option [(flag bool/T)] (o/T i32/T)
+  (let step (lambda [n] (+ n 1))
+    (o/map (if flag (variant _ None) (variant _ Some 41)) step)))
+
+(test "the receiving option type reaches both arms of the conditional"
+  (and (= (o/value-or (choose-option false) 0) 42)
+    (= (o/value-or (choose-option true) 0) 0)))

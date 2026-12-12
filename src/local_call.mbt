@@ -322,6 +322,7 @@ priv enum SiblingConstructor {
 
 ///|
 priv enum SiblingTarget {
+  BranchResult(Form, ValueType?, Bool, (Form, Array[String])?)
   FunctionResult(FunctionTemplate, ArrayView[Form]?, Array[(Int32, String?)?]?)
   ConstructorResult(SiblingConstructor, Map[String, Map[String, ValueType]])
 }
@@ -376,6 +377,32 @@ fn Scope::predict_sibling(
     known
   }
   match call.target {
+    BranchResult(head, condition, definite, _) => {
+      let eager = head is Symbol("select")
+      if !eager && condition is Some(ty) {
+        self.require_operand_type(head, 0, ty, BoolType)
+      }
+      let mut result = None
+      for (_, input) in call.inputs {
+        guard self.resolved_evidence(input) is Some(ty) && !(ty is Never(_)) else {
+          continue
+        }
+        if result is Some(first) {
+          // A computed operand can exit without ever producing its declared
+          // result. Only diagnose conflicts here for literals and locals.
+          if definite {
+            let index = if eager { 1 } else { 2 }
+            return Some(self.registry.join_operands(head, index, first, ty))
+          }
+          return Some(join_results(first, ty)) catch {
+            TypeMismatch(_, _) => None
+            err => raise err
+          }
+        }
+        result = Some(ty)
+      }
+      result
+    }
     FunctionResult(template, explicit, positions) => {
       let initial = Map([])
       self.bind_call_types(template, template.keyword, explicit, initial)
@@ -443,8 +470,10 @@ fn Scope::evidence_type(
       }
       if ready {
         let ty = self.predict_sibling(call) catch {
-          // Field names and required fields are fixed by the declaration.
-          // Further type information cannot repair an invalid field list.
+          // Preserve definitive diagnostics instead of reporting a missing
+          // callback input for an invalid condition, branch or field list.
+          ArgumentTypeAt(_, _, _, _, _, _, _) as err if call.target
+            is BranchResult(_, _, _, _) => raise err
           MissingFieldAt(_, _, _, _, _)
           | UnknownFieldAt(_, _, _, _, _)
           | DuplicateFieldAt(_, _, _, _, _) as err => raise err
@@ -475,6 +504,30 @@ fn Scope::generic_sibling(
   pending : Array[(SiblingCall, Int32, Form)],
   expected : (Form, Array[String])?,
 ) -> SiblingEvidence? raise CompileError {
+  match arg {
+    List(
+      [Symbol("if" | "if/likely" | "if/unlikely" as tag) as head, cond, yes, no],
+    )
+    | List([Symbol("select" as tag) as head, yes, no, cond]) => {
+      guard self.visible_call_name(tag) == Some(tag) else { return None }
+      let condition = if !(cond is List(_)) &&
+        self.simple_sibling(cond, later) is Some(Known(ty)) {
+        Some(ty)
+      } else {
+        None
+      }
+      let definite = !(yes is List(_)) && !(no is List(_))
+      let call : SiblingCall = {
+        target: BranchResult(head, condition, definite, expected),
+        inputs: [],
+        result: None,
+      }
+      pending.push((call, 1, no))
+      pending.push((call, 0, yes))
+      return Some(GenericResult(call))
+    }
+    _ => ()
+  }
   fn expected_owner(record : Bool) -> Form? raise CompileError {
     guard expected is Some((pattern, params)) &&
       self.records.expand_outer_aliases(pattern, params)
@@ -594,7 +647,11 @@ fn Scope::sibling_evidence(
   }
   let root = collect(arg, expected)
   while pending.pop() is Some((call, i, operand)) {
-    if collect(operand, None) is Some(input) {
+    let hint = match call.target {
+      BranchResult(_, _, _, context) => context
+      _ => None
+    }
+    if collect(operand, hint) is Some(input) {
       call.inputs.push((i, input))
     }
   }

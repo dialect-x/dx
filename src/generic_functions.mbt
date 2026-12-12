@@ -574,10 +574,20 @@ fn Scope::generic_operand_step(
       shared=Some(ArmContext::new(None, None, record=Some(record))),
     )
   }
-  if hint is None && arg is List([Symbol("let" | "let/*" | "do"), ..]) {
-    // Check initializers in their own scopes now. Only the result of
-    // the sequence can depend on evidence from a later operand.
-    return self.check_expression(arg, shared=Some(ArmContext::new(None, None)))
+  if hint is None && arg.carries_arm_hint() {
+    // The parameter can identify an enum before its payload type is
+    // known. Share that owner with result arms, never with conditions.
+    let context = ArmContext::new(None, None)
+    self.records.collect_nominal_result(
+      pattern,
+      params,
+      bindings,
+      context.nominal_arguments,
+    )
+    if !context.nominal_arguments.is_empty() ||
+      arg is List([Symbol("let" | "let/*" | "do"), ..]) {
+      return self.check_expression(arg, shared=Some(context))
+    }
   }
   if hint is None && pattern is List(_) && arg is List(_) {
     // Wait until we know this is a generic call before rebuilding a hint.

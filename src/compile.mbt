@@ -3181,7 +3181,8 @@ fn Scope::check_select(
   let (context, partial) = match shared {
     Some(ctx) if ctx.record is Some(_) ||
       ctx.callback is Some(_) ||
-      ctx.native is Some(_) => (ctx, true)
+      ctx.native is Some(_) ||
+      !ctx.nominal_arguments.is_empty() => (ctx, true)
     Some(ctx) => (ArmContext::new(hint, None, slot=ctx.slot), false)
     None => (ArmContext::new(hint, None), false)
   }

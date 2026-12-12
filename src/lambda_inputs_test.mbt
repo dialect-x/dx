@@ -1086,3 +1086,104 @@ test "record siblings report invalid field lists before a missing callback input
     }
   }
 }
+
+///|
+test "conditional siblings infer local callback inputs in both arm orders" {
+  for
+    input in [
+      "(if flag 41 0)", "(if flag 0 41)", "(if/likely flag (return 42) 41)", "(if/unlikely flag 41 (trap))",
+      "(if flag (if flag 41 0) (return 7))", "(select 41 0 flag)",
+    ] {
+    let source =
+      $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
+      $|(fn answer [(flag bool/T)] i32/T
+      $|  (let step (lambda [n] (+ n 1))
+      $|    (through \{input} step)))
+      $|(fn main [] unit/T (do (answer true) ()))
+    let explicit = source.replace(old="[n]", new="[(n i32/T)]")
+    for command in [false, true] {
+      let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(3, 22, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, ["i32/T"], msg=input)
+      assert_eq(wat, expected, msg=input)
+    }
+  }
+}
+
+///|
+test "conditional siblings report the first invalid operand before callback errors" {
+  for
+    (input, expected) in [
+      (
+        "(if flag 41 false)",
+        @dx.ArgumentTypeAt("", 4, 26, "if", 3, "i32/T", "bool/T"),
+      ),
+      (
+        "(if flag false 41)",
+        @dx.ArgumentTypeAt("", 4, 29, "if", 3, "bool/T", "i32/T"),
+      ),
+      (
+        "(if 0 41 false)",
+        @dx.ArgumentTypeAt("", 4, 18, "if", 1, "bool/T", "i32/T"),
+      ),
+      (
+        "(select 41 false flag)",
+        @dx.ArgumentTypeAt("", 4, 25, "select", 2, "i32/T", "bool/T"),
+      ),
+      (
+        "(if flag (trap) (return 42))",
+        @dx.CannotInferLambdaParameterAt("", 3, 22, "n"),
+      ),
+    ] {
+    let source =
+      $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
+      $|(fn answer [(flag bool/T)] i32/T
+      $|  (let step (lambda [n] (+ n 1))
+      $|    (through \{input} step)))
+      $|(fn main [] unit/T (do (answer true) ()))
+    for command in [false, true] {
+      let error = try {
+        ignore(@dx.compile_source_with_loader(source, _ => "", command~))
+        None
+      } catch {
+        err => Some(err)
+      }
+      assert_eq(error, Some(expected), msg=input)
+    }
+  }
+}
+
+///|
+test "conditional siblings share a parameter enum with both arms" {
+  for
+    input in [
+      "(if flag (variant _ Some 41) (variant _ None))", "(if flag (variant _ None) (variant _ Some 41))",
+      "(select (variant _ None) (variant _ Some 41) flag)", "(select (variant _ Some 41) (variant _ None) flag)",
+    ] {
+    let source =
+      $|(import std/option :as o)
+      $|(fn answer [(flag bool/T)] (o/T i32/T)
+      $|  (let step (lambda [n] (+ n 1))
+      $|    (o/map \{input} step)))
+      $|(fn main [] unit/T (do (answer true) ()))
+    let explicit = source.replace(old="[n]", new="[(n i32/T)]")
+    for command in [false, true] {
+      let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(3, 22, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, ["i32/T"], msg=input)
+      assert_eq(wat, expected, msg=input)
+    }
+  }
+}

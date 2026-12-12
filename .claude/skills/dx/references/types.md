@@ -878,6 +878,20 @@ A record argument can supply the callback input through positional or named fiel
     (through (new {item 41}) step)) 42))
 ```
 
+An `if`, `if/likely`, `if/unlikely` or `select` argument can supply the callback input from its value arms. A returning or trapping arm supplies no value type. A direct argument can carry the enum name from the receiving parameter into both arms. Evaluation follows the usual rules. An `if` runs the condition and only the selected arm. A `select` evaluates both candidates before the condition.
+
+```dx
+(import std/option)
+
+(fn next [(enabled bool/T)] (option/T i32/T)
+  (let step (lambda [n] (+ n 1))
+    (option/map (if enabled (variant _ Some 41) (variant _ None)) step)))
+
+(test "the present arm supplies the callback input"
+  (and (= (option/value-or (next true) 0) 42)
+    (= (option/value-or (next false) 0) 0)))
+```
+
 The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. For repeated calls or a call inside another expression, supply the input types on the lambda or annotate the binding.
 
 ```dx
