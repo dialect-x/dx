@@ -269,6 +269,14 @@ fn TypeEnv::unify_argument(
   error_only~ : Bool = false,
   trace~ : SlotTrace? = None,
 ) -> Unit raise CompileError {
+  // An empty native result vector cannot instantiate a value parameter.
+  if pattern is List([Symbol("list")]) {
+    require_type(actual, VoidResult)
+    return
+  }
+  if actual is VoidResult {
+    raise TypeMismatch("single result", "[]")
+  }
   // Propagation constrains only the error component of Result. An arbitrary
   // type variable could denote the whole result, whose success type is unknown.
   if error_only {
@@ -421,8 +429,19 @@ fn TypeEnv::callback_hints(
 ) -> Array[ValueType?]? raise CompileError {
   match pattern {
     Symbol(name) => partial.get(name)
-    List([Symbol(head), .. parts]) if head == kind =>
-      Some(parts.map(part => self.argument_hint(part, params, bindings)))
+    List([Symbol(head), .. parts]) if head == kind => {
+      let hints = []
+      for i, part in parts {
+        hints.push(
+          if part.is_void_result(kind, i, parts.length()) {
+            Some(VoidResult)
+          } else {
+            self.argument_hint(part, params, bindings)
+          },
+        )
+      }
+      Some(hints)
+    }
     List([Symbol(name), .. args]) if self.aliases.get(name) is Some(definition) => {
       guard !args.is_empty() && args.length() == definition.params.length() else {
         raise WrongArity(name, definition.params.length())

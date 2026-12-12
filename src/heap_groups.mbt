@@ -167,7 +167,14 @@ fn TypeEnv::emit_heap_group(
   }
   fn callback_marker(node : HeapNode) -> Array[ValueType]? {
     let parts = match node {
-      NativeNode(i) => self.native_signatures[i]
+      NativeNode(i) => {
+        let signature = self.native_signatures[i]
+        if signature.last() is Some(VoidResult) {
+          signature[:signature.length() - 1].to_owned()
+        } else {
+          signature
+        }
+      }
       ClosureNode(i) => self.signatures[i]
       _ => return None
     }
@@ -214,7 +221,11 @@ fn TypeEnv::emit_heap_group(
         for j in 0..<(parts.length() - 1) {
           out.write_string(" (param " + parts[j].wat() + ")")
         }
-        out.write_string(" (result " + parts[parts.length() - 1].wat() + ")))")
+        let result = parts[parts.length() - 1]
+        if result != VoidResult {
+          out.write_string(" (result " + result.wat() + ")")
+        }
+        out.write_string("))")
       }
     }
   }
@@ -336,7 +347,7 @@ fn TypeEnv::emit_heap_groups(
       if self.switch_outgoing.contains(i) {
         let layout = signature
           .map(ty => {
-            if needs_callback_marker(ty) {
+            if ty is VoidResult || needs_callback_marker(ty) {
               ty.name()
             } else {
               ty.wat()
@@ -377,7 +388,7 @@ fn TypeEnv::emit_heap_groups(
 }
 
 ///|
-// Raw zero- and two-result entries cannot be a dX FnRef. Their types
+// Native entry markers describe the Wasm parameter and result vectors. They
 // reference existing heap types without introducing any new heap cycles.
 fn FunctionRegistry::values_signature(
   self : FunctionRegistry,

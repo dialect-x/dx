@@ -35,6 +35,7 @@ fn TypeEnv::result_annotation(
     )
   }
   match ty {
+    VoidResult => List([Symbol("list")])
     Nullable(inner) =>
       List([Symbol("Nullable"), self.result_annotation(inner, shadowed~)])
     ArrayType(i, _) =>

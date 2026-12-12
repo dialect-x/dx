@@ -131,12 +131,12 @@ fn FunctionRegistry::emit_local_tables(
     let (bounds, ty, target) = table
     out.write_string(" (table " + bounds + " " + ty.wat())
     match target {
-      Some(List([Symbol("ref/values"), Symbol(name)])) => {
-        guard ty == FuncRef || ty == NonNullFuncRef else { raise InvalidTable }
+      Some(List([Symbol("ref/values"), Symbol(name)])) =>
         out.write_string(
-          " (ref.func " + self.values_reference(name, records) + ")",
+          " (ref.func " +
+          self.values_reference(name, records, expected=Some(ty)) +
+          ")",
         )
-      }
       Some(List([Symbol("ref/func"), Symbol(name)])) => {
         let index = self.initializer_target(name, ty, records)
         self.referenced_functions.insert(index)
@@ -241,26 +241,49 @@ fn FunctionRegistry::element_target(
 }
 
 ///|
+fn Function::values_ref_type(self : Function, records : TypeEnv) -> ValueType {
+  if self.result == UnitType {
+    records.native_type([..self.params.map(p => p.1), VoidResult])
+  } else {
+    NonNullFuncRef
+  }
+}
+
+///|
 fn FunctionRegistry::values_reference(
   self : FunctionRegistry,
   name : String,
   records : TypeEnv,
-  register~ : Bool = true,
+  expected~ : ValueType? = None,
 ) -> String raise CompileError {
-  let index = self.element_target(name)
-  let ty = if register {
-    self.functions[index].result
-  } else {
-    self.templates[name].instantiate([], records).result
+  let (_, decl, target) = self.values_target(name, records, true)
+  if expected is Some(ty) && ty.table_signature() is Some(signature) {
+    require_type(decl.values_ref_type(records), signature)
   }
+  target
+}
+
+///|
+fn FunctionRegistry::values_target(
+  self : FunctionRegistry,
+  name : String,
+  records : TypeEnv,
+  register : Bool,
+) -> (Int32, Function, String) raise CompileError {
+  let index = self.element_target(name)
+  let decl = if register {
+    self.functions[index]
+  } else {
+    self.templates[name].instantiate([], records)
+  }
+  let ty = decl.result
   guard ty == UnitType ||
     records.abi_results(self.privacy, ty, enum_refs=true) is Some(_) else {
     raise ExpectedWasmResultPair(ty.name())
   }
-  if !register {
-    return ""
-  }
-  if self.imported.contains(name) &&
+  let target = if !register {
+    ""
+  } else if self.imported.contains(name) &&
     (ty == UnitType || self.multi_result_imports.contains(index)) {
     if !(self.command_globals is Some(graph) && graph.owner is Some(_)) {
       self.referenced_functions.insert(index)
@@ -274,6 +297,7 @@ fn FunctionRegistry::values_reference(
     }
     self.host_values_target(index)
   }
+  (index, decl, target)
 }
 
 ///|
@@ -335,10 +359,11 @@ fn emit_elements(
     for item in items {
       match item {
         List([Symbol("ref/values"), Symbol(target)]) => {
-          guard ty == FuncRef || ty == NonNullFuncRef else {
-            raise InvalidElements
-          }
-          let name = registry.values_reference(target, records)
+          let name = registry.values_reference(
+            target,
+            records,
+            expected=Some(ty),
+          )
           out.write_string(
             if typed {
               " (ref.func \{name})"
@@ -418,9 +443,20 @@ fn Scope::table_call(
   guard values.length() == types.length() else {
     raise WrongArity(op, types.length() + 4)
   }
+  let void_result = match signature_type {
+    Some(NativeRef(sig, _)) =>
+      self.records.native_signatures[sig].last() is Some(VoidResult)
+    _ => !native
+  }
   let call_signature = if signature_type is Some(NativeRef(sig, _) as signature) {
     let parts = types.copy()
-    parts.push(result)
+    parts.push(
+      if void_result && result == UnitType {
+        VoidResult
+      } else {
+        result
+      },
+    )
     require_type(self.records.native_type(parts), signature)
     table.to_string() + " (type $native\{sig})"
   } else if !self.checking_template &&
@@ -459,7 +495,7 @@ fn Scope::table_call(
     return { ..index, ty: Never(result), }
   }
   operands.push({ ty: I32, op: LocalGet(slot), operands: [], })
-  let op = if !native && result == UnitType {
+  let op = if void_result && result == UnitType {
     IndirectProcedure(call_signature)
   } else if pair_types is Some(pair) {
     let normalizer = if self.checking_template {

@@ -237,6 +237,8 @@ priv enum ValueType {
   ExceptionRef
   V128
   UnitType
+  // Only the final slot of a native signature can omit its Wasm result.
+  VoidResult
   ArrayType(Int32, String)
   ClosureType(Int32, String)
   Rigid(String)
@@ -274,6 +276,7 @@ fn ValueType::name(self : ValueType) -> String {
     TextType => "text/T"
     Never(_) => "<never>"
     UnitType => "unit/T"
+    VoidResult => "[]"
     Record(_, name) | EnumType(_, name) => name
   }
 }
@@ -2673,16 +2676,13 @@ fn Scope::check_expression(
       guard args is [target] else { raise WrongArity("ref/values", 1) }
       guard target is Symbol(name) else { raise UnknownExpression }
       let key = self.function_key(name)
-      let target = self.registry.values_reference(
+      let (index, decl, target) = self.registry.values_target(
         key,
         self.records,
-        register=!self.checking_template,
+        !self.checking_template,
       )
-      {
-        ty: NonNullFuncRef,
-        op: FunctionReference(self.registry.indices[(key, [])], target),
-        operands: [],
-      }
+      let ty = decl.values_ref_type(self.records)
+      { ty, op: FunctionReference(index, target), operands: [], }
     }
     List([Symbol("cont/new"), .. args]) => {
       guard args is [source] else { raise WrongArity("cont/new", 1) }

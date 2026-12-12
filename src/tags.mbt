@@ -297,6 +297,7 @@ fn Scope::check_resume_handler(
     types,
     InvalidResumeHandler,
   )
+  let result = if result is VoidResult { UnitType } else { result }
   let handler = scope.check_flow(body, hint=Some(result)).as_result(result)
   { tag: tag.index, types, slots, body: handler, }
 }

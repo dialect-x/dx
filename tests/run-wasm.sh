@@ -42,6 +42,25 @@ moon run src/cmd/dx -- '
     (do (cont/resume k 1) (cont/resume k 2))))' > "$work/cont.wat"
 wasm-tools parse "$work/cont.wat" -o "$work/cont.wasm"
 resume=(wasmtime run -W stack-switching=y --invoke)
+moon run src/cmd/dx -- '
+(global (mut count) i32/T 0)
+(fn/private work [(x i32/T)] unit/T (global/set count x))
+(global worker (FnRef i32/T []) (ref/values work))
+(table jobs (FnRef i32/T []) 1 :init (ref/values work))
+(tag pause [])
+(fn/private wait [] unit/T (do (cont/suspend pause) (global/set count 42)))
+(fn start-job [] i32/T
+  (let k (cont/bind (cont/new (global/get worker)) 42)
+    (do (cont/resume k) (global/get count))))
+(fn direct [] i32/T (do (apply (ref/values work) 42) (global/get count)))
+(fn indirect [] i32/T (do (table/call jobs 0 [i32/T] unit/T 42) (global/get count)))
+(fn handler [] i32/T
+  (do (cont/resume (cont/new (ref/values wait))
+    (:on pause [rest] (cont/resume rest))) (global/get count)))' > "$work/void.wat"
+wasm-tools parse "$work/void.wat" -o "$work/void.wasm"
+for entry in start-job direct indirect handler; do
+  [[ $("${resume[@]}" "$entry" "$work/void.wasm") == 42 ]]
+done
 [[ $("${resume[@]}" echo "$work/cont.wasm" 42) == 42 ]]
 [[ $("${resume[@]}" through-global "$work/cont.wasm") == 42 ]]
 [[ $("${resume[@]}" order "$work/cont.wasm") == 12 ]]

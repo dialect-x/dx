@@ -83,6 +83,35 @@ export function checkContinuations(path, reverse, compile) {
   assemble(compile(nullable.stdout))
   checkTrap('null', /wasm trap: null reference/)
 
+  // A zero-result resume leaves the previous stack intact. The side
+  // effect must happen exactly once, including through a bound argument.
+  assemble(`(module
+    (type $set (func (param i32))) (type $work (func))
+    (type $source (cont $set)) (type $k (cont $work))
+    (global $count (mut i32) (i32.const 0))
+    (func $add (type $set) global.get $count local.get 0 i32.add global.set $count)
+    (elem declare func $add)
+    (func (export "run") (result i32) (local (ref null $k))
+      i32.const 2 i32.const 40 ref.func $add cont.new $source cont.bind $source $k
+      local.set 0 local.get 0 resume $k global.get $count i32.add)
+    (func (export "missing") (result i32) ref.null $k resume $k i32.const 0)
+    (func (export "empty") (result i32)
+      ref.null $work cont.new $k drop i32.const 0))`)
+  validate()
+  assert.equal(run('run'), '42')
+  checkTrap('empty', /wasm trap: null reference/)
+  checkTrap('missing', /wasm trap: null reference/)
+  const zero = reverse('run', 'empty', 'missing')
+  assert.equal(zero.status, 0, zero.stderr)
+  assert.match(zero.stdout, /\(ref\/values /)
+  assert.match(zero.stdout, /\(FnRef \[\]\)/)
+  assert.match(zero.stdout, /\(cont\/T \[\]\)/)
+  assemble(compile(zero.stdout))
+  validate()
+  assert.equal(run('run'), '42')
+  checkTrap('empty', /wasm trap: null reference/)
+  checkTrap('missing', /wasm trap: null reference/)
+
   const locals = `(module ${types}
     (func (export "saved") (type $empty) (local $k (ref $two)) (local $bound (ref null $one))
       i32.const 2 i32.const 4 ref.func $digits cont.new $two local.set $k

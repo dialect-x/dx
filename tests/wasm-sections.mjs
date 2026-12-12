@@ -4542,7 +4542,32 @@ export function checkFunctionInterface(compile, work) {
       assert.deepEqual(seen, nullResult === 'trap' ? [42] : [])
     }
   }
-  for (const type of ['(func)', '(func (result i32 i32))', '(sub (func (result i32)))']) {
+  // A zero-result callback is callable through an imported global. Its
+  // result must leave the previous stack value available to the caller.
+  {
+    const provider = assemble(`(module (type $t (func))
+      (global $count (export "count") (mut i32) (i32.const 0))
+      (func $tick (type $t) global.get $count i32.const 1 i32.add global.set $count)
+      (global (export "cb") (ref null $t) (ref.func $tick))
+      (global (export "empty") (ref null $t) (ref.null $t)))`)
+    const raw = assemble(`(module (type $t (func))
+      (import "env" "cb" (global $g (ref null $t)))
+      (func (export "run") (result i32)
+        i32.const 42 global.get $g call_ref $t)
+      (func (export "missing") (result i32) global.get $g ref.is_null))`)
+    for (const binary of [raw, compile(recover(raw, 'run'))]) {
+      const {cb, empty, count} = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
+      const module = new WebAssembly.Module(binary)
+      const run = value => new WebAssembly.Instance(module, {env: {cb: value}}).exports.run()
+      assert.equal(run(cb), 42)
+      assert.throws(() => run(empty), /null/i)
+      assert.equal(count.value, 1)
+    }
+    const missing = new WebAssembly.Module(compile(recover(raw, 'missing')))
+    const {empty} = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
+    assert.equal(new WebAssembly.Instance(missing, {env: {cb: empty}}).exports.missing(), 1)
+  }
+  for (const type of ['(func (result i32 i32))', '(sub (func (result i32)))']) {
     const raw = assemble(`(module (type $t ${type})
       (import "env" "cb" (global $g (ref null $t)))
       (func (export "run") (result i32) global.get $g ref.is_null))`)

@@ -264,6 +264,18 @@ fn TypeEnv::parse_type(
 }
 
 ///|
+fn Form::is_void_result(
+  self : Form,
+  kind : String,
+  i : Int32,
+  count : Int32,
+) -> Bool {
+  kind is ("FnRef" | "cont/T") &&
+  i + 1 == count &&
+  self is List([Symbol("list")])
+}
+
+///|
 fn TypeEnv::resolve_type(
   self : TypeEnv,
   form : Form,
@@ -281,8 +293,12 @@ fn TypeEnv::resolve_type(
     List([Symbol("->" | "cont/T" | "FnRef" as kind), .. parts]) => {
       guard !parts.is_empty() else { raise InvalidFunction }
       let types = []
-      for part in parts {
-        types.push(self.resolve_type(part, bindings))
+      for i, part in parts {
+        if part.is_void_result(kind, i, parts.length()) {
+          types.push(VoidResult)
+        } else {
+          types.push(self.resolve_type(part, bindings))
+        }
       }
       if kind == "cont/T" {
         self.continuation_type(self.native_index(types))

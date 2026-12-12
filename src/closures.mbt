@@ -1238,7 +1238,14 @@ fn Scope::prepare_apply(
     let target = self.records.native_index(signature[count:].to_owned())
     (BindContinuation(target), self.records.continuation_type(target))
   } else {
-    (operation, signature[arity])
+    (
+      operation,
+      if signature[arity] is VoidResult {
+        UnitType
+      } else {
+        signature[arity]
+      },
+    )
   }
   {
     head,
@@ -1263,7 +1270,9 @@ fn PendingApply::finish(
 ) -> CheckedExpr raise CompileError {
   let handled = match (self.invocation, self.handler_clauses) {
     (ResumeContinuation(op), Some(forms)) =>
-      Some(scope.check_resume_clauses(op, forms, self.result))
+      Some(
+        scope.check_resume_clauses(op, forms, self.signature.last().unwrap()),
+      )
     _ => None
   }
   if self.callee.ty is Never(_) {
@@ -1331,6 +1340,12 @@ fn PendingApply::finish(
     },
     operands,
   )
+  let call = if self.invocation is (NativeCall | ResumeContinuation(_)) &&
+    self.signature.last() is Some(VoidResult) {
+    call.with_unit_result()
+  } else {
+    call
+  }
   {
     ty: call.ty,
     op: ResultBlock,

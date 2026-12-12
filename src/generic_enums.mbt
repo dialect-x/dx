@@ -139,9 +139,12 @@ fn TypeEnv::validate_annotation(
     List([Symbol("Nullable"), ..]) => raise WrongArity("Nullable", 1)
     List([Symbol("array/T"), arg]) => self.validate_annotation(arg, params)
     List([Symbol("array/T"), ..]) => raise WrongArity("array/T", 1)
-    List([Symbol("->" | "cont/T" | "FnRef"), .. parts]) => {
+    List([Symbol("->" | "cont/T" | "FnRef" as kind), .. parts]) => {
       guard !parts.is_empty() else { raise InvalidFunction }
-      for part in parts {
+      for i, part in parts {
+        if part.is_void_result(kind, i, parts.length()) {
+          continue
+        }
         self.validate_annotation(part, params)
       }
     }
@@ -247,6 +250,7 @@ fn TypeEnv::application_identity(
             FuncRef => 13
             NonNullFuncRef => 14
             ExceptionRef => 15
+            VoidResult => 16
             _ => return None
           },
         )

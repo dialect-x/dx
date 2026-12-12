@@ -2781,7 +2781,7 @@
       ((Module _) (variant SignatureScope Inside types i))
       (_ (variant SignatureScope Leaves))))
     (shape (try-result (signature-layout sig inner) :map-error (lambda [_] failure)))]
-    (if (= (get (get shape result) count) 1) (variant result/T Ok shape) (variant result/T Err failure))))
+    (if (<= (get (get shape result) count) 1) (variant result/T Ok shape) (variant result/T Err failure))))
 
 (fn/private packed-value [(ty RefType) (init IntegerInitializer)] Expression
   (let/* [(packed (variant Expression Unary (variant Operator Numeric "(i31/from-i32 ") (initializer-expression init false)))
@@ -3768,6 +3768,11 @@
                 (match (get expected supertype) ((None) true) (_ false))
                 (singleton-group types source) (singleton-group types target)))))))))
 
+(fn/private named-callback [(shape CallSignature) (name text/T)] Expression
+  (if (= (get (get shape result) count) 0)
+    (variant Expression NamedValues name)
+    (variant Expression NamedCallback name)))
+
 (fn/private callback-argument [(ctx Reconstructor) (cb CallbackType) (value Expression) (position i32/T)]
   (result/T Expression ExpressionError)
   (let/* [(failure (variant ExpressionError UnsupportedOperandType position))
@@ -3790,7 +3795,7 @@
         (_ (let/* [([expr widen] (match value
           ((Reference (Dynamic ty expr)) (pair/make expr (! (get ty nullable))))
           ((Reference (Function i _)) (do (try-result (call-signature bindings i))
-            (pair/make (variant Expression NamedCallback (source-function bindings i)) true)))
+            (pair/make (named-callback shape (source-function bindings i)) true)))
           (_ (trap))))]
           (variant result/T Ok (if (and (get dest nullable) widen)
             (variant Expression Unary (variant Operator Numeric "(ref/nullable ") expr) expr)))))
@@ -6032,7 +6037,9 @@
     (do (text/append out head)
       (write-parameter-types out params 0)
       (if (> (get params count) 0) (text/append out " ") ())
-      (write-result-type out (get shape result))
+      (if (= (get (get shape result) count) 0)
+        (text/append out "[]")
+        (write-result-type out (get shape result)))
       (text/append out ")"))))
 
 (fn/private write-callback-type [(out text/Builder) (ty RefType) (shape CallSignature)] unit/T
@@ -6088,7 +6095,7 @@
                     (write-expression (list/prepend (match init
                       ((Seed index) (global-reference reader index))
                       ((Null _) (variant Expression NullCallback shape))
-                      ((Named index) (variant Expression NamedCallback (source-function bindings index)))) ((list/empty Expression))) out)
+                      ((Named index) (named-callback shape (source-function bindings index)))) ((list/empty Expression))) out)
                     (text/append out ")\n"))))
               ((:or (GcAlias ty mutable _ _) (GcNull ty mutable) (PackedGlobal ty mutable _))
                 (do (write-global-head out "(global " (source-global bindings i) mutable)

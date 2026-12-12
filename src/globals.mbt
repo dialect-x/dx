@@ -445,12 +445,9 @@ fn global_initializer(
     }
     FuncRef | NonNullFuncRef | NativeRef(_, _) | Nullable(NativeRef(_, _)) =>
       match initializer {
-        List([Symbol("ref/values"), Symbol(name)]) => {
-          guard expected == FuncRef || expected == NonNullFuncRef else {
-            raise InvalidGlobal
-          }
-          "ref.func " + registry.values_reference(name, records)
-        }
+        List([Symbol("ref/values"), Symbol(name)]) =>
+          "ref.func " +
+          registry.values_reference(name, records, expected=Some(expected))
         List([Symbol("ref/func"), Symbol(name)]) => {
           let index = registry.initializer_target(name, expected, records)
           "ref.func " + registry.host_target(index)
