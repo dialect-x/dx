@@ -48,9 +48,11 @@ fn Scope::check_mapped_result(
     }
     None => self.returns.propagated_error
   }
-  let slot = self.allocate_slot(value.ty)
-  let saved : CheckedExpr = { ty: value.ty, op: LocalGet(slot), operands: [], }
-  let payload = variant_payload(saved, src, 1, err)
+  let known = self.known_variant(value, src, 1)
+  let stored = if known { err } else { value.ty }
+  let slot = self.allocate_slot(stored)
+  let saved : CheckedExpr = { ty: stored, op: LocalGet(slot), operands: [], }
+  let payload = if known { saved } else { variant_payload(saved, src, 1, err) }
   let mapped = self.map_failure(head, mapper, payload, expected)
   if self.returns.ty is None && self.returns.propagated_error is None {
     self.returns.propagated_error = Some(mapped.ty)

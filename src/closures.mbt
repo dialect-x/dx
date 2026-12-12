@@ -893,6 +893,7 @@ fn Scope::begin_lambda(
       return inline_lambda_body(code, operands, first, capture.local_exit)
     }
     let def = self.records.lambdas[index]
+    let code = self.registry.trim_command_exits(code)
     capture.finish(code, def, prune=self.registry.command_targets is Some(_))
     let types = parameters.map(param => param.1)
     types.push(code.ty)

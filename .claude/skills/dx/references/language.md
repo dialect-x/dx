@@ -148,6 +148,8 @@ For an ignored runtime `if`, the compiler can discard unused arithmetic in each 
 
 A command that immediately unwraps a fresh `Some` with `try-option` or a fresh `Ok` with `try-result` can use the payload directly. The compiler still checks the fallback or mapper. Imports used only by that skipped branch need no host binding. The payload still runs once, including any side effects and traps.
 
+When the input is a fresh `None` or `Err`, a command can also omit the rest of a binding sequence or strict call after propagation. Earlier arguments, the error payload and any fallback or mapper still run in source order. The skipped expressions must type-check against the declared success type. A failure inside an immediate lambda returns from that lambda, so its caller can continue.
+
 A discarded `new` or `variant` needs no fresh object. For example, given `(struct Point [(x i32/T) (y i32/T)])`, discarding `(new Point {y (observe 1) x (observe 2)})` still calls the host with 1 before 2. A trap or early return in a field stops evaluation of later fields. Two live allocations with identical contents still have distinct identities under `ref/same`.
 
 Commands can discard an unused field read from a non-null record, including packed and mutable fields. The receiver still evaluates for effects and possible traps. For example, discarding `(get (ref/require-non-null p) x)` still traps on null.

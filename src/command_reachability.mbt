@@ -744,3 +744,81 @@ fn local_store(layout : CommandLocals?, slot : Int32) -> String {
     "local.set \{index}"
   }
 }
+
+///|
+/// Run after deferred return types are resolved and before capture layout
+/// or reachability. The source type of a propagated failure is still its
+/// success type. Only the checked command body can discard the continuation.
+fn FunctionRegistry::trim_command_exits(
+  self : FunctionRegistry,
+  root : CheckedExpr,
+) -> CheckedExpr {
+  if !self.has_known_failure {
+    return root
+  }
+  // Walk strict operands in evaluation order without recursing on long
+  // expressions. A branch arm or named block (including an immediate
+  // lambda) can consume or bypass an exit, so stop propagation there.
+  let path : Array[(CheckedExpr, Int32)] = []
+  let mut node = root
+  let mut index = 0
+  let mut exits = false
+  while true {
+    if !exits && index < node.operands.length() {
+      path.push((node, index))
+      node = node.operands[index]
+      index = 0
+      continue
+    }
+    if node.op is (ReturnValue | InlineExit) {
+      exits = true
+    }
+    guard path.pop() is Some((parent, i)) else { break }
+    if exits && parent.strict_command_operand(i) {
+      // A sequence prefix already consists of statements. For a call
+      // or constructor the earlier values must instead be discarded.
+      if i > 0 {
+        let prefix = parent.operands[:i].to_owned()
+        if !(parent.op is ResultBlock) {
+          for j, value in prefix {
+            prefix[j] = { ty: UnitType, op: Plain("drop"), operands: [value], }
+          }
+        }
+        prefix.push(node)
+        node = { ty: parent.ty, op: ResultBlock, operands: prefix, }
+      } else {
+        node = { ..node, ty: parent.ty, }
+      }
+    } else {
+      parent.operands[i] = node
+      node = parent
+      index = i + 1
+      exits = false
+    }
+  }
+  node
+}
+
+///|
+fn CheckedExpr::strict_command_operand(
+  self : CheckedExpr,
+  index : Int32,
+) -> Bool {
+  match self.op {
+    ResultBlock
+    | LocalSet(_)
+    | LocalTee(_)
+    | DirectCall(_)
+    | LambdaCall(_)
+    | VariantNew(_, _)
+    | RecordNew(_)
+    | RecordRead(_)
+    | FixedArrayNew(_)
+    | ImportedProcedure(_)
+    | ReferenceCall(_)
+    | GlobalAccess(_, _) => true
+    Conditional(_, ..) | Plain("if") => index == 0
+    Plain(op) => !op.has_prefix("block") && !op.has_prefix("loop")
+    _ => false
+  }
+}

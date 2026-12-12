@@ -220,6 +220,53 @@ try {
     }
   }
   {
+    // A known failure cuts off the rest of a sequence or strict call.
+    // Instantiate without the skipped import, even for a trapping fallback.
+    const prefix = `(import std/result :as r)
+(import std/option :as o)
+(import-fn skipped "absent" "skipped" [i32/T] i32/T)
+(import-fn observe "host" "observe" [i32/T] i32/T)`
+    async function runFailure(body, expected, trap = false) {
+      const seen = []
+      const {instance} = await WebAssembly.instantiate(build(prefix + '\n' + body), {
+        host: {observe(x) { seen.push(x); return x }},
+      })
+      if (trap) assert.throws(() => instance.exports._start(), WebAssembly.RuntimeError)
+      else instance.exports._start()
+      assert.deepEqual(seen, expected)
+    }
+    for (const [extract, expected, trap] of [
+      ['(try-option (variant (o/T i32/T) None) :error (observe x))', [1, 42, 42]],
+      ['(try-option (variant (o/T i32/T) None) :error (i32/div (observe x) 0))', [1, 42], true],
+      ['(try-result (variant (r/T i32/T i32/T) Err (observe x)))', [1, 42, 42]],
+      ['(try-result (variant (r/T i32/T i32/T) Err (observe 2)) :map-error (lambda [_] x))', [1, 2, 42]],
+      [`(try-result (variant (r/T i32/T i32/T) Err (observe 2))
+      :map-error (lambda [e] (observe (+ x e))))`, [1, 2, 44, 44]],
+    ]) {
+      await runFailure(`(fn required [(x i32/T)] (r/T bool/T i32/T)
+  (let n (+ (observe 1) ${extract})
+    (variant r/T Ok (= (skipped n) 0))))
+(fn main [] unit/T
+  (match (required 42)
+    ((Err e) (do (observe e) ()))
+    ((Ok _) (trap))))`, expected, trap)
+    }
+    await runFailure(`(fn choose [(flag bool/T)] (o/T i32/T)
+  (let n (if flag (skipped (try-option (variant (o/T i32/T) None))) 42)
+    (variant o/T Some (observe n))))
+(fn main [] unit/T
+  (do
+    (observe (o/value-or (choose true) 1))
+    (observe (o/value-or (choose false) 2))
+    ()))`, [1, 42, 42])
+    await runFailure(`(fn main [] unit/T
+  (do
+    (observe (o/value-or (apply (lambda [] (o/T i32/T)
+      (variant o/T Some (skipped (try-option (variant (o/T i32/T) None)))))) 42))
+    (observe 43)
+    ()))`, [42, 43])
+  }
+  {
     // Log the input, fallback and success path separately in both versions.
     const lazy = `(import std/option :as o)
 (import std/result :as r)

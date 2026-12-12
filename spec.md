@@ -96,23 +96,27 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Lazy option errors](.claude/skills/dx/references/types.md#returning-an-error-for-a-missing-option) use `(try-option value :error expression)` inside a result-returning function or lambda. Only `None` evaluates the error expression. Command lookup uses this to compute spelling suggestions on demand. JSON-RPC decoding distinguishes missing fields from malformed values.
 
-[Known successful propagation](.claude/skills/dx/references/language.md#bindings-and-conditionals) in commands can eliminate an immediate `Some` or `Ok` and its failure branch. The compiler checks the fallback and mapper even when they cannot run. Executable tests compare the binary against the payload alone and exercise both effects and traps.
+[Known propagation outcomes](.claude/skills/dx/references/language.md#bindings-and-conditionals) in commands can eliminate an immediate `Some` or `Ok` and its failure branch. An immediate `None` or `Err` can remove subsequent calls and their imports. The compiler checks both paths before discarding unreachable work. [Executable tests](tests/command-reachability.mjs) cover effects, traps, runtime branches and local exits from immediate lambdas.
 
 ## Next small milestone
 
-Remove unreachable work after a statically known propagation failure in a command. A command with the following helper still imports `skipped` even though the body always returns `Err`.
+Infer an earlier type parameter inside an associated type equality. Start with an array item. The existing [item inference](.claude/skills/dx/references/types.md#inferring-an-item-parameter) accepts `(Item E)` and rejects `(Item (array/T E))`.
 
 ```text
-(import std/option :as o)
-(import std/result :as r)
-(import-fn skipped "absent" "skipped" [i32/T] i32/T)
-(fn required [(x i32/T)] (r/T i32/T i32/T)
-  (let n (try-option (variant (o/T i32/T) None) :error x)
-    (variant r/T Ok (skipped n))))
-(fn main [] unit/T (do (required 42) ()))
+(trait Source (type Item) (read [Self] Item))
+
+(fn (first A) [(xs (array/T A))] A (array/get xs 0))
+(impl Source array/T :params [A] (type Item A) (read first))
+
+(fn (read-first E (T (Source (Item (array/T E))))) [(x T)] E
+  (array/get (method Source read x) 0))
+
+(fn main [] unit/T
+  (let answer (read-first (array/literal _ (array/literal _ 42)))
+    (if (= answer 42) () (trap))))
 ```
 
-Preserve type checking of the continuation, including the successful payload type. Keep any earlier effects, the error payload and the mapper in source order. Cover ordinary `None` and `Err`, different success types, a capturing mapper, a trapping fallback and an immediate lambda that must exit locally. Check import removal by instantiating the command without the skipped host function.
+Infer `E` as `i32/T` from the receiver alone. Check the generic body before specialization and support forwarding the constraint through a second generic function. Reject a scalar item, a conflicting explicit argument and references to later parameters. Check both the declaration and the call through the CLI and resident checker.
 
 ## Design goals
 

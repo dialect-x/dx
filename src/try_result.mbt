@@ -546,6 +546,19 @@ fn Scope::check_try_option(
 }
 
 ///|
+fn Scope::known_variant(
+  self : Scope,
+  value : CheckedExpr,
+  src : Int32,
+  tag : Int32,
+) -> Bool {
+  self.registry.command_targets is Some(_) &&
+  value.op is VariantNew(id, actual) &&
+  id == src &&
+  actual == tag
+}
+
+///|
 /// Result places Err at tag 1 with a payload. Option places None at tag 0.
 /// Return the original failure when the enclosing specialization matches.
 fn Scope::propagate_variant(
@@ -564,7 +577,11 @@ fn Scope::propagate_variant(
     None => self.allocate_slot(value.ty)
   }
   let saved : CheckedExpr = { ty: value.ty, op: LocalGet(slot), operands: [], }
-  let propagated : CheckedExpr = if src == dst && mapped is None {
+  let known = self.known_variant(value, src, failure_tag)
+  let propagated : CheckedExpr = if known && mapped is None {
+    // Reuse the original operands even when the success types differ.
+    { ..value, ty: target, op: VariantNew(dst, failure_tag), }
+  } else if src == dst && mapped is None {
     saved
   } else {
     let operands : Array[CheckedExpr] = [
@@ -579,8 +596,17 @@ fn Scope::propagate_variant(
   }
   let exit : CheckedExpr = {
     ty: UnitType,
-    op: self.exit_instruction(Plain("return")),
+    op: self.exit_instruction(if known { ReturnValue } else { Plain("return") }),
     operands: [propagated],
+  }
+  if known && mapped is Some(_) {
+    // The mapper reads a payload slot. Evaluate it before the callback,
+    // including when the callback ignores its argument.
+    self.registry.has_known_failure = true
+    return [
+      { ty: UnitType, op: LocalSet(slot), operands: [value.operands[1]], },
+      exit,
+    ]
   }
   self.propagation_body(value, src, slot, success, failure_tag, exit)
 }
@@ -599,10 +625,11 @@ fn Scope::propagation_body(
 ) -> Array[CheckedExpr] {
   // Both paths have been checked. A fresh success constructor cannot be
   // observed here, and its only payload must still run exactly once.
-  if self.registry.command_targets is Some(_) &&
-    value.op is VariantNew(id, tag) &&
-    id == src &&
-    tag == 1 - failure_tag &&
+  if self.known_variant(value, src, failure_tag) {
+    self.registry.has_known_failure = true
+    return [exit]
+  }
+  if self.known_variant(value, src, 1 - failure_tag) &&
     value.operands is [_, payload] {
     return [payload]
   }

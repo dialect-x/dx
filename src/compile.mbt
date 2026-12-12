@@ -3798,6 +3798,7 @@ fn compile_with_sources(
   }
   let test_helpers = Map([])
   for i = first_definition; i < registry.functions.length(); i = i + 1 {
+    body_registry.has_known_failure = false
     body_registry.emitting = Some(i)
     let decl = registry.functions[i]
     if edits is Some(names) && !names.contains(decl.name) {
@@ -3838,7 +3839,9 @@ fn compile_with_sources(
       body
     }
     if prune {
-      deferred.push((emitted, scope.extra_locals))
+      deferred.push(
+        (body_registry.trim_command_exits(emitted), scope.extra_locals),
+      )
     } else {
       queue_body(i, emitted, scope.extra_locals, None)
     }
@@ -4385,6 +4388,7 @@ fn collect_functions(
     } else {
       None
     },
+    has_known_failure: false,
     command_targets: if command {
       Some(Set([]))
     } else {

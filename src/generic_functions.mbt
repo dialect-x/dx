@@ -31,6 +31,7 @@ priv struct FunctionRegistry {
   native_target_types : Map[Int32, Int32]
   values_references : Set[Int32]
   referenced_functions : Set[Int32]
+  mut has_known_failure : Bool
   command_targets : Set[Int32]?
   command_globals : CommandGlobals?
   host_entries : Set[Int32]

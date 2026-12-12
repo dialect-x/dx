@@ -101,3 +101,26 @@ test "known success still checks the fallback and mapper in command builds" {
     assert_eq((actual, expected, received), (label, want, got))
   }
 }
+
+///|
+test "known failure checks the continuation with its declared success type" {
+  let source =
+    #|(import std/option :as o)
+    #|(import std/result :as r)
+    #|(fn required [] (r/T i32/T i32/T)
+    #|  (let n (try-option (variant (o/T i32/T) None) :error 42)
+    #|    (variant r/T Ok (if n 0 1))))
+    #|(fn main [] unit/T (do (required) ()))
+  for command in [true, false] {
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", command~))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      error,
+      Some(@dx.ArgumentTypeAt("", 5, 25, "if", 1, "bool/T", "i32/T")),
+    )
+  }
+}
