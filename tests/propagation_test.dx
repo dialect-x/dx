@@ -182,3 +182,48 @@
   (let f (lambda [] (r/T i32/T text/T)
     (variant r/T Ok (try-result (variant r/T Ok 42) :map-error describe)))
     (= (r/value-or (f) 0) 42)))
+
+(fn/private required [(v (o/T i32/T)) (log (array/T i32/T))] (r/T i32/T i32/T)
+  (let n (try-option (do (mark log 1) v) :error (do (mark log 2) 42))
+    (do (mark log 3) (variant r/T Ok n))))
+
+(test "an option fallback is lazy and the input runs once"
+  (let log (array/literal _ 0)
+    (and (= (r/value-or (required (variant o/T Some 7) log) 0) 7)
+      (= (array/get log 0) 13)
+      (match (required (variant o/T None) log)
+        ((Err 42) (= (array/get log 0) 1312))
+        (_ false)))))
+
+(test "a captured fallback supplies the error of the nearest inferred lambda"
+  (let/* [(reason "missing")
+    (read (lambda [(v (o/T i32/T))]
+      (let/* [(n (try-option v :error reason))
+        (reason false)]
+        (variant r/T Ok (+ 2 n)))))]
+    (and (match (read (variant o/T None))
+      ((Err message) (text/= message "missing"))
+      (_ false))
+      (= (r/value-or (read (variant o/T Some 40)) 0) 42))))
+
+(fn/private deferred-error [(v (o/T i32/T))] _
+  (let/* [(reason 42)
+    (n (try-option v :error (variant _ Some reason)))
+    (reason true)]
+    (variant (r/T i32/T (o/T i32/T)) Ok n)))
+
+(test "a delayed fallback keeps the lexical bindings at its use site"
+  (match (deferred-error (variant o/T None))
+    ((Err (Some 42)) true)
+    (_ false)))
+
+(test "a return inside the fallback exits the immediate lambda"
+  (let f (lambda [(input (o/T i32/T))] (r/T i32/T bool/T)
+    (variant r/T Ok (try-option input :error (return (variant r/T Ok 42)))))
+    (= (r/value-or (f (variant o/T None)) 0) 42)))
+
+(test "a later result supplies a missing type argument inside an option fallback"
+  (let f (lambda [(v (o/T i32/T))]
+    (let n (try-option v :error (variant o/T None))
+      (variant (r/T i32/T (o/T i32/T)) Ok n)))
+    (match (f (variant o/T None)) ((Err (None)) true) (_ false))))

@@ -501,7 +501,7 @@ Use `option/map` for a callback returning a plain value and `option/and-then` fo
 
 Use `result/map` to change the success type and preserve the error payload. The callback can infer its parameter from the input result, as in `(result/map value (lambda [x] (> x 0)))`.
 
-Import `std/result` for `(result/T T E)`. Construct an `Ok T` or an `Err E` with `variant`. `result/value-or` returns the success payload or the supplied fallback. `option/of-result` converts success to `Some` and an error to `None`. Import `std/option` to call `option/of-result`. In the other direction, `(result/of-option value error)` returns `Ok` for `Some` and `Err error` for `None`. Both arguments are evaluated on every call.
+Import `std/result` for `(result/T T E)`. Construct an `Ok T` or an `Err E` with `variant`. `result/value-or` returns the success payload or the supplied fallback. `option/of-result` converts success to `Some` and an error to `None`. Import `std/option` to call `option/of-result`. In the other direction, `(result/of-option value error)` returns `Ok` for `Some` and `Err error` for `None`. Both arguments are evaluated on every call. For a lazy error and early return, use [`(try-option value :error expression)`](types.md#returning-an-error-for-a-missing-option).
 
 Use `(array/try-init length make)` to build an array from a fallible function of the zero-based index. Like `array/init`, it traps on a negative length. It visits each index once in ascending order and stops at the first error.
 

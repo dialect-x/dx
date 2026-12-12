@@ -503,6 +503,7 @@ fn Scope::check_try_option(
   head : Form,
   arg : Form,
   hint : ValueType?,
+  fallback? : ArrayView[Form],
 ) -> CheckedExpr raise CompileError {
   let operand_hint = if self.registry.privacy.has_std_option &&
     hint is Some(item) {
@@ -519,6 +520,22 @@ fn Scope::check_try_option(
   let value = self.check(arg, hint=operand_hint)
   guard self.option_parts(value.ty) is Some((src, item)) else {
     raise self.propagation_error(head, ExpectedOption(value.ty.name()))
+  }
+  if fallback is Some(args) {
+    // A binding initializer has no arm context of its own. Its fallback
+    // still participates in the enclosing callable's error inference.
+    let exit = self.check_raise(
+      head,
+      args,
+      self.partial_returns.map(p => p.context),
+      fallback=true,
+    )
+    let slot = self.allocate_slot(value.ty)
+    return {
+      ty: item,
+      op: ResultBlock,
+      operands: propagation_body(value, src, slot, item, 0, exit),
+    }
   }
   self.with_return_target(item, ResultBlock, target => {
     guard self.option_parts(target) is Some((dst, _)) else {
@@ -547,16 +564,6 @@ fn Scope::propagate_variant(
     None => self.allocate_slot(value.ty)
   }
   let saved : CheckedExpr = { ty: value.ty, op: LocalGet(slot), operands: [], }
-  let tag : CheckedExpr = {
-    ty: I32,
-    op: Plain("struct.get $e\{src} 0"),
-    operands: [saved],
-  }
-  let failed : CheckedExpr = if failure_tag == 1 {
-    tag
-  } else {
-    { ty: I32, op: Plain("i32.eqz"), operands: [tag], }
-  }
   let propagated : CheckedExpr = if src == dst && mapped is None {
     saved
   } else {
@@ -574,6 +581,31 @@ fn Scope::propagate_variant(
     ty: UnitType,
     op: self.exit_instruction(Plain("return")),
     operands: [propagated],
+  }
+  propagation_body(value, src, slot, success, failure_tag, exit)
+}
+
+///|
+/// Save the scrutinee once. Only the failing arm may evaluate the exit
+/// expression, including a user-supplied fallback or mapper.
+fn propagation_body(
+  value : CheckedExpr,
+  src : Int32,
+  slot : Int32,
+  success : ValueType,
+  failure_tag : Int32,
+  exit : CheckedExpr,
+) -> Array[CheckedExpr] {
+  let saved : CheckedExpr = { ty: value.ty, op: LocalGet(slot), operands: [], }
+  let tag : CheckedExpr = {
+    ty: I32,
+    op: Plain("struct.get $e\{src} 0"),
+    operands: [saved],
+  }
+  let failed : CheckedExpr = if failure_tag == 1 {
+    tag
+  } else {
+    { ty: I32, op: Plain("i32.eqz"), operands: [tag], }
   }
   [
     { ty: UnitType, op: LocalSet(slot), operands: [value], },
@@ -697,10 +729,17 @@ fn Scope::check_raise(
   head : Form,
   args : ArrayView[Form],
   shared : ArmContext?,
+  fallback~ : Bool = false,
 ) -> CheckedExpr raise CompileError {
   // A leave must register its target before a named block closes.
   let checked = if self.returns.ty is None && self.active_block is Some(_) {
-    Some(self.check_flow(args[0]))
+    let value = self.check_flow(args[0])
+    if fallback &&
+      self.returns.propagated_error is None &&
+      !(value.ty is Never(_)) {
+      self.returns.propagated_error = Some(value.ty)
+    }
+    Some(value)
   } else {
     None
   }
@@ -720,9 +759,19 @@ fn Scope::check_raise(
     guard scope.result_parts(target) is Some((id, _, err)) else {
       raise scope.propagation_error(head, ExpectedResultReturn(target.name()))
     }
+    if fallback && payload.value is None {
+      payload.value = Some(scope.check_flow(payload.form, hint=Some(err)))
+    }
     let result = if payload.value is Some(value) {
-      if !value.ty.widens_to(err) {
-        scope.require_operand_type(head, 0, value.ty, err)
+      if !(value.ty is Never(_)) && value.ty != err && !value.ty.widens_to(err) {
+        raise scope.registry.argument_mismatch(
+          head,
+          0,
+          err,
+          value.ty,
+          TypeMismatch(err.name(), value.ty.name()),
+          position=if fallback { Some((2, Some("error"))) } else { None },
+        )
       }
       construct_variant(target, id, 1, [value])
     } else {

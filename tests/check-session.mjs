@@ -784,6 +784,91 @@ async function checkPatterns() {
   }
 }
 
+async function checkPropagation() {
+  for (const [module, alias, type, keyword] of [
+    ['option', 'o', '(o/T i32/T)', 'try-option'],
+    ['result', 'r', '(r/T i32/T bool/T)', 'try-result'],
+  ]) {
+    const prefix = '(import std/' + module + ' :as ' + alias + ')\n'
+    const wrongReturn = `(fn bad [(v ${type})] i32/T (${keyword} v))`
+    writeFileSync(file, prefix + wrongReturn)
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:2:${wrongReturn.indexOf(keyword) + 1}: '${keyword}' requires a function or lambda returning ${alias}/T, got i32/T`)
+    const wrongOperand = `(fn bad [] ${type} (${keyword} false))`
+    writeFileSync(file, prefix + wrongOperand)
+    await compare(false)
+    assert.equal((await request()).diagnostic,
+      `${file}:2:${wrongOperand.indexOf('false') + 1}: argument 1 of '${keyword}' expects ${alias}/T, got bool/T`)
+  }
+  writeFileSync(file, '(import std/result :as r)\n(fn bad [] i32/T (raise 1))')
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${file}:2:19: 'raise' requires a function or lambda returning r/T, got i32/T`)
+  const raising = '(import std/result :as r)\n(fn run [] (r/T i32/T text/T)\n  (raise false))'
+  writeFileSync(file, raising)
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${file}:3:10: argument 1 of 'raise' expects text/T, got bool/T`)
+  writeFileSync(file, raising.replace('false', '"bad"'))
+  await compare(true)
+  assert.deepEqual(await request('type 3 4'), {ok: true, type: null})
+  // A warm checker must use the alias and result type at the propagation site.
+  const forward = [
+    '(import std/result :as r)', '(import std/option :as maybe)', '(import std/pair :as p)',
+    '(fn (forward A) [(x (r/T A (maybe/T bool/T)))] (r/T A (p/T i32/T text/T))',
+    '  (variant r/T Ok (try-result x)))'
+  ].join('\n')
+  writeFileSync(file, '(import std/option :as other) (import dep)')
+  writeFileSync(dep, forward)
+  await compare(false, true)
+  assert.equal((await request()).diagnostic,
+    `${dep}:5:31: 'try-result' cannot propagate (maybe/T bool/T) because this function returns errors of type (p/T i32/T text/T)`)
+  writeFileSync(dep, forward.replace('(p/T i32/T text/T)', '(maybe/T bool/T)'))
+  await compare(true)
+  writeFileSync(dep, forward.replaceAll('maybe', 'opt'))
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${dep}:5:31: 'try-result' cannot propagate (opt/T bool/T) because this function returns errors of type (p/T i32/T text/T)`)
+  writeFileSync(file, ['(import std/result :as r)',
+    '(fn make [(v (r/T i32/T bool/T))] (-> (r/T i32/T text/T))',
+    '  (lambda [] (r/T i32/T text/T)',
+    '    (variant r/T Ok (try-result v))))'].join('\n'))
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${file}:4:33: 'try-result' cannot propagate bool/T because this lambda returns errors of type text/T`)
+  writeFileSync(file, ['(import std/result :as r)',
+    '(fn get-it [] (r/T i32/T bool/T) (variant r/T Ok 1))',
+    '(fn run [] (r/T i32/T text/T)',
+    '  (let n (try-result (get-it)) (variant r/T Ok n)))'].join('\n'))
+  await compare(false)
+  assert.equal((await request()).diagnostic,
+    `${file}:4:22: 'try-result' cannot propagate bool/T because this function returns errors of type text/T`)
+  // The error returned by the fallback can change independently of the option.
+  writeFileSync(file, [
+    '(import dep :as d)',
+    '(import std/option :as o)',
+    '(import std/result :as r)',
+    '(fn run [(v (o/T i32/T))] (r/T i32/T text/T)',
+    '  (variant r/T Ok (try-option v :error (d/reason))))',
+  ].join('\n'))
+  for (const ty of ['text/T', 'bool/T', 'text/T']) {
+    writeFileSync(dep, `(fn reason [] ${ty} ${ty === 'text/T' ? '"missing"' : 'false'})`)
+    await compare(ty === 'text/T')
+  }
+  // A change to the mapper signature can invalidate the propagation site.
+  for (const output of ['text/T', 'bool/T', 'text/T']) {
+    const value = output === 'text/T' ? '"bad"' : 'false'
+    writeFileSync(dep, `(fn describe [(code i32/T)] ${output} ${value})`)
+    writeFileSync(file, [
+      '(import dep :as d)',
+      '(import std/result :as r)',
+      '(fn run [(x (r/T i32/T i32/T))] (r/T i32/T text/T)',
+      '  (variant r/T Ok (try-result x :map-error d/describe)))',
+    ].join('\n'))
+    await compare(output === 'text/T')
+  }
+}
 async function checkAll() {
   {
     const manifest = join(dir, 'dx.lib')
@@ -857,77 +942,7 @@ async function checkAll() {
   assert.deepEqual(await query(), {ok: true, type: 'bool/T'})
   assert.equal((await request('type 2 0')).ok, false)
   await compare(true)
-  for (const [module, alias, type, keyword] of [
-    ['option', 'o', '(o/T i32/T)', 'try-option'],
-    ['result', 'r', '(r/T i32/T bool/T)', 'try-result'],
-  ]) {
-    const prefix = '(import std/' + module + ' :as ' + alias + ')\n'
-    const wrongReturn = `(fn bad [(v ${type})] i32/T (${keyword} v))`
-    writeFileSync(file, prefix + wrongReturn)
-    await compare(false)
-    assert.equal((await request()).diagnostic,
-      `${file}:2:${wrongReturn.indexOf(keyword) + 1}: '${keyword}' requires a function or lambda returning ${alias}/T, got i32/T`)
-    const wrongOperand = `(fn bad [] ${type} (${keyword} false))`
-    writeFileSync(file, prefix + wrongOperand)
-    await compare(false)
-    assert.equal((await request()).diagnostic,
-      `${file}:2:${wrongOperand.indexOf('false') + 1}: argument 1 of '${keyword}' expects ${alias}/T, got bool/T`)
-  }
-  writeFileSync(file, '(import std/result :as r)\n(fn bad [] i32/T (raise 1))')
-  await compare(false)
-  assert.equal((await request()).diagnostic,
-    `${file}:2:19: 'raise' requires a function or lambda returning r/T, got i32/T`)
-  const raising = '(import std/result :as r)\n(fn run [] (r/T i32/T text/T)\n  (raise false))'
-  writeFileSync(file, raising)
-  await compare(false)
-  assert.equal((await request()).diagnostic,
-    `${file}:3:10: argument 1 of 'raise' expects text/T, got bool/T`)
-  writeFileSync(file, raising.replace('false', '"bad"'))
-  await compare(true)
-  assert.deepEqual(await request('type 3 4'), {ok: true, type: null})
-  // A warm checker must use the alias and result type at the propagation site.
-  const forward = [
-    '(import std/result :as r)', '(import std/option :as maybe)', '(import std/pair :as p)',
-    '(fn (forward A) [(x (r/T A (maybe/T bool/T)))] (r/T A (p/T i32/T text/T))',
-    '  (variant r/T Ok (try-result x)))'
-  ].join('\n')
-  writeFileSync(file, '(import std/option :as other) (import dep)')
-  writeFileSync(dep, forward)
-  await compare(false, true)
-  assert.equal((await request()).diagnostic,
-    `${dep}:5:31: 'try-result' cannot propagate (maybe/T bool/T) because this function returns errors of type (p/T i32/T text/T)`)
-  writeFileSync(dep, forward.replace('(p/T i32/T text/T)', '(maybe/T bool/T)'))
-  await compare(true)
-  writeFileSync(dep, forward.replaceAll('maybe', 'opt'))
-  await compare(false)
-  assert.equal((await request()).diagnostic,
-    `${dep}:5:31: 'try-result' cannot propagate (opt/T bool/T) because this function returns errors of type (p/T i32/T text/T)`)
-  writeFileSync(file, ['(import std/result :as r)',
-    '(fn make [(v (r/T i32/T bool/T))] (-> (r/T i32/T text/T))',
-    '  (lambda [] (r/T i32/T text/T)',
-    '    (variant r/T Ok (try-result v))))'].join('\n'))
-  await compare(false)
-  assert.equal((await request()).diagnostic,
-    `${file}:4:33: 'try-result' cannot propagate bool/T because this lambda returns errors of type text/T`)
-  writeFileSync(file, ['(import std/result :as r)',
-    '(fn get-it [] (r/T i32/T bool/T) (variant r/T Ok 1))',
-    '(fn run [] (r/T i32/T text/T)',
-    '  (let n (try-result (get-it)) (variant r/T Ok n)))'].join('\n'))
-  await compare(false)
-  assert.equal((await request()).diagnostic,
-    `${file}:4:22: 'try-result' cannot propagate bool/T because this function returns errors of type text/T`)
-  // A change to the mapper signature can invalidate the propagation site.
-  for (const output of ['text/T', 'bool/T', 'text/T']) {
-    const value = output === 'text/T' ? '"bad"' : 'false'
-    writeFileSync(dep, `(fn describe [(code i32/T)] ${output} ${value})`)
-    writeFileSync(file, [
-      '(import dep :as d)',
-      '(import std/result :as r)',
-      '(fn run [(x (r/T i32/T i32/T))] (r/T i32/T text/T)',
-      '  (variant r/T Ok (try-result x :map-error d/describe)))',
-    ].join('\n'))
-    await compare(output === 'text/T')
-  }
+  await checkPropagation()
   for (const [expression, expected] of [
     ['(+ (+ 1 2) (+ 4 false))', "19: argument 2 of '+' expects i32/T, got bool/T"],
     ['(+ 42 (= 1 2))', "9: argument 2 of '+' expects i32/T, got bool/T"],
@@ -1585,7 +1600,9 @@ async function checkAll() {
 try {
   const callbacks = process.argv.includes('--callbacks')
   const patterns = process.argv.includes('--patterns')
-  if (callbacks || patterns) {
+  const propagation = process.argv.includes('--propagation')
+  if (callbacks || patterns || propagation) {
+    if (propagation) await checkPropagation()
     if (callbacks) await checkCallbacks()
     if (patterns) await checkPatterns()
     proc.stdin.end()

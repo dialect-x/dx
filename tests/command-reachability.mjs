@@ -192,6 +192,32 @@ try {
     return binary
   }
   {
+    // Log the input, fallback and success path separately in both versions.
+    const lazy = `(import std/option :as o)
+(import std/result :as r)
+(fn required [(v (o/T i32/T)) (log (array/T i32/T))] (r/T i32/T i32/T)
+  (let n (try-option (do (mark log 1) v) :error (do (mark log 2) 42))
+    (do (mark log 3) (variant r/T Ok n))))
+(fn mark [(log (array/T i32/T)) (n i32/T)] unit/T
+  (array/set log 0 (+ (* 10 (array/get log 0)) n)))
+(fn main [] unit/T
+  (let log (array/literal _ 0)
+    (do
+      (if (= (r/value-or (required (variant o/T Some 7) log) 0) 7) () (trap))
+      (match (required (variant o/T None) log)
+        ((Err 42) (if (= (array/get log 0) 1312) () (trap)))
+        (_ (trap))))))`
+    const explicit = lazy.replace('(try-option (do (mark log 1) v) :error (do (mark log 2) 42))',
+      '(match (do (mark log 1) v) ((None) (raise (do (mark log 2) 42))) ((Some item) item))')
+    const direct = build(lazy)
+    const matched = build(explicit)
+    assert.ok(direct.length <= matched.length)
+    for (const bytes of [direct, matched]) {
+      const {instance} = await WebAssembly.instantiate(bytes)
+      instance.exports._start()
+    }
+  }
+  {
     // A capturing mapper can run directly in the failure branch.
     const mapped = `(import std/result)
 (fn load [(x i32/T)] (result/T i32/T i32/T)

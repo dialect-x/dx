@@ -2778,10 +2778,19 @@ fn Scope::check_expression(
       guard args.length() == 1 else { raise WrongArity("raise", 1) }
       self.check_raise(head, args, shared)
     }
-    List([Symbol("try-option") as head, .. args]) => {
-      guard args is [arg] else { raise WrongArity("try-option", 1) }
-      self.check_try_option(head, arg, hint)
-    }
+    List([Symbol("try-option") as head, .. args]) =>
+      match args {
+        [arg] => self.check_try_option(head, arg, hint)
+        [arg, Keyword("error"), _] =>
+          self.check_try_option(head, arg, hint, fallback=args[2:])
+        [_, Keyword(_), ..] =>
+          raise self.registry.label_error(
+            head,
+            Argument(1, false),
+            "expected :error followed by one expression",
+          )
+        _ => raise WrongArity("try-option", 1)
+      }
     List([Symbol("try-result") as head, .. args]) =>
       match args {
         [arg] => self.check_try_result(head, arg, hint)

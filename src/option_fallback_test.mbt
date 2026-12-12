@@ -1,0 +1,69 @@
+///|
+test "option fallback diagnostics distinguish the input, error and return type" {
+  let prefix = "(import std/option :as o)\n(import std/result :as r)\n"
+  for
+    (body, expected) in [
+      (
+        "(fn run [(v (o/T i32/T))] (r/T i32/T text/T) (variant r/T Ok (try-option v :error false)))",
+        @dx.LabeledArgumentTypeAt(
+          "", 3, 83, "try-option", "error", "text/T", "bool/T",
+        ),
+      ),
+      (
+        "(fn run [(v (o/T i32/T))] (o/T i32/T) (variant o/T Some (try-option v :error false)))",
+        @dx.PropagationReturnAt("", 3, 58, "try-option", "r/T", "(o/T i32/T)"),
+      ),
+      (
+        "(fn run [] (r/T i32/T text/T) (variant r/T Ok (try-option true :error \"bad\")))",
+        @dx.ArgumentTypeAt("", 3, 59, "try-option", 1, "o/T", "bool/T"),
+      ),
+      (
+        "(fn run [(v (o/T i32/T))] (r/T i32/T text/T) (variant r/T Ok (try-option v :error)))",
+        @dx.ArgumentLabelAt(
+          "", 3, 76, "try-option", "expected :error followed by one expression",
+        ),
+      ),
+    ] {
+    for command in [false, true] {
+      let error = try {
+        ignore(
+          @dx.compile_source_with_loader(
+            prefix + body + "\n(fn main [] unit/T ())",
+            _ => "",
+            command~,
+          ),
+        )
+        None
+      } catch {
+        err => Some(err)
+      }
+      assert_eq(error, Some(expected), msg=body)
+    }
+  }
+}
+
+///|
+test "option fallback types flow into the inferred private result across imports" {
+  let source =
+    #|(import dep :as d)
+    #|(import std/result :as r)
+    #|(import std/option :as o)
+    #|(fn/private (required T) [(v (o/T T))] _
+    #|  (let x (try-option v :error (d/reason))
+    #|    (variant r/T Ok x)))
+    #|(fn run [] (r/T i32/T text/T) (required (variant o/T Some 42)))
+    #|(fn main [] unit/T ())
+  let library = "(fn reason [] text/T \"missing\")"
+  for command in [false, true] {
+    let wat = @dx.compile_source_with_loader(source, _ => library, command~)
+    let answers = []
+    let queried = @dx.compile_source_with_loader(
+      source,
+      _ => library,
+      command~,
+      type_at=(4, 40, fn(ty) { answers.push(ty) }),
+    )
+    assert_eq(answers, ["(r/T T text/T)"])
+    assert_eq(queried, wat)
+  }
+}

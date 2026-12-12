@@ -1082,7 +1082,7 @@ Declare a trait under its local name in its defining module. For example, `std/e
 
 ### Option propagation
 
-In a function or lambda returning `(option/T B)`, `(try-option value)` evaluates an `(option/T A)` once. It yields the payload of `Some` or returns `None` immediately from that function or lambda. The two payload types can differ. The expected type at the use site can supply a missing operand payload type. A standalone lambda needs a known return type at the point of propagation.
+In a function or lambda returning `(option/T B)`, `(try-option value)` evaluates an `(option/T A)` once. It yields the payload of `Some` or returns `None` immediately from that function or lambda. The two payload types can differ. The expected type at the use site can supply a missing operand payload type. An inferred lambda can supply the return type in a later expression.
 
 ```dx
 (import std/option :as o)
@@ -1097,7 +1097,27 @@ In a function or lambda returning `(option/T B)`, `(try-option value)` evaluates
   (match (positive (variant o/T Some 1)) ((Some true) true) (_ false)))
 ```
 
-Use `match` when the absent case needs its own handling. For two sequential reads, see [iter/zip-with](../../../../std/iter.dx). A missing first value prevents the second read.
+### Returning an error for a missing option
+
+In a function or lambda returning `(result/T B E)`, write `(try-option input :error fallback)`. A `Some` yields its payload and skips the fallback. On `None`, the nearest callable evaluates the fallback once and immediately returns `Err` with that payload. The fallback must have type `E`. It can also supply the error type of a later `Ok` in an inferred body.
+
+```dx
+(import std/option :as o)
+(import std/result :as r)
+(import std/text)
+
+(fn required [(name text/T) (input (o/T i32/T))] (r/T i32/T text/T)
+  (let n (try-option input :error (text/format "missing " name))
+    (variant r/T Ok (+ n 1))))
+
+(test "attach the name only for a missing value"
+  (and (= (r/value-or (required "count" (variant o/T Some 41)) 0) 42)
+    (match (required "count" (variant o/T None))
+      ((Err message) (text/= message "missing count"))
+      (_ false))))
+```
+
+Use `result/of-option` for an eager conversion that keeps the result in the current expression. Use `match` when the absent case needs its own handling. For two sequential reads, see [iter/zip-with](../../../../std/iter.dx). A missing first value prevents the second read.
 
 ### Result propagation and inference
 
