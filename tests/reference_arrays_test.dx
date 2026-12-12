@@ -31,3 +31,22 @@
     (do
       (array/copy dst 0 src 0 1)
       (ref/same (eq/of-ref (ref/require-non-null (array/get dst 0))) (eq/of-ref inc)))))
+
+(type/alias Step (-> i32/T i32/T))
+(type/alias Slots (array/T (Nullable Step)))
+
+(fn/private install [(value eq/T) (delta i32/T)] bool/T
+  (match value
+    ((:is Slots slots)
+      (do (array/set slots 0 (ref/nullable (lambda [(n i32/T)] i32/T (+ n delta)))) true))
+    (_ false)))
+
+(test "narrowed arrays retain captured closures and element nullability"
+  (let/* [(slots (array/new-default (Nullable Step) 1))
+    (view (eq/of-ref slots))
+    (plain (eq/of-ref (array/literal Step)))]
+    (and (ref/test Slots view)
+      (! (ref/test (array/T (Nullable (-> bool/T i32/T))) view))
+      (! (install plain 1))
+      (install view 2)
+      (= (apply (ref/require-non-null (array/get (ref/cast Slots view) 0)) 40) 42))))

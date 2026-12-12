@@ -489,6 +489,11 @@ try {
       '(a/Token bool/T)', '(a/Token i32/T)', '(b/Token bool/T)',
       '(array/T a/Point)', '(array/T b/Point)', '(array/T i32/T)', '(array/T bool/T)',
       '(FnRef a/Point i32/T)', '(FnRef b/Point i32/T)',
+      '(-> i32/T i32/T)', '(-> bool/T i32/T)', '(-> i32/T bool/T)',
+      '(Nullable (-> i32/T i32/T))', '(-> text/T i32/T)', '(-> (Nullable text/T) i32/T)',
+      '(-> a/Point i32/T)', '(-> b/Point i32/T)', '(-> (-> i32/T) i32/T)',
+      '(FnRef (Nullable (-> bytes/T text/T)))', '(FnRef (-> bytes/T text/T))',
+      '(array/T (-> i32/T i32/T))', '(array/T (-> bool/T i32/T))',
     ]
     const integer = parts.indexOf('(FnRef i32/T i32/T)')
     const boolean = parts.indexOf('(FnRef bool/T i32/T)')
@@ -551,22 +556,76 @@ try {
   const closures = signatures.map(([param, result, body, expected]) => {
     const ty = `(-> ${param} ${result})`
     const arg = param === 'unit/T' ? '()' : param === 'bool/T' ? 'true' : '3'
+    // Hold the outer result constant so only the closure distinguishes consumers.
+    const call = `(step ${arg})`
+    const asInt = result === 'unit/T' ? `(do ${call} 0)` : result === 'bool/T' ? `(if ${call} 1 0)` : call
     const provider = compile(`
       (fn make [(captured ${result})] ${ty} (lambda [x] captured))
       (fn get-closure [] ${ty} (make ${body}))
+      (fn consume [(step ${ty})] i32/T ${asInt})
       (fn factory [] (FnRef ${ty}) (ref/func get-closure))`)
     const client = compile(`
       (import-fn factory "p" "factory" [] (FnRef ${ty}))
       (fn read [] ${result} (apply (apply (factory)) ${arg}))`)
+    const probe = instantiate(compile(`
+      (type/alias Consume (FnRef ${ty} i32/T))
+      (type/alias Make (FnRef ${ty}))
+      (fn accepts [(f funcref)] bool/T (ref/test Make f))
+      (fn takes [(f funcref)] bool/T (ref/test Consume f))
+      (fn invoke [(f funcref) (g funcref)] i32/T
+        (apply (ref/cast Consume g) (apply (ref/cast Make f))))
+      (fn checked [(f funcref) (g funcref)] i32/T
+        (match f
+          ((:is Make make) (match g ((:is Consume use) (use (make))) (_ -2)))
+          (_ -1)))`))
     const optimized = execFileSync('moon-wasm-opt', ['-', '-O3', '--all-features', '--disable-custom-descriptors', '-o', '-'], {input: provider})
-    return {expected, client, versions: [instantiate(provider), instantiate(optimized)]}
+    return {expected, client, probe, versions: [instantiate(provider), instantiate(optimized)]}
   })
   for (const a of closures) {
+    const {probe, versions: [own]} = a
+    assert.equal(probe.checked(null, own.consume), -1)
+    assert.equal(probe.checked(own.factory(), null), -2)
     for (const b of closures) {
       for (const p of b.versions) {
-        if (a === b) assert.equal(instantiate(a.client, {p}).read(), a.expected)
-        else assert.throws(() => instantiate(a.client, {p}), WebAssembly.LinkError)
+        const make = p.factory()
+        assert.equal(probe.accepts(make), Number(a === b))
+        assert.equal(probe.takes(p.consume), Number(a === b))
+        if (a === b) {
+          assert.equal(instantiate(a.client, {p}).read(), a.expected)
+          assert.equal(probe.invoke(make, own.consume), a.expected)
+          assert.equal(probe.checked(own.factory(), p.consume), a.expected)
+        } else {
+          assert.throws(() => instantiate(a.client, {p}), WebAssembly.LinkError)
+          assert.throws(() => probe.invoke(make, own.consume), WebAssembly.RuntimeError)
+          assert.throws(() => probe.invoke(own.factory(), p.consume), WebAssembly.RuntimeError)
+          assert.equal(probe.checked(make, own.consume), -1)
+          assert.equal(probe.checked(own.factory(), p.consume), -2)
+        }
       }
+    }
+  }
+  {
+    // Isolate each result position. The outer arrays have identical storage,
+    // and the inner closures differ only in a scalar parameter.
+    const types = `(import std/pair)
+      (type/alias Ints (array/T (-> i32/T i32/T)))
+      (type/alias Flags (array/T (-> bool/T i32/T)))`
+    const p = instantiate(compile(`${types}
+      (fn make [(n i32/T)] Ints (array/literal (-> i32/T i32/T) (lambda [x] (+ n x))))
+      (fn both [] (pair/T Ints Flags)
+        (pair/make (make 40) (array/literal (-> bool/T i32/T) (lambda [flag] (if flag 2 0)))))
+      (export-values "split" both)`))
+    const client = compile(`${types}
+      (import-values split "p" "split" [] (pair/T Ints Flags))
+      (fn read [] i32/T
+        (let [ns flags] (split)
+          (+ (apply (array/get ns 0) 0) (apply (array/get flags 0) true))))`)
+    assert.equal(instantiate(client, {p}).read(), 42)
+    for (const [left, right] of [['Flags', 'Flags'], ['Ints', 'Ints']]) {
+      const mismatch = compile(`${types}
+        (import-values split "p" "split" [] (pair/T ${left} ${right}))
+        (fn read [] i32/T (let [a b] (split) (+ (array/length a) (array/length b))))`)
+      assert.throws(() => instantiate(mismatch, {p}), WebAssembly.LinkError)
     }
   }
   const patterns = instantiate(compile(`

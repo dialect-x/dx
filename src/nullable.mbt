@@ -4,13 +4,15 @@ fn ValueType::is_scalar(self : ValueType) -> Bool {
 }
 
 ///|
-/// Arrays and native signatures preserve the identity of their components.
+/// Arrays, closures and native signatures preserve the identity of their components.
 /// Stop at nominal types, including records that refer to their own callbacks.
 fn TypeEnv::has_runtime_identity(self : TypeEnv, ty : ValueType) -> Bool {
   for current = ty {
     match current {
       Nullable(inner) => continue inner
       ArrayType(i, _) => continue self.array_elements[i]
+      ClosureType(i, _) =>
+        break self.signatures[i].all(t => self.has_runtime_identity(t))
       NativeRef(i, _) =>
         break self.native_signatures[i].all(t => self.has_runtime_identity(t))
       ResultVector(types) => break types.all(t => self.has_runtime_identity(t))

@@ -814,7 +814,7 @@ test "compiler diagnostics" {
     ),
     ("(fn try-result [] i32/T 0)", @dx.InvalidName("try-result")),
     (
-      "(type/alias Buffer (array/T (-> text/T bytes/T))) (import-fn f \"env\" \"f\" [Buffer] i32/T)",
+      "(struct Local []) (type/alias Buffer (array/T (-> text/T Local))) (import-fn f \"env\" \"f\" [Buffer] i32/T)",
       @dx.InvalidImport,
     ),
     (

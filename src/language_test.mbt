@@ -6094,8 +6094,8 @@ test "checked reference casts preserve target nullability and abstract heap type
       ("(ref/cast eq/T (ref/null-func))", @dx.ExpectedGCReference("funcref")),
       ("(ref/cast text/T (ref/null-func))", @dx.ExpectedGCReference("funcref")),
       (
-        "(ref/cast (array/T (-> text/T bytes/T)) (ref/null eq/T))",
-        @dx.InvalidCastTarget("(array/T (-> text/T bytes/T))"),
+        "(struct Local []) (fn bad [(v eq/T)] (array/T (-> Local bytes/T)) (ref/cast (array/T (-> Local bytes/T)) v))",
+        @dx.InvalidCastTarget("(array/T (-> Local bytes/T))"),
       ),
     ] {
     let forms = @dx.read(source)
@@ -11911,7 +11911,7 @@ test "concrete enum payload patterns leave the remaining struct references open"
 
 ///|
 test "concrete array patterns distinguish scalar elements sharing i32 storage" {
-  let prefix = "(type/alias Flags (array/T bool/T)) (fn f [(v eq/T)] i32/T (match v "
+  let prefix = "(struct Local []) (type/alias Flags (array/T bool/T)) (fn f [(v eq/T)] i32/T (match v "
   let wat = @dx.compile_wat(
     @dx.read(
       prefix +
@@ -11926,7 +11926,7 @@ test "concrete array patterns distinguish scalar elements sharing i32 storage" {
         @dx.UnreachablePattern,
       ),
       ("((array _) 1) ((:is Flags _) 2) (_ 3)", @dx.UnreachablePattern),
-      ("((:is (array/T (-> text/T bytes/T)) _) 1) (_ 2)", @dx.InvalidPattern),
+      ("((:is (array/T (-> text/T Local)) _) 1) (_ 2)", @dx.InvalidPattern),
       ("((array _) 1) ((:is text/T _) 2) (_ 3)", @dx.UnreachablePattern),
       ("((:is bytes/T _) 1) ((:is bytes/T _) 2) (_ 3)", @dx.UnreachablePattern),
       (
@@ -11965,7 +11965,7 @@ test "concrete array patterns preserve nested callback and reference identity" {
     #|(type/alias Step (FnRef i32/T i32/T))
     #|(type/alias Slots (array/T (Nullable Step)))
   ignore(@dx.compile_wat_with_modules(@dx.read(source), { "app/types": types }))
-  for part in ["Local", "(array/T Local)", "(-> i32/T i32/T)"] {
+  for part in ["Local", "(array/T Local)", "(-> Local i32/T)"] {
     let target = "(array/T (Nullable (FnRef " + part + " i32/T)))"
     let forms = @dx.read(
       "(struct Local []) (fn f [(x eq/T)] bool/T (ref/test " + target + " x))",
@@ -12179,8 +12179,8 @@ test "native callback casts enforce the function heap hierarchy" {
       ),
       ("(ref/cast (FnRef i32/T) 42)", @dx.TypeMismatch("funcref", "i32/T")),
       (
-        "(ref/cast (FnRef (-> i32/T i32/T)) (ref/null-func))",
-        @dx.InvalidCastTarget("(FnRef (-> i32/T i32/T))"),
+        "(ref/cast (-> i32/T i32/T) (ref/null eq/T))",
+        @dx.InvalidCastTarget("(-> i32/T i32/T)"),
       ),
     ] {
     let forms = @dx.read(source)
@@ -12258,7 +12258,7 @@ test "callback casts and patterns check the whole nested signature" {
   let wat = @dx.compile_wat_with_modules(@dx.read(source), { "api": api })
   assert_true(wat.contains("ref.test (ref $native"))
   assert_true(wat.contains("ref.cast (ref null $native"))
-  for bad in ["(Nullable (-> bytes/T text/T))", "(-> i32/T i32/T)"] {
+  for bad in ["(Nullable (-> bytes/T Local))", "(-> Local i32/T)"] {
     let nested = "(FnRef (Nullable (FnRef " + bad + ")) i32/T)"
     for
       (body, expected) in [
@@ -12268,7 +12268,9 @@ test "callback casts and patterns check the whole nested signature" {
           @dx.InvalidPattern,
         ),
       ] {
-      let forms = @dx.read("(fn probe [(f funcref)] bool/T " + body + ")")
+      let forms = @dx.read(
+        "(struct Local []) (fn probe [(f funcref)] bool/T " + body + ")",
+      )
       let err = try {
         ignore(@dx.compile_wat(forms))
         None
@@ -12307,12 +12309,18 @@ test "callback casts require concrete heap identity at every depth" {
     #|(fn cast [(f funcref)] Read (ref/cast Read f))
     #|(fn accepts-array [(f funcref)] bool/T
     #|  (match f ((:is (FnRef (array/T m/Point) Read) _) true) (_ false)))
+    #|(type/alias Make (FnRef (-> m/Point (Nullable m/Point))))
+    #|(fn narrow [(f funcref)] Make (ref/cast Make f))
+    #|(fn accepts [(f funcref)] bool/T
+    #|  (match f ((:is (FnRef (Nullable (-> Read m/Point)) Make) _) true) (_ false)))
   ignore(
     @dx.compile_wat_with_modules(@dx.read(client), { "app/model": shapes }),
   )
   for
     part in [
       "Point", "(Token bool/T)", "(array/T Point)", "(Nullable Point)", "(FnRef Point)",
+      "(-> Point i32/T)", "(-> i32/T Point)", "(Nullable (-> (FnRef Point) bool/T))",
+      "(-> (-> Point) i32/T)", "(array/T (-> (Nullable Point)))",
     ] {
     let target = "(FnRef " + part + " i32/T)"
     let forms = @dx.read(
@@ -12330,7 +12338,7 @@ test "callback casts require concrete heap identity at every depth" {
 
 ///|
 test "erased callback patterns preserve null and unlisted signatures in coverage" {
-  let prefix = "(type/alias Flag (FnRef bool/T bool/T)) (fn read [(f funcref)] i32/T (match f "
+  let prefix = "(struct Local []) (type/alias Flag (FnRef bool/T bool/T)) (fn read [(f funcref)] i32/T (match f "
   for
     (arms, error) in [
       (
@@ -12340,7 +12348,7 @@ test "erased callback patterns preserve null and unlisted signatures in coverage
       ("((non-null _) 1) ((:is Flag _) 2) (null 0)", @dx.UnreachablePattern),
       ("((:is Flag _) 1) (null 0)", @dx.MissingCase("funcref", "non-null")),
       ("((non-null _) 1)", @dx.MissingCase("funcref", "null")),
-      ("((:is (FnRef (-> i32/T i32/T)) _) 1) (_ 0)", @dx.InvalidPattern),
+      ("((:is (FnRef (-> i32/T Local)) _) 1) (_ 0)", @dx.InvalidPattern),
       ("((:is (array/T bool/T) _) 1) (_ 0)", @dx.InvalidPattern),
     ] {
     let forms = @dx.read(prefix + arms + "))")
@@ -14819,7 +14827,12 @@ test "two-result array calls share the concrete reference ABI" {
     #|(export-values "relay" relay)
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("call_indirect"))
-  for invalid in ["Local", "(-> i32/T i32/T)", "(array/T Local)"] {
+  let closures = source.replace(
+    old="(Nullable (FnRef i32/T i32/T))",
+    new="(-> i32/T i32/T)",
+  )
+  assert_true(@dx.compile_wat(@dx.read(closures)).contains("call_indirect"))
+  for invalid in ["Local", "(-> i32/T Local)", "(array/T Local)"] {
     let error = try {
       ignore(
         @dx.compile_wat(
