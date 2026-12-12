@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--list] [--filter TEXT] [--seed N] [--cases N] [FILE | DIR ...] | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--list] [--filter TEXT] [--seed N] [--cases N] [FILE | DIR ...] | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
 [[ $# -ge 2 || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
@@ -80,12 +80,19 @@ if [[ $mode == inspect || ( $mode == run && ( $1 == *.wasm || $1 == --allow-wasi
   "$work/host" "$mode" "$@"
   exit
 fi
+allow_clock=0
 grants=()
 programs=()
 wasmtime_env=()
 grant_dir=
 dir_writable=0
-while [[ ${1-} == --allow-run || ${1-} == --env || ${1-} == --read-dir || ${1-} == --write-dir ]]; do
+while [[ ${1-} == --allow-clock || ${1-} == --allow-run || ${1-} == --env || ${1-} == --read-dir || ${1-} == --write-dir ]]; do
+  if [[ $1 == --allow-clock ]]; then
+    [[ $# -ge 2 ]] || { usage; exit 2; }
+    allow_clock=1
+    shift
+    continue
+  fi
   if [[ $1 == --allow-run ]]; then
     [[ $# -ge 3 && $2 == /* ]] || { echo '--allow-run requires an absolute executable path' >&2; exit 2; }
     programs+=("$2")
@@ -135,7 +142,7 @@ case $mode in
       native) output=${output:-${entry%.dx}.bin} ;;
       *) usage; exit 2 ;;
     esac
-    if [[ ( ${#grants[@]} -gt 0 || ${#programs[@]} -gt 0 || -n $grant_dir ) && $format != native ]]; then
+    if [[ ( $allow_clock == 1 || ${#grants[@]} -gt 0 || ${#programs[@]} -gt 0 || -n $grant_dir ) && $format != native ]]; then
       echo 'Configure grants on the Wasm host, or use --format native.' >&2
       exit 2
     fi
@@ -204,8 +211,8 @@ cached_command() {
     [[ $marker == 1 ]] || return 1
     printf '\n' >> "$work/command.wat" || return 1
   fi
-  if [[ $mode == run || $format == native ]]; then detect_process; fi
-  if [[ $mode == run && -z $grant_dir && ${#process_flags[@]} == 0 ]] && assemble_run; then
+  if [[ $mode == run || $format == native ]]; then detect_host_imports; fi
+  if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]] && assemble_run; then
     run_module=$work/command.wasm
   fi
 }
@@ -231,10 +238,15 @@ compiler_matches() {
   fi
   [[ $(sha256sum < "$artifact") == "$compiler_hash  -" ]]
 }
-detect_process() {
-  process_flags=()
+detect_host_imports() {
+  host_flags=()
+  needs_clock=0
+  if grep -Fq '(import "wasi:clocks/monotonic-clock@0.2.0" "now"' "$work/command.wat"; then
+    needs_clock=1
+    if (( allow_clock )); then host_flags+=(-DDX_CLOCK); fi
+  fi
   if grep -Fq '(import "dx_process_v1" "run"' "$work/command.wat"; then
-    process_flags+=(-DDX_PROCESS)
+    host_flags+=(-DDX_PROCESS)
   fi
 }
 assemble_command() {
@@ -294,13 +306,18 @@ if (( ${#map_flags[@]} == 0 )); then
     (( build_status == 0 )) || exit "$build_status"
     run_module=$work/command.wat
     node "$repo/tools/compile-command.mjs" "$entry" "$work" "" "$build" > "$work/command.wat"
-    detect_process
+    detect_host_imports
   fi
 else
   node "$repo/tools/compile-command.mjs" "$entry" "$work" "${map_flags[@]}" > "$work/command.wat"
-  detect_process
+  detect_host_imports
 fi
-if [[ $mode == run && -z $grant_dir && ${#process_flags[@]} == 0 ]]; then
+# Check the selected artifact only after confirming the compiler cache key.
+if [[ $mode == run || $format == native ]] && (( needs_clock && !allow_clock )); then
+  echo 'Monotonic clock access requires --allow-clock' >&2
+  exit 1
+fi
+if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
   wasmtime run -W gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y "${wasmtime_env[@]}" "$run_module" "$@"
 elif [[ $format == wat ]]; then
   cp -- "$work/command.wat" "$output"
@@ -320,7 +337,7 @@ else
     printf 'static const bool dx_writable = %s;\n' "$dir_writable" >> "$work/directory.h"
     { for path in "${programs[@]}"; do printf '%s\0' "$path"; done; printf '\0'; } | xxd -i -n dx_paths > "$work/run-paths.h"
     xxd -i -n dx_program "$work/command.wasm" > "$work/program.h"
-    "${CC:-cc}" "${process_flags[@]}" -O2 -s -I"$work" -I"$sdk/include" "$repo/tools/native-command.c" \
+    "${CC:-cc}" "${host_flags[@]}" -O2 -s -I"$work" -I"$sdk/include" "$repo/tools/native-command.c" \
       "$sdk/lib/libwasmtime.a" -pthread -ldl -lm -o "$work/command.bin"
     if [[ $mode == run ]]; then
       "$work/command.bin" "$@"

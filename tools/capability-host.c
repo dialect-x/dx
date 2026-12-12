@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/random.h>
 #include "command-engine.h"
+#include "clock-host.h"
 
 static int (*sqlite_version)(void);
 
@@ -29,12 +30,14 @@ static wasm_trap_t *scalar(void *data, wasmtime_caller_t *caller,
 
 typedef struct {
   const char *module, *name;
+  wasmtime_func_callback_t callback;
   bool ffi, allow, deny, required;
 } Binding;
 
 static Binding registry[] = {
-  {.module = "wasi:random/random@0.2.0", .name = "get-random-u64"},
-  {.module = "ffi:sqlite3", .name = "sqlite3_libversion_number", .ffi = true},
+  {.module = "wasi:random/random@0.2.0", .name = "get-random-u64", .callback = scalar},
+  {.module = DX_CLOCK_MODULE, .name = DX_CLOCK_NAME, .callback = clock_now},
+  {.module = "ffi:sqlite3", .name = "sqlite3_libversion_number", .callback = scalar, .ffi = true},
 };
 #define COUNT (sizeof registry / sizeof *registry)
 
@@ -162,7 +165,7 @@ int main(int argc, char **argv) {
     wasm_functype_t *type = wasm_functype_new_0_1(
       b->ffi ? wasm_valtype_new_i32() : wasm_valtype_new_i64());
     check(wasmtime_linker_define_func(linker, b->module, strlen(b->module),
-      b->name, strlen(b->name), type, scalar, b->ffi ? &sqlite_version : NULL, NULL), NULL);
+      b->name, strlen(b->name), type, b->callback, b->ffi ? &sqlite_version : NULL, NULL), NULL);
     wasm_functype_delete(type);
   }
   // Check all import types before loading SQLite or running any Wasm start.

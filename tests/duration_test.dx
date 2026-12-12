@@ -1,0 +1,17 @@
+(import std/duration :as d)
+(import std/order)
+
+(test "duration preserves sub-millisecond precision until conversion"
+  (let/* [(whole (d/of-milliseconds 1500))
+    (part (d/of-nanoseconds (i64/literal "999999")))
+    (sum (d/+ whole part))]
+    (and (i64/= (d/seconds sum) (i64/from-i32 1))
+      (i64/= (d/milliseconds sum) (i64/from-i32 1500))
+      (i64/= (d/microseconds sum) (i64/from-i32 1500999))
+      (i64/= (d/nanoseconds (d/- sum whole)) (i64/literal "999999"))
+      (i64/= (d/nanoseconds (order/min sum part)) (i64/literal "999999")))))
+
+(test "negative durations truncate toward zero and widen before scaling"
+  (and (i64/= (d/nanoseconds (d/of-milliseconds -2147483648)) (i64/literal "-2147483648000000"))
+    (i64/= (d/microseconds (d/of-nanoseconds (i64/from-i32 -1999))) (i64/from-i32 -1))
+    (i64/= (d/seconds (d/of-milliseconds -1)) (i64/from-i32 0))))

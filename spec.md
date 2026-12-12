@@ -174,9 +174,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Nullable receiver patterns](.claude/skills/dx/references/types.md#nullable-reference-patterns) bind parameters inside known reference constructors. A nullable reference can be the receiver itself or part of a larger pattern. A nullable row and a non-null row can have separate implementations. This distinction survives alias expansion.
 
+[Monotonic timing](.claude/skills/dx/references/standard-library.md#durations-and-monotonic-time) separates pure signed durations from clock reads. The [timing command](examples/time.dx) measures a child process. Scripts and native builds use an explicit [clock grant](.claude/skills/dx/references/commands.md#monotonic-clock).
+
 ## Next small milestone
 
-Add monotonic elapsed time for dX scripts and development tools. Keep duration arithmetic pure, use a narrow host capability for clock reads and verify that a program using only durations imports no clock. Exercise elapsed time in a real CLI, test deterministic samples and compare the required grants for scripts and packaged programs.
+Give durations a compact, exact text representation using `text/Display`. Cover nanoseconds through seconds, negative values and both signed limits without floating-point rounding. Use it in the timing command and verify that formatting alone imports no clock.
 
 ## Design goals
 
@@ -212,7 +214,7 @@ Keep small, human-maintained tables in importable dX modules when typed columns 
 
 ### Protocols and host access
 
-For built core Wasm commands, require explicit grants for each host interface and separate resource limits for files, network destinations and processes. Native bindings have an independent host-controlled registry. Inspect and validate the full import set before loading guest-requested libraries or starting a guest. The [restricted runner](.claude/skills/dx/references/commands.md#restricted-wasm-commands) implements scalar WASI randomness and SQLite version lookup. Next exercise an empty filesystem grant and a read-only directory before adding network access.
+For built core Wasm commands, require explicit grants for each host interface and separate resource limits for files, network destinations and processes. Native bindings have an independent host-controlled registry. Inspect and validate the full import set before loading guest-requested libraries or starting a guest. The [restricted runner](.claude/skills/dx/references/commands.md#restricted-wasm-commands) implements monotonic clock reads, scalar WASI randomness and SQLite version lookup. Next exercise an empty filesystem grant and a read-only directory before adding network access.
 
 Keep protocol rules and data transformations in pure dX modules. A parser consumes data and returns values or typed errors. A stateful protocol accepts events and returns actions for its caller. Internal mutation is fine when it stays local. Pass time, random bytes and other external inputs explicitly. Exercise the same protocol tests without a network, clock, scheduler or filesystem.
 

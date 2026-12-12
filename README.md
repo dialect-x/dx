@@ -121,7 +121,7 @@ The [hello script](examples/hello.dx) prints its first argument and has a greeti
 wasmtime run -W gc=y,function-references=y,tail-call=y hello.wasm "hello 🙂"
 ```
 
-On Linux x86-64, [inspect and run a built Wasm command](.claude/skills/dx/references/commands.md#restricted-wasm-commands) with explicit WASI and native grants. The restricted linker currently accepts only a random-number operation and a SQLite version probe. Use the source runner above for Preview 1 scripts such as Hello World.
+On Linux x86-64, [inspect and run a built Wasm command](.claude/skills/dx/references/commands.md#restricted-wasm-commands) with explicit WASI and native grants. The restricted linker currently accepts a monotonic clock read, a random-number operation and a SQLite version probe. Use the source runner above for Preview 1 scripts such as Hello World.
 
 With jq and GNU sha256sum available, `./dx run` and `./dx build` can verify an unchanged command without starting Node. Node handles cache misses, source maps, WAT output that needs trap markers removed and systems without those tools. See [warm command measurements](bench/README.md#warm-command-launches).
 
@@ -189,6 +189,8 @@ Try `./dx run examples/greet.dx --version` to print `greet 1.0` and exit. For [s
 Use [argument labels and defaults](.claude/skills/dx/references/language.md#parameter-defaults) to leave out routine settings. For example, `(args/integer "jobs" :min 1 :max 32 :fallback 4)` defines a long option with a checked range. Add `:help "Worker count."` to describe it. Read the validated integer with `(args/expect-number opts "jobs")`. See [capture](examples/capture.dx) for a complete command. For text, `(args/option "format" "f" :fallback "csv")` includes the default in generated help. Read it with `(args/expect-value opts "format")` and check `(args/has opts "format")` for an explicit override.
 
 To require a named option, declare `(args/option "output" "o" "FILE" :required true)`. Generated usage includes `--output <FILE>`. After parsing, `(args/expect-value opts "output")` reads the supplied value.
+
+The [timing example](examples/time.dx) measures a child process and writes elapsed microseconds to stderr. On the Linux x86-64 embedded host run `./dx run --allow-clock --allow-run /bin/echo examples/time.dx /bin/echo hello`. See [clock permissions](.claude/skills/dx/references/commands.md#monotonic-clock).
 
 The [capture example](examples/capture.dx) combines a checked integer option with a child command. On the Linux x86-64 embedded host try `./dx run --allow-run /usr/bin/printf examples/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
 

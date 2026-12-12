@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+dx="$repo/dx"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+cat > pure.dx <<'DX'
+(import std/clock)
+(import std/duration)
+(fn unused [] clock/T (clock/now))
+(fn main [] unit/T
+  (if (i64/= (duration/milliseconds (duration/of-nanoseconds (i64/literal "12345678")))
+    (i64/from-i32 12)) () (trap)))
+DX
+"$dx" run pure.dx
+"$dx" build pure.dx -o pure.wasm
+cat > sample.dx <<'DX'
+(import std/clock)
+(import std/duration)
+(fn main [] unit/T
+  (let/* [(start (clock/now))
+    (end (clock/now))
+    (same (clock/between start end))
+    (total (clock/since start))]
+    (if (and (i64/= (duration/nanoseconds same) (i64/from-i32 0))
+      (i64/= (duration/nanoseconds total) (i64/literal "1234567890")))
+      () (trap))))
+DX
+"$dx" build sample.dx -o sample.wasm
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+const load = name => new WebAssembly.Module(readFileSync(name))
+assert.deepEqual(WebAssembly.Module.imports(load('pure.wasm')), [])
+const sample = load('sample.wasm')
+const clock = 'wasi:clocks/monotonic-clock@0.2.0'
+assert.deepEqual(WebAssembly.Module.imports(sample), [{module: clock, name: 'now', kind: 'function'}])
+const base = (1n << 63n) - 1n
+const ticks = [base, base, base + 1234567890n]
+const instance = new WebAssembly.Instance(sample, {[clock]: {now: () => ticks.shift()}})
+instance.exports._start()
+assert.equal(ticks.length, 0)
+JS
+if "$dx" run sample.dx 2>err; then exit 1; fi
+grep -Fq 'requires --allow-clock' err
+if "$dx" build --allow-clock sample.dx -o invalid.wasm 2>err; then exit 1; fi
+grep -Fq 'Configure grants' err
+if [[ ${1-} != --native ]]; then exit 0; fi
+
+cat > clock.dx <<'DX'
+(import std/clock)
+(import std/duration)
+(fn main [] unit/T
+  (let elapsed (clock/since (clock/now))
+    (if (i64/< (duration/nanoseconds elapsed) (i64/from-i32 0)) (trap) ())))
+DX
+"$dx" run --allow-clock clock.dx
+if "$dx" run clock.dx 2>err; then exit 1; fi
+grep -Fq 'requires --allow-clock' err
+if "$dx" build clock.dx --format native -o denied 2>err; then exit 1; fi
+grep -Fq 'requires --allow-clock' err
+[[ ! -e denied ]]
+"$dx" build clock.dx -o clock.wasm
+clock=wasi:clocks/monotonic-clock@0.2.0
+if "$dx" inspect clock.wasm >out; then exit 1; fi
+grep -Fxq "DENY $clock now (no grant)" out
+"$dx" inspect --allow-wasi "$clock" clock.wasm >out
+grep -Fxq "GRANT $clock now" out
+"$dx" run --allow-wasi "$clock" clock.wasm
+if "$dx" run --allow-wasi "$clock" --deny-wasi "$clock" clock.wasm 2>err; then exit 1; fi
+grep -Fq 'explicit deny' err
+"$dx" build --allow-clock --allow-run /bin/sh "$repo/examples/time.dx" --format native -o timed
+if ./timed /bin/echo 2>err; then exit 1; fi
+grep -Fxq 'requires --allow-run /bin/echo' err
+status=0
+./timed -- /bin/sh -c 'echo hello; exit 17' >out 2>err || status=$?
+[[ $status == 17 && $(cat out) == hello ]]
+grep -Exq '[0-9]+ us' err

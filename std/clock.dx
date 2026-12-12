@@ -1,0 +1,11 @@
+(import std/duration)
+(import-fn read-nanoseconds "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
+
+(struct/opaque T [(ticks i64/T)])
+
+(fn now [] T (new T (read-nanoseconds)))
+
+(fn between [(start T) (end T)] duration/T
+  (duration/of-nanoseconds (i64/- (get end ticks) (get start ticks))))
+
+(fn since [(start T)] duration/T (between start (now)))

@@ -98,11 +98,12 @@ On Linux x86-64, `dx inspect` and `dx run` on a built `.wasm` command use the sa
 ./dx run --allow-wasi wasi:random/random@0.2.0 --allow-ffi sqlite3:sqlite3_libversion_number demo.wasm
 ```
 
-The [example](../../../../examples/capabilities.dx) requests a random value and checks that the installed SQLite version is at least 3.0.0. Success is silent. These are the entire current registry.
+The [example](../../../../examples/capabilities.dx) requests a random value and checks that the installed SQLite version is at least 3.0.0. Success is silent. The registry also supports the monotonic clock.
 
 | Grant | Core Wasm import | Result |
 |---|---|---|
 | `--allow-wasi wasi:random/random@0.2.0` | `wasi:random/random@0.2.0` / `get-random-u64` | Zero arguments, `i64` bits from Linux `getrandom` |
+| `--allow-wasi wasi:clocks/monotonic-clock@0.2.0` | `wasi:clocks/monotonic-clock@0.2.0` / `now` | Zero arguments, `i64` nanoseconds from Linux `CLOCK_MONOTONIC` |
 | `--allow-ffi sqlite3:sqlite3_libversion_number` | `ffi:sqlite3` / `sqlite3_libversion_number` | Zero arguments, `i32` SQLite version number |
 
 The first adapter implements one scalar operation from the [WASI random interface](https://github.com/WebAssembly/wasi-random/blob/v0.2.0/wit/random.wit) for core WasmGC. It does not implement component loading. The [SQLite function](https://www.sqlite.org/c3ref/libversion.html) uses the system `libsqlite3.so.0` in `/usr/lib` or `/usr/lib/x86_64-linux-gnu`. Prefer an exact symbol. `--allow-ffi sqlite3` grants every registered SQLite binding, including future additions. No guest-selected paths or symbols are accepted.
@@ -110,6 +111,20 @@ The first adapter implements one scalar operation from the [WASI random interfac
 Place repeatable flags before the file. Both spaces and `=` work. `--deny-wasi` and `--deny-ffi` override allows in their own namespace in either order. Unknown selectors, wildcards and extra arguments are errors. There is no policy file yet. Inspection prints each import decision. A grant still requires successful signature validation. Check the exit status. Inspection neither loads SQLite nor runs guest initialization. Execution validates the whole module and its import types before loading SQLite, instantiating the guest or calling `_start`.
 
 **Use native bindings only with trusted code.** Libraries run with host privileges. The restricted linker supplies no Preview 1 imports, filesystem, sockets, process access, arguments, environment or standard streams. It sets no execution budget. Source scripts run via `dx run FILE.dx` and packaged native commands still use the existing Preview 1 command host and its separate resource flags.
+
+## Monotonic clock
+
+For source commands, pass `--allow-clock` before the entry file. Native builds record this permission at packaging time. Both use the Linux x86-64 embedded host with the Wasmtime C SDK and cannot combine this adapter with stack switching. A reachable read without the grant fails before execution. Unused clock functions and [pure durations](standard-library.md#durations-and-monotonic-time) need no grant.
+
+```sh
+./dx run --allow-clock --allow-run /bin/echo examples/time.dx /bin/echo hello
+./dx build --allow-clock --allow-run /bin/echo examples/time.dx --format native -o timed
+./timed /bin/echo hello
+```
+
+The [example](../../../../examples/time.dx) forwards the child's output and exit status and reports elapsed microseconds on stderr. The process grant is independent of the clock grant.
+
+Portable builds carry the import without permissions. The [restricted runner](#restricted-wasm-commands) accepts the scalar `now` operation from the [WASI monotonic clock interface](https://github.com/WebAssembly/wasi-clocks/blob/v0.2.0/wit/monotonic-clock.wit). For a clock-only command use `./dx run --allow-wasi wasi:clocks/monotonic-clock@0.2.0 clock.wasm`. This runner does not supply the streams or process imports used by the timing example. The source and native flags control this specific adapter. Their existing Preview 1 host remains available.
 
 ## Querying types
 
@@ -234,7 +249,7 @@ Use `tests/commands.sh` for portable command checks and `tests/commands.sh --nat
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
 | Typed numeric, text and choice options | `tests/commands.sh integer-options decimal-options text-options choice-options` |
 | Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
-| Files, environment or process grants | `tests/commands.sh --native files environment process-host` |
+| Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
 | Generated source positions | `tests/commands.sh source-map packaging` |
 | Command test driver | `tests/commands.sh command-runner` |
 

@@ -1,0 +1,27 @@
+(import std/equal)
+(import std/order)
+
+; Signed nanoseconds. Whole-unit conversions truncate toward zero.
+(struct/opaque T [(ticks i64/T)] :derive [equal/Eq order/Ord])
+
+(fn of-nanoseconds [(n i64/T)] T (new T n))
+
+(fn of-milliseconds [(n i32/T)] T
+  (of-nanoseconds (i64/* (i64/from-i32 n) (i64/from-i32 1000000))))
+
+(fn nanoseconds [(d T)] i64/T (get d ticks))
+
+(fn microseconds [(d T)] i64/T
+  (i64// (nanoseconds d) (i64/from-i32 1000)))
+
+(fn milliseconds [(d T)] i64/T
+  (i64// (nanoseconds d) (i64/from-i32 1000000)))
+
+(fn seconds [(d T)] i64/T
+  (i64// (nanoseconds d) (i64/from-i32 1000000000)))
+
+(fn + [(left T) (right T)] T
+  (of-nanoseconds (i64/+ (nanoseconds left) (nanoseconds right))))
+
+(fn - [(left T) (right T)] T
+  (of-nanoseconds (i64/- (nanoseconds left) (nanoseconds right))))

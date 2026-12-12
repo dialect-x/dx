@@ -7,6 +7,9 @@
 #include "directory.h"
 
 #include "command-engine.h"
+#ifdef DX_CLOCK
+#include "clock-host.h"
+#endif
 
 #ifdef DX_PROCESS
 #include "process-host.h"
@@ -52,6 +55,12 @@ int main(void) {
 
 #ifdef DX_PROCESS
   link_process(linker);
+#endif
+#ifdef DX_CLOCK
+  wasm_functype_t *clock_type = wasm_functype_new_0_1(wasm_valtype_new_i64());
+  check(wasmtime_linker_define_func(linker, DX_CLOCK_MODULE, sizeof DX_CLOCK_MODULE - 1,
+    DX_CLOCK_NAME, sizeof DX_CLOCK_NAME - 1, clock_type, clock_now, NULL, NULL), NULL);
+  wasm_functype_delete(clock_type);
 #endif
   wasmtime_module_t *module;
   check(wasmtime_module_new(engine, dx_program, dx_program_len, &module), NULL);

@@ -66,6 +66,18 @@ for mode in inspect run; do
   grep -Fq 'sqlite3_libversion_number' err
   no_sqlite
 done
+clock=wasi:clocks/monotonic-clock@0.2.0
+cat <<'WAT' | wasm-tools parse - -o bad-clock.wasm
+(module
+  (import "wasi:clocks/monotonic-clock@0.2.0" "now" (func (result i32)))
+  (import "ffi:sqlite3" "sqlite3_libversion_number" (func (result i32)))
+  (func (export "_start")))
+WAT
+for mode in inspect run; do
+  expect 1 "$mode" --allow-wasi "$clock" --allow-ffi sqlite3 bad-clock.wasm
+  grep -Fq "$clock" err
+  no_sqlite
+done
 cat <<'WAT' | wasm-tools parse - -o startup.wasm
 (module
   (import "ffi:sqlite3" "sqlite3_libversion_number" (func (result i32)))

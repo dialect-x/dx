@@ -76,6 +76,21 @@ Import `std/queue` for a persistent FIFO queue. Use `(queue/of-iter cursor)` to 
 
 Use `(equal/same a b)` on queues when the element type implements `equal/Eq`, and `(order/compare a b)` when it implements `order/Ord`. Both visit elements in FIFO order, regardless of how the queues were built. They call the element method once per compared pair and stop at the first difference. For ordering, a proper prefix sorts first.
 
+## Durations and monotonic time
+
+`std/duration` is pure. A `duration/T` stores signed 64-bit nanoseconds and supports equality and ordering. Construct it with `duration/of-nanoseconds` from `i64/T` or `duration/of-milliseconds` from `i32/T`. Use `duration/+` and `duration/-` to combine durations. Arithmetic wraps like `i64/T`. The accessors `nanoseconds`, `microseconds`, `milliseconds` and `seconds` return `i64/T` and truncate toward zero.
+
+```dx
+(import std/duration :as d)
+
+(test "subtract before rounding"
+  (let/* [(budget (d/of-milliseconds 10))
+    (used (d/of-nanoseconds (i64/literal "1500500")))]
+    (i64/= (d/microseconds (d/- budget used)) (i64/from-i32 8499))))
+```
+
+`(clock/now)` reads an opaque `clock/T` instant. Use `(clock/between start end)` for the signed difference between two readings from the same clock. `(clock/since start)` reads once and subtracts the start. Equal readings are valid. The origin has no calendar meaning. Pass a duration to pure logic so tests can supply it without a host clock. See [clock grants](commands.md#monotonic-clock) and the [timing command](../../../../examples/time.dx).
+
 ## Reproducible random values
 
 Import [std/random](../../../../std/random.dx) for deterministic SplitMix64 streams in tests and simulations. Keep the state returned with each draw. Reusing the input state repeats that draw. Use a cryptographic source elsewhere for secrets.

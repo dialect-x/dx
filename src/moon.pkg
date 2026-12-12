@@ -46,6 +46,28 @@ dev_build(
 )
 
 rule(
+  name: "embed-clock",
+  command: "moon tool embed --text --name clock_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-clock",
+  input: "../std/clock.dx",
+  output: "clock_source.mbt",
+)
+
+rule(
+  name: "embed-duration",
+  command: "moon tool embed --text --name duration_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-duration",
+  input: "../std/duration.dx",
+  output: "duration_source.mbt",
+)
+
+rule(
   name: "embed-process",
   command: "moon tool embed --text --name process_source -i $input -o $output",
 )

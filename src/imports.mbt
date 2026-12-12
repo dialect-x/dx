@@ -290,6 +290,8 @@ fn standard_source(name : String) -> String? {
       "std/jsonrpc" => jsonrpc_source
       "std/websocket" => websocket_source
       "std/args" => args_source
+      "std/clock" => clock_source
+      "std/duration" => duration_source
       "std/process" => process_source
       "std/digraph" => digraph_source
       "std/fold" => fold_source
