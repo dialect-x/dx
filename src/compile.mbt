@@ -853,11 +853,11 @@ priv enum Instruction {
   LambdaCall(Int32)
   TextReference(Int32)
   // A missing heap leaves both results on the stack for BindNativeResults.
-  ImportedPair(Int32, Int32?, Bool)
+  ImportedPair(Int32, Array[Int32], Bool)
   ImportedProcedure(Int32)
   IndirectCall(String)
   IndirectProcedure(String)
-  IndirectPair(String, Int32?, String?)
+  IndirectPair(String, Array[Int32], String?)
   ReferenceCall(String)
   Conditional(Bool?, mut skip_arms~ : Bool?)
   BranchTable(Array[Int32])
@@ -1228,7 +1228,7 @@ fn CheckedExpr::emit(
         out.write_string("ref.as_non_null (global.get $textLiteral\{index})")
       I32Const(n) => out.write_string("i32.const \{n}")
       Plain(text) => out.write_string(text)
-      ImportedPair(index, heap, normalize) => {
+      ImportedPair(index, heaps, normalize) => {
         let idx = if normalize {
           "$host\{index}"
         } else {
@@ -1236,10 +1236,11 @@ fn CheckedExpr::emit(
         }
         if tail && pair_entry {
           out.write_string("return_call \{idx}")
-        } else if heap is Some(record) {
-          out.write_string("struct.new $r\{record} (call \{idx}")
-          pending.push(Write(")"))
         } else {
+          for record in heaps {
+            out.write_string("struct.new $r\{record} (")
+            pending.push(Write(")"))
+          }
           out.write_string("call \{idx}")
         }
       }
@@ -1261,11 +1262,11 @@ fn CheckedExpr::emit(
           }
           out.write_string("call \{emitted_index(live, idx)}")
         }
-      IndirectPair(signature, heap, normalizer) =>
+      IndirectPair(signature, heaps, normalizer) =>
         if tail && pair_entry {
           out.write_string("return_call_indirect " + signature)
         } else {
-          if heap is Some(record) {
+          for record in heaps {
             out.write_string("struct.new $r\{record} (")
             pending.push(Write(")"))
           }
@@ -3788,7 +3789,7 @@ fn compile_with_sources(
     live : CommandReachability?,
   ) -> Unit {
     let result = registry.functions[i].result
-    let pair = records.abi_pair(privacy, result, enum_refs=true)
+    let pair = records.abi_results(privacy, result, enum_refs=true)
     if result == UnitType || pair is Some(_) {
       candidates[i] = (body, locals, pair)
       bodies.push("")
@@ -3907,8 +3908,8 @@ fn compile_with_sources(
     if live is Some(layout) && !layout.slots.contains(i) {
       continue
     }
-    if imports[i].pair is None &&
-      records.abi_pair(privacy, decl.result, enum_refs=true) is Some(layout) {
+    if imports[i].results is None &&
+      records.abi_results(privacy, decl.result, enum_refs=true) is Some(layout) {
       let operands = []
       for slot, param in decl.params {
         operands.push({ ty: param.1, op: LocalGet(slot), operands: [], })
@@ -3936,10 +3937,7 @@ fn compile_with_sources(
     }
     candidates.remove(index)
     let params = registry.functions[index].params
-    let results = match layout {
-      Some((_, a, b)) => [a, b]
-      None => []
-    }
+    let results = native_results(layout)
     let signature = if registry.values_references.contains(index) &&
       (
         registry.functions[index].needs_host_entry() ||
@@ -3967,18 +3965,17 @@ fn compile_with_sources(
       native_entries.write_string(" (param \{param.1.wat()})")
       entry.write_string(" local.get \{i}")
     }
-    let pair = match layout {
-      Some((heap, first, second)) => {
-        native_entries.write_string(" (result \{first.wat()} \{second.wat()})")
-        Some(heap)
-      }
-      _ => None
+    if layout is Some(values) {
+      write_result_types(native_entries, values.types)
     }
     let local_layout = live.bind(kept => kept.locals.get(index))
     emit_locals(native_entries, locals, local_layout)
-    if pair is Some(heap) {
+    if layout is Some(values) {
+      for j, heap in values.heaps {
+        native_entries.write_string(" (local $pair\{j} (ref $r\{heap}))")
+      }
       native_entries.write_string(
-        " (local $pair (ref $r\{heap})) (local.set $pair (block $valuesDone (result (ref $r\{heap})) ",
+        " (local.set $pair0 (block $valuesDone (result (ref $r\{values.heaps[0]})) ",
       )
     } else {
       native_entries.write_string(" (drop ")
@@ -3989,12 +3986,19 @@ fn compile_with_sources(
       live~,
       layout=local_layout,
       native_targets=Some(native_targets),
-      pair_entry=pair is Some(_),
+      pair_entry=layout is Some(_),
     )
-    if pair is Some(heap) {
-      native_entries.write_string(
-        ")) local.get $pair struct.get $r\{heap} 0 local.get $pair struct.get $r\{heap} 1)",
-      )
+    if layout is Some(values) {
+      native_entries.write_string("))")
+      for j, heap in values.heaps {
+        if j > 0 {
+          native_entries.write_string(" local.set $pair\{j}")
+        }
+        native_entries.write_string(
+          " local.get $pair\{j} struct.get $r\{heap} 0 local.get $pair\{j} struct.get $r\{heap} 1",
+        )
+      }
+      native_entries.write_char(')')
       if index >= imports.length() {
         bodies[index - imports.length()] = body.function_body(
           locals, live, index,
@@ -4020,7 +4024,7 @@ fn compile_with_sources(
   for index, decl in registry.functions {
     // Void and multi-result imports have a different Wasm result vector.
     if index < imports.length() &&
-      (decl.result == UnitType || imports[index].pair is Some(_)) {
+      (decl.result == UnitType || imports[index].results is Some(_)) {
       continue
     }
     if !decl.bindings.is_empty() {
@@ -4214,7 +4218,7 @@ fn compile_with_sources(
     let decl = registry.functions[index]
     let (results, signature) = if index < imports.length() &&
       imports[index].values_signature is Some(name) {
-      (native_results(imports[index].pair), Some(name))
+      (native_results(imports[index].results), Some(name))
     } else {
       (
         [decl.result],

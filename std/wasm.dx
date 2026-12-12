@@ -2082,7 +2082,7 @@
             ((Direct label) (do (text/append out "(") (text/append out label)))
             ((Suspend tag) (do (text/append out "(cont/suspend ") (text/append out tag)))
             ((TableSlot table slot shape)
-              (do (text/append out (if (= (get (get shape result) count) 2) "(table/call-values " "(table/call "))
+              (do (text/append out (if (> (get (get shape result) count) 1) "(table/call-values " "(table/call "))
                 (text/append out table)
                 (text/append out " ") (write-expression (list/prepend slot ((list/empty Expression))) out)
                 (text/append out " [") (write-parameter-types out (get shape parameters) 0)
@@ -3310,8 +3310,8 @@
     (do (text/append (get bindings source) "(module/exports explicit)\n(import std/pair)\n")
       (set bindings uses-pair true))))
 
-; Keep the common zero, one and two-result layouts inline. Wider block
-; labels need every intermediate slot for branch and handler checks.
+; Keep the common zero, one and two-result layouts inline. Wider signatures
+; need every intermediate slot for calls, branches and handlers.
 (struct/private ResultLayout [(count i32/T) (first SlotType) (last SlotType) (slots (option/T (array/T SlotType)))])
 
 (fn/private result-slot [(layout ResultLayout) (index i32/T)] SlotType
@@ -3361,14 +3361,18 @@
   (let/* [(params (try-result (parameter-layout (get sig parameters) scope 0 (map/create))))
     (results (get sig results))
     (layout (match results
-      ((Link first (Link last (Empty)))
-        (let pair-scope (match scope
-          ((Direct bindings _) (variant SignatureScope Direct bindings true))
-          (_ scope))
-          (new ResultLayout 2 (try-result (signature-slot first pair-scope)) (try-result (signature-slot last pair-scope)) (variant _ None))))
-      ((Link ty (Empty)) (uniform-results 1 (try-result (signature-slot ty scope))))
       ((Empty) (uniform-results 0 (variant SlotType Word)))
-      (_ (return (variant result/T Err (variant ExpressionError UnsupportedSignature))))))]
+      ((Link ty (Empty)) (uniform-results 1 (try-result (signature-slot ty scope))))
+      (_ (let pair-scope (match scope
+        ((Direct bindings _) (variant SignatureScope Direct bindings true))
+        (_ scope))
+        (match results
+          ((Link first (Link last (Empty)))
+            (new ResultLayout 2 (try-result (signature-slot first pair-scope)) (try-result (signature-slot last pair-scope)) (variant _ None)))
+          (_ (let/* [(slots (try-result (array/try-map (array/of-list results)
+            (lambda [ty] (signature-slot ty pair-scope)))))
+            (count (array/length slots))]
+            (new ResultLayout count (array/get slots 0) (array/get slots (- count 1)) (variant _ Some slots)))))))))]
     (variant result/T Ok (new CallSignature params layout))))
 
 (fn/private write-result-type [(out text/Builder) (layout ResultLayout)] unit/T
@@ -3400,7 +3404,7 @@
     (let/* [(entry (get item entry)) (out (get bindings source)) (types (get (get bindings interface) types))
       ; Resolve every alias before opening the import in the shared output.
       (shape (try-result (signature-layout sig (variant SignatureScope Direct bindings true))))
-      (pair-result (= (get (get shape result) count) 2))]
+      (pair-result (> (get (get shape result) count) 1))]
       (do (match (get entry descriptor) ((Function _) ()) (_ (return (variant result/T Err (variant ExpressionError UnsupportedCall index)))))
         (if (! (final-root-type types (get item type-index))) (return (variant result/T Err (variant ExpressionError UnsupportedSignature))) ())
         (if pair-result (require-pair bindings) ())
@@ -3590,8 +3594,8 @@
 (fn/private tail-result [(ctx Reconstructor) (actual ResultLayout) (value Expression) (position i32/T)] (result/T Expression ExpressionError)
   (let/* [(expected (get ctx result)) (failure (variant ExpressionError UnsupportedSignature))]
     (if (!= (get expected count) (get actual count)) (variant result/T Err failure)
-      (if (= (get actual count) 2)
-        (if (and (same-slot (get actual first) (get expected first)) (same-slot (get actual last) (get expected last)))
+      (if (> (get actual count) 1)
+        (if (same-results actual expected)
           (variant result/T Ok value) (variant result/T Err failure))
         (result/map-error (slot-operand ctx (get expected first) (slot-value (get actual first) value) position)
           (lambda [_] failure))))))
@@ -3616,8 +3620,11 @@
         (finish-expression ctx (match (get ctx resume)
           ((Function) invoke)
           (_ (variant Expression Unary (variant Operator Numeric "(return ") invoke))) remaining))
-      (let value (capture ctx position raw)
-        (reconstruct rest ctx (+ position 1) (push-results results value remaining))))))
+      (if (> (get results count) 1)
+        (reconstruct rest ctx (+ position 1)
+          (capture-values ctx position raw (get results count) (lambda [i] (result-slot results i)) remaining))
+        (let value (capture ctx position raw)
+          (reconstruct rest ctx (+ position 1) (push-results results value remaining)))))))
 
 ; A suspension consumes the tag payload and produces its reply at the
 ; resumption point. Even a tag without a reply must execute in sequence.
@@ -4030,18 +4037,23 @@
     (reply (get back parameters))]
     (capture-replies ctx position rest bindings call reply remaining)))
 
+; Bind one native call once and put each field back on the operand stack.
+(fn/private capture-values [(ctx Reconstructor) (position i32/T) (call Expression) (count i32/T)
+  (slot (-> i32/T SlotType)) (remaining (list/T Expression))] (list/T Expression)
+  (let out (get ctx output)
+    (do (open-values ctx position count)
+      (write-expression (list/prepend call ((list/empty Expression))) out)
+      (text/append out ")")
+      (iter/fold (iter/range 0 count) remaining (lambda [acc i]
+        (list/prepend (slot-value (slot i) (variant Expression Fragment (block-field position i))) acc))))))
+
 (fn/private capture-replies [(ctx Reconstructor) (position i32/T) (rest (list/T Instruction))
   (bindings DeclarationBindings) (call Expression) (reply ParameterLayout) (remaining (list/T Expression))]
   (result/T text/T ExpressionError)
   (let/* [(count (get reply count))
     (after (if (> count 1)
-      (let out (get ctx output)
-        (do (require-pair bindings)
-          (open-values ctx position count)
-          (write-expression (list/prepend call ((list/empty Expression))) out)
-          (text/append out ")")
-          (iter/fold (iter/range 0 count) remaining (lambda [acc i]
-            (list/prepend (slot-value (parameter-type reply i) (variant Expression Fragment (block-field position i))) acc)))))
+      (do (require-pair bindings)
+        (capture-values ctx position call count (lambda [i] (parameter-type reply i)) remaining))
       (let value (capture ctx position call)
         (if (= count 0) remaining (list/prepend (slot-value (parameter-type reply 0) value) remaining)))))]
     (reconstruct rest ctx (+ position 1) after)))
@@ -4740,7 +4752,7 @@
             (params (get shape parameters))
             (results (get shape result))
             (_ (match (get ctx bindings)
-              ((Some bindings) :when (= (get results count) 2) (require-pair bindings)) (_ ())))
+              ((Some bindings) :when (> (get results count) 1) (require-pair bindings)) (_ ())))
             (_ (try-result (i32-operands stack 1 position)))]
             (match stack
               ((Link slot args)
@@ -6313,7 +6325,7 @@
 
 (fn/private schedule-definition [(bindings DeclarationBindings) (index i32/T) (sig FunctionType)] unit/T
   (if (set/insert (get bindings scheduled) index)
-    (do (match (get sig results) ((Link _ (Link _ (Empty))) (require-pair bindings)) (_ ()))
+    (do (match (get sig results) ((Link _ (Link _ _)) (require-pair bindings)) (_ ()))
       (set bindings pending (list/prepend (pair/make index sig) (get bindings pending))))
     ()))
 

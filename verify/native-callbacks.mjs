@@ -96,6 +96,46 @@ try {
     }
   }
 
+  // Keep a noncanonical host flag between differently typed results.
+  // The suffix can escape independently of the outer pair.
+  {
+    const calls = []
+    const api = instantiate(compile(`
+      (import std/pair)
+      (type/alias Tail (pair/T bool/T f64/T))
+      (type/alias Reply (pair/T i64/T Tail))
+      (import-values fetch "host" "fetch" [i32/T] Reply)
+      (export-values "raw" fetch)
+      (table slots funcref 1 :init (ref/values fetch))
+      (fn direct [] bool/T (let [_ [ok _]] (fetch 1) ok))
+      (fn indirect [] bool/T
+        (let [_ [ok _]] (table/call-values slots 0 [i32/T] Reply 2) ok))
+      (fn ignored [] i32/T (let [_ _] (fetch 3) 42))
+      (fn suffix [] Tail (let [_ tail] (fetch 4) tail))
+      (export-values "tail" suffix)
+      (fn kept [] Reply (fetch 5))
+      (fn last [] f64/T (get (get (kept) second) second))
+      (export-values "forward" kept)
+      (fn via-table [] Reply (table/call-values slots 0 [i32/T] Reply 6))
+      (export-values "relay" via-table)
+      (fn local [(flag bool/T)] Reply
+        (pair/make (i64/from-i32 40) (pair/make flag (f64/literal 2.5))))
+      (export-values "made" local)`), {host: {
+      fetch(n) { calls.push(n); return [41n, -7, 1.5] },
+    }})
+    assert.deepEqual(api.raw(0), [41n, 1, 1.5])
+    assert.equal(api.direct(), 1)
+    assert.equal(api.indirect(), 1)
+    assert.equal(api.ignored(), 42)
+    assert.deepEqual(api.tail(), [1, 1.5])
+    assert.equal(api.last(), 1.5)
+    assert.deepEqual(api.forward(), [41n, 1, 1.5])
+    assert.deepEqual(api.relay(), [41n, 1, 1.5])
+    assert.deepEqual(api.made(-2), [40n, 1, 2.5])
+    assert.deepEqual(api.made(0), [40n, 0, 2.5])
+    assert.deepEqual(calls, [0, 1, 2, 3, 4, 5, 5, 6])
+  }
+
   function checkDispatch() {
     const order = []
     const dispatch = instantiate(compile(`

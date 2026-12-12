@@ -836,12 +836,9 @@ fn Scope::bind_native_results(
       (Some(save), call)
     _ => (None, value)
   }
-  let (call, count) = match packed.op {
-    ImportedPair(index, Some(_), normalize) =>
-      (Some(Instruction::ImportedPair(index, None, normalize)), 2)
-    IndirectPair(signature, Some(_), normalizer) =>
-      (Some(IndirectPair(signature, None, normalizer)), 2)
-    PackContinuationResults => (None, packed.operands.length())
+  let count = match packed.op {
+    ImportedPair(_, heaps, _) | IndirectPair(_, heaps, _) => heaps.length() + 1
+    PackContinuationResults => packed.operands.length()
     _ => return false
   }
   let fields = []
@@ -865,10 +862,24 @@ fn Scope::bind_native_results(
     remaining -= 1
   }
   fields.push((binder, ty))
-  let operands = match call {
-    Some(op) => [{ ..packed, op, }]
-    // Continuation reply constructors run inside out. Keep only the suffix bound as a pair.
-    None => packed.operands[:remaining].to_owned()
+  // Materialize only the suffix retained as a pair.
+  let skip = count - remaining
+  let operands = match packed.op {
+    ImportedPair(index, heaps, normalize) =>
+      [
+        {
+          ..packed,
+          op: ImportedPair(index, heaps[skip:].to_owned(), normalize),
+        },
+      ]
+    IndirectPair(signature, heaps, normalizer) =>
+      [
+        {
+          ..packed,
+          op: IndirectPair(signature, heaps[skip:].to_owned(), normalizer),
+        },
+      ]
+    _ => packed.operands[:remaining].to_owned()
   }
   let slots = []
   if prefix is Some(save) {

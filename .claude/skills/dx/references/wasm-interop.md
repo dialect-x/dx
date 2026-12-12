@@ -115,7 +115,7 @@ Implicit exports, explicit aliases and `ref/func` references to a function share
 
 ### Native results
 
-Use `(export-values "label" target)` to expose a monomorphic pair-producing function with two native Wasm results. Import `std/pair` and give the target a `(pair/T A B)` result whose fields are [supported import values](#host-function-imports) or local enum references. A same-module `fn/private` can be the target. The native entry returns `first` and `second` in that order. It applies the same scalar argument conversions. All `export-values` labels and `ref/values` references for the target share that entry. A direct tail call can forward both native results. JavaScript receives a two-element array. An i64 element is a BigInt, and a funcref element is a Wasm function or null. Inside dX the target still returns its pair object.
+Use `(export-values "label" target)` to expose a monomorphic pair-producing function with multiple native Wasm results. Import `std/pair` and give the target a `(pair/T A B)` result whose fields are [supported import values](#host-function-imports) or local enum references. A same-module `fn/private` can be the target. The native entry returns each `first` followed by the final `second`. It applies the same scalar argument conversions. All `export-values` labels and `ref/values` references for the target share that entry. A direct tail call can forward all native results. JavaScript receives an array in declaration order. An i64 element is a BigInt, and a funcref element is a Wasm function or null. Inside dX the target still returns its pair object.
 
 A two-result `export-values` function can return an enum reference in either component of `pair/T`. For example, a function returning `(pair/T i32/T (queue/T i32/T))` hands the host an integer and the remaining queue. The host can pass that queue to another dX export. A `Nullable` enum component carries either its reference or Wasm null.
 
@@ -127,7 +127,7 @@ Declare a Wasm function supplied by the host with `(import-fn observe "env" "sam
 
 Declare a host predicate as `(import-fn requested "search" "requested" [text/T] bool/T)`. Use the result directly in a condition or pass the predicate to a higher-order function, as in [search](../../../../tools/search.dx). A boolean occupies one Wasm i32. dX supplies boolean arguments as 0 or 1. Every boolean result from this import is normalized to 0 for zero and 1 for any other i32. The host is called once. Direct calls, closures, function references, table entries and explicit re-exports all use the same adapter.
 
-Wasm providers must match the dX signature marker for `bool/T` parameters and results, including functions with zero or two results. A plain Wasm function with an `i32/T` in its place fails linking. Use an integer declaration and explicit conversion for that provider. A JavaScript host can return a boolean or an integer. Void imports still use an empty result vector. Run `node verify/native-callbacks.mjs` and `node verify/generic-records.mjs` to check both host kinds and negative links.
+Wasm providers must match the dX signature marker for `bool/T` parameters and results, including functions with zero or multiple results. A plain Wasm function with an `i32/T` in its place fails linking. Use an integer declaration and explicit conversion for that provider. A JavaScript host can return a boolean or an integer. Void imports still use an empty result vector. Run `node verify/native-callbacks.mjs` and `node verify/generic-records.mjs` to check both host kinds and negative links.
 
 Use `i31/T` or `(Nullable i31/T)` for an imported parameter or result carrying a WasmGC i31 reference. For example, `(import-fn lookup "env" "lookup" [i31/T] (Nullable i31/T))` accepts a present key and can return null. dX preserves the declared nullability in the Wasm function type.
 
@@ -137,11 +137,22 @@ A function imported with `(import-fn make "provider" "make" [i32/T] (pair/T i32/
 
 With `std/pair` loaded, use `(import-values split "numbers" "split" [i32/T] (pair/T i64/T f32/T))` for a Wasm function with two results. Parameters and both results share the single-result value rules. They accept bool, i32, i64, f32, f64, v128, erased and typed functions, abstract GC references, exception references, text, bytes, typed arrays and package records and enums with stable identity. A result field cannot be unit. Calling `(split n)` evaluates the provider once. Use `(let [a b] (split n) body)` to bind the two native results directly without allocating a pair. A wildcard drops that result. Even `[_ _]` preserves the call and any trap. Boolean results are normalized before binding. A client that keeps the pair can use `get` or pass it to a generic function. Both `(export "alias" split)` and `(export-values "alias" split)` expose the two-result entry. With boolean parameters or results they share the same normalizing entry as `ref/func` and `ref/values`.
 
-Only the outer pair is unpacked. With `(type/alias Slots (array/T (Nullable (FnRef i32/T i32/T))))`, a result of `(pair/T Slots (Nullable (array/T bool/T)))` returns a mutable callback array followed by an optional flag array. The caller observes the original objects. Changing a callback parameter to bool, a flag element to i32 or the first result to a nullable array in the provider prevents linking.
+For three or more native results, nest pairs on the right. The same convention applies to `import-values`, `export-values`, `ref/values` and `table/call-values`. A pair in a left field stays a single reference subject to the usual ABI checks. An ordinary dX function still returns its pair object.
+
+```dx
+(import std/pair)
+(type/alias Reply (pair/T i64/T (pair/T bool/T f64/T)))
+(import-values read "host" "read" [] Reply)
+(fn ready [] bool/T
+  (let [_ [ok _]] (read) ok))
+(export-values "poll" read)
+```
+
+A JavaScript provider returning `[41n, -7, 1.5]` makes `ready` return true and `poll` return `[41n, 1, 1.5]`. A pattern like `[n tail]` constructs just the retained tail. With `(type/alias Slots (array/T (Nullable (FnRef i32/T i32/T))))`, a result of `(pair/T Slots (Nullable (array/T bool/T)))` returns a mutable callback array followed by an optional flag array. The caller observes the original objects. Changing a callback parameter to bool, a flag element to i32 or the first result to a nullable array in the provider prevents linking.
 
 A module can import a function taking or returning `exception` or `(Nullable exception)`. Keep those values inside Wasm. For example, store a caught exception with `(global/set saved (ref/nullable e))` in `(global (mut saved) (Nullable exception) (ref/null exception))`. Use `rethrow` on the non-null value to propagate the original exception.
 
-Use `bool/T` in any parameter or either result field of `import-values`. Each boolean must occupy the same position in both signatures. For `(import-values lookup "db" "lookup" [] (pair/T bool/T i32/T))`, a host returning `[-7, 42]` produces the dX pair `(pair/make true 42)`. Re-exporting the import returns `[1, 42]` to JavaScript. For example, a consumer can receive a numeric pair from a predicate-controlled operation.
+Use `bool/T` in any parameter or result field of `import-values`. Each boolean must occupy the same position in both signatures. For `(import-values lookup "db" "lookup" [] (pair/T bool/T i32/T))`, a host returning `[-7, 42]` produces the dX pair `(pair/make true 42)`. Re-exporting the import returns `[1, 42]` to JavaScript. For example, a consumer can receive a numeric pair from a predicate-controlled operation.
 
 ```dx
 (import std/pair)
@@ -249,7 +260,7 @@ Use `(ref/func name)` to reference a named function. Public functions, private f
 
 Use `(table/fill callbacks start value count)` to set a range to one function reference. Pass `(ref/null-func)` to clear the range. Bounds are checked before the first write. To append entries use `(table/grow callbacks value count)`. Its i32 result is the previous size, or −1 if growth failed. A zero count returns the current size.
 
-Use `(ref/values f)` to take the native entry of a monomorphic function returning `unit/T` (zero Wasm results) or an ABI-compatible `pair/T` (two Wasm results in field order). It yields a non-null function reference and can appear in an element list or a `funcref` global or table initializer. For example, `(elements slots 0 [(ref/values notify)])` lets `(table/call slots 0 [] unit/T)` invoke a local procedure. An `export-values` export of the same function shares its identity. A function referenced only from a table also receives a native entry.
+Use `(ref/values f)` to take the native entry of a monomorphic function returning `unit/T` (zero Wasm results) or an ABI-compatible `pair/T` (two or more Wasm results in field order). It yields a non-null function reference and can appear in an element list or a `funcref` global or table initializer. For example, `(elements slots 0 [(ref/values notify)])` lets `(table/call slots 0 [] unit/T)` invoke a local procedure. An `export-values` export of the same function shares its identity. A function referenced only from a table also receives a native entry.
 
 ```dx
 (import std/pair)
@@ -277,9 +288,9 @@ A `funcref` table can dispatch a function that receives or returns typed callbac
 
 Slot 0 must return a non-null `Step`. Slot 1 accepts and returns a nullable `Step`. A mismatched signature traps before entering the target. A zero-result entry may also take a callback. The annotation `unit/T` on an erased table selects zero results, while a typed `(FnRef Step unit/T)` table uses the ordinary dX unit result. Exception references can also pass through `table/call`, with or without `Nullable`.
 
-A `funcref` table accepts `(table/call callbacks slot [bool/T] unit/T active)` for a zero-result entry and `(table/call-values callbacks slot [bool/T i32/T] (pair/T i32/T i64/T) active 17)` for a two-result entry. A mismatch between `bool/T` and `i32/T` in either signature traps at the indirect call. dX normalizes boolean fields when constructing a pair. A native tail call through a table forwards both results directly, so a Wasm function installed directly into that table must return 0 or 1 for each boolean field.
+A `funcref` table accepts `(table/call callbacks slot [bool/T] unit/T active)` for a zero-result entry and `(table/call-values callbacks slot [bool/T i32/T] (pair/T i32/T i64/T) active 17)` for a two-result entry. A mismatch between `bool/T` and `i32/T` in either signature traps at the indirect call. dX normalizes boolean fields when constructing a pair. A native tail call through a table forwards all results directly, so a Wasm function installed directly into that table must return 0 or 1 for each boolean field.
 
-Use `(table/call-values callbacks slot [i32/T] (pair/T i32/T i64/T) n)` with `std/pair` to call a table entry that returns two native Wasm values. Both fields follow the same rules as `import-values`. An immediate `let [first second]` pattern binds the native results without allocating a pair. The table index is evaluated before the arguments. A tail call in the corresponding native `export-values` entry forwards both results directly with `return_call_indirect`. The order and types in the pair annotation must match the Wasm results.
+Use `(table/call-values callbacks slot [i32/T] (pair/T i32/T i64/T) n)` with `std/pair` to call a table entry that returns two native Wasm values. Additional results use the same right-nested layout as `import-values`. An immediate `let [first second]` pattern binds the native results without allocating a pair. The table index is evaluated before the arguments. A tail call in the corresponding native `export-values` entry forwards all results directly with `return_call_indirect`. The order and types in the pair annotation must match the Wasm results.
 
 Use `(table/copy dst src dst-offset src-offset count)` to copy entries between tables or within one table. The three i32 values are unsigned, and overlapping ranges preserve the original source entries. A range past either table’s end traps before any write. A zero count permits an offset at the end.
 

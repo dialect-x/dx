@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {recoveryFixtures, checkFloatRecovery} from './recovery-fixtures.mjs'
+import {checkValuesRecovery, recoveryFixtures, checkFloatRecovery} from './recovery-fixtures.mjs'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
@@ -916,7 +916,6 @@ for (const module of recoveredModules(importedExports, ['record', 'alias', 'samp
 }
 
 for (const signature of [
-  '(type $f (func (result i32 i64 i32)))',
   '(type $f (sub (func (param i32))))',
   '(rec (type $f (func (param i32))) (type (struct)))',
 ]) {
@@ -1041,6 +1040,13 @@ for (const module of recoveredModules(wideBlock)) {
   assert.equal(api.digits(0), 456)
 }
 
+checkValuesRecovery(recoveredModules)
+execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {
+  input: `(module
+    (func $three (result i32 i64 i32) i32.const 1 i64.const 2 i32.const 3)
+    (func (export "bad") (result i32 f64 i32) return_call $three))`,
+})
+assert.match(reverse('bad').stderr, /unsupported function signature/)
 const mixedReturnsWat = `(module
   (import "host" "observe" (func $observe))
   (func $pair (result i32 i64) call $observe i32.const -17 i64.const 9007199254740993)

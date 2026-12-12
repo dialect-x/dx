@@ -40,8 +40,8 @@ priv struct FunctionRegistry {
   tables : ModuleTables
   memory : ModuleMemories
   globals : Map[String, GlobalBinding]
-  multi_result_imports : Map[Int32, (ValueType, ValueType)]
-  pair_normalizers : Map[(ValueType, ValueType), String]
+  multi_result_imports : Map[Int32, NativeResults]
+  pair_normalizers : Map[Array[ValueType], String]
   values_signatures : Map[(Array[ValueType], Array[ValueType]), String]
   imported : Set[String]
   privacy : PrivateFunctions
@@ -2123,12 +2123,12 @@ fn FunctionRegistry::direct_call(
   if index < self.imported.length() && ty == UnitType {
     return strict_operation(ty, ImportedProcedure(index), operands)
   }
-  if self.multi_result_imports.contains(index) && ty is Record(heap, _) {
+  if self.multi_result_imports.get(index) is Some(layout) {
     let normalize = self.normalizes_import(index)
     if normalize {
       self.host_entries.insert(index)
     }
-    strict_operation(ty, ImportedPair(index, Some(heap), normalize), operands)
+    strict_operation(ty, ImportedPair(index, layout.heaps, normalize), operands)
   } else {
     strict_operation(ty, DirectCall(index), operands)
   }

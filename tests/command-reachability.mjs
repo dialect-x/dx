@@ -320,7 +320,7 @@ try {
     const resultModule = new WebAssembly.Module(build(`(import std/pair)
 (import-values unused "missing" "dead" [] (pair/T i32/T i32/T))
 (import-values read "host" "read" [] (pair/T bool/T i32/T))
-(import-values check "host" "check" [] (pair/T i32/T i32/T))
+(import-values check "host" "check" [] (pair/T i32/T (pair/T bool/T i64/T)))
 (fn main [] unit/T ())
 (fn selected [] bool/T (let [ok n] (read) ok))
 (fn ignored [] i32/T (let [_ _] (check) 42))

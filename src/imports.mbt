@@ -450,17 +450,31 @@ fn resolve_imports(
 priv struct HostFunctionImport {
   owner : String
   field : String
-  pair : (ValueType, ValueType)?
+  results : NativeResults?
   values_signature : String?
 }
 
 ///|
-// The native form of a dX procedure returns zero values, and a pair returns two.
-fn native_results(pair : (ValueType, ValueType)?) -> Array[ValueType] {
-  match pair {
-    Some((first, second)) => [first, second]
+priv struct NativeResults {
+  types : Array[ValueType]
+  heaps : Array[Int32]
+}
+
+///|
+fn native_results(layout : NativeResults?) -> Array[ValueType] {
+  match layout {
+    Some(values) => values.types
     None => []
   }
+}
+
+///|
+fn write_result_types(out : StringBuilder, types : Array[ValueType]) -> Unit {
+  out.write_string(" (result")
+  for ty in types {
+    out.write_string(" " + ty.wat())
+  }
+  out.write_char(')')
 }
 
 ///|
@@ -490,12 +504,11 @@ fn collect_host_functions(
       let result_type = records.parse_type(result) catch {
         _ => raise InvalidImport
       }
-      let pair_types = if kind == "import-values" {
-        guard records.abi_pair(registry.privacy, result_type)
-          is Some((_, first, second)) else {
+      let layout = if kind == "import-values" {
+        guard records.abi_results(registry.privacy, result_type) is Some(values) else {
           raise InvalidImport
         }
-        Some((first, second))
+        Some(values)
       } else {
         guard result_type == UnitType ||
           records.is_abi_value(result_type, boolean=true) else {
@@ -532,22 +545,21 @@ fn collect_host_functions(
       imported.insert(name)
       registry.templates[name] = template
       let index = registry.specialize(template, [], records)
-      if pair_types is Some(pair) {
+      if layout is Some(pair) {
         registry.multi_result_imports[index] = pair
       }
       let decl = registry.functions[index]
-      let native_results_needed = pair_types is Some(_) ||
-        decl.result == UnitType
+      let native_results_needed = layout is Some(_) || decl.result == UnitType
       let values_signature = if native_results_needed &&
         (decl.needs_host_entry() || registry.normalizes_import(index)) {
         registry.values_signature(
           decl.params.map(p => p.1),
-          native_results(pair_types),
+          native_results(layout),
         )
       } else {
         None
       }
-      imports.push({ owner, field, pair: pair_types, values_signature, })
+      imports.push({ owner, field, results: layout, values_signature, })
     }
   }
   imports
@@ -611,8 +623,8 @@ fn emit_host_imports(
     for (_, ty) in signature.params {
       out.write_string(" (param \{ty.wat()})")
     }
-    if item.pair is Some((a, b)) {
-      out.write_string(" (result \{a.wat()} \{b.wat()})")
+    if item.results is Some(values) {
+      write_result_types(out, values.types)
     } else if signature.result != UnitType {
       out.write_string(" (result \{signature.result.wat()})")
     }
@@ -687,18 +699,30 @@ fn TypeEnv::abi_value(
 }
 
 ///|
-fn TypeEnv::abi_pair(
+// Only the right spine describes additional native results. A pair in a
+// left field is an ordinary reference and keeps its identity.
+fn TypeEnv::abi_results(
   self : TypeEnv,
   privacy : PrivateFunctions,
   ty : ValueType,
   enum_refs~ : Bool = false,
-) -> (Int32, ValueType, ValueType)? {
-  guard self.pair_parts(privacy, ty) is Some((heap, first, second)) &&
-    self.is_abi_value(first, boolean=true, enum_refs~) &&
-    self.is_abi_value(second, boolean=true, enum_refs~) else {
+) -> NativeResults? {
+  guard self.pair_parts(privacy, ty) is Some((heap, first, second)) else {
     return None
   }
-  Some((heap, first, second))
+  let heaps = [heap]
+  let types = [first]
+  let mut rest = second
+  while self.pair_parts(privacy, rest) is Some((next, left, right)) {
+    heaps.push(next)
+    types.push(left)
+    rest = right
+  }
+  types.push(rest)
+  guard types.all(t => self.is_abi_value(t, boolean=true, enum_refs~)) else {
+    return None
+  }
+  Some({ types, heaps, })
 }
 
 ///|
@@ -706,24 +730,25 @@ fn FunctionRegistry::normalizes_import(
   self : FunctionRegistry,
   index : Int32,
 ) -> Bool {
-  self.multi_result_imports.get(index) is Some((BoolType, _) | (_, BoolType))
+  self.multi_result_imports.get(index) is Some(values) &&
+  values.types.contains(BoolType)
 }
 
 ///|
-// A call produces both values on the stack. A helper can read them in
+// A call produces all values on the stack. A helper can read them in
 // field order without repeating the call or spilling a non-null reference.
 fn FunctionRegistry::pair_normalizer(
   self : FunctionRegistry,
-  pair : (ValueType, ValueType),
+  pair : NativeResults,
 ) -> String? {
-  if pair.0 != BoolType && pair.1 != BoolType {
+  if !pair.types.contains(BoolType) {
     return None
   }
-  if self.pair_normalizers.get(pair) is Some(name) {
+  if self.pair_normalizers.get(pair.types) is Some(name) {
     return Some(name)
   }
   let name = "$normalizePair\{self.pair_normalizers.length()}"
-  self.pair_normalizers[pair] = name
+  self.pair_normalizers[pair.types] = name
   Some(name)
 }
 
@@ -732,12 +757,14 @@ fn FunctionRegistry::emit_pair_normalizers(
   self : FunctionRegistry,
   out : StringBuilder,
 ) -> Unit {
-  for pair, name in self.pair_normalizers {
-    let (a, b) = pair
-    out.write_string(
-      " (func \{name} (param \{a.wat()} \{b.wat()}) (result \{a.wat()} \{b.wat()})",
-    )
-    for slot, ty in [a, b] {
+  for types, name in self.pair_normalizers {
+    out.write_string(" (func \{name} (param")
+    for ty in types {
+      out.write_string(" " + ty.wat())
+    }
+    out.write_char(')')
+    write_result_types(out, types)
+    for slot, ty in types {
       out.write_string(" local.get \{slot}")
       if ty == BoolType {
         out.write_string(" i32.eqz i32.eqz")

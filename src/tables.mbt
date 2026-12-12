@@ -254,7 +254,7 @@ fn FunctionRegistry::values_reference(
     self.templates[name].instantiate([], records).result
   }
   guard ty == UnitType ||
-    records.abi_pair(self.privacy, ty, enum_refs=true) is Some(_) else {
+    records.abi_results(self.privacy, ty, enum_refs=true) is Some(_) else {
     raise ExpectedWasmResultPair(ty.name())
   }
   if !register {
@@ -391,11 +391,11 @@ fn Scope::table_call(
   let native = signature_type is Some(_)
   let pair_types = if op == "table/call-values" {
     guard !native else { raise InvalidTableCall }
-    guard self.records.abi_pair(self.registry.privacy, result)
-      is Some((_, first, second)) else {
+    guard self.records.abi_results(self.registry.privacy, result)
+      is Some(layout) else {
       raise InvalidTableCall
     }
-    Some((first, second))
+    Some(layout)
   } else {
     guard native ||
       result == UnitType ||
@@ -442,10 +442,8 @@ fn Scope::table_call(
     for ty in types {
       signature.write_string(" (param " + ty.wat() + ")")
     }
-    if pair_types is Some((first, second)) {
-      signature.write_string(
-        " (result " + first.wat() + " " + second.wat() + ")",
-      )
+    if pair_types is Some(values) {
+      write_result_types(signature, values.types)
     } else if result != UnitType {
       signature.write_string(" (result " + result.wat() + ")")
     }
@@ -463,13 +461,13 @@ fn Scope::table_call(
   operands.push({ ty: I32, op: LocalGet(slot), operands: [], })
   let op = if !native && result == UnitType {
     IndirectProcedure(call_signature)
-  } else if pair_types is Some(pair) && result is Record(heap, _) {
+  } else if pair_types is Some(pair) {
     let normalizer = if self.checking_template {
       None
     } else {
       self.registry.pair_normalizer(pair)
     }
-    IndirectPair(call_signature, Some(heap), normalizer)
+    IndirectPair(call_signature, pair.heaps, normalizer)
   } else {
     IndirectCall(call_signature)
   }

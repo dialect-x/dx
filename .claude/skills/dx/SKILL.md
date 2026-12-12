@@ -11,6 +11,8 @@ For stack-switching recovery, run `tests/run-wasm.sh continuation-recovery wasm-
 
 When removing a temporary aggregate, save initializer values in source order and delay pattern field reads until construction finishes. In [command tests](../../../tests/command-reachability.mjs), let a later ignored initializer mutate a record returned by the first. Check that a nested pattern observes the new value and that a retained reference keeps its identity.
 
+For native result changes, run `tests/run-wasm.sh values-recovery` and `node verify/native-callbacks.mjs`. Check an interior slot with different types on either side, a retained pair suffix and an ignored call that throws. Count pair constructors independently of unrelated enum allocations.
+
 When lowering a multi-result block into locals, emit the stores in the enclosing frame, consuming the last result first. Test with a non-null reference read after the block. Numeric locals alone can hide a definite-initialization error. Check an unread field with a trapping initializer in a command build.
 
 When changing Wasm import or export types, link each rebuilt module with its original counterpart. Rebuilding both ends together can hide a shared signature error. For tests asserting source positions in call diagnostics, use `compile_source_with_loader` so the checker has the original tokens.
@@ -91,7 +93,7 @@ For [mutable cursors](references/standard-library.md#adapting-a-mutable-cursor),
 
 Use [iter/of-tree and std/digraph](references/standard-library.md#trees-and-graphs) for traversal. Prefer a child iterator for a tree, and a graph when nodes have multiple parents or cycles. Run `tests/run-wasm.sh trees iterators` and `node tests/tree-tools.mjs` when changing traversal or adapters.
 
-For small datasets with reusable views, follow [test-groups.dx](../../../tools/test-groups.dx). Declare the row type, keep literal constructors together and expose a fresh iterator per query. Put output in a separate command such as [test-report.dx](../../../tools/test-report.dx). Use [table selectors](references/commands.md#typed-tables) to inspect and edit literal cells. Verify computed views with `dx run`. When adding a focused WasmGC group, update the catalog and run `node tests/test-report.mjs`.
+For small datasets with reusable views, follow [test-groups.dx](../../../tools/test-groups.dx). Declare the row type, keep literal constructors together and expose a fresh iterator per query. Put output in a separate command such as [test-report.dx](../../../tools/test-report.dx). Use [table selectors](references/commands.md#typed-tables) to inspect and edit literal cells. Verify computed views with `dx run`.
 
 Use [field shorthand](references/types.md#field-shorthand) for same-name fields in `new`, `with` and record patterns. For syntax shared across patterns, test that record-only forms are rejected in positional pair patterns. When expanding syntax in the reader, test both diagnostic locations and `form_ranges` so selectors see each written token once.
 
@@ -115,7 +117,7 @@ Use [checked argument labels](references/language.md#argument-labels) for ambigu
 
 ## Tests in dX
 
-Use [seeded tests](references/commands.md#seeded-tests) to compare a fast algorithm against a simple reference over generated inputs. Use [typed generators](references/standard-library.md#typed-generators) for arrays and signed ranges. Include fixed edge cases too. When testing a new generator, verify its remaining state after rejection as well as the value returned. Run `tests/run-wasm.sh random` for the independent stream check. When adding a focused group, update `tools/test-groups.dx` and run `tests/commands.sh test-report`.
+Use [seeded tests](references/commands.md#seeded-tests) to compare a fast algorithm against a simple reference over generated inputs. Use [typed generators](references/standard-library.md#typed-generators) for arrays and signed ranges. Include fixed edge cases too. When testing a new generator, verify its remaining state after rejection as well as the value returned. Run `tests/run-wasm.sh random` for the independent stream check.
 
 For [documentation tests](references/commands.md#testing-markdown), put imports, helpers and named tests together in a fenced `dx` block. Run `./dx test FILE.md` to check the actual text, including source locations. For the guide suite, pass `./dx test README.md .claude/skills/dx/references/*.md` because directory discovery skips Markdown. In a guide that demonstrates a fence without running it, wrap the example in a longer Markdown fence. Run `tests/commands.sh doc-test` after changes to fence scanning or block caching.
 

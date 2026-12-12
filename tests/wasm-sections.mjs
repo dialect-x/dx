@@ -6659,7 +6659,10 @@ export function checkFunctionInterface(compile, work) {
   assert.equal(recover(callModule([65, 1, 16, 1]), 'run'), 'missing operand')
   assert.equal((recover(callModule([16, 2]), 'run').match(/\(fn\/private f2 /g) ?? []).length, 1)
   assert.equal(recover(callModule([16, 127]), 'run'), 'unsupported call')
-  for (const unsupported of [[96, 1, 111, 1, 127], [96, 0, 1, 111], [96, 0, 3, 127, 127, 127]]) {
+  // Three i32 results are valid, but run must leave only one on its stack.
+  const triple = section(1, [2, 96, 0, 3, 127, 127, 127, 96, 0, 1, 127])
+  assert.equal(recover(callModule([16, 1], triple), 'run'), 'wrong result count')
+  for (const unsupported of [[96, 1, 111, 1, 127], [96, 0, 1, 111], [96, 0, 3, 127, 111, 127]]) {
     const types = section(1, [2, ...unsupported, 96, 0, 1, 127])
     assert.equal(recover(callModule([16, 1], types), 'run'), 'unsupported call')
   }

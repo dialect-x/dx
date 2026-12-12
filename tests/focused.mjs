@@ -19,11 +19,12 @@ import {checkTrees} from './trees.mjs'
 import {checkProcess} from './process.mjs'
 import {checkArgs} from './args.mjs'
 import {checkRandom} from './random.mjs'
-import {checkFloatRecovery, recoveryFixtures} from './recovery-fixtures.mjs'
+import {checkValuesRecovery, checkFloatRecovery, recoveryFixtures} from './recovery-fixtures.mjs'
 import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkWasmSections} from './wasm-sections.mjs'
 
 let sourceRecovery
 let recoveryFixture
+// Keep tools/test-groups.dx in sync. Check with tests/commands.sh test-report.
 const groups = {
   'packed-refs': (work, compile) => checkPackedReferences(compile),
   bytes: (work, compile) => checkByteFields(compile),
@@ -45,6 +46,7 @@ const groups = {
   args: (work, compile) => checkArgs(compile, work),
   random: (work, compile) => checkRandom(compile),
   'continuation-recovery': work => (sourceRecovery ??= recoveryFixtures(work)).checkContinuations(),
+  'values-recovery': work => checkValuesRecovery((sourceRecovery ??= recoveryFixtures(work)).recoveredModules),
   'float-recovery': work => {
     const {recoveredModules} = sourceRecovery ??= recoveryFixtures(work)
     checkFloatRecovery(work, recoveredModules)

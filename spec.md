@@ -44,7 +44,7 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continua
 
 A pair pattern directly on [`cont/suspend`](.claude/skills/dx/references/wasm-interop.md#replying-to-a-suspension) or `cont/switch` binds native replies to locals. The compiler drops ignored replies and constructs only the pairs still needed as values. The [execution fixtures](tests/run-wasm.sh) cover complete and partial destructuring and a returned pair. The [command tests](tests/commands/proposals.sh) check that a switch with all replies ignored still executes once.
 
-Immediate pair bindings on `import-values` and `table/call-values` also use native results. [Callback tests](verify/native-callbacks.mjs) check boolean normalization, non-null function references and evaluation order. [Command tests](tests/command-reachability.mjs) check that a host failure propagates even when neither result is used.
+Immediate pair bindings on `import-values` and `table/call-values` also use native results. Right-nested pairs describe any number of results above one. The compiler builds only the retained suffix. [Recovery tests](tests/recovery-fixtures.mjs) compare direct and indirect calls, tail calls and re-exports against original Wasm modules. [Callback tests](verify/native-callbacks.mjs) check boolean normalization, non-null function references and evaluation order. [Command tests](tests/command-reachability.mjs) check that a host failure propagates even when every result is ignored.
 
 [Fresh pair bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) can skip allocation for nested constructors, including `pair/make`. Pattern reads follow all initializers, so a later mutation is visible through an earlier reference. The [command tests](tests/command-reachability.mjs) compare binaries and exercise effects, traps and identity.
 
@@ -118,7 +118,7 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 ## Next small milestone
 
-Extend `import-values` beyond two native results. Start with three mixed numeric results, check right-nested pair binding and preserve the call when every field is ignored. Compare a direct binding with a pair that escapes. Verify the Wasm signature, result order and boolean normalization with an independent host before extending indirect calls and recovery.
+Avoid temporary pair construction when a native `export-values` entry returns fresh right-nested pairs. Start with a straight-line return. Check effect order, ignored or trapping initializers and reference identity. Preserve ordinary pair returns and tail calls. Compare generated code and size on a recovered four-result Wasm function.
 
 ## Design goals
 
