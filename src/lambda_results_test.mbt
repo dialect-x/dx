@@ -121,3 +121,60 @@ test "lambda array exits preserve captured types in both literal queries" {
     }
   }
 }
+
+///|
+test "generic callback array results preserve both literal queries" {
+  let source =
+    #|(fn (run A) [(get (-> bool/T A)) (fallback A)] A (get true))
+    #|(fn (count A) [(x A)] i32/T
+    #|  (let xs (run
+    #|    (lambda [flag]
+    #|      (if flag (return (array/literal _)) (array/literal _)))
+    #|    (array/literal _ x))
+    #|    (array/length xs)))
+    #|(fn main [] unit/T (do (count true) (count 42) ()))
+  for command in [false, true] {
+    let wat = @dx.compile_source_with_loader(source, _ => "", command~)
+    for column in [39, 58] {
+      let answers = []
+      let got = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(5, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, ["A"])
+      assert_eq(got, wat)
+    }
+  }
+}
+
+///|
+test "generic callback array results diagnose missing and conflicting evidence" {
+  for
+    (item, fallback, expected) in [
+      ("", "(array/literal _)", @dx.CannotInferArrayAt("", 5, 39)),
+      (
+        " 42",
+        "(array/literal _ true)",
+        @dx.ArrayElementTypeAt("", 5, 60, 1, "bool/T", "i32/T"),
+      ),
+      ("", "42", @dx.ArrayLiteralContextAt("", 5, 25, "i32/T")),
+    ] {
+    let source =
+      #|(fn (run A) [(get (-> bool/T A)) (fallback A)] A (get true))
+      #|(fn count [] unit/T
+      #|  (let xs (run
+      #|    (lambda [flag]
+      $|      (if flag (return (array/literal _)) (array/literal _\{item})))
+      $|    \{fallback})
+      #|    ()))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(error, Some(expected))
+  }
+}

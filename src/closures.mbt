@@ -975,6 +975,11 @@ fn Scope::begin_lambda(
   }
   () => {
     if share && result_hint is Some(hint) {
+      if context.pending_array && context.array_hint is None {
+        context.observe_array(
+          inner.records.argument_hint(hint.pattern, hint.params, hint.bindings),
+        )
+      }
       inner.records.collect_nominal_result(
         hint.pattern,
         hint.params,

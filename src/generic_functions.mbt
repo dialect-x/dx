@@ -887,19 +887,30 @@ fn TypeEnv::callback_result_hint(
 ) -> CallbackResultHint? raise CompileError {
   guard self.expand_outer_aliases(pattern, params)
     is List([Symbol("->"), .. parts]) &&
-    parts.last() is Some(output) &&
-    self.expand_outer_aliases(output, params)
-    is (List([Symbol(owner), ..]) as result) &&
-    self.templates.contains(owner) &&
-    !result.parameters_bound(params, bindings) else {
+    parts.last() is Some(output) else {
     return None
+  }
+  let result = self.expand_outer_aliases(output, params)
+  if result.parameters_bound(params, bindings) {
+    return None
+  }
+  match result {
+    Symbol(name) if name != "_" && params.contains(name) => ()
+    List([Symbol("array/T"), _]) => ()
+    List([Symbol(owner), ..]) if self.templates.contains(owner) => ()
+    _ => return None
   }
   Some({ pattern: result, params, bindings, })
 }
 
 ///|
 fn Form::may_infer_callback_result(self : Form) -> Bool {
-  self is List([Symbol("lambda"), _, _]) || self.carries_arm_hint()
+  self is List([Symbol("lambda"), _, _]) ||
+  (
+    self is List([Symbol("lambda"), _, result, _]) &&
+    result.first_type_hole() is Some(_)
+  ) ||
+  self.carries_arm_hint()
 }
 
 ///|
@@ -1019,7 +1030,12 @@ fn ArmContext::callback_ready(
     }
   }
   group.inputs is Some(_) &&
-  (result_hint is None || group.results.branch_result_hint(scope) is Some(_))
+  (
+    result_hint is None ||
+    signature.last() is Some(Some(_)) ||
+    group.results.array_hint is Some(_) ||
+    group.results.branch_result_hint(scope) is Some(_)
+  )
 }
 
 ///|

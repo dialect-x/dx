@@ -74,23 +74,32 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Lambda results](.claude/skills/dx/references/types.md#choosing-a-callback) infer array elements across explicit returns and the final expression. Sibling callbacks in a conditional or array can supply the element type. Captures and return destinations remain local to each lambda.
 
+[Generic callback results](.claude/skills/dx/references/types.md#partially-known-callback-results) can obtain array element types from later arguments, other callbacks and constructor fields. This works when the signature names the entire array with a type parameter or spells out the array constructor.
+
 ## Next small milestone
 
-Pass evidence from later arguments through a generic callback result. The first empty array below still lacks an element type even though `fallback` determines `A`.
+Let a trait method introduce its own type parameter. A collection should support a fold with a different accumulator type at each call. The following proposed spelling follows generic function declarations. Calling `fold-two` directly works today, while the trait declaration reports `InvalidTrait`.
 
 ```text
-(fn (run A) [(get (-> bool/T A)) (fallback A)] A
-  (get true))
+(trait Fold
+  ((fold A) [Self A (-> A i32/T A)] A))
 
-(fn count [] i32/T
-  (let xs (run
-    (lambda [flag]
-      (if flag (return (array/literal _)) (array/literal _)))
-    (array/literal _ 42))
-    (array/length xs)))
+(struct Two [(first i32/T) (second i32/T)])
+
+(fn (fold-two A) [(xs Two) (seed A) (step (-> A i32/T A))] A
+  (step (step seed (get xs first)) (get xs second)))
+
+(impl Fold Two (fold fold-two))
+
+(fn example [] bool/T
+  (let xs (new Two 20 22)
+    (and (= (method Fold fold xs 0 (lambda [sum n] (+ sum n))) 42)
+      (method Fold fold xs true (lambda [ok n] (and ok (> n 0)))))))
 ```
 
-Check both argument orders and a callback whose result spells out `(array/T A)`. Preserve source order, keep missing and conflicting evidence diagnostic, and check the inferred types of both literals after a body edit.
+Start with a concrete receiver and one unconstrained method parameter. Check the implementation for every accumulator type, including when the method is unused. Reject a target specialized to one accumulator and diagnose an inconsistent step at its source. Reuse generic function inference and specialization. Exercise both calls in one WasmGC command.
+
+Then cover calls through bounded receivers, generic receiver implementations, imports, defaults and method constraints. Keep method parameters scoped to their signature. Require a clear diagnostic for generic methods in packed trait objects until their dispatch semantics are defined.
 
 ## Design goals
 

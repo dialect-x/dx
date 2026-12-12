@@ -1067,6 +1067,23 @@ If two `match` arms return incompatible types, the diagnostic identifies the lat
 
 ### Partially known callback results
 
+An argument can determine the element type of empty arrays returned by a callback, even when that argument comes later. Here the fallback fixes `A` to `(array/T i32/T)`. Both exits of the lambda use that type. The same inference works if the signature spells out `(-> bool/T (array/T A))` and another argument supplies the element `A`.
+
+```dx
+(fn (read-or A) [(read (-> bool/T A)) (enabled bool/T) (fallback A)] A
+  (if enabled (read true) fallback))
+
+(test "an argument supplies the element type for both callback exits"
+  (let xs (read-or
+    (lambda [flag]
+      (if flag (return (array/literal _)) (array/literal _)))
+    true
+    (array/literal _ 42))
+    (= (array/length xs) 0)))
+```
+
+The checker can also use a second callback or another field of a generic constructor. At runtime arguments and fields still evaluate once in source order. When no operand determines the element type, annotate a literal or the callback result.
+
 A generic call can supply the owner and some type arguments of an unannotated callback’s return value. In this example `r/and-then` supplies `text/T` from the input. The comparison supplies `bool/T`, so `changed` has type `(r/T bool/T text/T)`.
 
 ```dx

@@ -443,3 +443,56 @@
         (true increment)
         (false (lambda [n] n)))))]
     (and (= (f 40) 42) (= (array/get calls 0) 12))))
+
+(fn/private (with-fallback A) [(read (-> bool/T A)) (fallback A)] A
+  (read true))
+
+(fn/private (fallback-first A) [(fallback A) (read (-> bool/T A))] A
+  (read false))
+
+(type/alias (ReadItems A) (-> bool/T (array/T A)))
+
+(fn/private (with-item A) [(read (ReadItems A)) (item A)] (array/T A)
+  (read false))
+
+(test "a fallback types empty callback exits in either argument order"
+  (let/* [(early (with-fallback
+    (lambda [flag] (if flag (return (array/literal _)) (array/literal _)))
+    (array/literal _ 42)))
+    (late (fallback-first (array/literal _ true)
+      (lambda [flag] (if flag (return (array/literal _)) (array/literal _)))))
+    (items (with-item (lambda [flag] (array/T _) (array/literal _)) true))]
+    (and (= (array/length early) 0)
+      (= (array/length late) 0)
+      (= (array/length items) 0))))
+
+(fn/private (either-reader A) [(left (ReadItems A)) (right (ReadItems A))] (array/T A)
+  (left true))
+
+(test "one callback supplies another's empty array result through an alias"
+  (let xs (either-reader
+    (lambda [flag] (array/literal _))
+    (lambda [flag] (return (array/literal _ flag))))
+    (= (array/length xs) 0)))
+
+(struct (ArraySource A) [(read (-> bool/T A)) (fallback A)])
+
+(test "a later field types both callback choices"
+  (let source (new ArraySource {
+    read (if true (lambda [b] (array/literal _)) (lambda [b] (array/literal _)))
+    fallback (array/literal _ 42)})
+    (= (array/length (apply (get source read) true)) 0)))
+
+(fn/private digit [(log (array/T i32/T)) (value i32/T)] i32/T
+  (do
+    (array/set log 0 (+ (* (array/get log 0) 10) value))
+    (array/get log 0)))
+
+(test "a deferred callback captures its input before evaluating the fallback"
+  (let/* [(log (array/literal _ 0))
+    (xs (with-fallback
+      (let first (digit log 1)
+        (lambda [flag]
+          (do (digit log (+ first 2)) (array/literal _))))
+      (array/literal _ (digit log 2))))]
+    (and (= (array/length xs) 0) (= (array/get log 0) 123))))

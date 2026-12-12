@@ -50,6 +50,30 @@ async function compare(ok, launcher = false) {
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
 }
 async function checkCallbacks() {
+  // Changing only the fallback must refresh both holes in the earlier lambda.
+  {
+    const body = '      (if flag (return (array/literal _)) (array/literal _)))'
+    for (const path of [file, dep]) {
+      if (path === dep) writeFileSync(file, '(import dep) (fn run [] i32/T (dep/count))')
+      for (const [item, type] of [['42', 'i32/T'], ['true', 'bool/T'], ['', null], ['43', 'i32/T']]) {
+        writeFileSync(path, [
+          '(fn (read A) [(get (-> bool/T A)) (fallback A)] A (get true))',
+          '(fn count [] i32/T',
+          '  (let xs (read',
+          '    (lambda [flag]',
+          body,
+          '    (array/literal _ ' + item + '))',
+          '    (array/length xs)))',
+        ].join('\n'))
+        await compare(type !== null)
+        if (type && path === file) {
+          for (const index of [body.indexOf('_'), body.lastIndexOf('_')]) {
+            assert.deepEqual(await request('type 5 ' + (index + 1)), {ok: true, type})
+          }
+        }
+      }
+    }
+  }
   // The captured value determines the earlier return's element type.
   {
     const body = '      (if flag (return (array/literal _)) (array/literal _ x)))'
