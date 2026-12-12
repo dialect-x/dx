@@ -1,7 +1,7 @@
 // Cache the compiler's WAT. Assembly, packaging, and execution use the caller's current options.
 import {execFileSync} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
-import {mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
@@ -25,7 +25,7 @@ function loadRecord(compiler) {
 
 function current(record) {
   try {
-    return Object.entries(record.inputs).every(([path, digest]) => hash(readFileSync(path)) === digest) &&
+    return Object.entries(record.inputs).every(([path, digest]) => digest === null ? !existsSync(path) : hash(readFileSync(path)) === digest) &&
       hash(record.wat) === record.digest && (!mapFlag || hash(JSON.stringify(record.mapping)) === record.mappingDigest)
   } catch {
     return false
@@ -69,7 +69,7 @@ function compile() {
     return [ordinal, path, low, offset - starts[low]]
   })
   const snapshot = JSON.stringify(checks)
-  const inputs = Object.fromEntries(Object.entries(sources).map(([path, content]) => [path, hash(content)]))
+  const inputs = Object.fromEntries(Object.entries(sources).map(([path, content]) => [path, content === null ? null : hash(content)]))
   const temp = cacheFile + '.' + randomUUID()
   try {
     // Avoid replacing a newer compiler’s entry with an older result.

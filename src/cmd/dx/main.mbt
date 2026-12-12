@@ -106,6 +106,13 @@ fn main {
       }
       input
     },
+    has_manifest=fn(path) {
+      let exists = @fs.path_exists(path)
+      if manifest && !exists {
+        inputs[path] = Json::null()
+      }
+      exists
+    },
     command_body?,
     session?,
     command~,

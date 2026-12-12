@@ -14,6 +14,6 @@ then
   check("compiler"; .compiler),
   check("command.wat"; .digest),
   (.inputs | to_entries[] | select(.key | startswith("/") | not) | error("relative input")),
-  (.inputs | to_entries[] | check(.key; .value)),
+  (.inputs | to_entries[] | select(.value != null or .key != $missing) | check(.key; .value)),
   .wat
 else error("incomplete cache entry") end

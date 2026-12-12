@@ -266,6 +266,46 @@ The resolver visits each path once, including cyclic imports. Multiple clients c
 
 Use `compile_wat_with_modules(forms, modules)` in MoonBit. The CLI accepts `--module-source app/math source` for inline source. Bundled standard-library names take precedence. Unreachable sources are skipped. Imported files accept declarations and imports. A malformed source reports `ModuleReadError` with the module name and the reader's UTF-16 offset.
 
+### Local libraries
+
+Place a data-only `dx.lib` next to the entry file. A script without one keeps its ordinary file imports. The compiler checks this directory only. The low-level driver uses the directory specified by `--root` if supplied.
+
+For example, start with two sibling checkouts. In `numbers/dx.lib`, expose one namespace.
+
+```lisp
+(library "numbers"
+  (source "src")
+  (expose math))
+```
+
+Put the implementation in `numbers/src/math.dx`.
+
+```lisp
+(fn twice [(x i32/T)] i32/T (+ x x))
+```
+
+In `calculator/dx.lib`, choose the prefix `numbers` and point it at the directory containing the provider manifest.
+
+```lisp
+(library "calculator"
+  (depend numbers (path "../numbers")))
+```
+
+Save the client as `calculator/math_test.dx` and run `./dx test calculator/math_test.dx` from the directory containing both checkouts.
+
+```lisp
+(import numbers/math :as m)
+
+(test "double across libraries" (= (m/twice 21) 42))
+```
+
+- The source root defaults to the manifest directory. Use a relative subdirectory without `..` for `source`. A dependency path is relative to its declaring manifest and may name a sibling.
+- A dependency prefix owns its entire namespace subtree. An import through it must appear in the provider's `expose` list. The final segment gives the default local name. Use `:as` to change it. The prefix `std` is reserved.
+- A provider can import its own unexposed helpers. For example, `(import detail)` in `math.dx` reads `numbers/src/detail.dx`. Ordinary declaration privacy still applies inside exposed namespaces.
+- Only direct local dependencies are supported. Each library name must be unique in the graph. The compiler reads all declared manifests and loads namespace files on demand. It never fetches sources or executes manifest code. Use trusted source directories. Source-root checks are lexical and do not isolate symlinks.
+
+### Type aliases
+
 Declare a transparent type alias with `(type/alias Count i32/T)`. A function can accept `Count` and return its argument as `i32/T` without a conversion. Targets can also be compound types, for example `(type/alias Counts (array/T Count))`, or refer to a type declared later in the same file. Alias chains must end in a valid type. Declare a parameterized alias with `(type/alias (Items A) (array/T A))`, then use `(Items i32/T)` as an array type. For example, `(fn (first A) [(xs (Items A))] A (array/get xs 0))` infers `A` from an array argument. Alias arguments can repeat or change order in the target. Each argument resolves in the caller’s scope and the target resolves in the declaring module. Generic parameters shadow bare type names. Aliases for specialized records and enums can be used directly with `new` and `variant`.
 
 For an alias cycle, the CLI prints the file, one-based line and column of the closing reference, followed by the cycle in dependency order. Module aliases in the source resolve to their declaring module paths in the cycle. For example, a closing reference spelled `r/B` can report `pkg/right/B -> pkg/left/A -> pkg/right/B`. The MoonBit source API returns `CyclicTypeAliasAt(module, line, column, path)`. Compiling parsed forms returns `CyclicTypeAlias(path)`. A recursive nominal type may use an alias for itself in its fields or payloads.

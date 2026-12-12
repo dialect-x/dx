@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub fn compile(String, String, @path.Path?, Map[String, String], (String) -> String raise @dx.CompileError, type_at? : (Int32, Int32, (String) -> Unit), test_case? : (String, String, Int32, Int32, String) -> Unit, command_body? : (Int32, String, Int32) -> Unit, session? : @dx.CompileSession, command? : Bool, emit_wat? : Bool) -> String raise Diagnostic
+pub fn compile(String, String, @path.Path?, Map[String, String], (String) -> String raise @dx.CompileError, has_manifest? : (String) -> Bool, type_at? : (Int32, Int32, (String) -> Unit), test_case? : (String, String, Int32, Int32, String) -> Unit, command_body? : (Int32, String, Int32) -> Unit, session? : @dx.CompileSession, command? : Bool, emit_wat? : Bool) -> String raise Diagnostic
 
 pub fn format_error(@dx.CompileError) -> String
 

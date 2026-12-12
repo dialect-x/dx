@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub fn compile_source_with_loader(String, (String) -> String raise CompileError, command? : Bool, emit_wat? : Bool, test_case? : (String, String, Int32, Int32, String) -> Unit, command_body? : (Int32, String, Int32) -> Unit, session? : CompileSession, type_at? : (Int32, Int32, (String) -> Unit)) -> String raise CompileError
+pub fn compile_source_with_loader(String, (String) -> String raise CompileError, resolve_import? : (String, String, Bool) -> String raise CompileError, command? : Bool, emit_wat? : Bool, test_case? : (String, String, Int32, Int32, String) -> Unit, command_body? : (Int32, String, Int32) -> Unit, session? : CompileSession, type_at? : (Int32, Int32, (String) -> Unit)) -> String raise CompileError
 
 pub fn compile_wat(Array[Form]) -> String raise CompileError
 

@@ -226,13 +226,39 @@ fn register_namespaces(
 }
 
 ///|
+fn library_forms(
+  forms : Array[Form],
+  owner : String,
+  resolve_import? : (String, String, Bool) -> String raise CompileError,
+) -> Array[Form] raise CompileError {
+  guard resolve_import is Some(resolve) else { return forms }
+  forms.map(form => {
+    guard form
+      is List(
+        [Symbol("import" | "namespace" as kind) as head, Symbol(path), .. rest],
+      ) &&
+      !path.has_prefix("std/") else {
+      return form
+    }
+    let name = resolve(owner, path, kind == "namespace")
+    if name == path {
+      form
+    } else {
+      List([head, Symbol(name), ..rest])
+    }
+  })
+}
+
+///|
 fn resolve_imports(
   root : Array[Form],
   load : (String) -> String raise CompileError,
   privacy : PrivateFunctions,
   documents : Array[SourceDocument]?,
   pass? : ParsePass,
+  resolve_import? : (String, String, Bool) -> String raise CompileError,
 ) -> Array[Form] raise CompileError {
+  let root = library_forms(root, "", resolve_import?)
   let namespaces = Map([])
   let loaded : Set[String] = Set([])
   let forms = privacy.prepare(register_namespaces(root, namespaces, loaded), "")
@@ -248,7 +274,7 @@ fn resolve_imports(
           }
           loaded.insert(name)
           let imported = if namespaces.get(name) is Some(inline_forms) {
-            inline_forms
+            library_forms(inline_forms, name, resolve_import?)
           } else {
             let mut builtin = true
             let source = match name {
@@ -313,7 +339,11 @@ fn resolve_imports(
             if builtin {
               parsed
             } else {
-              register_namespaces(parsed, namespaces, loaded)
+              register_namespaces(
+                library_forms(parsed, name, resolve_import?),
+                namespaces,
+                loaded,
+              )
             }
           }
           let (_, _, dependency) = extract_module_options(imported)

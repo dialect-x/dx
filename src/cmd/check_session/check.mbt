@@ -5,6 +5,9 @@ let session : @language.CompileSession = @language.CompileSession::new()
 fn read_file(path : String) -> String = "dx" "read_file"
 
 ///|
+fn has_manifest(path : String) -> Bool = "dx" "has_manifest"
+
+///|
 #export_name("check")
 pub fn check(entry : String) -> String {
   check_entry(entry, session~)
@@ -25,6 +28,7 @@ fn check_entry(entry : String, session? : @language.CompileSession) -> String {
     Some(@path.Path(entry).dirname()),
     Map([]),
     path => read_file(path),
+    has_manifest~,
     emit_wat=false,
     session?,
   ) catch {
@@ -47,6 +51,7 @@ pub fn compile(source : String, dependencies : String) -> String {
     None,
     modules,
     path => read_file(path),
+    has_manifest~,
     session~,
   ) catch {
     @driver.Diagnostic(message) => fail(message)
@@ -63,6 +68,7 @@ pub fn compile_command(entry : String, source : String) -> String {
     Some(@path.Path(entry).dirname()),
     Map([]),
     path => read_file(path),
+    has_manifest~,
     command=true,
     session~,
   ) catch {
@@ -103,6 +109,7 @@ fn compile_tests(entry : String, source : String, list_only : Bool) -> String {
     Some(@path.Path(entry).dirname()),
     Map([]),
     path => read_file(path),
+    has_manifest~,
     test_case=fn(name, label, line, column, expression) {
       cases.push((name, label, line, column, expression))
     },
@@ -125,6 +132,7 @@ pub fn type_at(entry : String, line : Int32, column : Int32) -> String {
       Some(@path.Path(entry).dirname()),
       Map([]),
       path => read_file(path),
+      has_manifest~,
       emit_wat=false,
       session~,
       type_at=(line, column, fn(ty) { answer = ty }),

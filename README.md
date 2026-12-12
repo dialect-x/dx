@@ -37,7 +37,7 @@ Start with a small [inline namespace](.claude/skills/dx/references/language.md#n
 (test "double a number" (= (math/twice 21) 42))
 ```
 
-To split the code into files, move the function into `math.dx` and replace the namespace declaration with `(import math)`. The test stays unchanged. A library groups namespaces for reuse. [Dependency management](spec.md#next-small-milestone) is still in design.
+To split the code into files, move the function into `math.dx` and replace the namespace declaration with `(import math)`. The test stays unchanged. To share a namespace across checkouts, declare a [local library](.claude/skills/dx/references/language.md#local-libraries) in `dx.lib`. The provider chooses which namespaces to expose. The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
 
 ## Writing tests
 
@@ -130,7 +130,7 @@ For repeated checks from an editor, start `./dx check --stdio FILE`, send a line
 | One module across CPU architectures | `./dx build examples/hello.dx -o hello.wasm` | A WasmGC runtime with WASI Preview 1 and tail calls |
 | One executable for Linux x86-64 | `./dx build examples/hello.dx --format native -o hello` | A compatible Linux x86-64 system with glibc |
 
-Build and run use MoonBit and Node.js. Both reuse generated WAT from `_build/dx-commands-v1/` when the compiler, entry file and transitive file imports match by content. After an edit confined to a monomorphic function body, the WasmGC-hosted compiler can reuse successful generic-body checks. It checks the edited function before producing WAT. Run also uses Wasmtime. When wasm-tools is available, repeated runs can cache assembled Wasm alongside the WAT. Building a portable binary also uses wasm-tools. Use version 1.264.0 for the runtime suite and for portable builds using `cont/switch` or `cont/resume-throw-ref`. Use `--format wat` to inspect the generated command. Module imports resolve relative to the entry file. The command forwards arguments, standard streams and the guest exit status.
+Build and run use MoonBit and Node.js. Both reuse generated WAT from `_build/dx-commands-v1/` when the compiler, entry file and transitive file imports match by content. After an edit confined to a monomorphic function body, the WasmGC-hosted compiler can reuse successful generic-body checks. It checks the edited function before producing WAT. Run also uses Wasmtime. When wasm-tools is available, repeated runs can cache assembled Wasm alongside the WAT. Building a portable binary also uses wasm-tools. Use version 1.264.0 for the runtime suite and for portable builds using `cont/switch` or `cont/resume-throw-ref`. Use `--format wat` to inspect the generated command. Without a library manifest, file imports resolve relative to the entry file. The command forwards arguments, standard streams and the guest exit status.
 
 Scripts start with an empty guest environment. Use `./dx run --env LANG script.dx` to make `(cli/env "LANG")` available. When packaging, `./dx build --env LANG script.dx --format native` records the name and reads its value at launch.
 

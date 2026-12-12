@@ -1,7 +1,7 @@
 // Cache the compiled suite and source locations together. Never cache results.
 import {execFileSync} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
-import {mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {compilerBinary, createCompilerSession} from './compiler-session.mjs'
@@ -16,7 +16,7 @@ function cached(path, entry, compiler, list, block) {
     if (suite.compiler !== compiler || !Object.hasOwn(suite.inputs, entry) ||
         (!list && suite.wasm === null) || hash(JSON.stringify(suite)) !== digest) return
     for (const [file, expected] of Object.entries(suite.inputs)) {
-      if (hash(file === entry && block ? block.source : readFileSync(file)) !== expected) return
+      if (expected === null ? existsSync(file) : hash(file === entry && block ? block.source : readFileSync(file)) !== expected) return
     }
     const module = list ? null : new WebAssembly.Module(Buffer.from(suite.wasm, 'base64'))
     return {tests: suite.tests, module}
@@ -54,7 +54,7 @@ export function testCompiler() {
     const hit = cached(path, entry, compiler, list, block)
     if (hit) return hit
     inputs = Object.create(null)
-    session ??= createCompilerSession(read, binary)
+    session ??= createCompilerSession(read, binary, path => { inputs[resolve(path)] = null })
     if (block) inputs[entry] = hash(block.source)
     const [wat, tests] = JSON.parse(block
       ? session.test_block(file, block.source, list)

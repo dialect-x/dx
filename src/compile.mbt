@@ -3321,6 +3321,7 @@ pub fn compile_wat_with_loader(
 pub fn compile_source_with_loader(
   source : String,
   load : (String) -> String raise CompileError,
+  resolve_import? : (String, String, Bool) -> String raise CompileError,
   command~ : Bool = false,
   emit_wat~ : Bool = true,
   test_case? : (String, String, Int32, Int32, String) -> Unit,
@@ -3340,6 +3341,7 @@ pub fn compile_source_with_loader(
     load,
     command,
     Some(documents),
+    resolve_import?,
     emit_wat~,
     test_case?,
     command_body?,
@@ -3359,6 +3361,7 @@ pub fn compile_source_with_loader(
 fn compile_with_sources(
   forms : Array[Form],
   load : (String) -> String raise CompileError,
+  resolve_import? : (String, String, Bool) -> String raise CompileError,
   command : Bool,
   documents : Array[SourceDocument]?,
   emit_wat~ : Bool,
@@ -3402,7 +3405,14 @@ fn compile_with_sources(
     report?=test_case,
   )
   let (module_name, explicit_exports, forms) = extract_module_options(forms)
-  let forms = resolve_imports(forms, load, privacy, documents, pass?)
+  let forms = resolve_imports(
+    forms,
+    load,
+    privacy,
+    documents,
+    pass?,
+    resolve_import?,
+  )
   privacy.bind_inherited_methods(forms)
   let forms = if forms.any(is_inferred_helper) {
     infer_private_results(forms, privacy, documents, probe, session)
@@ -3595,6 +3605,7 @@ fn compile_with_sources(
           return compile_source_with_loader(
             docs[0].source,
             name => parsed[name].0.source,
+            resolve_import?,
             emit_wat=false,
             session=cache,
           )

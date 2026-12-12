@@ -10,6 +10,7 @@ pub fn compile(
   root : @path.Path?,
   modules : Map[String, String],
   read_source : (String) -> String raise @language.CompileError,
+  has_manifest? : (String) -> Bool,
   type_at? : (Int32, Int32, (String) -> Unit),
   test_case? : (String, String, Int32, Int32, String) -> Unit,
   command_body? : (Int32, String, Int32) -> Unit,
@@ -17,6 +18,17 @@ pub fn compile(
   command~ : Bool = false,
   emit_wat~ : Bool = true,
 ) -> String raise Diagnostic {
+  let graph = if root is Some(dir) &&
+    has_manifest is Some(exists) &&
+    exists(dir.join(@path.Path("dx.lib")).to_string()) {
+    Some(
+      libraries(dir, read_source) catch {
+        e => raise Diagnostic(format_error(e))
+      },
+    )
+  } else {
+    None
+  }
   let file_paths : Map[String, String] = Map([])
   file_paths[""] = label
   let mut last_file : (String, String)? = None
@@ -27,18 +39,22 @@ pub fn compile(
         return source
       }
       guard root is Some(dir) else { raise @language.UnknownModule(name) }
-      if name.contains("\\") ||
-        name.contains(":") ||
-        name.contains("\u0000") ||
-        name.split("/").any(part => part == "." || part == "..") {
-        raise @language.InvalidImport
+      guard valid_path(name) else { raise @language.InvalidImport }
+      if graph is Some(_) && (name == "std" || name.has_prefix("std/")) {
+        raise @language.UnknownModule(name)
       }
-      let path = dir.join(@path.Path(name + ".dx")).to_string()
+      let path = match graph {
+        Some(libs) => libs.file(name)
+        None => dir.join(@path.Path(name + ".dx")).to_string()
+      }
       let source = read_source(path)
       file_paths[name] = path
       last_file = Some((name, source))
       source
     },
+    resolve_import?=graph.map(libs => {
+      (owner, name, inline) => libs.resolve(owner, name, inline)
+    }),
     command~,
     emit_wat~,
     type_at?,

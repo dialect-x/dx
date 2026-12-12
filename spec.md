@@ -18,9 +18,11 @@ Start with the [quick start](README.md#quick-start). The following references de
 
 An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and an imported file share a resolver. A top-level `(namespace math ...)` can move to `math.dx` with `(import math)` at its old location.
 
+[Local libraries](.claude/skills/dx/references/language.md#local-libraries) support direct path dependencies between separate checkouts. The compiler reads a data-only `dx.lib` beside the entry file, enforces exposed namespaces and resolves each provider’s internal imports under its own source root. Run `tests/commands.sh libraries` to check edits across both checkouts.
+
 ## Next small milestone
 
-Resolve a local library from a sibling directory without copying its sources. Use `(import numbers/math :as m)` to call an exposed namespace from a second checkout. The low-level driver already accepts its contents via `--module-source`. Start with an explicit path dependency, no network access and one shared resolver. Verify provider edits, private names and signature diagnostics through the command and resident checker before adding Git sources.
+Resolve transitive path dependencies. Start with a diamond in which two libraries use the same provider under different local names. A value of the provider’s nominal type must pass between both clients. Reject a dependency cycle with its path, and report both paths for conflicting identities. Keep namespace cycles within one library working. Verify reconfiguration in the resident checker and cached commands before adding Git sources.
 
 ## Design goals
 

@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process'
-import {closeSync, readFileSync} from 'node:fs'
+import {closeSync, existsSync, readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -32,11 +32,15 @@ export function compilerBinary() {
 
 export class CompilerError extends Error {}
 
-export function createCompilerSession(readFile, binary = compilerBinary()) {
+export function createCompilerSession(readFile, binary = compilerBinary(), missing = () => {}) {
   const module = new WebAssembly.Module(binary,
     {builtins: ['js-string'], importedStringConstants: '_'})
   return new WebAssembly.Instance(module, {
-    dx: {read_file: readFile, fail: message => { throw new CompilerError(message) }},
+    dx: {read_file: readFile, has_manifest(path) {
+      if (existsSync(path)) return true
+      missing(path)
+      return false
+    }, fail: message => { throw new CompilerError(message) }},
     'moonbitlang/async': {'runtime/get_platform': () => ({linux: 0, darwin: 1, win32: 2}[process.platform] ?? 0)},
   }).exports
 }

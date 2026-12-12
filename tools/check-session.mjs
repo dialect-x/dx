@@ -1,5 +1,6 @@
 import {coordinate} from './coordinate.mjs'
 import {CompilerError, createCompilerSession} from './compiler-session.mjs'
+import {existsSync} from 'node:fs'
 import {once} from 'node:events'
 import {readFile, SourceError} from './check-source.mjs'
 import {createInterface} from 'node:readline'
@@ -13,7 +14,7 @@ let reads
 const compiler = createCompilerSession(path => {
   if (!reads.has(path)) reads.set(path, readFile(path))
   return reads.get(path)
-})
+}, undefined, path => reads.set(path, null))
 
 // Keep recent hits and misses for one verified snapshot. Cursor positions
 // are unbounded even in a tiny file, so evict older entries.
@@ -26,7 +27,15 @@ function check(position) {
     if (successfulInputs) {
       let unchanged = true
       for (const [path, previous] of successfulInputs) {
-        const source = readFile(path)
+        // The optional entry manifest may have appeared or disappeared.
+        // Re-resolve before trying to read a file that is no longer required.
+        if (previous === null || path.endsWith('/dx.lib')) {
+          if (existsSync(path) !== (previous !== null)) {
+            unchanged = false
+            break
+          }
+        }
+        const source = previous === null ? null : readFile(path)
         reads.set(path, source)
         if (source !== previous) {
           unchanged = false
