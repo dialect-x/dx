@@ -99,6 +99,22 @@ A generic enum constructor in a `select` can take missing type arguments from th
 
 Use `(block :done Type body)` to name an expression that can finish early with `(leave :done value)`. Omit `Type` when exit values and fallthrough determine the result. Use the annotation to give ambiguous constructors a concrete type. See [blocks.mbt](../../../../src/blocks.mbt) for checking and target lookup.
 
+When a named block feeds a two-name pair binding directly, the compiler can pass the two fields as native Wasm results. This applies when each `leave` and any normal fallthrough directly construct a fresh pair with `new`. Both fields evaluate in order even when one binder is `_`. An existing pair or a function call returning a pair uses the ordinary representation.
+
+```dx
+(import std/pair)
+(fn digits [(reverse bool/T)] i32/T
+  (let [a b]
+    (block :done (pair/T i32/T i32/T)
+      (if reverse
+        (leave :done (new pair/T 2 4))
+        (leave :done (new pair/T 4 2))))
+    (+ (* a 10) b)))
+
+(test "block exits preserve field order"
+  (and (= (digits false) 42) (= (digits true) 24)))
+```
+
 Use `(while :outer condition body)` when a nested loop needs to `(break :outer)` or `(continue :outer)`. An unlabeled transfer targets the innermost loop. Loop names have lexical scope in the body and can be shadowed. See [loops.mbt](../../../../src/loops.mbt) for target resolution and Wasm lowering.
 
 ## Bindings and conditionals

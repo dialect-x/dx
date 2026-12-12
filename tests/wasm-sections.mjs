@@ -2436,7 +2436,7 @@ export function checkFunctionSections(compile) {
   assert.equal(expressionStatus([0, 65, 10, 65, 20, 11], [], [127, 127]), 0)
   assert.equal(emittedText(), '(pair/make 10 20)')
   assert.equal(expressionStatus([0, 2, 0, 65, 10, 65, 20, 12, 0, 11, 11], [], [127, 127]), 0)
-  assert.ok(emittedText().includes('(leave :b0 (pair/make 10 20))'))
+  assert.ok(emittedText().includes('(leave :b0 (new pair/T 10 20))'))
   // Each nested void if consumes its own condition. The final constant is the function result.
   const depth = 12_000
   const nested = Array.from({length: depth}, () => [65, 1, 4, 64]).flat()

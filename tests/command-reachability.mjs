@@ -735,6 +735,49 @@ try {
   assert.equal(callback(0), 0)
 
   // Nested operand sequences preserve the stack and left-to-right effects.
+  // Even an unread field is evaluated in order before a two-result exit.
+  const splitBlock = build(`(import std/pair)
+(import-fn mark "host" "mark" [i32/T] i32/T)
+(fn route [(early bool/T)] i32/T
+  (let [a b]
+    (block :done (pair/T i32/T i32/T)
+      (if early
+        (leave :done (new pair/T (mark 4) (mark 2)))
+        (leave :done (new pair/T (mark 1) (mark 3)))))
+    (+ (* 10 a) b)))
+(fn unused [(n i32/T)] i32/T
+  (let [a _]
+    (block :done (pair/T i32/T i32/T)
+      (leave :done (new pair/T (mark 8) (i32/div 1 n))))
+    a))
+(fn inline [(offset i32/T)] i32/T
+  (let add (lambda [(n i32/T)] i32/T
+      (let [a b]
+        (block :done (pair/T i32/T i32/T)
+          (leave :done (new pair/T offset n)))
+        (+ a b)))
+    (add 2)))
+(fn keep [] bool/T
+  (let/* [(p (new pair/T 4 2))
+    (alias (block :done (leave :done p)))]
+    (ref/same p alias)))
+(fn main [] unit/T ())
+(export "route" route)
+(export "inline" inline)
+(export "unused" unused)
+(export "keep" keep)`)
+  const marks = []
+  const splitExports = (await WebAssembly.instantiate(splitBlock, {host: {
+    mark(n) { marks.push(n); return n },
+  }})).instance.exports
+  assert.equal(splitExports.route(1), 42)
+  assert.equal(splitExports.route(0), 13)
+  assert.equal(splitExports.unused(1), 8)
+  assert.throws(() => splitExports.unused(0), WebAssembly.RuntimeError)
+  assert.deepEqual(marks, [4, 2, 1, 3, 8, 8])
+  assert.equal(splitExports.keep(), 1)
+  assert.equal(splitExports.inline(40), 42)
+
   // Branches must still target the named block and the protected call must
   // stay inside its handler, even though it occurs in a return expression.
   const sequences = build(`(import-fn trace "host" "trace" [i32/T] unit/T)

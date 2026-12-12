@@ -812,6 +812,7 @@ priv enum Instruction {
   BranchTable(Array[Int32])
   ResultBlock
   NamedBlock(Int32)
+  BindBlockPair(Int32, Int32, Int32, ValueType, ValueType)
   ThenArm
   ElseArm
 }
@@ -1017,8 +1018,12 @@ fn CheckedExpr::emit(
       pending.push(Expression(expr.operands[0], false))
       continue
     }
-    out.write_char('(')
-    pending.push(Write(")"))
+    // Pair stores must run in the enclosing frame so a non-null local
+    // stays definitely initialized after the multi-result block.
+    if !(expr.op is BindBlockPair(_, _, _, _, _)) {
+      out.write_char('(')
+      pending.push(Write(")"))
+    }
     match expr.op {
       Word32(high~) => {
         out.write_string("i32.wrap_i64 ")
@@ -1258,6 +1263,21 @@ fn CheckedExpr::emit(
         continue
       }
       Conditional(_, ..) => out.write_string("if (result \{expr.ty.wat()})")
+      BindBlockPair(depth, first, second, a, b) => {
+        out.write_string(
+          "(block $block\{depth} (result \{a.wat()} \{b.wat()}) (drop ",
+        )
+        pending.push(
+          Write(
+            ") unreachable) " +
+            local_store(layout, second) +
+            " " +
+            local_store(layout, first),
+          ),
+        )
+        pending.push(Expression(expr.operands[0], false))
+        continue
+      }
       NamedBlock(0) => {
         // An explicit return can forward a tail call only when its
         // enclosing immediate application also returns from the function.

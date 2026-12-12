@@ -387,9 +387,7 @@ export function checkContinuations(path, reverse, compile) {
   assemble(compile(routed.stdout))
   checkRoutes()
 
-  // A payload and continuation currently travel together in a GC pair.
-  // Wasmtime accepts the native multi-value original. Validate the rebuilt
-  // binary separately until the engine can mix GC and stack switching.
+  // The handler transfers both values through a native multi-result block.
   assemble(`(module
     (type $start (func (result i32)))
     (type $reply (func (param i64) (result i32)))
@@ -403,14 +401,27 @@ export function checkContinuations(path, reverse, compile) {
         ref.func $work cont.new $k resume $k (on $ask $caught) return
       end
       local.set $rest i64.extend_i32_s i64.const 1 i64.add
-      local.get $rest resume $r))`)
+      local.get $rest resume $r)
+    (func (export "twice") (result i32) (local $rest (ref $r))
+      block $caught (result i32 (ref $r))
+        ref.func $work cont.new $k resume $k (on $ask $caught) return
+      end
+      local.set $rest i64.extend_i32_s local.get $rest resume $r drop
+      i64.const 0 local.get $rest resume $r))`)
   validate()
   assert.equal(run('answer'), '42')
-  const payload = reverse('answer')
+  checkTrap('twice', /continuation already consumed/)
+  const payload = reverse('answer', 'twice')
   assert.equal(payload.status, 0, payload.stderr)
-  assert.match(payload.stdout, /\(pair\/make caught0 caught\)/)
-  assemble(compile(payload.stdout))
+  const code = compile(payload.stdout)
+  assert.match(code, /block \$block\d+ \(result i32 \(ref \$cont\d+\)\)/)
+  const handlers = code.split('(func ').filter(body => body.includes('(on 0 $paused'))
+  assert.equal(handlers.length, 2)
+  for (const body of handlers) assert.doesNotMatch(body, /struct\.(new|get)/)
+  assemble(code)
   validate()
+  assert.equal(run('answer'), '42')
+  checkTrap('twice', /continuation already consumed/)
 
   assemble(`(module (type $fn (func (result i32))) (type $k (cont $fn))
     (tag $t (result i32))

@@ -670,7 +670,18 @@ fn Scope::bind_pattern(
 ) -> Int32? raise CompileError {
   // Validate the whole binder before checking the initializer or introducing names.
   check_destructuring_binder(binder, Set([]))
-  let operand = self.check_flow(init)
+  let operand = if binder
+    is List([Symbol("list"), Symbol(_) as a, Symbol(_) as b]) &&
+    init is List([Symbol("block"), .. args]) {
+    let block = self.check_named_block(args, hint=None, unpack=Some((a, b)))
+    if block.op is BindBlockPair(_, _, _, _, _) {
+      ops.push(block)
+      return None
+    }
+    block
+  } else {
+    self.check_flow(init)
+  }
   let (value, exit_at) = match operand.ty {
     Never(fallback) => (operand.as_result(fallback), Some(ops.length() + 1))
     _ => (operand, None)

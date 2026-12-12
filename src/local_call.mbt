@@ -301,6 +301,8 @@ fn Scope::inline_local_call(
       LocalGet(slot) => Instruction::LocalGet(relocate(slot))
       LiteralGet(slot, value) => LiteralGet(relocate(slot), value)
       LocalSet(slot) => LocalSet(relocate(slot))
+      BindBlockPair(depth, a, b, left, right) =>
+        BindBlockPair(depth, relocate(a), relocate(b), left, right)
       LocalTee(slot) => LocalTee(relocate(slot))
       ReturnValue | Plain("return") => {
         local_exit = true

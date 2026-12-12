@@ -2026,7 +2026,7 @@
             ((Loop label layout)
               (do (write-backedge out (text/of-i32 label) layout args)
                 (write-expression rest out)))
-            (_ (let value (result-expression args)
+            (_ (let value (result-expression args (match target ((Block _ _) true) (_ false)))
               (do (match target
                 ((Block label _) (do (text/append out "(leave :b") (text/append out (text/of-i32 label)) (text/append out " ")))
                 (_ (text/append out "(return ")))
@@ -2405,9 +2405,16 @@
         (text/append out ")) ")
         (iteration-inputs out label layout (- slot 1) (list/prepend value acc))))))
 
+(fn/private block-field [(position i32/T) (field i32/T)] text/T
+  (text/format "v" position "_" field))
+
 (fn/private open-scope [(join ControlJoin)] unit/T
   (let/* [(ctx (get join parent)) (out (get ctx output)) (position (get join position))]
-    (do (open-binding ctx position)
+    (do (if (= (get (get join results) count) 2)
+      (do (begin-binding out (get ctx start))
+        (text/append out "[") (text/append out (block-field position 0))
+        (text/append out " ") (text/append out (block-field position 1)) (text/append out "] "))
+      (open-binding ctx position))
       (if (get (get ctx branches) present)
         (let label (text/of-i32 position)
           (do (text/append out "(block :b") (text/append out label)
@@ -4186,7 +4193,10 @@
   (result/T ControlJoin ExpressionError)
   (let layout (get sig inputs)
     (if (= index (input-count layout))
-      (let saved (push-results (get sig results) (variant Expression Temporary position) stack)
+      (let saved (if (= (get (get sig results) count) 2)
+        (list/prepend (slot-value (get (get sig results) last) (variant Expression Fragment (block-field position 1)))
+          (list/prepend (slot-value (get (get sig results) first) (variant Expression Fragment (block-field position 0))) stack))
+        (push-results (get sig results) (variant Expression Temporary position) stack))
         (variant result/T Ok (new ControlJoin ctx loop-target (get sig results) position layout (list/reverse inputs) rest saved)))
       (match stack
         ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
@@ -4203,9 +4213,9 @@
       (get ctx locals) out true (set/create) (get ctx values) (get ctx bytes) (get ctx globals) (get ctx bindings)))]
     (reconstruct ops child (+ (get join position) 1) inputs)))
 
-(fn/private result-expression [(values (list/T Expression))] Expression
+(fn/private result-expression [(values (list/T Expression)) (block-result bool/T)] Expression
   (match values
-    ((Link second (Link first (Empty))) (variant Expression Binary (variant Operator Numeric "(pair/make ") first second))
+    ((Link second (Link first (Empty))) (variant Expression Binary (variant Operator Numeric (if block-result "(new pair/T " "(pair/make ")) first second))
     ((Link value (Empty)) value)
     ((Empty) (variant Expression Fragment "()"))
     (_ (trap))))
@@ -4228,7 +4238,7 @@
     (_ false)))]
     (if valid
       (let values (try-result (stack-arguments ctx (variant BranchTarget Function layout) count stack position (list/empty)))
-        (finish-expression ctx (result-expression values) (list/empty)))
+        (finish-expression ctx (result-expression values false) (list/empty)))
       (variant result/T Err (variant ExpressionError ResultArity)))))
 
 (fn/private branch-target [(ctx Reconstructor) (depth i32/T) (original i32/T)] (result/T BranchTarget ExpressionError)
@@ -5767,7 +5777,7 @@
   (let/* [(length (text/code-unit-length s)) (first (text/code-unit-at s 0))
     (start (if (text/starts-with s "args") 4 1)) (end (digits-end s start))]
     (and (> end start)
-      (if (and (= first 97) (< end length))
+      (if (and (or (= first 97) (= first 118)) (< end length))
         (and (< (+ end 1) length) (= (text/code-unit-at s end) 95) (= (digits-end s (+ end 1)) length))
         (and (= end length) (or (= start 4)
           (match first ((:or 82 100 101 102 103 108 109 112 116 118) true) (_ false))))))))

@@ -2402,6 +2402,31 @@ test "a two-result import constructs a dX pair from one Wasm call" {
 }
 
 ///|
+test "destructured block exits pass fresh pair fields as native results" {
+  let source =
+    #|(import std/pair)
+    #|(fn answer [(n i32/T)] i64/T
+    #|  (let [a b]
+    #|    (block :done (pair/T i32/T i64/T)
+    #|      (leave :done (new pair/T n (i64/literal "2"))))
+    #|    (i64/+ (i64/from-i32 a) b)))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_true(wat.contains("(block $block1 (result i32 i64)"))
+  assert_false(wat.contains("struct.new $r0"))
+  assert_false(wat.contains("struct.get $r0"))
+  let fallback =
+    #|(import std/pair)
+    #|(fn keep [(p (pair/T i32/T i32/T)) (flag bool/T)] i32/T
+    #|  (let [x y]
+    #|    (block :done (pair/T i32/T i32/T)
+    #|      (if flag (leave :done (new pair/T 4 2)) (leave :done p)))
+    #|    (+ x y)))
+  let ordinary = @dx.compile_wat(@dx.read(fallback))
+  assert_true(ordinary.contains("struct.new $r0"))
+  assert_true(ordinary.contains("struct.get $r0"))
+}
+
+///|
 test "pair bindings evaluate once and ignore wildcard fields" {
   let source =
     #|(import std/pair)
