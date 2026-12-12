@@ -64,9 +64,13 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Compound arguments](.claude/skills/dx/references/types.md#partial-local-annotations) pass known components to generic calls in function arguments and record fields. `dx type` reports the inferred type at each underscore in an array literal’s element annotation.
 
+[Deferred generic calls](.claude/skills/dx/references/types.md#partial-local-annotations) can use type information from later arguments and record fields. Two calls passed to the same function can supply complementary components. The runtime keeps written evaluation order and early exits.
+
 ## Next small milestone
 
-Let a later argument guide an earlier nested call. Given `(fn (choose A B) [(row (pair/T A B)) (fallback A)] A (get row first))`, check `(let xs (choose (pair/make (array/literal _) true) (array/literal _ 42)) (array/length xs))`. Putting the fallback first in both the signature and call works today. Preserve source evaluation order, single evaluation and early exits. Check conflicting evidence, missing evidence and a call where the inner expression itself supplies a type for another argument.
+Extend complementary inference to two calls used as record fields. For `(struct (Rows A B) [(left (pair/T A B)) (right (pair/T A B))])`, check `(new Rows (pair/make (array/literal _) (array/literal _ true)) (pair/make (array/literal _ 42) (array/literal _)))`. The equivalent function call works. Share the inference logic where possible and check named fields, aliases, conflicts and side effects.
+
+Then let a nested empty literal receive later evidence through the last expression of `do`. In the [choose example](.claude/skills/dx/references/types.md#partial-local-annotations), wrapping the empty array in `(do () (array/literal _))` currently loses its context. Keep earlier statements and exits in scope and check each once.
 
 ## Design goals
 

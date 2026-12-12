@@ -549,7 +549,7 @@ fn Scope::generic_operand_step(
       return next
     }
     let slot = self.operand_annotation(pattern, params, bindings, written)
-    return self.predict_partial_call(call, slot)
+    return Call(self.predict_partial_call(call, slot))
   }
   Expression(arg, hint)
 }
@@ -1717,6 +1717,57 @@ fn Scope::constrain_argument(
 }
 
 ///|
+/// The inner call may already know one component of its result. Share
+/// that evidence with the remaining operands, without committing the
+/// parent's type arguments before the inner call has been checked.
+fn Scope::defer_call(
+  self : Scope,
+  parent : PendingCall,
+  inner : PendingCall,
+) -> PendingCall raise CompileError {
+  let i = parent.next_argument()
+  parent.deferred.push((i, Factory(inner)))
+  let pattern = parent.argument_pattern(i)
+  guard pattern is List(_) &&
+    !inner.bindings.is_empty() &&
+    !pattern.parameters_bound(parent.template.type_params, parent.contextual) else {
+    return parent
+  }
+  let slot = self.operand_annotation(
+    inner.template.result,
+    inner.template.type_params,
+    inner.bindings,
+    None,
+  )
+  self.predict_partial_call(parent, slot, target=pattern)
+}
+
+///|
+/// Revisit the saved call with the components learned since it paused.
+/// The argument expressions already checked remain in their original slots.
+fn Scope::refine_factory(
+  self : Scope,
+  arg : DeferredArgument,
+  pattern : Form,
+  params : Array[String],
+  bindings : Map[String, ValueType],
+  written : ArrayView[Form]?,
+) -> DeferredArgument raise CompileError {
+  guard arg is Factory(inner) && pattern is List(_) else { return arg }
+  let slot = self.operand_annotation(pattern, params, bindings, written)
+  Factory(self.predict_partial_call(inner, slot))
+}
+
+///|
+fn DeferredArgument::factory_ready(self : DeferredArgument) -> Bool {
+  self is Factory(call) &&
+  call.template.result.parameters_bound(
+    call.template.type_params,
+    call.contextual,
+  )
+}
+
+///|
 fn Scope::finish_expected_call(
   self : Scope,
   call : PendingCall,
@@ -1744,6 +1795,17 @@ fn Scope::finish_arguments(
       call.template.type_params,
       call.contextual,
     )
+    let arg = if expected is None {
+      self.refine_factory(
+        arg,
+        call.argument_pattern(i),
+        call.template.type_params,
+        call.contextual,
+        call.operand_hints,
+      )
+    } else {
+      arg
+    }
     let complete = self.records.complete_record_bindings(
       arg,
       expected,
@@ -1751,7 +1813,7 @@ fn Scope::finish_arguments(
       call.template.type_params,
       call.contextual,
     )
-    if !force && !complete {
+    if !force && !complete && !arg.factory_ready() {
       let wait = match arg {
         ContextualOperand(scope) => scope.operand_needs_sibling(call, i)
         PendingBranch(context, _) =>

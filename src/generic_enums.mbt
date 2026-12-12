@@ -1004,8 +1004,20 @@ fn DeferredField::check(
       bindings,
       partial=ctor.partial,
     )
-  if !force && !complete {
-    let wait = match (self.operand, context) {
+  let operand = if expected is None &&
+    context is Infer(pattern, params, bindings) {
+    self.scope.refine_factory(
+      self.operand,
+      pattern,
+      params,
+      bindings,
+      ctor.written_slots(),
+    )
+  } else {
+    self.operand
+  }
+  if !force && !complete && !operand.factory_ready() {
+    let wait = match (operand, context) {
       (ContextualOperand(scope), Infer(pattern, params, bindings)) =>
         scope.operand_needs_context(
           ctor.args[i],
@@ -1043,7 +1055,7 @@ fn DeferredField::check(
       )
     }
   }
-  let value = match self.operand {
+  let value = match operand {
     ContextualOperand(scope) =>
       scope.run_check(scope.constructor_operand(ctor, i))
     PendingBranch(context, arm) => context.resolve(self.scope, arm)

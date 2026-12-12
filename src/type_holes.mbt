@@ -355,12 +355,13 @@ fn Scope::predict_partial_call(
   self : Scope,
   call : PendingCall,
   slot : Form,
-) -> CheckStep raise CompileError {
+  target? : Form,
+) -> PendingCall raise CompileError {
   let template = call.template
   let params = self.partial_params()
   let predicted = Map([])
   let mut forwarded : Array[Form]? = None
-  let pending = [(template.result, slot)]
+  let pending = [(target.unwrap_or(template.result), slot)]
   while pending.pop() is Some((result, expected)) {
     if expected is Symbol("_") {
       continue
@@ -372,7 +373,7 @@ fn Scope::predict_partial_call(
         | ExpectedArray(_)
         | ExpectedNullable(_)
         | ExpectedCallable(_)
-        | WrongArity(_, _) => return Call(call)
+        | WrongArity(_, _) => return call
         error => raise error
       }
       continue
@@ -389,7 +390,7 @@ fn Scope::predict_partial_call(
       let hints = match forwarded {
         Some(slots) => slots
         None => {
-          let slots = match call.explicit {
+          let slots = match call.operand_hints {
             Some(types) => types.to_owned()
             None => Array::make(template.type_params.length(), Symbol("_"))
           }
@@ -423,12 +424,12 @@ fn Scope::predict_partial_call(
     None => call
   }
   if predicted.is_empty() {
-    return Call(call)
+    return call
   }
   for name, ty in call.contextual {
     predicted[name] = ty
   }
-  Call({ ..call, contextual: predicted, predicted: true, })
+  { ..call, contextual: predicted, predicted: true, }
 }
 
 ///|

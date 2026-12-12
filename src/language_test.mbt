@@ -15251,6 +15251,70 @@ test "empty array defaults report missing element types at the use site" {
 }
 
 ///|
+test "deferred calls exchange component types through an imported alias" {
+  let dep =
+    #|(import std/pair :as p)
+    #|(type/alias (Row Y X) (p/T X Y))
+    #|(fn (join A B) [(l (Row B A)) (r (Row B A))] A (get l first))
+  let source =
+    #|(import std/pair :as p)
+    #|(import dep)
+    #|(fn run [] i32/T
+    #|  (let xs (dep/join
+    #|    (p/make (array/literal _) (array/literal bool/T true))
+    #|    (p/make (array/literal i32/T 42) (array/literal _)))
+    #|    (array/length xs)))
+  let wat = @dx.compile_source_with_loader(source, _ => dep)
+  let answers = []
+  for (line, column) in [(5, 28), (6, 53)] {
+    assert_eq(
+      @dx.compile_source_with_loader(
+        source,
+        _ => dep,
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      ),
+      wat,
+    )
+  }
+  assert_eq(answers, ["i32/T", "bool/T"])
+}
+
+///|
+test "deferred calls locate missing and conflicting sibling evidence" {
+  for
+    (before, after, expected) in [
+      (
+        "(choose (p/make (array/literal ",
+        "_) true) (array/literal _))",
+        @dx.CannotInferArrayAt("dep", 5, 5),
+      ),
+      (
+        "(choose (p/make (",
+        "array/literal _) true) false)",
+        @dx.ArrayLiteralContextAt("dep", 5, 5, "bool/T"),
+      ),
+      (
+        "(choose (p/make (array/literal _ 42) true) (array/literal _ ",
+        "false))",
+        @dx.ArrayElementTypeAt("dep", 5, 5, 1, "i32/T", "bool/T"),
+      ),
+    ] {
+    let dep = "(import std/pair :as p)\n(fn (choose A B) [(row (p/T A B)) (fallback A)] A (get row first))\n(fn run [] i32/T\n  (let xs " +
+      before +
+      "\n    " +
+      after +
+      " (array/length xs)))"
+    let error = try {
+      ignore(@dx.compile_source_with_loader("(import dep)", _ => dep))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=after)
+  }
+}
+
+///|
 test "compound argument hints preserve imported aliases and shadowed types" {
   let dep =
     #|(import std/pair :as p)

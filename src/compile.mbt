@@ -157,6 +157,7 @@ pub(all) suberror CompileError {
   CannotInferFunctionResultAt(String, Int32, Int32, String)
   TypeArgumentMismatchAt(String, Int32, Int32, String, String, String)
   CannotInferArrayAt(String, Int32, Int32)
+  ArrayLiteralContextAt(String, Int32, Int32, String)
   EnumContextAt(String, Int32, Int32, String?)
   ArrayElementTypeAt(String, Int32, Int32, Int32, String, String)
   CannotInferAnnotationAt(String, Int32, Int32, String?)
@@ -1799,8 +1800,7 @@ fn Scope::check_steps(
             match stack.last() {
               Some(Argument(parent)) => {
                 ignore(stack.pop())
-                parent.deferred.push((parent.next_argument(), Factory(call)))
-                continue Call(parent)
+                continue Call(self.defer_call(parent, call))
               }
               Some(Field(parent)) => {
                 ignore(stack.pop())

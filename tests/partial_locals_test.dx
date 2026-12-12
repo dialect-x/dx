@@ -165,3 +165,45 @@
         :row (p/make :second (mark counter 2)
           :first (do (mark counter 3) (array/literal _)))))]
     (and (= (array/length xs) 0) (= (array/get counter 0) 123))))
+
+(fn/private (choose A B) [(row (Reversed B A)) (fallback A)] A
+  (get row first))
+
+(test "a later argument supplies an earlier call's missing component"
+  (let xs (choose (p/make (array/literal _) true) (array/literal _ 42))
+    (= (array/length xs) 0)))
+
+(test "a later record field completes a call in an earlier field"
+  (let row (new Row (p/make (array/literal _) true) (array/literal _ 42))
+    (and (get (get row value) second) (= (array/length (get (get row value) first)) 0))))
+
+(fn/private (cross A B) [(left (p/T A B)) (right (p/T A B))] (p/T A B)
+  (p/make (get left first) (get right second)))
+
+(test "two unfinished calls supply complementary argument types"
+  (let/* [([xs ys] (cross
+    (p/make (array/literal _) (array/literal _ true))
+    (p/make (array/literal _ 42) (array/literal _))))
+    ([left right] (cross
+      (p/make (array/literal i32/T) (array/literal bool/T true))
+      (p/make (array/literal i32/T 42) (array/literal bool/T))))]
+    (and (= (array/length xs) 0) (= (array/length ys) 0)
+      (= (array/length xs) (array/length left))
+      (= (array/length ys) (array/length right)))))
+
+(test "later evidence preserves order and single evaluation"
+  (let/* [(count (array/literal _ 0))
+    (xs (choose (p/make (array/literal _) (mark count 1))
+      (array/literal _ (mark count 2))))
+    (ys (choose :fallback (array/literal _ (mark count 3))
+      :row (p/make (array/literal _) (mark count 4))))]
+    (and (= (array/length xs) 0) (= (array/length ys) 0) (= (array/get count 0) 1234))))
+
+(fn/private stop [(count (array/T i32/T))] i32/T
+  (let xs (choose ((p/make _ i32/T) (array/literal _) (return (mark count 1)))
+    (array/literal _ (mark count 2)))
+    (array/length xs)))
+
+(test "an early return skips the argument that supplied the type"
+  (let count (array/literal _ 0)
+    (and (= (stop count) 1) (= (array/get count 0) 1))))

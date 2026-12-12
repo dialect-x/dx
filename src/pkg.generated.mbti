@@ -146,6 +146,7 @@ pub(all) suberror CompileError {
   CannotInferFunctionResultAt(String, Int32, Int32, String)
   TypeArgumentMismatchAt(String, Int32, Int32, String, String, String)
   CannotInferArrayAt(String, Int32, Int32)
+  ArrayLiteralContextAt(String, Int32, Int32, String)
   EnumContextAt(String, Int32, Int32, String?)
   ArrayElementTypeAt(String, Int32, Int32, Int32, String, String)
   CannotInferAnnotationAt(String, Int32, Int32, String?)

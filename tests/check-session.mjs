@@ -563,6 +563,20 @@ ${binding}
 }
 async function checkPatterns() {
   {
+    const header = '(import std/pair :as p)\n(fn (choose A B) [(row (p/T A B)) (fallback A)] A (get row first))\n'
+    const begin = '  (let xs (choose (p/make (array/literal _) true) '
+    for (const [fallback, type] of [['(array/literal _ 42)', 'i32/T'], ['false', null], ['(array/literal _ true)', 'bool/T']]) {
+      writeFileSync(file, header + '(fn f [] i32/T\n' + begin + fallback + ') (array/length xs)))')
+      await compare(type !== null)
+      if (type) {
+        assert.deepEqual(await request(`type 4 ${begin.indexOf('_') + 1}`), {ok: true, type})
+      } else {
+        assert.deepEqual(await request(), {ok: false, diagnostic:
+          `${file}:4:${begin.indexOf('array/literal') + 1}: expected bool/T, got an array literal`})
+      }
+    }
+  }
+  {
     const header = '(import std/pair :as p)\n(fn (first A B) [(row (p/T A B))] A (get row first))\n'
     const body = '  (first (p/make (array/literal _) true)))'
     for (const type of ['i32/T', 'bool/T']) {

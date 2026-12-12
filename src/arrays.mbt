@@ -335,7 +335,17 @@ fn Scope::array_literal(
     }
     let ty = match hint {
       Some(ArrayType(index, _)) => self.records.array_elements[index]
-      Some(other) => raise ExpectedArray(other.name())
+      Some(other) => {
+        if self.registry.token_location(head) is Some((file, line, column, _)) {
+          raise ArrayLiteralContextAt(
+            file,
+            line,
+            column,
+            self.registry.privacy.local_type_name(file, other.name()),
+          )
+        }
+        raise ExpectedArray(other.name())
+      }
       None =>
         self.infer_array_prefix(
           head,

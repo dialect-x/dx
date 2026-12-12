@@ -508,6 +508,21 @@ A compound parameter can guide a generic call even when some of its components a
 
 The same inference applies to a generic call that initializes a compound record field. A type alias keeps the meaning of names in its declaration, even if the caller uses a type parameter with the same name.
 
+A later argument can complete an earlier generic call. Here the empty array in the row needs an element type. The fallback fixes `A` to `(array/T i32/T)`, while `true` supplies `B`. The function returns the empty array from the row.
+
+```dx
+(import std/pair)
+
+(fn (choose A B) [(row (pair/T A B)) (fallback A)] A
+  (get row first))
+
+(test "a later argument determines the array element type"
+  (let xs (choose (pair/make (array/literal _) true) (array/literal _ 42))
+    (= (array/length xs) 0)))
+```
+
+Two calls passed to the same function can each supply a component the other needs. A later record field can also supply a missing component of an earlier call. Arguments run once in written order. An early return skips later arguments even when their types guided inference. See the [evaluation order tests](../../../../tests/partial_locals_test.dx).
+
 Each initializer runs once in the scope of the preceding bindings. The new name becomes visible after its type is complete. Ordinary uses in the body cannot fill a hole. For example, `(let (xs (array/T _)) (array/literal _) (array/length xs))` needs an explicit element type on either the binding or the literal. An initializer that always exits supplies no type evidence. Use a complete annotation in that case.
 
 A lambda used once in a final call can also use the call arguments to fill missing input types, even across independent bindings. This works with either call spelling. Each argument is checked once. The compiler checks the completed signature against both the binding and the lambda annotations.

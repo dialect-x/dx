@@ -335,6 +335,13 @@ pub fn compile(
               Some(ty) => "expected an enum type for '_', got \{ty}"
             },
           )
+        ArrayLiteralContextAt(name, line, column, expected) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "expected \{expected}, got an array literal",
+          )
         CannotInferArrayAt(name, line, column) =>
           location(
             file_paths.get(name).unwrap_or(name),
