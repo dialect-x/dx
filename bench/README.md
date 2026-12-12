@@ -344,3 +344,17 @@ Run `node bench/enum-size.mjs` with wasm-tools 1.264.0. For a 128-case enum decl
 The new commands have the same sizes at 2, 8, 32 and 128 cases. At one case, ordering takes 170 bytes because it always returns `Equal`. These fixtures take dynamic inputs and exclude the cost of constructing an array of every case.
 
 Imported payload-free enums use a sibling function type in their recursion group. Its result types encode the case count in base four, least significant digit first. This preserves the distinction between different case counts without adding fields to instances. As before, changing the order of cases can change the meaning of a tag even when the count matches. Run `node verify/nominal-enums.mjs` to exercise independent producers and consumers.
+
+## Derived enumeration
+
+Run `node bench/enum-size.mjs`. The `values` command exports a function that returns the array of all cases. Sizes include the empty command entry and exclude the name section. The baseline is `7f12628` with wasm-tools 1.264.0.
+
+| Cases | Literal bytes | Loop bytes |
+| ---: | ---: | ---: |
+| 8 | 141 | 144 |
+| 9 | 146 | 144 |
+| 32 | 263 | 144 |
+| 128 | 808 | 146 |
+| 10,001 | 61,857 (invalid) | 148 |
+
+The compiler switches to the loop at nine cases. The loop seeds every slot with case zero, then fills the remaining slots with fresh values in reverse index order. Only the array length and starting index constants grow with the case count. The literal exceeded the 10,000-element limit of `array.new_fixed`. Run `tests/commands.sh command-reachability` to inspect every tag and compare identities across two calls at 10,001 cases.

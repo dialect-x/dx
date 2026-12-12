@@ -1807,7 +1807,40 @@ try {
     assert.deepEqual(build(ordering), plain)
     assert.deepEqual(build(hashing), plain)
     assert.deepEqual(build(derived), plain)
+    const expand = program => program.replace('(Quick)', '(A) (B) (C) (D) (E) (F) (G) (Quick)')
+    assert.deepEqual(build(expand(derived)), build(expand(base)))
     assert.deepEqual(build(equality), plain)
+  }
+  {
+    // Exceed the Wasm array.new_fixed limit and inspect every generated tag.
+    const count = 10001
+    const cases = Array.from({length: count}, (_, i) => `(Case${i})`).join(' ')
+    const program = build(`(import std/enum)
+(import std/equal)
+(import std/hash)
+(enum Mode ${cases} :derive [enum/Values equal/Eq hash/Hash])
+(fn values [] (array/T Mode) (enum/values))
+(fn size [(xs (array/T Mode))] i32/T (array/length xs))
+(fn at [(xs (array/T Mode)) (i i32/T)] Mode (array/get xs i))
+(fn code [(x Mode)] i32/T (hash/of x))
+(export "values" values)
+(export "size" size)
+(export "at" at)
+(export "code" code)
+(fn main [] unit/T ())`)
+    const {instance} = await WebAssembly.instantiate(program)
+    const {values, size, at, code} = instance.exports
+    const first = values()
+    const second = values()
+    assert.notEqual(first, second)
+    assert.equal(size(first), count)
+    assert.equal(size(second), count)
+    for (let i = 0; i < count; i++) {
+      const item = at(first, i)
+      assert.equal(code(item), i)
+      assert.notEqual(item, at(second, i))
+      assert.equal(code(at(second, i)), i)
+    }
   }
   {
     // Compare every pair across independent allocations, including tags

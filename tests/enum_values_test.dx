@@ -44,3 +44,23 @@
 
 (test "a single case has no alternatives"
   (= (array/length (enum/alternatives (variant Single Only))) 0))
+
+(namespace grade
+  (import std/enum)
+  (enum/opaque (T A)
+    (A0) (A1) (A2) (A3) (A4) (A5) (A6) (A7) (A8)
+    :derive [enum/Values])
+  (fn (middle A) [(v (T A))] bool/T
+    (match v ((A4) true) (_ false))))
+
+(test "enumerating opaque phantom types keeps arrays and elements fresh"
+  (let/* [(first ((enum/values (grade/T Token))))
+    (second ((enum/values (grade/T Token))))
+    (other ((enum/values (grade/T bool/T))))]
+    (and (= (array/length first) 9)
+      (! (ref/same first second))
+      (! (ref/same (array/get first 0) (array/get second 0)))
+      (! (ref/same (array/get first 8) (array/get second 8)))
+      (grade/middle (array/get first 4))
+      (grade/middle (array/get other 4))
+      (! (grade/middle (array/get second 5))))))

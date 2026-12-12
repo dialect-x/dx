@@ -204,6 +204,8 @@ fn Scope::check_callable_body(
       [],
       enum_comparison_tags(params),
     )
+  } else if physical_equal(body, derived_tag_values) {
+    self.enum_values_loop()
   } else if physical_equal(body, derived_tag_hash) {
     guard params.length() == 1 else { raise InvalidEnum }
     enum_parameter_tag(params[0].1, 0)

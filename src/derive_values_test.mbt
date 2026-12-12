@@ -9,6 +9,12 @@ test "derived enum values reject invalid declarations before use" {
         ),
       ),
       (
+        "(enum Mode (A) (B) (C) (D) (E) (F) (G) (H)\n  (Last i32/T) :derive [e/Values])",
+        @dx.InvalidDeriveAt(
+          "model", 3, 4, "cannot derive 'e/Values' because case 'Last' takes a payload",
+        ),
+      ),
+      (
         "(struct Mode [] :derive [e/Values])",
         @dx.InvalidDeriveAt(
           "model", 2, 26, "cannot derive 'e/Values' on a record",
@@ -78,5 +84,26 @@ test "derived enum values keep case queries symbolic without changing output" {
     )
     assert_eq(answers, [expected])
     assert_eq(queried, wat)
+  }
+}
+
+///|
+test "derived enum values use a loop from nine cases in libraries and commands" {
+  for count in [8, 9, 128] {
+    let cases = Array::makei(count, i => "(Case\{i})").join(" ")
+    let source =
+      $|(module/exports explicit)
+      $|(import std/enum)
+      $|(enum Mode \{cases} :derive [enum/Values])
+      $|(fn values [] (array/T Mode) ((enum/values Mode)))
+      $|(export "values" values)
+      $|(fn main [] unit/T ())
+    for command in [false, true] {
+      let wat = @dx.compile_source_with_loader(source, _ => "", command~)
+      if command {
+        assert_eq(wat.contains("array.new_fixed "), count == 8)
+      }
+      assert_eq(wat.contains("(loop (array.set "), count >= 9)
+    }
   }
 }

@@ -26,7 +26,7 @@ For conversions, import the destination package. `array/of-list` and `list/of-ar
 
 ## Enumerating cases
 
-Import `std/enum` and derive `enum/Values` on an enum whose cases carry no payload. `((enum/values Color))` returns a fresh array in declaration order. When the result type determines the enum, write `(enum/values)`.
+Import `std/enum` and derive `enum/Values` on an enum whose cases carry no payload. `((enum/values Color))` returns a fresh array in declaration order. Each call also creates fresh case objects. When the result type determines the enum, write `(enum/values)`.
 
 ```dx
 (import std/enum)

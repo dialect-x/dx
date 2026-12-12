@@ -7,6 +7,7 @@ import {createCompilerSession} from '../tools/compiler-session.mjs'
 const entry = resolve('_build/enum-size.dx')
 const compiler = createCompilerSession(() => { throw new Error('Unexpected external import') })
 const operations = [
+  ['values', 'enum/Values', '', '(array/T Mode)', '((enum/values Mode))'],
   ['same', '', '(a Mode) (b Mode)', 'bool/T', '(equal/same a b)'],
   ['code', 'hash/Hash', '(value Mode)', 'i32/T', '(hash/of value)'],
   ['compare', 'order/Ord', '(a Mode) (b Mode)', 'order/T', '(order/compare a b)'],
@@ -14,10 +15,13 @@ const operations = [
 const results = []
 for (const [name, trait, params, result, call] of operations) {
   const extra = trait ? `(import std/${trait.split('/')[0]})\n` : ''
-  for (const count of [1, 2, 8, 32, 128]) {
+  const values = name === 'values'
+  const counts = values ? [1, 2, 7, 8, 9, 10, 32, 128, 10001] : [1, 2, 8, 32, 128]
+  for (const count of counts) {
     const cases = Array.from({length: count}, (_, i) => `(Case${i})`).join(' ')
-    const source = `(import std/equal)
-${extra}(enum Mode ${cases} :derive [equal/Eq ${trait}])
+    const imports = values ? extra : '(import std/equal)\n' + extra
+    const traits = values ? trait : 'equal/Eq ' + trait
+    const source = `${imports}(enum Mode ${cases} :derive [${traits}])
 (fn ${name} [${params}] ${result} ${call})
 (export "${name}" ${name})
 (fn main [] unit/T ())`

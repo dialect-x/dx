@@ -147,6 +147,8 @@ fn PrivateFunctions::prepare_derivations(
           "cannot derive '\{requested}' on a record",
         )
       }
+      // The loop first beats a literal at nine cases in bench/enum-size.mjs.
+      let use_loop = members.length() >= 9
       let values : Array[Form] = [Symbol("array/literal"), ty]
       for item in members {
         guard item is List([Symbol(label) as tag, .. payload]) else {
@@ -158,9 +160,15 @@ fn PrivateFunctions::prepare_derivations(
             "cannot derive '\{requested}' because case '\{label}' takes a payload",
           )
         }
-        values.push(List([Symbol("variant"), ty, tag]))
+        if !use_loop {
+          values.push(List([Symbol("variant"), ty, tag]))
+        }
       }
-      List(values)
+      if use_loop {
+        derived_tag_values
+      } else {
+        List(values)
+      }
     } else if method_name == "display" {
       // The generated call goes through the declaring module's import alias.
       let format = Form::Symbol(parts[0].to_owned() + "/format")
@@ -643,6 +651,68 @@ let derived_tag_hash : Form = Symbol("[derived enum hash]")
 
 ///|
 let derived_tag_order : Form = Symbol("[derived enum order]")
+
+///|
+let derived_tag_values : Form = Symbol("[derived enum values]")
+
+///|
+/// Seed the array with case zero. Fill slots count-1 through 1 with
+/// distinct objects, leaving the seed only at index zero.
+fn Scope::enum_values_loop(self : Scope) -> CheckedExpr raise CompileError {
+  guard self.returns.ty is Some(ArrayType(array, _) as ty) &&
+    self.records.array_elements[array] is (EnumType(index, _) as element) else {
+    raise InvalidEnum
+  }
+  let def = self.records.enums[index]
+  let count = def.cases.length()
+  guard !def.has_payload && count > 1 else { raise InvalidEnum }
+  let storage = self.allocate_slot(ty)
+  let cursor = self.allocate_slot(I32)
+  let items : CheckedExpr = { ty, op: LocalGet(storage), operands: [], }
+  let tag : CheckedExpr = { ty: I32, op: LocalGet(cursor), operands: [], }
+  let initial : CheckedExpr = {
+    ty,
+    op: Plain("array.new $a\{array}"),
+    operands: [construct_variant(element, index, 0, []), i32_constant(count)],
+  }
+  let store : CheckedExpr = {
+    ty: UnitType,
+    op: Plain("array.set $a\{array}"),
+    operands: [
+      items,
+      tag,
+      { ty: element, op: Plain("struct.new $e\{index}"), operands: [tag], },
+    ],
+  }
+  let decrement : CheckedExpr = {
+    ty: I32,
+    op: LocalTee(cursor),
+    operands: [
+      { ty: I32, op: Plain("i32.sub"), operands: [tag, i32_constant(1)], },
+    ],
+  }
+  {
+    ty,
+    op: ResultBlock,
+    operands: [
+      { ty: UnitType, op: LocalSet(storage), operands: [initial], },
+      {
+        ty: UnitType,
+        op: LocalSet(cursor),
+        operands: [i32_constant(count - 1)],
+      },
+      {
+        ty: UnitType,
+        op: Plain("loop"),
+        operands: [
+          store,
+          { ty: UnitType, op: Plain("br_if 0"), operands: [decrement], },
+        ],
+      },
+      items,
+    ],
+  }
+}
 
 ///|
 fn enum_parameter_tag(
