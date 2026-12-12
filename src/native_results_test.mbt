@@ -42,3 +42,52 @@ test "native results reject a unit hidden in a nested pair" {
   }
   assert_true(error == Some(@dx.InvalidImport))
 }
+
+///|
+test "native results emit fresh right-nested fields directly" {
+  let wat = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import std/pair)
+        #|(type/alias Reply (pair/T i32/T (pair/T i64/T f64/T)))
+        #|(fn make [(n i32/T)] Reply
+        #|  (let a (+ n 1)
+        #|    (pair/make a (new pair/T (i64/from-i32 a) (f64/literal 1.5)))))
+        #|(export-values "fields" make)
+      ),
+    ),
+  )
+  let entries = wat.split(" (func $values").to_array()
+  let native = entries[entries.length() - 1]
+  assert_true(native.contains("(result i32 i64 f64)"))
+  assert_true(native.contains("i64.extend_i32_s"))
+  assert_false(native.contains("struct.new"))
+  assert_false(native.contains("struct.get"))
+  assert_false(native.contains("$pair"))
+  assert_true(wat.contains("struct.new $r"))
+}
+
+///|
+test "native results skip unreachable unpacking after tail calls" {
+  let wat = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(module/exports explicit)
+        #|(import std/pair)
+        #|(type/alias Reply (pair/T i64/T (pair/T i32/T f64/T)))
+        #|(import-values read "host" "read" [i32/T] Reply)
+        #|(table slots funcref 1 :init (ref/values read))
+        #|(fn direct [(v i32/T)] Reply (read v))
+        #|(fn indirect [(v i32/T)] Reply (table/call-values slots 0 [i32/T] Reply v))
+        #|(fn chain [(v i32/T)] Reply (direct v))
+        #|(export-values "indirect" indirect)
+        #|(export-values "chain" chain)
+      ),
+    ),
+  )
+  assert_true(wat.contains("(return_call $values"))
+  assert_true(wat.contains("(return_call 0 "))
+  assert_true(wat.contains("(return_call_indirect 0 "))
+  assert_false(wat.contains("$valuesDone"))
+  assert_false(wat.contains("(local $pair"))
+}

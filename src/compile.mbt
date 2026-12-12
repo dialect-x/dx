@@ -852,7 +852,7 @@ priv enum Instruction {
   LambdaReference(Int32)
   LambdaCall(Int32)
   TextReference(Int32)
-  // A missing heap leaves both results on the stack for BindNativeResults.
+  // An empty heap list leaves all results on the stack for BindNativeResults.
   ImportedPair(Int32, Array[Int32], Bool)
   ImportedProcedure(Int32)
   IndirectCall(String)
@@ -884,6 +884,55 @@ priv enum WatStep {
   Write(String)
   EndProtection
   RestoreInlineTail(Bool)
+}
+
+///|
+// The native entry can leave the initializers on the Wasm stack in order.
+// Ordinary calls still use the original body and return a single object.
+fn FunctionRegistry::native_result_steps(
+  self : FunctionRegistry,
+  records : TypeEnv,
+  body : CheckedExpr,
+  results : NativeResults,
+) -> (Array[CheckedExpr], Bool)? {
+  let steps = []
+  let mut current = body
+  let mut forward = false
+  for i, _ in results.heaps {
+    while current.op is ResultBlock && current.operands is [.. prefix, last] {
+      for op in prefix {
+        steps.push(op)
+      }
+      current = last
+    }
+    if self.fresh_pair_fields(records, current) is Some((left, right)) {
+      steps.push(left)
+      current = right
+    } else if i == 0 &&
+      current.op
+      is (DirectCall(_) | ImportedPair(_, _, _) | IndirectPair(_, _, _)) {
+      // The tail call returns the whole vector. No unpacking can run after it.
+      forward = true
+      break
+    } else {
+      return None
+    }
+  }
+  steps.push(current)
+  // An early function return still needs the enclosing pair-valued exit.
+  let pending = steps.copy()
+  while pending.pop() is Some(expr) {
+    match expr.op {
+      ReturnValue => return None
+      HandleSuspension(arms) =>
+        for arm in arms {
+          pending.push(arm.body)
+        }
+      _ => ()
+    }
+    pending.append(expr.operands)
+  }
+  Some((steps, forward))
 }
 
 ///|
@@ -3970,6 +4019,26 @@ fn compile_with_sources(
     }
     let local_layout = live.bind(kept => kept.locals.get(index))
     emit_locals(native_entries, locals, local_layout)
+    if layout is Some(values) &&
+      index >= imports.length() &&
+      registry.native_result_steps(records, body, values)
+      is Some((steps, forward)) {
+      for j, step in steps {
+        native_entries.write_char(' ')
+        let tail = forward && j == steps.length() - 1
+        step.emit(
+          native_entries,
+          tail~,
+          live~,
+          layout=local_layout,
+          native_targets=if tail { Some(native_targets) } else { None },
+          pair_entry=tail,
+        )
+      }
+      native_entries.write_char(')')
+      bodies[index - imports.length()] = body.function_body(locals, live, index)
+      continue
+    }
     if layout is Some(values) {
       for j, heap in values.heaps {
         native_entries.write_string(" (local $pair\{j} (ref $r\{heap}))")

@@ -2385,9 +2385,19 @@ test "a numeric pair export declares two Wasm results in field order" {
     #|(export-values "words" words)
     #|(fn/private words [(a i32/T) (b i64/T)] (pair/T i32/T i64/T) (pair/make a b))
   let wat = @dx.compile_wat(@dx.read(source))
-  assert_true(wat.contains("(result i32 i64)"))
-  assert_true(wat.contains("struct.get $r0 0"))
-  assert_true(wat.contains("struct.get $r0 1"))
+  assert_true(wat.contains("(result i32 i64) (local.get 0) (local.get 1)"))
+  assert_false(wat.contains("struct.get $r0"))
+  let existing = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import std/pair)
+        #|(export-values "words" words)
+        #|(fn/private words [(p (pair/T i32/T i64/T))] (pair/T i32/T i64/T) p)
+      ),
+    ),
+  )
+  assert_true(existing.contains("struct.get $r0 0"))
+  assert_true(existing.contains("struct.get $r0 1"))
 }
 
 ///|

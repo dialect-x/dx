@@ -121,7 +121,8 @@ fn Scope::block_fields(
     match binder {
       Symbol(_) => fields.push((binder, current))
       List([Symbol("list"), left, right]) => {
-        guard self.fresh_pair_fields(current) is Some((first, second)) else {
+        guard self.registry.fresh_pair_fields(self.records, current)
+          is Some((first, second)) else {
           return None
         }
         pending.push((right, second))

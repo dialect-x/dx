@@ -1095,6 +1095,46 @@ try {
   // behind correct results. Each function has its own parameter prefix.
   assert.deepEqual(build('(fn main [] unit/T (if false (let x "never" ()) ()))'),
     build('(fn main [] unit/T ())'))
+  {
+    // Native fields stay in written order. The first reference observes
+    // the later mutation, even when the caller ignores the middle result.
+    const fields = build(`(import std/pair)
+(import-fn mark "host" "mark" [i32/T] i32/T)
+(type/alias Reply (pair/T bytes/T (pair/T i32/T bytes/T)))
+(fn fresh [(data bytes/T) (n i32/T)] Reply
+  (let a (mark 1)
+    (pair/make (do (mark 2) data)
+      (let b (mark 3)
+        (new pair/T (i32/div (+ a b) n) (do (bytes/set data 0 (mark 4)) data))))))
+(fn early [(stop bool/T)] (pair/T i32/T i32/T)
+  (pair/make (mark 5)
+    (if stop (return (pair/make 7 8)) (mark 6))))
+(fn buffer [] bytes/T (bytes/literal 0))
+(fn first [(b bytes/T)] i32/T (bytes/get b 0))
+(fn main [] unit/T ())
+(export-values "fresh" fresh)
+(export-values "early" early)
+(export "buffer" buffer)
+(export "first" first)`)
+    const order = []
+    const api = (await WebAssembly.instantiate(fields, {host: {
+      mark(n) { order.push(n); return n },
+    }})).instance.exports
+    const data = api.buffer()
+    const [a, n, b] = api.fresh(data, 2)
+    assert.equal(a, data)
+    assert.equal(b, data)
+    assert.equal(api.first(a), 4)
+    assert.equal(n, 2)
+    assert.deepEqual(order.splice(0), [1, 2, 3, 4])
+    assert.throws(() => api.fresh(data, 0), WebAssembly.RuntimeError)
+    assert.deepEqual(order.splice(0), [1, 2, 3])
+    assert.deepEqual(api.early(1), [7, 8])
+    assert.deepEqual(order.splice(0), [5])
+    assert.deepEqual(api.early(0), [5, 6])
+    assert.deepEqual(order, [5, 6])
+  }
+
   const locals = `(import std/pair)
 (tag failure [i32/T i32/T])
 (fn capture [(n i32/T)] i32/T

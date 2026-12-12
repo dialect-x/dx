@@ -116,9 +116,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Streaming UTF-8](.claude/skills/dx/references/standard-library.md#streaming-utf-8) accepts a synchronous read callback or a fallible byte iterator. The CLI supplies the descriptor read and owns file cleanup. The decoder preserves source errors and reports an invalid sequence once after any valid prefix.
 
+[Native exports](.claude/skills/dx/references/wasm-interop.md) emit fresh right-nested fields in order without building temporary pairs on straight-line returns. Direct and indirect tail calls forward all results without extra field reads. [Command checks](tests/command-reachability.mjs) cover reference identity, traps, effects and early returns.
+
 ## Next small milestone
 
-Avoid temporary pair construction when a native `export-values` entry returns fresh right-nested pairs. Start with a straight-line return. Check effect order, ignored or trapping initializers and reference identity. Preserve ordinary pair returns and tail calls. Compare generated code and size on a recovered four-result Wasm function.
+Extend native result lowering to a final `if` with two fresh pair branches. Evaluate the condition once, execute only the selected branch and preserve effects and traps. Check a mixed numeric and reference result against Wasm validation. Retain the ordinary representation for a branch returning an existing object. Measure generated size on a small conditional export.
 
 ## Design goals
 

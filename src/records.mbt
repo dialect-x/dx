@@ -1013,19 +1013,19 @@ fn Scope::project_binding_fields(
 ///|
 // A direct constructor wrapper is transparent only when it forwards both
 // parameters unchanged and in order. The callee is still checked normally.
-fn Scope::fresh_pair_fields(
-  self : Scope,
+fn FunctionRegistry::fresh_pair_fields(
+  self : FunctionRegistry,
+  records : TypeEnv,
   value : CheckedExpr,
 ) -> (CheckedExpr, CheckedExpr)? {
   guard value.operands is [first, second] &&
-    self.records.pair_parts(self.registry.privacy, value.ty)
-    is Some((heap, a, b)) else {
+    records.pair_parts(self.privacy, value.ty) is Some((heap, a, b)) else {
     return None
   }
   match value.op {
     RecordNew(index) if index == heap => Some((first, second))
     DirectCall(index) => {
-      let decl = self.registry.functions[index]
+      let decl = self.functions[index]
       guard decl.params is [(Symbol(x), left), (Symbol(y), right)] &&
         x != "_" &&
         y != "_" &&
@@ -1092,7 +1092,8 @@ fn Scope::bind_pattern_value(
         continue
       }
       if pattern is (List([Symbol("list"), _, _]) | Symbol("_")) &&
-        self.fresh_pair_fields(tail) is Some((first, second)) {
+        self.registry.fresh_pair_fields(self.records, tail)
+        is Some((first, second)) {
         emit_prefix()
         let (left, right) = match pattern {
           List([_, left, right]) => (left, right)
