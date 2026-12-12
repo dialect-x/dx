@@ -13,6 +13,7 @@ case ${BASH_SOURCE[0]} in
 esac
 case $repo in
   .) repo=$PWD ;;
+  /*) ;;
   *) repo=$(cd -- "${repo:-/}" && pwd) ;;
 esac
 # Keep the build output on a separate pipe. Search and the checker use stdin.
@@ -113,8 +114,6 @@ if [[ $mode == check ]]; then
   if (( stdio )); then run_session_tool tools/check-session.mjs "$entry"; fi
   exec moon run src/cmd/dx --target wasm-gc -- --check-file "$entry" >&2
 fi
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
 map_flags=()
 format=wasm
 case $mode in
@@ -150,8 +149,15 @@ case $mode in
     fi ;;
   *) usage; exit 2 ;;
 esac
-# On a run, WAT source locations are inert comments. Build and source-map
-# outputs still use the compiler launcher's marker transformation.
+# Start Moon after argument validation, in parallel with temporary directory
+# setup and cache validation. Source maps need the compiler's mapping record.
+if (( ${#map_flags[@]} == 0 )); then
+  exec 3< <(cd -- "$repo" && exec moon run src/cmd/dx --target wasm-gc --build-only --quiet </dev/null)
+  builder=$!
+fi
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
 # One atomic sidecar per entry. Read the header and bytes from the same
 # descriptor, then verify the private copy that Wasmtime will open.
 read_assembly() {
@@ -173,7 +179,7 @@ assemble_run() {
     rm -f -- "$temp"
   fi
 }
-cached_run() {
+cached_command() {
   local key record wat_hash missing=
   command -v jq >/dev/null && command -v sha256sum >/dev/null || return 1
   key=$(printf %s "$entry" | sha256sum) || return 1
@@ -190,8 +196,16 @@ cached_run() {
     read -r compiler_hash _ && read -r wat_hash _ &&
       (set -o pipefail; cd -- "$work" && { printf '%s  command.wat\n' "$wat_hash"; cat; } | sha256sum --check --strict --status)
   } < "$work/checksums" || return 1
+  # Source locations are inert comments for assembly. Text output needs
+  # Node's string-aware marker removal and its terminating newline.
+  if [[ $format == wat ]]; then
+    local marker=0
+    grep -Fq '(;dx.trap ' "$work/command.wat" || marker=$?
+    [[ $marker == 1 ]] || return 1
+    printf '\n' >> "$work/command.wat" || return 1
+  fi
   detect_process
-  if [[ -z $grant_dir && ${#process_flags[@]} == 0 ]] && assemble_run; then
+  if [[ $mode == run && -z $grant_dir && ${#process_flags[@]} == 0 ]] && assemble_run; then
     run_module=$work/command.wasm
   fi
 }
@@ -223,19 +237,20 @@ detect_process() {
     process_flags+=(-DDX_PROCESS)
   fi
 }
-if [[ $mode == run ]]; then
+if (( ${#map_flags[@]} == 0 )); then
   predicted=$repo/_build/wasm-gc/debug/build/cmd/dx/dx.wasm
   # Validate the command while Moon refreshes the compiler. Always join the
   # build before checking its bytes or falling back to Node.
   run_module=$work/command.wat
-  (cd -- "$repo" && moon run src/cmd/dx --target wasm-gc --build-only --quiet) > "$work/build.json" &
-  builder=$!
   snapshot_compiler 2>/dev/null &
   snapshot=$!
-  cached_run 2>/dev/null || compiler_hash=
+  cached_command 2>/dev/null || compiler_hash=
   wait "$snapshot" || true
+  # Drain the pipe before waiting, including multiline JSON from wrappers.
+  IFS= read -r -d '' build <&3 || true
+  exec 3<&-
   wait "$builder"
-  build=$(< "$work/build.json")
+  build=${build%$'\n'}
   if ! compiler_matches 2>/dev/null; then
     run_module=$work/command.wat
     node "$repo/tools/compile-command.mjs" "$entry" "$work" "" "$build" > "$work/command.wat"

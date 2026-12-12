@@ -47,6 +47,19 @@ try {
       [name + ' WAT engine', () => run('wasmtime', ...engine, wat, ...args), expected],
       [name + ' full', () => run('./dx', 'run', entry, ...args), expected])
     if (baseline) tasks.push([name + ' baseline', () => run(baseline, 'run', entry, ...args), expected])
+    // Keep compilation, CLI assembly and WAT formatting in the measurements.
+    // Verify the outputs against the same warm command on every iteration.
+    for (const format of ['wasm', 'wat']) {
+      const output = join(work, name + '-build.' + format)
+      const buildWith = launcher => {
+        run(launcher, 'build', entry, '--format', format, '-o', output)
+        return createHash('sha256').update(readFileSync(output)).digest('hex')
+      }
+      const digest = buildWith(baseline ?? './dx')
+      const label = name + ' build ' + format
+      tasks.push([label, () => buildWith('./dx'), digest])
+      if (baseline) tasks.push([label + ' baseline', () => buildWith(baseline), digest])
+    }
   }
   const times = Object.fromEntries(tasks.map(([key]) => [key, []]))
   for (let round = -1; round < samples; round++) {

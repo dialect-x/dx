@@ -123,7 +123,7 @@ wasmtime run -W gc=y,function-references=y,tail-call=y hello.wasm "hello 🙂"
 
 On Linux x86-64, [inspect and run a built Wasm command](.claude/skills/dx/references/commands.md#restricted-wasm-commands) with explicit WASI and native grants. The restricted linker currently accepts only a random-number operation and a SQLite version probe. Use the source runner above for Preview 1 scripts such as Hello World.
 
-With jq and GNU sha256sum available, `./dx run` can verify an unchanged command without starting Node. The existing Node launcher handles cache misses and systems without those tools. See [warm command measurements](bench/README.md#warm-command-launches).
+With jq and GNU sha256sum available, `./dx run` and `./dx build` can verify an unchanged command without starting Node. Node handles cache misses, source maps, WAT output that needs trap markers removed and systems without those tools. See [warm command measurements](bench/README.md#warm-command-launches).
 
 Add `--source-map` to the portable build to write `hello.wasm.map` alongside the binary and map named functions and lambda bodies back to the script and its imported source files.
 

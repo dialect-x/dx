@@ -1,11 +1,12 @@
 // Exercise the executable path, including fallback when optional tools fail.
 import assert from 'node:assert/strict'
-import {execFileSync, spawnSync} from 'node:child_process'
+import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {promisify} from 'node:util'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx warm cache 🙂-'))
@@ -17,6 +18,13 @@ const assembly = record + '.wasm'
 const env = {...process.env, DX_RUN_SAMPLE: 'granted'}
 const literal = '--env=unchanged * 🙂'
 const invoke = (...flags) => execFileSync(join(root, 'dx'), ['run', ...flags, entry, literal], {env, cwd: work, encoding: 'utf8', stdio: 'pipe'})
+const build = format => {
+  const path = join(work, 'output.' + format)
+  execFileSync(join(root, 'dx'), ['build', entry, '--format', format, '-o', path], {env, cwd: work, stdio: 'pipe', timeout: 30000})
+  const bytes = readFileSync(path)
+  unlinkSync(path)
+  return bytes
+}
 const shim = (tool, code) => writeFileSync(join(work, tool), '#!/bin/sh\n' + code + '\n', {mode: 0o755})
 const update = text => writeFileSync(leaf, '(fn message [] text/T "' + text + '")')
 try {
@@ -33,11 +41,19 @@ try {
   assert.equal(invoke(), expected('first'))
   const supportsFastPath = spawnSync('jq', ['-n', 'empty | stderr']).status === 0 &&
     spawnSync('sha256sum', ['--strict', '--status', '--check'], {input: hash(readFileSync(entry)) + '  ' + entry + '\n'}).status === 0
+  // Establish the Node outputs independently of the fast path.
+  const assembled = supportsFastPath && spawnSync('wasm-tools', ['--version']).status === 0
   env.PATH = work + ':' + env.PATH
+  shim('jq', 'exit 1')
+  const wat = build('wat')
+  const wasm = assembled && build('wasm')
+  unlinkSync(join(work, 'jq'))
   if (supportsFastPath) shim('node', 'exit 71')
   assert.equal(invoke('--env', 'DX_RUN_SAMPLE'), expected('first', 'granted'))
   assert.equal(invoke(), expected('first'))
   if (supportsFastPath) {
+    assert.deepEqual(build('wat'), wat)
+    if (assembled) assert.deepEqual(build('wasm'), wasm)
     // A standard Moon reply needs only the record parser. A different
     // JSON layout must still work without restarting the Node launcher.
     const result = execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc',
@@ -56,10 +72,25 @@ try {
     env.DX_TEST_REPLY = JSON.stringify({artifacts_path: [artifact]}, null, 2)
     assert.equal(invoke(), expected('first'))
     assert.equal(readFileSync(join(work, 'parses'), 'utf8'), '..')
+    // A run and a build may read the same record at the same time.
+    const launch = promisify(execFile)
+    const options = {cwd: work, env, encoding: 'utf8', timeout: 30000}
+    const output = join(work, 'parallel.wat')
+    const [ran] = await Promise.all([
+      launch(join(root, 'dx'), ['run', entry, literal], options),
+      launch(join(root, 'dx'), ['build', entry, '--format', 'wat', '-o', output], options)
+    ])
+    assert.equal(ran.stdout, expected('first'))
+    assert.deepEqual(readFileSync(output), wat)
+    // Drain the entire reply before waiting even when it exceeds a pipe buffer.
+    shim('moon', 'printf "%131072s%s" "" "$DX_TEST_REPLY"')
+    assert.deepEqual(build('wat'), wat)
+    // A successful-looking reply cannot override a failed build.
+    shim('moon', 'printf "%s" "$DX_TEST_REPLY"; exit 72')
+    assert.throws(() => build('wat'), error => error.status === 72)
     unlinkSync(join(work, 'moon'))
     unlinkSync(join(work, 'jq'))
   }
-  const assembled = supportsFastPath && spawnSync('wasm-tools', ['--version']).status === 0
   if (assembled) {
     const cached = readFileSync(assembly)
     const split = cached.indexOf(10)
@@ -115,6 +146,19 @@ try {
   assert.throws(invoke, error => error.status === 1 && error.stderr.includes('function result expects text/T'))
   unlinkSync(leaf)
   assert.throws(invoke, error => error.status !== 0)
+  // The assembled output ignores trap annotations, while the text output
+  // removes them. The literal marker in the export name must survive.
+  writeFileSync(entry, '(fn bad [] unit/T (trap)) (export "unreachable (;dx.trap 7 1;)" bad) (fn main [] unit/T ())')
+  const traps = build('wat')
+  assert.match(traps.toString(), /"unreachable \(;dx\.trap 7 1;\)"/)
+  assert.equal(traps.toString().split('(;dx.trap ').length, 2)
+  assert.deepEqual(build('wat'), traps)
+  if (assembled) {
+    const cached = build('wasm')
+    shim('jq', 'exit 1')
+    assert.deepEqual(build('wasm'), cached)
+    unlinkSync(join(work, 'jq'))
+  }
 } finally {
   rmSync(work, {recursive: true, force: true})
   rmSync(assembly, {force: true})

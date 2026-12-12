@@ -232,6 +232,23 @@ Fifteen alternating samples against the launcher at `2cf72e0` gave the following
 
 Compiler lookup alone took 59.4 ms and hashing took 34.2 ms. They overlap. Reaching 50 ms on this machine requires reducing the cost of compiler selection itself. Keep testing a compiler change during startup with `tests/commands.sh run-compiler run-cache`.
 
+### Shared validation for runs and builds
+
+The launcher starts Moon after checking arguments and before creating the temporary directory. It reads the build reply through a separate pipe, waits for the exit status and checks the selected compiler. Runs and ordinary builds now share the shell cache validator. Builds still use the current assembler. The benchmark includes writing and hashing each output and checks the digest against the baseline on every iteration.
+
+These are medians in milliseconds for 15 alternating samples against the launcher at `b1e3df2` on Linux x64, Intel Core i9-9980HK, Node v26.15.0, Moon 0.1.20261207 and Wasmtime 48.0.11. Both launchers used the same checkout and cache. The report workload builds `tools/test-report.dx` and runs its completion request.
+
+| Workload | Previous | Shared validation |
+| --- | ---: | ---: |
+| Hello run | 90.4 | 87.8 |
+| Report run | 103.7 | 100.1 |
+| Hello build Wasm | 227.9 | 93.6 |
+| Report build Wasm | 268.1 | 130.5 |
+| Hello build WAT | 212.9 | 75.4 |
+| Report build WAT | 221.9 | 80.2 |
+
+Compiler selection took 52.2 ms and hashing took 35.1 ms in isolation. They overlap. Wasmtime took 13.8 ms for hello and 23.5 ms for completion with assembled Wasm. The largest savings came from avoiding Node startup and repeated validation on builds. In an earlier 11-sample comparison, the run medians went from 92.5 to 88.8 ms and 102.8 to 98.8 ms. The 50 ms run target remains open.
+
 ## Cached repository search
 
 Run `node bench/search.mjs` on an idle checkout. It warms the matcher once per workload and times 12 complete CLI invocations each, reversing the order between rounds. The single-file search includes process startup and cache validation. The repository search also includes traversal and matching. Check the path counts and output digests on the same source tree before comparing medians. Use `node tests/search.mjs` for behavior and `tests/commands.sh --native directory` to compare file discovery on a controlled tree.
