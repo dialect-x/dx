@@ -900,6 +900,22 @@ async function checkItems() {
     writeFileSync(file, ['(import dep :as d)', declaration, forward, call].join('\n'))
     await compare(declaration === read)
   }
+  // An imported implementation can stop satisfying a fixed view.
+  {
+    writeFileSync(file, [
+      '(import dep :as d)',
+      '(trait/view IntSource :of (d/Source (Item i32/T)) :pack pack)',
+      '(fn run [] i32/T (method d/Source read (pack 0)))',
+    ].join('\n'))
+    for (const [item, value] of [['i32/T', '42'], ['bool/T', 'true'], ['i32/T', '43']]) {
+      writeFileSync(dep, [
+        '(trait Source (type Item) (read [Self] Item))',
+        `(fn read [(x i32/T)] ${item} ${value})`,
+        `(impl Source i32/T (type Item ${item}) (read read))`,
+      ].join('\n'))
+      await compare(item === 'i32/T')
+    }
+  }
   // A method label in an implementation uses the local receiver and the
   // imported contract, even when the target has never been called.
   {

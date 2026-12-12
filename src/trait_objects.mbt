@@ -47,12 +47,13 @@ fn expand_trait_objects(
         documents, head, "trait/view and trait/object cannot be combined",
       )
     }
-    let (trait_name, object_type, pack, parents, methods) = if is_view {
+    let (constraint, object_type, pack, parents, methods) = if is_view {
       guard parts
         is [
           Symbol(_) as ty,
           Keyword("of"),
-          Symbol(_) as bound,
+          Symbol(_)
+          | List([Symbol(_), _, ..]) as bound,
           Keyword("pack"),
           Symbol(_) as pack,
         ] else {
@@ -79,6 +80,19 @@ fn expand_trait_objects(
       let (parents, methods) = trait_header(members)
       expanded.push(List([trait_head, bound, ..members]))
       (bound, ty, pack, parents, methods.to_owned())
+    }
+    let trait_name = match constraint {
+      List([name, .. entries]) => {
+        for entry in entries {
+          guard entry is List([Symbol(_), _]) else {
+            raise trait_object_error(
+              documents, head, "expected (Item Type) in the view bound",
+            )
+          }
+        }
+        name
+      }
+      _ => constraint
     }
     guard object_type != trait_name else {
       raise trait_object_error(
@@ -116,7 +130,7 @@ fn expand_trait_objects(
     expanded.push(
       List([
         function_head,
-        List([pack, List([receiver, trait_name])]),
+        List([pack, List([receiver, constraint])]),
         List([list, List([value, receiver])]),
         object_type,
         List(construction),
@@ -145,6 +159,7 @@ fn bound_object_method(
   object_type : Form,
   function_head : Form,
   hidden? : Form,
+  fixed? : Map[String, Form],
 ) -> BoundObjectMethod raise CompileError {
   if declaration is List([Symbol("type") as token, Symbol(_)]) {
     raise trait_object_error(
@@ -186,6 +201,20 @@ fn bound_object_method(
       _ => ()
     }
   }
+  // Only replace type variables. Constructor names and the concrete
+  // types supplied by the view belong to their own declaration scopes.
+  fn specialize(ty : Form) -> Form {
+    guard fixed is Some(items) && !items.is_empty() else { return ty }
+    match ty {
+      Symbol(name) => items.get(name).unwrap_or(ty)
+      List([Symbol("type/of") as head, owner, item, receiver]) =>
+        List([head, owner, item, specialize(receiver)])
+      List([head, .. args]) => List([head, ..args.map(specialize)])
+      _ => ty
+    }
+  }
+  let result = specialize(result)
+  let inputs = inputs.map(specialize)
   let list = Symbol("list")
   let value = Symbol("value")
   let args = []
@@ -245,6 +274,7 @@ priv struct InheritedObject {
   fields : Array[Form]
   construction : Array[Form]
   root_impl : (Form, Array[Form])?
+  fixed : Map[String, ItemEquality]
 }
 
 ///|
@@ -275,6 +305,7 @@ fn PrivateFunctions::bind_inherited_methods(
       (parents.copy(), Set::from_array([obj.trait_name]))
     }
     guard obj.object_type is Symbol(type_name) else { raise InvalidTrait }
+    let defined = Set([])
     while pending.pop() is Some(parent) {
       if seen.contains(parent) {
         continue
@@ -293,7 +324,43 @@ fn PrivateFunctions::bind_inherited_methods(
         forms.push(List(entries))
         entries
       }
+      // An ancestor can use a nominal type whose name matches an item
+      // introduced only by a child. Substitute in the declaring scope.
+      let fixed = Map([])
+      if !obj.fixed.is_empty() {
+        for name in associated_names(methods, self.documents) {
+          guard obj.fixed.get(name) is Some(eq) else {
+            let (bound, _) = obj.root_impl.unwrap()
+            raise associated_type_error(
+              self.documents,
+              bound,
+              "missing definition of associated type '\{name}'",
+            )
+          }
+          // One equality cannot identify two distinct declarations.
+          // A diamond is fine because each declaring trait is visited once.
+          if defined.contains(name) {
+            raise associated_type_error(
+              self.documents,
+              eq.token,
+              "multiple traits declare the packed associated type '\{name}'",
+            )
+          }
+          defined.insert(name)
+          fixed[name] = eq.ty
+          implementation.push(List([Symbol("type"), eq.token, eq.ty]))
+        }
+        for (name, _) in self.inherited_items.get(parent).unwrap_or([]) {
+          if obj.fixed.get(name) is Some(eq) {
+            fixed[name] = eq.ty
+          }
+        }
+      }
       for method_decl in methods {
+        if !obj.fixed.is_empty() &&
+          method_decl is List([Symbol("type"), Symbol(_)]) {
+          continue
+        }
         let target_name = "[" +
           obj.owner +
           "]:object/" +
@@ -309,6 +376,7 @@ fn PrivateFunctions::bind_inherited_methods(
           obj.object_type,
           Symbol("fn/private"),
           hidden=target,
+          fixed~,
         )
         self.original[target_name] = parent
         self.function_owners[target_name] = obj.owner

@@ -863,7 +863,7 @@ For a whole constructor, `:params [E]` names its type arguments in order and sco
 
 The trait may declare several associated types. Each implementation must define each one exactly once. Method signatures can use them before their declaration. Inherited methods use the definitions of their declaring trait. A public trait on a public receiver cannot expose a private type.
 
-In a generic body, two receivers with independent type parameters can have different item types even if both implement `Fold`. A child trait may use an inherited `Item` in its own method signatures, including inside callback types. Define the item once in the parent's implementation. Two paths to the same declaration agree. If unrelated parents each define `Item`, using that name in a child signature is ambiguous. See [fallible traversal](standard-library.md#shared-folds) for an example. Packed trait objects and views currently reject associated types.
+In a generic body, two receivers with independent type parameters can have different item types even if both implement `Fold`. A child trait may use an inherited `Item` in its own method signatures, including inside callback types. Define the item once in the parent's implementation. Two paths to the same declaration agree. If unrelated parents each define `Item`, using that name in a child signature is ambiguous. See [fallible traversal](standard-library.md#shared-folds) for an example. Use a [view with fixed associated types](#packing-a-view-with-fixed-associated-types) to pack receivers that share the same item types. Inline `trait/object` declarations still reject associated types.
 
 ### Naming an associated type
 
@@ -1130,6 +1130,32 @@ Use `trait/view` when the trait already exists. For example, `std/display` decla
 ```
 
 A view creates an opaque nominal type and a generic pack function. Call methods through the original trait or pass the packed value to a function with that trait bound. Methods declared by the trait and its ancestors share the captured receiver and use the concrete implementation’s overrides and defaults. Two views of the same trait have distinct types. Use `trait/private&view` to keep the type and pack function file-local. As with a trait object, every method must use `Self` only as its receiver.
+
+### Packing a view with fixed associated types
+
+A view can hold values from different implementations of a trait when they agree on the types used by its methods. Put the equalities inside the `:of` bound. Here both an integer and an array of integers can provide an `i32/T`.
+
+```dx
+(trait Source (type Item) (read [Self] Item))
+(trait/view IntSource :of (Source (Item i32/T)) :pack pack)
+
+(fn identity [(x i32/T)] i32/T x)
+(impl Source i32/T (type Item i32/T) (read identity))
+
+(fn (head A) [(xs (array/T A))] A (array/get xs 0))
+(impl Source array/T :params [A] (type Item A) (read head))
+
+(fn (value (T (Source (Item i32/T)))) [(x T)] i32/T
+  (method Source read x))
+
+(test "two different receivers in one array of sources"
+  (let sources (array/literal _ (pack 40) (pack (array/literal _ 2)))
+    (= (+ (value (array/get sources 0)) (value (array/get sources 1))) 42)))
+```
+
+The pack function rejects an array of booleans. The packed type itself implements `Source` with `Item` fixed to `i32/T`, so the generic `value` function accepts it. Methods operate on the captured receiver, including changes made after packing.
+
+Bind every associated type exactly once, including inherited items. Two paths to one declaration share a binding. Separate declarations with the same name cannot share one view. Methods may use the fixed types inside other types, including callbacks. Generic and static methods remain unsupported, and `Self` is allowed only as the first parameter. See [view tests](../../../../tests/trait_views_test.dx).
 
 ### Trait declarations and implementations
 

@@ -108,16 +108,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Trait member queries](.claude/skills/dx/references/commands.md#querying-types) show symbolic method signatures and associated types at their declaration. On an implementation label, `dx type` substitutes the receiver and its item definitions while keeping method parameters distinct.
 
+[Fixed trait views](.claude/skills/dx/references/types.md#packing-a-view-with-fixed-associated-types) pack different receiver types into one opaque type. A view such as `(trait/view IntSource :of (Source (Item i32/T)) :pack pack)` checks the equality at the pack call and supplies it to generic callers. Multiple items, inherited methods and nested callback types are supported.
+
 ## Next small milestone
 
-Support a packed view of a trait with a fixed associated type. Start with a single trait and an explicit concrete equality.
-
-```text
-(trait Source (type Item) (read [Self] Item))
-(trait/view IntSource :of (Source (Item i32/T)) :pack pack)
-```
-
-Pack two different receiver types into one array and read through the same view. Verify that the packed type itself satisfies the equality in a generic function. Reject an incompatible receiver, missing or duplicate bindings, generic methods and uses of `Self` outside the receiver. Keep the existing unbound view diagnostic. Check both imported and file-local traits and verify that unused packing introduces no command imports.
+Allow the caller to reuse one view declaration for different item types. Start with `(trait/view (SourceOf E) :of (Source (Item E)) :pack pack)`. Infer `E` from the receiver at a pack call. Keep `(SourceOf bool/T)` distinct from `(SourceOf i32/T)`. Exercise generic forwarding, a conflicting annotation, an imported view and type queries. Confirm that unused specializations leave no command code or imports. Keep generic methods outside the packed interface.
 
 ## Design goals
 

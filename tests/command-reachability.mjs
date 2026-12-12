@@ -1275,6 +1275,14 @@ try {
   }
   {
     const empty = build('(fn main [] unit/T ())')
+    // An unused packing specialization must not root its host callback.
+    assert.deepEqual(build(`(trait Source (type Item) (read [Self] Item))
+(trait/view IntSource :of (Source (Item i32/T)) :pack pack)
+(import-fn missing "absent" "read" [i32/T] i32/T)
+(fn read [(x i32/T)] i32/T (missing x))
+(impl Source i32/T (type Item i32/T) (read read))
+(fn unused [] IntSource (pack 42))
+(fn main [] unit/T ())`), empty)
     // Importing the fold instances also loads their collection dependencies.
     assert.deepEqual(build('(import std/fold)\n(fn main [] unit/T ())'), empty)
     const inc = '(fn inc [(x i32/T)] i32/T (+ x 1))\n'

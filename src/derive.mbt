@@ -11,12 +11,26 @@ fn PrivateFunctions::prepare(
     // The object expansion ends in its record, pack function and own impl.
     guard prepared[index] is List([Symbol("struct"), object_type, List(fields)]) &&
       prepared[index + 1]
-      is List([Symbol("fn" | "fn/private"), _, _, _, List(construction)]) &&
+      is List([Symbol("fn" | "fn/private"), header, _, _, List(construction)]) &&
       prepared[index + 2] is List(entries) &&
       entries is [Symbol("impl"), Symbol(trait_name), ..] else {
       raise InvalidTrait
     }
+    // The pack signature has already been qualified in the view's module.
+    let (_, _, _, equalities) = generic_header(header)
+    let fixed = Map([])
+    for eq in equalities {
+      if fixed.contains(eq.item) {
+        raise associated_type_error(
+          self.documents,
+          eq.token,
+          "duplicate constraint on associated type '\{eq.item}'",
+        )
+      }
+      fixed[eq.item] = eq
+    }
     self.inherited_objects.push({
+      fixed,
       owner,
       object_type,
       trait_name,

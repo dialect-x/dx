@@ -115,6 +115,25 @@ export function checkTraitObjects(compile) {
     assert.ok(Object.keys(api).every(name => !name.startsWith('store/count/') || name.endsWith('/read-again')))
   }
 
+  // The view defines its item using a different import alias from the caller.
+  {
+    const modules = new Map([
+      ['api/source', '(trait Source (type Item) (read [Self] Item))'],
+      ['model/value', '(struct T [(n i32/T)])'],
+      ['store/view', `(import api/source :as src)
+        (import model/value :as m)
+        (trait/view T :of (src/Source (Item m/T)) :pack of)`],
+    ])
+    const binary = compile(`(import api/source :as s)
+      (import model/value :as v)
+      (import store/view :as view)
+      (fn make [(n i32/T)] v/T (new v/T n))
+      (impl s/Source i32/T (type Item v/T) (read make))
+      (fn run [] i32/T (get (method s/Source read (view/of 42)) n))`, modules)
+    const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+    assert.equal(api.run(), 42)
+  }
+
   // Both sides inherit Read. The redeclaration on Left and the original
   // method remain independently callable on the same erased receiver.
   const modules = new Map([

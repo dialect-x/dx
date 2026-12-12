@@ -1,0 +1,70 @@
+(trait Source
+  (type Item)
+  (read [Self] Item))
+
+(fn identity [(n i32/T)] i32/T n)
+(impl Source i32/T (type Item i32/T) (read identity))
+
+(fn (head A) [(xs (array/T A))] A (array/get xs 0))
+(impl Source array/T :params [E] (type Item E) (read head))
+
+(trait/view IntSource :of (Source (Item i32/T)) :pack pack)
+
+(fn (value (T (Source (Item i32/T)))) [(x T)] i32/T
+  (method Source read x))
+
+(test "packed sources share an item type and retain their receivers"
+  (let/* [(xs (array/literal _ 0))
+    (sources (array/literal _ (pack 40) (pack xs)))]
+    (do (array/set xs 0 2)
+      (= (+ (value (array/get sources 0)) (value (array/get sources 1))) 42))))
+
+(trait/private Cell :extends Source
+  (write [Self Item] unit/T))
+
+(fn (store A) [(xs (array/T A)) (x A)] unit/T (array/set xs 0 x))
+(impl Cell array/T (write store))
+
+(trait/private&view Flag :of (Cell (Item bool/T)) :pack flag)
+
+(test "the same item reaches inherited reads and local writes"
+  (let cell (flag (array/literal _ false))
+    (do (method Cell write cell true)
+      (method Source read cell))))
+
+(struct Item [(n i32/T)])
+(trait Original (original [Self] Item))
+(trait Converted :extends Original (type Item) (convert [Self] Item))
+(trait/view ConvertedInt :of (Converted (Item i32/T)) :pack converted)
+(fn original [(n i32/T)] Item (new Item n))
+(impl Original i32/T (original original))
+(impl Converted i32/T (type Item i32/T) (convert identity))
+
+(test "a child item leaves an unrelated parent record name intact"
+  (let x (converted 21)
+    (= (+ (method Converted convert x) (get (method Original original x) n)) 42)))
+
+(trait Map
+  (type Input)
+  (type Output)
+  (call [Self (-> Input Output)] Output))
+
+(fn call [(xs (array/T i32/T)) (f (-> i32/T bool/T))] bool/T
+  (f (head xs)))
+(impl Map (array/T i32/T) (type Input i32/T) (type Output bool/T) (call call))
+(trait/view Test :of (Map (Output bool/T) (Input i32/T)) :pack predicate)
+
+(test "a view specializes both sides of a callback in declaration scope"
+  (let x (predicate (array/literal _ 42))
+    (method Map call x (lambda [n] (= n 42)))))
+
+(trait Left :extends Source)
+(trait Right :extends Source)
+(trait Both :extends Left Right)
+(impl Left i32/T)
+(impl Right i32/T)
+(impl Both i32/T)
+(trait/view Shared :of (Both (Item i32/T)) :pack shared)
+
+(test "two inheritance paths share a single item declaration"
+  (= (method Both read (shared 42)) 42))
