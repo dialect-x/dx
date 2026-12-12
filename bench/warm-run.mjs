@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {cpus, platform, arch, tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -27,6 +27,10 @@ try {
   const lookup = () => run('moon', 'run', 'src/cmd/dx', '--target', 'wasm-gc', '--build-only', '--quiet')
   const build = lookup()
   const artifact = JSON.parse(build).artifacts_path[0]
+  // Build history can affect a no-op lookup. This file is optional and
+  // toolchain-specific, so use it only as context for the measurements.
+  const database = statSync(join(cwd, '_build', '.moon_db'), {throwIfNoEntry: false})
+  console.log({moonDatabaseBytes: database?.size, compilerBytes: statSync(artifact).size})
   const hash = createHash('sha256').update(readFileSync(artifact)).digest('hex')
   tasks.push(['compiler lookup', lookup, build],
     ['compiler hash', () => run('sha256sum', '--', artifact).slice(0, 64), hash])

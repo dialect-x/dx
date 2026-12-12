@@ -239,3 +239,19 @@ Run `node bench/search.mjs` on an idle checkout. It warms the matcher once per w
 Add `--profile` for six additional pairs per workload. Each pair runs the launcher and the direct Node entry point in alternating order and checks both outputs. The launcher starts Moon alongside Node. Direct execution waits until JavaScript requests the compiler. Both paths use the same Moon build command and content key.
 
 Stage medians are milliseconds. `startup` covers Node startup through argument handling. `compilerWait` covers the remaining build wait and reading the artifact. `matcher` covers hashing, cache lookup and Wasm module loading. `instance` covers instantiation. `scan` includes pattern setup, traversal, matching and printing. The parent measures `total` through process exit, including shell and process overhead. The stage medians are independent. Run `node tests/search-cache.mjs` to verify freshness on an isolated copy.
+
+### Build history and startup
+
+Run `node bench/warm-run.mjs 15` before and after a long editing session. The benchmark reports compiler size and, when available, the size of Moon’s local build database after the first lookup. If lookup slows down, compare with a fresh checkout of the same revision. Use separate source directories because builds can rewrite embedded library files under `src/`. Warm each checkout before timing and alternate which runs first. Check that neither rebuilds during measurement.
+
+On the same Linux machine and toolchain as above, 15 alternating samples per checkout gave these medians in milliseconds at `ba68321`.
+
+| Workload | Existing checkout | Fresh checkout |
+| --- | ---: | ---: |
+| Moon compiler lookup | 62.8 | 51.0 |
+| Hello | 95.4 | 83.4 |
+| Test report completion | 105.5 | 94.7 |
+
+The build databases were 913,373 and 5,661 bytes respectively. Rebuilding the local database in the original checkout also reduced lookup from 61.5 to 51.5 ms, hello from 97.7 to 88.0 ms and completion from 109.6 to 99.7 ms in separate 15-sample runs. Hashing the 3,969,326-byte compiler still took 34.9 ms and overlapped lookup.
+
+A clean build costs time up front. Compare the savings over repeated launches before resetting build state. `moon clean` removes the entire local `_build/` directory, including command caches and any other files there. Keep the launcher independent of Moon’s internal files. Database size is a diagnostic only.

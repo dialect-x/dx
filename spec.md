@@ -122,11 +122,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 A [single-use local lambda](.claude/skills/dx/references/types.md#function-values) passed to a generic function can infer its input types from sibling literals and previously typed locals. A call can skip defaults, supply optional payloads and combine explicit type arguments with inferred ones. The expected call result can supply missing input types. Inside `try-result`, propagation supplies the error type alone. The callback can pass through plain aliases. An array constructor can provide its element annotation directly, even for an empty array. A sibling call can supply the declared return type of a non-generic function or an already typed local closure. A sibling literal, alias or explicitly typed computation can be bound later in the same `let/*` chain without changing which values the lambda captures. The body can supply an independent result type. [Callback tests](tests/callback_results_test.dx) cover labeled arguments, generic callers and `array/map`.
 
-[Cached script runs](bench/README.md#work-after-the-compiler-build) reuse the process import check and avoid a second JSON parser invocation for the usual compiler path. The launcher still waits for Moon and verifies the selected artifact. The 50 ms target remains open.
+[Cached script runs](bench/README.md#build-history-and-startup) still wait for Moon and verify the selected compiler. The benchmark reports build database and compiler sizes to help explain changes in startup time. Even a fresh checkout took 83 ms for hello on the reference machine. The 50 ms goal remains open.
 
 ## Next small milestone
 
-Measure cached script startup again with `node bench/warm-run.mjs`. Identify the largest fixed costs on the current toolchain. Reduce the dominant cost while retaining compiler, source, library and capability validation. Compare alternating samples and check a compiler change during launch before adopting a faster path.
+Support derived JSON encoding and decoding for enums with only nullary constructors. Use the constructor name as a JSON string. Test round trips through an imported enum, unknown names, non-string inputs and a diagnostic for unsupported payloads. Keep custom implementations available for other wire formats.
 
 ## Design goals
 
