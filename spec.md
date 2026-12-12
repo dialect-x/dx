@@ -172,11 +172,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Callback receiver patterns](.claude/skills/dx/references/types.md#function-patterns-in-trait-implementations) bind generic parameters inside `->`, `FnRef` and `cont/T` signatures nested in an array, struct or enum. Inputs and results can supply associated types. Matching and overlap checks distinguish closures, native functions and continuations, count inputs and results separately, and enforce repeated parameters.
 
-[Nullable receiver patterns](.claude/skills/dx/references/types.md#nullable-reference-patterns) bind parameters inside known reference constructors. A nullable row and a non-null row can have separate implementations. This distinction survives alias expansion.
+[Nullable receiver patterns](.claude/skills/dx/references/types.md#nullable-reference-patterns) bind parameters inside known reference constructors. A nullable reference can be the receiver itself or part of a larger pattern. A nullable row and a non-null row can have separate implementations. This distinction survives alias expansion.
 
 ## Next small milestone
 
-Support trait implementations directly on nullable references to generic arrays, structs and enums. Require a known reference constructor and preserve the distinction between nullable and non-null receivers. Check projected types, concrete overlaps in both declaration orders and dispatch on null values.
+Allow an ordinary function signature as the outer generic trait receiver. Distinguish arities, enforce repeated type parameters and reject overlap with matching concrete functions. Execute a method that invokes a capturing closure and projects its input and result. Keep native function and continuation references distinct.
 
 ## Design goals
 

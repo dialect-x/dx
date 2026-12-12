@@ -1600,7 +1600,7 @@ The signatures `(FnRef A [A B])` and `(FnRef A A B)` have different arities. The
 
 Continuation patterns use the same input and result rules. A receiver containing `(cont/T A [A B])` can project `B` after resuming with an `A`. It can coexist with a receiver containing `(FnRef A [A B])` in the same trait. See the [executable continuation tests](../../../../tests/continuation-recovery.mjs).
 
-The outer implementation family must still be an array or a nominal type. See the [ordinary](../../../../tests/callback_impl_test.dx) and [native](../../../../tests/native_impl_test.dx) callback tests.
+Generic receiver patterns can start with an array, a nominal type or a nullable reference. See the [ordinary](../../../../tests/callback_impl_test.dx) and [native](../../../../tests/native_impl_test.dx) callback tests.
 
 ### Nullable reference patterns
 
@@ -1619,7 +1619,27 @@ In `(array/T (Nullable (array/T A)))`, a row can be null and `A` is the element 
   (= (first (array/new-default (Row i32/T) 1)) 0))
 ```
 
-The compiler checks the argument of `Nullable` when it reads the implementation. It must be a non-null reference type after alias expansion. A bare parameter `A` could be a scalar, so `(Nullable A)` is invalid. See [method dispatch on nullable rows](../../../../tests/nullable_impl_test.dx).
+A nullable reference can also be the receiver itself. Dispatch uses its declared type even when the value is null. A separate implementation for `(array/T A)` can handle non-null arrays without a null check.
+
+```dx
+(trait Head
+  (type Item)
+  (head [Self Item] Item))
+
+(fn (first-or A) [(xs (Nullable (array/T A))) (fallback A)] A
+  (if (ref/is-null xs)
+    fallback
+    (array/get (ref/require-non-null xs) 0)))
+
+(impl Head (Nullable (array/T A)) :params [A]
+  (type Item A)
+  (head first-or))
+
+(test "the fallback has the element type of the null receiver"
+  (method Head head (ref/null (array/T bool/T)) true))
+```
+
+The compiler checks the argument of `Nullable` when it reads the implementation. It must be a non-null reference type after alias expansion. A bare parameter `A` could be a scalar, so `(Nullable A)` is invalid. See [dispatch on nullable arrays, structs and enums](../../../../tests/nullable_impl_test.dx).
 
 ### Option propagation
 

@@ -4,6 +4,7 @@ fn TypeEnv::impl_application(
   ty : ValueType,
 ) -> (String, Array[ValueType])? {
   match ty {
+    Nullable(inner) => Some(("Nullable", [inner]))
     ArrayType(i, _) => Some(("array/T", [self.array_elements[i]]))
     _ => self.application(ty)
   }
@@ -11,7 +12,7 @@ fn TypeEnv::impl_application(
 
 ///|
 fn TypeEnv::family_params(self : TypeEnv, family : String) -> Array[String] {
-  if family == "array/T" {
+  if family is ("array/T" | "Nullable") {
     ["Item"]
   } else {
     self.templates[family].params

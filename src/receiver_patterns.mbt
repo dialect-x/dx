@@ -5,7 +5,6 @@
 priv enum ReceiverHead {
   Named(String)
   Callback
-  NullableRef
   // Results follow inputs in the child list. Keep their count in the
   // head so a value parameter can never bind an entire result vector.
   Native(NativeReceiver, Int32)
@@ -48,7 +47,6 @@ fn TypeEnv::receiver_parts(
   ty : ValueType,
 ) -> (ReceiverHead, Array[ValueType])? {
   match ty {
-    Nullable(inner) => Some((NullableRef, [inner]))
     ClosureType(i, _) => Some((Callback, self.signatures[i]))
     NativeRef(i, _) | Continuation(i, _) => {
       let kind : NativeReceiver = if ty is NativeRef(_, _) {
@@ -85,7 +83,7 @@ fn TypeEnv::receiver_application(
   args : Array[ValueType],
 ) -> ValueType raise CompileError {
   match head {
-    NullableRef => args[0].nullable_type()
+    Named("Nullable") => args[0].nullable_type()
     Callback => self.closure_type(args)
     Native(kind, count) => {
       let parts = if count == 1 {
@@ -273,6 +271,12 @@ fn TypeEnv::impl_pattern(
     annotation
   }
   let (family, written) = match annotation {
+    List([Symbol("Nullable"), .. args]) if !names.is_empty() => {
+      // A bare parameter could become a scalar. Require a reference
+      // constructor even when this implementation has no methods.
+      self.validate_annotation(annotation, names)
+      ("Nullable", Some(args))
+    }
     Symbol(name) if name == "array/T" || self.templates.contains(name) =>
       (name, None)
     List([Symbol(name), .. args]) if !names.is_empty() &&
@@ -325,7 +329,7 @@ fn TypeEnv::impl_pattern(
       if name == "Nullable" {
         // Require a reference constructor even in marker-only implementations.
         self.validate_annotation(arg, names)
-        return Apply(NullableRef, [parse(args[0])])
+        return Apply(Named(name), [parse(args[0])])
       }
       if name == "array/T" {
         guard args.length() == 1 else { raise WrongArity(name, 1) }

@@ -157,3 +157,71 @@ test "nominal receiver requires the bound on the projected value only" {
     assert_eq(error, expected)
   }
 }
+
+///|
+test "nullable receiver queries preserve the outer reference through an alias" {
+  let source =
+    #|(type/alias (Row A) (Nullable (array/T A)))
+    #|(trait Source (type Item) (read [Self Item] Item))
+    #|(fn (load A) [(xs (Row A)) (other A)] A other)
+    #|(impl Source (Row A) :params [A] (type Item A) (read load))
+    #|(fn main [] unit/T
+    #|  (if (method Source read (ref/null (array/T bool/T)) true) () (trap)))
+  check_receiver_queries(source, [
+    (4, 40, "A"),
+    (4, 49, "(-> (Nullable (array/T A)) A A)"),
+    (6, 22, "(-> (Nullable (array/T bool/T)) bool/T bool/T)"),
+  ])
+}
+
+///|
+test "nullable receiver overlap checks concrete and generic aliases in either order" {
+  let prefix =
+    #|(type/alias (Row A) (Nullable (array/T A)))
+    #|(trait Read (type Item))
+  let generic = "(impl Read (Row A) :params [A] (type Item A))"
+  for
+    (pattern, conflict) in [
+      ("(Nullable (array/T bool/T))", Some("(Nullable (array/T bool/T))")),
+      ("(Row i32/T)", Some("(Nullable (array/T i32/T))")),
+      ("(Nullable (array/T (array/T X))) :params [X]", Some("Nullable")),
+      ("(array/T X) :params [X]", None),
+      ("(Nullable (-> X X)) :params [X]", None),
+      ("(array/T i32/T)", None),
+      ("(Nullable text/T)", None),
+    ] {
+    let other = "(impl Read " + pattern + " (type Item bool/T))"
+    for rules in [generic + other, other + generic] {
+      let forms = @dx.read(prefix + rules)
+      let error = try {
+        ignore(@dx.compile_wat(forms))
+        None
+      } catch {
+        err => Some(err)
+      }
+      assert_eq(
+        error,
+        conflict.map(name => @dx.DuplicateImpl("Read", name)),
+        msg=rules,
+      )
+    }
+  }
+}
+
+///|
+test "nullable receiver requires a known reference even without methods" {
+  for (ty, reason) in [("A", "A"), ("(Nullable (array/T A))", "Nullable")] {
+    let forms = @dx.read(
+      "(trait Read (type Item))(impl Read (Nullable " +
+      ty +
+      ") :params [A] (type Item A))",
+    )
+    let error = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(error, Some(@dx.ExpectedGCReference(reason)))
+  }
+}

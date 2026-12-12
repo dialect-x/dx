@@ -1,3 +1,6 @@
+(import std/option :as o)
+(import std/pair :as p)
+
 (type/alias (Row A) (Nullable (array/T A)))
 (trait Lookup
   (type Item)
@@ -29,3 +32,56 @@
       (and (= missing 7)
         (= (method Lookup first rows 0) 42)
         (method Lookup first (array/literal _ (array/literal bool/T true)) false)))))
+
+(trait Head (type Item) (head [Self Item] Item))
+
+(fn/private (nullable-head A) [(row (Row A)) (fallback A)] A
+  (if (ref/is-null row)
+    fallback
+    (array/get (ref/require-non-null row) 0)))
+
+(impl Head (Row A) :params [A]
+  (type Item A)
+  (head nullable-head))
+
+(fn/private (dense-head A) [(row (array/T A)) (_fallback A)] A
+  (array/get row 0))
+
+(impl Head (array/T A) :params [A]
+  (type Item A)
+  (head dense-head))
+
+(fn/private (first-or A (R (Head (Item A)))) [(xs R) (fallback A)] A
+  (method Head head xs fallback))
+
+(test "a nullable array can be the receiver itself"
+  (let/* [(xs (array/literal i32/T 42))
+    (missing (ref/null (array/T bool/T)))]
+    (and (first-or missing true)
+      (= (first-or (ref/nullable xs) 0) 42)
+      (= (first-or xs 0) 42))))
+
+(fn/private (pair-head A B) [(xs (Nullable (p/T A B))) (fallback A)] A
+  (if (ref/is-null xs)
+    fallback
+    (get (ref/require-non-null xs) first)))
+
+(impl Head (Nullable (p/T A B)) :params [A B]
+  (type Item A)
+  (head pair-head))
+
+(fn/private (option-head A) [(xs (Nullable (o/T A))) (fallback A)] A
+  (if (ref/is-null xs)
+    fallback
+    (o/value-or (ref/require-non-null xs) fallback)))
+
+(impl Head (Nullable (o/T A)) :params [A]
+  (type Item A)
+  (head option-head))
+
+(test "nullable struct and enum receivers keep distinct implementations"
+  (and (= (first-or (ref/nullable (p/make 42 false)) 0) 42)
+    (first-or (ref/null (p/T bool/T i32/T)) true)
+    (= (first-or (ref/nullable (variant (o/T i32/T) Some 42)) 0) 42)
+    (= (first-or (ref/nullable (variant (o/T i32/T) None)) 7) 7)
+    (first-or (ref/null (o/T bool/T)) true)))
