@@ -393,6 +393,26 @@ fn RecordDef::read_field(
 }
 
 ///|
+// Reading a fresh field must reproduce the storage conversion even when
+// no Wasm struct is allocated.
+fn RecordDef::stored_value(
+  self : RecordDef,
+  index : Int32,
+  item : CheckedExpr,
+) -> CheckedExpr {
+  let (label, ty) = self.fields[index]
+  if self.packed.get(label) is Some(packed) {
+    let mask = if packed.storage == "i8" { 255 } else { 65535 }
+    strict_operation(I32, Plain("i32.and"), [
+      item,
+      { ty: I32, op: Plain("i32.const \{mask}"), operands: [], },
+    ])
+  } else {
+    { ..item, ty, }
+  }
+}
+
+///|
 fn emit_record(out : StringBuilder, i : Int32, record : RecordDef) -> Unit {
   out.write_string(" (type $r\{i} (struct")
   for field in record.fields {
@@ -767,6 +787,26 @@ fn Scope::bind_native_results(
 }
 
 ///|
+// Resolve labels in pattern order, including for omitted and renamed bindings.
+fn Scope::named_bindings(
+  self : Scope,
+  ty : ValueType,
+  entries : ArrayView[Form],
+  visit : (Int32, Int32, Form) -> Unit,
+) -> Unit raise CompileError {
+  let (heap, name) = self.accessible_record(ty)
+  let record = self.records.types[heap]
+  let mut i = 0
+  while i < entries.length() {
+    let (label, child, next) = pattern_field(entries, i)
+    let field = self.field_index(record.field_indices, name, label, entries[i])
+    self.registry.observe_type(entries[i], record.fields[field].1)
+    visit(heap, field, child)
+    i = next
+  }
+}
+
+///|
 fn Scope::project_binding_fields(
   self : Scope,
   pattern : Form,
@@ -795,26 +835,15 @@ fn Scope::project_binding_fields(
       )
     }
     List([Symbol("map"), .. entries]) => {
-      let (heap, name) = self.accessible_record(saved.ty)
-      let record = self.records.types[heap]
-      let mut i = 0
-      while i < entries.length() {
-        let (label, child, next) = pattern_field(entries, i)
-        let field = self.field_index(
-          record.field_indices,
-          name,
-          label,
-          entries[i],
-        )
-        self.registry.observe_type(entries[i], record.fields[field].1)
+      self.named_bindings(saved.ty, entries, (heap, field, child) => {
+        let record = self.records.types[heap]
         let read = strict_operation(
           record.fields[field].1,
           record.read_field(heap, field),
           [saved],
         )
         fields.push((field, child, read))
-        i = next
-      }
+      })
       fields.rev_in_place()
     }
     _ => raise InvalidPattern
@@ -867,19 +896,45 @@ fn Scope::bind_pattern_value(
   let projections = []
   let fields = [(binder, value, ops)]
   while fields.pop() is Some((pattern, value, target)) {
-    if pattern is (List([Symbol("list"), _, _]) | Symbol("_")) {
-      // Reordered named arguments are evaluated into locals before the
-      // constructor. Emit that prefix only when opening this pair.
+    if pattern.is_binding_pattern() || pattern is Symbol("_") {
+      // Named arguments and copies may already have saved the initializers
+      // in written order. Keep those stores before traversing storage slots.
       let tail = match value {
         { op: ResultBlock, operands: [.., last], .. } => last
         _ => value
       }
-      if self.fresh_pair_fields(tail) is Some((first, second)) {
+      fn emit_prefix() -> Unit {
         if value.op is ResultBlock && value.operands is [.. prefix, _] {
           for step in prefix {
             target.push(step)
           }
         }
+      }
+      if pattern is List([Symbol("map"), .. entries]) &&
+        tail.op is RecordNew(heap) {
+        let record = self.records.types[heap]
+        let binders = Array::make(record.fields.length(), Symbol("_"))
+        self.named_bindings(value.ty, entries, (_, index, child) => {
+          binders[index] = match child {
+            Keyword(name) => Symbol(name)
+            _ => child
+          }
+        })
+        emit_prefix()
+        for i = binders.length() - 1; i >= 0; i = i - 1 {
+          let item = tail.operands[i]
+          let stored = if binders[i] is Symbol("_") {
+            item
+          } else {
+            record.stored_value(i, item)
+          }
+          fields.push((binders[i], stored, target))
+        }
+        continue
+      }
+      if pattern is (List([Symbol("list"), _, _]) | Symbol("_")) &&
+        self.fresh_pair_fields(tail) is Some((first, second)) {
+        emit_prefix()
         let (left, right) = match pattern {
           List([_, left, right]) => (left, right)
           _ => (pattern, pattern)

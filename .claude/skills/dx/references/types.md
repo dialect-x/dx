@@ -18,6 +18,16 @@ Construct by field name with `(new Point {y 4 x 3})` or by position with `(new P
 
 In a command, `(get (new Point {y 4 x 3}) x)` can return 3 without allocating a point. All field values are still type-checked. Initializers with effects run in written order, and a trap or early return stops later work. A packed field read still keeps only the low 8 or 16 bits and returns an unsigned value.
 
+A named pattern directly on a fresh record can bind its fields without allocating the record. This applies to positional and named `new` expressions and to the copy produced by `with`. The constructor still evaluates each initializer in written order, even for omitted fields and `_`. Nested field reads happen after construction. Packed bindings retain the low 8 or 16 bits just like `get`.
+
+```dx
+(struct Sample [(value i32/T) (flags i32/T :packed 8)])
+
+(test "a fresh record binding preserves packed storage"
+  (let {flags bits :value} (new Sample 40 258)
+    (= (+ value bits) 42)))
+```
+
 `(with base {label replacement ...})` returns a fresh record of the base’s type. Use `(with base {})` for a shallow copy. The base runs once. Inherited fields retain their values from before the first replacement, including references to nested objects. Replacements run left to right and each receives its field’s expected type. Either immutable or mutable fields can be replaced. Only the owner can copy an opaque record.
 
 In an unannotated `if`, `match` or `select`, a sibling can supply a record type parameter that its fields leave undetermined. Given `(struct (Tagged V Tag) [(value V)])` and an `existing` value of type `(Tagged i32/T bool/T)`, the expression `(if flag (new Tagged 1) existing)` infers that same type. Both the field type and the phantom tag must agree across branches.

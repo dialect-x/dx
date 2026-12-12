@@ -48,9 +48,11 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Fresh pair bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) can skip allocation for nested constructors, including `pair/make`. Pattern reads follow all initializers, so a later mutation is visible through an earlier reference. The [command tests](tests/command-reachability.mjs) compare binaries and exercise effects, traps and identity.
 
+[Named record patterns](.claude/skills/dx/references/types.md#records) can bind fields directly from fresh constructors and copies. The compiler preserves evaluation order, delayed reads of nested mutable fields, packed storage conversions and visibility. [Type queries](tests/type-query.mjs) cover shorthand, labels and renamed bindings.
+
 ## Next small milestone
 
-Extend direct binding to named field patterns on fresh records. Start with ordinary unpacked fields. Preserve the written evaluation order when the pattern, constructor and declaration order differ. Test omitted fields with effects, nested mutable references, record visibility and type queries. Check packed fields separately against storage truncation and zero-extended reads before optimizing them.
+Give pair and record pattern mismatches source locations. Today `(let {x [a b]} (new Row 2) a)` with an integer field reports only `ExpectedPair("i32/T")`. Point to the failing nested pattern, name the required shape and show the actual type. Cover fresh and stored values, imported modules, function parameters and CLI diagnostics. Keep the unlocated errors for callers without source ranges.
 
 ## Design goals
 

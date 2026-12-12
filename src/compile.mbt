@@ -3304,16 +3304,7 @@ fn Scope::field_access(
     None => {
       if self.registry.command_targets is Some(_) &&
         self.project_record_field(obj, index, field) is Some(item) {
-        if record.packed.get(label) is Some(packed) {
-          let mask = if packed.storage == "i8" { 255 } else { 65535 }
-          return Done(
-            strict_operation(I32, Plain("i32.and"), [
-              item,
-              { ty: I32, op: Plain("i32.const \{mask}"), operands: [], },
-            ]),
-          )
-        }
-        return Done({ ..item, ty, })
+        return Done(record.stored_value(field, item))
       }
       Done(strict_operation(ty, record.read_field(index, field), [obj]))
     }

@@ -10026,6 +10026,24 @@ test "pattern shorthand errors point to the original field in an imported module
 }
 
 ///|
+test "fresh record patterns preserve nested and packed field types without allocation" {
+  let source =
+    #|(struct (Box A) [(item A) (flags i32/T :packed 8)])
+    #|(struct Entry [(amount i32/T :packed 16) (valid bool/T)])
+    #|(fn read [(n i32/T)] i32/T
+    #|  (let {flags bits item {:valid :amount}}
+    #|    (new Box (new Entry n true) -1)
+    #|    (if valid (+ amount bits) 0)))
+    #|(fn reordered [(n i32/T)] i32/T
+    #|  (let {:amount} (new Entry {valid true amount n}) amount))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_false(wat.contains("struct.new"))
+  assert_false(wat.contains("struct.get"))
+  assert_true(wat.contains("i32.const 255"))
+  assert_true(wat.contains("i32.const 65535"))
+}
+
+///|
 test "record patterns require visible fields and unique names" {
   let modules = {
     "model": "(struct/opaque Hidden [(x i32/T)]) (fn make [] Hidden (new Hidden 42)) (fn read [(p Hidden)] i32/T (let {x n} p n))",
@@ -10035,6 +10053,14 @@ test "record patterns require visible fields and unique names" {
       (
         "(import model) (let {:x} (model/make) x)",
         @dx.OpaqueRecord("model/Hidden"),
+      ),
+      (
+        "(import model) (let {:x} (new model/Hidden 42) x)",
+        @dx.OpaqueRecord("model/Hidden"),
+      ),
+      (
+        "(struct P [(x i32/T)]) (fn f [] i32/T (let {missing _} (new P 1) 0))",
+        @dx.UnknownField("P", "missing"),
       ),
       ("(let {:x x y} 1 x)", @dx.DuplicateName("x")),
       ("(let {x y :y} 1 y)", @dx.DuplicateName("y")),

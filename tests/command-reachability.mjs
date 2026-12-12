@@ -817,6 +817,56 @@ try {
     assert.deepEqual(trace, [2, 4, 9])
   }
 
+  {
+    // Declaration, initializer and pattern orders intentionally differ.
+    const binary = build(`(import-fn mark "host" "mark" [i32/T] i32/T)
+(struct Row [(x i32/T) (y i32/T) (z i32/T)])
+(struct Bits [(lo i32/T :packed 8) (hi i32/T :packed 16 :default 65538)])
+(fn ordered [] i32/T
+  (let {z tens x ones} (new Row {y (mark 9) x (mark 2) z (mark 4)})
+    (+ (* 10 tens) ones)))
+(fn trapped [(n i32/T)] i32/T
+  (let {:x} (new Row (mark 5) (i32/div (mark 6) n) (mark 7)) x))
+(fn empty [] i32/T
+  (let {} (new Row (mark 1) (mark 2) (mark 3)) 42))
+(fn packed [(n i32/T)] i32/T
+  (let {:hi :lo} (new Bits {lo n}) (+ lo hi)))
+(export "ordered" ordered)
+(export "trapped" trapped)
+(export "empty" empty)
+(export "packed" packed)
+(fn main [] unit/T ())`)
+    const printed = execFileSync('wasm-tools', ['print', '-'], {input: binary, encoding: 'utf8'})
+    assert.doesNotMatch(printed, /struct\.(new|get)/)
+    const trace = []
+    const api = (await WebAssembly.instantiate(binary, {host: {
+      mark(n) { trace.push(n); return n },
+    }})).instance.exports
+    assert.equal(api.ordered(), 42)
+    assert.deepEqual(trace.splice(0), [9, 2, 4])
+    assert.equal(api.trapped(1), 5)
+    assert.throws(() => api.trapped(0), WebAssembly.RuntimeError)
+    assert.deepEqual(trace.splice(0), [5, 6, 7, 5, 6])
+    assert.equal(api.empty(), 42)
+    assert.deepEqual(trace, [1, 2, 3])
+    for (const n of [-1, 0, 255, 256, 65537]) assert.equal(api.packed(n), (n & 255) + 2)
+
+    const mutable = build(`(struct Cell [(mut x i32/T)])
+(struct Row [(cell Cell) (effect unit/T)])
+(fn delayed [] i32/T
+  (let c (new Cell 1)
+    (let {cell {:x}} (new Row c (set c x 42)) x)))
+(fn copy [] i32/T
+  (let c (new Cell 42)
+    (let {:x} (with c {x (+ (get c x) 1)}) (- x 1))))
+(export "delayed" delayed)
+(export "copy" copy)
+(fn main [] unit/T ())`)
+    const {instance} = await WebAssembly.instantiate(mutable)
+    assert.equal(instance.exports.delayed(), 42)
+    assert.equal(instance.exports.copy(), 42)
+  }
+
   // Nested operand sequences preserve the stack and left-to-right effects.
   // Even an unread field is evaluated in order before a two-result exit.
   const splitBlock = build(`(import std/pair)

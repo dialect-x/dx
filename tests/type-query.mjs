@@ -88,12 +88,15 @@ try {
     '      (let {count n} f (+ n (get e count))))))',
     '(fn pun [(item bool/T)] (Entry bool/T)',
     '  (new Entry {count 0 :item}))',
+    '(fn fresh [] i32/T',
+    '  (let {item value :count} (new Entry {item true count 42}) count))',
   ].join('\n')
   writeFileSync(join(cwd, file), fields)
   for (const [line, column, type] of [
     [2, 25, 'i32/T'], [2, 39, '(o/T A)'], [4, 26, '(o/T bool/T)'],
     [4, 36, 'i32/T'], [5, 17, 'i32/T'], [6, 16, 'i32/T'], [7, 13, 'i32/T'],
     [7, 36, 'i32/T'], [9, 23, 'bool/T'],
+    [11, 9, '(o/T bool/T)'], [11, 14, '(o/T bool/T)'], [11, 20, 'i32/T'],
   ]) assert.equal(typeAt(line, column), type, line + ':' + column)
   writeFileSync(join(cwd, file), source + '\n(fn broken [] bool/T 1)')
   assert.equal(query(1, 2, 14).stderr, run(1, 'check', file).stderr)
