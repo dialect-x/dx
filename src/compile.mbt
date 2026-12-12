@@ -4,6 +4,7 @@ pub(all) enum MethodMismatch {
   UnknownTarget
   TypeParameterCount(Int32, Int32)
   UnsatisfiedBound(String)
+  StrongerMethodBound(String, String)
   ParameterCount(Int32, Int32)
   ParameterType(Int32, String, String)
   ReturnType(String, String)
@@ -527,6 +528,44 @@ fn validate_function_name(
 }
 
 ///|
+fn generic_header(
+  head : Form,
+) -> (String, Array[String], Map[String, Array[String]]) raise CompileError {
+  let bounds : Map[String, Array[String]] = Map([])
+  let type_params = []
+  let name = match head {
+    Symbol(name) => name
+    List([Symbol(name), first, .. rest]) => {
+      for param in [first, ..rest] {
+        let id = match param {
+          Symbol(id) => id
+          List([Symbol(id), first, .. rest]) => {
+            let constraints = []
+            for form in [first, ..rest] {
+              guard form is Symbol(bound) else { raise InvalidParameter }
+              if constraints.contains(bound) {
+                raise DuplicateName(bound)
+              }
+              constraints.push(bound)
+            }
+            bounds[id] = constraints
+            id
+          }
+          _ => raise InvalidParameter
+        }
+        if type_params.contains(id) {
+          raise DuplicateName(id)
+        }
+        type_params.push(id)
+      }
+      name
+    }
+    _ => raise InvalidFunction
+  }
+  (name, type_params, bounds)
+}
+
+///|
 fn function_template(
   form : Form,
   privacy : PrivateFunctions,
@@ -564,37 +603,7 @@ fn function_template(
     ) else {
     raise InvalidFunction
   }
-  let bounds : Map[String, Array[String]] = Map([])
-  let type_params = []
-  let name = match head {
-    Symbol(name) => name
-    List([Symbol(name), first, .. rest]) => {
-      for param in [first, ..rest] {
-        let id = match param {
-          Symbol(id) => id
-          List([Symbol(id), first, .. rest]) => {
-            let constraints = []
-            for form in [first, ..rest] {
-              guard form is Symbol(bound) else { raise InvalidParameter }
-              if constraints.contains(bound) {
-                raise DuplicateName(bound)
-              }
-              constraints.push(bound)
-            }
-            bounds[id] = constraints
-            id
-          }
-          _ => raise InvalidParameter
-        }
-        if type_params.contains(id) {
-          raise DuplicateName(id)
-        }
-        type_params.push(id)
-      }
-      name
-    }
-    _ => raise InvalidFunction
-  }
+  let (name, type_params, bounds) = generic_header(head)
   if private_decl {
     guard privacy.original.contains(name) else { raise InvalidFunction }
   } else {
@@ -2432,7 +2441,10 @@ fn Scope::check_expression(
         Symbol(label) as callee,
         .. args,
       ],
-    ) => self.method_call(head, owner, label, callee, args)
+    ) =>
+      return self.method_call(
+        head, owner, label, callee, args, hint, propagated_result,
+      )
     List([Symbol("variant/fn") as head, .. args]) => {
       let signature = match hint {
         Some(ClosureType(index, _)) =>

@@ -76,30 +76,27 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Generic callback results](.claude/skills/dx/references/types.md#partially-known-callback-results) can obtain array element types from later arguments, other callbacks and constructor fields. This works when the signature names the entire array with a type parameter or spells out the array constructor.
 
+[Generic trait methods](.claude/skills/dx/references/types.md#generic-trait-methods) infer their own type arguments at each call. Receiver arguments precede method arguments when specializing the implementation. The checker validates bounds, default functions and unused implementations. Packed trait objects require fixed signatures.
+
 ## Next small milestone
 
-Let a trait method introduce its own type parameter. A collection should support a fold with a different accumulator type at each call. The following proposed spelling follows generic function declarations. Calling `fold-two` directly works today, while the trait declaration reports `InvalidTrait`.
+Let a collection trait name its element type. Today `Fold` can be generic over the accumulator but its callback must still name a particular element type. Both `array/fold` and `list/fold` already take the element and accumulator as independent type parameters. Aim to use those functions directly.
+
+Start with one associated type on a concrete receiver. Try this spelling for the contract and implementation.
 
 ```text
 (trait Fold
-  ((fold A) [Self A (-> A i32/T A)] A))
+  (type Item)
+  ((fold A) [Self A (-> A Item A)] A))
 
-(struct Two [(first i32/T) (second i32/T)])
-
-(fn (fold-two A) [(xs Two) (seed A) (step (-> A i32/T A))] A
-  (step (step seed (get xs first)) (get xs second)))
-
-(impl Fold Two (fold fold-two))
-
-(fn example [] bool/T
-  (let xs (new Two 20 22)
-    (and (= (method Fold fold xs 0 (lambda [sum n] (+ sum n))) 42)
-      (method Fold fold xs true (lambda [ok n] (and ok (> n 0)))))))
+(impl Fold (array/T i32/T)
+  (type Item i32/T)
+  (fold fold-ints))
 ```
 
-Start with a concrete receiver and one unconstrained method parameter. Check the implementation for every accumulator type, including when the method is unused. Reject a target specialized to one accumulator and diagnose an inconsistent step at its source. Reuse generic function inference and specialization. Exercise both calls in one WasmGC command.
+Use the existing [fold example](.claude/skills/dx/references/types.md#generic-trait-methods) for the first executable check. Infer the callback input on a concrete call. Reject missing, duplicate and unknown associated types and a mismatched target even if unused. Keep the associated name local to the trait. Check a second implementation with a different element type.
 
-Then cover calls through bounded receivers, generic receiver implementations, imports, defaults and method constraints. Keep method parameters scoped to their signature. Require a clear diagnostic for generic methods in packed trait objects until their dispatch semantics are defined.
+Then support whole constructors with explicit receiver binders, keeping the existing meaning of a concrete type application. Check a generic count through a bounded receiver, with the element type abstract until specialization. Exercise both arrays and lists, imported traits, defaults, inheritance and type queries. Decide how callers name an associated type outside the declaration after testing those cases.
 
 ## Design goals
 

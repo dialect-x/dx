@@ -793,6 +793,40 @@ A direct call or closure application in tail position transfers control using `r
 (fn (same (T Eq)) [(a T) (b T)] bool/T (method Eq equal a b))
 ```
 
+### Generic trait methods
+
+Put method type parameters after the method name, as in a generic function. Each call infers them independently. Here `Self` is the collection and `A` is the accumulator. The first call uses an integer accumulator, the second a boolean.
+
+```dx
+(import std/array)
+
+(trait Fold
+  ((fold A) [Self A (-> A i32/T A)] A))
+
+(fn (fold-ints B) [(items (array/T i32/T)) (seed B) (step (-> B i32/T B))] B
+  (array/fold items seed step))
+
+(impl Fold (array/T i32/T) (fold fold-ints))
+
+(fn (sum (T Fold)) [(items T)] i32/T
+  (method Fold fold items 0 (lambda [acc n] (+ acc n))))
+
+(test "one collection supports multiple accumulator types"
+  (let items (array/literal _ 20 22)
+    (and (= (sum items) 42)
+      (method Fold fold items true (lambda [ok n] (and ok (> n 0)))))))
+```
+
+The type parameters belong to that method alone. A method can declare several parameters and bounds such as `((compare-with (A order/Ord)) [Self A] i32/T)`. The implementation must work for every type allowed by the declaration. It may rename parameters and require weaker bounds. The compiler checks the signature even when no call uses the method.
+
+Implementation functions take type parameters in this order.
+
+- For a concrete receiver, supply the method parameters in declaration order.
+- For a whole type constructor, put the receiver’s type arguments first, followed by the method parameters. A receiver parameter and a method parameter with the same spelling are independent.
+- For a default implementation, put the receiver type first, followed by the method parameters.
+
+The same rules apply to static methods. Calls specialize to direct Wasm calls. Packed trait objects and views require fixed method signatures and reject generic methods.
+
 ### Static trait methods
 
 Use a static method to construct a value when the caller knows the destination type. Put `:static` after the result type. In `(method/static Trait label Type arg ...)`, the type selects the implementation at compile time. The remaining arguments match the declared parameters. A method with an empty parameter list needs only the type after its label.
@@ -889,15 +923,15 @@ List multiple prerequisites after `:extends`, as in `(trait Key :extends Hashabl
 
 In `(impl s/Score Counter (score current))`, the compiler checks `current` against the signature of `score` with `Self` bound to `Counter`. A signature mismatch points at `current`. Parameter numbering starts at one for the receiver. A whole-constructor implementation is checked with the constructor’s parameter names. Source-aware MoonBit clients receive `ImplSignatureAt(module, line, column, trait_name, label, target, detail)`. The same diagnostic points at a written `:default` function, including imported names. The detail is `UnknownTarget`, `TypeParameterCount(expected, actual)`, `UnsatisfiedBound(trait_name)` for a default requiring a stronger bound, `ParameterCount(expected, actual)`, `ParameterType(index, expected, actual)` or `ReturnType(expected, actual)`.
 
-A method declaration may end with `:default` and the name of a generic function. For example, `(score [Self i32/T] i32/T :default default-score)` lets an implementation omit `score`. The function takes one type parameter for the receiver. Its parameter and result types must match the method for every receiver, and the declaring trait must imply any bounds on that parameter. The compiler checks the default even if every implementation overrides it. The target name resolves in the module declaring the trait, so it can name a private helper.
+A method declaration may end with `:default` and the name of a generic function. For example, `(score [Self i32/T] i32/T :default default-score)` lets an implementation omit `score`. The function takes a leading type parameter for the receiver. Its parameter and result types must match the method for every receiver, and the declaring trait must imply any bounds on that parameter. The compiler checks the default even if every implementation overrides it. The target name resolves in the module declaring the trait, so it can name a private helper.
 
 A default may call required methods on its receiver. Calling an inherited method uses the override from the receiver’s implementation of the declaring trait, or specializes the default for that receiver when the implementation omits the method. For example, `order/min` and `order/max` call default methods of `order/Ord`. Each default calls `compare` once and returns the left operand on a tie.
 
 An `impl` supplies each required method declared by that trait and may override its defaults. An inherited method uses the parent’s implementation. For example, if Equal declares `equal`, then `(method Ordered equal a b)` checks that `a` implements Ordered and invokes the Equal implementation. If Ordered declares its own method with that label, naming Ordered selects its declaration and naming Equal selects the parent’s. A derived trait may add zero methods.
 
-An ordinary method takes a `Self` receiver first. A static method selects `Self` by type. A concrete implementation maps every method to a monomorphic function of the required signature. A whole-constructor implementation maps its methods to generic functions. There is one implementation per trait and concrete source type. A type parameter can declare multiple bounds as `(T TraitA TraitB)`. Bounds are checked when calling other generic functions too. Concrete methods lower to direct Wasm calls. The primitive `=` compares two i32 values.
+An ordinary method takes a `Self` receiver first. A static method selects `Self` by type. A concrete implementation of a method with no type parameters uses a monomorphic function of the required signature. A whole-constructor implementation maps its methods to generic functions. There is one implementation per trait and concrete source type. A type parameter can declare multiple bounds as `(T TraitA TraitB)`. Bounds are checked when calling other generic functions too. Concrete methods lower to direct Wasm calls. The primitive `=` compares two i32 values.
 
-For a conditional trait implementation, give `impl` the bare generic type constructor. The target function’s type parameters correspond positionally to the constructor arguments. Bounds on any method target apply to the whole implementation. See [pair.dx](../../../../std/pair.dx) for structural equality and [traits.mbt](../../../../src/traits.mbt) for resolution. A concrete application of an already covered constructor cannot supply an overlapping implementation.
+For a conditional trait implementation, give `impl` the bare generic type constructor. The target function’s leading type parameters correspond positionally to the constructor arguments. Bounds on those parameters apply to the whole implementation. Bounds on method parameters apply at the call. See [pair.dx](../../../../std/pair.dx) for structural equality and [traits.mbt](../../../../src/traits.mbt) for resolution. A concrete application of an already covered constructor cannot supply an overlapping implementation.
 
 The same rule applies to built-in arrays. For example, `(impl Display array/T (display display-array))` uses a generic method that takes `(array/T Item)`. Nested arrays resolve their element bounds recursively.
 

@@ -419,6 +419,8 @@ pub fn compile(
               let plural = if expected == 1 { "" } else { "s" }
               "expected \{expected} type parameter\{plural}, got \{actual}"
             }
+            StrongerMethodBound(param, bound) =>
+              "method parameter '\{param}' does not guarantee required bound '\{bound}'"
             UnsatisfiedBound(bound) =>
               "trait '\{owner}' does not imply required bound '\{bound}'"
             ParameterCount(expected, actual) => {

@@ -1424,6 +1424,20 @@ async function checkAll() {
     writeFileSync(dep, '(import std/equal) (struct Key [] :derive [equal/Eq])')
     await compare(true)
   }
+  // Recheck a generic method contract and its callers after dependency edits.
+  writeFileSync(file, [
+    '(import dep :as d)',
+    '(fn run [] bool/T (method d/Keep keep 0 true))',
+  ].join('\n'))
+  for (const [result, ok] of [['B', true], ['bool/T', false], ['B', true]]) {
+    writeFileSync(dep, [
+      '(trait Keep ((keep A) [Self A] A))',
+      `(fn (pick B) [(n i32/T) (b B)] ${result} ${ok ? 'b' : 'true'})`,
+      '(impl Keep i32/T (keep pick))',
+    ].join('\n'))
+    await compare(ok)
+    if (ok) assert.deepEqual(await request('type 2 34'), {ok: true, type: '(-> i32/T bool/T bool/T)'})
+  }
   writeFileSync(file, [
     '(import dep :as d)', '(trait Read (read [Self] i32/T :default ; target',
     '  d/value))', '(fn ok [(v i32/T)] i32/T v)', '(impl Read i32/T (read ok))',

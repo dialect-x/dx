@@ -1,0 +1,66 @@
+(trait Fold
+  ((fold A) [Self A (-> A i32/T A)] A))
+
+(struct Two [(first i32/T) (second i32/T)])
+
+(fn/private (fold-two B) [(xs Two) (seed B) (step (-> B i32/T B))] B
+  (step (step seed (get xs first)) (get xs second)))
+
+(impl Fold Two (fold fold-two))
+
+(fn/private (sum (T Fold)) [(xs T)] i32/T
+  (method Fold fold xs 0 (lambda [sum n] (+ sum n))))
+
+(test "one method specializes for integer and boolean accumulators"
+  (let xs (new Two 20 22)
+    (and (= (sum xs) 42)
+      (method Fold fold xs true (lambda [ok n] (and ok (> n 0)))))))
+
+(trait PairWith
+  ((pair A) [Self A (-> Self A bool/T)] bool/T)
+  ((keep A) [Self A] A :default keep))
+
+(fn/private (keep T B) [(xs T) (b B)] B b)
+
+(struct (Box A) [(value A)])
+
+(fn/private (pair-box T B) [(xs (Box T)) (b B) (f (-> (Box T) B bool/T))] bool/T
+  (f xs b))
+
+(impl PairWith Box (pair pair-box))
+
+(test "family and method parameters with the same name stay independent"
+  (let b (new Box true)
+    (and (method PairWith pair b 42 (lambda [x n] (and (get x value) (= n 42))))
+      (= (method PairWith keep b 7) 7))))
+
+(trait Check (check [Self] bool/T))
+(trait Valid :extends Check)
+(fn/private identity [(value bool/T)] bool/T value)
+(impl Check bool/T (check identity))
+(impl Valid bool/T)
+
+(trait Use ((use (A Valid)) [Self A] bool/T))
+(fn/private (use (B Check)) [(n i32/T) (b B)] bool/T (method Check check b))
+(impl Use i32/T (use use))
+
+(test "method bounds imply the target's weaker constraints"
+  (method Use use 0 true))
+
+(trait Build ((build A) [A (-> A Self)] Self :static))
+(fn/private (build B) [(b B) (f (-> B i32/T))] i32/T (f b))
+(impl Build i32/T (build build))
+
+(test "a generic static method binds Self separately from its input"
+  (= (method/static Build build i32/T true (lambda [b] (if b 42 1))) 42))
+
+(fn/private tick [(log (array/T i32/T)) (n i32/T)] i32/T
+  (do (array/set log 0 (+ (* (array/get log 0) 10) n)) n))
+
+(test "a method evaluates the receiver once before other arguments"
+  (let/* [(log (array/literal _ 0))
+    (answer (method Fold fold
+      (new Two (tick log 1) (tick log 2))
+      (tick log 3)
+      (do (tick log 4) (lambda [sum n] (+ sum n)))))]
+    (and (= answer 6) (= (array/get log 0) 1234))))

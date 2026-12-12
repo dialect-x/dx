@@ -618,6 +618,7 @@ priv enum DeferredArgument {
 
 ///|
 priv struct PendingCall {
+  method_owner : String?
   callee : Form
   native_apply : Form?
   explicit : ArrayView[Form]?
@@ -1602,11 +1603,19 @@ fn Scope::prepare_call(
   hint~ : ValueType?,
   propagated_result~ : ValueType?,
   native_apply~ : Form? = None,
+  method_call~ : (String, ValueType, Array[CheckedExpr])? = None,
   explicit~ : ArrayView[Form]? = None,
   positions~ : Array[(Int32, String?)?]? = None,
   evaluation_order~ : Array[Int32]? = None,
 ) -> CheckStep raise CompileError {
   let bindings : Map[String, ValueType] = Map([])
+  let (method_owner, operands) = match method_call {
+    Some((owner, receiver, checked)) => {
+      bindings["Self"] = receiver
+      (Some(owner), checked)
+    }
+    None => (None, [])
+  }
   if explicit is Some(types) {
     for i, param in template.type_params {
       if types[i].first_type_hole() is None {
@@ -1644,6 +1653,7 @@ fn Scope::prepare_call(
     None
   }
   Call({
+    method_owner,
     callee,
     native_apply,
     explicit,
@@ -1655,7 +1665,7 @@ fn Scope::prepare_call(
     bindings,
     contextual: prediction.unwrap_or(bindings),
     predicted: prediction is Some(_),
-    operands: [],
+    operands,
     deferred: [],
   })
 }
@@ -1704,7 +1714,12 @@ fn Scope::constrain_argument(
             operand.ty,
             cause,
             explicit=call.explicit is Some(_),
-            leading=if call.native_apply is Some(_) { 1 } else { 0 },
+            leading=if call.native_apply is Some(_) ||
+              call.template.keyword is Symbol("method/static") {
+              1
+            } else {
+              0
+            },
             position=match call.positions {
               Some(indices) => indices[i]
               None => None
@@ -1971,6 +1986,7 @@ fn Scope::finish_call(
     contextual,
     call.callee,
     explicit=call.explicit,
+    record_dependency=call.method_owner is None,
   )
   if call.native_apply is Some(head) {
     let reference = self.specialized_reference(call.callee, template, types)
@@ -1995,6 +2011,18 @@ fn Scope::finish_call(
     }
     let ty = self.records.resolve_type(template.result, contextual)
     return strict_operation(ty, Plain(""), operands)
+  }
+  if call.method_owner is Some(owner) {
+    if query is Some(probe) {
+      probe.signature(self.registry, template.instantiate(types, self.records))
+    }
+    return self.dispatch_method(
+      owner,
+      template.name,
+      types[0],
+      types[1:].to_owned(),
+      operands,
+    )
   }
   let idx = self.registry.specialize(template, types, self.records)
   if query is Some(probe) {
@@ -2024,6 +2052,7 @@ fn Scope::function_type_arguments(
   bindings : Map[String, ValueType],
   callee : Form,
   explicit~ : ArrayView[Form]? = None,
+  record_dependency~ : Bool = true,
 ) -> Array[ValueType] raise CompileError {
   let types = []
   for i, param in template.type_params {
@@ -2049,7 +2078,7 @@ fn Scope::function_type_arguments(
     }
     types.push(ty)
   }
-  if self.checking_template {
+  if self.checking_template && record_dependency {
     for i, ty in types {
       self.record_dependency(ty, (template.name, i), false)
     }

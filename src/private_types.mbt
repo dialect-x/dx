@@ -743,6 +743,14 @@ fn NominalScope::declaration(
       }
       for entry in methods {
         if entry is List([label, List([tag, .. args]), result, .. options]) {
+          let scope = if label is List(_) {
+            let method_scope = self.with_header(label)
+            method_scope.params.insert("Self")
+            method_scope
+          } else {
+            scope
+          }
+          let label = scope.function_header(label, public_api)
           let types = [tag]
           for arg in args {
             types.push(scope.annotation(arg, public_api))

@@ -20,6 +20,8 @@ fn TypeEnv::family_params(self : TypeEnv, family : String) -> Array[String] {
 
 ///|
 priv struct MethodSig {
+  params : Array[String]
+  bounds : Map[String, Array[String]]
   is_static : Bool
   fallback : MethodBinding?
   args : Array[Form]
@@ -112,11 +114,17 @@ fn TypeEnv::collect_traits(
       let methods : Map[String, MethodSig] = Map([])
       for declaration in declarations {
         guard declaration
-          is List(
-            [Symbol(label), List([Symbol("list"), .. args]), result, .. options],
-          ) else {
+          is List([head, List([Symbol("list"), .. args]), result, .. options]) else {
           raise InvalidTrait
         }
+        let (label, params, bounds) = generic_header(head) catch {
+          InvalidFunction => raise InvalidTrait
+          e => raise e
+        }
+        if params.contains("Self") {
+          raise DuplicateName("Self")
+        }
+        let scope = ["Self", ..params]
         if methods.contains(label) {
           raise DuplicateName(label)
         }
@@ -126,16 +134,23 @@ fn TypeEnv::collect_traits(
         }
         let options = if is_static { options[1:] } else { options }
         for annotation in args {
-          self.validate_annotation(annotation, ["Self"])
+          self.validate_annotation(annotation, scope)
         }
-        self.validate_annotation(result, ["Self"])
+        self.validate_annotation(result, scope)
         let fallback = match options {
           [] => None
           [Keyword("default") as token, Symbol(target)] =>
             Some(MethodBinding::{ owner, label, token, target, })
           _ => raise InvalidTrait
         }
-        methods[label] = { is_static, args: args.to_owned(), result, fallback, }
+        methods[label] = {
+          params,
+          bounds,
+          is_static,
+          args: args.to_owned(),
+          result,
+          fallback,
+        }
       }
       self.traits[owner] = methods
     }
@@ -152,8 +167,15 @@ fn TypeEnv::collect_traits(
   }
   for owner, methods in self.traits {
     for _, sig in methods {
+      for _, bounds in sig.bounds {
+        for bound in bounds {
+          if !self.traits.contains(bound) {
+            raise UnknownTrait(bound)
+          }
+        }
+      }
       guard sig.fallback is Some(binding) else { continue }
-      let template = binding.resolve(registry, 1)
+      let template = self.resolve_method(binding, registry, sig, 1)
       let param = template.type_params[0]
       if template.bounds.get(param) is Some(required) {
         for bound in required {
@@ -164,13 +186,13 @@ fn TypeEnv::collect_traits(
       }
       if symbolic && template.result.first_type_hole() is None {
         let receiver = ValueType::Rigid(param)
-        let decl = template.instantiate([receiver], self)
         self.check_method_signature(
           sig,
-          decl,
+          template,
           receiver,
           registry.privacy,
           binding,
+          [receiver],
         )
       }
     }
@@ -218,8 +240,13 @@ fn TypeEnv::collect_traits(
           raise DuplicateName(label)
         }
         let binding = MethodBinding::{ owner, label, token, target, }
-        let template = binding.resolve(registry, params.length())
-        for i, param in template.type_params {
+        let template = self.resolve_method(
+          binding,
+          registry,
+          sig,
+          params.length(),
+        )
+        for i, param in template.type_params[:params.length()] {
           if template.bounds.get(param) is Some(required) {
             for bound in required {
               if registry.privacy.private_traits.get(bound) is Some(label) &&
@@ -234,9 +261,17 @@ fn TypeEnv::collect_traits(
         }
         // The preliminary result pass needs the trait contract. Validate
         // the implementation once its signature has been inferred.
-        if receiver is Some(ty) && template.result.first_type_hole() is None {
-          let decl = template.instantiate(params, self)
-          self.check_method_signature(sig, decl, ty, registry.privacy, binding)
+        if receiver is Some(ty) &&
+          (symbolic || sig.params.is_empty()) &&
+          template.result.first_type_hole() is None {
+          self.check_method_signature(
+            sig,
+            template,
+            ty,
+            registry.privacy,
+            binding,
+            params,
+          )
         }
         table[label] = target
       }
@@ -331,21 +366,55 @@ priv struct MethodBinding {
 }
 
 ///|
-fn MethodBinding::resolve(
-  self : MethodBinding,
+// The method and receiver have independent binders, even with the same spelling.
+fn MethodSig::method_types(
+  self : MethodSig,
+  outer : Array[String],
+) -> Array[ValueType] {
+  let used = Set::from_array(outer)
+  self.params.map(name => {
+    let mut id = name
+    while used.contains(id) || (id != name && self.params.contains(id)) {
+      id = id + "'"
+    }
+    used.insert(id)
+    Rigid(id)
+  })
+}
+
+///|
+fn TypeEnv::resolve_method(
+  self : TypeEnv,
+  binding : MethodBinding,
   registry : FunctionRegistry,
-  count : Int32,
+  sig : MethodSig,
+  prefix : Int32,
 ) -> FunctionTemplate raise CompileError {
-  guard registry.templates.get(self.target) is Some(template) else {
-    raise self.mismatch(registry.privacy, UnknownTarget)
+  guard registry.templates.get(binding.target) is Some(target) else {
+    raise binding.mismatch(registry.privacy, UnknownTarget)
   }
-  if template.type_params.length() != count {
-    raise self.mismatch(
+  let count = prefix + sig.params.length()
+  if target.type_params.length() != count {
+    raise binding.mismatch(
       registry.privacy,
-      TypeParameterCount(count, template.type_params.length()),
+      TypeParameterCount(count, target.type_params.length()),
     )
   }
-  template
+  // A target can use fewer constraints but cannot strengthen the contract.
+  for i, name in sig.params {
+    if target.bounds.get(target.type_params[prefix + i]) is Some(required) {
+      let offered = sig.bounds.get(name).unwrap_or([])
+      for bound in required {
+        if !offered.iter().any(b => self.implies_trait(b, bound)) {
+          raise binding.mismatch(
+            registry.privacy,
+            StrongerMethodBound(name, bound),
+          )
+        }
+      }
+    }
+  }
+  target
 }
 
 ///|
@@ -378,6 +447,8 @@ fn MethodBinding::mismatch(
   }
   let detail = match reason {
     UnknownTarget | TypeParameterCount(_, _) | ParameterCount(_, _) => reason
+    StrongerMethodBound(param, bound) =>
+      StrongerMethodBound(param, privacy.local_trait_name(doc.name, bound))
     UnsatisfiedBound(bound) =>
       UnsatisfiedBound(privacy.local_trait_name(doc.name, bound))
     ParameterType(i, want, got) =>
@@ -399,16 +470,26 @@ fn MethodBinding::mismatch(
 fn TypeEnv::check_method_signature(
   self : TypeEnv,
   sig : MethodSig,
-  decl : Function,
+  template : FunctionTemplate,
   receiver : ValueType,
   privacy : PrivateFunctions,
   binding : MethodBinding,
+  prefix : Array[ValueType],
 ) -> Unit raise CompileError {
+  let method_args = if sig.params.is_empty() {
+    []
+  } else {
+    sig.method_types(prefix.map(t => t.name()))
+  }
+  let decl = template.instantiate([..prefix, ..method_args], self)
   let count = sig.args.length()
   guard decl.params.length() == count else {
     raise binding.mismatch(privacy, ParameterCount(count, decl.params.length()))
   }
   let bindings = Map([("Self", receiver)])
+  for i, param in sig.params {
+    bindings[param] = method_args[i]
+  }
   for i, (_, actual) in decl.params {
     let expected = self.resolve_type(sig.args[i], bindings)
     if actual != expected {
@@ -580,7 +661,9 @@ fn Scope::method_call(
   label : String,
   callee : Form,
   args : ArrayView[Form],
-) -> CheckedExpr raise CompileError {
+  hint : ValueType?,
+  propagated_result : ValueType?,
+) -> CheckStep raise CompileError {
   let declaring = self.records.method_owner(owner, label) catch {
     error => raise trait_lookup_error(self.registry.documents, head, error)
   }
@@ -617,6 +700,28 @@ fn Scope::method_call(
     value.ty
   }
   self.require_impl(owner, receiver, callee)
+  if !sig.params.is_empty() {
+    // Use the trait contract while checking operands. The selected target
+    // can have different parameter names and additional receiver arguments.
+    let template = FunctionTemplate::{
+      keyword: head,
+      name: label,
+      type_params: ["Self", ..sig.params],
+      bounds: sig.bounds,
+      params: sig.args.map(ty => (Symbol("_"), ty)),
+      result: sig.result,
+      defaults: [],
+      body: head,
+    }
+    return self.prepare_call(
+      template,
+      callee,
+      values,
+      hint~,
+      propagated_result~,
+      method_call=Some((declaring, receiver, operands)),
+    )
+  }
   let bindings = Map([("Self", receiver)])
   for i = operands.length(); i < values.length(); i = i + 1 {
     let arg = values[i]
@@ -640,8 +745,21 @@ fn Scope::method_call(
   }
   let ty = self.records.resolve_type(sig.result, bindings)
   if self.checking_template {
-    return strict_operation(ty, Plain(""), operands)
+    return Done(strict_operation(ty, Plain(""), operands))
   }
+  Done(self.dispatch_method(declaring, label, receiver, [], operands))
+}
+
+///|
+fn Scope::dispatch_method(
+  self : Scope,
+  declaring : String,
+  label : String,
+  receiver : ValueType,
+  method_args : Array[ValueType],
+  operands : Array[CheckedExpr],
+) -> CheckedExpr raise CompileError {
+  let sig = self.records.traits[declaring][label]
   let override_target = if self.records.impls.get((declaring, receiver))
     is Some(table) {
     table.get(label).map(target => (target, []))
@@ -657,7 +775,7 @@ fn Scope::method_call(
   }
   let idx = self.registry.specialize(
     self.registry.templates[target],
-    types,
+    [..types, ..method_args],
     self.records,
     conditional=true,
   )

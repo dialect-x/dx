@@ -229,6 +229,7 @@ pub(all) enum MethodMismatch {
   UnknownTarget
   TypeParameterCount(Int32, Int32)
   UnsatisfiedBound(String)
+  StrongerMethodBound(String, String)
   ParameterCount(Int32, Int32)
   ParameterType(Int32, String, String)
   ReturnType(String, String)
