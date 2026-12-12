@@ -812,6 +812,8 @@ priv enum Instruction {
   BranchTable(Array[Int32])
   ResultBlock
   NamedBlock(Int32)
+  PackSwitchResults
+  BindSwitchResults(Array[Int32?])
   BindBlockResults(Int32, Array[(Int32, ValueType)])
   ThenArm
   ElseArm
@@ -1020,7 +1022,7 @@ fn CheckedExpr::emit(
     }
     // Result stores must run in the enclosing frame so a non-null local
     // stays definitely initialized after the multi-result block.
-    if !(expr.op is BindBlockResults(_, _)) {
+    if !(expr.op is (BindBlockResults(_, _) | BindSwitchResults(_))) {
       out.write_char('(')
       pending.push(Write(")"))
     }
@@ -1263,6 +1265,17 @@ fn CheckedExpr::emit(
         continue
       }
       Conditional(_, ..) => out.write_string("if (result \{expr.ty.wat()})")
+      BindSwitchResults(slots) => {
+        for slot in slots {
+          let store = match slot {
+            Some(index) => local_store(layout, index)
+            None => "drop"
+          }
+          pending.push(Write(" " + store))
+        }
+        sequence(expr.operands[:], false)
+        continue
+      }
       BindBlockResults(depth, slots) => {
         out.write_string("(block $block\{depth} (result")
         // The emitter worklist runs in reverse, consuming the last result first.
@@ -1284,7 +1297,8 @@ fn CheckedExpr::emit(
       }
       NamedBlock(depth) =>
         out.write_string("block $block\{depth} (result \{expr.ty.wat()})")
-      ResultBlock => out.write_string("block (result \{expr.ty.wat()})")
+      ResultBlock | PackSwitchResults =>
+        out.write_string("block (result \{expr.ty.wat()})")
       ThenArm => out.write_string("then")
       ElseArm => out.write_string("else")
     }

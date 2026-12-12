@@ -107,13 +107,39 @@ moon run src/cmd/dx -- '
   (let [a [flag b]] (cont/switch (cont/new (ref/func send-three)) handoff)
     (if flag (+ (i64/low-bits a) b) 0)))
 (fn multiple [] i32/T
-  (cont/resume (cont/new (ref/func receive)) (:on handoff :switch)))' > "$work/switch.wat"
+  (cont/resume (cont/new (ref/func receive)) (:on handoff :switch)))
+(fn/private whole [] (pair/T i64/T (pair/T bool/T i32/T))
+  (cont/switch (cont/new (ref/func send-three)) handoff))
+(fn/private suffix [] (pair/T bool/T i32/T)
+  (let [_ tail] (cont/switch (cont/new (ref/func send-three)) handoff) tail))
+(fn/private keep [] i32/T
+  (let/* [([a [flag b]] (whole))
+    ([ok n] (suffix))]
+    (if (and flag ok (= b n)) (+ (i64/low-bits a) n) 0)))
+(fn escaping [] i32/T
+  (cont/resume (cont/new (ref/func keep)) (:on handoff :switch)))' > "$work/switch.wat"
 wasm-tools parse "$work/switch.wat" -o "$work/switch.wasm"
 wasm-tools validate --features all "$work/switch.wasm"
 [[ $("${resume[@]}" transfer "$work/switch.wasm" 0) == 40 ]]
 [[ $("${resume[@]}" transfer "$work/switch.wasm" 1) == 42 ]]
 [[ $("${resume[@]}" no-reply "$work/switch.wasm") == 9 ]]
 [[ $("${resume[@]}" multiple "$work/switch.wasm") == 42 ]]
+[[ $("${resume[@]}" escaping "$work/switch.wasm") == 42 ]]
+# Check definite initialization of a non-null reply. Wasmtime 48.0.11
+# panics even on a minimal handwritten switch returning a typed function.
+moon run src/cmd/dx -- '
+(import std/pair)
+(tag move [] i32/T)
+(fn/private twice [(n i32/T)] i32/T (+ n n))
+(fn/private peer [(back (cont/T (FnRef i32/T i32/T) i32/T i32/T))] i32/T
+  (cont/resume back (ref/func twice) 21))
+(fn/private receive [] i32/T
+  (let [f n] (cont/switch (cont/new (ref/func peer)) move)
+    (apply f n)))
+(fn run [] i32/T
+  (cont/resume (cont/new (ref/func receive)) (:on move :switch)))' > "$work/switch-ref.wat"
+wasm-tools parse "$work/switch-ref.wat" -o "$work/switch-ref.wasm"
+wasm-tools validate --features all "$work/switch-ref.wasm"
 # Both instances use the same tag. The payload, reply and final return
 # are checked at their respective boundaries.
 moon run src/cmd/dx -- '

@@ -75,6 +75,10 @@ Install a switch handler on a resume with `(:on tag :switch)`. The tag takes no 
 
 The parameter types of `back` determine the result of the switch expression. Zero parameters yield `unit/T`. One yields that value. Import `std/pair` for multiple values. For example, three parameters of types A, B and C give `(pair/T A (pair/T B C))` and can be destructured with `[a [b c]]`.
 
+Bind the result directly with `(let [a [b c]] (cont/switch peer handoff) body)` to receive all three values without allocating pairs. With `[a rest]` the compiler constructs the inner pair for `rest`. With `[a _]` it drops the last two replies. Even `[_ _]` still evaluates the switch once.
+
+The [switch fixtures](../../../../tests/run-wasm.sh) validate a non-null typed function reference as a reply. Wasmtime 48.0.11 panics on this signature even in a handwritten Wasm module. Keep this case validation-only until the runtime can execute it.
+
 Use wasm-tools 1.264.0 for portable builds containing `cont/switch`. Version 1.240.0 encodes the instruction as 0xe5, which current Wasmtime decodes as `resume_throw_ref`. dX checks for the current switch encoding, 0xe6, before writing a command binary.
 
 ## Exported functions

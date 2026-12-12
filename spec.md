@@ -42,9 +42,11 @@ The [resident checker](.claude/skills/dx/references/commands.md) verifies inputs
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers continuation construction, leading-argument binding and resumption with ordered label and switch handlers for supported single-result callbacks. Typed locals, block results, typed selections and direct function calls preserve continuation identity. Wasm imports and exports can exchange nullable and non-null continuations through functions and globals. Handlers can transfer multiple payloads and a captured continuation through a block as native Wasm results. The compiler flattens fresh pairs according to the nested binding pattern. Mutable global reads capture the reference before later writes. Recovery preserves `suspend` with local and imported tags, ordered payloads and zero or one reply. Exceptional resumption can inject a tagged payload or forward a caught exception reference. Both forms preserve handlers for subsequent suspensions. Recovery also supports `switch` with a typed outgoing continuation and zero, one or multiple replies in declaration order. [Round trips](tests/continuation-recovery.mjs) check execution order, nullable defaults and traps on null or repeated resumption in Wasmtime.
 
+A pair pattern directly on `cont/switch` binds native replies to locals. The compiler drops ignored replies and constructs only the pairs still needed as values. The [execution fixtures](tests/run-wasm.sh) cover complete and partial destructuring and a returned pair. The [command tests](tests/commands/proposals.sh) check that a switch with all replies ignored still executes once.
+
 ## Next small milestone
 
-Lower immediately destructured `cont/switch` replies directly into locals. The three-reply [execution fixture](tests/run-wasm.sh) currently builds two pairs and reads four fields. Check that those allocations and reads disappear from the receiving function, while a pair that escapes still works. Compare the original and recovered programs in Wasmtime and check that ignored replies still execute the switch exactly once.
+Apply the same direct binding to two-result `import-values` calls. Preserve the boolean normalizer and host call order, including when either result is ignored. Check a non-null reference and a host returning a noncanonical true value in [native callback tests](verify/native-callbacks.mjs). Keep the ordinary object representation when the pair escapes.
 
 ## Design goals
 

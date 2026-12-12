@@ -685,7 +685,9 @@ fn Scope::bind_pattern(
     Never(fallback) => (operand.as_result(fallback), Some(ops.length() + 1))
     _ => (operand, None)
   }
-  self.bind_pattern_value(binder, value, ops)
+  if !self.bind_switch_results(binder, value, ops) {
+    self.bind_pattern_value(binder, value, ops)
+  }
   exit_at
 }
 

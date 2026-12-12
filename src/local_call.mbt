@@ -301,6 +301,8 @@ fn Scope::inline_local_call(
       LocalGet(slot) => Instruction::LocalGet(relocate(slot))
       LiteralGet(slot, value) => LiteralGet(relocate(slot), value)
       LocalSet(slot) => LocalSet(relocate(slot))
+      BindSwitchResults(slots) =>
+        BindSwitchResults(slots.map(slot => slot.map(relocate)))
       BindBlockResults(depth, slots) =>
         BindBlockResults(depth, slots.map(slot => (relocate(slot.0), slot.1)))
       LocalTee(slot) => LocalTee(relocate(slot))

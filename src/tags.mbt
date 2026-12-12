@@ -409,7 +409,72 @@ fn SwitchReply::pack(self : SwitchReply, call : CheckedExpr) -> CheckedExpr {
         guard ty is Record(heap, _) else { abort("expected pair record") }
         ops.push({ ty, op: Plain("struct.new $r\{heap}"), operands: [], })
       }
-      { ty: call.ty, op: ResultBlock, operands: ops, }
+      { ty: call.ty, op: PackSwitchResults, operands: ops, }
     }
   }
+}
+
+///|
+// A switch leaves its replies on the stack in declaration order. The
+// constructors in pack run from the innermost pair outward. Remove only
+// those opened by the binding, preserving any suffix bound as a pair.
+fn Scope::bind_switch_results(
+  self : Scope,
+  pattern : Form,
+  value : CheckedExpr,
+  ops : Array[CheckedExpr],
+) -> Bool raise CompileError {
+  guard value.op is ResultBlock &&
+    value.operands is [save, packed] &&
+    packed.op is PackSwitchResults &&
+    pattern is List([Symbol("list"), _, _]) else {
+    return false
+  }
+  let mut remaining = packed.operands.length()
+  let mut binder = pattern
+  let mut ty = packed.ty
+  let fields = []
+  while remaining > 1 {
+    let (left, right) = match binder {
+      List([Symbol("list"), left, right]) => (left, right)
+      // Drop every unused reply without building the suffix.
+      Symbol("_") => (binder, binder)
+      _ => break
+    }
+    guard self.records.pair_parts(self.registry.privacy, ty)
+      is Some((_, first, second)) else {
+      return false
+    }
+    fields.push((left, first))
+    binder = right
+    ty = second
+    remaining -= 1
+  }
+  fields.push((binder, ty))
+  let slots = []
+  ops.push(save)
+  ops.push({
+    ty: UnitType,
+    op: BindSwitchResults(slots),
+    operands: packed.operands[:remaining].to_owned(),
+  })
+  for (field, ty) in fields {
+    if field is Symbol("_") {
+      slots.push(None)
+      continue
+    }
+    let slot = self.allocate_slot(ty)
+    slots.push(Some(slot))
+    if field is Symbol(name) {
+      self.registry.observe_type(field, ty)
+      self.locals[name] = RuntimeLocal(slot, ty)
+    } else {
+      self.bind_pattern_value(
+        field,
+        { ty, op: LocalGet(slot), operands: [], },
+        ops,
+      )
+    }
+  }
+  true
 }

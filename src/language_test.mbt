@@ -11228,6 +11228,46 @@ test "switch resolves imported tags for the transfer and its enclosing resume" {
 }
 
 ///|
+test "switch binds native replies but preserves escaping pairs" {
+  let prelude =
+    #|(import std/pair)
+    #|(tag move [] i32/T)
+    #|(fn/private peer [(back (cont/T i64/T bool/T i32/T i32/T))] i32/T
+    #|  (cont/resume back (i64/literal "30") true 12))
+  let direct = @dx.compile_wat(
+    @dx.read(
+      prelude +
+      "\n" +
+      (
+        #|(fn receive [] i32/T
+        #|  (let [a [flag b]] (cont/switch (cont/new (ref/func peer)) move)
+        #|    (if flag (+ (i64/low-bits a) b) 0)))
+        #|(fn ignored [] i32/T
+        #|  (let [_ _] (cont/switch (cont/new (ref/func peer)) move) 42))
+      ),
+    ),
+  )
+  assert_true(direct.contains(") local.set 3 local.set 2 local.set 1"))
+  assert_true(direct.contains(") drop drop drop"))
+  assert_false(direct.contains("struct.new $r"))
+  assert_false(direct.contains("struct.get $r"))
+  let kept = @dx.compile_wat(
+    @dx.read(
+      prelude +
+      "\n" +
+      (
+        #|(fn receive [] (pair/T bool/T i32/T)
+        #|  (let [_ tail] (cont/switch (cont/new (ref/func peer)) move) tail))
+        #|(fn whole [] (pair/T i64/T (pair/T bool/T i32/T))
+        #|  (cont/switch (cont/new (ref/func peer)) move))
+      ),
+    ),
+  )
+  assert_true(kept.contains("(struct.new $r0) local.set"))
+  assert_true(kept.contains("(struct.new $r0) (struct.new $r1)"))
+}
+
+///|
 test "switch checks the tag and both continuation results in dX types" {
   let cases : Array[(String, @dx.CompileError)] = [
     ("(cont/switch peer missing 1)", @dx.UnknownTag("missing")),

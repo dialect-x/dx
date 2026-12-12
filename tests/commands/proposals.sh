@@ -107,6 +107,8 @@ check_exit_42 wasmtime run -W stack-switching=y exceptional.wasm
 cat > transfer.dx <<'DX'
 (module/exports explicit)
 (import std/cli)
+(import std/pair)
+(global (mut visits) i32/T 0)
 (tag handoff [] i32/T)
 (fn/private peer [(back (cont/T i32/T i32/T))] i32/T (cont/resume back 40))
 (fn/private work [] i32/T
@@ -118,12 +120,20 @@ cat > transfer.dx <<'DX'
   (cont/resume back (i64/literal "42")))
 (fn/private wide [] i32/T
   (i64/low-bits (cont/switch (cont/new (ref/func send-wide)) handoff)))
+(fn/private send-three [(back (cont/T i64/T bool/T i32/T i32/T))] i32/T
+  (do
+    (global/set visits (+ 1 (global/get visits)))
+    (cont/resume back (i64/literal "30") true 12)))
+(fn/private ignored [] i32/T
+  (let [_ _] (cont/switch (cont/new (ref/func send-three)) handoff)
+    (if (= (global/get visits) 1) 42 0)))
 (fn main [] unit/T
   (let/*
     [(a (cont/resume (cont/new (ref/func work)) (:on handoff :switch)))
       (b (cont/resume (cont/new (ref/func flag)) (:on handoff :switch)))
-      (c (cont/resume (cont/new (ref/func wide)) (:on handoff :switch)))]
-    (cli/exit (if (and (= a b) (= b c)) c 1))))
+      (c (cont/resume (cont/new (ref/func wide)) (:on handoff :switch)))
+      (d (cont/resume (cont/new (ref/func ignored)) (:on handoff :switch)))]
+    (cli/exit (if (and (= a b) (= b c) (= c d)) d 1))))
 DX
 check_exit_42 "$repo/dx" run transfer.dx
 "$repo/dx" build transfer.dx -o transfer.wasm

@@ -547,7 +547,11 @@ export function checkContinuations(path, reverse, compile) {
       const result = reverse(...names)
       assert.equal(result.status, 0, result.stderr)
       assert.match(result.stdout, /cont\/switch/)
-      assemble(compile(result.stdout))
+      const rebuilt = compile(result.stdout)
+      const receivers = rebuilt.split('(func ').filter(body => body.includes('(switch $cont'))
+      assert.equal(receivers.length, 1)
+      assert.doesNotMatch(receivers[0], /struct\.(new|get)/)
+      assemble(rebuilt)
       validate()
       assert.equal(run('run'), '42')
     }
