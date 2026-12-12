@@ -202,6 +202,15 @@ For a recursive search by filename, run `./dx run --read-dir . tools/find-files.
 
 The [copy script](examples/copy.dx) uses `cli/fold-stdin` to write each binary input chunk to stdout. Try `printf 'Hello 🙂\n' | ./dx run examples/copy.dx`. Pass a destination to stream binary input to a file, for example `./dx run --write-dir ./output examples/copy.dx saved.bin < input.bin`. The [UTF-8 length script](examples/utf8-length.dx) decodes successive chunks, counts UTF-16 code units, and reports the byte offset of invalid input.
 
+The [Base64 command](examples/base64.dx) encodes binary stdin without line breaks. Use `-d` to decode canonical padded Base64. Decoding reads all input before writing bytes and rejects whitespace, including a trailing newline.
+
+```sh
+printf 'hello' | ./dx run examples/base64.dx
+# aGVsbG8=
+printf 'aGVsbG8=' | ./dx run examples/base64.dx -d
+# hello
+```
+
 The [CSV writer](examples/csv-row.dx) turns its arguments into one row. The [column filter](examples/csv-columns.dx) reads CSV from stdin and prints one JSON array per row. Indices start at zero. Repeat a column to include it twice. A missing field becomes `null` and an empty field stays `""`.
 
 ```sh

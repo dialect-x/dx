@@ -587,6 +587,37 @@ Use the `-le` suffix for little-endian fields or `-be` for big-endian fields in 
 
 For a GC-backed `bytes/T` buffer, import `std/bytes` and call `bytes/read-u16-le`, `bytes/read-i16-le`, or `bytes/read-i32-le` with the buffer and a byte offset. Each returns `(option/T i32/T)`. Offsets can be unaligned. A negative offset or an incomplete field returns `None`. Write a field with `(bytes/write-i16-le data offset value)` or `(bytes/write-i32-le data offset value)`. Both take an i32 value and return a bool. The 16-bit write stores the low 16 bits, which either 16-bit reader can interpret. For an eight-byte field, `bytes/read-i64-le` returns `(option/T i64/T)` and `bytes/write-i64-le` accepts an i64. Both preserve all 64 bits. A write returns `true` when the whole field fits. On an invalid range it returns `false` and leaves every byte untouched.
 
+### Base64
+
+`base64/encode` converts `bytes/T` to text using the standard alphabet with `+` and `/`. It pads the final group with `=` as needed and adds no line breaks. `base64/decode` returns `(result/T bytes/T base64/Error)`. It requires canonical padding and rejects whitespace, the URL-safe alphabet and nonzero unused bits.
+
+```dx
+(import std/base64)
+
+(test "binary data survives Base64"
+  (let encoded (base64/encode (bytes/literal 0 255))
+    (and (text/= encoded "AP8=")
+      (match (base64/decode encoded)
+        ((Ok data) (and (= (bytes/get data 0) 0) (= (bytes/get data 1) 255)))
+        ((Err _) false)))))
+```
+
+Errors carry a zero-based UTF-16 code-unit offset. `InvalidCharacter` points to an unknown digit. `InvalidPadding` points to a misplaced `=`, a missing second `=` replaced by another character, or the first character after padding. `UnexpectedEnd` gives the input length when another character was required. `NonzeroBits` points to the digit containing bits that padding would discard.
+
+To encode a stream, create a `base64/encoder`, concatenate the text returned by each `base64/encode-chunk` call and append `base64/finish`. The encoder copies up to two pending bytes so callers can reuse the input buffer. Finishing pads the final group and resets the encoder.
+
+```dx
+(import std/base64)
+
+(test "Base64 padding waits for the final chunk"
+  (let state (base64/encoder)
+    (and (text/= (base64/encode-chunk state (bytes/literal 102)) "")
+      (text/= (base64/encode-chunk state (bytes/literal 111 111 98)) "Zm9v")
+      (text/= (base64/finish state) "Yg=="))))
+```
+
+See the [stdin command](../../../../examples/base64.dx). Run `tests/run-wasm.sh base64` to compare against an independent implementation and `tests/commands.sh formats` for the script and compiled command.
+
 ### LEB128
 
 Import [std/leb128](../../../../std/leb128.dx). Each reader takes `data at limit` and returns a result with either a record containing `value` and the next offset `end`, or a `leb128/Error`. Unsigned values use all bits of the carrier, so `-1` represents the largest unsigned value. Signed reads extend the sign to 64 bits.

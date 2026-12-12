@@ -1,0 +1,34 @@
+(import std/base64)
+(import std/cli)
+(import std/result)
+(import std/text)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private encode [] unit/T
+  (let state (base64/encoder)
+    (match (cli/fold-stdin state
+      (lambda [encoder chunk]
+        (do (cli/print (base64/encode-chunk encoder chunk))
+          (variant _ Ok encoder))))
+      ((Ok encoder) (cli/print (base64/finish encoder)))
+      ((Err _) (fail "could not read stdin")))))
+
+(fn/private decode [] unit/T
+  (match (cli/read-stdin-text)
+    ((Err (Io _)) (fail "could not read stdin"))
+    ((Err (InvalidUtf8 at)) (fail (text/format "invalid UTF-8 at byte " at)))
+    ((Ok input)
+      (match (base64/decode input)
+        ((Ok data) (cli/write-bytes data))
+        ((Err (InvalidCharacter at)) (fail (text/format "invalid Base64 character at " at)))
+        ((Err (InvalidPadding at)) (fail (text/format "invalid Base64 padding at " at)))
+        ((Err (UnexpectedEnd at)) (fail (text/format "incomplete Base64 at " at)))
+        ((Err (NonzeroBits at)) (fail (text/format "nonzero Base64 padding bits at " at)))))))
+
+(fn main [] unit/T
+  (if (cli/parse-as "base64" "Encode stdin as Base64 without line breaks."
+    (cli/flag "decode" "d" "Decode canonical padded Base64 from stdin."))
+    (decode)
+    (encode)))

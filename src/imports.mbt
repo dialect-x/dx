@@ -276,6 +276,7 @@ fn standard_source(name : String) -> String? {
       "std/wasm" => wasm_source
       "std/utf8" => utf8_source
       "std/bytes" => bytes_source
+      "std/base64" => base64_source
       "std/leb128" => leb128_source
       "std/bitset" => bitset_source
       "std/vector" => vector_source

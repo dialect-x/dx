@@ -129,3 +129,32 @@ if [[ ${1-} == --native ]]; then
   "$repo/dx" build "$total_script" --format native -o json-total
   check_json_total env -i PATH=/nonexistent ./json-total
 fi
+
+# Every 4096-byte stdin read ends at a different point in a Base64 group.
+node --input-type=module - <<'JS'
+import {writeFileSync} from 'node:fs'
+const data = Buffer.from(Array.from({length: 16385}, (_, i) => i & 255))
+writeFileSync('raw', data, {flag: 'wx'})
+writeFileSync('encoded', data.toString('base64'), {flag: 'wx'})
+JS
+check_base64() {
+  local status=0
+  "$@" -h > out
+  grep -Fxq 'Usage: base64 [OPTIONS]' out
+  grep -Fq -- '-d, --decode' out
+  "$@" < raw > out
+  cmp encoded out
+  "$@" --decode < encoded > out
+  cmp raw out
+  printf 'Zm9vZh==' | "$@" -d > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf 'nonzero Base64 padding bits at 5\n' | cmp - err
+  status=0
+  printf 'AA==\n' | "$@" -d > out 2> err || status=$?
+  [[ $status == 1 && ! -s out ]]
+  printf 'invalid Base64 padding at 4\n' | cmp - err
+}
+base64_script="$repo/examples/base64.dx"
+check_base64 "$repo/dx" run "$base64_script"
+"$repo/dx" build "$base64_script" -o base64.wasm
+check_base64 wasmtime run -W gc=y,function-references=y,tail-call=y base64.wasm

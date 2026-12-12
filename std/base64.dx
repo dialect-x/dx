@@ -1,0 +1,108 @@
+(import std/result)
+
+(enum Error
+  (InvalidCharacter i32/T)
+  (InvalidPadding i32/T)
+  (UnexpectedEnd i32/T)
+  (NonzeroBits i32/T))
+
+(fn/private symbol-at [(word i32/T) (shift i32/T)] i32/T
+  (text/code-unit-at "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    (i32/& (i32/>>> word shift) 63)))
+
+(fn/private encode-groups [(data bytes/T) (at i32/T) (end i32/T) (out (array/T i32/T)) (pos i32/T)] text/T
+  (let remaining (- end at)
+    (if (<= remaining 0) (text/from-code-units out 0 pos)
+      (let/* [(a (bytes/get data at))
+        (b (if (> remaining 1) (bytes/get data (+ at 1)) 0))
+        (c (if (> remaining 2) (bytes/get data (+ at 2)) 0))
+        (word (i32/| (i32/<< a 16) (i32/| (i32/<< b 8) c)))]
+        (do
+          (array/set out pos (symbol-at word 18))
+          (array/set out (+ pos 1) (symbol-at word 12))
+          (array/set out (+ pos 2) (if (> remaining 1) (symbol-at word 6) 61))
+          (array/set out (+ pos 3) (if (> remaining 2) (symbol-at word 0) 61))
+          (encode-groups data (+ at 3) end out (+ pos 4)))))))
+
+(fn/private encode-prefix [(data bytes/T) (end i32/T)] text/T
+  (let groups (i32/div-unsigned (+ end 2) 3)
+    (encode-groups data 0 end (array/new-default i32/T (* 4 groups)) 0)))
+
+(fn encode [(data bytes/T)] text/T
+  (encode-prefix data (bytes/length data)))
+
+(struct/opaque Encoder [(mut pending bytes/T)])
+
+(fn encoder [] Encoder (new Encoder (bytes/literal)))
+
+; Input buffers may be reused as soon as this call returns.
+(fn encode-chunk [(state Encoder) (chunk bytes/T)] text/T
+  (let/* [(prefix (get state pending))
+    (n (bytes/length prefix))
+    (size (+ n (bytes/length chunk)))
+    (data (if (= n 0) chunk
+      (let joined (bytes/repeat 0 size)
+        (do (bytes/copy joined 0 prefix 0 n)
+          (bytes/copy joined n chunk 0 (bytes/length chunk))
+          joined))))
+    (left (i32/rem-unsigned size 3))
+    (end (- size left))
+    (pending (bytes/repeat 0 left))]
+    (do
+      (bytes/copy pending 0 data end left)
+      (set state pending pending)
+      (encode-prefix data end))))
+
+(fn finish [(state Encoder)] text/T
+  (let pending (get state pending)
+    (do (set state pending (bytes/literal)) (encode pending))))
+
+(fn/private digit [(unit i32/T)] i32/T
+  (match unit
+    ((:range 65 90) (- unit 65))
+    ((:range 97 122) (- unit 71))
+    ((:range 48 57) (+ unit 4))
+    (43 62)
+    (47 63)
+    (_ -1)))
+
+(fn/private padding [(s text/T) (at i32/T) (out bytes/T) (bits i32/T) (held i32/T)] (result/T bytes/T Error)
+  (let/* [(end (text/code-unit-length s))
+    (next (+ at 1))]
+    (do
+      (if (or (= held 0) (= held 6))
+        (return (variant _ Err (variant Error InvalidPadding at))) ())
+      (if (!= bits 0)
+        (return (variant _ Err (variant Error NonzeroBits (- at 1)))) ())
+      (if (= held 4)
+        (do
+          (if (= next end) (return (variant _ Err (variant Error UnexpectedEnd end))) ())
+          (if (!= (text/code-unit-at s next) 61)
+            (return (variant _ Err (variant Error InvalidPadding next))) ())) ())
+      (let after (if (= held 4) (+ next 1) next)
+        (if (= after end) (variant _ Ok out)
+          (variant _ Err (variant Error InvalidPadding after)))))))
+
+; Keep only the bits that have not yet produced a byte.
+(fn/private unpack [(s text/T) (at i32/T) (out bytes/T) (pos i32/T) (bits i32/T) (held i32/T)] (result/T bytes/T Error)
+  (if (= at (text/code-unit-length s))
+    (if (= held 0) (variant _ Ok out) (variant _ Err (variant Error UnexpectedEnd at)))
+    (let unit (text/code-unit-at s at)
+      (if (= unit 61) (padding s at out bits held)
+        (let value (digit unit)
+          (if (< value 0) (variant _ Err (variant Error InvalidCharacter at))
+            (if (= held 0) (unpack s (+ at 1) out pos value 6)
+              (let/* [(word (i32/| (i32/<< bits 6) value))
+                (left (- held 2))]
+                (do
+                  (bytes/set out pos (i32/>>> word left))
+                  (unpack s (+ at 1) out (+ pos 1)
+                    (i32/& word (- (i32/<< 1 left) 1)) left))))))))))
+
+(fn decode [(s text/T)] (result/T bytes/T Error)
+  (let/* [(n (text/code-unit-length s))
+    (pad (if (and (> n 0) (= (text/code-unit-at s (- n 1)) 61))
+      (if (and (> n 1) (= (text/code-unit-at s (- n 2)) 61)) 2 1) 0))
+    (digits (- n pad))
+    (size (- digits (i32/>>> (+ digits 3) 2)))]
+    (unpack s 0 (bytes/repeat 0 size) 0 0 0)))

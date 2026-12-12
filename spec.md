@@ -168,9 +168,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Constant byte literals](bench/README.md#constant-byte-literals) keep only the low eight bits of each integer. The compiler selects a fixed array, a repeated byte or a passive data segment. Identical payloads can share segment storage. Each evaluation still creates a fresh mutable buffer. Command builds can fold constant signed and unsigned reads without retaining the segment.
 
+[Base64](.claude/skills/dx/references/standard-library.md#base64) supports canonical padded encoding, incremental encoding and strict whole-input decoding. The [command](examples/base64.dx) reads stdin, writes encoded text without a newline and decodes with `-d`. Errors identify the offending UTF-16 offset.
+
 ## Next small milestone
 
-Add a pure `std/base64` codec for binary data in text protocols. Start with the standard alphabet and canonical padding. Encode bytes to text and return typed decode errors with the first offending offset. Test empty input, both partial groups, invalid padding and nonzero unused bits. Compare round trips with an independent implementation across all byte values and use the codec from a dX command.
+Add incremental Base64 decoding with bounded pending state. Share validation with whole-input decoding. Test every split around padding, invalid characters, incomplete groups and nonzero bits. Preserve absolute offsets across chunks, including empty chunks. Keep the command’s default all-or-nothing decode behavior and make partial output an explicit choice.
 
 ## Design goals
 

@@ -1,3 +1,4 @@
+import {checkBase64} from './base64.mjs'
 import {checkProjectedArrays} from './projected-arrays.mjs'
 import {checkReferenceArrays} from './reference-arrays.mjs'
 import {checkIterators} from './iterators.mjs'
@@ -5387,6 +5388,7 @@ checkWebSocket(compile, work)
 checkJson(compile, work)
 checkModuleOperators(compile)
 checkWasmSections((source, modules) => [compile(source, modules, 'moon-wasm-opt')], [])
+checkBase64(compile)
 checkStreamingUtf8(compile)
 checkUtf8(source => {
   const module = new WebAssembly.Module(compile(source))

@@ -418,6 +418,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-base64",
+  command: "moon tool embed --text --name base64_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-base64",
+  input: "../std/base64.dx",
+  output: "base64_source.mbt",
+)
+
+rule(
   name: "embed-leb128",
   command: "moon tool embed --text --name leb128_source -i $input -o $output",
 )

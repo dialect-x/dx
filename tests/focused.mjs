@@ -1,3 +1,4 @@
+import {checkBase64} from './base64.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
 import {checkByteFields} from './byte-fields.mjs'
 import {checkProjectedArrays} from './projected-arrays.mjs'
@@ -32,6 +33,7 @@ const groups = {
     checkProjectedArrays(compile)
     checkReferenceArrays(compile)
   },
+  base64: (work, compile) => checkBase64(compile),
   utf8: (work, compile) => checkStreamingUtf8(compile),
   directory: (work, compile) => checkDirectory(compile),
   stdin: (work, compile) => checkStdinLines(compile),

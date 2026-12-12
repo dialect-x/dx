@@ -13,6 +13,7 @@
       (new Row "trees" (variant Area Collections) "Tree traversal, S-expressions and directed graphs")
       (new Row "bytes" (variant Area Encoding) "Packed integers in both byte orders and signed and unsigned LEB128")
       (new Row "text" (variant Area Encoding) "Text operations")
+      (new Row "base64" (variant Area Encoding) "Canonical Base64 encoding and decoding")
       (new Row "utf8" (variant Area Encoding) "Incremental UTF-8 decoding")
       (new Row "directory" (variant Area Streams) "Directory entries and descriptor cleanup")
       (new Row "stdin" (variant Area Streams) "Input chunks and line endings")
