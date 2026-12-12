@@ -46,9 +46,11 @@ A pair pattern directly on `cont/switch` binds native replies to locals. The com
 
 Immediate pair bindings on `import-values` and `table/call-values` also use native results. [Callback tests](verify/native-callbacks.mjs) check boolean normalization, non-null function references and evaluation order. [Command tests](tests/command-reachability.mjs) check that a host failure propagates even when neither result is used.
 
+[Fresh pair bindings](.claude/skills/dx/references/language.md#bindings-and-conditionals) can skip allocation for nested constructors, including `pair/make`. Pattern reads follow all initializers, so a later mutation is visible through an earlier reference. The [command tests](tests/command-reachability.mjs) compare binaries and exercise effects, traps and identity.
+
 ## Next small milestone
 
-Eliminate immediate destructuring of fresh `(new pair/T ...)` expressions, including nested patterns. Preserve left-to-right evaluation, effects and traps in ignored fields, and the identity of any retained pair. Reuse the [block field traversal](src/blocks.mbt) where possible. Measure the same case with `pair/make` and check whether the optimization can extend to small constructor functions without hardcoding their names.
+Extend direct binding to named field patterns on fresh records. Start with ordinary unpacked fields. Preserve the written evaluation order when the pattern, constructor and declaration order differ. Test omitted fields with effects, nested mutable references, record visibility and type queries. Check packed fields separately against storage truncation and zero-extended reads before optimizing them.
 
 ## Design goals
 

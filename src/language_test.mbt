@@ -2473,6 +2473,35 @@ test "native pair bindings preserve boolean adapters and skip allocation" {
 }
 
 ///|
+test "fresh pair bindings flatten nested constructors and forwarding helpers" {
+  let source =
+    #|(import std/pair)
+    #|(fn wrap [(a i32/T) (b i32/T)] (pair/T i32/T i32/T) (new pair/T a b))
+    #|(fn sum [(x i32/T)] i32/T
+    #|  (let [[a b] [c d]]
+    #|    (pair/make (new pair/T x 1) (wrap 2 x))
+    #|    (+ (+ a b) (+ c d))))
+    #|(fn named [(x i32/T)] i32/T
+    #|  (let [a b] (new pair/T {second (+ x 1) first x}) (+ a b)))
+    #|(fn via-block [(x i32/T)] i32/T
+    #|  (let [a b] (block :done (leave :done (pair/make x 2))) (+ a b)))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_false(wat.contains("struct.get $r"))
+  assert_true(wat.contains("(block $block1 (result i32 i32)"))
+  let direct = @dx.compile_wat(
+    @dx.read(
+      (
+        #|(import std/pair)
+        #|(fn sum [(n i32/T)] i32/T
+        #|  (let [a [b c]] (new pair/T n (new pair/T 1 2)) (+ a (+ b c))))
+      ),
+    ),
+  )
+  assert_false(direct.contains("struct.new $r"))
+  assert_false(direct.contains("struct.get $r"))
+}
+
+///|
 test "pair bindings evaluate once and ignore wildcard fields" {
   let source =
     #|(import std/pair)

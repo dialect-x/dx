@@ -823,19 +823,81 @@ fn Scope::project_binding_fields(
 }
 
 ///|
+// A direct constructor wrapper is transparent only when it forwards both
+// parameters unchanged and in order. The callee is still checked normally.
+fn Scope::fresh_pair_fields(
+  self : Scope,
+  value : CheckedExpr,
+) -> (CheckedExpr, CheckedExpr)? {
+  guard value.operands is [first, second] &&
+    self.records.pair_parts(self.registry.privacy, value.ty)
+    is Some((heap, a, b)) else {
+    return None
+  }
+  match value.op {
+    RecordNew(index) if index == heap => Some((first, second))
+    DirectCall(index) => {
+      let decl = self.registry.functions[index]
+      guard decl.params is [(Symbol(x), left), (Symbol(y), right)] &&
+        x != "_" &&
+        y != "_" &&
+        x != y &&
+        left == a &&
+        right == b &&
+        decl.body is List([Symbol("new"), _, Symbol(f), Symbol(s)]) &&
+        x == f &&
+        y == s else {
+        return None
+      }
+      Some((first, second))
+    }
+    _ => None
+  }
+}
+
+///|
 fn Scope::bind_pattern_value(
   self : Scope,
   binder : Form,
   value : CheckedExpr,
   ops : Array[CheckedExpr],
 ) -> Unit raise CompileError {
-  let fields = [(binder, value)]
-  while fields.pop() is Some((pattern, value)) {
+  // Save each initializer in order, then project fields. A later initializer
+  // can mutate a record that an earlier initializer returned.
+  let projections = []
+  let fields = [(binder, value, ops)]
+  while fields.pop() is Some((pattern, value, target)) {
+    if pattern is (List([Symbol("list"), _, _]) | Symbol("_")) {
+      // Reordered named arguments are evaluated into locals before the
+      // constructor. Emit that prefix only when opening this pair.
+      let tail = match value {
+        { op: ResultBlock, operands: [.., last], .. } => last
+        _ => value
+      }
+      if self.fresh_pair_fields(tail) is Some((first, second)) {
+        if value.op is ResultBlock && value.operands is [.. prefix, _] {
+          for step in prefix {
+            target.push(step)
+          }
+        }
+        let (left, right) = match pattern {
+          List([_, left, right]) => (left, right)
+          _ => (pattern, pattern)
+        }
+        // The worklist visits the left initializer before the right.
+        fields.push((right, second, target))
+        fields.push((left, first, target))
+        continue
+      }
+    }
     if pattern is Symbol("_") {
+      if !value.discardable_leaf() {
+        target.push({ ty: UnitType, op: Plain("drop"), operands: [value], })
+      }
       continue
     }
     let slot = self.allocate_slot(value.ty)
-    ops.push({ ty: UnitType, op: LocalSet(slot), operands: [value], })
+    target.push({ ty: UnitType, op: LocalSet(slot), operands: [value], })
     let saved : CheckedExpr = {
       ty: value.ty,
       op: LocalGet(slot),
@@ -855,10 +917,14 @@ fn Scope::bind_pattern_value(
             }
             _ => child
           }
-          fields.push((binder, read))
+          // Only fresh initializers can have effects. Skip unused projections.
+          if !(binder is Symbol("_")) {
+            fields.push((binder, read, projections))
+          }
         }
     }
   }
+  ops.append(projections)
 }
 
 ///|

@@ -99,7 +99,7 @@ A generic enum constructor in a `select` can take missing type arguments from th
 
 Use `(block :done Type body)` to name an expression that can finish early with `(leave :done value)`. Omit `Type` when exit values and fallthrough determine the result. Use the annotation to give ambiguous constructors a concrete type. See [blocks.mbt](../../../../src/blocks.mbt) for checking and target lookup.
 
-When a named block feeds a pair pattern directly, the compiler can pass the fields as native Wasm results. Each `leave` and any normal fallthrough must construct the pairs opened by the pattern directly with `new`. For example, `[a [b c]]` receives three results. With `[a rest]`, the inner pair keeps its identity as `rest`. Fields evaluate in source order even when a binder is `_`. If an exit supplies an existing pair where the pattern opens it, the whole block uses ordinary destructuring.
+When a named block feeds a pair pattern directly, the compiler can pass the fields as native Wasm results. Each `leave` and any normal fallthrough must construct the pairs opened by the pattern with `new` or a simple forwarding constructor such as `pair/make`. For example, `[a [b c]]` receives three results. With `[a rest]`, the inner pair keeps its identity as `rest`. Fields evaluate in source order even when a binder is `_`. If an exit supplies an existing pair where the pattern opens it, the whole block uses ordinary destructuring.
 
 ```dx
 (import std/pair)
@@ -159,6 +159,18 @@ Use `_` for a value you do not need. A discard creates no variable to read or ca
 See the [discard tests](../../../../tests/discards_test.dx) for captured values, sequential bindings and early exits.
 
 A bracketed local binder can nest on either side of a pair. For example, `(let [item [left right]] packet (+ item (+ left right)))` binds three fields from one evaluation of `packet`. Every bracket must correspond to a `pair/T`. A named leaf may occur once per binder, while `_` may occur any number of times. These rules also apply to each binding in `let/*`. A later binding may reuse an earlier name.
+
+An immediate pair pattern can skip the allocation for each fresh pair it opens. This works for `new pair/T`, `pair/make` and functions whose entire body constructs a pair from their two parameters unchanged and in order. A pair bound to a name keeps its identity. Initializers run in written order, including ignored fields. Nested patterns read fields after all initializers finish.
+
+```dx
+(import std/pair)
+(struct Cell [(mut x i32/T)])
+
+(test "nested field reads see later mutations"
+  (let cell (new Cell 1)
+    (let [{:x} _] (pair/make cell (do (set cell x 42) 0))
+      (= x 42))))
+```
 
 A non-exhaustive match points to its `match` keyword and reports the type and an uncovered case. For example, matching a nullable value with only a `(non-null x)` arm reports `null` as missing.
 

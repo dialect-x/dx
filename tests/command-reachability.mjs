@@ -756,6 +756,67 @@ try {
   assert.equal(callback(2), 42)
   assert.equal(callback(0), 0)
 
+  {
+    // A transparent wrapper should disappear along with the temporary pairs.
+    const sum = `(import std/pair)
+(fn wrap [(x i32/T) (y i32/T)] (pair/T i32/T i32/T) (new pair/T x y))
+(fn sum [(n i32/T)] i32/T
+  (let [a [b c]] (new pair/T n (new pair/T 1 2)) (+ a (+ b c))))
+(export "sum" sum)
+(fn main [] unit/T ())`
+    const direct = build(sum)
+    assert.deepEqual(build(sum.replace('(new pair/T n (new pair/T 1 2))', '(pair/make n (pair/make 1 2))')), direct)
+    assert.deepEqual(build(sum.replace('(new pair/T 1 2)', '(wrap 1 2)')), direct)
+    const printed = execFileSync('wasm-tools', ['print', '-'], {input: direct, encoding: 'utf8'})
+    assert.doesNotMatch(printed, /struct\.(get|new)/)
+    assert.equal((await WebAssembly.instantiate(direct)).instance.exports.sum(39), 42)
+
+    const program = build(`(import std/pair)
+(import-fn mark "host" "mark" [i32/T] i32/T)
+(struct Cell [(mut x i32/T)])
+(fn delayed [] i32/T
+  (let cell (new Cell 1)
+    (let [[{:x} _] _]
+      (pair/make (new pair/T cell 2) (do (set cell x 42) 0))
+      x)))
+(export "delayed" delayed)
+(fn reverse [(a i32/T) (b i32/T)] (pair/T i32/T i32/T) (new pair/T b a))
+(fn effect [(a i32/T) (b i32/T)] (pair/T i32/T i32/T)
+  (do (mark 9) (new pair/T a b)))
+(fn nested [(n i32/T)] i32/T
+  (let/* [(p (pair/make 40 2))
+    ([[a _] [alias b]]
+      (pair/make (new pair/T (mark 5) (i32/div (mark 6) n))
+        (pair/make p (mark 7))))]
+    (if (ref/same p alias) (+ (* a 10) b) 0)))
+(fn named [] i32/T
+  (let [a b] (new pair/T {second (mark 2) first (mark 4)}) (+ (* a 10) b)))
+(fn ignored [] i32/T
+  (let [_ _] (pair/make (mark 1) (pair/make (mark 2) (mark 3))) 42))
+(fn wrappers [] i32/T
+  (let [a b] (reverse (mark 2) (mark 4))
+    (let [x y] (effect a b) (+ (* x 10) y))))
+(export "nested" nested)
+(export "named" named)
+(export "ignored" ignored)
+(export "wrappers" wrappers)
+(fn main [] unit/T ())`)
+    const trace = []
+    const api = (await WebAssembly.instantiate(program, {host: {
+      mark(n) { trace.push(n); return n },
+    }})).instance.exports
+    assert.equal(api.delayed(), 42)
+    assert.equal(api.nested(1), 57)
+    assert.throws(() => api.nested(0), WebAssembly.RuntimeError)
+    assert.deepEqual(trace.splice(0), [5, 6, 7, 5, 6])
+    assert.equal(api.named(), 42)
+    assert.deepEqual(trace.splice(0), [2, 4])
+    assert.equal(api.ignored(), 42)
+    assert.deepEqual(trace.splice(0), [1, 2, 3])
+    assert.equal(api.wrappers(), 42)
+    assert.deepEqual(trace, [2, 4, 9])
+  }
+
   // Nested operand sequences preserve the stack and left-to-right effects.
   // Even an unread field is evaluated in order before a two-result exit.
   const splitBlock = build(`(import std/pair)

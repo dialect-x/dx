@@ -9,6 +9,8 @@ Follow the [periodic retrospective](../../../AGENTS.md#periodic-retrospective) d
 
 For stack-switching recovery, run `tests/run-wasm.sh continuation-recovery wasm-bodies`. Use Wasmtime to execute both binaries. Compare observable argument order and keep a discarded trapping instruction in the fixture. If Wasmtime rejects a recovered module for combining GC and stack switching, inspect generated storage for unnecessary arrays. Isolate cases that require GC and report validation separately from execution.
 
+When removing a temporary aggregate, save initializer values in source order and delay pattern field reads until construction finishes. In [command tests](../../../tests/command-reachability.mjs), let a later ignored initializer mutate a record returned by the first. Check that a nested pattern observes the new value and that a retained reference keeps its identity.
+
 When lowering a multi-result block into locals, emit the stores in the enclosing frame, consuming the last result first. Test with a non-null reference read after the block. Numeric locals alone can hide a definite-initialization error. Check an unread field with a trapping initializer in a command build.
 
 When changing Wasm import or export types, link each rebuilt module with its original counterpart. Rebuilding both ends together can hide a shared signature error. For tests asserting source positions in call diagnostics, use `compile_source_with_loader` so the checker has the original tokens.
