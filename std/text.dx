@@ -62,7 +62,7 @@
 (struct Word [(value text/T) (start i32/T) (end i32/T)])
 (struct/private WordCursor [(source text/T) (mut unit-offset i32/T) (mut scalar-offset i32/T)])
 
-(fn/private next-word [(c WordCursor)] (option/T (pair/T Word WordCursor))
+(fn/private next-word [(c WordCursor)] (option/T Word)
   (let/* [(s (get c source)) (length (text/code-unit-length s)) (before (get c unit-offset))]
     (do
       (while (and (< (get c unit-offset) length) (ascii/is-whitespace (text/code-unit-at s (get c unit-offset))))
@@ -76,11 +76,13 @@
                 (do
                   (set c unit-offset (+ at (match (text/code-unit-at s at) ((:range 55296 56319) 2) (_ 1))))
                   (set c scalar-offset (+ (get c scalar-offset) 1)))))
-            (variant option/T Some (pair/make
-              (new Word (text/slice s first (get c unit-offset)) start (get c scalar-offset)) c))))))))
+            (variant option/T Some
+              (new Word (text/slice s first (get c unit-offset)) start (get c scalar-offset)))))))))
+
+(impl iter/Cursor WordCursor (type Item Word) (next next-word))
 
 (fn words [(source text/T)] (iter/T Word)
-  (iter/unfold (new WordCursor source 0 0) next-word))
+  (iter/of-cursor (new WordCursor source 0 0)))
 
 (fn/private matches-units [(source text/T) (start i32/T) (needle text/T) (i i32/T)] bool/T
   (or (= i (text/code-unit-length needle))
@@ -172,13 +174,13 @@
 
 (struct/private (LineCursor E) [(chunks (iter/T (result/T text/T E))) (mut chunk text/T)
   (mut at i32/T) (mut after-cr bool/T) (mut prefix Builder) (mut done bool/T)])
-(type/alias/private (LineStep E) (option/T (pair/T (result/T text/T E) (LineCursor E))))
+(type/alias/private (LineStep E) (option/T (result/T text/T E)))
 
 (fn/private (emit-line E) [(c (LineCursor E)) (last text/T)] (LineStep E)
   (let prefix (get c prefix)
     (let line (if (= (builder-length prefix) 0) last
       (do (append prefix last) (set c prefix (builder)) (of-builder prefix)))
-      (variant option/T Some (pair/make (variant (result/T text/T E) Ok line) c)))))
+      (variant option/T Some (variant (result/T text/T E) Ok line)))))
 
 ; Deliver CR immediately. Swallow a following LF only when the next line is requested.
 (fn/private (pull-line E) [(c (LineCursor E))] (LineStep E)
@@ -192,7 +194,7 @@
                 (emit-line c ""))))
           ((Some (Err error))
             (do (set c done true)
-              (variant option/T Some (pair/make (variant (result/T text/T E) Err error) c))))
+              (variant option/T Some (variant (result/T text/T E) Err error))))
           ((Some (Ok chunk))
             (do (set c chunk chunk) (set c at 0) (pull-line c))))
         (let/* [(skip (and (get c after-cr) (= (text/code-unit-at s at) 10)))
@@ -207,8 +209,10 @@
               (set c at (+ end 1))
               (emit-line c part))))))))
 
+(impl iter/Cursor LineCursor :params [E] (type Item (result/T text/T E)) (next pull-line))
+
 (fn (try-lines E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T text/T E))
-  (iter/unfold (new (LineCursor E) chunks "" 0 false (builder) false) pull-line))
+  (iter/of-cursor (new (LineCursor E) chunks "" 0 false (builder) false)))
 
 (fn/private joined-length [(fields (array/T text/T)) (separator-size i32/T) (index i32/T) (total i32/T)] i32/T
   (if (= index (array/length fields)) total

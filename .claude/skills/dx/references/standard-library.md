@@ -251,6 +251,36 @@ Import `std/iter` for pull iterators. `(iter/of-list items)` creates an `(iter/T
 
 Use `(iter/of-queue q)` for an independent cursor over a persistent queue in FIFO order. To build a pull iterator from state, use `(iter/unfold initial step)`. Each pull invokes `step` with the current state. Returning `Some (pair/make item next-state)` yields one item and saves the next state. Returning `None` exhausts the cursor. Construction and subsequent pulls on an exhausted cursor make no calls to `step`.
 
+### Adapting a mutable cursor
+
+When a type already holds its current position, implement `iter/Cursor` and call `iter/of-cursor`. The implementation defines `Item` and a `next` method returning `(option/T Item)`. Each pull calls the method once. Once it reaches the end, the method must keep returning `None`. The cursor stays responsible for avoiding further reads after exhaustion.
+
+```dx
+(import std/iter)
+(import std/option)
+
+(struct Countdown [(mut remaining i32/T)])
+
+(fn pull [(c Countdown)] (option/T i32/T)
+  (let n (get c remaining)
+    (if (= n 0) (variant option/T None)
+      (do (set c remaining (- n 1)) (variant option/T Some n)))))
+
+(impl iter/Cursor Countdown (type Item i32/T) (next pull))
+
+(test "the adapter shares the cursor position"
+  (let/* [(counter (new Countdown 3))
+    (items (iter/of-cursor counter))]
+    (and (= (get counter remaining) 3)
+      (= (option/value-or (iter/next items) 0) 3)
+      (= (iter/fold items 0 (lambda [n x] (+ n x))) 3)
+      (= (get counter remaining) 0))))
+```
+
+Both `iter/T` and `lookahead/T` implement `iter/Cursor`. Adapting a lookahead cursor preserves a previously peeked item. CSV rows, text lines and words use this interface to avoid returning the same mutable cursor in a pair on every pull. Use `iter/unfold` when each step computes a new state. See the [cursor tests](../../../../tests/cursor_test.dx).
+
+### Lookahead
+
 Import `std/lookahead` for single-item lookahead. `(lookahead/of-iter items)` creates a `(lookahead/T Item)` at the source’s current position. Its first `peek` pulls from the source and caches the option. Subsequent peeks return that same option. `lookahead/next` returns the buffered item once, or pulls one item if needed. Both operations return `None` after exhaustion. If the source yields A, B, C, peeking A and then pulling directly from the source yields B to the direct caller. The next two wrapper reads yield A and C.
 
 Use `(lookahead/take-while cursor accept)` for a lazy iterator over the matching prefix. Creating it leaves the cursor untouched. Each pull starts at the shared cursor’s current position. After the first rejection or end of input, the iterator stays exhausted even if another caller advances the cursor.

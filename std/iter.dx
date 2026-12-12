@@ -8,7 +8,16 @@
 (import std/text)
 (import std/vector)
 
+(trait Cursor
+  (type Item)
+  (next [Self] (option/T Item)))
+
 (struct/opaque (T Item) [(pull (-> (option/T Item)))])
+(impl Cursor T :params [A] (type Item A) (next next))
+
+(fn (of-cursor A (C (Cursor (Item A)))) [(c C)] (T A)
+  (new T (lambda [] (method Cursor next c))))
+
 (struct/private (ListCursor Item) [(mut rest (list/T Item))])
 
 (struct/private (UnfoldState State) [(mut remaining (option/T State))])

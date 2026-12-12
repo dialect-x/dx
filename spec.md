@@ -112,9 +112,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Generic trait views](.claude/skills/dx/references/types.md#generic-trait-views) use `(trait/view (SourceOf E) :of (Source (Item E)) :pack pack)`. The receiver determines the item type, including through imported pack functions. Each specialization remains a distinct type. Unused specializations can disappear entirely from a command.
 
+[Mutable cursors](.claude/skills/dx/references/standard-library.md#adapting-a-mutable-cursor) implement `iter/Cursor` and adapt to `iter/T` with `iter/of-cursor`. CSV rows, streamed lines and words return optional items directly. Iterators and lookahead cursors share this contract. The existing iterator representation keeps its direct pull operation and avoids an extra forwarding call.
+
 ## Next small milestone
 
-Use an associated type to connect user-defined cursors to `std/iter`. A cursor already storing its mutable position should return an optional item directly. Test whether a generic view can supply `iter/T` and `iter/of-cursor` without growing existing code. Use CSV rows and streamed text lines to measure the effect of eliminating the state pair returned by `iter/unfold`. Preserve lazy pulls, early termination, error offsets, repeated exhaustion and unused-import pruning.
+Measure whether the same cursor interface simplifies decoded CLI input. Preserve the valid prefix before a UTF-8 error, deliver the error exactly once and stop reading after EOF or failure. Check split multibyte characters, I/O failures, file closure and early consumer termination. Compare `examples/number-lines.dx` and a minimal stdin reader before adopting a change.
 
 ## Design goals
 

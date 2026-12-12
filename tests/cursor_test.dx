@@ -1,0 +1,54 @@
+(import std/iter)
+(import std/lookahead)
+(import std/option)
+(import std/result)
+(import std/text)
+
+(struct Countdown [(mut remaining i32/T) (mut pulls i32/T)])
+
+(fn pull [(c Countdown)] (option/T i32/T)
+  (let n (get c remaining)
+    (do
+      (set c pulls (+ (get c pulls) 1))
+      (if (= n 0) (variant option/T None)
+        (do (set c remaining (- n 1)) (variant option/T Some n))))))
+
+(impl iter/Cursor Countdown (type Item i32/T) (next pull))
+
+(fn (advance (C iter/Cursor)) [(cursor C)] (option/T (type/of iter/Cursor Item C))
+  (method iter/Cursor next cursor))
+
+(test "a cursor and its iterators share position without pulling ahead"
+  (let/* [(c (new Countdown 4 0))
+    (a (iter/of-cursor c))
+    (b (iter/of-cursor c))]
+    (and (= (get c pulls) 0)
+      (= (option/value-or (iter/find a (lambda [n] (= n 3))) 0) 3)
+      (= (get c pulls) 2)
+      (= (option/value-or (advance c) 0) 2)
+      (= (option/value-or (advance b) 0) 1)
+      (match (iter/next a) ((None) true) (_ false))
+      (match (iter/next b) ((None) true) (_ false)))))
+
+(test "converting lookahead consumes its buffered item first"
+  (let/* [(c (lookahead/of-iter (iter/range 40 43)))
+    (first (lookahead/peek c))
+    (items (iter/of-cursor c))]
+    (and (= (option/value-or first 0) 40)
+      (= (option/value-or (iter/next items) 0) 40)
+      (= (option/value-or (lookahead/next c) 0) 41)
+      (= (option/value-or (advance items) 0) 42)
+      (match (advance c) ((None) true) (_ false)))))
+
+(test "a line cursor stays exhausted after reporting an input error"
+  (let/* [(chunks (iter/of-array (array/literal (result/T text/T i32/T)
+    (variant result/T Ok "line\r")
+    (variant result/T Err 42)
+    (variant result/T Ok "tail"))))
+    (lines (text/try-lines chunks))]
+    (and
+      (match (iter/next lines) ((Some (Ok s)) (text/= s "line")) (_ false))
+      (match (iter/next lines) ((Some (Err 42)) true) (_ false))
+      (match (iter/next lines) ((None) true) (_ false))
+      (match (iter/next lines) ((None) true) (_ false))
+      (match (iter/next chunks) ((Some (Ok s)) (text/= s "tail")) (_ false)))))
