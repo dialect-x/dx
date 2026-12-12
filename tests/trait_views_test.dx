@@ -68,3 +68,34 @@
 
 (test "two inheritance paths share a single item declaration"
   (= (method Both read (shared 42)) 42))
+
+(trait/view (SourceOf E) :of (Source (Item E)) :pack source)
+(trait/private&view (CellOf E) :of (Cell (Item E)) :pack cell)
+
+(fn (forward E (T (Source (Item E)))) [(x T)] (SourceOf E)
+  (source x))
+
+(test "generic views infer each item and preserve the underlying receiver"
+  (let/* [(xs (array/literal _ 0))
+    (ref (cell xs))
+    (sources (array/literal _ (forward 40) (forward ref)))
+    (flag (source (array/literal _ true)))]
+    (do (method Cell write ref 2)
+      (and (method Source read flag)
+        (= (+ (value (array/get sources 0)) (value (array/get sources 1))) 42)))))
+
+(trait/view (Mapping A B) :of (Map (Output B) (Input A)) :pack mapping)
+
+(test "view parameters bind by item name inside a callback"
+  (let m (mapping (array/literal _ 42))
+    (method Map call m (lambda [n] (= n 42)))))
+
+(struct E [(n i32/T)])
+(trait Check (type Result) (check [Self E] Result))
+(trait/view (CheckOf E) :of (Check (Result E)) :pack checker)
+
+(fn same [(n i32/T) (e E)] bool/T (= n (get e n)))
+(impl Check i32/T (type Result bool/T) (check same))
+
+(test "a view parameter leaves a closed argument type in its original scope"
+  (method Check check (checker 42) (new E 42)))

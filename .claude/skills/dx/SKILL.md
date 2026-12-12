@@ -35,7 +35,7 @@ Keep protocol and data-processing logic in pure dX modules. Pass external events
 
 For [associated types](references/types.md#associated-types), check a method with its own type parameter and one whose signature depends only on the receiver. Query both labels in an imported implementation. In an unused generic function, try passing an item between two independently bounded receivers and require a type error. Run `moon test --filter '*associated types*'` and `./dx test tests/associated_types_test.dx`.
 
-For [packed views](references/types.md#packing-a-view-with-fixed-associated-types), substitute only the associated types visible to the trait that declares each method. Test a parent whose method returns a nominal type with the same spelling as a child's item. Run `./dx test tests/trait_views_test.dx` and `moon test --filter '*fixed trait views*'`.
+For [packed views](references/types.md#packing-a-view-with-fixed-associated-types), substitute only the associated types visible to the trait that declares each method. Test a parent whose method returns a nominal type with the same spelling as a child's item. Also shadow a closed method argument with a generic view parameter. Run `./dx test tests/trait_views_test.dx` and `moon test --filter '*trait views*'`.
 
 For [type projections](references/types.md#naming-an-associated-type), check a projected argument before its receiver and a callback that supplies the receiver in its own result. Early unification can leave a nested projection unchecked. Require a mismatched callback input to fail after substitution, and check source order with `./dx test tests/projections_test.dx`.
 

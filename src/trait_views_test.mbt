@@ -98,3 +98,100 @@ test "fixed trait views require a unique declaring trait for each item" {
     ),
   )
 }
+
+///|
+let generic_source_view =
+  #|(trait Source (type Item) (read [Self] Item))
+  #|(trait/view (T E) :of (Source (Item E)) :pack of)
+  #|(fn (head A) [(xs (array/T A))] A (array/get xs 0))
+  #|(impl Source array/T :params [A] (type Item A) (read head))
+
+///|
+test "generic trait views keep imported item specializations distinct" {
+  for
+    (body, expected) in [
+      (
+        "(fn bad [] (v/T bool/T) (v/of (array/literal _ 42)))",
+        @dx.FunctionResultTypeAt("", 2, 25, "(v/T bool/T)", "(v/T i32/T)"),
+      ),
+      (
+        "(fn bad [] (v/T bool/T) ((v/of bool/T _) (array/literal _ 42)))",
+        @dx.AssociatedTypeAt(
+          "", 2, 27, "expected 'Item' of 'v/Source' to be bool/T, got i32/T",
+        ),
+      ),
+      (
+        "(fn bad [] unit/T (do (array/literal _ (v/of (array/literal _ true)) (v/of (array/literal _ 42))) ()))",
+        @dx.ArrayElementTypeAt("", 2, 70, 2, "(v/T bool/T)", "(v/T i32/T)"),
+      ),
+    ] {
+    let error = try {
+      ignore(
+        @dx.compile_source_with_loader("(import dep :as v)\n" + body, _ =>
+          generic_source_view),
+      )
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(error, Some(expected))
+  }
+}
+
+///|
+test "generic trait views preserve symbolic and concrete types through an imported pack function" {
+  let source =
+    #|(import dep :as v)
+    #|(fn (wrap E (T (v/Source (Item E)))) [(x T)] (v/T E) (v/of x))
+    #|(fn main [] unit/T
+    #|  (let/* [(x (wrap (array/literal _ 42)))
+    #|    (y (v/of (array/literal _ true)))]
+    #|    (if (and (= (method v/Source read x) 42) (method v/Source read y)) () (trap))))
+  for command in [true, false] {
+    let wat = @dx.compile_source_with_loader(
+      source,
+      _ => generic_source_view,
+      command~,
+    )
+    for
+      (line, col, expected) in [
+        (2, 55, "(-> T (v/T E))"),
+        (4, 15, "(-> (array/T i32/T) (v/T i32/T))"),
+        (5, 10, "(-> (array/T bool/T) (v/T bool/T))"),
+        (6, 34, "(-> (v/T i32/T) i32/T)"),
+      ] {
+      let answers = []
+      let queried = @dx.compile_source_with_loader(
+        source,
+        _ => generic_source_view,
+        command~,
+        type_at=(line, col, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected])
+      assert_eq(queried, wat)
+    }
+  }
+}
+
+///|
+test "generic trait views reject ambiguous receiver parameter names" {
+  for (params, column) in [("E E", 21), ("Self", 19), ("_", 19), ("i32/T", 19)] {
+    let source =
+      #|(trait Source (type Item))
+      $|(trait/view (View \{params}) :of (Source (Item E)) :pack pack)
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      error,
+      Some(
+        @dx.AssociatedTypeAt(
+          "", 2, column, "expected a distinct receiver type parameter",
+        ),
+      ),
+    )
+  }
+}

@@ -53,6 +53,14 @@ fn impl_params(
       documents, marker, "expected a nonempty list of receiver type parameters",
     )
   }
+  (receiver_params(args, documents), methods)
+}
+
+///|
+fn receiver_params(
+  args : ArrayView[Form],
+  documents : Array[SourceDocument]?,
+) -> Array[String] raise CompileError {
   let names = []
   for arg in args {
     guard arg is Symbol(name) &&
@@ -66,7 +74,7 @@ fn impl_params(
     }
     names.push(name)
   }
-  (names, methods)
+  names
 }
 
 ///|

@@ -900,6 +900,22 @@ async function checkItems() {
     writeFileSync(file, ['(import dep :as d)', declaration, forward, call].join('\n'))
     await compare(declaration === read)
   }
+  // A generic view must follow a changed receiver item across warm queries.
+  {
+    const call = '(fn/private run [] _ (v/pack 42))'
+    writeFileSync(file, ['(import dep :as v)', call].join('\n'))
+    for (const [item, value] of [['bool/T', 'true'], ['i32/T', 'n'], ['bool/T', 'false']]) {
+      writeFileSync(dep, [
+        '(trait Source (type Item) (read [Self] Item))',
+        '(trait/view (T E) :of (Source (Item E)) :pack pack)',
+        `(fn read [(n i32/T)] ${item} ${value})`,
+        `(impl Source i32/T (type Item ${item}) (read read))`,
+      ].join('\n'))
+      await compare(true)
+      assert.deepEqual(await request('type 2 ' + (call.indexOf('v/pack') + 1)),
+        {ok: true, type: `(-> i32/T (v/T ${item}))`})
+    }
+  }
   // An imported implementation can stop satisfying a fixed view.
   {
     writeFileSync(file, [

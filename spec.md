@@ -110,9 +110,11 @@ Child traits can use inherited associated types in new method signatures. Two in
 
 [Fixed trait views](.claude/skills/dx/references/types.md#packing-a-view-with-fixed-associated-types) pack different receiver types into one opaque type. A view such as `(trait/view IntSource :of (Source (Item i32/T)) :pack pack)` checks the equality at the pack call and supplies it to generic callers. Multiple items, inherited methods and nested callback types are supported.
 
+[Generic trait views](.claude/skills/dx/references/types.md#generic-trait-views) use `(trait/view (SourceOf E) :of (Source (Item E)) :pack pack)`. The receiver determines the item type, including through imported pack functions. Each specialization remains a distinct type. Unused specializations can disappear entirely from a command.
+
 ## Next small milestone
 
-Allow the caller to reuse one view declaration for different item types. Start with `(trait/view (SourceOf E) :of (Source (Item E)) :pack pack)`. Infer `E` from the receiver at a pack call. Keep `(SourceOf bool/T)` distinct from `(SourceOf i32/T)`. Exercise generic forwarding, a conflicting annotation, an imported view and type queries. Confirm that unused specializations leave no command code or imports. Keep generic methods outside the packed interface.
+Use an associated type to connect user-defined cursors to `std/iter`. A cursor already storing its mutable position should return an optional item directly. Test whether a generic view can supply `iter/T` and `iter/of-cursor` without growing existing code. Use CSV rows and streamed text lines to measure the effect of eliminating the state pair returned by `iter/unfold`. Preserve lazy pulls, early termination, error offsets, repeated exhaustion and unused-import pruning.
 
 ## Design goals
 

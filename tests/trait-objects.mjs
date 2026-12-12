@@ -134,6 +134,27 @@ export function checkTraitObjects(compile) {
     assert.equal(api.run(), 42)
   }
 
+  // Both specializations cross the same public view boundary.
+  {
+    const modules = new Map([
+      ['api/source', '(trait Source (type Item) (read [Self] Item))'],
+      ['store/view', `(import api/source :as src)
+        (trait/view (T E) :of (src/Source (Item E)) :pack of)
+        (fn (get E) [(x (T E))] E (method src/Source read x))`],
+    ])
+    const binary = compile(`(import api/source :as s)
+      (import store/view :as v)
+      (fn (head A) [(xs (array/T A))] A (array/get xs 0))
+      (impl s/Source array/T :params [A] (type Item A) (read head))
+      (fn run [(n i32/T)] i32/T
+        (let/* [(x (v/of (array/literal _ n)))
+          (ok (v/of (array/literal _ (> n 0))))]
+          (if (v/get ok) (v/get x) 0)))`, modules)
+    const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
+    assert.equal(api.run(42), 42)
+    assert.equal(api.run(-1), 0)
+  }
+
   // Both sides inherit Read. The redeclaration on Left and the original
   // method remain independently callable on the same erased receiver.
   const modules = new Map([

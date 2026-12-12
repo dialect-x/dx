@@ -1157,6 +1157,28 @@ The pack function rejects an array of booleans. The packed type itself implement
 
 Bind every associated type exactly once, including inherited items. Two paths to one declaration share a binding. Separate declarations with the same name cannot share one view. Methods may use the fixed types inside other types, including callbacks. Generic and static methods remain unsupported, and `Self` is allowed only as the first parameter. See [view tests](../../../../tests/trait_views_test.dx).
 
+### Generic trait views
+
+Use a type parameter in the view header when several item types need the same interface. The pack function infers the parameter from the receiver's associated type. Each application of the view is a distinct type.
+
+```dx
+(trait Source (type Item) (read [Self] Item))
+(trait/view (SourceOf E) :of (Source (Item E)) :pack pack)
+
+(fn (head A) [(xs (array/T A))] A (array/get xs 0))
+(impl Source array/T :params [A] (type Item A) (read head))
+
+(fn (wrap E (T (Source (Item E)))) [(x T)] (SourceOf E)
+  (pack x))
+
+(test "each source keeps its own item type"
+  (let/* [(n (wrap (array/literal _ 42)))
+    (flag (pack (array/literal _ true)))]
+    (and (method Source read flag) (= (method Source read n) 42))))
+```
+
+Here `n` has type `(SourceOf i32/T)` and `flag` has type `(SourceOf bool/T)`. Putting them in one homogeneous array is a type error. The view can declare multiple parameters and use them in different item bindings. Each method still has a fixed signature for a given application of the view. See [view tests](../../../../tests/trait_views_test.dx) for private views, inheritance and callbacks.
+
 ### Trait declarations and implementations
 
 Declare a file-local trait with `(trait/private Read (read [Self] i32/T))`. Within that file, use `Read` in private function bounds, method calls, implementations and the parent list of another private trait. Its method signatures may use file-local types. Each module owns its own declaration, so two modules can independently implement their private `Read` for i32. Imported modules cannot name it. Public function bounds, public trait parent lists and the prerequisites of an implementation for a public trait on a public type constructor must all be publicly visible.

@@ -50,7 +50,8 @@ fn expand_trait_objects(
     let (constraint, object_type, pack, parents, methods) = if is_view {
       guard parts
         is [
-          Symbol(_) as ty,
+          Symbol(_)
+          | List([Symbol(_), _, ..]) as ty,
           Keyword("of"),
           Symbol(_)
           | List([Symbol(_), _, ..]) as bound,
@@ -94,16 +95,20 @@ fn expand_trait_objects(
       }
       _ => constraint
     }
-    guard object_type != trait_name else {
+    let (type_head, params) = object_header(object_type)
+    if !params.is_empty() {
+      ignore(receiver_params(params[:], documents))
+    }
+    guard type_head != trait_name else {
       raise trait_object_error(
-        documents, object_type, "the trait and packed type need distinct names",
+        documents, type_head, "the trait and packed type need distinct names",
       )
     }
     let value = Symbol("value")
     let list = Symbol("list")
     let fields = [list]
     let construction = [Symbol("new"), object_type]
-    let implementation = [Symbol("impl"), trait_name, object_type]
+    let implementation = [Symbol("impl"), trait_name, type_head]
     let labels : Set[String] = Set([])
     for declaration in methods {
       let bound = bound_object_method(
@@ -130,7 +135,7 @@ fn expand_trait_objects(
     expanded.push(
       List([
         function_head,
-        List([pack, List([receiver, constraint])]),
+        List([pack, ..params, List([receiver, constraint])]),
         List([list, List([value, receiver])]),
         object_type,
         List(construction),
@@ -139,6 +144,17 @@ fn expand_trait_objects(
     expanded.push(List(implementation))
   }
   expanded
+}
+
+///|
+/// A generic view uses the applied type for values and the bare constructor
+/// for implementations. Both are derived from the same record header.
+fn object_header(ty : Form) -> (Form, Array[Form]) raise CompileError {
+  match ty {
+    Symbol(_) => (ty, [])
+    List([Symbol(_) as name, .. params]) => (name, params.to_owned())
+    _ => raise InvalidTrait
+  }
 }
 
 ///|
@@ -159,7 +175,8 @@ fn bound_object_method(
   object_type : Form,
   function_head : Form,
   hidden? : Form,
-  fixed? : Map[String, Form],
+  type_params~ : Array[Form] = [],
+  substitute? : (String) -> Form?,
 ) -> BoundObjectMethod raise CompileError {
   if declaration is List([Symbol("type") as token, Symbol(_)]) {
     raise trait_object_error(
@@ -204,9 +221,9 @@ fn bound_object_method(
   // Only replace type variables. Constructor names and the concrete
   // types supplied by the view belong to their own declaration scopes.
   fn specialize(ty : Form) -> Form {
-    guard fixed is Some(items) && !items.is_empty() else { return ty }
+    guard substitute is Some(lookup) else { return ty }
     match ty {
-      Symbol(name) => items.get(name).unwrap_or(ty)
+      Symbol(name) => lookup(name).unwrap_or(ty)
       List([Symbol("type/of") as head, owner, item, receiver]) =>
         List([head, owner, item, specialize(receiver)])
       List([head, .. args]) => List([head, ..args.map(specialize)])
@@ -230,7 +247,11 @@ fn bound_object_method(
   let target = hidden.unwrap_or(label)
   let forward = List([
     function_head,
-    target,
+    if type_params.is_empty() {
+      target
+    } else {
+      List([target, ..type_params])
+    },
     List([list, List([value, object_type]), ..params]),
     result,
     List([Symbol("apply"), List([Symbol("get"), value, target]), ..args]),
@@ -304,7 +325,8 @@ fn PrivateFunctions::bind_inherited_methods(
     } else {
       (parents.copy(), Set::from_array([obj.trait_name]))
     }
-    guard obj.object_type is Symbol(type_name) else { raise InvalidTrait }
+    let (type_head, params) = object_header(obj.object_type)
+    guard type_head is Symbol(type_name) else { raise InvalidTrait }
     let defined = Set([])
     while pending.pop() is Some(parent) {
       if seen.contains(parent) {
@@ -320,9 +342,13 @@ fn PrivateFunctions::bind_inherited_methods(
         obj.root_impl is Some((_, entries)) {
         entries
       } else {
-        let entries = [Symbol("impl"), declaring, obj.object_type]
+        let entries = [Symbol("impl"), declaring, type_head]
         forms.push(List(entries))
         entries
+      }
+      if !params.is_empty() {
+        implementation.push(Keyword("params"))
+        implementation.push(List([Symbol("list"), ..params]))
       }
       // An ancestor can use a nominal type whose name matches an item
       // introduced only by a child. Substitute in the declaring scope.
@@ -356,6 +382,21 @@ fn PrivateFunctions::bind_inherited_methods(
           }
         }
       }
+      fn substitute(name : String) -> Form? {
+        if fixed.get(name) is Some(ty) {
+          return Some(ty)
+        }
+        // A closed type in a method must not become a view parameter
+        // merely because both have the same spelling. Resolve the alias
+        // outside the parameter scope, once per shadowed type.
+        guard params.contains(Symbol(name)) else { return None }
+        let key = "[view-type]" + name
+        if !self.alias_sources.contains(key) {
+          self.alias_sources[key] = (name, Symbol(name))
+          forms.push(List([Symbol("type/alias"), Symbol(key), Symbol(name)]))
+        }
+        Some(Symbol(key))
+      }
       for method_decl in methods {
         if !obj.fixed.is_empty() &&
           method_decl is List([Symbol("type"), Symbol(_)]) {
@@ -376,7 +417,8 @@ fn PrivateFunctions::bind_inherited_methods(
           obj.object_type,
           Symbol("fn/private"),
           hidden=target,
-          fixed~,
+          type_params=params,
+          substitute~,
         )
         self.original[target_name] = parent
         self.function_owners[target_name] = obj.owner
