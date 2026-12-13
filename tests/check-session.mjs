@@ -161,6 +161,29 @@ async function checkCallbacks() {
     assert.equal((await request()).diagnostic,
       `${file}:5:27: argument 1 of 'd/samples' expects i32/T, got bool/T`)
   }
+  // Repeated calls share a type across aliases. Losing one call must
+  // invalidate that inference even when both bindings stay unchanged.
+  {
+    const source = ['(fn run [] i32/T',
+      '  (let/* [(step (lambda [x] 21))',
+      '    (next step)]',
+      '    (+ (step FIRST) SECOND)))'].join('\n')
+    for (const [first, second, input] of [
+      ['1', '(next 2)', 'i32/T'], ['1', '(next true)', null],
+      ['false', '(apply next true)', 'bool/T'], ['false', '21', null],
+      ['"a"', '(next "b")', 'text/T']
+    ]) {
+      writeFileSync(file, source.replace('FIRST', first).replace('SECOND', second))
+      await compare(input !== null)
+      if (input) {
+        assert.deepEqual(await request('type 3 6'), {ok: true, type: `(-> ${input} i32/T)`})
+      } else if (second === '21') {
+        assert.match((await request()).diagnostic, /cannot infer the type of lambda parameter 'x'/)
+      } else {
+        assert.match((await request()).diagnostic, /argument 1 of 'next' expects i32\/T, got bool\/T/)
+      }
+    }
+  }
   // The callback captures the outer seed. Its input follows the alias
   // even after seed is rebound, and a dependent initializer blocks inference.
   {

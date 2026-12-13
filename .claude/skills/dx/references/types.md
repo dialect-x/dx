@@ -765,7 +765,18 @@ When you call the same unannotated local lambda at least twice, the checker can 
     (= (+ (add 19) (apply add 21)) 42)))
 ```
 
-The checker looks through ordinary arithmetic, conditions, sequences, local bindings and match arms. It skips calls hidden by a new binding of the same name. A nested call such as `(add (add 40))` can use the inner argument. When calls are made through different aliases or inside another lambda, annotate the parameter if the checker lacks enough direct calls. Repeated calls use the ordinary closure rules, including for captured values and argument evaluation order.
+The checker looks through ordinary arithmetic, conditions, sequences, local bindings and match arms. It skips calls hidden by a new binding of the same name. A nested call such as `(add (add 40))` can use the inner argument. Calls inside another lambda do not supply evidence. Repeated calls use the ordinary closure rules, including for captured values and argument evaluation order.
+
+Plain immutable aliases of the same lambda share that signature. A new binding hides only the name it replaces. In this example the earlier `step` is still available as `next` and `advance`. The boolean argument belongs to the new `step`.
+
+```dx
+(test "aliases retain the original lambda after shadowing"
+  (let/* [(step (lambda [x] (+ x 1)))
+    (next step)
+    (advance next)
+    (step (lambda [(flag bool/T)] (if flag 19 0)))]
+    (= (+ (next (step true)) (apply advance 21)) 42)))
+```
 
 A local lambda passed once to a named function, directly or through plain aliases, can infer its inputs from the callback parameter. Positional and labeled arguments work. For a generic function, the checker uses literal arguments and already typed locals to resolve the parameter types. The lambda body can supply an independent result type. The call still evaluates its arguments in written order.
 

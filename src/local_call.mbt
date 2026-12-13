@@ -421,6 +421,8 @@ priv struct LocalCallbackHint {
 
 ///|
 priv enum SiblingEvidence {
+  // The lambda under inference and its aliases have no known type yet.
+  LambdaTarget
   Known(ValueType)
   Annotation(Form)
   ArrayOfLiteral(ValueType)
@@ -456,6 +458,7 @@ fn Scope::resolved_evidence(
   evidence : SiblingEvidence,
 ) -> ValueType? raise CompileError {
   match evidence {
+    LambdaTarget => None
     Known(ty) => Some(ty)
     ArrayOfLiteral(element) => Some(self.records.array_type(element))
     Annotation(form) =>
@@ -1222,15 +1225,20 @@ fn Scope::repeated_lambda_inputs(
   params : ArrayView[Form],
   body : Form,
 ) -> Array[ValueType?]? {
-  let direct = try {
-    validate_function_name(self.visible_call_name(name).unwrap_or(name))
-    true
-  } catch {
-    _ => false
-  }
+  // simple_sibling copies this marker for plain aliases. The normal
+  // binding stack then hides and restores each alias independently.
   let later : Map[String, SiblingEvidence?] = Map([])
-  // The new local masks a same-named function in the declaration scope.
-  later[name] = None
+  later[name] = Some(LambdaTarget)
+  fn targets_lambda(id : String) -> Bool {
+    later.get(id) is Some(Some(LambdaTarget))
+  }
+  fn direct_call(id : String) -> Bool {
+    guard targets_lambda(id) else { return false }
+    validate_function_name(self.visible_call_name(id).unwrap_or(id)) catch {
+      _ => return false
+    }
+    true
+  }
   let slots : Array[ValueType?] = Array::make(params.length() + 1, None)
   let mut calls = 0
   let mut missing = 0
@@ -1248,9 +1256,6 @@ fn Scope::repeated_lambda_inputs(
   ) -> Unit {
     let names = []
     pattern_names(pattern, id => names.push(id))
-    if names.contains(name) {
-      return
-    }
     // Undo each binding on exit without copying the whole scope.
     for id in names {
       pending.push(Restore(id, later.get(id)))
@@ -1294,8 +1299,8 @@ fn Scope::repeated_lambda_inputs(
       }
       Inspect(List([Symbol(head), .. args])) => {
         let operands = match (head, args) {
-          ("apply", [Symbol(id), .. rest]) if id == name => Some(rest)
-          _ if direct && head == name => Some(args)
+          ("apply", [Symbol(id), .. rest]) if targets_lambda(id) => Some(rest)
+          _ if direct_call(head) => Some(args)
           _ => None
         }
         if operands is Some(items) {

@@ -125,7 +125,7 @@ test "local lambda needs independent input evidence" {
     body in [
       "(let f (lambda [(x bool/T)] x) (do (f true) (f false)))", "(apply f f)", "(f (new Box {:f}))",
       "(let f 1 f)", "(f (trap))", "(f (lambda [] f))", "(let g f (apply f 1))",
-      "(let f (lambda [(n i32/T)] n) (f 1))", "(let g f (g (f 1)))", "(let g f (let n (g 1) (g n)))",
+      "(let f (lambda [(n i32/T)] n) (f 1))", "(let g f (let g (lambda [(x i32/T)] x) (do (g 1) (g 2))))",
       "(let g f (let h (lambda [] f) (g 1)))", "(let g f (let g (lambda [(x i32/T)] x) (g 1)))",
       "(let g f (let h g (h (new Box {:f}))))", "(let if f (if true 1 0))",
     ] {
@@ -142,6 +142,25 @@ test "local lambda needs independent input evidence" {
     }
     assert_eq(actual, Some(@dx.CannotInfer("x")), msg=body)
   }
+}
+
+///|
+test "special form aliases cannot provide repeated call evidence" {
+  let forms = @dx.read(
+    (
+      #|(fn run [] i32/T
+      #|  (let/* [(pick (lambda [x y z] z))
+      #|    (if pick)]
+      #|    (+ (if true 1 0) (if false 1 0))))
+    ),
+  )
+  let error = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(error, Some(@dx.CannotInfer("x")))
 }
 
 ///|
@@ -1389,5 +1408,69 @@ test "repeated local lambda calls infer the same signature and code as an annota
       assert_eq(answers, ["(-> i32/T i32/T)"])
       assert_eq(got, wat)
     }
+  }
+}
+
+///|
+test "repeated calls through aliases share inferred types and annotated code" {
+  let source =
+    #|(fn answer [] i32/T
+    #|  (let/* [(step (lambda [x] (+ x 1)))
+    #|    (next step)
+    #|    (advance next)]
+    #|    (+ (step 19) (apply advance 21))))
+    #|(export "run" answer)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let expected = @dx.compile_source_with_loader(
+      source.replace(old="[x]", new="[(x i32/T)]"),
+      _ => "",
+      command~,
+    )
+    for
+      (line, column) in [
+        (2, 12),
+        (3, 6),
+        (3, 11),
+        (4, 6),
+        (4, 14),
+        (5, 9),
+        (5, 25),
+      ] {
+      let types = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { types.push(t) }),
+      )
+      assert_eq(types, ["(-> i32/T i32/T)"])
+      assert_eq(wat, expected)
+    }
+  }
+}
+
+///|
+test "repeated alias conflicts point at the written argument" {
+  for
+    (first, last, name, column) in [
+      ("(step 1)", "(next false)", "next", 13),
+      ("(next 1)", "(apply step false)", "apply", 19),
+    ] {
+    let source =
+      $|(fn answer [] i32/T
+      $|  (let/* [(step (lambda [x] x)) (next step)]
+      $|    (do \{first}
+      $|      \{last})))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      error,
+      Some(@dx.ArgumentTypeAt("", 4, column, name, 1, "i32/T", "bool/T")),
+    )
   }
 }

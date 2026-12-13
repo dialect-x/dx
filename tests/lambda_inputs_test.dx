@@ -150,3 +150,32 @@
       ((Some f) (+ (f true) (f false)))
       ((None) (f 19)))
       (f 21)) 42)))
+
+(test "successive aliases share calls after the original name is shadowed"
+  (let/* [(base 1)
+    (step (lambda [x] (+ x base)))
+    (next step)
+    (advance next)
+    (step (lambda [(flag bool/T)] (if flag 39 0)))
+    (base false)
+    (n (step true))]
+    (= (+ (next n) (apply advance 1)) 42)))
+
+(test "a shadowed alias is restored for the next operand"
+  (let/* [(step (lambda [x] (+ x 1)))
+    (next step)]
+    (= (+ (let next (lambda [(ok bool/T)] (if ok 19 0))
+      (do (next false) (step (next true))))
+      (next 21)) 42)))
+
+(test "a rebound alias reads its previous value before shadowing"
+  (let/* [(step (lambda [x] (+ x 1)))
+    (next step)
+    (next (next 40))]
+    (= (step next) 42)))
+
+(test "nested calls through a chain of aliases infer from the inner argument"
+  (let/* [(step (lambda [x] (+ x 1)))
+    (next step)
+    (advance next)]
+    (= (advance (apply next 40)) 42)))
