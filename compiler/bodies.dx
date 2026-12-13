@@ -1,5 +1,7 @@
 (import arrays)
+(import coverage)
 (import inference)
+(import patterns)
 (import reader)
 (import records)
 (import signatures)
@@ -22,7 +24,9 @@
   (New (array/T Initializer)) (With Expr (array/T Initializer))
   (Variant reader/Form variants/Case (array/T Expr))
   (Default) (Absent) (Present Expr)
+  (Match Expr (array/T Arm))
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)))
+(struct Arm [(pattern patterns/T) (guard (option/T Expr)) (body Expr)])
 (struct Initializer [(field records/Field) (label (option/T reader/Form)) (value Expr)])
 (struct Binding [(token reader/Form) (value Expr)])
 (struct/private Local [(name text/T) (token reader/Form) (type signatures/Type)])
@@ -59,6 +63,52 @@
     (right (try-result (infer scope no (variant _ Some (get left type)))))]
     (do (try-result (require-type scope (get left type) right "argument 3 of 'if'"))
       (variant _ Ok (new Expr form (get left type) (variant Op If test left right))))))
+
+(fn/private check-guard [(scope Scope) (guard (option/T reader/Form))]
+  (result/T (option/T Expr) signatures/Error)
+  (match guard
+    ((None) (variant _ Ok (variant _ None)))
+    ((Some form)
+      (let/* [(type (builtin scope form "bool/T")) (value (try-result (infer scope form (variant _ Some type))))]
+        (do (try-result (require-type scope type value ":when guard"))
+          (variant _ Ok (variant _ Some value)))))))
+
+(fn/private check-arm [(scope Scope) (subject signatures/Type) (form reader/Form)
+  (expected (option/T signatures/Type)) (covered (vector/T coverage/Pattern))] (result/T Arm signatures/Error)
+  (let/* [(arm (try-result (patterns/arm (get scope context) (get scope source) subject form)))
+    (pattern (get arm pattern)) (shape (patterns/shape pattern))]
+    (if (! (coverage/useful (array/of-vector covered) shape))
+      (raise (error scope (get pattern form) "unreachable match pattern"))
+      (let/* [(local (enter scope (get arm parameters)))
+        (guard (try-result (check-guard local (get arm guard))))
+        (value (try-result (infer local (get arm body) expected)))]
+        (do (match guard ((None) (vector/push covered shape)) (_ ()))
+          (variant _ Ok (new Arm pattern guard value)))))))
+
+(fn/private collect-arms [(scope Scope) (subject signatures/Type) (items (array/T reader/Form))
+  (hint (option/T signatures/Type)) (covered (vector/T coverage/Pattern)) (arms (vector/T Arm))]
+  (result/T (array/T Arm) signatures/Error)
+  (let i (+ 2 (vector/length arms))
+    (if (= i (array/length items))
+      (do (try-result (patterns/exhaustive (get scope context) (get scope source) subject
+        (array/get items 0) (array/of-vector covered)))
+        (variant _ Ok (array/of-vector arms)))
+      (let/* [(arm (try-result (check-arm scope subject (array/get items i) hint covered)))
+        (next (if (= i 2) (variant _ Some (get (get arm body) type)) hint))]
+        (do (vector/push arms arm)
+          (collect-arms scope subject items next covered arms))))))
+
+; Check each arm in its own scope. Coverage errors precede branch type
+; disagreements, but a diagnostic inside an arm still gets its exact site.
+(fn/private branches [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (expected (option/T signatures/Type))] (result/T Expr signatures/Error)
+  (let/* [(subject (try-result (infer scope (array/get items 1))))
+    (checked (try-result (collect-arms scope (get subject type) items expected (vector/create) (vector/create))))
+    (result (get (get (array/get checked 0) body) type))
+    (_ (try-result (array/try-fold checked 1 (lambda [(i i32/T) (arm Arm)] (result/T i32/T signatures/Error)
+      (do (try-result (require-type scope result (get arm body) (text/format "match arm " i)))
+        (variant _ Ok (+ i 1)))))))]
+    (variant _ Ok (new Expr form result (variant Op Match subject checked)))))
 
 (fn/private bindings [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (i i32/T) (out (vector/T Binding)) (body reader/Form) (expected (option/T signatures/Type))] (result/T Expr signatures/Error)
@@ -484,6 +534,8 @@
         ((Bound expr) (variant _ Ok expr))
         ((Declared sig) (reference scope form name sig expected))
         ((Missing) (raise (unbound scope form name)))))
+    ((Group 40 (:as (:array {value (Symbol "match")} _ :rest) items))
+      (branches scope form items expected))
     ((Group 40 (:as (:array {value (Symbol "variant")} head (:as {value (Symbol name)} token) :rest) items))
       (make-variant scope form items head token name expected))
     ((Group 40 (:array {value (Symbol "get")} input (:as {value (Symbol name)} label)))

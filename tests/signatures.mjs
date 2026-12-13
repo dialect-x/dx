@@ -107,6 +107,9 @@ try {
   writeFileSync(dep, '(struct T []) (type/alias (Callback A) (-> T A)) (enum (E B) (Empty) (Run (Callback B)))')
   const variant = bootstrap('(import dep :as d)\n(fn (f T) [(h (-> d/T T))] (d/E T) (variant (d/E T) Run h))')
   assert.equal(query('', 0, {...local, kind: 'body'}), variant)
+  const matched = bootstrap('(import dep :as d)\n(fn (f T) [(e (d/E T)) (x d/T) (fallback T)] T ' +
+    '(match e ((Run h) (h x)) ((Empty) fallback)))')
+  assert.equal(query('', 0, {...local, kind: 'body'}), matched)
 
   // Use the same option declaration as real programs, through an alias.
   cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
@@ -137,7 +140,10 @@ try {
   for (const [file, name, kind = 'signature'] of [
     ['std/array.dx', 'any', 'body'], ['std/array.dx', 'of-iter', 'body'], ['std/list.dx', 'filter', 'body'],
     ['std/list.dx', 'empty', 'body'], ['std/list.dx', 'prepend', 'body'],
+    ['std/option.dx', 'filter', 'body'], ['std/list.dx', 'fold', 'body'],
+    ['std/list.dx', 'head', 'body'], ['std/option.dx', 'value-or', 'body'], ['std/result.dx', 'map', 'body'],
     ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
+    ['compiler/coverage.dx', 'specialize', 'body'], ['compiler/coverage.dx', 'useful', 'body'],
     ['compiler/bodies.dx', 'error', 'body'], ['std/pair.dx', 'make', 'body'],
     ['compiler/bodies.dx', 'arrow', 'body'], ['compiler/sources.dx', 'location', 'body'],
     ['compiler/signatures.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
@@ -155,7 +161,14 @@ try {
     /namespace unavailable in input: std\/result/)
 
   const body = (input, status = 0) => query(input, status, {kind: 'body'})
+  const match = arms => '(enum E (Empty) (Pair i32/T bool/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
   for (const input of [
+    match('((Pair x flag) :when flag x) ((Pair x _) :when (< x 0) 1) ((Pair _ _) 2) ((Empty) 0)'),
+    match('(_ :when false 0) ((Empty) 1) (_ 2)'),
+    '(enum (E A B) (Pair A B) (Empty)) (type/alias (M A B) (E B A)) ' +
+      '(fn (f T) [(e (M bool/T T)) (x bool/T) (y T)] T (match e ((Pair x _) x) (_ (if x y y))))',
+    '(enum/opaque E (X)) (fn f [(e E)] bool/T (match e ((X) true)))',
+    '(namespace n (enum/opaque E (X))) (fn f [(e n/E)] i32/T (match e (_ 0)))',
     '(fn f [] bool/T true)',
     '(fn f [] text/T "😀")',
     '(fn f [] unit/T ())',
@@ -237,9 +250,31 @@ try {
     '(enum (E A B) (X A B)) (fn f [] unit/T (do (variant (E i32/T _) X 1 false) ()))',
     '(struct (Pair A B) [(a A) (b B)]) (fn f [] bool/T (get (new (Pair _ bool/T) 1 true) b))',
     '(namespace n (enum/opaque E (X)) (struct S [(x E :default (variant _ X))])) (fn f [] n/S (new n/S {}))',
+    '(fn f [(b bool/T)] i32/T (match b (true 1) (false 0)))',
+    '(enum E (X bool/T bool/T)) (fn f [(e E)] i32/T (match e ((X true _) 1) ((X _ true) 2) ((X false false) 3)))',
+    '(enum E (X) (Y)) (enum F (F E)) (fn f [(v F)] i32/T (match v ((F (X)) 1) ((F (Y)) 2)))',
+    '(enum E (X i32/T)) (fn f [(e E)] E (match e ((:as (X n) both) :when (< n 1) both) (_ e)))',
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
+    match('((Empty) 1) ((Empty) 2) (_ 0)'),
+    match('((Pair _ _) 0) ((Pair x _) :when true x) (_ 1)'),
+    match('((Empty) 1) ((Pair x _) x) (_ 0)'),
+    match('(_ 0) ((Empty) 1)'),
+    match('((Empty) 1)'),
+    match('((Pair x flag) :when flag x) ((Empty) 1)'),
+    match('(_ :when true 1)'),
+    match('((Pair x _) x) (_ true)'),
+    match('((Empty) true) (_ 0)'),
+    match('((Empty) true) (_ false)'),
+    match('((Pair x _) :when x x) (_ 0)'),
+    match('((Pair x) x) (_ 0)'),
+    match('((Empty x) 1) (_ 0)'),
+    match('((Emty) 1) (_ 0)'),
+    match('((Pair x x) 1) (_ 0)'),
+    match('((Pair x _) x) (_ x)'),
+    match('((Pair _ _) _) (_ 0)'),
+    '(enum (E A) (X A) (Y)) (type/alias (M T) (E T)) (fn f [(e (M bool/T))] i32/T (match e ((Y) 1)))',
     '(fn (g A) [(x A) (y A)] A x) (fn f [] i32/T (g 1 true))',
     '(fn (g A) [(x A)] A x) (fn f [] bool/T (g 1))',
     '(fn (g A) [(x A)] A x) (fn f [] bool/T (g))',
@@ -291,6 +326,13 @@ try {
     '(enum (E A B) (X A)) (fn f [] unit/T (do (variant (E i32/T _) X 1) ()))',
     '(enum (E A) (X A)) (fn f [] (E bool/T) (variant (E _) X 1))',
     '(enum E (Alpha)) (struct S [(x E :default (variant _ Alpa))]) (fn f [] S (new S {}))',
+    '(enum E (X bool/T bool/T)) (fn f [(e E)] i32/T (match e ((X true _) 1) ((X _ true) 2)))',
+    '(enum E (X bool/T bool/T)) (fn f [(e E)] i32/T (match e ((X true _) 1) ((X _ true) 2) ((X true true) 3) (_ 4)))',
+    '(enum E (X bool/T)) (fn f [(e E)] i32/T (match e ((X true) 1) ((X false) 0) (_ 2)))',
+    '(enum E (X) (Y)) (enum F (F E)) (fn f [(v F)] i32/T (match v ((F (X)) 1)))',
+    '(enum E (X i32/T)) (fn f [(e E)] i32/T (match e ((:as (X x) x) x)))',
+    '(fn f [(b bool/T)] i32/T (match b))',
+    match('((Pair x _) x) ((Pair _ _) 0)'),
     '(fn f [] bool/T 1)',
     '(fn f [(x i32/T)] bool/T x)',
     '(fn f [] i32/T (if 1 2 3))',
@@ -338,6 +380,7 @@ try {
     ['(struct S []) (fn f [] S (new S 1))', /WrongArity/, /expects 0 fields, got 1/],
     ['(fn f [] bool/T (variant bool/T X))', /ExpectedEnum/, /expected an enum.*bool\/T/i],
     ['(namespace n (enum/opaque E (X))) (fn f [] n/E (variant n/E X))', /OpaqueEnum/, /opaque.*n\/E/i],
+    ['(namespace n (enum/opaque E (X))) (fn f [(e n/E)] i32/T (match e ((X) 0)))', /OpaqueEnum/, /opaque.*n\/E/i],
     ['(namespace n (enum/opaque E (X))) (struct S [(e n/E :default (variant _ X))]) (fn f [] S (new {}))',
       /OpaqueEnum/, /opaque.*n\/E/i],
     ['(namespace m (struct/opaque T [])) (fn f [] m/T (new m/T))', /OpaqueRecord/, /opaque record 'm\/T'/],

@@ -240,7 +240,9 @@ Named construction accepts field shorthand and can use a known result type for `
 
 Use `(variant Color Red)` for an explicit case or `(variant _ Some x)` when the surrounding expression supplies the enum type. Generic constructors can infer parameters from payloads and fill in individual holes, as in `(variant (Choice _ bool/T) Left 1)`. A record field can default to a case without a payload. Its declaring namespace determines which cases are accessible. Check a recursive payload with `./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body prepend`.
 
-This query covers a subset of dX. Wider numeric defaults, pattern matching and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
+For `match`, the checker supports enum cases, nested payload patterns, boolean literals, `_`, `:as` aliases and `:when` guards. Each guard and body can use the bindings of its own pattern. A guarded arm leaves the same cases available to later arms. To check nested patterns in the checker itself, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body specialize`.
+
+This query covers a subset of dX. Wider numeric defaults, `:or` alternatives, record and array patterns, and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
 
 ## Querying types
 

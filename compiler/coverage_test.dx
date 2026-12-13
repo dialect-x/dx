@@ -1,0 +1,69 @@
+(import coverage)
+(import std/array)
+
+(fn/private any [] coverage/Pattern (variant _ Any))
+
+(fn/private bit [(i i32/T)] coverage/Pattern
+  (variant _ Case "bool/T" (array/literal text/T "false" "true") i (array/literal coverage/Pattern)))
+
+(fn/private names [] (array/T text/T) (array/literal text/T "Pair" "End"))
+
+(fn/private pair [(a coverage/Pattern) (b coverage/Pattern)] coverage/Pattern
+  (variant _ Case "Tree" (names) 0 (array/literal coverage/Pattern a b)))
+
+(fn/private end [] coverage/Pattern
+  (variant _ Case "Tree" (names) 1 (array/literal coverage/Pattern)))
+
+(test "coverage reports an absent whole case before a nested gap"
+  (and
+    (match (coverage/missing (array/literal coverage/Pattern) "Tree" (names))
+      ((Some {type "Tree" name "Pair"}) true) (_ false))
+    (match (coverage/missing (array/literal coverage/Pattern (pair (bit 1) (any))) "Tree" (names))
+      ((Some {type "Tree" name "End"}) true) (_ false))))
+
+(test "coverage preserves sibling constraints when descending into a nested case"
+  (let rows (array/literal coverage/Pattern (end) (pair (bit 0) (any))
+    (pair (any) (end)) (pair (bit 1) (pair (any) (bit 1))))
+    (and (coverage/useful rows (pair (bit 1) (pair (any) (bit 0))))
+      (! (coverage/useful rows (pair (any) (pair (any) (bit 1)))))
+      (match (coverage/missing rows "Tree" (names))
+        ((Some {type "bool/T" name "false"}) true) (_ false)))))
+
+(test "coverage rejects a wildcard after jointly exhaustive product patterns"
+  (let rows (array/literal coverage/Pattern (pair (bit 0) (any)) (pair (any) (bit 0))
+    (pair (bit 1) (bit 1)) (end))
+    (and (! (coverage/useful rows (any)))
+      (! (coverage/useful rows (pair (any) (bit 1))))
+      (match (coverage/missing rows "Tree" (names)) ((None) true) (_ false)))))
+
+(test "coverage handles a lone wildcard and no unguarded arms"
+  (let rows (array/literal coverage/Pattern (any))
+    (and (coverage/useful (array/literal coverage/Pattern) (any))
+      (! (coverage/useful rows (pair (bit 0) (end))))
+      (! (coverage/useful rows (any)))
+      (match (coverage/missing rows "Tree" (names)) ((None) true) (_ false)))))
+
+; Each bit represents a concrete pair in order 00, 01, 10, 11.
+(struct/private Example [(pattern coverage/Pattern) (mask i32/T)])
+
+(test "coverage agrees with truth tables for every triple of boolean pair patterns"
+  (let cases (array/literal Example
+    (new Example (pair (bit 0) (bit 0)) 1)
+    (new Example (pair (bit 0) (bit 1)) 2)
+    (new Example (pair (bit 1) (bit 0)) 4)
+    (new Example (pair (bit 1) (bit 1)) 8)
+    (new Example (pair (bit 0) (any)) 3)
+    (new Example (pair (bit 1) (any)) 12)
+    (new Example (pair (any) (bit 0)) 5)
+    (new Example (pair (any) (bit 1)) 10)
+    (new Example (pair (any) (any)) 15))
+    (array/all cases (lambda [a]
+      (array/all cases (lambda [b]
+        (let/* [(rows (array/literal coverage/Pattern (get a pattern) (get b pattern) (end)))
+          (covered (i32/| (get a mask) (get b mask)))]
+          (and
+            (match (coverage/missing rows "Tree" (names)) ((None) (= covered 15)) (_ (!= covered 15)))
+            (array/all cases (lambda [c]
+              (if (coverage/useful rows (get c pattern))
+                (!= (i32/| covered (get c mask)) covered)
+                (= (i32/| covered (get c mask)) covered))))))))))))

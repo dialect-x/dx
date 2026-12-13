@@ -9,6 +9,7 @@ The bootstrap compiles the dX components into WasmGC commands. Run these command
 | Names and visibility | `symbols.dx`, `lookup.dx` | `./dx test compiler/symbols_test.dx` |
 | Written types, alias expansion and equality | `signatures.dx` | `./dx test compiler/signatures_test.dx` |
 | Records, enums and spelling suggestions | `records.dx`, `variants.dx`, `defaults.dx`, `suggestions.dx` | `./dx test compiler/bodies_test.dx compiler/suggestions_test.dx` |
+| Match bindings and exhaustiveness | `patterns.dx`, `coverage.dx` | `./dx test compiler/coverage_test.dx compiler/bodies_test.dx` |
 | Expressions, scope and generic calls | `bodies.dx`, `inference.dx`, `arrays.dx` | `./dx test compiler/bodies_test.dx` |
 
 Run `./dx test compiler` across stages. [tests/signatures.mjs](../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files. Keep header queries independent of the body. A body query checks one function against its declared result and only inspects callees’ signatures. Compare both success and failure, including source positions when available. For example, check a generic function whose callback captures two outer parameters.
@@ -43,3 +44,5 @@ For bare record constructors, resolve the declaration by name before collecting 
 For named construction, test three orders separately. Declarations determine field indices, source order determines evaluation, and inference may need a later argument first. Check defaults using the declaration’s type parameters before specialization. A concrete call can otherwise hide an invalid generic default. Inspect the typed tree for optional fields because the stored result type alone cannot detect a second wrapper.
 
 For enum cases, check that a nullary default can construct a case opaque to the caller when the record and enum share a namespace. A direct call outside that namespace must fail without exposing candidate names. Compare the position of the `:default` marker separately from the case token of an explicit constructor.
+
+For match changes, compare usefulness and missing cases with the independent boolean truth tables in `compiler/coverage_test.dx`. Include an overlapping pair of patterns that covers each column separately but leaves a particular combination unmatched. Guarded arms must be reachable but add no coverage. Check binder identity in guards, bodies and fallbacks, including a shadowed outer parameter of the same type.

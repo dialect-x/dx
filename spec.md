@@ -308,7 +308,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Check flat enum matches in dX. Start with case payloads bound to names or discards, a wildcard fallback and exhaustive branch checks. Reuse the resolved case indices, visibility and payload types from construction. Test duplicate and missing cases, mismatched branch types and shadowing. Compare `list/head`, `option/value-or` and `result/map` with the bootstrap. Add guards and nested patterns after the flat cases work.
+Check `:or` patterns in dX. Each alternative must bind the same names with compatible types. Preserve the individual binding sites and give the arm body a common binding. Check unreachable alternatives and coverage across guarded arms against the bootstrap. Use `compiler/reader.dx`’s `format-error` as the first target, including its calls to `text/format` with text arguments.
 
 ## Design goals
 
@@ -426,6 +426,8 @@ The [body checker](compiler/bodies.dx) builds a typed expression tree for one ex
 The [record checker](compiler/records.dx) resolves fields in the defining namespace and preserves both the declaration and use tokens. Positional and named `new` expressions can specify type arguments or infer them from the expected result and initializers. Named construction and `with` copies keep explicit values in written order, even when a later field determines an earlier callback’s input. The checker supports optional fields and [literal and empty-array defaults](compiler/defaults.dx). The comparison suite includes `pair/make`, `bodies/arrow`, `sources/location` and `bodies/error`.
 
 The [enum checker](compiler/variants.dx) resolves cases for explicit and contextual `variant` expressions and nullary field defaults. It preserves declaration and use tokens, the case index and specialized payload types. Generic record and enum constructors can infer omitted arguments from context and payloads or fill individual `_` slots. The checker handles the recursive `list/prepend` constructor and `list/empty`.
+
+The [pattern checker](compiler/patterns.dx) binds names in nested enum and boolean matches, including aliases, wildcards and guards. The [coverage checker](compiler/coverage.dx) tests whether each arm can match a value left by earlier unguarded arms and reports missing cases. The dX checker now checks `list/head`, `list/fold`, `option/value-or`, `option/filter`, `result/map` and its own `coverage/specialize` and `coverage/useful` functions.
 
 The [dependency report](compiler/deps.dx) reads files directly and deduplicates graph edges. For example, `./dx run --read-dir compiler compiler/deps.dx --direct deps` lists the tool’s own imports. The graph uses source spellings and does not resolve external libraries. See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).
 

@@ -1,0 +1,101 @@
+(import coverage)
+(import reader)
+(import signatures)
+(import sources)
+(import variants)
+(import std/array)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+(struct T [(form reader/Form) (type signatures/Type) (op Op)])
+(enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T)
+  (Case reader/Form variants/Case (array/T text/T) (array/T T)))
+(struct Arm [(pattern T) (parameters (array/T signatures/Parameter))
+  (guard (option/T reader/Form)) (body reader/Form)])
+
+(struct/private Scope [(ctx signatures/Context) (source sources/Source)
+  (seen (set/T text/T)) (parameters (vector/T signatures/Parameter))])
+
+(fn/private error [(scope Scope) (site reader/Form) (message text/T)] signatures/Error
+  (new signatures/Error (get scope source) site message))
+
+(fn/private bind [(scope Scope) (token reader/Form) (name text/T) (type signatures/Type)]
+  (result/T unit/T signatures/Error)
+  (if (text/= name "_") (variant _ Ok ())
+    (if (set/insert (get scope seen) name)
+      (do (vector/push (get scope parameters) (new signatures/Parameter token type))
+        (variant _ Ok ()))
+      (raise (error scope token (text/format "duplicate binding '" name "'"))))))
+
+(fn/private names [(cases (array/T variants/Case))] (array/T text/T)
+  (array/map cases (lambda [item] (get item name))))
+
+(fn/private constructor [(scope Scope) (type signatures/Type) (form reader/Form)
+  (parts (array/T reader/Form)) (token reader/Form) (name text/T)] (result/T T signatures/Error)
+  (let/* [(cases (try-result (variants/cases (get scope ctx) type (get scope source) token)))
+    (item (try-result (variants/lookup cases (get scope source) token name
+      (text/format "for " (signatures/render-type type)))))
+    (types (get item payload)) (count (array/length types)) (given (- (array/length parts) 1))
+    (_ (if (= count given) ()
+      (raise (error scope token (text/format "'" name "' expects " count
+        (if (= count 1) " argument, got " " arguments, got ") given)))))
+    (payload (try-result (array/try-init count
+      (lambda [i] (check scope (array/get types i) (array/get parts (+ i 1)) true)))))]
+    (variant _ Ok (new T form type (variant Op Case token item (names cases) payload)))))
+
+(fn/private check [(scope Scope) (type signatures/Type) (form reader/Form) (nested bool/T)]
+  (result/T T signatures/Error)
+  (match (get form value)
+    ((Symbol "_") (variant _ Ok (new T form type (variant Op Wildcard))))
+    ((Symbol name) :when nested
+      (do (try-result (bind scope form name type))
+        (variant _ Ok (new T form type (variant Op Bind)))))
+    ((Boolean b) :when (text/= (get (signatures/underlying type) name) "bool/T")
+      (variant _ Ok (new T form type (variant Op Bool b))))
+    ((Group 40 (:array {value (Keyword "as")} inner (:as {value (Symbol name)} token)))
+      (let child (try-result (check scope type inner nested))
+        (do (try-result (bind scope token name type))
+          (variant _ Ok (new T form type (variant Op Alias child token))))))
+    ((Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) parts))
+      (constructor scope type form parts token name))
+    (_ (raise (error scope form "unsupported match pattern")))))
+
+(fn arm [(ctx signatures/Context) (source sources/Source) (type signatures/Type)
+  (form reader/Form)] (result/T Arm signatures/Error)
+  (let scope (new Scope ctx source (set/create) (vector/create))
+    (match (get form value)
+      ((Group 40 (:array pattern body))
+        (let checked (try-result (check scope type pattern false))
+          (variant _ Ok (new Arm checked (array/of-vector (get scope parameters)) (variant _ None) body))))
+      ((Group 40 (:array pattern {value (Keyword "when")} guard body))
+        (let checked (try-result (check scope type pattern false))
+          (variant _ Ok (new Arm checked (array/of-vector (get scope parameters)) (variant _ Some guard) body))))
+      (_ (raise (error scope form "invalid match arm"))))))
+
+(fn shape [(pattern T)] coverage/Pattern
+  (match (get pattern op)
+    ((:or (Bind) (Wildcard)) (variant _ Any))
+    ((Alias child _) (shape child))
+    ((Bool b) (variant _ Case "bool/T" (array/literal text/T "false" "true")
+      (if b 1 0) (array/literal coverage/Pattern)))
+    ((Case _ item labels children)
+      (variant _ Case (signatures/render-type (get pattern type)) labels (get item index)
+        (array/map children shape)))))
+
+(fn exhaustive [(ctx signatures/Context) (source sources/Source) (type signatures/Type)
+  (token reader/Form) (previous (array/T coverage/Pattern))] (result/T unit/T signatures/Error)
+  ; A plain wildcard can consume an opaque value without inspecting its cases.
+  (if (array/any previous (lambda [p] (match p ((Any) true) (_ false)))) (variant _ Ok ())
+    (let/* [(label (signatures/render-type type))
+      (labels (match previous
+        ((:array (Case _ labels _ _) :rest) labels)
+        (_ (if (variants/is-enum type) (names (try-result (variants/cases ctx type source token)))
+          (if (text/= label "bool/T") (array/literal text/T "false" "true") (array/literal text/T "_"))))))]
+      (match (coverage/missing previous label labels)
+        ((None) (variant _ Ok ()))
+        ((Some gap)
+          (raise (new signatures/Error source token
+            (text/format "match on " (get gap type) " is missing case " (get gap name)))))))))

@@ -212,3 +212,38 @@
     (match (bodies/check index (signature index "f"))
       ((Err {message msg}) (text/= msg "opaque enum 'n/E'"))
       (_ false))))
+
+(test "a guard and its arm share a binder while the fallback sees the outer parameter"
+  (let/* [(index (index-of "(enum (E A) (X A)) (fn f [(v (E bool/T)) (x bool/T)] bool/T (match v ((X x) :when x x) (_ x)))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {op (Match _ (:array
+        {pattern {op (Case _ {index 0} _ (:array {form inner op (Bind)}))}
+          guard (Some {op (Local guard-ref)}) body {op (Local use)}}
+        {pattern {op (Wildcard)} guard (None) body {op (Local fallback)}}))})
+        (and (ref/same inner guard-ref) (ref/same inner use) (! (ref/same inner fallback))
+          (match (get sig parameters)
+            ((:array _ {token outer}) (ref/same outer fallback))
+            (_ false))))
+      (_ false))))
+
+(test "nested match patterns preserve case identity and the specialized payload type"
+  (let/* [(index (index-of "(enum (E A) (Some A) (None)) (fn (f T) [(v (E (E T))) (x T)] T (match v ((Some (Some n)) n) (_ x)))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {op (Match _ (:array
+        {pattern {op (Case outer {token a} _ (:array
+          {op (Case inner {token b} _ (:array {form n type payload}))}))}
+          body {op (Local use)}} _))})
+        (and (ref/same a b) (! (ref/same outer inner))
+          (ref/same n use) (signatures/same payload (get sig result))))
+      (_ false))))
+
+(test "an alias binds the complete value alongside its payload"
+  (let index (index-of "(enum E (X bool/T)) (fn f [(v E)] E (match v ((:as (X b) whole) :when b whole) (_ v)))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Match _ (:array
+        {pattern {op (Alias {op (Case _ _ _ (:array {form child}))} whole)}
+          guard (Some {op (Local guard-ref)}) body {op (Local use)}} _))})
+        (and (ref/same whole use) (ref/same child guard-ref)))
+      (_ false))))
