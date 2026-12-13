@@ -91,6 +91,25 @@ fn compile_library(
 /// Compile successive command revisions in memory with the entry's import root.
 #export_name("compile_command")
 pub fn compile_command(entry : String, source : String) -> String {
+  command_output(entry, source)
+}
+
+///|
+#export_name("compile_command_fixture")
+pub fn compile_command_fixture(entry : String, source : String) -> String {
+  let mut result = None
+  let wat = command_output(entry, source, prefer_binary=fn(bytes) {
+    result = Some("wasm:" + @base64.encode(bytes))
+  })
+  result.unwrap_or(wat)
+}
+
+///|
+fn command_output(
+  entry : String,
+  source : String,
+  prefer_binary? : (Bytes) -> Unit,
+) -> String {
   @driver.compile(
     source,
     entry,
@@ -99,6 +118,7 @@ pub fn compile_command(entry : String, source : String) -> String {
     path => read_file(path),
     has_manifest~,
     command=true,
+    prefer_binary?,
     session~,
   ) catch {
     @driver.Diagnostic(message) => fail(message)

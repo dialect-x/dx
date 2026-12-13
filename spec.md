@@ -168,7 +168,9 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Direct binary emission for fixtures](bench/README.md#direct-binary-emission-for-fixtures) handles plain libraries whose functions take zero or more `i32/T` parameters and return `i32/T`, `bool/T` or `unit/T`. Supported expressions include constants, parameters, binary arithmetic, bitwise operations, shifts, rotations, direct local calls and plain `if` with integer comparisons. Local `let` and `let/*` bindings can hold any of these three types. Initializers run in order, including discarded values. Only the final expression inherits the block’s tail position. The encoder uses an explicit stack to emit operands in source order. Both arms of a tail-position `if` inherit tail position. Calls there use `return_call`, while calls in conditions, arguments and arithmetic use `call`. Functions with the same signature share one Wasm type. Boolean and unit results use distinct named recursive groups before the inline integer signatures. Both emitters share the callback type and marker rules. Boolean and unit parameters still require host adapters and use WAT.
 
-The resident fixture runner opts into the MoonBit compiler’s `prefer_binary` callback and skips the assembler on success. Unsupported constructs anywhere in a module trigger ordinary WAT emission. This preserves branch metadata for `if/likely` and `if/unlikely`. The CLI still uses WAT.
+The resident compiler offers `compile_fixture` for libraries and `compile_command_fixture` for plain commands. Both opt into the MoonBit compiler’s `prefer_binary` callback. Commands reuse reachability and discard analysis, compact function and local indices, omit generated names and export a single `_start` wrapper. An empty command with 129 unused integer functions produces the same 55 bytes as an empty command alone.
+
+Unsupported live expressions, additional layouts, explicit command exports, named modules and source maps use WAT. This preserves branch metadata for `if/likely` and `if/unlikely`. The CLI still uses WAT.
 
 [Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation. Moon selects the [release compiler](bench/README.md#release-compiler-for-scripts) on every invocation. Ordinary Wasm builds may assemble verified cached WAT in parallel with compiler selection. Only a successful match releases the candidate bytes or diagnostics. In a repeat comparison, warm hello and report builds took 78.7 and 116.5 ms. Runs took 87.8 and 102.9 ms. The 50 ms startup target remains open.
 
@@ -304,7 +306,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend [direct binary emission](#milestones) to plain commands in the resident compiler. Reuse command reachability, remap live call targets and emit only the `_start` export for a command without explicit exports. Compare execution and bytes with the ordinary CLI assembly policy, including removal of generated names. Check a discarded private helper before `main`, an executed trapping call, and unchanged WAT fallback for unsupported layouts and source maps. Measure the resident path before connecting the CLI and its cache.
+Connect [direct command emission](#milestones) to ordinary `dx build --format wasm` for supported programs. Trace the release compiler, launcher and command cache first. Keep cache validation tied to the compiler, source graph and output kind. Compare cold and warm builds byte for byte against stripped WAT, including an edit that switches paths. Verify that supported commands build without starting the assembler. Keep WAT output, mapped builds, capabilities, run and native packaging working. Measure end-to-end time separately from resident fixture timings.
 
 ## Design goals
 

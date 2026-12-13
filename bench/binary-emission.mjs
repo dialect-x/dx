@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {existsSync, mkdtempSync, rmSync, unlinkSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -32,8 +34,30 @@ try {
       assembled: () => compile(source, modules, 'wasm-tools'),
       direct: () => compile(source, modules),
     }
+    measure(generate.name, count, paths)
+  }
+
+  const compiler = createCompilerSession(path => assert.fail(path))
+  const entry = join(work, 'main.dx')
+  const command = '(fn main [] unit/T ())'
+  const dead = Array.from({length: 129}, (_, i) => constant(i)).join('\n')
+  for (const [count, source] of [[1, command], [130, dead + '\n' + command]]) {
+    measure('command', count, {
+      assembled() {
+        const input = compiler.compile_command(entry, source)
+        return execFileSync('wasm-tools', ['strip', '-d', '^name$', '-'], {input})
+      },
+      direct() {
+        const result = compiler.compile_command_fixture(entry, source)
+        assert.match(result, /^wasm:/)
+        return Buffer.from(result.slice(5), 'base64')
+      },
+    })
+  }
+
+  function measure(workload, count, paths) {
     const expected = paths.assembled()
-    unlinkSync(wat)
+    if (existsSync(wat)) unlinkSync(wat)
     assert.deepEqual(paths.direct(), expected)
     assert.ok(!existsSync(wat), 'Unexpected fallback to WAT')
     const samples = {assembled: [], direct: []}
@@ -47,7 +71,7 @@ try {
       }
     }
     const median = times => times.sort((a, b) => a - b)[Math.floor(rounds / 2)]
-    console.log({workload: generate.name, count, rounds, bytes: expected.length,
+    console.log({workload, count, rounds, bytes: expected.length,
       assembledMs: median(samples.assembled), directMs: median(samples.direct)})
   }
 } finally {

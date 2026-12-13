@@ -3975,7 +3975,7 @@ pub fn compile_wat_with_loader(
 /// Compile source text with locations for name and call arity errors. The entry module uses
 /// the empty name. Imported modules use their logical import path. Set emit_wat=false
 /// to validate every body and declaration and return an empty string.
-/// With prefer_binary, a supported library module delivers its complete
+/// With prefer_binary, a supported library or unmapped command delivers its complete
 /// bytes to the callback and returns an empty string. Other modules return
 /// the normal WAT. Checks without emission never call the callback.
 /// A test_case callback includes entry-file tests. It receives the name,
@@ -4303,7 +4303,8 @@ fn compile_with_sources(
   let prune = registry.command_targets is Some(_)
   let mut binary = prefer_binary is Some(_) &&
     emit_wat &&
-    !command &&
+    !map_instructions &&
+    (!command || exports.is_empty()) &&
     test_case is None &&
     probe is None &&
     module_name is None &&
@@ -4403,7 +4404,7 @@ fn compile_with_sources(
     }
     return ""
   }
-  if binary && prefer_binary is Some(report) {
+  if binary && !command && prefer_binary is Some(report) {
     if encode_scalar_module(
         registry, records, deferred, explicit_exports, exports,
       )
@@ -4427,6 +4428,20 @@ fn compile_with_sources(
     let live = registry.command_reachability(
       entry, start, exports, adapters, deferred, records,
     )
+    if binary &&
+      prefer_binary is Some(report) &&
+      encode_scalar_module(
+        registry,
+        records,
+        deferred,
+        true,
+        exports,
+        command=(live, entry),
+      )
+      is Some(bytes) {
+      report(bytes)
+      return ""
+    }
     for offset, (body, locals) in deferred {
       let i = first_definition + offset
       if live.slots.contains(i) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
 
 export function checkBinaryEmission(compile) {
@@ -14,6 +15,60 @@ export function checkBinaryEmission(compile) {
     for (const [key, value] of Object.entries(expected)) assert.equal(api[key](...args), value)
     return api
   }
+  function command(source, traps = false) {
+    const result = compiler.compile_command_fixture('main.dx', source)
+    assert.match(result, /^wasm:/)
+    const bytes = Buffer.from(result.slice(5), 'base64')
+    const input = compiler.compile_command('main.dx', source)
+    assert.deepEqual(bytes, execFileSync('wasm-tools', ['strip', '-d', '^name$', '-'], {input}))
+    const module = new WebAssembly.Module(bytes)
+    assert.deepEqual(WebAssembly.Module.customSections(module, 'name'), [])
+    const api = new WebAssembly.Instance(module).exports
+    assert.deepEqual(Object.keys(api), ['_start'])
+    if (traps) assert.throws(() => api._start(), WebAssembly.RuntimeError)
+    else assert.equal(api._start(), undefined)
+    return bytes
+  }
+  const empty = command('(fn main [] unit/T ())')
+  assert.deepEqual(command([
+    '(fn/private dead [] bool/T true)',
+    '(fn/private pure [] i32/T 42)',
+    '(fn main [] unit/T (let _ (pure) ()))',
+  ].join('\n')), empty)
+  command([
+    '(fn/private dead [] bool/T true)',
+    '(fn/private divide [] i32/T (i32// 1 0))',
+    '(fn main [] unit/T (let _ (divide) ()))',
+  ].join('\n'), true)
+  command([
+    '(fn/private dead [] unit/T ())',
+    '(fn main [] unit/T (run-it 4))',
+    '(fn/private skip [] i32/T 9)',
+    '(fn/private run-it [(n i32/T)] unit/T (let/* [(x 5) (y (+ n 1))] (let _ (i32// 1 (- y 5)) ())))',
+  ].join('\n'), true)
+  command('(fn main [] unit/T (let _ (if true 1 (i32// 1 0)) ()))')
+  for (const n of [0, 1]) {
+    command([
+      '(fn/private maybe [(x i32/T)] unit/T (let _ (if (= x 0) (i32// 1 x) 7) ()))',
+      '(fn main [] unit/T (maybe ' + n + '))',
+    ].join('\n'), n === 0)
+  }
+  const steps = Array.from({length: 129}, (_, i) =>
+    '(fn/private step' + i + ' [] unit/T ' + (i ? '(step' + (i - 1) + ')' : '(let _ (i32// 1 0) ())') + ')')
+  command(['(fn/private removed [] bool/T false)', ...steps, '(fn main [] unit/T (step128))'].join('\n'), true)
+  const invalidCommand = '(fn/private dead [] i32/T true) (fn main [] unit/T ())'
+  assert.throws(() => compiler.compile_command('main.dx', invalidCommand), error => {
+    assert.throws(() => compiler.compile_command_fixture('main.dx', invalidCommand), {message: error.message})
+    return true
+  })
+  for (const source of [
+    '(fn main [] unit/T (let _ "abc" ()))',
+    '(fn main [] unit/T ()) (export "other" main)',
+    '(module/name "named") (fn main [] unit/T ())',
+  ]) {
+    assert.equal(compiler.compile_command_fixture('main.dx', source), compiler.compile_command('main.dx', source))
+  }
+
   check('42', {main: 42})
   check('(fn/private hidden [] i32/T 1)', {})
   const api = check('(fn/private hidden [] i32/T 1) (fn visible [] i32/T 2) (export "alias" visible) (export "other" hidden)',

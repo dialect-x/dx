@@ -579,13 +579,15 @@ Run `node bench/binary-emission.mjs 21` with `wasm-tools` on PATH. Both paths co
 
 | Functions | Wasm bytes | WAT and assembly | Direct |
 |---|---:|---:|---:|
-| 1 constant | 35 | 5.30 ms | 0.28 ms |
-| 130 constants | 1,678 | 10.23 ms | 4.43 ms |
-| 65 constants and 65 identities | 1,650 | 3.22 ms | 0.65 ms |
-| 130 arithmetic functions | 2,849 | 13.11 ms | 4.38 ms |
-| 130 functions in a call chain | 1,805 | 10.46 ms | 2.89 ms |
-| 130 recursive countdowns | 3,761 | 16.58 ms | 5.61 ms |
-| 130 functions with dependent bindings | 4,539 | 14.60 ms | 3.98 ms |
-| 130 functions returning unit | 2,875 | 11.13 ms | 2.49 ms |
+| 1 constant | 35 | 6.92 ms | 0.34 ms |
+| 130 constants | 1,678 | 6.60 ms | 2.62 ms |
+| 65 constants and 65 identities | 1,650 | 3.42 ms | 0.68 ms |
+| 130 arithmetic functions | 2,849 | 15.29 ms | 5.41 ms |
+| 130 functions in a call chain | 1,805 | 11.91 ms | 3.31 ms |
+| 130 recursive countdowns | 3,761 | 17.05 ms | 5.82 ms |
+| 130 functions with dependent bindings | 4,539 | 17.03 ms | 4.28 ms |
+| 130 functions returning unit | 2,875 | 12.00 ms | 2.68 ms |
+| Empty command | 55 | 5.80 ms | 0.25 ms |
+| Empty command with 129 unused functions | 55 | 6.65 ms | 1.22 ms |
 
-These are medians of 21 samples on Linux with Node 26.15.0, Moon 0.1.20261207 and wasm-tools 1.264.0. The WAT path includes file I/O and starting the assembler. Direct emission includes the base64 transfer from the compiler to JavaScript. The measurements exclude compiler startup and apply only to resident library fixtures. The CLI still assembles WAT.
+These are medians of 21 samples on Linux with Node 26.15.0, Moon 0.1.20261207 and wasm-tools 1.264.0. Both WAT paths start the assembler. Libraries use temporary files and `wasm-tools parse`. Commands pipe the text through `wasm-tools strip -d '^name$' -` and check that the direct compiler returns a binary payload. Direct emission includes the base64 transfer from the compiler to JavaScript. These resident timings exclude compiler startup and CLI cache validation. The CLI still assembles WAT.

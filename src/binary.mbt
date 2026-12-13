@@ -1,5 +1,5 @@
 ///|
-/// Only plain library functions and their exports are supported here.
+/// Only plain functions and their exports are supported here.
 /// Other declarations may require additional sections or host adapters.
 fn scalar_module_candidate(
   forms : Array[Form],
@@ -46,6 +46,8 @@ fn binary_section(
 priv enum ScalarStep {
   Visit(CheckedExpr, tail~ : Bool)
   Call(Int32, tail~ : Bool)
+  Discard(CheckedExpr)
+  Statement(CheckedExpr)
   Store(Int32)
   Emit(Byte)
 }
@@ -53,7 +55,12 @@ priv enum ScalarStep {
 ///|
 /// Write checked operands left to right before their operator. A failed
 /// visit discards the whole binary, including any previously written bodies.
-fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
+fn encode_i32_expr(
+  out : @buffer.Buffer,
+  root : CheckedExpr,
+  live : CommandReachability?,
+  layout : CommandLocals?,
+) -> Bool {
   let pending = [ScalarStep::Visit(root, tail=true)]
   while pending.pop() is Some(step) {
     match step {
@@ -66,16 +73,81 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
         out.write_byte(if tail { 0x12 } else { 0x10 })
         out.write_leb128(index.reinterpret_as_uint())
       }
-      Visit(expr, tail~) => {
+      Statement(statement) => {
+        guard statement.operands is [value] else { return false }
+        match statement.op {
+          LocalSet(slot) => {
+            let index = local_index(layout, slot)
+            if index < 0 {
+              pending.push(Discard(value))
+              continue
+            }
+            pending.push(Store(index))
+          }
+          Plain("drop") => {
+            pending.push(Discard(value))
+            continue
+          }
+          _ => return false
+        }
+        pending.push(Visit(value, tail=false))
+      }
+      Discard(value) => {
+        let operand = if live is Some(_) {
+          value.command_branch()
+        } else {
+          value
+        }
+        if live is Some(kept) {
+          match operand.discard_action(kept.totals) {
+            Omit => continue
+            VisitOperands => {
+              for i = operand.operands.length() - 1; i >= 0; i = i - 1 {
+                pending.push(Discard(operand.operands[i]))
+              }
+              continue
+            }
+            Sequence(prefix, last) => {
+              pending.push(Discard(last))
+              for i = prefix.length() - 1; i >= 0; i = i - 1 {
+                pending.push(Statement(prefix[i]))
+              }
+              continue
+            }
+            ConditionOnly(condition) => {
+              pending.push(Discard(condition))
+              continue
+            }
+            Branch(condition, yes, no, None) => {
+              pending.push(Emit(0x0b))
+              pending.push(Discard(no))
+              pending.push(Emit(0x05))
+              pending.push(Discard(yes))
+              pending.push(Emit(0x40)) // empty block result
+              pending.push(Emit(0x04))
+              pending.push(Visit(condition, tail=false))
+              continue
+            }
+            Branch(_, _, _, Some(_)) => return false
+            Evaluate => ()
+          }
+        }
+        pending.push(Emit(0x1a))
+        pending.push(Visit(operand, tail=false))
+      }
+      Visit(value, tail~) => {
+        let expr = if live is Some(_) { value.command_branch() } else { value }
         guard expr.ty is (I32 | BoolType | UnitType) else { return false }
         match (expr.op, expr.operands) {
           (I32Const(value), []) => {
             out.write_byte(0x41)
             out.write_leb128(value)
           }
-          (LocalGet(slot), []) => {
+          (LocalGet(slot) | LiteralGet(slot, _), []) => {
+            let index = local_index(layout, slot)
+            guard index >= 0 else { return false }
             out.write_byte(0x20)
-            out.write_leb128(slot.reinterpret_as_uint())
+            out.write_leb128(index.reinterpret_as_uint())
           }
           (Plain("i32.const 0"), []) => out.write_bytesview(b"\x41\x00")
           (Plain("i32.const 1"), []) => out.write_bytesview(b"\x41\x01")
@@ -84,18 +156,14 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
             pending.push(Visit(value, tail=false))
           }
           (ResultBlock, [.. prefix, last]) => {
-            out.write_bytesview(b"\x02\x7f") // block (result i32)
-            pending.push(Emit(0x0b))
+            // Commands flatten result blocks after reachability analysis.
+            if live is None {
+              out.write_bytesview(b"\x02\x7f")
+              pending.push(Emit(0x0b))
+            }
             pending.push(Visit(last, tail~))
             for i = prefix.length() - 1; i >= 0; i = i - 1 {
-              let statement = prefix[i]
-              guard statement.operands is [value] else { return false }
-              match statement.op {
-                LocalSet(slot) => pending.push(Store(slot))
-                Plain("drop") => pending.push(Emit(0x1a))
-                _ => return false
-              }
-              pending.push(Visit(value, tail=false))
+              pending.push(Statement(prefix[i]))
             }
           }
           (Conditional(None, ..), [condition, yes, no]) => {
@@ -116,9 +184,7 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
             pending.push(Visit(condition, tail=false))
           }
           (DirectCall(index, _), args) => {
-            // No imports or command pruning, so checked function indices
-            // already refer to the final Wasm function index space.
-            pending.push(Call(index, tail~))
+            pending.push(Call(emitted_index(live, index), tail~))
             for i = args.length() - 1; i >= 0; i = i - 1 {
               pending.push(Visit(args[i], tail=false))
             }
@@ -182,19 +248,36 @@ fn scalar_types(
   out : @buffer.Buffer,
   records : TypeEnv,
   declarations : Array[Function],
+  live : CommandReachability?,
+  count : Int32,
 ) -> @buffer.Buffer {
   let native = declarations.map(decl => decl.callback_type(records))
   let groups = @buffer.Buffer()
   let names = @buffer.Buffer()
-  let indices = []
+  // Register all signatures in source order, then prune unused groups.
+  let kept = Set([])
+  for i, signature in native {
+    if live is Some(layout) && !layout.slots.contains(i) {
+      continue
+    }
+    if signature is Some(id) {
+      kept.insert(id)
+    }
+  }
+  let indices = Map([])
   let mut next = 0
-  names.write_leb128(records.native_signatures.length().reinterpret_as_uint())
+  names.write_leb128(kept.length().reinterpret_as_uint())
   for id, parts in records.native_signatures {
-    indices.push(next)
-    let name = @utf8.encode("native\{id}")
-    names.write_leb128(next.reinterpret_as_uint())
-    names.write_leb128(name.length().reinterpret_as_uint())
-    names.write_bytesview(name)
+    if !kept.contains(id) {
+      continue
+    }
+    indices[id] = next
+    if live is None {
+      let name = @utf8.encode("native\{id}")
+      names.write_leb128(next.reinterpret_as_uint())
+      names.write_leb128(name.length().reinterpret_as_uint())
+      names.write_bytesview(name)
+    }
     let markers = callback_markers(parts)
     groups.write_byte(0x4e)
     groups.write_leb128((1 + markers.length()).reinterpret_as_uint())
@@ -216,9 +299,12 @@ fn scalar_types(
     next += 1 + markers.length()
   }
   let functions = @buffer.Buffer()
-  functions.write_leb128(declarations.length().reinterpret_as_uint())
+  functions.write_leb128(count.reinterpret_as_uint())
   let inline_types : Map[Int32, Int32] = Map([])
   for i, decl in declarations {
+    if live is Some(layout) && !layout.slots.contains(i) {
+      continue
+    }
     let arity = decl.params.length()
     let index = match native[i] {
       Some(id) => indices[id]
@@ -235,10 +321,15 @@ fn scalar_types(
     }
     functions.write_leb128(index.reinterpret_as_uint())
   }
+  let mut group_count = indices.length() + inline_types.length()
+  if live is Some(_) {
+    // The trailing _start wrapper has no parameters or results.
+    functions.write_leb128((next + inline_types.length()).reinterpret_as_uint())
+    groups.write_bytesview(b"\x60\x00\x00")
+    group_count += 1
+  }
   let types = @buffer.Buffer()
-  types.write_leb128(
-    (indices.length() + inline_types.length()).reinterpret_as_uint(),
-  )
+  types.write_leb128(group_count.reinterpret_as_uint())
   types.write_bytesview(groups.to_bytes())
   binary_section(out, 1, types)
   binary_section(out, 3, functions)
@@ -252,6 +343,7 @@ fn encode_scalar_module(
   bodies : Array[(CheckedExpr, Array[ValueType])],
   explicit : Bool,
   exports : Array[(String, ExportTarget)],
+  command? : (CommandReachability, Int32),
 ) -> Bytes? raise CompileError {
   let out = @buffer.Buffer()
   out.write_bytesview(b"\x00asm\x01\x00\x00\x00")
@@ -267,15 +359,43 @@ fn encode_scalar_module(
   }
   let code = @buffer.Buffer()
   let labels = []
-  code.write_leb128(bodies.length().reinterpret_as_uint())
+  let live = command.map(pair => pair.0)
+  let count = match live {
+    Some(layout) => layout.slots.length() + 1
+    None => bodies.length()
+  }
+  code.write_leb128(count.reinterpret_as_uint())
   let body = @buffer.Buffer()
   for index, checked in bodies {
+    if live is Some(kept) {
+      if !kept.slots.contains(index) {
+        continue
+      }
+      guard scalar_body_candidate(
+        registry.functions[index],
+        checked.0.command_branch(),
+        checked.1,
+      ) else {
+        return None
+      }
+    }
     if registry.implicit_export(index, 0, explicit) {
       labels.push((registry.functions[index].name, index))
     }
     body.reset()
     // A single run of i32 locals follows the parameters.
-    let locals = checked.1.length()
+    let layout = live.bind(kept => kept.locals.get(index))
+    let locals = match layout {
+      None => checked.1.length()
+      Some(mapping) =>
+        mapping.slots.fold(init=0, (n, slot) => {
+          if slot >= 0 {
+            n + 1
+          } else {
+            n
+          }
+        })
+    }
     if locals == 0 {
       body.write_byte(0)
     } else {
@@ -283,8 +403,17 @@ fn encode_scalar_module(
       body.write_leb128(locals.reinterpret_as_uint())
       body.write_byte(0x7f)
     }
-    guard encode_i32_expr(body, checked.0) else { return None }
+    guard encode_i32_expr(body, checked.0, live, layout) else { return None }
     body.write_byte(0x0b)
+    code.write_leb128(body.length().reinterpret_as_uint())
+    code.write_bytesview(body.to_bytes())
+  }
+  if command is Some((_, entry)) {
+    labels.push(("_start", count - 1))
+    body.reset()
+    body.write_bytesview(b"\x00\x10") // no locals, call main
+    body.write_leb128(emitted_index(live, entry).reinterpret_as_uint())
+    body.write_bytesview(b"\x1a\x0b") // drop unit, end
     code.write_leb128(body.length().reinterpret_as_uint())
     code.write_bytesview(body.to_bytes())
   }
@@ -293,7 +422,7 @@ fn encode_scalar_module(
     labels.push((label, index))
   }
   // Register types only after all fallback checks have succeeded.
-  let names = scalar_types(out, records, registry.functions)
+  let names = scalar_types(out, records, registry.functions, live, count)
   if !labels.is_empty() {
     let section = @buffer.Buffer()
     section.write_leb128(labels.length().reinterpret_as_uint())
@@ -308,7 +437,7 @@ fn encode_scalar_module(
     binary_section(out, 7, section)
   }
   binary_section(out, 10, code)
-  if !records.native_signatures.is_empty() {
+  if live is None && !records.native_signatures.is_empty() {
     let section = @buffer.Buffer()
     section.write_bytesview(b"\x04name")
     binary_section(section, 4, names)

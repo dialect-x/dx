@@ -144,3 +144,44 @@ test "binary emission preserves the named unit callback group" {
     b"\x00asm\x01\x00\x00\x00\x01\x0b\x01\x4e\x02\x60\x00\x01\x7f\x60\x01\x7d\x00\x03\x02\x01\x00\x07\x05\x01\x01f\x00\x00\x0a\x06\x01\x04\x00\x41\x00\x0b\x00\x11\x04name\x04\x0a\x01\x00\x07native0",
   )
 }
+
+///|
+test "binary emission commands prune dead functions and preserve mapped WAT" {
+  let source =
+    #|(fn/private unused [] bool/T true)
+    #|(fn main [] unit/T ())
+  let outputs = []
+  let prefer_binary = bytes => outputs.push(bytes)
+  let text = @dx.compile_source_with_loader(
+    source,
+    _ => "",
+    command=true,
+    prefer_binary~,
+  )
+  assert_eq(text, "")
+  assert_eq(outputs.length(), 1)
+  assert_eq(
+    outputs[0],
+    b"\x00asm\x01\x00\x00\x00\x01\x0e\x02\x4e\x02\x60\x00\x01\x7f\x60\x01\x7d\x00\x60\x00\x00\x03\x03\x02\x00\x02\x07\x0a\x01\x06_start\x00\x01\x0a\x0c\x02\x04\x00\x41\x00\x0b\x05\x00\x10\x00\x1a\x0b",
+  )
+  let positions = []
+  let command_body = fn(i, name, offset) { positions.push((i, name, offset)) }
+  let mapped = @dx.compile_source_with_loader(
+    source,
+    _ => "",
+    command=true,
+    command_body~,
+    prefer_binary~,
+  )
+  let expected = @dx.compile_source_with_loader(source, _ => "", command=true, command_body=fn(
+    _,
+    _,
+    _,
+  ) {
+    ()
+  })
+  assert_eq(mapped, expected)
+  assert_true(mapped.contains("_start"))
+  assert_eq(positions.length(), 1)
+  assert_eq(outputs.length(), 1)
+}
