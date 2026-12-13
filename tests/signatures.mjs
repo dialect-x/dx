@@ -84,6 +84,10 @@ function checkReader(min, max, pack, read) {
   const file = 'compiler/reader.dx'
   const expected = assemble(compiler.compile(readFile(file) + `
 (fn probe [(c i32/T)] bool/T (separator c))
+(fn unpack [(v (option/T i32/T))] f64/T
+  (match v ((Some n) (f64/from-i32 n)) ((None) (f64/from-i32 0))))
+(fn present [(v (option/T i32/T))] bool/T (match v ((Some _) true) ((None) false)))
+(fn other [] (option/T bool/T) (variant _ Some true))
 (fn mark [(c i32/T)] text/T (delimiter c))
 (fn scan-atom [(s text/T) (i i32/T)] i32/T (atom-end s i))
 (fn row [(s text/T) (end i32/T)] i32/T (get (advance s end 0 1 1) line))
@@ -93,6 +97,25 @@ function checkReader(min, max, pack, read) {
     const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name})
     return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
   }
+  const integer = emit('maybe-i32')
+  for (const n of [min - 1, min, min + 0.5, -1, -0, 0, 0.5, 1, max - 0.5, max, max + 1,
+    Infinity, -Infinity, Number.MIN_VALUE, NaN]) {
+    const result = integer(n)
+    const original = expected['maybe-i32'](n)
+    const valid = Number.isInteger(n) && n >= min && n <= max
+    assert.equal(expected.present(result), Number(valid))
+    assert.equal(expected.unpack(result), valid ? n | 0 : 0)
+    assert.equal(expected.present(result), expected.present(original))
+    assert.equal(expected.unpack(result), expected.unpack(original))
+  }
+  const accepts = '(import std/option :as o) (fn f [(v (o/T i32/T))] bool/T (match v ((Some _) true) (_ false)))'
+  writeFileSync(entry, accepts)
+  const probe = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit'})
+  const present = new WebAssembly.Instance(new WebAssembly.Module(probe)).exports.f
+  assert.equal(present(expected['maybe-i32'](42)), 1)
+  assert.equal(present(expected['maybe-i32'](NaN)), 0)
+  assert.throws(() => present(expected.other()), TypeError)
+
   const separator = emit('separator')
   for (let c = 0; c <= 0xffff; c++) assert.equal(separator(c), expected.probe(c), 'separator ' + c)
   for (const c of [min, -1, 0x10000, max]) assert.equal(separator(c), expected.probe(c), 'separator ' + c)
@@ -258,6 +281,49 @@ function checkPropagation() {
       (variant _ Some (try/option (variant _ None))))
     (fn f [] bool/T (match (run) ((None) true) (_ false)))`, [[]])
 
+}
+
+function checkSourceErrors(pack, read) {
+  const file = 'compiler/source.dx'
+  const modules = {reader: readFile('compiler/reader.dx'), module: readFile('compiler/module.dx')}
+  const host = assemble(compiler.compile(readFile(file) + `
+(fn failure [(which i32/T) (path text/T) (input text/T)] Error
+  (let s (new Source path input)
+    (match which
+      (0 (variant _ Read s (variant reader/Error InvalidKeyword 3)))
+      (1 (variant _ Module s (variant module/Error Duplicate 3 "name")))
+      (2 (variant _ InvalidEntry path))
+      (3 (variant _ Unavailable path "missing"))
+      (_ (variant _ Import s 3 "dep" "unavailable")))))`, JSON.stringify(modules)))
+  const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'format-error'})
+  const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports['format-error']
+  for (let i = 0; i < 5; i++) {
+    const error = host.failure(i, pack('项目.dx'), pack('🙂\nx'))
+    assert.equal(read(actual(error)), read(host['format-error'](error)))
+  }
+}
+
+function checkNominalTypes() {
+  const model = `(namespace model :as m
+    (struct (Box A) [(n i32/T)])
+    (enum Status (A) (B) (C) (D))
+    (enum (Event A) (Empty) (Item A))) `
+  const input = model + `(fn f [(b (m/Box i32/T))] (m/Event (m/Box i32/T))
+    (variant _ Item b))`
+  const host = assemble(compiler.compile(model + `
+    (fn box [] (m/Box i32/T) (new (m/Box i32/T) 42))
+    (fn other [] (m/Box bool/T) (new (m/Box bool/T) 42))
+    (fn read [(e (m/Event (m/Box i32/T)))] i32/T (match e ((Item b) (get b n)) (_ 0)))
+    (fn status [] m/Status (variant _ D))`, '{}'))
+  const compile = source => new WebAssembly.Instance(new WebAssembly.Module(query(source, 0, {kind: 'emit'}))).exports.f
+  const make = compile(input)
+  assert.equal(host.read(make(host.box())), 42)
+  assert.throws(() => make(host.other()), TypeError)
+  const flag = compile(model + '(fn f [(s m/Status)] bool/T (match s ((D) true) (_ false)))')
+  assert.equal(flag(host.status()), 1)
+  const long = '(namespace example/really-long-namespace-for-chunking :as m (struct T [(n i32/T)])) '
+  const value = assemble(compiler.compile(long + '(fn make [] m/T (new m/T 42))', '{}')).make()
+  assert.equal(compile(long + '(fn f [(x m/T)] i32/T (get x n))')(value), 42)
 }
 
 function checkEnums(read) {
@@ -437,6 +503,13 @@ function checkTextEmission(min, max) {
   }
   checkFormatting(min, max, pack, read)
   checkPropagation()
+  compareEmission(`(fn/private (choose A) [(x A) (y A) (b bool/T)] A
+    (match b (true x) (false y)))
+    (fn f [(x f64/T) (b bool/T)] f64/T
+      (let n (if b x (f64/from-i32 2)) (choose :b b :y x :x n)))`,
+    [[NaN, 1], [-0, 1], [0.25, 0], [Infinity, 1]])
+  checkSourceErrors(pack, read)
+  checkNominalTypes()
   checkEnums(read)
   checkRecords(read)
   checkReader(min, max, pack, read)

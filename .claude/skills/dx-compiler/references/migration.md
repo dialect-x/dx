@@ -6,7 +6,7 @@ Start with the relevant stage.
 
 | Stage | Files under `compiler/` | First check |
 | --- | --- | --- |
-| Wasm sections, mixed signatures, locals and literal data | `binary.dx` | `./dx test compiler/binary_test.dx` |
+| Wasm sections, nominal markers, locals and literal data | `binary.dx`, `identity.dx` | `./dx test compiler/binary_test.dx` |
 | Lowering, reachable calls and text helpers | `emit.dx`, `lookup.dx`, `text-op.dx` | `node tests/signatures.mjs --emit` |
 | Forms and spans | `reader.dx`, `range.dx` | `tests/commands.sh source-ranges` |
 | Files, imports, inline namespaces | `module.dx`, `source.dx`, `dependency.dx` | `./dx test compiler/source_test.dx` |
@@ -17,7 +17,7 @@ Start with the relevant stage.
 | Generic bounds, inherited and derived traits | `signature.dx`, `symbol.dx`, `trait.dx`, `derive.dx` | `./dx test compiler/signature_test.dx compiler/body_test.dx` |
 | Records, enums and spelling suggestions | `record.dx`, `variant.dx`, `default.dx`, `suggestion.dx` | `./dx test compiler/body_test.dx compiler/suggestion_test.dx` |
 | Match bindings and exhaustiveness | `pattern.dx`, `coverage.dx` | `./dx test compiler/coverage_test.dx compiler/body_test.dx` |
-| Early exits and result propagation | `propagation.dx`, `body.dx` | `./dx test --filter propagation compiler/body_test.dx` |
+| Early exits and propagation | `propagation.dx`, `body.dx`, `emit.dx` | `./dx test --filter propagation compiler/body_test.dx` |
 | Expressions, scope and generic calls | `body.dx`, `inference.dx`, `array-type.dx` | `./dx test compiler/body_test.dx` |
 
 Run `./dx test compiler` across stages.
@@ -213,3 +213,8 @@ For propagation, check failure identity when the operand matches the destination
 Put an observable mutation in the operand and another in the mapper or fallback.
 An inlined mapper needs its own return boundary.
 Use `nested` for expression lowering inside a new Wasm control block and test an early exit inside a nested match.
+
+For imported types, test both directions of interop with a bootstrap producer and consumer.
+Include a phantom type argument, a tag-only enum and an identity longer than 32 bytes.
+Check the marker encoding against `src/heap_groups.mbt` and `src/generic_enums.mbt`.
+Use the defining namespace for the marker even when the caller imports it under an alias.

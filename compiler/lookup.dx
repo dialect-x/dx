@@ -108,7 +108,7 @@
           (target (try/result (symbol/lookup index start (variant _ Function) name)
             :map-error (lambda [error] (explain query name error))))
           (items (try/result (graph/check input index) :map-error signature/format-error))
-          (data (try/result (emit/module index items target name) :map-error signature/format-error))]
+          (data (try/result (emit/module (get input entry) index items target name) :map-error signature/format-error))]
           (variant _ Ok (variant _ Module data))))
       (_ (variant _ Ok (variant _ Lines
         (try/result (array/try-map names (lambda [name] (resolve index start query name))))))))))

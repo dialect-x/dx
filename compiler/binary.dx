@@ -42,8 +42,8 @@
   (do (vector/push out id) (sized out data)))
 
 ;; Use to describe Wasm storage.
-;; Distinguish a 32-bit integer from an indexed reference with its nullability.
-(enum Value (I32) (Ref i32/T) (Nullable i32/T) :derive [equal/Eq])
+;; Distinguish integer, floating-point and reference storage.
+(enum Value (I32) (F64) (Ref i32/T) (Nullable i32/T) :derive [equal/Eq])
 ;; Use to submit a lowered function to the writer.
 ;; Group parameters, result and ordered locals with instructions that omit the final end opcode.
 (struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
@@ -75,6 +75,7 @@
 (fn value [(out (vector/T i32/T)) (type Value)] unit/T
   (match type
     ((I32) (vector/push out 127))
+    ((F64) (vector/push out 124))
     ((Nullable index) (do (vector/push out 99) (signed out index)))
     ((Ref index) (do (vector/push out 100) (signed out index)))))
 
@@ -82,16 +83,48 @@
 ;; Pair its storage type with its write permission.
 (struct Field [(type Value) (mutable bool/T)])
 
+; A marker adds sibling function types without changing the fields of a live object.
+; Split the encoded name into groups of 32 bytes with four scalar parameters per byte.
+(fn/private begin-group [(heap Heap) (header (vector/T i32/T)) (extra i32/T) (marker (array/T i32/T))] unit/T
+  (let count (+ extra (i32// (+ (array/length marker) 31) 32))
+    (do (vector/push header 78)
+      (unsigned header (+ count 1))
+      (set heap grouped (+ (get heap grouped) count)))))
+
+(fn/private write-marker [(heap Heap) (marker (array/T i32/T)) (start i32/T)] unit/T
+  (if (>= start (array/length marker)) ()
+    (let/* [
+      (out ((vector/create i32/T)))
+      (limit (+ start 32))
+      (end (if (< limit (array/length marker)) limit (array/length marker)))]
+      (do (vector/push out 96)
+        (unsigned out (* 4 (- end start)))
+        (iter/for-each (iter/range start end) (lambda [i]
+          (let b (array/get marker i)
+            (array/for-each (array/literal i32/T 6 4 2 0) (lambda [shift]
+              (vector/push out (- 127 (i32/& (i32/>>> b shift) 3))))))))
+        (unsigned out 0)
+        (vector/push (get heap entries) (array/of-vector out))
+        (write-marker heap marker end)))))
+
 ;; Use to encode a record reference.
 ;; Intern the field layout in declaration order and return the heap index.
-(fn struct-type [(heap Heap) (fields (array/T Field))] i32/T
-  (let out ((vector/create i32/T))
-    (do (vector/push out 95)
+(fn struct-type [(heap Heap) (fields (array/T Field)) (marker (array/T i32/T) :default (array/literal _))] i32/T
+  (let/* [
+    (out ((vector/create i32/T)))
+    (marked (> (array/length marker) 0))]
+    (do (if marked (begin-group heap out 0 marker) ())
+      (vector/push out 95)
       (unsigned out (array/length fields))
       (array/for-each fields (lambda [field]
         (do (value out (get field type))
           (vector/push out (if (get field mutable) 1 0)))))
-      (type-index (get heap indices) (get heap entries) (array/of-vector out)))))
+      (if marked
+        (let index (vector/length (get heap entries))
+          (do (vector/push (get heap entries) (array/of-vector out))
+            (write-marker heap marker 0)
+            index))
+        (type-index (get heap indices) (get heap entries) (array/of-vector out))))))
 
 ;; Use to address an enum across function boundaries.
 ;; Keep the base index and indicate whether the cases have distinct subtypes.
@@ -102,22 +135,36 @@
 (fn case-type [(group Enum) (tag i32/T)] i32/T
   (if (get group payload) (+ (get group base) (+ 1 tag)) (get group base)))
 
+; Tag-only imported enums include their case count as base-four result types.
+(fn/private count-digits [(out (vector/T i32/T)) (n i32/T)] unit/T
+  (if (= n 0) ()
+    (do (vector/push out (- 127 (i32/& n 3)))
+      (count-digits out (i32/>>> n 2)))))
+
+(fn/private case-count [(n i32/T)] (array/T i32/T)
+  (let/* [
+    (digits ((vector/create i32/T)))
+    (out ((vector/create i32/T)))]
+    (do (count-digits digits n)
+      (vector/push out 96)
+      (unsigned out 0)
+      (sized out digits)
+      (array/of-vector out))))
+
 ; A group occupies one type section entry but each subtype consumes its own heap index.
 ; Equal payloads still need separate positions because group order determines external identity.
 ;; Use to exchange tagged values between modules.
 ;; Write one recursion group containing the open base and its ordered final subtypes.
-(fn enum-type [(heap Heap) (cases (array/T (array/T Value)))] Enum
+(fn enum-type [(heap Heap) (cases (array/T (array/T Value))) (marker (array/T i32/T) :default (array/literal _))] Enum
   (let/* [
     (entries (get heap entries))
     (base (vector/length entries))
     (payload (array/any cases (lambda [parts] (> (array/length parts) 0))))
-    (extra (if payload (array/length cases) 0))
+    (extra (if payload (array/length cases) (if (> (array/length marker) 0) 1 0)))
     (header ((vector/create i32/T)))]
-    (do (vector/push header 78)
-      (unsigned header (+ extra 1))
+    (do (begin-group heap header extra marker)
       (array/for-each (array/literal i32/T 80 0 95 1 127 0) (lambda [b] (vector/push header b)))
       (vector/push entries (array/of-vector header))
-      (set heap grouped (+ (get heap grouped) extra))
       (if payload
         (array/for-each cases (lambda [parts]
           (let out ((vector/create i32/T))
@@ -131,7 +178,8 @@
               (array/for-each parts (lambda [item]
                 (do (value out item) (vector/push out 0))))
               (vector/push entries (array/of-vector out))))))
-        ())
+        (if (> extra 0) (vector/push entries (case-count (array/length cases))) ()))
+      (write-marker heap marker 0)
       (new Enum base payload))))
 
 (fn/private function-type [(item Function)] (array/T i32/T)

@@ -215,3 +215,15 @@
       (= (binary/case-type mixed 1) 3)
       (= (binary/case-type mixed 2) 4)
       (= (binary/int-array-type heap) 5))))
+
+(test "nominal groups count marker chunks and tag-only case counts in the type index space"
+  (let/* [
+    (heap (binary/heap))
+    (fields (array/literal binary/Field))
+    (first (binary/struct-type heap fields (array/repeat 97 32)))
+    (second (binary/struct-type heap fields (array/repeat 98 33)))
+    (empty (array/literal binary/Value))
+    (flags (binary/enum-type heap (array/literal (array/T binary/Value) empty empty)
+      (array/literal i32/T 120 255 89)))]
+    (and (= first 0) (= second 2) (= (get flags base) 5)
+      (= (binary/text-type heap) 8))))

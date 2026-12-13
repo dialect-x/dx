@@ -749,10 +749,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile the [reader’s](compiler/reader.dx) `maybe-i32` function and pass its result directly to a bootstrap consumer.
-Implement the nominal identity markers for imported records and enums, including generic arguments.
-Support the reader’s exact conversion from `f64/T` to `i32/T` and test both integer limits, fractions, infinities and NaN.
-Keep distinct instantiations separate when they share the same Wasm storage.
+Compile the [signature checker’s](compiler/signature.dx) `type-params` helper.
+Start with arrays of non-null references and preserve the element type for literals, reads, writes and patterns.
+Group mutually recursive records, enums and arrays so the reader’s `Form` and `Value` can refer to one another.
+Pass a bootstrap-created form to the emitted helper and compare the returned children by reference.
+Exercise an atom, an empty group and nested groups.
 
 ## Design goals
 
@@ -1084,7 +1085,7 @@ Standard imports supply declarations and signatures.
 Their bodies are checked only when the standard module itself is the entry.
 
 The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
-Together these cover 402 function bodies across all 26 non-test dX modules directly under `compiler/`.
+Together these cover 410 function bodies across all 27 non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 MoonBit still builds the compiler commands and remains the production compiler.
@@ -1094,6 +1095,8 @@ It starts from one monomorphic export and specializes reachable direct calls by 
 The [binary writer](compiler/binary.dx) shares function types by the ordered Wasm layouts of parameters and results.
 `i32/T`, `bool/T` and `unit/T` use Wasm `i32`.
 The export boundary normalizes nonzero booleans to one and unit arguments to zero.
+The backend supports `f64/T` values, equality, conversion from `i32/T` and saturating truncation to `i32/T`.
+The reader’s `maybe-i32` returns a standard option that a bootstrap consumer can inspect directly.
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
 The output needs no host imports.
 Arrays with elements other than `i32/T`, recursive data types and host functions still require the bootstrap.
@@ -1104,6 +1107,11 @@ A changed success type requires a fresh failure of the destination type.
 An inline error mapper has its own return boundary and can capture locals.
 Named mapper functions are direct calls.
 General function values still need the bootstrap.
+
+The [identity encoder](compiler/identity.dx) encodes the defining namespace, declaration name and type arguments of imported records and enums.
+The writer includes those bytes in sibling function signatures in the same WasmGC group.
+This distinguishes values with identical field layouts without adding fields to each instance.
+The entry module’s own declarations remain unmarked.
 
 Nonrecursive enums use a WasmGC recursion group with an open tag struct.
 When any case has a payload, each case gets its own final subtype in declaration order.

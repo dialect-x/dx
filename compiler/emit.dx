@@ -2,6 +2,7 @@
 (import binary)
 (import body)
 (import function)
+(import identity)
 (import inference)
 (import pattern)
 (import program)
@@ -27,7 +28,9 @@
 (enum/private Work (User Instance) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength) (WriteDecimal))
 (struct/private Record [(type signature/Type) (fields (array/T record/Field)) (index i32/T)])
 (struct/private Enum [(type signature/Type) (group binary/Enum)])
-(struct/private Plan [(index symbol/T) (enums (vector/T Enum)) (records (vector/T Record)) (heap binary/Heap) (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
+(struct/private Plan [(entry text/T) (index symbol/T)
+  (enums (vector/T Enum)) (records (vector/T Record)) (heap binary/Heap)
+  (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
 (struct/private State [(depth i32/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
   (locals (vector/T binary/Value)) (out (vector/T i32/T))])
@@ -71,6 +74,8 @@
     ("i32/rotate-left" (variant _ Some 119))
     ("i32/rotate-right" (variant _ Some 120))
     ("!" (variant _ Some 69))
+    ("f64/from-i32" (variant _ Some 183))
+    ("f64/=" (variant _ Some 97))
     ("ref/same" (variant _ Some 211))
     (_ (variant _ None))))
 
@@ -695,6 +700,10 @@
       ((Local token) (read-binding state token))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((Do steps) (sequence state steps 0 tail))
+      ((Primitive "i32/truncate-saturating-f64" (:array arg))
+        (do (try/result (expression state arg false))
+          (vector/push out 252)
+          (variant _ Ok (vector/push out 2))))
       ((Primitive "text/format" args) (format-text state args tail))
       ((Primitive "and" args) (logical state args 0 true tail))
       ((Primitive "or" args) (logical state args 0 false tail))
@@ -745,7 +754,7 @@
 
 (fn/private supported [(type signature/Type)] bool/T
   (match (signature/underlying type)
-    ({head (Builtin) name (:or "i32/T" "bool/T" "text/T" "unit/T")} true)
+    ({head (Builtin) name (:or "i32/T" "f64/T" "bool/T" "text/T" "unit/T")} true)
     (_ :when (int-array type) true)
     (_ false)))
 
@@ -787,7 +796,7 @@
           (next (list/prepend type path))
           (payloads (try/result (array/try-map cases (lambda [choice]
             (array/try-map (get choice payload) (lambda [arg] (storage-type plan (signature/underlying arg) next)))))))
-          (group (binary/enum-type (get plan heap) payloads))]
+          (group (binary/enum-type (get plan heap) payloads (identity/marker (get plan entry) type)))]
           (do (vector/push items (new Enum type group)) (variant _ Ok group)))))))
 
 (fn/private resolve-record [(plan Plan) (type signature/Type) (path (list/T signature/Type))]
@@ -806,7 +815,7 @@
           (storage (try/result (array/try-map fields (lambda [(field record/Field)] (result/T binary/Field signature/Error)
             (variant _ Ok (new binary/Field (try/result (storage-type plan (signature/underlying (get field type)) next))
               (get field mutable)))))))
-          (entry (new Record type fields (binary/struct-type (get plan heap) storage)))]
+          (entry (new Record type fields (binary/struct-type (get plan heap) storage (identity/marker (get plan entry) type))))]
           (do (vector/push records entry) (variant _ Ok entry)))))))
 
 (fn/private concrete [(state State) (type signature/Type)] signature/Type
@@ -825,6 +834,7 @@
       (variant _ Ok (variant _ Ref (binary/text-type (get plan heap)))))
     ((:as _ resolved) :when (int-array resolved)
       (variant _ Ok (variant _ Ref (binary/int-array-type (get plan heap)))))
+    ({head (Builtin) name "f64/T"} (variant _ Ok (variant _ F64)))
     ({head (Builtin) name (:or "i32/T" "bool/T" "unit/T")} (variant _ Ok (variant _ I32)))
     ({head (Exit)} (variant _ Ok (variant _ I32)))
     (_ (raise (signature/problem (get type source) (get type token) "unsupported Wasm value type")))))
@@ -893,9 +903,10 @@
 
 ;; Use to compile one checked entry.
 ;; Specialize reachable calls and emit a Wasm module with a single named export.
-(fn module [(index symbol/T) (items (array/T program/Function)) (target symbol/Definition) (name text/T)]
+(fn module [(entry text/T) (index symbol/T) (items (array/T program/Function)) (target symbol/Definition) (name text/T)]
   (result/T byte-array/T signature/Error)
-  (let plan (new Plan index (vector/create) (vector/create) (binary/heap) (vector/create) (vector/create) (map/create))
+  (let plan (new Plan entry index (vector/create) (vector/create) (binary/heap)
+    (vector/create) (vector/create) (map/create))
     (do (vector/push (get plan queue) (variant _ User (new Instance target (array/literal signature/Type))))
       (let functions (try/result (reachable items plan (vector/create)))
         (variant _ Ok (binary/module name functions (get plan heap) (array/of-vector (get plan literals))))))))
