@@ -4,6 +4,17 @@ Use `compiler/lookup.dx` to exercise one migrated stage at a time.
 For ordinary program queries use [type and definition](../../dx/references/commands.md#querying-types).
 See [migration checks](migration.md) for comparisons with the bootstrap.
 
+## Building a WASI command
+
+See [compiler usage](../../../../README.md#compiler-usage) to bootstrap the standalone command.
+Run it with Wasmtime and grant the source directory with `--dir .`.
+Use `--std --entry tools/find-files.dx build` to produce an executable command or `--std --entry compiler/lookup.dx emit main` to export the ordinary dX function.
+Redirect stdout to a new Wasm file and check the exit status before using it.
+The `build` query accepts no names or `--from`.
+It checks that `main` is public, takes no arguments and returns unit.
+The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
+Use `tests/commands.sh self-host` to exercise the command and the in-memory compiler together.
+
 ## Looking up declarations
 
 Run `./dx run compiler/lookup.dx fn map < std/array.dx` to locate the name token of a generic function.

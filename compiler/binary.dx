@@ -449,7 +449,8 @@
 ;; Export the requested functions and initialize shared text literals at startup.
 (fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
   (literals (array/T text/T) :default (array/literal _))
-  (memories (array/T Memory) :default (array/literal _))] byte-array/T
+  (memories (array/T Memory) :default (array/literal _))
+  (command bool/T :default false)] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -464,7 +465,8 @@
     (count (array/length items))
     (initialize (> (array/length literals) 0))
     (text-index (if initialize (text-type heap) -1))
-    (total (if initialize (+ count 1) count))]
+    (wrapper (if initialize (+ count 1) count))
+    (total (if command (+ wrapper 1) wrapper))]
     (do
       (if (or (= (array/length names) 0) (> (array/length names) count)) (trap) ())
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
@@ -485,8 +487,8 @@
             (let item (array/get items i)
               (unsigned functions (type-index indices entries
                 (function-type (get item parameters) (get item result) false))))))))
-      (if initialize
-        (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0))) ())
+      (iter/for-each (iter/range count total) (lambda [_]
+        (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0)))))
       (unsigned types (- (vector/length entries) (get heap grouped)))
       (vector/fold entries () (lambda [_ entry]
         (array/for-each entry (lambda [b] (vector/push types b)))))
@@ -501,7 +503,7 @@
       (iter/for-each (iter/range 0 (array/length names)) (lambda [i]
         (do (label exports (array/get names i))
           (vector/push exports 0)
-          (unsigned exports (+ base i)))))
+          (unsigned exports (+ base (if command wrapper i))))))
       (iter/for-each (iter/range 0 (array/length memories)) (lambda [i]
         (array/for-each (get (array/get memories i) names) (lambda [name]
           (do (label exports name) (vector/push exports 2) (unsigned exports i))))))
@@ -520,6 +522,13 @@
       (unsigned code total)
       (array/for-each items (lambda [item] (function-body code item base)))
       (if initialize (initializer code literals text-index) ())
+      ; WASI calls a nullary function with no result.
+      ; Drop the dX unit value without changing the signature of internal calls to main.
+      (if command
+        (let body ((vector/create i32/T))
+          (do (vector/push body 0) (vector/push body 16) (unsigned body base)
+            (vector/push body 26) (vector/push body 11)
+            (sized code body))) ())
       (section out 10 code)
       (if initialize (data-section out literals) ())
       (bytes out))))

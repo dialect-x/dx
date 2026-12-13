@@ -1,12 +1,12 @@
 # dX
 
 dX is a statically typed language with S-expressions and a single compilation target, WebAssembly GC (WasmGC).
-The goal is to make a short script easy to write and let it grow into a tested library, a command-line tool or eventually a compiler.
+The goal is to make a short script easy to write and let it grow into a tested library, a command-line tool or a compiler.
 We aim for fast feedback after edits, small binaries and explicit control over host access.
 
 The [production compiler](src) is written in MoonBit and the [standard library](std) in dX.
-The [compiler written in dX](compiler) can rebuild its own in-memory compilation entry point.
-It supports the subset of the language used by that entry point.
+The [compiler written in dX](compiler) can rebuild both its standalone WASI command and its in-memory compiler.
+It supports the subset of the language needed for those builds and several repository tools.
 The language is under active development.
 Syntax and APIs can change.
 See the [language reference and roadmap](spec.md) for current behavior and planned work.
@@ -428,11 +428,27 @@ Run `tests/commands.sh` to check the source and portable commands, or `tests/com
 ## Compiler usage
 
 Run `tests/commands.sh self-host` to verify the [self-hosting milestone](spec.md#self-hosting).
-The production toolchain prepares a source snapshot and a single WasmGC module containing the compiler and its host interface.
+The bootstrap builds a compiler command that rebuilds itself byte for byte in Wasmtime.
+The rebuilt command then emits a single WasmGC module containing the compiler and its in-memory host interface.
+The test supplies that module with a snapshot of the compiler and standard library sources.
 A fresh Node process with an empty `PATH` rebuilds the compiler twice from these files and checks that each generation produces identical WasmGC bytes.
 The test also checks that edits, deletions and failed requests leave the compiler ready for the next program.
 The test uses the rebuilt compiler to build the JSON command used by `./dx select` and the scanner used by `./dx search`.
 It runs the JSON command in Wasmtime with WASI input and output and compares both tools with their production counterparts.
+The rebuilt command also builds [find-files](tools/find-files.dx) and runs it against a temporary directory.
+
+To try the compiler written in dX, run these commands from the repository root.
+The first command creates a temporary directory and the second builds the compiler there.
+The remaining commands use Wasmtime to rebuild the compiler and compare the two files.
+
+```sh
+work=$(mktemp -d)
+./dx run --read-dir . compiler/lookup.dx --std --entry compiler/lookup.dx build > "$work/lookup.wasm"
+wasmtime -W gc=y,function-references=y,tail-call=y,exceptions=y --dir . "$work/lookup.wasm" --std --entry compiler/lookup.dx build > "$work/rebuilt.wasm"
+cmp "$work/lookup.wasm" "$work/rebuilt.wasm"
+```
+
+Use [the compiler guide](.claude/skills/dx-compiler/references/lookup.md#building-a-wasi-command) to compile a different entry or emit a library.
 Run `node tests/signatures.mjs --emit` to compare the rebuilt compiler with the bootstrap command across the emission suite.
 The regular `./dx` commands still use the production compiler.
 

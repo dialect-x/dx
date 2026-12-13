@@ -1036,6 +1036,8 @@ function checkWideIntegers() {
   const max = (1n << 63n) - 1n
   const numbers = [min, min + 1n, -8193n, -65n, -64n, -1n, 0n, 1n, 63n, 64n, 8192n, max]
   const unary = numbers.map(n => [n])
+  compareEmission('(fn f [(high i32/T) (low i32/T)] i64/T (i64/from-bits high low))',
+    [[0, -1], [-1, 0], [-2147483648, 42], [2147483647, -1]])
   for (const n of numbers) {
     compareEmission(`(fn f [] i64/T (i64/literal "${n === max ? '+' : ''}${n}"))`, [[]])
   }
@@ -1081,6 +1083,37 @@ function checkWideIntegers() {
     [[0], [-0], [Number.MAX_VALUE], [Infinity], [-Infinity], [NaN]], {standard: true, fromFile: true})
 }
 
+function checkConstructors() {
+  const source = '(enum (Choice A) (Empty) (One A) (Two A A)) '
+  compareEmission(source + `
+(fn/private (wrap A B) [(x A) (g (-> A B))] B (g x))
+(fn f [(x i32/T)] i32/T
+  (let/* [
+    (empty (variant/fn (Choice i32/T) Empty))
+    (two (variant/fn (Choice i32/T) Two))
+    (value (if (= x 0) (empty)
+      (if (< x 0) (wrap x (variant/fn Choice One)) (apply two 50 x))))]
+    (match value
+      ((Empty) 42)
+      ((One n) n)
+      ((Two a b) (- a b)))))`, [[0], [-9], [8]])
+  compareEmission(source + `
+(fn/private make [] (-> bool/T (Choice bool/T)) (variant/fn _ One))
+(fn f [(b bool/T)] bool/T (match (apply (make) b) ((One value) value) (_ false)))`, [[0], [1]])
+  compareEmission(`
+(import std/pair)
+(import std/option)
+(fn f [(n i32/T)] i32/T
+  (match (variant option/T Some (pair/make n 42))
+    ((Some [0 x]) x)
+    ((Some [x _]) x)
+    ((None) 0)))`, [[0], [23]], {fromFile: true, standard: true})
+  for (const [name, error] of [['Missing', /unknown case/], ['Two', /->/]]) {
+    const bad = source + `(fn f [] (-> i32/T (Choice i32/T)) (variant/fn Choice ${name}))`
+    assert.match(query(bad, 1, {kind: 'emit'}), error)
+  }
+}
+
 function checkBindings() {
   const source = `
 (import std/pair :as p)
@@ -1104,6 +1137,39 @@ function checkBindings() {
     writeFileSync(entry, source.replace('{:key value [x _]}', pattern))
     assert.match(query('', 1, {kind: 'emit', file: 'main.dx', root: dir, standard: true}), diagnostic)
   }
+}
+
+function checkExceptionHandlers() {
+  const source = `
+(import/fn read "host" "read" [] i32/T)
+(import/fn close "host" "close" [] unit/T)
+(fn recover [] i32/T (try (read) (catch/all 42)))
+(fn early [] i32/T (try (return (read)) (catch/all 43)))
+(fn forward [] i32/T
+  (try (read) (catch/all [caught] (do (close) (rethrow caught)))))
+(fn nested [] i32/T (try (forward) (catch/all 44)))
+(fn fail [] i32/T (try (trap) (catch/all 45)))`
+  const name = ['recover', 'early', 'forward', 'nested', 'fail']
+  const bytes = query(source, 0, {kind: 'emit', name})
+  const error = new WebAssembly.Exception(new WebAssembly.Tag({parameters: ['i32']}), [7])
+  for (const binary of [bytes, execFileSync('wasm-tools', ['parse', '-'], {input: compiler.compile(source, '{}')})]) {
+    let fail = false
+    let closed = 0
+    const host = {read() { if (fail) throw error; return 17 }, close() { closed++ }}
+    const api = new WebAssembly.Instance(new WebAssembly.Module(binary), {host}).exports
+    assert.equal(api.forward(), 17)
+    assert.equal(api.early(), 17)
+    assert.equal(closed, 0)
+    fail = true
+    assert.equal(api.recover(), 42)
+    assert.equal(api.early(), 43)
+    assert.throws(() => api.forward(), caught => caught === error)
+    assert.equal(api.nested(), 44)
+    assert.equal(closed, 2)
+    assert.throws(() => api.fail(), WebAssembly.RuntimeError)
+  }
+  assert.match(query('(fn f [] i32/T (try 1 (catch/all true)))', 1, {kind: 'emit'}), /catch.all handler/)
+  assert.match(query('(fn f [] i32/T (rethrow 1))', 1, {kind: 'emit'}), /exception/)
 }
 
 function checkHostImports() {
@@ -1323,6 +1389,8 @@ function checkEmission() {
   const min = -2147483648
   const max = 2147483647
   const {pack, read} = textAdapter()
+  checkExceptionHandlers()
+  checkConstructors()
   checkNativeReferences()
   checkExports()
   checkBindings()

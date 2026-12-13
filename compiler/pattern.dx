@@ -137,20 +137,25 @@
     (variant _ Ok (new T form type (variant Op Record (array/map fields (lambda [field] (get field name))) members)))))
 
 ; Project pairs through their declared fields after checking nominal identity.
+(fn/private pair [(scope Scope) (type signature/Type) (form reader/Form) (items (array/T reader/Form))
+  (binding bool/T)] (result/T T signature/Error)
+  (match items
+    ((:array head left right)
+      (match (signature/underlying type)
+        ({head (Named {owner "std/pair" token {value (Symbol "T")}})}
+          (record scope type form (array/literal reader/Form head
+            (with left {value (variant _ Symbol "first")}) left
+            (with right {value (variant _ Symbol "second")}) right) binding))
+        (_ (raise (error scope form (text/format "expected pair/T, got " (signature/render-type type)))))))
+    (_ (raise (error scope form (text/format "pair pattern expects two entries, got "
+      (- (array/length items) 1) ". Use [left right]"))))))
+
 ; A binding must succeed for every value of its type.
 (fn/private binder [(scope Scope) (type signature/Type) (form reader/Form)] (result/T T signature/Error)
   (match (get form value)
     ((Symbol _) (check scope type form true))
     ((Group 123 items) (record scope type form items true))
-    ((Group 91 (:array head left right))
-      (match (signature/underlying type)
-        ({head (Named {owner "std/pair" token {value (Symbol "T")}})}
-          (record scope type form (array/literal reader/Form head
-            (with left {value (variant _ Symbol "first")}) left
-            (with right {value (variant _ Symbol "second")}) right) true))
-        (_ (raise (error scope form (text/format "expected pair/T, got " (signature/render-type type)))))))
-    ((Group 91 items) (raise (error scope form (text/format "pair pattern expects two entries, got "
-      (- (array/length items) 1) ". Use [left right]"))))
+    ((Group 91 items) (pair scope type form items true))
     (_ (raise (error scope form "expected a name, _ or a nested binding")))))
 
 ;; Use to introduce names from an irrefutable let pattern.
@@ -202,6 +207,7 @@
       (let child (try/result (check scope type inner nested))
         (do (try/result (bind scope token name type))
           (variant _ Ok (new T form type (variant Op Alias child token))))))
+    ((Group 91 items) (pair scope type form items false))
     ((Group 123 items) (record scope type form items false))
     ((Group 40 (:as (:array {value (Keyword "array")} :rest) items))
       (sequence scope type form items))

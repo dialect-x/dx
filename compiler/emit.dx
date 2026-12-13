@@ -33,7 +33,7 @@
   (symbols symbol/T) (items (vector/T program/Function))
   (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
-(struct/private State [(origin Instance) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (source source/Source) (plan Plan)
+(struct/private State [(origin Instance) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
   (locals (vector/T binary/Value)) (out (vector/T i32/T))])
 
@@ -764,7 +764,7 @@
     (params (try/result (array/try-init count (lambda [(i i32/T)] (result/T binary/Value signature/Error)
       (if (= i 0) (variant _ Ok (variant _ Ref base)) (layout state (array/get parts (- i 1))))))))
     (result (try/result (layout state (array/get parts (- count 1)))))
-    (inner (new State (get state origin) (variant _ Some state) (vector/create) -1 (get state source) plan
+    (inner (new State (get state origin) (variant _ Some state) (vector/create) -1 false (get state source) plan
       (get state bindings) (vector/create) count (vector/create) (vector/create)))
     (_ (match (get expr op)
       ((Lambda inputs body)
@@ -815,6 +815,31 @@
       (vector/push out (if tail 21 20))
       (variant _ Ok (binary/unsigned out (if native base (- base 1)))))))
 
+; The inner block receives the caught exception and the outer block receives the final result.
+; Keep calls inside the protected expression on the stack until the handler is out of scope.
+(fn/private catch-all [(state State) (type signature/Type) (body body/Expr)
+  (token (option/T reader/Form)) (handler body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (done (nested state))
+    (inner (with (nested (nested done)) {protected true}))
+    (exception (variant binary/Value Ref -23))]
+    (do (vector/push out 2)
+      (binary/value out (try/result (layout state type)))
+      (vector/push out 2)
+      (binary/value out exception)
+      ; try_table with one catch_all_ref targeting the inner block.
+      (vector/push out 31) (vector/push out 64) (vector/push out 1)
+      (vector/push out 3) (vector/push out 0)
+      (try/result (expression inner body false))
+      (vector/push out 12) (vector/push out 2)
+      (vector/push out 11) (vector/push out 0) (vector/push out 11)
+      (match token
+        ((Some name) (vector/push (get state slots) (new Binding name (save state exception))))
+        ((None) (vector/push out 26)))
+      (try/result (expression done handler tail))
+      (variant _ Ok (vector/push out 11)))))
+
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   ; Wasm resumes validation after the end of a nested block.
   ; Reassert that an expression with no normal continuation leaves no typed value.
@@ -824,8 +849,12 @@
 (fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get expr op)
+      ((Try body token handler) (catch-all state (get expr type) body token handler tail))
+      ((Rethrow arg)
+        (do (try/result (expression state arg false))
+          (variant _ Ok (vector/push out 10))))
       ((Return arg)
-        (do (try/result (expression state arg (< (get state depth) 0)))
+        (do (try/result (expression state arg (and (< (get state depth) 0) (! (get state protected)))))
           (variant _ Ok (exit state))))
       ((While condition action)
         (let inner (nested (nested state))
@@ -882,6 +911,13 @@
       ((Memory item name args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
           (memory/access (get (get state plan) memories) (get (get state plan) symbols) item name out)))
+      ((Primitive "i64/from-bits" (:array high low))
+        (do (try/result (expression state high false))
+          (vector/push out 173)
+          (vector/push out 66) (vector/push out 32) (vector/push out 134)
+          (try/result (expression state low false))
+          (vector/push out 173)
+          (variant _ Ok (vector/push out 132))))
       ((Primitive "i64/high-bits" (:array arg))
         (do (try/result (expression state arg false))
           (vector/push out 66) (vector/push out 32)
@@ -1024,7 +1060,7 @@
     (bindings (inference/of-arguments (get sig variables) (get instance types)))
     (slots ((vector/create Binding)))
     (params (get sig parameters))
-    (state (new State instance (variant _ None) (vector/create) -1 source plan bindings slots (array/length params) (vector/create) (vector/create)))
+    (state (new State instance (variant _ None) (vector/create) -1 false source plan bindings slots (array/length params) (vector/create) (vector/create)))
     (parameters (try/result (array/try-map params (lambda [param] (layout state (get param type))))))
     (output (try/result (layout state (get sig result))))]
     (do
@@ -1146,17 +1182,27 @@
           (reachable plan out))))))
 
 ;; Use to compile checked entries together.
-;; Share reachable functions and literals across the selected exports.
+;; Share reachable functions and literals across the selected exports or wrap a command entry.
 (fn module [(entry text/T) (index symbol/T) (items (array/T program/Function))
-  (targets (array/T symbol/Definition)) (names (array/T text/T))]
+  (targets (array/T symbol/Definition)) (names (array/T text/T)) (command bool/T :default false)]
   (result/T byte-array/T signature/Error)
   (let/* [
     (heap (binary/heap))
-    (plan (new Plan (memory/create names) (storage/create entry index heap) heap index
-      (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create)))]
+    (exports (if command (array/literal text/T "_start") names))
+    (plan (new Plan (memory/create exports) (storage/create entry index heap) heap index
+      (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create)))
+    (_ (if command
+      (let/* [
+        (target (array/get targets 0))
+        (sig (get (try/result (checked plan target 0)) signature))]
+        (if (and (= (array/length targets) 1) (= (array/length (get sig parameters)) 0)
+          (= (array/length (get sig variables)) 0)
+          (match (signature/underlying (get sig result)) ({head (Builtin) name "unit/T"} true) (_ false)))
+          () (raise (signature/problem (get target source) (get target token) "expected (fn main [] unit/T ...)"))))
+      ()))]
     (do
       (array/for-each targets (lambda [target]
         (vector/push (get plan queue) (variant _ Entry (new Instance target (array/literal signature/Type) (variant _ None))))))
       (let functions (try/result (reachable plan (vector/create)))
-        (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan literals))
-          (memory/layouts (get plan memories))))))))
+        (variant _ Ok (binary/module exports functions (get plan heap) (array/of-vector (get plan literals))
+          (memory/layouts (get plan memories)) command))))))

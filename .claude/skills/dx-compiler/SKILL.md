@@ -14,7 +14,7 @@ Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
 - **Self-hosting.**
   Work in `compiler/*.dx`.
   Port one existing behavior and compare it with the bootstrap.
-  The dX compiler can rebuild its own `compile` entry point.
+  The dX compiler can rebuild both its [standalone command](references/lookup.md#building-a-wasi-command) and its in-memory `compile` entry point.
   Run `tests/commands.sh self-host` after changes affecting compiler behavior and keep the production CLI on MoonBit during conformance work.
   [Migration](references/migration.md) maps each stage to its files, query commands and tests.
 - **New language behavior.**

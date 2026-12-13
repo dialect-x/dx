@@ -1,15 +1,36 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {prepare} from './seed.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
-const {seed, sources, standardLibrary} = prepare((file, names) =>
-  execFileSync('./dx', ['run', '--read-dir', '.', 'compiler/lookup.dx', '--std', '--entry', file, 'emit', ...names]))
+const features = ['-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
+const build = ['--std', '--entry', 'compiler/lookup.dx', 'build']
+
+function rebuildCommand(cwd) {
+  const first = execFileSync('./dx', ['run', '--read-dir', '.', 'compiler/lookup.dx', ...build])
+  const command = join(cwd, 'lookup.wasm')
+  writeFileSync(command, first, {flag: 'wx'})
+  const second = execFileSync('wasmtime', [...features, '--dir', '.', command, ...build])
+  assert.equal(second.compare(first), 0, 'the standalone compiler changed its own command bytes')
+  const rebuilt = join(cwd, 'rebuilt.wasm')
+  writeFileSync(rebuilt, second, {flag: 'wx'})
+  const exports = WebAssembly.Module.exports(new WebAssembly.Module(second))
+  assert.deepEqual(exports.map(item => item.name).sort(), ['_start', 'memory'])
+  for (const input of ['(fn main [] i32/T 1)', '(fn main [(x i32/T)] unit/T ())']) {
+    const bad = spawnSync('wasmtime', [...features, rebuilt, 'build'], {input, encoding: 'utf8'})
+    assert.equal(bad.status, 1)
+    assert.equal(bad.stdout, '')
+    assert.match(bad.stderr, /expected \(fn main/)
+  }
+  console.log(`dX rebuilt its standalone WASI command byte for byte (${second.length} bytes)`)
+  return rebuilt
+}
+
 const bootstrap = createCompilerSession(readFile)
 const diagnostics = []
 for (const invalid of [
@@ -45,12 +66,32 @@ const term = 'memory/'
 const hits = execFileSync('./dx', ['search', term, 'tools/search.dx'], {encoding: 'utf8'})
 const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
+  const command = rebuildCommand(cwd)
+  const {seed, sources, standardLibrary} = prepare((file, names) =>
+    execFileSync('wasmtime', [...features, '--dir', '.', command, '--std', '--entry', file, 'emit', ...names]))
   writeFileSync(join(cwd, 'seed.wasm'), seed, {flag: 'wx'})
   const input = {sources, standardLibrary, diagnostics, conversion, cases, scanner, term, hits}
   writeFileSync(join(cwd, 'input.json'), JSON.stringify(input), {flag: 'wx'})
   const check = fileURLToPath(new URL('./self-host-check.mjs', import.meta.url))
   execFileSync(process.execPath, [check], {cwd, env: {PATH: ''}, stdio: 'inherit'})
+  function buildTool(path, name) {
+    const bytes = execFileSync('wasmtime', [...features, '--dir', '.', command, '--std', '--entry', path, 'build'])
+    writeFileSync(join(cwd, name), bytes, {flag: 'wx'})
+  }
+  buildTool('tools/find-files.dx', 'find.wasm')
+  mkdirSync(join(cwd, 'tree', 'sub'), {recursive: true})
+  for (const file of ['one.dx', 'sub/two.dx', 'other.txt', '.hidden.dx']) {
+    writeFileSync(join(cwd, 'tree', file), '', {flag: 'wx'})
+  }
+  const listed = execFileSync('wasmtime', [...features, '--dir', '.', 'find.wasm', '--suffix', '.dx', 'tree'],
+    {cwd, encoding: 'utf8'})
+  assert.equal(listed, 'tree/one.dx\ntree/sub/two.dx\n')
+  buildTool(tool, 'command.wasm')
   for (const {input, output, status} of cases) {
+    const cli = spawnSync('wasmtime', [...features, 'command.wasm'], {cwd, input, encoding: 'utf8'})
+    assert.equal(cli.status, status, cli.stderr)
+    assert.equal(cli.stdout, status ? '' : output)
+    assert.equal(cli.stderr, status ? output : '')
     const result = spawnSync('wasmtime', ['-W', 'gc=y,function-references=y,tail-call=y',
       '--invoke', 'main', 'json.wasm'], {cwd, input, encoding: 'utf8'})
     assert.equal(result.status, status, result.stderr)
@@ -58,7 +99,7 @@ try {
     assert.equal(result.stdout, status ? '' : output + '0\n')
     if (status) assert.equal(result.stderr, output)
   }
+  console.log(`dX rebuilt its compile entry twice byte for byte (${seed.length} bytes) and passed session checks`)
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }
-console.log(`dX rebuilt its compile entry twice byte for byte (${seed.length} bytes) and passed session checks`)

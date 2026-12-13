@@ -39,6 +39,7 @@
   (match type
     ({head (Builtin) name "byte-array/T"} (variant _ Some (variant _ Ref (binary/byte-array-type (get state heap)))))
     ({head (Builtin) name "text/T"} (variant _ Some (variant _ Ref (binary/text-type (get state heap)))))
+    ({head (Builtin) name "exception"} (variant _ Some (variant _ Ref -23)))
     ({head (Builtin) name "i64/T"} (variant _ Some (variant _ I64)))
     ({head (Builtin) name "f32/T"} (variant _ Some (variant _ F32)))
     ({head (Builtin) name "f64/T"} (variant _ Some (variant _ F64)))

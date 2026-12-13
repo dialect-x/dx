@@ -165,8 +165,10 @@ A diamond must share the common parent within each parameter while keeping the p
 
 Run `tests/commands.sh self-host` to exercise [the full rebuild](../../../../tests/self-host.mjs).
 Keep the compiler and library sources unchanged until the run finishes.
+First compare the standalone WASI command with its own rebuild.
+Use the rebuilt command to emit the in-memory seed so that a successful rebuild also has to compile a different entry.
 The seed exports `lookup/compile` and the [host interface](../../../../compiler/adapter.dx) together in one module.
-Keep bootstrap dependencies in [seed preparation](../../../../tests/seed.mjs).
+Keep the source snapshot and shared export list in [seed preparation](../../../../tests/seed.mjs).
 The [fresh process](../../../../tests/self-host-check.mjs) runs from a temporary directory with an empty `PATH`.
 The two following generations take source text through the same in-memory loader.
 Use [rebuild](../../../../tests/rebuild.mjs) to check the module bytes and reuse the last instance.
@@ -176,6 +178,8 @@ This catches stale state that isolated compiler runs miss.
 For command migration, separate the pure transformation from host I/O as in [the JSON adapter](../../../../tools/json-sexp.dx).
 Compile the real source graph and assert that the pure export has no imports.
 Compile `main` separately and verify its exact WASI imports.
+Also exercise `build` through the standalone command and run the output without `--invoke`.
+Check stdout byte for byte so the host cannot accidentally append a unit result.
 Run it with input that crosses a read boundary and compare success output, failure diagnostics and exit status with the production command.
 Keep Wasmtime in the parent process so the fresh compiler process still runs with an empty `PATH`.
 

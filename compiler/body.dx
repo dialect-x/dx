@@ -14,6 +14,7 @@
 (import trait)
 (import variant)
 (import std/array)
+(import std/iter)
 (import std/list)
 (import std/option)
 (import std/result)
@@ -36,6 +37,7 @@
   (New (array/T Initializer)) (With Expr (array/T Initializer))
   (Variant reader/Form variant/Case (array/T Expr))
   (Default) (Absent) (Present Expr)
+  (Try Expr (option/T reader/Form) Expr) (Rethrow Expr)
   (Trap) (Return Expr) (While Expr Expr) (Raise signature/Type Expr) (TryResult signature/Type Expr (option/T Expr))
   (TryOption signature/Type Expr (option/T Expr))
   (Match Expr (array/T Arm))
@@ -328,6 +330,18 @@
 (fn/private enter [(scope Scope) (params (array/T function/Parameter))] Scope
   (array/fold params scope (lambda [env param] (bind env (get param token) (get param type)))))
 
+(fn/private callback-hints [(expected (option/T signature/Type)) (context (option/T inference/T))]
+  (array/T (option/T signature/Type))
+  (match expected
+    ((Some type) (match (signature/underlying type)
+      ({head (Builtin) name "->" args types}
+        (array/map types (lambda [t]
+          (match context
+            ((Some state) (inference/hint state t))
+            ((None) (variant _ Some t))))))
+      (_ (array/literal (option/T signature/Type)))))
+    ((None) (array/literal (option/T signature/Type)))))
+
 (fn/private callback [(scope Scope) (form reader/Form) (header reader/Form) (tokens (array/T reader/Form))
   (written (option/T reader/Form)) (body reader/Form) (hints (array/T (option/T signature/Type)))
   (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
@@ -355,7 +369,7 @@
 (fn/private generic-argument [(scope Scope) (form reader/Form) (context inference/T) (pattern signature/Type)]
   (result/T Expr signature/Error)
   (match (get form value)
-    ((Group 40 (:array {value (Symbol "lambda")} :rest))
+    ((Group 40 (:array {value (Symbol (:or "lambda" "variant/fn"))} :rest))
       (match (signature/underlying pattern)
         ({head (Builtin) name "->" args types}
           (let output (array/get types (- (array/length types) 1))
@@ -877,6 +891,40 @@
     (result (inference/substitute state (get ctor type)))]
     (variant _ Ok (new Expr form result (variant Op Variant token resolved args)))))
 
+; A constructor callback is a lambda whose parameters are the payload slots.
+; Give each slot a distinct binder even when two slots have the same type and source span.
+(fn/private variant-function [(scope Scope) (form reader/Form) (head reader/Form) (token reader/Form)
+  (name text/T) (hints (array/T (option/T signature/Type))) (guide (option/T signature/Constructor))]
+  (result/T Expr signature/Error)
+  (let/* [
+    (last (- (array/length hints) 1))
+    (output (if (< last 0) (variant (option/T signature/Type) None) (array/get hints last)))
+    (ctor (try/result (enum-constructor scope head output guide)))
+    (pattern (signature/underlying (get ctor type)))
+    (state (inference/of-binders (get ctor variables)))
+    (_ (match output ((Some type) (inference/collect state pattern type)) (_ ())))
+    (all (try/result (variant/cases (get scope context) pattern (get scope source) head)))
+    (item (try/result (variant/lookup all (get scope source) token name (text/format "for " (get pattern name)))))
+    (types (get item payload))
+    (count (array/length types))
+    (_ (if (= count last)
+      (iter/for-each (iter/range 0 count) (lambda [i]
+        (match (array/get hints i)
+          ((Some type) (inference/collect state (array/get types i) type))
+          (_ ())))) ()))
+    (_ (try/result (inference/finish state) :map-error (lambda [variable]
+      (missing-type scope pattern head (get pattern name) variable))))
+    (payload (array/map types (lambda [type] (inference/substitute state type))))
+    (result (inference/substitute state (get ctor type)))
+    (params (array/map payload (lambda [type]
+      (new function/Parameter (new reader/Form (get token start) (get token end) (get token value)) type (variant _ Required)))))
+    (args (array/map params (lambda [param]
+      (new Expr token (get param type) (variant Op Local (get param token))))))
+    (value (new Expr form result (variant Op Variant token (with item {:payload}) args)))
+    (parts (array/init (+ count 1) (lambda [i] (if (= i count) result (array/get payload i)))))
+    (type (new signature/Type (get scope source) form "->" (variant _ Builtin) parts))]
+    (variant _ Ok (new Expr form type (variant Op Lambda params value)))))
+
 (fn/private exit-type [(scope Scope) (form reader/Form)] signature/Type
   (new signature/Type (get scope source) form "never" (variant _ Exit) (array/literal signature/Type)))
 
@@ -1008,11 +1056,37 @@
       ((Some n) (variant _ Ok (literal scope form "i64/T" (variant Op Int64 n))))
       ((None) (raise (error scope arg "expected a signed decimal i64/T literal"))))))
 
+(fn/private catch-all [(scope Scope) (form reader/Form) (body reader/Form) (token (option/T reader/Form))
+  (handler reader/Form) (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
+  (result/T Expr signature/Error)
+  (let/* [
+    (local (match token
+      ((Some name) (bind scope name (builtin scope name "exception")))
+      ((None) scope)))
+    (a (try/result (branch scope body expected guide)))
+    (b (try/result (branch local handler expected guide)))
+    (value (try/result (resolve-branch a (evidence b))))
+    (fallback (try/result (resolve-branch b (evidence a))))
+    (type (if (signature/exits (get value type)) (get fallback type) (get value type)))]
+    (do (try/result (require-type scope type fallback "catch/all handler"))
+      (variant _ Ok (new Expr form type (variant Op Try value token fallback))))))
+
 (fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
   (let token (array/get items 0)
     (match name
+      ("try"
+        (match items
+          ((:array _ body {value (Group 40 (:array {value (Symbol "catch/all")} handler))})
+            (catch-all scope form body (variant _ None) handler expected guide))
+          ((:array _ body {value (Group 40 (:array {value (Symbol "catch/all")}
+            {value (Group 91 (:array _ (:as {value (Symbol _)} binder)))} handler))})
+            (catch-all scope form body (variant _ Some binder) handler expected guide))
+          (_ (raise (error scope form "expected a single catch/all handler")))))
+      ("rethrow"
+        (let args (try/result (arguments scope items 1 name 1 (lambda [_] (builtin scope token "exception"))))
+          (variant _ Ok (new Expr form (exit-type scope form) (variant Op Rethrow (array/get args 0))))))
       ("trap"
         (do (try/result (check-count scope items 1 "trap" 0))
           (variant _ Ok (new Expr form (exit-type scope form) (variant Op Trap)))))
@@ -1082,6 +1156,7 @@
             (_ (call scope form items name 2 (try/result (infer scope callee)))))))
       ("ref/same" (same-reference scope form items))
       ("i64/literal" (int64 scope form items))
+      ("i64/from-bits" (primitive scope form items name 2 "i32/T" "i64/T"))
       ((:or "i64/from-i32" "i64/from-i32-unsigned") (primitive scope form items name 1 "i32/T" "i64/T"))
       ((:or "i64/low-bits" "i64/high-bits") (primitive scope form items name 1 "i64/T" "i32/T"))
       ("i64/is-zero" (primitive scope form items name 1 "i64/T" "bool/T"))
@@ -1186,6 +1261,10 @@
         ((Missing) (raise (unbound scope form name)))))
     ((Group 40 (:as (:array {value (Symbol "match")} _ :rest) items))
       (branches scope form items expected guide))
+    ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol name)} token)))
+      (variant-function scope form head token name (callback-hints expected context) guide))
+    ((Group 40 (:array {value (Symbol "variant/fn")} :rest))
+      (raise (error scope form "expected an enum type and a case name")))
     ((Group 40 (:as (:array {value (Symbol "variant")} head (:as {value (Symbol name)} token) :rest) items))
       (make-variant scope form items head token name (try/result (enum-constructor scope head expected guide)) expected))
     ((Group 40 (:array {value (Symbol "get")} input (:as {value (Symbol name)} label)))
@@ -1194,15 +1273,7 @@
       (access scope form input label name (variant _ Some value)))
     ((Group 40 (:as (:array {value (Symbol "lambda")}
       (:as {value (Group _ (:as (:array {value (Symbol "list")} :rest) tokens))} header) :rest) items))
-      (let hints (match expected
-        ((Some type) (match (signature/underlying type)
-          ({head (Builtin) name "->" args types}
-            (array/map types (lambda [t]
-              (match context
-                ((Some state) (inference/hint state t))
-                ((None) (variant _ Some t))))))
-          (_ (array/literal (option/T signature/Type)))))
-        ((None) (array/literal (option/T signature/Type))))
+      (let hints (callback-hints expected context)
         (match items
           ((:array _ _ body) (callback scope form header tokens (variant _ None) body hints guide))
           ((:array _ _ result body) (callback scope form header tokens (variant _ Some result) body hints guide))

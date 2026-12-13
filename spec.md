@@ -749,11 +749,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile `variant/fn` in the dX backend.
-Start with the single-payload constructor passed to `scoped-file` by [read-file-text](std/cli.dx).
-Reuse the ordinary closure representation and check the payload and result against the selected enum case.
-Test a generic enum and reject a missing case or a mismatched callback type.
-Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/lookup.dx emit main` to find the next gap in compiling the compiler command itself.
+Compile [the test catalog command](tools/test-report.dx) with the standalone dX compiler.
+Start with the record parameter pattern in `print-row`.
+Reuse the irrefutable binding checks for `let` and keep the incoming argument in one Wasm parameter slot.
+Test nested pairs, duplicate bindings and field visibility.
+Compare the generated command’s CSV, names and descriptions with the production command.
+Then address `json/Decode` derivation for [the location tool](tools/locate.dx).
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -943,13 +944,17 @@ Exercise optional WebAssembly proposals with a runtime or validator that support
 
 ## Self-hosting
 
-The dX compiler can rebuild its own [`compile` entry point](compiler/lookup.dx).
-The production toolchain still provides the CLI, host integration and language features outside the self-hosting subset.
+The dX compiler can rebuild its [standalone command and in-memory compiler](compiler/lookup.dx).
+The production toolchain still provides the main `./dx` launcher, host integration and language features outside the self-hosting subset.
 Keep one production compiler until the rebuilt implementation passes the transition criteria below.
 
 Run `tests/commands.sh self-host` from the repository root.
-The [test](tests/self-host.mjs) uses MoonBit to build the dX compiler command.
-The command [emits a seed](tests/seed.mjs) containing `lookup/compile` and the [host interface](compiler/adapter.dx).
+The [test](tests/self-host.mjs) uses MoonBit to run the dX compiler on its own command source.
+The resulting WASI command reads the same sources in Wasmtime and must produce a byte-identical command.
+The `build` query selects a public, nongeneric `(fn main [] unit/T ...)` and exports a nullary `_start` wrapper that drops the unit result.
+The wrapper is separate from the initializer that sets up shared literal data.
+The `emit` query preserves the requested function names and signatures.
+The rebuilt command [emits a seed](tests/seed.mjs) containing `lookup/compile` and the [host interface](compiler/adapter.dx).
 The same module supplies source tables, loader callbacks, export names, UTF-16 conversion and result access.
 A [fresh Node process](tests/self-host-check.mjs) loads the saved module and sources from a temporary directory with an empty `PATH`.
 That module reads the same compiler and library sources through a callback and emits a second generation.
@@ -963,6 +968,8 @@ It checks that no host imports survive and compares output and status with the p
 The rebuilt compiler also emits the command’s `main` with the WASI imports for reading, writing and exiting.
 The parent process runs it in Wasmtime and compares output, error messages and exit status with the production command.
 The inputs include a four-byte UTF-8 scalar spanning two 4096-byte reads.
+The standalone compiler also builds the JSON command with `_start` and [find-files](tools/find-files.dx) with real directory access.
+The directory check exercises suffix filtering, nested paths and hidden files.
 
 The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
 Only the hit callback survives when the host requests scanning and path transfer.
@@ -1163,7 +1170,13 @@ The reader’s `maybe-i32` returns a standard option that a bootstrap consumer c
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
 Unlabeled `while` loops require a boolean condition and a unit body.
 A `return` exits the nearest function or inline mapper with a known result type.
+A single `catch/all` handler can recover from a Wasm exception or bind the original `exception` for `rethrow`.
+Calls inside the protected expression retain their exception handler even in an explicit return.
+Wasm traps bypass the handler.
+The backend also supports `i64/from-bits` with high and low words in that order.
+
 Pair and record patterns in `let` and `let/*` evaluate their initializer once.
+Pair patterns also work in `match`, including inside enum payloads.
 Nested bindings may discard values with `_` and use record field shorthand.
 Square brackets require the standard pair type, including through a namespace alias.
 
@@ -1207,6 +1220,10 @@ The name resolves to a function declaration even when a local binding has the sa
 A native reference needs only the code signature and takes no environment argument.
 The backend can compile the integer option in [std/argument.dx](std/argument.dx) with its native conversion callback.
 Generic native references and native result vectors still require the bootstrap compiler.
+
+A `variant/fn` constructor lowers to a lambda with one parameter per payload field.
+A callback signature can supply generic arguments or the enum owner for `_`.
+Polymorphic local bindings of constructor callbacks still require the bootstrap compiler.
 
 Lambdas and ordinary named function values share a closure representation.
 A recursion group pairs the code signature with an open struct containing the function reference.
