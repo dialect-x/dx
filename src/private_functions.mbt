@@ -1,5 +1,6 @@
 ///|
 priv struct PrivateFunctions {
+  annotation_query : TypeProbe?
   nominal_identities : Map[String, NominalIdentity]
   child_scopes : Map[String, (NominalScope, Bool)]
   inherited_items : Map[String, Array[(String, Form)]]

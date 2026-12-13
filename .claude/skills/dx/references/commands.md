@@ -159,7 +159,7 @@ Query the `_` in `(array/literal _)` to inspect the inferred element type. For a
 
 The whole module must check successfully. A source error or a position with no type exits with status 1. Invalid arguments exit with status 2. Literals and arbitrary expressions are outside this query.
 
-Use `./dx definition FILE LINE COLUMN` on a local variable, function reference, record field or enum case. It prints the absolute path, line and column of the declared name as `PATH:LINE:COLUMN`. For example, `./dx definition tools/find-files.dx 14 20` follows `repository/files` to `tools/repository.dx:17:5`. The same one-based coordinates apply to both commands. Imported aliases, generic functions, inline namespaces and source-backed standard library functions work. A primitive instruction or a position without a target exits with status 1.
+Use `./dx definition FILE LINE COLUMN` on a local variable, function reference, record field, enum case or named type. It prints the absolute path, line and column of the declared name as `PATH:LINE:COLUMN`. For example, `./dx definition tools/find-files.dx 14 20` follows `repository/files` to `tools/repository.dx:17:5`. The same one-based coordinates apply to both commands. Imported aliases, generic functions, inline namespaces and source-backed standard library functions work. A primitive instruction or a position without a target exits with status 1.
 
 Local references lead to the parameter, `let`, `let/*` or pattern that binds the name. A binding initializer sees the preceding scope. A closure keeps the bindings visible where it was defined. A call through an alias points to that alias, even when the compiler inlines the call. An explicit `ref/func` or `ref/values` names the top-level declaration even when a local has the same spelling. Try `./dx definition tools/find-files.dx 8 10` for the parameter `step` and `./dx definition tools/find-files.dx 10 69` for the pattern variable `problem`.
 
@@ -172,6 +172,10 @@ Enum case names in `variant`, `variant/fn`, defaults and match arms lead to thei
 | 9 | 8 | `Err` | [Result case](../../../../std/result.dx#L6) |
 | 10 | 78 | `path` on `problem` | [WalkError field](../../../../std/directory.dx#L74) |
 | 11 | 39 | `path` on `item` | [Visit field](../../../../std/directory.dx#L73) |
+
+Type annotations lead to the written struct, enum, type alias or generic parameter. Each name in a nested type has its own target. A type parameter shadows a same-named declaration. Built-in types such as `i32/T` have no dX declaration and return a miss.
+
+Follow an alias one step at a time. In the file finder, `./dx definition tools/find-files.dx 7 28` leads to the [Step alias](../../../../std/directory.dx#L75). Query its right-hand side with `./dx definition std/directory.dx 75 19` for the [result enum](../../../../std/result.dx#L6), `75 28` for `Visit` or `75 36` for `WalkError`.
 
 For repeated queries, send `type LINE COLUMN` or `definition LINE COLUMN` lines to `./dx check --stdio FILE`. A definition reply contains `{"ok":true,"definition":"/path/to/file.dx:17:5"}` or a null definition for a miss. Type replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss. Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`. The checker rereads the entry and dependencies before reusing any of the 64 most recent queries. This includes misses. Edits invalidate the whole set. A subsequent edit can recover in the same process. Test with `tests/commands.sh type-query check-session`.
 

@@ -10,7 +10,7 @@ const [file, line, column] = args
 if (args.length === 1 && ['-h', '--help'].includes(file)) {
   console.log(usage)
   console.log(definition
-    ? 'Print the source path, line and column of a binding, function, record field or enum case referenced at a one-based position.'
+    ? 'Print the source path, line and column of a binding, function, field, enum case or type referenced at a one-based position.'
     : 'Print a local, function, record field or enum constructor type at a one-based line and column.')
   process.exit(0)
 }

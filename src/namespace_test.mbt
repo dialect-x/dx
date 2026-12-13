@@ -151,3 +151,97 @@ test "definition queries resolve generic calls across inline and imported namesp
     "(-> A A)", "lib/math:1:6",
   ])
 }
+
+///|
+test "definition queries resolve standalone type annotations without changing WAT" {
+  let source =
+    #|(struct T [(n i32/T)])
+    #|(enum (Wrap A) (Item A))
+    #|(fn (id T) [(x (Wrap T))] (Wrap T) x)
+    #|(fn build [(x T)] (Wrap T)
+    #|  (let (y T) x (variant Wrap Item y)))
+    #|(fn make [] T (new T 42))
+  let plain = @dx.compile_source_with_loader(source, _ => "")
+  let session = @dx.CompileSession::new()
+  for
+    (line, column, row, col) in [
+      (2, 22, 2, 13),
+      (3, 28, 2, 8),
+      (3, 33, 3, 9),
+      (4, 25, 1, 9),
+      (5, 11, 1, 9),
+      (5, 25, 2, 8),
+      (6, 20, 1, 9),
+    ] {
+    let locations = []
+    let queried = @dx.compile_source_with_loader(
+      source,
+      _ => "",
+      session~,
+      definition_at=(
+        line,
+        column,
+        fn(owner, l, c) { locations.push((owner, l, c)) },
+      ),
+    )
+    assert_eq(locations, [("", row, col)], msg="\{line}:\{column}")
+    assert_eq(queried, plain)
+  }
+}
+
+///|
+test "definition queries resolve inline and private type annotations without changing WAT" {
+  let source =
+    #|(namespace lib :as m
+    #|  (enum (T E) (Some E) (None)))
+    #|(type/alias/private (Maybe A) (m/T A))
+    #|(struct/private Hidden [(v (Maybe i32/T))])
+    #|(fn/private read [(r Hidden)] (Maybe i32/T) (get r v))
+  let plain = @dx.compile_source_with_loader(source, _ => "")
+  let session = @dx.CompileSession::new()
+  for
+    (line, column, row, col) in [
+      (2, 21, 2, 12),
+      (3, 32, 2, 10),
+      (3, 36, 3, 28),
+      (4, 29, 3, 22),
+      (5, 22, 4, 17),
+      (5, 32, 3, 22),
+    ] {
+    let locations = []
+    let queried = @dx.compile_source_with_loader(
+      source,
+      _ => "",
+      session~,
+      definition_at=(
+        line,
+        column,
+        fn(owner, l, c) { locations.push((owner, l, c)) },
+      ),
+    )
+    assert_eq(locations, [("", row, col)], msg="\{line}:\{column}")
+    assert_eq(queried, plain)
+  }
+}
+
+///|
+test "definition queries honor method, receiver and constrained type parameters" {
+  let source =
+    #|(struct E [])
+    #|(trait Reader (type Item))
+    #|(impl Reader array/T :params [E] (type Item E))
+    #|(trait Map ((map E) [Self E] E))
+    #|(fn (keep (E Reader)) [(x E)] E x)
+  for (line, column, target) in [(3, 45, 31), (4, 30, 18), (5, 31, 12)] {
+    let locations = []
+    ignore(
+      @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        emit_wat=false,
+        definition_at=(line, column, fn(_, l, c) { locations.push((l, c)) }),
+      ),
+    )
+    assert_eq(locations, [(line, target)], msg="\{line}:\{column}")
+  }
+}

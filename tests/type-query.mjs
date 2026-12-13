@@ -248,6 +248,15 @@ try {
     '(fn unpack [(a Box)] i32/T (let {:value} a value))',
   ]
   writeFileSync(join(cwd, file), uses.join('\n'))
+  // A type alias is a navigation step. Following its right-hand side
+  // reaches the original declaration, including across renamed imports.
+  const atName = (line, name) => uses[line - 1].indexOf(name) + 1
+  assert.equal(run(0, 'definition', file, '4', String(atName(4, 'Box'))).stdout,
+    join(cwd, file) + ':3:' + atName(3, 'Box') + '\n')
+  assert.equal(definitionAt(3, atName(3, 'l/T')), left + ':1:10')
+  assert.equal(definitionAt(4, atName(4, 'r/T')), right + ':1:9')
+  assert.equal(definitionAt(8, atName(8, 'l/T')), left + ':1:10')
+  assert.equal(definitionAt(3, atName(3, 'i32/T')), '')
   const leftField = left + ':1:' + (first.indexOf('value') + 1)
   const rightField = right + ':1:' + (second.indexOf('value') + 1)
   const valueColumns = line => [...uses[line - 1].matchAll(/value/g)].map(match => match.index + 1)
@@ -261,6 +270,25 @@ try {
   assert.equal(target(8, 2), join(cwd, file) + ':8:' + valueColumns(8)[0])
   assert.equal(target(9, 0), leftField)
   assert.equal(target(9, 1), join(cwd, file) + ':9:' + (valueColumns(9)[0] - 1))
+  const annotations = [
+    '(import left :as a)',
+    '(import right :as b)',
+    '(fn (identity Item) [(x Item)] Item x)',
+    '(fn wrap [(b b/T)] (a/T b/T)',
+    '  (let (box (a/T b/T)) (new a/T {value b})',
+    '    ((identity (a/T b/T)) box)))',
+  ]
+  writeFileSync(join(cwd, file), annotations.join('\n'))
+  for (const line of [4, 5, 6]) {
+    for (const match of annotations[line - 1].matchAll(/[ab]\/T/g)) {
+      assert.equal(definitionAt(line, match.index + 2), match[0] === 'a/T' ? left + ':1:10' : right + ':1:9')
+    }
+  }
+  assert.equal(definitionAt(5, annotations[4].lastIndexOf('b') + 1), join(cwd, file) + ':4:12')
+  // Standalone checks normally skip qualification. A query on a valid
+  // type must still report a later source error exactly as dx check does.
+  writeFileSync(join(cwd, file), '(struct T [])\n(fn bad [(x T)] bool/T 42)')
+  assert.equal(run(1, 'definition', file, '2', '13').stderr, run(1, 'check', file).stderr)
   writeFileSync(join(cwd, file), source + '\n(fn broken [] bool/T 1)')
   const diagnostic = run(1, 'check', file).stderr
   assert.equal(query(1, 2, 14).stderr, diagnostic)

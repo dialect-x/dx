@@ -3942,6 +3942,10 @@ fn compile_with_sources(
   entry_owner~ : String = "",
 ) -> String raise CompileError {
   let privacy = PrivateFunctions::{
+    annotation_query: match probe {
+      Some(query) if query.definition_token is Some(Symbol(_)) => Some(query)
+      _ => None
+    },
     nominal_identities: Map([]),
     child_scopes: Map([]),
     inherited_items: Map([]),

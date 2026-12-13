@@ -6,6 +6,7 @@ priv struct TypeProbe {
   owner : String
   declaration : String?
   mut generic_alias : (FunctionTemplate, Int32?)?
+  type_declarations : Map[String, Form]
   mut definition_token : Form?
   mut definition : Definition?
   mut answer : String?
@@ -40,6 +41,7 @@ fn SourceDocument::type_probe(
           owner,
           declaration: queried_declaration(forms, token, owner~),
           generic_alias: None,
+          type_declarations: Map([]),
           definition_token: None,
           definition: None,
           answer: None,
@@ -55,6 +57,76 @@ priv enum Definition {
   Binder(Form)
   Field(Form)
   FunctionKeyword(Form)
+  NamedType(String)
+}
+
+///|
+/// Register original binders before qualification replaces their tokens.
+/// A use may precede its declaration or the import that supplies it.
+fn TypeProbe::index_type(self : TypeProbe, header : Form, key : String) -> Unit {
+  let binder = match header {
+    List([token, ..]) => token
+    _ => header
+  }
+  self.type_declarations[key] = binder
+}
+
+///|
+/// Standalone files skip qualification. Find just the declaration to
+/// observe, using the original token identity even in a deeply nested body.
+fn TypeProbe::containing_form(self : TypeProbe, forms : Array[Form]) -> Form? {
+  guard self.definition_token is Some(selected) else { return None }
+  let pending = []
+  for form in forms {
+    pending.push(form)
+    while pending.pop() is Some(part) {
+      if physical_equal(part, selected) {
+        return Some(form)
+      }
+      if part is List(children) {
+        pending.append(children)
+      }
+    }
+  }
+  None
+}
+
+///|
+fn NominalScope::observe_annotation(
+  self : NominalScope,
+  token : Form,
+  resolved : Form,
+) -> Unit {
+  if self.query is Some(query) &&
+    query.definition_token is Some(selected) &&
+    physical_equal(selected, token) &&
+    resolved is Symbol(key) {
+    query.definition = Some(NamedType(key))
+  }
+}
+
+///|
+fn NominalScope::observe_parameter(
+  self : NominalScope,
+  token : Form,
+  name : String,
+) -> Unit {
+  guard self.query is Some(query) &&
+    query.definition_token is Some(selected) &&
+    physical_equal(selected, token) &&
+    self.parameter_header is List([_, .. params]) else {
+    return
+  }
+  for param in params {
+    let binder = match param {
+      List([id, ..]) => id
+      _ => param
+    }
+    if binder is Symbol(id) && id == name {
+      query.definition = Some(Binder(binder))
+      return
+    }
+  }
 }
 
 ///|
@@ -105,12 +177,18 @@ fn TypeProbe::report_definition(
   documents : Array[SourceDocument],
   report : (String, Int32, Int32) -> Unit,
 ) -> Unit {
+  fn report_token(token : Form) -> Unit {
+    if source_token_position(Some(documents), token)
+      is Some((owner, line, column)) {
+      report(owner, line, column)
+    }
+  }
   let keyword = match self.definition {
     None => return
-    Some(Binder(token) | Field(token)) => {
-      if source_token_position(Some(documents), token)
-        is Some((owner, line, column)) {
-        report(owner, line, column)
+    Some(Binder(token) | Field(token)) => return report_token(token)
+    Some(NamedType(key)) => {
+      if self.type_declarations.get(key) is Some(token) {
+        report_token(token)
       }
       return
     }

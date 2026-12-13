@@ -4,6 +4,8 @@
 
 ///|
 priv struct NominalScope {
+  query : TypeProbe?
+  parameter_header : Form
   documents : Array[SourceDocument]?
   aliases : Map[String, String]
   operators : Set[String]
@@ -41,7 +43,7 @@ fn NominalScope::with_header(self : NominalScope, head : Form) -> NominalScope {
       }
     }
   }
-  { ..self, params, }
+  { ..self, params, parameter_header: head, }
 }
 
 ///|
@@ -186,6 +188,7 @@ fn NominalScope::annotation_name(
         err => raise err
       }
   }
+  self.observe_annotation(token, resolved)
   if self.in_signature && resolved is Symbol(key) && !builtin_type_name(key) {
     self.signature_types.push({ resolved, token, arguments, })
   }
@@ -234,7 +237,11 @@ fn NominalScope::annotation(
       })
       List([head, trait_name, item, resolved])
     }
-    Symbol(name) if !self.params.contains(name) =>
+    Symbol(name) if self.params.contains(name) => {
+      self.observe_parameter(form, name)
+      form
+    }
+    Symbol(name) =>
       self.annotation_name(name, form, None, public_api, allow_holes~)
     List([Symbol(name) as token, .. args]) => {
       let parts = [
@@ -637,11 +644,13 @@ fn NominalScope::expression(
             (head is Symbol("variant" | "variant/fn") && args[0] is Symbol("_")) {
             self.expression_type(args[0])
           } else if head is Symbol("new") && args[0] is Symbol(name) {
-            if self.aliases.get(name) is Some(key) {
+            let resolved = if self.aliases.get(name) is Some(key) {
               Symbol(key)
             } else {
               self.external_type(name)
             }
+            self.observe_annotation(args[0], resolved)
+            resolved
           } else {
             self.annotation(
               args[0],
@@ -848,6 +857,11 @@ fn NominalScope::declaration(
       let scope = {
         ..self,
         params: Set::from_array(params),
+        parameter_header: if params.is_empty() {
+          Null
+        } else {
+          methods[1]
+        },
         in_signature: true,
       }
       let receiver = scope.annotation(ty, false)
@@ -1166,14 +1180,17 @@ fn scope_private_types(
           ),
           .. parts,
         ],
-      ) &&
-      (
-        owner != "" ||
-        tag == "type/alias" ||
-        tag == "type/alias/private" ||
-        tag == "struct/private" ||
-        tag == "enum/private"
       ) {
+      // Public root records and enums already use their written names.
+      if owner == "" &&
+        tag is ("struct" | "struct/opaque" | "enum" | "enum/opaque") {
+        if privacy.annotation_query is Some(query) &&
+          parts is [head, ..] &&
+          head is (Symbol(name) | List([Symbol(name), ..])) {
+          query.index_type(head, name)
+        }
+        continue
+      }
       let name = match (tag, parts) {
         (
           "type/alias"
@@ -1218,6 +1235,9 @@ fn scope_private_types(
         aliases[name] = key
         privacy.private_type_keys.insert(key)
       }
+      if privacy.annotation_query is Some(query) {
+        query.index_type(parts[0], aliases[name])
+      }
       if owner != "" && tag != "type/alias" && tag != "type/alias/private" {
         guard valid_wasm_name(name) else { raise InvalidName(name) }
         privacy.nominal_identities[aliases[name]] = {
@@ -1232,13 +1252,16 @@ fn scope_private_types(
       }
     }
   }
-  if owner == "" &&
+  let unqualified = owner == "" &&
     aliases.is_empty() &&
     traits.is_empty() &&
-    imports.is_empty() {
+    imports.is_empty()
+  if unqualified && privacy.annotation_query is None {
     return forms
   }
   let scope = NominalScope::{
+    query: privacy.annotation_query,
+    parameter_header: Null,
     documents: privacy.documents,
     operators,
     aliases,
@@ -1259,6 +1282,25 @@ fn scope_private_types(
     if form is List([Symbol("export" | "export-values"), Text(_), Symbol(name)]) {
       exported.insert(name)
     }
+  }
+  if unqualified {
+    // The ordinary checker consumes the original tree for standalone files.
+    // Observe annotation positions without publishing rewrites or diagnostics.
+    guard scope.query is Some(query) &&
+      query.containing_form(forms) is Some(selected) else {
+      return forms
+    }
+    let observer = {
+      ..scope,
+      source_forms: [],
+      signature_types: [],
+      projections: [],
+      unbound: Set([]),
+    }
+    ignore(observer.declaration(selected, exported, privacy)) catch {
+      _ => ()
+    }
+    return forms
   }
   forms.map(f => scope.declaration(f, exported, privacy))
 }

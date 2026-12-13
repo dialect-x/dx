@@ -1624,6 +1624,19 @@ async function checkAll() {
       assert.deepEqual(error, await request())
     }
   }
+  // Keep the spelled alias even if it expands to the same nominal type.
+  writeFileSync(file, '(import dep :as m)\n(fn keep [(x m/Box)] m/Box x)')
+  for (const [declaration, target] of [
+    ['(struct Box [])', '1:9'],
+    ['(struct T [])\n(type/alias Box T)', '2:13'],
+    ['(type/alias Box T)\n(struct T [])', '1:13'],
+    ['(enum Box (Empty))', '1:7'],
+  ]) {
+    writeFileSync(dep, declaration)
+    assert.deepEqual(await request('definition 2 14'), {ok: true, definition: dep + ':' + target})
+    assert.deepEqual(await request('definition 2 22'), {ok: true, definition: dep + ':' + target})
+    assert.deepEqual(await request(), {ok: true})
+  }
   // A cached call site follows the dependency's current nominal signature.
   writeFileSync(file, '(import dep :as model)\n(fn run [] unit/T (let x (model/make) ()))')
   const signature = () => request('type 2 27')
