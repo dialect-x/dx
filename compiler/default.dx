@@ -48,7 +48,7 @@
 ; Validate before specializing a call or a constructor.
 (fn/private concrete [(type signature/Type)] bool/T
   (match (get type head)
-    ((Variable _) false)
+    ((Variable _ _) false)
     ((Substitution bound) (concrete bound))
     (_ (array/all (get type args) concrete))))
 

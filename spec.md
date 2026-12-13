@@ -753,10 +753,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Support associated type projections such as `(type/of Read Item A)` in the dX compiler.
-Start with [fixed components](tests/fixed_impl_test.dx) and [repeated parameters](tests/repeated_impl_test.dx).
-Keep the declaring trait, item and receiver together until specialization selects the implementation.
-Then infer callback inputs from abstract associated types in [item inference](tests/item_inference_test.dx) and [associated type tests](tests/associated_types_test.dx).
+Derive `text/Display` for records and enums in the dX compiler.
+Start with the empty record and aliased trait in [the display tests](tests/derived_display_test.dx).
+Use the existing derivation checker to infer bounds for stored values and the work queue to handle recursive payloads.
+Call each field’s display method exactly once in declaration order.
+Check [JSON encoding](tests/json_encode_test.dx) for interaction with other derivations.
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -955,6 +956,13 @@ A fresh checkout needs one compatible standalone WasmGC seed for its [first buil
 Subsequent builds can use the local compiler.
 Use the latest release by default and keep local seeds usable offline.
 Keep repeated builds and byte comparisons in verification.
+
+Track the compiler build and the default toolchain separately.
+Verify the build from a clean source tree with a trusted Wasm seed and no MoonBit executable on the search path.
+Run `./dx test --compiler dx.wasm compiler` and compile every example with that build.
+Before removing the production dependency, exercise the ordinary launcher from a fresh checkout without MoonBit or cached artifacts.
+Cover build, run, test discovery, checking, type and definition queries, dependencies and source tools.
+Check the full conformance suite including failing programs, diagnostic locations and host behavior.
 
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
 The [release workflow](.github/workflows/compiler-release.yml) builds a candidate on manual dispatch and publishes only on a pushed `vMAJOR.MINOR.PATCH` tag.
@@ -1199,6 +1207,13 @@ The checker also uses the expected result to guide callback inputs and compares 
 A generic caller can forward evidence from a constraint on its own receiver.
 The checker diagnoses duplicate associated declarations, missing or repeated definitions and unknown or conflicting constraints.
 
+A [projection](tests/projections_test.dx) such as `(type/of Read Item T)` keeps the declaring trait and receiver binder until the item is known.
+A fixed equality supplies the item immediately, including when a generic function forwards its receiver to another function.
+A concrete projection checks the implementation’s bounds before resolving the member in its defining namespace.
+The receiver determines the item, while an item alone cannot identify the receiver.
+The checker visits later bounds first so that a chain of equalities can supply earlier parameters.
+An earlier callback can wait for a later receiver without changing the order of evaluation.
+
 A `method` call can use a declared or inherited trait member with a `Self` receiver and associated types in subsequent parameters or the result.
 A `method/static` call selects a declared or inherited static method using a written type or a bounded type parameter.
 The type selects the implementation without occupying an argument slot.
@@ -1208,7 +1223,7 @@ Unrelated declarations of the same name are ambiguous.
 The checker validates a method’s default function against an abstract receiver even if the implementation overrides it.
 An omitted receiver or [static method](tests/static_methods_test.dx) specializes the declaring trait’s helper at the entire concrete receiver type.
 [Generic methods](tests/generic_methods_test.dx) infer their own type arguments after the receiver and check their bounds independently.
-Defaults whose signatures depend on associated types still require the bootstrap.
+A [default method](tests/transfer_test.dx) can use a parent’s associated type in a method parameter’s bound.
 The [UTF-8 stream](std/utf8.dx) supplies the result of `iter/Cursor.next`.
 The [map implementation of Lookup](std/lookup.dx) uses separate key and value types.
 The emitter selects a unique explicit implementation and checks its specialized signature before calling it.
@@ -1239,7 +1254,7 @@ Mixed enums check the tag and arity before decoding payloads at their original a
 A case without payloads encodes as a string and a case with payloads encodes as an array starting with its name.
 The work queue keeps encoding and decoding separate for each concrete type.
 General implementation validation and other derivations still require the bootstrap.
-The bootstrap also handles explicit `type/of` projections, inherited associated members, structural receiver patterns and trait views.
+Trait views still require the bootstrap.
 
 Integer literals and inclusive ranges share an interval representation.
 Coverage splits a range where the set of matching arms changes and checks the remaining payload fields at each split.
@@ -1268,7 +1283,8 @@ The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skil
 It compares the resulting declarations with an independent scan of all non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
-MoonBit still builds the compiler commands and remains the production compiler.
+A compatible Wasm seed can build the standalone command without MoonBit.
+The production launcher still depends on MoonBit.
 
 The [dX backend](compiler/emit.dx) emits [executable Wasm](.claude/skills/dx-compiler/references/lookup.md#emitting-an-executable-function) directly from checked functions.
 It queues all requested monomorphic exports before lowering any body.

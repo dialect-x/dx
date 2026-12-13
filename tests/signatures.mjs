@@ -820,21 +820,23 @@ function checkCallbacks(pack, read) {
 }
 
 function checkTypeParams(pack) {
-  const file = 'compiler/signature.dx'
-  const modules = Object.fromEntries(['reader', 'source', 'symbol', 'module'].map(name =>
-    [name, readFile('compiler/' + name + '.dx')]))
-  const host = assemble(compiler.compile(readFile(file) + `
+  // Load the same module graph for both compilers without maintaining a separate import list.
+  const modules = Object.fromEntries(readdirSync('compiler')
+    .filter(name => name.endsWith('.dx') && !name.endsWith('_test.dx'))
+    .map(name => [name.slice(0, -3), readFile('compiler/' + name)]))
+  modules.signature = modules.signature.replace('(fn/private type-params ', '(fn type-params ')
+  const host = assemble(compiler.compile(`(import signature)
+(import reader)
 (fn parse [(s text/T)] reader/Form
   (match (reader/read s)
     ((Ok doc) (array/get (get doc roots) 0))
     (_ (trap))))
-(fn expected [(head reader/Form)] (array/T reader/Form) (type-params head))
+(fn expected [(head reader/Form)] (array/T reader/Form) (signature/type-params head))
 (fn count [(items (array/T reader/Form))] i32/T (array/length items))
 (fn child [(items (array/T reader/Form)) (i i32/T)] reader/Form (array/get items i))`, JSON.stringify(modules)))
   const root = mkdtempSync(join(work, 'params-'))
   cpSync('std', join(root, 'std'), {recursive: true})
   for (const [name, input] of Object.entries(modules)) writeFileSync(join(root, name + '.dx'), input, {flag: 'wx'})
-  writeFileSync(join(root, 'signature.dx'), readFile(file).replace('(fn/private type-params ', '(fn type-params '), {flag: 'wx'})
   const bytes = query('', 0, {root, file: 'signature.dx', standard: true, kind: 'emit', name: 'type-params'})
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports['type-params']
   for (const input of ['Foo', '()', '(Box A)', '(Pair (Box A) B)', '[a b]', '(Tree (Node (Leaf 1)))']) {
@@ -1677,6 +1679,38 @@ function checkLocalProjections() {
   }
 }
 
+function checkProjections() {
+  const base = `(trait Read (type Item) (read [Self] Item))
+(fn read-int [(x i32/T)] i32/T x)
+(impl Read i32/T (type Item i32/T) (read read-int))
+(fn (fetch (T Read)) [(x T)] (type/of Read Item T) (method Read read x))
+`
+  compareEmission(base + `(fn (forward A (U (Read (Item A)))) [(x U)] A (fetch x))
+(fn f [] i32/T (forward 42))`, [[]])
+  for (const source of [
+    `(fn (f T) [(x T)] (type/of Read Item T) (trap))`,
+    `(fn f [] (type/of Read Unknown i32/T) 1)`,
+    `(fn f [] (type/of Read Item bool/T) 1)`,
+    `(fn f [] (type/of Read Item) 1)`,
+    `(fn (bad (T Read)) [(x T)] i32/T (fetch x))
+(fn f [] i32/T (bad 42))`,
+  ]) {
+    const input = base + source
+    const diagnostic = query(input, 1, {kind: 'emit'})
+    assert.throws(() => compiler.compile(input, '{}'), error => {
+      assert.equal(diagnostic, error.message.replace(/^<input>:/, '<stdin>:'), input)
+      return true
+    })
+  }
+  const conditional = `(trait Read (type Item) (read [Self] Item))
+(trait Mark (mark [Self] bool/T))
+(fn (take (A Mark)) [(xs (array/T A))] A (array/get xs 0))
+(impl Read array/T :params [E] (type Item E) (read take))
+(fn f [] (type/of Read Item (array/T i32/T)) 42)`
+  assert.throws(() => compiler.compile(conditional, '{}'), /requires i32\/T to implement Mark/)
+  assert.match(query(conditional, 1, {kind: 'emit'}), /requires .* to implement Read/)
+}
+
 function checkReceiverPatterns() {
   compareEmission(`
 (struct (Box A B) [(x A) (y B)])
@@ -2079,6 +2113,7 @@ function checkAssociated() {
   checkDefaultMethods()
   checkAppliedLambdas()
   checkLocalProjections()
+  checkProjections()
   checkReceiverPatterns()
   checkReferenceCasts()
   checkNullableValues()
@@ -3023,5 +3058,5 @@ function checkSignatures() {
   // Header inspection deliberately does not check the function body.
   assert.equal(query('(fn f [] bool/T 1)'), '(-> bool/T)')
   assert.match(query('(fn/private f [] 1)', 1), /written result type/)
-  assert.match(query('(fn f [(x (type/of Trait Item A))] A x)', 1), /unsupported type constructor/)
+  assert.match(query('(fn f [(x (type/of Trait Item A))] A x)', 1), /unknown trait 'Trait'/)
 }

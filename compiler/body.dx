@@ -409,7 +409,7 @@
     (args (match (get site value)
       ((Group _ (:array _ dst _ src _ _)) (array/literal reader/Form dst src))
       (_ (return (variant _ None)))))
-    (element (new signature/Type (get scope source) site "_" (variant _ Variable site) (array/literal signature/Type)))
+    (element (new signature/Type (get scope source) site "_" (variant _ Variable site (array/literal signature/Bound)) (array/literal signature/Type)))
     (items (array-type/of-element (get scope source) site element))
     (params (array/init (- (array/length tokens) 1) (lambda [i]
       (let name (match (lambda-type/binder (array/get tokens (+ i 1))) ((Some label) label) (_ (trap)))
@@ -1630,7 +1630,7 @@
   (label text/T) (variable text/T)] signature/Error
   (let token (match (array/find (get type args) (lambda [arg]
     (match arg
-      ({head (Variable _) token {value (Symbol "_")}} (text/= variable (get arg name)))
+      ({head (Variable _ _) token {value (Symbol "_")}} (text/= variable (get arg name)))
       (_ false))))
     ((Some arg) (get arg token))
     ((None) head))
@@ -1922,7 +1922,7 @@
 (fn/private mapped-failure [(scope Scope) (mapper reader/Form) (failure signature/Type)]
   (result/T signature/Type signature/Error)
   (let/* [
-    (slot (new signature/Type (get scope source) mapper "_" (variant _ Variable mapper) (array/literal signature/Type)))
+    (slot (new signature/Type (get scope source) mapper "_" (variant _ Variable mapper (array/literal signature/Bound)) (array/literal signature/Type)))
     (arrow (new signature/Type (get scope source) mapper "->" (variant _ Builtin)
       (array/literal signature/Type failure slot)))
     (state (inference/of-binders (array/literal reader/Form mapper)))
@@ -2088,12 +2088,15 @@
               (state (inference/of-binders variables))
               (params (get sig parameters))
               (offset (if static 0 1))
+              (learn (lambda [(context inference/T)] (result/T unit/T signature/Error)
+                (trait/learn-bounds (get scope index) (get scope caller) site variables (get sig bounds) context (variant _ None))))
               (others (try/result (infer-inputs scope state (get sig result) expected (- count offset)
-                (lambda [i] (array/get items (+ 4 i))) (lambda [i] (array/get params (+ offset i))) :guide guide)))
+                (lambda [i] (array/get items (+ 4 i))) (lambda [i] (array/get params (+ offset i))) (variant _ Some learn) guide)))
               (args (match arg
                 ((None) others)
                 ((Some value) (array/init count (lambda [i] (if (= i 0) value (array/get others (- i 1))))))))
               (_ (inference/collect-result state (get sig result) expected guide))
+              (_ (try/result (learn state)))
               (instances (try/result (inference/finish state) :map-error (lambda [variable]
                 (unresolved scope (variant _ Argument) site (text/format "cannot infer method type argument '" variable "'")))))
               (_ (try/result (trait/check-bounds (get scope index) (get scope caller) site method variables (get sig bounds) instances)))

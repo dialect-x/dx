@@ -3,6 +3,7 @@
 (import reader)
 (import signature)
 (import symbol)
+(import trait)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -71,7 +72,7 @@
 (fn check-in [(index symbol/T) (item symbol/Definition) (owner text/T)
   (resolve (option/T (-> T signature/Constructor (result/T signature/Type signature/Error))) :default (variant _ None))]
   (result/T T signature/Error)
-  (let ctx (signature/context index item owner)
+  (let ctx (signature/context index item owner (variant _ Some trait/resolve-item))
     (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol "import/fn")} {value (Symbol _)} {value (Text _)} {value (Text _)}
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result))

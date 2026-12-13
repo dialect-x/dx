@@ -112,7 +112,7 @@
         (j (root parents i))
         (token (array/get tokens j))]
         (do (if (= i j) (vector/push variables token) ())
-          (new signature/Type src token "_" (variant _ Variable token) (array/literal signature/Type)))))))
+          (new signature/Type src token "_" (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))))
     (params (array/init count (lambda [i]
       (let output (array/get types i)
         (match (array/get roles i)

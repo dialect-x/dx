@@ -440,7 +440,16 @@ These commands exercise directory traversal, argument parsing and typed JSON dec
 
 ### Bootstrap the standalone compiler
 
-Run these commands from the repository root to create a seed with MoonBit and use it to compile the current dX sources.
+With a compatible local Wasm seed you can rebuild the compiler and run its dX tests without MoonBit.
+Run these commands from the repository root with Node.js and Wasmtime available.
+
+```sh
+work=$(mktemp -d)
+node tools/bootstrap.mjs "$work/dx.wasm" /path/to/seed.wasm
+./dx test --compiler "$work/dx.wasm" compiler
+```
+
+If you need a seed, use MoonBit to create one and try the rebuilt compiler on an example.
 
 ```sh
 work=$(mktemp -d)

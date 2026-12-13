@@ -120,7 +120,7 @@
     (args (get type args))]
     (match (get type head)
       ; The implementation of a container may require both a bound and its parents.
-      ((Variable binder) :when (match target
+      ((Variable binder _) :when (match target
         ((Some value)
           (let bound (get (get value rule) trait)
             (or (ref/same trait bound)

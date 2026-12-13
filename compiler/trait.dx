@@ -29,7 +29,7 @@
   (next i32/T) (seen (set/T text/T))] (result/T i32/T signature/Error)
   (let base (signature/underlying type)
     (match (get base head)
-      ((Variable token)
+      ((Variable token _)
         (let name (match (get token value) ((Symbol name) name) (_ (trap)))
           (if (! (set/insert seen name)) (variant _ Ok next)
             (if (and (< next (array/length tokens)) (ref/same token (array/get tokens next)))
@@ -47,12 +47,12 @@
     (params (match (get head value) ((Group _ params) params) (_ (trap))))
     (tokens (array/init (- (array/length params) 1) (lambda [i] (array/get params (+ i 1)))))
     (variables (array/map tokens (lambda [token]
-      (new signature/Type (get impl source) token "_" (variant _ Variable token) (array/literal signature/Type)))))
+      (new signature/Type (get impl source) token "_" (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))
     (ctx (try/result (signature/member-context (signature/context index item (get impl owner)) item head variables false)))
     (pattern (try/result (signature/annotation ctx (get impl receiver))))
     (count (try/result (parameter-order pattern tokens 0 ((set/create text/T)))))]
     (match (get (signature/underlying pattern) head)
-      ((Variable _) (raise (signature/problem (get impl source) (get impl receiver) "expected a receiver constructor")))
+      ((Variable _ _) (raise (signature/problem (get impl source) (get impl receiver) "expected a receiver constructor")))
       (_ :when (< count (array/length tokens))
         (raise (signature/problem (get impl source) (array/get tokens count) "unused receiver parameter")))
       (_ (variant _ Ok (new signature/Constructor pattern tokens))))))
@@ -92,14 +92,14 @@
 (fn/private satisfies [(index symbol/T) (available (array/T signature/Bound))
   (trait symbol/Definition) (type signature/Type) (check-bound (-> symbol/Definition signature/Type bool/T))] bool/T
   (match (get type head)
-    ((Variable binder)
+    ((Variable binder _)
       (array/any available (lambda [bound]
         (and (ref/same binder (get bound binder)) (ref/same trait (get bound trait))))))
     (_ (match (candidates index trait type)
       ((:array {impl impl args args})
         (or (= (array/length args) 0)
           (match (get type head)
-            ((:or (Named _) (Builtin)) (constructor-bounds index check-bound impl args))
+            ((:or (Named _) (Builtin)) (constructor-bounds index check-bound impl args type))
             (_ false))))
       (_ false)))))
 
@@ -111,22 +111,25 @@
 ; A method can require a stronger bound than its implementation, including inherited bounds.
 ; Map the target’s own method parameters back to declaration binders before comparing constraints.
 (fn/private method-bounds [(index symbol/T) (trait symbol/Definition) (head reader/Form)
-  (sig function/T) (offset i32/T)] bool/T
+  (sig function/T) (prefix (array/T signature/Type)) (receiver signature/Type)] bool/T
   (let/* [
+    (offset (array/length prefix))
     (_ (match (get head value)
       ((Symbol _) (return (= (array/length (get sig variables)) offset)))
       (_ ())))
     (declared ((vector/create signature/Bound)))
-    (ctx (signature/context index trait (get trait owner)))
+    (items (match (method-items index sig head trait receiver)
+      ((Ok items) items)
+      (_ (return false))))
+    (ctx (signature/method-context index trait receiver items resolve-item))
     (tokens (match (signature/variables ctx head (variant _ Some declared))
       ((Ok tokens) tokens)
       (_ (return false))))
     (variables (get sig variables))
     (_ (if (= (array/length variables) (+ offset (array/length tokens))) () (return false)))
     (types (array/map tokens (lambda [token]
-      (new signature/Type (get trait source) token "_" (variant _ Variable token) (array/literal signature/Type)))))
-    (bindings (inference/of-arguments (array/init (array/length tokens) (lambda [i]
-      (array/get variables (+ offset i)))) types))
+      (new signature/Type (get trait source) token "_" (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))
+    (bindings (inference/of-arguments variables (combined prefix types)))
     (available (array/of-vector declared))]
     (array/all (get sig bounds) (lambda [need]
       (let position (- (get need slot) offset)
@@ -140,7 +143,7 @@
 ; Each implementation function binds its type variables in implementation parameter order.
 ; Recurse only on those arguments so checking a bound always decreases the input.
 (fn/private constructor-bounds [(index symbol/T) (check-bound (-> symbol/Definition signature/Type bool/T))
-  (impl symbol/Implementation) (args (array/T signature/Type))] bool/T
+  (impl symbol/Implementation) (args (array/T signature/Type)) (receiver signature/Type)] bool/T
   (match (get (get impl form) value)
     ((Group 40 parts)
       (array/all parts (lambda [part]
@@ -152,7 +155,7 @@
                 (match (function/check index definition)
                   ((Ok sig)
                     (and (match (method-header (get impl trait) name)
-                      ((Some head) (method-bounds index (get impl trait) head sig (array/length args)))
+                      ((Some head) (method-bounds index (get impl trait) head sig args receiver))
                       (_ false))
                       (array/all (get sig bounds) (lambda [bound]
                         (or (>= (get bound slot) (array/length args))
@@ -267,6 +270,40 @@
           (_ (variant _ Ok ()))))))
       (variant _ Ok (array/of-vector out)))))
 
+;; Use to check a projection while resolving a signature.
+;; Resolve the member only after the receiver satisfies the requested trait.
+(fn resolve-item [(index symbol/T) (owner text/T) (requested symbol/Definition)
+  (trait symbol/Definition) (name text/T) (receiver signature/Type)]
+  (result/T (option/T signature/Type) signature/Error)
+  (if (try/result (supports index owner requested receiver))
+    (variant _ Ok (concrete-item index trait name receiver))
+    (variant _ Ok (variant _ None))))
+
+; Require the selected implementation and its inherited and conditional bounds.
+(fn/private supports [(index symbol/T) (owner text/T) (trait symbol/Definition) (receiver signature/Type)]
+  (result/T bool/T signature/Error)
+  (let parents (try/result (signature/parents index trait))
+    (array/try-fold (array/init (+ (array/length parents) 1) (lambda [i]
+      (if (= i 0) trait (array/get parents (- i 1))))) true
+      (lambda [(ok bool/T) (decl symbol/Definition)] (result/T bool/T signature/Error)
+        (let gap (try/result (derive/check index owner decl receiver
+          (lambda [required type check]
+            (match (get (signature/underlying type) head)
+              ((Variable _ bounds) (array/any bounds (lambda [b] (ref/same required (get b trait)))))
+              (_ (satisfies index (array/literal signature/Bound) required type check))))))
+          (variant _ Ok (and ok (match gap ((None) true) (_ false)))))))))
+
+; Match the full receiver before reading a definition in its own namespace.
+;; Use to specialize a concrete associated type.
+;; Return the member of the unique matching implementation.
+(fn concrete-item [(index symbol/T) (trait symbol/Definition) (name text/T) (receiver signature/Type)]
+  (option/T signature/Type)
+  (match (candidates index trait receiver)
+    ((:array {impl impl args args}) (match (definitions index impl args)
+      ((Ok items) (find-item items name))
+      (_ (variant _ None))))
+    (_ (variant _ None))))
+
 (fn/private associated [(index symbol/T) (caller function/T) (site reader/Form)
   (trait symbol/Definition) (receiver signature/Type)] (result/T (array/T signature/Associated) signature/Error)
   (let/* [
@@ -275,10 +312,14 @@
     (owner (get caller definition))]
     (match (get self head)
       (_ :when (= (array/length members) 0) (variant _ Ok (array/literal signature/Associated)))
-      ((Variable binder)
+      ((Variable binder _)
         (match (array/find (get caller bounds) (lambda [bound]
           (and (ref/same trait (get bound trait)) (ref/same binder (get bound binder)))))
-          ((Some bound) (variant _ Ok (get bound items)))
+          ((Some _) (variant _ Ok (array/map members (lambda [member]
+            (let name (match (get member value)
+              ((Group 40 (:array _ {value (Symbol name)})) name)
+              (_ (trap)))
+              (new signature/Associated name (signature/project index trait name self)))))))
           (_ (variant _ Ok (array/literal signature/Associated)))))
       (_
         (match (candidates index trait self)
@@ -292,27 +333,36 @@
 ;; Collect evidence for implicit arguments and explicitly written holes.
 (fn learn [(index symbol/T) (caller function/T) (site reader/Form) (callee function/T)
   (state inference/T) (application (option/T inference/Application))] (result/T unit/T signature/Error)
-  (array/try-for-each (get callee bounds) (lambda [(bound signature/Bound)] (result/T unit/T signature/Error)
-    (if (= (array/length (get bound items)) 0) (variant _ Ok ())
-      (let/* [
-        (written (match application
-          ((Some app) (variant (option/T inference/T) Some (inference/of-arguments (get callee variables) (get app arguments))))
-          (_ (variant _ None))))
-        (known (match application
-          ((Some app) (inference/hint state (array/get (get app arguments) (get bound slot))))
-          (_ (inference/argument state (get bound slot)))))]
-        (match known
-          ((None) (variant _ Ok ()))
-          ((Some receiver)
-            (let items (try/result (associated index caller site (get bound trait) receiver))
-              (variant _ Ok (array/for-each (get bound items) (lambda [constraint]
-                (match (find-item items (get constraint name))
-                  ((Some actual)
-                    (let pattern (get constraint type)
-                      (inference/collect state (match written
-                        ((Some bindings) (inference/substitute bindings pattern))
-                        (_ pattern)) actual)))
-                  (_ ())))))))))))))
+  (learn-bounds index caller site (get callee variables) (get callee bounds) state application))
+
+;; Use to infer earlier type arguments from function or method bounds.
+;; Visit later receivers first so chains of associated equalities need only one pass.
+(fn learn-bounds [(index symbol/T) (caller function/T) (site reader/Form)
+  (variables (array/T reader/Form)) (bounds (array/T signature/Bound))
+  (state inference/T) (application (option/T inference/Application))] (result/T unit/T signature/Error)
+  (let n (array/length bounds)
+    (array/try-for-each (array/init n (lambda [i] (array/get bounds (- (- n 1) i))))
+      (lambda [(bound signature/Bound)] (result/T unit/T signature/Error)
+        (if (= (array/length (get bound items)) 0) (variant _ Ok ())
+          (let/* [
+            (written (match application
+              ((Some app) (variant (option/T inference/T) Some (inference/of-arguments variables (get app arguments))))
+              (_ (variant _ None))))
+            (known (match application
+              ((Some app) (inference/hint state (array/get (get app arguments) (get bound slot))))
+              (_ (inference/argument state (get bound slot)))))]
+            (match known
+              ((None) (variant _ Ok ()))
+              ((Some receiver)
+                (let items (try/result (associated index caller site (get bound trait) receiver))
+                  (variant _ Ok (array/for-each (get bound items) (lambda [constraint]
+                    (match (find-item items (get constraint name))
+                      ((Some actual)
+                        (let pattern (get constraint type)
+                          (inference/collect state (match written
+                            ((Some bindings) (inference/substitute bindings pattern))
+                            (_ pattern)) actual)))
+                      (_ ()))))))))))))))
 
 (fn/private check-items [(index symbol/T) (caller function/T) (site reader/Form) (bound signature/Bound)
   (type signature/Type) (bindings inference/T)] (result/T unit/T signature/Error)
@@ -452,7 +502,7 @@
           (_ (if (= (array/length params) (+ arity 1)) ()
             (raise (signature/problem source site (text/format "method " name " expects "
               (- (array/length params) 1) " arguments, got " arity)))))
-          (ctx (signature/method-context index trait receiver (try/result (method-items index caller site trait self))))
+          (ctx (signature/method-context index trait receiver (try/result (method-items index caller site trait self)) resolve-item))
           (bounds ((vector/create signature/Bound)))
           (variables (try/result (signature/variables ctx head (variant _ Some bounds))))
           (inputs (try/result (array/try-init arity (lambda [i] (signature/annotation ctx (array/get params (+ i 1)))))))]
@@ -491,8 +541,11 @@
     (definition (try/result (symbol/lookup index (get trait owner) (variant _ Function) name)
       :map-error (lambda [_] failure)))
     (sig (try/result (function/check index definition)))
-    (parents (try/result (signature/parents index trait)))]
-    (if (and (method-bounds index trait head sig 1)
+    (parents (try/result (signature/parents index trait)))
+    (_ (if (= (array/length (get sig variables)) 0) (raise failure) ()))
+    (binder (array/get (get sig variables) 0))
+    (self (new signature/Type (get trait source) binder "Self" (variant _ Variable binder (array/filter (get sig bounds) (lambda [b] (= (get b slot) 0)))) (array/literal signature/Type)))]
+    (if (and (method-bounds index trait head sig (array/literal signature/Type self) self)
       (array/all (get sig bounds) (lambda [bound]
         (or (> (get bound slot) 0)
           (and (= (array/length (get bound items)) 0)
@@ -515,11 +568,11 @@
                   (_ (raise (signature/problem (get trait source) site "expected a Self receiver"))))))
               (sig (try/result (default-function index trait target site)))
               (binder (array/get (get sig variables) 0))
-              (self (new signature/Type (get trait source) binder "Self" (variant _ Variable binder) (array/literal signature/Type)))
-              (ctx (signature/method-context index trait self (array/literal signature/Associated)))
+              (self (new signature/Type (get trait source) binder "Self" (variant _ Variable binder (array/filter (get sig bounds) (lambda [b] (= (get b slot) 0)))) (array/literal signature/Type)))
+              (ctx (signature/method-context index trait self (try/result (method-items index sig site trait self)) resolve-item))
               (variables (try/result (signature/variables ctx site (variant _ Some (vector/create)))))
               (extra (array/map variables (lambda [token]
-                (new signature/Type (get trait source) token "_" (variant _ Variable token) (array/literal signature/Type)))))
+                (new signature/Type (get trait source) token "_" (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))
               (inputs (try/result (array/try-init (- (array/length params) 1) (lambda [i]
                 (signature/annotation ctx (array/get params (+ i 1)))))))
               (output (try/result (signature/annotation ctx result)))]
@@ -559,7 +612,7 @@
                 :map-error (lambda [_] failure)))
               (sig (try/result (function/check index definition)))
               (head (match (method-header trait name) ((Some head) head) (_ (raise failure))))
-              (_ (if (method-bounds index trait head sig (array/length prefix)) () (raise failure)))
+              (_ (if (method-bounds index trait head sig prefix receiver) () (raise failure)))
               (args (combined prefix extra))]
               (if (matches sig args inputs output)
                 (variant _ Ok (variant Dispatch Direct definition args)) (raise failure))))

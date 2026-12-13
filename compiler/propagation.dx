@@ -43,7 +43,7 @@
       (let/* [
         (binder (match success ((Some _) second) (_ first)))
         (name (match (get binder value) ((Symbol label) label) (_ (trap))))
-        (slot (new signature/Type (get base source) site name (variant _ Variable binder)
+        (slot (new signature/Type (get base source) site name (variant _ Variable binder (array/literal signature/Bound))
           (array/literal signature/Type)))
         (args (match success
           ((Some ok) (array/literal signature/Type ok slot))

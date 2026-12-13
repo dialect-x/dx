@@ -12,8 +12,8 @@
 ; Keep occurrence tokens distinct from the binders and declarations they resolve to.
 ;; Use to identify a type independently of its arguments.
 ;; Distinguish builtins, binders, declarations, expansions and early exits.
-(enum Head (Exit) (Builtin) (Variable reader/Form) (Named symbol/Definition)
-  (Alias symbol/Definition Type) (Substitution Type))
+(enum Head (Exit) (Builtin) (Variable reader/Form (array/T Bound)) (Named symbol/Definition)
+  (Projection symbol/T symbol/Definition text/T) (Alias symbol/Definition Type) (Substitution Type))
 ;; Use to preserve a resolved type for later checks.
 ;; Combine its origin and display spelling with the resolved head and arguments.
 (struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
@@ -37,15 +37,20 @@
 (fn problem [(source source/Source) (token reader/Form) (message text/T)] Error
   (new Error source token message (variant _ Invalid)))
 
+;; Use to resolve a concrete projection in a function or method.
+;; Check the requested trait before selecting the item from its declaring trait.
+(type/alias Resolver (-> symbol/T text/T symbol/Definition symbol/Definition text/T Type (result/T (option/T Type) Error)))
+
 ;; Use to resolve written types within a declaration.
 ;; Track visibility, display scope and in-scope type variables.
 (struct/opaque Context [(index symbol/T) (display-owner text/T) (item symbol/Definition)
-  (variables (map/T text/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T)])
+  (variables (map/T text/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T) (resolver (option/T Resolver))])
 
 ;; Use to start checking a declaration.
 ;; Prepare its resolution environment and select the display namespace.
-(fn context [(index symbol/T) (item symbol/Definition) (display text/T)] Context
-  (new Context index display item (map/create) (list/empty) (! (get item private))))
+(fn context [(index symbol/T) (item symbol/Definition) (display text/T)
+  (resolver (option/T Resolver) :default (variant _ None))] Context
+  (new Context index display item (map/create) (list/empty) (! (get item private)) resolver))
 
 ;; Use to resolve types inside an implementation.
 ;; Relax public interface checks for local annotations.
@@ -86,7 +91,7 @@
 (fn/private instantiate [(ctx Context) (item symbol/Definition) (params (array/T reader/Form))
   (args (array/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T)]
   (result/T Context Error)
-  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) aliases public-interface)
+  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) aliases public-interface (variant _ None))
     (do
       (try/result (array/try-fold args 0 (lambda [(i i32/T) (arg Type)] (result/T i32/T Error)
         (let param (array/get params (+ i 1))
@@ -226,10 +231,37 @@
         ((None) (raise (error ctx form "unsupported annotation: _")))
         ((Some open)
           (let slot (new Type (get (get ctx item) source) form (get open parameter)
-            (variant Head Variable form) (array/literal Type))
+            (variant Head Variable form (array/literal Bound)) (array/literal Type))
             (do (vector/push (get open slots) slot) (variant _ Ok slot))))))
     ((Symbol name) (make-type ctx form name (array/literal Type)))
-    ((Group 40 (:array (:as {value (Symbol (:or "type/of" "cont/T"))} token) :rest))
+    ((Group 40 (:array (:as {value (Symbol "type/of")} token) (:as {value (Symbol label)} target)
+      (:as {value (Symbol name)} member) written))
+      (let/* [
+        (index (get ctx index))
+        (resolve-item (match (get ctx resolver)
+          ((Some resolve-item) resolve-item)
+          (_ (raise (error ctx token "type/of requires a function, method or test scope")))))
+        (decl (try/result (symbol/lookup index (owner ctx) (variant _ Trait) label)
+          :map-error (lambda [_] (error ctx target (text/format "unknown trait '" label "'")))))
+        (_ (if (and (get ctx public-interface) (get decl private))
+          (raise (error ctx target (text/format "private trait in public signature: " label))) ()))
+        (item (try/result (declaring ctx decl member name)))
+        (receiver (underlying (try/result (annotation ctx written))))
+        (failure (error ctx member (text/format "'" name "' requires " (render-type receiver) " to implement " label)))]
+        (match (get receiver head)
+          ((Variable _ bounds)
+            (if (array/any bounds (lambda [bound] (ref/same decl (get bound trait))))
+              (variant _ Ok (project index item name receiver))
+              (raise failure)))
+          (_ (let child (match (symbol/enter-projection index token)
+            ((Some child) child)
+            (_ (raise (error ctx token "recursive associated type projection"))))
+            (match (try/result (resolve-item child (owner ctx) decl item name receiver))
+              ((Some value) (variant _ Ok value))
+              (_ (raise failure))))))))
+    ((Group 40 (:array (:as {value (Symbol "type/of")} token) :rest))
+      (raise (error ctx token "expected (type/of Trait Member Receiver)")))
+    ((Group 40 (:array (:as {value (Symbol "cont/T")} token) :rest))
       (raise (error ctx token "unsupported type constructor")))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items))
       (let args (try/result (array/try-init (- (array/length items) 1)
@@ -262,6 +294,27 @@
         (_ (variant _ Ok ()))))
     (_ (variant _ Ok ()))))
 
+(fn/private declaring [(ctx Context) (trait symbol/Definition) (token reader/Form) (name text/T)]
+  (result/T symbol/Definition Error)
+  (if (declares trait name) (variant _ Ok trait)
+    (match (array/filter (try/result (parents (get ctx index) trait)) (lambda [item] (declares item name)))
+      ((:array item) (variant _ Ok item))
+      ((:array) (raise (error ctx token (text/format "unknown associated type '" name "'"))))
+      (_ (raise (error ctx token (text/format "ambiguous associated type '" name "'")))))))
+
+;; Use to resolve an associated type of a bounded parameter.
+;; Keep the declaring trait and receiver together until a constraint determines the type.
+(fn project [(index symbol/T) (item symbol/Definition) (name text/T) (receiver Type)] Type
+  (let bounds (match (get receiver head) ((Variable _ bounds) bounds) (_ (trap)))
+    (match (array/find-map bounds (lambda [bound]
+      (if (ref/same item (get bound trait))
+        (array/find (get bound items) (lambda [entry] (text/= name (get entry name))))
+        (variant _ None))))
+      ((Some entry) (get entry type))
+      (_ (new Type (get receiver source) (get receiver token)
+        (text/format "type/of " (symbol/spelling index (symbol/entry index) item) " " name)
+        (variant _ Projection index item name) (array/literal Type receiver))))))
+
 ; Attach each equality to the trait that declares the item.
 ; A diamond shares a single bound for the common ancestor.
 (fn/private constrain [(ctx Context) (trait symbol/Definition) (slot i32/T)
@@ -269,11 +322,7 @@
   (match (get form value)
     ((Group 40 (:array (:as {value (Symbol name)} token) written))
       (let/* [
-        (owner (if (declares trait name) trait
-          (match (array/filter (try/result (parents (get ctx index) trait)) (lambda [item] (declares item name)))
-            ((:array item) item)
-            ((:array) (raise (error ctx token (text/format "unknown associated type '" name "'"))))
-            (_ (raise (error ctx token (text/format "ambiguous associated type '" name "'")))))))
+        (owner (try/result (declaring ctx trait token name)))
         (bound (match (array/find (array/of-vector bounds) (lambda [b]
           (and (= slot (get b slot)) (ref/same (get b trait) owner))))
           ((Some b) b)
@@ -289,8 +338,8 @@
 
 ;; Use to resolve a method signature in its trait namespace.
 ;; Bind the receiver and its associated types for parameter and result annotations.
-(fn method-context [(index symbol/T) (trait symbol/Definition) (receiver Type) (items (array/T Associated))] Context
-  (let ctx (context index trait (get trait owner))
+(fn method-context [(index symbol/T) (trait symbol/Definition) (receiver Type) (items (array/T Associated)) (resolver Resolver)] Context
+  (let ctx (context index trait (get trait owner) (variant _ Some resolver))
     (do (map/put (get ctx variables) "Self" receiver)
       (array/for-each items (lambda [item]
         (map/put (get ctx variables) (get item name) (get item type))))
@@ -348,14 +397,14 @@
           (variant _ Ok (array/map (array/of-vector out) (lambda [bound] (get bound trait)))))))
     (_ (variant _ Ok (array/literal symbol/Definition)))))
 
-(fn/private variable [(ctx Context) (token reader/Form)] (result/T reader/Form Error)
+(fn/private variable [(ctx Context) (token reader/Form) (bounds (array/T Bound))] (result/T reader/Form Error)
   (match (get token value)
     ((Symbol name)
       (if (map/contains (get ctx variables) name)
         (raise (error ctx token (text/format "duplicate type parameter '" name "'")))
         (do
           (map/put (get ctx variables) name (new Type (get (get ctx item) source) token name
-            (variant Head Variable token) (array/literal Type)))
+            (variant Head Variable token bounds) (array/literal Type)))
           (variant _ Ok token))))
     (_ (raise (error ctx token "unsupported generic parameter")))))
 
@@ -374,16 +423,16 @@
                 (match bounds
                   ((Some out)
                     (do (try/result (requirements ctx i binder parts 1 (list/empty) (list/empty) out))
-                      (variable ctx binder)))
+                      (variable ctx binder (array/filter (array/of-vector out) (lambda [bound] (ref/same binder (get bound binder)))))))
                   (_ (raise (error ctx token "unsupported generic parameter")))))
-              (_ (variable ctx token)))))))
+              (_ (variable ctx token (array/literal Bound))))))))
     (_ (raise (error ctx header "invalid function header")))))
 
 ;; Use to inspect a declaration before specialization.
 ;; Create a child scope with its own type variables and visibility rules.
 (fn declaration-context [(ctx Context) (item symbol/Definition) (head reader/Form)
   (public-interface bool/T)] (result/T Context Error)
-  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) public-interface)
+  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) public-interface (variant _ None))
     (do (try/result (variables child head (variant _ None)))
       (variant _ Ok child))))
 
@@ -410,7 +459,7 @@
     (match (get (get item form) value)
       ((Group 40 (:array _ head :rest))
         (let/* [
-          (child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false))
+          (child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false (variant _ None)))
           (vars (try/result (variables child head (variant _ None))))
           (bare (= (array/length written) 0))
           (_ (if bare () (try/result (check-arity ctx token name (array/length vars) (- (array/length written) 1)))))
@@ -424,7 +473,7 @@
                   ((Symbol param)
                     (do (vector/push open binder)
                       (variant _ Ok (new Type (get (get ctx item) source) site param
-                        (variant Head Variable binder) (array/literal Type)))))
+                        (variant Head Variable binder (array/literal Bound)) (array/literal Type)))))
                   (_ (trap)))
                 (let nested (try/result (open-type ctx site))
                   (do (array/for-each (get nested variables) (lambda [slot] (vector/push open slot)))
@@ -481,8 +530,11 @@
 (fn same-head [(a Type) (b Type)] bool/T
   (match (get a head)
     ((Builtin) (match (get b head) ((Builtin) (text/= (get a name) (get b name))) (_ false)))
+    ((Projection _ item name) (match (get b head)
+      ((Projection _ other label) (and (ref/same item other) (text/= name label)))
+      (_ false)))
     ((Named item) (match (get b head) ((Named other) (ref/same item other)) (_ false)))
-    ((Variable token) (match (get b head) ((Variable other) (ref/same token other)) (_ false)))
+    ((Variable token _) (match (get b head) ((Variable other _) (ref/same token other)) (_ false)))
     (_ false)))
 
 (fn/private same-args [(a (array/T Type)) (b (array/T Type)) (i i32/T)] bool/T

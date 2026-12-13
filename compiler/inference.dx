@@ -1,6 +1,7 @@
 (import reader)
 (import function)
 (import signature)
+(import trait)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -63,7 +64,9 @@
     (p (signature/underlying pattern))
     (a (signature/underlying actual))]
     (match (get p head)
-      ((Variable token)
+      ; Equal item types do not imply equal receivers.
+      ((Projection _ _ _) ())
+      ((Variable token _)
         (let i (slot state token 0)
           ; A partially known result must never introduce one of its unresolved variables into this call.
           (if (< i 0) ()
@@ -112,10 +115,17 @@
 ;; Replace each bound variable once and preserve unresolved variables.
 (fn substitute [(state T) (type signature/Type)] signature/Type
   (match (get type head)
-    ((Variable token)
+    ((Variable token _)
       (let i (slot state token 0)
         (if (< i 0) type
           (option/value-or (array/get (get state values) i) type))))
+    ((Projection index item name)
+      (let receiver (signature/underlying (substitute state (array/get (get type args) 0)))
+        (match (get receiver head)
+          ((Variable _ _) (signature/project index item name receiver))
+          (_ (match (trait/concrete-item index item name receiver)
+            ((Some value) value)
+            (_ (with type {args (array/literal signature/Type receiver)})))))))
     (_
       (let/* [
         (head (match (get type head)
@@ -128,7 +138,7 @@
 (fn/private known [(state T) (pattern signature/Type)] bool/T
   (let type (signature/underlying pattern)
     (match (get type head)
-      ((Variable token)
+      ((Variable token _)
         (let i (slot state token 0)
           (or (< i 0) (match (array/get (get state values) i) ((Some _) true) (_ false)))))
       (_ (array/all (get type args) (lambda [arg] (known state arg)))))))
@@ -142,7 +152,7 @@
 (fn/private uses [(type signature/Type) (binder reader/Form)] bool/T
   (let base (signature/underlying type)
     (match (get base head)
-      ((Variable token) (ref/same token binder))
+      ((Variable token _) (ref/same token binder))
       (_ (array/any (get base args) (lambda [arg] (uses arg binder)))))))
 
 ; Replace a guided slot and transfer its remaining binders to the surrounding shape.
@@ -166,7 +176,7 @@
 ;; Retain unresolved parameters alongside the partially specialized type.
 (fn partial [(state T) (pattern signature/Type)] (option/T signature/Constructor)
   (match (signature/underlying pattern)
-    ({head (Variable token)}
+    ({head (Variable token _)}
       (let i (slot state token 0)
         (if (< i 0) (variant _ None)
           (match (array/get (get state values) i)
@@ -243,7 +253,7 @@
     (a (signature/underlying actual))]
     (if (or (known state pattern) (signature/exits a)) (variant _ Ok ())
       (match (get p head)
-        ((Variable _) (variant _ Ok ()))
+        ((Variable _ _) (variant _ Ok ()))
         (_ :when (! (signature/same-head p a))
           (raise (signature/problem (get pattern source) (get pattern token)
             (text/format (if (text/= (get pattern name) "->") "type argument '->' expects a function"

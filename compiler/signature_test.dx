@@ -20,8 +20,8 @@
 (test "type variable occurrences keep their own tokens and resolve to the same binder"
   (match (check "(struct A []) (fn (f A) [(x A)] A x)")
     ((Ok {variables (:array binder)
-      parameters (:array {token param type {token arg head (Substitution {head (Variable first)})}})
-      result {token output head (Substitution {head (Variable last)})}})
+      parameters (:array {token param type {token arg head (Substitution {head (Variable first _)})}})
+      result {token output head (Substitution {head (Variable last _)})}})
       (and (ref/same first binder) (ref/same last binder)
         (< (get binder start) (get param start)) (< (get param start) (get arg start))
         (< (get arg start) (get output start))))
@@ -117,11 +117,28 @@
       bounds (:array {slot 1 binder receiver items (:array {name "Item" type {name "array/T" args (:array element)}})})})
       (and (ref/same second receiver)
         (match (get (signature/underlying element) head)
-          ((Variable binder) (ref/same first binder))
+          ((Variable binder _) (ref/same first binder))
           (_ false))))
     (_ false)))
 
 (test "a nested associated constraint cannot refer to a later binder"
   (match (check "(trait Read (type Item)) (fn (f (T (Read (Item (array/T E)))) E) [(x T)] unit/T ())")
     ((Err {message "associated type constraint requires an earlier type parameter"}) true)
+    (_ false)))
+
+(test "an inherited projection retains the declaring trait and the receiver binder"
+  (match (check "(trait Read (type Item)) (trait Child :extends Read) (fn (f (T Child)) [(x T)] (type/of Child Item T) (trap))")
+    ((Ok {variables (:array binder) result {head (Projection _ owner "Item") args (:array {head (Variable receiver _)})}})
+      (and (ref/same binder receiver)
+        (match (get (get owner token) value)
+          ((Symbol "Read") true)
+          (_ false))))
+    (_ false)))
+
+(test "a fixed associated equality reduces a projection to the earlier parameter"
+  (match (check "(trait Read (type Item)) (fn (f A (T (Read (Item A)))) [(x T)] (type/of Read Item T) (trap))")
+    ((Ok {variables (:array first _) result result})
+      (match (get (signature/underlying result) head)
+        ((Variable binder _) (ref/same binder first))
+        (_ false)))
     (_ false)))

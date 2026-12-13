@@ -26,7 +26,17 @@
 (struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
 ;; Use to share symbol resolution across a program.
 ;; Index names, import aliases and trait implementations by scope.
-(struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))])
+(struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
+  (projections (array/T reader/Form))])
+
+;; Use to follow a projection through implementation signatures.
+;; Share the index and reject recursive visits to the same annotation.
+(fn enter-projection [(index T) (token reader/Form)] (option/T T)
+  (let stack (get index projections)
+    (if (array/any stack (lambda [prior] (ref/same prior token))) (variant _ None)
+      (variant _ Some (with index {projections (array/init (+ 1 (array/length stack))
+        (lambda [i] (if (= i 0) token (array/get stack (- i 1)))))})))))
+
 ;; Use to explain a failed symbol operation.
 ;; Distinguish duplicates, missing scopes, unknown names and private declarations.
 (enum Error (Duplicate source/Source i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
@@ -85,7 +95,7 @@
 ;; Use to prepare a program for name resolution.
 ;; Index declarations and implementations across its loaded namespaces.
 (fn collect [(program source/Program)] (result/T T Error)
-  (let index (new T (get program entry) (map/create) (vector/create))
+  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
       ; Implementations may precede their trait or import it from a later unit.

@@ -235,6 +235,16 @@ Follow `trait/learn` to see which known receiver supplies evidence and `trait/ch
 Resolve an implementation’s member definitions in its own namespace and the method signature in the trait’s namespace.
 Check `iter/of-cursor` for an associated result and `lookup/get` on a map for an associated parameter and result.
 
+Keep concrete projection lookup behind `signature/Resolver` so the parser can load without importing the trait checker.
+After changing imports, run `./dx check` on the affected files as entry points as well as on `compiler/lookup.dx`.
+A cycle back to the entry file can give a nominal type two identities in the bootstrap.
+For `type/of` follow `signature/project`, `inference/substitute` and `trait/concrete-item`.
+When forwarding a projection, look up equalities on the replacement binder before retaining a symbolic projection.
+Use `tests/projections_test.dx` for delayed callbacks and source order and `tests/transfer_test.dx` for constraints across receivers.
+When an item determines another bounded parameter, inspect `trait/learn-bounds` in reverse parameter order.
+The `deep` call in `tests/item_inference_test.dx` needs two steps from one operand.
+Check both positive and negative emission cases in `checkProjections` in `tests/signatures.mjs`.
+
 For defaults, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/source.dx body load`.
 The printed arrow includes the trailing boolean.
 Direct calls may omit it or name it with `:standard`.

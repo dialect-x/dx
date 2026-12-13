@@ -104,7 +104,7 @@
             (and (signature/same arg result) (signature/same arg value)
               (! (ref/same (get arg token) (get result token)))
               (match (get (signature/underlying arg) head)
-                ((Variable token) (ref/same token binder))
+                ((Variable token _) (ref/same token binder))
                 (_ false))))
           (_ false)))
       (_ false))))
