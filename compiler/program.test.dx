@@ -167,6 +167,14 @@
     "(:i64 \"+-1\")" "(:i32 \"1\")" "(:i16x8 1 2)" "(:i64x2 1 2 3)")
     (lambda [run] (! (result/is-ok (check (text/format "(passive-data seed [" run "])") ""))))))
 
+(test "floating-point data checks precision, lane counts and NaN fractions"
+  (array/all (array/literal text/T
+    "(:f32 1.25)" "(:f32 \"1e40\")" "(:f32 \"01\")" "(:f32 \"+1\")"
+    "(:f64 \"1.25\")" "(:f64 1e400)" "(:f32x4 inf)" "(:f64x2 1 2 3)"
+    "(:f32 nan:0x)" "(:f32 nan:0x0)" "(:f32 nan:0x800000)" "(:f32 nan:0xg)"
+    "(:f64 -nan:0x10000000000000)" "(:f64 +nan:0x0)" "(:f64 infinity)")
+    (lambda [run] (! (result/is-ok (check (text/format "(passive-data seed [" run "])") ""))))))
+
 (test "scalar memory options and operands are checked even in unused functions"
   (array/all (array/literal text/T
     "(memory/load-i64 m :align 3 0)"

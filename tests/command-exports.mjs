@@ -1,3 +1,4 @@
+import {checkDataRuns} from './data-runs.mjs'
 import {checkIntegerData} from './integer-data.mjs'
 import {checkScalarMemory} from './scalar-memory.mjs'
 import {checkArrayData} from './array-data.mjs'
@@ -510,6 +511,10 @@ const checks = new Map([
   ['memory', checkMemory],
   ['scalar-memory', () => checkScalarMemory(memoryBinaries)],
   ['data', checkData],
+  ['data-runs', () => checkDataRuns(input => {
+    writeFileSync(entry, input + '\n(fn main [] unit/T ())')
+    return build(selected, 'runs-' + ++memoryIndex + '.wasm')
+  })],
   ['integer-data', () => checkIntegerData(memoryBinaries)],
   ['array-data', checkArrays],
   ['bindings', checkBindings],

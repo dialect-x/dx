@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 
+/** Compares scalar and vector data runs with instructions assembled from WAT. */
 export function checkDataRuns(compile) {
   const singles = ['0.2', '-0', '1.000000059604644775390625',
-    '1.000000059604644775390625000001', '1e-45', '-inf', 'nan', '-nan:0x1']
-  const doubles = ['0.2', '-0', '5e-324', 'inf', '-nan', 'nan:0x123456789abcd']
+    '1.000000059604644775390625000001', '1e-45', '-inf', 'nan', '-nan:0x1', 'nan:0x7FFFFF']
+  const doubles = ['0.2', '-0', '5e-324', 'inf', '-nan', 'nan:0x123456789abcd', '-nan:0xFFFFFFFFFFFFF']
   const singleRun = singles.map(s => /^[+-]?(nan|inf)/.test(s) ? s : JSON.stringify(s))
   const binary = compile(`
     (memory heap 1)
     (export "heap" (memory heap))
     (data heap 1 [(:f32 ${singleRun.join(' ')})])
     (passive-data seed [(:f64 ${doubles.join(' ')})])
-    (fn copy [] unit/T (memory/init heap seed ${1 + 4 * singles.length} 0 ${8 * doubles.length}))`)
+    (export "copy" copy)
+    (fn/private copy [] unit/T (memory/init heap seed ${1 + 4 * singles.length} 0 ${8 * doubles.length}))`)
   const {heap, copy} = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   copy()
   const expected = []
@@ -49,7 +51,8 @@ export function checkDataRuns(compile) {
     (memory m 1)
     (export "m" (memory m))
     (passive-data seed ["é" ${groups.join(' ')} "🦀"])
-    (fn init [] unit/T (memory/init m seed 0 0 102))`)
+    (export "init" init)
+    (fn/private init [] unit/T (memory/init m seed 0 0 102))`)
   const {m, init} = new WebAssembly.Instance(new WebAssembly.Module(mixed)).exports
   init()
   const stores = vectors.map(([shape, literals], i) =>

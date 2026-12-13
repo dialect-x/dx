@@ -33,12 +33,12 @@ An active element segment can populate a supplied table before the start functio
 Use `import/memory` to share an unshared Wasm32 linear memory with the host.
 Both compilers support scalar Wasm32 loads and stores with optional `:offset` and `:align` immediates.
 Active `data` segments apply in declaration order before startup.
-Active and passive data can mix bytes, UTF-8 text, packed integers and fixed-width integer lane groups.
+Active and passive data can mix bytes, UTF-8 text, packed integer and floating-point runs and fixed-width lane groups.
 Both compilers accept named `passive-data` segments and the bulk operations `memory/init`, `data/drop`, `memory/copy` and `memory/fill`.
 Both compilers can construct and update packed byte arrays and numeric arrays from those segments.
 The standalone compiler supports i32, i64, f32 and f64 elements.
 It supports all signed and unsigned integer conversions to and from f32 and f64, including trapping and saturating truncation.
-Use the default compiler for v128 array elements, floating-point data runs, shared memory and Memory64.
+Use the default compiler for v128 array elements, shared memory and Memory64.
 
 A standalone module can declare one `(start initialize)` across the local import graph.
 Instantiation creates text literals and initializes local text globals before calling the start function.
@@ -822,8 +822,9 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support floating-point runs and lane groups in standalone active and passive data segments.
-Check single rounding, signed zero, subnormals, infinities and explicit NaN payloads against independent Wasm encodings.
+Support standalone `passive-elements`, `table/init` and `elements/drop` for function references.
+Check namespace resolution, segment ordering, retention of otherwise unused functions, instance isolation and bounds before writes.
+Reuse this representation for `array/from-elements` and `array/init-elements` next.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

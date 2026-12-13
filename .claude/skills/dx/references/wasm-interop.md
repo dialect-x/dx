@@ -1038,8 +1038,6 @@ Each element may range from the signed minimum through the unsigned maximum for 
 A bare byte still ranges from 0 through 255.
 Runs concatenate with surrounding elements in source order, without alignment padding.
 An empty run contributes zero bytes.
-Both compilers accept integer runs and integer lane groups such as `(:i32x4 -1 0 1 2)`.
-An integer lane group always occupies 16 bytes and needs no vector operations in the consuming code.
 For example, `[7 (:i16 4660 -2) 9]` yields `07 34 12 fe ff 09`.
 Wasm binaries store the resulting bytes, so declaration recovery renders a byte list.
 
@@ -1055,6 +1053,8 @@ Both widths accept `inf`, `-inf`, `nan` and signed NaNs with an explicit nonzero
 Plain `nan` sets the quiet bit.
 Explicit fractions retain every bit, including the quiet bit as supplied.
 
+Both compilers support all six scalar runs and their corresponding lane groups.
+A lane group always occupies 16 bytes and needs no vector operations in the consuming code.
 A SIMD group uses a lane shape as its keyword.
 The supported shapes are `:i8x16`, `:i16x8`, `:i32x4`, `:i64x2`, `:f32x4` and `:f64x2`.
 Each group takes exactly one vector’s lanes, with the same literal rules as its scalar run.

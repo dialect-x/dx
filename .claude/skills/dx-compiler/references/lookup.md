@@ -35,7 +35,7 @@ Use `tests/commands.sh self-host` to exercise the command and the in-memory comp
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the default compiler.
 Append one or more group names for a focused run.
-Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `array-data`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
+Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
 Use `bindings` to link providers and consumers across both compilers.
 The command builder appends `main` as the final target and reserves the final label for `_start`.
 The emitter queues each target once and passes its local slot to the binary writer for each label.
@@ -321,6 +321,10 @@ Test the memory-only path without a synthetic start function as well.
 Use `integer-data` to compare the bytes of both segment kinds with independently encoded integer runs.
 Keep quoted 64-bit values out of floating-point conversions.
 The exact decimal boundaries are covered in `tests/decimal.test.dx` and `compiler/program.test.dx`.
+
+Use `data-runs` to compare single rounding, explicit NaN payloads and mixed lane groups with independently assembled Wasm.
+Keep NaN fractions as integer bits until writing the data section.
+For fixtures shared by library and command builds, use `fn/private` with explicit exports to avoid duplicate labels from automatic library exports.
 
 Run the `array-data` group in the same command to check packed and numeric arrays against the same segments.
 Use `memory/data-slot` for both array instructions and bulk memory instructions.
