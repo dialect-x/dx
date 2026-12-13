@@ -9,9 +9,9 @@ priv enum ParameterDefault {
 
 ///|
 priv struct Forwarding {
-  // Each lambda input names a slot in the original declaration.
-  order : Array[Int32]
-  omitted : Array[Int32]
+  // One entry per declaration slot. A negative index selects its default.
+  sources : Array[Int32]
+  links : Map[String, Form]
   wrap_payloads : Bool
 }
 
@@ -2393,53 +2393,74 @@ fn Scope::finish_call(
     )
   }
   let site = self.instruction_position(call.callee)
-  if template.forwarding is Some({ order, omitted, wrap_payloads, }) {
-    // Check in lambda order, then call the original specialization. Composing
-    // the slot maps keeps argument evaluation in the caller's written order.
+  if template.forwarding is Some({ sources, wrap_payloads, .. }) {
     if query is Some(probe) {
       probe.signature(self.registry, template.instantiate(types, self.records))
     }
     let original = self.registry.templates[template.name]
     let idx = self.registry.specialize(original, types, self.records)
-    // Only a direct call inside the lambda unwraps the parameter pattern.
-    // The caller can invoke the lambda either directly or with apply.
-    if wrap_payloads {
-      for i, slot in order {
-        if original.supplied_payload(slot, None) is Some(_) {
-          let ty = self.registry.functions[idx].params[slot].1
-          operands[i] = self.records.wrap_some(ty, operands[i])
+    let written = call.evaluation_order.unwrap_or(
+      Array::makei(operands.length(), i => i),
+    )
+    // A strict call can exit while evaluating an input. Only the prefix
+    // through that exit runs, even when that input fills several slots.
+    if operands.any(value => value.ty is Never(_)) {
+      return self.registry.direct_call(
+        idx,
+        written.map(i => operands[i]),
+        site~,
+      )
+    }
+    let mut cursor = 0
+    let mut ordered = true
+    for source in sources {
+      if source >= 0 {
+        if cursor >= written.length() || written[cursor] != source {
+          ordered = false
         }
+        cursor += 1
       }
     }
-    let (written, slots) = match call.evaluation_order {
-      None => (operands, order)
-      Some(indices) =>
-        (indices.map(i => operands[i]), indices.map(i => order[i]))
+    let stores = []
+    // Reordering pure leaves is safe. Repeating a closure allocation is not.
+    if !ordered &&
+      (
+        cursor != operands.length() ||
+        self.registry.command_targets is None ||
+        !operands.all(value => value.discardable_leaf())
+      ) {
+      for i in written {
+        let value = operands[i]
+        let slot = self.allocate_slot(value.ty)
+        stores.push({ ty: UnitType, op: LocalSet(slot), operands: [value], })
+        operands[i] = { ty: value.ty, op: LocalGet(slot), operands: [], }
+      }
     }
-    // The slot map is shared across uses. Append defaults only to a
-    // per-call copy and construct them at this specialization's types.
-    let slots = if omitted.is_empty() {
-      slots
+    let first = original.params.length() - original.defaults.length()
+    let actual = []
+    for slot, source in sources {
+      let ty = self.registry.functions[idx].params[slot].1
+      if source < 0 {
+        actual.push(
+          match original.defaults[slot - first] {
+            Literal(form) => self.check(form, hint=Some(ty))
+            Variant(_, tag) => default_variant(ty, tag)
+            Optional(_) => self.check(omitted_option(), hint=Some(ty))
+          },
+        )
+      } else if wrap_payloads &&
+        original.supplied_payload(slot, None) is Some(_) {
+        actual.push(self.records.wrap_some(ty, operands[source]))
+      } else {
+        actual.push(operands[source])
+      }
+    }
+    let operation = self.registry.direct_call(idx, actual, site~)
+    return if stores.is_empty() {
+      operation
     } else {
-      let first = original.params.length() - original.defaults.length()
-      for slot in omitted {
-        let ty = self.registry.functions[idx].params[slot].1
-        let value = match original.defaults[slot - first] {
-          Literal(form) => self.check(form, hint=Some(ty))
-          Variant(_, tag) => default_variant(ty, tag)
-          Optional(_) => self.check(omitted_option(), hint=Some(ty))
-        }
-        written.push(value)
-      }
-      slots + omitted
+      sequence_result(stores, None, operation)
     }
-    let operation = self.registry.direct_call(idx, written, site~)
-    for i, slot in slots {
-      if slot != i {
-        return self.ordered_operation(operation, slots)
-      }
-    }
-    return operation
   }
   let idx = self.registry.specialize(template, types, self.records)
   if query is Some(probe) {
@@ -2485,6 +2506,18 @@ fn Scope::function_type_arguments(
   explicit~ : ArrayView[Form]? = None,
   record_dependency~ : Bool = true,
 ) -> Array[ValueType] raise CompileError {
+  if template.forwarding is Some({ links, .. }) {
+    for name, pattern in links {
+      if self.records.argument_hint(pattern, template.type_params, bindings)
+        is Some(ty) {
+        if bindings.get(name) is Some(existing) {
+          require_type(existing, ty)
+        } else {
+          bindings[name] = ty
+        }
+      }
+    }
+  }
   if !template.equalities.is_empty() {
     self.records.infer_item_parameters(
       template,

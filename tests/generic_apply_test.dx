@@ -298,3 +298,58 @@
   (let pick (lambda [x y] (policy/pick y x))
     (and (pick false true)
       (= (apply pick 0 42) (policy/pick 42 0)))))
+
+(test "repeated forwarding inputs evaluate once at independent types"
+  (let/* [(dup (lambda [x] (first x x)))
+    (copy (lambda [x] (apply choose x x)))]
+    (do (global/set count 0)
+      (and (= (dup (next)) 1)
+        (apply dup true)
+        (copy true)
+        (= (apply copy (next)) 2)
+        (= (global/get count) 2)))))
+
+(test "repeated forwarding inputs fill optional slots and skip defaults"
+  (let pick (lambda [x] (choose-optional :item x :fallback x))
+    (do (global/set count 0)
+      (and (pick true)
+        (= (apply pick (next)) 1)
+        (= (global/get count) 1)))))
+
+(fn/private (third A B C) [(left A) (middle B) (right C)] C right)
+
+(test "repeated forwarding inputs compose through reordered labels"
+  (let/* [(rotate (lambda [x y] (third :right x :left y :middle x)))
+    (dup (lambda [a] (rotate a a)))]
+    (do (global/set count 0)
+      (and (= (rotate (next) (next)) 1)
+        (apply rotate true 42)
+        (= (dup (next)) 3)
+        (apply dup true)
+        (= (global/get count) 3)))))
+
+(fn/private (same A) [(f (-> A A)) (g (-> A A))] bool/T (ref/same f g))
+
+(test "repeated forwarding inputs share closure identity"
+  (let compare (lambda [f] (same f f))
+    (and (compare (lambda [(x i32/T)] (+ x 1)))
+      (apply compare (lambda [(x bool/T)] (! x))))))
+
+(fn/private exit-repeated [] i32/T
+  (let pick (lambda [x y] (choose-optional y x y))
+    (if (pick true true)
+      (pick (return 42) (next))
+      0)))
+
+(test "repeated forwarding inputs skip later arguments after an exit"
+  (do (global/set count 0)
+    (and (= (exit-repeated) 42) (= (global/get count) 0))))
+
+(fn/private (array-copy A B) [(xs (array/T A)) (value B)] B value)
+
+(test "repeated forwarding inputs unify nested types in the result"
+  (let/* [(twice (lambda [xs] (array-copy xs xs)))
+    (flags (twice (array/literal _ true)))
+    (numbers (apply twice (array/literal _ 42)))]
+    (and (array/get flags 0)
+      (= (array/get numbers 0) 42))))

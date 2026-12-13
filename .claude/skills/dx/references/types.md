@@ -1086,7 +1086,7 @@ A generic alias can name the record or enum in the lambda body. The compiler che
 
 An alias may reorder or repeat arguments. The resulting value still has the underlying nominal type, and an alias cannot expose an opaque constructor. Every alias parameter must be inferable from the inputs and the expected result. For example, `(type/alias (Unused Value Tag) (Reply Value))` leaves `Tag` undetermined even when the full result is known.
 
-A **forwarding lambda** can also specialize at repeated calls. Pass every input exactly once to a generic function, in any order. The caller’s expressions run once each from left to right before the function receives the reordered values. A named target can take [argument labels](language.md#argument-labels) inside the lambda. The checker resolves the target at the binding and checks its trait bounds independently at each use.
+A **forwarding lambda** can also specialize at repeated calls. Pass every input at least once to a generic function, in any order. The caller’s expressions run once each from left to right before the function receives the reordered values. A named target can take [argument labels](language.md#argument-labels) inside the lambda. The checker resolves the target at the binding and checks its trait bounds independently at each use.
 
 ```dx
 (import std/option :as o)
@@ -1101,7 +1101,19 @@ A **forwarding lambda** can also specialize at repeated calls. Pass every input 
 
 Here `:fallback` and `:value` name parameters of `o/value-or`. The body is equivalent to `(o/value-or item fallback)`. Call `unwrap` positionally, either directly or through `apply`. An `apply` inside the lambda also takes positional arguments.
 
-A later binding named `unwrap` or a new binding that shadows the target leaves earlier aliases intact. A type query on the lambda shows its inputs in local order. A query on the target shows the declaration’s order. For example, the first input of `unwrap` is the fallback value and the first input of `o/value-or` is an option. Duplicating or omitting a parameter keeps the lambda at one signature.
+A later binding named `unwrap` or a new binding that shadows the target leaves earlier aliases intact. A type query on the lambda shows its inputs in local order. A query on the target shows the declaration’s order. For example, the first input of `unwrap` is the fallback value and the first input of `o/value-or` is an option. Leaving a parameter unused keeps the lambda at one signature.
+
+A single input can fill several positions. Each occurrence uses the same value, even when the argument allocates a fresh object. Each destination’s type and trait bounds must hold at the call. Here the first call passes the same array to both parameters and the second call specializes at `bool/T`.
+
+```dx
+(fn (choose A) [(a A) (b A)] A a)
+
+(test "a local forwarder repeats its input"
+  (let/* [(twice (lambda [x] (choose :b x :a x)))
+    (items (array/literal _ 42))]
+    (and (ref/same (twice items) items)
+      (apply twice true))))
+```
 
 A direct call inside a forwarding lambda can omit [default or optional arguments](language.md#parameter-defaults), including a parameter before a later label. Defaults belong to the target. Here `first-of` takes two inputs and always uses the default flag. Each call to `select-by` must pass all three inputs. An `apply` inside the lambda must pass every argument to its target.
 

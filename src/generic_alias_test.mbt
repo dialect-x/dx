@@ -272,7 +272,7 @@ test "reordered forwarding lambdas check the bound on the moved argument" {
 }
 
 ///|
-test "reordered forwarding lambdas cannot repeat or replace a parameter" {
+test "reordered forwarding lambdas cannot drop a parameter or capture a value" {
   for args in ["x x", "x captured", ":b x :a x", ":b captured :a x"] {
     let source =
       $|(fn (choose A B) [(a A) (b B)] A a)
@@ -503,4 +503,63 @@ test "forwarding lambdas cannot omit a default inside apply" {
     err,
     Some(@dx.CallArityAt("", 3, 25, "apply", 3, 2, type_arguments=false)),
   )
+}
+
+///|
+test "repeated forwarding inputs retain the bound on the second type" {
+  for (header, ty) in [("bad [(t Token)]", "Token"), ("(bad T) [(t T)]", "T")] {
+    let source =
+      $|(import std/hash)
+      $|(struct Token [])
+      $|(fn (code A (B hash/Hash)) [(other A) (x B)] i32/T (hash/of x))
+      $|(fn \{header} i32/T
+      $|  (let f (lambda [x] (code :x x :other x))
+      $|    (do (f 42) (apply f t))))
+    let forms = @dx.read(source)
+    let err = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(@dx.MissingImpl("std/hash/Hash", ty)))
+  }
+}
+
+///|
+test "repeated forwarding inputs distinguish target and local type queries" {
+  let source =
+    #|(fn (choose A B) [(a A) (b B)] B b)
+    #|(fn answer [] i32/T
+    #|  (let pick (lambda [x] (choose x x))
+    #|    (if (pick true) (apply pick 42) 0)))
+  let plain = @dx.compile_source_with_loader(source, _ => "")
+  for
+    (line, column, expected) in [
+      (3, 8, "(-> A A)"),
+      (3, 22, "A"),
+      (3, 26, "(-> A B B)"),
+      (3, 33, "A"),
+      (3, 35, "A"),
+      (4, 10, "(-> bool/T bool/T)"),
+      (4, 28, "(-> i32/T i32/T)"),
+    ] {
+    let answers = []
+    let wat = @dx.compile_source_with_loader(
+      source,
+      _ => "",
+      type_at=(line, column, fn(t) { answers.push(t) }),
+    )
+    assert_eq(answers, [expected], msg="\{line}:\{column}")
+    assert_eq(wat, plain)
+  }
+  let definitions = []
+  ignore(
+    @dx.compile_source_with_loader(
+      source,
+      _ => "",
+      definition_at=(3, 35, fn(_, l, c) { definitions.push((l, c)) }),
+    ),
+  )
+  assert_eq(definitions, [(3, 22)])
 }

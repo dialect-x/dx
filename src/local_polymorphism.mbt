@@ -15,7 +15,7 @@ priv enum LocalLambdaBody {
 
 ///|
 /// Each candidate has a signature independent of its uses. A forwarding
-/// call must pass the original inputs once each.
+/// call must use every input.
 fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
   if init is List([Symbol("variant/fn"), annotation, Symbol(_) as token]) {
     guard (annotation is Symbol(name) && name != "_") ||
@@ -53,7 +53,7 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
         guard direct && args.all(arg => arg is (Symbol(_) | Keyword(_))) else {
           return None
         }
-      } else if args.length() != inputs.length() ||
+      } else if args.length() < inputs.length() ||
         !args.all(arg => arg is Symbol(_)) {
         return None
       }
@@ -76,6 +76,16 @@ fn constructor_lambda(
   target : LambdaConstructor,
   args : ArrayView[Form],
 ) -> LocalLambdaBody? {
+  lambda_sources(inputs, args).map(order => {
+    ConstructorLambda(body, target, args, order)
+  })
+}
+
+///|
+fn lambda_sources(
+  inputs : ArrayView[Form],
+  args : ArrayView[Form],
+) -> Array[Int32]? {
   guard args.length() >= inputs.length() else { return None }
   let positions = Map([])
   for i, input in inputs {
@@ -90,42 +100,74 @@ fn constructor_lambda(
     order.push(i)
   }
   guard used.length() == inputs.length() else { return None }
-  Some(ConstructorLambda(body, target, args, order))
+  Some(order)
 }
 
 ///|
-/// Check parameters in lambda order, keeping the original declaration for
-/// specialization. Each input has a unique name and the arities match, so
-/// looking up every input rules out captures and repeated arguments.
+/// Compose the target's slot map with this lambda's inputs. Keep original
+/// type parameter names for bounds and specialization, even when several
+/// have to resolve to the same type.
 fn FunctionTemplate::forwarded(
   self : FunctionTemplate,
+  env : TypeEnv,
   inputs : ArrayView[Form],
   args : ArrayView[Form],
-) -> FunctionTemplate? {
+) -> FunctionTemplate? raise CompileError {
   if inputs == args {
     return Some(self)
   }
-  let positions = Map([])
-  for slot, arg in args {
-    guard arg is Symbol(id) else { return None }
-    positions[id] = slot
+  guard lambda_sources(inputs, args) is Some(order) else { return None }
+  let prior = self.forwarding
+  let sources = match prior {
+    None => order
+    Some(prev) => prev.sources.map(i => if i < 0 { -1 } else { order[i] })
   }
-  let slots = []
-  for param in inputs {
-    guard param is Symbol(id) && positions.get(id) is Some(slot) else {
+  let previous = match prior {
+    Some(prev) => prev.links
+    None => Map([])
+  }
+  let links = if args.length() > inputs.length() {
+    guard env.input_substitutions(
+        self.type_params,
+        self.params.map(p => p.1),
+        order,
+        previous~,
+      )
+      is Some(links) else {
       return None
     }
-    slots.push(slot)
+    links
+  } else {
+    previous
   }
-  let forwarding : Forwarding = match self.forwarding {
-    None => { order: slots, omitted: [], wrap_payloads: false, }
-    Some(previous) =>
-      { ..previous, order: slots.map(slot => previous.order[slot]), }
+  let replacements = self.type_params.map(id => {
+    links.get(id).unwrap_or(Symbol(id))
+  })
+  fn project(form : Form) -> Form raise CompileError {
+    if links.is_empty() {
+      form
+    } else {
+      env.substitute_type(
+        form,
+        self.type_params,
+        replacements[:],
+        self.type_params,
+      )
+    }
+  }
+  let params = Array::make(inputs.length(), (Null, Null))
+  for slot, i in order {
+    params[i] = (inputs[i], project(self.params[slot].1))
   }
   Some({
     ..self,
-    params: slots.map(slot => self.params[slot]),
-    forwarding: Some(forwarding),
+    params,
+    result: project(self.result),
+    forwarding: Some({
+      sources,
+      links,
+      wrap_payloads: prior is Some({ wrap_payloads: true, .. }),
+    }),
   })
 }
 
@@ -147,7 +189,8 @@ fn Scope::local_forwarder(
     self.generic_callback(name) is Some(template) else {
     return None
   }
-  let missing = template.params.length() - inputs.length()
+  let missing = template.params.length() -
+    args.iter().filter(arg => !(arg is Keyword(_))).count()
   if missing < 0 ||
     missing > template.defaults.length() ||
     (!direct && missing != 0) {
@@ -170,12 +213,13 @@ fn Scope::local_forwarder(
   } else if direct &&
     (missing > 0 || template.defaults.any(value => value is Optional(_))) {
     let order = []
-    let omitted = []
+    let sources = Array::make(args.length(), -1)
     let written = []
     for i, arg in args {
       if positions is Some(slots) && slots[i] is None {
-        omitted.push(i)
+        continue
       } else {
+        sources[i] = written.length()
         order.push(i)
         written.push(arg)
       }
@@ -186,7 +230,7 @@ fn Scope::local_forwarder(
       params: order.map(i => {
         (template.params[i].0, template.argument_pattern(i, positions))
       }),
-      forwarding: Some({ order, omitted, wrap_payloads: true, }),
+      forwarding: Some({ sources, links: Map([]), wrap_payloads: true, }),
     }
     (fixed, written[:])
   } else {
@@ -195,8 +239,7 @@ fn Scope::local_forwarder(
     }
     ({ ..template, defaults: [], }, args)
   }
-  guard args.length() == inputs.length() &&
-    fixed.forwarded(inputs, args) is Some(visible) else {
+  guard fixed.forwarded(self.records, inputs, args) is Some(visible) else {
     return None
   }
   if self.registry.probe is Some(probe) {
@@ -211,15 +254,18 @@ fn Scope::local_forwarder(
       if physical_equal(probe.token, input) {
         probe.generic_alias = Some((visible, Some(i)))
       }
-      if probe.definition_token is Some(token) && physical_equal(token, args[i]) {
-        for param in inputs {
-          if param is Symbol(id) && args[i] is Symbol(arg) && id == arg {
-            probe.observe_binder(token, param)
+    }
+    for arg in args {
+      if physical_equal(probe.token, arg) ||
+        (probe.definition_token is Some(token) && physical_equal(token, arg)) {
+        for i, param in inputs {
+          if param == arg {
+            probe.observe_binder(arg, param)
+            if physical_equal(probe.token, arg) {
+              probe.generic_alias = Some((visible, Some(i)))
+            }
           }
         }
-      }
-      if physical_equal(probe.token, args[i]) {
-        probe.generic_alias = Some((fixed, Some(i)))
       }
     }
   }
@@ -372,13 +418,14 @@ fn Scope::partial_owner(
 /// Solve equalities imposed by repeated uses before inferring individual
 /// calls. For example, duplicating x into (Pair A B) gives (Pair A A).
 /// Fall back to ordinary lambda checking for incompatible annotations.
-fn TypeEnv::constructor_substitutions(
+fn TypeEnv::input_substitutions(
   self : TypeEnv,
   params : Array[String],
   payload : Array[Form],
   order : Array[Int32],
+  previous~ : Map[String, Form] = Map([]),
 ) -> Map[String, Form]? raise CompileError {
-  let links = Map([])
+  let links = previous.copy()
   fn resolve(form : Form) -> Form {
     match form {
       Symbol(id) if links.get(id) is Some(bound) => resolve(bound)
@@ -567,7 +614,7 @@ fn Scope::local_constructor(
     inputs.length()
   }
   let links = if order.length() > arity {
-    guard self.records.constructor_substitutions(type_params, payload, order)
+    guard self.records.input_substitutions(type_params, payload, order)
       is Some(links) else {
       return None
     }
