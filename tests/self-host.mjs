@@ -80,6 +80,10 @@ function checkScripts(command, cwd) {
   }
   assert.match(invoke('definition', ['query.dx', '3', '1'], 1).stderr, /no definition at this position/)
   invoke('type', ['query.dx', '0', '1'], 2)
+  write('expression.dx', '(import local) (+ (local/code) 25)')
+  invoke('check', ['expression.dx'], 0)
+  write('mixed.dx', '(fn main [] unit/T ()) 42')
+  assert.match(invoke('check', ['mixed.dx'], 1).stderr, /expected a declaration/)
   assert.equal(invoke('check', ['main.dx'], 0).stdout, '')
   invoke('build', ['main.dx'], 0)
   assert.ok(WebAssembly.validate(readFileSync(join(script, 'main.wasm'))))

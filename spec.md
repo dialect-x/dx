@@ -19,6 +19,11 @@ The host reopens the compiler when the entry gains or loses a manifest or a gran
 Both compilers support `i32/count-leading-zeros`, `i32/count-trailing-zeros` and `i32/count-ones`.
 Both compilers accept [wide numeric defaults](tests/numeric_default.test.dx) for parameters and record fields.
 The standalone compiler checks local records, enums and type aliases even if no executable code uses them.
+Both compilers accept a single `i32/T` expression after optional imports in the entry file.
+Raw Wasm emission exposes its value through a zero-argument `main`.
+The expression cannot call this generated function by name.
+Imported files and files containing declarations reject stray expressions.
+For a runnable command, declare `(fn main [] unit/T ...)` explicitly.
 
 Standalone commands export a generated `_start` wrapper and honor explicit function exports such as `(export "answer" answer)`.
 Multiple host names for one function share its Wasm index.
@@ -840,10 +845,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Close the standalone checker’s gap for top-level expressions.
-Check the single-expression shorthand against the same result type as the bootstrap.
-Reject stray expressions in a file of declarations instead of silently skipping them.
-Cover unbound names, invalid expression types and malformed declarations.
+Align standalone function name validation with the bootstrap.
+Start with reserved forms such as `if` and invalid characters in unused functions.
+Keep symbolic operators available in imported namespaces.
+Test the same spelling as an entry declaration and as a namespace member.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

@@ -65,8 +65,8 @@
 ; Retains host bindings even when no function references them.
 (enum Import (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
 
-; Carries checked functions, imported bindings and the optional module initializer into lowering.
-(struct Checked [(functions (array/T Function)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements))])
+; Carries the checked functions, optional expression entry and module bindings into lowering.
+(struct Checked [(functions (array/T Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements))])
 
 (fn/private initializer [(index symbol/T) (unit source/Unit) (form reader/Form) (token reader/Form)
   (name text/T) (starts (vector/T symbol/Definition))] (result/T unit/T signature/Error)
@@ -83,6 +83,19 @@
         (variant _ Ok (vector/push starts target))
         (raise (signature/problem file token "start requires a monomorphic function of type (-> unit/T)"))))))
 
+; A single expression exports main without declaring a callable name in its own body.
+; Give the generated signature empty spans so only written tokens answer position queries.
+(fn/private expression-entry [(unit source/Unit) (form reader/Form)] symbol/Definition
+  (let/* [
+    (at (get form start))
+    (name (new reader/Form at at (variant _ Symbol "main")))
+    (head (with name {value (variant _ Symbol "fn")}))
+    (list (with name {value (variant _ Symbol "list")}))
+    (params (with name {value (variant _ Group 91 (array/literal reader/Form list))}))
+    (output (with name {value (variant _ Symbol "i32/T")}))
+    (wrapper (with form {value (variant _ Group 40 (array/literal reader/Form head name params output form))}))]
+    (new symbol/Definition (get unit source) (get (get unit body) owner) name wrapper false)))
+
 ; Standard imports supply declarations.
 ; The emitter checks imported standard bodies as it reaches them.
 
@@ -95,6 +108,7 @@
     (elements ((vector/create body/Elements)))
     (imports ((vector/create Import)))
     (checked-traits ((vector/create symbol/Definition)))
+    (expressions ((vector/create symbol/Definition)))
     (starts ((vector/create symbol/Definition)))]
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
@@ -149,6 +163,18 @@
                 ((Group 40 (:array {value (Symbol "global")} :rest))
                   (let target (try/result (cell/declaration index owner (get unit source) form))
                     (do (try/result (body/global-initializer index target)) (variant _ Ok ()))))
-                (_ (trait/check-declaration index owner (get unit source) form checked-traits))))))))))
-      (variant _ Ok (new Checked (array/of-vector out) (vector/maybe-get starts 0) (array/of-vector imports)
+                ((Group 40 (:array {value (Symbol (:or "trait" "trait/private" "impl"))} :rest))
+                  (trait/check-declaration index owner (get unit source) form checked-traits))
+                ; These declarations have separate validation in the test and export passes.
+                ((Group 40 (:array {value (Symbol (:or "test" "export" "export/values"))} :rest)) (variant _ Ok ()))
+                ((Group 40 (:array (:as {value (Symbol (:or "struct" "struct/private" "struct/opaque"
+                  "enum" "enum/private" "enum/opaque" "type/alias" "type/alias/private" "tag" "table"))} token)))
+                  (raise (signature/problem (get unit source) token "expected a declaration name")))
+                (_ :when (and (text/= owner (get input entry)) (= (array/length (get module declarations)) 1))
+                  (let target (expression-entry unit form)
+                    (do
+                      (vector/push expressions target)
+                      (variant _ Ok (vector/push out (try/result (check-definition index target)))))))
+                (_ (raise (signature/problem (get unit source) form "expected a declaration")))))))))))
+      (variant _ Ok (new Checked (array/of-vector out) (vector/maybe-get expressions 0) (vector/maybe-get starts 0) (array/of-vector imports)
         (array/of-vector segments) (array/of-vector elements))))))

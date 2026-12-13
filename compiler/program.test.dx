@@ -19,6 +19,25 @@
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
+(test "an entry expression may use imported declarations"
+  (match (check "(import dep) (dep/value)" "(fn value [] i32/T 42)")
+    ((Ok (:array {signature {definition {token {value (Symbol "main")}}}} _)) true)
+    (_ false)))
+
+(test "an imported file cannot supply an entry expression"
+  (match (check "(import dep)" "42")
+    ((Err {source {path "dep.dx"} message "expected a declaration"}) true)
+    (_ false)))
+
+(test "the expression shorthand requires one integer expression and no declarations"
+  (array/all (array/literal text/T
+    "true" "(+ false 1)" "(main)" "1 2" "(fn f [] i32/T 42) (f)"
+    "(struct)" "(type/alias)" "(enum)" "(table)" "(tag)" "(trait)" "(trait/private 1)")
+    (lambda [input]
+      (match (check input "")
+        ((Err _) true)
+        (_ false)))))
+
 (test "graph checking shares definitions across a cycle and retains imported signatures"
   (match (check "(import dep) (fn f [(x i32/T)] i32/T (dep/g x))"
     "(import app) (import/fn h \"env\" \"read\" [] i32/T) (fn g [(x i32/T)] i32/T (if true (h) (app/f x)))")

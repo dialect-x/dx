@@ -143,11 +143,14 @@
   (result/T byte-array/T text/T)
   (let/* [
     (seen ((set/create text/T)))
+    (items (try/result (graph/check input index) :map-error signature/format-error))
     (exports (try/result (array/try-map names (lambda [(name text/T)] (result/T emit/Export text/T)
       (if (set/insert seen name)
-        (variant _ Ok (new emit/Export name (try/result (export-target index start name)) false))
-        (raise (text/format "duplicate export " name)))))))
-    (items (try/result (graph/check input index) :map-error signature/format-error))]
+        (let target (match (get items expression)
+          ((Some item) :when (and (text/= name "main") (text/= start (get input entry))) item)
+          (_ (try/result (export-target index start name))))
+          (variant _ Ok (new emit/Export name target false)))
+        (raise (text/format "duplicate export " name)))))))]
     (result/map-error (emit/module (get input entry) index items exports) signature/format-error)))
 
 (struct/private Exports [(functions (vector/T emit/Export)) (externals (array/T emit/External))])

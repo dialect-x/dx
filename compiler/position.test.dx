@@ -15,6 +15,11 @@
             ((Ok answer) (text/= answer expected))
             ((Err _) false)))))))
 
+(test "entry expression queries resolve the written binding"
+  (let code "(let n 40 (+ n 2))"
+    (and (at code 1 14 "sample.dx:1:6")
+      (at code 1 14 "i32/T" false))))
+
 (test "table and segment operands navigate to distinct declarations with the same name"
   (let code "(table cells funcref 1)\n(passive-elements cells [])\n(fn init [(n i32/T)] unit/T\n  (table/init cells cells n 0 0))\n(fn discard [] unit/T (elements/drop cells))"
     (and (at code 4 15 "sample.dx:1:8")

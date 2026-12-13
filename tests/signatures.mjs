@@ -2664,6 +2664,8 @@ function checkAssociated() {
 }
 
 function checkEmission() {
+  compareEmission('(+ 40 2)', [[]], {name: 'main'})
+  compareEmission('(import std/array) (array/length (array/literal i32/T 1 2))', [[]], {name: 'main', standard: true})
   const min = -2147483648
   const max = 2147483647
   const {pack, read} = textAdapter()
@@ -3032,6 +3034,8 @@ function checkSignatures() {
 
   if (process.argv[2] !== '--types') checkCompilerGraphs()
   const graph = {kind: 'check', name: []}
+  assert.equal(query('(+ 40 2)', 0, graph), 'main (-> i32/T)')
+  assert.match(query('(main)', 1, graph), /:1:2: unbound name 'main'/)
   assert.equal(query('(fn f [] i32/T 1) (namespace n (fn/private p [] bool/T true))', 0, graph),
     'f (-> i32/T)\nn/p (-> bool/T)')
   assert.match(query('(fn f [] i32/T 1) (namespace n (fn/private p [] bool/T 1))', 1, graph),

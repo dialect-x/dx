@@ -10,6 +10,10 @@ The script itself needs separate grants.
 This path skips the cache and supports Wasm and native builds.
 Use the default compiler for source maps and WAT output.
 
+For a quick type check, put a single expression such as `(+ 40 2)` after any imports and run `./dx check FILE`.
+The expression must produce `i32/T`.
+For `./dx run` or `./dx build`, write a command with an explicit `(fn main [] unit/T ...)`.
+
 Ordinary `./dx build` binaries omit the Wasm `name` section.
 Use `--source-map` or an explicit `(module/name "daily counts")` to retain debug names.
 WAT output keeps symbolic identifiers.

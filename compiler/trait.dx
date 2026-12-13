@@ -411,7 +411,7 @@
           (check-parents index impl members token name (array/of-vector bounds)))))
     ((Group 40 (:array {value (Symbol "impl")} :rest))
       (raise (signature/problem source form "expected a trait and an implementation receiver")))
-    (_ (variant _ Ok ()))))
+    (_ (raise (signature/problem source form "expected a trait name")))))
 
 ; The trait and its implementation may import the same type under different names.
 ; Resolve the implementation in its own namespace with the receiver arguments in parameter order.

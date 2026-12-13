@@ -254,6 +254,12 @@ Pass no names or `--from`.
 The first command prints `f (-> i32/T)`.
 The second checks the lookup command and its local dependencies, including unused private functions and inline namespaces.
 It prints qualified names and arrow types in loader and declaration order only after the graph passes.
+For a single entry expression, `program/check` checks the body against `i32/T` and records its synthetic definition in `Checked.expression`.
+Raw `emit main` uses that definition directly.
+Keep it out of the symbol index so `(main)` cannot resolve to its own wrapper.
+Give synthetic tokens empty spans so type and definition queries only see written source.
+Exercise both raw emission and file loading with imports when changing this path.
+
 Check unused types through `check-type` in `compiler/program.dx`.
 For declaration errors, include an unused imported declaration in `compiler/program.test.dx` and assert the defining file and token.
 A constructor or call in the test can mask missing checks by resolving the declaration on demand.
