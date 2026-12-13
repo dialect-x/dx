@@ -94,6 +94,7 @@
     (segments ((vector/create memory/Segment)))
     (elements ((vector/create body/Elements)))
     (imports ((vector/create Import)))
+    (checked-traits ((vector/create symbol/Definition)))
     (starts ((vector/create symbol/Definition)))]
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
@@ -148,6 +149,6 @@
                 ((Group 40 (:array {value (Symbol "global")} :rest))
                   (let target (try/result (cell/declaration index owner (get unit source) form))
                     (do (try/result (body/global-initializer index target)) (variant _ Ok ()))))
-                (_ (trait/check-declaration index owner (get unit source) form))))))))))
+                (_ (trait/check-declaration index owner (get unit source) form checked-traits))))))))))
       (variant _ Ok (new Checked (array/of-vector out) (vector/maybe-get starts 0) (array/of-vector imports)
         (array/of-vector segments) (array/of-vector elements))))))

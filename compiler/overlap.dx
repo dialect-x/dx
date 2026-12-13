@@ -1,0 +1,63 @@
+(import reader)
+(import signature)
+(import std/array)
+(import std/iter)
+(import std/list)
+(import std/option)
+(import std/text)
+
+; Each side keeps its own declaration tokens, even when both use the same parameter name.
+(struct/private Binding [(token reader/Form) (type signature/Type) (mut visited i32/T)])
+(struct/private State [(mut links (list/T Binding)) (mut generation i32/T)])
+
+(fn/private lookup [(state State) (token reader/Form)] (option/T Binding)
+  (list/find (get state links) (lambda [link] (ref/same token (get link token)))))
+
+(fn/private resolve [(state State) (type signature/Type)] signature/Type
+  (let base (signature/underlying type)
+    (match (get base head)
+      ((Variable token _)
+        (match (lookup state token)
+          ((Some link) (resolve state (get link type)))
+          (_ base)))
+      (_ base))))
+
+; A variable cannot denote a type containing itself.
+; Visit a shared substitution only once for each proposed binding.
+(fn/private occurs [(state State) (token reader/Form) (type signature/Type)] bool/T
+  (let base (signature/underlying type)
+    (match (get base head)
+      ((Variable other _)
+        (or (ref/same token other)
+          (match (lookup state other)
+            ((Some link) :when (!= (get link visited) (get state generation))
+              (do (set link visited (get state generation))
+                (occurs state token (get link type))))
+            (_ false))))
+      (_ (array/any (get base args) (lambda [arg] (occurs state token arg)))))))
+
+(fn/private bind [(state State) (token reader/Form) (type signature/Type)] bool/T
+  (do (set state generation (+ 1 (get state generation)))
+    ; A type parameter represents one value and cannot bind a Wasm result vector.
+    (if (or (text/= (get type name) "[values]") (occurs state token type)) false
+      (do (set state links (list/prepend (new Binding token type 0) (get state links))) true))))
+
+(fn/private unify [(state State) (left signature/Type) (right signature/Type)] bool/T
+  (let/* [
+    (a (resolve state left))
+    (b (resolve state right))]
+    (match (get a head)
+      ((Variable token _) (or (signature/same-head a b) (bind state token b)))
+      (_ (match (get b head)
+        ((Variable token _) (bind state token a))
+        (_ (let/* [
+          (xs (get a args))
+          (ys (get b args))]
+          (and (signature/same-head a b) (= (array/length xs) (array/length ys))
+            (iter/all (iter/range 0 (array/length xs))
+              (lambda [i] (unify state (array/get xs i) (array/get ys i))))))))))))
+
+; Checks whether two implementation receivers admit a common finite type.
+(fn matches [(left signature/Type) (right signature/Type)] bool/T
+  (and (signature/same-head (signature/underlying left) (signature/underlying right))
+    (unify (new State (list/empty) 0) left right)))

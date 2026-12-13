@@ -1,0 +1,57 @@
+(import program)
+(import source)
+(import symbol)
+(import std/result)
+(import std/text)
+
+(fn/private accepted [(input text/T) (conflict bool/T)] bool/T
+  (let/* [
+    (loaded (source/load "app.dx" (lambda [_] (variant _ Ok input))))
+    (graph (match loaded ((Ok tree) tree) (_ (trap))))
+    (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
+    (match (program/check graph index)
+      ((Ok _) (! conflict))
+      ((Err {message "overlapping implementations of Read"}) conflict)
+      (_ false))))
+
+(fn/private both [(left text/T) (right text/T) (conflict bool/T)] bool/T
+  (let prefix (text/format "(struct (Box K V) [(key K) (value V)]) (trait Read (type Item)) "
+    "(type/alias (Split A B) (FnRef A [A B])) (type/alias Row (array/T i32/T)) ")
+    (and (accepted (text/format prefix left right) conflict)
+      (accepted (text/format prefix right left) conflict))))
+
+(test "fixed positions constrain a common receiver in either declaration order"
+  (let left "(impl Read (Box text/T V) :params [V] (type Item V))"
+    (and (both left "(impl Read (Box K bool/T) :params [K] (type Item K))" true)
+      (both left "(impl Read Box :params [K V] (type Item V))" true)
+      (both left "(impl Read (Box i32/T V) :params [V] (type Item V))" false))))
+
+(test "a repeated receiver variable requires a finite substitution"
+  (let left "(impl Read (Box A A) :params [A] (type Item A))"
+    (and (both left "(impl Read (Box B (array/T B)) :params [B] (type Item B))" false)
+      (both left "(impl Read (Box (array/T A) B) :params [A B] (type Item B))" true))))
+
+(test "aliases preserve nested receiver constraints and array families"
+  (let left "(impl Read (array/T (array/T A)) :params [A] (type Item A))"
+    (and (both left "(impl Read array/T :params [X] (type Item X))" true)
+      (both left "(impl Read (array/T Row) (type Item i32/T))" true)
+      (both left "(impl Read Row (type Item i32/T))" false))))
+
+(test "native callback inputs and result vectors have separate arities"
+  (let left "(impl Read (array/T (Split A B)) :params [A B] (type Item A))"
+    (and (both left "(impl Read (array/T (FnRef X [X X])) :params [X] (type Item X))" true)
+      (both left "(impl Read (array/T (FnRef X Y)) :params [X Y] (type Item X))" false)
+      (both "(impl Read (FnRef A B) :params [A B] (type Item B))"
+        "(impl Read (FnRef X []) :params [X] (type Item X))" false)
+      (both left "(impl Read (array/T (FnRef X X X)) :params [X] (type Item X))" false)
+      (both left "(impl Read (array/T (FnRef X [(array/T X) X])) :params [X] (type Item X))" false))))
+
+(test "identical spellings in different namespaces keep distinct nominal identities"
+  (accepted (text/format
+    "(namespace a (struct T [])) (namespace b (struct T [])) "
+    "(trait Read (type Item)) (impl Read a/T (type Item i32/T)) (impl Read b/T (type Item bool/T))") false))
+
+(test "two names for the same nominal receiver still conflict"
+  (accepted (text/format
+    "(namespace a (struct T [])) (type/alias Alias a/T) "
+    "(trait Read (type Item)) (impl Read a/T (type Item i32/T)) (impl Read Alias (type Item bool/T))") true))

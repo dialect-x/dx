@@ -1,5 +1,6 @@
 (import derive)
 (import inference)
+(import overlap)
 (import reader)
 (import function)
 (import signature)
@@ -232,9 +233,40 @@
           (_ (variant _ Ok ()))))))
     (_ (trap))))
 
+; A bare constructor covers every specialization in its family.
+(fn/private receiver-pattern [(index symbol/T) (impl symbol/Implementation)] (result/T signature/Type signature/Error)
+  (let/* [
+    (site (get impl receiver))
+    (item (declaration impl))
+    (ctx (signature/for-body (signature/context index item (get impl owner))))]
+    (match (get site value)
+      ((Symbol "array/T")
+        (let param (new signature/Type (get impl source) site "_" (variant _ Variable site (array/literal signature/Bound))
+          (array/literal signature/Type))
+          (variant _ Ok (new signature/Type (get impl source) site "array/T" (variant _ Builtin) (array/literal signature/Type param)))))
+      ((Symbol _) (variant _ Ok (get (try/result (signature/constructor ctx site)) type)))
+      (_ (variant _ Ok (get (try/result (receiver-template index impl)) type))))))
+
+; Check the full group once, including implementations imported with the trait.
+(fn/private check-overlap [(index symbol/T) (trait symbol/Definition) (checked (vector/T symbol/Definition))]
+  (result/T unit/T signature/Error)
+  (if (vector/fold checked false (lambda [seen item] (or seen (ref/same item trait)))) (variant _ Ok ())
+    (let/* [
+      (items (symbol/implementations index trait (lambda [impl] (variant (option/T symbol/Implementation) Some impl))))
+      (prior ((vector/create signature/Type)))]
+      (do
+        (vector/push checked trait)
+        (array/try-for-each items (lambda [(impl symbol/Implementation)] (result/T unit/T signature/Error)
+          (let type (try/result (receiver-pattern index impl))
+            (if (vector/fold prior false (lambda [found other] (or found (overlap/matches other type))))
+              (raise (signature/problem (get impl source) (get impl receiver)
+                (text/format "overlapping implementations of " (symbol/spelling index (get impl owner) trait))))
+              (variant _ Ok (vector/push prior type))))))))))
+
 ; Checks trait declarations and implementations before any method is called.
 ; Validates associated members, default signatures and required methods.
-(fn check-declaration [(index symbol/T) (owner text/T) (source source/Source) (form reader/Form)]
+(fn check-declaration [(index symbol/T) (owner text/T) (source source/Source) (form reader/Form)
+  (checked-traits (vector/T symbol/Definition))]
   (result/T unit/T signature/Error)
   (match (get form value)
     ((Group 40 (:as (:array {value (Symbol (:or "trait" "trait/private"))} {value (Symbol name)} :rest) parts))
@@ -242,12 +274,10 @@
         (let trait (try/result (symbol/lookup index owner (variant _ Trait) name)
           :map-error (lambda [_] (signature/problem source form "unknown trait")))
           (array/try-for-each parts (lambda [part] (check-default index trait part))))))
-    ((Group 40 (:as (:array {value (Symbol "impl")} {value (Symbol name)} receiver :rest) parts))
+    ((Group 40 (:as (:array {value (Symbol "impl")} {value (Symbol name)} _ :rest) parts))
       (match (symbol/lookup index owner (variant _ Trait) name)
         ((Ok trait) (do (try/result (validate source parts (variant _ Some trait)))
-          (match (get receiver value)
-            ((Group 40 _) (do (try/result (receiver-template index (new symbol/Implementation source owner trait receiver form))) ()))
-            (_ ()))
+          (try/result (check-overlap index trait checked-traits))
           (check-required trait source form)))
         (_ (variant _ Ok ()))))
     (_ (variant _ Ok ()))))

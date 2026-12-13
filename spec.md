@@ -137,7 +137,8 @@ Run `tests/commands.sh git-libraries git-graph` to exercise both Git object form
 [Array patterns](.claude/skills/dx/references/types.md#array-patterns-in-trait-implementations) bind parameters beneath one or more array layers.
 [Struct and enum patterns](.claude/skills/dx/references/types.md#struct-and-enum-patterns-in-trait-implementations) preserve nominal identity through imports and expand type aliases.
 Disjoint implementations can coexist, including when a shared receiver would require an infinite type.
-The checker rejects overlapping patterns regardless of bounds or declaration order.
+Both compilers reject overlapping receiver patterns regardless of bounds or declaration order.
+The check runs even when no call selects either implementation.
 [JSON maps](.claude/skills/dx/references/standard-library.md#json-objects-as-maps) use this rule for text keys, reject duplicate decoded keys and write entries in ascending key order.
 
 [Typed JSON encoding](.claude/skills/dx/references/standard-library.md#typed-json-encoding) maps scalar values, containers and records to `json/T`.
@@ -832,8 +833,9 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Reject overlapping trait implementations in the standalone compiler even when no method is called.
-Compare receiver types after expanding aliases and cover repeated parameters, nested types and callable signatures in both declaration orders.
+Validate unused trait implementation members in the standalone compiler.
+Start with unknown traits, unknown or duplicate methods and missing target functions.
+Then check target signatures against the receiver, associated types and method parameters even when no call selects the implementation.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1316,8 +1318,11 @@ The emitter selects a unique explicit implementation and checks its specialized 
 A structured receiver such as `(array/T (array/T A))` binds variables in first occurrence order as declared by `:params`.
 Fixed components and repeated variables must agree with the entire receiver after substitution.
 The implementation function takes receiver variables before method variables and cannot strengthen the method’s bounds.
-The dX compiler rejects ambiguous matches at use sites.
-Checking unused implementations for overlap still requires the bootstrap.
+The standalone compiler [checks overlap](compiler/overlap.dx) once per implemented trait in the local graph.
+It compares explicit receivers after alias expansion and keeps type parameters distinct by declaration.
+A shared receiver must satisfy every position with one finite substitution.
+A scalar result parameter cannot stand for an empty or multiple-result vector.
+The [overlap tests](compiler/overlap.test.dx) exercise both declaration orders and distinguish nominal types across namespaces.
 
 The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord`, `text/Display`, `enum/Values`, `json/Encode` and `json/Decode` in the declaring namespace on demand.
 It propagates field and payload requirements across recursive types until the required type parameters stabilize.

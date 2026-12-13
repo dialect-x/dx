@@ -378,6 +378,10 @@ Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/json.dx body dec
 Parameters and the result can refer to associated types.
 The typed call retains the declared parameter types so an argument that always exits cannot hide a mismatched implementation.
 Follow `trait/receiver-template` for parameter order and `trait/structured` for matching a nested or repeated receiver pattern.
+For unused implementations, follow `trait/check-overlap` and `overlap/matches`.
+Use declaration tokens to distinguish variables and reject a binding when the proposed type contains the same variable through earlier bindings.
+Keep the internal `[values]` result vector distinct from a single type parameter, including when it has zero slots.
+Run `./dx test compiler/overlap.test.dx tests/native_impl.test.dx` and `node tests/signatures.mjs --overlap` to cover both declaration orders and the diagnostic at the second receiver.
 Keep a symbol token on synthetic definitions because `symbol/spelling` expects a symbol even when the receiver is a group.
 Use the receiver form separately for type annotations and diagnostics.
 Check `trait/method-bounds` when a method adds its own parameters after the receiver variables.

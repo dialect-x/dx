@@ -3377,10 +3377,10 @@ A flat `(array/T i32/T)` cannot use this implementation.
 In a generic function, `(array/T X)` alone also gives no guarantee that `X` is an array.
 A three-dimensional array matches with an array as the cell type.
 
-The compiler checks for a finite type that could satisfy both receiver patterns.
+Both compilers check for a finite type that could satisfy both receiver patterns, even when no method is called.
 For example, `(pair/T A A)` and `(pair/T X (array/T X))` can coexist.
 Matching both would require `X` to equal an array of itself.
-In contrast, `(pair/T A A)` and `(pair/T X (array/T i32/T))` overlap when both elements are integer arrays.
+`(pair/T A A)` and `(pair/T X (array/T i32/T))` overlap when both elements are integer arrays.
 
 See [array receiver tests](../../../../tests/nested_impl.test.dx) for callback inference, static methods and inheritance.
 

@@ -2087,7 +2087,7 @@ function checkReceiverPatterns() {
 (impl Select array/T (get-value one))
 (impl Select (array/T i32/T) (get-value two))
 (fn f [] i32/T (method Select get-value (array/literal _ 1)))`,
-      /requires .*implement Select/],
+      /overlapping implementations of Select/],
     [`(trait Keep ((keep A) [Self A] A :default bad))
 (fn (bad T A) [(xs T) (a A)] bool/T false)
 (impl Keep bool/T)
@@ -2449,7 +2449,29 @@ function checkDefaultMethods() {
   assert.match(query(ambiguous, 1, {kind: 'emit'}), /ambiguous inherited method/)
 }
 
+function checkUnusedImplementations() {
+  const prefix = `(struct (Box K V) [(key K) (value V)])
+(trait Read (type Item))
+(fn f [] i32/T 42)`
+  const generic = '(impl Read (Box A A) :params [A] (type Item A))'
+  for (const [other, conflict] of [
+    ['(impl Read (Box X (array/T X)) :params [X] (type Item X))', false],
+    ['(impl Read (Box X (array/T Y)) :params [X Y] (type Item X))', true],
+  ]) {
+    for (const pair of [[generic, other], [other, generic]]) {
+      const input = [prefix, ...pair].join('\n')
+      if (conflict) {
+        assert.throws(() => compiler.compile(input, '{}'), /DuplicateImpl/)
+        assert.match(query(input, 1, {kind: 'emit'}), /:5:12: overlapping implementations of Read/)
+      } else {
+        compareEmission(input, [[]])
+      }
+    }
+  }
+}
+
 function checkAssociated() {
+  checkUnusedImplementations()
   checkDefaultMethods()
   checkAppliedLambdas()
   checkLocalProjections()
@@ -2531,7 +2553,7 @@ function checkAssociated() {
   }
   const ambiguous = base + '\n(impl Source i32/T (type Item i32/T) (read first))'
   assert.throws(() => compiler.compile(ambiguous, '{}'), /DuplicateImpl/)
-  assert.match(query(ambiguous, 1, {kind: 'emit'}), /expected one implementation/)
+  assert.match(query(ambiguous, 1, {kind: 'emit'}), /overlapping implementations of Source/)
 }
 
 function checkEmission() {
@@ -2654,7 +2676,9 @@ try {
   if (process.argv[2] !== '--types') {
     rebuilt = rebuild(prepare((file, name) =>
       bootstrapQuery('', 0, {root: '.', file, standard: true, kind: 'emit', name})))
-    if (process.argv[2] === '--numeric') {
+    if (process.argv[2] === '--overlap') {
+      checkUnusedImplementations()
+    } else if (process.argv[2] === '--numeric') {
       checkNumericConversions()
       checkMemory()
     } else if (process.argv[2] === '--tables') {
@@ -2665,7 +2689,7 @@ try {
     }
     console.log(`dX self-built compiler matched ${emitted} emission requests`)
   }
-  if (!['--emit', '--exports', '--items', '--numeric', '--tables'].includes(process.argv[2])) checkSignatures()
+  if (!['--emit', '--exports', '--items', '--numeric', '--tables', '--overlap'].includes(process.argv[2])) checkSignatures()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }
