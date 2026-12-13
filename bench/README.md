@@ -150,7 +150,9 @@ Run `node tests/cli-files.mjs WORKDIR` with a fresh scratch directory. The runne
 
 One local comparison with built artifacts took 50.4 s with `moon run` per fixture and 42.7 s with the shared build. Both runs passed and all 44 files under the resulting fixture directories matched byte for byte. Treat this as one observation of suite time.
 
-The runner starts imports, diagnostics and recovery in separate Node processes. Each gets a private scratch directory and the same read-only compiler snapshot. If a group fails, the runner waits for the other groups before returning a nonzero status.
+Use `tests/run-wasm.sh cli-diagnostics` for name, trait and call diagnostics. Add `cli-imports` or `cli-recovery` to exercise more of the CLI with the same build. Each fixture runs in a separate Node process with a private scratch directory and the same read-only compiler snapshot. If a fixture fails, the runner waits for the others before returning a nonzero status.
+
+On one local checkout with built artifacts, the focused diagnostics run took 26.2 s with a single fixture and 7.2 s with three independent fixtures. The full runtime suite took 31.6 s and 35.7 s respectively. These are single runs with variable scheduling. The measured benefit was faster feedback for diagnostics. The full run waited longest for CLI recovery.
 
 On an Intel Core i9-9980HK with 16 logical CPUs, Node 26.15.0 and Moon 0.1.20261207, the original single process took 72.4 s. Two parallel runs took 23.0 s and 21.1 s. Running the three groups serially with the second snapshot took 71.0 s (15.5 s imports, 25.6 s diagnostics, 29.9 s recovery). All 59 generated files matched byte for byte. These are local wall times with built artifacts.
 

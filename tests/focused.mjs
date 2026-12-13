@@ -1,3 +1,4 @@
+import {cliGroups, runCliFiles} from './cli-files.mjs'
 import {checkBase64} from './base64.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
 import {checkByteFields} from './byte-fields.mjs'
@@ -60,11 +61,12 @@ const groups = {
   'wasm-interface': (work, compile) => checkFunctionInterface(compile, work),
   'wasm-sections': (work, compile) => checkWasmSections((source, modules) => [compile(source, modules, 'moon-wasm-opt')], []),
 }
+const available = [...Object.keys(groups), ...cliGroups]
 const names = process.argv.slice(2)
 if (names.length === 1 && names[0] === '--list') {
-  console.log(Object.keys(groups).join('\n'))
-} else if (!names.length || names.some(name => !Object.hasOwn(groups, name))) {
-  console.error('Available WasmGC test groups: ' + Object.keys(groups).join(', '))
+  console.log(available.join('\n'))
+} else if (!names.length || names.some(name => !available.includes(name))) {
+  console.error('Available WasmGC test groups: ' + available.join(', '))
   process.exitCode = 2
 } else {
   const work = mkdtempSync(join(tmpdir(), 'dx-focused-'))
@@ -74,7 +76,7 @@ if (names.length === 1 && names[0] === '--list') {
       ? names.filter(name => Object.hasOwn(interfaceChecks, name))
       : []
     for (const name of names) {
-      if (included.includes(name)) continue
+      if (included.includes(name) || cliGroups.includes(name)) continue
       const start = performance.now()
       if (name === 'wasm-interface' && included.length) {
         console.log('wasm-interface includes ' + included.join(', '))
@@ -82,6 +84,8 @@ if (names.length === 1 && names[0] === '--list') {
       groups[name](work, compile)
       console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
     }
+    const cli = cliGroups.filter(name => names.includes(name))
+    if (cli.length) await runCliFiles(join(work, 'cli'), cli)
   } finally {
     rmSync(work, {recursive: true, force: true})
   }

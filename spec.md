@@ -200,9 +200,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Boolean ordering](tests/bool_order_test.dx) places `false` before `true` in ordered collections, derived comparisons and stable projection sorts.
 
+[File-based CLI checks](bench/README.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`. Diagnostics share one compiler build across three isolated projects.
+
 ## Next small milestone
 
-Shorten the edit-to-diagnostic test cycle. Expose the existing file-based CLI diagnostics, imports and recovery checks as focused Wasm groups. Share a single CLI build when running several groups, retain fresh processes and isolated fixtures, and measure the time to verify a diagnostic change against the full suite.
+Suggest a visible local name for an unbound identifier when a single close spelling is unambiguous. Keep the original source position and diagnostic for missing or tied candidates. Check lexical shadowing, closed scopes, ignored bindings and non-ASCII names. Compare fresh CLI and resident checker results after edits.
 
 ## Design goals
 
