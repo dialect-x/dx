@@ -37,19 +37,14 @@ _dx_report_complete test-report pr 'a b'
 
 # A single-command program must also stop before its handler and preserve
 # whitespace in one candidate through the NUL-delimited protocol.
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-cat > "$work/greet.dx" <<'DX'
-(import std/args)
-(import std/cli)
-(fn main [] unit/T
-  (let opts (cli/parse "greet" ""
-    (array/literal _
-      (args/one-of (args/option "style" "s" "STYLE" "")
-        (array/literal _ "very formal" "very casual"))))
-    (trap)))
-DX
 COMP_WORDS=(greet -s ve)
 COMP_CWORD=2
-_dx_complete "$repo/dx" run "$work/greet.dx"
+_dx_complete "$repo/dx" run "$repo/tests/fixtures/completion.dx"
 [[ ${#COMPREPLY[@]} == 2 && ${COMPREPLY[0]} == 'very\ formal' && ${COMPREPLY[1]} == 'very\ casual' ]]
+
+if command -v zsh >/dev/null; then
+  zsh -f "$repo/tests/completion.zsh"
+fi
+if command -v fish >/dev/null; then
+  fish --no-config "$repo/tests/completion.fish"
+fi

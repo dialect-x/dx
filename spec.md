@@ -242,9 +242,11 @@ The [focused launch benchmark](bench/README.md#warm-command-launches) checks cac
 
 [Exception reference tables](.claude/skills/dx/references/wasm-interop.md#exception-reference-tables) let one module save a caught exception and another rethrow it with the original tag and payload. The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#exception-reference-tables) preserves table nullability, imports and segments. Rethrowing a null entry traps.
 
+[Shell completion](.claude/skills/dx/references/commands.md#shell-completion) works in Bash, Zsh and Fish. The adapters pass arguments through the cursor to the same dX parser. The command exits after writing candidates and skips the handler.
+
 ## Next small milestone
 
-Add a Zsh adapter for the [completion protocol](.claude/skills/dx/references/commands.md#shell-completion). Keep parsing and candidate selection in dX. Exercise the adapter on `test-report` with subcommands, attached option values, spaces, a cursor before the end of a line and the `--` terminator. Pass candidates as data and verify that completion never executes the command handler.
+Extend typed CLI durations to positional arguments. Match the required, optional, defaulted and rest forms already available for decimal values. Use the same duration parser for options and positionals. Exercise generated help, missing arguments, invalid units, fractional nanoseconds and repeated values in source order.
 
 ## Design goals
 

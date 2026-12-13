@@ -544,9 +544,11 @@ For typed routing, replace the handler with an enum tag. `(cli/dispatch name sum
 
 ## Shell completion
 
-`cli/parse-as`, `cli/run-with`, `cli/parse`, `cli/dispatch` and `cli/run` handle completion from their existing declarations. In Bash, source [test-report.bash](../../../../tools/test-report.bash) to try `test-report list pro` followed by Tab. The `show` command gets its choices from the test catalog so adding a row updates validation, help and completions together.
+`cli/parse-as`, `cli/run-with`, `cli/parse`, `cli/dispatch` and `cli/run` handle completion from their existing declarations. To try the report command, source [test-report.bash](../../../../tools/test-report.bash), [test-report.zsh](../../../../tools/test-report.zsh) or [test-report.fish](../../../../tools/test-report.fish) in the corresponding shell. Type `test-report list pro` and press Tab. The `show` command gets its choices from the test catalog so adding a row updates validation, help and completions together.
 
-For a trusted executable, source the [Bash adapter](../../../../tools/dx-completion.bash) and register a function that invokes a fixed command. For an installed command named `greet`, run the following from the project root.
+Each request starts a trusted executable. Register a fixed command, keep setup before parsing free of side effects and let the CLI exit before dispatching a handler. For a script, replace `greet` in the adapter call with the launcher and script as separate arguments, for example `_dx_complete /path/to/dx run /path/to/greet.dx`. The following examples configure the current shell for an installed command named `greet`.
+
+### Bash
 
 ```bash
 source tools/dx-completion.bash
@@ -554,15 +556,38 @@ _greet_complete() { _dx_complete greet; }
 complete -F _greet_complete greet
 ```
 
-The adapter also accepts a fixed launcher and script path as separate arguments. Each request starts the program. Keep setup before parsing free of side effects. The CLI exits before dispatching a handler. No shell startup file is modified.
+The [Bash adapter](../../../../tools/dx-completion.bash) rejoins assignments that Readline splits at the equals sign. It does not implement arbitrary shell expansion or file completion.
 
-For other shells or editor integrations, pass `--dx-complete` first, followed by argument words through the cursor. Exclude the program name. Include an empty last word after a space. Stdout contains NUL-terminated candidates. The adapter handles Bash splitting `--format=val` at the equals sign. It does not implement arbitrary shell quoting, expansion or file completion.
+### Zsh
+
+If the completion system is not initialized, run `autoload -Uz compinit` followed by `compinit -D` first.
+
+```zsh
+source tools/dx-completion.zsh
+_greet_complete() { _dx_complete greet; }
+compdef _greet_complete greet
+```
+
+The [Zsh adapter](../../../../tools/dx-completion.zsh) passes the current word prefix and the preceding arguments. Zsh quotes the returned candidates during insertion. Attached option values stay in one word.
+
+### Fish
+
+```fish
+source tools/dx-completion.fish
+complete -c greet -f -k -a '(_dx_complete greet)'
+```
+
+The [Fish adapter](../../../../tools/dx-completion.fish) uses `commandline -pcx` for completed arguments and `commandline -ct` for the current prefix. It skips candidates containing a tab or line break because Fish uses these characters to separate descriptions and matches. Tested with Fish 4.9.3.
+
+### Completion protocol
+
+For other shells or editor integrations, pass `--dx-complete` first, followed by argument words through the cursor. Exclude the program name. Include an empty last word after a space. Stdout contains NUL-terminated candidates.
 
 - `(args/complete specs words)` returns an array of matching words for one command.
 - `(args/complete-commands shared commands words)` also resolves subcommands without calling their handlers.
 - A leading dash requests options. Otherwise the parser suggests command names or declared positional choices. Value-taking options suggest their declared choices, including attached forms such as `-fn` and `--format=n`. A completed `--` stops option suggestions. Invalid preceding arguments, an unconstrained value or an exhausted positional list yield no suggestions.
 
-Run `tests/run-wasm.sh args` for pure parsing and `bash tests/completion.bash` for Bash integration.
+Run `tests/run-wasm.sh args` for pure parsing and `tests/commands.sh completion` for Bash plus Zsh and Fish when installed. Check insertion with the Zsh editor and Fish’s `complete -C` in addition to inspecting raw candidates. Include an attached value, a space and literal shell metacharacters.
 
 ## Arguments, streams and file access
 

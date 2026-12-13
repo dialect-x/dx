@@ -107,7 +107,15 @@ The [test catalog](tools/test-groups.dx) stores rows as dX values. Its `Row` str
 ./dx select '(column (where (rows Row) area (variant Area Protocols)) name)' tools/test-groups.dx
 ```
 
-For Bash completion, run `source tools/test-report.bash` in the checkout. Type `test-report show arg` and press Tab to complete the group name. Try `test-report --format=` followed by two Tabs for the available formats. This only configures the current shell. See [adding completion to your own command](.claude/skills/dx/references/commands.md#shell-completion).
+To try completion, run the command for your shell from the repository root.
+
+| Shell | Command |
+| --- | --- |
+| Bash | `source tools/test-report.bash` |
+| Zsh (after `compinit`) | `source tools/test-report.zsh` |
+| Fish | `source tools/test-report.fish` |
+
+Type `test-report show arg` and press Tab to complete the group name. Try `test-report --format=` followed by two Tabs for the available formats. This only configures the current shell. See [adding completion to your own command](.claude/skills/dx/references/commands.md#shell-completion).
 
 See [typed tables](.claude/skills/dx/references/commands.md#typed-tables) for filtering and patching individual cells.
 
