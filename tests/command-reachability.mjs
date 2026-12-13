@@ -16,7 +16,7 @@ const wasm = join(dir, 'command.wasm')
 try {
   writeFileSync(join(dir, 'model.dx'), '(struct Check [(x i32/T)])')
   writeFileSync(source, `(import model)
-(import-fn record "host" "record" [i32/T] unit/T)
+(import/fn record "host" "record" [i32/T] unit/T)
 (fn unused [] i32/T 99)
 (fn unused-factory [] (-> i32/T) (lambda [] i32/T 100))
 (global title text/T "abc")
@@ -41,7 +41,7 @@ try {
       (record (g)))))
 (fn after [] unit/T (record 8))
 (fn exposed [] unit/T (after))
-(export-values "send" exposed)
+(export/values "send" exposed)
 (fn choose [(flag bool/T)] i32/T (if flag 9 10))
 (export "choose" choose)
 (struct Head [(links (array/T Link))])
@@ -73,17 +73,17 @@ try {
   // Interleave dead imports with live imports and boolean adapters.
   // Each surviving host function is reachable through a different kind of edge.
   writeFileSync(source, `(import std/pair)
-(import-fn lost "missing" "lost" [] bool/T)
-(import-fn initialize "host" "init" [] unit/T)
-(import-fn in-table "host" "table" [] i32/T)
-(import-global seed "host" "seed" i32/T)
-(import-fn gone "missing" "gone" [bool/T] unit/T)
-(import-fn truth "host" "truth" [] bool/T)
-(import-fn saved "host" "saved" [] i32/T)
-(import-values values "host" "values" [] (pair/T i32/T i32/T))
-(import-values flags "host" "flags" [] (pair/T bool/T i32/T))
-(import-fn echo "host" "echo" [i32/T] i32/T)
-(import-fn last "missing" "last" [] i32/T)
+(import/fn lost "missing" "lost" [] bool/T)
+(import/fn initialize "host" "init" [] unit/T)
+(import/fn in-table "host" "table" [] i32/T)
+(import/global seed "host" "seed" i32/T)
+(import/fn gone "missing" "gone" [bool/T] unit/T)
+(import/fn truth "host" "truth" [] bool/T)
+(import/fn saved "host" "saved" [] i32/T)
+(import/values values "host" "values" [] (pair/T i32/T i32/T))
+(import/values flags "host" "flags" [] (pair/T bool/T i32/T))
+(import/fn echo "host" "echo" [i32/T] i32/T)
+(import/fn last "missing" "last" [] i32/T)
 (start initialize)
 (table slots funcref 1)
 (elements slots 0 [in-table])
@@ -98,8 +98,8 @@ try {
 (export "global" from-global)
 (export "flag" truth)
 (export "echo" echo)
-(export-values "both" both)
-(export-values "normalized" normalized)`)
+(export/values "both" both)
+(export/values "normalized" normalized)`)
   execFileSync(dx, ['build', source, '-o', wasm, '--source-map'])
   const module = new WebAssembly.Module(readFileSync(wasm))
   const fields = WebAssembly.Module.imports(module).map(item => item.name)
@@ -117,7 +117,7 @@ try {
   assert.deepEqual(api.both(), [3, 4])
   assert.deepEqual(api.normalized(), [1, 5])
 
-  writeFileSync(source, `(import-global seed "host" "seed" i32/T)
+  writeFileSync(source, `(import/global seed "host" "seed" i32/T)
 (global dead text/T "discard this")
 (global title text/T "abc")
 (global alias text/T (global/get title))
@@ -145,9 +145,9 @@ try {
 
   // The exported alias closes a callback cycle.
   // A different callback survives only through a table, despite also having a dead global.
-  writeFileSync(source, `(import-fn unused "absent" "unused" [bool/T] i32/T)
-(import-fn shared "host" "shared" [] i32/T)
-(import-fn notify "host" "notify" [i32/T] unit/T)
+  writeFileSync(source, `(import/fn unused "absent" "unused" [bool/T] i32/T)
+(import/fn shared "host" "shared" [] i32/T)
+(import/fn notify "host" "notify" [i32/T] unit/T)
 (global dead funcref (ref/func unused))
 (global other funcref (ref/func shared))
 (global recur (FnRef i32/T i32/T) (ref/func count))
@@ -228,19 +228,19 @@ try {
   {
     // A fresh Some or Ok can disappear, but the payload must stay live.
     for (const [result, constructor, extract] of [
-      ['(o/T i32/T)', 'o/T Some', '(try-option VALUE)'],
-      ['(r/T i32/T i32/T)', 'r/T Ok', '(try-result VALUE)'],
-      ['(r/T i32/T i32/T)', 'r/T Ok', '(try-option VALUE :error (missing 0))'],
-      ['(r/T i32/T i32/T)', 'r/T Ok', '(try-result VALUE :map-error (lambda [e] (missing (+ x e))))'],
+      ['(o/T i32/T)', 'o/T Some', '(try/option VALUE)'],
+      ['(r/T i32/T i32/T)', 'r/T Ok', '(try/result VALUE)'],
+      ['(r/T i32/T i32/T)', 'r/T Ok', '(try/option VALUE :error (missing 0))'],
+      ['(r/T i32/T i32/T)', 'r/T Ok', '(try/result VALUE :map-error (lambda [e] (missing (+ x e))))'],
     ]) {
       const program = value => `(import std/result :as r)
 (import std/option :as o)
-(import-fn missing "absent" "missing" [i32/T] i32/T)
-(import-fn observe "host" "observe" [i32/T] i32/T)
+(import/fn missing "absent" "missing" [i32/T] i32/T)
+(import/fn observe "host" "observe" [i32/T] i32/T)
 (fn required [(x i32/T)] ${result}
   (let n ${value} (variant ${constructor} n)))
 (fn main [] unit/T (do (required 42) ()))`
-      const wrapper = extract.startsWith('(try-option') ? 'o/T Some' : '(r/T i32/T i32/T) Ok'
+      const wrapper = extract.startsWith('(try/option') ? 'o/T Some' : '(r/T i32/T i32/T) Ok'
       for (const payload of ['(observe x)', '(i32/div (observe x) 0)']) {
         const wrapped = extract.replace('VALUE', `(variant ${wrapper} ${payload})`)
         const bytes = build(program(wrapped))
@@ -257,8 +257,8 @@ try {
     // The callback body is lazy, but constructing the callback is strict.
     const program = body => `(import std/option :as o)
 (import std/result :as r)
-(import-fn missing "absent" "missing" [i32/T] i32/T)
-(import-fn observe "host" "observe" [i32/T] i32/T)
+(import/fn missing "absent" "missing" [i32/T] i32/T)
+(import/fn observe "host" "observe" [i32/T] i32/T)
 (fn read [(x i32/T)] i32/T ${body})
 (fn main [] unit/T (do (observe (read 42)) ()))`
     async function check(expr, expected, trap = false) {
@@ -303,7 +303,7 @@ try {
     // A return inside the fallback exits the callback, and the caller continues after it.
     const program = expr => `(import std/option :as o)
 (import std/result :as r)
-(import-fn log "host" "log" [i32/T] i32/T)
+(import/fn log "host" "log" [i32/T] i32/T)
 (fn read [(flag i32/T) (n i32/T)] i32/T
   (+ 1 ${expr}))
 (export "read" read)
@@ -342,8 +342,8 @@ try {
     // Instantiate without the skipped import, even for a trapping fallback.
     const prefix = `(import std/result :as r)
 (import std/option :as o)
-(import-fn skipped "absent" "skipped" [i32/T] i32/T)
-(import-fn observe "host" "observe" [i32/T] i32/T)`
+(import/fn skipped "absent" "skipped" [i32/T] i32/T)
+(import/fn observe "host" "observe" [i32/T] i32/T)`
     async function runFailure(body, expected, trap = false) {
       const seen = []
       const {instance} = await WebAssembly.instantiate(build(prefix + '\n' + body), {
@@ -354,11 +354,11 @@ try {
       assert.deepEqual(seen, expected)
     }
     for (const [extract, expected, trap] of [
-      ['(try-option (variant (o/T i32/T) None) :error (observe x))', [1, 42, 42]],
-      ['(try-option (variant (o/T i32/T) None) :error (i32/div (observe x) 0))', [1, 42], true],
-      ['(try-result (variant (r/T i32/T i32/T) Err (observe x)))', [1, 42, 42]],
-      ['(try-result (variant (r/T i32/T i32/T) Err (observe 2)) :map-error (lambda [_] x))', [1, 2, 42]],
-      [`(try-result (variant (r/T i32/T i32/T) Err (observe 2))
+      ['(try/option (variant (o/T i32/T) None) :error (observe x))', [1, 42, 42]],
+      ['(try/option (variant (o/T i32/T) None) :error (i32/div (observe x) 0))', [1, 42], true],
+      ['(try/result (variant (r/T i32/T i32/T) Err (observe x)))', [1, 42, 42]],
+      ['(try/result (variant (r/T i32/T i32/T) Err (observe 2)) :map-error (lambda [_] x))', [1, 2, 42]],
+      [`(try/result (variant (r/T i32/T i32/T) Err (observe 2))
       :map-error (lambda [e] (observe (+ x e))))`, [1, 2, 44, 44]],
     ]) {
       await runFailure(`(fn required [(x i32/T)] (r/T bool/T i32/T)
@@ -370,7 +370,7 @@ try {
     ((Ok _) (trap))))`, expected, trap)
     }
     await runFailure(`(fn choose [(flag bool/T)] (o/T i32/T)
-  (let n (if flag (skipped (try-option (variant (o/T i32/T) None))) 42)
+  (let n (if flag (skipped (try/option (variant (o/T i32/T) None))) 42)
     (variant o/T Some (observe n))))
 (fn main [] unit/T
   (do
@@ -380,7 +380,7 @@ try {
     await runFailure(`(fn main [] unit/T
   (do
     (observe (o/value-or (apply (lambda [] (o/T i32/T)
-      (variant o/T Some (skipped (try-option (variant (o/T i32/T) None)))))) 42))
+      (variant o/T Some (skipped (try/option (variant (o/T i32/T) None)))))) 42))
     (observe 43)
     ()))`, [42, 43])
   }
@@ -389,7 +389,7 @@ try {
     const lazy = `(import std/option :as o)
 (import std/result :as r)
 (fn required [(v (o/T i32/T)) (log (array/T i32/T))] (r/T i32/T i32/T)
-  (let n (try-option (do (mark log 1) v) :error (do (mark log 2) 42))
+  (let n (try/option (do (mark log 1) v) :error (do (mark log 2) 42))
     (do (mark log 3) (variant r/T Ok n))))
 (fn mark [(log (array/T i32/T)) (n i32/T)] unit/T
   (array/set log 0 (+ (* 10 (array/get log 0)) n)))
@@ -400,7 +400,7 @@ try {
       (match (required (variant o/T None) log)
         ((Err 42) (if (= (array/get log 0) 1312) () (trap)))
         (_ (trap))))))`
-    const explicit = lazy.replace('(try-option (do (mark log 1) v) :error (do (mark log 2) 42))',
+    const explicit = lazy.replace('(try/option (do (mark log 1) v) :error (do (mark log 2) 42))',
       '(match (do (mark log 1) v) ((None) (raise (do (mark log 2) 42))) ((Some item) item))')
     const direct = build(lazy)
     const matched = build(explicit)
@@ -416,7 +416,7 @@ try {
 (fn load [(x i32/T)] (result/T i32/T i32/T)
   (if (< x 0) (raise x) (variant result/T Ok x)))
 (fn adjust [(x i32/T) (delta i32/T)] (result/T i32/T i32/T)
-  (let n (try-result (load x) :map-error (lambda [e] (+ e delta)))
+  (let n (try/result (load x) :map-error (lambda [e] (+ e delta)))
     (variant result/T Ok (+ n 1))))
 (fn main [] unit/T
   (do
@@ -436,9 +436,9 @@ try {
     // Both the boolean adapter and a call with no live result locals must survive import compaction.
     // An ignored result cannot suppress a trap.
     const resultModule = new WebAssembly.Module(build(`(import std/pair)
-(import-values unused "missing" "dead" [] (pair/T i32/T i32/T))
-(import-values read "host" "read" [] (pair/T bool/T i32/T))
-(import-values check "host" "check" [] (pair/T i32/T (pair/T bool/T i64/T)))
+(import/values unused "missing" "dead" [] (pair/T i32/T i32/T))
+(import/values read "host" "read" [] (pair/T bool/T i32/T))
+(import/values check "host" "check" [] (pair/T i32/T (pair/T bool/T i64/T)))
 (fn main [] unit/T ())
 (fn selected [] bool/T (let [ok n] (read) ok))
 (fn ignored [] i32/T (let [_ _] (check) 42))
@@ -541,8 +541,8 @@ try {
     const aliases = named.replace('(apply increment (apply identity 41))',
       '(let/* [(f increment) (g f) ((id (-> i32/T i32/T)) identity)] (apply g (id 41)))')
     assert.deepEqual(build(aliases), applied)
-    const program = `(import-fn trace "host" "trace" [i32/T] i32/T)
-(import-fn notify "host" "notify" [bool/T] unit/T)
+    const program = `(import/fn trace "host" "trace" [i32/T] i32/T)
+(import/fn notify "host" "notify" [bool/T] unit/T)
 (fn inc [(x i32/T)] i32/T (+ x 1))
 (fn dec [(x i32/T)] i32/T (- x 1))
 (fn twice [(flag bool/T)] i32/T
@@ -584,7 +584,7 @@ try {
   }
 
   {
-    const direct = `(import-fn log "host" "log" [i32/T] unit/T)
+    const direct = `(import/fn log "host" "log" [i32/T] unit/T)
 (fn inc [(n i32/T)] i32/T (+ n 1))
 (fn answer [] i32/T (do (log 1) (inc 41)))
 (export "answer" answer)
@@ -599,7 +599,7 @@ try {
       assert.deepEqual(build(direct.replace('(do (log 1) (inc 41))', body)), baseline, body)
     }
 
-    const program = `(import-fn trace "host" "trace" [i32/T] i32/T)
+    const program = `(import/fn trace "host" "trace" [i32/T] i32/T)
 (fn inc [(x i32/T)] i32/T (+ x 1))
 (fn repeated [] i32/T
   (let f (do (trace 1) (let g inc (do (trace 2) g)))
@@ -672,7 +672,7 @@ try {
 (fn main [] unit/T ())
 (fn add [(offset i32/T) (x i32/T)] i32/T (+ x offset))`))
 
-    const bytes = build(`(import-fn trace "host" "trace" [i32/T] i32/T)
+    const bytes = build(`(import/fn trace "host" "trace" [i32/T] i32/T)
 (fn factory [(a i32/T) (b i32/T)] (-> i32/T i32/T)
   (let f (lambda [(x i32/T)] (let delta (- a b) (+ x delta)))
     (do (trace (f 0)) f)))
@@ -760,7 +760,7 @@ try {
 
   {
     const bytes = build(`(import std/option :as o)
-(import-fn trace "host" "trace" [i32/T] i32/T)
+(import/fn trace "host" "trace" [i32/T] i32/T)
 (tag failed [i32/T])
 (fn fail [(n i32/T)] i32/T (throw failed n))
 (fn guarded [(offset i32/T)] i32/T
@@ -801,7 +801,7 @@ try {
 (export "multiple" multiple)
 (fn absent [] i32/T
   (o/value-or (let f (lambda [] (o/T i32/T)
-    (variant _ Some (try-option (variant (o/T i32/T) None)))) (f)) 42))
+    (variant _ Some (try/option (variant (o/T i32/T) None)))) (f)) 42))
 (export "absent" absent)
 (fn recur [(n i32/T)] i32/T
   (let go (lambda [(x i32/T)] (if (= x 0) 42 (return (recur (- x 1))))) (go n)))
@@ -910,7 +910,7 @@ try {
     // Its arguments still exit their caller, even when that caller is itself an immediate lambda.
     const inlined = build(`(import std/option :as o)
 (import std/result :as r)
-(import-fn trace "host" "trace" [i32/T] i32/T)
+(import/fn trace "host" "trace" [i32/T] i32/T)
 (fn nested [(n i32/T)] i32/T
   (+ 1 (apply (lambda [x]
     (+ 1 (apply (lambda [y] (return (+ x y))) x))) n)))
@@ -921,14 +921,14 @@ try {
 (export "exit" exit)
 (fn absent [] i32/T
   (o/value-or (apply (lambda [] (o/T i32/T)
-    (variant _ Some (try-option (variant (o/T i32/T) None))))) 42))
+    (variant _ Some (try/option (variant (o/T i32/T) None))))) 42))
 (export "absent" absent)
 (fn fail [] i32/T
   (r/value-or (apply (lambda [] (r/T i32/T bool/T) (raise false))) 42))
 (export "fail" fail)
 (fn propagate [] i32/T
   (r/value-or (apply (lambda [] (r/T i32/T bool/T)
-    (variant _ Ok (try-result (variant (r/T i32/T bool/T) Err false))))) 42))
+    (variant _ Ok (try/result (variant (r/T i32/T bool/T) Err false))))) 42))
 (export "propagate" propagate)
 (fn recur [(n i32/T)] i32/T
   (apply (lambda [x] (if (= x 0) 42 (return (recur (- x 1))))) n))
@@ -1013,7 +1013,7 @@ try {
     assert.equal((await WebAssembly.instantiate(direct)).instance.exports.sum(39), 42)
 
     const program = build(`(import std/pair)
-(import-fn mark "host" "mark" [i32/T] i32/T)
+(import/fn mark "host" "mark" [i32/T] i32/T)
 (struct Cell [(mut x i32/T)])
 (fn delayed [] i32/T
   (let cell (new Cell 1)
@@ -1060,7 +1060,7 @@ try {
 
   {
     // Declaration, initializer and pattern orders intentionally differ.
-    const binary = build(`(import-fn mark "host" "mark" [i32/T] i32/T)
+    const binary = build(`(import/fn mark "host" "mark" [i32/T] i32/T)
 (struct Row [(x i32/T) (y i32/T) (z i32/T)])
 (struct Bits [(lo i32/T :packed 8) (hi i32/T :packed 16 :default 65538)])
 (fn ordered [] i32/T
@@ -1111,7 +1111,7 @@ try {
   // Nested operand sequences preserve the stack and left-to-right effects.
   // Even an unread field is evaluated in order before a two-result exit.
   const splitBlock = build(`(import std/pair)
-(import-fn mark "host" "mark" [i32/T] i32/T)
+(import/fn mark "host" "mark" [i32/T] i32/T)
 (fn route [(early bool/T)] i32/T
   (let [a b]
     (block :done (pair/T i32/T i32/T)
@@ -1164,7 +1164,7 @@ try {
   assert.equal(splitExports.inline(40), 42)
 
   // Branches must still target the named block and the protected call must stay inside its handler, even though it occurs in a return expression.
-  const sequences = build(`(import-fn trace "host" "trace" [i32/T] unit/T)
+  const sequences = build(`(import/fn trace "host" "trace" [i32/T] unit/T)
 (table calls funcref 1)
 (elements calls 0 [trace])
 (global (mut total) i32/T 0)
@@ -1194,10 +1194,10 @@ try {
   assert.deepEqual(history, [1, 2, 3, 4, 2, 3])
   assert.equal(seq.instance.exports.countdown(100000), 1)
 
-  const folded = build(`(import-fn missing "absent" "missing" [] unit/T)
+  const folded = build(`(import/fn missing "absent" "missing" [] unit/T)
 (fn main [] unit/T (if/likely false (missing) (if true () (trap))))`)
   assert.deepEqual(folded, build('(fn main [] unit/T ())'))
-  const dynamic = build(`(import-fn trace "host" "trace" [i32/T] unit/T)
+  const dynamic = build(`(import/fn trace "host" "trace" [i32/T] unit/T)
 (fn run [(flag bool/T)] unit/T
   (if/likely (do (trace 1) flag)
     (trace 2)
@@ -1216,7 +1216,7 @@ try {
     // Native fields stay in written order.
     // The first reference observes the later mutation, even when the caller ignores the middle result.
     const fields = build(`(import std/pair)
-(import-fn mark "host" "mark" [i32/T] i32/T)
+(import/fn mark "host" "mark" [i32/T] i32/T)
 (type/alias Reply (pair/T bytes/T (pair/T i32/T bytes/T)))
 (fn fresh [(data bytes/T) (n i32/T)] Reply
   (let a (mark 1)
@@ -1234,12 +1234,12 @@ try {
         (let x (mark 12)
           (new pair/T data (new pair/T (i32/div x n) (do (mark 13) data))))
         (fresh data n)))))
-(export-values "choose" choose)
+(export/values "choose" choose)
 (fn buffer [] bytes/T (bytes/literal 0))
 (fn first [(b bytes/T)] i32/T (bytes/get b 0))
 (fn main [] unit/T ())
-(export-values "fresh" fresh)
-(export-values "early" early)
+(export/values "fresh" fresh)
+(export/values "early" early)
 (export "buffer" buffer)
 (export "first" first)`)
     const order = []
@@ -1292,7 +1292,7 @@ try {
 (fn main [] unit/T ())
 (export "capture" capture)
 (export "recover" recover)
-(export-values "split" split)`
+(export/values "split" split)`
   const compacted = build(locals)
   const baseline = locals.replaceAll('(let dead "unused" 0)', '0')
     .replace('(let dead "unused" (pair/make 0 0))', '(pair/make 0 0)')
@@ -1302,13 +1302,13 @@ try {
   assert.equal(localApi.recover(40), 42)
   assert.deepEqual(localApi.split(41), [41, 42])
 
-  const unused = build(`(import-fn missing "absent" "missing" [] i32/T)
+  const unused = build(`(import/fn missing "absent" "missing" [] i32/T)
 (fn main [] unit/T
   (let/* [(x "never") (alias x) (callback (ref/func missing))]
     (do alias callback ())))`)
   assert.deepEqual(unused, build('(fn main [] unit/T ())'))
 
-  assert.deepEqual(build(`(import-fn missing "absent" "missing" [] i32/T)
+  assert.deepEqual(build(`(import/fn missing "absent" "missing" [] i32/T)
 (fn main [] unit/T (let f (lambda [] i32/T (missing)) ()))`), build('(fn main [] unit/T ())'))
 
   // Discarding a total expression can release the last read of a global.
@@ -1318,7 +1318,7 @@ try {
     (do (! (< x y)) (f64// (f64/literal 1) (f64/literal 0)) ())))`)
   assert.deepEqual(arithmetic, build('(fn main [] unit/T ())'))
 
-  const observe = '(import-fn observe "host" "observe" [i32/T] i32/T)\n'
+  const observe = '(import/fn observe "host" "observe" [i32/T] i32/T)\n'
   {
     // Compare the complete module against the same exports returning constants.
     // This keeps the CLI cross-check at two builds for all literal cases.
@@ -1361,7 +1361,7 @@ try {
         return `(fn value${i} [] ${type} ${folded ? constant : expr})
 (export "probe${i}" value${i})`
       })
-      if (!folded) declarations.unshift('(import-fn unused "absent" "unused" [] i32/T)')
+      if (!folded) declarations.unshift('(import/fn unused "absent" "unused" [] i32/T)')
       return build([...declarations, '(fn main [] unit/T ())'].join('\n'))
     }
     const binary = literalModule(false)
@@ -1371,7 +1371,7 @@ try {
       assert.equal(folded.instance.exports['probe' + i](), Number(expected), expr)
     })
 
-    const guarded = build(observe + `(import-fn dead "missing" "dead" [] bool/T)
+    const guarded = build(observe + `(import/fn dead "missing" "dead" [] bool/T)
 (fn answer [] i32/T
   (match "go"
     ("stay" :when (dead) 0)
@@ -1456,7 +1456,7 @@ try {
     // An unused packing specialization must not root its host callback.
     assert.deepEqual(build(`(trait Source (type Item) (read [Self] Item))
 (trait/view IntSource :of (Source (Item i32/T)) :pack pack)
-(import-fn missing "absent" "read" [i32/T] i32/T)
+(import/fn missing "absent" "read" [i32/T] i32/T)
 (fn read [(x i32/T)] i32/T (missing x))
 (impl Source i32/T (type Item i32/T) (read read))
 (fn unused [] IntSource (pack 42))
@@ -1469,7 +1469,7 @@ try {
 (fn main [] unit/T (if (method Source read (pack true)) () (trap)))`
     const bytes = build(view)
     assert.deepEqual(build(view + `
-(import-fn missing "absent" "read" [i32/T] i32/T)
+(import/fn missing "absent" "read" [i32/T] i32/T)
 (fn read [(x i32/T)] i32/T (missing x))
 (impl Source i32/T (type Item i32/T) (read read))
 (fn unused [] (View i32/T) (pack 42))`), bytes)
@@ -1746,7 +1746,7 @@ try {
     assert.throws(() => read.trapped(0), WebAssembly.RuntimeError)
     assert.equal(read.call(), 42)
     assert.deepEqual(trace, [1, 2, 1, 2, 3, 4, 5, 5, 6, 7])
-    assert.deepEqual(build(`(import-fn missing "absent" "missing" [i32/T] i32/T)
+    assert.deepEqual(build(`(import/fn missing "absent" "missing" [i32/T] i32/T)
 (fn main [] unit/T
   (do (array/literal (-> i32/T i32/T) missing (lambda [n] (missing n)))
     (array/literal bytes/T (bytes/literal) (bytes/literal 42)) ()))`), empty)
@@ -2097,7 +2097,7 @@ try {
   assert.equal(orderedApi.execute(), 5)
   assert.deepEqual(visits, [1, 2, 3, 4, 5])
 
-  const guarded = build(`(import-fn observe "host" "observe" [i32/T] i32/T)
+  const guarded = build(`(import/fn observe "host" "observe" [i32/T] i32/T)
 (fn execute [(n i32/T) (x f64/T)] unit/T
   (let/* [(_ (+ (observe 1) (* 0 (i32/div 42 n))))
     (ignored (+ (observe 2) (i32/truncate-f64 x)))]
@@ -2113,7 +2113,7 @@ try {
   assert.throws(() => execute(2, NaN), WebAssembly.RuntimeError)
   assert.deepEqual(calls, [1, 2, 3, 1, 1, 2])
 
-  const effects = build(`(import-fn observe "host" "observe" [i32/T] i32/T)
+  const effects = build(`(import/fn observe "host" "observe" [i32/T] i32/T)
 (tag failed [i32/T i32/T i32/T])
 (fn execute [(n i32/T)] i32/T
   (let/* [(first (observe 1))

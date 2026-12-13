@@ -123,7 +123,7 @@ Report validation separately when execution is unavailable.
 For changes to Wasm function signatures or host entries, run `node verify/native-callbacks.mjs` and `node verify/generic-records.mjs`.
 Check mismatched providers in both directions for zero, one and two Wasm results.
 Exercise raw host inputs, repeated exports, tables, typed references and separately compiled providers.
-Check that direct dX calls still use the original body and that result counts match both `export` and `export-values`.
+Check that direct dX calls still use the original body and that result counts match both `export` and `export/values`.
 
 ## Command size and reachability
 

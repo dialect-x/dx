@@ -66,7 +66,7 @@
 (type/alias (Outcome E) (r/T i32/T E))
 
 (fn/private fail [] (r/T i32/T Problem)
-  (let n (try-result (if true
+  (let n (try/result (if true
     (variant (Outcome _) Err (new {code 42}))
     (variant r/T Ok 1)))
     (variant r/T Ok n)))

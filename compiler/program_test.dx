@@ -21,7 +21,7 @@
 
 (test "graph checking shares definitions across a cycle and retains imported signatures"
   (match (check "(import dep) (fn f [(x i32/T)] i32/T (dep/g x))"
-    "(import app) (import-fn h \"env\" \"read\" [] i32/T) (fn g [(x i32/T)] i32/T (if true (h) (app/f x)))")
+    "(import app) (import/fn h \"env\" \"read\" [] i32/T) (fn g [(x i32/T)] i32/T (if true (h) (app/f x)))")
     ((Ok (:array
       {signature {definition f} body (Some {op (Call {op (Function target _)} _)})}
       {signature {definition h} body (None)}

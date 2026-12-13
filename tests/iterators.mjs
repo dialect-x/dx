@@ -11,7 +11,7 @@ export function checkIterators(compile) {
       (do (vector/push xs 9) (+ (* 10 acc) item))))
       (+ (* digits 10) (vector/length xs)))))
 (import std/result)
-(import-fn record "host" "record" [i32/T] unit/T)
+(import/fn record "host" "record" [i32/T] unit/T)
 (fn visit [(items (iter/T i32/T))] unit/T (iter/for-each items record))
 (fn visit-until [(items (iter/T i32/T)) (stop i32/T)] i32/T
   (match (iter/try-for-each items (lambda [(item i32/T)] (result/T unit/T Item)

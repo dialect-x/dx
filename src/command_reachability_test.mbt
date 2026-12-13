@@ -141,9 +141,9 @@ test "command checks accept explicitly exported public names" {
 ///|
 test "command imports retain handler calls but omit dead function references" {
   let source =
-    #|(import-fn ignored "unused" "wrong" [] i32/T)
-    #|(import-fn dead "unused" "notify" [bool/T] unit/T)
-    #|(import-fn read "host" "read" [] i32/T)
+    #|(import/fn ignored "unused" "wrong" [] i32/T)
+    #|(import/fn dead "unused" "notify" [bool/T] unit/T)
+    #|(import/fn read "host" "read" [] i32/T)
     #|(tag pause [])
     #|(fn unused [] unit/T (do (ref/func ignored) (ref/values dead) ()))
     #|(fn work [] i32/T (do (cont/suspend pause) 1))
@@ -164,7 +164,7 @@ test "command imports are validated before pruning" {
   let error = try {
     ignore(
       @dx.compile_source_with_loader(
-        "(import-fn bad \"host\" \"bad\" [unit/T] i32/T) (fn main [] unit/T ())",
+        "(import/fn bad \"host\" \"bad\" [unit/T] i32/T) (fn main [] unit/T ())",
         _ => "",
         command=true,
       ),
@@ -225,7 +225,7 @@ test "command globals reject host calls even in unused initializers" {
     ignore(
       @dx.compile_source_with_loader(
         (
-          #|(import-fn observe "host" "observe" [] i32/T)
+          #|(import/fn observe "host" "observe" [] i32/T)
           #|(global unused i32/T (observe))
           #|(fn main [] unit/T ())
         ),
@@ -243,7 +243,7 @@ test "command globals reject host calls even in unused initializers" {
 ///|
 test "command globals discard callback cycles, host adapters and values entries" {
   let source =
-    #|(import-fn lost "missing" "lost" [bool/T] i32/T)
+    #|(import/fn lost "missing" "lost" [bool/T] i32/T)
     #|(global foreign funcref (ref/func lost))
     #|(global loopback (FnRef i32/T) (ref/func again))
     #|(fn again [] i32/T (apply (global/get loopback)))
@@ -324,7 +324,7 @@ test "command sequences flatten bindings, writes and tail calls" {
 ///|
 test "command literal branches prune after checking regardless of hints" {
   let source =
-    #|(import-fn missing "absent" "missing" [] bool/T)
+    #|(import/fn missing "absent" "missing" [] bool/T)
     #|(fn dead [] unit/T (do "discard" ()))
     #|(fn main [] unit/T
     #|  (if/likely false (dead)
@@ -368,8 +368,8 @@ test "command local slots omit dead types and preserve parameter indices" {
 ///|
 test "command local slots erase unread aliases but evaluate effectful initializers" {
   let source =
-    #|(import-fn missing "absent" "missing" [] i32/T)
-    #|(import-fn read "host" "read" [] i32/T)
+    #|(import/fn missing "absent" "missing" [] i32/T)
+    #|(import/fn read "host" "read" [] i32/T)
     #|(global title text/T "discard")
     #|(fn main [] unit/T
     #|  (let/* [(a (global/get title))
@@ -418,7 +418,7 @@ test "command captures keep values used by suspension handlers" {
 ///|
 test "command local slots discard unused lambdas and named adapters" {
   let source =
-    #|(import-fn missing "absent" "missing" [] i32/T)
+    #|(import/fn missing "absent" "missing" [] i32/T)
     #|(fn main [] unit/T
     #|  (let/* [(n 41)
     #|      (f (lambda [] i32/T (+ n (missing))))
@@ -441,7 +441,7 @@ test "command local slots discard unused lambdas and named adapters" {
 ///|
 test "command scalar discards release dependencies but retain possible traps and calls" {
   let source =
-    #|(import-fn observe "host" "observe" [i32/T] i32/T)
+    #|(import/fn observe "host" "observe" [i32/T] i32/T)
     #|(global unused i32/T 41)
     #|(fn execute [(n i32/T) (x f64/T)] unit/T
     #|  (let/* [(a (global/get unused))
@@ -475,8 +475,8 @@ test "command scalar discards release dependencies but retain possible traps and
 ///|
 test "command mixed discards retain effect operands only through the first exit" {
   let source =
-    #|(import-fn observe "host" "observe" [i32/T] i32/T)
-    #|(import-fn skipped "absent" "skipped" [] i32/T)
+    #|(import/fn observe "host" "observe" [i32/T] i32/T)
+    #|(import/fn skipped "absent" "skipped" [] i32/T)
     #|(global dead i32/T 5)
     #|(fn run [] i32/T
     #|  (let/* [(x (global/get dead))
@@ -500,7 +500,7 @@ test "command mixed discards retain effect operands only through the first exit"
 ///|
 test "command mixed discards keep values needed by trapping operands and live results" {
   let source =
-    #|(import-fn observe "host" "observe" [i32/T] i32/T)
+    #|(import/fn observe "host" "observe" [i32/T] i32/T)
     #|(global live i32/T 40)
     #|(fn run [(n i32/T)] i32/T
     #|  (let/* [(v (+ (global/get live) (observe 1)))
@@ -517,7 +517,7 @@ test "command mixed discards keep values needed by trapping operands and live re
 ///|
 test "command discarded sequences retain prefix effects and required tail inputs" {
   let source =
-    #|(import-fn observe "host" "observe" [i32/T] i32/T)
+    #|(import/fn observe "host" "observe" [i32/T] i32/T)
     #|(global dead i32/T 13)
     #|(global live i32/T 42)
     #|(fn main [] unit/T
@@ -537,7 +537,7 @@ test "command discarded sequences retain prefix effects and required tail inputs
 ///|
 test "command discarded conditionals separate selected effects from unused values" {
   let source =
-    #|(import-fn observe "host" "observe" [i32/T] i32/T)
+    #|(import/fn observe "host" "observe" [i32/T] i32/T)
     #|(global dead i32/T 10)
     #|(fn run [(flag bool/T)] unit/T
     #|  (do
@@ -589,7 +589,7 @@ test "command discarded deep conditional chains keep only selected effects" {
   let suffix = " 0)".repeat(512)
   for leaf in ["1", "(observe 1)"] {
     let source =
-      #|(import-fn observe "host" "observe" [i32/T] i32/T)
+      #|(import/fn observe "host" "observe" [i32/T] i32/T)
       $|(fn run [(flag bool/T)] unit/T (do \{prefix}\{leaf}\{suffix} ()))
       #|(export "run" run)
       #|(fn main [] unit/T ())
@@ -706,7 +706,7 @@ test "command known aliases retain positional arity and check unreachable operan
 ///|
 test "command alias effects keep initializer and callee prefixes without adapters" {
   let prefix =
-    #|(import-fn log "host" "log" [i32/T] unit/T)
+    #|(import/fn log "host" "log" [i32/T] unit/T)
     #|(fn inc [(n i32/T)] i32/T (+ n 1))
     #|(fn answer [(flag bool/T)] i32/T
   let suffix = ") (export \"answer\" answer) (fn main [] unit/T ())"
@@ -968,7 +968,7 @@ test "command total calls with local bindings retain only live source mappings" 
 ///|
 test "command total calls inspect initializer and prefix dependencies across lambdas" {
   let source =
-    #|(import-fn observe "host" "observe" [i32/T] i32/T)
+    #|(import/fn observe "host" "observe" [i32/T] i32/T)
     #|(fn wrap [(n i32/T)] i32/T
     #|  (let f (lambda [(x i32/T)] (let unused (observe x) n))
     #|    (do (f 1) (f 2))))
@@ -1019,7 +1019,7 @@ test "command discarded constructors keep stack packing for native wide results"
 test "command discarded constructors flatten a returning payload but keep a trap" {
   let source =
     #|(struct Point [(x i32/T) (y i32/T)])
-    #|(import-fn observe "host" "observe" [i32/T] i32/T)
+    #|(import/fn observe "host" "observe" [i32/T] i32/T)
     #|(fn run [] i32/T (do (new Point (observe 1) (return 42)) (observe 2)))
     #|(export "run" run)
     #|(fn main [] unit/T ())
@@ -1037,7 +1037,7 @@ test "command discarded constructors flatten a returning payload but keep a trap
 ///|
 test "command fixed literals remove callback, text and nested heap dependencies" {
   let source =
-    #|(import-fn missing "absent" "missing" [i32/T] i32/T)
+    #|(import/fn missing "absent" "missing" [i32/T] i32/T)
     #|(fn make [] (array/T bytes/T) (array/literal bytes/T (bytes/literal 1 2)))
     #|(fn main [] unit/T
     #|  (let unused (array/literal (-> i32/T i32/T) missing (lambda [x] (missing x)))
@@ -1056,7 +1056,7 @@ test "command fixed literals remove callback, text and nested heap dependencies"
 ///|
 test "command fixed literal lengths retain effects but no allocation" {
   let source =
-    #|(import-fn observe "host" "observe" [i32/T] i32/T)
+    #|(import/fn observe "host" "observe" [i32/T] i32/T)
     #|(fn size [] i32/T
     #|  (+ (bytes/length (bytes/literal (observe 1) 2))
     #|    (array/length (array/literal bool/T true false true))))
@@ -1343,7 +1343,7 @@ test "command literal text matches check nonmatching arms before pruning" {
 ///|
 test "command i32 comparisons prune branches after checking both arms" {
   let source =
-    #|(import-fn unused "absent" "unused" [] i32/T)
+    #|(import/fn unused "absent" "unused" [] i32/T)
     #|(fn answer [] i32/T
     #|  (if (= (text/code-unit-length "A🙂") 3) 42 (unused)))
     #|(export "probe" answer)

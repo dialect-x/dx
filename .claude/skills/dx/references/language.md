@@ -91,7 +91,7 @@ Use `(fn/private twice [(x i32/T)] i32/T (+ x x))` for a file-local helper.
 The same form accepts a generic header and trait bounds.
 Ordinary function names use ASCII letters, digits, underscores, hyphens and slashes.
 Modules also support the symbolic names described below.
-The forms `and`, `or`, `lambda`, `apply`, `trait`, `trait/private`, `impl`, `method`, `try-result`, `import`, `import-fn`, `import-values`, `import-global`, `global`, `global/get`, `global/set`, `export`, `export-values`, `start`, `enum`, `variant`, `match`, `return`, `fn`, `fn/private`, `struct`, `struct/private`, `struct/opaque`, `enum/private`, `enum/opaque`, `new`, `get`, `set`, `do`, `while`, `trap`, `break`, `continue`, `let`, `let/*` and `if` are reserved as function names.
+The forms `and`, `or`, `lambda`, `apply`, `trait`, `trait/private`, `impl`, `method`, `try/result`, `try/option`, `import`, `import/fn`, `import/values`, `import/memory`, `import/table`, `import/tag`, `import/global`, `global`, `global/get`, `global/set`, `export`, `export/values`, `start`, `enum`, `variant`, `match`, `return`, `fn`, `fn/private`, `struct`, `struct/private`, `struct/opaque`, `enum/private`, `enum/opaque`, `new`, `get`, `set`, `do`, `while`, `trap`, `break`, `continue`, `let`, `let/*` and `if` are reserved as function names.
 Parameters are scoped to their own function.
 Function names within a module and bound names within one signature must each be unique.
 Discards may repeat.
@@ -271,7 +271,7 @@ This applies recursively to nested conditionals.
 Observable calls and possible traps in the condition still execute once when control reaches that conditional.
 For example, ignoring the value of `(if flag (if (ready) 1 2) 3)` keeps the call to `ready` guarded by `flag`.
 
-A command that immediately unwraps a fresh `Some` with `try-option` or a fresh `Ok` with `try-result` can use the payload directly.
+A command that immediately unwraps a fresh `Some` with `try/option` or a fresh `Ok` with `try/result` can use the payload directly.
 The compiler still checks the fallback or mapper.
 Imports used only by that skipped branch need no host binding.
 The payload still runs once, including any side effects and traps.
@@ -312,15 +312,24 @@ Host calls, recursive calls and potentially trapping operations such as integer 
 An unused closure can disappear while an earlier call that produced a captured value still runs.
 
 Use `let/*` for sequential local bindings.
-In `(let/* [(x 20) (y (+ x 2))] (+ x y))`, the result is 42.
+Start the first binding on the line after the opening bracket.
+This expression evaluates to 42.
+
+```dx
+(let/* [
+  (x 20)
+  (y (+ x 2))]
+  (+ x y))
+```
+
 Each initializer runs once in source order and sees the preceding bindings.
 A later binding may shadow an earlier one, and `(let/* [] body)` evaluates the body directly.
 A pair binding uses the same pattern as `let`, for example `([left right] (pair/make 19 23))`.
 
 Write each binding as `(binder value)` or `((binder type) value)`.
 A binder can be a name, a pair pattern or a record pattern.
-In `(let/* [(x 1) (y)] x)`, the compiler points to `(y)` and suggests `(name value)`.
-In `(let/* [(42 1)] 0)`, it points to `42` and lists valid binders.
+For an incomplete binding such as `(y)`, the compiler points to the binding and suggests `(name value)`.
+For a binding such as `(42 1)`, it points to `42` and lists valid binders.
 When multiple entries are malformed, the first in source order takes priority.
 A missing body points to `let/*` itself.
 
@@ -771,10 +780,10 @@ For example, `(type/alias/private (Local A) (Box A))` can name a private record 
 Public signatures must spell the type using publicly accessible names.
 
 Host imports, indirect calls, globals and exception tags accept aliases in their value-type annotations.
-For example, a module can declare `(import-fn widen "env" "widen" [n/Count] n/Wide)` when the imported types resolve to i32 and i64.
+For example, a module can declare `(import/fn widen "env" "widen" [n/Count] n/Wide)` when the imported types resolve to i32 and i64.
 Signature checking uses the underlying types.
 A single-result function or indirect call can use a unit alias for an empty Wasm result.
-For multiple native results, `import-values` and `table/call-values` accept aliases for right-nested pairs of supported Wasm value types.
+For multiple native results, `import/values` and `table/call-values` accept aliases for right-nested pairs of supported Wasm value types.
 
 An imported module declares records, opaque records and enums with local names.
 For example, `std/pair` declares `(struct (T A B) [(first A) (second B)])`.

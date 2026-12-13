@@ -306,7 +306,7 @@ const host = {visit(n) { observed.push(n) }}
 assert.equal(new WebAssembly.Instance(hiddenModule, {host}).exports.answer(), 42)
 assert.deepEqual(observed, [])
 // Expose the private definitions in a test copy to exercise their bodies and native result order.
-const probe = buildRecovered(allLocals.stdout + '\n(export-values "probe" unused) (export-values "idle" idle)')
+const probe = buildRecovered(allLocals.stdout + '\n(export/values "probe" unused) (export/values "idle" idle)')
 const probeApi = new WebAssembly.Instance(probe, {host}).exports
 assert.deepEqual(probeApi.probe(21), [42, -9007199254740993n])
 probeApi.idle()
@@ -670,7 +670,7 @@ for (const module of recoveredModules(tagsWat, ['local', 'notify', 'again'])) {
   assert.equal(event.getArg(second.notify, 0), 123n)
 }
 const tagSource = readFileSync(join(root, 'selected.dx'), 'utf8')
-for (const fragment of ['(import-tag host ', '(tag local ', '(export "again" (tag local))']) {
+for (const fragment of ['(import/tag host ', '(tag local ', '(export "again" (tag local))']) {
   assert.ok(tagSource.includes(fragment), tagSource)
 }
 for (const payload of [[1, 1, 0], [1, 0, 128], [0, 0]]) {
@@ -924,7 +924,7 @@ for (const module of recoveredModules(globalsWat)) {
   assert.equal(new WebAssembly.Instance(module, {env}).exports.counter.value, 40)
 }
 const globalSource = readFileSync(join(root, 'selected.dx'), 'utf8')
-for (const fragment of ['(import-global seed ', '(global (mut local) i32/T (global/get seed))',
+for (const fragment of ['(import/global seed ', '(global (mut local) i32/T (global/get seed))',
   '(global/set local ', '(global/get local)', '(export "alias" (global local))']) {
   assert.ok(globalSource.includes(fragment), globalSource)
 }
@@ -1128,7 +1128,7 @@ for (const module of recoveredModules(memoryWat, ['local', 'external', 'alias', 
   assert.throws(() => api.alias.grow(1), RangeError)
 }
 const memorySource = readFileSync(join(root, 'selected.dx'), 'utf8')
-for (const fragment of ['(import-memory host ', '(memory local ', '(data d0 local ',
+for (const fragment of ['(import/memory host ', '(memory local ', '(data d0 local ',
   '(memory/load-byte local ', '(export "external" (memory host))', '(export "alias" (memory local))']) {
   assert.ok(memorySource.includes(fragment), memorySource)
 }
@@ -1188,7 +1188,7 @@ for (const module of recoveredModules(tableWat, ['local', 'apply', 'alias', 'hos
   assert.throws(() => api.local.grow(1), RangeError)
 }
 const tableSource = readFileSync(join(root, 'selected.dx'), 'utf8')
-for (const fragment of ['(import-table host ', '(table local ', '(elements local ',
+for (const fragment of ['(import/table host ', '(table local ', '(elements local ',
   '(table/call host ', '(table/call local ', '(export "alias" (table local))', '(table t2 ']) {
   assert.ok(tableSource.includes(fragment), tableSource)
 }

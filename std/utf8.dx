@@ -87,7 +87,7 @@
 (fn decode-range [(data bytes/T) (start i32/T) (end i32/T)] (result/T text/T i32/T)
   (if (i32/greater-unsigned start (bytes/length data)) (variant (result/T text/T i32/T) Err start)
     (if (or (< end start) (i32/greater-unsigned end (bytes/length data))) (variant (result/T text/T i32/T) Err end)
-      (let n (try-result (decoded-size data start end 0))
+      (let n (try/result (decoded-size data start end 0))
         (variant (result/T text/T i32/T) Ok (decode-into data start end (array/new-default i32/T n) 0))))))
 
 (fn decode [(data bytes/T)] (result/T text/T i32/T)

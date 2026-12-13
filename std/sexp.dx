@@ -33,14 +33,14 @@
           (do
             (text/append out "(")
             (text/append out tag)
-            (try-result (array/try-for-each items
+            (try/result (array/try-for-each items
               (lambda [(child T)] (result/T unit/T Error)
                 (do (text/append out " ") (emit out child (+ depth 1))))))
             (variant result/T Ok (text/append out ")"))))))))
 
 (fn write [(value T)] (result/T text/T Error)
   (let out (text/builder)
-    (do (try-result (emit out value 0))
+    (do (try/result (emit out value 0))
       (variant result/T Ok (text/of-builder out)))))
 
 (fn/private convert [(value json/T) (depth i32/T)] (result/T T Error)
@@ -55,12 +55,12 @@
         (if (= depth 128) (raise (variant Error TooDeep))
           (variant result/T Ok (variant T Node "number" (array/literal T (variant T String n))))))
       ((Array items)
-        (let values (try-result (array/try-map items (lambda [item] (convert item (+ depth 1)))))
+        (let values (try/result (array/try-map items (lambda [item] (convert item (+ depth 1)))))
           (variant result/T Ok (variant T Node "array" values))))
       ((Object members)
-        (let fields (try-result (array/try-map members
+        (let fields (try/result (array/try-map members
           (lambda [(member json/Member)] (result/T T Error)
-            (let child (try-result (convert (get member value) (+ depth 2)))
+            (let child (try/result (convert (get member value) (+ depth 2)))
               (variant result/T Ok
                 (variant T Node "field" (array/literal T (variant T String (get member key)) child)))))))
           (variant result/T Ok (variant T Node "object" fields)))))))

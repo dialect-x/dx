@@ -9,16 +9,16 @@
 (import std/pair)
 (import std/text)
 (import std/result)
-(import-fn fd-read "wasi_snapshot_preview1" "fd_read" [i32/T i32/T i32/T i32/T] i32/T)
-(import-fn fd-write "wasi_snapshot_preview1" "fd_write" [i32/T i32/T i32/T i32/T] i32/T)
-(import-fn exit "wasi_snapshot_preview1" "proc_exit" [i32/T] unit/T)
-(import-fn args-sizes "wasi_snapshot_preview1" "args_sizes_get" [i32/T i32/T] i32/T)
-(import-fn get-args "wasi_snapshot_preview1" "args_get" [i32/T i32/T] i32/T)
-(import-fn env-sizes "wasi_snapshot_preview1" "environ_sizes_get" [i32/T i32/T] i32/T)
-(import-fn get-env "wasi_snapshot_preview1" "environ_get" [i32/T i32/T] i32/T)
-(import-fn path-open "wasi_snapshot_preview1" "path_open" [i32/T i32/T i32/T i32/T i32/T i64/T i64/T i32/T i32/T] i32/T)
-(import-fn fd-readdir "wasi_snapshot_preview1" "fd_readdir" [i32/T i32/T i32/T i64/T i32/T] i32/T)
-(import-fn fd-close "wasi_snapshot_preview1" "fd_close" [i32/T] i32/T)
+(import/fn fd-read "wasi_snapshot_preview1" "fd_read" [i32/T i32/T i32/T i32/T] i32/T)
+(import/fn fd-write "wasi_snapshot_preview1" "fd_write" [i32/T i32/T i32/T i32/T] i32/T)
+(import/fn exit "wasi_snapshot_preview1" "proc_exit" [i32/T] unit/T)
+(import/fn args-sizes "wasi_snapshot_preview1" "args_sizes_get" [i32/T i32/T] i32/T)
+(import/fn get-args "wasi_snapshot_preview1" "args_get" [i32/T i32/T] i32/T)
+(import/fn env-sizes "wasi_snapshot_preview1" "environ_sizes_get" [i32/T i32/T] i32/T)
+(import/fn get-env "wasi_snapshot_preview1" "environ_get" [i32/T i32/T] i32/T)
+(import/fn path-open "wasi_snapshot_preview1" "path_open" [i32/T i32/T i32/T i32/T i32/T i64/T i64/T i32/T i32/T] i32/T)
+(import/fn fd-readdir "wasi_snapshot_preview1" "fd_readdir" [i32/T i32/T i32/T i64/T i32/T] i32/T)
+(import/fn fd-close "wasi_snapshot_preview1" "fd_close" [i32/T] i32/T)
 (memory scratch 1)
 (export "memory" (memory scratch))
 
@@ -43,7 +43,7 @@
   (let remaining (- (bytes/length bytes) at)
     (if (= remaining 0) (variant result/T Ok ())
       (let n (if (< remaining 4096) remaining 4096)
-        (do (copy bytes at 0 n) (try-result (flush fd 16 n)) (chunks fd bytes (+ at n)))))))
+        (do (copy bytes at 0 n) (try/result (flush fd 16 n)) (chunks fd bytes (+ at n)))))))
 
 (fn/private write-stream [(fd i32/T) (bytes bytes/T)] unit/T
   (match (chunks fd bytes 0) ((Ok _) ()) ((Err _) (exit 1))))
@@ -126,7 +126,7 @@
 
 (fn/private (scoped-file Item E) [(opened (result/T File i32/T)) (use (-> File (result/T Item E))) (io-error (-> i32/T E))] (result/T Item E)
   (let/* [
-    (file (try-result opened :map-error io-error))
+    (file (try/result opened :map-error io-error))
     (value (try (use file)
       (catch/all [caught] (do (close-if-open file) (rethrow caught)))))
     (closed (close-if-open file))]
@@ -149,7 +149,7 @@
 
 (fn/private read-pages [(fd i32/T) (capacity i32/T) (cookie i64/T)
   (out (vector/T directory/Entry))] (result/T (array/T directory/Entry) directory/Error)
-  (let page (try-result (read-page fd capacity cookie))
+  (let page (try/result (read-page fd capacity cookie))
     (do
       (array/for-each (get page entries) (lambda [entry] (vector/push out entry)))
       (match (get page next)
@@ -187,9 +187,9 @@
     (lambda [(writer Writer)] (result/T unit/T i32/T) (write-chunk writer bytes))))
 
 (fn/private (fold-chunks Acc) [(fd i32/T) (acc Acc) (step (-> Acc bytes/T (result/T Acc i32/T)))] (result/T Acc i32/T)
-  (let chunk (try-result (read-descriptor fd))
+  (let chunk (try/result (read-descriptor fd))
     (if (= (bytes/length chunk) 0) (variant result/T Ok acc)
-      (let next (try-result (step acc chunk))
+      (let next (try/result (step acc chunk))
         (fold-chunks fd next step)))))
 
 (fn (fold-stdin Acc) [(initial Acc) (step (-> Acc bytes/T (result/T Acc i32/T)))] (result/T Acc i32/T)
@@ -212,7 +212,7 @@
 (fn/private collect-text [(chunks (iter/T Chunk))] (result/T text/T TextReadError)
   (let out (text/builder)
     (do
-      (try-result (iter/try-for-each chunks
+      (try/result (iter/try-for-each chunks
         (lambda [chunk] (result/map chunk (lambda [part] (text/append out part))))))
       (variant result/T Ok (text/of-builder out)))))
 

@@ -45,16 +45,16 @@ fn collect_memory(
 ) -> ModuleMemories raise CompileError {
   let entries = []
   let indices : Map[String, Int32] = Map([])
-  for tag in ["import-memory", "memory"] {
+  for tag in ["import/memory", "memory"] {
     for position, form in forms {
-      if form is List([Symbol("memory" | "import-memory" as kind), .. parts]) {
+      if form is List([Symbol("memory" | "import/memory" as kind), .. parts]) {
         if tag != kind {
           continue
         }
         let (name, host, limits) = match (kind, parts) {
-          ("import-memory", [Symbol(name), Text(owner), Text(field), .. limits]) =>
+          ("import/memory", [Symbol(name), Text(owner), Text(field), .. limits]) =>
             (name, Some((owner, field)), limits)
-          ("import-memory", _) => raise InvalidImport
+          ("import/memory", _) => raise InvalidImport
           (_, [Symbol(name), .. limits]) => (name, None, limits)
           _ => raise InvalidMemory
         }

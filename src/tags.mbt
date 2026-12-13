@@ -22,20 +22,20 @@ fn collect_tags(
 ) -> ModuleTags raise CompileError {
   let names : Map[String, WasmTag] = Map([])
   let wat = StringBuilder()
-  for kind in ["import-tag", "tag"] {
+  for kind in ["import/tag", "tag"] {
     for position, form in forms {
       guard form is List([Symbol(head), .. args]) && head == kind else {
         continue
       }
       let (name, signature, out) = match (kind, args) {
-        ("import-tag", [Symbol(name), Text(owner), Text(field), .. signature]) if signature.length() ==
+        ("import/tag", [Symbol(name), Text(owner), Text(field), .. signature]) if signature.length() ==
           1 ||
           signature.length() == 2 => {
           let out = StringBuilder()
           write_import_prefix(out, owner, field)
           (name, signature, out)
         }
-        ("import-tag", _) => raise InvalidImport
+        ("import/tag", _) => raise InvalidImport
         (_, [Symbol(name), .. signature]) => (name, signature, wat)
         _ => raise InvalidTag
       }
@@ -69,7 +69,7 @@ fn collect_tags(
         ty
       })
       out.write_char(')')
-      if kind == "import-tag" {
+      if kind == "import/tag" {
         out.write_char(')')
         import_fields[position] = out.to_string()
       }

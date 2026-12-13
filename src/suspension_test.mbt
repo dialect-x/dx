@@ -74,7 +74,7 @@ test "imported multi-reply tag aliases resolve inside a generic function" {
     "dialog": (
       #|(import std/pair)
       #|(type/alias Wide i64/T)
-      #|(import-tag ask "host" "ask" [] [Wide i32/T])
+      #|(import/tag ask "host" "ask" [] [Wide i32/T])
       #|(fn (work A) [(value A)] A (let [_ _] (cont/suspend ask) value))
       #|(fn start [] i32/T (work 42))
     ),

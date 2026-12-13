@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process'
 export function checkElementSegments(compile) {
   const source = `(import std/wasm)
     (import std/list)
-    (import-fn emit "test" "emit" [i32/T i32/T] unit/T)
+    (import/fn emit "test" "emit" [i32/T i32/T] unit/T)
     (fn buffer [(n i32/T)] bytes/T (bytes/repeat 0 n))
     (fn put [(b bytes/T) (i i32/T) (v i32/T)] unit/T (bytes/set b i v))
     (fn/private ops [(items (list/T wasm/Instruction))] unit/T

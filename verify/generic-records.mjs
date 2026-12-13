@@ -19,24 +19,24 @@ try {
       (p/make (if b n 0) (i64/literal "9007199254740993")))
     (fn integers [(b i32/T) (n i32/T)] P (split (!= b 0) n))
     (fn swapped [(n i32/T) (b Flag)] P (split b n))
-    (export-values "pick" split)
-    (export-values "ints" integers)
-    (export-values "other" swapped)`)).exports
+    (export/values "pick" split)
+    (export/values "ints" integers)
+    (export/values "other" swapped)`)).exports
   const splitClient = compile(`
     ${splitTypes}
-    (import-values split "p" "pick" [bool/T i32/T] P)
+    (import/values split "p" "pick" [bool/T i32/T] P)
     (export "alias" split)
-    (export-values "again" split)
+    (export/values "again" split)
     (fn factory [] non-null-funcref (ref/values split))
     (fn raw [] non-null-funcref (ref/func split))
     (fn direct [(b Flag)] i32/T (get (split b 17) first))
     (fn tail [(b Flag) (n i32/T)] P
       (if (= n 0) (split b 42) (tail b (- n 1))))
-    (export-values "loop" tail)
+    (export/values "loop" tail)
     (table slots funcref 1 :init (ref/values split))
     (export "slots" (table slots))
     (fn indirect [(b Flag)] P (table/call-values slots 0 [Flag i32/T] P b 19))
-    (export-values "through" indirect)`)
+    (export/values "through" indirect)`)
   const link = pick => new WebAssembly.Instance(splitClient, {p: {pick}}).exports
   const split = link(splitProvider.pick)
   const wide = 9007199254740993n
@@ -54,7 +54,7 @@ try {
     split.slots.set(0, wrong)
     assert.throws(() => split.through(1), WebAssembly.RuntimeError)
   }
-  const integerClient = compile('(import-values pick "p" "pick" [i32/T i32/T] (p/T i32/T i64/T))')
+  const integerClient = compile('(import/values pick "p" "pick" [i32/T i32/T] (p/T i32/T i64/T))')
   assert.throws(() => new WebAssembly.Instance(integerClient, {p: splitProvider}), WebAssembly.LinkError)
   const observed = []
   const js = link((flag, n) => { observed.push([flag, n]); return [n, wide] })
@@ -64,17 +64,17 @@ try {
   const provider = new WebAssembly.Instance(compile(`
     (type/alias P (p/T i32/T i64/T))
     (fn make [(x i32/T)] P (p/make x (i64/literal "9007199254740993")))
-    (export-values "values" make)`)).exports
+    (export/values "values" make)`)).exports
   const module = compile(`
     (type/alias P (p/T i32/T i64/T))
-    (import-fn make "p" "make" [i32/T] P)
-    (import-values split "p" "values" [i32/T] P)
+    (import/fn make "p" "make" [i32/T] P)
+    (import/values split "p" "values" [i32/T] P)
     (export "record" make)
-    (export-values "converted" make)
-    (export-values "raw" split)
+    (export/values "converted" make)
+    (export/values "raw" split)
     (fn forward [(x i32/T)] P (make x))
     (fn pack [(x i32/T)] P (split x))
-    (export-values "tail" forward)
+    (export/values "tail" forward)
     (table slots funcref 1 :init (ref/values make))
     (fn indirect [(x i32/T)] P (table/call-values slots 0 [i32/T] P x))
     (fn callback [] (FnRef i32/T P) (ref/func make))
@@ -103,10 +103,10 @@ try {
   const flagProvider = new WebAssembly.Instance(compile(`
     (fn pick [(b bool/T)] (p/T i64/T bool/T)
       (p/make (i64/literal "9007199254740993") b))
-    (export-values "split" pick)`)).exports
+    (export/values "split" pick)`)).exports
   const flagClient = compile(`
-    (import-values pick "p" "split" [bool/T] (p/T i64/T bool/T))
-    (export-values "pick" pick)`)
+    (import/values pick "p" "split" [bool/T] (p/T i64/T bool/T))
+    (export/values "pick" pick)`)
   const connectFlags = p => new WebAssembly.Instance(flagClient, {p}).exports
   assert.deepEqual(connectFlags(flagProvider).pick(-7), [wide, 1])
   const flagHost = connectFlags({split(b) {
@@ -125,28 +125,28 @@ try {
   const variants = cases.map(([args, fields]) => new WebAssembly.Instance(compile(`
     (type/alias P (p/T ${args}))
     (fn make [] P (p/make ${fields}))
-    (export-values "split" make)
+    (export/values "split" make)
     (fn cast [(x eq/T)] P (ref/cast P x))`)).exports)
   for (const [i, [args, , expected]] of cases.entries()) {
     const [left, right] = args.split(' ')
     const consumer = compile(`
       (type/alias P (p/T ${args}))
-      (import-fn make "p" "make" [] P)
+      (import/fn make "p" "make" [] P)
       (fn read [] P (make))
-      (export-values "unpack" make)`)
+      (export/values "unpack" make)`)
     const client = compile(`
       (type/alias P (p/T ${args}))
-      (import-values read "p" "split" [] P)
+      (import/values read "p" "split" [] P)
       (export "alias" read)
-      (export-values "again" read)
+      (export/values "again" read)
       (fn factory [] non-null-funcref (ref/values read))
       (table slots funcref 1 :init (ref/values read))
       (export "slots" (table slots))
       (fn direct [] P (read))
       (fn indirect [] P (table/call-values slots 0 [] P))
-      (export-values "through" indirect)
+      (export/values "through" indirect)
       (fn tail [(n i32/T)] P (if (= n 0) (read) (tail (- n 1))))
-      (export-values "loop" tail)
+      (export/values "loop" tail)
       (fn first [(v P)] ${left} (get v first))
       (fn second [(v P)] ${right} (get v second))`)
     const connect = p => new WebAssembly.Instance(client, {p}).exports
@@ -224,7 +224,7 @@ try {
     const declarations = refArgs.map((arg, i) => {
       const type = `(t/Tag ${arg})`
       return consumer
-        ? `(import-fn factory${i} "p" "make${i}" [] ${type})
+        ? `(import/fn factory${i} "p" "make${i}" [] ${type})
            (fn make${i} [] ${type} (factory${i}))
            (fn check${i} [(v eq/T)] bool/T (ref/test ${type} v))`
         : `(fn make${i} [] ${type} (new ${type} ${i}))`
@@ -252,11 +252,11 @@ try {
     (fn positive [(x i32/T)] bool/T (> x 0))
     (fn wrap [] (box/T (FnRef i32/T bool/T)) (new (box/T (FnRef i32/T bool/T)) (ref/func positive)))`)).exports
   const caller = new WebAssembly.Instance(callbackModule(`
-    (import-fn wrap "p" "wrap" [] (box/T (FnRef i32/T bool/T)))
+    (import/fn wrap "p" "wrap" [] (box/T (FnRef i32/T bool/T)))
     (fn run [(n i32/T)] bool/T (apply (get (wrap) value) n))`), {p: producer}).exports
   assert.equal(caller.run(-1), 0)
   assert.equal(caller.run(7), 1)
-  const swapped = callbackModule('(import-fn wrap "p" "wrap" [] (box/T (FnRef bool/T i32/T)))')
+  const swapped = callbackModule('(import/fn wrap "p" "wrap" [] (box/T (FnRef bool/T i32/T)))')
   assert.throws(() => new WebAssembly.Instance(swapped, {p: producer}), WebAssembly.LinkError)
   // Use Wasmtime for continuation type declarations; Node lacks stack switching.
   const signatures = ['(cont/T i32/T bool/T)', '(cont/T bool/T i32/T)', '(FnRef i32/T bool/T)', '(-> i32/T bool/T)']

@@ -60,7 +60,7 @@ def verify(symbol, work):
 (import std/pair)
 (fn/private check [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T
   (w/{symbol} (pair/make al ah) (pair/make bl bh)))
-(export-values "check" check)"""
+(export/values "check" check)"""
     wat, original, optimized, mutant = [work / name for name in
                                         ("source.wat", "source.wasm", "optimized.wasm", "mutant.wasm")]
     wat.write_bytes(run("moon", "run", "src/cmd/dx", "--", source))

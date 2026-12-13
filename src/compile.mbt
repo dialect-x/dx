@@ -440,7 +440,7 @@ fn validate_function_name(
     | "passive-data"
     | "data"
     | "memory"
-    | "import-tag"
+    | "import/tag"
     | "tag"
     | "try"
     | "catch/ref"
@@ -448,7 +448,7 @@ fn validate_function_name(
     | "catch"
     | "rethrow"
     | "throw"
-    | "import-table"
+    | "import/table"
     | "elements/drop"
     | "table/call-values"
     | "table/call"
@@ -480,19 +480,19 @@ fn validate_function_name(
     | "table/get"
     | "ref/is-null"
     | "table/size"
-    | "import-memory"
+    | "import/memory"
     | "global/get"
     | "text/from-code-units"
     | "text/code-unit-at"
     | "global"
-    | "import-global"
-    | "import-fn"
-    | "import-values"
+    | "import/global"
+    | "import/fn"
+    | "import/values"
     | "start"
     | "module/exports"
     | "module/name"
     | "export"
-    | "export-values"
+    | "export/values"
     | "import"
     | "namespace"
     | "trait"
@@ -505,8 +505,8 @@ fn validate_function_name(
     | "variant/fn"
     | "return"
     | "raise"
-    | "try-option"
-    | "try-result"
+    | "try/option"
+    | "try/result"
     | "match"
     | "struct"
     | "new"
@@ -3133,7 +3133,7 @@ fn Scope::check_expression(
       guard args.length() == 1 else { raise WrongArity("raise", 1) }
       self.check_raise(head, args, shared)
     }
-    List([Symbol("try-option") as head, .. args]) =>
+    List([Symbol("try/option") as head, .. args]) =>
       match args {
         [arg] => self.check_try_option(head, arg, hint)
         [arg, Keyword("error"), _] =>
@@ -3144,9 +3144,9 @@ fn Scope::check_expression(
             Argument(1, false),
             "expected :error followed by one expression",
           )
-        _ => raise WrongArity("try-option", 1)
+        _ => raise WrongArity("try/option", 1)
       }
-    List([Symbol("try-result") as head, .. args]) =>
+    List([Symbol("try/result") as head, .. args]) =>
       match args {
         [arg] => self.check_try_result(head, arg, hint)
         [arg, Keyword("map-error"), mapper] =>
@@ -3157,7 +3157,7 @@ fn Scope::check_expression(
             Argument(1, false),
             "expected :map-error followed by one callback",
           )
-        _ => raise WrongArity("try-result", 1)
+        _ => raise WrongArity("try/result", 1)
       }
     List([Symbol("match") as head, input, .. arms]) => {
       let context = shared.unwrap_or(ArmContext::new(hint, propagated_result))

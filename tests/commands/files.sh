@@ -139,7 +139,7 @@ if [[ ${1-} == --native ]]; then
   # Check the host grant independently of the access rights requested by std/cli.
   cat > create.dx <<'DX'
 (import std/cli)
-(import-fn attempt "wasi_snapshot_preview1" "path_open" [i32/T i32/T i32/T i32/T i32/T i64/T i64/T i32/T i32/T] i32/T)
+(import/fn attempt "wasi_snapshot_preview1" "path_open" [i32/T i32/T i32/T i32/T i32/T i64/T i64/T i32/T i32/T] i32/T)
 (fn main [] unit/T
   (do (memory/store-byte cli/scratch 16 120)
     (if (= (attempt 3 0 16 1 1 (i64/from-i32 64) (i64/from-i32 0) 0 8) 0) (cli/exit 99) ())))

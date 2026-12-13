@@ -1142,7 +1142,7 @@ test "module start composes literal initialization with a zero-result Wasm wrapp
 ///|
 test "host imports precede definitions in the function index space" {
   let forms = @dx.read(
-    "(fn run [(x i32/T)] i32/T (twice x)) (import-fn twice \"env\" \"倍\" [i32/T] i32/T) (export \"call\" run)",
+    "(fn run [(x i32/T)] i32/T (twice x)) (import/fn twice \"env\" \"倍\" [i32/T] i32/T) (export \"call\" run)",
   )
   let wat = @dx.compile_wat(forms)
   assert_true(
@@ -1152,7 +1152,7 @@ test "host imports precede definitions in the function index space" {
   )
   assert_true(wat.contains("(export \"call\" (func 1))"))
   let invalid = @dx.read(
-    "(import-fn twice \"env\" \"twice\" [i32/T] i32/T) (fn run [] i32/T (twice true))",
+    "(import/fn twice \"env\" \"twice\" [i32/T] i32/T) (fn run [] i32/T (twice true))",
   )
   let err = try {
     ignore(@dx.compile_wat(invalid))
@@ -1169,8 +1169,8 @@ test "boolean host imports use one adapter after all raw imports" {
     @dx.read(
       (
         #|(type/alias Flag bool/T)
-        #|(import-fn pred "host" "pred" [Flag] Flag)
-        #|(import-fn next "host" "next" [] i32/T)
+        #|(import/fn pred "host" "pred" [Flag] Flag)
+        #|(import/fn next "host" "next" [] i32/T)
         #|(fn run [] bool/T (pred true))
         #|(export "again" pred)
       ),
@@ -1203,7 +1203,7 @@ test "boolean host entries keep internal tail calls direct" {
 
 ///|
 test "boolean host imports preserve static types and other ABI restrictions" {
-  let prefix = "(import-fn testFlag \"m\" \"f\" [bool/T] bool/T) "
+  let prefix = "(import/fn testFlag \"m\" \"f\" [bool/T] bool/T) "
   for
     (source, expected) in [
       (
@@ -1214,9 +1214,9 @@ test "boolean host imports preserve static types and other ABI restrictions" {
         prefix + "(fn bad [] i32/T (testFlag false))",
         @dx.TypeMismatch("i32/T", "bool/T"),
       ),
-      ("(import-fn bad \"m\" \"f\" [unit/T] bool/T)", @dx.InvalidImport),
+      ("(import/fn bad \"m\" \"f\" [unit/T] bool/T)", @dx.InvalidImport),
       (
-        "(import std/pair) (import-values bad \"m\" \"f\" [bool/T] (pair/T unit/T i32/T))",
+        "(import std/pair) (import/values bad \"m\" \"f\" [bool/T] (pair/T unit/T i32/T))",
         @dx.InvalidImport,
       ),
     ] {
@@ -1237,11 +1237,11 @@ test "boolean native entries distinguish parameter and result boundaries" {
     @dx.read(
       (
         #|(import std/pair)
-        #|(import-fn send "p" "send" [bool/T i32/T i32/T] unit/T)
-        #|(import-values split "p" "split" [bool/T] (pair/T i32/T i32/T))
+        #|(import/fn send "p" "send" [bool/T i32/T i32/T] unit/T)
+        #|(import/values split "p" "split" [bool/T] (pair/T i32/T i32/T))
         #|(table slots funcref 1 :init (ref/values send))
         #|(fn notify [] unit/T (table/call slots 0 [bool/T i32/T i32/T] unit/T true 2 3))
-        #|(export-values "notifyRaw" notify)
+        #|(export/values "notifyRaw" notify)
       ),
     ),
   )
@@ -1267,10 +1267,10 @@ test "boolean pair imports share the marked signature with tail calls and tables
         #|(import std/pair)
         #|(type/alias Flag bool/T)
         #|(type/alias P (pair/T i32/T i64/T))
-        #|(import-values split "p" "split" [Flag i32/T] P)
+        #|(import/values split "p" "split" [Flag i32/T] P)
         #|(export "raw" split)
         #|(fn forward [(f Flag) (n i32/T)] P (split f n))
-        #|(export-values "tail" forward)
+        #|(export/values "tail" forward)
         #|(table callbacks funcref 1 :init (ref/values split))
         #|(fn call [] P (table/call-values callbacks 0 [bool/T i32/T] P true 7))
       ),
@@ -1294,12 +1294,12 @@ test "boolean pair results share normalization across native calls" {
       (
         #|(import std/pair)
         #|(type/alias P (pair/T bool/T i64/T))
-        #|(import-values read "m" "read" [] P)
+        #|(import/values read "m" "read" [] P)
         #|(fn direct [] P (read))
-        #|(export-values "forward" direct)
+        #|(export/values "forward" direct)
         #|(table slots funcref 1 :init (ref/values read))
         #|(fn via [] P (table/call-values slots 0 [] P))
-        #|(export-values "indirect" via)
+        #|(export/values "indirect" via)
       ),
     ),
   )
@@ -1317,7 +1317,7 @@ test "boolean pair imports reject integer arguments" {
   let forms = @dx.read(
     (
       #|(import std/pair)
-      #|(import-values split "p" "split" [bool/T] (pair/T i32/T i32/T))
+      #|(import/values split "p" "split" [bool/T] (pair/T i32/T i32/T))
       #|(fn bad [] (pair/T i32/T i32/T) (split 1))
     ),
   )
@@ -1334,7 +1334,7 @@ test "boolean pair imports reject integer arguments" {
 test "numeric Wasm import types retain parameter order and result width" {
   let wat = @dx.compile_wat(
     @dx.read(
-      "(import-fn sample \"m\" \"s\" [i32/T i64/T f32/T f64/T] f32/T) (fn run [(n i64/T)] f32/T (sample 1 n (f32/literal \"2\") (f64/literal 3)))",
+      "(import/fn sample \"m\" \"s\" [i32/T i64/T f32/T f64/T] f32/T) (fn run [(n i64/T)] f32/T (sample 1 n (f32/literal \"2\") (f64/literal 3)))",
     ),
   )
   assert_true(
@@ -1348,7 +1348,7 @@ test "numeric Wasm import types retain parameter order and result width" {
 test "unit host import keeps the void Wasm ABI in start and direct calls" {
   let wat = @dx.compile_wat(
     @dx.read(
-      "(start ready) (import-fn ready \"env\" \"ready\" [] unit/T) (fn run [] unit/T (ready))",
+      "(start ready) (import/fn ready \"env\" \"ready\" [] unit/T) (fn run [] unit/T (ready))",
     ),
   )
   assert_true(wat.contains("(import \"env\" \"ready\" (func))"))
@@ -1449,7 +1449,7 @@ test "imported globals precede definitions in the global index space" {
     @dx.read(
       (
         #|(global local i32/T 3) (export "local" (global local))
-        #|(import-global (mut counter) "state" "cell" i32/T)
+        #|(import/global (mut counter) "state" "cell" i32/T)
         #|(fn read [] i32/T (global/get counter))
       ),
     ),
@@ -1499,11 +1499,11 @@ test "floating globals preserve signed zero and check initializer width" {
 ///|
 test "stores from imported float globals require the destination width" {
   for (width, other) in [("f32/T", "f64/T"), ("f64/T", "f32/T")] {
-    let source = "(import-global input \"host\" \"input\" " + width + ") "
+    let source = "(import/global input \"host\" \"input\" " + width + ") "
     let copy = "(fn copy [] unit/T (global/set output (global/get input)))"
     fn program(destination : String) -> String {
       source +
-      "(import-global (mut output) \"host\" \"output\" " +
+      "(import/global (mut output) \"host\" \"output\" " +
       destination +
       ") " +
       copy
@@ -1826,13 +1826,13 @@ test "i32 widening preserves the chosen signedness in WAT" {
 }
 
 ///|
-test "try-result returns the enclosing specialization's error variant" {
+test "try/result returns the enclosing specialization's error variant" {
   let wat = @dx.compile_wat(
     @dx.read(
       (
         #|(import std/result)
         #|(fn positive [(v (result/T i32/T text/T))] (result/T bool/T text/T)
-        #|  (variant (result/T bool/T text/T) Ok (< 0 (try-result v))))
+        #|  (variant (result/T bool/T text/T) Ok (< 0 (try/result v))))
       ),
     ),
   )
@@ -1840,7 +1840,7 @@ test "try-result returns the enclosing specialization's error variant" {
   let bad = @dx.read(
     (
       #|(import std/result)
-      #|(fn wrong [(v (result/T i32/T text/T))] i32/T (try-result v))
+      #|(fn wrong [(v (result/T i32/T text/T))] i32/T (try/result v))
     ),
   )
   let err = try {
@@ -1861,7 +1861,7 @@ test "propagation supplies the error type independently of the success type" {
     #|(fn (visit A E) [(x A) (f (-> A (r/T A E)))] (Outcome E A) (f x))
   let run =
     #|(fn run [(x i32/T)] (r/T text/T bool/T)
-    #|  (let _ (try-result (visit x (lambda [n]
+    #|  (let _ (try/result (visit x (lambda [n]
     #|    (if (< n 0) (variant r/T Err false) (variant r/T Ok (+ n 1))))))
     #|    (variant r/T Ok "done")))
   assert_true(
@@ -1889,14 +1889,14 @@ test "propagation uses a known success context and leaves an unknown one open" {
     #|(import std/result)
     #|(fn (fail A E) [(e E)] (result/T A E) (variant result/T Err e))
     #|(fn run [] (result/T text/T bool/T)
-    #|  (let x (as i32/T (try-result (fail false))) (variant result/T Ok (text/of-i32 x))))
+    #|  (let x (as i32/T (try/result (fail false))) (variant result/T Ok (text/of-i32 x))))
   let prelude = "(import std/text) "
   assert_true(
     @dx.compile_wat(@dx.read(prelude + source)).contains("(export \"run\")"),
   )
   let untyped = source.replace(
-    old="(as i32/T (try-result (fail false)))",
-    new="(try-result (fail false))",
+    old="(as i32/T (try/result (fail false)))",
+    new="(try/result (fail false))",
   )
   let forms = @dx.read(prelude + untyped)
   let err = try {
@@ -1913,7 +1913,7 @@ test "direct result constructors can use the propagated error context" {
   let run =
     #|(import std/result :as r)
     #|(fn run [] (r/T text/T bool/T)
-    #|  (let _ (try-result (variant r/T Ok 41)) (variant r/T Ok "finished")))
+    #|  (let _ (try/result (variant r/T Ok 41)) (variant r/T Ok "finished")))
   ignore(@dx.compile_wat(@dx.read(run)))
   for
     (variant, expected) in [
@@ -1933,13 +1933,13 @@ test "direct result constructors can use the propagated error context" {
 
 ///|
 test "conditional propagation shares the success type across nested arms" {
-  let prefix = "(import std/result :as r) (fn choose [(b bool/T)] (r/T bool/T text/T) (let x (try-result "
+  let prefix = "(import std/result :as r) (fn choose [(b bool/T)] (r/T bool/T text/T) (let x (try/result "
   let suffix = ") (variant r/T Ok (> x 0))))"
   let ok = "(variant r/T Ok 42)"
   let err = "(variant r/T Err \"bad\")"
   let annotated = prefix.replace(
-    old="(try-result ",
-    new="(as i32/T (try-result ",
+    old="(try/result ",
+    new="(as i32/T (try/result ",
   )
   ignore(
     @dx.compile_wat(
@@ -1998,7 +1998,7 @@ test "match infers propagated results in either arm order for each subject kind"
     let source = prelude +
       "(fn run [(x " +
       subject +
-      ")] (r/T i64/T i32/T) (let b (try-result (match x " +
+      ")] (r/T i64/T i32/T) (let b (try/result (match x " +
       arms +
       ")) (variant r/T Ok (i64/from-i32 (if b 1 0)))))"
     ignore(@dx.compile_wat(@dx.read(source)))
@@ -2007,7 +2007,7 @@ test "match infers propagated results in either arm order for each subject kind"
 
 ///|
 test "propagated match checks guards, coverage and payloads" {
-  let prelude = "(import std/result :as r) (fn run [(x bool/T)] (r/T text/T bool/T) (let _ (try-result (match x "
+  let prelude = "(import std/result :as r) (fn run [(x bool/T)] (r/T text/T bool/T) (let _ (try/result (match x "
   for
     (arms, problem) in [
       ("(false (variant r/T Err true))", @dx.MissingCase("bool/T", "true")),
@@ -2049,7 +2049,7 @@ test "sibling arms infer the success type of an earlier generic result call" {
     #|(import std/result :as r)
     #|(type/alias (Outcome E A) (r/T A E))
     #|(fn (fail A E) [(err E)] (Outcome E A) (variant r/T Err err))
-    #|(fn choose [(b bool/T)] (r/T bool/T text/T) (let x (try-result
+    #|(fn choose [(b bool/T)] (r/T bool/T text/T) (let x (try/result
   let suffix = ") (variant r/T Ok (> x 0))))"
   let fail = "(fail \"missing\")"
   let ok = "(variant r/T Ok 42)"
@@ -2103,7 +2103,7 @@ test "result inference crosses scoped arm tails and ignores unreachable witnesse
     #|(import std/result :as r)
     #|(fn (fail A E) [(err E)] (r/T A E) (variant r/T Err err))
     #|(fn run [(b bool/T)] (r/T bool/T i32/T)
-    #|  (let n (try-result (if b
+    #|  (let n (try/result (if b
   let suffix = ")) (variant r/T Ok (> n 0))))"
   for
     expr in [
@@ -2156,7 +2156,7 @@ test "a sequence checks the entire tail and emits only through the first exit" {
 
 ///|
 test "only the tail of a sequence receives the propagated error context" {
-  let prefix = "(import std/result :as r) (fn run [] (r/T bool/T text/T) (let x (try-result "
+  let prefix = "(import std/result :as r) (fn run [] (r/T bool/T text/T) (let x (try/result "
   let suffix = ") (variant r/T Ok (> x 0))))"
   for
     value in [
@@ -2382,7 +2382,7 @@ test "an explicit trap lowers to unreachable in a typed function" {
 test "a numeric pair export declares two Wasm results in field order" {
   let source =
     #|(import std/pair)
-    #|(export-values "words" words)
+    #|(export/values "words" words)
     #|(fn/private words [(a i32/T) (b i64/T)] (pair/T i32/T i64/T) (pair/make a b))
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("(result i32 i64) (local.get 0) (local.get 1)"))
@@ -2391,7 +2391,7 @@ test "a numeric pair export declares two Wasm results in field order" {
     @dx.read(
       (
         #|(import std/pair)
-        #|(export-values "words" words)
+        #|(export/values "words" words)
         #|(fn/private words [(p (pair/T i32/T i64/T))] (pair/T i32/T i64/T) p)
       ),
     ),
@@ -2404,7 +2404,7 @@ test "a numeric pair export declares two Wasm results in field order" {
 test "a two-result import constructs a dX pair from one Wasm call" {
   let source =
     #|(import std/pair)
-    #|(import-values take "env" "take" [] (pair/T i64/T f32/T))
+    #|(import/values take "env" "take" [] (pair/T i64/T f32/T))
     #|(fn use [] (pair/T i64/T f32/T) (take))
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("(func (result i64 f32))"))
@@ -2469,7 +2469,7 @@ test "native pair bindings preserve boolean adapters and skip allocation" {
   let source =
     #|(import std/pair)
     #|(type/alias Reply (pair/T bool/T i32/T))
-    #|(import-values read "host" "read" [] Reply)
+    #|(import/values read "host" "read" [] Reply)
     #|(table slots funcref 1 :init (ref/values read))
     #|(fn direct [] bool/T (let [ok _] (read) ok))
     #|(fn indirect [] i32/T (let [_ n] (table/call-values slots 0 [] Reply) n))
@@ -2515,7 +2515,7 @@ test "fresh pair bindings flatten nested constructors and forwarding helpers" {
 test "pair bindings evaluate once and ignore wildcard fields" {
   let source =
     #|(import std/pair)
-    #|(import-values split "env" "split" [] (pair/T i64/T i32/T))
+    #|(import/values split "env" "split" [] (pair/T i64/T i32/T))
     #|(fn use [] i64/T (let [first _] (split) first))
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("(call 0) drop local.set 0"))
@@ -3076,7 +3076,7 @@ test "table initializers read only immutable imported function reference globals
   let wat = @dx.compile_wat(
     @dx.read(
       table +
-      " (import-global count \"env\" \"count\" i32/T) (import-global seed \"env\" \"seed\" funcref)",
+      " (import/global count \"env\" \"count\" i32/T) (import/global seed \"env\" \"seed\" funcref)",
     ),
   )
   assert_true(wat.contains("(table 2 funcref (global.get 1))"))
@@ -3088,11 +3088,11 @@ test "table initializers read only immutable imported function reference globals
         @dx.UnknownGlobal("seed"),
       ),
       (
-        table + " (import-global (mut seed) \"env\" \"seed\" funcref)",
+        table + " (import/global (mut seed) \"env\" \"seed\" funcref)",
         @dx.MutableGlobalInitializer("seed"),
       ),
       (
-        table + " (import-global seed \"env\" \"seed\" i32/T)",
+        table + " (import/global seed \"env\" \"seed\" i32/T)",
         @dx.TypeMismatch("funcref", "i32/T"),
       ),
       ("(table t funcref 0 :init (global/get))", @dx.InvalidTable),
@@ -3155,7 +3155,7 @@ test "recoverable Memory64 page queries lower at the declared width" {
 test "memory declarations check limits in units of their page size" {
   let wat = @dx.compile_wat(
     @dx.read(
-      "(import std/i64 :as w) (import-memory a \"env\" \"a\" w/T 0 (w/literal \"-1\") :page-size 1) " +
+      "(import std/i64 :as w) (import/memory a \"env\" \"a\" w/T 0 (w/literal \"-1\") :page-size 1) " +
       "(memory b 0 4294967295 :shared :page-size 1) (memory c 65536 :page-size 65536)",
     ),
   )
@@ -3422,7 +3422,7 @@ test "exporting a named memory resolves a forward declaration" {
 
 ///|
 test "imported memory uses the host descriptor and shares the memory namespace" {
-  let source = "(import-memory heap \"env\" \"bytes\" 1 3)"
+  let source = "(import/memory heap \"env\" \"bytes\" 1 3)"
   let wat = @dx.compile_wat(
     @dx.read(source + " (fn pages [] i32/T (memory/size heap))"),
   )
@@ -3779,7 +3779,7 @@ test "table export resolves a forward reference in the table index space" {
 test "imports precede local tables in the table index space" {
   let wat = @dx.compile_wat(
     @dx.read(
-      "(table local funcref 0) (import-table host \"env\" \"shared\" funcref 2 5) (export \"view\" (table host)) (fn pages [] i32/T (table/size local))",
+      "(table local funcref 0) (import/table host \"env\" \"shared\" funcref 2 5) (export \"view\" (table host)) (fn pages [] i32/T (table/size local))",
     ),
   )
   assert_true(wat.contains("(export \"view\" (table 0))"))
@@ -3936,7 +3936,7 @@ test "a native pair export forwards both table results in tail position" {
         #|(table t funcref 1)
         #|(fn/private forward [(a i32/T)] (pair/T i32/T i64/T)
         #|  (table/call-values t 0 [i32/T] (pair/T i32/T i64/T) a))
-        #|(export-values "forward" forward)
+        #|(export/values "forward" forward)
       ),
     ),
   )
@@ -3994,7 +3994,7 @@ test "ref/func declares a forward private target once without a table" {
 test "host callbacks use native nullable function references" {
   let wat = @dx.compile_wat(
     @dx.read(
-      "(import-fn lookup \"env\" \"lookup\" [i32/T funcref] funcref) (fn run [] funcref (lookup 7 (ref/null-func)))",
+      "(import/fn lookup \"env\" \"lookup\" [i32/T funcref] funcref) (fn run [] funcref (lookup 7 (ref/null-func)))",
     ),
   )
   assert_true(
@@ -4008,10 +4008,10 @@ test "host callbacks use native nullable function references" {
 test "callback lookup uses the same result order for imports and indirect calls" {
   let source =
     #|(import std/pair)
-    #|(import-values lookup "registry" "lookup" [] (pair/T i32/T funcref))
+    #|(import/values lookup "registry" "lookup" [] (pair/T i32/T funcref))
     #|(table callbacks funcref 1)
     #|(elements callbacks 0 [lookup])
-    #|(export-values "fetch" fetch)
+    #|(export/values "fetch" fetch)
     #|(fn/private fetch [] (pair/T i32/T funcref) (table/call-values callbacks 0 [] (pair/T i32/T funcref)))
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("(func (result i32 funcref))"))
@@ -4039,7 +4039,7 @@ test "global initializers resolve imported and preceding immutable globals" {
       "(global (mut work) " +
       ty +
       " (global/get copy)) " +
-      "(import-global seed \"env\" \"seed\" " +
+      "(import/global seed \"env\" \"seed\" " +
       ty +
       ")"
     let wat = @dx.compile_wat(@dx.read(source))
@@ -4063,7 +4063,7 @@ test "active segments use immutable globals as offsets" {
 test "segment offsets emit nested Wasm constant instructions" {
   let wat = @dx.compile_wat(
     @dx.read(
-      "(import-global base \"env\" \"base\" i32/T) (memory m 1) (data m (+ (* (global/get base) 4) (- 0 1)) [42])",
+      "(import/global base \"env\" \"base\" i32/T) (memory m 1) (data m (+ (* (global/get base) 4) (- 0 1)) [42])",
     ),
   )
   assert_true(
@@ -4085,7 +4085,7 @@ test "a private function stays out of the implicit exports" {
 ///|
 test "i32 globals use extended constant expressions" {
   let source =
-    #|(import-global seed "env" "seed" i32/T)
+    #|(import/global seed "env" "seed" i32/T)
     #|(global value i32/T (+ (- (* (global/get seed) 2) 2) 4))
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(
@@ -4139,7 +4139,7 @@ test "i64 global constant expressions preserve exact immediates" {
 ///|
 test "nested i64 initializers preserve import order and check operand widths" {
   let source =
-    #|(import-global seed "host" "seed" i64/T)
+    #|(import/global seed "host" "seed" i64/T)
     #|(global copy i64/T (i64/- (i64/literal "3") (global/get seed)))
     #|(global (mut work) i64/T (i64/+ (global/get copy) (i64/* (global/get seed) (global/get copy))))
   let wat = @dx.compile_wat(@dx.read(source))
@@ -4304,7 +4304,7 @@ test "a package cannot capture an undeclared global from its importer" {
 ///|
 test "package host bindings preserve ABI labels and share the function namespace" {
   let modules = {
-    "devices.v2/clock": "(import-fn ticks \"env\" \"now\" [] i32/T)",
+    "devices.v2/clock": "(import/fn ticks \"env\" \"now\" [] i32/T)",
   }
   let root = @dx.read(
     "(import devices.v2/clock :as time) (export \"read\" time/ticks)",
@@ -6715,7 +6715,7 @@ test "native throws check the declared tag signature" {
 test "tag imports precede local tags and validate their signatures" {
   let forms = @dx.read(
     (
-      #|(tag local []) (import-tag received "provider" "event" [i32/T])
+      #|(tag local []) (import/tag received "provider" "event" [i32/T])
       #|(export "own" (tag local)) (fn f [] bool/T (throw received 5))
     ),
   )
@@ -6724,11 +6724,11 @@ test "tag imports precede local tags and validate their signatures" {
   assert_true(wat.contains("(export \"own\" (tag 1))"))
   for
     (source, expected) in [
-      ("(tag x []) (import-tag x \"p\" \"f\" [])", @dx.DuplicateName("x")),
-      ("(import-tag x \"p\" [i32/T])", @dx.InvalidImport),
-      ("(import-tag x \"p\" \"f\" [unit/T])", @dx.InvalidTag),
+      ("(tag x []) (import/tag x \"p\" \"f\" [])", @dx.DuplicateName("x")),
+      ("(import/tag x \"p\" [i32/T])", @dx.InvalidImport),
+      ("(import/tag x \"p\" \"f\" [unit/T])", @dx.InvalidTag),
       (
-        "(import-tag x \"p\" \"f\" [i64/T]) (fn f [] bool/T (throw x 42))",
+        "(import/tag x \"p\" \"f\" [i64/T]) (fn f [] bool/T (throw x 42))",
         @dx.TypeMismatch("i64/T", "i32/T"),
       ),
     ] {
@@ -7426,7 +7426,7 @@ test "non-null tables reject nullable initialization and writes" {
       ("(table empty non-null-funcref 0)", @dx.InvalidTable),
       ("(table bad non-null-funcref 1 :init (ref/null-func))", @dx.InvalidTable),
       (
-        "(import-global seed \"env\" \"seed\" funcref) (table bad non-null-funcref 1 :init (global/get seed))",
+        "(import/global seed \"env\" \"seed\" funcref) (table bad non-null-funcref 1 :init (global/get seed))",
         @dx.TypeMismatch("non-null-funcref", "funcref"),
       ),
       ("(elements dst 0 [(ref/null-func)])", @dx.InvalidElements),
@@ -7584,7 +7584,7 @@ test "native callbacks preserve nominal type identity in recursive records" {
 ///|
 test "function element segments accept only immutable matching globals" {
   let base =
-    #|(import-global seed "m" "f" funcref)
+    #|(import/global seed "m" "f" funcref)
     #|(global (mut current) funcref (global/get seed))
     #|(table hooks funcref 2)
   let wat = @dx.compile_wat(
@@ -7665,7 +7665,7 @@ test "typed tables and element segments enforce dX function signatures" {
 test "callback global signatures and initializer mutability" {
   let base =
     #|(type/alias F (FnRef i32/T i32/T))
-    #|(import-global (mut cell) "p" "cell" F)
+    #|(import/global (mut cell) "p" "cell" F)
     #|(fn id [(n i32/T)] i32/T n)
     #|(fn flag [(n bool/T)] i32/T (if n 1 0))
     #|(global seed F (as F (ref/func id)))
@@ -7704,7 +7704,7 @@ test "callback global signatures and initializer mutability" {
 test "imported callbacks preserve dX parameter and result types" {
   let base =
     #|(type/alias F (FnRef i32/T i32/T))
-    #|(import-fn forward "env" "forward" [F] F)
+    #|(import/fn forward "env" "forward" [F] F)
     #|(fn flag [(x bool/T)] i32/T (if x 1 0))
   for
     (source, expected) in [
@@ -7717,7 +7717,7 @@ test "imported callbacks preserve dX parameter and result types" {
         @dx.TypeMismatch("(FnRef i32/T bool/T)", "(FnRef i32/T i32/T)"),
       ),
       (
-        "(struct/private State [(n i32/T)]) (import-fn leak \"env\" \"leak\" [(FnRef State i32/T)] i32/T)",
+        "(struct/private State [(n i32/T)]) (import/fn leak \"env\" \"leak\" [(FnRef State i32/T)] i32/T)",
         @dx.PrivateTypeInInterface("State"),
       ),
     ] {
@@ -7751,7 +7751,7 @@ test "two-result calls preserve callback argument and field signatures" {
   let base =
     #|(import std/pair)
     #|(type/alias Step (FnRef i32/T i32/T))
-    #|(import-values choose "env" "choose" [Step] (pair/T Step (FnRef bool/T i32/T)))
+    #|(import/values choose "env" "choose" [Step] (pair/T Step (FnRef bool/T i32/T)))
     #|(fn flag [(b bool/T)] i32/T (if b 1 0))
   for
     (body, expected) in [
@@ -7764,7 +7764,7 @@ test "two-result calls preserve callback argument and field signatures" {
         @dx.TypeMismatch("bool/T", "i32/T"),
       ),
       (
-        "(fn bad [(s Step)] (pair/T Step unit/T) (pair/make s ())) (export-values \"bad-out\" bad)",
+        "(fn bad [(s Step)] (pair/T Step unit/T) (pair/make s ())) (export/values \"bad-out\" bad)",
         @dx.ExpectedWasmResultPair("(pair/T (FnRef i32/T i32/T) unit/T)"),
       ),
     ] {
@@ -7913,7 +7913,7 @@ test "nullable callback globals and imports enforce their declared types" {
     #|(type/alias G (FnRef bool/T i32/T))
     #|(type/alias Slot (Nullable F))
     #|(global empty Slot (ref/null F))
-    #|(import-fn lookup "p" "lookup" [Slot] Slot)
+    #|(import/fn lookup "p" "lookup" [Slot] Slot)
     #|(fn flag [(x bool/T)] i32/T (if x 1 0))
   for
     (source, expected) in [
@@ -8370,7 +8370,7 @@ test "two-result exports preserve enum heap types and nullability" {
     #|(enum/opaque Slot (Free) (Used i32/T))
     #|(fn/private values [(s Slot)] (pair/T Slot (Nullable Slot))
     #|  (pair/make s (ref/nullable s)))
-    #|(export-values "values" values)
+    #|(export/values "values" values)
   let wat = @dx.compile_wat(@dx.read(source))
   // Importing other enums can change the emitted heap type index.
   let paired = wat
@@ -8819,7 +8819,7 @@ test "a wasm reader client can recover an expression or an invalid local index" 
 test "a tail call may widen the nullability of a returned callback" {
   let forms = @dx.read(
     (
-      #|(import-fn factory "host" "factory" [] (FnRef i32/T i32/T))
+      #|(import/fn factory "host" "factory" [] (FnRef i32/T i32/T))
       #|(fn forward [] (Nullable (FnRef i32/T i32/T))
       #|  (ref/nullable (factory)))
     ),
@@ -8869,9 +8869,9 @@ test "text in function imports and two-result exports shares the UTF-16 array ty
     @dx.read(
       (
         #|(import std/pair)
-        #|(import-fn id "p" "id" [text/T] text/T)
-        #|(import-values split "p" "split" [text/T] (pair/T text/T text/T))
-        #|(export-values "again" split)
+        #|(import/fn id "p" "id" [text/T] text/T)
+        #|(import/values split "p" "split" [text/T] (pair/T text/T text/T))
+        #|(export/values "again" split)
       ),
     ),
   )
@@ -8915,7 +8915,7 @@ test "command main has the WASI no-result ABI and runs after module initializati
   for
     source in [
       "(fn other [] unit/T ())", "(fn main [(n i32/T)] unit/T ())", "(fn main [] i32/T 0)",
-      "(import-fn main \"p\" \"f\" [] unit/T)", "(fn main [] unit/T ()) (start main)",
+      "(import/fn main \"p\" \"f\" [] unit/T)", "(fn main [] unit/T ()) (start main)",
     ] {
     let forms = @dx.read(source)
     let error = try {
@@ -9188,11 +9188,11 @@ test "zero-result exports share a native entry and re-export native imports dire
   let wat = @dx.compile_wat(
     @dx.read(
       (
-        #|(import-fn sink "host" "sink" [i32/T] unit/T)
+        #|(import/fn sink "host" "sink" [i32/T] unit/T)
         #|(fn/private send [(n i32/T)] unit/T (sink n))
-        #|(export-values "send" send)
-        #|(export-values "again" send)
-        #|(export-values "sink" sink)
+        #|(export/values "send" send)
+        #|(export/values "again" send)
+        #|(export/values "sink" sink)
       ),
     ),
   )
@@ -9210,9 +9210,9 @@ test "zero-result exports share a native entry and re-export native imports dire
 test "explicit pair returns forward an imported function's two native results" {
   let source =
     #|(import std/pair)
-    #|(import-values split "host" "split" [i32/T] (pair/T i32/T i32/T))
+    #|(import/values split "host" "split" [i32/T] (pair/T i32/T i32/T))
     #|(fn/private pass [(n i32/T)] (pair/T i32/T i32/T) (return (split n)))
-    #|(export-values "entry" pass)
+    #|(export/values "entry" pass)
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("(return_call 0 (local.get 0))"))
   assert_true(wat.contains("(struct.new $r0 (call 0 (local.get 0)))"))
@@ -9991,7 +9991,7 @@ test "procedure references share the zero-result export entry in constants and e
     @dx.read(
       (
         #|(fn/private p [] unit/T ())
-        #|(export-values "notify" p)
+        #|(export/values "notify" p)
         #|(table t funcref 1 :init (ref/values p))
         #|(global g funcref (ref/values p))
         #|(elements t 0 [(ref/values p)])
@@ -11285,7 +11285,7 @@ test "continuation imports preserve nullability and signature privacy" {
   let wat = @dx.compile_wat(
     @dx.read(
       (
-        #|(import-fn pass "host" "pass" [(cont/T i32/T i32/T)] (Nullable (cont/T i32/T i32/T)))
+        #|(import/fn pass "host" "pass" [(cont/T i32/T i32/T)] (Nullable (cont/T i32/T i32/T)))
         #|(fn run [(k (cont/T i32/T i32/T))] i32/T (cont/resume (pass k) 42))
       ),
     ),
@@ -11296,13 +11296,13 @@ test "continuation imports preserve nullability and signature privacy" {
       (
         (
           #|(struct/private State [(n i32/T)])
-          #|(import-fn leak "host" "leak" [(cont/T State i32/T)] i32/T)
+          #|(import/fn leak "host" "leak" [(cont/T State i32/T)] i32/T)
         ),
         @dx.PrivateTypeInInterface("State"),
       ),
       (
         (
-          #|(import-fn pass "host" "pass" [(cont/T i32/T)] i32/T)
+          #|(import/fn pass "host" "pass" [(cont/T i32/T)] i32/T)
           #|(fn run [(k (cont/T bool/T))] i32/T (pass k))
         ),
         @dx.ArgumentTypeAt(
@@ -11939,7 +11939,7 @@ test "an imported record factory returns one reference for a concrete cast" {
   let wat = @dx.compile_source_with_loader(
     (
       #|(import app/point :as p)
-      #|(import-fn make "host" "make" [] p/T)
+      #|(import/fn make "host" "make" [] p/T)
       #|(fn get-point [] p/T (ref/cast p/T (eq/of-ref (make))))
     ),
     _ => "(struct T [(x i32/T)])",
@@ -12082,7 +12082,7 @@ test "concrete array patterns distinguish scalar elements sharing i32 storage" {
 test "concrete array patterns preserve nested callback and reference identity" {
   let source =
     #|(import app/types :as t)
-    #|(import-fn load "p" "load" [] t/Slots)
+    #|(import/fn load "p" "load" [] t/Slots)
     #|(fn accepts [(v eq/T)] bool/T (ref/test (array/T (Nullable i31/T)) v))
     #|(fn read [(v eq/T)] i32/T
     #|  (match v
@@ -12208,8 +12208,8 @@ test "a scalar pair import keeps its object ABI and can expose two native result
       (
         #|(import std/pair)
         #|(type/alias P (pair/T i32/T i64/T))
-        #|(import-fn pair-source "p" "make" [i32/T] P)
-        #|(export-values "split" pair-source)
+        #|(import/fn pair-source "p" "make" [i32/T] P)
+        #|(export/values "split" pair-source)
         #|(fn id [(p P)] P (ref/cast P (eq/of-ref p)))
       ),
     ),
@@ -12219,8 +12219,8 @@ test "a scalar pair import keeps its object ABI and can expose two native result
   let forms = @dx.read(
     (
       #|(import std/pair)
-      #|(import-fn flags "p" "flags" [] (pair/T bool/T i32/T))
-      #|(export-values "split" flags)
+      #|(import/fn flags "p" "flags" [] (pair/T bool/T i32/T))
+      #|(export/values "split" flags)
     ),
   )
   let flags = @dx.compile_wat(forms)
@@ -12339,9 +12339,9 @@ test "packed reference imports preserve nullability and array element identity" 
   let source =
     #|(import std/pair)
     #|(type/alias Lines (array/T text/T))
-    #|(import-fn first "p" "first" [Lines] (Nullable text/T))
-    #|(import-fn echo "p" "echo" [(Nullable bytes/T)] bytes/T)
-    #|(import-values split "p" "split" [bytes/T] (pair/T (Nullable text/T) bytes/T))
+    #|(import/fn first "p" "first" [Lines] (Nullable text/T))
+    #|(import/fn echo "p" "echo" [(Nullable bytes/T)] bytes/T)
+    #|(import/values split "p" "split" [bytes/T] (pair/T (Nullable text/T) bytes/T))
     #|(fn get-buffer [(b (Nullable bytes/T))] bytes/T (echo b))
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("(param (ref null $bytes)) (result (ref $bytes))"))
@@ -12415,7 +12415,7 @@ test "callback casts and patterns check the whole nested signature" {
 test "direct imports and exports reuse their recursive callback type" {
   let source =
     #|(import app/shapes :as m)
-    #|(import-fn echo "provider" "echo" [m/Node] m/Node)
+    #|(import/fn echo "provider" "echo" [m/Node] m/Node)
     #|(fn pass [(v m/Node)] m/Node (echo v))
   let wat = @dx.compile_wat_with_modules(@dx.read(source), {
     "app/shapes": "(struct Node [(visit (FnRef Node Node))])",
@@ -12508,8 +12508,8 @@ test "erased callback patterns preserve null and unlisted signatures in coverage
 ///|
 test "native imports preserve i31 parameter and result nullability" {
   let source =
-    #|(import-fn maybe "m" "maybe" [i31/T] (Nullable i31/T))
-    #|(import-fn present "m" "present" [(Nullable i31/T)] i31/T)
+    #|(import/fn maybe "m" "maybe" [i31/T] (Nullable i31/T))
+    #|(import/fn present "m" "present" [(Nullable i31/T)] i31/T)
     #|(fn f [(value i31/T)] i31/T (present (maybe value)))
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("(param (ref i31)) (result (ref null i31))"))
@@ -12519,7 +12519,7 @@ test "native imports preserve i31 parameter and result nullability" {
 ///|
 test "i31 globals use typed constant expressions" {
   let base =
-    #|(import-global seed "m" "seed" i32/T)
+    #|(import/global seed "m" "seed" i32/T)
     #|(global first i31/T (i31/from-i32 (+ (global/get seed) 1)))
     #|(global (mut slot) (Nullable i31/T) (ref/nullable (global/get first)))
     #|(global empty (Nullable i31/T) (ref/null i31/T))
@@ -12672,9 +12672,9 @@ test "function and global imports retain source order with independent indices" 
   let wat = @dx.compile_wat(
     @dx.read(
       (
-        #|(import-global seed "env" "seed" i32/T)
-        #|(import-fn step "env" "step" [i32/T] i32/T)
-        #|(import-global (mut result) "env" "result" i32/T)
+        #|(import/global seed "env" "seed" i32/T)
+        #|(import/fn step "env" "step" [i32/T] i32/T)
+        #|(import/global (mut result) "env" "result" i32/T)
         #|(fn run [] unit/T (global/set result (step (global/get seed))))
       ),
     ),
@@ -12690,9 +12690,9 @@ test "function and global imports retain source order with independent indices" 
 test "native exports of host functions retain import indices across result arities" {
   let source =
     #|(import std/pair)
-    #|(import-fn put "host" "put" [i32/T] unit/T)
-    #|(import-fn sample "host" "sample" [f32/T] f64/T)
-    #|(import-values split "host" "split" [i64/T] (pair/T i64/T i32/T))
+    #|(import/fn put "host" "put" [i32/T] unit/T)
+    #|(import/fn sample "host" "sample" [f32/T] f64/T)
+    #|(import/values split "host" "split" [i64/T] (pair/T i64/T i32/T))
     #|(export "put" put)
     #|(export "sample" sample)
     #|(export "split" split)
@@ -13340,7 +13340,7 @@ test "wasm source map URL reader requires bytes" {
 
 ///|
 test "command mapping reports a defined body ordinal and entry source offset" {
-  let source = "(import-fn tick \"env\" \"tick\" [] unit/T)\r\n(fn helper [] unit/T (tick))\n(fn main [] unit/T\n  (helper))"
+  let source = "(import/fn tick \"env\" \"tick\" [] unit/T)\r\n(fn helper [] unit/T (tick))\n(fn main [] unit/T\n  (helper))"
   let positions = []
   ignore(
     @dx.compile_source_with_loader(
@@ -13372,7 +13372,7 @@ test "command mappings retain the source of each emitted generic specialization"
   assert_eq(dead, [""])
   let source =
     #|(import pkg/lib :as l)
-    #|(import-fn observe "host" "observe" [bool/T i32/T] unit/T)
+    #|(import/fn observe "host" "observe" [bool/T i32/T] unit/T)
     #|(fn main [] unit/T (observe (l/a) (l/b)))
   let origins = []
   ignore(
@@ -14020,7 +14020,7 @@ test "WebSocket receiver composes header validation and bounded payload chunks" 
       #|(import std/websocket :as ws)
       #|(import std/result)
       #|(fn chunk [(s ws/Receiver) (h ws/Header) (data bytes/T)] (result/T ws/Chunk ws/ReceiveError)
-      #|  (ws/receive (try-result (ws/begin-frame s h)) data))
+      #|  (ws/receive (try/result (ws/begin-frame s h)) data))
       #|(fn complete [(c ws/Chunk)] bool/T
       #|  (match (get c payload)
       #|    ((TextChunk _ end) end)
@@ -14083,7 +14083,7 @@ test "WebSocket close transitions consume a validated peer payload without host 
       #|(import std/result)
       #|(fn reply [(body bytes/T)] (result/T ws/CloseStep ws/CloseError)
       #|  (ws/close-step (ws/closing (variant ws/Role Server))
-      #|    (variant ws/CloseEvent PeerClose (try-result (ws/read-close body)))))
+      #|    (variant ws/CloseEvent PeerClose (try/result (ws/read-close body)))))
       #|(fn stop [(step ws/CloseStep)] bool/T (get step stop-writes))
     ),
   )
@@ -14854,7 +14854,7 @@ test "partial constructors reject invalid slots and conflicting branch evidence"
         @dx.TypeMismatch("bool/T", "i32/T"),
       ),
       (
-        "(try-result (if true (variant (r/T bool/T _) Err \"bad\") (variant (r/T _ _) Ok 42)))",
+        "(try/result (if true (variant (r/T bool/T _) Err \"bad\") (variant (r/T _ _) Ok 42)))",
         @dx.TypeMismatch("bool/T", "i32/T"),
       ),
     ] {
@@ -15158,11 +15158,11 @@ test "two-result array calls share the concrete reference ABI" {
     #|(struct Local [(x i32/T)])
     #|(type/alias Slots (array/T (Nullable (FnRef i32/T i32/T))))
     #|(type/alias Reply (pair/T Slots (Nullable (array/T bool/T))))
-    #|(import-values fetch "p" "fetch" [Slots] Reply)
+    #|(import/values fetch "p" "fetch" [Slots] Reply)
     #|(table calls funcref 1)
     #|(elements calls 0 [fetch])
     #|(fn/private relay [(xs Slots)] Reply (table/call-values calls 0 [Slots] Reply xs))
-    #|(export-values "relay" relay)
+    #|(export/values "relay" relay)
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("call_indirect"))
   let closures = source.replace(
@@ -15194,10 +15194,10 @@ test "exception references in module signatures retain nullability" {
     #|(type/alias Reply (pair/T exception (Nullable exception)))
     #|(global (mut last) (Nullable exception) (ref/null exception))
     #|(tag saved [exception])
-    #|(import-fn echo "p" "echo" [exception] exception)
-    #|(import-values fetch "p" "fetch" [exception] Reply)
+    #|(import/fn echo "p" "echo" [exception] exception)
+    #|(import/values fetch "p" "fetch" [exception] Reply)
     #|(fn/private relay [(e exception)] Reply (fetch (echo e)))
-    #|(export-values "relay" relay)
+    #|(export/values "relay" relay)
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("ref.null exn"))
   let error = try {
@@ -16478,14 +16478,14 @@ test "local type queries retain symbolic types across checks" {
 }
 
 ///|
-test "try-option uses the enclosing option specialization across aliases" {
+test "try/option uses the enclosing option specialization across aliases" {
   let wat = @dx.compile_wat(
     @dx.read(
       (
         #|(import std/option :as o)
         #|(type/alias (Maybe A) (o/T A))
         #|(fn positive [(v (Maybe i32/T))] (Maybe bool/T)
-        #|  (variant o/T Some (< 0 (try-option v))))
+        #|  (variant o/T Some (< 0 (try/option v))))
       ),
     ),
   )

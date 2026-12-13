@@ -77,4 +77,4 @@
         ((Bodies _) "invalid code section")
         ((Interface _) "invalid or unsupported Wasm interface"))))))
 
-(export-values "recover" recover)
+(export/values "recover" recover)

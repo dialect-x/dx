@@ -1,5 +1,5 @@
 (import std/duration)
-(import-fn read-nanoseconds "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
+(import/fn read-nanoseconds "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
 
 (struct/opaque T [(ticks i64/T)])
 

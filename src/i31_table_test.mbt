@@ -3,7 +3,7 @@ test "i31 tables preserve heap and nullability across transfers" {
   let tables =
     #|(table cells (Nullable i31/T) 2 3)
     #|(table fixed i31/T 1 :init (i31/from-i32 -1))
-    #|(import-table handles "host" "handles" (Nullable extern/T) 1)
+    #|(import/table handles "host" "handles" (Nullable extern/T) 1)
     #|(passive-elements values i31/T [(i31/from-i32 0)])
   let wat = @dx.compile_wat(
     @dx.read(

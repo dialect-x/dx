@@ -33,10 +33,10 @@
 (fn/private (ok A E) [(x A)] (r/T A E) (variant r/T Ok x))
 
 (fn/private propagate [] (r/T i32/T text/T)
-  (let x (try-result ((ok i32/T _) 41))
+  (let x (try/result ((ok i32/T _) 41))
     (variant r/T Ok (+ x 1))))
 
-(test "try-result provides the error type of a partial call"
+(test "try/result provides the error type of a partial call"
   (= (r/value-or (propagate) 0) 42))
 
 (fn/private (same (A e/Eq) B) [(a A) (b A) (tag B)] bool/T

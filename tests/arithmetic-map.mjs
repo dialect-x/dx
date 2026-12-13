@@ -173,7 +173,7 @@ try {
     '(export "tail" tail)',
     '(fn split [] (pair/T i32/T i64/T)',
     '  (do 0 (table/call-values slots 2 [] (pair/T i32/T i64/T))))',
-    '(export-values "split" split)', '(fn main [] unit/T ())')
+    '(export/values "split" split)', '(fn main [] unit/T ())')
   writeFileSync(file, wide.join('\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
   const wideBytes = readFileSync(wasm)

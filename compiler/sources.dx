@@ -42,13 +42,13 @@
 ; Publish every namespace in a file before following its first import.
 (fn/private register [(state State) (source Source) (owner text/T)] (result/T Unit Error)
   (let/* [
-    (doc (try-result (reader/read (get source text))
+    (doc (try/result (reader/read (get source text))
       :map-error (lambda [e] (variant Error Read source e))))
-    (file (try-result (modules/collect owner doc)
+    (file (try/result (modules/collect owner doc)
       :map-error (lambda [e] (variant Error Module source e))))
     (entry (add state source (get file entry)))]
     (do
-      (try-result (array/try-for-each (get (get file entry) imports)
+      (try/result (array/try-for-each (get (get file entry) imports)
         (lambda [(binding modules/Binding)] (result/T unit/T Error)
           (let target (get binding target)
             (if (and (get binding inline) (map/contains (get state by-name) target))
@@ -60,7 +60,7 @@
 
 (fn single [(source Source)] (result/T Program Error)
   (let state (create false)
-    (do (try-result (register state source ""))
+    (do (try/result (register state source ""))
       (variant _ Ok (new Program "" (array/of-vector (get state units)))))))
 
 (struct/private Frame [(unit Unit) (next i32/T)])
@@ -74,7 +74,7 @@
         (let/* [
           (base (if (text/starts-with target "std/") "" root))
           (file (path/join base (text/format target ".dx")))
-          (content (try-result (apply load file)
+          (content (try/result (apply load file)
             :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why))))]
           (register state (new Source file content) target))))))
 
@@ -96,7 +96,7 @@
             (more (list/prepend (new Frame unit (+ i 1)) rest))]
             (if (or (and (! (get state standard)) (text/starts-with target "std/")) (! (set/insert seen target)))
               (walk state root load seen more)
-              (let child (try-result (dependency state root load (get unit source) binding))
+              (let child (try/result (dependency state root load (get unit source) binding))
                 (walk state root load seen (list/prepend (new Frame child 0) more))))))))))
 
 (fn load [(entry text/T) (read Loader) (standard bool/T :default false)] (result/T Program Error)
@@ -110,9 +110,9 @@
       (root (if (text/= parent ".") "" parent))
       (state (create standard))
       (seen ((set/create text/T)))
-      (content (try-result (apply read entry) :map-error (lambda [why] (variant Error Unavailable entry why))))
-      (first (try-result (register state (new Source entry content) owner)))]
+      (content (try/result (apply read entry) :map-error (lambda [why] (variant Error Unavailable entry why))))
+      (first (try/result (register state (new Source entry content) owner)))]
       (do
         (set/insert seen owner)
-        (try-result (walk state root read seen (list/prepend (new Frame first 0) (list/empty))))
+        (try/result (walk state root read seen (list/prepend (new Frame first 0) (list/empty))))
         (variant _ Ok (new Program owner (array/of-vector (get state units))))))))

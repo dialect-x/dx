@@ -63,9 +63,9 @@ The printed arrow omits the bounds.
 It does not check the function body.
 Run `./dx check FILE` for full validation.
 
-A single-result `import-fn` has a signature with positional parameters.
+A single-result `import/fn` has a signature with positional parameters.
 Asking for its body is an error.
-Use the bootstrap for `import-values`.
+Use the bootstrap for `import/values`.
 
 ### Checking a local import graph
 
@@ -228,7 +228,7 @@ The checker recognizes `text/format` through an import of `std/text`, including 
 It accepts text, unit, booleans and primitive numbers.
 General `Display` resolution still requires the bootstrap.
 
-Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body scan` for `raise` and `try-result`.
+Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body scan` for `raise` and `try/result`.
 The enclosing function or lambda must have a known result type.
 The successful value can differ from the enclosing success type.
 A `:map-error` callback translates the operand’s error into the error expected at the return site.

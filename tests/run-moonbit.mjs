@@ -59,7 +59,7 @@ const compile = fixtureCompiler(work)
 
 {
   const source = `(import helpers :as h)
-(import-fn visit "m" "visit" [i32/T] i32/T)
+(import/fn visit "m" "visit" [i32/T] i32/T)
 (struct (Mapper A B) [(first i32/T) (callback (-> A B)) (seed A) (last i32/T)])
 (fn mapper [(bias i32/T)] i32/T
   (let m (new Mapper (visit 1) (lambda [x] (visit (+ x bias))) (visit 40) (visit 3))
@@ -93,7 +93,7 @@ const compile = fixtureCompiler(work)
 (import std/option :as o)
 (fn deep [(flag bool/T)] i32/T
   (match ${nested} ((None) 0) ((Some n) n)))
-(import-fn visit "m" "visit" [i32/T] i32/T)
+(import/fn visit "m" "visit" [i32/T] i32/T)
 (fn pick [(flag i32/T)] i32/T
   (match (select (variant r/T Ok (visit 10))
       (variant r/T Err (visit 20)) (!= (visit flag) 0))
@@ -266,7 +266,7 @@ const compile = fixtureCompiler(work)
 }
 
 {
-  const source = `(import-fn mark "host" "mark" [i32/T] i32/T)
+  const source = `(import/fn mark "host" "mark" [i32/T] i32/T)
 (struct (Row T) [(mut first T) (second T) (third T)])
 (fn (clone T) [(r (Row T))] (Row T) (with r {}))
 (fn copy [] i32/T
@@ -292,7 +292,7 @@ const compile = fixtureCompiler(work)
 
 {
   const source = `(import model :as m)
-(import-fn visit "host" "visit" [i32/T] i32/T)
+(import/fn visit "host" "visit" [i32/T] i32/T)
 (struct (Mapper T) [(callback (-> T T)) (item T) (ready bool/T)])
 (struct Box [(x i32/T)])
 (struct Empty [])
@@ -334,7 +334,7 @@ const compile = fixtureCompiler(work)
 }
 
 {
-  const source = `(import-fn mark "host" "mark" [i32/T] i32/T)
+  const source = `(import/fn mark "host" "mark" [i32/T] i32/T)
 (struct P [(x i32/T)])
 (struct (Box T) [(value T)])
 (struct (Pair A) [(left A) (right A)])
@@ -367,7 +367,7 @@ const compile = fixtureCompiler(work)
 
 {
   const source = `(import model :as m)
-(import-fn mark "host" "mark" [i32/T] i32/T)
+(import/fn mark "host" "mark" [i32/T] i32/T)
 (struct (Box A) [(value A)])
 (type/alias (Identity X) X)
 (type/alias (Input X) (Identity (m/Row bool/T X)))
@@ -470,7 +470,7 @@ const std = new URL('../std/', import.meta.url)
 for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const source = readFileSync(new URL(name, std), 'utf8')
   // A generic function's name is the first item in its type-parameter list.
-  assert.doesNotMatch(source, /^\s*\((?:fn(?:\/private)?|import-fn|import-values)\s+\(?\s*to-/m,
+  assert.doesNotMatch(source, /^\s*\((?:fn(?:\/private)?|import\/fn|import\/values)\s+\(?\s*to-/m,
     `std/${name}: put conversions on the destination module as of-source`)
 }
 
@@ -478,9 +478,9 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const visits = []
   const source = `
 (import std/result :as r)
-(import-fn mark "host" "mark" [i32/T] i32/T)
+(import/fn mark "host" "mark" [i32/T] i32/T)
 (fn/private choose [(n i32/T)] (r/T bool/T i32/T)
-  (let x (try-result (let/* [(arg (mark n)) (flag (= arg 0))]
+  (let x (try/result (let/* [(arg (mark n)) (flag (= arg 0))]
     (do (mark 10)
       (if/likely flag (variant r/T Err (mark 20))
         (if/unlikely (= (mark 2) arg) (variant r/T Ok (mark 40)) (variant r/T Err (mark 30)))))))
@@ -488,7 +488,7 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 (enum Input (Value i32/T) (Empty))
 (fn/private (fail Item E) [(error E)] (r/T Item E) (variant r/T Err error))
 (fn/private guarded [(v Input)] (r/T bool/T i32/T)
-  (let x (try-result (match v
+  (let x (try/result (match v
     ((Value n) :when (< (mark n) 0)
       (if (= (mark n) -1)
         (return (variant r/T Err (mark 8)))
@@ -522,7 +522,7 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const source = `
 (import std/equal :as e)
 (import std/order :as o)
-(import-fn observe "host" "observe" [i32/T] unit/T)
+(import/fn observe "host" "observe" [i32/T] unit/T)
 (struct Item [(value i32/T)] :derive [e/Eq])
 (fn/private by-value [(a Item) (b Item)] o/T
   (do (observe (get a value)) (o/compare (get a value) (get b value))))
@@ -630,7 +630,7 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const source = `
 (import std/equal :as e)
 (struct Key [(id i32/T)])
-(import-fn observe "host" "observe" [i32/T] unit/T)
+(import/fn observe "host" "observe" [i32/T] unit/T)
 (fn/private same-key [(a Key) (b Key)] bool/T
   (do (observe (get a id)) (= (get a id) (get b id))))
 (impl e/Eq Key (equal same-key))
@@ -710,7 +710,7 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
 
 {
   const source = `
-(import-fn observe "host" "observe" [] unit/T)
+(import/fn observe "host" "observe" [] unit/T)
 (struct (Row A) [(mut active bool/T) (value A)])
 (fn/private (subject A) [(row (Row A))] (Row A) (do (observe) row))
 (fn (read A) [(row (Row A)) (fallback A)] A
@@ -795,7 +795,7 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const source = `
 (import model)
 (import std/pair)
-(import-fn observe "host" "observe" [] unit/T)
+(import/fn observe "host" "observe" [] unit/T)
 (struct Box [(value i32/T)])
 (fn box [] Box (new Box 42))
 (fn/private (observe-row T) [(row (model/Row T))] (model/Row T)
@@ -912,12 +912,12 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const event = new WebAssembly.Tag({parameters: []})
   const observed = []
   const {run, ordinary} = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-    (import-tag event "env" "event" [])
-    (import-fn signal-event "env" "raise" [] unit/T)
-    (import-fn observe "env" "observe" [i32/T] unit/T)
+    (import/tag event "env" "event" [])
+    (import/fn signal-event "env" "raise" [] unit/T)
+    (import/fn observe "env" "observe" [i32/T] unit/T)
     (fn ordinary [(n i32/T)] unit/T
       (try (return (signal-event)) (catch event [] (observe n))))
-    (export-values "run" ordinary)`)), {env: {
+    (export/values "run" ordinary)`)), {env: {
     event, raise() { throw new WebAssembly.Exception(event, []) },
     observe(n) { observed.push(n) },
   }}).exports
@@ -962,10 +962,10 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   (match (queue/pop q)
     ((Some entry) entry)
     ((None) (pair/make -1 q))))
-(export-values "pop" pop)
+(export/values "pop" pop)
 (fn/private optional [(q (queue/T i32/T)) (present bool/T)] (pair/T (Nullable (queue/T i32/T)) i32/T)
   (pair/make (if present (ref/nullable q) (ref/null (queue/T i32/T))) 17))
-(export-values "optional" optional)`
+(export/values "optional" optional)`
   const binary = compile(source)
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   const empty = api.empty()
@@ -1113,11 +1113,11 @@ for (const name of readdirSync(std).filter(name => name.endsWith('.dx'))) {
   const bridge = `
 (import data/types :as t)
 (type/alias Local t/Count)
-(import-fn widen "host" "widen" [Local] t/Wide)
-(import-fn note "host" "note" [t/Wide] t/Done)
-(import-values split "host" "split" [Local] t/Parts)
-(import-tag signal "host" "signal" [Local t/Wide])
-(import-global (mut total) "host" "total" t/Wide)
+(import/fn widen "host" "widen" [Local] t/Wide)
+(import/fn note "host" "note" [t/Wide] t/Done)
+(import/values split "host" "split" [Local] t/Parts)
+(import/tag signal "host" "signal" [Local t/Wide])
+(import/global (mut total) "host" "total" t/Wide)
 (global initial Local 3)
 (global callback t/Callback (ref/func widen))
 (fn store [(n Local)] t/Wide
@@ -1389,7 +1389,7 @@ checkReferenceArrays(compile)
 (import std/set)
 (struct Key [(id i32/T)])
 (fn same [(left Key) (right Key)] bool/T (= (get left id) (get right id)))
-(import-fn collide "host" "code" [i32/T] i32/T)
+(import/fn collide "host" "code" [i32/T] i32/T)
 (fn code [(key Key)] i32/T (collide (get key id)))
 (impl equal/Eq Key (equal same))
 (impl hash/Hash Key (hash code))
@@ -1660,8 +1660,8 @@ ${keyDefinition}
 (export "slots" (table slots))
 (export "seed" (global seed))`))).exports
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(import-table slots "p" "slots" non-null-funcref 3 5)
-(import-global seed "p" "seed" non-null-funcref)
+(import/table slots "p" "slots" non-null-funcref 3 5)
+(import/global seed "p" "seed" non-null-funcref)
 (fn other [] i32/T 33)
 (table local non-null-funcref 3 :init (global/get seed))
 (table nullable funcref 3)
@@ -1695,7 +1695,7 @@ ${keyDefinition}
 {
   const events = []
   const source = `
-(import-fn track "env" "track" [i32/T] i32/T)
+(import/fn track "env" "track" [i32/T] i32/T)
 (type/alias Unary (FnRef i32/T i32/T))
 (fn plus-one [(x i32/T)] i32/T (+ x 1))
 (fn choose [] Unary (do (track 1) (ref/func plus-one)))
@@ -1776,7 +1776,7 @@ ${keyDefinition}
 (export "slots" (table slots))`))).exports
   const consumer = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (type/alias F (FnRef i32/T i32/T))
-(import-table slots "p" "slots" F 1 2)
+(import/table slots "p" "slots" F 1 2)
 (fn twice [(n i32/T)] i32/T (* n 2))
 (fn run [(n i32/T)] i32/T (apply (table/get slots 0) n))
 (fn grow [] i32/T (table/grow slots (ref/func twice) 1))
@@ -1806,8 +1806,8 @@ ${keyDefinition}
 (export "cell" (global cb/cell))`, new Map([['pkg/callback', library]])))).exports
   const consumer = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (type/alias F (FnRef i32/T i32/T))
-(import-global seed "p" "seed" F)
-(import-global (mut cell) "p" "cell" F)
+(import/global seed "p" "seed" F)
+(import/global (mut cell) "p" "cell" F)
 (export "cell" (global cell))
 (export "seed" (global seed))
 (table slots F 1 :init (global/get seed))
@@ -1832,7 +1832,7 @@ ${keyDefinition}
   const consumer = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (type/alias Unary (FnRef i32/T i32/T))
 (type/alias Choose (FnRef Unary i32/T Unary))
-(import-fn choose "p" "choose" [Unary i32/T] Unary)
+(import/fn choose "p" "choose" [Unary i32/T] Unary)
 (fn twice [(x i32/T)] i32/T (* x 2))
 (fn pick [] Choose (ref/func choose))
 (fn direct [(n i32/T)] i32/T (apply (choose (ref/func twice) n) 20))
@@ -1844,7 +1844,7 @@ ${keyDefinition}
 
   const incompatible = new WebAssembly.Module(compile(`
 (type/alias Wide (FnRef i64/T i64/T))
-(import-fn choose "p" "choose" [Wide i32/T] Wide)`))
+(import/fn choose "p" "choose" [Wide i32/T] Wide)`))
   assert.throws(() => new WebAssembly.Instance(incompatible, {p: provider}), WebAssembly.LinkError)
 
   const sharedTypes = `
@@ -1857,7 +1857,7 @@ ${sharedTypes}
   const direct = new WebAssembly.Module(compile(`
 (struct ConsumerOnly [(names (array/T text/T))])
 ${sharedTypes}
-(import-fn forward "p" "forward" [Read] Read)
+(import/fn forward "p" "forward" [Read] Read)
 (fn unbox [(b Box)] i32/T (get b n))
 (fn run [(n i32/T)] i32/T
   (let read (forward (ref/func unbox))
@@ -1866,7 +1866,7 @@ ${sharedTypes}
 
   const recursive = new WebAssembly.Module(compile(`
 ${sharedTypes}
-(import-fn forward "env" "forward" [Read] Read)
+(import/fn forward "env" "forward" [Read] Read)
 (global forwarder (FnRef Read Read) (ref/func forward))
 (fn unbox [(b Box)] i32/T (get b n))
 (fn run [(n i32/T)] i32/T
@@ -1888,7 +1888,7 @@ ${right}
   const linked = new WebAssembly.Module(compile(`
 ${right}
 ${left}
-(import-fn forward "p" "forward" [(FnRef Left i32/T)] (FnRef Left i32/T))
+(import/fn forward "p" "forward" [(FnRef Left i32/T)] (FnRef Left i32/T))
 (fn zero [(l Left)] i32/T 0)
 (fn run [(n i32/T)] i32/T
   (apply (forward (ref/func zero)) (new Left (array/literal Right (new Right n (ref/func zero))))))`))
@@ -1896,7 +1896,7 @@ ${left}
   const incompatible = new WebAssembly.Module(compile(`
 ${left}
 ${right.replace('(n i32/T)', '(n i64/T)')}
-(import-fn forward "p" "forward" [(FnRef Left i32/T)] (FnRef Left i32/T))`))
+(import/fn forward "p" "forward" [(FnRef Left i32/T)] (FnRef Left i32/T))`))
   assert.throws(() => new WebAssembly.Instance(incompatible, {p: provider}), WebAssembly.LinkError)
 }
 
@@ -1912,14 +1912,14 @@ ${task}
   const consumer = new WebAssembly.Module(compile(`
 (struct Noise [(f (-> i64/T i64/T))])
 ${task}
-(import-fn evaluator "p" "evaluator" [] (FnRef Task i32/T))
+(import/fn evaluator "p" "evaluator" [] (FnRef Task i32/T))
 (fn run [(n i32/T)] i32/T
   (apply (evaluator)
     (variant Task Step (lambda [(x i32/T)] Task (variant Task Done (+ x n))))))`))
   assert.equal(new WebAssembly.Instance(consumer, {p: provider}).exports.run(40), 42)
   const incompatible = new WebAssembly.Module(compile(`
 (enum Task (Done i64/T) (Step (-> i32/T Task)))
-(import-fn evaluator "p" "evaluator" [] (FnRef Task i32/T))`))
+(import/fn evaluator "p" "evaluator" [] (FnRef Task i32/T))`))
   assert.throws(() => new WebAssembly.Instance(incompatible, {p: provider}), WebAssembly.LinkError)
 }
 
@@ -1938,11 +1938,11 @@ ${types}
   (do
     (global/set count (+ (global/get count) 1))
     (new Callbacks step (ref/func widen))))
-(export-values "choose" choose)`))).exports
+(export/values "choose" choose)`))).exports
   const receiver = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 ${types}
-(import-values choose "p" "choose" [Step] Callbacks)
-(export-values "again" choose)
+(import/values choose "p" "choose" [Step] Callbacks)
+(export/values "again" choose)
 (table selectors funcref 1)
 (elements selectors 0 [choose])
 (fn twice [(x i32/T)] i32/T (* x 2))
@@ -1961,7 +1961,7 @@ ${types}
   assert.equal(provider['count-calls'](), 3)
   const reversed = new WebAssembly.Module(compile(`
 ${types}
-(import-values choose "p" "choose" [Step] (pair/T Wide Step))`))
+(import/values choose "p" "choose" [Step] (pair/T Wide Step))`))
   assert.throws(() => new WebAssembly.Instance(reversed, {p: provider}), WebAssembly.LinkError)
 }
 
@@ -1980,8 +1980,8 @@ ${types}
   const consumer = new WebAssembly.Module(compile(`
 (struct Other [(f (FnRef bool/T i32/T))])
 ${types}
-(import-tag visit "p" "visit" [v128/T Read funcref non-null-funcref])
-(import-fn fire "p" "fire" [i32/T] i32/T)
+(import/tag visit "p" "visit" [v128/T Read funcref non-null-funcref])
+(import/fn fire "p" "fire" [i32/T] i32/T)
 (export "shared" (tag visit))
 (enum Recovery (Retry Read non-null-funcref))
 (fn/private recover [(plan Recovery) (b Box)] i32/T
@@ -2004,7 +2004,7 @@ ${types}
   assert.throws(() => api.run(-7), error =>
     error instanceof WebAssembly.Exception && error.is(provider.visit))
   const mismatch = new WebAssembly.Module(compile(`
-(import-tag visit "p" "visit" [v128/T (FnRef i32/T i64/T) funcref non-null-funcref])`))
+(import/tag visit "p" "visit" [v128/T (FnRef i32/T i64/T) funcref non-null-funcref])`))
   assert.throws(() => new WebAssembly.Instance(mismatch, {p: provider}), WebAssembly.LinkError)
 }
 
@@ -2122,7 +2122,7 @@ ${types}
   const consumer = new WebAssembly.Module(compile(`
 (type/alias F (FnRef i32/T i32/T))
 (type/alias Slot (Nullable F))
-(import-table slots "p" "slots" Slot 3 4)
+(import/table slots "p" "slots" Slot 3 4)
 (table empty Slot 1 :init (ref/null F))
 (table ready F 1 :init (ref/func twice))
 (fn twice [(n i32/T)] i32/T (* n 2))
@@ -2150,7 +2150,7 @@ ${types}
   api.reset()
   assert.equal(provider.slots.get(0), null)
   for (const type of ['(Nullable (FnRef i32/T i64/T))', '(FnRef i32/T i32/T)']) {
-    const wrong = new WebAssembly.Module(compile(`(import-table slots "p" "slots" ${type} 3 4)`))
+    const wrong = new WebAssembly.Module(compile(`(import/table slots "p" "slots" ${type} 3 4)`))
     assert.throws(() => new WebAssembly.Instance(wrong, {p: provider}), WebAssembly.LinkError)
   }
 }
@@ -2173,14 +2173,14 @@ ${types}
 (import pkg/register :as r)
 (export "seed" (global r/seed))
 (export "slot" (global r/slot))
-(export-values "snapshots" r/snapshots)
+(export/values "snapshots" r/snapshots)
 (export "exchange" r/exchange)`, new Map([['pkg/register', library]])))).exports
   const consumer = new WebAssembly.Module(compile(`
 ${types}
-(import-global seed "p" "seed" Slot)
-(import-global (mut slot) "p" "slot" Slot)
-(import-fn exchange "p" "exchange" [Slot] Slot)
-(import-values snapshots "p" "snapshots" [Slot] (pair/T Slot Slot))
+(import/global seed "p" "seed" Slot)
+(import/global (mut slot) "p" "slot" Slot)
+(import/fn exchange "p" "exchange" [Slot] Slot)
+(import/values snapshots "p" "snapshots" [Slot] (pair/T Slot Slot))
 (tag snapshot [Slot])
 (fn captured [] i32/T
   (let [previous _] (snapshots (ref/null F))
@@ -2212,7 +2212,7 @@ ${types}
   for (const ty of ['F', '(Nullable (FnRef i64/T i32/T))']) {
     const incompatible = new WebAssembly.Module(compile(`
 ${types}
-(import-global (mut slot) "p" "slot" ${ty})`))
+(import/global (mut slot) "p" "slot" ${ty})`))
     assert.throws(() => new WebAssembly.Instance(incompatible, {p: provider}), WebAssembly.LinkError)
   }
 }
@@ -2261,7 +2261,7 @@ ${packedUpdates.join('\n')}
 (fn read32 [(p ${width}/T)] i32/T (memory/atomic-load-i32 c/heap p))
 (fn write64 [(p ${width}/T) (x i64/T)] unit/T (memory/atomic-store-i64 c/heap p x))
 (fn read64 [(p ${width}/T)] i64/T (memory/atomic-load-i64 c/heap p))`,
-    new Map([['shared/cells', `(import-memory heap "env" "heap" ${width}/T 1 2 :shared)`]])))
+    new Map([['shared/cells', `(import/memory heap "env" "heap" ${width}/T 1 2 :shared)`]])))
   const writer = new WebAssembly.Instance(client, {env: {heap}}).exports
   const reader = new WebAssembly.Instance(client, {env: {heap}}).exports
   const address = width === 'i64' ? BigInt : Number
@@ -2385,7 +2385,7 @@ ${packedUpdates.join('\n')}
 }
 
 for (const width of ['i32', 'i64']) {
-  const source = `(import-memory heap "host" "heap" ${width}/T 1)
+  const source = `(import/memory heap "host" "heap" ${width}/T 1)
 (fn put [(p ${width}/T) (x i64/T)] unit/T (memory/store-i64 heap :offset 3 :align 8 p x))
 (fn get-word [(p ${width}/T)] i64/T (memory/load-i64 heap :align 1 :offset 3 p))
 (fn get-half [(p ${width}/T)] i64/T (memory/load-i16-as-i64 heap :align 2 :offset 3 p))
@@ -2436,7 +2436,7 @@ const mixedMemory = new WebAssembly.Module(compile(`
 (fn init [(p i64/T) (n i32/T)] unit/T (memory/init w/heap segment p 0 n))
 (fn lane [(p i64/T)] i32/T
   (i8x16/extract-lane-unsigned (memory/load8-lane w/heap p (i8x16/splat 0) 13) 13))`,
-  new Map([['mem/wide', '(import-memory heap "env" "heap" i64/T 1 2)']])))
+  new Map([['mem/wide', '(import/memory heap "env" "heap" i64/T 1 2)']])))
 const mixed = new WebAssembly.Instance(mixedMemory, {env: wideMemoryProvider}).exports
 assert.equal(mixed.pages(), 1n)
 assert.equal(mixed['read-wide'](7n), 42)
@@ -2461,14 +2461,14 @@ const listModule = compile(`
 (import std/list)
 (import std/pair)
 (import std/option)
-(import-fn classify "host" "classify" [i32/T] i32/T)
-(import-fn emit "host" "emit" [i32/T i32/T] unit/T)
+(import/fn classify "host" "classify" [i32/T] i32/T)
+(import/fn emit "host" "emit" [i32/T i32/T] unit/T)
 (fn/private build [(n i32/T) (items (list/T i32/T))] (list/T i32/T)
   (if (= n 0) items (build (- n 1) (list/prepend n items))))
 (fn/private convert [(x i32/T)] (option/T i64/T)
   (if (= (classify x) 0) (variant option/T None)
     (variant option/T Some (i64/+ (i64/literal "9007199254740993") (i64/from-i32 x)))))
-(import-fn wide "host" "wide" [i64/T] unit/T)
+(import/fn wide "host" "wide" [i64/T] unit/T)
 (fn collect [(n i32/T)] unit/T
   (list/fold (list/filter-map (build n (list/empty)) convert) ()
     (lambda [_ x] (wide x))))
@@ -2512,7 +2512,7 @@ const iteratorModule = compile(`
 (import std/option)
 (struct Box [(value i32/T)])
 (fn box [(n i32/T)] Box (new Box n))
-(import-fn observe "host" "observe" [i32/T] unit/T)
+(import/fn observe "host" "observe" [i32/T] unit/T)
 (fn/private build [(n i32/T) (items (list/T i32/T))] (list/T i32/T)
   (if (= n 0) items (build (- n 1) (list/prepend n items))))
 (fn numbers [(n i32/T)] (it/T i32/T) (it/of-list (build n (list/empty))))
@@ -2767,7 +2767,7 @@ assert.equal(rows.choose(false, 7, false, 9), -1)
 assert.equal(rows.count(), 3)
 
 const scalarAliases = compile(`
-(import-fn mark "host" "mark" [i32/T] i32/T)
+(import/fn mark "host" "mark" [i32/T] i32/T)
 (fn range [(n i32/T) (allow bool/T)] i32/T
   (match (mark n)
     ((:as (:range 1 9) x) :when (do (mark (+ 10 x)) allow) (mark (+ 20 x)))
@@ -2804,7 +2804,7 @@ assert.equal(scalar.wide(-7n), -7n)
 assert.equal(scalar['text-alias'](), 5)
 
 const groupedBools = compile(`
-(import-fn visit "test" "visit" [i32/T] i32/T)
+(import/fn visit "test" "visit" [i32/T] i32/T)
 (fn run [(subject bool/T) (enabled bool/T)] i32/T
   (match (do (visit 1) subject)
     ((:or true false) :when (do (visit 2) enabled) (visit 3))
@@ -2827,7 +2827,7 @@ for (const subject of [0, 1]) {
 const nestedChoices = compile(`
 (enum Row (Entry bool/T i32/T bool/T i32/T))
 (enum P (Pair Row Row) (Absent))
-(import-fn visit "test" "visit" [i32/T] i32/T)
+(import/fn visit "test" "visit" [i32/T] i32/T)
 (fn/private pick [(v P)] i32/T
   (match v
     ((Pair (:or (Entry true x _ _) (Entry _ _ true x))
@@ -2850,7 +2850,7 @@ assert.deepEqual(visited, [5, -1, 10])
 const wholePatterns = compile(`
 (enum E (Left i32/T) (Right i32/T) (Empty))
 (struct R [(mut n i32/T)])
-(import-fn visit "host" "visit" [i32/T] i32/T)
+(import/fn visit "host" "visit" [i32/T] i32/T)
 (fn inspect [(e E)] i32/T (match e ((Left x) x) ((Right x) (- 0 x)) ((Empty) 0)))
 (fn choice [(e E)] i32/T
   (match (do (visit 1) e)
@@ -2929,7 +2929,7 @@ assert.equal(mutableField.run(7, false), 17)
 
 const modules = new Map([
   ['v1.2/local', '(memory bytes 1 2) (data bytes 4 [7]) (passive-data seed [11])'],
-  ['platform/host', '(import-memory bytes "host" "buffer" 1 3) (data bytes 4 [21]) (passive-data seed [31])'],
+  ['platform/host', '(import/memory bytes "host" "buffer" 1 3) (data bytes 4 [21]) (passive-data seed [31])'],
 ])
 const source = `
 (import v1.2/local :as a)
@@ -3072,7 +3072,7 @@ const search = new WebAssembly.Instance(new WebAssembly.Module(compile(`
   (do (global/set comparisons 0) (array/upper-bound (entries length) (new Entry key))))
 (fn/private range-entry [(length i32/T) (key i32/T)] (pair/T i32/T i32/T)
   (do (global/set comparisons 0) (array/equal-range (entries length) (new Entry key))))
-(export-values "range-entry" range-entry)
+(export/values "range-entry" range-entry)
 (fn probes [] i32/T (global/get comparisons))
 (fn find-number [(key i32/T)] i32/T
   (array/lower-bound (array/literal i32/T -2147483648 -5 -5 -5 3 2147483647) key))`))).exports
@@ -3311,8 +3311,8 @@ const consumerModule = new WebAssembly.Module(compile(`
   (throw events/problem code detail (f32/literal "3.5") (f64/literal -4.5)))
 (fn stop-now [] i32/T (throw events/stop))
 (fn local-stop [] i32/T (throw local))`, new Map([['host/events', `
-(import-tag problem "provider" "payload" [i32/T i64/T f32/T f64/T])
-(import-tag stop "provider" "stop" [])`]])))
+(import/tag problem "provider" "payload" [i32/T i64/T f32/T f64/T])
+(import/tag stop "provider" "stop" [])`]])))
 const consumer = new WebAssembly.Instance(consumerModule, {provider: exceptions}).exports
 assert.equal(consumer.received, exceptions.payload)
 assert.throws(() => consumer.fail(17, -42n), e => {
@@ -3329,7 +3329,7 @@ assert.throws(() => new WebAssembly.Instance(consumerModule, {
 
 const handlerModule = new WebAssembly.Module(compile(`
 (import host/events :as e)
-(import-fn invoke "host" "invoke" [i32/T] i64/T)
+(import/fn invoke "host" "invoke" [i32/T] i64/T)
 (tag stop [])
 (fn run [(mode i32/T)] i64/T
   (try (invoke mode)
@@ -3344,7 +3344,7 @@ const handlerModule = new WebAssembly.Module(compile(`
 (fn capture [] i32/T
   (apply (try (throw e/problem 23 (i64/from-i32 0))
     (catch e/problem [code _] (lambda [] i32/T code)))))`,
-  new Map([['host/events', '(import-tag problem "host" "problem" [i32/T i64/T])']])))
+  new Map([['host/events', '(import/tag problem "host" "problem" [i32/T i64/T])']])))
 const problem = new WebAssembly.Tag({parameters: ['i32', 'i64']})
 const unrelated = new WebAssembly.Tag({parameters: ['i32', 'i64']})
 const handlers = new WebAssembly.Instance(handlerModule, {host: {
@@ -3381,8 +3381,8 @@ const multiCatch = new WebAssembly.Module(compile(`
       (catch stop [] (throw t/second 31))
       (catch t/second [_] 0))
     (catch t/second [n] n)))`, new Map([['host/tags', `
-(import-tag first "host" "first" [i32/T])
-(import-tag second "host" "second" [i32/T])`]])))
+(import/tag first "host" "first" [i32/T])
+(import/tag second "host" "second" [i32/T])`]])))
 const first = new WebAssembly.Tag({parameters: ['i32']})
 for (const second of [new WebAssembly.Tag({parameters: ['i32']}), first]) {
   const api = new WebAssembly.Instance(multiCatch, {host: {first, second}}).exports
@@ -3392,7 +3392,7 @@ for (const second of [new WebAssembly.Tag({parameters: ['i32']}), first]) {
 
 const fallbackModule = compile(`
 (import lib/fallback :as f)
-(import-fn foreign "host" "foreign" [] i32/T)
+(import/fn foreign "host" "foreign" [] i32/T)
 (tag known [i32/T])
 (fn run [(mode i32/T)] i32/T
   (try
@@ -3416,7 +3416,7 @@ assert.equal(fallback.outer(), 55)
 
 const original = new WebAssembly.Exception(foreignTag, [9876543210n])
 const captureExceptions = new WebAssembly.Module(compile(`
-(import-fn fail "host" "fail" [] i32/T)
+(import/fn fail "host" "fail" [] i32/T)
 (fn/private (identity T) [(x T)] T x)
 (fn/private propagate [(original exception)] i32/T (rethrow original))
 (fn forward [] i32/T
@@ -3439,13 +3439,13 @@ assert.throws(() => captured.invoke(deferredRethrow), isOriginal)
 
 const taggedCaptureModule = new WebAssembly.Module(compile(`
 (import signals/events :as e)
-(import-fn fail "host" "fail" [] i64/T)
+(import/fn fail "host" "fail" [] i64/T)
 (fn handle [] i64/T
   (try (fail)
     (catch/ref e/problem [code detail original]
       (if (< code 0) (rethrow original) (i64/+ (i64/from-i32 code) detail)))
     (catch/all (i64/from-i32 -1))))`,
-  new Map([['signals/events', '(import-tag problem "host" "problem" [i32/T i64/T])']])))
+  new Map([['signals/events', '(import/tag problem "host" "problem" [i32/T i64/T])']])))
 const signal = new WebAssembly.Tag({parameters: ['i32', 'i64']})
 let incoming = new WebAssembly.Exception(signal, [7, 12345678910n])
 const taggedCapture = new WebAssembly.Instance(taggedCaptureModule, {host: {
@@ -3678,7 +3678,7 @@ checkRelaxedProducts(compile)
   }
   const binary = compile(`(import std/pair)
 ${aliases.join('\n')}
-(import-fn mark "test" "mark" [i32/T] i32/T)
+(import/fn mark "test" "mark" [i32/T] i32/T)
 (fn (identity A) [(x A)] A x)
 (fn (first A) [(x A) (ignored i32/T)] A x)
 (fn ascribed [] i32/T (array/get ${'(as (array/T _) '.repeat(12000)}(array/literal _ (mark 42))${')'.repeat(12000)} 0))
@@ -3723,7 +3723,7 @@ ${aliases.join('\n')}
   const binary = compile(`(import std/pair)
 (enum (Box A) (Wrap i32/T A))
 (fn (open A) [(box (Box A))] A (match box ((Wrap _ x) x)))
-(import-fn mark "test" "mark" [i32/T] i32/T)
+(import/fn mark "test" "mark" [i32/T] i32/T)
 ${declarations.join('\n')}
 (struct Cell [(mut field unit/T)])
 (fn projected [] i32/T (let value ${record} ${projection}))
@@ -3761,7 +3761,7 @@ ${declarations.join('\n')}
   const depth = 4000
   const layers = (call, leaf) => call.repeat(depth) + leaf + ')'.repeat(depth)
   const binary = compile(`
-(import-fn mark "test" "mark" [i32/T] i32/T)
+(import/fn mark "test" "mark" [i32/T] i32/T)
 (fn/private inc [(x i32/T)] i32/T (+ x 1))
 (fn closures [(f (-> i32/T i32/T))] i32/T ${layers('(f ', '0')})
 (fn native [(f (FnRef i32/T i32/T))] i32/T ${layers('(apply f ', '0')})
@@ -4517,7 +4517,7 @@ const initializedTables = new WebAssembly.Instance(new WebAssembly.Module(compil
 (export "slots" (table cb/slots))
 (fn invoke [(slot i32/T)] i32/T (table/call cb/slots slot [] i32/T))
 (fn host-default [] i32/T (table/call remote 1 [] i32/T))`, new Map([
-  ['lib/fns', '(import-fn answer "host" "answer" [] i32/T)'],
+  ['lib/fns', '(import/fn answer "host" "answer" [] i32/T)'],
   ['lib/callbacks', `
 (table slots funcref 4 5 :init (ref/func default))
 (elements slots 1 [replacement (ref/null-func)])
@@ -4538,10 +4538,10 @@ const tableGlobalClient = new WebAssembly.Module(compile(`
 (export "direct" (table direct))
 (export "routes" (table r/routes))
 (fn invoke [(slot i32/T)] i32/T (table/call r/routes slot [] i32/T))`, new Map([
-  ['config/handlers', '(import-global seed "host" "default" funcref)'],
+  ['config/handlers', '(import/global seed "host" "default" funcref)'],
   ['app/routing', `
 (table routes funcref 3 3 :init (global/get local-default))
-(import-global local-default "host" "default" funcref)
+(import/global local-default "host" "default" funcref)
 (elements routes 1 [override])
 (fn/private override [] i32/T 7)`],
 ])))
@@ -4564,8 +4564,8 @@ const vectorGlobals = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (export "current" (global current))
 (fn last-word [] i32/T (i32x4/extract-lane (global/get current) 3))`))).exports
 const literalClient = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(import-global seed "provider" "seed" v128/T)
-(import-global (mut current) "provider" "current" v128/T)
+(import/global seed "provider" "seed" v128/T)
+(import/global (mut current) "provider" "current" v128/T)
 (global snapshot v128/T (global/get seed))
 (memory page 1)
 (export "bytes" (memory page))
@@ -4583,11 +4583,11 @@ const vectorProvider = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/pair)
 (fn double [(x v128/T)] v128/T (i32x4/+ x x))
 (fn split [(x v128/T)] (pair/T v128/T i32/T) (pair/make (double x) (i32x4/extract-lane x 2)))
-(export-values "parts" split)`))).exports
+(export/values "parts" split)`))).exports
 const vectorClient = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/pair)
-(import-fn twice "provider" "double" [v128/T] v128/T)
-(import-values parts "provider" "parts" [v128/T] (pair/T v128/T i32/T))
+(import/fn twice "provider" "double" [v128/T] v128/T)
+(import/values parts "provider" "parts" [v128/T] (pair/T v128/T i32/T))
 (table functions funcref 2 :init (ref/func twice))
 (elements functions 1 [parts])
 (fn vector [(n i32/T)] v128/T (i32x4/replace-lane (i32x4/splat n) 2 7))
@@ -4854,7 +4854,7 @@ assert.equal(nullableGuards['exit-from-guard'](0), 42)
 (import std/array)
 (import std/result)
 (struct Box [(value i32/T)])
-(import-fn visit "test" "visit" [i32/T] unit/T)
+(import/fn visit "test" "visit" [i32/T] unit/T)
 (fn run [(length i32/T) (stop i32/T)] i32/T
   (let/* [(items (array/init length (lambda [i] (+ i 1))))
     (problem (new Box stop))
@@ -4991,7 +4991,7 @@ assert.equal(select.trace(), 12)
 
 const identity = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/equal)
-(import-fn echo "host" "echo" [eq/T] eq/T)
+(import/fn echo "host" "echo" [eq/T] eq/T)
 (global (mut last) (Nullable eq/T) (ref/null eq/T))
 (struct Box [(n i32/T)])
 (enum Event (Value i32/T))
@@ -5221,14 +5221,14 @@ ${types}
 (fn signal-text [(s text/T)] text/T (throw problem s))
 (fn/private split [(s text/T) (at i32/T)] Parts
   (pair/make (text/slice s 0 at) (text/slice s at (text/code-unit-length s))))
-(export-values "split" split)`))).exports
+(export/values "split" split)`))).exports
   const consumer = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 ${types}
-(import-tag problem "p" "problem" [text/T])
-(import-fn signal-text "p" "signal-text" [text/T] text/T)
+(import/tag problem "p" "problem" [text/T])
+(import/fn signal-text "p" "signal-text" [text/T] text/T)
 (fn caught [(s text/T)] text/T (try (signal-text s) (catch problem [message] message)))
-(import-fn echo "p" "echo" [text/T] text/T)
-(import-values split "p" "split" [text/T i32/T] Parts)
+(import/fn echo "p" "echo" [text/T] text/T)
+(import/values split "p" "split" [text/T i32/T] Parts)
 (table callbacks funcref 2)
 (elements callbacks 0 [echo split])
 (fn empty [] text/T "")
@@ -5240,8 +5240,8 @@ ${types}
 (fn native [(s text/T)] text/T (apply (ref/func echo) s))
 (fn/private partition [(s text/T) (at i32/T)] Parts
   (table/call-values callbacks 1 [text/T i32/T] Parts s at))
-(export-values "partition" partition)
-(export-values "again" split)`)), {p: provider}).exports
+(export/values "partition" partition)
+(export/values "again" split)`)), {p: provider}).exports
   const units = s => Array.from({length: consumer.size(s)}, (_, i) => consumer['unit-at'](s, i))
   assert.equal(consumer.again, provider.split)
   for (const sample of [consumer.empty(), consumer.sample()]) {
@@ -5257,7 +5257,7 @@ ${types}
       assert.deepEqual(units(right), original.slice(at))
     }
   }
-  const wrongTag = new WebAssembly.Module(compile('(import-tag problem "p" "problem" [i32/T])'))
+  const wrongTag = new WebAssembly.Module(compile('(import/tag problem "p" "problem" [i32/T])'))
   assert.throws(() => new WebAssembly.Instance(wrongTag, {p: provider}), WebAssembly.LinkError)
   assert.deepEqual(units(consumer.sample()), [97, 0xd83d, 0xde42, 122])
 }
@@ -5278,8 +5278,8 @@ ${types}
 (fn read [] text/T (global/get current))
 (fn replace [(s text/T)] unit/T (global/set current s))`))).exports
   const reader = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-(import-global seed "p" "seed" text/T)
-(import-global (mut current) "p" "current" text/T)
+(import/global seed "p" "seed" text/T)
+(import/global (mut current) "p" "current" text/T)
 (global initial text/T (global/get seed))
 (export "again" (global seed))
 (export "cell" (global current))

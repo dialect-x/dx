@@ -93,7 +93,7 @@ This also works in tail position because the failure occurs before control trans
 If the selected function traps, a surviving caller frame points to the dispatch.
 The mapping covers both the type and table indexes.
 
-An `export-values` entry can contain a second compiled copy of a function body.
+An `export/values` entry can contain a second compiled copy of a function body.
 Both copies refer to the same dX source.
 Generated argument adapters carry no source location.
 

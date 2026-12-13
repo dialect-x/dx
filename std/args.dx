@@ -123,8 +123,8 @@
 
 (fn/private (last-typed A) [(store (option/T (Occurrences A))) (name text/T)] (option/T A)
   (let/* [
-    (entries (try-option store))
-    (items (try-option (map/get entries name)))]
+    (entries (try/option store))
+    (items (try/option (map/get entries name)))]
     (vector/maybe-get items (- (vector/length items) 1))))
 
 (fn/private record-integer [(output T) (name text/T) (arg text/T) (min i32/T) (max i32/T)] bool/T
@@ -598,13 +598,13 @@
     ((Some arg) :when (= (get p cursor) (- next 1))
       (let word (array/get (get p argv) (- next 1))
         (suggest (get spec choices) arg (text/slice word 0 (- (text/code-unit-length word) (text/code-unit-length arg))))))
-    ((Some arg) (do (try-result (record p spec arg)) (scan p next pos true)))
+    ((Some arg) (do (try/result (record p spec arg)) (scan p next pos true)))
     ((None) :when (= (get p cursor) next)
       (suggest (get spec choices) (array/get (get p argv) next) ""))
     ((None)
       (match (array/maybe-get (get p argv) next)
         ((Some arg) :when (! (text/= arg "--"))
-          (do (try-result (record p spec arg)) (scan p (+ next 1) pos true)))
+          (do (try/result (record p spec arg)) (scan p (+ next 1) pos true)))
         (_ (raise (variant Error MissingValue (label spec))))))))
 
 (fn/private long-option [(p Parser) (arg text/T) (next i32/T) (pos i32/T)] (result/T Stop Error)
@@ -615,7 +615,7 @@
       (match parts
         ((None) (variant result/T Ok (variant Stop ShowHelp)))
         (_ (raise (variant Error UnexpectedValue key))))
-      (let spec (try-result (lookup p key))
+      (let spec (try/result (lookup p key))
         (match (get spec kind)
           ((VersionOption value)
             (match parts
@@ -624,7 +624,7 @@
           ((Flag)
             (match parts
               ((Some _) (raise (variant Error UnexpectedValue key)))
-              ((None) (do (try-result (record p spec "")) (scan p next pos true)))))
+              ((None) (do (try/result (record p spec "")) (scan p next pos true)))))
           (_
             (take-value p spec
               (match parts ((Some [_ v]) (variant option/T Some v)) (_ (variant option/T None)))
@@ -638,10 +638,10 @@
           (end (+ at 1))
           (key (text/format "-" (text/slice arg at end)))]
           (if (text/= key "-h") (variant result/T Ok (variant Stop ShowHelp))
-            (let spec (try-result (lookup p key))
+            (let spec (try/result (lookup p key))
               (match (get spec kind)
                 ((VersionOption value) (variant result/T Ok (variant Stop ShowVersion value)))
-                ((Flag) (do (try-result (record p spec "")) (short-options p arg end next pos)))
+                ((Flag) (do (try/result (record p spec "")) (short-options p arg end next pos)))
                 (_
                   (let attached
                     (if (= end n) (variant (option/T text/T) None)
@@ -705,7 +705,7 @@
                   (_ (match spec
                     ((None) (raise (variant Error UnexpectedArgument arg)))
                     ((Some item)
-                      (do (try-result (record p item arg))
+                      (do (try/result (record p item arg))
                         (scan p next (match (get item kind) ((Rest) pos) (_ (+ pos 1))) options))))))))))))))
 
 (fn/private defaults [(output T) (specs (array/T Spec))] unit/T
@@ -721,7 +721,7 @@
     (p (new Parser cursor scope output (map/create) (vector/create) argv))
     (names ((map/create text/T unit/T)))]
     (do
-      (try-result (array/try-for-each specs
+      (try/result (array/try-for-each specs
         (lambda [spec] (register p names spec))))
       (variant result/T Ok p))))
 
@@ -738,13 +738,13 @@
 (fn parse [(name text/T) (summary text/T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Action Error)
   (let/* [
     (output (empty))
-    (p (try-result (prepare -1 (variant Scope Single) output specs argv)))]
+    (p (try/result (prepare -1 (variant Scope Single) output specs argv)))]
     (do (defaults output specs)
-      (match (try-result (scan p 0 0 true))
+      (match (try/result (scan p 0 0 true))
         ((ShowVersion value) (variant result/T Ok (variant Action Version value)))
         ((ShowHelp) (variant result/T Ok (variant Action Help (help name summary specs))))
         ((Complete)
-          (do (try-result (check-required output specs))
+          (do (try/result (check-required output specs))
             (variant result/T Ok (variant Action Run output))))
         ((:or (CommandAt _ _) (Suggestions _)) (trap))))))
 
@@ -774,7 +774,7 @@
   (let table ((map/create text/T (pair/T (Command A) Parser)))
     (do
       (if (= (array/length commands) 0) (raise (variant Error BadSpec name)) ())
-      (try-result (array/try-for-each commands
+      (try/result (array/try-for-each commands
         (lambda [cmd]
           (let key (get cmd name)
             (if (or (! (valid-name key 0)) (map/contains table key))
@@ -790,11 +790,11 @@
   (result/T (Dispatch A) Error)
   (let/* [
     (output (empty))
-    (root (try-result (prepare -1 (variant Scope Root (array/literal _)) output shared argv)))
-    (table (try-result (prepare-commands name root commands)))]
+    (root (try/result (prepare -1 (variant Scope Root (array/literal _)) output shared argv)))
+    (table (try/result (prepare-commands name root commands)))]
     (do
       (defaults output shared)
-      (match (try-result (scan root 0 0 true))
+      (match (try/result (scan root 0 0 true))
         ((Suggestions _) (trap))
         ((Complete) (raise (variant Error MissingArgument "COMMAND")))
         ((ShowVersion value) (variant result/T Ok (variant Dispatch Version value)))
@@ -803,18 +803,18 @@
         ((CommandAt at options)
           (let/* [
             (key (array/get argv at))
-            ([cmd p] (try-option (map/get table key)
+            ([cmd p] (try/option (map/get table key)
               :error (variant Error UnknownCommand key (correction key (map/keys table) 0))))]
             (do (defaults output (get cmd specs))
-              (match (try-result (scan p (+ at 1) 0 options)
+              (match (try/result (scan p (+ at 1) 0 options)
                 :map-error (lambda [err] (variant Error InCommand key err)))
                 ((ShowVersion value) (variant result/T Ok (variant Dispatch Version value)))
                 ((ShowHelp)
                   (variant result/T Ok (variant Dispatch Usage
                     (command-help (text/format name " " key) (get cmd summary) shared (get cmd specs)))))
                 ((Complete)
-                  (do (try-result (check-required output shared))
-                    (try-result (check-required output (get cmd specs))
+                  (do (try/result (check-required output shared))
+                    (try/result (check-required output (get cmd specs))
                       :map-error (lambda [err] (variant Error InCommand key err)))
                     (variant result/T Ok (variant Dispatch Selected (get cmd tag) output))))
                 ((:or (CommandAt _ _) (Suggestions _)) (trap))))))))))

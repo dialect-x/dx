@@ -6,21 +6,21 @@ fn is_non_function_declaration(form : Form) -> Bool {
       Symbol(
         "passive-data"
         | "data"
-        | "import-table"
+        | "import/table"
         | "elements"
         | "passive-elements"
-        | "import-tag"
+        | "import/tag"
         | "tag"
         | "table"
         | "memory"
-        | "import-memory"
+        | "import/memory"
         | "global"
-        | "import-global"
-        | "import-fn"
-        | "import-values"
+        | "import/global"
+        | "import/fn"
+        | "import/values"
         | "start"
         | "export"
-        | "export-values"
+        | "export/values"
         | "type/alias"
         | "struct"
         | "enum"
@@ -422,14 +422,14 @@ fn resolve_imports(
   for i = declarations.length() - 1; i >= 0; i = i - 1 {
     guard declarations[i] is List([Symbol(tag), head, ..]) else { continue }
     let kind = match tag {
-      "fn" | "import-fn" | "import-values" => "function"
+      "fn" | "import/fn" | "import/values" => "function"
       "struct" | "enum" | "type/alias" => "type"
-      "tag" | "import-tag" => "tag"
+      "tag" | "import/tag" => "tag"
       "trait" => "trait"
-      "global" | "import-global" => "global"
-      "table" | "import-table" => "table"
+      "global" | "import/global" => "global"
+      "table" | "import/table" => "table"
       "passive-elements" => "elements"
-      "memory" | "import-memory" => "memory"
+      "memory" | "import/memory" => "memory"
       "passive-data" => "data"
       "data" if declarations[i] is List([_, _, _, _, _]) => "data"
       _ => continue
@@ -520,7 +520,7 @@ fn collect_host_functions(
   let imports = []
   let imported = registry.imported
   for form in forms {
-    if form is List([Symbol("import-fn" | "import-values" as kind), .. args]) {
+    if form is List([Symbol("import/fn" | "import/values" as kind), .. args]) {
       guard args
         is [
           Symbol(name),
@@ -537,7 +537,7 @@ fn collect_host_functions(
       let result_type = records.parse_type(result) catch {
         _ => raise InvalidImport
       }
-      let layout = if kind == "import-values" {
+      let layout = if kind == "import/values" {
         guard records.abi_results(registry.privacy, result_type) is Some(values) else {
           raise InvalidImport
         }
@@ -635,7 +635,7 @@ fn emit_host_imports(
       out.write_string(field)
       continue
     }
-    guard form is List([Symbol("import-fn" | "import-values"), ..]) else {
+    guard form is List([Symbol("import/fn" | "import/values"), ..]) else {
       continue
     }
     let index = function_index

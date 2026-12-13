@@ -142,7 +142,7 @@ export function checkStreamingUtf8(compile) {
   (match (utf8/decode-chunk d b)
     ((Ok s) (pair/make (i64/from-i32 -1) s))
     ((Err problem) (pair/make (get problem offset) (get problem prefix)))))
-(export-values "feed" feed)
+(export/values "feed" feed)
 (fn finish [(d utf8/Decoder)] i64/T
   (match (utf8/finish d) ((Ok _) (i64/from-i32 -1)) ((Err at) at)))`)
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports

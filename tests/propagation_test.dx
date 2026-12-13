@@ -7,10 +7,10 @@
   (if retry "retry" "stop"))
 
 (fn/private increment [(v (r/T i32/T bool/T))] (r/T i32/T text/T)
-  (let n (try-result v :map-error describe)
+  (let n (try/result v :map-error describe)
     (variant r/T Ok (+ n 1))))
 
-(test "try-result propagates the mapped error and continues on success"
+(test "try/result propagates the mapped error and continues on success"
   (and
     (match (increment (variant r/T Err true))
       ((Err message) (text/= message "retry"))
@@ -58,10 +58,10 @@
 (test "inferred propagation allows the success payload to change"
   (let/* [
     (positive (lambda [(v (r/T i32/T text/T))]
-      (let n (try-result v)
+      (let n (try/result v)
         (variant r/T Ok (> n 0)))))
     (present (lambda [(v (o/T i32/T))]
-      (let n (try-option v)
+      (let n (try/option v)
         (variant (o/T bool/T) Some (> n 0)))))]
     (and
       (match (positive (variant r/T Err "bad")) ((Err msg) (text/= msg "bad")) (_ false))
@@ -102,9 +102,9 @@
 (test "nested lambdas infer independent propagated error types"
   (let outer (lambda [(v (r/T i32/T text/T))]
     (let/* [
-      (n (try-result v))
+      (n (try/result v))
       (inner (lambda [(x (r/T i32/T bool/T))]
-        (variant r/T Ok (try-result x))))]
+        (variant r/T Ok (try/result x))))]
       (match (inner (variant r/T Err true))
         ((Err true) (variant r/T Ok n))
         (_ (raise "unexpected")))))
@@ -155,7 +155,7 @@
   (array/set log 0 (+ (* 10 (array/get log 0)) n)))
 
 (fn/private mapped [(log (array/T i32/T)) (v (r/T i32/T i32/T))] (r/T i32/T i32/T)
-  (let n (try-result (do (mark log 1) v)
+  (let n (try/result (do (mark log 1) v)
     :map-error (do (mark log 2)
       (lambda [e] (do (mark log 3) (+ 40 e)))))
     (do (mark log 4) (variant r/T Ok n))))
@@ -173,7 +173,7 @@
   (let/* [
     (context 40)
     (read (lambda [(v (r/T bool/T i32/T))]
-      (let b (try-result v :map-error (lambda [e] (+ e context)))
+      (let b (try/result v :map-error (lambda [e] (+ e context)))
         (variant r/T Ok (! b)))))]
     (and (match (read (variant r/T Err 2)) ((Err 42) true) (_ false))
       (r/value-or (read (variant r/T Ok false)) false))))
@@ -182,16 +182,16 @@
 
 (test "generic error mapper keeps the payload when both result types agree"
   (let f (lambda [(v (r/T i32/T bool/T))] (r/T i32/T bool/T)
-    (variant r/T Ok (try-result v :map-error keep)))
+    (variant r/T Ok (try/result v :map-error keep)))
     (match (f (variant r/T Err true)) ((Err e) e) (_ false))))
 
 (test "a typed mapper supplies the missing error type of Ok"
   (let f (lambda [] (r/T i32/T text/T)
-    (variant r/T Ok (try-result (variant r/T Ok 42) :map-error describe)))
+    (variant r/T Ok (try/result (variant r/T Ok 42) :map-error describe)))
     (= (r/value-or (f) 0) 42)))
 
 (fn/private required [(v (o/T i32/T)) (log (array/T i32/T))] (r/T i32/T i32/T)
-  (let n (try-option (do (mark log 1) v) :error (do (mark log 2) 42))
+  (let n (try/option (do (mark log 1) v) :error (do (mark log 2) 42))
     (do (mark log 3) (variant r/T Ok n))))
 
 (test "an option fallback is lazy and the input runs once"
@@ -207,7 +207,7 @@
     (reason "missing")
     (read (lambda [(v (o/T i32/T))]
       (let/* [
-        (n (try-option v :error reason))
+        (n (try/option v :error reason))
         (reason false)]
         (variant r/T Ok (+ 2 n)))))]
     (and (match (read (variant o/T None))
@@ -218,7 +218,7 @@
 (fn/private deferred-error [(v (o/T i32/T))] _
   (let/* [
     (reason 42)
-    (n (try-option v :error (variant _ Some reason)))
+    (n (try/option v :error (variant _ Some reason)))
     (reason true)]
     (variant (r/T i32/T (o/T i32/T)) Ok n)))
 
@@ -229,11 +229,11 @@
 
 (test "a return inside the fallback exits the immediate lambda"
   (let f (lambda [(input (o/T i32/T))] (r/T i32/T bool/T)
-    (variant r/T Ok (try-option input :error (return (variant r/T Ok 42)))))
+    (variant r/T Ok (try/option input :error (return (variant r/T Ok 42)))))
     (= (r/value-or (f (variant o/T None)) 0) 42)))
 
 (test "a later result supplies a missing type argument inside an option fallback"
   (let f (lambda [(v (o/T i32/T))]
-    (let n (try-option v :error (variant o/T None))
+    (let n (try/option v :error (variant o/T None))
       (variant (r/T i32/T (o/T i32/T)) Ok n)))
     (match (f (variant o/T None)) ((Err (None)) true) (_ false))))

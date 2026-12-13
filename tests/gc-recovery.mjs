@@ -548,7 +548,7 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   checkGlobalExports(compile, recover, recoverAll)
   checkFunctionGlobals(compile, recover, recoverAll)
   checkSegmentNames(compile, recover, recoverAll)
-  const globals = compile(`(import-global seed "m" "seed" i32/T)
+  const globals = compile(`(import/global seed "m" "seed" i32/T)
 (global packed i31/T (i31/from-i32 (+ (global/get seed) 1)))
 (global (mut current) (Nullable i31/T) (ref/nullable (global/get packed)))
 (global empty (Nullable i31/T) (ref/null i31/T))

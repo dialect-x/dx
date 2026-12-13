@@ -26,14 +26,14 @@
     (site (get item token))]
     (if (variants/is-enum type)
       (let/* [
-        (cases (try-result (variants/cases ctx type source site)))
+        (cases (try/result (variants/cases ctx type source site)))
         (out ((vector/create Member)))]
         (do (array/for-each cases (lambda [case]
           (do (array/fold (get case payload) 1 (lambda [i payload]
             (do (vector/push out (new Member (text/format (get case name) "[" i "]") payload false))
               (+ i 1)))) ())))
           (variant _ Ok (array/of-vector out))))
-      (let fields (try-result (records/fields ctx (get item owner) type source site))
+      (let fields (try/result (records/fields ctx (get item owner) type source site))
         (variant _ Ok (array/map fields (lambda [field]
           (new Member (get field name) (get field type) (get field mutable)))))))))
 
@@ -65,11 +65,11 @@
           (index (get state index))
           (owner (get item owner))
           (ctx (signatures/context index item owner))
-          (ctor (try-result (signatures/constructor ctx (get item token))))
+          (ctor (try/result (signatures/constructor ctx (get item token))))
           (vars (get ctor variables))
           (names (requested item))
           (seen ((set/create text/T)))
-          (rules (try-result (array/try-map names (lambda [(token reader/Form)] (result/T Rule signatures/Error)
+          (rules (try/result (array/try-map names (lambda [(token reader/Form)] (result/T Rule signatures/Error)
             (match (get token value)
               ((Symbol name)
                 (match (symbols/lookup index owner (variant _ Trait) name)
@@ -80,7 +80,7 @@
                   (_ (raise (signatures/error ctx token (text/format "cannot derive trait " name))))))
               (_ (raise (signatures/error ctx token "expected a trait name"))))))))
           (fields (if (= (array/length names) 0) (array/literal Member)
-            (try-result (members ctx item (get ctor type)))))
+            (try/result (members ctx item (get ctor type)))))
           (entry (new Schema item vars fields rules))]
           (do (vector/push (get state schemas) entry)
             (set state changed true)
@@ -112,7 +112,7 @@
       (_
         (let needed (match (get type head)
           ((Named item)
-            (let entry (try-result (schema state item))
+            (let entry (try/result (schema state item))
               (array/find-map (get entry rules) (lambda [rule]
                 (if (ref/same trait (get rule trait)) (variant _ Some (get rule needed)) (variant _ None))))))
           ((Builtin) :when (and (text/= (get type name) "array/T")
@@ -124,7 +124,7 @@
             ((Some slots)
               (let/* [
                 (indices (array/init (array/length slots) (lambda [i] i)))
-                (gap (try-result (array/try-fold indices (variant (option/T text/T) None)
+                (gap (try/result (array/try-fold indices (variant (option/T text/T) None)
                   (lambda [(previous (option/T text/T)) (i i32/T)] (result/T (option/T text/T) signatures/Error)
                     (match previous
                       ((None) :when (array/get slots i)
@@ -150,7 +150,7 @@
               (raise (signatures/problem (get item source) (get type token)
                 (text/format "cannot derive " (if (text/= (get trait owner) "std/hash") "hashing" "ordering")
                   " for " name ": mutable field " label))) ()))
-            (gap (try-result (require state owner (variant _ Some target) trait type)))]
+            (gap (try/result (require state owner (variant _ Some target) trait type)))]
             (match gap
               ((None) (variant _ Ok ()))
               ((Some why) (raise (signatures/problem (get item source) (get type token)
@@ -159,8 +159,8 @@
 (fn/private solve [(state State) (owner text/T) (trait symbols/Definition) (type signatures/Type)]
   (result/T (option/T text/T) signatures/Error)
   (do (set state changed false)
-    (let gap (try-result (require state owner (variant _ None) trait type))
-      (do (try-result (array/try-for-each (array/of-vector (get state schemas)) (lambda [entry] (inspect state entry))))
+    (let gap (try/result (require state owner (variant _ None) trait type))
+      (do (try/result (array/try-for-each (array/of-vector (get state schemas)) (lambda [entry] (inspect state entry))))
         (if (get state changed) (solve state owner trait type) (variant _ Ok gap))))))
 
 (fn check [(index symbols/T) (owner text/T) (trait symbols/Definition) (type signatures/Type)

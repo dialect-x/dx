@@ -1,8 +1,8 @@
 ///|
 test "equality tables widen entries without narrowing or changing nullability" {
   let base =
-    #|(import-global seed "m" "seed" structref)
-    #|(import-global (mut changing) "m" "changing" i31/T)
+    #|(import/global seed "m" "seed" structref)
+    #|(import/global (mut changing) "m" "changing" i31/T)
     #|(table mixed (Nullable eq/T) 4)
     #|(table fixed eq/T 1 :init (eq/of-ref (as i31/T (i31/from-i32 -3))))
     #|(table records structref 1 :init (global/get seed))

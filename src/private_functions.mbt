@@ -108,7 +108,7 @@ fn PrivateFunctions::prepare_declarations(
       rewrite_declarations = true
       self.opaque_owners[name] = owner
     }
-    if form is List([Symbol("export" | "export-values"), _, Symbol(name)]) &&
+    if form is List([Symbol("export" | "export/values"), _, Symbol(name)]) &&
       name.has_prefix("[") {
       raise InvalidExport
     }
@@ -161,14 +161,14 @@ fn PrivateFunctions::prepare_declarations(
     if form
       is List(
         [
-          Symbol("fn/private" | "fn" | "import-fn" | "import-values" as tag),
+          Symbol("fn/private" | "fn" | "import/fn" | "import/values" as tag),
           .. parts,
         ],
       ) &&
       (tag == "fn/private" || owner != "") {
       let name = match (tag, parts) {
-        ("import-fn" | "import-values", [Symbol(name), _, _, _, _]) => name
-        ("import-fn" | "import-values", _) => raise InvalidImport
+        ("import/fn" | "import/values", [Symbol(name), _, _, _, _]) => name
+        ("import/fn" | "import/values", _) => raise InvalidImport
         (_, [Symbol(name) | List([Symbol(name), _, ..]), _, _, _]) => name
         _ => raise InvalidFunction
       }
@@ -203,7 +203,7 @@ fn PrivateFunctions::prepare_declarations(
   forms.map(form => {
     match form {
       List(
-        [Symbol("import-fn" | "import-values") as tag, Symbol(name), .. args],
+        [Symbol("import/fn" | "import/values") as tag, Symbol(name), .. args],
       ) if aliases.get(name) is Some(key) => {
         if owner == "" {
           raise DuplicateName(name)
@@ -286,7 +286,7 @@ fn PrivateFunctions::prepare_declarations(
           Symbol("start"),
           Symbol(source_function_key(aliases, owner, name)),
         ])
-      List([Symbol("export" | "export-values" as kind), label, Symbol(name)]) =>
+      List([Symbol("export" | "export/values" as kind), label, Symbol(name)]) =>
         List([
           Symbol(kind),
           label,

@@ -17,13 +17,13 @@ test "closure casts require stable signatures and stay separate from direct impo
         "(fn bad [(v eq/T)] bool/T (match v ((:is (-> (array/T Local) Step) _) true) (_ false)))",
         @dx.InvalidPattern,
       ),
-      ("(import-fn step \"host\" \"step\" [Step] i32/T)", @dx.InvalidImport),
+      ("(import/fn step \"host\" \"step\" [Step] i32/T)", @dx.InvalidImport),
       (
-        "(import-fn step \"host\" \"step\" [] (Nullable Step))",
+        "(import/fn step \"host\" \"step\" [] (Nullable Step))",
         @dx.InvalidImport,
       ),
       (
-        "(import std/pair) (import-values pair \"host\" \"pair\" [] (pair/T i32/T Step))",
+        "(import std/pair) (import/values pair \"host\" \"pair\" [] (pair/T i32/T Step))",
         @dx.InvalidImport,
       ),
     ] {

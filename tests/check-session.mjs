@@ -1112,7 +1112,7 @@ ${binding}
     const propagate = ['(import std/result :as r)',
       '(fn run [] unit/T',
       '  (let f (lambda [(x (r/T i32/T text/T))]',
-      '      (let n (try-result x) (variant r/T Ok (> n 0))))',
+      '      (let n (try/result x) (variant r/T Ok (> n 0))))',
       '    ()))'].join('\n')
     for (const error of ['text/T', 'bool/T', 'text/T']) {
       writeFileSync(file, propagate.replace('text/T', error))
@@ -1460,8 +1460,8 @@ async function checkPatterns() {
 
 async function checkPropagation() {
   for (const [module, alias, type, keyword] of [
-    ['option', 'o', '(o/T i32/T)', 'try-option'],
-    ['result', 'r', '(r/T i32/T bool/T)', 'try-result'],
+    ['option', 'o', '(o/T i32/T)', 'try/option'],
+    ['result', 'r', '(r/T i32/T bool/T)', 'try/result'],
   ]) {
     const prefix = '(import std/' + module + ' :as ' + alias + ')\n'
     const wrongReturn = `(fn bad [(v ${type})] i32/T (${keyword} v))`
@@ -1491,40 +1491,40 @@ async function checkPropagation() {
   const forward = [
     '(import std/result :as r)', '(import std/option :as maybe)', '(import std/pair :as p)',
     '(fn (forward A) [(x (r/T A (maybe/T bool/T)))] (r/T A (p/T i32/T text/T))',
-    '  (variant r/T Ok (try-result x)))'
+    '  (variant r/T Ok (try/result x)))'
   ].join('\n')
   writeFileSync(file, '(import std/option :as other) (import dep)')
   writeFileSync(dep, forward)
   await compare(false, true)
   assert.equal((await request()).diagnostic,
-    `${dep}:5:31: 'try-result' cannot propagate (maybe/T bool/T) because this function returns errors of type (p/T i32/T text/T)`)
+    `${dep}:5:31: 'try/result' cannot propagate (maybe/T bool/T) because this function returns errors of type (p/T i32/T text/T)`)
   writeFileSync(dep, forward.replace('(p/T i32/T text/T)', '(maybe/T bool/T)'))
   await compare(true)
   writeFileSync(dep, forward.replaceAll('maybe', 'opt'))
   await compare(false)
   assert.equal((await request()).diagnostic,
-    `${dep}:5:31: 'try-result' cannot propagate (opt/T bool/T) because this function returns errors of type (p/T i32/T text/T)`)
+    `${dep}:5:31: 'try/result' cannot propagate (opt/T bool/T) because this function returns errors of type (p/T i32/T text/T)`)
   writeFileSync(file, ['(import std/result :as r)',
     '(fn make [(v (r/T i32/T bool/T))] (-> (r/T i32/T text/T))',
     '  (lambda [] (r/T i32/T text/T)',
-    '    (variant r/T Ok (try-result v))))'].join('\n'))
+    '    (variant r/T Ok (try/result v))))'].join('\n'))
   await compare(false)
   assert.equal((await request()).diagnostic,
-    `${file}:4:33: 'try-result' cannot propagate bool/T because this lambda returns errors of type text/T`)
+    `${file}:4:33: 'try/result' cannot propagate bool/T because this lambda returns errors of type text/T`)
   writeFileSync(file, ['(import std/result :as r)',
     '(fn get-it [] (r/T i32/T bool/T) (variant r/T Ok 1))',
     '(fn run [] (r/T i32/T text/T)',
-    '  (let n (try-result (get-it)) (variant r/T Ok n)))'].join('\n'))
+    '  (let n (try/result (get-it)) (variant r/T Ok n)))'].join('\n'))
   await compare(false)
   assert.equal((await request()).diagnostic,
-    `${file}:4:22: 'try-result' cannot propagate bool/T because this function returns errors of type text/T`)
+    `${file}:4:22: 'try/result' cannot propagate bool/T because this function returns errors of type text/T`)
   // The error returned by the fallback can change independently of the option.
   writeFileSync(file, [
     '(import dep :as d)',
     '(import std/option :as o)',
     '(import std/result :as r)',
     '(fn run [(v (o/T i32/T))] (r/T i32/T text/T)',
-    '  (variant r/T Ok (try-option v :error (d/reason))))',
+    '  (variant r/T Ok (try/option v :error (d/reason))))',
   ].join('\n'))
   for (const ty of ['text/T', 'bool/T', 'text/T']) {
     writeFileSync(dep, `(fn reason [] ${ty} ${ty === 'text/T' ? '"missing"' : 'false'})`)
@@ -1538,7 +1538,7 @@ async function checkPropagation() {
       '(import dep :as d)',
       '(import std/result :as r)',
       '(fn run [(x (r/T i32/T i32/T))] (r/T i32/T text/T)',
-      '  (variant r/T Ok (try-result x :map-error d/describe)))',
+      '  (variant r/T Ok (try/result x :map-error d/describe)))',
     ].join('\n'))
     await compare(output === 'text/T')
   }

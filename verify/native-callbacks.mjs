@@ -37,10 +37,10 @@ try {
   // Every path must call the host exactly once and return a canonical boolean.
   const predicates = compile(`
     (type/alias Flag bool/T)
-    (import-fn decide "host" "decide" [i32/T Flag] Flag)
-    (import-fn observe "host" "observe" [bool/T] unit/T)
-    (import-fn count "host" "count" [bool/T] i32/T)
-    (import-fn other "host" "other" [] bool/T)
+    (import/fn decide "host" "decide" [i32/T Flag] Flag)
+    (import/fn observe "host" "observe" [bool/T] unit/T)
+    (import/fn count "host" "count" [bool/T] i32/T)
+    (import/fn other "host" "other" [] bool/T)
     (export "again" decide)
     (export "forward" count)
     (fn direct [] bool/T (decide 7 true))
@@ -87,8 +87,8 @@ try {
       (import std/pair)
       (type/alias Step (FnRef i32/T i32/T))
       (type/alias Reply (pair/T Step bool/T))
-      (import-fn mark "h" "mark" [i32/T] i32/T)
-      (import-values fetch "h" "fetch" [Step i32/T] Reply)
+      (import/fn mark "h" "mark" [i32/T] i32/T)
+      (import/values fetch "h" "fetch" [Step i32/T] Reply)
       (table slots funcref 1 :init (ref/values fetch))
       (fn twice [(n i32/T)] i32/T (* n 2))
       (fn direct [] i32/T
@@ -127,23 +127,23 @@ try {
       (import std/pair)
       (type/alias Tail (pair/T bool/T f64/T))
       (type/alias Reply (pair/T i64/T Tail))
-      (import-values fetch "host" "fetch" [i32/T] Reply)
-      (export-values "raw" fetch)
+      (import/values fetch "host" "fetch" [i32/T] Reply)
+      (export/values "raw" fetch)
       (table slots funcref 1 :init (ref/values fetch))
       (fn direct [] bool/T (let [_ [ok _]] (fetch 1) ok))
       (fn indirect [] bool/T
         (let [_ [ok _]] (table/call-values slots 0 [i32/T] Reply 2) ok))
       (fn ignored [] i32/T (let [_ _] (fetch 3) 42))
       (fn suffix [] Tail (let [_ tail] (fetch 4) tail))
-      (export-values "tail" suffix)
+      (export/values "tail" suffix)
       (fn kept [] Reply (fetch 5))
       (fn last [] f64/T (get (get (kept) second) second))
-      (export-values "forward" kept)
+      (export/values "forward" kept)
       (fn via-table [] Reply (table/call-values slots 0 [i32/T] Reply 6))
-      (export-values "relay" via-table)
+      (export/values "relay" via-table)
       (fn local [(flag bool/T)] Reply
         (pair/make (i64/from-i32 40) (pair/make flag (f64/literal 2.5))))
-      (export-values "made" local)`), {host: {
+      (export/values "made" local)`), {host: {
       fetch(n) { calls.push(n); return [41n, -7, 1.5] },
     }})
     assert.deepEqual(api.raw(0), [41n, 1, 1.5])
@@ -162,7 +162,7 @@ try {
   function checkDispatch() {
     const order = []
     const dispatch = instantiate(compile(`
-      (import-fn step "h" "step" [i32/T] i32/T)
+      (import/fn step "h" "step" [i32/T] i32/T)
       (table slots funcref 1 :init (ref/func loop))
       (export "slots" (table slots))
       (fn loop [(n i32/T) (flag bool/T)] bool/T
@@ -200,7 +200,7 @@ try {
       (fn use [(cb Step)] i32/T (apply cb 41))
       (fn wrong [(cb Predicate)] i32/T (if (apply cb 41) 1 0))
       (fn consume [(cb Step)] unit/T (do (apply cb 0) ()))
-      (export-values "send" consume)`))
+      (export/values "send" consume)`))
     const client = instantiate(compile(`
       ${types}
       (table slots funcref 1)
@@ -211,7 +211,7 @@ try {
       (fn echo [(cb Maybe)] Maybe (table/call slots 0 [Maybe] Maybe cb))
       (fn use [(cb Step)] i32/T (table/call slots 0 [Step] i32/T cb))
       (fn relay [(cb Step)] unit/T (table/call slots 0 [Step] unit/T cb))
-      (export-values "send" relay)
+      (export/values "send" relay)
       (fn loop [(n i32/T) (cb Step)] Step
         (if (= n 0) cb (table/call slots 0 [i32/T Step] Step (- n 1) cb)))`))
     const set = fn => client.slots.set(0, fn)
@@ -249,7 +249,7 @@ try {
       (type/alias Step (FnRef i32/T i32/T))
       (type/alias Flag (FnRef bool/T bool/T))
       (type/alias (Mapper A B) (FnRef A B))
-      (import-fn mark "host" "mark" [i32/T] i32/T)
+      (import/fn mark "host" "mark" [i32/T] i32/T)
       (fn (combine A B) [(x A) (cb (Mapper A B)) (y A)] B (apply cb y))
       (type/alias (Relay A) (FnRef (FnRef A A) (FnRef A A)))
       (fn (through A) [(relay (Relay A)) (step (FnRef A A)) (x A)] A
@@ -289,8 +289,8 @@ try {
   }
 
   const linked = compile(`
-    (import-fn pred "p" "again" [i32/T bool/T] bool/T)
-    (import-fn number "p" "forward" [bool/T] i32/T)
+    (import/fn pred "p" "again" [i32/T bool/T] bool/T)
+    (import/fn number "p" "forward" [bool/T] i32/T)
     (fn run [] i32/T (number (pred 7 true)))`)
   assert.equal(instantiate(linked, {p: flags}).run(), 11)
   const mismatch = instantiate(compile(`
@@ -299,7 +299,7 @@ try {
   for (const name of ['again', 'forward']) {
     assert.throws(() => instantiate(linked, {p: {...flags, [name]: mismatch[name]}}), WebAssembly.LinkError)
   }
-  const sensors = new Map([['app/sensor', '(import-fn ready "sensor" "ready" [] bool/T)']])
+  const sensors = new Map([['app/sensor', '(import/fn ready "sensor" "ready" [] bool/T)']])
   const client = instantiate(compile(`
     (import app/sensor :as source)
     (module/exports explicit)
@@ -313,9 +313,9 @@ try {
     (import std/pair)
     (type/alias Flag bool/T)
     (type/alias Predicate (FnRef Flag Flag))
-    (import-fn notify "host" "observe" [Flag] unit/T)
+    (import/fn notify "host" "observe" [Flag] unit/T)
     (export "send" notify)
-    (export-values "sendAgain" notify)
+    (export/values "sendAgain" notify)
     (fn identity [(x Flag)] Flag x)
     (fn sole [(x unit/T)] unit/T x)
     (fn unit-ref [] (FnRef unit/T unit/T) (ref/func sole))
@@ -331,11 +331,11 @@ try {
     (elements slots 1 [hidden third])
     (export "slots" (table slots))
     (fn publish [(flag Flag)] unit/T (notify flag))
-    (export-values "emit" publish)
+    (export/values "emit" publish)
     (fn get-emit [] non-null-funcref (ref/values publish))
     (fn split [(flag Flag) (n i32/T)] (pair/T i32/T i32/T)
       (do (notify flag) (pair/make n (+ n 1))))
-    (export-values "splitRaw" split)
+    (export/values "splitRaw" split)
     (fn spin [(n i32/T) (x Flag)] Flag
       (if (= n 0) x (spin (- n 1) x)))`), {host})
   assert.equal(entries.sole, entries['unit-ref']())
@@ -368,16 +368,16 @@ try {
   }
   const sendClient = compile(`
     (type/alias Flag bool/T)
-    (import-fn send "p" "send" [Flag] unit/T)
-    (export-values "forward" send)
+    (import/fn send "p" "send" [Flag] unit/T)
+    (export/values "forward" send)
     (table targets funcref 1 :init (ref/values send))
     (export "targets" (table targets))
     (fn relay [(v Flag)] unit/T (table/call targets 0 [Flag] unit/T v))
-    (export-values "invoke" relay)`)
+    (export/values "invoke" relay)`)
   const integers = instantiate(compile(`
     (fn send [(n i32/T)] unit/T ())
-    (export-values "write" send)`))
-  const expectsInteger = compile('(import-fn write "p" "write" [i32/T] unit/T)')
+    (export/values "write" send)`))
+  const expectsInteger = compile('(import/fn write "p" "write" [i32/T] unit/T)')
   assert.throws(() => instantiate(expectsInteger, {p: {write: entries.emit}}), WebAssembly.LinkError)
   assert.throws(() => instantiate(sendClient, {p: {send: integers.write}}), WebAssembly.LinkError)
   for (const send of [entries.send, entries.emit]) {
@@ -415,8 +415,8 @@ try {
       (start populate)
       (export "slots" (table slots))`)
     const clients = compile(`
-      (import-fn factory "p" "factory" [] ${f})
-      (import-table slots "p" "slots" (Nullable ${f}) 1)
+      (import/fn factory "p" "factory" [] ${f})
+      (import/table slots "p" "slots" (Nullable ${f}) 1)
       (fn use [(cb ${f})] ${result} (apply cb ${arg}))
       (fn accepts [(v funcref)] bool/T (ref/test ${f} v))
       (fn accepts-null [(v funcref)] bool/T (ref/test (Nullable ${f}) v))
@@ -518,7 +518,7 @@ try {
         (match f ((:is F${integer} relay) (apply (relay step) 41)) (_ -1)))`, modules))
     const recursiveClient = compile(`
       (import app/left :as m)
-      (import-fn visit "p" "visit" [m/Node] m/Node)
+      (import/fn visit "p" "visit" [m/Node] m/Node)
       (fn run [(callback (FnRef m/Node m/Node))] i32/T
         (let node (new m/Node callback)
           (if (ref/same (visit node) node) 42 0)))`, modules)
@@ -564,7 +564,7 @@ try {
       (fn consume [(step ${ty})] i32/T ${asInt})
       (fn factory [] (FnRef ${ty}) (ref/func get-closure))`)
     const client = compile(`
-      (import-fn factory "p" "factory" [] (FnRef ${ty}))
+      (import/fn factory "p" "factory" [] (FnRef ${ty}))
       (fn read [] ${result} (apply (apply (factory)) ${arg}))`)
     const probe = instantiate(compile(`
       (type/alias Step ${ty})
@@ -634,16 +634,16 @@ try {
       (fn make [(n i32/T)] Ints (array/literal (-> i32/T i32/T) (lambda [x] (+ n x))))
       (fn both [] (pair/T Ints Flags)
         (pair/make (make 40) (array/literal (-> bool/T i32/T) (lambda [flag] (if flag 2 0)))))
-      (export-values "split" both)`))
+      (export/values "split" both)`))
     const client = compile(`${types}
-      (import-values split "p" "split" [] (pair/T Ints Flags))
+      (import/values split "p" "split" [] (pair/T Ints Flags))
       (fn read [] i32/T
         (let [ns flags] (split)
           (+ (apply (array/get ns 0) 0) (apply (array/get flags 0) true))))`)
     assert.equal(instantiate(client, {p}).read(), 42)
     for (const [left, right] of [['Flags', 'Flags'], ['Ints', 'Ints']]) {
       const mismatch = compile(`${types}
-        (import-values split "p" "split" [] (pair/T ${left} ${right}))
+        (import/values split "p" "split" [] (pair/T ${left} ${right}))
         (fn read [] i32/T (let [a b] (split) (+ (array/length a) (array/length b))))`)
       assert.throws(() => instantiate(mismatch, {p}), WebAssembly.LinkError)
     }
@@ -696,7 +696,7 @@ try {
   assert.equal(order.call(cases[1].direct), 1)
   assert.equal(order.visits(), 103)
   const resume = compile(`
-    (import-fn factory "p" "factory" [] (FnRef bool/T bool/T))
+    (import/fn factory "p" "factory" [] (FnRef bool/T bool/T))
     (fn run [] i32/T (if (cont/resume (cont/new (factory)) true) 42 0))`)
   const target = join(work, 'consumer.wasm')
   const providerFile = join(work, 'provider.wasm')

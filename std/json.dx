@@ -126,7 +126,7 @@
     (units ((vector/create i32/T)))]
     (if (!= (peek-unit s at) 34) (raise at)
       (let/* [
-        (end (try-result (read-body s (+ at 1) units -1)))
+        (end (try/result (read-body s (+ at 1) units -1)))
         (next (skip-space s end))]
         (if (= next (text/code-unit-length s)) (variant result/T Ok (decoded units)) (raise next))))))
 
@@ -163,7 +163,7 @@
 (fn read-number [(s text/T)] (result/T text/T i32/T)
   (let/* [
     (start (skip-space s 0))
-    (end (try-result (number-end s start)))
+    (end (try/result (number-end s start)))
     (next (skip-space s end))]
     (if (!= next (text/code-unit-length s)) (variant result/T Err next)
       (variant result/T Ok (if (and (= start 0) (= end next)) s (text/slice s start end))))))
@@ -238,7 +238,7 @@
   (if (!= (peek-unit s at) 34) (raise at)
     (let/* [
       (units ((vector/create i32/T)))
-      (end (try-result (read-body s (+ at 1) units -1)))
+      (end (try/result (read-body s (+ at 1) units -1)))
       (colon (skip-space s end))]
       (if (!= (peek-unit s colon) 58) (raise colon)
         (read-value s (skip-space s (+ colon 1)) (variant Frames Members items (decoded units) parent))))))
@@ -268,16 +268,16 @@
 
 (fn/private read-value [(s text/T) (at i32/T) (frames Frames)] (result/T T i32/T)
   (match (peek-unit s at)
-    (110 (accept s (try-result (word-end s at "null" 0)) (variant T Null) frames))
-    (116 (accept s (try-result (word-end s at "true" 0)) (variant T Bool true) frames))
-    (102 (accept s (try-result (word-end s at "false" 0)) (variant T Bool false) frames))
+    (110 (accept s (try/result (word-end s at "null" 0)) (variant T Null) frames))
+    (116 (accept s (try/result (word-end s at "true" 0)) (variant T Bool true) frames))
+    (102 (accept s (try/result (word-end s at "false" 0)) (variant T Bool false) frames))
     (34
       (let/* [
         (units ((vector/create i32/T)))
-        (end (try-result (read-body s (+ at 1) units -1)))]
+        (end (try/result (read-body s (+ at 1) units -1)))]
         (accept s end (variant T String (decoded units)) frames)))
     ((:or 45 (:range 48 57))
-      (let end (try-result (number-end s at))
+      (let end (try/result (number-end s at))
         (accept s end (variant T Number (text/slice s at end)) frames)))
     (123
       (let next (skip-space s (+ at 1))
@@ -416,10 +416,10 @@
     ((Number token)
       ; Number is public.
       ; Check the entire token before decimal conversion.
-      (let end (try-result (number-end token 0)
+      (let end (try/result (number-end token 0)
         :map-error (lambda [_] (variant DecodeError InvalidFloat width token)))
         (if (!= end (text/code-unit-length token)) (raise (variant DecodeError InvalidFloat width token))
-          (variant _ Ok (try-option (parse token) :error (variant DecodeError InvalidFloat width token))))))
+          (variant _ Ok (try/option (parse token) :error (variant DecodeError InvalidFloat width token))))))
     (_ (variant _ Err (unexpected (variant Kind Number) value)))))
 
 (fn decode-f32 [(value T)] (result/T f32/T DecodeError)
@@ -535,8 +535,8 @@
 (enum ReadError (Syntax i32/T) (Decode DecodeError))
 
 (fn (read-as (Item Decode)) [(source text/T)] (result/T Item ReadError)
-  (let tree (try-result (read source) :map-error (variant/fn ReadError Syntax))
-    (variant _ Ok (try-result (decode tree) :map-error (variant/fn ReadError Decode)))))
+  (let tree (try/result (read source) :map-error (variant/fn ReadError Syntax))
+    (variant _ Ok (try/result (decode tree) :map-error (variant/fn ReadError Decode)))))
 
 (fn/private display-read-error [(error ReadError)] text/T
   (match error
@@ -569,10 +569,10 @@
   (apply ((decode-array Item) decode) value))
 
 (fn/private (decode-list (Item Decode)) [(value T)] (result/T (list/T Item) DecodeError)
-  (variant _ Ok (list/of-array (try-result ((decode-items Item) value)))))
+  (variant _ Ok (list/of-array (try/result ((decode-items Item) value)))))
 
 (fn/private (decode-vector (Item Decode)) [(value T)] (result/T (vector/T Item) DecodeError)
-  (variant _ Ok (vector/of-iter (iter/of-array (try-result ((decode-items Item) value))))))
+  (variant _ Ok (vector/of-iter (iter/of-array (try/result ((decode-items Item) value))))))
 
 (impl Decode option/T (decode decode-option))
 (impl Decode array/T (decode decode-items))
@@ -581,15 +581,15 @@
 
 (fn/private (decode-map (V Decode)) [(value T)] (result/T (map/T text/T V) DecodeError)
   (let/* [
-    (members (try-result (decode-object value)))
+    (members (try/result (decode-object value)))
     (table ((map/create text/T V)))]
     (do
-      (try-result (array/try-for-each members
+      (try/result (array/try-for-each members
         (lambda [member]
           (let key (get member key)
             (if (map/contains table key)
               (raise (variant DecodeError AtField key (variant DecodeError Validation "duplicate key")))
-              (let item (try-result ((decode V) (get member value))
+              (let item (try/result ((decode V) (get member value))
                 :map-error (lambda [error] (variant DecodeError AtField key error)))
                 (do (map/put table key item) (variant _ Ok ()))))))))
       (variant _ Ok table))))

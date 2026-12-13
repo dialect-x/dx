@@ -19,7 +19,7 @@
   (get map/get))
 
 (fn/private (get-array (K equal/Eq) V) [(items (array/T (pair/T K V))) (key K)] (option/T V)
-  (let entry (try-option (array/find items (lambda [item] (equal/same key (get item first)))))
+  (let entry (try/option (array/find items (lambda [item] (equal/same key (get item first)))))
     (variant _ Some (get entry second))))
 
 (impl Lookup (array/T (pair/T K V)) :params [K V]
@@ -28,7 +28,7 @@
   (get get-array))
 
 (fn/private (get-list (K equal/Eq) V) [(items (list/T (pair/T K V))) (key K)] (option/T V)
-  (let entry (try-option (list/find items (lambda [item] (equal/same key (get item first)))))
+  (let entry (try/option (list/find items (lambda [item] (equal/same key (get item first)))))
     (variant _ Some (get entry second))))
 
 (impl Lookup (list/T (pair/T K V)) :params [K V]

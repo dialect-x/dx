@@ -12,7 +12,7 @@ export function checkTraitObjects(compile) {
         (> (method Count current c) n))`
     const source = `
       (import app/scoring :as s)
-      (import-fn observe "host" "observe" [i32/T] i32/T)
+      (import/fn observe "host" "observe" [i32/T] i32/T)
       (struct Counter [(mut n i32/T)])
       (fn/private current [(c Counter)] i32/T (get c n))
       (impl s/Score Counter (score current))
@@ -174,7 +174,7 @@ export function checkTraitObjects(compile) {
     (import api/counter :as c)
     (import api/base :as b)
     (import model/reading :as result)
-    (import-fn observe "host" "observe" [i32/T] i32/T)
+    (import/fn observe "host" "observe" [i32/T] i32/T)
     (struct Counter [(mut n i32/T)])
     (fn/private snapshot [(x Counter)] result/T (new result/T (get x n)))
     (fn/private scaled [(x Counter)] i32/T (* (get x n) 10))

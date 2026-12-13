@@ -28,9 +28,9 @@
           (let value (array/get parts (+ start 1))
             (match (get value value)
               ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "_")} (:as {value (Symbol label)} token)))
-                (let item (try-result (check-case ctx source name type marker label))
+                (let item (try/result (check-case ctx source name type marker label))
                   (variant _ Ok (variant _ CaseDefault value token item))))
-              (_ (do (try-result (check source name type marker value))
+              (_ (do (try/result (check source name type marker value))
                 (variant _ Ok (variant _ Default value)))))))
         ((Keyword "optional") :when (= remaining 1)
           (match (payload type)
@@ -51,9 +51,9 @@
   (if (! (variants/is-enum type))
     (raise (signatures/problem source marker (text/format "variant default for '" name "' needs an enum type")))
     (let/* [
-      (all (try-result (variants/cases ctx type source marker)))
+      (all (try/result (variants/cases ctx type source marker)))
       (context (text/format "in default for '" name "'"))
-      (item (try-result (variants/lookup all source marker label context)))]
+      (item (try/result (variants/lookup all source marker label context)))]
       (if (= (array/length (get item payload)) 0) (variant _ Ok item)
         (raise (signatures/problem source marker (text/format "case '" label "' " context " requires a payload")))))))
 

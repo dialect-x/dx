@@ -31,7 +31,7 @@
             ((Some item) (variant _ Ok (variant _ Some item)))
             ((None) (raise (signatures/problem source head
               (text/format "expected " (signatures/render-type type) ", got an array literal"))))))))
-    (_ (variant _ Ok (variant _ Some (try-result (signatures/annotation ctx annotation)))))))
+    (_ (variant _ Ok (variant _ Some (try/result (signatures/annotation ctx annotation)))))))
 
 (fn/private untyped [(params (array/T reader/Form)) (i i32/T)] bool/T
   (and (< i (array/length params))

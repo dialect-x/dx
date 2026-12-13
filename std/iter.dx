@@ -124,8 +124,8 @@
   (unfold ()
     (lambda [_]
       (let/* [
-        (a (try-option (next left)))
-        (b (try-option (next right)))]
+        (a (try/option (next left)))
+        (b (try/option (next right)))]
         (variant option/T Some (pair/make (combine a b) ()))))))
 
 (fn (zip A B) [(left (T A)) (right (T B))] (T (pair/T A B))
@@ -206,7 +206,7 @@
   (match (next items)
     ((None) (variant result/T Ok initial))
     ((Some item)
-      (let acc (try-result (step initial item))
+      (let acc (try/result (step initial item))
         (try-fold items acc step)))))
 
 (fn (for-each Item) [(items (T Item)) (visit (-> Item unit/T))] unit/T

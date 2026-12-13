@@ -63,7 +63,7 @@ fn collect_global_imports(
   import_fields : Map[Int32, String],
 ) -> Unit raise CompileError {
   for position, form in forms {
-    if form is List([Symbol("import-global"), .. args]) {
+    if form is List([Symbol("import/global"), .. args]) {
       guard args is [head, Text(owner), Text(field), annotation] else {
         raise InvalidImport
       }

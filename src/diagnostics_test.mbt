@@ -165,7 +165,7 @@ test "compiler diagnostics" {
     ),
     ("(memory m 1 :shared) (fn f [] unit/T ())", @dx.InvalidMemory),
     (
-      "(import-memory m \"env\" \"heap\" i64/T 1 :shared) (fn f [] unit/T ())",
+      "(import/memory m \"env\" \"heap\" i64/T 1 :shared) (fn f [] unit/T ())",
       @dx.InvalidMemory,
     ),
     (
@@ -235,7 +235,7 @@ test "compiler diagnostics" {
       @dx.MissingImpl("order/Ord", "OnlyEq"),
     ),
     (
-      "(import std/pair) (import-values both \"m\" \"both\" [] (pair/T i32/T i32/T)) (fn bad [] (FnRef (pair/T i32/T i32/T)) (ref/func both))",
+      "(import std/pair) (import/values both \"m\" \"both\" [] (pair/T i32/T i32/T)) (fn bad [] (FnRef (pair/T i32/T i32/T)) (ref/func both))",
       @dx.TypeMismatch("(FnRef (pair/T i32/T i32/T))", "non-null-funcref"),
     ),
     (
@@ -783,54 +783,54 @@ test "compiler diagnostics" {
       @dx.ExpectedResultReturn("(result/T i32/T bool/T)"),
     ),
     ("(fn raise [] unit/T ())", @dx.InvalidName("raise")),
-    ("(try-option)", @dx.WrongArity("try-option", 1)),
-    ("(fn try-option [] i32/T 0)", @dx.InvalidName("try-option")),
-    ("(import std/option) (try-option 1)", @dx.ExpectedOption("i32/T")),
+    ("(try/option)", @dx.WrongArity("try/option", 1)),
+    ("(fn try/option [] i32/T 0)", @dx.InvalidName("try/option")),
+    ("(import std/option) (try/option 1)", @dx.ExpectedOption("i32/T")),
     (
-      "(enum (option/T A) (None) (Some A)) (fn f [(v (option/T i32/T))] (option/T i32/T) (try-option v))",
+      "(enum (option/T A) (None) (Some A)) (fn f [(v (option/T i32/T))] (option/T i32/T) (try/option v))",
       @dx.ExpectedOption("(option/T i32/T)"),
     ),
     (
-      "(import std/option) (fn f [(v (option/T i32/T))] (option/T i32/T) (variant option/T Some (apply (lambda [] i32/T (try-option v)))))",
+      "(import std/option) (fn f [(v (option/T i32/T))] (option/T i32/T) (variant option/T Some (apply (lambda [] i32/T (try/option v)))))",
       @dx.ExpectedOptionReturn("i32/T"),
     ),
     (
-      "(import std/option) (fn f [(v (option/T i32/T))] (option/T bool/T) (variant option/T Some (try-option v)))",
+      "(import std/option) (fn f [(v (option/T i32/T))] (option/T bool/T) (variant option/T Some (try/option v)))",
       @dx.TypeMismatch("bool/T", "i32/T"),
     ),
-    ("(try-result)", @dx.WrongArity("try-result", 1)),
-    ("(import std/result) (try-result 1)", @dx.ExpectedResult("i32/T")),
+    ("(try/result)", @dx.WrongArity("try/result", 1)),
+    ("(import std/result) (try/result 1)", @dx.ExpectedResult("i32/T")),
     (
-      "(import std/result) (try-result (variant (result/T i32/T bool/T) Ok 7))",
+      "(import std/result) (try/result (variant (result/T i32/T bool/T) Ok 7))",
       @dx.ExpectedResultReturn("i32/T"),
     ),
     (
-      "(import std/result) (fn (bad T) [(r (result/T T bool/T))] (result/T T i32/T) (variant (result/T T i32/T) Ok (try-result r)))",
+      "(import std/result) (fn (bad T) [(r (result/T T bool/T))] (result/T T i32/T) (variant (result/T T i32/T) Ok (try/result r)))",
       @dx.TypeMismatch("i32/T", "bool/T"),
     ),
     (
-      "(import std/result) (fn f [(r (result/T i32/T bool/T))] (result/T i32/T bool/T) (variant (result/T i32/T bool/T) Ok (apply (lambda [] i32/T (try-result r)))))",
+      "(import std/result) (fn f [(r (result/T i32/T bool/T))] (result/T i32/T bool/T) (variant (result/T i32/T bool/T) Ok (apply (lambda [] i32/T (try/result r)))))",
       @dx.ExpectedResultReturn("i32/T"),
     ),
     (
-      "(enum (result/T A B) (Err) (Ok)) (fn f [(r (result/T bool/T i32/T))] (result/T bool/T i32/T) (try-result r))",
+      "(enum (result/T A B) (Err) (Ok)) (fn f [(r (result/T bool/T i32/T))] (result/T bool/T i32/T) (try/result r))",
       @dx.ExpectedResult("(result/T bool/T i32/T)"),
     ),
-    ("(fn try-result [] i32/T 0)", @dx.InvalidName("try-result")),
+    ("(fn try/result [] i32/T 0)", @dx.InvalidName("try/result")),
     (
-      "(struct Local []) (type/alias Buffer (array/T (-> text/T Local))) (import-fn f \"env\" \"f\" [Buffer] i32/T)",
+      "(struct Local []) (type/alias Buffer (array/T (-> text/T Local))) (import/fn f \"env\" \"f\" [Buffer] i32/T)",
       @dx.InvalidImport,
     ),
     (
-      "(type/alias Flag bool/T) (import-fn f \"env\" \"f\" [] Flag) (fn run [] i32/T (f))",
+      "(type/alias Flag bool/T) (import/fn f \"env\" \"f\" [] Flag) (fn run [] i32/T (f))",
       @dx.TypeMismatch("i32/T", "bool/T"),
     ),
     (
-      "(type/alias Done unit/T) (import-fn f \"env\" \"f\" [Done] unit/T)",
+      "(type/alias Done unit/T) (import/fn f \"env\" \"f\" [Done] unit/T)",
       @dx.InvalidImport,
     ),
     (
-      "(import std/pair) (type/alias P (pair/T i64/T unit/T)) (import-values f \"env\" \"f\" [] P)",
+      "(import std/pair) (type/alias P (pair/T i64/T unit/T)) (import/values f \"env\" \"f\" [] P)",
       @dx.InvalidImport,
     ),
     (
@@ -843,52 +843,52 @@ test "compiler diagnostics" {
     ),
     ("(type/alias Flag bool/T) (global x Flag 1)", @dx.InvalidGlobal),
     (
-      "(type/alias Flag bool/T) (import-global x \"m\" \"x\" Flag)",
+      "(type/alias Flag bool/T) (import/global x \"m\" \"x\" Flag)",
       @dx.InvalidImport,
     ),
     (
       "(type/alias N i32/T) (table t funcref 1) (fn (f N) [] unit/T (table/call t 0 [N] unit/T 7))",
       @dx.InvalidTableCall,
     ),
-    ("(import-fn)", @dx.InvalidImport),
+    ("(import/fn)", @dx.InvalidImport),
     (
-      "(import-fn f \"env\" \"f\" [bool/T] i32/T) (fn run [] i32/T (f 1))",
+      "(import/fn f \"env\" \"f\" [bool/T] i32/T) (fn run [] i32/T (f 1))",
       @dx.TypeMismatch("bool/T", "i32/T"),
     ),
     (
-      "(import-fn f \"env\" \"f\" [] bool/T) (fn run [] bool/T (f true))",
+      "(import/fn f \"env\" \"f\" [] bool/T) (fn run [] bool/T (f true))",
       @dx.WrongArity("f", 0),
     ),
-    ("(import-fn f env \"f\" [] i32/T)", @dx.InvalidImport),
+    ("(import/fn f env \"f\" [] i32/T)", @dx.InvalidImport),
     (
-      "(import-fn f \"env\" \"f\" [i32/T] i32/T) (fn run [] i32/T (f true))",
+      "(import/fn f \"env\" \"f\" [i32/T] i32/T) (fn run [] i32/T (f true))",
       @dx.TypeMismatch("i32/T", "bool/T"),
     ),
     (
-      "(import-fn f \"env\" \"f\" [] i32/T) (fn run [] i32/T (f 1))",
+      "(import/fn f \"env\" \"f\" [] i32/T) (fn run [] i32/T (f 1))",
       @dx.WrongArity("f", 0),
     ),
     (
-      "(import-fn f \"env\" \"f\" [] i32/T) (fn f [] i32/T 0)",
+      "(import/fn f \"env\" \"f\" [] i32/T) (fn f [] i32/T 0)",
       @dx.DuplicateName("f"),
     ),
     (
-      "(fn/private f [] i32/T 0) (import-fn f \"\" \"\" [] i32/T)",
+      "(fn/private f [] i32/T 0) (import/fn f \"\" \"\" [] i32/T)",
       @dx.DuplicateName("f"),
     ),
     (
-      "(import-fn f \"m\" \"f\" [i64/T] f32/T) (fn run [] f32/T (f 7))",
+      "(import/fn f \"m\" \"f\" [i64/T] f32/T) (fn run [] f32/T (f 7))",
       @dx.TypeMismatch("i64/T", "i32/T"),
     ),
     (
-      "(import-fn f \"m\" \"f\" [] f32/T) (fn run [] f64/T (f))",
+      "(import/fn f \"m\" \"f\" [] f32/T) (fn run [] f64/T (f))",
       @dx.TypeMismatch("f64/T", "f32/T"),
     ),
     (
-      "(import-fn send \"m\" \"f\" [] unit/T) (fn run [] i32/T (+ 1 (send)))",
+      "(import/fn send \"m\" \"f\" [] unit/T) (fn run [] i32/T (+ 1 (send)))",
       @dx.TypeMismatch("i32/T", "unit/T"),
     ),
-    ("(import-fn f \"m\" \"f\" [unit/T] unit/T)", @dx.InvalidImport),
+    ("(import/fn f \"m\" \"f\" [unit/T] unit/T)", @dx.InvalidImport),
     (
       "(struct (Box T) [(v T)]) (fn run [] (Box bool/T) (new (Box bool/T) 1))",
       @dx.TypeMismatch("bool/T", "i32/T"),
@@ -918,27 +918,27 @@ test "compiler diagnostics" {
       @dx.TypeMismatch("(Box i32/T)", "(Box bool/T)"),
     ),
     ("(struct (Box T) [(v T) (mut v i32/T)])", @dx.DuplicateName("v")),
-    ("(import-global x \"m\" \"x\" bool/T)", @dx.InvalidImport),
-    ("(import-global (mut) \"m\" \"x\" i32/T)", @dx.InvalidImport),
-    ("(import-global x m \"x\" i32/T)", @dx.InvalidImport),
+    ("(import/global x \"m\" \"x\" bool/T)", @dx.InvalidImport),
+    ("(import/global (mut) \"m\" \"x\" i32/T)", @dx.InvalidImport),
+    ("(import/global x m \"x\" i32/T)", @dx.InvalidImport),
     (
-      "(import-global x \"m\" \"x\" i32/T) (fn write [] unit/T (global/set x 1))",
+      "(import/global x \"m\" \"x\" i32/T) (fn write [] unit/T (global/set x 1))",
       @dx.ImmutableGlobal("x"),
     ),
     (
-      "(global x i32/T 0) (import-global x \"m\" \"x\" i32/T)",
+      "(global x i32/T 0) (import/global x \"m\" \"x\" i32/T)",
       @dx.DuplicateName("x"),
     ),
     (
-      "(import-global x \"m\" \"x\" i32/T) (global (mut x) i32/T 0)",
+      "(import/global x \"m\" \"x\" i32/T) (global (mut x) i32/T 0)",
       @dx.DuplicateName("x"),
     ),
-    ("(import-table t env \"callbacks\" funcref 0)", @dx.InvalidImport),
-    ("(import-table t \"env\" callbacks funcref 0)", @dx.InvalidImport),
-    ("(import-table t \"env\" \"callbacks\" externref 0)", @dx.InvalidTable),
-    ("(import-table t \"env\" \"callbacks\" funcref 2 1)", @dx.InvalidTable),
+    ("(import/table t env \"callbacks\" funcref 0)", @dx.InvalidImport),
+    ("(import/table t \"env\" callbacks funcref 0)", @dx.InvalidImport),
+    ("(import/table t \"env\" \"callbacks\" externref 0)", @dx.InvalidTable),
+    ("(import/table t \"env\" \"callbacks\" funcref 2 1)", @dx.InvalidTable),
     (
-      "(table t funcref 0) (import-table t \"env\" \"callbacks\" funcref 0)",
+      "(table t funcref 0) (import/table t \"env\" \"callbacks\" funcref 0)",
       @dx.DuplicateName("t"),
     ),
     (
@@ -950,7 +950,7 @@ test "compiler diagnostics" {
       @dx.GenericElementTarget("id"),
     ),
     (
-      "(import-table t \"env\" \"t\" funcref 1 :init (ref/func f))",
+      "(import/table t \"env\" \"t\" funcref 1 :init (ref/func f))",
       @dx.InvalidTable,
     ),
     ("(table t funcref 2 1 :init (ref/func f))", @dx.InvalidTable),
@@ -965,7 +965,7 @@ test "compiler diagnostics" {
     ("(table t funcref 0) (table t funcref 0)", @dx.DuplicateName("t")),
     ("(export \"t\" (table missing))", @dx.UnknownTable("missing")),
     (
-      "(table t funcref 0) (export-values \"wrong\" (table t))",
+      "(table t funcref 0) (export/values \"wrong\" (table t))",
       @dx.InvalidExport,
     ),
     ("(export \"bad\" (table t 1))", @dx.InvalidExport),
@@ -990,11 +990,11 @@ test "compiler diagnostics" {
       @dx.TypeMismatch("i64/T", "i32/T"),
     ),
     (
-      "(import-fn save \"env\" \"save\" [funcref] unit/T) (fn bad [] unit/T (save (lambda [] i32/T 1)))",
+      "(import/fn save \"env\" \"save\" [funcref] unit/T) (fn bad [] unit/T (save (lambda [] i32/T 1)))",
       @dx.TypeMismatch("funcref", "(-> i32/T)"),
     ),
     (
-      "(import-fn lookup \"env\" \"lookup\" [] funcref) (fn bad [] i32/T (lookup))",
+      "(import/fn lookup \"env\" \"lookup\" [] funcref) (fn bad [] i32/T (lookup))",
       @dx.TypeMismatch("i32/T", "funcref"),
     ),
     (
@@ -1032,7 +1032,7 @@ test "compiler diagnostics" {
       @dx.UnknownGlobal("later"),
     ),
     (
-      "(import-global (mut src) \"m\" \"src\" i32/T) (global g i32/T (global/get src))",
+      "(import/global (mut src) \"m\" \"src\" i32/T) (global g i32/T (global/get src))",
       @dx.MutableGlobalInitializer("src"),
     ),
     (
@@ -1040,7 +1040,7 @@ test "compiler diagnostics" {
       @dx.MutableGlobalInitializer("src"),
     ),
     (
-      "(import-global src \"m\" \"src\" i32/T) (global g f32/T (global/get src))",
+      "(import/global src \"m\" \"src\" i32/T) (global g f32/T (global/get src))",
       @dx.TypeMismatch("f32/T", "i32/T"),
     ),
     ("(global g i32/T (global/get 0))", @dx.InvalidGlobal),
@@ -1187,15 +1187,15 @@ test "compiler diagnostics" {
     ("(table/size missing)", @dx.UnknownTable("missing")),
     ("(table/size)", @dx.WrongArity("table/size", 1)),
     ("(table/size 1)", @dx.InvalidTable),
-    ("(import-memory heap env \"x\" 0)", @dx.InvalidImport),
-    ("(import-memory heap \"env\" 1 0)", @dx.InvalidImport),
-    ("(import-memory 3 \"env\" \"x\" 0)", @dx.InvalidImport),
-    ("(import-memory heap \"env\" \"x\")", @dx.InvalidMemory),
-    ("(import-memory heap \"env\" \"x\" 0 65537)", @dx.InvalidMemory),
-    ("(import-memory heap \"env\" \"x\" 2 1)", @dx.InvalidMemory),
-    ("(import-memory heap \"env\" \"x\" -1)", @dx.InvalidMemory),
+    ("(import/memory heap env \"x\" 0)", @dx.InvalidImport),
+    ("(import/memory heap \"env\" 1 0)", @dx.InvalidImport),
+    ("(import/memory 3 \"env\" \"x\" 0)", @dx.InvalidImport),
+    ("(import/memory heap \"env\" \"x\")", @dx.InvalidMemory),
+    ("(import/memory heap \"env\" \"x\" 0 65537)", @dx.InvalidMemory),
+    ("(import/memory heap \"env\" \"x\" 2 1)", @dx.InvalidMemory),
+    ("(import/memory heap \"env\" \"x\" -1)", @dx.InvalidMemory),
     (
-      "(import-memory heap \"env\" \"x\" 0) (memory heap 1)",
+      "(import/memory heap \"env\" \"x\" 0) (memory heap 1)",
       @dx.DuplicateName("heap"),
     ),
     ("(passive-data seed [256])", @dx.InvalidData),
@@ -1375,7 +1375,7 @@ test "compiler diagnostics" {
     ),
     ("(global x i64/T (i64/literal))", @dx.WrongArity("i64/literal", 1)),
     (
-      "(import-global (mut x) \"m\" \"x\" i64/T) (fn bad [] unit/T (global/set x 7))",
+      "(import/global (mut x) \"m\" \"x\" i64/T) (fn bad [] unit/T (global/set x 7))",
       @dx.TypeMismatch("i64/T", "i32/T"),
     ),
     (
@@ -1387,7 +1387,7 @@ test "compiler diagnostics" {
     ("(global x f64/T (f64/literal \"1\"))", @dx.ExpectedNumberLiteral),
     ("(global x f64/T (f64/literal 1 2))", @dx.WrongArity("f64/literal", 1)),
     (
-      "(import-global (mut x) \"m\" \"x\" f32/T) (fn bad [(v f64/T)] unit/T (global/set x v))",
+      "(import/global (mut x) \"m\" \"x\" f32/T) (fn bad [(v f64/T)] unit/T (global/set x v))",
       @dx.TypeMismatch("f32/T", "f64/T"),
     ),
     ("(global x bool/T true)", @dx.InvalidGlobal),
@@ -1456,7 +1456,7 @@ test "compiler diagnostics" {
     ),
     ("(memory heap 1) (export \"m\" (memory))", @dx.InvalidExport),
     ("(memory heap 1) (export \"m\" (memory heap heap))", @dx.InvalidExport),
-    ("(memory heap 1) (export-values \"m\" (memory heap))", @dx.InvalidExport),
+    ("(memory heap 1) (export/values \"m\" (memory heap))", @dx.InvalidExport),
     (
       "(export \"f\" (memory heap)) (memory heap 1) (fn f [] i32/T 0)",
       @dx.DuplicateExport("f"),
@@ -1573,7 +1573,7 @@ test "signature alias arity uses the written token before specialization" {
   for
     signature in [
       "(fn (unused T) [(x (array/T\n  (Items i32/T bool/T)))] T (trap))", "(fn make [] (-> i32/T\n  (Items i32/T bool/T)) (trap))",
-      "(import-fn read \"m\" \"read\" [(array/T\n  (Items i32/T bool/T))] unit/T)",
+      "(import/fn read \"m\" \"read\" [(array/T\n  (Items i32/T bool/T))] unit/T)",
       "(trait Read (read [Self] (array/T\n  (Items i32/T bool/T))))", "(fn make [] unit/T (do (lambda [(x\n  (Items i32/T bool/T))] unit/T ()) ()))",
     ] {
     let source = prelude + signature
@@ -1955,13 +1955,13 @@ test "named record field mismatches follow written labels through defaults and r
 }
 
 ///|
-test "try-result error types use the operand location and module imports" {
+test "try/result error types use the operand location and module imports" {
   let dep =
     #|(import std/result :as r)
     #|(import std/option :as maybe)
     #|(import std/pair :as p)
     #|(fn (forward A) [(x (r/T A (maybe/T bool/T)))] (r/T A (p/T i32/T text/T))
-    #|  (variant r/T Ok (try-result x)))
+    #|  (variant r/T Ok (try/result x)))
   let error = try {
     ignore(@dx.compile_source_with_loader("(import dep)", _ => dep))
     None
@@ -1984,12 +1984,12 @@ test "try-result error types use the operand location and module imports" {
 }
 
 ///|
-test "try-result error types use the immediate lambda and retain raw mismatch" {
+test "try/result error types use the immediate lambda and retain raw mismatch" {
   let source =
     #|(import std/result :as r)
     #|(fn make [(v (r/T i32/T bool/T))] (-> (r/T i32/T text/T))
     #|  (lambda [] (r/T i32/T text/T)
-    #|    (variant r/T Ok (try-result v))))
+    #|    (variant r/T Ok (try/result v))))
   let error = try {
     ignore(@dx.compile_source_with_loader(source, _ => ""))
     None
@@ -2077,7 +2077,7 @@ test "inferred lambda exits preserve raise and propagation diagnostics" {
       @dx.CannotInferTypeArgumentAt("", 4, 27, "o/T", "Item"),
     ),
     (
-      "(lambda [(x (r/T i32/T text/T)) (y (r/T i32/T bool/T))]\n  (do (try-result x) (variant r/T Ok (try-result y))))",
+      "(lambda [(x (r/T i32/T text/T)) (y (r/T i32/T bool/T))]\n  (do (try/result x) (variant r/T Ok (try/result y))))",
       @dx.PropagationErrorTypeAt("", 4, 50, "text/T", "bool/T", lambda=true),
     ),
     (
@@ -2105,12 +2105,12 @@ test "inferred lambda exits preserve raise and propagation diagnostics" {
       @dx.PropagationReturnAt("", 4, 12, "raise", "r/T", "i32/T"),
     ),
     (
-      "(lambda [(v (r/T i32/T bool/T))]\n  (let n (try-result v) (variant (r/T i32/T text/T) Ok n)))",
+      "(lambda [(v (r/T i32/T bool/T))]\n  (let n (try/result v) (variant (r/T i32/T text/T) Ok n)))",
       @dx.PropagationErrorTypeAt("", 4, 22, "text/T", "bool/T", lambda=true),
     ),
     (
-      "(lambda [(v (o/T i32/T))]\n  (let n (try-option v) n))",
-      @dx.PropagationReturnAt("", 4, 11, "try-option", "o/T", "i32/T"),
+      "(lambda [(v (o/T i32/T))]\n  (let n (try/option v) n))",
+      @dx.PropagationReturnAt("", 4, 11, "try/option", "o/T", "i32/T"),
     ),
   ]
   for (body, expected) in cases {

@@ -20,7 +20,7 @@ try {
   const line = '(fn label [] text/T "🙂") (fn main [] unit/T  '
   // The dead import and its local boolean adapter shift different index spaces.
   // Neither should occupy an ordinal in the emitted source map.
-  const source = ['(import-fn dormant "unused" "flag" [] bool/T)', '(import std/cli)', '(import support :as u)', line,
+  const source = ['(import/fn dormant "unused" "flag" [] bool/T)', '(import std/cli)', '(import support :as u)', line,
     '  (let s (label) (cli/println (u/greeting))))', '(export "probe" main)',
     '(export "label" label)', '(export "greeting" u/greeting)']
   function verify(expectedLine, expectedColumn, helperShift = 0) {

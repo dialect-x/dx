@@ -4,7 +4,7 @@ export function checkScopedFile(compile) {
   const source = `
 (import std/cli)
 (import std/result)
-(import-fn callback "test" "callback" [] i32/T)
+(import/fn callback "test" "callback" [] i32/T)
 (fn/private use [(f cli/File)] (result/T i32/T i32/T)
   (let n (callback)
     (if (< n 0) (variant result/T Err (- 0 n)) (variant result/T Ok n))))
@@ -30,9 +30,9 @@ export function checkScopedFile(compile) {
 (fn empty-write [(w cli/Writer)] i32/T
   (match (cli/write-chunk w (bytes/repeat 0 0)) ((Ok _) 0) ((Err e) e)))
 (fn/private write-parts [(w cli/Writer)] (result/T i32/T i32/T)
-  (do (try-result (cli/write-chunk w (bytes/repeat 65 2)))
-    (try-result (cli/write-chunk w (bytes/repeat 0 0)))
-    (try-result (cli/write-chunk w (bytes/repeat 66 3)))
+  (do (try/result (cli/write-chunk w (bytes/repeat 65 2)))
+    (try/result (cli/write-chunk w (bytes/repeat 0 0)))
+    (try/result (cli/write-chunk w (bytes/repeat 66 3)))
     (let n (callback)
       (if (< n 0) (variant result/T Err (- 0 n)) (variant result/T Ok n)))))
 (fn parts [] i32/T

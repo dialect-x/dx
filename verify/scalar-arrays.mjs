@@ -25,8 +25,8 @@ try {
     build(`(fn echo [(xs (Nullable (array/T ${type})))] (Nullable (array/T ${type})) xs)`))).exports)
   for (const [i, [type, value]] of samples.entries()) {
     const consumer = new WebAssembly.Module(build(`
-      (import-fn make "p" "make" [] (array/T ${type}))
-      (import-fn echo "p" "echo" [(Nullable (array/T ${type}))] (Nullable (array/T ${type})))
+      (import/fn make "p" "make" [] (array/T ${type}))
+      (import/fn echo "p" "echo" [(Nullable (array/T ${type}))] (Nullable (array/T ${type})))
       (fn optional [(v (Nullable eq/T))] bool/T (ref/test (Nullable (array/T ${type})) v))
       (fn absent [] bool/T (ref/is-null (echo (ref/null (array/T ${type})))))
       (fn run [] (array/T ${type})

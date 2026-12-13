@@ -23,12 +23,12 @@
 
 (fn/private category [(tag text/T)] (option/T Kind)
   (match tag
-    ((:or "fn" "fn/private" "import-fn" "import-values") (variant _ Some (variant Kind Function)))
+    ((:or "fn" "fn/private" "import/fn" "import/values") (variant _ Some (variant Kind Function)))
     ((:or "struct" "struct/private" "struct/opaque" "enum" "enum/private" "enum/opaque"
       "type/alias" "type/alias/private" "trait/view" "trait/private&view")
       (variant _ Some (variant Kind Type)))
     ((:or "trait" "trait/private") (variant _ Some (variant Kind Trait)))
-    ((:or "global" "import-global") (variant _ Some (variant Kind Global)))
+    ((:or "global" "import/global") (variant _ Some (variant Kind Global)))
     (_ (variant _ None))))
 
 (fn/private name-token [(head reader/Form) (kind Kind)] reader/Form
@@ -64,13 +64,13 @@
     (do
       (array/for-each (get body imports) (lambda [binding]
         (map/put (get scope aliases) (get binding alias) (get binding target))))
-      (try-result (array/try-for-each (get body declarations) (lambda [form] (declare scope unit form))))
+      (try/result (array/try-for-each (get body declarations) (lambda [form] (declare scope unit form))))
       (variant _ Ok (map/put (get index scopes) owner scope)))))
 
 (fn collect [(program sources/Program)] (result/T T Error)
   (let index (new T (map/create) (vector/create))
     (do
-      (try-result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
+      (try/result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
       ; Implementations may precede their trait or import it from a later unit.
       (array/for-each (get program units) (lambda [unit]
         (let/* [

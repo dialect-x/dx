@@ -115,7 +115,7 @@ fn resolve_private_results(
     symbolic=true,
   )
   for form in forms {
-    if form is List([Symbol("export" | "export-values"), _, Symbol(key)]) &&
+    if form is List([Symbol("export" | "export/values"), _, Symbol(key)]) &&
       registry.templates.get(key) is Some(template) &&
       template.result.first_type_hole() is Some(hole) {
       raise unknown_type_at_token(documents, hole, "_")

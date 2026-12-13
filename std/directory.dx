@@ -60,7 +60,7 @@
           (let/* [
             (start (+ at 24))
             (end (+ start size))
-            (name (try-result (utf8/decode-range data start end)
+            (name (try/result (utf8/decode-range data start end)
               :map-error (variant/fn Error InvalidUtf8)))]
             (do
               (if (invalid-name name 0)

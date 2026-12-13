@@ -75,7 +75,7 @@
       (match (get (get (array/get params i) token) value)
         ((Symbol label) :when (! (text/= label "_")) (map/put (get call labels) label i))
         (_ ())))))
-    (_ (try-result (scan call 1 0)))
+    (_ (try/result (scan call 1 0)))
     (inputs (array/of-vector (get call inputs)))
     (omitted (array/filter indices (lambda [i] (! (array/get (get call seen) i)))))]
     (match (array/find omitted (lambda [i] (required (array/get params i))))

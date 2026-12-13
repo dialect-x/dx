@@ -50,7 +50,7 @@
 (fn of-iter [(items (iter/T i32/T))] (result/T text/T i32/T)
   (let/* [
     (units ((vector/create i32/T)))
-    (_ (try-result (iter/try-fold items 0 (lambda [index scalar]
+    (_ (try/result (iter/try-fold items 0 (lambda [index scalar]
       (if (or (i32/greater-unsigned scalar 1114111) (and (>= scalar 55296) (<= scalar 57343)))
         (variant result/T Err index)
         (do
@@ -129,7 +129,7 @@
           (do (build-prefixes needle table 1 0) (find-prefix source needle table 0 0)))))))
 
 (fn split-once [(source text/T) (separator text/T)] (option/T (pair/T text/T text/T))
-  (let at (try-option (index-of source separator))
+  (let at (try/option (index-of source separator))
     (variant option/T Some (pair/make (text/slice source 0 at)
       (text/slice source (+ at (text/code-unit-length separator)) (text/code-unit-length source))))))
 

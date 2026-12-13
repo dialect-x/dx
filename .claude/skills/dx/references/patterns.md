@@ -8,7 +8,7 @@ When changing inference, test both branch orders and payload evaluation order.
 Keep the original case token through deferred checking so type queries and diagnostics agree.
 Run `./dx test tests/contextual_variants_test.dx tests/variant_functions_test.dx` and `tests/commands.sh check-session type-query`.
 
-Use [try-option](types.md#option-propagation) to propagate absence and [try-result](types.md#result-propagation-and-inference) to propagate errors.
+Use [try/option](types.md#option-propagation) to propagate absence and [try/result](types.md#result-propagation-and-inference) to propagate errors.
 When testing an early return, vary the enclosing payload type, count operand evaluations and observe that the next operation was skipped.
 Verify both source diagnostics and raw compiler errors.
 
@@ -22,10 +22,10 @@ Check conflicts in a direct call and a bare constructor inside a branch.
 Branch evidence can reject a field before final unification.
 Compare the location through an imported alias with `tests/commands.sh check-session`.
 A check after inference alone cannot supply the missing payload type.
-For [constructor aliases](types.md#constructor-aliases), test contextual payloads both directly and inside a branch of `try-result`.
+For [constructor aliases](types.md#constructor-aliases), test contextual payloads both directly and inside a branch of `try/result`.
 Propagated error types must reach the payload before checking it.
 When merging branch evidence, test conflicting explicit types on a parameter absent from the payload.
-Cover both ordinary branches and branches inside `try-result`.
+Cover both ordinary branches and branches inside `try/result`.
 Test inference independently of the written call syntax.
 A partially specified call needs both explicit-call source offsets and ordinary inference from later operands.
 

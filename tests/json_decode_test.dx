@@ -7,9 +7,9 @@
 
 (fn user [(value json/T)] (result/T User json/DecodeError)
   (let/* [
-    (name (try-result (json/decode-field value "name" json/decode-text)))
-    (active (try-result (json/decode-field value "active" json/decode-bool)))
-    (score (try-result (json/decode-field value "score" (json/decode-nullable json/decode-i32))))]
+    (name (try/result (json/decode-field value "name" json/decode-text)))
+    (active (try/result (json/decode-field value "active" json/decode-bool)))
+    (score (try/result (json/decode-field value "score" (json/decode-nullable json/decode-i32))))]
     (variant result/T Ok (new User name active score))))
 
 (fn users [(source text/T)] (result/T (array/T User) json/DecodeError)

@@ -53,7 +53,7 @@
 
 (struct Label [(value text/T)])
 (fn label [(value j/T)] (result/T Label j/DecodeError)
-  (variant _ Ok (new Label (try-result (j/decode-text value)))))
+  (variant _ Ok (new Label (try/result (j/decode-text value)))))
 (impl j/Decode Label (decode label))
 (struct Event [(label Label) (extra j/T) (marker unit/T)] :derive [j/Decode])
 
@@ -76,7 +76,7 @@
 (struct Pixel [(red Byte)] :derive [j/Decode])
 
 (fn byte [(value j/T)] (result/T Byte j/DecodeError)
-  (let n (try-result (j/decode-i32 value))
+  (let n (try/result (j/decode-i32 value))
     (if (or (< n 0) (> n 255))
       (raise (variant j/DecodeError Validation (text/format "expected 0..255, got " n)))
       (variant _ Ok (new Byte n)))))
@@ -138,7 +138,7 @@
   (match ticket ((Id n) (j/of n))))
 
 (fn/private decode-ticket [(value j/T)] (result/T Ticket j/DecodeError)
-  (variant _ Ok (variant Ticket Id (try-result (j/decode-i32 value)))))
+  (variant _ Ok (variant Ticket Id (try/result (j/decode-i32 value)))))
 
 (impl j/Encode Ticket (encode encode-ticket))
 (impl j/Decode Ticket (decode decode-ticket))

@@ -1436,7 +1436,7 @@ Use `result/is-ok` to test for success when you do not need the payload.
 Import `std/option` to call `option/of-result`.
 In the other direction, `(result/of-option value error)` returns `Ok` for `Some` and `Err error` for `None`.
 Both arguments are evaluated on every call.
-For a lazy error and early return, use [`(try-option value :error expression)`](types.md#returning-an-error-for-a-missing-option).
+For a lazy error and early return, use [`(try/option value :error expression)`](types.md#returning-an-error-for-a-missing-option).
 
 Use `(array/try-init length make)` to build an array from a fallible function of the zero-based index.
 Like `array/init`, it traps on a negative length.
@@ -1489,17 +1489,17 @@ Use `(raise error)` to exit the nearest function or lambda with an `Err`.
 The declared return type supplies the success and error types.
 For example, `(fn fail [] (result/T i32/T text/T) (raise "missing"))` returns an error that a caller can match.
 
-Use `(try-result value)` inside a function or lambda returning the standard `result/T`.
+Use `(try/result value)` inside a function or lambda returning the standard `result/T`.
 It evaluates the operand once and unwraps `Ok`.
 On `Err`, the nearest function or lambda returns immediately with the same error payload.
 Its error type must match exactly.
-To translate the error, use [`(try-result value :map-error mapper)`](types.md#translating-errors-during-propagation).
+To translate the error, use [`(try/result value :map-error mapper)`](types.md#translating-errors-during-propagation).
 The success types can differ, as in this function that decodes bytes and returns a length.
 
 ```lisp
 (import std/utf8)
 (fn decoded-length [(data bytes/T)] (result/T i32/T i32/T)
-  (let text-value (try-result (utf8/decode data))
+  (let text-value (try/result (utf8/decode data))
     (variant (result/T i32/T i32/T) Ok (text/code-unit-length text-value))))
 ```
 
@@ -1813,7 +1813,7 @@ See the [executable codec tests](../../../../tests/json_derive_test.dx) for nest
 Parse source with `json/read` first.
 A syntax error reports a position in the input.
 After parsing, a `(json/Decoder Item)` is an ordinary function from `json/T` to `(result/T Item json/DecodeError)`.
-Use `try-result` to combine fields in a record constructor.
+Use `try/result` to combine fields in a record constructor.
 
 ```dx
 (import std/json)
@@ -1824,8 +1824,8 @@ Use `try-result` to combine fields in a record constructor.
 
 (fn task [(value json/T)] (result/T Task json/DecodeError)
   (let/* [
-    (name (try-result (json/decode-field value "name" json/decode-text)))
-    (done (try-result (json/decode-field value "done" json/decode-bool)))]
+    (name (try/result (json/decode-field value "name" json/decode-text)))
+    (done (try/result (json/decode-field value "done" json/decode-bool)))]
     (variant result/T Ok (new Task name done))))
 
 (impl json/Decode Task (decode task))
@@ -1876,7 +1876,7 @@ Display quotes it as a JSON string and retains the enclosing field and index pat
 (struct Pixel [(red Byte)] :derive [json/Decode])
 
 (fn byte [(value json/T)] (result/T Byte json/DecodeError)
-  (let n (try-result (json/decode-i32 value))
+  (let n (try/result (json/decode-i32 value))
     (if (or (< n 0) (> n 255))
       (raise (variant json/DecodeError Validation "expected 0..255"))
       (variant _ Ok (new Byte n)))))

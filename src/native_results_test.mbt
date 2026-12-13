@@ -4,7 +4,7 @@ test "native results allocate only a retained suffix" {
     #|(import std/pair)
     #|(type/alias Tail (pair/T f64/T i32/T))
     #|(type/alias Reply (pair/T i64/T Tail))
-    #|(import-values read "host" "read" [] Reply)
+    #|(import/values read "host" "read" [] Reply)
   let direct = @dx.compile_wat(
     @dx.read(
       prelude +
@@ -31,7 +31,7 @@ test "native results reject a unit hidden in a nested pair" {
   let forms = @dx.read(
     (
       #|(import std/pair)
-      #|(import-values bad "host" "bad" [] (pair/T i32/T (pair/T unit/T i64/T)))
+      #|(import/values bad "host" "bad" [] (pair/T i32/T (pair/T unit/T i64/T)))
     ),
   )
   let error = try {
@@ -53,7 +53,7 @@ test "native results emit fresh right-nested fields directly" {
         #|(fn make [(n i32/T)] Reply
         #|  (let a (+ n 1)
         #|    (pair/make a (new pair/T (i64/from-i32 a) (f64/literal 1.5)))))
-        #|(export-values "fields" make)
+        #|(export/values "fields" make)
       ),
     ),
   )
@@ -75,13 +75,13 @@ test "native results skip unreachable unpacking after tail calls" {
         #|(module/exports explicit)
         #|(import std/pair)
         #|(type/alias Reply (pair/T i64/T (pair/T i32/T f64/T)))
-        #|(import-values read "host" "read" [i32/T] Reply)
+        #|(import/values read "host" "read" [i32/T] Reply)
         #|(table slots funcref 1 :init (ref/values read))
         #|(fn direct [(v i32/T)] Reply (read v))
         #|(fn indirect [(v i32/T)] Reply (table/call-values slots 0 [i32/T] Reply v))
         #|(fn chain [(v i32/T)] Reply (direct v))
-        #|(export-values "indirect" indirect)
-        #|(export-values "chain" chain)
+        #|(export/values "indirect" indirect)
+        #|(export/values "chain" chain)
       ),
     ),
   )
@@ -97,7 +97,7 @@ test "conditional native results require a complete plan for both arms" {
   let prefix =
     #|(import std/pair)
     #|(type/alias Reply (pair/T i32/T (pair/T i64/T bytes/T)))
-    #|(export-values "fields" choose)
+    #|(export/values "fields" choose)
     #|(fn choose [(n i32/T) (data bytes/T) (saved Reply)] Reply
     #|  (let x (+ n 1)
     #|    (if/likely (> n 0)

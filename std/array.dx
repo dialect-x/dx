@@ -52,14 +52,14 @@
 (fn/private (try-init-rest B E) [(make (-> i32/T (result/T B E)))
   (out (array/T B)) (index i32/T)] (result/T (array/T B) E)
   (if (= index (array/length out)) (variant result/T Ok out)
-    (let value (try-result (make index))
+    (let value (try/result (make index))
       (do (array/set out index value)
         (try-init-rest make out (+ index 1))))))
 
 (fn (try-init B E) [(length i32/T) (make (-> i32/T (result/T B E)))] (result/T (array/T B) E)
   (if (< length 0) (trap)
     (if (= length 0) (variant result/T Ok (array/literal B))
-      (let first (try-result (make 0))
+      (let first (try/result (make 0))
         (try-init-rest make (array/repeat first length) 1)))))
 
 (fn (try-map A B E) [(items (array/T A)) (transform (-> A (result/T B E)))] (result/T (array/T B) E)
@@ -74,7 +74,7 @@
 
 (fn/private (try-fold-from A B E) [(items (array/T A)) (index i32/T) (acc B) (step (-> B A (result/T B E)))] (result/T B E)
   (if (= index (array/length items)) (variant result/T Ok acc)
-    (let next (try-result (step acc (array/get items index)))
+    (let next (try/result (step acc (array/get items index)))
       (try-fold-from items (+ index 1) next step))))
 
 (fn (try-fold A B E) [(items (array/T A)) (initial B) (step (-> B A (result/T B E)))] (result/T B E)

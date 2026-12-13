@@ -17,12 +17,12 @@
 
 (fn/private file [(g (digraph/T text/T)) (prefix text/T) (file text/T)] (result/T unit/T text/T)
   (let/* [
-    (source (try-result (cli/read-file-text file)
+    (source (try/result (cli/read-file-text file)
       :map-error (lambda [_] (text/format "cannot read " file))))
-    (doc (try-result (reader/read source)
+    (doc (try/result (reader/read source)
       :map-error (lambda [error] (reader/format-error file source error))))
     (owner (path/join prefix (text/slice file 0 (- (text/code-unit-length file) 3))))
-    (unit (try-result (modules/collect owner doc)
+    (unit (try/result (modules/collect owner doc)
       :map-error (lambda [error] (modules/format-error file source error))))]
     (do (connect g (get unit entry))
       (array/for-each (get unit namespaces) (lambda [body] (connect g body)))
@@ -38,7 +38,7 @@
     (g ((digraph/create text/T)))
     (steps (directory/walk "." cli/read-directory :descend visible))]
     (do
-      (try-result (iter/try-for-each steps
+      (try/result (iter/try-for-each steps
         (lambda [(step directory/Step)] (result/T unit/T text/T)
           (match step
             ((Err error) (raise (text/format "cannot list " (get error path))))

@@ -864,7 +864,7 @@ Each operation requires two operands, and the final stack must contain one value
 Chains rooted in a literal recover that literal.
 Expression-only recovery reports `Imported` with the original import’s global index.
 Standalone declaration recovery emits the i32 imports and derived global initializers that the function uses.
-A read of a mutable imported i32 global emits an `import-global (mut ...)` declaration and reads the host cell each time the function runs.
+A read of a mutable imported i32 global emits an `import/global (mut ...)` declaration and reads the host cell each time the function runs.
 A reachable `global.set` writes that cell at the original instruction position.
 Earlier reads retain their values, and a later trap preserves the completed write.
 Import module and field names are preserved.
@@ -922,13 +922,13 @@ A direct call evaluates the producing function once.
 The caller can invoke the returned callback, pass it onward, or return it to the host.
 A tail call may widen a non-null result to nullable.
 
-For multiple results, declaration recovery imports `std/pair`, constructs right-nested pairs in Wasm result order and uses `export-values` to expose the native results.
+For multiple results, declaration recovery imports `std/pair`, constructs right-nested pairs in Wasm result order and uses `export/values` to expose the native results.
 Expression-only recovery emits `pair/make` and expects the caller to import `std/pair`.
 Fallthrough requires exactly the declared stack shape.
 An explicit return or branch to the function label takes the top declared results.
 A procedure requires an empty stack at fallthrough.
 An explicit return evaluates and discards its pending operands.
-Procedure declarations use unit and `export-values` to preserve the Wasm signature.
+Procedure declarations use unit and `export/values` to preserve the Wasm signature.
 
 Function bodies recover `global.get` and `global.set` for f32 and f64 cells.
 Reads capture the value at the instruction, including across a host call that updates the same import.
@@ -1135,7 +1135,7 @@ A multi-type recursion group must remain unsupported until recovery can preserve
 Match `(TableSize index)` in a body to read the unsigned table index.
 The byte span limits both the prefixed opcode and the index.
 Declaration recovery resolves indices in the combined space of imported and local tables.
-It emits `import-table` with the original host labels or `table` for a Wasm32 local, preserving limits, signature and nullability.
+It emits `import/table` with the original host labels or `table` for a Wasm32 local, preserving limits, signature and nullability.
 Slot types include `funcref`, `non-null-funcref`, `FnRef` and nullable `FnRef`.
 A local non-nullable table needs an initializer.
 The reader accepts `ref.func`, matching `ref.null` and `global.get` of an immutable imported function reference.
@@ -1158,7 +1158,7 @@ A native tail call forwards the values directly.
 The Wasm instruction checks bounds, nullability and the runtime signature.
 For a local target with zero or multiple results, recovery writes `(ref/values name)` in element segments and table updates.
 Repeated references have the same identity.
-If the recovered function is also exported, its `export-values` entry shares that identity.
+If the recovered function is also exported, its `export/values` entry shares that identity.
 
 A mismatched `call_indirect` signature on a typed table is valid Wasm.
 For distinct final singleton signatures, preserve evaluation order, read the indexed slot for the bounds check, then trap.
@@ -1452,7 +1452,7 @@ A locally defined immutable callback global with a single `ref.func` or `ref.nul
 The reference keeps the global’s declared heap type.
 A declared supertype can be called through that supertype, while an abstract `funcref` cannot satisfy a typed call.
 Repeated reads of a named callback share the recovered function declaration.
-For an imported immutable callback global, recovery emits `import-global` with the original nullability and calls its instance-specific value with `apply`.
+For an imported immutable callback global, recovery emits `import/global` with the original nullability and calls its instance-specific value with `apply`.
 Imported callbacks follow the signature rules above.
 `ref.is_null` reads the runtime value, and `ref.as_non_null` on a nullable callback checks it at the original instruction.
 For a mutable imported cell, recovery binds each read before subsequent host calls so a callback already on the stack retains its identity.

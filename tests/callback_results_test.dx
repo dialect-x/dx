@@ -66,7 +66,7 @@
 (type/alias (Handler E A) (-> i32/T (Outcome E A)))
 
 (fn/private (both E A) [(left (Handler E A)) (right (Handler E A))] (r/T A E)
-  (let first (try-result (left 1)) (right 2)))
+  (let first (try/result (left 1)) (right 2)))
 
 (test "deferred callbacks preserve distinct captures and execute each body once"
   (let/* [
@@ -613,11 +613,11 @@
   (variant r/T Ok 42))
 
 (fn/private propagate [] (r/T bool/T text/T)
-  (let n (try-result (let f (lambda [err] err)
+  (let n (try/result (let f (lambda [err] err)
     (recover f)))
     (variant r/T Ok (= n 42))))
 
-(test "try-result supplies only the error type to a local callback"
+(test "try/result supplies only the error type to a local callback"
   (match (propagate) ((Ok true) true) (_ false)))
 
 (fn/private (apply-unless-exit A) [(step (-> A A)) (value A) (skip i32/T)] A

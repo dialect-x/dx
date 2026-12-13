@@ -6,6 +6,12 @@ The MoonBit compiler checks dX source and targets WasmGC through direct binary e
 The same compiler powers scripts, reusable command builds and the resident checker.
 The standard library is written in dX and embedded at build time.
 
+A slash groups related language forms.
+Use `try/result` and `try/option` to propagate a failed result or a missing value.
+Use `import` for a namespace and `import/fn`, `import/values`, `import/global`, `import/memory`, `import/table` or `import/tag` for a Wasm import.
+Use `export/values` for a native multi-value export.
+Ordinary identifiers can still contain hyphens, as in `array/try-map`.
+
 Start with the [quick start](README.md#quick-start).
 The following references describe implemented behavior.
 Goals and milestones below describe work in progress.
@@ -168,7 +174,7 @@ When `cont/bind` consumes a fresh `cont/new`, its supplied arguments and the exp
 Typed global, table and element initializers share the same entry as expressions.
 An erased `funcref` alone supplies no type arguments.
 
-Immediate pair bindings on `import-values` and `table/call-values` also use native results.
+Immediate pair bindings on `import/values` and `table/call-values` also use native results.
 Right-nested pairs describe any number of results above one.
 The compiler builds only the retained suffix.
 [Recovery tests](tests/recovery-fixtures.mjs) compare direct and indirect calls, tail calls and re-exports against original Wasm modules.
@@ -294,12 +300,12 @@ Unrelated declarations of the same name are ambiguous when used.
 [Fallible folds](.claude/skills/dx/references/standard-library.md#shared-folds) use this in `fold/TryFold`, which extends `fold/Foldable`.
 Shared traversal stops on the first error and leaves any remaining iterator items available.
 
-[Mapped error propagation](.claude/skills/dx/references/types.md#translating-errors-during-propagation) uses `(try-result value :map-error mapper)`.
+[Mapped error propagation](.claude/skills/dx/references/types.md#translating-errors-during-propagation) uses `(try/result value :map-error mapper)`.
 Only the failure branch evaluates and calls the mapper.
 Direct lambda mappers in commands use local slots.
 The Wasm reader, JSON-RPC decoder and file operations use this form.
 
-[Lazy option errors](.claude/skills/dx/references/types.md#returning-an-error-for-a-missing-option) use `(try-option value :error expression)` inside a result-returning function or lambda.
+[Lazy option errors](.claude/skills/dx/references/types.md#returning-an-error-for-a-missing-option) use `(try/option value :error expression)` inside a result-returning function or lambda.
 Only `None` evaluates the error expression.
 Command lookup uses this to compute spelling suggestions on demand.
 JSON-RPC decoding distinguishes missing fields from malformed values.
@@ -365,7 +371,7 @@ Direct and indirect tail calls forward all results without extra field reads.
 [Command checks](tests/command-reachability.mjs) cover reference identity, traps, effects and early returns.
 
 A [single-use local lambda](.claude/skills/dx/references/types.md#function-values) passed to a generic function can infer its inputs from other arguments or the expected call result.
-Inside `try-result`, propagation supplies only the error type.
+Inside `try/result`, propagation supplies only the error type.
 The callback body can determine an independent result type.
 Plain aliases and later bindings in the same `let/*` chain preserve the lambda’s original captures.
 
@@ -1063,15 +1069,15 @@ The dX checker also supports text equality, UTF-16 code unit access, slicing and
 It checks the reader’s `separator`, `atom-end`, `comment-end`, `atom`, `field-context`, `advance` and `delimiter` against the bootstrap.
 
 The [propagation checker](compiler/propagation.dx) resolves the standard result declaration through aliases.
-The typed tree records the nearest function or lambda return type for `raise` and `try-result`, plus any `:map-error` callback.
+The typed tree records the nearest function or lambda return type for `raise` and `try/result`, plus any `:map-error` callback.
 An early exit from `raise` or `trap` does not determine the type of a sibling branch.
 Comparisons include the reader’s `string-form`, `leaf`, `add-leaf` and `scan`.
 They also cover `array/try-init` and its recursive helper.
 
 The [program checker](compiler/program.dx) checks functions across a local import graph, including private functions and inline namespaces.
 Each typed body retains the signature that supplied its binders.
-Single-result `import-fn` declarations have positional parameters and no body.
-Multi-result `import-values` still requires the bootstrap.
+Single-result `import/fn` declarations have positional parameters and no body.
+Multi-result `import/values` still requires the bootstrap.
 Standard imports supply declarations and signatures.
 Their bodies are checked only when the standard module itself is the entry.
 

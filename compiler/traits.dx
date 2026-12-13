@@ -39,7 +39,7 @@
       (type (signatures/underlying (array/get instances (get bound slot))))
       (trait (get bound trait))
       (item (get caller definition))]
-      (let gap (try-result (derive/check index (get item owner) trait type
+      (let gap (try/result (derive/check index (get item owner) trait type
         (lambda [required receiver] (satisfies index (get caller bounds) required receiver))))
         (match gap
           ((None) (variant _ Ok ()))

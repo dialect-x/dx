@@ -1,7 +1,7 @@
 ///|
 test "exception tables preserve nullability and reject unrelated heaps" {
   let base =
-    #|(import-global seed "m" "seed" exception)
+    #|(import/global seed "m" "seed" exception)
     #|(table slots (Nullable exception) 2 4)
     #|(table live exception 1 :init (global/get seed))
     #|(table refs (Nullable eq/T) 2)

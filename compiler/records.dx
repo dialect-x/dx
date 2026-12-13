@@ -28,10 +28,10 @@
           ((Symbol name)
             (if (set/insert seen name)
               (let/* [
-                (type (try-result (signatures/annotation ctx (array/get parts (+ at 1)))))
+                (type (try/result (signatures/annotation ctx (array/get parts (+ at 1)))))
                 (declared (if (= (array/length parts) (+ at 2)) type
-                  (try-result (signatures/annotation declaration (array/get parts (+ at 1))))))
-                (mode (try-result (defaults/presence declaration (get item source) name declared parts (+ at 2) true)))]
+                  (try/result (signatures/annotation declaration (array/get parts (+ at 1))))))
+                (mode (try/result (defaults/presence declaration (get item source) name declared parts (+ at 2) true)))]
                 (variant _ Ok (new Field item token name index mutable type mode)))
               (raise (signatures/problem (get item source) token (text/format "duplicate field '" name "'")))))
           (_ (raise (signatures/problem (get item source) token "expected a field name"))))))
@@ -47,8 +47,8 @@
           (if (and (text/= tag "struct/opaque") (! (text/= owner (get item owner))))
             (raise (signatures/problem source use (text/format "opaque record '" (signatures/render-type type) "'")))
             (let/* [
-              (child (try-result (signatures/member-context ctx item head (get type args) (text/= tag "struct"))))
-              (declaration (try-result (signatures/declaration-context ctx item head (text/= tag "struct"))))
+              (child (try/result (signatures/member-context ctx item head (get type args) (text/= tag "struct"))))
+              (declaration (try/result (signatures/declaration-context ctx item head (text/= tag "struct"))))
               (seen ((set/create text/T)))]
               (array/try-init (- (array/length items) 1)
                 (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i))))))
@@ -59,7 +59,7 @@
   (source sources/Source) (use reader/Form) (name text/T) (write bool/T)] (result/T Field signatures/Error)
   (let/* [
     (type (signatures/underlying receiver))
-    (all (try-result (fields ctx owner type source use)))]
+    (all (try/result (fields ctx owner type source use)))]
     (find all (signatures/render-type type) source use name (array/literal reader/Form) write)))
 
 ; Exclude labels on both sides of a typo.
@@ -106,13 +106,13 @@
     (seen ((set/create text/T)))
     (length (- (array/length entries) 1))
     (_ (if (= (i32/& length 1) 0) () (raise (signatures/problem source group "expected field and value pairs"))))
-    (inputs (try-result (array/try-init (i32/>>> length 1) (lambda [(i i32/T)] (result/T Input signatures/Error)
+    (inputs (try/result (array/try-init (i32/>>> length 1) (lambda [(i i32/T)] (result/T Input signatures/Error)
       (let/* [
         (at (+ 1 (* i 2)))
         (label (array/get entries at))]
         (match (get label value)
           ((Symbol name)
-            (let field (try-result (find all record source label name entries false))
+            (let field (try/result (find all record source label name entries false))
               (if (set/insert seen name)
                 (variant _ Ok (new Input field (variant _ Some label) (array/get entries (+ at 1))))
                 (raise (signatures/problem source label

@@ -67,7 +67,7 @@
       (variant option/T None)
       (let/* [
         (zeros (text/slice "000000000" width places))
-        (ticks (try-option (text/parse-i64 (text/format whole fraction zeros))))]
+        (ticks (try/option (text/parse-i64 (text/format whole fraction zeros))))]
         (variant option/T Some (of-nanoseconds ticks))))))
 
 (fn/private parse-unit [(source text/T) (unit-size i32/T) (places i32/T)] (option/T T)

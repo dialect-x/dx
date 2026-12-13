@@ -128,7 +128,7 @@
   (let/* [
     (slots ((vector/create signatures/Type)))
     (variables (get signature variables))
-    (args (try-result (array/try-init (array/length variables)
+    (args (try/result (array/try-init (array/length variables)
       (lambda [i]
         (match (get (array/get variables i) value)
           ((Symbol name) (signatures/type-form ctx (array/get written (+ i 1))
@@ -161,9 +161,9 @@
               (text/format "expected " (get pattern name) " in type argument"))
               ", got " (signatures/render-type actual)))))
         (_ :when (= (array/length (get p args)) (array/length (get a args)))
-          (do (try-result (array/try-fold (get p args) 0
+          (do (try/result (array/try-fold (get p args) 0
             (lambda [(i i32/T) (child signatures/Type)] (result/T i32/T signatures/Error)
-              (do (try-result (check-shape state child (array/get (get a args) i)))
+              (do (try/result (check-shape state child (array/get (get a args) i)))
                 (variant _ Ok (+ i 1))))))
             (variant _ Ok ())))
         (_ (variant _ Ok ()))))))

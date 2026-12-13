@@ -694,7 +694,7 @@ export function checkContinuations(path, reverse, compile) {
   assemble(worker)
   const selected = reverse('discard')
   assert.equal(selected.status, 0, selected.stderr)
-  assert.doesNotMatch(selected.stdout, /import-tag/)
+  assert.doesNotMatch(selected.stdout, /import\/tag/)
   assemble(compile(selected.stdout))
   checkTrap('discard', /wasm trap: unhandled tag/)
   for (const [body, error] of [

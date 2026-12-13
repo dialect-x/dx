@@ -4,23 +4,23 @@ test "option fallback diagnostics distinguish the input, error and return type" 
   for
     (body, expected) in [
       (
-        "(fn run [(v (o/T i32/T))] (r/T i32/T text/T) (variant r/T Ok (try-option v :error false)))",
+        "(fn run [(v (o/T i32/T))] (r/T i32/T text/T) (variant r/T Ok (try/option v :error false)))",
         @dx.LabeledArgumentTypeAt(
-          "", 3, 83, "try-option", "error", "text/T", "bool/T",
+          "", 3, 83, "try/option", "error", "text/T", "bool/T",
         ),
       ),
       (
-        "(fn run [(v (o/T i32/T))] (o/T i32/T) (variant o/T Some (try-option v :error false)))",
-        @dx.PropagationReturnAt("", 3, 58, "try-option", "r/T", "(o/T i32/T)"),
+        "(fn run [(v (o/T i32/T))] (o/T i32/T) (variant o/T Some (try/option v :error false)))",
+        @dx.PropagationReturnAt("", 3, 58, "try/option", "r/T", "(o/T i32/T)"),
       ),
       (
-        "(fn run [] (r/T i32/T text/T) (variant r/T Ok (try-option true :error \"bad\")))",
-        @dx.ArgumentTypeAt("", 3, 59, "try-option", 1, "o/T", "bool/T"),
+        "(fn run [] (r/T i32/T text/T) (variant r/T Ok (try/option true :error \"bad\")))",
+        @dx.ArgumentTypeAt("", 3, 59, "try/option", 1, "o/T", "bool/T"),
       ),
       (
-        "(fn run [(v (o/T i32/T))] (r/T i32/T text/T) (variant r/T Ok (try-option v :error)))",
+        "(fn run [(v (o/T i32/T))] (r/T i32/T text/T) (variant r/T Ok (try/option v :error)))",
         @dx.ArgumentLabelAt(
-          "", 3, 76, "try-option", "expected :error followed by one expression",
+          "", 3, 76, "try/option", "expected :error followed by one expression",
         ),
       ),
     ] {
@@ -49,7 +49,7 @@ test "option fallback types flow into the inferred private result across imports
     #|(import std/result :as r)
     #|(import std/option :as o)
     #|(fn/private (required T) [(v (o/T T))] _
-    #|  (let x (try-option v :error (d/reason))
+    #|  (let x (try/option v :error (d/reason))
     #|    (variant r/T Ok x)))
     #|(fn run [] (r/T i32/T text/T) (required (variant o/T Some 42)))
     #|(fn main [] unit/T ())
@@ -77,10 +77,10 @@ test "known success still checks the fallback and mapper in command builds" {
   for
     (expression, label, want, got) in [
       (
-        "(try-option (variant o/T Some 42) :error false)", "error", "i32/T", "bool/T",
+        "(try/option (variant o/T Some 42) :error false)", "error", "i32/T", "bool/T",
       ),
       (
-        "(try-result (variant (r/T i32/T i32/T) Ok 42) :map-error false)", "map-error",
+        "(try/result (variant (r/T i32/T i32/T) Ok 42) :map-error false)", "map-error",
         "(-> i32/T i32/T)", "bool/T",
       ),
     ] {
@@ -108,7 +108,7 @@ test "known failure checks the continuation with its declared success type" {
     #|(import std/option :as o)
     #|(import std/result :as r)
     #|(fn required [] (r/T i32/T i32/T)
-    #|  (let n (try-option (variant (o/T i32/T) None) :error 42)
+    #|  (let n (try/option (variant (o/T i32/T) None) :error 42)
     #|    (variant r/T Ok (if n 0 1))))
     #|(fn main [] unit/T (do (required) ()))
   for command in [true, false] {
@@ -158,7 +158,7 @@ test "lazy defaults on known failures call captured lambdas without allocating c
     let source =
       #|(import std/option :as o)
       #|(import std/result :as r)
-      #|(import-fn observe "host" "observe" [i32/T] i32/T)
+      #|(import/fn observe "host" "observe" [i32/T] i32/T)
       $|(fn read [(x i32/T) (y i32/T)] i32/T \{body})
       #|(fn main [] unit/T (do (observe (read 41 1)) ()))
     let wat = @dx.compile_source_with_loader(source, _ => "", command=true)

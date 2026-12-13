@@ -32,7 +32,7 @@ function measure(name, stage, path, expected) {
 try {
   const deadGlobals = `(global unused text/T "never loaded")
 (global count i32/T 123)
-(import-fn hidden "absent" "hidden" [bool/T] i32/T)
+(import/fn hidden "absent" "hidden" [bool/T] i32/T)
 (global callback funcref (ref/func hidden))
 `
   for (const [name, source, expected] of [

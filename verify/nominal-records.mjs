@@ -144,7 +144,7 @@ try {
     assert.equal(read(a(), left, 1), 0)
   }
   for (const reversed of [false, true]) {
-    const declarations = ['(import-fn factory "producer" "factory" [] (FnRef p/Point))', '(import-fn noop "producer" "noop" [] unit/T)']
+    const declarations = ['(import/fn factory "producer" "factory" [] (FnRef p/Point))', '(import/fn noop "producer" "noop" [] unit/T)']
     if (reversed) declarations.reverse()
     const bytes = build(`(import app/a :as p) ${declarations.join(' ')}
       (fn read [] i32/T (get (apply (factory)) x))`, library)
@@ -165,8 +165,8 @@ try {
   const matching = make('app/tree')
   const different = make('app/other')
   const client = recursiveModule('app/tree', peer + node, `
-    (import-fn make "tree" "make" [] tree/Node)
-    (import-fn pass "tree" "pass" [(Nullable tree/Node)] (Nullable tree/Node))
+    (import/fn make "tree" "make" [] tree/Node)
+    (import/fn pass "tree" "pass" [(Nullable tree/Node)] (Nullable tree/Node))
     (fn roundtrip [(v (Nullable tree/Node))] (Nullable tree/Node) (pass v))
     (fn read [] tree/Node (make))
     (fn accepts [(value (Nullable eq/T))] bool/T (ref/test tree/Node value))
@@ -196,8 +196,8 @@ try {
         (fn empty [] ${array} (array/literal ${element}))
         (fn count [(xs ${array})] i32/T (array/length xs))`)
       const imports = recursiveModule(path, tree, `
-        (import-fn empty "tree" "empty" [] ${array})
-        (import-fn count "tree" "count" [${array}] i32/T)
+        (import/fn empty "tree" "empty" [] ${array})
+        (import/fn count "tree" "count" [${array}] i32/T)
         (fn size [] i32/T (count (empty)))
         (fn cast [(v eq/T)] ${array} (ref/cast ${array} v))
         (fn matches [(v eq/T)] bool/T (ref/test ${array} v))`)

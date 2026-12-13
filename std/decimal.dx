@@ -215,7 +215,7 @@
             (if (or (and (= start end) (= places 0)) (! (exponent source d))) (variant _ None)
               (let/* [
                 (single (match width ((Binary32) true) ((Binary64) false)))
-                (bits (try-option (magnitude d source places single)))
+                (bits (try/option (magnitude d source places single)))
                 (mask (if single (i64/literal "2147483648") (i64/literal "-9223372036854775808")))]
                 (variant _ Some (if (= sign 45) (i64/| bits mask) bits))))))))))
 

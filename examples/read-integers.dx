@@ -8,7 +8,7 @@
 (fn/private scan-line [(previous i64/T) (line text/T)] (result/T i64/T InvalidInteger)
   (let number (i64/+ previous (i64/literal "1"))
     (do
-      (try-result (iter/try-for-each (text/words line)
+      (try/result (iter/try-for-each (text/words line)
         (lambda [word]
           (match (text/parse-i64 (get word value))
             ((None) (variant result/T Err (new InvalidInteger number word)))

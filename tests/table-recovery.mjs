@@ -83,7 +83,7 @@ export function checkTypedTables(compile, {assemble, recover, recoverAll}) {
   const providerSource = recoverAll(provider)
   const consumerSource = recoverAll(consumer)
   assert.match(providerSource, /\(table \w+ \(Nullable \(FnRef i32\/T i32\/T\)\) 4 6/)
-  assert.match(consumerSource, /\(import-table \w+ "p" "full" \(FnRef i32\/T i32\/T\) 2/)
+  assert.match(consumerSource, /\(import\/table \w+ "p" "full" \(FnRef i32\/T i32\/T\) 2/)
   const rebuiltProvider = compile(providerSource)
   const rebuiltConsumer = compile(consumerSource)
   const selected = new WebAssembly.Instance(new WebAssembly.Module(compile(recover(provider, 'call')))).exports

@@ -35,7 +35,7 @@ try {
   const consumer = new WebAssembly.Module(build(`
     (import app/term :as expr)
     (enum Box (Value eq/T))
-    (import-fn echo "provider" "echo" [expr/Term] expr/Term)
+    (import/fn echo "provider" "echo" [expr/Term] expr/Term)
     (fn unpack [(v expr/Term)] i32/T
       (match v
         ((Number n) n)
@@ -85,7 +85,7 @@ try {
       (fn none [] ${t} (variant o/T None))
       (fn factory [] (FnRef ${t}) (ref/func some))`)).exports
     const consumer = optionModule(`
-      (import-fn factory "p" "factory" [] (FnRef ${t}))
+      (import/fn factory "p" "factory" [] (FnRef ${t}))
       (fn read [] ${type} (match (apply (factory)) ((Some x) x) ((None) ${literal})))
       (fn narrow [(v eq/T)] ${t} (ref/cast ${t} v))`)
     return {provider, consumer, expected}
@@ -107,7 +107,7 @@ try {
   const modes = '(enum Mode (Low) (High))'
   const modeConsumer = new WebAssembly.Module(build(`
     (import app/modes :as m)
-    (import-fn make "p" "make" [] m/Mode)
+    (import/fn make "p" "make" [] m/Mode)
     (fn read [] i32/T (match (make) ((Low) 1) ((High) 2)))
     (fn accepts [(v eq/T)] bool/T (ref/test m/Mode v))
     (fn narrow [(v eq/T)] m/Mode (ref/cast m/Mode v))`,

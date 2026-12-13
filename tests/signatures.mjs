@@ -471,15 +471,15 @@ function checkSignatures() {
       '(struct/opaque K [(x text/T)] :derive [eq/Eq hash/Hash]))\n(fn f [(x n/K)] bool/T (e/same x x))',
     traits + '(struct K [(mut x text/T)] :derive [e/Eq])\n(fn f [(x K)] bool/T (e/same x x))',
     result + '(fn f [] (result/T i32/T bool/T) (raise true))',
-    result + '(fn f [] (result/T bool/T i32/T) (let x (try-result (variant _ Ok 2)) (variant _ Ok (< x 4))))',
+    result + '(fn f [] (result/T bool/T i32/T) (let x (try/result (variant _ Ok 2)) (variant _ Ok (< x 4))))',
     result + '(fn f [] (result/T i32/T bool/T) (if true (raise false) (raise true)))',
     result + '(fn f [] (result/T i32/T bool/T) (if true (raise false) (variant _ Ok 3)))',
     result + '(fn f [] (result/T bool/T i32/T) (let a (match true (true (raise 2)) (false 0)) (variant _ Ok (= a 0))))',
-    result + '(fn f [] (result/T i32/T bool/T) (variant _ Ok (try-result (variant _ Ok 1))))',
-    alias + '(fn (f A) [(x (R A))] (R unit/T) (do (try-result x) (variant _ Ok ())))',
-    alias + '(fn f [(x (R i32/T))] (R bool/T) (variant _ Ok (< (try-result x) 4)))',
+    result + '(fn f [] (result/T i32/T bool/T) (variant _ Ok (try/result (variant _ Ok 1))))',
+    alias + '(fn (f A) [(x (R A))] (R unit/T) (do (try/result x) (variant _ Ok ())))',
+    alias + '(fn f [(x (R i32/T))] (R bool/T) (variant _ Ok (< (try/result x) 4)))',
     result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) ' +
-      '(variant _ Ok (try-result x :map-error (lambda [b] "bad"))))',
+      '(variant _ Ok (try/result x :map-error (lambda [b] "bad"))))',
     result + '(fn f [] (-> (result/T bool/T text/T)) (lambda [] (raise "bad")))',
     optionalArg + '(fn f [] (o/T bool/T) (maybe))',
     optionalArg + '(fn f [] (o/T bool/T) (maybe true))',
@@ -509,17 +509,17 @@ function checkSignatures() {
     traits + '(trait Hash (hash [Self] i32/T))\n(struct K [(x text/T)] :derive [e/Eq h/Hash])\n' +
       '(fn (g (A Hash)) [(x A)] i32/T 1)\n(fn f [(x K)] i32/T (g x))',
     result + '(fn f [] i32/T (raise 1))',
-    result + '(fn f [(x (result/T bool/T i32/T))] (result/T bool/T text/T) (variant _ Ok (try-result x :map-error)))',
-    result + '(fn f [(x (result/T bool/T i32/T))] (result/T bool/T text/T) (variant _ Ok (try-result x :bad 0)))',
+    result + '(fn f [(x (result/T bool/T i32/T))] (result/T bool/T text/T) (variant _ Ok (try/result x :map-error)))',
+    result + '(fn f [(x (result/T bool/T i32/T))] (result/T bool/T text/T) (variant _ Ok (try/result x :bad 0)))',
     result + '(fn f [] (result/T i32/T bool/T) (raise 1))',
-    result + '(fn f [] (result/T i32/T bool/T) (try-result 1))',
-    result + '(fn f [(x (result/T i32/T bool/T))] i32/T (try-result x))',
-    result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) (variant _ Ok (try-result x)))',
+    result + '(fn f [] (result/T i32/T bool/T) (try/result 1))',
+    result + '(fn f [(x (result/T i32/T bool/T))] i32/T (try/result x))',
+    result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) (variant _ Ok (try/result x)))',
     result + '(fn f [] (result/T i32/T bool/T) (variant _ Ok (apply (lambda [] i32/T (raise true)))))',
-    result + '(fn f [(x (result/T bool/T i32/T))] (-> (result/T bool/T text/T)) (lambda [] (variant _ Ok (try-result x))))',
-    result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) (variant _ Ok (try-result x :map-error 1)))',
+    result + '(fn f [(x (result/T bool/T i32/T))] (-> (result/T bool/T text/T)) (lambda [] (variant _ Ok (try/result x))))',
+    result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) (variant _ Ok (try/result x :map-error 1)))',
     result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) ' +
-      '(variant _ Ok (try-result x :map-error (lambda [b] true))))',
+      '(variant _ Ok (try/result x :map-error (lambda [b] true))))',
     optionalArg + '(fn f [] (o/T bool/T) ((maybe bool/T) 1))',
     optionalArg + '(fn f [] (o/T bool/T) (apply maybe true))',
     optional + '(fn f [] (Row bool/T) (new Row {item 1}))',
@@ -610,8 +610,8 @@ function checkSignatures() {
     /namespace unavailable in input: std\/result/)
 
   const body = (input, status = 0) => query(input, status, {kind: 'body'})
-  const host = '(import-fn h "env" "h" [i32/T] bool/T) (fn f [] bool/T '
-  assert.match(body('(import-fn f "env" "f" [bool/T] i32/T)', 1), /:1:12: imported function has no body/)
+  const host = '(import/fn h "env" "h" [i32/T] bool/T) (fn f [] bool/T '
+  assert.match(body('(import/fn f "env" "f" [bool/T] i32/T)', 1), /:1:12: imported function has no body/)
   const defaults = '(fn/private g [(x i32/T) (y bool/T :default true)] i32/T x) '
   const empty = '(fn (empty A) [(xs (array/T A) :default (array/literal _))] (array/T A) xs) '
   const nested = expr => '(fn (empty A) [] (array/T A) (array/literal _)) ' +

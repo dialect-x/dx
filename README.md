@@ -168,7 +168,7 @@ See [typed tables](.claude/skills/dx/references/commands.md#typed-tables) for fi
 The [hello script](examples/hello.dx) prints its first argument and has a greeting for the no-argument case.
 Commands automatically omit unreachable functions, types and text literals.
 Public dX helpers stay available to other dX modules.
-Use `export` or `export-values` to expose additional Wasm entry points.
+Use `export` or `export/values` to expose additional Wasm entry points.
 See the [command size measurements](bench/README.md#command-size).
 
 ```sh

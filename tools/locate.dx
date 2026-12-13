@@ -39,7 +39,7 @@
         ((Some path) (variant _ Ok (text/format path ":" (one-based line) ":" (one-based column))))))))
 
 (fn/private resolve [(input text/T) (offsets (array/T i32/T))] (result/T (array/T text/T) text/T)
-  (let map (try-result ((json/read-as Sidecar) input) :map-error (lambda [e] (text/of e)))
+  (let map (try/result ((json/read-as Sidecar) input) :map-error (lambda [e] (text/of e)))
     (if (!= (get map version) 3) (variant _ Err "expected source map version 3")
       (match (sm/try-decode (get map mappings))
         ((Err (:or (InvalidDigit at) (UnexpectedEnd at) (Noncanonical at)

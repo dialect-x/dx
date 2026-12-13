@@ -110,7 +110,7 @@
 (fn/private read-coordinate [(r Reader) (previous i32/T) (generated bool/T)] (result/T i32/T DecodeError)
   (let/* [
     (at (get r at))
-    (bits (try-result (read-bits r 0 0)))
+    (bits (try/result (read-bits r 0 0)))
     (negative (!= (i32/& bits 1) 0))
     (magnitude (i32/>>> bits 1))
     (value (if negative (- previous magnitude) (+ previous magnitude)))]
@@ -121,17 +121,17 @@
 
 (fn/private read-location [(r Reader) (previous Location)] (result/T Location DecodeError)
   (let/* [
-    (source (try-result (read-coordinate r (get previous source) false)))
-    (line (try-result (read-coordinate r (get previous line) false)))
-    (column (try-result (read-coordinate r (get previous column) false)))]
+    (source (try/result (read-coordinate r (get previous source) false)))
+    (line (try/result (read-coordinate r (get previous line) false)))
+    (column (try/result (read-coordinate r (get previous column) false)))]
     (if (boundary r) (variant _ Ok (new Location source line column))
       (variant _ Err (variant DecodeError ExtraField (get r at))))))
 
 (fn/private read-segments [(r Reader) (out (vector/T Segment)) (last i32/T) (previous Location)] (result/T Index DecodeError)
   (let/* [
-    (offset (try-result (read-coordinate r last true)))
+    (offset (try/result (read-coordinate r last true)))
     (gap (boundary r))
-    (current (if gap previous (try-result (read-location r previous))))
+    (current (if gap previous (try/result (read-location r previous))))
     (at (get r at))]
     (do
       (vector/push out (new Segment offset (if gap (variant _ None) (variant _ Some current))))

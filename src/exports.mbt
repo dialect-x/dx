@@ -58,7 +58,7 @@ fn module_entry_points(
       }
       start = Some(index)
     }
-    if form is List([Symbol("export" | "export-values" as kind), .. args]) {
+    if form is List([Symbol("export" | "export/values" as kind), .. args]) {
       guard args is [Text(label), item] else { raise InvalidExport }
       guard valid_wasm_name(label) else { raise InvalidExport }
       let index = match item {
@@ -72,7 +72,7 @@ fn module_entry_points(
             )
           }
           let idx = registry.indices[(target, [])]
-          if kind == "export-values" {
+          if kind == "export/values" {
             NativeValues(registry.values_reference(target, records))
           } else {
             FunctionIndex(idx)

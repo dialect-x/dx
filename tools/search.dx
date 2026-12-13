@@ -5,12 +5,12 @@
 (import std/result)
 (import std/vector)
 
-(import-fn list-dir "search" "list" [text/T (vector/T directory/Entry)] unit/T)
-(import-fn visit "search" "visit" [text/T] unit/T)
-(import-fn requested "search" "requested" [text/T] bool/T)
+(import/fn list-dir "search" "list" [text/T (vector/T directory/Entry)] unit/T)
+(import/fn visit "search" "visit" [text/T] unit/T)
+(import/fn requested "search" "requested" [text/T] bool/T)
 
 ; The host copies the UTF-8 pattern and then one file into linear memory.
-(import-fn hit "search" "hit" [i32/T i32/T i32/T] unit/T)
+(import/fn hit "search" "hit" [i32/T i32/T i32/T] unit/T)
 (memory scratch 1)
 (export "memory" (memory scratch))
 

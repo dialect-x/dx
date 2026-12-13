@@ -71,7 +71,7 @@ For changes to array element identity, run `moon test --filter '*array*'` alongs
 Test both result positions with independent modules.
 Change only one result in negative link tests so a parameter mismatch cannot mask a missing check.
 Run `tests/run-wasm.sh packed-refs` for the packed types.
-In a dX provider, use `export-values` for a zero-result host import.
+In a dX provider, use `export/values` for a zero-result host import.
 An ordinary `unit/T` function returns an i32.
 
 For callback casts and patterns, keep `ref/test`, `ref/cast` and `:is` on the same eligibility rule in `src/nullable.mbt`.

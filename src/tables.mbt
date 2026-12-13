@@ -81,15 +81,15 @@ fn collect_tables(
   let indices : Map[String, Int32] = Map([])
   let annotations : Map[String, Form] = Map([])
   let locals = []
-  for kind in ["import-table", "table"] {
+  for kind in ["import/table", "table"] {
     for position, form in forms {
       guard form is List([Symbol(tag), .. args]) && tag == kind else {
         continue
       }
       let (name, host, descriptor) = match (kind, args) {
-        ("import-table", [Symbol(name), Text(owner), Text(field), .. rest]) =>
+        ("import/table", [Symbol(name), Text(owner), Text(field), .. rest]) =>
           (name, Some((owner, field)), rest)
-        ("import-table", _) => raise InvalidImport
+        ("import/table", _) => raise InvalidImport
         (_, [Symbol(name), .. rest]) => (name, None, rest)
         _ => raise InvalidTable
       }

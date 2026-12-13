@@ -11,10 +11,10 @@
 (fn/private consecutive [] (result/T bool/T leb128/Error)
   (let/* [
     (data (bytes/repeat 0 7))
-    (next (try-result (leb128/write-u32 data 0 7 -1)))
-    (end (try-result (leb128/write-u32 data next 7 128)))
-    (first (try-result (leb128/read-u32 data 0 end)))
-    (second (try-result (leb128/read-u32 data (get first end) end)))]
+    (next (try/result (leb128/write-u32 data 0 7 -1)))
+    (end (try/result (leb128/write-u32 data next 7 128)))
+    (first (try/result (leb128/read-u32 data 0 end)))
+    (second (try/result (leb128/read-u32 data (get first end) end)))]
     (variant result/T Ok
       (and (= (get first value) -1) (= (get second value) 128) (= (get second end) 7)))))
 

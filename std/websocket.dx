@@ -54,7 +54,7 @@
 
 (fn/private finish-header [(data bytes/T) (final bool/T) (opcode Opcode) (masked bool/T) (tag i32/T) (limit i64/T)] (result/T Header HeaderError)
   (let/* [
-    (length (try-result (read-length data tag)))
+    (length (try/result (read-length data tag)))
     (offset (key-offset tag))]
     (if (i64/< limit length)
       (raise (variant HeaderError TooLarge length))
@@ -79,7 +79,7 @@
         (tag (i32/& second 127))]
         (if (match role ((Client) masked) ((Server) (! masked)))
           (raise (variant HeaderError WrongMask))
-          (do (try-result (check-control-length code tag))
+          (do (try/result (check-control-length code tag))
             (finish-header data final opcode masked tag limit)))))
     (_ (raise (variant HeaderError Incomplete 2)))))
 
@@ -94,7 +94,7 @@
           (let/* [
             (final (>= first 128))
             (code (i32/& first 15))
-            (opcode (try-result (decode-opcode code)))]
+            (opcode (try/result (decode-opcode code)))]
             (if (and (>= code 8) (! final))
               (raise (variant HeaderError FragmentedControl))
               (read-second role data limit final code opcode))))))))
@@ -139,7 +139,7 @@
       (tag (length-tag length))]
       (if (and (>= code 8) (! final))
         (raise (variant HeaderError FragmentedControl))
-        (do (try-result (check-control-length code tag))
+        (do (try/result (check-control-length code tag))
           (variant result/T Ok (encode-header sender final code tag length)))))))
 
 (struct Masked [(data bytes/T) (next i32/T)])
@@ -278,7 +278,7 @@
   (InvalidText i64/T))
 
 (fn receiver [(limit i64/T)] (result/T Receiver MessageError)
-  (let state (try-result (messages limit))
+  (let state (try/result (messages limit))
     (variant result/T Ok (new Receiver state (variant Reading Ready) (utf8/decoder)))))
 
 (fn begin-frame [(state Receiver) (header Header)] (result/T Receiver ReceiveError)
@@ -352,7 +352,7 @@
       ((Collect opcode prefix)
         (let body (collect prefix data)
           (if done
-            (let payload (try-result (control-data opcode body))
+            (let payload (try/result (control-data opcode body))
               (variant result/T Ok (new Chunk payload left (new Receiver messages (variant Reading Ready) decoder))))
             (let reading (variant Reading Body (variant Target Collect opcode body) mask position left)
               (variant result/T Ok (new Chunk (variant Payload PendingControl) left (new Receiver messages reading decoder))))))))))
@@ -412,7 +412,7 @@
     ((Client) (quiet (variant Closing AwaitEof peer)))))
 
 (fn/private start-close [(role Role) (body ClosePayload) (peer (option/T ClosePayload))] (result/T CloseStep CloseError)
-  (let bytes (try-result (write-close body))
+  (let bytes (try/result (write-close body))
     (variant result/T Ok
       (new CloseStep (variant Closing Sending role peer) true (variant CloseAction SendClose bytes)))))
 

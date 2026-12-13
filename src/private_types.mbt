@@ -892,7 +892,7 @@ fn NominalScope::declaration(
     }
     List(
       [
-        Symbol("memory" | "import-memory" | "passive-data" as tag),
+        Symbol("memory" | "import/memory" | "passive-data" as tag),
         head,
         .. rest,
       ],
@@ -910,7 +910,7 @@ fn NominalScope::declaration(
         )
       }
       let declaration = [Symbol(tag), name, ..rest]
-      let width_index = if tag == "import-memory" { 4 } else { 2 }
+      let width_index = if tag == "import/memory" { 4 } else { 2 }
       if tag != "passive-data" &&
         declaration.length() > width_index &&
         declaration[width_index] is Symbol(width) &&
@@ -947,7 +947,7 @@ fn NominalScope::declaration(
     List(
       [Symbol("export") as tag, label, List([Symbol("memory") as kind, name])],
     ) => List([tag, label, List([kind, self.resource_name(name, "memory")])])
-    List([Symbol("table" | "import-table" as tag), head, .. rest]) => {
+    List([Symbol("table" | "import/table" as tag), head, .. rest]) => {
       let parts = [Symbol(tag), self.resource_name(head, "table"), ..rest]
       let position = if tag == "table" { 2 } else { 4 }
       if parts.length() > position {
@@ -958,7 +958,7 @@ fn NominalScope::declaration(
       }
       List(parts)
     }
-    List([Symbol("global" | "import-global" as tag), head, .. rest]) => {
+    List([Symbol("global" | "import/global" as tag), head, .. rest]) => {
       let name = if self.owner_prefix == "/" {
         head
       } else {
@@ -969,7 +969,7 @@ fn NominalScope::declaration(
         }
       }
       let parts = [Symbol(tag), name, ..rest]
-      if tag == "import-global" && parts.length() == 5 {
+      if tag == "import/global" && parts.length() == 5 {
         parts[4] = self.annotation(parts[4], true)
       }
       if tag == "global" && parts.length() == 4 {
@@ -986,7 +986,7 @@ fn NominalScope::declaration(
     ) => List([tag, label, List([kind, self.resource_name(name, "table")])])
     List(
       [
-        Symbol("tag" | "import-tag") as tag,
+        Symbol("tag" | "import/tag") as tag,
         name,
         .. prefix,
         List([Symbol("list"), ..]) as params,
@@ -1005,7 +1005,7 @@ fn NominalScope::declaration(
           },
         ],
       )
-    List([Symbol("tag" | "import-tag") as tag, name, .. prefix, params]) =>
+    List([Symbol("tag" | "import/tag") as tag, name, .. prefix, params]) =>
       List(
         [
           tag,
@@ -1019,7 +1019,7 @@ fn NominalScope::declaration(
     List([Symbol("start") as tag, target]) =>
       List([tag, self.import_name(target)])
     List(
-      [Symbol("export" | "export-values") as tag, label, Symbol(_) as target],
+      [Symbol("export" | "export/values") as tag, label, Symbol(_) as target],
     ) => List([tag, label, self.import_name(target)])
     List(
       [
@@ -1057,7 +1057,7 @@ fn NominalScope::declaration(
     }
     List(
       [
-        Symbol("import-fn" | "import-values") as tag,
+        Symbol("import/fn" | "import/values") as tag,
         name,
         owner,
         field,
@@ -1097,7 +1097,7 @@ fn scope_private_types(
       form
       is List(
         [
-          Symbol("fn" | "fn/private" | "import-fn" | "import-values"),
+          Symbol("fn" | "fn/private" | "import/fn" | "import/values"),
           Symbol(name)
           | List([Symbol(name), ..]),
           ..,
@@ -1112,13 +1112,13 @@ fn scope_private_types(
         [
           Symbol(
             "memory"
-            | "import-memory"
+            | "import/memory"
             | "passive-data"
             | "data"
-            | "import-tag"
+            | "import/tag"
             | "tag"
             | "table"
-            | "import-table"
+            | "import/table"
             | "passive-elements" as tag,
           ),
           Symbol(name),
@@ -1130,9 +1130,9 @@ fn scope_private_types(
         raise InvalidName(name)
       }
       validate_function_name(name)
-      if tag == "memory" || tag == "import-memory" {
+      if tag == "memory" || tag == "import/memory" {
         privacy.package_memories.insert(prefix + name)
-      } else if tag == "tag" || tag == "import-tag" {
+      } else if tag == "tag" || tag == "import/tag" {
         privacy.package_tags.insert(prefix + name)
       } else if tag == "passive-data" || tag == "data" {
         privacy.package_data.insert(prefix + name)
@@ -1143,7 +1143,7 @@ fn scope_private_types(
       }
     }
     if owner != "" &&
-      form is List([Symbol("global" | "import-global"), head, ..]) &&
+      form is List([Symbol("global" | "import/global"), head, ..]) &&
       head is (Symbol(name) | List([Symbol("mut"), Symbol(name)])) {
       if name.contains("/") {
         raise InvalidName(name)
@@ -1289,7 +1289,7 @@ fn scope_private_types(
   }
   let exported : Set[String] = Set([])
   for form in forms {
-    if form is List([Symbol("export" | "export-values"), Text(_), Symbol(name)]) {
+    if form is List([Symbol("export" | "export/values"), Text(_), Symbol(name)]) {
       exported.insert(name)
     }
   }

@@ -29,7 +29,7 @@
   (match items
     ((Empty) (variant result/T Ok initial))
     ((Link head tail)
-      (let next (try-result (step initial head))
+      (let next (try/result (step initial head))
         (try-fold tail next step)))))
 
 (fn (reverse Item) [(items (T Item))] (T Item)

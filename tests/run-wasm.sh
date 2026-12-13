@@ -178,8 +178,8 @@ moon run src/cmd/dx -- '
 (fn work [] i32/T
   (+ 1 (i64/low-bits (cont/suspend ask 40))))' > "$work/worker.wat"
 moon run src/cmd/dx -- '
-(import-tag request "worker" "ask" [i32/T] i64/T)
-(import-fn work "worker" "work" [] i32/T)
+(import/tag request "worker" "ask" [i32/T] i64/T)
+(import/fn work "worker" "work" [] i32/T)
 (fn run [] i32/T
   (cont/resume (cont/new (ref/func work))
     (:on request [n rest] (cont/resume rest (i64/from-i32 (+ n 1))))))' > "$work/client.wat"

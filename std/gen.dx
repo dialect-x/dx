@@ -10,7 +10,7 @@
 (struct/opaque (T A) [(plan (result/T (Draw A) Error))])
 
 (fn (try-draw A) [(generator (T A)) (source random/T)] (result/T (pair/T A random/T) Error)
-  (let draw (try-result (get generator plan))
+  (let draw (try/result (get generator plan))
     (variant result/T Ok (draw source))))
 
 (fn (sample A) [(generator (T A)) (seed i32/T)] A
@@ -43,8 +43,8 @@
 
 (fn/private (combine A B) [(left (T A)) (right (T B))] (result/T (Draw (pair/T A B)) Error)
   (let/* [
-    (first (try-result (get left plan)))
-    (second (try-result (get right plan)))]
+    (first (try/result (get left plan)))
+    (second (try/result (get right plan)))]
     (variant result/T Ok
       (lambda [source]
         (let/* [

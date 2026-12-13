@@ -15,7 +15,7 @@ const client = `(import std/result)
 (import std/option)
 (import std/pair)
 (import std/wasm)
-(import-fn section "test" "section" [i32/T i32/T i32/T i32/T] unit/T)
+(import/fn section "test" "section" [i32/T i32/T i32/T i32/T] unit/T)
 (fn buffer [(n i32/T)] bytes/T (bytes/repeat 0 n))
 (fn put [(b bytes/T) (i i32/T) (v i32/T)] unit/T (bytes/set b i v))
 (fn/private publish [(items (list/T wasm/Section))] unit/T
@@ -32,9 +32,9 @@ const client = `(import std/result)
       ((UnsupportedVersion at) (pair/make 3 at)) ((LengthTooLong at) (pair/make 4 at))
       ((LengthOverflow at) (pair/make 5 at)) ((PayloadOutOfBounds at) (pair/make 6 at))
       ((UnknownSection at) (pair/make 7 at)) ((SectionOutOfOrder at) (pair/make 8 at))))
-(export-values "scan" scan)
-(import-fn emit-unit "test" "unit" [i32/T] unit/T)
-(import-fn emit-export "test" "entry" [i32/T i32/T] unit/T)
+(export/values "scan" scan)
+(import/fn emit-unit "test" "unit" [i32/T] unit/T)
+(import/fn emit-export "test" "entry" [i32/T i32/T] unit/T)
 (fn/private send-name [(name text/T) (at i32/T)] unit/T
   (if (= at (text/code-unit-length name)) ()
     (do (emit-unit (text/code-unit-at name at)) (send-name name (+ at 1)))))
@@ -51,7 +51,7 @@ const client = `(import std/result)
     ((Err (InvalidNameUtf8 at)) (pair/make 9 at))
     ((Err (UnknownExportKind at)) (pair/make 10 at))
     ((Err (TrailingBytes at)) (pair/make 11 at))))
-(export-values "inspect" inspect)
+(export/values "inspect" inspect)
 (fn/private send-debug-name [(value (result/T (option/T text/T) wasm/NameSectionError))] (pair/T i32/T i32/T)
   (match value
     ((Ok (Some n)) (do (send-name n 0) (pair/make 0 1)))
@@ -63,49 +63,49 @@ const client = `(import std/result)
 (fn/private module-name [(input bytes/T)] (pair/T i32/T i32/T) (send-debug-name (wasm/module-name input)))
 (fn/private function-name [(input bytes/T) (index i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/function-name input index)))
-(export-values "moduleName" module-name)
+(export/values "moduleName" module-name)
 (fn/private source-map-url [(input bytes/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/source-map-url input)))
-(export-values "sourceMapURL" source-map-url)
-(export-values "functionName" function-name)
+(export/values "sourceMapURL" source-map-url)
+(export/values "functionName" function-name)
 (fn/private memory-name [(input bytes/T) (index i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/memory-name input index)))
-(export-values "memoryName" memory-name)
+(export/values "memoryName" memory-name)
 (fn/private global-name [(input bytes/T) (index i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/global-name input index)))
-(export-values "globalName" global-name)
+(export/values "globalName" global-name)
 (fn/private tag-name [(input bytes/T) (index i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/tag-name input index)))
-(export-values "tagName" tag-name)
+(export/values "tagName" tag-name)
 (fn/private table-name [(input bytes/T) (index i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/table-name input index)))
-(export-values "tableName" table-name)
+(export/values "tableName" table-name)
 (fn/private local-name [(input bytes/T) (func i32/T) (local i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/local-name input func local)))
-(export-values "localName" local-name)
+(export/values "localName" local-name)
 (fn/private type-name [(input bytes/T) (index i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/type-name input index)))
-(export-values "typeName" type-name)
+(export/values "typeName" type-name)
 (fn/private field-name [(input bytes/T) (owner i32/T) (index i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/field-name input owner index)))
-(export-values "fieldName" field-name)
+(export/values "fieldName" field-name)
 (fn/private label-name [(input bytes/T) (func i32/T) (index i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/label-name input func index)))
-(export-values "labelName" label-name)
+(export/values "labelName" label-name)
 (fn/private element-name [(input bytes/T) (index i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/element-name input index)))
-(export-values "elementName" element-name)
+(export/values "elementName" element-name)
 (fn/private data-name [(input bytes/T) (index i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/data-name input index)))
-(export-values "dataName" data-name)
-(import-fn emit-import "test" "import" [i32/T i32/T i32/T i32/T] unit/T)
-(import-fn emit-limits "test" "limits" [i32/T i32/T i32/T i32/T i64/T i32/T i64/T i32/T] unit/T)
+(export/values "dataName" data-name)
+(import/fn emit-import "test" "import" [i32/T i32/T i32/T i32/T] unit/T)
+(import/fn emit-limits "test" "limits" [i32/T i32/T i32/T i32/T i64/T i32/T i64/T i32/T] unit/T)
 (fn/private send-limits [(n i32/T) (element i32/T) (limits wasm/Limits) (page i32/T)] unit/T
   (let maximum (get limits maximum)
     (emit-limits n element (match (get limits address) ((Address32) 32) ((Address64) 64))
       (if (get limits shared) 1 0) (get limits minimum)
       (match maximum ((None) 0) ((Some _) 1)) (option/value-or maximum (i64/from-i32 0)) page)))
-(import-fn emit-ref "test" "ref" [i32/T i32/T i32/T] unit/T)
+(import/fn emit-ref "test" "ref" [i32/T i32/T i32/T] unit/T)
 (fn/private send-ref [(ref wasm/RefType)] unit/T
   (let nullable (if (get ref nullable) 1 0)
     (match (get ref heap)
@@ -155,8 +155,8 @@ const client = `(import std/result)
     ((Err (InvalidLimitsFlags at)) (pair/make 16 at))
     ((Err (InvalidPageSize at)) (pair/make 17 at))
     ((Err (NonemptyGroupName at)) (pair/make 18 at))))
-(export-values "scanImports" scan-imports)
-(import-fn emit-group "test" "group" [i32/T i32/T i32/T] unit/T)
+(export/values "scanImports" scan-imports)
+(import/fn emit-group "test" "group" [i32/T i32/T i32/T] unit/T)
 (fn/private (count-items T) [(xs (list/T T))] i32/T
   (list/fold xs 0 (lambda [(n i32/T) (_ T)] i32/T (+ n 1))))
 (fn/private send-groups [(groups (list/T wasm/ImportGroup))] unit/T
@@ -369,7 +369,7 @@ function checkReferenceTypes(header, framed, importsOf) {
 function checkPassiveData(moduleBinaries) {
   // Index 128 requires a multibyte immediate, independently of pooled text.
   const segments = Array.from({length: 128}, (_, i) => `(passive-data pad${i} [])`).join(' ')
-  const source = `(import-memory heap "env" "bytes" 1)
+  const source = `(import/memory heap "env" "bytes" 1)
     (data heap 1 [77])
     (fn copy [(dest i32/T) (src i32/T) (n i32/T)] unit/T (memory/init heap seed dest src n))
     (fn drop-seed [] unit/T (data/drop seed))
@@ -425,7 +425,7 @@ function checkActiveData(moduleBinaries) {
     (export "observed" (global observed)) (export "bytes" (memory heap))
     (fn text-check [] i32/T (text/code-unit-at "Ω" 0))`
   for (const imported of [false, true]) {
-    const declaration = imported ? '(import-memory heap "host" "bytes" 1)' : '(memory heap 1)'
+    const declaration = imported ? '(import/memory heap "host" "bytes" 1)' : '(memory heap 1)'
     for (const bytes of moduleBinaries(source + declaration)) {
       const memory = new WebAssembly.Memory({initial: 1})
       new Uint8Array(memory.buffer).fill(99)
@@ -438,7 +438,7 @@ function checkActiveData(moduleBinaries) {
     }
   }
   for (const segment of ['65535 [1 2]', '65537 []', '4294967295 []']) {
-    const source = `(import-memory heap "host" "bytes" 1) (data heap ${segment})`
+    const source = `(import/memory heap "host" "bytes" 1) (data heap ${segment})`
     for (const bytes of moduleBinaries(source)) {
       const module = new WebAssembly.Module(bytes)
       assert.throws(() => new WebAssembly.Instance(module, {host: {bytes: new WebAssembly.Memory({initial: 1})}}),
@@ -467,7 +467,7 @@ function checkDefinedMemories(moduleBinaries) {
     }
   }
   for (const [limits, descriptor] of [['0', [0, 0]], ['1 3', [1, 1, 3]], ['128 65536', [1, 128, 1, 128, 128, 4]]]) {
-    for (const bytes of moduleBinaries(`(import-memory heap "m" "x" ${limits})`)) {
+    for (const bytes of moduleBinaries(`(import/memory heap "m" "x" ${limits})`)) {
       const sections = knownSections(bytes)
       assert.ok(!sections.some(([id]) => id === 5))
       const [, , start, length] = sections.find(([id]) => id === 2)
@@ -475,12 +475,12 @@ function checkDefinedMemories(moduleBinaries) {
     }
   }
   const imported = `(import storage) (export "alias" (memory storage/heap))
-    (import-global index "env" "index" i32/T)
-    (import-fn get-increment "env" "increment" [] i32/T)
+    (import/global index "env" "index" i32/T)
+    (import/fn get-increment "env" "increment" [] i32/T)
     (fn read [] i32/T (memory/load-byte storage/heap (global/get index)))
     (fn update [] unit/T (memory/store-byte storage/heap (global/get index) (+ (read) (get-increment))))
     (fn grow [] i32/T (memory/grow storage/heap 1))`
-  for (const bytes of moduleBinaries(imported, new Map([['storage', '(import-memory heap "共有" "bytes🙂" 1 3)']]))) {
+  for (const bytes of moduleBinaries(imported, new Map([['storage', '(import/memory heap "共有" "bytes🙂" 1 3)']]))) {
     const mod = new WebAssembly.Module(bytes)
     const host = memory => ({'共有': {'bytes🙂': memory}, env: {index: 17, increment: () => 5}})
     for (const limits of [{initial: 0, maximum: 3}, {initial: 1, maximum: 4}, {initial: 1}]) {
@@ -497,7 +497,7 @@ function checkDefinedMemories(moduleBinaries) {
     assert.equal(new Uint8Array(memory.buffer)[17], 42)
     assert.equal(api.grow(), -1)
   }
-  for (const bytes of moduleBinaries('(export "unbounded" (memory m)) (import-memory m "" "" 0)')) {
+  for (const bytes of moduleBinaries('(export "unbounded" (memory m)) (import/memory m "" "" 0)')) {
     const memory = new WebAssembly.Memory({initial: 0})
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes), {'': {'': memory}}).exports.unbounded, memory)
   }
@@ -748,10 +748,10 @@ export function checkWasmSections(moduleBinaries, compilers) {
   const header = [0, 97, 115, 109, 1, 0, 0, 0]
   const builds = moduleBinaries(client)
   const importClient = moduleBinaries(`(import std/pair)
-    (import-fn f "宿🙂" "" [i32/T] f64/T)
-    (import-values split "m" "split" [i64/T] (pair/T i32/T f64/T))
-    (import-global a "m" "first" i32/T) (import-global (mut b) "m" "second" i64/T)
-    (import-global c "m" "third" f32/T) (import-global (mut d) "m" "fourth" f64/T)`)
+    (import/fn f "宿🙂" "" [i32/T] f64/T)
+    (import/values split "m" "split" [i64/T] (pair/T i32/T f64/T))
+    (import/global a "m" "first" i32/T) (import/global (mut b) "m" "second" i64/T)
+    (import/global c "m" "third" f32/T) (import/global (mut d) "m" "fourth" f64/T)`)
   const artifacts = [...compilers, ...builds, ...importClient].map(bytes => [bytes, knownSections(bytes)])
   for (const blob of builds) {
     const actual = [], entries = []
@@ -1166,7 +1166,7 @@ export function checkFunctionSections(compile) {
 (fn body-count [(xs (array/T wasm/CodeBody))] i32/T (array/length xs))
 (fn/private bounds [(xs (array/T wasm/CodeBody)) (i i32/T)] (pair/T i32/T i32/T)
   (let body (array/get xs i) (pair/make (get body offset) (get body length))))
-(export-values "bounds" bounds)
+(export/values "bounds" bounds)
 (fn/private (status Item) [(r (result/T Item wasm/FunctionSectionError))] (pair/T i32/T i32/T)
   (match r
     ((Ok _) (pair/make 0 0))
@@ -1179,8 +1179,8 @@ export function checkFunctionSections(compile) {
     (_ (pair/make -1 -1))))
 (fn/private failure [(b bytes/T)] (pair/T i32/T i32/T) (status (wasm/function-type-indices b)))
 (fn/private body-failure [(b bytes/T)] (pair/T i32/T i32/T) (status (wasm/code-bodies b)))
-(export-values "failure" failure)
-(export-values "body-failure" body-failure)
+(export/values "failure" failure)
+(export/values "body-failure" body-failure)
 (fn/private paired [(b bytes/T) (i i32/T)] (pair/T i32/T i32/T)
   (match (wasm/defined-functions b)
     ((Ok xs)
@@ -1188,8 +1188,8 @@ export function checkFunctionSections(compile) {
         (let f (array/get xs i) (pair/make (get f type-index) (get (get f body) offset)))))
     ((Err (CountMismatch decls bodies)) (pair/make decls bodies))
     ((Err (Section e)) (status (variant (result/T i32/T wasm/FunctionSectionError) Err e)))))
-(export-values "paired" paired)
-(import-fn group "test" "group" [i32/T i32/T] unit/T)
+(export/values "paired" paired)
+(import/fn group "test" "group" [i32/T i32/T] unit/T)
 (fn/private kind [(ty wasm/ValueType)] i32/T
   (match ty
     ((Numeric (I32)) 127) ((Numeric (I64)) 126) ((Numeric (F32)) 125) ((Numeric (F64)) 124)
@@ -1616,7 +1616,7 @@ export function checkFunctionSections(compile) {
     ((Err (InvalidSelectArity pos)) (pair/make 7 pos))
     ((Err (UnsupportedValueType pos)) (pair/make 8 pos))
     (_ (pair/make -1 -1))))
-(export-values "instructions" instructions)
+(export/values "instructions" instructions)
 (fn/private locals [(b bytes/T) (at i32/T) (length i32/T)] (pair/T i32/T i32/T)
   (match (wasm/body-locals b (new wasm/CodeBody at length))
     ((Ok l) (do
@@ -1627,7 +1627,7 @@ export function checkFunctionSections(compile) {
     ((Err (Read (UnexpectedEnd pos))) (pair/make -4 pos))
     ((Err (Read (PayloadOutOfBounds pos))) (pair/make -5 pos))
     (_ (pair/make -6 -1))))
-(export-values "locals" locals)
+(export/values "locals" locals)
 (fn/private signature [(b bytes/T) (at i32/T) (end i32/T)] (pair/T i32/T i32/T)
   (match (wasm/function-type b at end)
     ((Ok entry)
@@ -1642,7 +1642,7 @@ export function checkFunctionSections(compile) {
     ((Err (Read (PayloadOutOfBounds pos))) (pair/make 4 pos))
     ((Err (Read (LengthOverflow pos))) (pair/make 5 pos))
     (_ (pair/make -1 -1))))
-(export-values "signature" signature)
+(export/values "signature" signature)
 (fn/private field [(f wasm/FieldType)] unit/T
   (group (if (get f mutable) 1 0)
     (match (get f storage)
@@ -1661,7 +1661,7 @@ export function checkFunctionSections(compile) {
     ((Err (Read (UnexpectedEnd pos))) (pair/make -3 pos))
     ((Err (UnsupportedValueType pos)) (pair/make -4 pos))
     (_ (pair/make -5 -1))))
-(export-values "composite" composite)`
+(export/values "composite" composite)`
   const groups = []
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {
     test: {group: (count, kind) => groups.push([count >>> 0, kind])},
@@ -2803,8 +2803,8 @@ export function checkTypeSection(compile) {
 (import std/pair)
 (import std/list)
 (import std/array)
-(import-fn emit-group "test" "group" [i32/T i32/T i32/T] unit/T)
-(import-fn emit-type "test" "type" [i32/T i32/T i32/T] unit/T)
+(import/fn emit-group "test" "group" [i32/T i32/T i32/T] unit/T)
+(import/fn emit-type "test" "type" [i32/T i32/T i32/T] unit/T)
 (fn buffer [(n i32/T)] bytes/T (bytes/repeat 0 n))
 (fn put [(b bytes/T) (i i32/T) (v i32/T)] unit/T (bytes/set b i v))
 (fn/private inspect [(b bytes/T)] (pair/T i32/T i32/T)
@@ -2820,7 +2820,7 @@ export function checkTypeSection(compile) {
     ((Err (Read (UnexpectedEnd at))) (pair/make -3 at))
     ((Err (UnsupportedComposite at)) (pair/make -4 at))
     (_ (pair/make -5 -1))))
-(export-values "inspect" inspect)
+(export/values "inspect" inspect)
 (fn defined-type-index [(b bytes/T) (i i32/T)] i32/T
   (match (wasm/function-type-indices b)
     ((Ok indices) (array/get indices i))
@@ -2833,7 +2833,7 @@ export function checkTypeSection(compile) {
       ((Err (NotFunctionType n)) (pair/make -2 n))
       ((Ok sig) (pair/make (list/fold (get sig parameters) 0 (lambda [n ty] (+ n 1)))
         (list/fold (get sig results) 0 (lambda [n ty] (+ n 1)))))))))
-(export-values "lookup" lookup)`
+(export/values "lookup" lookup)`
   const groups = [], types = []
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source)), {
     test: {group: (...row) => groups.push(row), type: (...row) => types.push(row)},
@@ -2934,7 +2934,7 @@ export function interfaceFixture(compile) {
     ((Err (Functions _)) (pair/make 7 0))
     ((Err (Exports _)) (pair/make 8 0))
     ((Err (Read _)) (pair/make 9 0))))
-(export-values "status" status)
+(export/values "status" status)
 (fn/private kinds [(xs (list/T wasm/ValueType))] i32/T
   (list/fold xs 0 (lambda [n ty] (+ (* 10 n) (match ty
     ((Numeric (I32)) 1) ((Numeric (I64)) 2) ((Numeric (F64)) 3) (_ 9))))))
@@ -2976,7 +2976,7 @@ export function interfaceFixture(compile) {
       (_ "invalid"))))
 (fn units [(s text/T)] i32/T (text/code-unit-length s))
 (fn read-unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
-(export-values "lookup" lookup)`
+(export/values "lookup" lookup)`
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(source))).exports
   const encoder = new TextEncoder()
   function input(bytes) {
@@ -3241,7 +3241,7 @@ export function checkFunctionInterface(compile, work) {
     (func $entry (export "run-counter") (param $countdown i32) (result i32)
       local.get $countdown call $countdown))`})
   const recursiveSource = recover(recursiveNamed, 'run-counter')
-  for (const fragment of ['(import-fn seed "host" "start-value"', '(fn/private countdown [(remaining',
+  for (const fragment of ['(import/fn seed "host" "start-value"', '(fn/private countdown [(remaining',
     '(fn/private entry [(p0', '(countdown p0)', '(seed)', '(export "run-counter" entry)']) {
     assert.ok(recursiveSource.includes(fragment), recursiveSource)
   }
@@ -3422,10 +3422,10 @@ export function checkFunctionInterface(compile, work) {
   const recovered = compile(recover(forwarding, 'run'))
   assert.match(execFileSync('wasm-tools', ['print'], {input: recovered, encoding: 'utf8'}), /\breturn_call 0\b/)
   const throughHelper = compile(`
-    (import-fn next "env" "seed" [i32/T] unit/T)
+    (import/fn next "env" "seed" [i32/T] unit/T)
     (fn/private helper [(n i32/T)] unit/T (return (next n)))
     (fn/private entry [(n i32/T)] unit/T (helper n))
-    (export-values "run" entry)`)
+    (export/values "run" entry)`)
   for (const binary of [forwarding, recovered, throughHelper]) {
     const {run} = new WebAssembly.Instance(new WebAssembly.Module(binary), {env: {
       unused: 0, combine: () => 0, seed: trampoline.step,
@@ -4843,7 +4843,7 @@ export function checkFunctionInterface(compile, work) {
   assert.match(sizes, /\(table a funcref 2\)/)
   assert.equal(sizes.match(/\(table b funcref 4 6\)/g)?.length, 1)
   const changes = recover(tableSizes, 'changes')
-  assert.match(changes, /\(import-table t0 "host" "slots" funcref 1 8\)/)
+  assert.match(changes, /\(import\/table t0 "host" "slots" funcref 1 8\)/)
   for (const [name, source, expected] of [['sizes', sizes, 8], ['changes', changes, -2]]) {
     for (const binary of [tableSizes, compile(source)]) {
       const slots = new WebAssembly.Table({element: 'anyfunc', initial: 1, maximum: 8})
@@ -5280,7 +5280,7 @@ export function checkFunctionInterface(compile, work) {
         (try (throw wrapped e) (catch wrapped [x] x)))
       (fn/private split [(e exception)] (pair/T exception (Nullable exception))
         (do (global/set saved (ref/nullable e)) (pair/make e (ref/null exception))))
-      (export-values "split" split)`))).exports
+      (export/values "split" split)`))).exports
     const raw = assemble(`(module
       (type $pair (func (param (ref exn)) (result (ref exn) exnref)))
       (import "p" "echo" (func $echo (param (ref exn)) (result (ref exn))))
@@ -5296,9 +5296,9 @@ export function checkFunctionInterface(compile, work) {
     for (const name of ['direct', 'indirect']) {
       const probe = new WebAssembly.Module(compile(`
         (import std/pair)
-        (import-fn fail "host" "fail" [] i32/T)
-        (import-global (mut saved) "p" "saved" (Nullable exception))
-        (import-values run "m" "${name}" [exception] (pair/T exception (Nullable exception)))
+        (import/fn fail "host" "fail" [] i32/T)
+        (import/global (mut saved) "p" "saved" (Nullable exception))
+        (import/values run "m" "${name}" [exception] (pair/T exception (Nullable exception)))
         (fn probe [(from-global bool/T)] i32/T
           (do
             (global/set saved (ref/null exception))
@@ -5653,7 +5653,7 @@ export function checkFunctionInterface(compile, work) {
     const bytes = assemble(`(module (import "env" "bytes" (memory i64 0 ${max} (pagesize ${size})))
       (func (export "pages") (result i64) memory.size))`)
     const source = recover(bytes, 'pages')
-    assert.ok(source.includes(`(import-memory m0 "env" "bytes" i64/T 0 ${expected} :page-size ${size})`), source)
+    assert.ok(source.includes(`(import/memory m0 "env" "bytes" i64/T 0 ${expected} :page-size ${size})`), source)
     execFileSync('wasm-tools', ['validate', '--features', 'custom-page-sizes'], {input: compile(source)})
   }
   const imported64 = assemble(`(module
@@ -6527,7 +6527,7 @@ export function checkFunctionInterface(compile, work) {
   }
   const identity = compile(`(import std/pair)
     (fn keep [(p (pair/T i32/T i32/T))] (pair/T i32/T i32/T) (return p))
-    (export-values "fields" keep)
+    (export/values "fields" keep)
     (fn make [] (pair/T i32/T i32/T) (pair/make 17 23))`)
   const {keep, fields, make} = new WebAssembly.Instance(new WebAssembly.Module(identity)).exports
   const originalPair = make()

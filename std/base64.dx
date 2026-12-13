@@ -176,4 +176,4 @@
   (let d (decoder)
     (match (decode-chunk d s)
       ((Err problem) (variant _ Err (get problem error)))
-      ((Ok bytes) (do (try-result (finish-decode d)) (variant _ Ok bytes))))))
+      ((Ok bytes) (do (try/result (finish-decode d)) (variant _ Ok bytes))))))

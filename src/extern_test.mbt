@@ -3,7 +3,7 @@ test "extern references retain nullability and stay outside GC casts" {
   let wat = @dx.compile_wat(
     @dx.read(
       (
-        #|(import-fn echo "host" "echo" [extern/T] (Nullable extern/T))
+        #|(import/fn echo "host" "echo" [extern/T] (Nullable extern/T))
         #|(fn relay [(v extern/T)] (Nullable extern/T) (echo v))
       ),
     ),
@@ -50,7 +50,7 @@ test "external tables accept handles and reject callback operations" {
   let tables =
     #|(table handles (Nullable extern/T) 2)
     #|(table callbacks funcref 1)
-    #|(import-table fixed "host" "fixed" extern/T 1)
+    #|(import/table fixed "host" "fixed" extern/T 1)
     #|(fn value [] i32/T 1)
   let wat = @dx.compile_wat(
     @dx.read(tables + "(fn read [] (Nullable extern/T) (table/get handles 0))"),

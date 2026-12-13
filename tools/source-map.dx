@@ -24,7 +24,7 @@
     (body (array/get xs ordinal))
     (locals (match (w/body-locals b body) ((Ok layout) layout) (_ (trap))))]
     (pair/make (get locals instructions-offset) (+ (get body offset) (get body length)))))
-(export-values "locate" locate)
+(export/values "locate" locate)
 
 (fn segments [] sm/T (sm/create))
 

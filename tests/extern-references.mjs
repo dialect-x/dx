@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 export function checkExternReferences(compile) {
   checkExternTables(compile)
   const module = new WebAssembly.Module(compile(`
-    (import-fn echo "host" "echo" [extern/T] extern/T)
-    (import-fn maybe "host" "maybe" [(Nullable extern/T)] (Nullable extern/T))
+    (import/fn echo "host" "echo" [extern/T] extern/T)
+    (import/fn maybe "host" "maybe" [(Nullable extern/T)] (Nullable extern/T))
     (global (mut saved) (Nullable extern/T) (ref/null extern/T))
     (fn identity [(v extern/T)] extern/T v)
     (fn relay [(v extern/T)] extern/T (echo v))
@@ -38,8 +38,8 @@ export function checkExternReferences(compile) {
 function checkExternTables(compile) {
   const module = new WebAssembly.Module(compile(`
     (type/alias Slot (Nullable extern/T))
-    (import-global seed "host" "seed" extern/T)
-    (import-table shared "host" "shared" Slot 2 4)
+    (import/global seed "host" "seed" extern/T)
+    (import/table shared "host" "shared" Slot 2 4)
     (table local Slot 3 4)
     (table fixed extern/T 2 :init (global/get seed))
     (elements shared 1 [(ref/nullable (global/get seed))])

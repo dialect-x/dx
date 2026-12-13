@@ -50,7 +50,7 @@
   [(items (array/T Item)) (i i32/T) (end i32/T) (acc Acc) (step (-> Acc Item (result/T Acc E)))]
   (result/T Acc E)
   (if (= i end) (variant result/T Ok acc)
-    (let next (try-result (step acc (array/get items i)))
+    (let next (try/result (step acc (array/get items i)))
       (try-fold-range items (+ i 1) end next step))))
 
 (fn (try-fold Item Acc E)

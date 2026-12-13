@@ -39,7 +39,7 @@
 
 (fn/private (try-fold-pair Item Acc E) [(xs (pair/T Item Item)) (initial Acc)
   (step (-> Acc Item (result/T Acc E)))] (result/T Acc E)
-  (step (try-result (step initial (get xs first))) (get xs second)))
+  (step (try/result (step initial (get xs first))) (get xs second)))
 
 (impl TryFold (pair/T A A) :params [A] (try-fold try-fold-pair))
 
@@ -53,4 +53,4 @@
 
 (fn (try-values A E (T (TryFold (Item (result/T A E)))) Acc)
   [(xs T) (initial Acc) (step (-> Acc A (result/T Acc E)))] (result/T Acc E)
-  (try-left xs initial (lambda [acc item] (step acc (try-result item)))))
+  (try-left xs initial (lambda [acc item] (step acc (try/result item)))))

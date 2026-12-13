@@ -59,14 +59,14 @@
 
 (fn/private resolve [(index symbols/T) (start text/T) (query Query) (name text/T)]
   (result/T text/T text/T)
-  (let item (try-result (symbols/lookup index start (kind query) name)
+  (let item (try/result (symbols/lookup index start (kind query) name)
     :map-error (lambda [error] (explain query name error)))
     (match query
       ((:or (Signature) (Body))
-        (let signature (try-result (functions/check index item) :map-error signatures/format-error)
+        (let signature (try/result (functions/check index item) :map-error signatures/format-error)
           (do
             (match query
-              ((Body) (do (try-result (bodies/check index signature) :map-error signatures/format-error) ()))
+              ((Body) (do (try/result (bodies/check index signature) :map-error signatures/format-error) ()))
               (_ ()))
             (variant _ Ok (functions/render signature)))))
       (_ (variant _ Ok (sources/location (get item source) (get (get item token) start)))))))
@@ -94,24 +94,24 @@
     (_ (match query
       ((Emit) :when (!= (array/length names) 1) (raise "emit expects exactly one name"))
       (_ ())))
-    (input (try-result (program request)))
-    (index (try-result (symbols/collect input)
+    (input (try/result (program request)))
+    (index (try/result (symbols/collect input)
       :map-error (lambda [error] (explain query (if all "" (array/get names 0)) error))))
     (start (option/value-or owner (get input entry)))]
     (match query
       ((Check)
         (variant _ Ok (variant _ Lines
-          (array/map (try-result (graph/check input index) :map-error signatures/format-error) describe))))
+          (array/map (try/result (graph/check input index) :map-error signatures/format-error) describe))))
       ((Emit)
         (let/* [
           (name (array/get names 0))
-          (target (try-result (symbols/lookup index start (variant _ Function) name)
+          (target (try/result (symbols/lookup index start (variant _ Function) name)
             :map-error (lambda [error] (explain query name error))))
-          (items (try-result (graph/check input index) :map-error signatures/format-error))
-          (data (try-result (emit/module items target name) :map-error signatures/format-error))]
+          (items (try/result (graph/check input index) :map-error signatures/format-error))
+          (data (try/result (emit/module items target name) :map-error signatures/format-error))]
           (variant _ Ok (variant _ Module data))))
       (_ (variant _ Ok (variant _ Lines
-        (try-result (array/try-map names (lambda [name] (resolve index start query name))))))))))
+        (try/result (array/try-map names (lambda [name] (resolve index start query name))))))))))
 
 (fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match (batch entry owner query names)

@@ -43,8 +43,8 @@
 (fn/private constructor [(scope Scope) (type signatures/Type) (form reader/Form)
   (parts (array/T reader/Form)) (token reader/Form) (name text/T)] (result/T T signatures/Error)
   (let/* [
-    (cases (try-result (variants/cases (get scope ctx) type (get scope source) token)))
-    (item (try-result (variants/lookup cases (get scope source) token name
+    (cases (try/result (variants/cases (get scope ctx) type (get scope source) token)))
+    (item (try/result (variants/lookup cases (get scope source) token name
       (text/format "for " (signatures/render-type type)))))
     (types (get item payload))
     (count (array/length types))
@@ -52,7 +52,7 @@
     (_ (if (= count given) ()
       (raise (error scope token (text/format "'" name "' expects " count
         (if (= count 1) " argument, got " " arguments, got ") given)))))
-    (payload (try-result (array/try-init count
+    (payload (try/result (array/try-init count
       (lambda [i] (check scope (array/get types i) (array/get parts (+ i 1)) true)))))]
     (variant _ Ok (new T form type (variant Op Case token item (names cases) payload)))))
 
@@ -63,7 +63,7 @@
   (result/T Alternative signatures/Error)
   (let/* [
     (local (new Scope (get scope ctx) (get scope source) (set/create) (vector/create)))
-    (pattern (try-result (check local type form false)))]
+    (pattern (try/result (check local type form false)))]
     (match (get pattern op)
       ((:or (Wildcard) (Or _)) (raise (error scope form "unsupported match pattern")))
       (_ (variant _ Ok (new Alternative pattern (array/of-vector (get local parameters))))))))
@@ -73,9 +73,9 @@
 (fn/private alternatives [(scope Scope) (type signatures/Type) (form reader/Form)
   (parts (array/T reader/Form))] (result/T T signatures/Error)
   (if (< (array/length parts) 3) (raise (error scope form "expected at least two alternatives"))
-    (let choices (try-result (array/try-init (- (array/length parts) 1)
+    (let choices (try/result (array/try-init (- (array/length parts) 1)
       (lambda [i] (choice scope type (array/get parts (+ i 1))))))
-      (do (try-result (array/try-for-each (get (array/get choices 0) parameters)
+      (do (try/result (array/try-for-each (get (array/get choices 0) parameters)
         (lambda [param] (bind scope (get param token) (binding-name param) (get param type)))))
         (variant _ Ok (new T form type (variant Op Or choices)))))))
 
@@ -111,28 +111,28 @@
   (let/* [
     (ctx (get scope ctx))
     (base (signatures/underlying type))
-    (fields (try-result (records/fields ctx (signatures/owner ctx) base (get scope source) form)))
+    (fields (try/result (records/fields ctx (signatures/owner ctx) base (get scope source) form)))
     (out ((vector/create reader/Form)))
     (_ (vector/push out (array/get items 0)))
-    (parts (try-result (entries scope items 1 out)))
-    (plan (try-result (records/named fields (signatures/render-type type) (get scope source) form parts (variant _ Pattern))))
-    (members (try-result (array/try-map (get plan supplied)
+    (parts (try/result (entries scope items 1 out)))
+    (plan (try/result (records/named fields (signatures/render-type type) (get scope source) form parts (variant _ Pattern))))
+    (members (try/result (array/try-map (get plan supplied)
       (lambda [(input records/Input)] (result/T Projection signatures/Error)
         (let/* [
           (field (get input field))
           (label (match (get input label) ((Some token) token) (_ (trap))))
-          (child (try-result (check scope (get field type) (get input value) true)))]
+          (child (try/result (check scope (get field type) (get input value) true)))]
           (variant _ Ok (new Projection label field child)))))))]
     (variant _ Ok (new T form type (variant Op Record (array/map fields (lambda [field] (get field name))) members)))))
 
 (fn/private sequence [(scope Scope) (type signatures/Type) (form reader/Form) (items (array/T reader/Form))]
   (result/T T signatures/Error)
   (let/* [
-    (element (try-result (arrays/require-element type (get scope source) form)))
+    (element (try/result (arrays/require-element type (get scope source) form)))
     (last (- (array/length items) 1))
     (prefix (match (get (array/get items last) value) ((Keyword "rest") true) (_ false)))
     (count (if prefix (- last 1) last))
-    (children (try-result (array/try-init count
+    (children (try/result (array/try-init count
       (lambda [(i i32/T)] (result/T T signatures/Error)
         (let child (array/get items (+ i 1))
           (match (get child value)
@@ -145,25 +145,25 @@
   (match (get form value)
     ((Symbol "_") (variant _ Ok (new T form type (variant Op Wildcard))))
     ((Symbol name) :when nested
-      (do (try-result (bind scope form name type))
+      (do (try/result (bind scope form name type))
         (variant _ Ok (new T form type (variant Op Bind)))))
     ((Text s) :when (text/= (get (signatures/underlying type) name) "text/T")
       (variant _ Ok (new T form type (variant Op Text s))))
     ((Number _ _) :when (text/= (get (signatures/underlying type) name) "i32/T")
-      (let value (try-result (bound scope form))
+      (let value (try/result (bound scope form))
         (variant _ Ok (new T form type (variant Op Interval value value)))))
     ((Group 40 (:array {value (Keyword "range")} start end))
       :when (text/= (get (signatures/underlying type) name) "i32/T")
       (let/* [
-        (low (try-result (bound scope start)))
-        (high (try-result (bound scope end)))]
+        (low (try/result (bound scope start)))
+        (high (try/result (bound scope end)))]
         (if (> low high) (raise (error scope form "range lower bound exceeds upper bound"))
           (variant _ Ok (new T form type (variant Op Interval low high))))))
     ((Boolean b) :when (text/= (get (signatures/underlying type) name) "bool/T")
       (variant _ Ok (new T form type (variant Op Bool b))))
     ((Group 40 (:array {value (Keyword "as")} inner (:as {value (Symbol name)} token)))
-      (let child (try-result (check scope type inner nested))
-        (do (try-result (bind scope token name type))
+      (let child (try/result (check scope type inner nested))
+        (do (try/result (bind scope token name type))
           (variant _ Ok (new T form type (variant Op Alias child token))))))
     ((Group 123 items) (record scope type form items))
     ((Group 40 (:as (:array {value (Keyword "array")} :rest) items))
@@ -179,10 +179,10 @@
   (let scope (new Scope ctx source (set/create) (vector/create))
     (match (get form value)
       ((Group 40 (:array pattern body))
-        (let checked (try-result (check scope type pattern false))
+        (let checked (try/result (check scope type pattern false))
           (variant _ Ok (new Arm checked (array/of-vector (get scope parameters)) (variant _ None) body))))
       ((Group 40 (:array pattern {value (Keyword "when")} guard body))
-        (let checked (try-result (check scope type pattern false))
+        (let checked (try/result (check scope type pattern false))
           (variant _ Ok (new Arm checked (array/of-vector (get scope parameters)) (variant _ Some guard) body))))
       (_ (raise (error scope form "invalid match arm"))))))
 
@@ -240,7 +240,7 @@
     (site (get (get item pattern) form))
     (expected (get first parameters))
     (actual (get item parameters))]
-    (do (try-result (array/try-for-each expected
+    (do (try/result (array/try-for-each expected
       (lambda [(param functions/Parameter)] (result/T unit/T signatures/Error)
         (let name (binding-name param)
           (match (lookup actual name)
@@ -266,8 +266,8 @@
           (array/try-for-each choices
             (lambda [(item Alternative)] (result/T unit/T signatures/Error)
               (let child (get item pattern)
-                (do (try-result (inspect source child (array/of-vector seen) rebuild true))
-                  (try-result (compatible source (array/get choices 0) item))
+                (do (try/result (inspect source child (array/of-vector seen) rebuild true))
+                  (try/result (compatible source (array/get choices 0) item))
                   (vector/push seen (rebuild (shape child)))
                   (variant _ Ok ()))))))))
     (_ :when (and root (! (coverage/useful previous (rebuild (shape pattern)))))
@@ -277,9 +277,9 @@
       (let/* [
         (items (children op))
         (fields (array/map items shape))]
-        (do (try-result (array/try-fold items 0
+        (do (try/result (array/try-fold items 0
           (lambda [(i i32/T) (child T)] (result/T i32/T signatures/Error)
-            (do (try-result (inspect source child previous
+            (do (try/result (inspect source child previous
               (lambda [replacement]
                 (let parts (array/clone fields)
                   (do (array/set parts i replacement)
@@ -300,7 +300,7 @@
       (label (signatures/render-type type))
       (labels (match previous
         ((:array (Case _ labels _ _) :rest) labels)
-        (_ (if (variants/is-enum type) (names (try-result (variants/cases ctx type source token)))
+        (_ (if (variants/is-enum type) (names (try/result (variants/cases ctx type source token)))
           (if (text/= label "bool/T") (array/literal text/T "false" "true") (array/literal text/T "_"))))))]
       (match (coverage/missing previous label labels)
         ((None) (variant _ Ok ()))

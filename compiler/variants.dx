@@ -22,7 +22,7 @@
   (match (get form value)
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) items))
       (if (set/insert seen name)
-        (let payload (try-result (array/try-init (- (array/length items) 1)
+        (let payload (try/result (array/try-init (- (array/length items) 1)
           (lambda [i] (signatures/annotation ctx (array/get items (+ i 1))))))
           (variant _ Ok (new Case item token name index payload)))
         (raise (signatures/problem (get item source) token (text/format "duplicate case '" name "'")))))
@@ -38,7 +38,7 @@
         (if (and (text/= tag "enum/opaque") (! (text/= (signatures/owner ctx) (get item owner))))
           (raise (signatures/problem source use (text/format "opaque enum '" (signatures/render-type base) "'")))
           (let/* [
-            (child (try-result (signatures/member-context ctx item head (get base args) (text/= tag "enum"))))
+            (child (try/result (signatures/member-context ctx item head (get base args) (text/= tag "enum"))))
             (seen ((set/create text/T)))
             (size (array/length forms))
             (count (if (match (get (array/get forms (- size 2)) value) ((Keyword "derive") true) (_ false))

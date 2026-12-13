@@ -19,14 +19,14 @@
 
 (fn/private (collect-from Item E) [(items (array/T (T Item E))) (index i32/T) (out (array/T Item))] (T (array/T Item) E)
   (if (= index (array/length items)) (variant T Ok out)
-    (let item (try-result (array/get items index))
+    (let item (try/result (array/get items index))
       (do (array/set out index item)
         (collect-from items (+ index 1) out)))))
 
 (fn (collect Item E) [(items (array/T (T Item E)))] (T (array/T Item) E)
   (let length (array/length items)
     (if (= length 0) (variant T Ok (array/literal Item))
-      (let first (try-result (array/get items 0))
+      (let first (try/result (array/get items 0))
         (collect-from items 1 (array/repeat first length))))))
 
 (fn (map Item U E) [(value (T Item E)) (transform (-> Item U))] (T U E)

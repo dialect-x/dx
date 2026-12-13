@@ -13,11 +13,11 @@ export function checkWide(compile) {
   (w/- (pair/make al ah) (pair/make bl bh)))
 (fn/private mul [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)] w/T
   (w/* (pair/make al ah) (pair/make bl bh)))
-(export-values "add" add)
-(export-values "sub" sub)
-(export-values "mul" mul)
-(export-values "signed" w/mul-signed)
-(export-values "unsigned" w/mul-unsigned)`)
+(export/values "add" add)
+(export/values "sub" sub)
+(export/values "mul" mul)
+(export/values "signed" w/mul-signed)
+(export/values "unsigned" w/mul-unsigned)`)
   const api = new WebAssembly.Instance(new WebAssembly.Module(binary)).exports
   const word = n => BigInt.asIntN(64, n)
   const unsigned = n => BigInt.asUintN(64, n)

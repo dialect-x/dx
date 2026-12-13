@@ -758,7 +758,7 @@ In this example the first branch supplies the payload type and the second suppli
 In a standalone initializer such as `(let v (variant o/T Some 42) ...)`, keep the enum name.
 A case name alone cannot select an enum.
 In `(variant (r/T _ text/T) Ok 42)`, the hole requests only the missing type argument.
-A whole-owner hole can also receive the result context from `try-result`.
+A whole-owner hole can also receive the result context from `try/result`.
 Opaque enums still restrict construction to their defining module.
 
 Source diagnostics point to the case name for unknown cases and arity errors, including nested patterns.
@@ -1205,7 +1205,7 @@ This helps when only part of the result is determined by the input.
 ```
 
 The argument fixes `A` to `i32/T` and the explicit slot fixes `E` to `text/T`.
-An expected result, sibling expression or the error type propagated by `try-result` can also constrain a hole.
+An expected result, sibling expression or the error type propagated by `try/result` can also constrain a hole.
 Written types stay fixed.
 Trait bounds apply to both written and inferred types.
 A slot with no constraint produces a diagnostic at its `_`.
@@ -1597,7 +1597,7 @@ Arguments see the caller’s bindings and run once from left to right before the
 
 In command builds, a directly applied lambda uses the caller’s local slots and needs no closure allocation.
 It still has its own lexical scope and return type.
-A `return`, `raise`, `try-option` or `try-result` in its body exits only the lambda.
+A `return`, `raise`, `try/option` or `try/result` in its body exits only the lambda.
 A nested function that escapes keeps the bindings it captures.
 
 ```dx
@@ -2358,7 +2358,7 @@ Write `_` for type arguments the checker can still infer.
 The expected result of the call can fill in a missing input type.
 Here the result annotation on `answer` fixes `A` to `i32/T`, which gives `n` its type.
 A written type argument or a supplied value takes precedence.
-Inside `try-result`, the surrounding error type can guide the callback independently of the success type.
+Inside `try/result`, the surrounding error type can guide the callback independently of the success type.
 
 ```dx
 (fn (produce A) [(step (-> A A)) (start (-> A))] A
@@ -3577,7 +3577,7 @@ See [dispatch on nullable arrays, structs and enums](../../../../tests/nullable_
 
 ### Option propagation
 
-In a function or lambda returning `(option/T B)`, `(try-option value)` evaluates an `(option/T A)` once.
+In a function or lambda returning `(option/T B)`, `(try/option value)` evaluates an `(option/T A)` once.
 It yields the payload of `Some` or returns `None` immediately from that function or lambda.
 The two payload types can differ.
 The expected type at the use site can supply a missing operand payload type.
@@ -3587,7 +3587,7 @@ An inferred lambda can supply the return type in a later expression.
 (import std/option :as o)
 
 (fn positive [(input (o/T i32/T))] (o/T bool/T)
-  (variant o/T Some (> (try-option input) 0)))
+  (variant o/T Some (> (try/option input) 0)))
 
 (test "absence skips the comparison"
   (match (positive (variant o/T None)) ((None) true) (_ false)))
@@ -3598,7 +3598,7 @@ An inferred lambda can supply the return type in a later expression.
 
 ### Returning an error for a missing option
 
-In a function or lambda returning `(result/T B E)`, write `(try-option input :error fallback)`.
+In a function or lambda returning `(result/T B E)`, write `(try/option input :error fallback)`.
 A `Some` yields its payload and skips the fallback.
 On `None`, the nearest callable evaluates the fallback once and immediately returns `Err` with that payload.
 The fallback must have type `E`.
@@ -3610,7 +3610,7 @@ It can also supply the error type of a later `Ok` in an inferred body.
 (import std/text)
 
 (fn required [(name text/T) (input (o/T i32/T))] (r/T i32/T text/T)
-  (let n (try-option input :error (text/format "missing " name))
+  (let n (try/option input :error (text/format "missing " name))
     (variant r/T Ok (+ n 1))))
 
 (test "attach the name only for a missing value"
@@ -3657,9 +3657,9 @@ If the lambda result is still unknown there, give a raised payload that needs co
       (_ false))))
 ```
 
-An inferred lambda may also use `try-result` or `try-option` before the final expression determines the return type.
+An inferred lambda may also use `try/result` or `try/option` before the final expression determines the return type.
 The operand must supply enough information to determine the success payload at that point.
-A `try-result` operand can also supply the error type of the lambda’s final `Ok`.
+A `try/result` operand can also supply the error type of the lambda’s final `Ok`.
 With `:map-error`, the mapper’s output supplies that type.
 Its success type may change.
 All propagated errors must agree within each lambda.
@@ -3670,7 +3670,7 @@ All propagated errors must agree within each lambda.
 
 (test "propagate text errors while changing the success type"
   (let positive (lambda [(v (r/T i32/T text/T))]
-    (let n (try-result v) (variant r/T Ok (> n 0))))
+    (let n (try/result v) (variant r/T Ok (> n 0))))
     (match (positive (variant r/T Err "stop"))
       ((Err s) (text/= s "stop"))
       (_ false))))
@@ -3955,7 +3955,7 @@ A named function with a concrete signature can also complete an earlier callback
 
 See [the executable propagation examples](../../../../tests/propagation_test.dx).
 
-The one-argument form of `try-result` forwards errors unchanged.
+The one-argument form of `try/result` forwards errors unchanged.
 Its operand and the enclosing function or lambda must have the same error type.
 The checker points at the operand and names both error types using the current file’s imports.
 MoonBit clients receive `PropagationErrorTypeAt(module, line, column, expected, actual, lambda~)` when source positions are available.
@@ -3964,7 +3964,7 @@ A `raise` payload must also match the enclosing error type.
 
 ### Translating errors during propagation
 
-Use `(try-result value :map-error mapper)` to translate an error and immediately return it from the nearest function or lambda.
+Use `(try/result value :map-error mapper)` to translate an error and immediately return it from the nearest function or lambda.
 If `value` has type `(result/T A E)` and the enclosing callable returns `(result/T B F)`, the mapper has type `(-> E F)`.
 The expression evaluates `value` once.
 On success it yields the payload of type `A` and skips the mapper expression entirely.
@@ -3979,7 +3979,7 @@ Bind the mapper first if construction must also run on success.
 (import std/text)
 
 (fn read-count [(input (r/T i32/T bool/T))] (r/T i32/T text/T)
-  (let n (try-result input :map-error (lambda [retry] (if retry "retry" "stop")))
+  (let n (try/result input :map-error (lambda [retry] (if retry "retry" "stop")))
     (variant r/T Ok n)))
 
 (test "translate a flag before propagating the error"
@@ -3994,22 +3994,22 @@ If neither supplies the source error type, annotate the operand or the lambda pa
 
 ### Inferring propagation operands
 
-When a generic function call is the operand of one-argument `try-result`, its error type can be inferred from the enclosing function’s result.
+When a generic function call is the operand of one-argument `try/result`, its error type can be inferred from the enclosing function’s result.
 Its success type can differ from the enclosing success type.
-For example, in `text/of-iter`, `(try-result (iter/try-fold items 0 step))` passes an i32 accumulator to the callback even though the enclosing function returns `(result/T text/T i32/T)`.
-A known type at the use site, such as `(as i32/T (try-result (fail false)))`, can also supply the missing success type.
-A direct `(try-result (variant result/T Ok 41))` can infer its success type from the payload and its error type from the enclosing function.
+For example, in `text/of-iter`, `(try/result (iter/try-fold items 0 step))` passes an i32 accumulator to the callback even though the enclosing function returns `(result/T text/T i32/T)`.
+A known type at the use site, such as `(as i32/T (try/result (fail false)))`, can also supply the missing success type.
+A direct `(try/result (variant result/T Ok 41))` can infer its success type from the payload and its error type from the enclosing function.
 A bare `Err` still needs a success context or an explicit result type.
 
-For `(try-result (if condition yes no))`, an `Ok` arm can provide the success type for a bare `Err` in another arm.
+For `(try/result (if condition yes no))`, an `Ok` arm can provide the success type for a bare `Err` in another arm.
 Either branch order works, including nested `if/likely` and `if/unlikely` forms.
 If all arms construct bare errors, supply a success type at the use site.
-The final expression of a `do`, `let` or `let/*` inside `try-result` also receives the propagated error type.
+The final expression of a `do`, `let` or `let/*` inside `try/result` also receives the propagated error type.
 When the sequence is itself a branch, its tail can borrow the success type from a sibling or supply that type to a sibling.
 Earlier statements and binding initializers use their own type context.
 An unreachable tail after an unconditional exit cannot supply the success type to another arm.
 
-Nested mixtures of `if` and `match` inside `try-result` share this context.
+Nested mixtures of `if` and `match` inside `try/result` share this context.
 For example, an inner `match` with an error in every arm can use the success type from a later outer `Ok`.
 An arm can use a pattern-bound value in either payload.
 Guards must return `bool/T`, and guarded patterns still need coverage for the case where the guard fails.

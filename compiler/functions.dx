@@ -19,8 +19,8 @@
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
         (raise (signatures/error ctx token (text/format "duplicate binding '" name "'")))
         (let/* [
-          (type (try-result (signatures/annotation ctx written)))
-          (mode (try-result (defaults/presence ctx (signatures/source ctx) name type parts 2 false)))]
+          (type (try/result (signatures/annotation ctx written)))
+          (mode (try/result (defaults/presence ctx (signatures/source ctx) name type parts 2 false)))]
           (variant _ Ok (new Parameter token type mode)))))
     (_ (raise (signatures/error ctx form "unsupported parameter declaration")))))
 
@@ -39,7 +39,7 @@
 (fn/private host-type [(ctx signatures/Context) (written reader/Form) (output bool/T)]
   (result/T signatures/Type signatures/Error)
   (let/* [
-    (type (try-result (signatures/annotation ctx written)))
+    (type (try/result (signatures/annotation ctx written)))
     (valid (match (signatures/underlying type)
       ({head (Builtin) name "unit/T"} output)
       ({head (Builtin) name "->"} false)
@@ -51,36 +51,36 @@
 (fn check-in [(index symbols/T) (item symbols/Definition) (owner text/T)] (result/T T signatures/Error)
   (let ctx (signatures/context index item owner)
     (match (get (get item form) value)
-      ((Group 40 (:array {value (Symbol "import-fn")} {value (Symbol _)} {value (Text _)} {value (Text _)}
+      ((Group 40 (:array {value (Symbol "import/fn")} {value (Symbol _)} {value (Text _)} {value (Text _)}
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result))
         (let/* [
-          (output (try-result (host-type ctx result true)))
-          (inputs (try-result (array/try-init (- (array/length params) 1)
+          (output (try/result (host-type ctx result true)))
+          (inputs (try/result (array/try-init (- (array/length params) 1)
             (lambda [(i i32/T)] (result/T Parameter signatures/Error)
               (let/* [
                 (written (array/get params (+ i 1)))
-                (type (try-result (host-type ctx written false)))
+                (type (try/result (host-type ctx written false)))
                 (token (with written {value (variant _ Symbol "_")}))]
                 (variant _ Ok (new Parameter token type (variant _ Required))))))))]
           (variant _ Ok (new T (array/literal signatures/Bound) item (array/literal reader/Form)
             inputs output (variant _ None) ctx))))
-      ((Group 40 (:array {value (Symbol "import-fn")} :rest))
+      ((Group 40 (:array {value (Symbol "import/fn")} :rest))
         (raise (signatures/error ctx (get item token) "invalid host function import")))
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result body))
         (let/* [
           (bounds ((vector/create signatures/Bound)))
-          (vars (try-result (signatures/variables ctx header (variant _ Some bounds))))
+          (vars (try/result (signatures/variables ctx header (variant _ Some bounds))))
           (seen ((set/create text/T)))
-          (inputs (try-result (array/try-init (- (array/length params) 1)
+          (inputs (try/result (array/try-init (- (array/length params) 1)
             (lambda [i] (parameter ctx seen (array/get params (+ i 1)))))))
-          (_ (try-result (array/try-fold inputs false
+          (_ (try/result (array/try-fold inputs false
             (lambda [(trailing bool/T) (param Parameter)] (result/T bool/T signatures/Error)
               (match (get param presence)
                 ((Required) :when trailing (raise (signatures/error ctx (get param token) "required parameter follows a default")))
                 ((Required) (variant _ Ok false))
                 (_ (variant _ Ok true)))))))
-          (output (try-result (signatures/annotation ctx result)))
+          (output (try/result (signatures/annotation ctx result)))
           (body-context (signatures/for-body ctx))]
           (variant _ Ok (new T (array/of-vector bounds) item vars inputs output (variant _ Some body) body-context))))
       (_ (raise (signatures/error ctx (get item token) "expected a function with a written result type"))))))

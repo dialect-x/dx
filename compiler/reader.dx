@@ -140,8 +140,8 @@
                 (raise (variant Error UnexpectedClose at c))))
             ((Empty) (raise (variant Error UnexpectedClose at c)))))
         (_ (if (separator c) (scan s (+ at 1) frame parents out)
-          (let item (try-result (leaf s at c))
-            (do (try-result (add-leaf frame item))
+          (let item (try/result (leaf s at c))
+            (do (try/result (add-leaf frame item))
               (vector/push out item)
               (scan s (get item end) frame parents out)))))))))
 

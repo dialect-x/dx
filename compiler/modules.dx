@@ -68,15 +68,15 @@
   (items (array/T reader/Form)) (inline bool/T)] (result/T unit/T Error)
   (let/* [
     (at (get form start))
-    (h (try-result (header items at)))
+    (h (try/result (header items at)))
     (target (get h target))]
     (do
       (if (and (! inline) (!= (array/length items) (get h body)))
         (raise (variant Error Invalid at)) ())
-      (try-result (bind state scope form inline target (get h alias)))
+      (try/result (bind state scope form inline target (get h alias)))
       (if inline
         (let child (begin-scope)
-          (do (try-result (visit state child items (get h body) false))
+          (do (try/result (visit state child items (get h body) false))
             (vector/push (get state namespaces) (finish target child)))) ())
       (variant _ Ok ()))))
 
@@ -97,12 +97,12 @@
       (do
         (match (get form value)
           ((Group _ (:as (:array {value (Symbol "import")} :rest) items))
-            (try-result (declaration state scope form items false)))
+            (try/result (declaration state scope form items false)))
           ((Group _ (:as (:array {value (Symbol "namespace")} :rest) items))
-            (if root (try-result (declaration state scope form items true))
+            (if root (try/result (declaration state scope form items true))
               (raise (variant Error Invalid (get form start)))))
           ((Group _ (:as (:array {value (Symbol "module/name")} :rest) items))
-            (try-result (module-name scope items (get form start))))
+            (try/result (module-name scope items (get form start))))
           ((Group _ (:array {value (Symbol "module/exports")} {value (Symbol "explicit")}))
             (if (get scope explicit) (raise (variant Error InvalidModuleExports (get form start)))
               (set scope explicit true)))
@@ -116,7 +116,7 @@
     (state (new State (set/create) (vector/create)))
     (entry (begin-scope))]
     (do (set/insert (get state names) owner)
-      (try-result (visit state entry (get doc roots) 0 true))
+      (try/result (visit state entry (get doc roots) 0 true))
       (variant _ Ok (new File (finish owner entry) (array/of-vector (get state namespaces)))))))
 
 (fn format-error [(file text/T) (source text/T) (error Error)] text/T

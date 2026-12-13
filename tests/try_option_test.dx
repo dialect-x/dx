@@ -1,9 +1,9 @@
 (import std/option :as o)
 
 (fn/private (positive A) [(value (o/T A)) (check (-> A bool/T))] (o/T bool/T)
-  (variant o/T Some (check (try-option value))))
+  (variant o/T Some (check (try/option value))))
 
-(test "try-option changes the enclosing payload and skips the callback on absence"
+(test "try/option changes the enclosing payload and skips the callback on absence"
   (let/* [
     (calls (array/literal _ 0))
     (check (lambda [(x i32/T)] (do (array/set calls 0 (+ 1 (array/get calls 0))) (> x 0))))
@@ -14,10 +14,10 @@
       (match present ((Some true) true) (_ false)))))
 
 (fn/private twice [(calls (array/T i32/T)) (value (o/T i32/T))] (o/T i32/T)
-  (let n (try-option (do (array/set calls 0 (+ 1 (array/get calls 0))) value))
+  (let n (try/option (do (array/set calls 0 (+ 1 (array/get calls 0))) value))
     (variant o/T Some (+ n n))))
 
-(test "try-option evaluates both present and absent operands once"
+(test "try/option evaluates both present and absent operands once"
   (let/* [
     (calls (array/literal _ 0))
     (present (twice calls (variant o/T Some 21)))
@@ -26,7 +26,7 @@
       (match present ((Some 42) true) (_ false))
       (match absent ((None) true) (_ false)))))
 
-(test "try-option returns from the nearest lambda and infers a bare None"
+(test "try/option returns from the nearest lambda and infers a bare None"
   (let run (lambda [] (o/T i32/T)
-    (variant o/T Some (+ 1 (try-option (variant o/T None)))))
+    (variant o/T Some (+ 1 (try/option (variant o/T None)))))
     (match (run) ((None) true) (_ false))))

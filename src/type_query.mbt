@@ -356,7 +356,7 @@ fn queried_declaration(
     if form
       is List(
         [
-          Symbol("fn" | "fn/private" | "import-fn" | "import-values" as kind),
+          Symbol("fn" | "fn/private" | "import/fn" | "import/values" as kind),
           head,
           ..,
         ],

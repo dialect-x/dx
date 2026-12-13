@@ -46,7 +46,7 @@
   (name (option/T text/T)) (params (option/T Params)) (id (option/T Id))] (result/T Request RequestError)
   (if (= at (array/length members))
     (if version
-      (let label (try-option name :error (variant RequestError InvalidMethod))
+      (let label (try/option name :error (variant RequestError InvalidMethod))
         (variant result/T Ok (new Request label params id)))
       (raise (variant RequestError InvalidVersion)))
     (let/* [
@@ -70,11 +70,11 @@
         ("params"
           (match params
             ((Some _) (raise (variant RequestError Duplicate key)))
-            ((None) (read-members members next version name (variant option/T Some (try-result (read-params value))) id))))
+            ((None) (read-members members next version name (variant option/T Some (try/result (read-params value))) id))))
         ("id"
           (match id
             ((Some _) (raise (variant RequestError Duplicate key)))
-            ((None) (read-members members next version name params (variant option/T Some (try-result (read-id value)))))))
+            ((None) (read-members members next version name params (variant option/T Some (try/result (read-id value)))))))
         (_ (read-members members next version name params id))))))
 
 (fn read-request [(value json/T)] (result/T Request RequestError)
@@ -145,7 +145,7 @@
   (scan-field fields key 0 (variant option/T None)))
 
 (fn/private read-code [(token text/T)] (result/T i32/T ResponseError)
-  (let code (try-option (text/parse-i32 token) :error (variant ResponseError InvalidCode))
+  (let code (try/option (text/parse-i32 token) :error (variant ResponseError InvalidCode))
     (if (or (text/= (text/of-i32 code) token) (text/= token "-0"))
       (variant result/T Ok code)
       (raise (variant ResponseError InvalidCode)))))
@@ -154,20 +154,20 @@
   (match value
     ((Object fields)
       (let/* [
-        (code (match (try-result (unique-field fields "code"))
-          ((Some (Number token)) (try-result (read-code token)))
+        (code (match (try/result (unique-field fields "code"))
+          ((Some (Number token)) (try/result (read-code token)))
           (_ (raise (variant ResponseError InvalidCode)))))
-        (message (match (try-result (unique-field fields "message"))
+        (message (match (try/result (unique-field fields "message"))
           ((Some (String s)) s)
           (_ (raise (variant ResponseError InvalidMessage)))))
-        (data (try-result (unique-field fields "data")))]
+        (data (try/result (unique-field fields "data")))]
         (variant result/T Ok (new Error code message data))))
     (_ (raise (variant ResponseError InvalidError)))))
 
 (fn/private read-outcome [(fields (array/T json/Member))] (result/T (result/T json/T Error) ResponseError)
   (let/* [
-    (success (try-result (unique-field fields "result")))
-    (failure (try-result (unique-field fields "error")))]
+    (success (try/result (unique-field fields "result")))
+    (failure (try/result (unique-field fields "error")))]
     (match success
       ((Some value)
         (match failure
@@ -175,21 +175,21 @@
           ((None) (variant result/T Ok (variant result/T Ok value)))))
       ((None)
         (match failure
-          ((Some value) (variant result/T Ok (variant result/T Err (try-result (read-error value)))))
+          ((Some value) (variant result/T Ok (variant result/T Err (try/result (read-error value)))))
           ((None) (raise (variant ResponseError MissingOutcome))))))))
 
 (fn read-response [(value json/T)] (result/T Response ResponseError)
   (match value
     ((Object fields)
       (do
-        (match (try-result (unique-field fields "jsonrpc"))
+        (match (try/result (unique-field fields "jsonrpc"))
           ((Some (String "2.0")) ())
           (_ (raise (variant ResponseError InvalidVersion))))
         (let/* [
-          (raw (try-option (try-result (unique-field fields "id"))
+          (raw (try/option (try/result (unique-field fields "id"))
             :error (variant ResponseError MissingId)))
-          (id (try-result (read-id raw) :map-error (lambda [_] (variant ResponseError InvalidId))))
-          (outcome (try-result (read-outcome fields)))]
+          (id (try/result (read-id raw) :map-error (lambda [_] (variant ResponseError InvalidId))))
+          (outcome (try/result (read-outcome fields)))]
           (variant result/T Ok (new Response id outcome)))))
     (_ (raise (variant ResponseError ExpectedObject)))))
 
@@ -269,7 +269,7 @@
     ((Ok value) (single value handler)))
     (match response
       ((None) (variant result/T Ok (variant option/T None)))
-      ((Some value) (variant result/T Ok (variant option/T Some (try-result (json/write value))))))))
+      ((Some value) (variant result/T Ok (variant option/T Some (try/result (json/write value))))))))
 
 (struct/opaque (Pending Context) [(entries (map/T Id Context))])
 (enum TrackError (Notification) (InvalidId) (DuplicateId))
@@ -281,7 +281,7 @@
   (map/size (get pending entries)))
 
 (fn (track Context) [(pending (Pending Context)) (request Request) (context Context)] (result/T unit/T TrackError)
-  (let id (try-option (get request id) :error (variant TrackError Notification))
+  (let id (try/option (get request id) :error (variant TrackError Notification))
     (do
       (match id
         ((Number token) (if (valid-number token) () (raise (variant TrackError InvalidId))))

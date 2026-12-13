@@ -321,7 +321,7 @@
     (match (functions/check index item) ((Ok sig) (new Fixture index sig)) (_ (trap)))))
 
 (test "propagation keeps the source success type and the lambda return target"
-  (let fixture (result-fixture "(fn (f A) [(x (r/T A bool/T))] (-> (r/T unit/T bool/T)) (lambda [] (do (try-result x) (raise false))))")
+  (let fixture (result-fixture "(fn (f A) [(x (r/T A bool/T))] (-> (r/T unit/T bool/T)) (lambda [] (do (try/result x) (raise false))))")
     (match (bodies/check (get fixture index) (get fixture sig))
       ((Ok {op (Lambda _ {op (Do (:array
         {type success op (TryResult destination {op (Local token)} (None))}

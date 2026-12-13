@@ -39,7 +39,7 @@
   (if (= n 0) (raise false) (variant result/T Ok n)))
 
 (fn/private double [(n i32/T)] _
-  (variant result/T Ok (* 2 (try-result (parse n)))))
+  (variant result/T Ok (* 2 (try/result (parse n)))))
 
 (test "raises and propagation infer the error type"
   (and (= (result/value-or (double 21) 0) 42)

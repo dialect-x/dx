@@ -30,7 +30,7 @@
 
 (type/alias (Reply A) (r/T A text/T))
 (fn/private read [] (Reply i32/T)
-  (let n (try-result (variant _ Ok 41))
+  (let n (try/result (variant _ Ok 41))
     (variant _ Ok (+ n 1))))
 
 (test "a partial alias and propagation supply enum owners"

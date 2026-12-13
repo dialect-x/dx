@@ -200,7 +200,7 @@ pub fn compile(
             file_paths.get(name).unwrap_or(name),
             line,
             column,
-            "'try-result' cannot propagate \{actual} because this \{owner} returns errors of type \{expected}",
+            "'try/result' cannot propagate \{actual} because this \{owner} returns errors of type \{expected}",
           )
         }
         PropagationReturnAt(name, line, column, symbol, expected, actual) =>

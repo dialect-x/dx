@@ -22,12 +22,12 @@
       ((Group 40 (:array _ {value (Symbol name)} :rest)) name)
       ((Group 40 (:array _ {value (Group 40 (:array {value (Symbol name)} :rest))} :rest)) name)
       (_ (raise (signatures/problem (get unit source) form "expected a function name")))))
-    (item (try-result (symbols/lookup index owner (variant _ Function) name)
+    (item (try/result (symbols/lookup index owner (variant _ Function) name)
       :map-error (lambda [_] (signatures/problem (get unit source) form (text/format "unknown function " name)))))
-    (sig (try-result (functions/check index item)))
+    (sig (try/result (functions/check index item)))
     (body (match (get sig body)
       ((None) (variant (option/T bodies/Expr) None))
-      ((Some _) (variant _ Some (try-result (bodies/check index sig))))))]
+      ((Some _) (variant _ Some (try/result (bodies/check index sig))))))]
     (variant _ Ok (new Function sig body))))
 
 ; Standard imports supply declarations.
@@ -35,14 +35,14 @@
 (fn check [(input sources/Program) (index symbols/T)] (result/T (array/T Function) signatures/Error)
   (let out ((vector/create Function))
     (do
-      (try-result (array/try-for-each (get input units) (lambda [(unit sources/Unit)] (result/T unit/T signatures/Error)
+      (try/result (array/try-for-each (get input units) (lambda [(unit sources/Unit)] (result/T unit/T signatures/Error)
         (let/* [
           (module (get unit body))
           (owner (get module owner))]
           (if (and (text/starts-with owner "std/") (! (text/= owner (get input entry)))) (variant _ Ok ())
             (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signatures/Error)
               (match (get form value)
-                ((Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import-fn" "import-values"))} :rest))
-                  (variant _ Ok (vector/push out (try-result (check-one index unit form)))))
+                ((Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/fn" "import/values"))} :rest))
+                  (variant _ Ok (vector/push out (try/result (check-one index unit form)))))
                 (_ (variant _ Ok ()))))))))))
       (variant _ Ok (array/of-vector out)))))

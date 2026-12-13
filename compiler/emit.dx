@@ -104,7 +104,7 @@
     (out (get state out))
     (locals (get state locals))
     (index (+ (get state parameters) (vector/length locals)))
-    (value (try-result (layout state type)))]
+    (value (try/result (layout state type)))]
     (do (vector/push out 33)
       (binary/unsigned out index)
       (vector/push locals value)
@@ -123,10 +123,10 @@
       (let/* [
         (temps (array/repeat 0 size))
         (out (get state out))]
-        (do (try-result (array/try-for-each args (lambda [(arg bodies/Argument)] (result/T unit/T signatures/Error)
+        (do (try/result (array/try-for-each args (lambda [(arg bodies/Argument)] (result/T unit/T signatures/Error)
           (let value (get arg value)
-            (do (try-result (expression state value false))
-              (variant _ Ok (array/set temps (get arg slot) (try-result (store state (array/get types (get arg slot)))))))))))
+            (do (try/result (expression state value false))
+              (variant _ Ok (array/set temps (get arg slot) (try/result (store state (array/get types (get arg slot)))))))))))
           (variant _ Ok (array/for-each temps (lambda [index]
             (do (vector/push out 32) (binary/unsigned out index))))))))))
 
@@ -139,14 +139,14 @@
       (do (vector/push out 65) (variant _ Ok (vector/push out (if both 1 0))))
       (let arg (array/get args i)
         (if (= (+ i 1) (array/length args)) (expression state arg tail)
-          (do (try-result (expression state arg false))
+          (do (try/result (expression state arg false))
             (vector/push out 4)
             (vector/push out 127)
-            (if both (try-result (logical state args (+ i 1) both tail))
+            (if both (try/result (logical state args (+ i 1) both tail))
               (do (vector/push out 65) (vector/push out 1)))
             (vector/push out 5)
             (if both (do (vector/push out 65) (vector/push out 0))
-              (try-result (logical state args (+ i 1) both tail)))
+              (try/result (logical state args (+ i 1) both tail)))
             (variant _ Ok (vector/push out 11))))))))
 
 (fn/private sequence [(state State) (steps (array/T bodies/Expr)) (i i32/T) (tail bool/T)]
@@ -155,7 +155,7 @@
     (if (= i (array/length steps))
       (do (vector/push out 65) (variant _ Ok (vector/push out 0)))
       (if (= (+ i 1) (array/length steps)) (expression state (array/get steps i) tail)
-        (do (try-result (expression state (array/get steps i) false))
+        (do (try/result (expression state (array/get steps i) false))
           (vector/push out 26)
           (sequence state steps (+ i 1) tail))))))
 
@@ -180,12 +180,12 @@
       (vector/push out 4)
       (vector/push out 127)
       (constant out 1)
-      (try-result (array/try-fold parts 0
+      (try/result (array/try-fold parts 0
         (lambda [(i i32/T) (part patterns/T)] (result/T i32/T signatures/Error)
           (do (load out index)
             (constant out i)
             (gc out 11 type)
-            (try-result (predicate state (try-result (store state (get part type))) part))
+            (try/result (predicate state (try/result (store state (get part type))) part))
             (vector/push out 113)
             (variant _ Ok (+ i 1))))))
       (vector/push out 5)
@@ -209,16 +209,16 @@
         (new Binding (get param token) slot)))))]
     (do (vector/push out 2)
       (vector/push out 127)
-      (try-result (array/try-for-each choices
+      (try/result (array/try-for-each choices
         (lambda [(choice patterns/Alternative)] (result/T unit/T signatures/Error)
-          (do (try-result (predicate state index (get choice pattern)))
+          (do (try/result (predicate state index (get choice pattern)))
             (vector/push out 4)
             (vector/push out 64)
-            (try-result (array/try-for-each targets
+            (try/result (array/try-for-each targets
               (lambda [(target Binding)] (result/T unit/T signatures/Error)
                 (let token (patterns/corresponding choice (get target token))
                   (if (= (get target index) index) (variant _ Ok ())
-                    (do (load out (try-result (slot state token 0)))
+                    (do (load out (try/result (slot state token 0)))
                       (vector/push out 33)
                       (variant _ Ok (binary/unsigned out (get target index)))))))))
             (constant out 1)
@@ -258,9 +258,9 @@
       ((Or choices) :when (int-array (inference/substitute (get state bindings) (get pattern type)))
         (alternatives state index choices))
       ((Or choices)
-        (do (try-result (array/try-fold choices 0
+        (do (try/result (array/try-fold choices 0
           (lambda [(i i32/T) (choice patterns/Alternative)] (result/T i32/T signatures/Error)
-            (do (try-result (predicate state index (get choice pattern)))
+            (do (try/result (predicate state index (get choice pattern)))
               (if (= i 0) () (vector/push out 114))
               (variant _ Ok (+ i 1))))))
           (variant _ Ok ())))
@@ -271,19 +271,19 @@
 (fn/private arm [(state State) (index i32/T) (item bodies/Arm) (tail bool/T)]
   (result/T unit/T signatures/Error)
   (let out (get state out)
-    (do (try-result (predicate state index (get item pattern)))
+    (do (try/result (predicate state index (get item pattern)))
       (match (get item guard)
         ((Some guard)
           (do (vector/push out 4)
             (vector/push out 127)
-            (try-result (expression state guard false))
+            (try/result (expression state guard false))
             (vector/push out 5)
             (constant out 0)
             (vector/push out 11)))
         ((None) ()))
       (vector/push out 4)
       (vector/push out 64)
-      (try-result (expression state (get item body) tail))
+      (try/result (expression state (get item body) tail))
       (vector/push out 12)
       (vector/push out 1)
       (variant _ Ok (vector/push out 11)))))
@@ -292,11 +292,11 @@
   (result/T unit/T signatures/Error)
   (let/* [
     (out (get state out))
-    (_ (try-result (expression state subject false)))
-    (index (try-result (store state (get subject type))))]
+    (_ (try/result (expression state subject false)))
+    (index (try/result (store state (get subject type))))]
     (do (vector/push out 2)
-      (binary/value out (try-result (layout state type)))
-      (try-result (array/try-for-each arms (lambda [item] (arm state index item tail))))
+      (binary/value out (try/result (layout state type)))
+      (try/result (array/try-for-each arms (lambda [item] (arm state index item tail))))
       ; Exhaustiveness was checked before lowering.
       (vector/push out 0)
       (variant _ Ok (vector/push out 11)))))
@@ -323,12 +323,12 @@
   (let out (get state out)
     (do (constant out (array/length args))
       (gc out 7 index)
-      (let local (try-result (store state type))
-        (do (try-result (array/try-fold args 0
+      (let local (try/result (store state type))
+        (do (try/result (array/try-fold args 0
           (lambda [(i i32/T) (arg bodies/Expr)] (result/T i32/T signatures/Error)
             (do (load out local)
               (constant out i)
-              (try-result (expression state arg false))
+              (try/result (expression state arg false))
               (gc out 14 index)
               (variant _ Ok (+ i 1))))))
           (variant _ Ok (load out local)))))))
@@ -345,7 +345,7 @@
     (index (binary/int-array-type (get (get state plan) heap)))]
     (if (and (text/= name "array/literal") (> (array/length args) 10000))
       (large-array state type index args)
-      (do (try-result (array/try-for-each args (lambda [arg] (expression state arg false))))
+      (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
         (variant _ Ok
           (match name
             ("array/literal" (do (gc out 8 index) (binary/unsigned out (array/length args))))
@@ -359,7 +359,7 @@
 (fn/private text-operation [(state State) (name text/T) (args (array/T bodies/Expr)) (tail bool/T)]
   (result/T unit/T signatures/Error)
   (let out (get state out)
-    (do (try-result (array/try-for-each args (lambda [arg] (expression state arg false))))
+    (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
       (variant _ Ok
         (match name
           ("text/=" (call state (variant _ Equal) tail))
@@ -371,7 +371,7 @@
 (fn/private expression [(state State) (expr bodies/Expr) (tail bool/T)] (result/T unit/T signatures/Error)
   ; Wasm resumes validation after the end of a nested block.
   ; Reassert that an expression with no normal continuation leaves no typed value.
-  (do (try-result (emit state expr tail))
+  (do (try/result (emit state expr tail))
     (variant _ Ok (if (signatures/exits (get expr type)) (vector/push (get state out) 0) ()))))
 
 (fn/private emit [(state State) (expr bodies/Expr) (tail bool/T)] (result/T unit/T signatures/Error)
@@ -382,7 +382,7 @@
       ((Int n) (variant _ Ok (constant out n)))
       ((Bool value) (variant _ Ok (constant out (if value 1 0))))
       ((Local token)
-        (variant _ Ok (load out (try-result (slot state token 0)))))
+        (variant _ Ok (load out (try/result (slot state token 0)))))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((Do steps) (sequence state steps 0 tail))
       ((Primitive "and" args) (logical state args 0 true tail))
@@ -395,7 +395,7 @@
       ((Primitive name args)
         (match (opcode name)
           ((Some code)
-            (do (try-result (array/try-for-each args (lambda [arg] (expression state arg false))))
+            (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
               (variant _ Ok (vector/push out code))))
           ((None) (raise (signatures/problem (get state source) (get expr form)
             (text/format "unsupported primitive " name))))))
@@ -405,7 +405,7 @@
             ; Reject unsupported instantiations before adding a recursive edge that could otherwise grow a type without bound.
             (if (array/all concrete supported) ()
               (raise (signatures/problem (get state source) (get expr form) "unsupported generic argument")))
-            (try-result (arguments state (get signature args) args))
+            (try/result (arguments state (get signature args) args))
             (variant _ Ok (call state (variant _ User (new Instance target concrete)) tail)))))
       ((Default)
         (match (get (get expr form) value)
@@ -420,18 +420,18 @@
           (_ (raise (signatures/problem (get state source) (get expr form) "unsupported default")))))
       ((Let bindings body)
         (do
-          (try-result (array/try-for-each bindings (lambda [(binding bodies/Binding)] (result/T unit/T signatures/Error)
-            (do (try-result (expression state (get binding value) false))
-              (vector/push (get state slots) (new Binding (get binding token) (try-result (store state (get (get binding value) type)))))
+          (try/result (array/try-for-each bindings (lambda [(binding bodies/Binding)] (result/T unit/T signatures/Error)
+            (do (try/result (expression state (get binding value) false))
+              (vector/push (get state slots) (new Binding (get binding token) (try/result (store state (get (get binding value) type)))))
               (variant _ Ok ())))))
           (expression state body tail)))
       ((If test yes no)
-        (do (try-result (expression state test false))
+        (do (try/result (expression state test false))
           (vector/push out 4)
-          (binary/value out (try-result (layout state (get expr type))))
-          (try-result (expression state yes tail))
+          (binary/value out (try/result (layout state (get expr type))))
+          (try/result (expression state yes tail))
           (vector/push out 5)
-          (try-result (expression state no tail))
+          (try/result (expression state no tail))
           (variant _ Ok (vector/push out 11))))
       ((Trap) (variant _ Ok ()))
       (_ (raise (signatures/problem (get state source) (get expr form) "unsupported expression for Wasm emission"))))))
@@ -481,8 +481,8 @@
     (slots ((vector/create Binding)))
     (params (get sig parameters))
     (state (new State source plan bindings slots (array/length params) (vector/create) (vector/create)))
-    (parameters (try-result (array/try-map params (lambda [param] (layout state (get param type))))))
-    (output (try-result (layout state (get sig result))))]
+    (parameters (try/result (array/try-map params (lambda [param] (layout state (get param type))))))
+    (output (try/result (layout state (get sig result))))]
     (do
       (array/for-each params (lambda [param]
         (let index (vector/length slots)
@@ -494,7 +494,7 @@
                   (vector/push (get state out) 33)
                   (binary/unsigned (get state out) index)))
               (_ ()))))))
-      (try-result (expression state body true))
+      (try/result (expression state body true))
       (variant _ Ok (new binary/Function parameters output (array/of-vector (get state locals))
         (binary/bytes (get state out)))))))
 
@@ -504,7 +504,7 @@
     ((None) (variant _ Ok (array/of-vector out)))
     ((Some item)
       (let body (match item
-        ((User target) (try-result (lower items plan target (= (vector/length out) 0))))
+        ((User target) (try/result (lower items plan target (= (vector/length out) 0))))
         ((Equal) (text-ops/equal (get plan heap)))
         ((FromUnits) (text-ops/from-code-units (get plan heap)))
         ((Slice) (text-ops/slice (get plan heap))))
@@ -515,5 +515,5 @@
   (result/T bytes/T signatures/Error)
   (let plan (new Plan (binary/heap) (vector/create) (vector/create) (map/create))
     (do (vector/push (get plan queue) (variant _ User (new Instance target (array/literal signatures/Type))))
-      (let functions (try-result (reachable items plan (vector/create)))
+      (let functions (try/result (reachable items plan (vector/create)))
         (variant _ Ok (binary/module name functions (get plan heap) (array/of-vector (get plan literals))))))))

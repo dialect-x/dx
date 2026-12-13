@@ -2,7 +2,7 @@
 (import std/option)
 
 (fn of-text [(source text/T)] (option/T f64/T)
-  (let bits (try-option (decimal/parse-bits source (variant decimal/Width Binary64)))
+  (let bits (try/option (decimal/parse-bits source (variant decimal/Width Binary64)))
     (variant _ Some (f64/reinterpret-i64 bits))))
 
 (fn is-finite [(value f64/T)] bool/T

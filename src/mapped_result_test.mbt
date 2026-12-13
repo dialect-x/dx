@@ -9,7 +9,7 @@ test "mapped propagation checks the mapper's input, output and label at the use 
       (
         ":map-error describe",
         @dx.LabeledArgumentTypeAt(
-          "", 4, 44, "try-result", "map-error", "(-> i32/T text/T)", "(-> bool/T text/T)",
+          "", 4, 44, "try/result", "map-error", "(-> i32/T text/T)", "(-> bool/T text/T)",
         ),
       ),
       (
@@ -19,18 +19,18 @@ test "mapped propagation checks the mapper's input, output and label at the use 
       (
         ":map-error",
         @dx.ArgumentLabelAt(
-          "", 4, 33, "try-result", "expected :map-error followed by one callback",
+          "", 4, 33, "try/result", "expected :map-error followed by one callback",
         ),
       ),
       (
         ":wrong describe",
         @dx.ArgumentLabelAt(
-          "", 4, 33, "try-result", "expected :map-error followed by one callback",
+          "", 4, 33, "try/result", "expected :map-error followed by one callback",
         ),
       ),
     ] {
     let source = prefix +
-      "\n  (variant r/T Ok (try-result x " +
+      "\n  (variant r/T Ok (try/result x " +
       suffix +
       ")))\n(fn main [] unit/T ())"
     for command in [false, true] {
@@ -53,7 +53,7 @@ test "mapped propagation preserves imported mapper signatures in type queries" {
     #|(import std/result :as r)
     #|(import lib :as d)
     #|(fn run [(x (r/T i32/T bool/T))] (r/T i32/T text/T)
-    #|  (variant r/T Ok (try-result x :map-error d/describe)))
+    #|  (variant r/T Ok (try/result x :map-error d/describe)))
     #|(fn main [] unit/T ())
   for command in [false, true] {
     let wat = @dx.compile_source_with_loader(source, _ => library, command~)

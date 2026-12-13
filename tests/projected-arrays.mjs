@@ -100,7 +100,7 @@ export function checkProjectedArrays(compile) {
 (import std/equal)
 (import std/order)
 (import std/pair)
-(import-fn visit "test" "visit" [i32/T] unit/T)
+(import/fn visit "test" "visit" [i32/T] unit/T)
 (struct Row [(serial i32/T)])
 (fn/private score [(left i32/T) (right i32/T)] i32/T (+ (* 10 left) right))
 (fn labeled [] i32/T
@@ -119,7 +119,7 @@ export function checkProjectedArrays(compile) {
   (a/upper-bound-by rows k (lambda [row] (project row dir))))
 (fn/private bounds [(rows (array/T Row)) (k i32/T) (dir i32/T)] (pair/T i32/T i32/T)
   (a/equal-range-by rows k (lambda [row] (project row dir))))
-(export-values "bounds" bounds)
+(export/values "bounds" bounds)
 (struct Desc [(value i32/T)])
 (fn/private same [(x Desc) (y Desc)] bool/T (= (get x value) (get y value)))
 (fn/private descending [(x Desc) (y Desc)] order/T (order/compare (get y value) (get x value)))
@@ -129,7 +129,7 @@ export function checkProjectedArrays(compile) {
 (fn/private descending-bounds [(rows (array/T Row)) (target i32/T)] (pair/T i32/T i32/T)
   (let ordered (a/sorted-by rows rank)
     (a/equal-range-by ordered (new Desc target) rank)))
-(export-values "descending-bounds" descending-bounds)
+(export/values "descending-bounds" descending-bounds)
 (fn at [(rows (array/T Row)) (i i32/T)] Row (array/get rows i))`)
   const visits = []
   let failAt = -1

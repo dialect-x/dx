@@ -364,7 +364,7 @@ fn derived_enum_decoder(
         Number((i + 1).to_double()),
         Symbol(json + "/decode"),
       ])
-      ctor.push(List([Symbol("try-result"), read]))
+      ctor.push(List([Symbol("try/result"), read]))
     }
     let success = Form::List([
       Symbol("variant"),
@@ -381,7 +381,7 @@ fn derived_enum_decoder(
       Form::List([
         Symbol("let"),
         Symbol("_"),
-        List([Symbol("try-result"), check]),
+        List([Symbol("try/result"), check]),
         success,
       ])
     } else {
@@ -396,7 +396,7 @@ fn derived_enum_decoder(
   }
   let reader = if has_payload { "/decode-tag" } else { "/decode-text" }
   let read = Form::List([Symbol(json + reader), Symbol("value")])
-  List([Symbol("let"), tag, List([Symbol("try-result"), read]), body])
+  List([Symbol("let"), tag, List([Symbol("try/result"), read]), body])
 }
 
 ///|
@@ -429,7 +429,7 @@ fn PrivateFunctions::derived_json_decoder(
       Text(label),
       Symbol(json + "/decode"),
     ])
-    ctor.push(List([Symbol("try-result"), read]))
+    ctor.push(List([Symbol("try/result"), read]))
   }
   let success = Form::List([
     Symbol("variant"),
@@ -443,7 +443,7 @@ fn PrivateFunctions::derived_json_decoder(
     List([
       Symbol("let"),
       Symbol("_"),
-      List([Symbol("try-result"), check]),
+      List([Symbol("try/result"), check]),
       success,
     ])
   } else {

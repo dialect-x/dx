@@ -4,7 +4,7 @@ dX emits retained host imports in declaration order across functions, globals, t
 Each kind has an independent Wasm index space.
 A JavaScript host getter can observe the lookup order, even when several declarations request the same module and field.
 
-A command checks every `import-fn` and `import-values` declaration, then drops unused function imports.
+A command checks every `import/fn` and `import/values` declaration, then drops unused function imports.
 A reference inside an unreachable function does not require the host to provide that function.
 Live initializers, active and passive table entries, exported aliases and live callbacks can keep imports reachable.
 Host getters for removed imports do not run.
@@ -100,7 +100,7 @@ Here `21` fixes `A` to `i32/T`, so the continuation returns two i32 values.
 ```
 
 Wasm modules can exchange continuations through function imports and exports.
-For example, `(import-fn pass "host" "pass" [(cont/T i32/T i32/T)] (Nullable (cont/T i32/T i32/T)))` accepts a non-null continuation and returns a possibly null one.
+For example, `(import/fn pass "host" "pass" [(cont/T i32/T i32/T)] (Nullable (cont/T i32/T i32/T)))` accepts a non-null continuation and returns a possibly null one.
 Passing a continuation between instances does not reset it.
 A global can hold a continuation, for example `(global (mut slot) (Nullable (cont/T i32/T)) (ref/null (cont/T i32/T)))`.
 Create the continuation at runtime before storing it with `global/set`.
@@ -175,7 +175,7 @@ That argument becomes the value of `cont/suspend` when execution continues.
 
 Here `rest` has type `(cont/T i64/T i32/T)`.
 The handler sends back 41 and the resumed function returns 42.
-To share the tag across Wasm instances, export it with `(export "ask" (tag ask))` and import it with `(import-tag ask "worker" "ask" [i32/T] i64/T)`.
+To share the tag across Wasm instances, export it with `(export "ask" (tag ask))` and import it with `(import/tag ask "worker" "ask" [i32/T] i64/T)`.
 Exception operations such as `throw` and `catch` require a tag without a reply type.
 
 For two or more replies, put the types in brackets after the payload list.
@@ -197,7 +197,7 @@ For three replies, the pattern is `[a [b c]]`.
 ```
 
 Here the handler sends 44 and 2, and `work` returns 42.
-The matching import is `(import-tag ask "worker" "ask" [i32/T] [i64/T i32/T])`.
+The matching import is `(import/tag ask "worker" "ask" [i32/T] [i64/T i32/T])`.
 Omit the reply for zero values and write a single type without brackets for one.
 A `:switch` handler requires an empty payload.
 
@@ -297,12 +297,12 @@ Hosts writing shared fields or array elements must still store valid representat
 
 ### Native results
 
-Use `(export-values "label" target)` to expose a monomorphic pair-producing function with multiple native Wasm results.
+Use `(export/values "label" target)` to expose a monomorphic pair-producing function with multiple native Wasm results.
 Import `std/pair` and give the target a `(pair/T A B)` result whose fields are [supported import values](#host-function-imports) or local enum references.
 A same-module `fn/private` can be the target.
 The native entry returns each `first` followed by the final `second`.
 It applies the same scalar argument conversions.
-All `export-values` labels and `ref/values` references for the target share that entry.
+All `export/values` labels and `ref/values` references for the target share that entry.
 A direct tail call can forward all native results.
 JavaScript receives an array in declaration order.
 An i64 element is a BigInt, and a funcref element is a Wasm function or null.
@@ -318,24 +318,24 @@ A direct or indirect tail call can forward the full result list without unpackin
 These choices affect the native entry only.
 Ordinary calls keep the pair object.
 
-A two-result `export-values` function can return an enum reference in either component of `pair/T`.
+A two-result `export/values` function can return an enum reference in either component of `pair/T`.
 For example, a function returning `(pair/T i32/T (queue/T i32/T))` hands the host an integer and the remaining queue.
 The host can pass that queue to another dX export.
 A `Nullable` enum component carries either its reference or Wasm null.
 
 ### Host function imports
 
-Declare `import-fn` and `import-values` using a local name in the package that owns the binding.
+Declare `import/fn` and `import/values` using a local name in the package that owns the binding.
 If `devices/sensor` declares `read`, a client using `(import devices/sensor :as s)` can call `(s/read)`, take `(ref/func s/read)`, or re-export it with `(export "current" s/read)`.
 The host supplies the module and field strings written in the original declaration.
 
-Declare a Wasm function supplied by the host with `(import-fn observe "env" "sample" [i32/T] i32/T)`.
+Declare a Wasm function supplied by the host with `(import/fn observe "env" "sample" [i32/T] i32/T)`.
 Calls use the local dX name, for example `(observe 42)`.
 The bracketed list gives the parameter types in order.
 Parameters and the single result can each be `bool/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T`, `v128/T` or `funcref`.
 A funcref crosses the JavaScript boundary as a Wasm function or null.
 Zero parameters are allowed.
-Declare a callback such as `(import-fn send "env" "send" [i32/T] unit/T)` when the Wasm function has no results.
+Declare a callback such as `(import/fn send "env" "send" [i32/T] unit/T)` when the Wasm function has no results.
 Calling `(send 42)` yields `()` in dX.
 Re-exporting `send` preserves its zero-result Wasm signature.
 A JavaScript host exchanges i64 values as BigInt.
@@ -346,7 +346,7 @@ Use `(export "sample" observe)` to expose an imported function to a module's cli
 An imported binding has no implicit export.
 [MoonBit import lowering](../../../../src/imports.mbt)
 
-Declare a host predicate as `(import-fn requested "search" "requested" [text/T] bool/T)`.
+Declare a host predicate as `(import/fn requested "search" "requested" [text/T] bool/T)`.
 Use the result directly in a condition or pass the predicate to a higher-order function, as in [search](../../../../tools/search.dx).
 A boolean occupies one Wasm i32.
 dX supplies boolean arguments as 0 or 1.
@@ -362,21 +362,21 @@ Void imports still use an empty result vector.
 Run `node verify/native-callbacks.mjs` and `node verify/generic-records.mjs` to check both host kinds and negative links.
 
 Use `i31/T` or `(Nullable i31/T)` for an imported parameter or result carrying a WasmGC i31 reference.
-For example, `(import-fn lookup "env" "lookup" [i31/T] (Nullable i31/T))` accepts a present key and can return null.
+For example, `(import/fn lookup "env" "lookup" [i31/T] (Nullable i31/T))` accepts a present key and can return null.
 dX preserves the declared nullability in the Wasm function type.
 
-Use `(export-values "notify" notify)` for a dX unit-returning function that must expose zero Wasm results.
+Use `(export/values "notify" notify)` for a dX unit-returning function that must expose zero Wasm results.
 Labels targeting the same function share one native entry.
 Direct tail calls from that entry to unit-returning imports and local helpers preserve the empty result vector.
 A unit-returning host import can be re-exported directly.
 
-A function imported with `(import-fn make "provider" "make" [i32/T] (pair/T i32/T i64/T))` returns one WasmGC object.
+A function imported with `(import/fn make "provider" "make" [i32/T] (pair/T i32/T i64/T))` returns one WasmGC object.
 Ordinary calls and `export` preserve its identity.
-Use `(export-values "split" make)` or `(ref/values make)` to unpack the object into two Wasm results.
+Use `(export/values "split" make)` or `(ref/values make)` to unpack the object into two Wasm results.
 Both fields must be eligible Wasm ABI values.
 For example, `(pair/T bool/T i32/T)` can cross as one object or as a boolean followed by an integer.
 
-With `std/pair` loaded, use `(import-values split "numbers" "split" [i32/T] (pair/T i64/T f32/T))` for a Wasm function with two results.
+With `std/pair` loaded, use `(import/values split "numbers" "split" [i32/T] (pair/T i64/T f32/T))` for a Wasm function with two results.
 Parameters and both results share the single-result value rules.
 They accept bool, i32, i64, f32, f64, v128, erased and typed functions, abstract GC references, exception references, text, bytes, typed arrays and package records and enums with stable identity.
 A result field cannot be unit.
@@ -386,21 +386,21 @@ A wildcard drops that result.
 Even `[_ _]` preserves the call and any trap.
 Boolean results are normalized before binding.
 A client that keeps the pair can use `get` or pass it to a generic function.
-Both `(export "alias" split)` and `(export-values "alias" split)` expose the two-result entry.
+Both `(export "alias" split)` and `(export/values "alias" split)` expose the two-result entry.
 With boolean parameters or results they share the same normalizing entry as `ref/func` and `ref/values`.
 
 For three or more native results, nest pairs on the right.
-The same convention applies to `import-values`, `export-values`, `ref/values` and `table/call-values`.
+The same convention applies to `import/values`, `export/values`, `ref/values` and `table/call-values`.
 A pair in a left field stays a single reference subject to the usual ABI checks.
 An ordinary dX function still returns its pair object.
 
 ```dx
 (import std/pair)
 (type/alias Reply (pair/T i64/T (pair/T bool/T f64/T)))
-(import-values read "host" "read" [] Reply)
+(import/values read "host" "read" [] Reply)
 (fn ready [] bool/T
   (let [_ [ok _]] (read) ok))
-(export-values "poll" read)
+(export/values "poll" read)
 ```
 
 A JavaScript provider returning `[41n, -7, 1.5]` makes `ready` return true and `poll` return `[41n, 1, 1.5]`.
@@ -414,15 +414,15 @@ Keep those values inside Wasm.
 For example, store a caught exception with `(global/set saved (ref/nullable e))` in `(global (mut saved) (Nullable exception) (ref/null exception))`.
 Use `rethrow` on the non-null value to propagate the original exception.
 
-Use `bool/T` in any parameter or result field of `import-values`.
+Use `bool/T` in any parameter or result field of `import/values`.
 Each boolean must occupy the same position in both signatures.
-For `(import-values lookup "db" "lookup" [] (pair/T bool/T i32/T))`, a host returning `[-7, 42]` produces the dX pair `(pair/make true 42)`.
+For `(import/values lookup "db" "lookup" [] (pair/T bool/T i32/T))`, a host returning `[-7, 42]` produces the dX pair `(pair/make true 42)`.
 Re-exporting the import returns `[1, 42]` to JavaScript.
 For example, a consumer can receive a numeric pair from a predicate-controlled operation.
 
 ```dx
 (import std/pair)
-(import-values pick "numbers" "pick" [bool/T i32/T] (pair/T i32/T i64/T))
+(import/values pick "numbers" "pick" [bool/T i32/T] (pair/T i32/T i64/T))
 (fn first [(active bool/T)] i32/T
   (get (pick active 17) first))
 ```
@@ -435,7 +435,7 @@ It lowers to `(ref extern)`.
 Use `(Nullable extern/T)` for `externref`, also spelled `(ref null extern)` in Wasm.
 
 ```dx
-(import-fn echo "host" "echo" [extern/T] extern/T)
+(import/fn echo "host" "echo" [extern/T] extern/T)
 (fn relay [(handle extern/T)] extern/T
   (echo handle))
 ```
@@ -463,14 +463,14 @@ It must preserve shared text.
 
 Both types work in function imports, two-result entries, indirect calls, globals and exception tags.
 Use `(Nullable bytes/T)` to distinguish an absent payload from an empty buffer.
-For example, `(import-values split "p" "split" [bytes/T] (pair/T (Nullable text/T) bytes/T))` preserves the two references in order.
+For example, `(import/values split "p" "split" [bytes/T] (pair/T (Nullable text/T) bytes/T))` preserves the two references in order.
 A mutable array of text references, `(array/T text/T)`, has a different layout from a single packed string.
 Run `tests/run-wasm.sh packed-refs` to check linking, identity, mutation and casts.
 
 A Wasm function import can take and return dX text.
-For example, `(import-fn echo "provider" "echo" [text/T] text/T)` shares a non-null reference to a packed UTF-16 array across modules.
+For example, `(import/fn echo "provider" "echo" [text/T] text/T)` shares a non-null reference to a packed UTF-16 array across modules.
 Both fields of a two-result function can be text.
-Use `(import-values split "provider" "split" [text/T i32/T] (pair/T text/T text/T))` to receive two slices in order.
+Use `(import/values split "provider" "split" [text/T i32/T] (pair/T text/T text/T))` to receive two slices in order.
 A slice that splits a surrogate pair traps.
 Host producers must supply well-formed UTF-16 and preserve the contents of shared text.
 A tag declared with `(tag problem [text/T])` can carry the same reference across modules.
@@ -514,7 +514,7 @@ A mutable source produces `MutableGlobalInitializer` with the source name.
 
 A `funcref` global accepts `(ref/null-func)` or `(ref/func name)` as its initializer.
 For example, `(global (mut handler) funcref (ref/func handle))` stores the current instance’s function.
-Export it with `(export "handler" (global handler))`, then import it in a client with `(import-global (mut callback) "env" "handler" funcref)`.
+Export it with `(export "handler" (global handler))`, then import it in a client with `(import/global (mut callback) "env" "handler" funcref)`.
 Writing `(global/set callback (ref/null-func))` clears the same cell in both instances.
 Access its current function or null from JavaScript via `.value`.
 
@@ -524,8 +524,8 @@ A write such as `(global/set count (+ (global/get count) 1))` evaluates the righ
 Each instance allocates its own locally defined globals and can write them during startup.
 A trap during right-hand-side evaluation leaves that store unexecuted.
 
-Use `(import-global limit "env" "limit" i32/T)` to read an external constant.
-Use `(import-global (mut count) "state" "count" i32)` to read and write the provider's cell.
+Use `(import/global limit "env" "limit" i32/T)` to read an external constant.
+Use `(import/global (mut count) "state" "count" i32)` to read and write the provider's cell.
 A client can re-export either binding with the usual global export form.
 Module and field labels accept Unicode.
 Imported globals receive indices before local globals.
@@ -538,7 +538,7 @@ A JavaScript host reads the exported cell’s value as a BigInt.
 For floating-point globals, use a matching literal initializer.
 For example, `(global (mut gain) f32/T (f32/literal "0.1"))` rounds the decimal text directly to f32.
 A declaration such as `(global baseline f64/T (f64/literal -0))` preserves binary64 negative zero.
-Use `(import-global (mut gain) "audio" "gain" f32/T)` to share the first cell.
+Use `(import/global (mut gain) "audio" "gain" f32/T)` to share the first cell.
 For exact IEEE bits, a global initializer accepts `(f32/from-bits word)` or `(f64/from-bits high low)` with signed i32 literals.
 These forms preserve signaling NaNs and their payloads.
 
@@ -546,7 +546,7 @@ Global references can precede declarations.
 Each package declares globals under local names.
 After `(import app/state :as s)`, read its counter with `(global/get s/count)`, write it with `(global/set s/count 1)` and expose it with `(export "count" (global s/count))`.
 Immutable reads in initializers and active segment offsets use the same lookup.
-The rule also covers globals introduced by `import-global`.
+The rule also covers globals introduced by `import/global`.
 Use `(export "count" (global count))` to expose a `WebAssembly.Global` to the host.
 Multiple labels can expose the same cell.
 An export preserves its mutability and can satisfy a matching global import in another Wasm module.
@@ -627,7 +627,7 @@ A text global accepts a literal or an earlier immutable global of the same type.
 Import a mutable text global to share the cell, or re-export an immutable global to preserve its identity.
 Literal contents are available to the user start function.
 
-An `import-fn` can take or return mutable arrays with the same element types as [checked array casts](types.md#reference-patterns-and-checked-casts).
+An `import/fn` can take or return mutable arrays with the same element types as [checked array casts](types.md#reference-patterns-and-checked-casts).
 These include abstract references, erased functions and native callbacks with stable signatures.
 Array layers and reference elements can each be nullable.
 For example, `(array/T (Nullable (FnRef i32/T i32/T)))` accepts null slots but requires a present array.
@@ -641,7 +641,7 @@ Nested arrays preserve both their element identity and their nullability.
 A generic package record or enum with stable type arguments can also cross this boundary.
 This includes nullable package records, arrays and nested applications of named package types.
 A callback returning `(option/T bool/T)` links only when its provider supplies the corresponding Wasm signature, including the boolean specialization.
-For example, after `(import geometry :as g)`, declare `(import-fn origin "host" "origin" [] g/Point)` to receive a single WasmGC reference.
+For example, after `(import geometry :as g)`, declare `(import/fn origin "host" "origin" [] g/Point)` to receive a single WasmGC reference.
 Independently compiled modules agree when the declared package, type name and Wasm layout agree.
 Use `(Nullable g/Point)` for an optional reference.
 
@@ -660,7 +660,7 @@ An array of closures can cross a module boundary when the closure signature has 
 An import of `(array/T (-> i32/T i32/T))` rejects a provider returning `(array/T (-> bool/T i32/T))`.
 This also applies to individual arrays in a multi-value return.
 A [checked native callback](types.md#reference-patterns-and-checked-casts) can take or return a closure directly, including a closure with captured values.
-For a direct `import-fn` declaration, use `eq/T` for an erased closure and check its signature with `:is` before calling it.
+For a direct `import/fn` declaration, use `eq/T` for an erased closure and check its signature with `:is` before calling it.
 Bare closure types are excluded from direct host imports.
 
 A recursive signature can belong to the same Wasm recursion group as a record.
@@ -677,13 +677,13 @@ A dX function returning unit supplies its ordinary i32 unit value.
 Wrap a host import returning zero or multiple Wasm results in a dX function to obtain that function’s dX calling convention.
 
 A host function can exchange typed callbacks.
-For example, after `(type/alias F (FnRef i32/T i32/T))`, declare `(import-fn choose "provider" "choose" [F i32/T] F)`.
+For example, after `(type/alias F (FnRef i32/T i32/T))`, declare `(import/fn choose "provider" "choose" [F i32/T] F)`.
 Call the returned function with `(apply (choose (ref/func twice) 0) 20)`.
 The imported function itself can be used as a value of type `(FnRef F i32/T F)`.
 When two modules declare matching recursive records, their callbacks can cross the import boundary even if unrelated declarations or the order of the records differ.
 
 A two-result Wasm function can accept a typed callback and return two callbacks with different signatures.
-For example, with `Step` defined as `(FnRef i32/T i32/T)` and `Wide` as `(FnRef i32/T i64/T)`, use `(import-values choose "p" "choose" [Step] (pair/T Step Wide))`.
+For example, with `Step` defined as `(FnRef i32/T i32/T)` and `Wide` as `(FnRef i32/T i64/T)`, use `(import/values choose "p" "choose" [Step] (pair/T Step Wide))`.
 Destructure the pair to call each function with its declared type.
 The same parameter and result annotations work with `table/call-values` on a `funcref` table.
 A re-export preserves the imported function’s identity.
@@ -691,7 +691,7 @@ A re-export preserves the imported function’s identity.
 A mutable global can hold an optional typed callback.
 With `F` defined as `(FnRef i32/T i32/T)` and `Slot` as `(Nullable F)`, `(global (mut selected) Slot (ref/null F))` starts empty.
 Use `(ref/func inc)` to start with a callback.
-A consumer can import the same cell or declare `(import-fn exchange "p" "exchange" [Slot] Slot)` to pass a replacement and receive the previous callback.
+A consumer can import the same cell or declare `(import/fn exchange "p" "exchange" [Slot] Slot)` to pass a replacement and receive the previous callback.
 Matching a returned or stored value recovers its signature.
 
 Declare a callback global with `(global seed (FnRef i32/T i32/T) (ref/func inc))`.
@@ -797,7 +797,7 @@ A local `(table slots (Nullable extern/T) 2 4)` starts with two null entries and
 Import a table to share its existing contents.
 
 ```dx
-(import-table slots "host" "slots" (Nullable extern/T) 2 4)
+(import/table slots "host" "slots" (Nullable extern/T) 2 4)
 (export "view" (table slots))
 (fn read [(i i32/T)] (Nullable extern/T)
   (table/get slots i))
@@ -813,7 +813,7 @@ A failed grow returns −1.
 Neither indirect calls nor function entries are valid on an external table.
 
 A local non-null table needs an initial handle.
-For example, given `(import-global seed "host" "seed" extern/T)`, declare `(table fixed extern/T 2 :init (global/get seed))`.
+For example, given `(import/global seed "host" "seed" extern/T)`, declare `(table fixed extern/T 2 :init (global/get seed))`.
 Use `(ref/nullable (global/get seed))` to initialize a nullable slot from that handle.
 
 Active segments take their entry type from the table.
@@ -835,7 +835,7 @@ Assemble it with `wasm-tools parse`.
 Multiple tables can be declared in one module.
 Use `(export "handlers" (table callbacks))` to expose a table under a host-facing name.
 The host can grow the exported table up to its declared maximum, and dX observes its new size.
-To share a table across Wasm instances, use `(import-table callbacks "env" "handlers" funcref 2 8)`.
+To share a table across Wasm instances, use `(import/table callbacks "env" "handlers" funcref 2 8)`.
 The import accepts a matching function table with at least two current entries and a maximum of at most eight.
 Omitting the maximum accepts unbounded tables as well.
 An imported table can be exported under another label.
@@ -887,7 +887,7 @@ It yields a non-null function reference and can appear in an element list or a `
 A native reference can also initialize a matching typed global or table, such as `(FnRef i32/T [])` or `(FnRef i32/T [i32/T i64/T])`.
 Use `table/call-values` with the corresponding pair result for a typed multi-result entry.
 For example, `(elements slots 0 [(ref/values notify)])` lets `(table/call slots 0 [] unit/T)` invoke a local procedure.
-An `export-values` export of the same function shares its identity.
+An `export/values` export of the same function shares its identity.
 A function referenced only from a table also receives a native entry.
 
 ```dx
@@ -895,7 +895,7 @@ A function referenced only from a table also receives a native entry.
 (fn/private parts [(n i32/T)] (pair/T i32/T i32/T) (pair/make n 7))
 (table slots funcref 1)
 (elements slots 0 [(ref/values parts)])
-(export-values "parts" parts)
+(export/values "parts" parts)
 ```
 
 Invoke a table entry with `(table/call callbacks slot [i32/T i64/T] i64/T x y)`.
@@ -919,7 +919,7 @@ For example, a nullable callback can pass through a table entry without losing i
 ```dx
 (type/alias Step (FnRef i32/T i32/T))
 (type/alias Maybe (Nullable Step))
-(import-table slots "host" "slots" funcref 2)
+(import/table slots "host" "slots" funcref 2)
 
 (fn run [] i32/T
   (apply (table/call slots 0 [] Step) 41))
@@ -941,10 +941,10 @@ dX normalizes boolean fields when constructing a pair.
 A native tail call through a table forwards all results directly, so a Wasm function installed directly into that table must return 0 or 1 for each boolean field.
 
 Use `(table/call-values callbacks slot [i32/T] (pair/T i32/T i64/T) n)` with `std/pair` to call a table entry that returns two native Wasm values.
-Additional results use the same right-nested layout as `import-values`.
+Additional results use the same right-nested layout as `import/values`.
 An immediate `let [first second]` pattern binds the native results without allocating a pair.
 The table index is evaluated before the arguments.
-A tail call in the corresponding native `export-values` entry forwards all results directly with `return_call_indirect`.
+A tail call in the corresponding native `export/values` entry forwards all results directly with `return_call_indirect`.
 The order and types in the pair annotation must match the Wasm results.
 
 Use `(table/copy dst src dst-offset src-offset count)` to copy entries between tables or within one table.
@@ -1004,7 +1004,7 @@ An alias such as `(export "view" (memory heap))` exposes the same object.
 In JavaScript, `new Uint8Array(instance.exports.bytes.buffer)` reads and writes the bytes used by dX.
 Recreate the view after the memory grows.
 
-To accept a host memory, write `(import-memory heap "env" "bytes" 1 3)`.
+To accept a host memory, write `(import/memory heap "env" "bytes" 1 3)`.
 Supply a JavaScript `WebAssembly.Memory` as `env.bytes` when instantiating.
 Its current size must meet the minimum.
 If the import specifies a maximum, the supplied memory needs a maximum no larger than that bound.
@@ -1121,7 +1121,7 @@ An alignment hint does not round the effective address.
 
 ## Shared memory and memory64
 
-Declare shared memory with `(memory heap 1 2 :shared)` or import it with `(import-memory heap "env" "heap" 1 2 :shared)`.
+Declare shared memory with `(memory heap 1 2 :shared)` or import it with `(import/memory heap "env" "heap" 1 2 :shared)`.
 Both require a maximum page count.
 Memory64 accepts the same marker, as in `(memory heap i64/T 1 2 :shared)`.
 Each instance importing the same host memory observes the same cells.
@@ -1178,7 +1178,7 @@ Use `(memory/atomic-notify heap address count)` to wake up to an unsigned i32 co
 Both waits require natural alignment and notify requires four-byte alignment.
 `(atomic/fence)` emits a sequentially consistent fence and returns unit.
 
-Declare a 64-bit linear memory with `(memory heap i64/T 1 3)`, or import one with `(import-memory heap "env" "bytes" i64/T 1 3)`.
+Declare a 64-bit linear memory with `(memory heap i64/T 1 3)`, or import one with `(import/memory heap "env" "bytes" i64/T 1 3)`.
 With the default page size, counts use 64 KiB units and may range up to 2⁴⁸ for Memory64.
 An omitted address type defaults to i32.
 The memory determines the type of byte addresses, page counts returned by `memory/size` and `memory/grow` and the growth delta.
@@ -1198,7 +1198,7 @@ A callback stored in an enum payload can also be called from a pattern guard and
 Exception payloads also accept v128 vectors and nullable or non-null untyped function references.
 
 Use `(tag problem [i32/T i64/T])`, `(throw problem code detail)` and `(export "problem" (tag problem))` for native Wasm exceptions.
-Use `(import-tag problem "provider" "event" [i32/T i64/T])` for a tag supplied by the Wasm host.
+Use `(import/tag problem "provider" "event" [i32/T i64/T])` for a tag supplied by the Wasm host.
 Re-exporting or throwing the imported tag preserves its identity.
 Tags use module aliases in other files.
 Catch a native tag with `(try body (catch problem [code detail] handler))`.

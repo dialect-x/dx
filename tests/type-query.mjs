@@ -116,7 +116,7 @@ try {
   assert.match(query(1, 3, 17).stderr, /no type/)
   const functions = [
     '(import std/pair :as p)',
-    '(import-fn env "host" "env" [i32/T] i32/T)',
+    '(import/fn env "host" "env" [i32/T] i32/T)',
     '(fn/private inc [(v i32/T)] i32/T (+ 1 v))',
     '(fn (id A) [(x A)] A x)',
     '(fn (via A) [(x A)] A (id x))',
