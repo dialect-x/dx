@@ -16,7 +16,14 @@ priv struct SetterValue {
 ///|
 priv enum LocalLambdaBody {
   Projection(Int32)
-  ArrayAccess(String, ArrayView[Form], Array[Form], Form, Form?, Array[Int32])
+  ArrayOperation(
+    String,
+    ArrayView[Form],
+    Array[Form],
+    Form,
+    Form?,
+    Array[Int32],
+  )
   FieldAccess(Form, Form, Form, Form, SetterValue?)
   ConstructorLambda(Form, LambdaConstructor, ArrayView[Form], Array[Int32])
   Forward(Form, ArrayView[Form], Bool)
@@ -78,7 +85,7 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
     }
     if receiver is Some(annotation) &&
       lambda_sources(names[:], args) is Some(order) {
-      return Some(ArrayAccess(op, args, names, annotation, source, order))
+      return Some(ArrayOperation(op, args, names, annotation, source, order))
     }
   }
   match (inputs, body) {
@@ -129,6 +136,19 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
       inputs
       .search_by(p => p is Symbol(id) && id == selected)
       .map(i => Projection(i))
+    List([Symbol("array/literal"), element, .. args]) if !inputs.is_empty() &&
+      element.first_type_hole() is Some(_) =>
+      lambda_sources(inputs, args).map(order => {
+        let array = List([Symbol("array/T"), element])
+        ArrayOperation(
+          "array/literal",
+          args,
+          inputs.to_owned(),
+          array,
+          None,
+          order,
+        )
+      })
     List([Symbol("variant"), _, Symbol(_) as token, .. args]) =>
       constructor_lambda(inputs, body, CaseLambda(token), args)
     List([Symbol("new"), _, List([Keyword("fields"), .. entries])]) => {
@@ -589,7 +609,7 @@ fn Scope::bind_partial_lambda(
 ///|
 /// Derive the public signature in lambda order, then emit the ordinary
 /// array operation in operand order. The call evaluates each input once.
-fn Scope::local_array_access(
+fn Scope::local_array_operation(
   self : Scope,
   binder : Form,
   head : Form,
@@ -658,9 +678,15 @@ fn Scope::local_array_access(
     None => {
       let params = Array::make(inputs.length(), (Null, Null))
       let body : Array[Form] = [Symbol(op)]
+      // A literal writes the element annotation before its values. All
+      // inputs share that type, even when repeated or reordered.
+      if op == "array/literal" {
+        body.push(element)
+      }
       for slot, i in order {
         let param : Form = Symbol("p\{i}")
         let ty = match slot {
+          _ if op == "array/literal" => element
           0 => receiver
           2 if separate => List([Symbol("array/T"), source])
           2 if op == "array/copy" => receiver
@@ -671,6 +697,7 @@ fn Scope::local_array_access(
         body.push(param)
       }
       let result = match op {
+        "array/literal" => receiver
         "array/length" => Symbol("i32/T")
         "array/get" => element
         _ => Symbol("unit/T")
@@ -1266,6 +1293,7 @@ fn Scope::local_lambda_uses(
 ) -> Map[Int32, LocalLambdaUse] {
   let uses = Map([])
   let active : Map[String, LocalLambdaUse] = Map([])
+  let forwards : Array[(LocalLambdaUse, LocalLambdaUse)] = []
   let bound : Map[String, CallbackReceiver?] = Map([])
   fn inspect(expr : Form) -> Unit {
     if active.is_empty() {
@@ -1310,10 +1338,16 @@ fn Scope::local_lambda_uses(
       name != "_" &&
       init.local_lambda_body() is Some(candidate) {
       // Count the call to an earlier binding before its name can be hidden.
-      if candidate is Forward(_, _, _) {
-        inspect(init)
-      }
       let usage = LocalLambdaUse::{ calls: 0, escapes: false, }
+      if candidate is Forward(target, args, _) {
+        inspect(init)
+        if target is Symbol(id) &&
+          active.get(id) is Some(previous) &&
+          init is List([_, List([Symbol("list"), .. params]), _]) &&
+          lambda_sources(params, args) is Some(_) {
+          forwards.push((usage, previous))
+        }
+      }
       uses[position] = usage
       active[name] = usage
     } else if binder is Symbol(name) &&
@@ -1336,5 +1370,12 @@ fn Scope::local_lambda_uses(
     tail = body
   }
   inspect(tail)
+  // A single forwarding site can call its target at several types.
+  // Walk backwards so chains propagate demand without recounting aliases.
+  for (caller, target) in forwards.rev_iter() {
+    if !caller.escapes && caller.calls > 1 && target.calls == 1 {
+      target.calls = 2
+    }
+  }
   uses
 }

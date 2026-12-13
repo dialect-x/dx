@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 
 export function checkProjectedArrays(compile) {
+  // Only the last forwarder has multiple written calls. Each call must
+  // allocate its own array even when the specialization is shared.
+  {
+    const bytes = compile(`
+(fn wrap [(n i32/T)] (array/T i32/T)
+  (let/* [(pack (lambda [x] (array/literal _ x)))
+    (pass (lambda [x] (pack x)))
+    (again (lambda [x] (apply pass x)))]
+    (if (array/get (again true) 0) (again n) (trap))))`)
+    const {wrap} = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.notEqual(wrap(42), wrap(42))
+  }
   {
     const handlers = `(type/alias (Handler A B) (-> A B))
 (trait Invoke (type Input) (type Output) (run [Self Input] Output))

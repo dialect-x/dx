@@ -173,3 +173,38 @@
     (do (copy (array/literal _) 0 xs 1 0)
       (apply copy (array/literal _) 0 flags 1 0)
       (and (= (array/get xs 0) 42) (array/get flags 0)))))
+
+(fn/private (construct A) [(make (-> A (array/T A))) (value A)] (array/T A)
+  (make value))
+
+(test "local array literals allocate fresh arrays through direct calls and callbacks"
+  (let/* [(wrap (lambda [x] (array/literal _ x)))
+    (first (wrap 42))
+    (second (construct wrap 42))
+    (flags (apply construct wrap true))
+    (other (apply wrap true))]
+    (do (array/set first 0 0)
+      (array/set flags 0 false)
+      (and (= (array/get second 0) 42) (array/get other 0)))))
+
+(test "forwarded array literals evaluate arguments once in call order"
+  (let/* [(pack (lambda [a b] (array/literal _ b a b)))
+    (flip (lambda [x y] (pack y x)))
+    (log (array/literal _ 0))
+    (xs (flip (log-argument log 1 42) (log-argument log 2 7)))
+    (ys (apply flip true false))]
+    (and (= (array/get log 0) 12)
+      (= (array/get xs 0) 42)
+      (= (array/get xs 1) 7)
+      (= (array/get xs 2) 42)
+      (array/get ys 0)
+      (! (array/get ys 1))
+      (array/get ys 2))))
+
+(test "local literals keep nested array references and infer each inner element"
+  (let/* [(rows (lambda [xs] (array/literal (array/T _) xs xs)))
+    (a (rows (array/literal _ 0)))
+    (b (rows (array/literal _ true)))]
+    (do (array/set (array/get a 0) 0 42)
+      (and (= (array/get (array/get a 1) 0) 42)
+        (array/get (array/get b 1) 0)))))

@@ -1297,3 +1297,62 @@ test "local array copy checks a forwarded source before code generation" {
   }
   assert_eq(err, Some(@dx.TypeMismatch("i31/T", "eq/T")))
 }
+
+///|
+test "local array literal signature keeps source locations across specializations" {
+  let source =
+    #|(fn run [] bool/T
+    #|  (let wrap (lambda [x] (array/literal _ x))
+    #|    (do (wrap 42) (array/get (apply wrap true) 0))))
+    #|(export "probe" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (2, 8, "(-> T0 (array/T T0))"),
+        (2, 22, "T0"),
+        (2, 40, "T0"),
+        (2, 42, "T0"),
+        (3, 10, "(-> i32/T (array/T i32/T))"),
+        (3, 37, "(-> bool/T (array/T bool/T))"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+    let definitions = []
+    let wat = @dx.compile_source_with_loader(
+      source,
+      _ => "",
+      command~,
+      definition_at=(2, 42, fn(_, l, c) { definitions.push((l, c)) }),
+    )
+    assert_eq(definitions, [(2, 22)])
+    assert_eq(wat, plain)
+  }
+}
+
+///|
+test "local array literals reject mixed elements in unused generic bodies" {
+  let source =
+    #|(fn (bad T) [(x T)] unit/T
+    #|  (let both (lambda [a b] (array/literal _ b a b))
+    #|    (do (both x x) (both 42 true) ())))
+  let err = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(
+    err,
+    Some(@dx.ArgumentTypeAt("", 3, 29, "both", 2, "i32/T", "bool/T")),
+  )
+}

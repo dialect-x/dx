@@ -1019,12 +1019,25 @@ A local lambda can also wrap **array operations**. Annotate the array parameter 
 
 The lambda’s argument order also determines its callback type. Here `put` has type `(-> T0 (array/T T0) i32/T unit/T)`. The caller evaluates the value before the array and index. Out-of-bounds accesses still trap, including reads whose result is discarded.
 
+A local **array constructor** can use `array/literal` with a partial element type. Write every unannotated input as an item at least once. Items may repeat or appear in a different order. Each call evaluates its arguments once in call order and creates a fresh array. All items in that call must fit the same element type. The example gives `wrap` the signature `(-> T0 (array/T T0))`.
+
+```dx
+(test "a local array constructor specializes through a forwarder"
+  (let/* [(wrap (lambda [x] (array/literal _ x)))
+    (one (lambda [value] (wrap value)))
+    (numbers (one 42))
+    (flags (one true))]
+    (and (= (array/get numbers 0) 42) (array/get flags 0))))
+```
+
+A repeated call through a forwarding lambda supplies uses of the original binding even if it appears only once in the forwarder. This also works through a chain of forwarders. Passing the constructor to a typed callback parameter supplies its input and result types.
+
 For `array/copy`, annotate the destination and either leave the source unannotated or write its array type. Each call checks whether a source element can be stored in the destination. This permits copying records to an array of nullable structure references. The source array keeps its original type. An empty source literal can take its element type from the destination.
 
 ```dx
 (test "copy numbers and flags with one helper"
   (let/* [(copy (lambda [(dst (array/T _)) i src j count]
-      (array/copy dst i src j count)))
+    (array/copy dst i src j count)))
     (xs (array/literal _ 1 2 3))
     (flags (array/literal _ false))]
     (do (copy xs 1 xs 0 2)

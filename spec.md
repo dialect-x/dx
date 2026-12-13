@@ -264,6 +264,8 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local array operations](.claude/skills/dx/references/types.md#function-values) can specialize `array/length`, `array/get`, `array/set` and `array/fill` at multiple element types. Annotate the array parameter with `(array/T _)` or a partial array alias. Each parameter supplies one operand. Calls and callbacks follow the lambda’s parameter order and preserve Wasm bounds traps.
 
+[Local array constructors](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (array/literal _ x))` can build arrays of several element types in one scope. A literal may reorder and repeat inputs. Each call creates a fresh array. Repeated calls through a chain of local forwarding lambdas also specialize the original helper.
+
 [Local array copies](.claude/skills/dx/references/types.md#function-values) infer source and destination elements independently. A reference may widen during the copy while both arrays retain their original types. The same array parameter can supply both operands for an overlapping copy. Direct calls, forwarding lambdas and callbacks check the element types even in unused generic bodies.
 
 [Local constructor references](.claude/skills/dx/references/types.md#constructor-functions) such as `(let wrap (variant/fn o/T Some) ...)` can specialize independently at direct calls, `apply` sites and callback arguments. A partial owner such as `(variant/fn (r/T _ text/T) Ok)` fixes the error type and infers the success type at each use. An expected result can supply missing type arguments for a case with no payload. Direct calls avoid closure allocation. Callback identity is shared across aliases of one binding at the same concrete signature.
@@ -292,7 +294,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend [local lambda specialization](.claude/skills/dx/references/types.md#function-values) to a small array constructor such as `(lambda [x] (array/literal _ x))`. Check two element types in one scope, forwarding and use as a callback. Preserve independent mutable arrays and reject inconsistent constraints even in unused generic bodies. Verify inferred signatures, diagnostics and ordinary Wasm execution.
+Extend [local array constructors](.claude/skills/dx/references/types.md#function-values) to `(lambda [value n] (array/repeat value n))`. Infer an independent element type per call and require an `i32/T` count. Check reordered parameters, a typed callback, and a reference seed whose slots must all share the original object. Verify an invalid count in an unused generic body.
 
 ## Design goals
 
