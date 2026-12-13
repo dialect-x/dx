@@ -6,6 +6,7 @@ priv struct EnumCase {
 
 ///|
 priv struct EnumDef {
+  declarations : ArrayView[Form]
   identity : NominalIdentity?
   application : (String, Array[ValueType])?
   cases : Array[EnumCase]
@@ -291,6 +292,9 @@ fn Scope::template_case_tag(
       template.members.iter().map(m => m.label),
     )
   }
+  if self.registry.probe is Some(query) {
+    query.observe_case(token, template.declarations[tag])
+  }
   tag
 }
 
@@ -337,6 +341,9 @@ fn Scope::enum_case_tag(
   }
   guard def.tags.get(label) is Some(tag) else {
     raise self.registry.unknown_case(token, name, label, def.tags.keys())
+  }
+  if self.registry.probe is Some(query) {
+    query.observe_case(token, def.declarations[tag])
   }
   tag
 }

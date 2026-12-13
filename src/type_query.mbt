@@ -53,6 +53,7 @@ fn SourceDocument::type_probe(
 ///|
 priv enum Definition {
   Binder(Form)
+  Field(Form)
   FunctionKeyword(Form)
 }
 
@@ -68,7 +69,8 @@ fn Scope::observe_reference(
 ) -> Unit {
   guard self.registry.probe is Some(probe) &&
     probe.definition_token is Some(selected) &&
-    physical_equal(token, selected) else {
+    physical_equal(token, selected) &&
+    !(probe.definition is Some(Field(_))) else {
     return
   }
   // Explicit ref/func and ref/values select a declaration even under shadowing.
@@ -105,7 +107,7 @@ fn TypeProbe::report_definition(
 ) -> Unit {
   let keyword = match self.definition {
     None => return
-    Some(Binder(token)) => {
+    Some(Binder(token) | Field(token)) => {
       if source_token_position(Some(documents), token)
         is Some((owner, line, column)) {
         report(owner, line, column)
@@ -124,6 +126,34 @@ fn TypeProbe::report_definition(
         return
       }
     }
+  }
+}
+
+///|
+fn Form::field_label(self : Form) -> Form? {
+  match self {
+    List([Symbol("mut"), name, ty, ..]) if !(ty is Keyword(_)) => Some(name)
+    List([name, ..]) => Some(name)
+    _ => None
+  }
+}
+
+///|
+/// Use the resolved storage index, even when construction order differs.
+/// A shorthand label shares its token with the lexical value. Prefer the
+/// field for navigation regardless of which expression was checked first.
+fn FunctionRegistry::observe_field(
+  self : FunctionRegistry,
+  token : Form,
+  record : RecordDef,
+  index : Int32,
+) -> Unit {
+  guard self.probe is Some(probe) else { return }
+  self.observe_type(token, record.fields[index].1)
+  if probe.definition_token is Some(selected) &&
+    physical_equal(token, selected) &&
+    record.declarations[index].field_label() is Some(label) {
+    probe.definition = Some(Field(label))
   }
 }
 
@@ -202,6 +232,23 @@ fn FunctionRegistry::observe_declaration(
     query.declaration is Some(name) &&
     name == decl.name {
     query.signature(self, decl)
+  }
+}
+
+///|
+/// A lowered raise uses its keyword as the payload anchor. Only an
+/// explicit case name should lead back to an enum declaration.
+fn TypeProbe::observe_case(
+  self : TypeProbe,
+  token : Form,
+  declaration : Form,
+) -> Unit {
+  if self.definition_token is Some(selected) &&
+    physical_equal(token, selected) &&
+    token is Symbol(written) &&
+    declaration is List([Symbol(label) as binder, ..]) &&
+    written == label {
+    self.definition = Some(Binder(binder))
   }
 }
 
@@ -288,7 +335,14 @@ fn TypeProbe::observe_variant_default(
           List([Symbol("variant"), hole, Symbol(label) as token]),
         ],
       ) &&
-      (physical_equal(self.token, token) || physical_equal(self.token, hole)) else {
+      (
+        physical_equal(self.token, token) ||
+        physical_equal(self.token, hole) ||
+        (
+          self.definition_token is Some(selected) &&
+          physical_equal(selected, token)
+        )
+      ) else {
       continue
     }
     let (_, params, _, equalities) = generic_header(header)
@@ -298,11 +352,14 @@ fn TypeProbe::observe_variant_default(
       self.answer = Some(
         records.privacy.local_type_name(self.owner, result.name()),
       )
-    } else if result is EnumType(index, _) &&
-      records.enums[index].tags.get(label) is Some(tag) {
-      self.variant_signature(records, result, tag)
     }
-    return
+    if result is EnumType(index, _) &&
+      records.enums[index].tags.get(label) is Some(tag) {
+      self.observe_case(token, records.enums[index].declarations[tag])
+      if physical_equal(self.token, token) {
+        self.variant_signature(records, result, tag)
+      }
+    }
   }
 }
 
@@ -315,6 +372,26 @@ fn TypeProbe::observe_member_declaration(
   records : TypeEnv,
   registry : FunctionRegistry,
 ) -> Unit {
+  // The type and definition callbacks may select different defaults.
+  // Resolve both before returning an already known expression type.
+  if self.answer is None ||
+    (self.definition_token is Some(_) && self.definition is None) {
+    for form in forms {
+      if form
+        is List(
+          [
+            Symbol("fn" | "fn/private" | "struct"),
+            header,
+            List([Symbol("list"), .. entries]),
+            ..,
+          ],
+        ) {
+        self.observe_variant_default(records, header, entries) catch {
+          _ => continue
+        }
+      }
+    }
+  }
   if self.answer is Some(_) {
     return
   }
@@ -333,17 +410,6 @@ fn TypeProbe::observe_member_declaration(
   }
   for form in forms {
     match form {
-      List(
-        [
-          Symbol("fn" | "fn/private" | "struct"),
-          header,
-          List([Symbol("list"), .. entries]),
-          ..,
-        ],
-      ) =>
-        self.observe_variant_default(records, header, entries) catch {
-          _ => return
-        }
       List([Symbol("trait"), Symbol(owner), .. entries]) =>
         self.trait_member(records, owner, None, entries) catch {
           _ => return
@@ -385,11 +451,7 @@ fn TypeProbe::observe_member_declaration(
       continue
     }
     for i, field in fields {
-      let label = match field {
-        List([Symbol("mut"), name, ty, ..]) if !(ty is Keyword(_)) => name
-        List([name, ..]) => name
-        _ => continue
-      }
+      guard field.field_label() is Some(label) else { continue }
       if !physical_equal(self.token, label) {
         continue
       }

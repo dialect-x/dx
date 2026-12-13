@@ -3805,7 +3805,7 @@ fn Scope::field_access(
     writable?=if value is Some(_) { Some(record.mutable_fields) } else { None },
   )
   let ty = record.fields[field].1
-  self.registry.observe_type(field_form, ty)
+  self.registry.observe_field(field_form, record, field)
   match value {
     None => {
       if self.registry.command_targets is Some(_) &&

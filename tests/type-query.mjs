@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {createCompilerSession, queryPosition} from '../tools/compiler-session.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
@@ -55,7 +55,7 @@ try {
   writeFileSync(helper, '\n  (fn value [] i32/T 2)')
   assert.equal(compiler.definition_at(calls, 3, imported), helper + ':2:7')
   assert.equal(run(0, 'definition', 'calls.dx', '4', '41').stdout, calls + ':4:14\n')
-  const definitionAt = (line, column) => compiler.definition_at(join(cwd, file), line, column)
+  const definitionAt = (line, column) => queryPosition(compiler, join(cwd, file), 'definition', line, column)
   for (const [line, column, row, col] of [
     [3, 48, 2, 14], [3, 53, 3, 41], [5, 8, 3, 13], [5, 16, 4, 6],
     [6, 41, 6, 36], [7, 52, 7, 30],
@@ -171,6 +171,9 @@ try {
     '(enum Answer (Yes) (No) (Both bool/T i32/T))',
     '(fn value [] Answer (variant Answer Both true 42))',
     '(fn read [(a Answer)] i32/T (match a ((Both _ n) n) (_ 0)))',
+    '(fn build [] (-> bool/T i32/T Answer) (variant/fn Answer Both))',
+    '(enum Other (Both))',
+    '(fn other [] Other (variant _ Both))',
   ]
   writeFileSync(join(cwd, file), choices.join('\n'))
   assert.equal(typeAt(1, choices[0].indexOf('Yes') + 1), '(-> Answer)')
@@ -178,6 +181,10 @@ try {
   assert.equal(typeAt(3, choices[2].indexOf('Both') + 1), '(-> bool/T i32/T Answer)')
   assert.equal(definitionAt(3, choices[2].lastIndexOf('n)') + 1),
     join(cwd, file) + ':3:' + (choices[2].indexOf('_ n') + 3))
+  for (const [line, row] of [[2, 1], [3, 1], [4, 1], [6, 5]]) {
+    assert.equal(definitionAt(line, choices[line - 1].indexOf('Both') + 1),
+      join(cwd, file) + ':' + row + ':' + (choices[row - 1].indexOf('Both') + 1))
+  }
   const defaults = [
     '(import std/option :as o)',
     '(type/alias (Maybe A) (o/T A))',
@@ -186,8 +193,13 @@ try {
     '(fn use [] (o/T i32/T) (pick))',
   ]
   writeFileSync(join(cwd, file), defaults.join('\n'))
+  const option = join(repo, 'std/option.dx')
+  const optionLines = readFileSync(option, 'utf8').split('\n')
+  const optionRow = optionLines.findIndex(line => line.startsWith('(enum (T '))
+  const none = option + ':' + (optionRow + 1) + ':' + (optionLines[optionRow].indexOf('None') + 1)
   for (const [line, param] of [[3, 'A'], [4, 'B']]) {
     assert.equal(typeAt(line, defaults[line - 1].indexOf('_') + 1), `(o/T ${param})`)
+    assert.equal(definitionAt(line, defaults[line - 1].indexOf('None') + 1), none)
     assert.equal(typeAt(line, defaults[line - 1].indexOf('None') + 1), `(-> (o/T ${param}))`)
   }
   const fields = [
@@ -210,6 +222,45 @@ try {
     [7, 36, 'i32/T'], [9, 23, 'bool/T'],
     [11, 9, '(o/T bool/T)'], [11, 14, '(o/T bool/T)'], [11, 20, 'i32/T'],
   ]) assert.equal(typeAt(line, column), type, line + ':' + column)
+  // The label in a shorthand denotes the field. Its local binding still
+  // owns subsequent references, including a fresh record projected in place.
+  for (const [line, column, row, col] of [
+    [4, 26, 2, 39], [4, 36, 2, 25], [5, 17, 2, 25], [6, 16, 2, 25],
+    [7, 13, 2, 25], [7, 36, 2, 25], [9, 23, 2, 39], [11, 20, 2, 25],
+    [11, 61, 11, 20],
+  ]) assert.equal(definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
+
+  const left = join(cwd, 'left.dx')
+  const right = join(cwd, 'right.dx')
+  const first = '(struct (T A) [(mut value A) (flag bool/T :default true)])'
+  const second = '(struct T [(value i32/T)])'
+  writeFileSync(left, first, {flag: 'wx'})
+  writeFileSync(right, second, {flag: 'wx'})
+  const uses = [
+    '(import left :as l)',
+    '(import right :as r)',
+    '(type/alias Box (l/T i32/T))',
+    '(fn read [(a Box) (b r/T)] i32/T',
+    '  (+ (get a value) (get b value)))',
+    '(fn replace [(a Box) (value i32/T)] Box',
+    '  (do (set a value value) (with a {:value})))',
+    '(fn make [(value i32/T)] Box (new l/T {flag false value value}))',
+    '(fn unpack [(a Box)] i32/T (let {:value} a value))',
+  ]
+  writeFileSync(join(cwd, file), uses.join('\n'))
+  const leftField = left + ':1:' + (first.indexOf('value') + 1)
+  const rightField = right + ':1:' + (second.indexOf('value') + 1)
+  const valueColumns = line => [...uses[line - 1].matchAll(/value/g)].map(match => match.index + 1)
+  const target = (line, index) => definitionAt(line, valueColumns(line)[index])
+  assert.equal(run(0, 'definition', file, '5', String(valueColumns(5)[1])).stdout, rightField + '\n')
+  assert.equal(target(5, 0), leftField)
+  assert.equal(target(7, 0), leftField)
+  assert.equal(target(7, 1), join(cwd, file) + ':6:' + valueColumns(6)[0])
+  assert.equal(target(7, 2), leftField)
+  assert.equal(target(8, 1), leftField)
+  assert.equal(target(8, 2), join(cwd, file) + ':8:' + valueColumns(8)[0])
+  assert.equal(target(9, 0), leftField)
+  assert.equal(target(9, 1), join(cwd, file) + ':9:' + (valueColumns(9)[0] - 1))
   writeFileSync(join(cwd, file), source + '\n(fn broken [] bool/T 1)')
   const diagnostic = run(1, 'check', file).stderr
   assert.equal(query(1, 2, 14).stderr, diagnostic)

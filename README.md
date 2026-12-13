@@ -69,7 +69,7 @@ Pass a Markdown file explicitly to run [documentation tests](.claude/skills/dx/r
 
 ## Finding and editing code
 
-Run `./dx definition tools/find-files.dx 14 20` to find the declaration of `repository/files` in `tools/repository.dx`. Use `./dx definition tools/find-files.dx 10 69` to trace `problem` back to the match pattern on line 9.
+Run `./dx definition tools/find-files.dx 14 20` to find the declaration of `repository/files` in `tools/repository.dx`. Try `10 69` to trace `problem` back to the match pattern on line 9. Compare `10 78` and `11 39` to see which record declares each `path` field.
 
 Run `./dx type tools/find-files.dx 7 14` for the signature of `show`, `9 13` for the type of the pattern variable `problem` or `11 39` for the field `path`. For repeated [type queries](.claude/skills/dx/references/commands.md#querying-types), send `type LINE COLUMN` to `./dx check --stdio FILE`.
 

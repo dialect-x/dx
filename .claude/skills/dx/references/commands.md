@@ -12,7 +12,7 @@ Use `./dx fmt FILE` to format one source file with two-space indentation. `./dx 
 
 Use `./dx check FILE` to validate a library or script and its imports. It is silent on success and reports file compilation errors on stderr. The compiler checks all reachable module declarations, including unused function bodies, and skips function and module WAT rendering. Checking never invokes the script.
 
-When the last two path components name a registered source file such as `std/map.dx`, both `check` and `type` read that file in its standard library namespace. You can query the local declaration of `get` and still use `(get table size)` for field access. Local type names stay unqualified. An importing file sees them through its import alias. Checking an edited source does not replace the embedded copy used by other files.
+When the last two path components name a registered source file such as `std/map.dx`, `check`, `type` and `definition` read that file in its standard library namespace. You can query the local declaration of `get` and still use `(get table size)` for field access. Local type names stay unqualified. An importing file sees them through its import alias. Checking an edited source does not replace the embedded copy used by other files.
 
 An unbound local can include a spelling suggestion. For example, `(let count 3 coutn)` reports `unbound name 'coutn'. Did you mean 'count'?` at the misspelled token. The checker looks for one visible name a single insertion, deletion, substitution or adjacent swap away. It counts Unicode scalars and skips qualified names, spellings shorter than three scalars and ties. The nearest binding shadows outer bindings before the checker filters for callables. Calls with explicit type arguments consider only generic aliases. [Record field suggestions](types.md#records) use the same one-edit rule after checking visibility and mutability. For enum cases the checker searches only the resolved enum.
 
@@ -159,9 +159,19 @@ Query the `_` in `(array/literal _)` to inspect the inferred element type. For a
 
 The whole module must check successfully. A source error or a position with no type exits with status 1. Invalid arguments exit with status 2. Literals and arbitrary expressions are outside this query.
 
-Use `./dx definition FILE LINE COLUMN` on a local variable or a function reference. It prints the absolute path, line and column of the declared name as `PATH:LINE:COLUMN`. For example, `./dx definition tools/find-files.dx 14 20` follows `repository/files` to `tools/repository.dx:17:5`. The same one-based coordinates apply to both commands. Imported aliases, generic functions, inline namespaces and source-backed standard library functions work. A primitive instruction or a position without a target exits with status 1.
+Use `./dx definition FILE LINE COLUMN` on a local variable, function reference, record field or enum case. It prints the absolute path, line and column of the declared name as `PATH:LINE:COLUMN`. For example, `./dx definition tools/find-files.dx 14 20` follows `repository/files` to `tools/repository.dx:17:5`. The same one-based coordinates apply to both commands. Imported aliases, generic functions, inline namespaces and source-backed standard library functions work. A primitive instruction or a position without a target exits with status 1.
 
 Local references lead to the parameter, `let`, `let/*` or pattern that binds the name. A binding initializer sees the preceding scope. A closure keeps the bindings visible where it was defined. A call through an alias points to that alias, even when the compiler inlines the call. An explicit `ref/func` or `ref/values` names the top-level declaration even when a local has the same spelling. Try `./dx definition tools/find-files.dx 8 10` for the parameter `step` and `./dx definition tools/find-files.dx 10 69` for the pattern variable `problem`.
+
+Field labels in `get`, `set`, named `new`, `with` and record patterns lead to the field on the checked record type. In `{value value}` the first name leads to the field and the second to the local. [Shorthand](types.md#field-shorthand) such as `:value` leads to the field. When a pattern binds `:value`, a later use of the local leads back to the colon in that pattern.
+
+Enum case names in `variant`, `variant/fn`, defaults and match arms lead to their original declaration. Try these positions with `./dx definition tools/find-files.dx LINE COLUMN`.
+
+| Line | Column | Reference | Declaration |
+|---|---|---|---|
+| 9 | 8 | `Err` | [Result case](../../../../std/result.dx#L6) |
+| 10 | 78 | `path` on `problem` | [WalkError field](../../../../std/directory.dx#L74) |
+| 11 | 39 | `path` on `item` | [Visit field](../../../../std/directory.dx#L73) |
 
 For repeated queries, send `type LINE COLUMN` or `definition LINE COLUMN` lines to `./dx check --stdio FILE`. A definition reply contains `{"ok":true,"definition":"/path/to/file.dx:17:5"}` or a null definition for a miss. Type replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss. Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`. The checker rereads the entry and dependencies before reusing any of the 64 most recent queries. This includes misses. Edits invalidate the whole set. A subsequent edit can recover in the same process. Test with `tests/commands.sh type-query check-session`.
 

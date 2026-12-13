@@ -1115,15 +1115,27 @@ test "command fresh field reads keep type queries and omit generic heap types" {
     assert_false(command.contains(op), msg=command)
     assert_true(library.contains(op), msg=library)
   }
-  for (column, expected) in [(20, "bool/T"), (28, "i32/T"), (39, "i32/T")] {
+  for
+    (column, expected, field) in [
+      (20, "bool/T", 31),
+      (28, "i32/T", 21),
+      (39, "i32/T", 21),
+    ] {
     let answers = []
+    let locations = []
     let wat = @dx.compile_source_with_loader(
       source,
       _ => "",
       command=true,
+      definition_at=(
+        3,
+        column,
+        fn(owner, row, col) { locations.push((owner, row, col)) },
+      ),
       type_at=(3, column, fn(ty) { answers.push(ty) }),
     )
     assert_eq(answers, [expected])
+    assert_eq(locations, [("", 1, field)])
     assert_eq(wat, command)
   }
 }

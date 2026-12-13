@@ -12648,6 +12648,19 @@ test "field shorthand in imported generic constructors produces ordinary lexical
     source.replace(old=":item", new="item item"),
     _ => library.replace(old=":item", new="item item"),
   )
+  let locations = []
+  let queried = @dx.compile_source_with_loader(
+    source,
+    _ => library,
+    type_at=(2, 16, fn(ty) { locations.push(ty) }),
+    definition_at=(
+      3,
+      24,
+      fn(owner, line, col) { locations.push("\{owner}:\{line}:\{col}") },
+    ),
+  )
+  assert_eq(locations, ["i32/T", "model:1:19"])
+  assert_eq(queried, short)
   assert_eq(short, full)
 }
 
@@ -16232,6 +16245,28 @@ test "enum type queries show declaration and inferred payloads without changing 
   let session = @dx.CompileSession::new()
   for
     (line, column, expected) in [
+      (4, 52, 19),
+      (10, 12, 19),
+      (10, 21, 28),
+      (11, 7, 38),
+      (14, 48, 38),
+    ] {
+    let locations = []
+    let queried = @dx.compile_source_with_loader(
+      source,
+      _ => "",
+      session~,
+      definition_at=(
+        line,
+        column,
+        fn(owner, row, col) { locations.push((owner, row, col)) },
+      ),
+    )
+    assert_eq(locations, [("", 2, expected)])
+    assert_eq(queried, wat)
+  }
+  for
+    (line, column, expected) in [
       (2, 19, "(-> A (Pick A B))"),
       (2, 38, "(-> (Pick A B))"),
       (4, 52, "(-> A (Pick A bool/T))"),
@@ -16255,6 +16290,29 @@ test "enum type queries show declaration and inferred payloads without changing 
     assert_eq(answers, [expected])
     assert_eq(queried, wat)
   }
+}
+
+///|
+test "enum default locations are independent of the type cursor" {
+  let source =
+    #|(enum Choice (Yes) (No))
+    #|(struct Flags [(a Choice :default (variant _ Yes))
+    #|  (b Choice :default (variant _ No))])
+    #|(fn pass [(flag Choice)] Choice flag)
+  let plain = @dx.compile_source_with_loader(source, _ => "")
+  let answers = []
+  let queried = @dx.compile_source_with_loader(
+    source,
+    _ => "",
+    type_at=(4, 34, fn(ty) { answers.push(ty) }),
+    definition_at=(
+      3,
+      33,
+      fn(owner, row, col) { answers.push("\{owner}:\{row}:\{col}") },
+    ),
+  )
+  assert_eq(answers, ["Choice", ":1:21"])
+  assert_eq(queried, plain)
 }
 
 ///|

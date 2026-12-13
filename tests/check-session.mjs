@@ -1606,6 +1606,24 @@ async function checkAll() {
     assert.deepEqual(await request('type 2 12'), {ok: true, type: 'i32/T'})
     assert.deepEqual(await request('definition 2 12'), {ok: true, definition: file + ':' + target})
   }
+  // Moving a field changes its definition even when its type stays fixed.
+  writeFileSync(file, '(import dep :as m)\n(fn read [(r (m/T i32/T))] i32/T\n  (get r value))')
+  for (const [fields, target] of [
+    ['(value A) (flag bool/T)', '1:17'],
+    ['(flag bool/T)\n  (mut value A)', '2:8'],
+    ['(flag bool/T)', null],
+    ['(value A)', '1:17'],
+  ]) {
+    writeFileSync(dep, `(struct (T A) [${fields}])`)
+    if (target) {
+      assert.deepEqual(await request('type 3 10'), {ok: true, type: 'i32/T'})
+      assert.deepEqual(await request('definition 3 10'), {ok: true, definition: dep + ':' + target})
+    } else {
+      const error = await request('definition 3 10')
+      assert.equal(error.ok, false)
+      assert.deepEqual(error, await request())
+    }
+  }
   // A cached call site follows the dependency's current nominal signature.
   writeFileSync(file, '(import dep :as model)\n(fn run [] unit/T (let x (model/make) ()))')
   const signature = () => request('type 2 27')

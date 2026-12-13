@@ -7,6 +7,7 @@ priv struct NominalMember {
 
 ///|
 priv struct NominalTemplate {
+  declarations : ArrayView[Form]
   identity : NominalIdentity?
   params : Array[String]
   is_record : Bool
@@ -62,7 +63,15 @@ fn nominal_template(
     labels.insert(label)
     cases.push({ label, annotations, writable, })
   }
-  { params: names, members: cases, is_record, identity, defaults, packed, }
+  {
+    declarations: forms,
+    params: names,
+    members: cases,
+    is_record,
+    identity,
+    defaults,
+    packed,
+  }
 }
 
 ///|
@@ -293,6 +302,7 @@ fn TypeEnv::instantiate_nominal(
     let index = self.types.length()
     let instance = ValueType::Record(index, display)
     let def = RecordDef::{
+      declarations: template.declarations,
       identity: self.application_identity(template, args),
       fields: [],
       defaults: template.defaults,
@@ -317,6 +327,7 @@ fn TypeEnv::instantiate_nominal(
   let index = self.enums.length()
   let instance = ValueType::EnumType(index, display)
   let def = EnumDef::{
+    declarations: template.declarations,
     identity: self.application_identity(template, args),
     cases: [],
     has_payload: false,
@@ -1185,17 +1196,11 @@ fn Scope::finish_constructor(
     }
     RecordTarget(_) | NamedRecordTarget(_, _) => {
       guard ty is Record(index, _) else { raise UnknownType(ty.name()) }
-      if self.registry.probe is Some(query) &&
-        query.answer is None &&
+      if self.registry.probe is Some(_) &&
         ctor.target is NamedRecordTarget(entries, order) {
+        let record = self.records.types[index]
         for i = 0; i < entries.length(); i = i + 2 {
-          if physical_equal(entries[i], query.token) {
-            self.registry.observe_type(
-              query.token,
-              self.records.types[index].fields[order[i / 2]].1,
-            )
-            break
-          }
+          self.registry.observe_field(entries[i], record, order[i / 2])
         }
       }
       if ctor.optional_slots is Some(slots) {

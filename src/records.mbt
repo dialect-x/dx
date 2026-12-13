@@ -20,6 +20,7 @@ priv struct PackedField {
 
 ///|
 priv struct RecordDef {
+  declarations : ArrayView[Form]
   identity : NominalIdentity?
   application : (String, Array[ValueType])?
   fields : Array[(String, ValueType)]
@@ -114,6 +115,7 @@ fn TypeEnv::collect(
         }
         indices[name] = types.length()
         types.push({
+          declarations: fields,
           identity: privacy.nominal_identities.get(name),
           application: None,
           fields: [],
@@ -132,6 +134,7 @@ fn TypeEnv::collect(
       } else {
         enum_indices[name] = enums.length()
         enums.push({
+          declarations: parts[1:],
           identity: privacy.nominal_identities.get(name),
           cases: [],
           has_payload: false,
@@ -988,8 +991,9 @@ fn Scope::named_bindings(
       entries[i],
       entries~,
     )
-    self.registry.observe_type(entries[i], record.fields[field].1)
-    visit(heap, field, child)
+    self.registry.observe_field(entries[i], record, field)
+    // Preserve shorthand tokens for navigation, but keep :_ a discard.
+    visit(heap, field, if child is Keyword("_") { Symbol("_") } else { child })
     i = next
   }
 }
@@ -1141,10 +1145,7 @@ fn Scope::bind_pattern_value(
         let record = self.records.types[heap]
         let binders = Array::make(record.fields.length(), Symbol("_"))
         self.named_bindings(value.ty, entries, (_, index, child) => {
-          binders[index] = match child {
-            Keyword(name) => Symbol(name)
-            _ => child
-          }
+          binders[index] = child
         })
         emit_prefix()
         for i = binders.length() - 1; i >= 0; i = i - 1 {
@@ -1186,22 +1187,15 @@ fn Scope::bind_pattern_value(
       operands: [],
     }
     match pattern {
-      Symbol(name) => {
+      Symbol(name) | Keyword(name) => {
         self.registry.observe_type(pattern, value.ty)
         self.locals[name] = RuntimeLocal(slot, value.ty, pattern)
       }
       _ =>
         for (_, child, read) in self.project_binding_fields(pattern, saved) {
-          let binder = match child {
-            Keyword(name) => {
-              self.registry.observe_type(child, read.ty)
-              Symbol(name)
-            }
-            _ => child
-          }
           // Only fresh initializers can have effects. Skip unused projections.
-          if !(binder is Symbol("_")) {
-            fields.push((binder, read, projections))
+          if !(child is Symbol("_")) {
+            fields.push((child, read, projections))
           }
         }
     }
@@ -1579,7 +1573,7 @@ fn Scope::copy_record(
     guard !replaced.contains(index) else {
       raise self.repeated_field(entries[i], name, label)
     }
-    self.registry.observe_type(entries[i], def.fields[index].1)
+    self.registry.observe_field(entries[i], def, index)
     replaced.insert(index)
     indices.push(index)
   }
