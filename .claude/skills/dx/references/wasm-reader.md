@@ -340,6 +340,12 @@ Recovered reads, writes, growth, fills and copies preserve handle identity. A no
 
 See [external reference tables](wasm-interop.md#external-reference-tables) for dX syntax. Run `tests/run-wasm.sh gc-recovery cli-recovery` for runtime checks and cross-module linking.
 
+## Active segment offsets
+
+The reader recovers offsets for active element and data segments. Table slots and Wasm32 byte addresses use i32. Memory64 byte addresses use i64. Literals, immutable global reads, addition, subtraction and multiplication must all match that width. A folded i32 offset prints as an unsigned address, so a negative bit pattern still traps when out of bounds.
+
+Selecting just a table or memory retains imported globals used by the offset, including through local initializers. Placement depends on the imports at instantiation. Test the same rebuilt module with different values, overlapping segments and a write past the end. Use `tests/run-wasm.sh wasm-interface` for both tables and memories. An invalid offset reports `UnsupportedTable` for elements or `DataSection` for data.
+
 ## Function tables
 
 When widening recovery, check both the source compiler and the recovered call. Reuse `signature-layout` for direct and indirect calls. Exercise the original and rebuilt consumers against the same independently assembled provider, including a runtime mismatch. A multi-type recursion group must remain unsupported until recovery can preserve its identity.

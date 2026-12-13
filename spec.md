@@ -250,6 +250,8 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers nullable
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference-tables) recovers local and imported external tables, including immutable global seeds, active and passive segments, bulk operations and re-exports. It rejects indirect calls on external tables.
 
+[Active segment offsets](.claude/skills/dx/references/wasm-reader.md#active-segment-offsets) can use immutable local or imported globals and constant addition, subtraction and multiplication. Wasm recovery preserves instance-specific placement, segment order and bounds traps for tables, Wasm32 memory and Memory64.
+
 [Function globals](.claude/skills/dx/references/wasm-reader.md#references-elements-and-calls) retain their declared signature or erased `funcref` type, nullability and mutability during Wasm recovery. Export aliases share a cell. Active and passive [function table segments](.claude/skills/dx/references/wasm-interop.md#function-tables-and-element-segments) can read immutable local or imported function globals with `(global/get seed)`. An unannotated passive segment containing such a read defaults to `funcref`.
 
 [Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls, `apply` sites and callback arguments to concrete or generic functions. The receiving parameter must declare a function type, possibly through a type alias. Plain aliases preserve the projection or receiver they name at binding time. A callback returned to the caller keeps its identity per binding and concrete signature, including through nested captures. A lambda that escapes as a value still receives a single contextual signature.
@@ -272,7 +274,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Recover [active element offsets](.claude/skills/dx/references/wasm-reader.md#function-tables) that read an immutable i32 global, starting with an imported offset. Select just the table and retain the offset dependency. Compare two instance-specific placements, an out-of-bounds instantiation trap and a mutable or incorrectly typed offset. Then cover constant arithmetic using the same rules as dX source.
+Extend [local lambda specialization](.claude/skills/dx/references/types.md#function-values) to a generic enum constructor such as `(lambda [x] (variant o/T Some x))`. Use one binding at i32 and bool in both call orders. Exercise direct calls, `apply` and a callback with a concrete signature. Preserve the enum’s nominal identity and reject incompatible payloads. Keep mutable captures and other effects out of this generalization.
 
 ## Design goals
 

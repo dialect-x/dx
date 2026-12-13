@@ -3073,28 +3073,54 @@
         (_ false)))
       (_ false))))
 
-; The integer prefix of ref.i31 uses the same constant operations as a global.
-; Table initializers precede local globals, but segments can read them.
-(fn/private packed-entry [(bytes bytes/T) (bindings DeclarationBindings) (ops (list/T Instruction))
-  (stack (list/T IntegerInitializer)) (element bool/T) (fail ExpressionError)] (result/T IntegerInitializer ExpressionError)
-  (match ops
-    ((Link (RefI31) (Link (End) (Empty)))
-      (match stack ((Link value (Empty)) (variant _ Ok value)) (_ (variant _ Err fail))))
-    ((Link (I32Const n) rest)
-      (packed-entry bytes bindings rest (list/prepend (variant IntegerInitializer Literal (i64/from-i32 n)) stack) element fail))
-    ((Link (GlobalGet i) rest)
-      (let/* [(reader (try-result (declaration-globals bytes bindings) :map-error (lambda [_] fail)))
-        (_ (if (or element (i32/less-unsigned i (get reader first-local))) () (return (variant _ Err fail))))
-        (_ (try-result (global-at bytes reader i) :map-error (lambda [_] fail)))
-        (value (try-result (initializer-source reader i false) :map-error (lambda [_] fail)))]
-        (packed-entry bytes bindings rest (list/prepend value stack) element fail)))
-    ((Link op rest)
-      (let opcode (match op ((I32Add) 106) ((I32Sub) 107) ((I32Mul) 108) (_ (return (variant _ Err fail))))
-        (match stack
-          ((Link right (Link left tail))
-            (packed-entry bytes bindings rest (list/prepend (initializer-binary opcode left right false) tail) element fail))
-          (_ (variant _ Err fail)))))
-    (_ (variant _ Err fail))))
+; Offsets and the integer prefix of ref.i31 share the constant grammar.
+; Table defaults precede local globals, but segments can read them.
+(enum/private IntegerUse (Offset32) (Offset64) (PackedElement) (PackedDefault))
+
+(fn/private (segment-integer E) [(bytes bytes/T) (bindings DeclarationBindings) (ops (list/T Instruction))
+  (stack (list/T IntegerInitializer)) (use IntegerUse) (fail E)] (result/T IntegerInitializer E)
+  (let wide (match use ((Offset64) true) (_ false))
+    (match ops
+      ((:or (Link (RefI31) (Link (End) (Empty))) (Link (End) (Empty)))
+        (let/* [(packed (match use ((:or (PackedElement) (PackedDefault)) true) (_ false)))
+          (has-pack (match ops ((Link (RefI31) _) true) (_ false)))]
+          (match stack
+            ((Link value (Empty)) :when (bool/= packed has-pack)
+              (do (mark-global-inputs (list/prepend (initializer-expression value wide) (list/empty)) (get bindings needed))
+                (variant _ Ok value)))
+            (_ (variant _ Err fail)))))
+      ((Link (I32Const n) rest) :when (! wide)
+        (segment-integer bytes bindings rest (list/prepend (variant IntegerInitializer Literal (i64/from-i32 n)) stack) use fail))
+      ((Link (I64Const n) rest) :when wide
+        (segment-integer bytes bindings rest (list/prepend (variant IntegerInitializer Literal n) stack) use fail))
+      ((Link (GlobalGet i) rest)
+        (let/* [(reader (try-result (declaration-globals bytes bindings) :map-error (lambda [_] fail)))
+          (_ (if (or (match use ((PackedDefault) false) (_ true)) (i32/less-unsigned i (get reader first-local))) () (return (variant _ Err fail))))
+          (_ (try-result (global-at bytes reader i) :map-error (lambda [_] fail)))
+          (value (try-result (initializer-source reader i wide) :map-error (lambda [_] fail)))]
+          (segment-integer bytes bindings rest (list/prepend value stack) use fail)))
+      ((Link op rest)
+        (let opcode (match op
+          ((I32Add) :when (! wide) 106)
+          ((I32Sub) :when (! wide) 107)
+          ((I32Mul) :when (! wide) 108)
+          ((I64Add) :when wide 124)
+          ((I64Sub) :when wide 125)
+          ((I64Mul) :when wide 126)
+          (_ (return (variant _ Err fail))))
+          (match stack
+            ((Link right (Link left tail))
+              (segment-integer bytes bindings rest (list/prepend (initializer-binary opcode left right wide) tail) use fail))
+            (_ (variant _ Err fail)))))
+      (_ (variant _ Err fail)))))
+
+(fn/private (segment-offset E) [(bytes bytes/T) (bindings DeclarationBindings) (ops (list/T Instruction))
+  (wide bool/T) (fail E)] (result/T text/T E)
+  (let/* [(use (if wide (variant IntegerUse Offset64) (variant IntegerUse Offset32)))
+    (value (try-result (segment-integer bytes bindings ops (list/empty) use fail)))]
+    (variant _ Ok (match value
+      ((Literal n) :when (! wide) (text/of-i64 (i64/from-i32-unsigned (i64/low-bits n))))
+      (_ (entry-text (initializer-expression value wide)))))))
 
 (fn/private table-constant [(bytes bytes/T) (bindings DeclarationBindings) (ops (list/T Instruction))
   (slot SlotType) (dest SlotType) (element bool/T) (fail ExpressionError)] (result/T text/T ExpressionError)
@@ -3119,9 +3145,9 @@
         (variant _ Ok (entry-text (local-default (if (data-table-slot slot) dest slot)))))
       (_ :when (match target ((:or (I31) (Eq)) true) (_ false))
         (let/* [(ref (match dest ((Gc ref _) ref) (_ (return (variant _ Err fail)))))
-          (init (try-result (packed-entry bytes bindings ops (list/empty) element fail)))]
-          (do (mark-global-inputs (list/prepend (initializer-expression init false) (list/empty)) (get bindings needed))
-            (variant _ Ok (entry-text (packed-value ref init))))))
+          (use (if element (variant IntegerUse PackedElement) (variant IntegerUse PackedDefault)))
+          (init (try-result (segment-integer bytes bindings ops (list/empty) use fail)))]
+          (variant _ Ok (entry-text (packed-value ref init)))))
       (_ (variant _ Err fail)))))
 
 (fn/private table-slot [(bindings DeclarationBindings) (index i32/T)] SlotType
@@ -3154,14 +3180,14 @@
         (match (get segment mode)
           ((Active index offset)
             (let/* [(fail (variant ExpressionError UnsupportedTable index))
-              (start (match offset ((Link (I32Const n) (Link (End) (Empty))) n) (_ (return (variant result/T Err fail)))))
+              (start (try-result (segment-offset bytes bindings offset false fail)))
               (slot (try-result (entry-slot (get (get bindings interface) types) (get segment type) fail)))
               (names ((vector/create text/T))) (out (get bindings source))]
               (do (try-result (write-table bytes bindings index))
                 (if (accepts-entry (table-slot bindings index) slot) () (return (variant _ Err fail)))
                 (try-result (element-item-names bytes bindings (get segment items) slot (table-slot bindings index) fail names))
                 (text/append out "(elements ") (text/append out (source-table bindings index))
-                (text/append out " ") (text/append out (text/of-i64 (i64/from-i32-unsigned start)))
+                (text/append out " ") (text/append out start)
                 (text/append out " [")
                 (text/append out (text/join (array/of-vector names) " "))
                 (text/append out "])\n"))))
@@ -6363,17 +6389,13 @@
   (let/* [(address (try-result (declare-memory bindings memory) :map-error (lambda [e] (variant DeclarationError Expression e))))
     (wide (match address ((Address64) true) ((Address32) false)))
     (failure (variant DeclarationError DataSection pos))
-    (_ (if (and (< pos end) (= (bytes/get bytes pos) (if wide 66 65))) () (return (variant result/T Err failure))))
-    (offset (try-result (read-integer bytes (+ pos 1) end wide)
-      :map-error (lambda [e] failure)))
-    (stop (get offset end)) (value (get offset value)) (out (get bindings source))]
-    (if (and (< stop end) (= (bytes/get bytes stop) 11))
-      (do (text/append out "(data ") (text/append out (source-data bindings index))
-        (text/append out " ") (text/append out (source-memory bindings memory)) (text/append out " ")
-        (if wide (write-expression (list/prepend (variant Expression WideLiteral value) (list/empty)) out)
-          (text/append out (text/of-i64 (i64/from-i32-unsigned (i64/low-bits value)))))
-        (variant result/T Ok (+ stop 1)))
-      (variant result/T Err (variant DeclarationError DataSection stop)))))
+    ([ops after] (try-result (instruction-sequence bytes pos end) :map-error (lambda [_] failure)))
+    (offset (try-result (segment-offset bytes bindings ops wide failure)))
+    (out (get bindings source))]
+    (do (text/append out "(data ") (text/append out (source-data bindings index))
+      (text/append out " ") (text/append out (source-memory bindings memory)) (text/append out " ")
+      (text/append out offset)
+      (variant result/T Ok after))))
 
 (fn/private recover-data [(bytes bytes/T) (at i32/T) (end i32/T) (count i32/T) (index i32/T) (bindings DeclarationBindings)] (result/T unit/T DeclarationError)
   (if (= count 0)

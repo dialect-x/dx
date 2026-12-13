@@ -1,6 +1,43 @@
 import assert from 'node:assert/strict'
 
 export function checkTypedTables(compile, {assemble, recover, recoverAll}) {
+  const placed = assemble(`(module
+    (import "env" "unused" (global i32))
+    (import "env" "at" (global $at i32))
+    (import "env" "stride" (global $stride i32))
+    (global $next i32 (i32.add (global.get $at) (i32.const 1)))
+    (table (export "hooks") 5 funcref)
+    (func $first (result i32) i32.const 11)
+    (func $last (result i32) i32.const 22)
+    (elem (global.get $at) func $first)
+    (elem (offset (i32.sub (i32.mul (global.get $next) (global.get $stride)) (i32.const 1))) func $last))`)
+  assert.ok(WebAssembly.validate(placed))
+  const hooks = recover(placed, 'hooks')
+  assert.doesNotMatch(hooks, /unused/)
+  for (const bytes of [placed, compile(hooks), compile(recoverAll(placed))]) {
+    const module = new WebAssembly.Module(bytes)
+    const instantiate = (at, stride) =>
+      new WebAssembly.Instance(module, {env: {unused: 0, at, stride}}).exports.hooks
+    for (const [at, stride, expected] of [
+      [0, 2, [11, 22, null, null, null]],
+      [1, 2, [null, 11, null, 22, null]],
+      [4, 1, [null, null, null, null, 22]],
+    ]) {
+      const table = instantiate(at, stride)
+      assert.deepEqual(Array.from({length: table.length}, (_, i) => table.get(i)?.() ?? null), expected)
+    }
+    assert.throws(() => instantiate(2, 2), WebAssembly.RuntimeError)
+    assert.throws(() => instantiate(-1, 1), WebAssembly.RuntimeError)
+  }
+  for (const type of ['(mut i32)', 'i64']) {
+    const bad = assemble(`(module
+      (import "env" "at" (global $at ${type}))
+      (table (export "hooks") 2 funcref)
+      (elem (global.get $at) func))`)
+    assert.equal(WebAssembly.validate(bad), false)
+    assert.equal(recover(bad, 'hooks'), 'unsupported table 0')
+  }
+
   const provider = assemble(`(module
     (type $step (func (param i32) (result i32)))
     (type $same (func (param i32) (result i32)))

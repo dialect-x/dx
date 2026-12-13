@@ -5879,6 +5879,38 @@ export function checkFunctionInterface(compile, work) {
     assert.equal(b.swap(11), 0x64595861)
     assert.equal(a.swap(0), -7)
   }
+  for (const width of ['i32', 'i64']) {
+    const memory = width === 'i64' ? 'i64 1' : '1'
+    const raw = assemble(`(module
+      (import "env" "base" (global $base ${width}))
+      (memory (export "heap") ${memory})
+      (global $next ${width} (${width}.add (global.get $base) (${width}.const 1)))
+      (data (global.get $base) "ab")
+      (data (offset (${width}.sub (${width}.mul (global.get $next) (${width}.const 2)) (${width}.const 1))) "X"))`)
+    assert.ok(WebAssembly.validate(raw))
+    for (const bytes of [raw, compile(recover(raw, 'heap')), compile(fixture.recoverAll(raw))]) {
+      const module = new WebAssembly.Module(bytes)
+      const place = n => {
+        const base = width === 'i64' ? BigInt(n) : n
+        const {heap} = new WebAssembly.Instance(module, {env: {base}}).exports
+        return [...new Uint8Array(heap.buffer, 0, 6)]
+      }
+      assert.deepEqual(place(0), [97, 88, 0, 0, 0, 0])
+      assert.deepEqual(place(2), [0, 0, 97, 98, 0, 88])
+      assert.throws(() => place(32768), WebAssembly.RuntimeError)
+    }
+    const other = width === 'i64' ? 'i32' : 'i64'
+    const mixed = assemble(`(module (memory (export "heap") ${memory})
+      (data (offset ${width}.const 0 ${width}.const 1 ${other}.add) "bad"))`)
+    assert.equal(WebAssembly.validate(mixed), false)
+    assert.equal(recover(mixed, 'heap'), 'data error')
+    for (const type of [`(mut ${width})`, other]) {
+      const bad = assemble(`(module (import "env" "base" (global $base ${type}))
+        (memory (export "heap") ${memory}) (data (global.get $base) "bad"))`)
+      assert.equal(WebAssembly.validate(bad), false)
+      assert.equal(recover(bad, 'heap'), 'data error')
+    }
+  }
   const wideData = assemble(`(module (import "env" "wide" (memory $wide i64 1))
     (memory $small 1)
     (data (i64.const 4) "abcd")
