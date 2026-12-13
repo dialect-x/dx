@@ -96,6 +96,24 @@ try {
     assert.equal(actual.stdout, expected.stdout)
     assert.equal(actual.stderr, expected.stderr)
   }
+  const locate = 'tools/locate.dx'
+  buildTool(locate, 'locate.wasm')
+  for (const [input, status] of [
+    ['{"version":3,"sources":["a🙂.dx"],"mappings":"AAAA"}', 0],
+    ['{"version":3,"sources":[17],"mappings":"AAAA"}', 1],
+    ['{"version":3,"sources":[]}', 1],
+    ['{"version":2147483648}', 1],
+    ['[]', 1],
+    ['{', 1],
+  ]) {
+    const options = {input, encoding: 'utf8'}
+    const expected = spawnSync('./dx', ['run', locate, '0', '0x2'], options)
+    const actual = spawnSync('wasmtime', [...features, 'locate.wasm', '0', '0x2'], {...options, cwd})
+    assert.equal(expected.status, status, expected.stderr)
+    assert.equal(actual.status, status, actual.stderr)
+    assert.equal(actual.stdout, expected.stdout)
+    assert.equal(actual.stderr, expected.stderr)
+  }
   buildTool(tool, 'command.wasm')
   for (const {input, output, status} of cases) {
     const cli = spawnSync('wasmtime', [...features, 'command.wasm'], {cwd, input, encoding: 'utf8'})

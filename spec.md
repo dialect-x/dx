@@ -749,12 +749,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile static trait methods in the dX backend so [json/decode](std/json.dx) can select an implementation from a written type.
-Start with `((json/decode i32/T) node)` and an explicit implementation.
-Resolve the receiver type separately from the runtime arguments.
-Test a zero-argument static method, a generic caller and attempts to use the wrong method form.
-Then support `json/Decode` derivation for records with integer, text and array fields.
-Compare [the location command](tools/locate.dx) with the production command on valid sidecars and invalid JSON.
+Extend derived JSON decoding to enums in the dX backend.
+Start with exact string names for enums without payloads.
+For mixed enums use the tag, arity and index helpers from [std/json](std/json.dx).
+Preserve error paths for malformed tags and nested payloads and verify recursive generic enums.
+Compare against the examples in [the JSON derivation tests](tests/json_derive_test.dx).
+Then add `json/Encode` so records and enums can request both traits together.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -972,6 +972,8 @@ The standalone compiler also builds the JSON command with `_start` and [find-fil
 The directory check exercises suffix filtering, nested paths and hidden files.
 The rebuilt command compiles [the test catalog](tools/test-report.dx) from its actual source graph.
 The test compares CSV output, filtered names, a group description and a failed lookup with the production command.
+The rebuilt [location command](tools/locate.dx) reads source maps through a derived record decoder.
+Its comparisons include Unicode filenames, invalid JSON, an invalid array member, a missing field and an integer outside the signed 32-bit range.
 
 The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
 Only the hit callback survives when the host requests scanning and path transfer.
@@ -1111,19 +1113,27 @@ A generic caller can forward evidence from a constraint on its own receiver.
 The checker diagnoses duplicate associated declarations, missing or repeated definitions and unknown or conflicting constraints.
 
 A `method` call can use a directly declared trait member with a `Self` receiver and associated types in subsequent parameters or the result.
+A `method/static` call selects a directly declared static method using a written type or a bounded type parameter.
+The type selects the implementation without occupying an argument slot.
+The checker distinguishes the two call forms even when a static method takes no arguments.
+Default methods still require the bootstrap.
 The [UTF-8 stream](std/utf8.dx) supplies the result of `iter/Cursor.next`.
 The [map implementation of Lookup](std/lookup.dx) uses separate key and value types.
 The emitter selects a unique explicit implementation and checks its specialized signature before calling it.
 Generic implementations bind their variables in receiver argument order and must satisfy the bounds on their implementation functions.
 This handles equality and hashing of text keys in the namespace collector.
 
-The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash` and `Ord` in the declaring namespace on demand.
+The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord` and record `json/Decode` in the declaring namespace on demand.
 It propagates field and payload requirements across recursive types until the required type parameters stabilize.
 Phantom parameters need no bound.
 Mutable fields preclude derived hashing and ordering.
 The emitter generates equality and hashing for records and enums, including recursive payloads.
 It compares tags before reading payloads and stops at the first unequal field.
 Hashing starts at the variant tag or zero for a record and combines field hashes in declaration order with a multiplier of 31.
+For a derived JSON decoder the checker builds ordinary calls to `json/decode-field` in declaration order.
+The first failed field stops construction and keeps its path in the diagnostic.
+An empty record still requires a JSON object.
+A recursive record can contain an array of itself because element bounds participate in the same derivation pass.
 General implementation validation, derived ordering and other derivations still require the bootstrap.
 The bootstrap also handles explicit `type/of` projections, inherited associated members, structural receiver patterns and trait views.
 
@@ -1137,6 +1147,8 @@ The typed tree records the nearest function or lambda return type for `raise`, `
 It keeps any `:map-error` callback or `:error` fallback on the failure path.
 Without a mapper, `try/result` can supply the destination error type to a generic call even when its success type is unknown.
 This lets a callback passed to `array/try-for-each` raise an error while the containing function returns a different success type.
+With a mapper, only the expected success type guides the operand.
+This lets `json/read-as` specialize `json/decode` while converting a decoding error into a read error.
 An early exit from `return`, `raise` or `trap` does not determine the type of a sibling branch.
 Comparisons include the reader’s `string-form`, `leaf`, `add-leaf` and `scan`.
 They also cover `array/try-init` and its recursive helper.

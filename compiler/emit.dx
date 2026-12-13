@@ -27,7 +27,7 @@
 (struct/private Binding [(token reader/Form) (index i32/T)])
 (struct/private Instance [(target symbol/Definition) (types (array/T signature/Type)) (parent (option/T Instance))])
 (struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (hash bool/T)])
-(enum/private Work (Entry Instance) (User Instance) (Derived Derivation) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
+(enum/private Work (Entry Instance) (User Instance) (Derived Derivation) (Decoder Instance signature/Type signature/Type signature/Type) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private Plan [(memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function))
   (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
@@ -152,6 +152,8 @@
           (and (ref/same (get item trait) (get known trait))
             (signature/same (get item receiver) (get known receiver))))
         (_ false)))
+    ((Decoder _ type _ _)
+      (match right ((Decoder _ known _ _) (signature/same type known)) (_ false)))
     ((Callback _) false)
     ((Validate) (match right ((Validate) true) (_ false)))
     ((DecimalLength wide) (match right ((DecimalLength other) (bool/= wide other)) (_ false)))
@@ -942,9 +944,9 @@
               (variant _ Ok (vector/push out code))))
           ((None) (raise (signature/problem (get state source) (get expr form)
             (text/format "unsupported primitive " name))))))
-      ((Method decl name inputs args)
+      ((Method decl name receiver inputs args)
         (let work (try/result (method-work (get state plan) (get state origin) decl name
-          (concrete state (get (array/get args 0) type)) (array/map inputs (lambda [type] (concrete state type)))
+          (concrete state receiver) (array/map inputs (lambda [type] (concrete state type)))
           (concrete state (get expr type))))
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (variant _ Ok (call state work tail)))))
@@ -1086,6 +1088,7 @@
       (if (and (> (array/length args) 0) (expanding origin target args))
         (raise (signature/problem (get receiver source) (get receiver token) "expanding generic method is unsupported"))
         (variant _ Ok (variant _ User (new Instance target args (variant _ Some origin))))))
+    ((Decode) (variant _ Ok (variant _ Decoder origin receiver (array/get inputs 0) output)))
     ((Equality) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output false))))
     ((Hash) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output true))))))
 
@@ -1161,6 +1164,22 @@
             (array/map (get record fields) (lambda [field] (get field type))) false)))))
       (variant _ Ok (new binary/Function params (variant _ I32) (array/literal binary/Value) (array/of-vector out))))))
 
+(fn/private decoder [(plan Plan) (origin Instance) (receiver signature/Type) (input signature/Type)
+  (output signature/Type)] (result/T binary/Function signature/Error)
+  (let/* [
+    (entry (try/result (storage/record-layout (get plan types) receiver)))
+    (expr (try/result (body/decoder (get plan symbols) input receiver output (get entry fields))))
+    (bindings (inference/of-binders (array/literal reader/Form)))
+    (slots ((vector/create Binding)))
+    (state (new State origin (variant _ None) (vector/create) -1 false (get receiver source) plan bindings slots 1
+      (vector/create) (vector/create)))
+    (params (array/literal binary/Value (try/result (layout state input))))
+    (result (try/result (layout state output)))]
+    (do (vector/push slots (new Binding (get receiver token) 0))
+      (try/result (expression state expr true))
+      (variant _ Ok (new binary/Function params result (array/of-vector (get state locals))
+        (array/of-vector (get state out)))))))
+
 (fn/private reachable [(plan Plan)
   (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
   (match (vector/maybe-get (get plan queue) (vector/length out))
@@ -1168,6 +1187,7 @@
     ((Some item)
       (let body (match item
         ((Derived item) (try/result (derived-function plan item)))
+        ((Decoder origin receiver input output) (try/result (decoder plan origin receiver input output)))
         ((Callback code) code)
         ((Entry target) (try/result (lower plan target true)))
         ((User target) (try/result (lower plan target false)))

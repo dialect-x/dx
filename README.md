@@ -435,7 +435,8 @@ A fresh Node process with an empty `PATH` rebuilds the compiler twice from these
 The test also checks that edits, deletions and failed requests leave the compiler ready for the next program.
 The test uses the rebuilt compiler to build the JSON command used by `./dx select` and the scanner used by `./dx search`.
 It runs the JSON command in Wasmtime with WASI input and output and compares both tools with their production counterparts.
-The rebuilt command also builds [find-files](tools/find-files.dx) and runs it against a temporary directory.
+The rebuilt compiler also builds [find-files](tools/find-files.dx), [test-report](tools/test-report.dx) and [locate](tools/locate.dx).
+These commands exercise directory traversal, argument parsing and typed JSON decoding.
 
 To try the compiler written in dX, run these commands from the repository root.
 The first command creates a temporary directory and the second builds the compiler there.

@@ -31,7 +31,7 @@
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Local reader/Form)
   (Native symbol/Definition) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (Memory symbol/Definition text/T (array/T Expr))
-  (Method symbol/Definition text/T (array/T signature/Type) (array/T Expr))
+  (Method symbol/Definition text/T signature/Type (array/T signature/Type) (array/T Expr))
   (Lambda (array/T function/Parameter) Expr) (Get Expr reader/Form record/Field)
   (Set Expr reader/Form record/Field Expr)
   (New (array/T Initializer)) (With Expr (array/T Initializer))
@@ -1032,19 +1032,18 @@
         (do (try/result (require-type scope arrow callback "argument :map-error of 'try/result'"))
           (variant _ Ok (variant _ Some callback)))))))
 
-(fn/private propagated-input [(scope Scope) (form reader/Form) (expected (option/T signature/Type))]
-  (result/T Expr signature/Error)
-  (match (propagation/hint (get scope output) expected)
-    ((:as (Some _) hint) (infer scope form hint))
-    ((None)
-      (match (get scope output)
-        ((Some type)
-          (match (propagation/parts type)
-            ((Some target)
-              (let ctor (try/result (propagation/open-success target form))
-                (infer scope form :guide (variant _ Some ctor))))
-            (_ (infer scope form))))
-        (_ (infer scope form))))))
+(fn/private propagated-input [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
+  (mapper (option/T reader/Form))] (result/T Expr signature/Error)
+  (match (option/and-then (get scope output) propagation/parts)
+    ((None) (infer scope form))
+    ((Some target)
+      (match expected
+        ((Some ok) :when (match mapper ((None) true) (_ false))
+          (let args (array/literal signature/Type ok (get target failure))
+            (infer scope form (variant _ Some (with (get target type) {:args})))))
+        ((None) :when (match mapper ((Some _) true) (_ false)) (infer scope form))
+        (_ (let ctor (try/result (propagation/partial target form expected))
+          (infer scope form :guide (variant _ Some ctor))))))))
 
 (fn/private try-value [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type))] (result/T Expr signature/Error)
@@ -1055,9 +1054,7 @@
       ((:array _ _ (:as {value (Keyword _)} label) :rest)
         (raise (error scope label "'try/result': expected :map-error followed by one callback")))
       (_ (do (try/result (check-count scope items 1 "try/result" 1)) (variant _ None)))))
-    (value (try/result (match mapper
-      ((None) (propagated-input scope (array/get items 1) expected))
-      (_ (infer scope (array/get items 1))))))
+    (value (try/result (propagated-input scope (array/get items 1) expected mapper)))
     (input (match (propagation/parts (get value type))
       ((Some parts) parts)
       ((None) (raise (error scope (get value form)
@@ -1116,26 +1113,32 @@
       ("trap"
         (do (try/result (check-count scope items 1 "trap" 0))
           (variant _ Ok (new Expr form (exit-type scope form) (variant Op Trap)))))
-      ("method"
+      ((:or "method" "method/static")
         (match items
           ((:array _ {value (Symbol label)} (:as {value (Symbol method)} site) first :rest)
             (let/* [
               (decl (try/result (symbol/lookup (get scope index) (get scope owner) (variant _ Trait) label)
                 :map-error (lambda [_] (error scope (array/get items 1) "unknown trait"))))
-              (arg (try/result (infer scope first)))
-              (receiver (get arg type))
-              (count (- (array/length items) 3))
-              (sig (try/result (trait/method-signature (get scope index) (get scope caller) site decl method receiver count)))
+              (static (text/= name "method/static"))
+              (arg (if static (variant (option/T Expr) None) (variant _ Some (try/result (infer scope first)))))
+              (receiver (match arg
+                ((Some value) (get value type))
+                ((None) (try/result (signature/annotation (get scope context) first)))))
+              (start (if static 4 3))
+              (count (- (array/length items) start))
+              (sig (try/result (trait/method-signature (get scope index) (get scope caller) site decl method receiver count static)))
               (inputs (get sig parameters))
               (args (try/result (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
-                (if (= i 0) (variant _ Ok arg)
-                  (let/* [
+                (match arg
+                  ((Some value) :when (= i 0) (variant _ Ok value))
+                  (_ (let/* [
                     (type (array/get inputs i))
-                    (value (try/result (infer scope (array/get items (+ i 3)) (variant _ Some type))))]
+                    (value (try/result (infer scope (array/get items (+ i start)) (variant _ Some type))))]
                     (do (try/result (check-argument scope method i type value))
-                      (variant _ Ok value))))))))]
-              (variant _ Ok (new Expr form (get sig result) (variant Op Method decl method inputs args)))))
-          (_ (raise (error scope token "expected a trait, method and receiver")))))
+                      (variant _ Ok value)))))))))]
+              (variant _ Ok (new Expr form (get sig result) (variant Op Method decl method receiver inputs args)))))
+          (_ (raise (error scope token (if (text/= name "method/static")
+            "expected a trait, method and type" "expected a trait, method and receiver"))))))
       ("return"
         (match (get scope output)
           ((None) (raise (error scope token "return needs a known lambda result type")))
@@ -1336,6 +1339,52 @@
     ((Group 40 (:as (:array {value (Symbol name)} :rest) items))
       (invoke scope form items name expected guide))
     (_ (raise (error scope form "unsupported expression in body check")))))
+
+; Resolve generated calls in the JSON namespace so a caller cannot shadow the decoder helpers.
+; The expected field type specializes both decode-field and its decode callback.
+(fn/private decode-member [(scope Scope) (input reader/Form) (field (option/T record/Field))]
+  (result/T Expr signature/Error)
+  (let/* [
+    (site (match field ((Some item) (get item token)) (_ input)))
+    (symbol (lambda [(name text/T)] reader/Form (with site {value (variant _ Symbol name)})))
+    (args (match field
+      ((Some item)
+        (array/literal reader/Form (symbol "decode-field") input
+          (with site {value (variant _ Text (get item name))}) (symbol "decode")))
+      ((None) (array/literal reader/Form (symbol "decode-object") input))))
+    (read (with site {value (variant _ Group 40 args)}))
+    (call (with site {value (variant _ Group 40 (array/literal reader/Form (symbol "try/result") read))}))
+    (expected (option/map field (lambda [item] (get item type))))
+    (value (try/result (infer scope call expected)))]
+    (do (match expected
+      ((Some type) (try/result (require-type scope type value "decoded field")))
+      (_ ()))
+      (variant _ Ok value))))
+
+;; Use to derive a record decoder from the standard JSON functions.
+;; Validate fields in declaration order and return the first decoding failure.
+(fn decoder [(index symbol/T) (input signature/Type) (receiver signature/Type) (output signature/Type)
+  (fields (array/T record/Field))] (result/T Expr signature/Error)
+  (let/* [
+    (site (get receiver token))
+    (source (get receiver source))
+    (definition (try/result (symbol/lookup index "std/json" (variant _ Function) "decode")
+      :map-error (lambda [_] (signature/problem source site "missing std/json decode function"))))
+    (sig (try/result (function/check index definition)))
+    (ctx (get sig body-context))
+    (scope (new Scope sig index "std/json" source ctx
+      (list/prepend (new Local "value" site input) (list/empty)) (variant _ Some output) false))
+    (arg (with site {value (variant _ Symbol "value")}))
+    (inputs (try/result (array/try-map fields (lambda [(field record/Field)] (result/T Initializer signature/Error)
+      (let value (try/result (decode-member scope arg (variant _ Some field)))
+        (variant _ Ok (new Initializer field (variant _ None) value)))))))
+    (record (new Expr site receiver (variant Op New inputs)))
+    (cases (try/result (variant/cases ctx output source site)))
+    (ok (try/result (variant/lookup cases source site "Ok" "for decoder result")))
+    (success (new Expr site output (variant Op Variant site ok (array/literal Expr record))))]
+    (if (> (array/length fields) 0) (variant _ Ok success)
+      (let check (try/result (decode-member scope arg (variant _ None)))
+        (variant _ Ok (new Expr site output (variant Op Do (array/literal Expr check success))))))))
 
 ;; Use to validate a function against its signature.
 ;; Resolve the body in its declaration scope and return a typed tree or a located error.

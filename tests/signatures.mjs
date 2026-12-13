@@ -1368,7 +1368,67 @@ function checkExports() {
   ]) assert.equal(query(source, 1, {kind: 'emit', name: names}), diagnostic)
 }
 
+function checkStaticMethods() {
+  const source = `
+(trait Make (make [i32/T] Self :static) (zero [] Self :static) (read [Self] i32/T))
+(struct Box [(n i32/T)])
+(fn make [(n i32/T)] Box (new Box n))
+(fn zero [] Box (new Box 0))
+(fn read [(box Box)] i32/T (get box n))
+(impl Make Box (make make) (zero zero) (read read))
+(fn (create (A Make)) [(n i32/T)] A (method/static Make make A n))
+(fn f [(n i32/T)] i32/T
+  (method Make read (if (< n 0) (method/static Make zero Box) ((create Box) n))))`
+  compareEmission(source, [[42], [-1]])
+  for (const [expr, diagnostic] of [
+    ['(method Make zero (new Box 0))', /use method\/static/],
+    ['(method/static Make read Box)', /use method for a receiver/],
+    ['(method/static Make zero Box 1)', /expects 0 arguments/],
+    ['(method/static Make make Box true)', /expects i32\/T/],
+    ['(method/static Make zero bool/T)', /to implement Make/],
+  ]) {
+    const bad = source.replace('(method/static Make zero Box)', expr)
+    assert.throws(() => compiler.compile(bad, '{}'))
+    assert.match(query(bad, 1, {kind: 'emit'}), diagnostic)
+  }
+  const {pack} = textAdapter()
+  const standard = {fromFile: true, standard: true}
+  compareEmission(`
+(import std/json :as j)
+(import std/result)
+(fn f [(s text/T)] i32/T
+  (match ((j/decode i32/T) (variant j/T Number s)) ((Ok n) n) ((Err _) 0)))`,
+    ['42', '-17', '2147483648', '1.5'].map(s => [pack(s)]), standard)
+  compareEmission(`
+(import std/json :as j)
+(import std/result)
+(struct (Box A) [(value A)] :derive [j/Decode])
+(struct Data [(mut count i32/T) (box (Box text/T)) (items (array/T text/T))] :derive [j/Decode])
+(fn f [(s text/T)] i32/T
+  (match ((j/read-as Data) s)
+    ((Ok d) (+ (get d count) (+ (text/code-unit-length (get (get d box) value)) (array/length (get d items)))))
+    ((Err _) -1)))`, [
+    '{"count":39,"box":{"value":"a"},"items":["b","c"]}',
+    '{"count":39,"box":{},"items":[]}',
+    '{"count":39,"box":{"value":"a"},"items":[1]}',
+    'null',
+  ].map(s => [pack(s)]), standard)
+  compareEmission(`
+(import std/json)
+(import std/result)
+(struct Node [(children (array/T Node))] :derive [json/Decode])
+(fn f [(s text/T)] bool/T (result/is-ok ((json/read-as Node) s)))`,
+    ['{"children":[]}', '{"children":[{"children":[]}]}', '{"children":[{}]}'].map(s => [pack(s)]), standard)
+  compareEmission(`
+(import std/json)
+(import std/result)
+(struct Empty [] :derive [json/Decode])
+(fn f [(s text/T)] bool/T (result/is-ok ((json/read-as Empty) s)))`,
+    ['{}', '{"extra":42}', '[]', 'null'].map(s => [pack(s)]), standard)
+}
+
 function checkAssociated() {
+  checkStaticMethods()
   const base = `(trait Source (type Item) (read [Self] Item))
 (fn first [(x i32/T)] i32/T x)
 (impl Source i32/T (type Item i32/T) (read first))

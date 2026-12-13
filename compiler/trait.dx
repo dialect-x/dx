@@ -27,7 +27,7 @@
       (_ false)))))
 
 (fn/private satisfies [(index symbol/T) (available (array/T signature/Bound))
-  (trait symbol/Definition) (type signature/Type)] bool/T
+  (trait symbol/Definition) (type signature/Type) (check-bound (-> symbol/Definition signature/Type bool/T))] bool/T
   (match (get type head)
     ((Variable binder)
       (array/any available (lambda [bound]
@@ -36,13 +36,13 @@
       ((:array impl)
         (or (= (array/length (get type args)) 0)
           (match (get type head)
-            ((:or (Named _) (Builtin)) (constructor-bounds index available impl type))
+            ((:or (Named _) (Builtin)) (constructor-bounds index check-bound impl type))
             (_ false))))
       (_ false)))))
 
 ; Each implementation function binds its type variables in receiver argument order.
 ; Recurse only on those arguments so checking a bound always decreases the input.
-(fn/private constructor-bounds [(index symbol/T) (available (array/T signature/Bound))
+(fn/private constructor-bounds [(index symbol/T) (check-bound (-> symbol/Definition signature/Type bool/T))
   (impl symbol/Implementation) (type signature/Type)] bool/T
   (match (get (get impl form) value)
     ((Group 40 parts)
@@ -56,11 +56,7 @@
                     ((Ok sig)
                       (and (= (array/length (get sig variables)) (array/length (get type args)))
                         (array/all (get sig bounds) (lambda [bound]
-                          (let argument (array/get (get type args) (get bound slot))
-                            (match (derive/check index (get impl owner) (get bound trait) argument
-                              (lambda [required receiver] (satisfies index available required receiver)))
-                              ((Ok (None)) true)
-                              (_ false)))))))
+                          (check-bound (get bound trait) (array/get (get type args) (get bound slot)))))))
                     (_ false)))
                 (_ false)))
             ((Group 40 (:array {value (Symbol "type")} _ _)) true)
@@ -230,7 +226,7 @@
       (trait (get bound trait))
       (item (get caller definition))]
       (let gap (try/result (derive/check index (get item owner) trait type
-        (lambda [required receiver] (satisfies index (get caller bounds) required receiver))))
+        (lambda [required receiver check] (satisfies index (get caller bounds) required receiver check))))
         (match gap
           ((None) (check-items index caller site bound type (inference/of-arguments (get callee variables) instances)))
           ((Some why) (raise (signature/problem (get item source) site
@@ -252,29 +248,38 @@
 ;; Use to check a method on a constrained receiver.
 ;; Resolve parameters and the result in the trait namespace.
 (fn method-signature [(index symbol/T) (caller function/T) (site reader/Form) (trait symbol/Definition)
-  (name text/T) (receiver signature/Type) (arity i32/T)] (result/T Method signature/Error)
+  (name text/T) (receiver signature/Type) (arity i32/T) (static bool/T)] (result/T Method signature/Error)
   (let/* [
     (self (signature/underlying receiver))
     (source (get (get caller definition) source))
     (gap (try/result (derive/check index (get (get caller definition) owner) trait self
-      (lambda [required type] (satisfies index (get caller bounds) required type)))))
+      (lambda [required type check] (satisfies index (get caller bounds) required type check)))))
     (_ (match gap
       ((None) ())
       ((Some why) (raise (signature/problem source site (text/format "method " name " requires " why))))))]
     (match (member (get trait form) name)
-      ((Some {value (Group 40 (:array _ {value (Group 91 params)} result))})
+      ((Some {value (Group 40 (:as (:array _ {value (Group 91 params)} result :rest) parts))})
         (let/* [
-          (_ (if (and (= (array/length params) (+ arity 1))
-            (match params ((:array _ {value (Symbol "Self")} :rest) true) (_ false))) ()
-            (raise (signature/problem source site "expected a Self receiver and one argument per parameter"))))
+          (_ (match parts
+            ((:array _ _ _ {value (Keyword "static")})
+              (if static () (raise (signature/problem source site "use method/static for a static method"))))
+            ((:array _ _ _)
+              (if static (raise (signature/problem source site "use method for a receiver method"))
+                (match params
+                  ((:array _ {value (Symbol "Self")} :rest) ())
+                  (_ (raise (signature/problem source site "expected a Self receiver"))))))
+            (_ (raise (signature/problem source site "unsupported trait method modifiers")))))
+          (_ (if (= (array/length params) (+ arity 1)) ()
+            (raise (signature/problem source site (text/format "method " name " expects "
+              (- (array/length params) 1) " arguments, got " arity)))))
           (ctx (signature/method-context index trait receiver (try/result (associated index caller site trait self))))
           (inputs (try/result (array/try-init arity (lambda [i] (signature/annotation ctx (array/get params (+ i 1)))))))]
           (variant _ Ok (new Method inputs (try/result (signature/annotation ctx result))))))
       (_ (raise (signature/problem source site "unknown or unsupported trait method"))))))
 
 ;; Use to choose how to emit a concrete method.
-;; Distinguish an explicit function from structural equality and hashing.
-(enum Dispatch (Direct symbol/Definition (array/T signature/Type)) (Equality) (Hash))
+;; Distinguish an explicit function from a generated implementation.
+(enum Dispatch (Direct symbol/Definition (array/T signature/Type)) (Equality) (Hash) (Decode))
 
 ;; Use to specialize a method call after substituting the receiver type.
 ;; Verify the explicit signature or confirm the receiver’s derivation requirements.
@@ -305,7 +310,7 @@
         (match (get receiver head)
           ((Named item)
             (let gap (try/result (derive/check index (get item owner) trait receiver
-              (lambda [required type] (satisfies index (array/literal signature/Bound) required type))))
+              (lambda [required type check] (satisfies index (array/literal signature/Bound) required type check))))
               (match gap
                 ((None)
                   (match trait
@@ -313,6 +318,8 @@
                       (variant _ Ok (variant _ Equality)))
                     ({owner "std/hash" token {value (Symbol "Hash")}} :when (text/= name "hash")
                       (variant _ Ok (variant _ Hash)))
+                    ({owner "std/json" token {value (Symbol "Decode")}} :when (text/= name "decode")
+                      (variant _ Ok (variant _ Decode)))
                     (_ (raise failure))))
                 (_ (raise failure)))))
           (_ (raise failure))))

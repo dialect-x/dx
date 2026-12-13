@@ -17,7 +17,7 @@
 (struct/private Schema [(item symbol/Definition) (variables (array/T reader/Form))
   (members (array/T Member)) (rules (array/T Rule))])
 (struct/private State [(index symbol/T) (schemas (vector/T Schema)) (mut changed bool/T)
-  (accept (-> symbol/Definition signature/Type bool/T))])
+  (accept (-> symbol/Definition signature/Type (-> symbol/Definition signature/Type bool/T) bool/T))])
 
 (fn/private members [(ctx signature/Context) (item symbol/Definition) (type signature/Type)]
   (result/T (array/T Member) signature/Error)
@@ -53,6 +53,7 @@
     ({owner "std/equal" token {value (Symbol "Eq")}} true)
     ({owner "std/hash" token {value (Symbol "Hash")}} true)
     ({owner "std/order" token {value (Symbol "Ord")}} true)
+    ({owner "std/json" token {value (Symbol "Decode")}} true)
     (_ false)))
 
 (fn/private schema [(state State) (item symbol/Definition)] (result/T Schema signature/Error)
@@ -73,6 +74,8 @@
             (match (get token value)
               ((Symbol name)
                 (match (symbol/lookup index owner (variant _ Trait) name)
+                  ((Ok {owner "std/json" token {value (Symbol "Decode")}}) :when (variant/is-enum (get ctor type))
+                    (raise (signature/error ctx token "derived JSON decoding of enums is unsupported")))
                   ((Ok trait) :when (standard trait)
                     (if (set/insert seen (get trait owner))
                       (variant _ Ok (new Rule trait (array/repeat false (array/length vars))))
@@ -105,10 +108,16 @@
     (name (symbol/spelling index owner trait))
     (args (get type args))]
     (match (get type head)
-      ((Variable binder) :when (match target ((Some _) true) (_ false))
+      ((Variable binder) :when (match target ((Some value) (ref/same trait (get (get value rule) trait))) (_ false))
         (do (match target ((Some value) (mark state value binder)) (_ ()))
           (variant _ Ok (variant _ None))))
-      (_ :when (apply (get state accept) trait type) (variant _ Ok (variant _ None)))
+      ; A container bound can lead back to this schema through its element type.
+      ; Keep the current fixed point and carry any element requirements back to the field.
+      (_ :when (apply (get state accept) trait type (lambda [required element]
+        (match (require state owner target required element)
+          ((Ok (None)) true)
+          (_ false))))
+        (variant _ Ok (variant _ None)))
       (_
         (let needed (match (get type head)
           ((Named item)
@@ -146,7 +155,7 @@
             (type (get field type))
             (label (get field name))
             (trait (get rule trait))
-            (_ (if (and (get field mutable) (! (text/= (get trait owner) "std/equal")))
+            (_ (if (and (get field mutable) (or (text/= (get trait owner) "std/hash") (text/= (get trait owner) "std/order")))
               (raise (signature/problem (get item source) (get type token)
                 (text/format "cannot derive " (if (text/= (get trait owner) "std/hash") "hashing" "ordering")
                   " for " name ": mutable field " label))) ()))
@@ -166,5 +175,5 @@
 ;; Use to verify derived trait evidence.
 ;; Propagate field requirements through recursive declarations and report unmet bounds.
 (fn check [(index symbol/T) (owner text/T) (trait symbol/Definition) (type signature/Type)
-  (accept (-> symbol/Definition signature/Type bool/T))] (result/T (option/T text/T) signature/Error)
+  (accept (-> symbol/Definition signature/Type (-> symbol/Definition signature/Type bool/T) bool/T))] (result/T (option/T text/T) signature/Error)
   (solve (new State index (vector/create) false accept) owner trait type))

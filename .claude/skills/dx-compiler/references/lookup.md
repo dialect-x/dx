@@ -190,8 +190,11 @@ A type parameter can use the bounds of its own binder.
 A concrete key needs an implementation of each required trait, including parents.
 The checker uses `ref/same` to compare declaration identities.
 For methods, inspect `trait/method-signature` for the specialized inputs and result and `trait/resolve-method` for the concrete implementation.
-The first parameter is `Self`.
-Subsequent parameters and the result can refer to associated types.
+For `method`, the first parameter is `Self`.
+For `method/static`, a written type selects the implementation and all declared parameters are ordinary arguments.
+Both forms store the receiver type separately in the typed call.
+Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/json.dx body decode` to check a generic static call.
+Parameters and the result can refer to associated types.
 The typed call retains the declared parameter types so an argument that always exits cannot hide a mismatched implementation.
 A generic implementation takes its type arguments from the receiver in declaration order.
 Derived equality and hashing use the same work queue as named functions so recursive payloads can refer to a method being emitted.
@@ -300,14 +303,19 @@ The successful value can differ from the enclosing success type.
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/argument.dx body prepare-commands` for a callback that needs only the enclosing error type.
 The call to `array/try-for-each` returns a unit success while the enclosing function returns a map.
 A `:map-error` callback translates the operand’s error into the error expected at the return site.
-Inference from a mapper back into an unresolved operand still needs the bootstrap.
+The expected success type can guide the operand even when the mapper changes the failure type.
+See `json/read-as` for a call to `decode` that needs this evidence.
+Inference from the mapper itself back into an unresolved operand still needs the bootstrap.
 Use `try/option` for a missing option or supply `:error` inside a function returning a result.
 The backend emits named and inline lambda mappers and evaluates fallback expressions only on absence.
 See `checkPropagation` in the comparison suite for executable examples.
 
 To exercise derived bounds, run the graph query with `--entry compiler/symbol.dx`.
 The index uses derived equality and hashing on its key.
-See `derive.dx` for field requirements on standard `Eq`, `Hash` and `Ord`.
+See `derive.dx` for field requirements on standard `Eq`, `Hash`, `Ord` and record `json/Decode`.
+For `json/Decode`, follow `body/decoder` to the generated calls in the JSON namespace and `emit.dx` to the specialized decoder in the work queue.
+Run `node tests/signatures.mjs --items` for recursive arrays, empty records and nested generic fields.
+Use `tests/commands.sh self-host` to compare the rebuilt location command with the production version.
 
 This query covers a subset of dX.
 Wider numeric defaults, generic handwritten implementations and inference from later uses of a local function still require the bootstrap checker.

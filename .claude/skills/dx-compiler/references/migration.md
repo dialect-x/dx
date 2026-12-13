@@ -42,6 +42,9 @@ For [graph checks](lookup.md#checking-a-local-import-graph), compare the union o
 A passing command can silently miss a disconnected module.
 When adding an independent command, include its entry in `tests/signatures.mjs` and rerun `tests/commands.sh signatures`.
 For derived bounds, pair a stored parameter that requires a trait through recursion with a phantom parameter that must remain unconstrained.
+When an implementation constrains a container element, check that bound in the current derivation pass.
+Starting a fresh solver loses the enclosing record and can exhaust the stack for a record containing an array of itself.
+Exercise both a leaf and a nested value in `checkStaticMethods` in the comparison suite.
 
 ## Reading forms
 

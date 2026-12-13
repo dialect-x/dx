@@ -33,33 +33,21 @@
           (text/format "'" name "' requires a function or lambda returning " label ", got "
             (signature/render-type type)))))))))
 
-; An operand can have a different success type from its enclosing function.
-;; Use to guide a propagation operand.
-;; Combine the expected success type with the enclosing error type.
-(fn hint [(output (option/T signature/Type)) (expected (option/T signature/Type))]
-  (option/T signature/Type)
-  (match output
-    ((Some type)
-      (match (parts type)
-        ((Some {type base failure err})
-          (match expected
-            ((Some ok) (variant _ Some (with base {args (array/literal signature/Type ok err)})))
-            (_ (variant _ None))))
-        (_ (variant _ None))))
-    (_ (variant _ None))))
-
-; An unannotated Ok in a let initializer has no success hint.
-; Keep the declaration's first binder open and fix only the destination error.
-;; Use to infer a result from its error type alone.
-;; Keep the success parameter open for evidence from the operand.
-(fn open-success [(target Parts) (site reader/Form)] (result/T signature/Constructor signature/Error)
+; A mapper changes the error type, so only the success type flows back to its operand.
+;; Use to guide a result operand when only one payload type is known.
+;; Leave the other parameter open for evidence from the operand.
+(fn partial [(target Parts) (site reader/Form) (success (option/T signature/Type))]
+  (result/T signature/Constructor signature/Error)
   (let base (get target type)
     (match (get base head)
-      ((Named {form {value (Group _ (:array _ {value (Group _ (:array _
-        (:as {value (Symbol name)} binder) _))} :rest))}})
+      ((Named {form {value (Group _ (:array _ {value (Group _ (:array _ first second))} :rest))}})
         (let/* [
+          (binder (match success ((Some _) second) (_ first)))
+          (name (match (get binder value) ((Symbol label) label) (_ (trap))))
           (slot (new signature/Type (get base source) site name (variant _ Variable binder)
             (array/literal signature/Type)))
-          (type (with base {args (array/literal signature/Type slot (get target failure))}))]
-          (variant _ Ok (new signature/Constructor type (array/literal reader/Form binder)))))
+          (args (match success
+            ((Some ok) (array/literal signature/Type ok slot))
+            (_ (array/literal signature/Type slot (get target failure)))))]
+          (variant _ Ok (new signature/Constructor (with base {:args}) (array/literal reader/Form binder)))))
       (_ (raise (signature/problem (get base source) (get base token) "invalid result declaration"))))))
