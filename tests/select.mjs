@@ -109,6 +109,19 @@ try {
   assert.throws(() => repair('(f\n x'), /ambiguous/)
   assert.throws(() => repair('(f\n(x)'), /unclear/)
   assert.throws(() => repair('(f [x)'), /expected/)
+  const missingPair = '(fn f [] i32/T\n  (let/* [(x 1) (answer (+ x 2)] ; ]\n    answer))'
+  writeFileSync(path, missingPair)
+  const pairPreview = command('fix', 'code.dx')
+  assert.equal(pairPreview.status, 0, pairPreview.stderr)
+  assert.equal(pairPreview.stdout, missingPair.replace('2)]', '2))]'))
+  assert.equal(read(), missingPair)
+  assert.equal(command('fix', '--write', 'code.dx').status, 0)
+  assert.equal(read(), pairPreview.stdout)
+  assert.equal(command('check', 'code.dx').status, 0)
+  assert.equal(repair('(let/* [(x "a ] b"] x)'), '(let/* [(x "a ] b")] x)')
+  for (const ambiguous of ['(f [(x 1] x)', '(let/* [(x] x)', '(let/* [(x 1 2] x)', '(let/* [(x (+ 1 2] x)']) {
+    assert.throws(() => repair(ambiguous), /expected/)
+  }
   assert.throws(() => repair('(f "open'), /unterminated/)
   writeFileSync(path, '(fn f [] i32/T\n 1')
   assert.equal(command('fix', '--write', 'code.dx').status, 1)

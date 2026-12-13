@@ -51,6 +51,12 @@ function indent(source, strict = true, repairs = null) {
     let quote = -1
     for (let i = 0; i < content.length; i++) {
       const c = content[i]
+      // Count direct children only when a repair may need to distinguish
+      // a complete binding pair from a partial expression.
+      if (code && quote < 0 && openers.length && !/[\s,;)\]}]/u.test(c) &&
+          ('([{"'.includes(c) || !i || /[\s,()[\]{}"]/u.test(content[i - 1]))) {
+        openers.at(-1).children++
+      }
       if (code && (quote >= 0 || !/[\s,;]/u.test(c))) lastCode = offset + i + 1
       if (declarationHead && !/[\s,;]/u.test(c)) {
         const modifiers = /^trait\/(private&object|view&private)(?=$|[\s,;()[\]{}"])/u.exec(content.slice(i))
@@ -65,11 +71,20 @@ function indent(source, strict = true, repairs = null) {
       else if (quote < 0 && c === ';') break
       else if (quote < 0 && '([{'.includes(c)) {
         declarationHead = c === '(' && openers.length === 0
-        openers.push({spaces, char: c, offset: offset + i})
+        openers.push({spaces, char: c, offset: offset + i, children: 0})
       } else if (quote < 0 && ')]}'.includes(c)) {
         const opener = openers.pop()
         if (strict && !opener) fail(offset + i, `unexpected '${c}'`)
         if (strict && pairs[opener.char] !== c) {
+          const bindings = openers.at(-1)
+          const parent = openers.at(-2)
+          if (repairs && c === ']' && opener.char === '(' && opener.children === 2 &&
+              bindings?.char === '[' && parent?.char === '(' &&
+              /^\(\s*let\/\*\s*$/u.test(source.slice(parent.offset, bindings.offset))) {
+            repairs.push({at: offset + i, text: ')'})
+            openers.pop()
+            continue
+          }
           fail(offset + i, `expected '${pairs[opener.char]}', found '${c}'`)
         }
       }

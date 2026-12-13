@@ -790,7 +790,7 @@ Matches appear in source order. `--json` prints one object per line with path, o
 
 ### Repairing missing closers
 
-`./dx fix FILE` prints the proposed source. It uses two-space indentation and inserts closing delimiters before a recognized top-level declaration or at EOF, ahead of any trailing comment. It leaves readable source alone. It refuses mismatched closers, unterminated strings and inconsistent indentation. The reader verifies the proposal but cannot infer the intended expression boundary in general. Review it before running `./dx fix --write FILE`.
+`./dx fix FILE` prints the proposed source. It uses two-space indentation and inserts closing delimiters before a recognized top-level declaration or at EOF, ahead of any trailing comment. It leaves readable source alone. It can also insert a missing `)` immediately before `]` when the last pair in a `let/*` binding list has exactly two children. It refuses other mismatched closers, unterminated strings and inconsistent indentation. The reader verifies the proposal but cannot infer the intended expression boundary in general. Review it before running `./dx fix --write FILE`.
 
 ### Typed tables
 
