@@ -1116,8 +1116,18 @@ export function checkWasmSections(moduleBinaries, compilers) {
     ]) assert.deepEqual(inspect(framed(payload), [code, offset]), [])
     check(header, [0, 0])
     for (let i = 0; i < 8; i++) check(header.slice(0, i), [1, i < 4 ? 0 : 4])
+    // Mutate each header byte, including on short input. A complete
+    // invalid magic takes precedence over a truncated or invalid version.
+    for (let length = 1; length <= 8; length++) {
+      for (let i = 0; i < length; i++) {
+        const bytes = header.slice(0, length)
+        bytes[i] = 255
+        check(bytes, length < 4 ? [1, 0] : i < 4 ? [2, 0] : length < 8 ? [1, 4] : [3, 4])
+      }
+    }
     check([0, 97, 115, 110], [2, 0])
     check([...header.slice(0, 7), 1], [3, 4])
+    check([255, 97, 115, 109, 255, 0, 0, 0], [2, 0])
     // A length may have redundant zero groups, up to five bytes total.
     check([...header, 0, 129, 128, 128, 128, 0, 0], [0, 0], [[0, 8, 14, 1]])
     for (let i = 0; i < 5; i++)

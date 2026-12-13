@@ -97,17 +97,12 @@
                       (list/prepend (new Section id at start length) sections))))))))))))
 
 (fn sections [(bytes bytes/T)] (result/T (list/T Section) ReadError)
-  (if (< (bytes/length bytes) 4)
-    (variant (result/T (list/T Section) ReadError) Err (variant ReadError UnexpectedEnd 0))
-    (if (and (= (bytes/get bytes 0) 0) (= (bytes/get bytes 1) 97)
-      (= (bytes/get bytes 2) 115) (= (bytes/get bytes 3) 109))
-      (if (< (bytes/length bytes) 8)
-        (variant (result/T (list/T Section) ReadError) Err (variant ReadError UnexpectedEnd 4))
-        (if (and (= (bytes/get bytes 4) 1) (= (bytes/get bytes 5) 0)
-          (= (bytes/get bytes 6) 0) (= (bytes/get bytes 7) 0))
-          (read-sections bytes 8 0 ((list/empty Section)))
-          (variant (result/T (list/T Section) ReadError) Err (variant ReadError UnsupportedVersion 4))))
-      (variant (result/T (list/T Section) ReadError) Err (variant ReadError InvalidMagic 0)))))
+  (match bytes
+    ((:bytes 0 97 115 109 1 0 0 0 :rest) (read-sections bytes 8 0 ((list/empty Section))))
+    ((:bytes 0 97 115 109 _ _ _ _ :rest) (variant _ Err (variant _ UnsupportedVersion 4)))
+    ((:bytes 0 97 115 109 :rest) (variant _ Err (variant _ UnexpectedEnd 4)))
+    ((:bytes _ _ _ _ :rest) (variant _ Err (variant _ InvalidMagic 0)))
+    (_ (variant _ Err (variant _ UnexpectedEnd 0)))))
 
 (enum FunctionSectionError (Read ReadError) (TrailingBytes i32/T))
 

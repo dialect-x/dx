@@ -402,10 +402,14 @@ priv enum PatternSpace {
   TextExcept(@hashset.HashSet[String])
   IntegerRange(ValueType, Int64, Int64)
   // Slot zero is the length interval. Remaining slots constrain the prefix.
-  ArrayItems(String, Array[PatternSpace])
+  ArrayItems(ValueType, Array[PatternSpace])
   RecordFields(Int32, String, Array[PatternSpace])
   Constructor(Int32, String, Int32, Array[PatternSpace])
 }
+
+///|
+// Byte projections have i32/T bindings, but their input space is unsigned i8.
+let byte_pattern_domain : PatternSpace = IntegerRange(I32, 0L, 255L)
 
 ///|
 const MaxArrayLength : Int64 = 4294967295L
@@ -619,7 +623,7 @@ fn TypeEnv::split_pattern(
       }
       (fields, product, args => Constructor(index, name, tag, args))
     }
-    ArrayItems(name, fields) => {
+    ArrayItems(ty, fields) => {
       // Compare lengths first. A shorter prefix leaves any constraints
       // on later elements intact, including when an exact length is split off.
       let product = match region {
@@ -627,7 +631,7 @@ fn TypeEnv::split_pattern(
         AnyValue => [IntegerRange(I32, 0L, MaxArrayLength)]
         _ => return (None, [region])
       }
-      (fields, product, args => ArrayItems(name, args))
+      (fields, product, args => ArrayItems(ty, args))
     }
     RecordFields(index, name, fields) => {
       let product = match region {
@@ -642,7 +646,13 @@ fn TypeEnv::split_pattern(
   for i, field in fields {
     // Grow an array region only after its length admits this element.
     if i == product.length() {
-      product.push(AnyValue)
+      product.push(
+        if pattern is ArrayItems(BytesType, _) {
+          byte_pattern_domain
+        } else {
+          AnyValue
+        },
+      )
     }
     let (both, outside) = self.split_pattern(product[i], field)
     guard both is Some(overlap) else { return (None, [region]) }
@@ -677,8 +687,8 @@ fn TypeEnv::after_pattern_guard(
   }
   let fields = match region {
     // A guard can replace any element through an alias, but length is fixed.
-    ArrayItems(name, fields) if fields.length() > 1 =>
-      return Some(ArrayItems(name, [fields[0]]))
+    ArrayItems(ty, fields) if fields.length() > 1 =>
+      return Some(ArrayItems(ty, [fields[0]]))
     Constructor(_, _, _, fields) | RecordFields(_, _, fields) => fields
     _ => return None
   }
@@ -762,7 +772,7 @@ fn TypeEnv::check_nested_choices(
     }
     Constructor(index, name, tag, fields) =>
       (fields, parts => Constructor(index, name, tag, parts))
-    ArrayItems(name, fields) => (fields, parts => ArrayItems(name, parts))
+    ArrayItems(ty, fields) => (fields, parts => ArrayItems(ty, parts))
     RecordFields(index, name, fields) =>
       (fields, parts => RecordFields(index, name, parts))
     _ => return
@@ -802,8 +812,8 @@ fn TypeEnv::missing_pattern(
         },
       )
     AnyValue => MissingCase(owner, label)
-    ArrayItems(name, _) | RecordFields(_, name, _) =>
-      MissingCase(name, self.record_witness(region))
+    ArrayItems(ty, _) => MissingCase(ty.name(), self.record_witness(region))
+    RecordFields(_, name, _) => MissingCase(name, self.record_witness(region))
     Constructor(index, name, tag, fields) => {
       let label = self.enums[index].cases[tag].label
       for field in fields {
@@ -831,9 +841,9 @@ fn TypeEnv::record_witness(self : TypeEnv, space : PatternSpace) -> String {
     IntegerRange(_, low, _) => low.to_string()
     TextValue(literal) => @json.Json::string(literal).stringify()
     BinaryCase(_, value) => value.to_string()
-    ArrayItems(_, [IntegerRange(_, low, _), .. items]) => {
+    ArrayItems(ty, [IntegerRange(_, low, _), .. items]) => {
       // The shortest missing length is at most one beyond a written pattern.
-      let parts = [":array"]
+      let parts = [if ty is BytesType { ":bytes" } else { ":array" }]
       for i in 0..<low.to_int() {
         parts.push(
           if i < items.length() {
@@ -1093,12 +1103,104 @@ fn Scope::bind_pattern_aliases(
 }
 
 ///|
+fn Scope::check_byte_bound(
+  self : Scope,
+  token : Form,
+) -> Unit raise CompileError {
+  if token is Number(n) && n >= 0 && n <= 255 && n == n.trunc() {
+    return
+  }
+  if source_token_position(self.registry.documents, token)
+    is Some((doc, line, column)) {
+    raise InvalidPatternAt(
+      doc, line, column, "expected a byte pattern from 0 through 255",
+    )
+  }
+  raise InvalidPattern
+}
+
+///|
+fn Scope::check_sequence_pattern(
+  self : Scope,
+  kind : String,
+  items : ArrayView[Form],
+  value : CheckedExpr,
+  projections : Map[String, PatternBinding],
+  tests : Array[CheckedExpr]?,
+) -> PatternSpace raise CompileError {
+  let (element, load) = if kind == "bytes" {
+    require_type(value.ty, BytesType)
+    self.records.uses_bytes = true
+    (I32, "array.get_u $bytes")
+  } else {
+    guard value.ty is ArrayType(index, _) else {
+      raise ExpectedArray(value.ty.name())
+    }
+    (self.records.array_elements[index], "array.get $a\{index}")
+  }
+  let (items, open) = match items {
+    [.. prefix, Keyword("rest")] => (prefix, true)
+    _ => (items, false)
+  }
+  if open && items.is_empty() {
+    return AnyValue
+  }
+  // Short-circuit the length test before any element projection.
+  let size = items.length().to_int64()
+  if tests is Some(conditions) {
+    conditions.push(
+      scalar_literal_test(
+        self.array_length(value),
+        size.to_string(),
+        comparison=if open { "ge_u" } else { "eq" },
+      ),
+    )
+  }
+  let fields = [
+    IntegerRange(I32, size, if open { MaxArrayLength } else { size }),
+  ]
+  for i, item in items {
+    if item is Keyword("rest") {
+      if source_token_position(self.registry.documents, item)
+        is Some((doc, line, column)) {
+        raise InvalidPatternAt(
+          doc,
+          line,
+          column,
+          if kind == "bytes" {
+            "put :rest once at the end of a byte pattern"
+          } else {
+            "put :rest once at the end of an array pattern"
+          },
+        )
+      }
+      raise InvalidPattern
+    }
+    let projected = strict_operation(element, Plain(load), [
+      value,
+      { ty: I32, op: Plain("i32.const \{i}"), operands: [], },
+    ])
+    fields.push(
+      self.check_pattern(
+        item,
+        projected,
+        projections,
+        tests,
+        packed_byte=value.ty is BytesType,
+      ),
+    )
+  }
+  return ArrayItems(value.ty, fields)
+}
+
+///|
 fn Scope::check_pattern(
   self : Scope,
   form : Form,
   value : CheckedExpr,
   projections : Map[String, PatternBinding],
   tests : Array[CheckedExpr]?,
+  packed_byte~ : Bool = false,
 ) -> PatternSpace raise CompileError {
   let form = self.bind_pattern_aliases(form, value, projections)
   if form is List([Keyword("or") as marker, .. choices]) {
@@ -1107,11 +1209,23 @@ fn Scope::check_pattern(
     let mut slot = None
     let conditions = []
     let spaces = []
-    let mut remaining = [AnyValue]
+    let mut remaining = [
+      if packed_byte {
+        byte_pattern_domain
+      } else {
+        AnyValue
+      },
+    ]
     for j, choice in choices {
       let fields = Map([])
       let predicates = []
-      let space = self.check_pattern(choice, value, fields, Some(predicates)) catch {
+      let space = self.check_pattern(
+        choice,
+        value,
+        fields,
+        Some(predicates),
+        packed_byte~,
+      ) catch {
         UnreachablePattern =>
           raise self.registry.unreachable_nested_choice(Some(marker), j)
         err => raise err
@@ -1143,49 +1257,8 @@ fn Scope::check_pattern(
     self.record_pattern_binding(name, { token: form, value, }, projections)
     return AnyValue
   }
-  if form is List([Keyword("array"), .. items]) {
-    guard value.ty is ArrayType(index, name) else {
-      raise ExpectedArray(value.ty.name())
-    }
-    let (items, open) = match items {
-      [.. prefix, Keyword("rest")] => (prefix, true)
-      _ => (items, false)
-    }
-    if open && items.is_empty() {
-      return AnyValue
-    }
-    // Short-circuit the length test before any element projection.
-    let size = items.length().to_int64()
-    if tests is Some(conditions) {
-      conditions.push(
-        scalar_literal_test(
-          self.array_length(value),
-          size.to_string(),
-          comparison=if open { "ge_u" } else { "eq" },
-        ),
-      )
-    }
-    let fields = [
-      IntegerRange(I32, size, if open { MaxArrayLength } else { size }),
-    ]
-    for i, item in items {
-      if item is Keyword("rest") {
-        if source_token_position(self.registry.documents, item)
-          is Some((doc, line, column)) {
-          raise InvalidPatternAt(
-            doc, line, column, "put :rest once at the end of an array pattern",
-          )
-        }
-        raise InvalidPattern
-      }
-      let projected = strict_operation(
-        self.records.array_elements[index],
-        Plain("array.get $a\{index}"),
-        [value, { ty: I32, op: Plain("i32.const \{i}"), operands: [], }],
-      )
-      fields.push(self.check_pattern(item, projected, projections, tests))
-    }
-    return ArrayItems(name, fields)
+  if form is List([Keyword("array" | "bytes" as kind), .. items]) {
+    return self.check_sequence_pattern(kind, items, value, projections, tests)
   }
   if form.is_binding_pattern() && !(value.ty is EnumType(_, _)) {
     if !(value.ty is Record(_, _)) {
@@ -1296,6 +1369,10 @@ fn Scope::check_pattern(
   }
   if form is List([Keyword("range"), .. bounds]) {
     guard bounds is [first, last] else { raise InvalidPattern }
+    if packed_byte {
+      self.check_byte_bound(first)
+      self.check_byte_bound(last)
+    }
     let low = integer_pattern_bound(value.ty, first)
     let high = integer_pattern_bound(value.ty, last)
     guard low <= high else { raise InvalidPattern }
@@ -1303,7 +1380,11 @@ fn Scope::check_pattern(
       if low == high {
         conditions.push(scalar_literal_test(value, low.to_string()))
       } else {
-        let (minimum, maximum) = integer_pattern_domain(value.ty)
+        let (minimum, maximum) = if packed_byte {
+          (0L, 255L)
+        } else {
+          integer_pattern_domain(value.ty)
+        }
         if low != minimum {
           conditions.push(
             scalar_literal_test(value, low.to_string(), comparison="ge_s"),
@@ -1328,6 +1409,9 @@ fn Scope::check_pattern(
   let integer = match form {
     Number(n) => {
       require_type(value.ty, I32)
+      if packed_byte {
+        self.check_byte_bound(form)
+      }
       Some(i32_literal(n).to_int64())
     }
     List([Symbol("i64/literal"), .. args]) => {
@@ -1943,7 +2027,7 @@ fn Scope::check_match(
   let (enum_index, name, cases) = match value.ty {
     EnumType(index, name) =>
       (Some(index), name, self.records.enums[index].cases)
-    Record(_, name) | ArrayType(_, name) => (None, name, [])
+    Record(_, _) | ArrayType(_, _) | BytesType => (None, value.ty.name(), [])
     _ => {
       let fallback = ExpectedEnum(value.ty.name())
       if arms is [List([pattern, ..]), ..] {
@@ -2018,7 +2102,7 @@ fn Scope::check_match(
             has_default = true
           }
         }
-        List([Keyword("array"), ..]) => ()
+        List([Keyword("array" | "bytes"), ..]) => ()
         _ if enum_index is None && !pattern.is_binding_pattern() =>
           raise InvalidPattern
         List([Symbol(label), ..]) =>

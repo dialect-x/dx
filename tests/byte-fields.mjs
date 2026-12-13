@@ -2,8 +2,22 @@ import {checkLeb128} from './leb128.mjs'
 import assert from 'node:assert/strict'
 
 export function checkByteFields(compile) {
+  checkBytePatterns(compile)
   checkLeb128(compile)
   for (const endian of ['le', 'be']) checkOrder(compile, endian)
+}
+
+function checkBytePatterns(compile) {
+  const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
+    (fn classify [(n i32/T)] i32/T
+      (match (bytes/literal n)
+        ((:bytes) -1)
+        ((:bytes (:or 0 255) :rest) 0)
+        ((:bytes (:as (:range 1 127) x) :rest) (- 0 x))
+        ((:bytes (:as (:range 128 254) x) :rest) x)))`))).exports
+  for (let n = 0; n <= 255; n++) {
+    assert.equal(api.classify(n), n === 0 || n === 255 ? 0 : n < 128 ? -n : n)
+  }
 }
 
 function checkOrder(compile, endian) {

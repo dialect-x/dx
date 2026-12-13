@@ -4,6 +4,8 @@ Run `node tools/wasm-to-dx.mjs FILE` to recover every supported export in binary
 
 The reader uses [std/leb128](standard-library.md#leb128) for u32 lengths and indices, u64 memory limits and offsets, signed constants and 33-bit block and heap types. Preserve the absolute byte offset when translating codec errors into Wasm errors.
 
+The reader matches the [byte prefix](types.md#byte-patterns) `(:bytes 0 97 115 109 1 0 0 0 :rest)` and starts reading sections at offset 8. Fewer than four bytes gives `UnexpectedEnd 0`. With four or more bytes, a wrong magic gives `InvalidMagic 0` even if the version is incomplete. After a valid magic, a short version gives `UnexpectedEnd 4` and an unknown complete version gives `UnsupportedVersion 4`.
+
 ## Writing custom sections
 
 `(wasm/encode-name name)` returns UTF-8 bytes prefixed with their unsigned LEB128 byte count. `(wasm/encode-custom-section name payload)` returns an entire custom section including ID zero, the section size, the encoded name and a copy of the payload. Append the result directly to a core Wasm module. Both functions return `(result/T bytes/T wasm/WriteError)`. `InvalidText` carries the UTF-16 offset of a malformed name. `SectionTooLarge` reports a size that would overflow a signed i32 byte count.

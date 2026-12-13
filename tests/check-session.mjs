@@ -1092,6 +1092,28 @@ async function checkArrayCoverage() {
 
 async function checkPatterns() {
   await checkArrayCoverage()
+  // A byte and an i32 have the same binding type but different coverage.
+  for (const [type, kind, limit, error] of [
+    ['bytes/T', 'bytes', 255, null],
+    ['(array/T i32/T)', 'array', 255, 'missing case'],
+    ['bytes/T', 'bytes', 256, 'expected a byte pattern from 0 through 255'],
+    ['bytes/T', 'bytes', 254, 'missing case (:bytes 255)'],
+    ['bytes/T', 'bytes', 255, null],
+  ]) {
+    const arm = `    ((:${kind} (:as (:range 0 ${limit}) first) :rest) first)`
+    writeFileSync(file, `(fn read [(xs ${type})] i32/T\n  (match xs\n    ((:${kind}) 0)\n${arm}))`)
+    const column = arm.lastIndexOf('first') + 1
+    if (error) {
+      const reply = await request('type 4 ' + column)
+      assert.equal(reply.ok, false)
+      assert.ok(reply.diagnostic.includes(error), reply.diagnostic)
+      assert.deepEqual(reply, await request())
+    } else {
+      assert.deepEqual(await request('type 4 ' + column), {ok: true, type: 'i32/T'})
+      assert.deepEqual(await request('definition 4 ' + column),
+        {ok: true, definition: file + ':4:' + (arm.indexOf('first') + 1)})
+    }
+  }
   {
     const choice = '    (if n (array/literal _) (match n (true (array/literal _)) (_ (return 0))))'
     writeFileSync(file, [

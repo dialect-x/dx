@@ -280,6 +280,10 @@ fn read_forms(
               | "optional"
               | "packed",
             )) ||
+            (
+              form is Number(_) &&
+              forms is [Keyword("bytes" | "or" | "as" | "range"), ..]
+            ) ||
             (form is Keyword(_) && forms is [Symbol("map"), ..])
           ) {
           doc.anchors.push((form, token.start))

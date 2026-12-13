@@ -291,6 +291,28 @@ An exact arm can precede a more general prefix. Put a wildcard last when lengths
 
 Elements can use the same nested patterns as enum payloads. For example, `(Some (:array x))` extracts the only item in a present array. Use `(:as (:array x) xs)` to keep the array itself. A guard can mutate an array. A successful guard keeps the bindings it saw, while a failed guard lets later arms inspect the updated elements. See [copy](../../../../examples/copy.dx) and [cat](../../../../examples/cat.dx) for command argument handling.
 
+### Byte patterns
+
+Match a `bytes/T` buffer with `(:bytes)` for empty, `(:bytes a b)` for exactly two bytes or `(:bytes a b :rest)` for at least two. A trailing `:rest` ignores the remainder without copying it. The length check precedes the reads, so a short buffer safely falls through. Use [array patterns](#array-patterns) for an `(array/T i32/T)`.
+
+Each bound byte is an unsigned value represented as `i32/T`. Literal patterns and both endpoints of a `:range` must be integers from 0 through 255. The checker uses that range when checking coverage. For example, these arms cover every possible buffer.
+
+```dx
+(fn/private leading-byte [(data bytes/T)] i32/T
+  (match data
+    ((:bytes) -1)
+    ((:bytes (:range 0 127) :rest) 0)
+    ((:bytes (:as (:range 128 255) high) :rest) high)))
+
+(test "byte patterns read the high bit without sign extension"
+  (and (= (leading-byte (bytes/literal)) -1)
+    (= (leading-byte (bytes/literal 127 255)) 0)
+    (= (leading-byte (bytes/literal 128)) 128)
+    (= (leading-byte (bytes/literal 255 0)) 255)))
+```
+
+The [Wasm reader](wasm-reader.md) uses a fixed eight-byte prefix to recognize a valid header. The [WebSocket reader](../../../../std/websocket.dx) uses `(:bytes _ _ (:range 128 255) :rest)` to reject an invalid high bit as soon as the third byte arrives.
+
 ### Parameterized enums
 
 Declare type parameters on the enum name. Apply the name to concrete types anywhere a type annotation or constructor owner is accepted.

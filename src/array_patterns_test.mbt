@@ -95,3 +95,72 @@ test "array patterns locate misplaced rest markers in imported code" {
     )
   }
 }
+
+///|
+test "byte patterns restrict each element to unsigned byte coverage" {
+  let prefix = "(fn read [(data bytes/T)] i32/T (match data "
+  for
+    (arms, expected) in [
+      (
+        "((:bytes) 0) ((:bytes (:range 0 254) :rest) 1)",
+        @dx.MissingCase("bytes/T", "(:bytes 255)"),
+      ),
+      (
+        "((:bytes (:range 0 127) :rest) 0) ((:bytes (:range 128 255) :rest) 1) ((:bytes n) n) (_ 0)",
+        @dx.UnreachablePattern,
+      ),
+      ("((:bytes (:or (:range 0 255) _)) 0) (_ 1)", @dx.UnreachablePattern),
+      ("((:bytes -1) 1) (_ 0)", @dx.InvalidPattern),
+      ("((:bytes 256) 1) (_ 0)", @dx.InvalidPattern),
+      ("((:bytes 2.5) 1) (_ 0)", @dx.InvalidPattern),
+      ("((:bytes (:or 1 256)) 1) (_ 0)", @dx.InvalidPattern),
+      ("((:bytes (:as (:range -1 5) n)) n) (_ 0)", @dx.InvalidPattern),
+      ("((:bytes (:range 0 256)) 1) (_ 0)", @dx.InvalidPattern),
+      ("((:array x) x) (_ 0)", @dx.ExpectedArray("bytes/T")),
+    ] {
+    let forms = @dx.read(prefix + arms + "))")
+    let error = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=arms)
+  }
+}
+
+///|
+test "byte patterns load unsigned elements and skip ignored bytes" {
+  let source =
+    #|(fn second [(data bytes/T)] i32/T
+    #|  (match data
+    #|    ((:bytes _ n :rest) n)
+    #|    (_ 0)))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_eq(wat.split("array.get_u $bytes").count() - 1, 1, msg=wat)
+  assert_false(wat.contains("array.new"), msg=wat)
+  assert_false(wat.contains("array.copy"), msg=wat)
+}
+
+///|
+test "byte patterns locate invalid literals inside alternatives and ranges" {
+  let source =
+    #|(fn read [(xs bytes/T)] i32/T
+    #|  (match xs
+    #|    ((:bytes (:or 1 (:range 2 256))) 1)
+    #|    (_ 0)))
+  let error = try {
+    ignore(@dx.compile_source_with_loader("(import dep)", _ => source))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(
+    error,
+    Some(
+      @dx.InvalidPatternAt(
+        "dep", 3, 31, "expected a byte pattern from 0 through 255",
+      ),
+    ),
+  )
+}

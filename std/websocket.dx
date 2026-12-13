@@ -40,14 +40,14 @@
             (raise (variant HeaderError NonMinimalLength))
             (variant result/T Ok (i64/from-i32 n))))))
     (127
-      (if (and (> (bytes/length data) 2) (>= (bytes/get data 2) 128))
-        (raise (variant HeaderError InvalidLength))
-        (match (bytes/read-i64-be data 2)
+      (match data
+        ((:bytes _ _ (:range 128 255) :rest) (raise (variant HeaderError InvalidLength)))
+        (_ (match (bytes/read-i64-be data 2)
           ((None) (raise (variant HeaderError Incomplete 10)))
           ((Some n)
             (if (i64/< n (i64/from-i32 65536))
               (raise (variant HeaderError NonMinimalLength))
-              (variant result/T Ok n))))))
+              (variant result/T Ok n)))))))
     (_ (variant result/T Ok (i64/from-i32 tag)))))
 
 (fn/private key-offset [(tag i32/T)] i32/T (match tag (126 4) (127 10) (_ 2)))
@@ -70,20 +70,21 @@
       (variant result/T Ok ()))))
 
 (fn/private read-second [(role Role) (data bytes/T) (limit i64/T) (final bool/T) (code i32/T) (opcode Opcode)] (result/T Header HeaderError)
-  (if (< (bytes/length data) 2)
-    (raise (variant HeaderError Incomplete 2))
-    (let/* [(second (bytes/get data 1)) (masked (>= second 128)) (tag (i32/& second 127))]
-      (if (match role ((Client) masked) ((Server) (! masked)))
-        (raise (variant HeaderError WrongMask))
-        (do (try-result (check-control-length code tag))
-          (finish-header data final opcode masked tag limit))))))
+  (match data
+    ((:bytes _ second :rest)
+      (let/* [(masked (>= second 128)) (tag (i32/& second 127))]
+        (if (match role ((Client) masked) ((Server) (! masked)))
+          (raise (variant HeaderError WrongMask))
+          (do (try-result (check-control-length code tag))
+            (finish-header data final opcode masked tag limit)))))
+    (_ (raise (variant HeaderError Incomplete 2)))))
 
 (fn read-header [(role Role) (data bytes/T) (limit i64/T)] (result/T Header HeaderError)
   (if (i64/< limit (i64/from-i32 0))
     (raise (variant HeaderError InvalidLimit))
-    (if (= (bytes/length data) 0)
-      (raise (variant HeaderError Incomplete 1))
-      (let first (bytes/get data 0)
+    (match data
+      ((:bytes) (raise (variant HeaderError Incomplete 1)))
+      ((:bytes first :rest)
         (if (! (= (i32/& first 112) 0))
           (raise (variant HeaderError ReservedBits))
           (let/* [(final (>= first 128)) (code (i32/& first 15)) (opcode (try-result (decode-opcode code)))]

@@ -68,6 +68,8 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Array patterns](.claude/skills/dx/references/types.md#array-patterns) match exact lengths or a prefix ending in `:rest`. The [hello script](examples/hello.dx) handles empty and nonempty arrays exhaustively without copying the remaining arguments. The checker tracks coverage by length and element, checks the length before any element read and accounts for mutations in guards. The [copy command](examples/copy.dx) handles zero, one and excess arguments this way.
 
+[Byte patterns](.claude/skills/dx/references/types.md#byte-patterns) support exact lengths, prefixes, guards and nested alternatives on `bytes/T`. The checker restricts patterns to 0 through 255 and binds each byte as `i32/T`. The [Wasm reader](std/wasm.dx) and [WebSocket reader](std/websocket.dx) check headers directly on packed buffers.
+
 [Pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) point to the opening delimiter of a mismatched pair or record pattern and show the actual type. The [resident checker tests](tests/check-session.mjs) compare repeated patterns after edits with fresh checks.
 
 [Duplicate pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) distinguish a repeated field from a repeated variable and point to the second occurrence. The [discard tests](tests/discards_test.dx) cover repeated `_` and shadowing across separate bindings.
@@ -252,7 +254,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Match packed byte sequences by exact length or prefix. Use [the Wasm header reader](std/wasm.dx) as the first client. Preserve the distinction between short input, invalid magic and unsupported versions, including byte offsets. Check unsigned byte loads, reject out-of-range literals and prove coverage over 0 through 255. Share the array pattern machinery and avoid copying or unpacking the whole input.
+Apply storage-aware match coverage to [packed record fields](.claude/skills/dx/references/types.md#packed-fields). Track unsigned 8-bit and 16-bit domains, including nested alternatives and mutable fields after guard failure. Keep extracted values typed as `i32/T` and preserve ordinary integer matching for unpacked fields. Verify edge values and out-of-range diagnostics.
 
 ## Design goals
 
