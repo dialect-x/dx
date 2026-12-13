@@ -107,6 +107,23 @@ async function checkCallbacks() {
     await compare(type !== null)
     if (type) assert.deepEqual(await request('type 2 8'), {ok: true, type})
   }
+  // Alternate a generic target with a concrete function of the same name.
+  // The wrapper source and its two calls stay unchanged.
+  writeFileSync(file, `(import dep :as d)
+(fn answer [] i32/T
+  (let keep (lambda [x] (d/id x))
+    (if (keep true) (keep 42) 0)))`)
+  for (const param of ['A', null, 'B']) {
+    writeFileSync(dep, param
+      ? `(fn (id ${param}) [(value ${param})] ${param} value)`
+      : '(fn id [(value bool/T)] bool/T value)')
+    await compare(param !== null)
+    if (param) {
+      assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${param} ${param})`})
+      assert.deepEqual(await request('type 3 22'), {ok: true, type: param})
+      assert.deepEqual(await request('type 4 22'), {ok: true, type: '(-> i32/T i32/T)'})
+    }
+  }
   // Force a second lookup in the same chain. The indexed receiver must
   // follow annotation edits and hide the unchanged top-level declaration.
   for (const input of ['bool/T', 'text/T', null, 'i32/T']) {

@@ -232,9 +232,11 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls and `apply` sites. The binding must be unannotated and used only for calls or plain aliases. A lambda that escapes as a value still receives a single contextual signature.
 
+[Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass every parameter unchanged and in order to a generic function. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
+
 ## Next small milestone
 
-Extend local polymorphism to capture-free forwarding lambdas such as `(lambda [x] (identity x))` where `identity` is a generic function. Resolve the target at the binding, preserve trait bounds, and test that later shadowing cannot change it. Start with a single argument and a single direct call in the body. Keep computed arguments, captures and escaping closures on the existing path. Compare diagnostics, emitted code and warm checker cost with the named alias.
+Revisit [warm command launches](bench/README.md#warm-command-launches). Measure cached script execution and compiler selection on the current checkout. Reduce the dominant recurring cost toward the 50 ms goal. Preserve compiler and source invalidation, diagnostics, capability checks and output. Compare alternating runs against a saved baseline and check edits to both the entry file and a dependency.
 
 ## Design goals
 

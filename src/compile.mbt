@@ -1803,7 +1803,7 @@ fn Scope::check_let_chain(
   let mut exit_at = None
   let mut searched = false
   let mut candidate = None
-  let mut projections = None
+  let mut lambda_uses = None
   let mut position = -1
   let mut callbacks = None
   let mut local_inputs = None
@@ -1848,7 +1848,7 @@ fn Scope::check_let_chain(
           physical_equal(probe.token, binder) ||
           physical_equal(probe.token, init)
         ) {
-        probe.generic_alias = Some(template)
+        probe.generic_alias = Some((template, None))
       }
       inner.locals[local_name] = GenericAlias(template)
       continue
@@ -1893,18 +1893,32 @@ fn Scope::check_let_chain(
           init is List([Symbol("lambda") as head, .. forms]) &&
           forms is [List([Symbol("list"), .. params]), ..] &&
           (params.any(p => p.needs_lambda_input()) || needs_result(init, name)) {
-          if init.projection_index() is Some(index) {
-            if projections is None {
-              projections = Some(inner.projection_uses(form))
+          if init.local_lambda_body() is Some(candidate) {
+            if lambda_uses is None {
+              lambda_uses = Some(inner.local_lambda_uses(form))
             }
-            if projections is Some(uses) &&
+            if lambda_uses is Some(uses) &&
               uses.get(position) is Some(usage) &&
               usage.calls > 1 &&
               !usage.escapes {
-              inner.locals[name] = GenericAlias(
-                inner.local_projection(binder, head, params, forms[1], index),
-              )
-              continue
+              let template = match candidate {
+                Projection(index) =>
+                  Some(
+                    inner.local_projection(
+                      binder,
+                      head,
+                      params,
+                      forms[1],
+                      index,
+                    ),
+                  )
+                Forward(target, args) =>
+                  inner.local_forwarder(binder, head, params, target, args)
+              }
+              if template is Some(t) {
+                inner.locals[name] = GenericAlias(t)
+                continue
+              }
             }
           }
           if callbacks is None {

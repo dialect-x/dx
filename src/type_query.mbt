@@ -5,7 +5,7 @@ priv struct TypeProbe {
   token : Form
   owner : String
   declaration : String?
-  mut generic_alias : FunctionTemplate?
+  mut generic_alias : (FunctionTemplate, Int32?)?
   mut answer : String?
 }
 
@@ -237,14 +237,17 @@ fn TypeProbe::observe_member_declaration(
   if self.answer is Some(_) {
     return
   }
-  if self.generic_alias is Some(template) {
+  if self.generic_alias is Some((template, input)) {
     let decl = template.instantiate(
       template.symbolic_parameters(records),
       records,
     ) catch {
       _ => return
     }
-    self.signature(registry, decl)
+    match input {
+      Some(i) => registry.observe_type(self.token, decl.params[i].1)
+      None => self.signature(registry, decl)
+    }
     return
   }
   for form in forms {

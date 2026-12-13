@@ -1,16 +1,75 @@
 ///|
-/// A projection has one independent type variable per parameter. The body
-/// identifies the result variable without consulting callers or outer locals.
-fn Form::projection_index(init : Form) -> Int32? {
+priv enum LocalLambdaBody {
+  Projection(Int32)
+  Forward(Form, ArrayView[Form])
+}
+
+///|
+/// Each candidate has a signature independent of its uses. A forwarding
+/// call must pass the original inputs once each in declaration order.
+fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
   guard init
-    is List(
-      [Symbol("lambda"), List([Symbol("list"), .. inputs]), Symbol(selected)],
-    ) &&
-    selected != "_" &&
+    is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), body]) &&
+    !inputs.is_empty() &&
     inputs.all(p => p is Symbol(_)) else {
     return None
   }
-  inputs.search_by(p => p is Symbol(id) && id == selected)
+  match body {
+    Symbol(selected) if selected != "_" =>
+      inputs
+      .search_by(p => p is Symbol(id) && id == selected)
+      .map(i => Projection(i))
+    List([Symbol("apply"), Symbol(name) as target, .. args])
+    | List([Symbol(name) as target, .. args]) if args.length() ==
+      inputs.length() => {
+      for i, param in inputs {
+        guard param is Symbol(id) && id != "_" && id != name && args[i] == param else {
+          return None
+        }
+      }
+      Some(Forward(target, args))
+    }
+    _ => None
+  }
+}
+
+///|
+/// Resolve before binding the lambda. A runtime local with the same name
+/// must be captured, even when a generic declaration is also visible.
+fn Scope::local_forwarder(
+  self : Scope,
+  binder : Form,
+  head : Form,
+  inputs : ArrayView[Form],
+  target : Form,
+  args : ArrayView[Form],
+) -> FunctionTemplate? raise CompileError {
+  guard target is Symbol(name) &&
+    self.valid_local_callee(name) &&
+    self.local_binding(name) is (None | Some(GenericAlias(_))) &&
+    self.generic_callback(name) is Some(template) &&
+    template.params.length() == inputs.length() &&
+    template.defaults.is_empty() else {
+    return None
+  }
+  let names = Set([])
+  for input in inputs {
+    check_parameter_binder(input, names, self.registry.documents)
+  }
+  if self.registry.probe is Some(probe) {
+    if physical_equal(probe.token, binder) ||
+      physical_equal(probe.token, head) ||
+      physical_equal(probe.token, target) {
+      probe.generic_alias = Some((template, None))
+    }
+    for i, input in inputs {
+      if physical_equal(probe.token, input) ||
+        physical_equal(probe.token, args[i]) {
+        probe.generic_alias = Some((template, Some(i)))
+      }
+    }
+  }
+  Some(template)
 }
 
 ///|
@@ -53,7 +112,7 @@ fn Scope::local_projection(
   }
   if self.registry.probe is Some(probe) {
     if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
-      probe.generic_alias = Some(template)
+      probe.generic_alias = Some((template, None))
     }
     for i, input in inputs {
       self.registry.observe_type(input, Rigid(template.type_params[i]))
@@ -64,7 +123,7 @@ fn Scope::local_projection(
 }
 
 ///|
-priv struct LocalProjectionUse {
+priv struct LocalLambdaUse {
   mut calls : Int32
   mut escapes : Bool
 }
@@ -72,12 +131,12 @@ priv struct LocalProjectionUse {
 ///|
 /// Count direct calls once per let chain. Aliases share the original entry.
 /// A value use still needs one concrete closure and the usual contextual hints.
-fn Scope::projection_uses(
+fn Scope::local_lambda_uses(
   self : Scope,
   form : Form,
-) -> Map[Int32, LocalProjectionUse] {
+) -> Map[Int32, LocalLambdaUse] {
   let uses = Map([])
-  let active : Map[String, LocalProjectionUse] = Map([])
+  let active : Map[String, LocalLambdaUse] = Map([])
   fn inspect(expr : Form) -> Unit {
     if active.is_empty() {
       return
@@ -98,8 +157,12 @@ fn Scope::projection_uses(
   while tail is List([Symbol("let"), binder, init, body]) {
     if binder is Symbol(name) &&
       name != "_" &&
-      init.projection_index() is Some(_) {
-      let usage = LocalProjectionUse::{ calls: 0, escapes: false, }
+      init.local_lambda_body() is Some(candidate) {
+      // Count the call to an earlier binding before its name can be hidden.
+      if candidate is Forward(_, _) {
+        inspect(init)
+      }
+      let usage = LocalLambdaUse::{ calls: 0, escapes: false, }
       uses[position] = usage
       active[name] = usage
     } else if binder is Symbol(name) &&

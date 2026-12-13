@@ -131,7 +131,12 @@ fn visit_mentions(
       }
       Scan(List([Symbol(id), .. args])) if called is Some(call) => {
         if hidden.get(id).unwrap_or(0) == 0 {
-          call(id, true)
+          // A positional wrapper cannot expose its target's argument labels.
+          if args.any(arg => arg is Keyword(_)) {
+            visit(id)
+          } else {
+            call(id, true)
+          }
         }
         for arg in args {
           tasks.push(Scan(arg))

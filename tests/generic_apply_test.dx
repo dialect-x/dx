@@ -95,3 +95,38 @@
   (let box wrap
     (and (= (o/value-or (box 42) 0) 42)
       (o/value-or (apply box (variant o/T Some true)) false))))
+
+(test "forwarding lambdas specialize through aliases after shadowing"
+  (let/* [(source identity)
+    (forward (lambda [x] (source x)))
+    (again forward)
+    (source (lambda [(n i32/T)] (+ n 1)))]
+    (and (forward true)
+      (= (apply again 42) 42)
+      (= (source 41) 42))))
+
+(test "forwarding lambdas retain the imported generic result"
+  (let get-value (lambda [item fallback] (o/value-or item fallback))
+    (and
+      (= (get-value (variant o/T None) 42) 42)
+      (get-value (variant o/T Some true) false))))
+
+(test "forwarding lambdas evaluate each operand once in order"
+  (let pick (lambda [a b] (first a b))
+    (do (global/set count 0)
+      (and (= (pick (next) (next)) 1)
+        (apply pick true false)
+        (= (global/get count) 2)))))
+
+(fn/private (forward-generic A) [(n A)] A
+  (let identity (lambda [x] (identity x))
+    (if (identity true) (identity n) n)))
+
+(test "forwarding lambdas resolve before their own binding"
+  (and (= (forward-generic 42) 42)
+    (forward-generic true)))
+
+(test "forwarding lambdas can apply an earlier local projection"
+  (let/* [(keep (lambda [x] x))
+    (forward (lambda [x] (apply keep x)))]
+    (and (keep true) (= (forward 42) 42) (forward true))))
