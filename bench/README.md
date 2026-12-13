@@ -363,6 +363,18 @@ A paired run against `676286f` on Linux, Core i9-9980HK, Node 26.15.0 and Moon 0
 
 Repeated checks for unconditional exits accounted for most of the extra cost at depth 256. With iterative binding checks already enabled, sharing the exit scan alone reduced the inferred median from 23.00 to 10.61 ms in a separate paired run. Skipping use counting for an unrelated callee had a smaller effect on nesting. Ordinary call timings varied across runs.
 
+### Direct local calls with nested arguments
+
+Run `node --liftoff-only bench/callback-inputs.mjs 7 '' direct` to check a conditional argument whose first branch contains nested initializers. The surrounding addition keeps the call out of the immediate final-call optimization. The lambda declares its result in both versions so the comparison isolates input inference. The benchmark checks the parameter type, identical command WAT and agreement between fresh and resident diagnostics. Earlier compilers that cannot infer a conditional argument cannot run this workload.
+
+A seven-sample run after five warmups on Linux, Core i9-9980HK, Node 26.15.0 and Moon 0.1.20261207 used the default stack. Times are median milliseconds per edit.
+
+| Nested initializers | Inferred | Annotated |
+| ---: | ---: | ---: |
+| 64 | 4.20 | 3.26 |
+| 256 | 11.59 | 8.48 |
+| 1,024 | 33.53 | 23.96 |
+
 ### Many callbacks in one binding chain
 
 The `local` workload binds independent callbacks in one `let/*`, then passes each to the same locally declared function in a `do`. The `named` workload moves that receiver to the top level. The receiver supplies the input type. The control annotates every callback. Both workloads edit a literal in the caller’s `do` so the checker revisits the callback bindings. Editing only a top-level receiver body can leave the caller cached. The runner checks the first and last parameter types, queries the last again after an edit, compares generated command WAT and checks a failing edit against fresh diagnostics. To isolate a workload, pass its name after the baseline path, for example `node --liftoff-only bench/callback-inputs.mjs 15 base.wasm local`. Use `''` in place of the path for one compiler.

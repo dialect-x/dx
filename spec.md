@@ -218,9 +218,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Computed arguments](.claude/skills/dx/references/types.md#function-values) can supply a local lambda’s input type through integer and floating-point arithmetic, comparisons and scalar conversions. Namespace resolution follows ordinary calls. Operand validation and evaluation stay in source order.
 
+[Direct local calls](.claude/skills/dx/references/types.md#function-values) and `apply` share argument inference with generic callback receivers. Conditional branches, match arms and sequence tails can supply input types. The [nested argument benchmark](bench/README.md#direct-local-calls-with-nested-arguments) exercises 1,024 initializers on the default stack.
+
 ## Next small milestone
 
-Share argument inference between direct local calls and generic callback receivers. Start with `(let keep (lambda [n] n) (= (keep (if flag 41 42)) 42))` for a boolean `flag`. Cover `apply`, branch and sequence results, early exits, shadowing and mismatched operands. Check the resident edit path and avoid rescanning deep expressions.
+Improve conflicting branch diagnostics when the callback input is inferred from a computed argument. In `(let keep (lambda [x] x) (+ (keep (if true (do () 1) false)) 1))`, point to the incompatible `false` as the annotated version does. Preserve earlier operand errors and avoid using a value from an exiting arm. Compare direct calls, `apply`, generic receivers and resident edits.
 
 ## Design goals
 

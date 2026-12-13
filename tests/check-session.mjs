@@ -132,6 +132,18 @@ async function checkCallbacks() {
       }
     }
   }
+  // Edit both arms under a local call, including an invalid intermediate state.
+  for (const [left, right, input] of [['41', '42', 'i32/T'], ['41', 'false', null], ['true', 'false', 'bool/T']]) {
+    writeFileSync(file, `(fn answer [(flag bool/T)] i32/T
+  (let keep (lambda [n] 42)
+    (+ 0 (apply keep (if flag ${left} ${right})))))`)
+    await compare(input !== null)
+    if (input) {
+      assert.deepEqual(await request('type 2 8'), {ok: true, type: `(-> ${input} i32/T)`})
+    } else {
+      assert.match((await request()).diagnostic, /:3:34: argument 3 of 'if' expects i32\/T, got bool\/T/)
+    }
+  }
   // A qualified built-in can become a user function after an import edit.
   {
     const entry = '(fn answer [] i32/T\n  (let keep (lambda [x] 42) (do () (keep (i64/+ 1 2)))))'

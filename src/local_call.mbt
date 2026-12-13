@@ -1486,7 +1486,7 @@ fn Scope::local_lambda_signature(
   body : Form,
   infer_result~ : Bool,
   first_input~ : IndexedCallback?,
-) -> (Array[ValueType?], CallbackResultHint?)? {
+) -> (Array[ValueType?], CallbackResultHint?)? raise CompileError {
   // simple_sibling copies this marker for plain aliases. The normal
   // binding stack then hides and restores each alias independently.
   let later : Map[String, SiblingEvidence?] = Map([])
@@ -1788,10 +1788,10 @@ fn Scope::local_lambda_signature(
             for i, arg in items {
               guard slots[i] is None &&
                 params[i].needs_lambda_input() &&
-                self.simple_sibling(arg, later) is Some(input) else {
+                self.sibling_evidence(arg, later) is Some(input) else {
                 continue
               }
-              let ty = self.resolved_evidence(input) catch { _ => None }
+              let ty = self.evidence_type(input)
               if ty is Some(t) && !(t is Never(_)) {
                 slots[i] = Some(t)
                 missing -= 1

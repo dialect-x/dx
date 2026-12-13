@@ -125,10 +125,10 @@ test "local lambda needs independent input evidence" {
     body in [
       "(let run (lambda [(f (-> bool/T bool/T))] (do (f true) (f false))) 0)", "(let run (lambda [] (let f (lambda [(x bool/T)] x) (do (f true) (f false)))) 0)",
       "(let v 1 (let run (lambda [v] (do (f v) (f v))) 0))", "(let f (lambda [(x bool/T)] x) (do (f true) (f false)))",
-      "(apply f f)", "(f (new Box {:f}))", "(let f 1 f)", "(f (trap))", "(f (lambda [] f))",
-      "(let run (lambda [] (apply f f)) (run))", "(let f (lambda [(n i32/T)] n) (f 1))",
-      "(let g f (let g (lambda [(x i32/T)] x) (do (g 1) (g 2))))", "(let g f (let run (lambda [] (g f)) (run)))",
-      "(let g f (let g (lambda [(x i32/T)] x) (g 1)))", "(let g f (let h g (h (new Box {:f}))))",
+      "(apply f f)", "(let f 1 f)", "(f (trap))", "(f (lambda [] f))", "(let run (lambda [] (apply f f)) (run))",
+      "(let f (lambda [(n i32/T)] n) (f 1))", "(let g f (let g (lambda [(x i32/T)] x) (do (g 1) (g 2))))",
+      "(let g f (let run (lambda [] (g f)) (run)))", "(let g f (let g (lambda [(x i32/T)] x) (g 1)))",
+      "(do (f (do (return 7) 41)) 0)", "(do (f (if true (trap) (return 7))) 0)",
       "(let if f (if true 1 0))",
     ] {
     let forms = @dx.read(
@@ -143,6 +143,76 @@ test "local lambda needs independent input evidence" {
       err => Some(err)
     }
     assert_eq(actual, Some(@dx.CannotInfer("x")), msg=body)
+  }
+}
+
+///|
+test "local arguments use branch and sequence results in both call forms" {
+  for
+    input in [
+      "(if flag 41 0)", "(if/likely flag (return 7) 41)", "(if/unlikely flag 41 (trap))",
+      "(select 41 0 flag)", "(do () (let step 41 step))", "(let/* [(n 41) (saved n) (n false)] (do n saved))",
+      "(match flag (true 41) (false 0))", "(if flag (let x (return 7) false) 41)",
+      "(id (if flag 41 0))",
+    ] {
+    for op in ["step", "apply step"] {
+      let source =
+        $|(fn (id A) [(x A)] A x)
+        $|(fn answer [(flag bool/T)] i32/T
+        $|  (let step (lambda [n] (+ n 1))
+        $|    (+ 0 (\{op} \{input}))))
+        $|(export "compute" answer)
+        $|(fn main [] unit/T ())
+      let explicit = source.replace(old="[n]", new="[(n i32/T)]")
+      for command in [false, true] {
+        let types = []
+        let got = @dx.compile_source_with_loader(
+          source,
+          _ => "",
+          command~,
+          type_at=(3, 22, fn(t) { types.push(t) }),
+        )
+        assert_eq(types, ["i32/T"], msg=input)
+        assert_eq(
+          got,
+          @dx.compile_source_with_loader(explicit, _ => "", command~),
+          msg=input,
+        )
+      }
+    }
+  }
+}
+
+///|
+test "local arguments preserve branch and shorthand field diagnostics" {
+  for
+    (body, expected) in [
+      (
+        "(+ (f (if true 1 false)) 1)",
+        @dx.ArgumentTypeAt("", 1, 82, "if", 3, "i32/T", "bool/T"),
+      ),
+      (
+        "(+ (apply f (select 1 false true)) 1)",
+        @dx.ArgumentTypeAt("", 1, 87, "select", 2, "i32/T", "bool/T"),
+      ),
+      (
+        "(f (new Box {:f}))",
+        @dx.FieldTypeAt("", 1, 78, "Box", "f", "i32/T", "(-> Box Box)"),
+      ),
+      (
+        "(let g f (let h g (h (new Box {:f}))))",
+        @dx.FieldTypeAt("", 1, 96, "Box", "f", "i32/T", "(-> Box Box)"),
+      ),
+    ] {
+    let source =
+      $|(struct Box [(f i32/T)]) (fn run [] i32/T (let f (lambda [x] x) \{body}))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(error, Some(expected), msg=body)
   }
 }
 

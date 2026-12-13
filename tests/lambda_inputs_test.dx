@@ -22,6 +22,30 @@
 
 (fn/private (invoke A B) [(f (-> A B)) (x A)] B (f x))
 
+(test "a direct local call infers its input from a conditional"
+  (let keep (lambda [n] n)
+    (= (keep (if false 41 42)) 42)))
+
+(test "a sequence argument hides its local names and executes once"
+  (let/* [(state (array/literal _ 0))
+    (step (lambda [n] (+ n 1)))
+    (run (lambda [(flag bool/T)]
+      (apply step (let step 41
+        (do
+          (array/set state 0 (+ 1 (array/get state 0)))
+          (if flag step (trap)))))))]
+    (and (= (run true) 42) (= (array/get state 0) 1))))
+
+(test "a returning arm skips the callback and the other arm supplies its input"
+  (let/* [(state (array/literal _ 0))
+    (step (lambda [n]
+      (do
+        (array/set state 0 (+ (array/get state 0) 1))
+        (+ n 1))))
+    (run (lambda [(stop bool/T)] i32/T
+      (+ 0 (step (if stop (return 7) 41)))))]
+    (and (= (run true) 7) (= (run false) 42) (= (array/get state 0) 1))))
+
 (test "a computed argument supplies a local input"
   (let keep (lambda [n] n)
     (= (keep (+ 40 2)) 42)))

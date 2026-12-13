@@ -16,6 +16,7 @@ const shapes = {
   generic: [16, 64, 128],
   chain: [32, 256, 1024],
   nested: [16, 64, 256],
+  direct: [64, 256, 1024],
   results: [64, 256, 1024],
 }
 
@@ -70,8 +71,15 @@ ${shape === 'named' ? declaration : ''}
     value = '(let/* [(v0 ' + value + ')' +
       Array.from({length: size - 1}, (_, i) => ` (v${i + 1} v${i})`).join('') +
       `] v${size - 1})`
-  } else if (shape === 'nested') {
+  } else if (shape === 'nested' || shape === 'direct') {
     value = '(let x '.repeat(size) + value + ' x)'.repeat(size)
+  }
+  if (shape === 'direct') {
+    return `(fn answer [(flag bool/T)] i32/T
+  (let offset 0
+    (let step (lambda [${arg}] i32/T (+ n 1))
+      (+ offset (step (if flag ${value} 0))))))
+(fn main [] unit/T (do (answer true) ()))`
   }
   const call = `(let step (lambda [${arg}] (+ n 1)) (through ${value} step))`
   return `(fn (through A B) [(value A) (step (-> A B))] B (step value))

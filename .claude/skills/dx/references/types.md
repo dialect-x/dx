@@ -778,6 +778,14 @@ Direct calls, `apply` and uses as a callback argument to named functions share o
     (= (+ (add 19) (apply add 21)) 42)))
 ```
 
+A direct call or `apply` can infer its input from the result of `if`, `select` or `match`, or the last expression in a `do`, `let` or `let/*` argument. An arm ending in `return` or `trap` supplies no value. The remaining arm can still determine the input. If every arm exits, supply an annotation or another call with a known input.
+
+```dx
+(test "a conditional argument supplies the local input"
+  (let keep (lambda [n] n)
+    (= (keep (if false 41 42)) 42)))
+```
+
 The checker looks through ordinary arithmetic, conditions, all three operands of `select`, sequences, local bindings and match arms. It skips calls hidden by a new binding of the same name. A nested call such as `(add (add 40))` can use the inner argument. Calls inside a nested lambda count toward the same total. An inner parameter hides any outer binding with that name. A fully annotated parameter such as `(value i32/T)` can supply an argument type. Repeated calls use the ordinary closure rules for captured values and argument evaluation order.
 
 ```dx
