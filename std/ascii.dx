@@ -1,9 +1,9 @@
-;; Use to recognize ASCII word separators.
-;; Accept space and codes 9 through 13.
+; Recognizes ASCII word separators.
+; Accepts space and codes 9 through 13.
 (fn is-whitespace [(code i32/T)] bool/T
   (match code ((:or (:range 9 13) 32) true) (_ false)))
 
-;; Use to recognize decimal digits in ASCII input.
-;; Accept codes 48 through 57.
+; Recognizes decimal digits in ASCII input.
+; Accepts codes 48 through 57.
 (fn is-digit [(code i32/T)] bool/T
   (match code ((:range 48 57) true) (_ false)))

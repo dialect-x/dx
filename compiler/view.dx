@@ -203,8 +203,8 @@
               (_ (raise (signature/problem (get unit source) form "expected a packed type, :of trait and :pack function"))))))))
         (variant _ Ok (with unit {body (with body {declarations (array/of-vector out)})}))))))
 
-;; Use to lower trait views after resolving the original declarations.
-;; Preserve the original graph when no namespace needs expansion.
+; Lowers trait views after resolving the original declarations.
+; Preserves the original graph when no namespace needs expansion.
 (fn expand [(index symbol/T) (input source/Program)] (result/T source/Program signature/Error)
   (if (array/any (get input units) (lambda [unit] (array/any (get (get unit body) declarations) is-view)))
     (let units (try/result (array/try-map (get input units) (lambda [unit] (expand-unit index unit))))

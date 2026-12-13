@@ -1,7 +1,7 @@
 (import std/cli)
 
-;; Use to try a first dX command.
-;; Print the first argument or a default greeting.
+; Tries a first dX command.
+; Prints the first argument or a default greeting.
 (fn main [] unit/T
   (cli/println
     (match (cli/args)

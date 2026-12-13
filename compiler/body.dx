@@ -30,11 +30,12 @@
 (import std/vector)
 
 ; References carry the original binder token, including through shadowing.
-;; Use to inspect a checked expression.
-;; Keep its source form, inferred type and resolved operation together.
+
+; Inspects a checked expression.
+; Keeps its source form, inferred type and resolved operation together.
 (struct Expr [(form reader/Form) (type signature/Type) (op Op)])
-;; Use to dispatch on expression behavior.
-;; Distinguish literals, resolved references, calls, constructors and control flow.
+; Dispatches on expression behavior.
+; Distinguishes literals, resolved references, calls, constructors and control flow.
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Float32 i32/T) (Float64 i64/T) (Local reader/Form)
   (Project i32/T (array/T Expr))
   (Cast bool/T signature/Type Expr)
@@ -55,17 +56,18 @@
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)) (Interrupted signature/Type (array/T Expr)))
 ; Values run in array order.
 ; Slots address the full function signature.
-;; Use to lower a labeled call.
-;; Keep each typed value in evaluation order with its parameter slot and optional label.
+
+; Lowers a labeled call.
+; Keeps each typed value in evaluation order with its parameter slot and optional label.
 (struct Argument [(slot i32/T) (label (option/T reader/Form)) (value Expr)])
-;; Use to lower a checked match branch.
-;; Pair the resolved pattern with its optional guard and typed body.
+; Lowers a checked match branch.
+; Pairs the resolved pattern with its optional guard and typed body.
 (struct Arm [(pattern pattern/T) (guard (option/T Expr)) (body Expr)])
-;; Use to preserve record initialization order.
-;; Associate each expression with its destination field and optional label.
+; Preserves record initialization order.
+; Associates each expression with its destination field and optional label.
 (struct Initializer [(field record/Field) (label (option/T reader/Form)) (value Expr)])
-;; Use to introduce a local in a typed tree.
-;; Retain the binder token and its initializer.
+; Introduces a local in a typed tree.
+; Retains the binder token and its initializer.
 (struct Binding [(token reader/Form) (value Expr)])
 (struct/private Specialization [(binding Binding) (mut needed bool/T)])
 (struct/private Family [(shape lambda-type/Shape) (forward (option/T composition/T)) (instances (vector/T Specialization)) (mut fixed bool/T)])
@@ -1384,8 +1386,8 @@
         (_ (raise (error scope form "expected a signed i32/T word")))))
     (_ (raise (error scope form "expected a signed i32/T word")))))
 
-;; Use to validate a scalar global in its declaration namespace.
-;; Return a typed constant expression for the Wasm global section.
+; Validates a scalar global in its declaration namespace.
+; @returns a typed constant expression for the Wasm global section.
 (fn global-initializer [(index symbol/T) (target cell/T)] (result/T Expr signature/Error)
   (let/* [
     (item (get target item))
@@ -2431,8 +2433,8 @@
       (let check (try/result (decode-member scope arg (variant _ None)))
         (variant _ Ok (new Expr site output (variant Op Do (array/literal Expr check success))))))))
 
-;; Use to specialize a derived display or JSON method for a concrete receiver.
-;; Resolve generated calls and patterns in the type's declaring namespace.
+; Specializes a derived display or JSON method for a concrete receiver.
+; Resolves generated calls and patterns in the type's declaring namespace.
 (fn derive-method [(index symbol/T) (input signature/Type) (receiver signature/Type) (output signature/Type)
   (fields (array/T record/Field)) (cases (array/T variant/Case)) (kind trait/Generated)] (result/T Expr signature/Error)
   (if (and (match kind ((Decode) true) (_ false)) (! (variant/is-enum receiver)))
@@ -2538,14 +2540,14 @@
   (function/check-in index item owner (variant _ Some
     (lambda [sig plan] (infer-result index path sig plan)))))
 
-;; Use to resolve a function before checking its callers.
-;; Infer private result holes in the defining scope and stop at complete signatures.
+; Resolves a function before checking its callers.
+; Infers private result holes in the defining scope and stops at complete signatures.
 (fn resolve [(index symbol/T) (item symbol/Definition)]
   (result/T function/T signature/Error)
   (resolve-in index item (get item owner) (list/empty)))
 
-;; Use to validate a function against its signature.
-;; Resolve the body in its declaration scope and return a typed tree or a located error.
+; Validates a function against its signature.
+; Resolves the body in its declaration scope and returns a typed tree or a located error.
 (fn check [(index symbol/T) (signature function/T)] (result/T Expr signature/Error)
   (let/* [
     (item (get signature definition))

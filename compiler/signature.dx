@@ -10,64 +10,66 @@
 (import std/vector)
 
 ; Keep occurrence tokens distinct from the binders and declarations they resolve to.
-;; Use to identify a type independently of its arguments.
-;; Distinguish builtins, binders, declarations, expansions and early exits.
+
+; Identifies a type independently of its arguments.
+; Distinguishes builtins, binders, declarations, expansions and early exits.
 (enum Head (Exit) (Builtin) (Variable reader/Form (array/T Bound)) (Named symbol/Definition)
   (Projection symbol/T symbol/Definition text/T) (Alias symbol/Definition Type) (Substitution Type))
-;; Use to preserve a resolved type for later checks.
-;; Combine its origin and display spelling with the resolved head and arguments.
+; Preserves a resolved type for later checks.
+; Combines its origin and display spelling with the resolved head and arguments.
 (struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
-;; Use to bind a trait member to a type in the surrounding declaration.
-;; Keep its name and resolved type together.
+; Binds a trait member to a type in the surrounding declaration.
+; Keeps its name and resolved type together.
 (struct Associated [(name text/T) (type Type)])
-;; Use to track a generic constraint.
-;; Associate a parameter slot and binder with the required trait declaration.
+; Tracks a generic constraint.
+; Associates a parameter slot and binder with the required trait declaration.
 (struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbol/Definition) (mut items (array/T Associated))])
 ; A constructor can learn its type from another branch.
 ; A generic call needs an enclosing expectation or another argument of its caller.
-;; Use to decide whether inference may retry an expression.
-;; Distinguish invalid syntax from missing argument or sibling evidence.
+
+; Decides whether inference may retry an expression.
+; Distinguishes invalid syntax from missing argument or sibling evidence.
 (enum Demand (Invalid) (Argument) (Sibling) (Partial reader/Form Constructor))
-;; Use to report an unsuccessful type check.
-;; Keep the source and offending token with a message and inference demand.
+; Reports an unsuccessful type check.
+; Keeps the source and offending token with a message and inference demand.
 (struct Error [(source source/Source) (token reader/Form) (message text/T) (demand Demand)])
 
-;; Use to diagnose a failure outside a resolution context.
-;; Attach a message to an explicit source and token.
+; Diagnoses a failure outside a resolution context.
+; Attaches a message to an explicit source and token.
 (fn problem [(source source/Source) (token reader/Form) (message text/T)] Error
   (new Error source token message (variant _ Invalid)))
 
-;; Use to resolve a concrete projection in a function or method.
-;; Check the requested trait before selecting the item from its declaring trait.
+; Resolves a concrete projection in a function or method.
+; Checks the requested trait before selecting the item from its declaring trait.
 (type/alias Resolver (-> symbol/T text/T symbol/Definition symbol/Definition text/T Type (result/T (option/T Type) Error)))
 
-;; Use to resolve written types within a declaration.
-;; Track visibility, display scope and in-scope type variables.
+; Resolves written types within a declaration.
+; Tracks visibility, display scope and in-scope type variables.
 (struct/opaque Context [(index symbol/T) (display-owner text/T) (item symbol/Definition)
   (variables (map/T text/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T) (resolver (option/T Resolver))])
 
-;; Use to start checking a declaration.
-;; Prepare its resolution environment and select the display namespace.
+; Starts checking a declaration.
+; Prepares its resolution environment and selects the display namespace.
 (fn context [(index symbol/T) (item symbol/Definition) (display text/T)
   (resolver (option/T Resolver) :default (variant _ None))] Context
   (new Context index display item (map/create) (list/empty) (! (get item private)) resolver))
 
-;; Use to resolve types inside an implementation.
-;; Relax public interface checks for local annotations.
+; Resolves types inside an implementation.
+; Relaxes public interface checks for local annotations.
 (fn for-body [(ctx Context)] Context
   (with ctx {public-interface false}))
 
-;; Use to locate the current declaration.
-;; Return the source associated with the active context.
+; Locates the current declaration.
+; @returns the source associated with the active context.
 (fn source [(ctx Context)] source/Source (get (get ctx item) source))
 
-;; Use to diagnose an invalid annotation.
-;; Use the current source to anchor the supplied message at the offending token.
+; Diagnoses an invalid annotation.
+; Uses the current source to anchor the supplied message at the offending token.
 (fn error [(ctx Context) (token reader/Form) (message text/T)] Error
   (problem (source ctx) token message))
 
-;; Use to display a type error.
-;; Prefix its message with the file, line and column.
+; Displays a type error.
+; Prefixes its message with the file, line and column.
 (fn format-error [(problem Error)] text/T
   (text/format (source/location (get problem source) (get (get problem token) start)) ": " (get problem message)))
 
@@ -117,17 +119,17 @@
     ((Group 40 items) items)
     (_ (array/literal reader/Form head))))
 
-;; Use to validate the runtime identity of a cast target.
-;; Return the entry namespace of the current program.
+; Validates the runtime identity of a cast target.
+; @returns the entry namespace of the current program.
 (fn entry [(ctx Context)] text/T (symbol/entry (get ctx index)))
 
-;; Use to resolve names in the defining namespace.
-;; Return the owner of the declaration under inspection.
+; Resolves names in the defining namespace.
+; @returns the owner of the declaration under inspection.
 (fn owner [(ctx Context)] text/T
   (get (get ctx item) owner))
 
-;; Use to specialize fields or enum payloads.
-;; Check the argument count and bind the declaration parameters to actual types.
+; Specializes fields or enum payloads.
+; Checks the argument count and binds the declaration parameters to actual types.
 (fn member-context [(ctx Context) (item symbol/Definition) (head reader/Form)
   (args (array/T Type)) (public-interface bool/T)] (result/T Context Error)
   (let params (type-params head)
@@ -161,8 +163,8 @@
                 (_ (variant _ Ok (variant Head Named item)))))))
         (_ (raise (error ctx token "invalid type declaration")))))))
 
-;; Use to check whether a type can have a null value.
-;; Resolve aliases before checking for a non-null heap reference.
+; Checks whether a type can have a null value.
+; Resolves aliases before checking for a non-null heap reference.
 (fn reference [(type Type)] bool/T
   (match (underlying type)
     ({head (Named _)} true)
@@ -170,8 +172,8 @@
       "arrayref" "i31/T" "exception" "extern/T")} true)
     (_ false)))
 
-;; Use to wrap a non-null heap reference.
-;; Reject scalar types and nested nullable types.
+; Wraps a non-null heap reference.
+; Rejects scalar types and nested nullable types.
 (fn nullable [(src source/Source) (token reader/Form) (type Type)] (result/T Type Error)
   (if (reference type)
     (variant _ Ok (new Type src token "Nullable" (variant _ Builtin) (array/literal Type type)))
@@ -211,19 +213,20 @@
       (_ name)))]
     (variant _ Ok (new Type (get (get ctx item) source) token display head args))))
 
-;; Use to check a written type without holes.
-;; Resolve names and arguments in the current scope.
+; Checks a written type without holes.
+; Resolves names and arguments in the current scope.
 (fn annotation [(ctx Context) (form reader/Form)] (result/T Type Error)
   (type-form ctx form (variant _ None)))
 
 ; Each written hole is its own binder, including repeated holes inside a single argument.
 ; Ordinary annotations still reject holes.
-;; Use to track explicit gaps in a generic call.
-;; Collect fresh type slots under the enclosing parameter name.
+
+; Tracks explicit gaps in a generic call.
+; Collects fresh type slots under the enclosing parameter name.
 (struct Holes [(parameter text/T) (slots (vector/T Type))])
 
-;; Use to resolve a type expression with optional holes.
-;; Expand aliases and record permitted inference slots.
+; Resolves a type expression with optional holes.
+; Expands aliases and records permitted inference slots.
 (fn type-form [(ctx Context) (form reader/Form) (holes (option/T Holes))] (result/T Type Error)
   (match (get form value)
     ((Symbol "_")
@@ -302,8 +305,8 @@
       ((:array) (raise (error ctx token (text/format "unknown associated type '" name "'"))))
       (_ (raise (error ctx token (text/format "ambiguous associated type '" name "'")))))))
 
-;; Use to resolve an associated type of a bounded parameter.
-;; Keep the declaring trait and receiver together until a constraint determines the type.
+; Resolves an associated type of a bounded parameter.
+; Keeps the declaring trait and receiver together until a constraint determines the type.
 (fn project [(index symbol/T) (item symbol/Definition) (name text/T) (receiver Type)] Type
   (let bounds (match (get receiver head) ((Variable _ bounds) bounds) (_ (trap)))
     (match (array/find-map bounds (lambda [bound]
@@ -336,8 +339,8 @@
         (variant _ Ok (set bound items (array/init (+ 1 n) (lambda [i] (if (= i n) value (array/get items i))))))))
     (_ (raise (error ctx form "expected an associated type constraint")))))
 
-;; Use to resolve a method signature in its trait namespace.
-;; Bind the receiver and its associated types for parameter and result annotations.
+; Resolves a method signature in its trait namespace.
+; Binds the receiver and its associated types for parameter and result annotations.
 (fn method-context [(index symbol/T) (trait symbol/Definition) (receiver Type) (items (array/T Associated)) (resolver Resolver)] Context
   (let ctx (context index trait (get trait owner) (variant _ Some resolver))
     (do (map/put (get ctx variables) "Self" receiver)
@@ -386,8 +389,8 @@
         ((Group _ _) :when (match stack ((Link _ _) true) (_ false)) (variant _ Ok ()))
         (_ (raise (error ctx token "expected a trait name")))))))
 
-;; Use to find inherited method declarations and check default function bounds.
-;; Resolve the transitive parents once in declaration order and reject cycles.
+; Finds inherited method declarations and checks default function bounds.
+; Resolves the transitive parents once in declaration order and rejects cycles.
 (fn parents [(index symbol/T) (trait symbol/Definition)] (result/T (array/T symbol/Definition) Error)
   (match (get (get trait form) value)
     ((Group _ (:as (:array _ _ {value (Keyword "extends")} _ :rest) parts))
@@ -408,8 +411,8 @@
           (variant _ Ok token))))
     (_ (raise (error ctx token "unsupported generic parameter")))))
 
-;; Use to introduce generic parameters.
-;; Register their binders and collect any allowed trait bounds.
+; Introduces generic parameters.
+; Registers their binders and collects any allowed trait bounds.
 (fn variables [(ctx Context) (header reader/Form) (bounds (option/T (vector/T Bound)))]
   (result/T (array/T reader/Form) Error)
   (match (get header value)
@@ -428,23 +431,23 @@
               (_ (variable ctx token (array/literal Bound))))))))
     (_ (raise (error ctx header "invalid function header")))))
 
-;; Use to inspect a declaration before specialization.
-;; Create a child scope with its own type variables and visibility rules.
+; Inspects a declaration before specialization.
+; Creates a child scope with its own type variables and visibility rules.
 (fn declaration-context [(ctx Context) (item symbol/Definition) (head reader/Form)
   (public-interface bool/T)] (result/T Context Error)
   (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) public-interface (variant _ None))
     (do (try/result (variables child head (variant _ None)))
       (variant _ Ok child))))
 
-;; Use to guide record or enum construction.
-;; Pair the receiver type with variables left open for inference.
+; Guides record or enum construction.
+; Pairs the receiver type with variables left open for inference.
 (struct Constructor [(type Type) (variables (array/T reader/Form))])
 
 (fn/private hole [(form reader/Form)] bool/T
   (match (get form value) ((Symbol "_") true) (_ false)))
 
-;; Use to infer a local annotation with independent holes.
-;; Return the resolved pattern and the source token for each open slot.
+; Infers a local annotation with independent holes.
+; @returns the resolved pattern and the source token for each open slot.
 (fn open-type [(ctx Context) (form reader/Form)] (result/T Constructor Error)
   (let/* [
     (slots ((vector/create Type)))
@@ -484,8 +487,8 @@
           (variant _ Ok (new Constructor type (array/of-vector open)))))
       (_ (raise (error ctx token "invalid constructor declaration"))))))
 
-;; Use to resolve a constructor annotation.
-;; Keep inferable arguments open and validate explicit types.
+; Resolves a constructor annotation.
+; Keeps inferable arguments open and validates explicit types.
 (fn constructor [(ctx Context) (form reader/Form)] (result/T Constructor Error)
   (match (get form value)
     ((Symbol name) :when (! (primitive name))
@@ -494,8 +497,8 @@
       (template ctx token name items))
     (_ (open-type ctx form))))
 
-;; Use to inspect the effective type.
-;; Follow outer aliases and substitutions until the head is concrete or a variable.
+; Inspects the effective type.
+; Follows outer aliases and substitutions until the head is concrete or a variable.
 (fn underlying [(type Type)] Type
   (match (get type head)
     ((:or (Alias _ value) (Substitution value)) (underlying value))
@@ -503,13 +506,14 @@
 
 ; An early exit supplies no value.
 ; It can appear where a value is expected but must never bind a type variable or determine a sibling.
-;; Use to detect expressions without a normal result.
-;; Check whether the type marks an early exit.
+
+; Detects expressions without a normal result.
+; Checks whether the type marks an early exit.
 (fn exits [(type Type)] bool/T
   (match (get type head) ((Exit) true) (_ false)))
 
-;; Use to check an expression against an expected type.
-;; Accept matching types, native function reference widening and expressions that exit early.
+; Checks an expression against an expected type.
+; Accepts matching types, native function reference widening and expressions that exit early.
 (fn accepts [(expected Type) (actual Type)] bool/T
   (or (exits actual) (same expected actual)
     (match (underlying expected)
@@ -525,8 +529,9 @@
       (_ false))))
 
 ; Spelling depends on the caller and cannot establish nominal identity.
-;; Use to compare resolved constructors.
-;; Check builtin names or declaration identities without inspecting arguments.
+
+; Compares resolved constructors.
+; Checks builtin names or declaration identities without inspecting arguments.
 (fn same-head [(a Type) (b Type)] bool/T
   (match (get a head)
     ((Builtin) (match (get b head) ((Builtin) (text/= (get a name) (get b name))) (_ false)))
@@ -541,13 +546,13 @@
   (or (= i (array/length a))
     (and (same (array/get a i) (array/get b i)) (same-args a b (+ i 1)))))
 
-;; Use to compare specializations.
-;; Check equal lengths and pairwise type equality in order.
+; Compares specializations.
+; Checks equal lengths and pairwise type equality in order.
 (fn same-types [(a (array/T Type)) (b (array/T Type))] bool/T
   (and (= (array/length a) (array/length b)) (same-args a b 0)))
 
-;; Use to compare types across namespace aliases.
-;; Expand both sides and compare their heads and arguments recursively.
+; Compares types across namespace aliases.
+; Expands both sides and compares their heads and arguments recursively.
 (fn same [(left Type) (right Type)] bool/T
   (let/* [
     (a (underlying left))
@@ -555,8 +560,8 @@
     (or (ref/same a b)
       (and (same-head a b) (same-types (get a args) (get b args))))))
 
-;; Use to show a resolved type in diagnostics.
-;; Format its expanded name and ordered arguments.
+; Shows a resolved type in diagnostics.
+; Formats its expanded name and ordered arguments.
 (fn render-type [(type Type)] text/T
   (match (get type head)
     ((:or (Alias _ value) (Substitution value)) (render-type value))

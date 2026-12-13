@@ -1,7 +1,7 @@
 (import std/option)
 
-;; Use to reserve storage for binary output.
-;; Allocate a zero-filled buffer of the requested length.
+; Reserves storage for binary output.
+; Allocates a zero-filled buffer of the requested length.
 (fn create [(length i32/T)] byte-array/T (byte-array/repeat 0 length))
 
 (fn/private pack [(items (array/T i32/T)) (out byte-array/T) (i i32/T)] byte-array/T
@@ -9,13 +9,13 @@
     (do (byte-array/set out i (array/get items i))
       (pack items out (+ i 1)))))
 
-;; Use to pack integer data into bytes.
-;; Copy the low eight bits of each element into a new buffer.
+; Packs integer data into bytes.
+; Copies the low eight bits of each element into a new buffer.
 (fn of-array [(items (array/T i32/T))] byte-array/T
   (pack items (create (array/length items)) 0))
 
-;; Use to inspect a possibly missing byte.
-;; Return the unsigned byte or None for an invalid index.
+; Inspects a possibly missing byte.
+; @returns the unsigned byte or `None` for an invalid index.
 (fn maybe-get [(data byte-array/T) (index i32/T)] (option/T i32/T)
   (if (i32/less-unsigned index (byte-array/length data))
     (variant (option/T i32/T) Some (byte-array/get data index))
@@ -25,12 +25,12 @@
   (let result (create length)
     (do (byte-array/copy result 0 data start length) result)))
 
-;; Use to isolate a buffer before modifying it.
-;; Copy every byte into independent storage.
+; Isolates a buffer before modifying it.
+; Copies every byte into independent storage.
 (fn clone [(data byte-array/T)] byte-array/T (copy-range data 0 (byte-array/length data)))
 
-;; Use to extract a range without sharing storage.
-;; Copy bytes from start up to end or return None for invalid bounds.
+; Extracts a range without sharing storage.
+; Copies bytes from start up to end or returns None for invalid bounds.
 (fn slice [(data byte-array/T) (start i32/T) (end i32/T)] (option/T byte-array/T)
   (if (or (< start 0) (< end start) (< (byte-array/length data) end))
     (variant (option/T byte-array/T) None)
@@ -42,15 +42,15 @@
 (fn/private u16-le [(data byte-array/T) (offset i32/T)] i32/T
   (i32/| (byte-array/get data offset) (i32/<< (byte-array/get data (+ offset 1)) 8)))
 
-;; Use to inspect a little-endian unsigned 16-bit field.
-;; Read 2 bytes at the offset or return None if the field does not fit.
+; Inspects a little-endian unsigned 16-bit field.
+; Reads 2 bytes at the offset or returns None if the field does not fit.
 (fn read-u16-le [(data byte-array/T) (offset i32/T)] (option/T i32/T)
   (if (fits data offset 2)
     (variant option/T Some (u16-le data offset))
     (variant option/T None)))
 
-;; Use to inspect a little-endian signed 16-bit field.
-;; Read 2 bytes at the offset or return None if the field does not fit.
+; Inspects a little-endian signed 16-bit field.
+; Reads 2 bytes at the offset or returns None if the field does not fit.
 (fn read-i16-le [(data byte-array/T) (offset i32/T)] (option/T i32/T)
   (if (fits data offset 2)
     (variant option/T Some (i32/sign-extend-16 (u16-le data offset)))
@@ -59,8 +59,8 @@
 (fn/private i32-le [(data byte-array/T) (offset i32/T)] i32/T
   (i32/| (u16-le data offset) (i32/<< (u16-le data (+ offset 2)) 16)))
 
-;; Use to inspect a little-endian signed 32-bit field.
-;; Read 4 bytes at the offset or return None if the field does not fit.
+; Inspects a little-endian signed 32-bit field.
+; Reads 4 bytes at the offset or returns None if the field does not fit.
 (fn read-i32-le [(data byte-array/T) (offset i32/T)] (option/T i32/T)
   (if (fits data offset 4)
     (variant option/T Some (i32-le data offset))
@@ -70,8 +70,8 @@
   (do (byte-array/set data offset value)
     (byte-array/set data (+ offset 1) (i32/>>> value 8))))
 
-;; Use to update a little-endian signed 16-bit field.
-;; Store the low 16 bits or return false without modifying a short buffer.
+; Updates a little-endian signed 16-bit field.
+; Stores the low 16 bits or returns false without modifying a short buffer.
 (fn write-i16-le [(data byte-array/T) (offset i32/T) (value i32/T)] bool/T
   (if (fits data offset 2)
     (do (put-u16-le data offset value) true)
@@ -81,22 +81,22 @@
   (do (put-u16-le data offset value)
     (put-u16-le data (+ offset 2) (i32/>>> value 16))))
 
-;; Use to update a little-endian signed 32-bit field.
-;; Store the low 32 bits or return false without modifying a short buffer.
+; Updates a little-endian signed 32-bit field.
+; Stores the low 32 bits or returns false without modifying a short buffer.
 (fn write-i32-le [(data byte-array/T) (offset i32/T) (value i32/T)] bool/T
   (if (fits data offset 4)
     (do (put-i32-le data offset value) true)
     false))
 
-;; Use to inspect a little-endian signed 64-bit field.
-;; Read 8 bytes at the offset or return None if the field does not fit.
+; Inspects a little-endian signed 64-bit field.
+; Reads 8 bytes at the offset or returns None if the field does not fit.
 (fn read-i64-le [(data byte-array/T) (offset i32/T)] (option/T i64/T)
   (if (fits data offset 8)
     (variant option/T Some (i64/from-bits (i32-le data (+ offset 4)) (i32-le data offset)))
     (variant option/T None)))
 
-;; Use to update a little-endian signed 64-bit field.
-;; Store the low 64 bits or return false without modifying a short buffer.
+; Updates a little-endian signed 64-bit field.
+; Stores the low 64 bits or returns false without modifying a short buffer.
 (fn write-i64-le [(data byte-array/T) (offset i32/T) (value i64/T)] bool/T
   (if (fits data offset 8)
     (do (put-i32-le data offset (i64/low-bits value))
@@ -107,15 +107,15 @@
 (fn/private u16-be [(data byte-array/T) (offset i32/T)] i32/T
   (i32/| (byte-array/get data (+ offset 1)) (i32/<< (byte-array/get data offset) 8)))
 
-;; Use to inspect a big-endian unsigned 16-bit field.
-;; Read 2 bytes at the offset or return None if the field does not fit.
+; Inspects a big-endian unsigned 16-bit field.
+; Reads 2 bytes at the offset or returns None if the field does not fit.
 (fn read-u16-be [(data byte-array/T) (offset i32/T)] (option/T i32/T)
   (if (fits data offset 2)
     (variant option/T Some (u16-be data offset))
     (variant option/T None)))
 
-;; Use to inspect a big-endian signed 16-bit field.
-;; Read 2 bytes at the offset or return None if the field does not fit.
+; Inspects a big-endian signed 16-bit field.
+; Reads 2 bytes at the offset or returns None if the field does not fit.
 (fn read-i16-be [(data byte-array/T) (offset i32/T)] (option/T i32/T)
   (if (fits data offset 2)
     (variant option/T Some (i32/sign-extend-16 (u16-be data offset)))
@@ -124,8 +124,8 @@
 (fn/private i32-be [(data byte-array/T) (offset i32/T)] i32/T
   (i32/| (u16-be data (+ offset 2)) (i32/<< (u16-be data offset) 16)))
 
-;; Use to inspect a big-endian signed 32-bit field.
-;; Read 4 bytes at the offset or return None if the field does not fit.
+; Inspects a big-endian signed 32-bit field.
+; Reads 4 bytes at the offset or returns None if the field does not fit.
 (fn read-i32-be [(data byte-array/T) (offset i32/T)] (option/T i32/T)
   (if (fits data offset 4)
     (variant option/T Some (i32-be data offset))
@@ -135,8 +135,8 @@
   (do (byte-array/set data offset (i32/>>> value 8))
     (byte-array/set data (+ offset 1) value)))
 
-;; Use to update a big-endian signed 16-bit field.
-;; Store the low 16 bits or return false without modifying a short buffer.
+; Updates a big-endian signed 16-bit field.
+; Stores the low 16 bits or returns false without modifying a short buffer.
 (fn write-i16-be [(data byte-array/T) (offset i32/T) (value i32/T)] bool/T
   (if (fits data offset 2)
     (do (put-u16-be data offset value) true)
@@ -146,22 +146,22 @@
   (do (put-u16-be data offset (i32/>>> value 16))
     (put-u16-be data (+ offset 2) value)))
 
-;; Use to update a big-endian signed 32-bit field.
-;; Store the low 32 bits or return false without modifying a short buffer.
+; Updates a big-endian signed 32-bit field.
+; Stores the low 32 bits or returns false without modifying a short buffer.
 (fn write-i32-be [(data byte-array/T) (offset i32/T) (value i32/T)] bool/T
   (if (fits data offset 4)
     (do (put-i32-be data offset value) true)
     false))
 
-;; Use to inspect a big-endian signed 64-bit field.
-;; Read 8 bytes at the offset or return None if the field does not fit.
+; Inspects a big-endian signed 64-bit field.
+; Reads 8 bytes at the offset or returns None if the field does not fit.
 (fn read-i64-be [(data byte-array/T) (offset i32/T)] (option/T i64/T)
   (if (fits data offset 8)
     (variant option/T Some (i64/from-bits (i32-be data offset) (i32-be data (+ offset 4))))
     (variant option/T None)))
 
-;; Use to update a big-endian signed 64-bit field.
-;; Store the low 64 bits or return false without modifying a short buffer.
+; Updates a big-endian signed 64-bit field.
+; Stores the low 64 bits or returns false without modifying a short buffer.
 (fn write-i64-be [(data byte-array/T) (offset i32/T) (value i64/T)] bool/T
   (if (fits data offset 8)
     (do (put-i32-be data offset (i64/high-bits value))

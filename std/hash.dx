@@ -1,12 +1,12 @@
 (import std/equal)
 
-;; Use to support keys in hash maps and sets.
-;; Implement hash so equal values always produce equal codes.
+; Supports keys in hash maps and sets.
+; Implements hash so equal values always produce equal codes.
 (trait Hash :extends equal/Eq
   (hash [Self] i32/T))
 
-;; Use to select a hash bucket for a value.
-;; Return its 32-bit hash code through the Hash implementation.
+; Selects a hash bucket for a value.
+; @returns its 32-bit hash code through the Hash implementation.
 (fn (of (Item Hash)) [(value Item)] i32/T
   (method Hash hash value))
 

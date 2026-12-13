@@ -6,45 +6,46 @@
 
 ; Signed nanoseconds.
 ; Whole-unit conversions truncate toward zero.
-;; Use to represent an interval with nanosecond precision.
-;; Store a signed count suitable for comparison and hashing.
+
+; Represents an interval with nanosecond precision.
+; Stores a signed count suitable for comparison and hashing.
 (struct/opaque T [(ticks i64/T)] :derive [equal/Eq hash/Hash order/Ord])
 
-;; Use to wrap a raw clock difference.
-;; Keep the signed nanosecond count unchanged.
+; Wraps a raw clock difference.
+; Keeps the signed nanosecond count unchanged.
 (fn of-nanoseconds [(n i64/T)] T (new T n))
 
-;; Use to convert a millisecond timeout.
-;; Widen the input before scaling it to nanoseconds.
+; Converts a millisecond timeout.
+; Widens the input before scaling it to nanoseconds.
 (fn of-milliseconds [(n i32/T)] T
   (of-nanoseconds (i64/* (i64/from-i32 n) (i64/from-i32 1000000))))
 
-;; Use to read the full precision of an interval.
-;; Return the signed tick count.
+; Reads the full precision of an interval.
+; @returns the signed tick count.
 (fn nanoseconds [(d T)] i64/T (get d ticks))
 
-;; Use to report whole microseconds.
-;; Discard fractions by rounding toward zero.
+; Reports whole microseconds.
+; Discards fractions by rounding toward zero.
 (fn microseconds [(d T)] i64/T
   (i64// (nanoseconds d) (i64/from-i32 1000)))
 
-;; Use to supply an integer millisecond interval.
-;; Truncate toward zero before returning the count.
+; Supplies an integer millisecond interval.
+; Truncates toward zero before returning the count.
 (fn milliseconds [(d T)] i64/T
   (i64// (nanoseconds d) (i64/from-i32 1000000)))
 
-;; Use to display a whole number of seconds.
-;; Drop any fractional second toward zero.
+; Displays a whole number of seconds.
+; Drops any fractional second toward zero.
 (fn seconds [(d T)] i64/T
   (i64// (nanoseconds d) (i64/from-i32 1000000000)))
 
-;; Use to combine two intervals.
-;; Add their signed nanosecond counts with wrapping arithmetic.
+; Combines two intervals.
+; Adds their signed nanosecond counts with wrapping arithmetic.
 (fn + [(left T) (right T)] T
   (of-nanoseconds (i64/+ (nanoseconds left) (nanoseconds right))))
 
-;; Use to compute a remaining time budget.
-;; Subtract the right interval from the left with wrapping arithmetic.
+; Computes a remaining time budget.
+; Subtracts the right interval from the left with wrapping arithmetic.
 (fn - [(left T) (right T)] T
   (of-nanoseconds (i64/- (nanoseconds left) (nanoseconds right))))
 
@@ -100,8 +101,8 @@
           (variant option/T None)
           (parse-parts whole fraction places))))))
 
-;; Use to read a duration from text.
-;; Accept ns, us, ms or s and reject excess precision or overflow.
+; Reads a duration from text.
+; Accepts ns, us, ms or s and rejects excess precision or overflow.
 (fn parse [(source text/T)] (option/T T)
   (if (text/ends-with source "ns") (parse-unit source 2 0)
     (if (text/ends-with source "us") (parse-unit source 2 3)

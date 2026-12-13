@@ -115,8 +115,8 @@
       (try/result (symbol/collect expanded) :map-error report)))]
     (variant _ Ok (new Prepared expanded resolved))))
 
-;; Use to compile public functions from an in-memory source graph.
-;; Load the entry and its imports through the supplied reader and return WasmGC bytes or a diagnostic.
+; Compiles public functions from an in-memory source graph.
+; Loads the entry and its imports through the supplied reader and returns WasmGC bytes or a diagnostic.
 (fn compile [(entry text/T) (loader source/Loader) (names (array/T text/T)) (standard bool/T :default false)]
   (result/T byte-array/T text/T)
   (let/* [
@@ -161,8 +161,8 @@
     ((Ok (Module data)) (cli/write-bytes data))
     ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
 
-;; Use to inspect a program during compiler migration.
-;; Resolve declarations, check typed functions or emit selected Wasm exports.
+; Inspects a program during compiler migration.
+; Resolves declarations, checks typed functions or emits selected Wasm exports.
 (fn main [] unit/T
   (cli/parse-as "lookup" "Inspect declarations, check local functions or emit a Wasm module."
     (cli/combine4

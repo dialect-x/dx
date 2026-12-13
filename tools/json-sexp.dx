@@ -4,8 +4,8 @@
 (import std/sexp)
 (import std/text)
 
-;; Use to prepare JSON data for tree queries.
-;; Return a printed S-expression or a conversion diagnostic.
+; Prepares JSON data for tree queries.
+; @returns a printed S-expression or a conversion diagnostic.
 (fn convert [(source text/T)] (result/T text/T text/T)
   (let/* [
     (value (try/result (json/read source)
@@ -16,8 +16,8 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-;; Use to convert JSON from a shell pipeline.
-;; Read stdin and print the S-expression or report an error on stderr.
+; Converts JSON from a shell pipeline.
+; Reads stdin and prints the S-expression or reports an error on stderr.
 (fn main [] unit/T
   (match (cli/read-stdin-text)
     ((Err _) (fail "cannot read UTF-8 input"))

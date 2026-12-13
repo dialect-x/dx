@@ -1,5 +1,5 @@
 (import std/text)
 
-;; Use to store values of different types behind a common display interface.
-;; Pack each value with its text formatting implementation.
+; Stores values of different types behind a common display interface.
+; Packs each value with its text formatting implementation.
 (trait/view T :of text/Display :pack of)

@@ -14,8 +14,8 @@
   (let files (repository/files root cli/read-directory :suffixes suffixes)
     (iter/for-each (if first (iter/take files 1) files) show)))
 
-;; Use to locate repository files by suffix.
-;; Print matching paths under the chosen root and optionally stop after the first.
+; Locates repository files by suffix.
+; Prints matching paths under the chosen root and optionally stops after the first.
 (fn main [] unit/T
   (cli/parse-as "find-files" "List repository files under a granted directory."
     (cli/combine3

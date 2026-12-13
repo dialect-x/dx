@@ -16,18 +16,18 @@
 (struct/private Node [(type signature/Type) (shape Shape) (marker (array/T i32/T))
   (order i32/T) (mut low i32/T) (mut cycle bool/T) (mut index i32/T)])
 
-;; Use to share storage decisions across reachable functions.
-;; Track concrete types and the active stack of Tarjan's component search.
+; Shares storage decisions across reachable functions.
+; Tracks concrete types and the active stack of Tarjan's component search.
 (struct/opaque T [(entry text/T) (symbols symbol/T) (heap binary/Heap)
   (nodes (vector/T Node)) (mut stack (list/T Node))])
 
-;; Use to prepare layout for one module.
-;; Bind the entry namespace and symbol index to the module's heap registry.
+; Prepares layout for one module.
+; Binds the entry namespace and symbol index to the module's heap registry.
 (fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap)] T
   (new T entry symbols heap (vector/create) (list/empty)))
 
-;; Use to lower record operations.
-;; Pair the resolved declaration fields with the assigned heap index.
+; Lowers record operations.
+; Pairs the resolved declaration fields with the assigned heap index.
 (struct Record [(fields (array/T record/Field)) (index i32/T)])
 
 (fn/private known [(state T) (type signature/Type) (i i32/T)] (option/T Node)
@@ -206,8 +206,8 @@
     ((Some node) (variant _ Ok node))
     ((None) (visit state type (list/empty)))))
 
-;; Use to lower a concrete parameter, result or local.
-;; Resolve dependencies and return its Wasm storage type.
+; Lowers a concrete parameter, result or local.
+; Resolves dependencies and returns its Wasm storage type.
 (fn value [(state T) (type signature/Type)] (result/T binary/Value signature/Error)
   (match type
     ({head (Builtin) name "Nullable" args (:array inner)}
@@ -216,24 +216,24 @@
       ((Some item) (variant _ Ok item))
       ((None) (variant _ Ok (variant _ Ref (get (try/result (resolve state type)) index))))))))
 
-;; Use to address the fields of a concrete record.
-;; Resolve its heap group and return its fields in declaration order.
+; Addresses the fields of a concrete record.
+; Resolves its heap group and returns its fields in declaration order.
 (fn record-layout [(state T) (type signature/Type)] (result/T Record signature/Error)
   (let node (try/result (resolve state type))
     (match (get node shape)
       ((Fields fields) (variant _ Ok (new Record fields (get node index))))
       (_ (trap)))))
 
-;; Use to lower an enum case or payload pattern.
-;; Locate the base tag type and its case subtypes.
+; Lowers an enum case or payload pattern.
+; Locates the base tag type and its case subtypes.
 (fn enum-layout [(state T) (type signature/Type)] (result/T binary/Enum signature/Error)
   (let node (try/result (resolve state type))
     (match (get node shape)
       ((Cases cases) (variant _ Ok (new binary/Enum (get node index) (has-payload cases))))
       (_ (trap)))))
 
-;; Use to inspect a specialized enum during method generation.
-;; Return the same ordered cases used to lay out its payloads.
+; Inspects a specialized enum during method generation.
+; @returns the same ordered cases used to lay out its payloads.
 (fn enum-cases [(state T) (type signature/Type)] (result/T (array/T variant/Case) signature/Error)
   (let node (try/result (resolve state type))
     (match (get node shape)

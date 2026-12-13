@@ -9,21 +9,21 @@
 (import std/vector)
 
 (struct/private (Links Key) [(edges (set/T Key)) (out (vector/T Key)) (in (vector/T Key))])
-;; Use to model one-way relationships between keyed nodes.
-;; Track incoming and outgoing edges without duplicates.
+; Models one-way relationships between keyed nodes.
+; Tracks incoming and outgoing edges without duplicates.
 (struct/opaque (T Key) [(nodes (map/T Key (Links Key)))])
 
-;; Use to start building a directed graph.
-;; Allocate an empty graph keyed by hashable values.
+; Starts building a directed graph.
+; Allocates an empty graph keyed by hashable values.
 (fn (create (Key hash/Hash)) [] (T Key)
   (new T ((map/create Key (Links Key)))))
 
-;; Use to count the nodes in a graph.
-;; Include isolated nodes in the total.
+; Counts the nodes in a graph.
+; Includes isolated nodes in the total.
 (fn (size Key) [(graph (T Key))] i32/T (map/size (get graph nodes)))
 
-;; Use to check whether a node exists.
-;; Look up the key without inserting it.
+; Checks whether a node exists.
+; Looks up the key without inserting it.
 (fn (contains (Key hash/Hash)) [(graph (T Key)) (key Key)] bool/T
   (map/contains (get graph nodes) key))
 
@@ -35,14 +35,14 @@
         (let links (new (Links Key) (set/create) (vector/create) (vector/create))
           (do (map/put nodes key links) links))))))
 
-;; Use to register a node before adding edges.
-;; Return true only if the key was absent.
+; Registers a node before adding edges.
+; @returns `true` only if the key was absent.
 (fn (add-node (Key hash/Hash)) [(graph (T Key)) (key Key)] bool/T
   (let before (size graph)
     (do (ensure graph key) (!= before (size graph)))))
 
-;; Use to add a directed edge from one node to another.
-;; Create missing endpoints and return false for a duplicate edge.
+; Adds a directed edge from one node to another.
+; Creates missing endpoints and returns false for a duplicate edge.
 (fn (connect (Key hash/Hash)) [(graph (T Key)) (from Key) (to Key)] bool/T
   (let links (ensure graph from)
     (if (set/insert (get links edges) to)
@@ -51,15 +51,15 @@
         true)
       false)))
 
-;; Use to inspect outgoing edges.
-;; Return destination keys in insertion order or an empty array for a missing node.
+; Inspects outgoing edges.
+; @returns destination keys in insertion order or an empty array for a missing node.
 (fn (neighbors (Key hash/Hash)) [(graph (T Key)) (key Key)] (array/T Key)
   (match (map/get (get graph nodes) key)
     ((None) (array/literal Key))
     ((Some links) (array/of-vector (get links out)))))
 
-;; Use to inspect incoming edges.
-;; Return source keys in insertion order or an empty array for a missing node.
+; Inspects incoming edges.
+; @returns source keys in insertion order or an empty array for a missing node.
 (fn (predecessors (Key hash/Hash)) [(graph (T Key)) (key Key)] (array/T Key)
   (match (map/get (get graph nodes) key)
     ((None) (array/literal Key))
@@ -84,19 +84,20 @@
                   (lambda [q node] (if (set/insert seen node) (queue/push q node) q))))]
                 (variant option/T Some (pair/make key more))))))))))
 
-;; Use to visit reachable nodes by increasing distance.
-;; Follow outgoing edges and yield each node once starting with the given key if present.
+; Visits reachable nodes by increasing distance.
+; Follows outgoing edges and yields each node once starting with the given key if present.
 (fn (breadth-first (Key hash/Hash)) [(graph (T Key)) (start Key)] (iter/T Key)
   (walk graph start false))
 
-;; Use to find nodes that can reach a given key.
-;; Follow incoming edges in breadth-first order and visit each node at most once.
+; Finds nodes that can reach a given key.
+; Follows incoming edges in breadth-first order and visits each node at most once.
 (fn (reverse-breadth-first (Key hash/Hash)) [(graph (T Key)) (start Key)] (iter/T Key)
   (walk graph start true))
 
 ; From any one node, every other node must be reachable in both directions.
-;; Use to check whether every node can reach every other node.
-;; Return false for an empty graph and true for a single node.
+
+; Checks whether every node can reach every other node.
+; @returns `false` for an empty graph and `true` for a single node.
 (fn (is-strongly-connected (Key hash/Hash)) [(graph (T Key))] bool/T
   (let count (size graph)
     (if (<= count 1) (= count 1)

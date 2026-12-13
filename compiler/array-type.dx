@@ -5,20 +5,20 @@
 (import std/result)
 (import std/text)
 
-;; Use to construct an array type.
-;; Wrap the element type and preserve the expression location.
+; Constructs an array type.
+; Wraps the element type and preserves the expression location.
 (fn of-element [(source source/Source) (token reader/Form) (element signature/Type)] signature/Type
   (new signature/Type source token "array/T" (variant _ Builtin) (array/literal signature/Type element)))
 
-;; Use to inspect a possible array.
-;; Return the element type after following aliases.
+; Inspects a possible array.
+; @returns the element type after following aliases.
 (fn element [(input signature/Type)] (option/T signature/Type)
   (match (signature/underlying input)
     ({head (Builtin) name "array/T" args (:array item)} (variant _ Some item))
     (_ (variant _ None))))
 
-;; Use to validate an array receiver.
-;; Return its element type or diagnose the mismatch at the supplied form.
+; Validates an array receiver.
+; @returns its element type or the mismatch at the supplied form.
 (fn require-element [(input signature/Type) (source source/Source) (token reader/Form)]
   (result/T signature/Type signature/Error)
   (match (element input)
@@ -26,8 +26,8 @@
     ((None) (raise (signature/problem source token
       (text/format "expected an array, got " (signature/render-type input)))))))
 
-;; Use to check a literal against an expected array.
-;; Extract the element hint and diagnose a conflicting outer type.
+; Checks a literal against an expected array.
+; Extracts the element hint and diagnoses a conflicting outer type.
 (fn literal-hint [(source source/Source) (head reader/Form) (expected (option/T signature/Type))]
   (result/T (option/T signature/Type) signature/Error)
   (match expected

@@ -3,27 +3,27 @@
 (import std/hash)
 (import std/order)
 
-;; Use to report success or a typed failure.
-;; Carry the successful item in Ok or the error in Err.
+; Reports success or a typed failure.
+; Carries the successful item in Ok or the error in Err.
 (enum (T Item E) (Ok Item) (Err E) :derive [equal/Eq hash/Hash order/Ord])
 
-;; Use to check for success without extracting the item.
-;; Return true only for Ok.
+; Checks for success without extracting the item.
+; @returns `true` only for `Ok`.
 (fn (is-ok Item E) [(value (T Item E))] bool/T
   (match value ((Ok _) true) ((Err _) false)))
 
-;; Use to attach an error to a missing value.
-;; Convert Some to Ok and None to Err with the supplied error.
+; Attaches an error to a missing value.
+; Converts Some to Ok and None to Err with the supplied error.
 (fn (of-option Item E) [(value (option/T Item)) (error E)] (T Item E)
   (match value ((Some item) (variant T Ok item)) ((None) (variant T Err error))))
 
-;; Use to recover from any error with a ready default.
-;; Return the successful item or the fallback.
+; Recovers from any error with a ready default.
+; @returns the successful item or the fallback.
 (fn (value-or Item E) [(value (T Item E)) (fallback Item)] Item
   (match value ((Ok item) item) ((Err _) fallback)))
 
-;; Use to compute a replacement from an error.
-;; Call the fallback only when the result is Err.
+; Computes a replacement from an error.
+; Calls the fallback only when the result is Err.
 (fn (value-or-else Item E) [(value (T Item E)) (fallback (-> E Item))] Item
   (match value ((Ok item) item) ((Err error) (fallback error))))
 
@@ -33,37 +33,37 @@
       (do (array/set out index item)
         (collect-from items (+ index 1) out)))))
 
-;; Use to combine an array of results.
-;; Return successful items in order or the first error by index.
+; Combines an array of results.
+; @returns successful items in order or the first error by index.
 (fn (collect Item E) [(items (array/T (T Item E)))] (T (array/T Item) E)
   (let length (array/length items)
     (if (= length 0) (variant T Ok (array/literal Item))
       (let first (try/result (array/get items 0))
         (collect-from items 1 (array/repeat first length))))))
 
-;; Use to transform a successful result.
-;; Apply the callback only to Ok and preserve any error.
+; Transforms a successful result.
+; Applies the callback only to Ok and preserves any error.
 (fn (map Item U E) [(value (T Item E)) (transform (-> Item U))] (T U E)
   (match value
     ((Ok item) (variant T Ok (transform item)))
     ((Err error) (variant T Err error))))
 
-;; Use to translate failures into another error type.
-;; Apply the callback only to Err and preserve successful items.
+; Translates failures into another error type.
+; Applies the callback only to Err and preserves successful items.
 (fn (map-error Item E F) [(value (T Item E)) (transform (-> E F))] (T Item F)
   (match value
     ((Ok item) (variant T Ok item))
     ((Err error) (variant T Err (transform error)))))
 
-;; Use to chain operations that can fail.
-;; Invoke next on success and propagate errors unchanged.
+; Chains operations that can fail.
+; Invokes next on success and propagates errors unchanged.
 (fn (and-then Item U E) [(value (T Item E)) (next (-> Item (T U E)))] (T U E)
   (match value
     ((Ok item) (next item))
     ((Err error) (variant T Err error))))
 
-;; Use to attempt recovery after failure.
-;; Apply recover to the error or keep the successful result.
+; Attempts recovery after failure.
+; Applies recover to the error or keeps the successful result.
 (fn (or-else Item E F) [(value (T Item E)) (recover (-> E (T Item F)))] (T Item F)
   (match value
     ((Ok item) (variant T Ok item))

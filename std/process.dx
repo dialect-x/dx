@@ -1,28 +1,28 @@
 (import std/result)
 (import std/utf8)
 
-;; Use to call the process host with a packed request.
-;; Pass the request size and capture limit to obtain an encoded status or failure.
+; Calls the process host with a packed request.
+; Passes the request size and capture limit to obtain an encoded status or failure.
 (import/fn spawn "dx_process_v1" "run" [i32/T i32/T] i32/T)
 
-;; Use to stage a process request in linear memory.
-;; Reserve space for NUL-terminated arguments and captured output.
+; Stages a process request in linear memory.
+; Reserves space for NUL-terminated arguments and captured output.
 (memory arguments 1)
 
-;; Use to expose the process buffer to the host.
-;; Publish the arguments memory under the process adapter’s expected name.
+; Exposes the process buffer to the host.
+; Publishes the arguments memory under the process adapter’s expected name.
 (export "dx_process_memory" (memory arguments))
 
-;; Use to inspect how a child terminated.
-;; Distinguish an exit code from a signal number.
+; Inspects how a child terminated.
+; Distinguishes an exit code from a signal number.
 (enum Status (Exited i32/T) (Signaled i32/T))
 
-;; Use to handle failure to run or capture a child.
-;; Distinguish denied execution, invalid arguments, size limits and host errors.
+; Handles failure to run or capture a child.
+; Distinguishes denied execution, invalid arguments, size limits and host errors.
 (enum Error (Denied) (InvalidArgument) (TooLarge) (OutputLimit) (Host i32/T))
 
-;; Use to inspect captured output after a child exits.
-;; Keep raw stdout bytes alongside the termination status.
+; Inspects captured output after a child exits.
+; Keeps raw stdout bytes alongside the termination status.
 (struct Output [(status Status) (stdout byte-array/T)])
 
 (fn/private reserve [(size i32/T)] (result/T unit/T Error)
@@ -84,13 +84,13 @@
       (d (try/result (push c "dx")))]
       (pack d args 0))))
 
-;; Use to execute a program without shell expansion.
-;; Pass an absolute program path and separate arguments and return its termination status.
+; Executes a program without shell expansion.
+; Passes an absolute program path and separate arguments and returns its termination status.
 (fn run [(program text/T) (args (array/T text/T))] (result/T Status Error)
   (execute (try/result (direct program args)) -1))
 
-;; Use to run a shell script with positional parameters.
-;; Invoke /bin/sh with the supplied script and pass arguments starting at $1.
+; Runs a shell script with positional parameters.
+; Invokes /bin/sh with the supplied script and passes arguments starting at $1.
 (fn shell [(script text/T) (args (array/T text/T))] (result/T Status Error)
   (execute (try/result (script-args script args)) -1))
 
@@ -109,12 +109,12 @@
         (if (i32/greater-unsigned n limit) (raise (variant Error OutputLimit))
           (variant result/T Ok (new Output status (read-output (byte-array/repeat 0 n) 0))))))))
 
-;; Use to collect a program’s standard output.
-;; Run an absolute path and report OutputLimit if stdout exceeds the byte budget.
+; Collects a program’s standard output.
+; Runs an absolute path and reports OutputLimit if stdout exceeds the byte budget.
 (fn capture [(program text/T) (args (array/T text/T)) (limit i32/T)] (result/T Output Error)
   (collect (try/result (direct program args)) limit))
 
-;; Use to collect the output of a shell pipeline.
-;; Pass arguments as positional parameters and bound stdout by the supplied byte limit.
+; Collects the output of a shell pipeline.
+; Passes arguments as positional parameters and bound stdout by the supplied byte limit.
 (fn capture-shell [(script text/T) (args (array/T text/T)) (limit i32/T)] (result/T Output Error)
   (collect (try/result (script-args script args)) limit))

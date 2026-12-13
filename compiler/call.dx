@@ -11,11 +11,12 @@
 
 ; Supplied expressions stay in evaluation order.
 ; Slots address the full signature, including any parameters that get their values by omission.
-;; Use to track a written call argument.
-;; Keep its destination slot and optional label beside the original expression.
+
+; Tracks a written call argument.
+; Keeps its destination slot and optional label beside the original expression.
 (struct Input [(slot i32/T) (label (option/T reader/Form)) (value reader/Form)])
-;; Use to separate evaluation order from parameter order.
-;; List supplied expressions and omitted slots separately.
+; Separates evaluation order from parameter order.
+; Lists supplied expressions and omitted slots separately.
 (struct Plan [(supplied (array/T Input)) (omitted (array/T i32/T))])
 
 (fn/private required [(parameter function/Parameter)] bool/T
@@ -93,8 +94,8 @@
             (if (> (get input slot) i) (get input label) (variant _ None)))))]
           (raise (error call (option/value-or skipped token) (text/format "missing required argument " missing))))))))
 
-;; Use to validate a positional or labeled call.
-;; Match written arguments to parameters and identify omissions.
+; Validates a positional or labeled call.
+; Matches written arguments to parameters and identifies omissions.
 (fn plan [(source source/Source) (token reader/Form) (name text/T)
   (params (array/T function/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
   (if (array/any items keyword)
@@ -103,8 +104,9 @@
 
 ; Inference and diagnostics follow parameter order.
 ; Each entry is the position of a supplied value in the source, skipping omitted slots.
-;; Use to check arguments in parameter order.
-;; Return source indices for supplied values and skip omitted slots.
+
+; Checks arguments in parameter order.
+; @returns source indices for supplied values excluding omitted slots.
 (fn order [(plan Plan)] (array/T i32/T)
   (let/* [
     (inputs (get plan supplied))

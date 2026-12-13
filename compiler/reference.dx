@@ -3,23 +3,23 @@
 (import std/array)
 (import std/text)
 
-;; Use to inspect the heap type of a reference.
-;; Resolve aliases and remove one nullable wrapper.
+; Inspects the heap type of a reference.
+; Resolves aliases and removes one nullable wrapper.
 (fn heap [(type signature/Type)] signature/Type
   (match (signature/underlying type)
     ({head (Builtin) name "Nullable" args (:array inner)} (signature/underlying inner))
     ((:as {head (Builtin) name "funcref"} base) (with base {name "non-null-funcref"}))
     ((:as _ base) base)))
 
-;; Use to preserve nullability when widening references.
-;; Check the outer type after alias expansion.
+; Preserves nullability when widening references.
+; Checks the outer type after alias expansion.
 (fn nullable [(type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name (:or "Nullable" "funcref")} true)
     (_ false)))
 
-;; Use to classify a reference for type tests and copies.
-;; Return its abstract heap name or an empty string for unrelated types.
+; Classifies a reference for type tests and copies.
+; @returns its abstract heap name or an empty string for unrelated types.
 (fn kind [(type signature/Type)] text/T
   (match (heap type)
     ({head (Named _)} "structref")
@@ -29,13 +29,13 @@
     ({head (Builtin) name (:or "FnRef" "funcref" "non-null-funcref")} "funcref")
     (_ "")))
 
-;; Use to validate an operand of an equality reference operation.
-;; Accept both nullable and non-null GC references.
+; Validates an operand of an equality reference operation.
+; Accepts both nullable and non-null GC references.
 (fn equality [(type signature/Type)] bool/T
   (match (kind type) ((:or "structref" "arrayref" "i31/T" "eq/T") true) (_ false)))
 
-;; Use to copy individual elements between arrays.
-;; Allow widening while keeping mutable array types invariant.
+; Copies individual elements between arrays.
+; Allows widening while keeping mutable array types invariant.
 (fn can-copy [(from signature/Type) (into signature/Type)] bool/T
   (let target (heap into)
     (and (or (! (nullable from)) (nullable into))
@@ -54,8 +54,8 @@
     ({head (Builtin) args args} (array/all args (lambda [arg] (identifiable ctx arg))))
     (_ false)))
 
-;; Use to validate a concrete cast or a checked pattern.
-;; Require runtime identity for each component of an array or function type.
+; Validates a concrete cast or a checked pattern.
+; Requires runtime identity for each component of an array or function type.
 (fn concrete [(ctx signature/Context) (type signature/Type)] bool/T
   (match (signature/underlying type)
     ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "array/T" "byte-array/T" "text/T")})

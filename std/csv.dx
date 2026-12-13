@@ -5,8 +5,8 @@
 (import std/text)
 (import std/vector)
 
-;; Use to represent one CSV record.
-;; Keep decoded fields in input order including empty strings.
+; Represents one CSV record.
+; Keeps decoded fields in input order including empty strings.
 (type/alias Row (array/T text/T))
 
 (fn/private needs-quotes [(s text/T) (at i32/T)] bool/T
@@ -33,15 +33,15 @@
         (text/of-builder out)))
     s))
 
-;; Use to serialize fields for a CSV stream.
-;; Escape embedded quotes and return one record without a line terminator.
+; Serializes fields for a CSV stream.
+; Escapes embedded quotes and returns one record without a line terminator.
 (fn write-row [(fields Row)] text/T
   (if (and (= (array/length fields) 1) (text/= (array/get fields 0) ""))
     "\"\""
     (text/join (array/map fields encode-field) ",")))
 
-;; Use to report a failure in a fallible CSV stream.
-;; Distinguish an upstream error from a syntax offset.
+; Reports a failure in a fallible CSV stream.
+; Distinguishes an upstream error from a syntax offset.
 (enum (ReadError E) (Input E) (Syntax i64/T))
 (type/alias/private (Step E) (option/T (result/T Row E)))
 
@@ -129,15 +129,15 @@
 (fn/private (read-rows E) [(chunks (iter/T (result/T text/T E))) (syntax (-> i64/T E))] (iter/T (result/T Row E))
   (iter/of-cursor (new (Cursor E) chunks syntax "" (i64/literal "0") 0 false false)))
 
-;; Use to parse CSV from successive text chunks.
-;; Yield whole records and report syntax failures by UTF-16 offset.
+; Parses CSV from successive text chunks.
+; Yields whole records and reports syntax failures by UTF-16 offset.
 (fn rows [(chunks (iter/T text/T))] (iter/T (result/T Row i64/T))
   (read-rows
     (iter/map chunks (variant/fn (result/T text/T i64/T) Ok))
     (lambda [at] at)))
 
-;; Use to parse CSV from a stream that can fail.
-;; Preserve input errors separately from CSV syntax errors.
+; Parses CSV from a stream that can fail.
+; Preserves input errors separately from CSV syntax errors.
 (fn (try-rows E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T Row (ReadError E)))
   (read-rows
     (iter/map chunks (lambda [chunk]

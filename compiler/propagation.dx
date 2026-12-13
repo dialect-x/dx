@@ -7,20 +7,21 @@
 
 ; Only the standard declaration has the propagation contract.
 ; The caller can spell its name through an import alias or a local type alias.
-;; Use to inspect a result type.
-;; Group the expanded type with its success and error arguments.
+
+; Inspects a result type.
+; Groups the expanded type with its success and error arguments.
 (struct Parts [(type signature/Type) (success signature/Type) (failure signature/Type)])
 
-;; Use to recognize the standard result through aliases.
-;; Return both payload types when the declaration matches.
+; Recognizes the standard result through aliases.
+; @returns both payload types when the declaration matches.
 (fn parts [(type signature/Type)] (option/T Parts)
   (match (signature/underlying type)
     ((:as {head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)} base)
       (variant _ Some (new Parts base ok err)))
     (_ (variant _ None))))
 
-;; Use to check an early error return.
-;; Require a known result type on the enclosing function or lambda.
+; Checks an early error return.
+; Requires a known result type on the enclosing function or lambda.
 (fn destination [(source source/Source) (token reader/Form) (name text/T)
   (output (option/T signature/Type)) (label text/T)] (result/T Parts signature/Error)
   (match output
@@ -34,8 +35,9 @@
             (signature/render-type type)))))))))
 
 ; A mapper changes the error type, so only the success type flows back to its operand.
-;; Use to guide a result operand when only one payload type is known.
-;; Leave the other parameter open for evidence from the operand.
+
+; Guides a result operand when only one payload type is known.
+; Leaves the other parameter open for evidence from the operand.
 (fn partial [(base signature/Type) (failure signature/Type) (site reader/Form) (success (option/T signature/Type))]
   (result/T signature/Constructor signature/Error)
   (match (get base head)

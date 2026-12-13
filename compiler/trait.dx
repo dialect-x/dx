@@ -231,8 +231,8 @@
           (_ (variant _ Ok ()))))))
     (_ (trap))))
 
-;; Use to check trait declarations and implementations before any method is called.
-;; Validate associated members, default signatures and required methods.
+; Checks trait declarations and implementations before any method is called.
+; Validates associated members, default signatures and required methods.
 (fn check-declaration [(index symbol/T) (owner text/T) (source source/Source) (form reader/Form)]
   (result/T unit/T signature/Error)
   (match (get form value)
@@ -271,8 +271,8 @@
           (_ (variant _ Ok ()))))))
       (variant _ Ok (array/of-vector out)))))
 
-;; Use to check a projection while resolving a signature.
-;; Resolve the member only after the receiver satisfies the requested trait.
+; Checks a projection while resolving a signature.
+; Resolves the member only after the receiver satisfies the requested trait.
 (fn resolve-item [(index symbol/T) (owner text/T) (requested symbol/Definition)
   (trait symbol/Definition) (name text/T) (receiver signature/Type)]
   (result/T (option/T signature/Type) signature/Error)
@@ -295,8 +295,9 @@
           (variant _ Ok (and ok (match gap ((None) true) (_ false)))))))))
 
 ; Match the full receiver before reading a definition in its own namespace.
-;; Use to specialize a concrete associated type.
-;; Return the member of the unique matching implementation.
+
+; Specializes a concrete associated type.
+; @returns the member of the unique matching implementation.
 (fn concrete-item [(index symbol/T) (trait symbol/Definition) (name text/T) (receiver signature/Type)]
   (option/T signature/Type)
   (match (candidates index trait receiver)
@@ -330,14 +331,15 @@
               " for " (signature/render-type self))))))))))
 
 ; A known receiver can supply earlier slots but an item type never determines its receiver.
-;; Use to infer type arguments from associated type constraints.
-;; Collect evidence for implicit arguments and explicitly written holes.
+
+; Infers type arguments from associated type constraints.
+; Collects evidence for implicit arguments and explicitly written holes.
 (fn learn [(index symbol/T) (caller function/T) (site reader/Form) (callee function/T)
   (state inference/T) (application (option/T inference/Application))] (result/T unit/T signature/Error)
   (learn-bounds index caller site (get callee variables) (get callee bounds) state application))
 
-;; Use to infer earlier type arguments from function or method bounds.
-;; Visit later receivers first so chains of associated equalities need only one pass.
+; Infers earlier type arguments from function or method bounds.
+; Visits later receivers first so chains of associated equalities need only one pass.
 (fn learn-bounds [(index symbol/T) (caller function/T) (site reader/Form)
   (variables (array/T reader/Form)) (bounds (array/T signature/Bound))
   (state inference/T) (application (option/T inference/Application))] (result/T unit/T signature/Error)
@@ -386,14 +388,15 @@
                 (_ (text/format "(type/of " label " " name " " (signature/render-type type) ")")))))))))))))
 
 ; Both explicit and inferred arguments have their final types here.
-;; Use to validate a specialized call against trait constraints.
-;; Check the required implementations and inherited bounds in the caller’s scope.
+
+; Validates a specialized call against trait constraints.
+; Checks the required implementations and inherited bounds in the caller’s scope.
 (fn check [(index symbol/T) (caller function/T) (site reader/Form) (name text/T)
   (callee function/T) (instances (array/T signature/Type))] (result/T unit/T signature/Error)
   (check-bounds index caller site name (get callee variables) (get callee bounds) instances))
 
-;; Use to verify inferred method arguments in the calling scope.
-;; Check each required trait and its associated type constraints.
+; Verifies inferred method arguments in the calling scope.
+; Checks each required trait and its associated type constraints.
 (fn check-bounds [(index symbol/T) (caller function/T) (site reader/Form) (name text/T)
   (variables (array/T reader/Form)) (bounds (array/T signature/Bound)) (instances (array/T signature/Type))]
   (result/T unit/T signature/Error)
@@ -469,13 +472,13 @@
           (variant _ Ok (array/for-each inherited (lambda [item] (vector/push items item))))))))
       (variant _ Ok (array/of-vector items)))))
 
-;; Use to check the inputs and output of a method call.
-;; Preserve the specialized parameter types for implementation validation.
+; Checks the inputs and output of a method call.
+; Preserves the specialized parameter types for implementation validation.
 (struct Method [(trait symbol/Definition) (variables (array/T reader/Form)) (bounds (array/T signature/Bound))
   (parameters (array/T signature/Type)) (result signature/Type)])
 
-;; Use to check a method on a constrained receiver.
-;; Resolve parameters and the result in the trait namespace.
+; Checks a method on a constrained receiver.
+; Resolves parameters and the result in the trait namespace.
 (fn method-signature [(index symbol/T) (caller function/T) (site reader/Form) (requested symbol/Definition)
   (name text/T) (receiver signature/Type) (arity i32/T) (static bool/T)] (result/T Method signature/Error)
   (let/* [
@@ -518,12 +521,12 @@
       (array/init (+ n (array/length suffix)) (lambda [i]
         (if (< i n) (array/get prefix i) (array/get suffix (- i n))))))))
 
-;; Use to select a generated method body.
-;; Distinguish display from JSON encoding and decoding for the same receiver.
+; Selects a generated method body.
+; Distinguishes display from JSON encoding and decoding for the same receiver.
 (enum Generated (Display) (Encode) (Decode) :derive [equal/Eq])
 
-;; Use to choose how to emit a concrete method.
-;; Distinguish an explicit function from a generated implementation.
+; Chooses how to emit a concrete method.
+; Distinguishes an explicit function from a generated implementation.
 (enum Dispatch (Direct symbol/Definition (array/T signature/Type)) (Equality) (Hash) (Ordering) (Values) (Generate Generated))
 
 (fn/private matches [(sig function/T) (args (array/T signature/Type))
@@ -601,8 +604,8 @@
         (_ (raise failure))))
     (_ (raise failure))))
 
-;; Use to specialize a method call after substituting the receiver type.
-;; Verify the explicit signature or confirm the receiver’s derivation requirements.
+; Specializes a method call after substituting the receiver type.
+; Verifies the explicit signature or confirms the receiver’s derivation requirements.
 (fn resolve-method [(index symbol/T) (trait symbol/Definition) (name text/T) (receiver signature/Type)
   (inputs (array/T signature/Type)) (output signature/Type) (extra (array/T signature/Type))]
   (result/T Dispatch signature/Error)

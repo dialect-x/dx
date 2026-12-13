@@ -11,19 +11,20 @@
 (import std/text)
 
 ; Keep the declaration separate from the label used by the expression.
-;; Use to identify a resolved record field.
-;; Keep the declaring record, field index, type, mutability, omission rule and packed width.
+
+; Identifies a resolved record field.
+; Keeps the declaring record, field index, type, mutability, omission rule and packed width.
 (struct Field [(record symbol/Definition) (token reader/Form) (name text/T)
   (index i32/T) (mutable bool/T) (type signature/Type) (presence default/Presence) (width i32/T)])
-;; Use to track a field initializer.
-;; Pair the destination field with its optional label and written expression.
+; Tracks a field initializer.
+; Pairs the destination field with its optional label and written expression.
 (struct Input [(field Field) (label (option/T reader/Form)) (value reader/Form)])
-;; Use to separate record evaluation from storage order.
-;; Preserve supplied inputs in source order and list fields left out.
+; Separates record evaluation from storage order.
+; Preserves supplied inputs in source order and lists fields left out.
 (struct Plan [(supplied (array/T Input)) (omitted (array/T Field))])
 
-;; Use to check a pattern against the unsigned value read from storage.
-;; Return the maximum for a packed field or zero for ordinary storage.
+; Checks a pattern against the unsigned value read from storage.
+; @returns the maximum for a packed field or zero for ordinary storage.
 (fn limit [(field Field)] i32/T
   (match (get field width) (8 255) (16 65535) (_ 0)))
 
@@ -80,8 +81,8 @@
           (_ (raise (signature/problem (get item source) token "expected a field name"))))))
     (_ (raise (signature/problem (get item source) form "unsupported field declaration")))))
 
-;; Use to inspect a specialized record.
-;; Resolve its fields in declaration order under the supplied type arguments.
+; Inspects a specialized record.
+; Resolves its fields in declaration order under the supplied type arguments.
 (fn fields [(ctx signature/Context) (owner text/T) (type signature/Type)
   (source source/Source) (use reader/Form)] (result/T (array/T Field) signature/Error)
   (match (get type head)
@@ -100,8 +101,8 @@
         (_ (raise (signature/problem source use (text/format "expected a record, got " (signature/render-type type)))))))
     (_ (raise (signature/problem source use (text/format "expected a record, got " (signature/render-type type)))))))
 
-;; Use to validate a field selection.
-;; Find the accessible field or report the failure at its use.
+; Validates a field selection.
+; Finds the accessible field or reports the failure at its use.
 (fn lookup [(ctx signature/Context) (owner text/T) (receiver signature/Type)
   (source source/Source) (use reader/Form) (name text/T) (write bool/T)] (result/T Field signature/Error)
   (let/* [
@@ -134,8 +135,8 @@
         (raise (signature/problem source use
           (text/format "record '" record "' has no field '" name "'" hint)))))))
 
-;; Use to check an ordered record initializer.
-;; Assign expressions to consecutive fields and validate omissions.
+; Checks an ordered record initializer.
+; Assigns expressions to consecutive fields and validates omissions.
 (fn positional [(all (array/T Field)) (record text/T) (source source/Source)
   (items (array/T reader/Form))] (result/T Plan signature/Error)
   (let/* [
@@ -147,12 +148,12 @@
       (raise (signature/problem source (array/get items 1) (text/format "record '" record "' expects " count
         (if (= count 1) " field, got " " fields, got ") given))))))
 
-;; Use to choose the rules for a named field list.
-;; Distinguish construction, copying and pattern matching.
+; Chooses the rules for a named field list.
+; Distinguishes construction, copying and pattern matching.
 (enum Mode (Construct) (Copy) (Pattern))
 
-;; Use to resolve field labels in a record expression.
-;; Check the labels under the selected mode and return the initialization plan.
+; Resolves field labels in a record expression.
+; Checks the labels under the selected mode and returns the initialization plan.
 (fn named [(all (array/T Field)) (record text/T) (source source/Source)
   (group reader/Form) (entries (array/T reader/Form)) (mode Mode)] (result/T Plan signature/Error)
   (let/* [

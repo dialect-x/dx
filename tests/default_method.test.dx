@@ -13,8 +13,8 @@
       (ref/same left (order/max left right)))))
 
 (namespace metric
-  ;; Use to give values a score with an optional adjustment.
-  ;; Read the base score before applying the default adjustment.
+  ; Gives values a score with an optional adjustment.
+  ; Reads the base score before applying the default adjustment.
   (trait Score
     (base [Self] i32/T)
     (score [Self] i32/T :default adjusted))

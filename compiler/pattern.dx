@@ -13,27 +13,27 @@
 (import std/text)
 (import std/vector)
 
-;; Use to inspect a checked pattern.
-;; Associate the source form and subject type with a resolved test.
+; Inspects a checked pattern.
+; Associates the source form and subject type with a resolved test.
 (struct T [(form reader/Form) (type signature/Type) (op Op)])
-;; Use to distinguish pattern operations.
-;; Describe the test and the child patterns needed to match a value.
+; Distinguishes pattern operations.
+; Describes the test and the child patterns needed to match a value.
 (enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Text text/T) (Interval i64/T i64/T bool/T) (Or (array/T Alternative))
   (Record (array/T record/Field) (array/T Projection))
   (Array (array/T T) bool/T)
   (Null) (Present T) (Narrow T)
   (Case reader/Form variant/Case (array/T text/T) (array/T T)))
-;; Use to match a named record field.
-;; Keep its label, resolved field and nested pattern together.
+; Matches a named record field.
+; Keeps its label, resolved field and nested pattern together.
 (struct Projection [(label reader/Form) (field record/Field) (pattern T)])
-;; Use to introduce a name from a checked pattern.
-;; Keep the binder token and the type of its projected value.
+; Introduces a name from a checked pattern.
+; Keeps the binder token and the type of its projected value.
 (struct Binding [(token reader/Form) (type signature/Type)])
-;; Use to inspect one choice of a disjunction.
-;; Record the pattern and the parameters it binds.
+; Inspects one choice of a disjunction.
+; Records the pattern and the parameters it binds.
 (struct Alternative [(pattern T) (parameters (array/T Binding))])
-;; Use to prepare a branch for expression checking.
-;; Collect the pattern bindings, optional guard and body form.
+; Prepares a branch for expression checking.
+; Collects the pattern bindings, optional guard and body form.
 (struct Arm [(pattern T) (parameters (array/T Binding))
   (guard (option/T reader/Form)) (body reader/Form)])
 
@@ -175,8 +175,8 @@
     ((Group 91 items) (pair scope type form items true))
     (_ (raise (error scope form "expected a name, _ or a nested binding")))))
 
-;; Use to introduce names from an irrefutable parameter or let pattern.
-;; Resolve projections and reject duplicate names across bindings that share a scope.
+; Introduces names from an irrefutable parameter or let pattern.
+; Resolves projections and rejects duplicate names across bindings that share a scope.
 (fn binding [(ctx signature/Context) (source source/Source) (type signature/Type) (form reader/Form)
   (seen (set/T text/T))]
   (result/T Alternative signature/Error)
@@ -286,8 +286,8 @@
       (constructor scope type form parts token name))
     (_ (raise (error scope form "unsupported match pattern")))))
 
-;; Use to validate a written match arm.
-;; Resolve its pattern and collect the bindings visible in the guard and body.
+; Validates a written match arm.
+; Resolves its pattern and collects the bindings visible in the guard and body.
 (fn arm [(ctx signature/Context) (source source/Source) (type signature/Type)
   (form reader/Form)] (result/T Arm signature/Error)
   (let scope (new Scope ctx source (set/create) (vector/create) 0)
@@ -341,8 +341,8 @@
     ((Record _ members) (array/map members (lambda [member] (get member pattern))))
     (_ (trap))))
 
-;; Use to check coverage without local names.
-;; Translate a resolved pattern into its coverage representation.
+; Checks coverage without local names.
+; Translates a resolved pattern into its coverage representation.
 (fn shape [(pattern T)] coverage/Pattern
   (match (get pattern op)
     ((:or (Bind) (Wildcard)) (variant _ Any))
@@ -360,8 +360,9 @@
 
 ; The checker validates the same names in every alternative.
 ; Lowering uses the matching token even when a later pattern changes their order.
-;; Use to share bindings across alternatives.
-;; Find the equivalent binder token by name in a validated choice.
+
+; Shares bindings across alternatives.
+; Finds the equivalent binder token by name in a validated choice.
 (fn corresponding [(choice Alternative) (token reader/Form)] reader/Form
   (match (get token value)
     ((Symbol name)
@@ -424,14 +425,14 @@
           (variant _ Ok ()))))
     (_ (variant _ Ok ()))))
 
-;; Use to detect redundant pattern tests.
-;; Check the candidate and its alternatives against previously covered values.
+; Detects redundant pattern tests.
+; Checks the candidate and its alternatives against previously covered values.
 (fn reachable [(source source/Source) (pattern T) (previous (array/T coverage/Pattern))]
   (result/T unit/T signature/Error)
   (inspect source pattern previous (lambda [p] p) true))
 
-;; Use to verify that every subject value has a branch.
-;; Report any uncovered case at the supplied match site.
+; Verifies that every subject value has a branch.
+; Reports any uncovered case at the supplied match site.
 (fn exhaustive [(ctx signature/Context) (source source/Source) (type signature/Type)
   (token reader/Form) (previous (array/T coverage/Pattern))] (result/T unit/T signature/Error)
   ; A plain wildcard can consume an opaque value without inspecting its cases.

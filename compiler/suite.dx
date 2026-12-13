@@ -63,8 +63,8 @@
           (+ at 8))))
       data)))
 
-;; Use to build the tests declared in the entry file.
-;; Export boolean checks with their original source ranges and optional i32 seeds.
+; Builds the tests declared in the entry file.
+; Exports boolean checks with their original source ranges and optional i32 seeds.
 (fn compile [(input source/Program) (index symbol/T)] (result/T byte-array/T signature/Error)
   (let/* [
     (unit (array/get (get input units) 0))

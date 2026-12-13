@@ -57,21 +57,22 @@
       (new binary/Function (array/literal binary/Value (variant _ Ref source) int int) text
         (array/literal binary/Value text int int int) (array/of-vector out)))))
 
-;; Use to emit text slicing support.
-;; Build a Wasm helper that validates bounds and copies a well-formed UTF-16 range.
+; Emits text slicing support.
+; Builds a Wasm helper that validates bounds and copies a well-formed UTF-16 range.
 (fn slice [(heap binary/Heap)] binary/Function
   (let text (binary/text-type heap)
     (copy text text true)))
 
-;; Use to construct text from integer arrays.
-;; Build a Wasm helper that validates the selected units before packing them.
+; Constructs text from integer arrays.
+; Builds a Wasm helper that validates the selected units before packing them.
 (fn from-code-units [(heap binary/Heap)] binary/Function
   (copy (binary/int-array-type heap) (binary/text-type heap) false))
 
 ; Parameters 0 and 1 hold the two arrays.
 ; Locals 2 and 3 hold length and index.
-;; Use to compare text by contents.
-;; Build a Wasm helper that checks identity, length and individual code units.
+
+; Compares text by contents.
+; Builds a Wasm helper that checks identity, length and individual code units.
 (fn equal [(heap binary/Heap)] binary/Function
   (let/* [
     (type (binary/text-type heap))
@@ -96,8 +97,8 @@
       (new binary/Function (array/literal binary/Value text text) int
         (array/literal binary/Value int int) (array/of-vector out)))))
 
-;; Use to check a complete formatted string.
-;; Validate the joined units across fragment boundaries and return the same array.
+; Checks a complete formatted string.
+; Validates the joined units across fragment boundaries and returns the same array.
 (fn validate [(heap binary/Heap)] binary/Function
   (let/* [
     (type (binary/text-type heap))
@@ -124,8 +125,8 @@
     (if wide (append out (array/literal i32/T 80 69)) ())
     (append out (array/literal i32/T 13 0 11))))
 
-;; Use to reserve space for a decimal integer.
-;; Count the sign and at least one digit with signed division toward zero.
+; Reserves space for a decimal integer.
+; Counts the sign and at least one digit with signed division toward zero.
 (fn decimal-length [(wide bool/T)] binary/Function
   (let/* [
     (int (variant binary/Value I32))
@@ -138,8 +139,8 @@
       (new binary/Function (array/literal binary/Value (if wide (variant _ I64) int)) int
         (array/literal binary/Value int) (array/of-vector out)))))
 
-;; Use to fill a measured decimal field.
-;; Write digits backwards into the packed output and return the field start.
+; Fills a measured decimal field.
+; Writes digits backwards into the packed output and returns the field start.
 (fn write-decimal [(heap binary/Heap) (wide bool/T)] binary/Function
   (let/* [
     (type (binary/text-type heap))

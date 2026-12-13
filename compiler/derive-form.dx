@@ -42,8 +42,8 @@
       ok))]
     (group site (array/literal reader/Form (with site {value (variant _ Text (get item name))}) body))))
 
-;; Use to decode an enum through the standard JSON helpers.
-;; Read the tag once and check the selected case's arity before decoding any payload.
+; Decodes an enum through the standard JSON helpers.
+; Reads the tag once and checks the selected case's arity before decoding any payload.
 (fn decode-enum [(site reader/Form) (prefix text/T) (cases (array/T variant/Case))] reader/Form
   (let/* [
     (mixed (array/any cases (lambda [item] (> (array/length (get item payload)) 0))))
@@ -74,14 +74,14 @@
         (construct site "Array" (array/literal reader/Form items)))))]
     (group site (array/literal reader/Form pattern body))))
 
-;; Use to encode an enum as JSON.
-;; Emit a string for an empty case or a tagged array for a case with payloads.
+; Encodes an enum as JSON.
+; Emits a string for an empty case or a tagged array for a case with payloads.
 (fn encode-enum [(site reader/Form) (prefix text/T) (cases (array/T variant/Case))] reader/Form
   (group site (array/literal reader/Form (symbol site "match") (symbol site "value"))
     (array/map cases (lambda [item] (encode-case prefix item)))))
 
-;; Use to encode a record as a JSON object.
-;; Read fields in declaration order and delegate each value to its encoder.
+; Encodes a record as a JSON object.
+; Reads fields in declaration order and delegates each value to its encoder.
 (fn encode-record [(site reader/Form) (prefix text/T) (fields (array/T record/Field))] reader/Form
   (let/* [
     (member (symbol site (text/format prefix "Member")))
@@ -98,8 +98,9 @@
   (with site {value (variant _ Text value)}))
 
 ; Interleave reads and conversions so a display method can change a later field.
-;; Use to render a record in declaration order.
-;; Emit a single formatting call using the original field labels.
+
+; Renders a record in declaration order.
+; Emits a single formatting call using the original field labels.
 (fn display-record [(site reader/Form) (prefix text/T) (name text/T) (fields (array/T record/Field))] reader/Form
   (let/* [
     (start (text/format "(" name " {"))
@@ -135,8 +136,8 @@
         (group site (array/of-vector parts)))))]
     (group site (array/literal reader/Form pattern body))))
 
-;; Use to render the selected enum case.
-;; Match the receiver once and format only the active payload.
+; Renders the selected enum case.
+; Matches the receiver once and formats only the active payload.
 (fn display-enum [(site reader/Form) (prefix text/T) (cases (array/T variant/Case))] reader/Form
   (group site (array/literal reader/Form (symbol site "match") (symbol site "value"))
     (array/map cases (lambda [item] (display-case prefix item)))))

@@ -9,12 +9,12 @@
 (import std/text)
 (import std/vector)
 
-;; Use to assign memory indices as functions become reachable.
-;; Retain each declaration once and reserve export names across all index spaces.
+; Assigns memory indices as functions become reachable.
+; Retains each declaration once and reserves export names across all index spaces.
 (struct/opaque T [(definitions (vector/T symbol/Definition)) (items (vector/T binary/Memory)) (names (set/T text/T))])
 
-;; Use to start lowering a module with selected function exports.
-;; Reserve their names before assigning memory exports.
+; Starts lowering a module with selected function exports.
+; Reserves their names before assigning memory exports.
 (fn create [(names (array/T text/T))] T
   (let seen ((set/create text/T))
     (do (array/for-each names (lambda [name] (do (set/insert seen name) ())))
@@ -73,8 +73,8 @@
         (vector/push (get state definitions) item)
         (variant _ Ok i)))))
 
-;; Use to lower a checked memory access after its operands.
-;; Emit the opcode and memory immediate and produce unit after a store.
+; Lowers a checked memory access after its operands.
+; Emits the opcode and memory immediate and produces unit after a store.
 (fn access [(state T) (symbols symbol/T) (item symbol/Definition) (name text/T) (out (vector/T i32/T))]
   (result/T unit/T signature/Error)
   (let/* [
@@ -92,6 +92,6 @@
           (if (>= opcode 54) (do (vector/push out 65) (vector/push out 0)) ())))
       (variant _ Ok ()))))
 
-;; Use to write the memory section.
-;; Return reachable memories in instruction index order.
+; Writes the memory section.
+; @returns reachable memories in instruction index order.
 (fn layouts [(state T)] (array/T binary/Memory) (array/of-vector (get state items)))

@@ -14,8 +14,9 @@
 
 ; Keep the typed body together with the exact header that supplied its binders.
 ; Host declarations have a signature but no executable body.
-;; Use to retain a checked program entry.
-;; Pair a resolved signature with its typed body when one exists.
+
+; Retains a checked program entry.
+; Pairs a resolved signature with its typed body when one exists.
 (struct Function [(signature function/T) (body (option/T body/Expr))])
 
 (fn/private check-one [(index symbol/T) (unit source/Unit) (form reader/Form)]
@@ -30,8 +31,8 @@
       :map-error (lambda [_] (signature/problem (get unit source) form (text/format "unknown function " name)))))]
     (check-definition index item)))
 
-;; Use to check a single resolved function on demand.
-;; Retain its generic body for reuse across specializations.
+; Checks a single resolved function on demand.
+; Retains its generic body for reuse across specializations.
 (fn check-definition [(index symbol/T) (item symbol/Definition)] (result/T Function signature/Error)
   (let/* [
     (sig (try/result (body/resolve index item)))
@@ -42,8 +43,9 @@
 
 ; Standard imports supply declarations.
 ; The emitter checks imported standard bodies as it reaches them.
-;; Use to validate functions across a local graph.
-;; Check local definitions and retain host signatures without executable bodies.
+
+; Validates functions across a local graph.
+; Checks local definitions and retains host signatures without executable bodies.
 (fn check [(input source/Program) (index symbol/T)] (result/T (array/T Function) signature/Error)
   (let out ((vector/create Function))
     (do

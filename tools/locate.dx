@@ -51,8 +51,8 @@
 (fn/private fail [(message text/T) (code i32/T)] unit/T
   (do (cli/eprintln (text/format "locate: " message)) (cli/exit code)))
 
-;; Use to trace Wasm byte offsets back to source.
-;; Resolve decimal or hexadecimal offsets against a source map read from stdin.
+; Traces Wasm byte offsets back to source.
+; Resolves decimal or hexadecimal offsets against a source map read from stdin.
 (fn main [] unit/T
   (let args (cli/parse-as "locate" "Resolve Wasm byte offsets using a dX source map on stdin."
     (cli/rest "offset" "Decimal or 0x-prefixed byte offset." :required true))

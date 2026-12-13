@@ -10,52 +10,50 @@
 (import std/text)
 (import std/result)
 
-;; Use to read through the raw WASI descriptor interface.
-;; Fill the supplied buffers and store the byte count at the requested address.
+; Reads through the raw WASI descriptor interface.
+; Fills the supplied buffers and stores the byte count at the requested address.
 (import/fn fd-read "wasi_snapshot_preview1" "fd_read" [i32/T i32/T i32/T i32/T] i32/T)
 
-;; Use to write through the raw WASI descriptor interface.
-;; Send the supplied buffers and store the actual byte count in memory.
+; Writes through the raw WASI descriptor interface.
+; Sends the supplied buffers and stores the actual byte count in memory.
 (import/fn fd-write "wasi_snapshot_preview1" "fd_write" [i32/T i32/T i32/T i32/T] i32/T)
 
-;; Use to end the current command explicitly.
-;; Terminate the process with the supplied status.
+; Terminates the process with the supplied status.
 (import/fn exit "wasi_snapshot_preview1" "proc_exit" [i32/T] unit/T)
 
-;; Use to allocate space for the raw argument vector.
-;; Ask WASI for the argument count and total string storage.
+; Asks WASI for the argument count and total string storage.
 (import/fn args-sizes "wasi_snapshot_preview1" "args_sizes_get" [i32/T i32/T] i32/T)
 
-;; Use to access the raw process arguments.
-;; Fill the supplied pointer table and string buffer through WASI.
+; Accesses the raw process arguments.
+; Fills the supplied pointer table and string buffer through WASI.
 (import/fn get-args "wasi_snapshot_preview1" "args_get" [i32/T i32/T] i32/T)
 
-;; Use to size the buffers for the granted environment.
-;; Read the environment entry count and total byte requirement.
+; Sizes the buffers for the granted environment.
+; Reads the environment entry count and total byte requirement.
 (import/fn env-sizes "wasi_snapshot_preview1" "environ_sizes_get" [i32/T i32/T] i32/T)
 
-;; Use to read the raw environment from WASI.
-;; Fill the supplied address table and byte buffer.
+; Reads the raw environment from WASI.
+; Fills the supplied address table and byte buffer.
 (import/fn get-env "wasi_snapshot_preview1" "environ_get" [i32/T i32/T] i32/T)
 
-;; Use to obtain a host descriptor relative to a directory.
-;; Request the supplied open flags and rights and store the resulting descriptor in memory.
+; Obtains a host descriptor relative to a directory.
+; Requests the supplied open flags and rights and stores the resulting descriptor in memory.
 (import/fn path-open "wasi_snapshot_preview1" "path_open" [i32/T i32/T i32/T i32/T i32/T i64/T i64/T i32/T i32/T] i32/T)
 
-;; Use to request one page of directory records.
-;; Resume at the supplied cookie and report the number of bytes written.
+; Requests one page of directory records.
+; Resumes at the supplied cookie and reports the number of bytes written.
 (import/fn fd-readdir "wasi_snapshot_preview1" "fd_readdir" [i32/T i32/T i32/T i64/T i32/T] i32/T)
 
-;; Use to release a raw WASI descriptor.
-;; Return the host error number or zero on success.
+; Releases a raw WASI descriptor.
+; @returns the host error number or zero on success.
 (import/fn fd-close "wasi_snapshot_preview1" "fd_close" [i32/T] i32/T)
 
-;; Use to exchange pointers and buffers with WASI.
-;; Reserve linear memory for the command’s host calls.
+; Exchanges pointers and buffers with WASI.
+; Reserves linear memory for the command’s host calls.
 (memory scratch 1)
 
-;; Use to allow the WASI adapter to reach command buffers.
-;; Expose the scratch memory under the standard memory export name.
+; Allows the WASI adapter to reach command buffers.
+; Exposes the scratch memory under the standard memory export name.
 (export "memory" (memory scratch))
 
 ; Synchronous reads and writes use an iovec at 0, the result count at 8 and bytes at 16.
@@ -89,23 +87,23 @@
     ((Ok bytes) (write-stream fd bytes))
     ((Err _) (exit 1))))
 
-;; Use to write a value to standard output without a line break.
-;; Format the value through Display and write its UTF-8 bytes.
+; Writes a value to standard output without a line break.
+; Formats the value through Display and writes its UTF-8 bytes.
 (fn (print (Item text/Display)) [(value Item)] unit/T
   (write 1 (text/of value)))
 
-;; Use to print one line of normal command output.
-;; Write the formatted value followed by a newline.
+; Prints one line of normal command output.
+; Writes the formatted value followed by a newline.
 (fn (println (Item text/Display)) [(value Item)] unit/T
   (do (print value) (write 1 "\n")))
 
-;; Use to write a diagnostic in several parts.
-;; Send a formatted value to standard error without adding a newline.
+; Writes a diagnostic in several parts.
+; Sends a formatted value to standard error without adding a newline.
 (fn (eprint (Item text/Display)) [(value Item)] unit/T
   (write 2 (text/of value)))
 
-;; Use to print one line of diagnostic output.
-;; Write the formatted value and a newline to standard error.
+; Prints one line of diagnostic output.
+; Writes the formatted value and a newline to standard error.
 (fn (eprintln (Item text/Display)) [(value Item)] unit/T
   (do (eprint value) (write 2 "\n")))
 
@@ -129,12 +127,12 @@
             (let bytes (byte-array/repeat 0 n)
               (do (copy-from-memory bytes 16 0) (variant result/T Ok bytes)))))))))
 
-;; Use to consume standard input incrementally.
-;; Read up to 4096 bytes and return an empty buffer at end of input.
+; Consumes standard input incrementally.
+; Reads up to 4096 bytes and returns an empty buffer at end of input.
 (fn read-bytes [] (result/T byte-array/T i32/T) (read-descriptor 0))
 
-;; Use to manage a file descriptor across several reads.
-;; Track whether the descriptor is still open.
+; Manages a file descriptor across several reads.
+; Tracks whether the descriptor is still open.
 (struct/opaque File [(mut fd i32/T)])
 
 (fn/private reserve [(end i32/T)] bool/T
@@ -156,18 +154,18 @@
               (if (!= error 0) (variant result/T Err error)
                 (variant result/T Ok (new File (memory/load-i32 scratch 8)))))))))))
 
-;; Use to control the lifetime of a file reader.
-;; Open a path under the granted directory and return a handle for explicit closing.
+; Controls the lifetime of a file reader.
+; Opens a path under the granted directory and returns a handle for explicit closing.
 (fn open-read [(path text/T)] (result/T File i32/T) (open-file path 0 2))
 
-;; Use to fetch the next bytes from an open file.
-;; Read up to 4096 bytes and report end of file with an empty buffer.
+; Fetches the next bytes from an open file.
+; Reads up to 4096 bytes and reports end of file with an empty buffer.
 (fn read-file [(file File)] (result/T byte-array/T i32/T)
   (if (= (get file fd) -1) (variant result/T Err 8)
     (read-descriptor (get file fd))))
 
-;; Use to finish using a file opened explicitly.
-;; Invalidate the handle and report any descriptor close failure.
+; Finishes using a file opened explicitly.
+; Invalidates the handle and reports any descriptor close failure.
 (fn close-file [(file File)] (result/T unit/T i32/T)
   (let fd (get file fd)
     (if (= fd -1) (variant result/T Err 8)
@@ -188,8 +186,8 @@
       ((Err _) value)
       ((Ok _) (match closed ((Ok _) value) ((Err e) (variant result/T Err (io-error e))))))))
 
-;; Use to scope file reads to a callback.
-;; Open the file for reading and close it after use while preserving callback errors.
+; Scopes file reads to a callback.
+; Opens the file for reading and closes it after use while preserving callback errors.
 (fn (with-open-read Item) [(path text/T) (use (-> File (result/T Item i32/T)))] (result/T Item i32/T)
   (scoped-file (open-read path) use (lambda [e] e)))
 
@@ -214,20 +212,21 @@
         ((Grow needed) (read-pages fd needed cookie out))))))
 
 ; OFLAGS_DIRECTORY, RIGHTS_FD_READDIR, no LOOKUP_SYMLINK_FOLLOW.
-;; Use to list one directory under the granted root.
-;; Read all pages and return validated entries without following the final symlink.
+
+; Lists one directory under the granted root.
+; Reads all pages and returns validated entries without following the final symlink.
 (fn read-directory [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
   (scoped-file (open-file path 2 16384 :lookup 0)
     (lambda [(file File)] (result/T (array/T directory/Entry) directory/Error)
       (read-pages (get file fd) 4096 (i64/from-i32 0) (vector/create)))
     (variant/fn directory/Error Io)))
 
-;; Use to supply a scoped destination for byte chunks.
-;; Keep the output file handle available to the writing callback.
+; Supplies a scoped destination for byte chunks.
+; Keeps the output file handle available to the writing callback.
 (struct/opaque Writer [(file File)])
 
-;; Use to stream bytes to an open writer.
-;; Write the entire chunk or return an I/O error.
+; Streams bytes to an open writer.
+; Writes the entire chunk or returns an I/O error.
 (fn write-chunk [(writer Writer) (bytes byte-array/T)] (result/T unit/T i32/T)
   (let fd (get (get writer file) fd)
     (if (= fd -1) (variant result/T Err 8) (chunks fd bytes 0))))
@@ -238,18 +237,19 @@
     (lambda [e] e)))
 
 ; WASI open flags CREAT | TRUNC and CREAT | EXCL, respectively.
-;; Use to replace a file incrementally.
-;; Create or truncate the destination and close it after the callback.
+
+; Replaces a file incrementally.
+; Creates or truncates the destination and closes it after the callback.
 (fn (with-open-write Item) [(path text/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
   (with-writer path 9 use))
 
-;; Use to create a file without overwriting an existing path.
-;; Request exclusive creation and close the writer after the callback.
+; Creates a file without overwriting an existing path.
+; Requests exclusive creation and closes the writer after the callback.
 (fn (with-create-new Item) [(path text/T) (use (-> Writer (result/T Item i32/T)))] (result/T Item i32/T)
   (with-writer path 5 use))
 
-;; Use to save a complete byte buffer.
-;; Create or truncate the target and write all supplied bytes.
+; Saves a complete byte buffer.
+; Creates or truncates the target and writes all supplied bytes.
 (fn write-file [(path text/T) (bytes byte-array/T)] (result/T unit/T i32/T)
   (with-open-write path
     (lambda [(writer Writer)] (result/T unit/T i32/T) (write-chunk writer bytes))))
@@ -260,19 +260,19 @@
       (let next (try/result (step acc chunk))
         (fold-chunks fd next step)))))
 
-;; Use to process binary standard input with bounded reads.
-;; Pass each chunk to the accumulator and stop on the first error.
+; Processes binary standard input with bounded reads.
+; Passes each chunk to the accumulator and stops on the first error.
 (fn (fold-stdin Acc) [(initial Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
   (fold-chunks 0 initial step))
 
-;; Use to reduce a binary file without loading it all at once.
-;; Open the path, fold successive chunks and close the file.
+; Reduces a binary file without loading it all at once.
+; Opens the path, folds successive chunks and closes the file.
 (fn (fold-file Acc) [(path text/T) (initial Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
   (with-open-read path (lambda [(file File)] (result/T Acc i32/T)
     (fold-chunks (get file fd) initial step))))
 
-;; Use to diagnose failures while reading text.
-;; Distinguish a host I/O error from the byte offset of invalid UTF-8.
+; Diagnoses failures while reading text.
+; Distinguishes a host I/O error from the byte offset of invalid UTF-8.
 (type/alias TextReadError (utf8/ReadError i32/T))
 
 (type/alias/private Chunk (result/T text/T TextReadError))
@@ -280,8 +280,8 @@
 (fn/private text-chunks [(fd i32/T)] (iter/T Chunk)
   (utf8/read-chunks (lambda [] (read-descriptor fd))))
 
-;; Use to decode standard input as a stream.
-;; Yield text chunks while preserving incomplete UTF-8 sequences across reads.
+; Decodes standard input as a stream.
+; Yields text chunks while preserving incomplete UTF-8 sequences across reads.
 (fn stdin-chunks [] (iter/T (result/T text/T TextReadError))
   (text-chunks 0))
 
@@ -292,24 +292,24 @@
         (lambda [chunk] (result/map chunk (lambda [part] (text/append out part))))))
       (variant result/T Ok (text/of-builder out)))))
 
-;; Use to collect all standard input as text.
-;; Decode UTF-8 and report any input or decoding error.
+; Collects all standard input as text.
+; Decodes UTF-8 and reports any input or decoding error.
 (fn read-stdin-text [] (result/T text/T TextReadError)
   (collect-text (stdin-chunks)))
 
-;; Use to load a complete text file.
-;; Read and decode the file as UTF-8 and close it after use.
+; Loads a complete text file.
+; Reads and decodes the file as UTF-8 and closes it after use.
 (fn read-file-text [(path text/T)] (result/T text/T TextReadError)
   (scoped-file (open-read path) (lambda [(file File)] (result/T text/T TextReadError)
     (collect-text (text-chunks (get file fd))))
     (variant/fn TextReadError Io)))
 
-;; Use to identify why line processing stopped.
-;; Separate I/O failures and invalid UTF-8 from errors returned by the consumer.
+; Identifies why line processing stopped.
+; Separates I/O failures and invalid UTF-8 from errors returned by the consumer.
 (enum (LineError E) (Io i32/T) (InvalidUtf8 i64/T) (Consumer E))
 
-;; Use to iterate over standard input one line at a time.
-;; Split decoded chunks into lines while propagating read errors.
+; Iterates over standard input one line at a time.
+; Splits decoded chunks into lines while propagating read errors.
 (fn stdin-lines [] (iter/T (result/T text/T TextReadError))
   (text/try-lines (stdin-chunks)))
 
@@ -322,20 +322,20 @@
         ((Err (InvalidUtf8 at)) (variant (result/T Acc (LineError E)) Err (variant (LineError E) InvalidUtf8 at)))
         ((Ok value) (result/map-error (step acc value) (variant/fn (LineError E) Consumer)))))))
 
-;; Use to reduce standard input by line.
-;; Apply the step to each decoded line and distinguish consumer errors from input errors.
+; Reduces standard input by line.
+; Applies the step to each decoded line and distinguishes consumer errors from input errors.
 (fn (fold-stdin-lines Acc E) [(initial Acc) (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
   (fold-lines (stdin-lines) initial step))
 
-;; Use to process a text file one line at a time.
-;; Fold decoded lines and close the file even when a step returns an error.
+; Processes a text file one line at a time.
+; Folds decoded lines and closes the file even when a step returns an error.
 (fn (fold-file-lines Acc E) [(path text/T) (initial Acc) (step (-> Acc text/T (result/T Acc E)))] (result/T Acc (LineError E))
   (scoped-file (open-read path) (lambda [(file File)] (result/T Acc (LineError E))
     (fold-lines (text/try-lines (text-chunks (get file fd))) initial step))
     (variant/fn (LineError E) Io)))
 
-;; Use to send binary output through a pipe.
-;; Write the supplied bytes to standard output without text conversion.
+; Sends binary output through a pipe.
+; Writes the supplied bytes to standard output without text conversion.
 (fn write-bytes [(bytes byte-array/T)] unit/T (write-stream 1 bytes))
 
 (fn/private argument [(at i32/T) (base i32/T) (end i32/T)] text/T
@@ -359,8 +359,8 @@
                 (array/init (- count skip) (lambda [i]
                   (argument (memory/load-i32 scratch (+ 16 (* (+ i skip) 4))) base end)))))))))))
 
-;; Use to inspect the command line directly.
-;; Return decoded arguments after the program name.
+; Inspects the command line directly.
+; @returns decoded arguments after the program name.
 (fn args [] (array/T text/T) (strings false))
 
 (fn/private find-env [(entries (array/T text/T)) (name text/T) (i i32/T)] (option/T text/T)
@@ -373,8 +373,8 @@
         (variant option/T Some (text/slice entry (+ n 1) length))
         (find-env entries name (+ i 1))))))
 
-;; Use to read a granted environment variable.
-;; Return its text if present or None for a missing or invalid name.
+; Reads a granted environment variable.
+; @returns its text if present or `None` for a missing or invalid name.
 (fn env [(name text/T)] (option/T text/T)
   (if (or (= (text/code-unit-length name) 0) (text/contains name "=")) (variant option/T None)
     (find-env (strings true) name 0)))
@@ -398,8 +398,9 @@
 (fn/private show-version [(name text/T) (value text/T)] unit/T
   (do (println (text/format name " " value)) (exit 0)))
 
-;; Use to run a command from an array of argument declarations.
-;; Return parsed arguments or handle completion, help, version and errors by exiting.
+; Runs a command from an array of argument declarations.
+; Exits after handling completion, help, version requests or errors.
+; @returns parsed arguments on success.
 (fn parse [(name text/T) (summary text/T) (specs (array/T argument/Spec) :default (array/literal _))] argument/T
   (let argv (args)
     (match (completion-words argv)
@@ -411,8 +412,9 @@
           ((Ok (Help message)) (do (print message) (exit 0) (trap)))
           ((Err error) (do (eprintln (argument/diagnostic name error)) (exit 2) (trap))))))))
 
-;; Use to select a subcommand before calling its handler.
-;; Return its tag and parsed arguments or print the requested information or error and exit.
+; Selects a subcommand before calling its handler.
+; Prints the requested information or error before exiting early.
+; @returns the selected tag and parsed arguments.
 (fn (dispatch A) [(name text/T) (summary text/T) (shared (array/T argument/Spec)) (commands (array/T (argument/Command A)))] (pair/T A argument/T)
   (let argv (args)
     (match (completion-words argv)
@@ -424,232 +426,232 @@
           ((Ok (Usage message)) (do (print message) (exit 0) (trap)))
           ((Err error) (do (eprintln (argument/diagnostic name error)) (exit 2) (trap))))))))
 
-;; Use to store a handler alongside its subcommand declaration.
-;; Use a function taking parsed arguments as the dispatch tag.
+; Stores a handler alongside its subcommand declaration.
+; Uses a function taking parsed arguments as the dispatch tag.
 (type/alias Command (argument/Command (-> argument/T unit/T)))
 
-;; Use to invoke a subcommand with untyped argument lookup.
-;; Dispatch the command line and call the selected handler with parsed arguments.
+; Invokes a subcommand with untyped argument lookup.
+; Dispatches the command line and calls the selected handler with parsed arguments.
 (fn run [(name text/T) (summary text/T) (shared (array/T argument/Spec)) (commands (array/T Command))] unit/T
   (let selected (dispatch name summary shared commands)
     (let handler (get selected first)
       (handler (get selected second)))))
 
-;; Use to build a command line that produces a typed value.
-;; Bundle argument declarations with the function that decodes them.
+; Builds a command line that produces a typed value.
+; Bundles argument declarations with the function that decodes them.
 (struct/opaque (Parser A) [(specs (array/T argument/Spec)) (decode (-> argument/T A))])
 
 (fn/private (field A) [(spec argument/Spec) (decode (-> argument/T A))] (Parser A)
   (new Parser (array/literal _ spec) decode))
 
-;; Use to detect a single boolean switch.
-;; Decode its presence as true and its absence as false.
+; Detects a single boolean switch.
+; Decodes its presence as true and its absence as false.
 (fn flag [(name text/T) (short text/T :default "") (help text/T :default "")] (Parser bool/T)
   (field (argument/flag name short help) (lambda [opts] (argument/has opts name))))
 
-;; Use to support several levels of verbosity.
-;; Count repeated occurrences of the same switch.
+; Supports several levels of verbosity.
+; Counts repeated occurrences of the same switch.
 (fn counted-flag [(name text/T) (short text/T :default "") (help text/T :default "")] (Parser i32/T)
   (field (argument/counted-flag name short help) (lambda [opts] (argument/count opts name))))
 
-;; Use to request a mandatory positional string.
-;; Decode the next argument as text and reject omission.
+; Requests a mandatory positional string.
+; Decodes the next argument as text and rejects omission.
 (fn required [(name text/T) (help text/T :default "")] (Parser text/T)
   (field (argument/required name help) (lambda [opts] (argument/expect-value opts name))))
 
-;; Use to require a duration at a fixed argument position.
-;; Parse the positional argument as a duration with a unit suffix.
+; Requires a duration at a fixed argument position.
+; Parses the positional argument as a duration with a unit suffix.
 (fn required-duration [(name text/T) (help text/T :default "")] (Parser duration/T)
   (field (argument/required-duration name help) (lambda [opts] (argument/expect-duration opts name))))
 
-;; Use to allow a duration at an optional argument position.
-;; Parse a duration with a unit suffix when present and return None otherwise.
+; Allows a duration at an optional argument position.
+; Parses a duration with a unit suffix when present and returns None otherwise.
 (fn optional-duration [(name text/T) (help text/T :default "")] (Parser (option/T duration/T))
   (field (argument/optional-duration name help) (lambda [opts] (argument/duration-value opts name))))
 
-;; Use to give an optional positional duration a default.
-;; Parse a duration with a unit suffix when present and return the fallback otherwise.
+; Gives an optional positional duration a default.
+; Parses a duration with a unit suffix when present and returns the fallback otherwise.
 (fn optional-duration-or [(name text/T) (fallback duration/T) (help text/T :default "")] (Parser duration/T)
   (field (argument/optional-duration-or name fallback help) (lambda [opts] (argument/expect-duration opts name))))
 
-;; Use to collect trailing duration arguments in order.
-;; Parse each argument as a duration with a unit suffix and optionally require at least one.
+; Collects trailing duration arguments in order.
+; Parses each argument as a duration with a unit suffix and optionally requires at least one.
 (fn rest-durations [(name text/T) (help text/T :default "") (required bool/T :default false)] (Parser (array/T duration/T))
   (field (argument/rest-durations name help required) (lambda [opts] (argument/duration-values opts name))))
 
-;; Use to require a decimal at a fixed argument position.
-;; Parse the positional argument as an f64/T value.
+; Requires a decimal at a fixed argument position.
+; Parses the positional argument as an f64/T value.
 (fn required-decimal [(name text/T) (help text/T :default "")] (Parser f64/T)
   (field (argument/required-decimal name help) (lambda [opts] (argument/expect-decimal opts name))))
 
-;; Use to allow a decimal at an optional argument position.
-;; Parse an f64/T value when present and return None otherwise.
+; Allows a decimal at an optional argument position.
+; Parses an f64/T value when present and returns None otherwise.
 (fn optional-decimal [(name text/T) (help text/T :default "")] (Parser (option/T f64/T))
   (field (argument/optional-decimal name help) (lambda [opts] (argument/decimal-value opts name))))
 
-;; Use to give an optional positional decimal a default.
-;; Parse an f64/T value when present and return the fallback otherwise.
+; Gives an optional positional decimal a default.
+; Parses an f64/T value when present and returns the fallback otherwise.
 (fn optional-decimal-or [(name text/T) (fallback f64/T) (help text/T :default "")] (Parser f64/T)
   (field (argument/optional-decimal-or name fallback help) (lambda [opts] (argument/expect-decimal opts name))))
 
-;; Use to collect trailing decimal arguments in order.
-;; Parse each argument as an f64/T value and optionally require at least one.
+; Collects trailing decimal arguments in order.
+; Parses each argument as an f64/T value and optionally requires at least one.
 (fn rest-decimals [(name text/T) (help text/T :default "") (required bool/T :default false)] (Parser (array/T f64/T))
   (field (argument/rest-decimals name help required) (lambda [opts] (argument/decimal-values opts name))))
 
-;; Use to require an integer at a fixed argument position.
-;; Parse the positional argument as an i32/T within the inclusive bounds.
+; Requires an integer at a fixed argument position.
+; Parses the positional argument as an i32/T within the inclusive bounds.
 (fn required-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)] (Parser i32/T)
   (field (argument/required-integer name help min max) (lambda [opts] (argument/expect-number opts name))))
 
-;; Use to allow an integer at an optional argument position.
-;; Parse an i32/T within the inclusive bounds when present and return None otherwise.
+; Allows an integer at an optional argument position.
+; Parses an i32/T within the inclusive bounds when present and returns None otherwise.
 (fn optional-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)] (Parser (option/T i32/T))
   (field (argument/optional-integer name help min max) (lambda [opts] (argument/number opts name))))
 
-;; Use to give an optional positional integer a default.
-;; Parse an i32/T within the inclusive bounds when present and return the fallback otherwise.
+; Gives an optional positional integer a default.
+; Parses an i32/T within the inclusive bounds when present and returns the fallback otherwise.
 (fn optional-integer-or [(name text/T) (fallback i32/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)] (Parser i32/T)
   (field (argument/optional-integer name help min max fallback) (lambda [opts] (argument/expect-number opts name))))
 
-;; Use to accept an optional positional string.
-;; Return None if the argument is omitted.
+; Accepts an optional positional string.
+; @returns `None` if the argument is omitted.
 (fn optional [(name text/T) (help text/T :default "")] (Parser (option/T text/T))
   (field (argument/optional name help) (lambda [opts] (argument/value opts name))))
 
-;; Use to give a positional string a default.
-;; Return the fallback text if no argument occupies the position.
+; Gives a positional string a default.
+; @returns the fallback text if no argument occupies the position.
 (fn optional-or [(name text/T) (fallback text/T) (help text/T :default "")] (Parser text/T)
   (field (argument/optional name help :fallback fallback) (lambda [opts] (argument/expect-value opts name))))
 
-;; Use to collect remaining positional words.
-;; Preserve their order and optionally require at least one.
+; Collects remaining positional words.
+; Preserves their order and optionally requires at least one.
 (fn rest [(name text/T) (help text/T :default "") (required bool/T :default false)] (Parser (array/T text/T))
   (field (argument/rest name help required) (lambda [opts] (argument/values opts name))))
 
-;; Use to collect trailing integer arguments in order.
-;; Parse each argument as an i32/T within the inclusive bounds and optionally require at least one.
+; Collects trailing integer arguments in order.
+; Parses each argument as an i32/T within the inclusive bounds and optionally requires at least one.
 (fn rest-integers [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (required bool/T :default false)] (Parser (array/T i32/T))
   (field (argument/rest-integers name help min max required)
     (lambda [opts] (argument/numbers opts name))))
 
-;; Use to parse an optional named string.
-;; Return the supplied text or None when absent.
+; Parses an optional named string.
+; @returns the supplied text or `None` when absent.
 (fn option [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "")] (Parser (option/T text/T))
   (field (argument/option name short label help) (lambda [opts] (argument/value opts name))))
 
-;; Use to accept a repeatable named string option.
-;; Collect supplied values in command-line order.
+; Accepts a repeatable named string option.
+; Collects supplied values in command-line order.
 (fn options [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "")] (Parser (array/T text/T))
   (field (argument/options name short label help) (lambda [opts] (argument/values opts name))))
 
-;; Use to require a named text option.
-;; Reject omission and return its value directly.
+; Requires a named text option.
+; Rejects omission and returns its value directly.
 (fn required-option [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "")] (Parser text/T)
   (field (argument/option name short label help :required true)
     (lambda [opts] (argument/expect-value opts name))))
 
-;; Use to accept a named string with a default.
-;; Decode the provided value or use the fallback text.
+; Accepts a named string with a default.
+; Decodes the provided value or uses the fallback text.
 (fn option-or [(name text/T) (fallback text/T) (short text/T :default "")
   (label text/T :default "TEXT") (help text/T :default "")] (Parser text/T)
   (field (argument/option name short label help :fallback fallback)
     (lambda [opts] (argument/expect-value opts name))))
 
-;; Use to offer a named selection with a default.
-;; Include the fallback among the allowed choices and use it when omitted.
+; Offers a named selection with a default.
+; Includes the fallback among the allowed choices and uses it when omitted.
 (fn (choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
   (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser A)
   (let choices (argument/choice-or name fallback alternatives spelling short label help)
     (field (argument/choice-spec choices) (lambda [opts] (argument/expect-choice opts choices)))))
 
-;; Use to accept a duration through a named option.
-;; Parse a duration with a unit suffix when supplied and return None otherwise.
+; Accepts a duration through a named option.
+; Parses a duration with a unit suffix when supplied and returns None otherwise.
 (fn duration [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "")] (Parser (option/T duration/T))
   (field (argument/duration name short label help) (lambda [opts] (argument/duration-value opts name))))
 
-;; Use to give a named duration option a default.
-;; Parse a duration with a unit suffix when supplied and return the fallback otherwise.
+; Gives a named duration option a default.
+; Parses a duration with a unit suffix when supplied and returns the fallback otherwise.
 (fn duration-or [(name text/T) (fallback duration/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "")] (Parser duration/T)
   (field (argument/duration-or name fallback short label help)
     (lambda [opts] (argument/expect-duration opts name))))
 
-;; Use to collect repeated uses of a named duration option.
-;; Parse each value as a duration with a unit suffix in argument order.
+; Collects repeated uses of a named duration option.
+; Parses each value as a duration with a unit suffix in argument order.
 (fn durations [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "") (required bool/T :default false)] (Parser (array/T duration/T))
   (field (argument/durations name short label help required)
     (lambda [opts] (argument/duration-values opts name))))
 
-;; Use to require a duration through a named option.
-;; Parse a duration with a unit suffix and reject a missing option.
+; Requires a duration through a named option.
+; Parses a duration with a unit suffix and rejects a missing option.
 (fn required-duration-option [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "")] (Parser duration/T)
   (field (argument/duration name short label help :required true)
     (lambda [opts] (argument/expect-duration opts name))))
 
-;; Use to accept a decimal through a named option.
-;; Parse an f64/T value when supplied and return None otherwise.
+; Accepts a decimal through a named option.
+; Parses an f64/T value when supplied and returns None otherwise.
 (fn decimal [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "")] (Parser (option/T f64/T))
   (field (argument/decimal name short label help) (lambda [opts] (argument/decimal-value opts name))))
 
-;; Use to give a named decimal option a default.
-;; Parse an f64/T value when supplied and return the fallback otherwise.
+; Gives a named decimal option a default.
+; Parses an f64/T value when supplied and returns the fallback otherwise.
 (fn decimal-or [(name text/T) (fallback f64/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "")] (Parser f64/T)
   (field (argument/decimal-or name fallback short label help)
     (lambda [opts] (argument/expect-decimal opts name))))
 
-;; Use to collect repeated uses of a named decimal option.
-;; Parse each value as an f64/T value in argument order.
+; Collects repeated uses of a named decimal option.
+; Parses each value as an f64/T value in argument order.
 (fn decimals [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] (Parser (array/T f64/T))
   (field (argument/decimals name short label help required)
     (lambda [opts] (argument/decimal-values opts name))))
 
-;; Use to require a decimal through a named option.
-;; Parse an f64/T value and reject a missing option.
+; Requires a decimal through a named option.
+; Parses an f64/T value and rejects a missing option.
 (fn required-decimal-option [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "")] (Parser f64/T)
   (field (argument/decimal name short label help :required true)
     (lambda [opts] (argument/expect-decimal opts name))))
 
-;; Use to accept an integer through a named option.
-;; Parse an i32/T within the inclusive bounds when supplied and return None otherwise.
+; Accepts an integer through a named option.
+; Parses an i32/T within the inclusive bounds when supplied and returns None otherwise.
 (fn integer [(name text/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (help text/T :default "")] (Parser (option/T i32/T))
   (field (argument/integer name short label min max :help help) (lambda [opts] (argument/number opts name))))
 
-;; Use to collect repeated uses of a named integer option.
-;; Parse each value as an i32/T within the inclusive bounds in argument order.
+; Collects repeated uses of a named integer option.
+; Parses each value as an i32/T within the inclusive bounds in argument order.
 (fn integers [(name text/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (help text/T :default "") (required bool/T :default false)] (Parser (array/T i32/T))
   (field (argument/integers name short label min max help required)
     (lambda [opts] (argument/numbers opts name))))
 
-;; Use to require an integer through a named option.
-;; Parse an i32/T within the inclusive bounds and reject a missing option.
+; Requires an integer through a named option.
+; Parses an i32/T within the inclusive bounds and rejects a missing option.
 (fn required-integer-option [(name text/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (help text/T :default "")] (Parser i32/T)
   (field (argument/integer name short label min max :help help :required true)
     (lambda [opts] (argument/expect-number opts name))))
 
-;; Use to give a named integer option a default.
-;; Parse an i32/T within the inclusive bounds when supplied and return the fallback otherwise.
+; Gives a named integer option a default.
+; Parses an i32/T within the inclusive bounds when supplied and returns the fallback otherwise.
 (fn integer-or [(name text/T) (fallback i32/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (help text/T :default "")] (Parser i32/T)
@@ -658,8 +660,8 @@
 (fn/private (fields A) [(parser (Parser A))] (iter/T argument/Spec)
   (iter/of-array (get parser specs)))
 
-;; Use to build a value from two argument parsers.
-;; Merge their declarations and pass both decoded results to the constructor in order.
+; Builds a value from two argument parsers.
+; Merges their declarations and passes both decoded results to the constructor in order.
 (fn (combine A B C) [(left (Parser A)) (right (Parser B)) (make (-> A B C))] (Parser C)
   (let/* [
     (first (get left decode))
@@ -667,8 +669,8 @@
     (specs (array/of-iter (iter/chain (fields left) (fields right))))]
     (new Parser specs (lambda [opts] (make (first opts) (second opts))))))
 
-;; Use to construct a value from three argument groups.
-;; Decode all three groups in declaration order and apply the supplied function.
+; Constructs a value from three argument groups.
+; Decodes all three groups in declaration order and applies the supplied function.
 (fn (combine3 A B C D) [(left (Parser A)) (middle (Parser B)) (right (Parser C))
   (make (-> A B C D))] (Parser D)
   (let/* [
@@ -678,8 +680,8 @@
     (specs (array/of-iter (iter/chain (fields left) (iter/chain (fields middle) (fields right)))))]
     (new Parser specs (lambda [opts] (make (first opts) (second opts) (third opts))))))
 
-;; Use to group four command-line inputs into one result.
-;; Merge the declarations and pass all four decoded values to the constructor.
+; Groups four command-line inputs into one result.
+; Merges the declarations and passes all four decoded values to the constructor.
 (fn (combine4 A B C D E) [(a (Parser A)) (b (Parser B)) (c (Parser C)) (d (Parser D))
   (make (-> A B C D E))] (Parser E)
   (let/* [
@@ -692,55 +694,55 @@
       (iter/chain (fields c) (fields d)))))]
     (new Parser specs (lambda [opts] (make (first opts) (second opts) (third opts) (fourth opts))))))
 
-;; Use to define a command without local arguments.
-;; Return a parser with no declarations that produces unit.
+; Defines a command without local arguments.
+; @returns a parser with no declarations that produces unit.
 (fn empty [] (Parser unit/T)
   (new Parser (array/literal argument/Spec) (lambda [opts] ())))
 
-;; Use to offer a named option with a fixed set of spellings.
-;; Decode the selected value or return None when omitted.
+; Offers a named option with a fixed set of spellings.
+; Decodes the selected value or returns None when omitted.
 (fn (choice A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser (option/T A))
   (let choices (argument/choices (argument/option name short label help) values spelling)
     (field (argument/choice-spec choices) (lambda [opts] (argument/choice opts choices)))))
 
-;; Use to require a named selection from a fixed set.
-;; Match the option spelling to its typed value and reject omission.
+; Requires a named selection from a fixed set.
+; Matches the option spelling to its typed value and rejects omission.
 (fn (required-choice-option A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser A)
   (let choices (argument/choices (argument/option name short label help :required true) values spelling)
     (field (argument/choice-spec choices) (lambda [opts] (argument/expect-choice opts choices)))))
 
-;; Use to accept a repeatable option from a fixed set.
-;; Decode each occurrence and collect the values in input order.
+; Accepts a repeatable option from a fixed set.
+; Decodes each occurrence and collects the values in input order.
 (fn (choices A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Parser (array/T A))
   (let choices (argument/choices (argument/options name short label help) values spelling)
     (field (argument/choice-spec choices) (lambda [opts] (argument/selections opts choices)))))
 
-;; Use to require one positional selection.
-;; Resolve the supplied spelling to a typed value or reject the invocation.
+; Requires one positional selection.
+; Resolves the supplied spelling to a typed value or rejects the invocation.
 (fn (required-choice A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (help text/T :default "")] (Parser A)
   (let choices (argument/choices (argument/required name help) values spelling)
     (field (argument/choice-spec choices) (lambda [opts] (argument/expect-choice opts choices)))))
 
-;; Use to make a positional selection optional.
-;; Decode a recognized spelling and return None when omitted.
+; Makes a positional selection optional.
+; Decodes a recognized spelling and returns None when omitted.
 (fn (optional-choice A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (help text/T :default "")] (Parser (option/T A))
   (let choices (argument/choices (argument/optional name help) values spelling)
     (field (argument/choice-spec choices) (lambda [opts] (argument/choice opts choices)))))
 
-;; Use to choose a positional default from a fixed set.
-;; Include the fallback in the allowed values and return it when omitted.
+; Chooses a positional default from a fixed set.
+; Includes the fallback in the allowed values and returns it when omitted.
 (fn (optional-choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
   (help text/T :default "")] (Parser A)
   (let choices (argument/optional-choice-or name fallback alternatives spelling help)
     (field (argument/choice-spec choices) (lambda [opts] (argument/expect-choice opts choices)))))
 
-;; Use to restrict trailing positional words to known choices.
-;; Decode each selection and optionally require at least one.
+; Restricts trailing positional words to known choices.
+; Decodes each selection and optionally requires at least one.
 (fn (rest-choices A) [(name text/T) (values (array/T A)) (spelling (-> A text/T))
   (help text/T :default "") (required bool/T :default false)] (Parser (array/T A))
   (let choices (argument/choices (argument/rest name help required) values spelling)
@@ -754,25 +756,25 @@
         (array/init (+ 1 (array/length fields))
           (lambda [i] (if (= i 0) (argument/version value short) (array/get fields (- i 1)))))))))
 
-;; Use to obtain typed arguments for a single command.
-;; Run the parser with automatic help, optional version output and error handling.
+; Obtains typed arguments for a single command.
+; Runs the parser with automatic help, optional version output and error handling.
 (fn (parse-as A) [(name text/T) (summary text/T) (parser (Parser A))
   (version (option/T text/T) :optional) (version-short text/T :default "")] A
   (let decode (get parser decode)
     (decode (parse name summary (declarations parser version version-short)))))
 
-;; Use to associate a subcommand with shared typed arguments.
-;; Keep a handler that accepts the shared value and parsed arguments.
+; Associates a subcommand with shared typed arguments.
+; Keeps a handler that accepts the shared value and parsed arguments.
 (type/alias (Route S) (argument/Command (-> S argument/T unit/T)))
 
-;; Use to give a subcommand its own typed inputs.
-;; Decode local arguments before calling the handler with shared and local values.
+; Gives a subcommand its own typed inputs.
+; Decodes local arguments before calling the handler with shared and local values.
 (fn (command S A) [(name text/T) (summary text/T) (local (Parser A)) (handle (-> S A unit/T))] (Route S)
   (let decode (get local decode)
     (argument/command (lambda [shared opts] (handle shared (decode opts))) name summary (get local specs))))
 
-;; Use to launch a group of typed subcommands.
-;; Parse shared arguments and invoke the selected route with the decoded shared value.
+; Launches a group of typed subcommands.
+; Parses shared arguments and invokes the selected route with the decoded shared value.
 (fn (run-with S) [(name text/T) (summary text/T) (shared (Parser S)) (commands (array/T (Route S)))
   (version (option/T text/T) :optional) (version-short text/T :default "")] unit/T
   (let/* [

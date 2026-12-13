@@ -138,8 +138,8 @@
             (if (= sign 45) (set d power (i64/- (i64/from-i32 0) (get d power))) ())
             (and (< start (get d at)) (= (get d at) (text/code-unit-length source)))))))))
 
-;; Use to choose the precision of a parsed decimal.
-;; Select the binary32 or binary64 floating-point format.
+; Chooses the precision of a parsed decimal.
+; Selects the binary32 or binary64 floating-point format.
 (enum Width (Binary32) (Binary64))
 
 ; Every binary32 or binary64 midpoint has a terminating decimal expansion with at most 768 significant digits (a 54-bit integer times at most 5^1075).
@@ -201,8 +201,9 @@
           (exact d source (i64/low-bits point) single))))))
 
 ; Binary32 bits occupy the low word, with the high word cleared.
-;; Use to convert decimal text directly to floating-point bits.
-;; Round at the chosen width and return None for invalid input.
+
+; Converts decimal text directly to floating-point bits.
+; Rounds at the chosen width and returns None for invalid input.
 (fn parse-bits [(source text/T) (width Width)] (option/T i64/T)
   (let/* [
     (sign (peek source 0))
@@ -224,8 +225,9 @@
                 (variant _ Some (if (= sign 45) (i64/| bits mask) bits))))))))))
 
 ; Finite values are sign, unsigned coefficient and decimal exponent.
-;; Use to prepare a floating-point value for decimal formatting.
-;; Represent finite values by sign, coefficient and exponent alongside infinities and NaN.
+
+; Prepares a floating-point value for decimal formatting.
+; Represents finite values by sign, coefficient and exponent alongside infinities and NaN.
 (enum T (Finite bool/T i64/T i32/T) (Infinity bool/T) (NaN))
 
 ; Cancelling common powers of two leaves at most 5^324 times a 55-bit numerator.
@@ -343,8 +345,8 @@
             (if (i64/= coefficient (i64/from-i32 0)) (interval-decimal negative field mantissa single)
               (variant T Finite negative coefficient (- 0 remaining)))))))))
 
-;; Use to format a single-precision number for round trips.
-;; Extract its decimal representation while preserving the sign of zero.
+; Formats a single-precision number for round trips.
+; Extracts its decimal representation while preserving the sign of zero.
 (fn of-f32 [(value f32/T)] T
   (let/* [
     (bits (i32/reinterpret-f32 value))
@@ -357,8 +359,8 @@
         (interval-decimal negative field (i64/from-i32 fraction) true)))
       (_ (normal negative field (i64/from-i32 (+ fraction 8388608)) true)))))
 
-;; Use to format a double-precision number for round trips.
-;; Return decimal components or classify infinity and NaN.
+; Formats a double-precision number for round trips.
+; @returns decimal components for finite values or a classification for infinity and NaN.
 (fn of-f64 [(value f64/T)] T
   (let/* [
     (bits (i64/reinterpret-f64 value))

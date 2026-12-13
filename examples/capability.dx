@@ -1,10 +1,10 @@
-;; Use to check the linked SQLite version.
-;; Read the numeric library version through the foreign function interface.
+; Checks the linked SQLite version.
+; Reads the numeric library version through the foreign function interface.
 (import/fn version "ffi:sqlite3" "sqlite3_libversion_number" [] i32/T)
-;; Use to sample the host random source.
-;; Request 64 random bits through WASI.
+; Samples the host random source.
+; Requests 64 random bits through WASI.
 (import/fn random "wasi:random/random@0.2.0" "get-random-u64" [] i64/T)
-;; Use to exercise two host capabilities in one program.
-;; Draw a random value and trap if SQLite predates version 3.
+; Exercises two host capabilities in one program.
+; Draws a random value and traps if SQLite predates version 3.
 (fn main [] unit/T
   (do (random) (if (>= (version) 3000000) () (trap))))

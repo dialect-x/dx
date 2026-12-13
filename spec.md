@@ -9,6 +9,10 @@ The standard library is written in dX and embedded at build time.
 Name modules in the singular.
 For example, `(import std/byte-array)` brings `byte-array/T` and `byte-array/get` into scope.
 
+[Documentation comments](.claude/skills/dx/references/language.md#documentation-comments) use a single `;` and Markdown.
+Put the summary immediately before the form or after its closing delimiter on the same line.
+Optional `@param` and `@returns` tags describe behavior beyond the types.
+
 A slash groups related language forms.
 Use `try/result` and `try/option` to propagate a failed result or a missing value.
 Use `import` for a namespace and `import/fn`, `import/values`, `import/global`, `import/memory`, `import/table` or `import/tag` for a Wasm import.

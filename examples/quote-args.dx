@@ -2,8 +2,8 @@
 (import std/cli)
 (import std/json)
 
-;; Use to inspect argument boundaries and escaping.
-;; Print each argument as a JSON string on its own line.
+; Inspects argument boundaries and escaping.
+; Prints each argument as a JSON string on its own line.
 (fn main [] unit/T
   (array/for-each (cli/args)
     (lambda [arg] (cli/println (json/quote arg)))))

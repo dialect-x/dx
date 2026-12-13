@@ -9,13 +9,13 @@
 (import std/set)
 (import std/text)
 
-;; Use to inspect a resolved enum constructor.
-;; Keep its declaration order and specialized payload types.
+; Inspects a resolved enum constructor.
+; Keeps its declaration order and specialized payload types.
 (struct Case [(definition symbol/Definition) (token reader/Form) (name text/T)
   (index i32/T) (payload (array/T signature/Type))])
 
-;; Use to distinguish enum receivers.
-;; Check the underlying declaration after alias expansion.
+; Distinguishes enum receivers.
+; Checks the underlying declaration after alias expansion.
 (fn is-enum [(type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Named {form {value (Group 40 (:array {value (Symbol (:or "enum" "enum/private" "enum/opaque"))} :rest))}})} true)
@@ -33,8 +33,9 @@
     (_ (raise (signature/problem (get item source) form "invalid enum case")))))
 
 ; Check access before inspecting case names, including spelling suggestions.
-;; Use to enumerate the constructors of a specialized enum.
-;; Resolve payload types in the defining namespace.
+
+; Enumerates the constructors of a specialized enum.
+; Resolves payload types in the defining namespace.
 (fn cases [(ctx signature/Context) (type signature/Type) (source source/Source) (use reader/Form)]
   (result/T (array/T Case) signature/Error)
   (let base (signature/underlying type)
@@ -53,8 +54,8 @@
               (array/try-init count (lambda [i] (read-case child item seen (array/get forms (+ i 2)) i)))))))
       (_ (raise (signature/problem source use (text/format "expected an enum, got " (signature/render-type base))))))))
 
-;; Use to validate a case name.
-;; Return the matching constructor or report an error at the supplied token.
+; Validates a case name.
+; @returns the matching constructor or an error at the supplied token.
 (fn lookup [(all (array/T Case)) (source source/Source) (token reader/Form) (name text/T) (context text/T)]
   (result/T Case signature/Error)
   (match (array/find all (lambda [item] (text/= (get item name) name)))

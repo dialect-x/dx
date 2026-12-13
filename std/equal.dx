@@ -1,34 +1,35 @@
 (import std/bool)
 
-;; Use to define equality for a type.
-;; Implement equal to compare two values of that type.
+; Defines equality for a type.
+; Implements equal to compare two values of that type.
 (trait Eq (equal [Self Self] bool/T))
 
-;; Use to compare values through their shared Eq implementation.
-;; Return the result of the type’s equality method.
+; Compares values through their shared Eq implementation.
+; @returns the result of the type’s equality method.
 (fn (same (T Eq)) [(left T) (right T)] bool/T
   (method Eq equal left right))
 
 (fn/private same-i31 [(left i31/T) (right i31/T)] bool/T (ref/same left right))
 
-;; Use to pass a 32-bit integer comparison as a callback.
-;; Return true when both integers are equal.
+; Passes a 32-bit integer comparison as a callback.
+; @returns `true` when both integers are equal.
 (fn i32 [(left i32/T) (right i32/T)] bool/T (= left right))
-;; Use to pass a 64-bit integer comparison as a callback.
-;; Compare both integers at full width.
+; Passes a 64-bit integer comparison as a callback.
+; Compares both integers at full width.
 (fn i64 [(left i64/T) (right i64/T)] bool/T (i64/= left right))
-;; Use to supply a boolean equality predicate.
-;; Return true when the inputs agree.
+; Supplies a boolean equality predicate.
+; @returns `true` when the inputs agree.
 (fn bool [(left bool/T) (right bool/T)] bool/T (bool/= left right))
 
-;; Use to compare text by content.
-;; Return true when both sequences of code units match.
+; Compares text by content.
+; @returns `true` when both sequences of code units match.
 (fn text [(left text/T) (right text/T)] bool/T
   (text/= left right))
 
 ; Compare UTF-16 suffixes beginning at the same code-unit index.
-;; Use to skip a known prefix when comparing text.
-;; Compare both suffixes from the same valid UTF-16 code unit offset.
+
+; Skips a known prefix when comparing text.
+; Compares both suffixes from the same valid UTF-16 code unit offset.
 (fn text-suffix [(left text/T) (right text/T) (start i32/T)] bool/T
   (and (= (text/code-unit-length left) (text/code-unit-length right))
     (or (= start (text/code-unit-length left))

@@ -2,16 +2,16 @@
 (import std/map)
 (import std/result)
 
-;; Use to begin a compilation request.
-;; Create an empty table of source files.
+; Begins a compilation request.
+; Creates an empty table of source files.
 (fn files [] (map/T text/T text/T) (map/create))
 
-;; Use to supply a file to the loader.
-;; Store the source under its relative path.
+; Supplies a file to the loader.
+; Stores the source under its relative path.
 (fn put [(files (map/T text/T text/T)) (path text/T) (source text/T)] unit/T (map/put files path source))
 
-;; Use to resolve imports from a snapshot.
-;; Look up request files before the shared library.
+; Resolves imports from a snapshot.
+; Looks up request files before the shared library.
 (fn loader [(files (map/T text/T text/T)) (library (map/T text/T text/T))] (-> text/T (result/T text/T text/T))
   (lambda [path]
     (match (map/get files path)
@@ -21,48 +21,48 @@
           ((Some source) (variant _ Ok source))
           ((None) (variant _ Err "not found")))))))
 
-;; Use to request multiple exports from a host.
-;; Allocate an array of empty names.
+; Requests multiple exports from a host.
+; Allocates an array of empty names.
 (fn names [(count i32/T)] (array/T text/T) (array/repeat "" count))
 
-;; Use to specify an export in request order.
-;; Set the name at the given index.
+; Specifies an export in request order.
+; Sets the name at the given index.
 (fn name [(names (array/T text/T)) (index i32/T) (value text/T)] unit/T (array/set names index value))
 
-;; Use to check a compilation result.
-;; Return the diagnostic or an empty string on success.
+; Checks a compilation result.
+; @returns the diagnostic or an empty string on success.
 (fn message [(r (result/T byte-array/T text/T))] text/T
   (match r ((Ok _) "") ((Err e) e)))
 
-;; Use to retrieve a successfully compiled module.
-;; Extract its bytes or trap on failure.
+; Retrieves a successfully compiled module.
+; Extracts its bytes or traps on failure.
 (fn bytes [(r (result/T byte-array/T text/T))] byte-array/T
   (match r ((Ok data) data) (_ (trap))))
 
-;; Use to transfer a host string to the compiler.
-;; Reserve space for UTF-16 code units.
+; Transfers a host string to the compiler.
+; Reserves space for UTF-16 code units.
 (fn units [(count i32/T)] (array/T i32/T) (array/new-default i32/T count))
 
-;; Use to fill a string buffer from the host.
-;; Store one code unit at the requested position.
+; Fills a string buffer from the host.
+; Stores one code unit at the requested position.
 (fn write [(items (array/T i32/T)) (index i32/T) (unit i32/T)] unit/T (array/set items index unit))
 
-;; Use to finish a host string.
-;; Validate and pack its code units into text.
+; Finishes a host string.
+; Validates and packs its code units into text.
 (fn pack [(items (array/T i32/T))] text/T (text/from-code-units items 0 (array/length items)))
 
-;; Use to size a diagnostic buffer.
-;; Count UTF-16 code units in a string.
+; Sizes a diagnostic buffer.
+; Counts UTF-16 code units in a string.
 (fn length [(value text/T)] i32/T (text/code-unit-length value))
 
-;; Use to copy a diagnostic to the host.
-;; Read one UTF-16 code unit.
+; Copies a diagnostic to the host.
+; Reads one UTF-16 code unit.
 (fn read [(value text/T) (index i32/T)] i32/T (text/code-unit-at value index))
 
-;; Use to size the output buffer.
-;; Count bytes in the compiled module.
+; Sizes the output buffer.
+; Counts bytes in the compiled module.
 (fn size [(data byte-array/T)] i32/T (byte-array/length data))
 
-;; Use to copy a compiled module to the host.
-;; Read an unsigned byte at the requested position.
+; Copies a compiled module to the host.
+; Reads an unsigned byte at the requested position.
 (fn byte [(data byte-array/T) (index i32/T)] i32/T (byte-array/get data index))

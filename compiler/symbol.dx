@@ -13,32 +13,33 @@
 
 ; Different kinds can share a spelling.
 ; Keep the token for definition queries and the enclosing declaration for later signature and body checks.
-;; Use to distinguish names shared across declaration categories.
-;; Select the function, type, trait, global or memory lookup space.
+
+; Distinguishes names shared across declaration categories.
+; Selects the function, type, trait, global or memory lookup space.
 (enum Kind (Function) (Type) (Trait) (Global) (Memory) :derive [equal/Eq hash/Hash])
 (struct/private Key [(kind Kind) (name text/T)] :derive [equal/Eq hash/Hash])
-;; Use to retain the identity of a declaration.
-;; Store its defining scope, source tokens and visibility.
+; Retains the identity of a declaration.
+; Stores its defining scope, source tokens and visibility.
 (struct Definition [(source source/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
 (struct/private Scope [(forms (array/T reader/Form)) (aliases (map/T text/T text/T)) (definitions (map/T Key Definition))])
-;; Use to index a trait implementation.
-;; Keep the resolved trait with the receiver form and its namespace.
+; Indexes a trait implementation.
+; Keeps the resolved trait with the receiver form and its namespace.
 (struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
-;; Use to share symbol resolution across a program.
-;; Index names, import aliases and trait implementations by scope.
+; Shares symbol resolution across a program.
+; Indexes names, import aliases and trait implementations by scope.
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
   (projections (array/T reader/Form))])
 
-;; Use to follow a projection through implementation signatures.
-;; Share the index and reject recursive visits to the same annotation.
+; Follows a projection through implementation signatures.
+; Shares the index and rejects recursive visits to the same annotation.
 (fn enter-projection [(index T) (token reader/Form)] (option/T T)
   (let stack (get index projections)
     (if (array/any stack (lambda [prior] (ref/same prior token))) (variant _ None)
       (variant _ Some (with index {projections (array/init (+ 1 (array/length stack))
         (lambda [i] (if (= i 0) token (array/get stack (- i 1)))))})))))
 
-;; Use to explain a failed symbol operation.
-;; Distinguish duplicates, missing scopes, unknown names and private declarations.
+; Explains a failed symbol operation.
+; Distinguishes duplicates, missing scopes, unknown names and private declarations.
 (enum Error (Duplicate source/Source i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
 
 (fn/private category [(tag text/T)] (option/T Kind)
@@ -88,12 +89,12 @@
       (try/result (array/try-for-each (get body declarations) (lambda [form] (declare scope unit form))))
       (variant _ Ok (map/put (get index scopes) owner scope)))))
 
-;; Use to distinguish entry declarations from imported nominal types.
-;; Return the name of the program’s entry namespace.
+; Distinguishes entry declarations from imported nominal types.
+; @returns the name of the program’s entry namespace.
 (fn entry [(index T)] text/T (get index root))
 
-;; Use to prepare a program for name resolution.
-;; Index declarations and implementations across its loaded namespaces.
+; Prepares a program for name resolution.
+; Indexes declarations and implementations across its loaded namespaces.
 (fn collect [(program source/Program)] (result/T T Error)
   (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form))
     (do
@@ -112,8 +113,8 @@
               (_ ())))))))
       (variant _ Ok index))))
 
-;; Use to resolve a trait for a concrete receiver.
-;; Collect successful matches and their inferred arguments in declaration order.
+; Resolves a trait for a concrete receiver.
+; Collects successful matches and their inferred arguments in declaration order.
 (fn (implementations A) [(index T) (trait Definition) (resolve (-> Implementation (option/T A)))] (array/T A)
   (let out ((vector/create A))
     (do (vector/fold (get index instances) () (lambda [_ entry]
@@ -131,8 +132,9 @@
         (variant _ Ok item)))))
 
 ; Recognize compiler-provided calls through the actual import, including aliases.
-;; Use to recognize a qualified standard member.
-;; Check that the local alias targets the requested namespace and member.
+
+; Recognizes a qualified standard member.
+; Checks that the local alias targets the requested namespace and member.
 (fn imports [(index T) (owner text/T) (name text/T) (target text/T) (member text/T)] bool/T
   (match (text/split-once name "/")
     ((Some parts) :when (text/= (get parts second) member)
@@ -144,8 +146,8 @@
         (_ false)))
     (_ false)))
 
-;; Use to recognize intrinsic operations through a local namespace alias.
-;; Return the canonical spelling only for the corresponding standard import.
+; Recognizes intrinsic operations through a local namespace alias.
+; @returns the canonical spelling only for the corresponding standard import.
 (fn intrinsic [(index T) (owner text/T) (name text/T)] (option/T text/T)
   (match (text/split-once name "/")
     ((Some {first alias second op})
@@ -167,8 +169,9 @@
     (_ (variant _ None))))
 
 ; A qualified reference crosses exactly one import boundary.
-;; Use to resolve a written identifier.
-;; Follow its import alias and enforce visibility in the requested name space.
+
+; Resolves a written identifier.
+; Follows its import alias and enforces visibility in the requested name space.
 (fn lookup [(index T) (owner text/T) (kind Kind) (spelling text/T)] (result/T Definition Error)
   (match (map/get (get index scopes) owner)
     ((None) (raise (variant Error MissingScope owner)))
@@ -184,8 +187,9 @@
                 ((Some imported) (find imported kind (get parts second) true))))))))))
 
 ; Prefer the ordinary import label, then the first alias in lexical order.
-;; Use to qualify generated names in the declaring namespace.
-;; Choose a visible alias for the target namespace when available.
+
+; Qualifies generated names in the declaring namespace.
+; Chooses a visible alias for the target namespace when available.
 (fn prefix [(index T) (owner text/T) (target text/T)] text/T
   (match (map/get (get index scopes) owner)
     ((None) target)
@@ -200,8 +204,8 @@
         (if (apply matches base) base
           (option/value-or (array/find (map/keys aliases) matches) target))))))
 
-;; Use to render a declaration from a use site.
-;; Choose its local name or qualify it through a visible alias.
+; Renders a declaration from a use site.
+; Chooses its local name or qualifies it through a visible alias.
 (fn spelling [(index T) (owner text/T) (item Definition)] text/T
   (match (get (get item token) value)
     ((Symbol name)
@@ -209,8 +213,8 @@
         (text/format (prefix index owner (get item owner)) "/" name)))
     (_ (trap))))
 
-;; Use to inspect declarations associated with a resolved definition.
-;; Return all forms in the declaring namespace in source order.
+; Inspects declarations associated with a resolved definition.
+; @returns all forms in the declaring namespace in source order.
 (fn declarations [(index T) (item Definition)] (array/T reader/Form)
   (match (map/get (get index scopes) (get item owner))
     ((Some scope) (get scope forms))

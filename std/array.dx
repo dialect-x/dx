@@ -7,16 +7,17 @@
 (import std/pair)
 (import std/result)
 
-;; Use to read an index that might be out of bounds.
-;; Return None for a negative index or one beyond the last element.
+; Looks up an element by index.
+; @param index Zero-based position in `items`.
+; @returns `Some` with the element or `None` if the index is out of bounds.
 (fn (maybe-get T) [(items (array/T T)) (index i32/T)] (option/T T)
   (if (< index 0) (variant (option/T T) None)
     (if (< index (array/length items))
       (variant (option/T T) Some (array/get items index))
       (variant (option/T T) None))))
 
-;; Use to edit a copy without changing the original slots.
-;; Copy the array while sharing any referenced elements.
+; Copies the array into independent slots.
+; The two arrays share any referenced elements.
 (fn (clone T) [(items (array/T T))] (array/T T)
   (let length (array/length items)
     (if (= length 0) (array/literal T)
@@ -28,15 +29,15 @@
     (do (array/set items index (make index))
       (init-rest items (+ index 1) make))))
 
-;; Use to build an array from its indices.
-;; Call make in ascending order and trap on a negative length.
+; Builds an array from its indices.
+; Calls `make` in ascending order and traps on a negative length.
 (fn (init T) [(length i32/T) (make (-> i32/T T))] (array/T T)
   (if (< length 0) (trap)
     (if (= length 0) (array/literal T)
       (init-rest (array/repeat (make 0) length) 1 make))))
 
-;; Use to transform every array element.
-;; Return a fresh array in the same order.
+; Transforms every array element.
+; @returns a fresh array in the same order.
 (fn (map A B) [(items (array/T A)) (transform (-> A B))] (array/T B)
   (init (array/length items) (lambda [index] (transform (array/get items index)))))
 
@@ -54,8 +55,8 @@
           (do (array/set out count item)
             (filter-from items keep out (+ index 1) (+ count 1))))))))
 
-;; Use to select a subsequence of the array.
-;; Copy matching elements in their original order.
+; Selects a subsequence of the array.
+; Copies matching elements in their original order.
 (fn (filter T) [(items (array/T T)) (keep (-> T bool/T))] (array/T T)
   (filter-from items keep (array/literal T) 0 0))
 
@@ -66,16 +67,16 @@
       (do (array/set out index value)
         (try-init-rest make out (+ index 1))))))
 
-;; Use to build an array when generating an element can fail.
-;; Visit indices in order and return the first error.
+; Builds an array when generating an element can fail.
+; Visits indices in order and returns the first error.
 (fn (try-init B E) [(length i32/T) (make (-> i32/T (result/T B E)))] (result/T (array/T B) E)
   (if (< length 0) (trap)
     (if (= length 0) (variant result/T Ok (array/literal B))
       (let first (try/result (make 0))
         (try-init-rest make (array/repeat first length) 1)))))
 
-;; Use to convert an array with a fallible function.
-;; Return the transformed array or stop at the first error.
+; Converts an array with a fallible function.
+; @returns the transformed array or the first error.
 (fn (try-map A B E) [(items (array/T A)) (transform (-> A (result/T B E)))] (result/T (array/T B) E)
   (try-init (array/length items) (lambda [index] (transform (array/get items index)))))
 
@@ -83,8 +84,8 @@
   (if (= index (array/length items)) acc
     (fold-from items (+ index 1) (step acc (array/get items index)) step)))
 
-;; Use to compute a summary in index order.
-;; Update the accumulator once per element starting with initial.
+; Computes a summary in index order.
+; Updates the accumulator once per element starting with initial.
 (fn (fold A B) [(items (array/T A)) (initial B) (step (-> B A B))] B
   (fold-from items 0 initial step))
 
@@ -93,8 +94,8 @@
     (let next (try/result (step acc (array/get items index)))
       (try-fold-from items (+ index 1) next step))))
 
-;; Use to accumulate a result that may fail.
-;; Stop at the first error or return the final accumulator in Ok.
+; Accumulates a result that may fail.
+; Stops at the first error or returns the final accumulator in Ok.
 (fn (try-fold A B E) [(items (array/T A)) (initial B) (step (-> B A (result/T B E)))] (result/T B E)
   (try-fold-from items 0 initial step))
 
@@ -103,13 +104,13 @@
     (do (visit (array/get items index))
       (visit-from items (+ index 1) visit))))
 
-;; Use to perform an action for every element.
-;; Call visit in ascending index order.
+; Performs an action for every element.
+; Calls visit in ascending index order.
 (fn (for-each T) [(items (array/T T)) (visit (-> T unit/T))] unit/T
   (visit-from items 0 visit))
 
-;; Use to run fallible actions in index order.
-;; Stop on the first error and skip all later elements.
+; Runs fallible actions in index order.
+; Stops on the first error and skips all later elements.
 (fn (try-for-each T E) [(items (array/T T)) (visit (-> T (result/T unit/T E)))] (result/T unit/T E)
   (try-fold items () (lambda [_ item] (visit item))))
 
@@ -118,13 +119,13 @@
     (if (equal/same (test (array/get items index)) stop) stop
       (check-until items (+ index 1) test stop))))
 
-;; Use to check whether an array contains a match.
-;; Stop at the first match and return false for an empty array.
+; Checks whether an array contains a match.
+; Stops at the first match and returns false for an empty array.
 (fn (any T) [(items (array/T T)) (test (-> T bool/T))] bool/T
   (check-until items 0 test true))
 
-;; Use to check a condition across the entire array.
-;; Stop at the first failure and return true for an empty array.
+; Checks a condition across the entire array.
+; Stops at the first failure and returns true for an empty array.
 (fn (all T) [(items (array/T T)) (test (-> T bool/T))] bool/T
   (check-until items 0 test false))
 
@@ -134,8 +135,8 @@
       (if (keep item) (variant option/T Some item)
         (find-from items (+ index 1) keep)))))
 
-;; Use to locate an element by a predicate.
-;; Return the first match or None.
+; Locates an element by a predicate.
+; @returns the first match or `None`.
 (fn (find T) [(items (array/T T)) (keep (-> T bool/T))] (option/T T)
   (find-from items 0 keep))
 
@@ -146,8 +147,8 @@
         ((Some _) candidate)
         ((None) (find-map-from items (+ index 1) transform))))))
 
-;; Use to search for the first successful conversion.
-;; Stop when transform returns Some or return None after the last element.
+; Searches for the first successful conversion.
+; Stops when transform returns Some or returns None after the last element.
 (fn (find-map A B) [(items (array/T A)) (transform (-> A (option/T B)))] (option/T B)
   (find-map-from items 0 transform))
 
@@ -160,34 +161,34 @@
       (if advance (bound-range items key project (+ mid 1) high after-equal)
         (bound-range items key project low mid after-equal)))))
 
-;; Use to find the insertion point before equal projected keys in sorted data.
-;; Return the first index whose key is at least the target or the array length.
+; Finds the insertion point before equal projected keys in sorted data.
+; @returns the first index whose key is at least the target or the array length.
 (fn (lower-bound-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] i32/T
   (bound-range items key project 0 (array/length items) false))
 
-;; Use to find the insertion point after equal projected keys in sorted data.
-;; Return the first index whose key exceeds the target or the array length.
+; Finds the insertion point after equal projected keys in sorted data.
+; @returns the first index whose key exceeds the target or the array length.
 (fn (upper-bound-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] i32/T
   (bound-range items key project 0 (array/length items) true))
 
-;; Use to locate all entries with a given key in sorted data.
-;; Return their start and exclusive end indices.
+; Locates all entries with a given key in sorted data.
+; @returns their start and exclusive end indices.
 (fn (equal-range-by Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key))] (pair/T i32/T i32/T)
   (let start (lower-bound-by items key project)
     (pair/make start (bound-range items key project start (array/length items) true))))
 
-;; Use to find the insertion point before equal elements in a sorted array.
-;; Return the first index whose value is at least the key or the array length.
+; Finds the insertion point before equal elements in a sorted array.
+; @returns the first index whose value is at least the key or the array length.
 (fn (lower-bound (T order/Ord)) [(items (array/T T)) (key T)] i32/T
   (lower-bound-by items key (lambda [item] item)))
 
-;; Use to find the insertion point after equal elements in a sorted array.
-;; Return the first index whose value exceeds the key or the array length.
+; Finds the insertion point after equal elements in a sorted array.
+; @returns the first index whose value exceeds the key or the array length.
 (fn (upper-bound (T order/Ord)) [(items (array/T T)) (key T)] i32/T
   (upper-bound-by items key (lambda [item] item)))
 
-;; Use to locate all copies of a key in a sorted array.
-;; Return a half-open range with equal endpoints for a missing key.
+; Locates all copies of a key in a sorted array.
+; @returns a half-open range with equal endpoints for a missing key.
 (fn (equal-range (T order/Ord)) [(items (array/T T)) (key T)] (pair/T i32/T i32/T)
   (equal-range-by items key (lambda [item] item)))
 
@@ -216,14 +217,14 @@
           (sort-range dest source middle end)
           (merge source dest start middle middle end start))))))
 
-;; Use to reorder an array in place.
-;; Sort in ascending order while preserving the order of equal elements.
+; Reorders an array in place.
+; Sorts in ascending order while preserving the order of equal elements.
 (fn (sort (T order/Ord)) [(items (array/T T))] unit/T
   (let length (array/length items)
     (if (> length 1) (sort-range (clone items) items 0 length) ())))
 
-;; Use to sort data without modifying the input array.
-;; Return a stably sorted copy in ascending order.
+; Sorts data without modifying the input array.
+; @returns a stably sorted copy in ascending order.
 (fn (sorted (T order/Ord)) [(items (array/T T))] (array/T T)
   (let result (clone items)
     (do (sort result) result)))
@@ -239,16 +240,16 @@
 (impl equal/Eq Keyed (equal same-key))
 (impl order/Ord Keyed (compare compare-key))
 
-;; Use to order items by a derived key.
-;; Compute each key once and return a stably sorted copy.
+; Orders items by a derived key.
+; Computes each key once and returns a stably sorted copy.
 (fn (sorted-by Item (Key order/Ord)) [(items (array/T Item)) (key (-> Item Key))] (array/T Item)
   (let entries (map items (lambda [item] (new Keyed item (key item))))
     (do
       (sort entries)
       (map entries (lambda [entry] (get entry item))))))
 
-;; Use to snapshot the current contents of a vector.
-;; Copy its elements into a fresh array in insertion order.
+; Snapshots the current contents of a vector.
+; Copies its elements into a fresh array in insertion order.
 (fn (of-vector Item) [(xs (vector/T Item))] (array/T Item)
   (match (vector/maybe-get xs 0)
     ((None) (array/literal Item))
@@ -256,13 +257,13 @@
       (let out (array/repeat first (vector/length xs))
         (do (vector/copy-into xs out 0) out)))))
 
-;; Use to collect a finite iterator for indexed access.
-;; Consume all remaining elements in order.
+; Collects a finite iterator for indexed access.
+; Consumes all remaining elements in order.
 (fn (of-iter Item) [(items (iter/T Item))] (array/T Item)
   (of-vector (vector/of-iter items)))
 
-;; Use to access list elements by index.
-;; Copy the list into a fresh array starting with its head.
+; Accesses list elements by index.
+; Copies the list into a fresh array starting with its head.
 (fn (of-list Item) [(items (list/T Item))] (array/T Item)
   (match items
     ((Empty) (array/literal Item))

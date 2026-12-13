@@ -3,48 +3,48 @@
 (import std/hash)
 (import std/order)
 
-;; Use to represent a value that may be absent.
-;; Wrap a present value in Some or signal absence with None.
+; Represents a value that may be absent.
+; Wraps a present value in Some or signals absence with None.
 (enum (T Item) (None) (Some Item) :derive [equal/Eq hash/Hash order/Ord])
 
-;; Use to supply a ready default for an optional value.
-;; Return the wrapped item or the fallback when absent.
+; Supplies a ready default for an optional value.
+; @returns the wrapped item or the fallback when absent.
 (fn (value-or Item) [(value (T Item)) (fallback Item)] Item
   (match value ((None) fallback) ((Some item) item)))
 
-;; Use to compute a default only when needed.
-;; Invoke the fallback only for None.
+; Computes a default only when needed.
+; Invokes the fallback only for None.
 (fn (value-or-else Item) [(value (T Item)) (fallback (-> Item))] Item
   (match value ((Some item) item) ((None) (fallback))))
 
-;; Use to try another optional source when the first is empty.
-;; Keep Some unchanged or return the fallback’s option.
+; Tries another optional source when the first is empty.
+; Keeps Some unchanged or returns the fallback’s option.
 (fn (or-else Item) [(value (T Item)) (fallback (-> (T Item)))] (T Item)
   (match value ((Some _) value) ((None) (fallback))))
 
-;; Use to transform a value only when present.
-;; Wrap the transformed item in Some and preserve None.
+; Transforms a value only when present.
+; Wraps the transformed item in Some and preserves None.
 (fn (map Item U) [(value (T Item)) (transform (-> Item U))] (T U)
   (match value
     ((Some item) (variant T Some (transform item)))
     ((None) (variant T None))))
 
-;; Use to discard a present item that fails a test.
-;; Keep Some only if its item satisfies the predicate.
+; Discards a present item that fails a test.
+; Keeps Some only if its item satisfies the predicate.
 (fn (filter Item) [(value (T Item)) (keep (-> Item bool/T))] (T Item)
   (match value
     ((Some item) :when (keep item) value)
     (_ (variant T None))))
 
-;; Use to chain operations that can return None.
-;; Pass the item to next only when present.
+; Chains operations that can return None.
+; Passes the item to next only when present.
 (fn (and-then Item U) [(value (T Item)) (next (-> Item (T U)))] (T U)
   (match value
     ((Some item) (next item))
     ((None) (variant T None))))
 
-;; Use to keep successful values when the error is irrelevant.
-;; Convert Ok to Some and Err to None.
+; Keeps successful values when the error is irrelevant.
+; Converts Ok to Some and Err to None.
 (fn (of-result Item E) [(value (result/T Item E))] (T Item)
   (match value
     ((Ok item) (variant T Some item))

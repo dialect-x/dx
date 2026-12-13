@@ -9,18 +9,19 @@
 (import std/vector)
 
 ; Retain each occurrence, including the implicit import of an inline namespace.
-;; Use to represent a namespace import.
-;; Record its target, local alias, origin and source form.
+
+; Represents a namespace import.
+; Records its target, local alias, origin and source form.
 (struct Binding [(target text/T) (alias text/T) (inline bool/T) (form reader/Form)])
-;; Use to inspect a single namespace.
-;; Keep its identity, imports and declarations together.
+; Inspects a single namespace.
+; Keeps its identity, imports and declarations together.
 (struct T [(owner text/T) (name (option/T text/T)) (explicit bool/T)
   (imports (array/T Binding)) (declarations (array/T reader/Form))])
-;; Use to collect namespaces from a single file.
-;; Group the entry namespace with its inline children.
+; Collects namespaces from a single file.
+; Groups the entry namespace with its inline children.
 (struct File [(entry T) (namespaces (array/T T))])
-;; Use to diagnose namespace collection.
-;; Identify invalid declarations and conflicting bindings at their source offsets.
+; Diagnoses namespace collection.
+; Identifies invalid declarations and conflicting bindings at their source offsets.
 (enum Error (Invalid i32/T) (Duplicate i32/T text/T)
   (InvalidModuleName i32/T) (DuplicateModuleName i32/T) (InvalidModuleExports i32/T))
 
@@ -35,8 +36,8 @@
   (new T owner (get body name) (get body explicit)
     (array/of-vector (get body imports)) (array/of-vector (get body declarations))))
 
-;; Use to validate an import path.
-;; Check its spelling before resolving it against a source root.
+; Validates an import path.
+; Checks its spelling before resolving it against a source root.
 (fn valid-path [(name text/T)] bool/T
   (and (! (text/= name "")) (! (text/contains name ":")) (! (text/contains name "\\"))
     (! (text/contains name "\u0000"))
@@ -121,8 +122,8 @@
           (_ (vector/push (get scope declarations) form)))
         (visit state scope forms (+ at 1) root)))))
 
-;; Use to organize a parsed document.
-;; Separate imports, declarations and nested namespaces under the supplied owner.
+; Organizes a parsed document.
+; Separates imports, declarations and nested namespaces under the supplied owner.
 (fn collect [(owner text/T) (doc reader/Document)] (result/T File Error)
   (let/* [
     (state (new State (set/create) (vector/create)))
@@ -131,8 +132,8 @@
       (try/result (visit state entry (get doc roots) 0 true))
       (variant _ Ok (new File (finish owner entry) (array/of-vector (get state namespaces)))))))
 
-;; Use to explain a namespace error.
-;; Render the failure with its file and source location.
+; Explains a namespace error.
+; Renders the failure with its file and source location.
 (fn format-error [(file text/T) (source text/T) (error Error)] text/T
   (match error
     ((Invalid at) (reader/diagnostic file source at "invalid import"))

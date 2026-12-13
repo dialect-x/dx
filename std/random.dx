@@ -2,16 +2,17 @@
 (import std/pair)
 
 ; SplitMix64 for reproducible tests and simulations.
-;; Use to reproduce a pseudorandom sequence.
-;; Carry the immutable state of a SplitMix64 generator.
+
+; Reproduces a pseudorandom sequence.
+; Carries the immutable state of a SplitMix64 generator.
 (struct/opaque T [(state i64/T)])
 
-;; Use to initialize a sequence from a 64-bit state.
-;; Preserve all bits of the supplied state.
+; Initializes a sequence from a 64-bit state.
+; Preserves all bits of the supplied state.
 (fn of-i64 [(state i64/T)] T (new T state))
 
-;; Use to start a reproducible sequence from a 32-bit seed.
-;; Extend the seed to a signed 64-bit state.
+; Starts a reproducible sequence from a 32-bit seed.
+; Extends the seed to a signed 64-bit state.
 (fn seed [(value i32/T)] T (of-i64 (i64/from-i32 value)))
 
 (fn/private mix [(word i64/T)] i64/T
@@ -22,8 +23,8 @@
       (i64/literal "-7723592293110705685")))]
     (i64/^ b (i64/>>> b (i64/from-i32 31)))))
 
-;; Use to draw a full 64-bit word.
-;; Return the word paired with the next generator state.
+; Draws a full 64-bit word.
+; @returns the word paired with the next generator state.
 (fn next [(source T)] (pair/T i64/T T)
   (let state (i64/+ (get source state) (i64/literal "-7046029254386353131"))
     (pair/make (mix state) (of-i64 state))))
@@ -40,8 +41,9 @@
 ; Width is unsigned.
 ; Zero represents the full 2^32 range.
 ; Rejecting the first 2^32 mod width words gives every offset equal weight.
-;; Use to sample an inclusive integer range.
-;; Return the draw and next state or None for reversed bounds.
+
+; Samples an inclusive integer range.
+; @returns the draw and next state or `None` for reversed bounds.
 (fn integer [(source T) (min i32/T :default -2147483648) (max i32/T :default 2147483647)]
   (option/T (pair/T i32/T T))
   (if (> min max) (variant option/T None)
@@ -50,8 +52,8 @@
       (threshold (if (= width 0) 0 (i32/rem-unsigned (- 0 width) width)))]
       (variant option/T Some (draw source min width threshold)))))
 
-;; Use to draw a zero-based index.
-;; Return a value below the bound and the next state or None for a nonpositive bound.
+; Draws a zero-based index.
+; @returns a value below the bound and the next state or `None` for a nonpositive bound.
 (fn below [(source T) (bound i32/T)] (option/T (pair/T i32/T T))
   (if (<= bound 0) (variant option/T None)
     (integer source 0 (- bound 1))))

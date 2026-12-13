@@ -9,9 +9,11 @@ Omit the serial comma before the final “and” in a list.
 Name reusable dX modules with singular nouns, such as `std/argument.dx` and `std/byte-array.dx`.
 Command names may describe actions on multiple items, such as `find-files`.
 
-Document every exported symbol with a use case and an action.
-For dX declarations, put two consecutive `;;` lines immediately above the declaration.
-Begin with “Use to …” or “Use when you want to …” and start the next sentence with an imperative verb.
+Document every exported symbol.
+In dX, start each comment with a single `;`.
+Write a direct third-person summary immediately above the form or a short tail comment after its closing delimiter on the same line.
+Use Markdown and optional `@param name description` and `@returns description` tags for details that the signature leaves out.
+See [documentation comments](.claude/skills/dx/references/language.md#documentation-comments).
 Use the host language’s documentation syntax outside dX.
 Run `node tools/check-docs.mjs` to check the public dX modules.
 

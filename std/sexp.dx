@@ -6,22 +6,23 @@
 
 ; Tags are syntax.
 ; External names and values belong in quoted leaves.
-;; Use to represent a tagged tree with textual leaves.
-;; Keep children in order and distinguish tags from string data.
+
+; Represents a tagged tree with textual leaves.
+; Keeps children in order and distinguishes tags from string data.
 (enum T (String text/T) (Node text/T (array/T T)))
-;; Use to diagnose an S-expression conversion failure.
-;; Distinguish an invalid tag from excessive nesting.
+; Diagnoses an S-expression conversion failure.
+; Distinguishes an invalid tag from excessive nesting.
 (enum Error (TooDeep) (InvalidTag text/T))
 
-;; Use to inspect one level of a tree.
-;; Iterate over a node’s children in order or yield nothing for a string.
+; Inspects one level of a tree.
+; Iterates over a node’s children in order or yields nothing for a string.
 (fn children [(value T)] (iter/T T)
   (match value
     ((String _) (iter/of-array (array/literal T)))
     ((Node _ items) (iter/of-array items))))
 
-;; Use to visit an entire tree.
-;; Yield the root and its descendants in depth-first order.
+; Visits an entire tree.
+; Yields the root and its descendants in depth-first order.
 (fn walk [(value T)] (iter/T T) (iter/of-tree value children))
 
 (fn/private tag-chars [(tag text/T) (at i32/T)] bool/T
@@ -46,8 +47,8 @@
                 (do (text/append out " ") (emit out child (+ depth 1))))))
             (variant result/T Ok (text/append out ")"))))))))
 
-;; Use to serialize a tagged tree as an S-expression.
-;; Validate tags, quote string leaves and reject excessive nesting.
+; Serializes a tagged tree as an S-expression.
+; Validates tags, quotes string leaves and rejects excessive nesting.
 (fn write [(value T)] (result/T text/T Error)
   (let out (text/builder)
     (do (try/result (emit out value 0))
@@ -75,6 +76,6 @@
                 (variant T Node "field" (array/literal T (variant T String (get member key)) child)))))))
           (variant result/T Ok (variant T Node "object" fields)))))))
 
-;; Use to navigate JSON with tree operations.
-;; Convert objects into ordered field nodes and preserve number spellings.
+; Navigates JSON with tree operations.
+; Converts objects into ordered field nodes and preserves number spellings.
 (fn of-json [(value json/T)] (result/T T Error) (convert value 0))

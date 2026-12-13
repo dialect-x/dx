@@ -21,21 +21,21 @@
       (do (vector/push out (i32/| low 128))
         (leb out (if signed (i32/>> value 7) (i32/>>> value 7)) signed)))))
 
-;; Use to encode a Wasm count or index.
-;; Append the unsigned LEB128 representation.
+; Encodes a Wasm count or index.
+; Appends the unsigned LEB128 representation.
 (fn unsigned [(out (vector/T i32/T)) (value i32/T)] unit/T
   (leb out value false))
 
-;; Use to encode a signed immediate.
-;; Append the signed LEB128 encoding with a terminal sign bit.
+; Encodes a signed immediate.
+; Appends the signed LEB128 encoding with a terminal sign bit.
 (fn signed [(out (vector/T i32/T)) (value i32/T)] unit/T
   (leb out value true))
 
 (fn/private append [(out (vector/T i32/T)) (data byte-array/T)] unit/T
   (iter/for-each (iter/of-byte-array data) (lambda [b] (vector/push out b))))
 
-;; Use to encode a full-width i64.const operand.
-;; Append its canonical signed LEB128 representation.
+; Encodes a full-width i64.const operand.
+; Appends its canonical signed LEB128 representation.
 (fn signed64 [(out (vector/T i32/T)) (value i64/T)] unit/T
   (append out (leb128/encode-s64 value)))
 
@@ -46,17 +46,18 @@
 (fn/private section [(out (vector/T i32/T)) (id i32/T) (data (vector/T i32/T))] unit/T
   (do (vector/push out id) (sized out data)))
 
-;; Use to describe Wasm storage.
-;; Distinguish integer, floating-point and reference storage.
+; Describes Wasm storage.
+; Distinguishes integer, floating-point and reference storage.
 (enum Value (I32) (I64) (F32) (F64) (Ref i32/T) (Nullable i32/T) :derive [equal/Eq])
-;; Use to submit a lowered function to the writer.
-;; Group parameters, result and ordered locals with instructions that omit the final end opcode.
+; Submits a lowered function to the writer.
+; Groups parameters, result and ordered locals with instructions that omit the final end opcode.
 (struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
   (instructions (array/T i32/T))])
 
 ; Negative words stand for local function indices until all reachable imports are known.
-;; Use to reference a defined function during lowering.
-;; Defer its unsigned immediate until the writer knows the size of the import section.
+
+; References a defined function during lowering.
+; Defers its unsigned immediate until the writer knows the size of the import section.
 (fn function-index [(out (vector/T i32/T)) (index i32/T)] unit/T
   (vector/push out (- -1 index)))
 
@@ -65,12 +66,13 @@
 
 ; Lowering requests heap types in first-use order.
 ; Their indices remain stable when function signatures are added after lowering.
-;; Use to share type indices across functions.
-;; Intern heap layouts in discovery order.
+
+; Shares type indices across functions.
+; Interns heap layouts in discovery order.
 (struct/opaque Heap [(imports (vector/T Import)) (mut grouped i32/T) (callbacks (map/T i32/T i32/T)) (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
 
-;; Use to start a new module.
-;; Create an empty registry for heap types.
+; Starts a new module.
+; Creates an empty registry for heap types.
 (fn heap [] Heap
   (new Heap (vector/create) 0 (map/create) (map/create) (vector/create)))
 
@@ -79,28 +81,28 @@
     ((None) (do (vector/push items item) i))
     ((Some previous) (if (equal/same item previous) i (intern-import items item (+ i 1))))))
 
-;; Use to bind a reachable host function.
-;; Return the shared import index for this module name, field and signature.
+; Binds a reachable host function.
+; @returns the shared import index for this module name, field and signature.
 (fn import-function [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (result Value) (void bool/T)] i32/T
   (intern-import (get heap imports) (new Import owner name params result void) 0))
 
-;; Use to encode a text reference.
-;; Reserve or reuse the packed 16-bit array type and return its index.
+; Encodes a text reference.
+; Reserves or reuses the packed 16-bit array type and returns its index.
 (fn text-type [(heap Heap)] i32/T
   (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 119 1)))
 
-;; Use to store packed octets.
-;; Reserve or reuse the mutable 8-bit array type and return its index.
+; Stores packed octets.
+; Reserves or reuses the mutable 8-bit array type and returns its index.
 (fn byte-array-type [(heap Heap)] i32/T
   (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 120 1)))
 
-;; Use to encode an integer array reference.
-;; Reserve or reuse the mutable 32-bit array type and return its index.
+; Encodes an integer array reference.
+; Reserves or reuses the mutable 32-bit array type and returns its index.
 (fn int-array-type [(heap Heap)] i32/T
   (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 127 1)))
 
-;; Use to write a parameter, local or block type.
-;; Append its Wasm encoding with signed heap indices for references.
+; Writes a parameter, local or block type.
+; Appends its Wasm encoding with signed heap indices for references.
 (fn value [(out (vector/T i32/T)) (type Value)] unit/T
   (match type
     ((I32) (vector/push out 127))
@@ -110,8 +112,8 @@
     ((Nullable index) (do (vector/push out 99) (signed out index)))
     ((Ref index) (do (vector/push out 100) (signed out index)))))
 
-;; Use to describe one field in a WasmGC struct.
-;; Pair its storage type with its write permission.
+; Describes one field in a WasmGC struct.
+; Pairs its storage type with its write permission.
 (struct Field [(type Value) (mutable bool/T) (width i32/T)])
 
 ; A marker adds sibling function types without changing the fields of a live object.
@@ -148,8 +150,8 @@
     (value out element)
     (vector/push out 1)))
 
-;; Use to reserve an array outside a recursive group.
-;; Intern the mutable element layout and distinguish boolean and unit arrays with sibling signatures.
+; Reserves an array outside a recursive group.
+; Interns the mutable element layout and distinguishes boolean and unit arrays with sibling signatures.
 (fn array-type [(heap Heap) (element Value) (name text/T)] i32/T
   (let/* [
     (out ((vector/create i32/T)))
@@ -172,12 +174,12 @@
                   index)))))
         (type-index (get heap indices) (get heap entries) (array/of-vector out))))))
 
-;; Use to address an enum across function boundaries.
-;; Keep the base index and indicate whether the cases have distinct subtypes.
+; Addresses an enum across function boundaries.
+; Keeps the base index and indicates whether the cases have distinct subtypes.
 (struct Enum [(base i32/T) (payload bool/T)])
 
-;; Use to choose a constructor type.
-;; Locate a case by its declaration index or reuse the base for a tag-only enum.
+; Chooses a constructor type.
+; Locates a case by its declaration index or reuses the base for a tag-only enum.
 (fn case-type [(group Enum) (tag i32/T)] i32/T
   (if (get group payload) (+ (get group base) (+ 1 tag)) (get group base)))
 
@@ -197,16 +199,16 @@
       (sized out digits)
       (array/of-vector out))))
 
-;; Use to describe a member of a recursive group.
-;; Describe an array, a record, a callback or an enum with case payloads.
+; Describes a member of a recursive group.
+; Describes an array, a record, a callback or an enum with case payloads.
 (enum Shape (Native (array/T Value)) (Closure (array/T Value)) (Array Value) (Record (array/T Field)) (Cases (array/T (array/T Value))))
 
-;; Use to retain the nominal identity of a grouped type.
-;; Associate its layout with the marker to write after all member bodies.
+; Retains the nominal identity of a grouped type.
+; Associates its layout with the marker to write after all member bodies.
 (struct Member [(shape Shape) (marker (array/T i32/T))])
 
-;; Use to plan references before writing a recursive group.
-;; Return the next available heap index.
+; Plans references before writing a recursive group.
+; @returns the next available heap index.
 (fn next-index [(heap Heap)] i32/T (vector/length (get heap entries)))
 
 (fn/private has-payload [(cases (array/T (array/T Value)))] bool/T
@@ -252,8 +254,8 @@
       (write-struct base (array/literal Field (new Field (variant _ Ref index) false 0)))
       (vector/push (get heap entries) (array/of-vector base)))))
 
-;; Use to store the captured values of a lambda.
-;; Extend the callback base with immutable fields in capture order.
+; Stores the captured values of a lambda.
+; Extends the callback base with immutable fields in capture order.
 (fn environment [(heap Heap) (base i32/T) (fields (array/T Value))] i32/T
   (if (= (array/length fields) 0) base
     (let out ((vector/create i32/T))
@@ -264,15 +266,16 @@
           (new Field (if (= i 0) (variant _ Ref (- base 1)) (array/get fields (- i 1))) false 0))))
         (type-index (get heap indices) (get heap entries) (array/of-vector out))))))
 
-;; Use to emit a function reference for a callback.
-;; Declare the function and assign its recursive code signature.
+; Emits a function reference for a callback.
+; Declares the function and assigns its recursive code signature.
 (fn declare-function [(heap Heap) (index i32/T) (signature i32/T)] unit/T
   (map/put (get heap callbacks) index signature))
 
 ; A recursion group occupies one section entry and one heap index per subtype.
 ; Every member in a marked mixed group gets a delimiter, including unnamed arrays.
-;; Use to emit mutually dependent heap types.
-;; Write member definitions in planned order followed by their identity markers.
+
+; Emits mutually dependent heap types.
+; Writes member definitions in planned order followed by their identity markers.
 (fn group [(heap Heap) (members (array/T Member))] unit/T
   (let/* [
     (entries (get heap entries))
@@ -310,8 +313,8 @@
             (write-marker heap (get item marker) 0 (match (get item shape) ((:or (Closure _) (Native _)) true) (_ false)))))) ())
       (set heap grouped (+ (get heap grouped) (- count 1))))))
 
-;; Use to encode a record reference.
-;; Intern an unmarked field layout or emit a group carrying its nominal marker.
+; Encodes a record reference.
+; Interns an unmarked field layout or emits a group carrying its nominal marker.
 (fn struct-type [(heap Heap) (fields (array/T Field)) (marker (array/T i32/T) :default (array/literal _))] i32/T
   (if (= (array/length marker) 0)
     (let out ((vector/create i32/T))
@@ -320,8 +323,8 @@
     (let index (next-index heap)
       (do (group heap (array/literal Member (new Member (variant _ Record fields) marker))) index))))
 
-;; Use to exchange tagged values between modules.
-;; Write one recursion group containing the open base and its ordered final subtypes.
+; Exchanges tagged values between modules.
+; Writes one recursion group containing the open base and its ordered final subtypes.
 (fn enum-type [(heap Heap) (cases (array/T (array/T Value))) (marker (array/T i32/T) :default (array/literal _))] Enum
   (let base (next-index heap)
     (do (group heap (array/literal Member (new Member (variant _ Cases cases) marker)))
@@ -341,8 +344,8 @@
     ((Ok data) (do (unsigned out (byte-array/length data)) (append out data)))
     ((Err _) (trap))))
 
-;; Use to attach metadata to a finished module.
-;; Append a named custom section without changing existing indices.
+; Attaches metadata to a finished module.
+; Appends a named custom section without changing existing indices.
 (fn with-custom [(module byte-array/T) (name text/T) (payload byte-array/T)] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
@@ -391,8 +394,9 @@
       (sized out body))))
 
 ; Scalar declarations and shared literals use one Wasm index space.
-;; Use to describe a reachable global.
-;; Supply a text literal or a typed constant expression without its final end opcode.
+
+; Describes a reachable global.
+; Supplies a text literal or a typed constant expression without its final end opcode.
 (enum Global (Literal text/T) (Scalar Value bool/T (array/T i32/T)))
 
 ; Only text literals need a data segment and a startup assignment.
@@ -464,8 +468,8 @@
   (let payload ((vector/create i32/T))
     (do (unsigned payload index) (section out id payload))))
 
-;; Use to describe a local Wasm32 memory.
-;; Store page limits and export names for a reachable memory.
+; Describes a local Wasm32 memory.
+; Stores page limits and export names for a reachable memory.
 (struct Memory [(minimum i32/T) (maximum (option/T i32/T)) (names (array/T text/T))])
 
 (fn/private memory-section [(out (vector/T i32/T)) (items (array/T Memory))] unit/T
@@ -480,8 +484,9 @@
 ; Defined functions follow imports in the Wasm function index space.
 ; Exported functions occupy the first slots in request order.
 ; Calls, references, exports and the initializer all use the same base.
-;; Use to build a standalone Wasm module.
-;; Export the requested functions and initialize shared text literals at startup.
+
+; Builds a standalone Wasm module.
+; Exports the requested functions and initializes shared text literals at startup.
 (fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
   (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))

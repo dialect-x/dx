@@ -6,8 +6,8 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
 
-;; Use to collect a child process's output within a size limit.
-;; Run the granted program and propagate its exit status on successful capture.
+; Collects a child process's output within a size limit.
+; Runs the granted program and propagates its exit status on successful capture.
 (fn main [] unit/T
   (let/* [
     (opts

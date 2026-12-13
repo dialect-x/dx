@@ -2,8 +2,8 @@
 (import std/cli)
 (import std/utf8)
 
-;; Use to inspect a sequence of decimal bytes as text.
-;; Print the decoded string or report the first invalid UTF-8 offset.
+; Inspects a sequence of decimal bytes as text.
+; Prints the decoded string or reports the first invalid UTF-8 offset.
 (fn main [] unit/T
   (let values (cli/parse-as "utf8-decode" "Decode decimal bytes as UTF-8."
     (cli/rest-integers "byte" "Decimal byte." :min 0 :max 255 :required true))

@@ -14,8 +14,9 @@
 
 ; Keep listing errors in the stream.
 ; An explicitly requested generated file is eligible even when encountered while scanning another argument.
-;; Use to share file selection across repository tools.
-;; Stream visible files matching the optional suffixes and retain traversal errors.
+
+; Shares file selection across repository tools.
+; Streams visible files matching the optional suffixes and retains traversal errors.
 (fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))
   (explicit (option/T (-> text/T bool/T)) :optional)] (iter/T directory/Step)
   (let steps (directory/walk root read :descend visible)

@@ -7,20 +7,20 @@
 (import std/result)
 (import std/text)
 
-;; Use to distinguish required inputs from omittable ones.
-;; Describe a default expression, default enum case or optional payload.
+; Distinguishes required inputs from omittable ones.
+; Describes a default expression, default enum case or optional payload.
 (enum Presence (Required) (Default reader/Form) (CaseDefault reader/Form reader/Form variant/Case) (Optional reader/Form))
 
-;; Use to recognize an optional input.
-;; Return the type inside a standard option after alias expansion.
+; Recognizes an optional input.
+; @returns the type inside a standard option after alias expansion.
 (fn payload [(type signature/Type)] (option/T signature/Type)
   (match (signature/underlying type)
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
       (variant _ Some item))
     (_ (variant _ None))))
 
-;; Use to validate a default at its declaration.
-;; Check the marker and any literal or case against the declared type.
+; Validates a default at its declaration.
+; Checks the marker and any literal or case against the declared type.
 (fn presence [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
   (parts (array/T reader/Form)) (start i32/T) (field bool/T)] (result/T Presence signature/Error)
   (if (= start (array/length parts)) (variant _ Ok (variant _ Required))

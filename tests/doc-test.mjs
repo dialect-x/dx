@@ -1,3 +1,4 @@
+import {declarations, problem} from '../tools/documentation.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -5,6 +6,33 @@ import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wri
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
+
+const [documented, detached, trailing, bare] = declarations([
+  '; Parses `input`.',
+  ';',
+  '; @param input Text to parse.',
+  '; @returns the parsed value.',
+  '(fn parse [(input text/T)] text/T',
+  '  (do (ignore ";)") ; internal',
+  '    input)) ; Tail note.',
+  '; Detached paragraph.',
+  '',
+  '(struct Detached [])',
+  '(struct Empty []) ; An empty value.',
+  '(struct Bare [])'
+].join('\n'))
+assert.equal(documented.markdown, 'Parses `input`.\n\n@param input Text to parse.\n@returns the parsed value.')
+assert.equal(documented.tail, 'Tail note.')
+assert.equal(problem(documented), undefined)
+assert.match(problem(detached), /summary/)
+assert.equal(problem(trailing), undefined)
+assert.match(problem(bare), /summary/)
+assert.match(problem({markdown: '; Redundant marker.'}), /single/)
+assert.match(problem({markdown: 'Use to read a value.'}), /direct/)
+assert.equal(problem({markdown: 'Example.\n```dx\n; A comment.\n```'}), undefined)
+assert.match(problem({markdown: 'Reads a value.\n@returns one\n@returns two'}), /@returns/)
+assert.match(problem({markdown: 'Reads a value.\n@returns'}), /@returns/)
+assert.match(problem({markdown: 'Reads a value.\n@param x'}), /@param/)
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx docs '))

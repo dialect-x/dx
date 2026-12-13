@@ -4,8 +4,8 @@
 (fn/private copy-to-file [(writer cli/Writer)] (result/T unit/T i32/T)
   (cli/fold-stdin () (lambda [_ chunk] (cli/write-chunk writer chunk))))
 
-;; Use to save a byte stream from stdin.
-;; Write to the supplied path or forward the bytes to stdout when no path is given.
+; Saves a byte stream from stdin.
+; Writes to the supplied path or forwards the bytes to stdout when no path is given.
 (fn main [] unit/T
   (let/* [
     (args (cli/args))

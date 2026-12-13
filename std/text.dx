@@ -8,22 +8,22 @@
 (import std/result)
 (import std/vector)
 
-;; Use to assemble text from many small fragments.
-;; Keep fragments in order and track their combined UTF-16 length.
+; Assembles text from many small fragments.
+; Keeps fragments in order and tracks their combined UTF-16 length.
 (struct/opaque Builder [(fragments (vector/T text/T)) (mut units i32/T)])
 
-;; Use to start assembling a string.
-;; Create an empty builder with its own fragment storage.
+; Starts assembling a string.
+; Creates an empty builder with its own fragment storage.
 (fn builder [] Builder
   (new Builder ((vector/create text/T)) 0))
 
-;; Use to find the current output offset.
-;; Count UTF-16 code units without joining the fragments.
+; Finds the current output offset.
+; Counts UTF-16 code units without joining the fragments.
 (fn builder-length [(out Builder)] i32/T
   (get out units))
 
-;; Use to add text to a builder.
-;; Retain the fragment and trap if the total length would exceed the signed 32-bit limit.
+; Adds text to a builder.
+; Retains the fragment and traps if the total length would exceed the signed 32-bit limit.
 (fn append [(out Builder) (fragment text/T)] unit/T
   (let n (text/code-unit-length fragment)
     (if (= n 0) ()
@@ -31,8 +31,8 @@
         (vector/push (get out fragments) fragment)
         (set out units (+ (get out units) n))))))
 
-;; Use to read the text assembled so far.
-;; Join the fragments without clearing the builder.
+; Reads the text assembled so far.
+; Joins the fragments without clearing the builder.
 (fn of-builder [(out Builder)] text/T
   (let fragments (get out fragments)
     (match (vector/length fragments)
@@ -42,8 +42,8 @@
         (do (vector/fold fragments 0 (lambda [at value] (copy-units value units at 0)))
           (text/from-code-units units 0 (get out units))))))))
 
-;; Use to inspect a Unicode character at a UTF-16 offset.
-;; Decode a single scalar or return None for an invalid position or surrogate sequence.
+; Inspects a Unicode character at a UTF-16 offset.
+; Decodes a single scalar or returns None for an invalid position or surrogate sequence.
 (fn scalar-at [(s text/T) (at i32/T)] (option/T i32/T)
   (let length (text/code-unit-length s)
     (if (i32/greater-equal-unsigned at length) (variant _ None)
@@ -59,8 +59,8 @@
           ((:range 56320 57343) (variant _ None))
           (_ (variant _ Some high)))))))
 
-;; Use to construct text from Unicode scalar values.
-;; Encode the scalars in order or report the index of the first invalid value.
+; Constructs text from Unicode scalar values.
+; Encodes the scalars in order or reports the index of the first invalid value.
 (fn of-iter [(items (iter/T i32/T))] (result/T text/T i32/T)
   (let/* [
     (units ((vector/create i32/T)))
@@ -75,8 +75,8 @@
           (variant result/T Ok (+ index 1))))))))]
     (variant result/T Ok (text/from-code-units (array/of-vector units) 0 (vector/length units)))))
 
-;; Use to associate a token with its source position.
-;; Keep the text and its half-open range of Unicode scalar offsets.
+; Associates a token with its source position.
+; Keeps the text and its half-open range of Unicode scalar offsets.
 (struct Word [(value text/T) (start i32/T) (end i32/T)])
 (struct/private WordCursor [(source text/T) (mut unit-offset i32/T) (mut scalar-offset i32/T)])
 
@@ -104,8 +104,8 @@
 
 (impl iter/Cursor WordCursor (type Item Word) (next next-word))
 
-;; Use to tokenize text separated by ASCII whitespace.
-;; Yield nonempty words and their scalar offsets in source order.
+; Tokenizes text separated by ASCII whitespace.
+; Yields nonempty words and their scalar offsets in source order.
 (fn words [(source text/T)] (iter/T Word)
   (iter/of-cursor (new WordCursor source 0 0)))
 
@@ -114,14 +114,14 @@
     (and (= (text/code-unit-at source (+ start i)) (text/code-unit-at needle i))
       (matches-units source start needle (+ i 1)))))
 
-;; Use to check a literal prefix.
-;; Compare code units at the beginning of the source.
+; Checks a literal prefix.
+; Compares code units at the beginning of the source.
 (fn starts-with [(source text/T) (prefix text/T)] bool/T
   (if (< (text/code-unit-length source) (text/code-unit-length prefix)) false
     (matches-units source 0 prefix 0)))
 
-;; Use to check a literal suffix.
-;; Compare code units at the end of the source.
+; Checks a literal suffix.
+; Compares code units at the end of the source.
 (fn ends-with [(source text/T) (suffix text/T)] bool/T
   (let start (- (text/code-unit-length source) (text/code-unit-length suffix))
     (if (< start 0) false (matches-units source start suffix 0))))
@@ -143,8 +143,8 @@
       (if (= matched 0) (find-prefix source needle table (+ i 1) 0)
         (find-prefix source needle table i (array/get table (- matched 1)))))))
 
-;; Use to locate the first occurrence of a substring.
-;; Return its UTF-16 offset or zero for an empty needle.
+; Locates the first occurrence of a substring.
+; @returns its UTF-16 offset or zero for an empty needle.
 (fn index-of [(source text/T) (needle text/T)] (option/T i32/T)
   (let n (text/code-unit-length needle)
     (if (= n 0) (variant (option/T i32/T) Some 0)
@@ -152,15 +152,15 @@
         (let table (array/new-default i32/T n)
           (do (build-prefixes needle table 1 0) (find-prefix source needle table 0 0)))))))
 
-;; Use to separate a key from its value.
-;; Return the text on either side of the first separator or None if absent.
+; Separates a key from its value.
+; @returns the text on either side of the first separator or `None` if absent.
 (fn split-once [(source text/T) (separator text/T)] (option/T (pair/T text/T text/T))
   (let at (try/option (index-of source separator))
     (variant option/T Some (pair/make (text/slice source 0 at)
       (text/slice source (+ at (text/code-unit-length separator)) (text/code-unit-length source))))))
 
-;; Use to test for a literal substring.
-;; Accept any matching position including an empty needle.
+; Tests for a literal substring.
+; Accepts any matching position including an empty needle.
 (fn contains [(source text/T) (needle text/T)] bool/T
   (match (index-of source needle) ((Some _) true) ((None) false)))
 
@@ -178,8 +178,8 @@
       (end (+ start (if (and (>= code-unit 55296) (<= code-unit 56319)) 2 1)))]
       (do (vector/push out (text/slice source start end)) (split-scalars source end out)))))
 
-;; Use to break text into fields.
-;; Split on nonoverlapping occurrences or return individual Unicode scalars for an empty separator.
+; Breaks text into fields.
+; Splits on nonoverlapping occurrences or returns individual Unicode scalars for an empty separator.
 (fn split [(source text/T) (separator text/T)] (array/T text/T)
   (let/* [
     (n (text/code-unit-length separator))
@@ -208,8 +208,8 @@
               (< (+ end 1) length) (= (text/code-unit-at source (+ end 1)) 10))
               (collect-lines source (+ end (if crlf 2 1)) out))))))))
 
-;; Use to read complete lines from a string.
-;; Strip CR, LF and CRLF terminators without adding an extra line after a final terminator.
+; Reads complete lines from a string.
+; Strips CR, LF and CRLF terminators without adding an extra line after a final terminator.
 (fn lines [(source text/T)] (array/T text/T)
   (let out ((vector/create text/T))
     (do (collect-lines source 0 out) (array/of-vector out))))
@@ -258,8 +258,8 @@
 
 (impl iter/Cursor LineCursor :params [E] (type Item (result/T text/T E)) (next pull-line))
 
-;; Use to read lines from fallible text chunks.
-;; Join fragments across chunk boundaries and recognize CRLF even when split across chunks.
+; Reads lines from fallible text chunks.
+; Joins fragments across chunk boundaries and recognizes CRLF even when split across chunks.
 (fn (try-lines E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T text/T E))
   (iter/of-cursor (new (LineCursor E) chunks "" 0 false (builder) false)))
 
@@ -283,8 +283,8 @@
       (end (copy-units (array/get fields index) out start 0))]
       (join-fields fields separator out (+ index 1) end))))
 
-;; Use to combine text fields into one string.
-;; Insert the separator between consecutive fields.
+; Combines text fields into one string.
+; Inserts the separator between consecutive fields.
 (fn join [(fields (array/T text/T)) (separator text/T)] text/T
   (match (array/length fields)
     (0 "")
@@ -304,8 +304,8 @@
   (let start (if negative (do (array/set units (- first 1) 45) (- first 1)) first)
     (text/from-code-units units start (array/length units))))
 
-;; Use to render a signed 32-bit integer.
-;; Write its decimal digits with a leading minus sign for negative values.
+; Renders a signed 32-bit integer.
+; Writes its decimal digits with a leading minus sign for negative values.
 (fn of-i32 [(value i32/T)] text/T
   (let units (array/new-default i32/T 11)
     (let negative (< value 0)
@@ -319,8 +319,8 @@
         (if (i64/= next (i64/literal "0")) at
           (write-i64-decimal-digits units (- at 1) next))))))
 
-;; Use to render a signed 64-bit integer.
-;; Write its decimal representation without losing precision.
+; Renders a signed 64-bit integer.
+; Writes its decimal representation without losing precision.
 (fn of-i64 [(value i64/T)] text/T
   (let units (array/new-default i32/T 20)
     (let zero (i64/literal "0")
@@ -350,12 +350,12 @@
     ((Infinity negative) (if negative "-Infinity" "Infinity"))
     ((NaN) "NaN")))
 
-;; Use to render a single-precision value.
-;; Format the decimal representation using the original 32-bit precision.
+; Renders a single-precision value.
+; Formats the decimal representation using the original 32-bit precision.
 (fn of-f32 [(value f32/T)] text/T (render-decimal (decimal/of-f32 value)))
 
-;; Use to render a double-precision value.
-;; Format the decimal representation using the original 64-bit precision.
+; Renders a double-precision value.
+; Formats the decimal representation using the original 64-bit precision.
 (fn of-f64 [(value f64/T)] text/T (render-decimal (decimal/of-f64 value)))
 
 ; Keep the accumulator nonpositive so -2147483648 fits without negation.
@@ -372,8 +372,8 @@
           (variant (option/T i32/T) None)
           (parse-decimal-digits source (+ at 1) negative (- (* value 10) digit)))))))
 
-;; Use to read a signed decimal integer from text.
-;; Return None for invalid digits or values outside the signed 32-bit range.
+; Reads a signed decimal integer from text.
+; @returns `None` for invalid digits or values outside the signed 32-bit range.
 (fn parse-i32 [(source text/T)] (option/T i32/T)
   (let size (text/code-unit-length source)
     (let negative (and (< 0 size) (= (text/code-unit-at source 0) 45))
@@ -394,8 +394,8 @@
           (parse-i64-digits source (+ at 1) negative
             (i64/- (i64/* value (i64/literal "10")) (i64/from-i32 digit))))))))
 
-;; Use to read a wide decimal integer from text.
-;; Return None for malformed input or signed 64-bit overflow.
+; Reads a wide decimal integer from text.
+; @returns `None` for malformed input or signed 64-bit overflow.
 (fn parse-i64 [(source text/T)] (option/T i64/T)
   (let size (text/code-unit-length source)
     (let negative (and (< 0 size) (= (text/code-unit-at source 0) 45))
@@ -403,12 +403,12 @@
         (if (= start size) (variant (option/T i64/T) None)
           (parse-i64-digits source start negative (i64/literal "0")))))))
 
-;; Use to customize how a value appears in text.
-;; Implement display to supply the value’s textual representation.
+; Customizes how a value appears in text.
+; Implements display to supply the value’s textual representation.
 (trait Display (display [Self] text/T))
 
-;; Use to render a value through its Display implementation.
-;; Call the display method for the input type.
+; Renders a value through its Display implementation.
+; Calls the display method for the input type.
 (fn (of (Item Display)) [(value Item)] text/T
   (method Display display value))
 

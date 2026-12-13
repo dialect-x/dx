@@ -11,6 +11,37 @@ Indent dX source with two spaces per level.
 Put each continued child form one level deeper than its parent’s line.
 Run `node tools/indent-dx.mjs` to format dX files or add `--check` to check them.
 
+## Documentation comments
+
+A block of single-semicolon comments immediately before a form documents that form.
+A blank source line breaks the association.
+Use a line containing just `;` to separate Markdown paragraphs within a block.
+A comment after the closing delimiter on the same line is a tail comment on that form.
+A tail comment can stand alone for a short declaration.
+
+```dx
+(import std/array)
+(import std/option)
+
+; Looks up an item by index.
+;
+; Negative indices count as out of bounds.
+; @param index Zero-based position in `items`.
+; @returns `None` when the position is outside the array.
+(fn (lookup T) [(items (array/T T)) (index i32/T)] (option/T T)
+  (array/maybe-get items index))
+
+(struct Point [(x i32/T) (y i32/T)]) ; A point in pixel coordinates.
+```
+
+Start with what the declaration does.
+Use Markdown for identifiers, links and examples.
+Borrow the `@param` and `@returns` tags from JSDoc when callers need more detail.
+Keep types in the signature and describe units, bounds, ownership or failure behavior in the comment.
+Keep side effects in prose.
+The [documentation checker](../../../../tools/check-docs.mjs) checks top-level declarations in maintained modules.
+The reader ignores comments during compilation.
+
 ## Reader
 
 [read](../../../../src/reader.mbt) returns all top-level forms in source order.

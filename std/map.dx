@@ -8,23 +8,23 @@
 
 (enum/private (Chain K V) (End) (Link (Entry K V)))
 (struct/private (Entry K V) [(key K) (code i32/T) (mut value V) (mut next (Chain K V))])
-;; Use to update values by key.
-;; Keep one entry per distinct key.
+; Updates values by key.
+; Keeps one entry per distinct key.
 (struct/opaque (T K V) [(mut buckets (array/T (Chain K V))) (mut size i32/T)])
 
-;; Use to start a new index.
-;; Allocate an empty hash map.
+; Starts a new index.
+; Allocates an empty hash map.
 (fn (create (K hash/Hash) V) [] (T K V)
   (new (T K V) (array/repeat (variant _ End) 8) 0))
 
-;; Use to index a stream of key and value pairs.
-;; Keep the last value supplied for each key.
+; Indexes a stream of key and value pairs.
+; Keeps the last value supplied for each key.
 (fn (of-iter (K hash/Hash) V) [(entries (iter/T (pair/T K V)))] (T K V)
   (iter/fold entries ((create K V))
     (lambda [table [key value]] (do (put table key value) table))))
 
-;; Use to count distinct keys.
-;; Return the current number of entries.
+; Counts distinct keys.
+; @returns the current number of entries.
 (fn (size K V) [(table (T K V))] i32/T (get table size))
 
 (fn/private (slot K V) [(buckets (array/T (Chain K V))) (code i32/T)] i32/T
@@ -34,16 +34,16 @@
   (match chain ((End) chain)
     ((Link entry) (if (and (= code (get entry code)) (equal/same key (get entry key))) chain (find-entry (get entry next) key code)))))
 
-;; Use to test whether a key has a mapping.
-;; Return true even when the mapped value is itself None.
+; Tests whether a key has a mapping.
+; @returns `true` even when the mapped value is itself `None`.
 (fn (contains (K hash/Hash) V) [(table (T K V)) (key K)] bool/T
   (let/* [
     (code (hash/of key))
     (buckets (get table buckets))]
     (match (find-entry (array/get buckets (slot buckets code)) key code) ((End) false) ((Link _) true))))
 
-;; Use to read an entry without removing it.
-;; Return Some with its value or None for a missing key.
+; Reads an entry without removing it.
+; @returns `Some` with its value or `None` for a missing key.
 (fn (get (K hash/Hash) V) [(table (T K V)) (key K)] (option/T V)
   (let/* [
     (code (hash/of key))
@@ -78,8 +78,8 @@
     (do (array/set buckets i (variant (Chain K V) Link (new (Entry K V) key code value (array/get buckets i))))
       (set table size (+ 1 (get table size))))))
 
-;; Use to add or update an entry.
-;; Replace the previous value when the key already exists.
+; Adds or updates an entry.
+; Replaces the previous value when the key already exists.
 (fn (put (K hash/Hash) V) [(table (T K V)) (key K) (value V)] unit/T
   (let/* [
     (code (hash/of key))
@@ -105,13 +105,13 @@
     (i (slot buckets code))]
     (unlink table i key code (variant (Chain K V) End) (array/get buckets i))))
 
-;; Use to delete a key without retrieving its value.
-;; Return true only when an entry was removed.
+; Deletes a key without retrieving its value.
+; @returns `true` only when an entry was removed.
 (fn (remove (K hash/Hash) V) [(table (T K V)) (key K)] bool/T
   (match (detach table key) ((End) false) ((Link _) true)))
 
-;; Use to retrieve and delete a mapping together.
-;; Return its previous value or None if absent.
+; Retrieves and deletes a mapping together.
+; @returns its previous value or `None` if absent.
 (fn (take (K hash/Hash) V) [(table (T K V)) (key K)] (option/T V)
   (match (detach table key)
     ((End) (variant option/T None))
@@ -142,19 +142,19 @@
             (next (copy-chain (get first next) out 1 project))]
             (copy-buckets buckets (+ bucket 1) out next project)))))))
 
-;; Use to snapshot keys without requiring an ordering.
-;; Return a fresh array in unspecified order.
+; Snapshots keys without requiring an ordering.
+; @returns a fresh array in unspecified order.
 (fn (keys-unsorted K V) [(table (T K V))] (array/T K)
   (snapshot table 0 (lambda [(entry (Entry K V))] K (get entry key))))
 
-;; Use to inspect all mappings without sorting them.
-;; Return a snapshot of key and value pairs in unspecified order.
+; Inspects all mappings without sorting them.
+; @returns a snapshot of key and value pairs in unspecified order.
 (fn (entries-unsorted K V) [(table (T K V))] (array/T (pair/T K V))
   (snapshot table 0 (lambda [(entry (Entry K V))] (pair/T K V)
     (pair/make (get entry key) (get entry value)))))
 
-;; Use to obtain a deterministic list of keys.
-;; Return a fresh array sorted in ascending order.
+; Obtains a deterministic list of keys.
+; @returns a fresh array sorted in ascending order.
 (fn (keys (K order/Ord) V) [(table (T K V))] (array/T K)
   (let out (keys-unsorted table)
     (do (array/sort out) out)))

@@ -11,23 +11,23 @@
 (import std/text)
 (import std/vector)
 
-;; Use to track a function input.
-;; Preserve the binder, resolved type, omission rule and any checked destructuring pattern.
+; Tracks a function input.
+; Preserves the binder, resolved type, omission rule and any checked destructuring pattern.
 (struct Parameter [(token reader/Form) (type signature/Type) (presence default/Presence) (projection (option/T pattern/Alternative))])
-;; Use to inspect a function before checking its body.
-;; Group the declaration with its bounds, parameters and result.
+; Inspects a function before checking its body.
+; Groups the declaration with its bounds, parameters and result.
 (struct T [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
   (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)])
 
-;; Use to destructure one required parameter.
-;; Check its projections against the input type and reserve the names for the whole parameter list.
+; Destructures one required parameter.
+; Checks its projections against the input type and reserves the names for the whole parameter list.
 (fn destructure [(ctx signature/Context) (seen (set/T text/T)) (token reader/Form) (type signature/Type)]
   (result/T Parameter signature/Error)
   (let plan (try/result (pattern/binding (signature/for-body ctx) (signature/source ctx) type token seen))
     (variant _ Ok (new Parameter token type (variant _ Required) (variant _ Some plan)))))
 
-;; Use to validate a written parameter.
-;; Resolve its annotation and reject duplicate names except for discards.
+; Validates a written parameter.
+; Resolves its annotation and rejects duplicate names except for discards.
 (fn parameter [(ctx signature/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signature/Error)
   (match (get form value)
     ((Group 40 (:array (:as {value (Group (:or 91 123) _)} token) written))
@@ -41,8 +41,8 @@
           (variant _ Ok (new Parameter token type mode (variant _ None))))))
     (_ (raise (signature/error ctx form "unsupported parameter declaration")))))
 
-;; Use to resolve a function header in its own namespace.
-;; Check its signature without traversing the body.
+; Resolves a function header in its own namespace.
+; Checks its signature without traversing the body.
 (fn check [(index symbol/T) (item symbol/Definition)] (result/T T signature/Error)
   (check-in index item (get item owner)))
 
@@ -67,8 +67,9 @@
       (raise (signature/error ctx written "invalid host function type")))))
 
 ; Resolve names at the definition but render types in the caller's scope.
-;; Use to inspect an imported function.
-;; Resolve its declaration in the defining scope and display types in the requested scope.
+
+; Inspects an imported function.
+; Resolves its declaration in the defining scope and displays types in the requested scope.
 (fn check-in [(index symbol/T) (item symbol/Definition) (owner text/T)
   (resolve (option/T (-> T signature/Constructor (result/T signature/Type signature/Error))) :default (variant _ None))]
   (result/T T signature/Error)
@@ -113,8 +114,8 @@
             (_ (variant _ Ok sig)))))
       (_ (raise (signature/error ctx (get item token) "expected a function with a written result type"))))))
 
-;; Use to display a function signature.
-;; Format the parameter and result types as an arrow.
+; Displays a function signature.
+; Formats the parameter and result types as an arrow.
 (fn render [(signature T)] text/T
   (let out (text/builder)
     (do (text/append out "(-> ")

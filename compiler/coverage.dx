@@ -6,8 +6,8 @@
 (import std/option)
 (import std/text)
 
-;; Use to compare arms independently of binder names.
-;; Describe the values covered by nested pattern tests.
+; Compares arms independently of binder names.
+; Describes the values covered by nested pattern tests.
 (enum Pattern
   (Any)
   (Checked signature/Type Pattern)
@@ -19,8 +19,9 @@
   (Or (array/T Pattern)))
 ; The path records a witness for each expanded column.
 ; An empty component means this column did not constrain the missing case.
-;; Use to explain an exhaustiveness failure.
-;; Identify the missing case and the path to it.
+
+; Explains an exhaustiveness failure.
+; Identifies the missing case and the path to it.
 (struct Missing [(type text/T) (name text/T) (path (list/T text/T))])
 
 (fn/private gap [(type text/T) (name text/T)] Missing
@@ -323,19 +324,19 @@
           (_ (tests-mutable item))))
         (_ (tests-mutable item))))))))
 
-;; Use to track match coverage across a possibly effectful guard.
-;; Retain earlier exclusions that do not depend on mutable contents the guard could change.
+; Tracks match coverage across a possibly effectful guard.
+; Retains earlier exclusions that do not depend on mutable contents the guard could change.
 (fn after-guard [(previous (array/T Pattern)) (guard Pattern)] (array/T Pattern)
   (array/filter previous (lambda [item] (! (affected item guard)))))
 
-;; Use to detect unreachable branches.
-;; Check whether the candidate matches a value left uncovered by earlier patterns.
+; Detects unreachable branches.
+; Checks whether the candidate matches a value left uncovered by earlier patterns.
 (fn useful [(previous (array/T Pattern)) (candidate Pattern)] bool/T
   (or (= (array/length previous) 0)
     (match (search (matrix previous) (row candidate)) ((Some _) true) ((None) false))))
 
-;; Use to verify match coverage.
-;; Find a missing case given the subject type and its constructor names.
+; Verifies match coverage.
+; Finds a missing case given the subject type and its constructor names.
 (fn missing [(previous (array/T Pattern)) (type text/T) (names (array/T text/T))] (option/T Missing)
   (let rows (expand (matrix previous))
     (if (or (text/= type "i32/T") (text/= type "i64/T"))

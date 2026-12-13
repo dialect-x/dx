@@ -7,8 +7,8 @@
 (import std/text)
 (import std/vector)
 
-;; Use to guide arguments of a local callback before checking its body.
-;; Relate parameter types to each other and to the result through shared variables.
+; Guides arguments of a local callback before checking its body.
+; Relates parameter types to each other and to the result through shared variables.
 (struct T [(variables (array/T reader/Form)) (params (array/T signature/Type)) (result signature/Type)])
 
 (enum/private Role (Unused) (Value) (Called (array/T i32/T)))
@@ -90,8 +90,8 @@
         ((Some child) (collect child tokens))
         (_ (variant _ Some (get input body))))))))
 
-;; Use to infer capture-free compositions of callback parameters.
-;; Share a signature across repeated calls while keeping their expressions separate.
+; Infers capture-free compositions of callback parameters.
+; Shares a signature across repeated calls while keeping their expressions separate.
 (fn infer [(src source/Source) (input callback/T)] (option/T T)
   (let/* [
     (all ((vector/create reader/Form)))

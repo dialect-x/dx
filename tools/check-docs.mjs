@@ -2,6 +2,7 @@
 import {readdirSync, readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {relative} from 'node:path'
+import {declarations, problem} from './documentation.mjs'
 import {isModuleFile} from './check-source.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -15,15 +16,13 @@ function check(dir) {
       continue
     }
     if (!isModuleFile(entry.name)) continue
-    const lines = readFileSync(path, 'utf8').split(/\r?\n/)
-    for (const [row, line] of lines.entries()) {
-      const head = /^\(([^\s()]+)/.exec(line)?.[1]
+    for (const form of declarations(readFileSync(path, 'utf8'))) {
+      const {row, head} = form
       if (!head || ['import', 'impl', 'test'].includes(head) || head.split(/[&/]/).includes('private')) continue
       checked++
-      if (/^;; Use (?:to|when you want to) .+\.$/.test(lines[row - 2]) &&
-          /^;; [A-Z][A-Za-z]+,? .+\.$/.test(lines[row - 1])) continue
-      console.error(relative(root, fileURLToPath(path)) + ':' + (row + 1) +
-        ': expected a use case and an action on two ;; lines before ' + head)
+      const issue = problem(form)
+      if (!issue) continue
+      console.error(relative(root, fileURLToPath(path)) + ':' + (row + 1) + ': ' + issue + ' for ' + head)
       process.exitCode = 1
     }
   }

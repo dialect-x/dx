@@ -9,24 +9,25 @@
 
 ; Written forms in closing order.
 ; Offsets count UTF-16 code units.
-;; Use to distinguish parsed form kinds.
-;; Represent groups, names, keywords and literal values.
+
+; Distinguishes parsed form kinds.
+; Represents groups, names, keywords and literal values.
 (enum Value (Group i32/T (array/T Form)) (Symbol text/T) (Keyword text/T) (Text text/T)
   (Boolean bool/T) (Null) (Number text/T f64/T))
-;; Use to retain a source occurrence.
-;; Pair the parsed value with its UTF-16 start and end offsets.
+; Retains a source occurrence.
+; Pairs the parsed value with its UTF-16 start and end offsets.
 (struct Form [(start i32/T) (end i32/T) (value Value)])
-;; Use to report malformed input.
-;; Identify a delimiter, keyword or string failure at its source offset.
+; Reports malformed input.
+; Identifies a delimiter, keyword or string failure at its source offset.
 (enum Error (UnexpectedClose i32/T i32/T) (Unclosed i32/T i32/T)
   (InvalidKeyword i32/T) (UnterminatedString i32/T) (InvalidString i32/T))
-;; Use to inspect parsed source at two levels.
-;; Keep the root forms and the written occurrences in closing order.
+; Inspects parsed source at two levels.
+; Keeps the root forms and the written occurrences in closing order.
 (struct Document [(roots (array/T Form)) (written (array/T Form))])
 (struct/private Frame [(start i32/T) (close i32/T) (fields bool/T) (items (vector/T Form))])
 
-;; Use to read an exact signed decimal argument to i64/literal.
-;; Accept an optional leading plus without converting through floating point.
+; Reads an exact signed decimal argument to i64/literal.
+; Accepts an optional leading plus without converting through floating point.
 (fn maybe-i64 [(arg Form)] (option/T i64/T)
   (match (get arg value)
     ((Text digits)
@@ -77,8 +78,9 @@
         (variant Value Number token value)))))
 
 ; Expressions, defaults and pattern bounds accept the same exact i32 values.
-;; Use to recognize a signed integer literal.
-;; Return the 32-bit value only for an exact in-range number.
+
+; Recognizes a signed integer literal.
+; @returns the 32-bit value only for an exact in-range number.
 (fn maybe-i32 [(number f64/T)] (option/T i32/T)
   (let value (i32/truncate-saturating-f64 number)
     (if (f64/= (f64/from-i32 value) number) (variant _ Some value) (variant _ None))))
@@ -166,8 +168,8 @@
               (vector/push out item)
               (scan s (get item end) frame parents out)))))))))
 
-;; Use to parse dX source.
-;; Return a document with occurrence spans or the first reader error.
+; Parses dX source.
+; @returns a document with occurrence spans or the first reader error.
 (fn read [(source text/T)] (result/T Document Error)
   (scan source 0 (new Frame 0 0 false ((vector/create Form))) ((list/empty Frame)) ((vector/create Form))))
 
@@ -187,19 +189,19 @@
 (fn/private delimiter [(code i32/T)] text/T
   (text/from-code-units (array/literal i32/T code) 0 1))
 
-;; Use to describe a UTF-16 source offset.
-;; Render the file label with a one-based line and Unicode scalar column.
+; Describes a UTF-16 source offset.
+; Renders the file label with a one-based line and Unicode scalar column.
 (fn location [(label text/T) (source text/T) (at i32/T)] text/T
   (let where (advance source at 0 1 1)
     (text/format label ":" (get where line) ":" (get where column))))
 
-;; Use to report a failure at a known offset.
-;; Prefix the message with its rendered source location.
+; Reports a failure at a known offset.
+; Prefixes the message with its rendered source location.
 (fn diagnostic [(label text/T) (source text/T) (at i32/T) (message text/T)] text/T
   (text/format (location label source at) ": " message))
 
-;; Use to explain a reader failure.
-;; Translate the error into a located diagnostic.
+; Explains a reader failure.
+; Translates the error into a located diagnostic.
 (fn format-error [(label text/T) (source text/T) (error Error)] text/T
   (let/* [
     (at (match error

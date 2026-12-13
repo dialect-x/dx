@@ -1,11 +1,12 @@
 (import std/result)
 
 ; Preserve all 32 bits, including values above the signed i32 range.
-;; Use to continue parsing after an unsigned 32-bit field.
-;; Keep the raw bits and the offset of the next byte.
+
+; Continues parsing after an unsigned 32-bit field.
+; Keeps the raw bits and the offset of the next byte.
 (struct U32 [(value i32/T) (end i32/T)])
-;; Use to diagnose a failed integer read or write.
-;; Distinguish invalid bounds, truncation, excessive length and overflow.
+; Diagnoses a failed integer read or writes.
+; Distinguishes invalid bounds, truncation, excessive length and overflow.
 (enum Error
   (InvalidRange i32/T i32/T)
   (UnexpectedEnd i32/T)
@@ -24,14 +25,14 @@
             (if (< byte 128) (variant result/T Ok (new U32 value (+ at 1)))
               (read-next data (+ at 1) limit (+ shift 7) value))))))))
 
-;; Use to decode an unsigned 32-bit LEB128 field.
-;; Check the width and byte limit before returning the value and next offset.
+; Decodes an unsigned 32-bit LEB128 field.
+; Checks the width and byte limit before returning the value and next offset.
 (fn read-u32 [(data byte-array/T) (at i32/T) (limit i32/T)] (result/T U32 Error)
   (if (valid data at limit) (read-next data at limit 0 0)
     (variant result/T Err (variant Error InvalidRange at limit))))
 
-;; Use to reserve space for an unsigned 32-bit integer.
-;; Count bytes in the shortest LEB128 encoding.
+; Reserves space for an unsigned 32-bit integer.
+; Counts bytes in the shortest LEB128 encoding.
 (fn size-u32 [(value i32/T)] i32/T
   (if (i32/less-unsigned value 128) 1
     (if (i32/less-unsigned value 16384) 2
@@ -45,21 +46,22 @@
         (put data (+ at 1) rest)))))
 
 ; Check the complete range before changing any byte.
-;; Use to append an unsigned 32-bit integer to a bounded buffer.
-;; Write the shortest encoding and return the next offset or leave the buffer unchanged on failure.
+
+; Appends an unsigned 32-bit integer to a bounded buffer.
+; Writes the shortest encoding and returns the next offset or leaves the buffer unchanged on failure.
 (fn write-u32 [(data byte-array/T) (at i32/T) (limit i32/T) (value i32/T)] (result/T i32/T Error)
   (if (! (valid data at limit)) (variant result/T Err (variant Error InvalidRange at limit))
     (if (< (- limit at) (size-u32 value)) (variant result/T Err (variant Error UnexpectedEnd limit))
       (variant result/T Ok (put data at value)))))
 
-;; Use to obtain standalone bytes for an unsigned 32-bit integer.
-;; Allocate and fill a buffer with the shortest LEB128 encoding.
+; Obtains standalone bytes for an unsigned 32-bit integer.
+; Allocates and fills a buffer with the shortest LEB128 encoding.
 (fn encode-u32 [(value i32/T)] byte-array/T
   (let out (byte-array/repeat 0 (size-u32 value))
     (do (put out 0 value) out)))
 
-;; Use to continue parsing after a signed or wide field.
-;; Keep the decoded 64-bit word and the offset of the next byte.
+; Continues parsing after a signed or wide field.
+; Keeps the decoded 64-bit word and the offset of the next byte.
 (struct Word64 [(value i64/T) (end i32/T)])
 
 ; The last group has fewer than seven usable bits.
@@ -88,36 +90,36 @@
   (if (valid data at limit) (read-wide data at limit 0 (i64/from-i32 0) last-shift sign-bit)
     (variant result/T Err (variant Error InvalidRange at limit))))
 
-;; Use to decode an unsigned 64-bit LEB128 field.
-;; Check the width and byte limit before returning the value and next offset.
+; Decodes an unsigned 64-bit LEB128 field.
+; Checks the width and byte limit before returning the value and next offset.
 (fn read-u64 [(data byte-array/T) (at i32/T) (limit i32/T)] (result/T Word64 Error)
   (bounded-wide data at limit 63 0))
 
-;; Use to decode a signed 32-bit LEB128 field.
-;; Check the width and byte limit before returning the value and next offset.
+; Decodes a signed 32-bit LEB128 field.
+; Checks the width and byte limit before returning the value and next offset.
 (fn read-s32 [(data byte-array/T) (at i32/T) (limit i32/T)] (result/T Word64 Error)
   (bounded-wide data at limit 28 8))
 
-;; Use to decode a signed 33-bit LEB128 field.
-;; Check the width and byte limit before returning the value and next offset.
+; Decodes a signed 33-bit LEB128 field.
+; Checks the width and byte limit before returning the value and next offset.
 (fn read-s33 [(data byte-array/T) (at i32/T) (limit i32/T)] (result/T Word64 Error)
   (bounded-wide data at limit 28 16))
 
-;; Use to decode a signed 64-bit LEB128 field.
-;; Check the width and byte limit before returning the value and next offset.
+; Decodes a signed 64-bit LEB128 field.
+; Checks the width and byte limit before returning the value and next offset.
 (fn read-s64 [(data byte-array/T) (at i32/T) (limit i32/T)] (result/T Word64 Error)
   (bounded-wide data at limit 63 1))
 
-;; Use to reserve space for an unsigned 64-bit integer.
-;; Count bytes in the shortest LEB128 encoding.
+; Reserves space for an unsigned 64-bit integer.
+; Counts bytes in the shortest LEB128 encoding.
 (fn size-u64 [(value i64/T)] i32/T
   ; Set bit zero so even zero has one significant bit.
   ; Round up to groups of seven.
   (let zeros (i64/low-bits (i64/count-leading-zeros (i64/| value (i64/from-i32 1))))
     (i32// (- 70 zeros) 7)))
 
-;; Use to reserve space for a signed 64-bit integer.
-;; Count bytes in the shortest LEB128 encoding.
+; Reserves space for a signed 64-bit integer.
+; Counts bytes in the shortest LEB128 encoding.
 (fn size-s64 [(value i64/T)] i32/T
   ; Invert negative values to count redundant sign bits, then keep one sign bit.
   (let/* [
@@ -138,13 +140,13 @@
     (if (< (- limit at) size) (variant result/T Err (variant Error UnexpectedEnd limit))
       (variant result/T Ok (put-wide data at value size signed)))))
 
-;; Use to append an unsigned 64-bit integer to a bounded buffer.
-;; Write the shortest encoding and return the next offset or leave the buffer unchanged on failure.
+; Appends an unsigned 64-bit integer to a bounded buffer.
+; Writes the shortest encoding and returns the next offset or leaves the buffer unchanged on failure.
 (fn write-u64 [(data byte-array/T) (at i32/T) (limit i32/T) (value i64/T)] (result/T i32/T Error)
   (write-wide data at limit value (size-u64 value) false))
 
-;; Use to append a signed 64-bit integer to a bounded buffer.
-;; Write the shortest encoding and return the next offset or leave the buffer unchanged on failure.
+; Appends a signed 64-bit integer to a bounded buffer.
+; Writes the shortest encoding and returns the next offset or leaves the buffer unchanged on failure.
 (fn write-s64 [(data byte-array/T) (at i32/T) (limit i32/T) (value i64/T)] (result/T i32/T Error)
   (write-wide data at limit value (size-s64 value) true))
 
@@ -152,12 +154,12 @@
   (let out (byte-array/repeat 0 size)
     (do (put-wide out 0 value size signed) out)))
 
-;; Use to obtain standalone bytes for an unsigned 64-bit integer.
-;; Allocate and fill a buffer with the shortest LEB128 encoding.
+; Obtains standalone bytes for an unsigned 64-bit integer.
+; Allocates and fills a buffer with the shortest LEB128 encoding.
 (fn encode-u64 [(value i64/T)] byte-array/T
   (encode-wide value (size-u64 value) false))
 
-;; Use to obtain standalone bytes for a signed 64-bit integer.
-;; Allocate and fill a buffer with the shortest LEB128 encoding.
+; Obtains standalone bytes for a signed 64-bit integer.
+; Allocates and fills a buffer with the shortest LEB128 encoding.
 (fn encode-s64 [(value i64/T)] byte-array/T
   (encode-wide value (size-s64 value) true))

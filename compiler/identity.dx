@@ -60,8 +60,8 @@
           (if (< code 0) false (do (vector/push out code) true))))
       (_ false))))
 
-;; Use to distinguish imported nominal types across Wasm modules.
-;; Encode the defining namespace, declaration and type arguments or return an empty marker for local types.
+; Distinguishes imported nominal types across Wasm modules.
+; Encodes the defining namespace, declaration and type arguments or returns an empty marker for local types.
 (fn marker [(entry text/T) (type signature/Type)] (array/T i32/T)
   (let out ((vector/create i32/T))
     (if (encode out entry (signature/underlying type) false)

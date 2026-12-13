@@ -195,8 +195,8 @@
       (do (try/result (array/try-for-each (array/of-vector (get state schemas)) (lambda [entry] (inspect state entry))))
         (if (get state changed) (solve state owner trait type) (variant _ Ok gap))))))
 
-;; Use to verify derived trait evidence.
-;; Propagate field requirements through recursive declarations and report unmet bounds.
+; Verifies derived trait evidence.
+; Propagates field requirements through recursive declarations and reports unmet bounds.
 (fn check [(index symbol/T) (owner text/T) (trait symbol/Definition) (type signature/Type)
   (accept (-> symbol/Definition signature/Type (-> symbol/Definition signature/Type bool/T) bool/T))] (result/T (option/T text/T) signature/Error)
   (solve (new State index (vector/create) false accept) owner trait type))

@@ -1451,8 +1451,8 @@
         (do (vector/push out body)
           (reachable plan out))))))
 
-;; Use to compile checked entries together.
-;; Share reachable functions and literals across the selected exports or wrap a command entry.
+; Compiles checked entries together.
+; Shares reachable functions and literals across the selected exports or wraps a command entry.
 (fn module [(entry text/T) (index symbol/T) (items (array/T program/Function))
   (targets (array/T symbol/Definition)) (names (array/T text/T)) (command bool/T :default false)]
   (result/T byte-array/T signature/Error)

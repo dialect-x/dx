@@ -8,24 +8,24 @@
 (import std/utf8)
 (import std/vector)
 
-;; Use to decide how to handle a directory entry.
-;; Distinguish directories, files and symlinks while preserving other host type codes.
+; Decides how to handle a directory entry.
+; Distinguishes directories, files and symlinks while preserving other host type codes.
 (enum Kind (Directory) (File) (Symlink) (Other i32/T))
 
-;; Use to describe one child of a directory.
-;; Pair its local name with its reported kind.
+; Describes one child of a directory.
+; Pairs its local name with its reported kind.
 (struct Entry [(name text/T) (kind Kind)])
 
-;; Use to diagnose a failed directory listing.
-;; Separate I/O errors from invalid names, malformed records and oversized entries.
+; Diagnoses a failed directory listing.
+; Separates I/O errors from invalid names, malformed records and oversized entries.
 (enum Error (Io i32/T) (InvalidUtf8 i32/T) (Malformed i32/T) (TooLarge))
 
-;; Use to resume a paged directory read.
-;; Stop, advance to the supplied cookie or retry with a larger buffer.
+; Resumes a paged directory read.
+; Stops, advances to the supplied cookie or retries with a larger buffer.
 (enum Next (Done) (More i64/T) (Grow i32/T))
 
-;; Use to process one directory buffer at a time.
-;; Keep complete entries together with the next read instruction.
+; Processes one directory buffer at a time.
+; Keeps complete entries together with the next read instruction.
 (struct Page [(entries (array/T Entry)) (next Next)])
 
 (fn/private kind [(code i32/T)] Kind
@@ -83,31 +83,31 @@
                 (vector/push entries (new Entry name (kind (byte-array/get data (+ at 20))))))
               (decode data end next full entries))))))))
 
-;; Use to interpret a WASI directory buffer.
-;; Validate records, skip dot entries and report how to continue reading.
+; Interprets a WASI directory buffer.
+; Validates records, skips dot entries and reports how to continue reading.
 (fn decode-page [(data byte-array/T) (capacity i32/T) (cookie i64/T)] (result/T Page Error)
   (if (or (<= capacity 0) (> (byte-array/length data) capacity))
     (variant result/T Err (variant Error Malformed 0))
     (decode data 0 cookie (= (byte-array/length data) capacity) (vector/create))))
 
-;; Use to process a path during traversal.
-;; Carry the full traversal path, local name and entry kind.
+; Processes a path during traversal.
+; Carries the full traversal path, local name and entry kind.
 (struct Visit [(path text/T) (name text/T) (kind Kind)])
 
-;; Use to identify the failing directory during a walk.
-;; Attach the directory path to the underlying listing error.
+; Identifies the failing directory during a walk.
+; Attaches the directory path to the underlying listing error.
 (struct WalkError [(path text/T) (cause Error)])
 
-;; Use to consume a directory traversal incrementally.
-;; Handle each visited entry or path-specific error as a result.
+; Consumes a directory traversal incrementally.
+; Handles each visited entry or path-specific error as a result.
 (type/alias Step (result/T Visit WalkError))
 
-;; Use to supply directory contents to a pure traversal.
-;; Return entries for a path or explain why the read failed.
+; Supplies directory contents to a pure traversal.
+; @returns directory entries or a description of the read failure.
 (type/alias Reader (-> text/T (result/T (array/T Entry) Error)))
 
-;; Use to prune subtrees during a walk.
-;; Return true for each visited directory whose children should be read.
+; Prunes subtrees during a walk.
+; @returns `true` for each visited directory whose children should be read.
 (type/alias Descend (-> Visit bool/T))
 
 (fn/private children [(parent text/T) (read Reader)] (iter/T Step)
@@ -125,8 +125,9 @@
 
 ; Skip the synthetic root.
 ; Its first expansion happens on demand, and every directory after that is yielded before the decision to read its children.
-;; Use to traverse a tree with a custom reader.
-;; Yield descendants lazily in depth-first order with siblings sorted by name.
+
+; Traverses a tree with a custom reader.
+; Yields descendants lazily in depth-first order with siblings sorted by name.
 (fn walk [(root text/T) (read Reader) (descend (option/T Descend) :optional)] (iter/T Step)
   (let start (variant Step Ok (new Visit root "" (variant Kind Directory)))
     (iter/skip

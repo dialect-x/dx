@@ -43,12 +43,12 @@ Write one complete sentence per line in prose, including comments and Markdown.
 Separate paragraphs with a blank line.
 Omit the comma before the final “and” in a list.
 
-Document exported symbols with two `;;` lines immediately above the declaration.
-Explain when to use the symbol and then describe the action.
+Document exported symbols with a single `;` per line.
+Write a direct third-person summary immediately before the form or a brief tail comment on its closing line.
+Use [Markdown and documentation tags](references/language.md#documentation-comments) where they clarify behavior.
 
 ```dx
-;; Use to convert a duration in minutes to seconds.
-;; Multiply the supplied number of minutes by 60.
+; Converts whole minutes to seconds.
 (fn seconds [(minutes i32/T)] i32/T (* minutes 60))
 ```
 

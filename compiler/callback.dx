@@ -6,13 +6,13 @@
 (import std/result)
 (import std/text)
 
-;; Use to check a lambda against its inputs before checking its body.
-;; Keep the parameter forms and optional result annotation in their original scope.
+; Checks a lambda against its inputs before checking its body.
+; Keeps the parameter forms and optional result annotation in their original scope.
 (struct T [(form reader/Form) (header reader/Form) (tokens (array/T reader/Form))
   (result (option/T reader/Form)) (body reader/Form)])
 
-;; Use to identify a lambda at a call or binding site.
-;; Extract a parameter list, optional result annotation and body.
+; Identifies a lambda at a call or binding site.
+; Extracts a parameter list, optional result annotation and body.
 (fn parse [(form reader/Form)] (option/T T)
   (match (get form value)
     ((Group 40 (:as (:array {value (Symbol "lambda")}
@@ -23,8 +23,8 @@
         (_ (variant _ None))))
     (_ (variant _ None))))
 
-;; Use to share a partially written lambda signature with its siblings.
-;; Give every missing input and result an independent hole at its original location.
+; Shares a partially written lambda signature with its siblings.
+; Gives every missing input and result an independent hole at its original location.
 (fn template [(ctx signature/Context) (input T)] (result/T signature/Constructor signature/Error)
   (let/* [
     (form (get input form))
@@ -64,8 +64,8 @@
       (_ false))
       (mark-inputs tokens args (+ i stride) stride labels used numbers))))
 
-;; Use to decide whether a local callback can have independent call signatures.
-;; Identify projections and capture-free constructors or calls to generic declarations.
+; Decides whether a local callback can have independent call signatures.
+; Identifies projections and capture-free constructors or calls to generic declarations.
 (enum Shape (Ordinary) (ArrayOp text/T) (Field) (Projection i32/T) (Constructor) (Forward text/T))
 
 (fn/private forward [(tokens (array/T reader/Form)) (items (array/T reader/Form))
@@ -99,8 +99,8 @@
         (_ false)))
     (_ false)))
 
-;; Use to identify a parameter in an array helper.
-;; Extract its binder independently of its optional annotation.
+; Identifies a parameter in an array helper.
+; Extracts its binder independently of its optional annotation.
 (fn binder [(token reader/Form)] (option/T text/T)
   (match (get token value)
     ((:or (Symbol name) (Group 40 (:array {value (Symbol name)} _))) (variant _ Some name))
@@ -116,8 +116,8 @@
         (variant _ Some name) (variant _ None)))
     (_ (variant _ None))))
 
-;; Use to classify an unannotated lambda before resolving the target of a forwarding call.
-;; Check direct field and array operations before requiring plain parameter names.
+; Classifies an unannotated lambda before resolving the target of a forwarding call.
+; Checks direct field and array operations before requiring plain parameter names.
 (fn shape [(input T)] Shape
   (let/* [
     (tokens (get input tokens))
@@ -143,8 +143,8 @@
         ((Group 40 (:as (:array {value (Symbol name)} :rest) items)) (forward tokens items name 1))
         (_ (variant _ Ordinary)))))))
 
-;; Use to check a written annotation against a concrete type.
-;; Fill independent holes and reject conflicts or missing evidence at the written site.
+; Checks a written annotation against a concrete type.
+; Fills independent holes and rejects conflicts or missing evidence at the written site.
 (fn resolve [(ctx signature/Context) (plan signature/Constructor) (actual signature/Type) (label text/T)]
   (result/T signature/Type signature/Error)
   (let/* [
@@ -161,8 +161,8 @@
       (raise (signature/error ctx (get pattern token)
         (text/format label " expects " (signature/render-type type) ", got " (signature/render-type actual)))))))
 
-;; Use to combine a written lambda annotation with a surrounding function type.
-;; Infer written holes using a one-based parameter position or zero for the result.
+; Combines a written lambda annotation with a surrounding function type.
+; Infers written holes using a one-based parameter position or zero for the result.
 (fn annotation [(ctx signature/Context) (token reader/Form) (hint (option/T signature/Type)) (position i32/T)]
   (result/T signature/Type signature/Error)
   (let/* [

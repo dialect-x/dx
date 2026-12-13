@@ -32,8 +32,8 @@
         (do (write-scalar out i scalar n)
           (encode-into s (+ at (unit-count scalar)) length out (+ i n)))))))
 
-;; Use to convert text into UTF-8 bytes.
-;; Report the UTF-16 offset of an invalid surrogate.
+; Converts text into UTF-8 bytes.
+; Reports the UTF-16 offset of an invalid surrogate.
 (fn encode [(s text/T)] (result/T byte-array/T i32/T)
   (let length (text/code-unit-length s)
     (match (encoded-size s 0 length 0)
@@ -86,35 +86,37 @@
             (array/set units (+ i 1) (+ 56320 (i32/& payload 1023))))))
         (decode-into data (+ at (width scalar)) length units (+ i (unit-count scalar)))))))
 
-;; Use to read a bounded UTF-8 field.
-;; Decode the half-open byte range or report an invalid offset in the original buffer.
+; Reads a bounded UTF-8 field.
+; Decodes the half-open byte range or reports an invalid offset in the original buffer.
 (fn decode-range [(data byte-array/T) (start i32/T) (end i32/T)] (result/T text/T i32/T)
   (if (i32/greater-unsigned start (byte-array/length data)) (variant (result/T text/T i32/T) Err start)
     (if (or (< end start) (i32/greater-unsigned end (byte-array/length data))) (variant (result/T text/T i32/T) Err end)
       (let n (try/result (decoded-size data start end 0))
         (variant (result/T text/T i32/T) Ok (decode-into data start end (array/new-default i32/T n) 0))))))
 
-;; Use to convert a complete UTF-8 buffer into text.
-;; Check every sequence and report the byte offset of a malformed sequence.
+; Converts a complete UTF-8 buffer into text.
+; Checks every sequence and reports the byte offset of a malformed sequence.
 (fn decode [(data byte-array/T)] (result/T text/T i32/T)
   (decode-range data 0 (byte-array/length data)))
 
 ; Base locates the pending prefix, the next chunk, or the first error.
-;; Use to retain UTF-8 parsing state across calls.
-;; Track pending bytes and their absolute stream position.
+
+; Retains UTF-8 parsing state across calls.
+; Tracks pending bytes and their absolute stream position.
 (struct/opaque Decoder [(mut pending byte-array/T) (mut base i64/T) (mut failed bool/T)])
 
-;; Use to begin reading a UTF-8 stream.
-;; Create fresh state at byte offset zero.
+; Begins reading a UTF-8 stream.
+; Creates fresh state at byte offset zero.
 (fn decoder [] Decoder (new Decoder (byte-array/repeat 0 0) (i64/from-i32 0) false))
 
 ; Pending bytes are private and replaced as a whole on each decode.
-;; Use to branch a partially decoded stream.
-;; Copy the pending sequence and offset into an independent decoder.
+
+; Branches a partially decoded stream.
+; Copies the pending sequence and offset into an independent decoder.
 (fn clone [(d Decoder)] Decoder (new Decoder (get d pending) (get d base) (get d failed)))
 
-;; Use to recover text before a malformed sequence.
-;; Pair the valid prefix with the absolute byte offset of the error.
+; Recovers text before a malformed sequence.
+; Pairs the valid prefix with the absolute byte offset of the error.
 (struct ChunkError [(offset i64/T) (prefix text/T)])
 
 (fn/private stream-prefix [(d Decoder) (data byte-array/T) (at i32/T) (units i32/T)] (result/T text/T ChunkError)
@@ -136,8 +138,9 @@
                   (do (byte-array/copy tail 0 data at n) (set d pending tail))) ())
               (variant result/T Ok (decode-into data 0 at (array/new-default i32/T units) 0)))))))))
 
-;; Use to feed one byte fragment to a UTF-8 decoder.
-;; Return complete scalars and retain any incomplete sequence for the next chunk.
+; Feeds one byte fragment to a UTF-8 decoder.
+; Retains any incomplete sequence for the next chunk.
+; @returns complete scalars.
 (fn decode-chunk [(d Decoder) (chunk byte-array/T)] (result/T text/T ChunkError)
   (if (get d failed) (variant result/T Err (new ChunkError (get d base) ""))
     (let/* [
@@ -149,15 +152,15 @@
             (byte-array/copy combined n chunk 0 (byte-array/length chunk))
             (stream-prefix d combined 0 0)))))))
 
-;; Use to detect truncated UTF-8 at end of input.
-;; Report the absolute offset of an incomplete sequence or previous error.
+; Detects truncated UTF-8 at end of input.
+; Reports the absolute offset of an incomplete sequence or previous error.
 (fn finish [(d Decoder)] (result/T unit/T i64/T)
   (if (or (get d failed) (!= (byte-array/length (get d pending)) 0))
     (do (set d failed true) (variant result/T Err (get d base)))
     (variant result/T Ok ())))
 
-;; Use to handle errors from a UTF-8 stream.
-;; Distinguish a source failure from an invalid byte offset.
+; Handles errors from a UTF-8 stream.
+; Distinguishes a source failure from an invalid byte offset.
 (enum (ReadError E) (Io E) (InvalidUtf8 i64/T))
 (type/alias/private (Step E) (option/T (result/T text/T (ReadError E))))
 (enum/private State (Reading) (Failed i64/T) (Done))
@@ -195,8 +198,8 @@
 
 (impl iter/Cursor Stream :params [E] (type Item (result/T text/T (ReadError E))) (next pull))
 
-;; Use to decode bytes supplied by a reader callback.
-;; Yield text lazily and treat an empty read as the end of the stream.
+; Decodes bytes supplied by a reader callback.
+; Yields text lazily and treats an empty read as the end of the stream.
 (fn (read-chunks E) [(read (-> (result/T byte-array/T E)))] (iter/T (result/T text/T (ReadError E)))
   (iter/of-cursor (new (Stream E) read (decoder) (variant State Reading))))
 
@@ -208,7 +211,7 @@
         ((Ok data) (if (= (byte-array/length data) 0) (read-next source) item))
         ((Err _) item)))))
 
-;; Use to decode a fallible byte iterator.
-;; Skip empty chunks and report malformed sequences or source failures.
+; Decodes a fallible byte iterator.
+; Skips empty chunks and reports malformed sequences or source failures.
 (fn (try-chunks E) [(source (iter/T (result/T byte-array/T E)))] (iter/T (result/T text/T (ReadError E)))
   (read-chunks (lambda [] (read-next source))))

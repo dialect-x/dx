@@ -9,8 +9,8 @@
   (let suffix (match (get entry kind) ((Directory) "/") ((Symlink) "@") (_ ""))
     (cli/println (text/format (get entry name) suffix))))
 
-;; Use to inspect a granted directory.
-;; Print entries sorted by name and default to the current directory.
+; Inspects a granted directory.
+; Prints entries sorted by name and defaults to the current directory.
 (fn main [] unit/T
   (let/* [
     (opts (cli/parse "list-directory" "List a granted directory in name order."
