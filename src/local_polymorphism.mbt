@@ -7,9 +7,16 @@ priv enum LambdaConstructor {
 }
 
 ///|
+priv struct SetterValue {
+  binder : Form
+  reference : Form
+  index : Int32
+}
+
+///|
 priv enum LocalLambdaBody {
   Projection(Int32)
-  FieldGetter(Form, Form, Form, Form)
+  FieldAccess(Form, Form, Form, Form, SetterValue?)
   ConstructorLambda(Form, LambdaConstructor, ArrayView[Form], Array[Int32])
   Forward(Form, ArrayView[Form], Bool)
 }
@@ -25,24 +32,53 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
     }
     return Some(ConstructorLambda(init, CaseReference(token), [], []))
   }
-  if init
-    is List(
-      [
-        Symbol("lambda"),
-        List([Symbol("list"), List([Symbol(name) as input, annotation])]),
-        List([Symbol("get"), Symbol(receiver) as obj, Symbol(_) as field]),
-      ],
-    ) &&
-    name != "_" &&
-    name == receiver &&
-    annotation.first_type_hole() is Some(_) {
-    return Some(FieldGetter(input, annotation, obj, field))
-  }
   guard init
-    is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), body]) &&
-    inputs.all(p => p is Symbol(_)) else {
+    is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), body]) else {
     return None
   }
+  match (inputs, body) {
+    (
+      [List([Symbol(name) as input, annotation])],
+      List([Symbol("get"), Symbol(receiver) as obj, Symbol(_) as field]),
+    ) if name != "_" &&
+      name == receiver &&
+      annotation.first_type_hole() is Some(_) =>
+      return Some(FieldAccess(input, annotation, obj, field, None))
+    (
+      [_, _],
+      List(
+        [
+          Symbol("set"),
+          Symbol(receiver) as obj,
+          Symbol(_) as field,
+          Symbol(value) as reference,
+        ],
+      ),
+    ) => {
+      let index = if inputs[0] is Symbol(_) { 0 } else { 1 }
+      let binder = inputs[index]
+      guard binder is Symbol(id) &&
+        id == value &&
+        id != "_" &&
+        inputs[1 - index] is List([Symbol(name) as input, annotation]) &&
+        name != "_" &&
+        name == receiver &&
+        annotation.first_type_hole() is Some(_) else {
+        return None
+      }
+      return Some(
+        FieldAccess(
+          input,
+          annotation,
+          obj,
+          field,
+          Some({ binder, reference, index, }),
+        ),
+      )
+    }
+    _ => ()
+  }
+  guard inputs.all(p => p is Symbol(_)) else { return None }
   match body {
     Symbol(selected) if selected != "_" =>
       inputs
@@ -471,9 +507,9 @@ fn Scope::register_nominal_lambda(
 }
 
 ///|
-/// Lift a getter only when the receiver annotation identifies a record.
-/// The generated function performs the ordinary field read on every call.
-fn Scope::local_getter(
+/// Lift a field access only when the receiver annotation identifies a record.
+/// The generated function performs the ordinary field operation on every call.
+fn Scope::local_field_access(
   self : Scope,
   binder : Form,
   head : Form,
@@ -481,6 +517,7 @@ fn Scope::local_getter(
   annotation : Form,
   obj : Form,
   field : Form,
+  setter : SetterValue?,
   ops : Array[CheckedExpr],
 ) -> FunctionTemplate? raise CompileError {
   guard annotation is List([Symbol(name), .. written]) &&
@@ -494,7 +531,11 @@ fn Scope::local_getter(
     field is Symbol(label) else {
     return None
   }
-  check_parameter_binder(input, Set([]), self.registry.documents)
+  let names = Set([])
+  check_parameter_binder(input, names, self.registry.documents)
+  if setter is Some(value) {
+    check_parameter_binder(value.binder, names, self.registry.documents)
+  }
   self.check_record_owner(owner)
   let indices = Map([])
   for i, entry in record.members {
@@ -503,7 +544,16 @@ fn Scope::local_getter(
   let index = self.field_index(indices, owner, label, field)
   let view = self.partial_owner(site, written)
   let receiver : Form = List([Symbol(name), ..view.args])
-  let key = "[get " + item_pattern(receiver) + " " + label + "]"
+  let operation = match setter {
+    None => "get"
+    Some(value) => {
+      if !record.members[index].writable {
+        raise self.immutable_field(field, name, label)
+      }
+      "set \{value.index}"
+    }
+  }
+  let key = "[" + operation + " " + item_pattern(receiver) + " " + label + "]"
   let template = match self.registry.templates.get(key) {
     Some(template) => template
     None => {
@@ -512,31 +562,62 @@ fn Scope::local_getter(
         is List([_, .. args]) else {
         return None
       }
-      let result = self.records.substitute_type(
+      let stored = self.records.substitute_type(
         record.members[index].annotations[0],
         record.params,
         args,
         view.params,
       )
       let param : Form = Symbol("item")
+      let (params, result, body) = match setter {
+        None =>
+          (
+            [(param, receiver)],
+            stored,
+            List([Symbol("get"), param, Symbol(label)]),
+          )
+        Some(value) => {
+          let arg : Form = Symbol("value")
+          let params = if value.index == 0 {
+            [(arg, stored), (param, receiver)]
+          } else {
+            [(param, receiver), (arg, stored)]
+          }
+          (
+            params,
+            Symbol("unit/T"),
+            List([Symbol("set"), param, Symbol(label), arg]),
+          )
+        }
+      }
       self.register_nominal_lambda(
         owner,
         key,
         view.params,
-        [(param, receiver)],
+        params,
         result,
-        List([Symbol("get"), param, Symbol(label)]),
+        body,
       )
     }
   }
   if self.registry.probe is Some(probe) {
     probe.observe_binder(obj, input)
     probe.observe_field_definition(field, record.declarations[index])
+    if setter is Some(value) {
+      probe.observe_binder(value.reference, value.binder)
+    }
     if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
       probe.local_signature(self, template)
     } else if physical_equal(probe.token, input) ||
       physical_equal(probe.token, obj) {
-      probe.local_signature(self, template, input=0)
+      let slot = if setter is Some({ index: 0, .. }) { 1 } else { 0 }
+      probe.local_signature(self, template, input=slot)
+    } else if setter is Some(value) {
+      if physical_equal(probe.token, value.binder) ||
+        physical_equal(probe.token, value.reference) ||
+        physical_equal(probe.token, field) {
+        probe.local_signature(self, template, input=value.index)
+      }
     } else if physical_equal(probe.token, field) {
       probe.local_signature(
         self,

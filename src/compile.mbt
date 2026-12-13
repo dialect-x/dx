@@ -201,6 +201,7 @@ pub(all) suberror CompileError {
   MissingFieldAt(String, Int32, Int32, String, String)
   DuplicateFieldAt(String, Int32, Int32, String, String)
   ImmutableField(String, String)
+  ImmutableFieldAt(String, Int32, Int32, String, String)
   InvalidName(String)
   DuplicateName(String)
   DuplicateBindingAt(String, Int32, Int32, String)
@@ -1941,9 +1942,9 @@ fn Scope::check_let_chain(
               usage.calls > 1 &&
               !usage.escapes {
               let template = match candidate {
-                FieldGetter(input, annotation, obj, field) =>
-                  inner.local_getter(
-                    binder, head, input, annotation, obj, field, ops,
+                FieldAccess(input, annotation, obj, field, setter) =>
+                  inner.local_field_access(
+                    binder, head, input, annotation, obj, field, setter, ops,
                   )
                 Projection(index) =>
                   Some(
@@ -3881,6 +3882,20 @@ fn Scope::field_index(
 }
 
 ///|
+fn Scope::immutable_field(
+  self : Scope,
+  token : Form,
+  record : String,
+  label : String,
+) -> CompileError {
+  match self.field_location(token, record) {
+    Some((doc, line, column, display)) =>
+      ImmutableFieldAt(doc, line, column, display, label)
+    None => ImmutableField(record, label)
+  }
+}
+
+///|
 fn Scope::field_access(
   self : Scope,
   obj : CheckedExpr,
@@ -3910,7 +3925,7 @@ fn Scope::field_access(
     }
     Some(form) => {
       guard record.mutable_fields.contains(label) else {
-        raise ImmutableField(name, label)
+        raise self.immutable_field(field_form, name, label)
       }
       stack.push(FieldValue(obj, "struct.set $r\{index} \{field}", ty))
       Expression(form, Some(ty))

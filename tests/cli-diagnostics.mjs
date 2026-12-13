@@ -16,6 +16,9 @@ file('shape.dx', '(struct (Box A) [(mut count A) (court A)])')
 const fieldTypo = file('one/math.dx', '(import shape :as s)\n(fn n [(box (s/Box i32/T))] unit/T\n  (set box coust 42))')
 rejected(['--file', entry, '--root', root],
   fieldTypo + ":3:12: record '(s/Box i32/T)' has no field 'coust'. Did you mean 'count'?")
+const frozen = file('one/math.dx', '(import shape :as s)\n(fn n [(box (s/Box i32/T))] unit/T\n  (set box court 42))')
+rejected(['--file', entry, '--root', root],
+  frozen + ":3:12: field 'court' of record '(s/Box i32/T)' is immutable")
 const caseTypo = file('one/math.dx', '(import std/option :as o)\n(fn n [] (o/T i32/T)\n  (variant _ Smoe 42))')
 rejected(['--file', entry, '--root', root],
   caseTypo + ":3:14: unknown case 'Smoe' for (o/T i32/T). Did you mean 'Some'?")

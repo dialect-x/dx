@@ -226,7 +226,7 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Local name diagnostics](.claude/skills/dx/references/commands.md) suggest one unambiguous spelling in lexical scope. The compiler exposes the optional suggestion in the final field of `UnboundNameAt`. The original symbol and its source location stay intact.
 
-[Record field diagnostics](.claude/skills/dx/references/types.md#records) offer a unique one-edit suggestion in reads, writes, constructors, copies and patterns. The final field of `UnknownFieldAt` carries the optional spelling. The checker considers only writable fields for `set` and excludes labels already supplied in braces.
+[Record field diagnostics](.claude/skills/dx/references/types.md#records) offer a unique one-edit suggestion in reads, writes, constructors, copies and patterns. The final field of `UnknownFieldAt` carries the optional spelling. The checker considers only writable fields for `set` and excludes labels already supplied in braces. A write to an immutable field reports `ImmutableFieldAt` at the field label when source positions are available.
 
 [Enum diagnostics](.claude/skills/dx/references/types.md#enums-and-matching) suggest a visible case of the resolved enum for a unique one-edit match. The optional suggestion is the final field of `UnknownCaseAt`. Parameter and record defaults consider only cases without payloads.
 
@@ -260,6 +260,8 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local field getters](.claude/skills/dx/references/types.md#function-values) such as `(lambda [(item (Box _))] (get item value))` can specialize at repeated direct calls, `apply` sites and callback arguments. The receiver annotation selects the record or an alias. Only type holes vary across calls. The getter checks field visibility and reads the current value on each invocation.
 
+[Local field setters](.claude/skills/dx/references/types.md#function-values) such as `(lambda [(item (Cell _)) x] (set item value x))` infer the value type from the mutable field and return `unit/T`. The value can precede the receiver. Direct calls, `apply` and typed callback arguments specialize independently and preserve caller evaluation order.
+
 [Local constructor references](.claude/skills/dx/references/types.md#constructor-functions) such as `(let wrap (variant/fn o/T Some) ...)` can specialize independently at direct calls, `apply` sites and callback arguments. A partial owner such as `(variant/fn (r/T _ text/T) Ok)` fixes the error type and infers the success type at each use. An expected result can supply missing type arguments for a case with no payload. Direct calls avoid closure allocation. Callback identity is shared across aliases of one binding at the same concrete signature.
 
 [Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur at least once as a payload. Repeated positions share the same type and value. Each call can use its expected result to supply type arguments absent from the payloads, such as the error type of `Ok`. For example, `(lambda [x] (variant (result/T _ text/T) Ok x))` fixes the error type and infers the success type. Reordering inputs preserves caller evaluation order.
@@ -286,7 +288,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend local field specialization to setters. Start with `(struct (Cell A) [(mut value A)])` and `(lambda [(item (Cell _)) x] (set item value x))`. Check direct calls, `apply` and callbacks at two types. Exercise both parameter orders with observable effects, preserve `unit/T` results and reject immutable fields, opaque receivers and incompatible values.
+Specialize local array operations with partially annotated inputs. Start with `(lambda [(xs (array/T _))] (array/length xs))`, then cover `array/get` and `array/set` with the same approach. Infer the element type independently for numbers and flags. Check direct calls, `apply`, callbacks, reordered inputs, mutation and bounds traps. Keep nested annotations and fixed types intact.
 
 ## Design goals
 

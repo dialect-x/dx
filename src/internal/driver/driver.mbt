@@ -243,6 +243,13 @@ pub fn compile(
             column,
             ":when guard expects bool/T, got \{actual}",
           )
+        ImmutableFieldAt(name, line, column, record, label) =>
+          location(
+            file_paths.get(name).unwrap_or(name),
+            line,
+            column,
+            "field '\{label}' of record '\{record}' is immutable",
+          )
         FieldTypeAt(name, line, column, record, label, expected, actual) =>
           location(
             file_paths.get(name).unwrap_or(name),

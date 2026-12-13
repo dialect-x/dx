@@ -67,7 +67,7 @@ Use a typed pair pattern in a named function to unpack an argument at entry. For
 
 A lambda can bind a pair parameter directly. In `(iter/map (iter/zip left right) (lambda [[a b]] (+ a b)))`, the iterator supplies the pair type. For a standalone lambda, write `(lambda [([a b] (pair/T i32/T i32/T))] (+ a b))`. Each bracketed pair binds two fields from a single `pair/T` argument. Nest patterns for nested pairs, use `_` to discard a field, and use each other name only once across the parameter list. Inner lambdas can capture the fields. As in a `let` binder, the reader reserves the head `list` for the bracketed pattern.
 
-Fields are immutable by default. Declare a mutable field as `(mut name type)`. A write `(set obj name value)` checks the receiver and field type, updates the existing object and returns unit. All aliases see the update. An unknown label in `get`, `set`, named construction, record updates or field patterns reports the label’s file, line and column together with the record type. This includes field binders in function parameters and nested enum patterns.
+Fields are immutable by default. Declare a mutable field as `(mut name type)`. A write `(set obj name value)` checks the receiver and field type, updates the existing object and returns unit. All aliases see the update. A write to an immutable field points to the field label and names the record. An unknown label in `get`, `set`, named construction, record updates or field patterns reports the label’s file, line and column together with the record type. This includes field binders in function parameters and nested enum patterns.
 
 ```lisp
 (struct Counter [(mut value i32/T)])
@@ -983,6 +983,22 @@ A **field getter** can specialize under the same use rules when the receiver ann
 ```
 
 A type query at `read` in the binding reports `(-> (Cell T0) T0)`. The last call passes a getter of type `(-> (Cell i32/T) i32/T)`. A getter has the same access to opaque fields as an ordinary `get` at the binding site.
+
+A **field setter** takes the same partially annotated receiver and one unannotated value parameter, in either order. Its body writes the value directly to a mutable field. The field determines the value type. The call returns `unit/T`. The caller evaluates both arguments once from left to right, even when the value comes first.
+
+```dx
+(struct (Cell A) [(mut value A)])
+
+(test "one setter updates two cell types"
+  (let/* [(put (lambda [x (item (Cell _))] (set item value x)))
+    (n (new (Cell i32/T) 0))
+    (b (new (Cell bool/T) false))]
+    (do (put 42 n)
+      (apply put true b)
+      (and (= (get n value) 42) (get b value)))))
+```
+
+Here `put` has type `(-> T0 (Cell T0) unit/T)`. Passing it as a callback preserves that parameter order.
 
 A local **enum constructor lambda** can specialize under the same use rules as a projection. Name the generic enum or a generic alias for it. Pass each unannotated input at least once as a payload, in any order. The arguments and expected result together must determine every open type parameter. For example, `Some` determines the entire option type from its input. For `Ok`, a result annotation at the call can supply the error type. Fixing the error type in `(lambda [x] (variant (result/T _ text/T) Ok x))` lets the success type vary at each call.
 

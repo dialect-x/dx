@@ -189,6 +189,7 @@ pub(all) suberror CompileError {
   MissingFieldAt(String, Int32, Int32, String, String)
   DuplicateFieldAt(String, Int32, Int32, String, String)
   ImmutableField(String, String)
+  ImmutableFieldAt(String, Int32, Int32, String, String)
   InvalidName(String)
   DuplicateName(String)
   DuplicateBindingAt(String, Int32, Int32, String)

@@ -1082,3 +1082,97 @@ test "local field getters respect opaque ownership through aliases" {
   }
   assert_eq(err, Some(@dx.OpaqueRecord("vault/T")))
 }
+
+///|
+test "local field setters keep value-first signatures and definitions" {
+  let source =
+    #|(struct (Cell A) [(mut value A)])
+    #|(fn run [(n (Cell i32/T)) (b (Cell bool/T))] unit/T
+    #|  (let put (lambda [x (item (Cell _))] (set item value x))
+    #|    (do (put 42 n) (apply put true b))))
+    #|(export "probe" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    assert_false(plain.contains("ref.func"), msg=plain)
+    for
+      (line, column, expected) in [
+        (3, 8, "(-> T0 (Cell T0) unit/T)"),
+        (3, 21, "T0"),
+        (3, 24, "(Cell T0)"),
+        (3, 35, "T0"),
+        (3, 45, "(Cell T0)"),
+        (3, 50, "T0"),
+        (3, 56, "T0"),
+        (4, 10, "(-> i32/T (Cell i32/T) unit/T)"),
+        (4, 27, "(-> bool/T (Cell bool/T) unit/T)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+    for (column, line, col) in [(45, 3, 24), (50, 1, 24), (56, 3, 21)] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        definition_at=(3, column, fn(_, l, c) { answers.push((l, c)) }),
+      )
+      assert_eq(answers, [(line, col)])
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "local field setters reject incompatible values and immutable fields" {
+  let source =
+    #|(struct (Cell A) [(mut value A)])
+    #|(fn run [(n (Cell i32/T)) (b (Cell bool/T))] unit/T
+    #|  (let put (lambda [(item (Cell _)) x] (set item value x))
+    #|    (do (put n true) (apply put b true))))
+  for
+    (input, expected) in [
+      (source, @dx.ArgumentTypeAt("", 4, 16, "put", 2, "i32/T", "bool/T")),
+      (
+        source.replace(old="mut value", new="value"),
+        @dx.ImmutableFieldAt("", 3, 50, "Cell", "value"),
+      ),
+    ] {
+    let err = try {
+      ignore(@dx.compile_source_with_loader(input, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(expected))
+  }
+}
+
+///|
+test "local field setters enforce opaque ownership before reusing a specialization" {
+  let lib =
+    #|(struct/opaque (T A) [(mut value A)])
+    #|(fn write [(n (T i32/T)) (b (T bool/T))] unit/T
+    #|  (let put (lambda [(item (T _)) x] (set item value x))
+    #|    (do (put n 42) (put b true))))
+  let source =
+    #|(import vault)
+    #|(fn run [(n (vault/T i32/T)) (b (vault/T bool/T))] unit/T
+    #|  (let put (lambda [(item (vault/T _)) x] (set item value x))
+    #|    (do (vault/write n b) (put n 42) (put b true))))
+  let err = try {
+    ignore(@dx.compile_source_with_loader(source, _ => lib))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(err, Some(@dx.OpaqueRecord("vault/T")))
+}

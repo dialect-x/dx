@@ -873,3 +873,51 @@
     (flags (new (Cell (array/T bool/T)) (array/literal _ true)))]
     (and (= (array/get (read numbers) 0) 42)
       (array/get (invoke read flags) 0))))
+
+(fn/private (write-with A) [(put (-> (Cell A) A unit/T)) (cell (Cell A)) (x A)] unit/T
+  (put cell x))
+
+(fn/private (put-with A) [(put (-> A (Cell A) unit/T)) (x A) (cell (Cell A))] unit/T
+  (put x cell))
+
+(fn/private (note A) [(log (Cell i32/T)) (digit i32/T) (x A)] A
+  (do (set log value (+ (* 10 (get log value)) digit)) x))
+
+(test "local field setters preserve caller order and evaluate each argument once"
+  (let/* [(write (lambda [(item (Cell _)) x] (set item value x)))
+    (put (lambda [x (item (Cell _))] (set item value x)))
+    (log (new (Cell i32/T) 0))
+    (n (new (Cell i32/T) 0))
+    (b (new (Cell bool/T) false))]
+    (do (write (note log 1 n) (note log 2 41))
+      (put (note log 3 true) (note log 4 b))
+      (and (= (get n value) 41)
+        (get b value)
+        (do (apply write b false)
+          (apply put 42 n)
+          (and (= (get n value) 42)
+            (! (get b value))
+            (= (get log value) 1234)))))))
+
+(test "local field setters specialize in both callback orders"
+  (let/* [(write (lambda [(item (Cell _)) x] (set item value x)))
+    (put (lambda [x (item (Cell _))] (set item value x)))
+    (n (new (Cell i32/T) 0))
+    (b (new (Cell bool/T) false))]
+    (do (write-with write n 41)
+      (write-with write b true)
+      (and (= (get n value) 41)
+        (get b value)
+        (do (put-with put false b)
+          (put-with put 42 n)
+          (and (= (get n value) 42) (! (get b value))))))))
+
+(test "local field setters follow aliases into nested mutable fields"
+  (let/* [(replace (lambda [(cell (Wrapper (array/T _))) xs] (set cell value xs)))
+    (n (new (Cell (array/T i32/T)) (array/literal _)))
+    (b (new (Cell (array/T bool/T)) (array/literal _)))
+    (xs (array/literal _ 42))]
+    (do (replace n xs)
+      (apply replace b (array/literal _ true))
+      (and (ref/same xs (get n value))
+        (array/get (get b value) 0)))))
