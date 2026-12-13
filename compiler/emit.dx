@@ -11,6 +11,7 @@
 (import source)
 (import symbol)
 (import text-op)
+(import variant)
 (import std/array)
 (import std/list)
 (import std/map)
@@ -25,7 +26,8 @@
 (struct/private Instance [(target symbol/Definition) (types (array/T signature/Type))])
 (enum/private Work (User Instance) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength) (WriteDecimal))
 (struct/private Record [(type signature/Type) (fields (array/T record/Field)) (index i32/T)])
-(struct/private Plan [(index symbol/T) (records (vector/T Record)) (heap binary/Heap) (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
+(struct/private Enum [(type signature/Type) (group binary/Enum)])
+(struct/private Plan [(index symbol/T) (enums (vector/T Enum)) (records (vector/T Record)) (heap binary/Heap) (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
 (struct/private State [(source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
   (locals (vector/T binary/Value)) (out (vector/T i32/T))])
@@ -181,7 +183,7 @@
   (let/* [
     (out (get state out))
     (type (binary/int-array-type (get (get state plan) heap)))]
-    (do (load out index)
+    (do (read-slot state index)
       (vector/push out 251)
       (vector/push out 15)
       (constant out (array/length parts))
@@ -191,10 +193,10 @@
       (constant out 1)
       (try/result (array/try-fold parts 0
         (lambda [(i i32/T) (part pattern/T)] (result/T i32/T signature/Error)
-          (do (load out index)
+          (do (read-slot state index)
             (constant out i)
             (gc out 11 type)
-            (try/result (predicate state (try/result (store state (get part type))) part))
+            (try/result (project state part))
             (vector/push out 113)
             (variant _ Ok (+ i 1))))))
       (vector/push out 5)
@@ -209,21 +211,29 @@
     (do (constant out 1)
       (array/try-for-each members (lambda [(member pattern/Projection)] (result/T unit/T signature/Error)
         (let part (get member pattern)
-          (do (load out index)
+          (do (read-slot state index)
             (access out 2 entry (get member field))
-            (try/result (predicate state (try/result (store state (get part type))) part))
+            (try/result (project state part))
             (variant _ Ok (vector/push out 113)))))))))
 
-; Wasm cannot infer definite assignment across a successful alternative's branch.
-; Only these shared reference locals allow null and every successful path initializes them.
-(fn/private read-binding [(state State) (token reader/Form)] (result/T unit/T signature/Error)
-  (let/* [
-    (index (try/result (slot state token 0)))
-    (out (get state out))]
+; The validator cannot infer definite assignment across a successful pattern branch.
+; Conditional reference slots allow null until the matching path initializes them.
+(fn/private conditional [(type binary/Value)] binary/Value
+  (match type ((Ref i) (variant _ Nullable i)) (_ type)))
+
+(fn/private read-slot [(state State) (index i32/T)] unit/T
+  (let out (get state out)
     (do (load out index)
-      (variant _ Ok (match (vector/maybe-get (get state locals) (- index (get state parameters)))
+      (match (vector/maybe-get (get state locals) (- index (get state parameters)))
         ((Some (Nullable _)) (vector/push out 212))
-        (_ ()))))))
+        (_ ())))))
+
+(fn/private read-binding [(state State) (token reader/Form)] (result/T unit/T signature/Error)
+  (variant _ Ok (read-slot state (try/result (slot state token 0)))))
+
+(fn/private project [(state State) (part pattern/T)] (result/T unit/T signature/Error)
+  (let type (try/result (layout state (get part type)))
+    (predicate state (save state (conditional type)) part)))
 
 ; Alternatives may bind the same name to different positions.
 ; Copy the first successful choice's values into shared locals.
@@ -237,7 +247,7 @@
         (locals (get state locals))
         (slot (+ (get state parameters) (vector/length locals)))
         (type (try/result (layout state (get param type))))]
-        (do (vector/push locals (match type ((Ref i) (variant _ Nullable i)) (_ type)))
+        (do (vector/push locals (conditional type))
           (variant _ Ok (new Binding (get param token) slot))))))))]
     (do (vector/push out 2)
       (vector/push out 127)
@@ -260,6 +270,41 @@
       (constant out 0)
       (variant _ Ok (vector/push out 11)))))
 
+(fn/private enum-group [(state State) (type signature/Type)] (result/T binary/Enum signature/Error)
+  (resolve-enum (get state plan) (concrete state type) (list/empty)))
+
+; Different cases can have identical payload fields.
+; Compare the tag before casting or reading any payload field.
+(fn/private case-pattern [(state State) (index i32/T) (type signature/Type) (item variant/Case)
+  (parts (array/T pattern/T))] (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (group (try/result (enum-group state type)))]
+    (do (read-slot state index)
+      (gc out 2 (get group base))
+      (binary/unsigned out 0)
+      (constant out (get item index))
+      (vector/push out 70)
+      (if (= (array/length parts) 0) (variant _ Ok ())
+        (let target (binary/case-type group (get item index))
+          (do (vector/push out 4)
+            (vector/push out 127)
+            (constant out 1)
+            (try/result (array/try-fold parts 1
+              (lambda [(i i32/T) (part pattern/T)] (result/T i32/T signature/Error)
+                (do (read-slot state index)
+                  (vector/push out 251)
+                  (vector/push out 22)
+                  (binary/signed out target)
+                  (gc out 2 target)
+                  (binary/unsigned out i)
+                  (try/result (project state part))
+                  (vector/push out 113)
+                  (variant _ Ok (+ i 1))))))
+            (vector/push out 5)
+            (constant out 0)
+            (variant _ Ok (vector/push out 11))))))))
+
 (fn/private predicate [(state State) (index i32/T) (pattern pattern/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get pattern op)
@@ -267,28 +312,28 @@
       ((Bind)
         (do (vector/push (get state slots) (new Binding (get pattern form) index))
           (variant _ Ok (constant out 1))))
+      ((Case _ item _ parts) (case-pattern state index (get pattern type) item parts))
       ((Record _ members) (record-pattern state index (get pattern type) members))
       ((Array parts prefix) (array-pattern state index parts prefix))
       ((Alias inner token)
         (do (vector/push (get state slots) (new Binding token index))
           (predicate state index inner)))
       ((Text value)
-        (do (load out index)
+        (do (read-slot state index)
           (literal state value)
           (variant _ Ok (call state (variant _ Equal) false))))
       ((Bool value)
-        (do (load out index)
+        (do (read-slot state index)
           (variant _ Ok (if value () (vector/push out 69)))))
       ((Interval low high)
         ; Wrapping subtraction maps the signed interval to [0, high-low].
-        (do (load out index)
+        (do (read-slot state index)
           (constant out low)
           (if (= low high) (variant _ Ok (vector/push out 70))
             (do (vector/push out 107)
               (constant out (- high low))
               (variant _ Ok (vector/push out 77))))))
-      ((Or choices) (alternatives state index choices))
-      (_ (raise (signature/problem (get state source) (get pattern form) "unsupported Wasm pattern"))))))
+      ((Or choices) (alternatives state index choices)))))
 
 ; Branch to the outer result block after a successful arm.
 ; A failed guard resumes at the next arm, never the next alternative.
@@ -534,6 +579,11 @@
 (fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get expr op)
+      ((Variant _ item args)
+        (let target (binary/case-type (try/result (enum-group state (get expr type))) (get item index))
+          (do (constant out (get item index))
+            (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+            (variant _ Ok (gc out 0 target)))))
       ((New inputs) (construct state expr inputs))
       ((With base inputs) (copy-record state base inputs))
       ((Get base _ field)
@@ -620,6 +670,36 @@
   (array/any (get (signature/underlying outer) args)
     (lambda [arg] (or (signature/same arg inner) (contains-type arg inner)))))
 
+(fn/private check-path [(path (list/T signature/Type)) (type signature/Type) (kind text/T)]
+  (result/T unit/T signature/Error)
+  (match (list/find path (lambda [parent] (signature/same-head type parent)))
+    ((Some parent) :when (! (contains-type parent type))
+      (raise (signature/problem (get type source) (get type token)
+        (text/format "recursive " kind " layout is unsupported"))))
+    (_ (variant _ Ok ()))))
+
+(fn/private known-enum [(items (vector/T Enum)) (type signature/Type) (i i32/T)] (option/T Enum)
+  (match (vector/maybe-get items i)
+    ((Some item) :when (! (signature/same (get item type) type)) (known-enum items type (+ i 1)))
+    ((:as _ found) found)))
+
+(fn/private resolve-enum [(plan Plan) (type signature/Type) (path (list/T signature/Type))]
+  (result/T binary/Enum signature/Error)
+  (let items (get plan enums)
+    (match (known-enum items type 0)
+      ((Some entry) (variant _ Ok (get entry group)))
+      ((None)
+        (let/* [
+          (item (match (get type head) ((Named item) item) (_ (trap))))
+          (ctx (signature/context (get plan index) item (get item owner)))
+          (_ (try/result (check-path path type "enum")))
+          (cases (try/result (variant/cases ctx type (get type source) (get type token))))
+          (next (list/prepend type path))
+          (payloads (try/result (array/try-map cases (lambda [choice]
+            (array/try-map (get choice payload) (lambda [arg] (storage-type plan (signature/underlying arg) next)))))))
+          (group (binary/enum-type (get plan heap) payloads))]
+          (do (vector/push items (new Enum type group)) (variant _ Ok group)))))))
+
 (fn/private resolve-record [(plan Plan) (type signature/Type) (path (list/T signature/Type))]
   (result/T Record signature/Error)
   (let records (get plan records)
@@ -630,10 +710,7 @@
           (item (match (get type head) ((Named item) item) (_ (trap))))
           (owner (get item owner))
           (ctx (signature/context (get plan index) item owner))
-          (_ (match (list/find path (lambda [parent] (signature/same-head type parent)))
-            ((Some parent) :when (! (contains-type parent type))
-              (raise (signature/problem (get type source) (get type token) "recursive record layout is unsupported")))
-            (_ ())))
+          (_ (try/result (check-path path type "record")))
           (fields (try/result (record/fields ctx owner type (get type source) (get type token))))
           (next (list/prepend type path))
           (storage (try/result (array/try-map fields (lambda [(field record/Field)] (result/T binary/Field signature/Error)
@@ -651,6 +728,8 @@
 (fn/private storage-type [(plan Plan) (type signature/Type) (path (list/T signature/Type))]
   (result/T binary/Value signature/Error)
   (match type
+    ({head (Named _)} :when (variant/is-enum type)
+      (variant _ Ok (variant _ Ref (get (try/result (resolve-enum plan type path)) base))))
     ({head (Named _)} (variant _ Ok (variant _ Ref (get (try/result (resolve-record plan type path)) index))))
     ({head (Builtin) name "text/T"}
       (variant _ Ok (variant _ Ref (binary/text-type (get plan heap)))))
@@ -726,7 +805,7 @@
 ;; Specialize reachable calls and emit a Wasm module with a single named export.
 (fn module [(index symbol/T) (items (array/T program/Function)) (target symbol/Definition) (name text/T)]
   (result/T byte-array/T signature/Error)
-  (let plan (new Plan index (vector/create) (binary/heap) (vector/create) (vector/create) (map/create))
+  (let plan (new Plan index (vector/create) (vector/create) (binary/heap) (vector/create) (vector/create) (map/create))
     (do (vector/push (get plan queue) (variant _ User (new Instance target (array/literal signature/Type))))
       (let functions (try/result (reachable items plan (vector/create)))
         (variant _ Ok (binary/module name functions (get plan heap) (array/of-vector (get plan literals))))))))

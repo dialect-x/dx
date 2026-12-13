@@ -203,3 +203,8 @@ For record copies, test a replacement that mutates an inherited field on the ori
 Read that field before running the replacement.
 When alternatives bind references from different fields, give each shared local the correct nullable heap type and narrow on read after the successful branch initializes it.
 See `checkRecords` in [the comparison suite](../../../../tests/signatures.mjs).
+
+For enum interop, pass one foreign value to both compilers’ exports.
+Preserve the entire recursion group, including the order of cases with equal payloads.
+Count a group once in the type section and count every subtype when assigning heap indices.
+Use a case index above 63 to catch unsigned encodings of signed `ref.cast` immediates.

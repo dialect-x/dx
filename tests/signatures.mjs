@@ -107,6 +107,31 @@ function checkReader(min, max, pack, read) {
   }
 
   const texts = ['', 'abc', '()[]{}";,', 'hi🙂a\u2003b\u00a0c', '\r\n; (🙂)\n', 'a'.repeat(100000) + '\n']
+  const format = emit('format-error')
+  const errors = assemble(`(module
+    (rec
+      (type $base (sub (struct (field i32))))
+      (type $two (sub final $base (struct (field i32) (field i32) (field i32))))
+      (type $close (sub final $base (struct (field i32) (field i32) (field i32))))
+      (type $one (sub final $base (struct (field i32) (field i32))))
+      (type $string (sub final $base (struct (field i32) (field i32))))
+      (type $invalid (sub final $base (struct (field i32) (field i32)))))
+    (func (export "keyword") (param i32) (result (ref $base))
+      (struct.new $one (i32.const 2) (local.get 0)))
+    (func (export "string") (param i32) (result (ref $base))
+      (struct.new $string (i32.const 3) (local.get 0)))
+    (func (export "invalid") (param i32) (result (ref $base))
+      (struct.new $invalid (i32.const 4) (local.get 0)))
+    (func (export "unexpected") (param i32 i32) (result (ref $base))
+      (struct.new $two (i32.const 0) (local.get 0) (local.get 1)))
+    (func (export "unclosed") (param i32 i32) (result (ref $base))
+      (struct.new $close (i32.const 1) (local.get 0) (local.get 1))))`)
+  const filename = pack('🙂.dx')
+  const input = pack('a\r\n🙂x')
+  for (const error of [errors.unexpected(3, 41), errors.unclosed(6, 93), errors.keyword(0),
+    errors.string(5), errors.invalid(6)]) {
+    assert.equal(read(format(filename, input, error)), read(expected['format-error'](filename, input, error)))
+  }
   const location = emit('location')
   const diagnostic = emit('diagnostic')
   const label = pack('src/🙂/位置.dx')
@@ -167,6 +192,47 @@ function checkFormatting(min, max, pack, read) {
     (fn f [] text/T
       (let c (new Counter 0)
         (text/format (next c) (text/format (next c)) (next c) (get c n))))`, [[]])
+}
+
+function checkEnums(read) {
+  const choice = '(enum Choice (Empty) (Left i32/T) (Right i32/T) (Name text/T)) '
+  compareEmission(choice + `(fn/private make [(x i32/T)] Choice
+    (match x
+      (0 (variant Choice Empty))
+      (1 (variant Choice Left 5))
+      (2 (variant Choice Right 5))
+      (_ (variant Choice Name "🙂"))))
+    (fn f [(x i32/T)] i32/T
+      (match (make x)
+        ((Left n) (+ n 10))
+        ((Right n) (+ n 20))
+        ((Name s) (text/code-unit-length s))
+        ((Empty) -1)))`, [[0], [1], [2], [3]])
+  compareEmission(`(enum Flag (Off) (On))
+    (fn f [(b bool/T)] i32/T
+      (match (if b (variant Flag On) (variant Flag Off)) ((On) 1) ((Off) 0)))`, [[0], [1]])
+  compareEmission(`(enum (Either A) (Left A) (Right A))
+    (fn/private (wrap A) [(v A)] (Either A) (variant (Either A) Left v))
+    (fn f [(b bool/T)] text/T
+      (match (if b (wrap "left") (variant (Either text/T) Right "right"))
+        ((:or (Left s) (Right s)) s)))`, [[0], [1]], {read})
+  compareEmission(`(struct Label [(name text/T)])
+    (enum Inner (Some Label) (None))
+    (enum Outer (Item Inner) (Empty))
+    (fn f [(b bool/T)] text/T
+      (match (variant Outer Item (if b (variant Inner Some (new Label "value")) (variant Inner None)))
+        ((Item (Some {name s})) :when (! (text/= s "")) s)
+        (_ "missing")))`, [[0], [1]], {read})
+  // Cross the signed heap-index boundary for both the cast and a reference field.
+  const cases = Array.from({length: 70}, (_, i) => '(C' + i + ' i32/T)').join(' ')
+  compareEmission(`(enum Wide ${cases}) (struct Holder [(value Wide)])
+    (fn f [(n i32/T)] i32/T
+      (match (get (new Holder (variant Wide C69 n)) value)
+        ((C69 x) x)
+        (_ 0)))`, [[42]])
+  assert.match(query('(enum Loop (End) (Next Loop)) (fn f [(x Loop)] Loop x)', 1, {kind: 'emit'}),
+    /recursive enum layout/)
+  compareEmission(choice + '(fn f [] bool/T (ref/same (variant Choice Empty) (variant Choice Empty)))', [[]])
 }
 
 function checkRecords(read) {
@@ -304,6 +370,7 @@ function checkTextEmission(min, max) {
     return Array.from({length: text.len(value)}, (_, i) => String.fromCharCode(text.get(value, i))).join('')
   }
   checkFormatting(min, max, pack, read)
+  checkEnums(read)
   checkRecords(read)
   checkReader(min, max, pack, read)
   checkIntArrays(min, max, read)

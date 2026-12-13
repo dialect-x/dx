@@ -121,6 +121,8 @@ Read its result with `struct.get` using `(type $position (struct (field i32) (fi
 The two fields hold the line and column.
 Use `location` and `diagnostic` to exercise `text/format` with text and integer fields.
 The generated module measures and writes decimal digits without allocating a temporary string for each number.
+Use `format-error` to inspect enum payload casts after tag checks.
+The foreign constructors in `checkReader` build all five cases in the same recursion group as the compiled reader.
 Supply text from another WasmGC module with a `(ref $text)` result and `(type $text (array (mut i16)))`.
 See `checkTextEmission` in [the comparison suite](../../../../tests/signatures.mjs) for a runnable adapter.
 

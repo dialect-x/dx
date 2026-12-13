@@ -53,12 +53,12 @@
 ; Their indices remain stable when function signatures are added after lowering.
 ;; Use to share type indices across functions.
 ;; Intern heap layouts in discovery order.
-(struct/opaque Heap [(indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
+(struct/opaque Heap [(mut grouped i32/T) (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
 
 ;; Use to start a new module.
 ;; Create an empty registry for heap types.
 (fn heap [] Heap
-  (new Heap (map/create) (vector/create)))
+  (new Heap 0 (map/create) (vector/create)))
 
 ;; Use to encode a text reference.
 ;; Reserve or reuse the packed 16-bit array type and return its index.
@@ -92,6 +92,47 @@
         (do (value out (get field type))
           (vector/push out (if (get field mutable) 1 0)))))
       (type-index (get heap indices) (get heap entries) (array/of-vector out)))))
+
+;; Use to address an enum across function boundaries.
+;; Keep the base index and indicate whether the cases have distinct subtypes.
+(struct Enum [(base i32/T) (payload bool/T)])
+
+;; Use to choose a constructor type.
+;; Locate a case by its declaration index or reuse the base for a tag-only enum.
+(fn case-type [(group Enum) (tag i32/T)] i32/T
+  (if (get group payload) (+ (get group base) (+ 1 tag)) (get group base)))
+
+; A group occupies one type section entry but each subtype consumes its own heap index.
+; Equal payloads still need separate positions because group order determines external identity.
+;; Use to exchange tagged values between modules.
+;; Write one recursion group containing the open base and its ordered final subtypes.
+(fn enum-type [(heap Heap) (cases (array/T (array/T Value)))] Enum
+  (let/* [
+    (entries (get heap entries))
+    (base (vector/length entries))
+    (payload (array/any cases (lambda [parts] (> (array/length parts) 0))))
+    (extra (if payload (array/length cases) 0))
+    (header ((vector/create i32/T)))]
+    (do (vector/push header 78)
+      (unsigned header (+ extra 1))
+      (array/for-each (array/literal i32/T 80 0 95 1 127 0) (lambda [b] (vector/push header b)))
+      (vector/push entries (array/of-vector header))
+      (set heap grouped (+ (get heap grouped) extra))
+      (if payload
+        (array/for-each cases (lambda [parts]
+          (let out ((vector/create i32/T))
+            (do (vector/push out 79)
+              (unsigned out 1)
+              (unsigned out base)
+              (vector/push out 95)
+              (unsigned out (+ 1 (array/length parts)))
+              (value out (variant _ I32))
+              (vector/push out 0)
+              (array/for-each parts (lambda [item]
+                (do (value out item) (vector/push out 0))))
+              (vector/push entries (array/of-vector out))))))
+        ())
+      (new Enum base payload))))
 
 (fn/private function-type [(item Function)] (array/T i32/T)
   (let/* [
@@ -224,7 +265,7 @@
         (unsigned functions (type-index indices entries (function-type item)))))
       (if initialize
         (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0))) ())
-      (unsigned types (vector/length entries))
+      (unsigned types (- (vector/length entries) (get heap grouped)))
       (vector/fold entries () (lambda [_ entry]
         (array/for-each entry (lambda [b] (vector/push types b)))))
       (section out 1 types)

@@ -201,3 +201,17 @@
       (= (binary/struct-type heap (array/literal binary/Field fixed writable)) first)
       (= (binary/struct-type heap (array/literal binary/Field nested)) 2)
       (= (binary/text-type heap) 3))))
+
+(test "enum subtypes occupy consecutive indices even when their fields agree"
+  (let/* [
+    (heap (binary/heap))
+    (empty (array/literal binary/Value))
+    (one (array/literal binary/Value (variant _ I32)))
+    (flags (binary/enum-type heap (array/literal (array/T binary/Value) empty empty)))
+    (mixed (binary/enum-type heap (array/literal (array/T binary/Value) one one empty)))]
+    (and (= (binary/case-type flags 1) 0)
+      (= (get mixed base) 1)
+      (= (binary/case-type mixed 0) 2)
+      (= (binary/case-type mixed 1) 3)
+      (= (binary/case-type mixed 2) 4)
+      (= (binary/int-array-type heap) 5))))

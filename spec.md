@@ -749,10 +749,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile the [reader’s](compiler/reader.dx) `format-error` function using nonrecursive enums and payload patterns.
-Check the tag before inspecting a payload and preserve bindings across alternatives.
-Compare every error case against the bootstrap with foreign WasmGC values.
-Then lower option and result propagation for compiler helpers.
+Lower `raise` and `try/result` in the dX backend.
+Evaluate the operand once and return an error through the enclosing function’s result type, even when its success type differs.
+Check errors after pending operands, nested matches and labeled calls.
+Exercise `:map-error` on both paths and verify that the mapper runs only on failure.
+Then add `try/option` to the dX checker and backend.
 
 ## Design goals
 
@@ -1083,7 +1084,7 @@ Standard imports supply declarations and signatures.
 Their bodies are checked only when the standard module itself is the entry.
 
 The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
-Together these cover 382 function bodies across all 26 non-test dX modules directly under `compiler/`.
+Together these cover 392 function bodies across all 26 non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 MoonBit still builds the compiler commands and remains the production compiler.
@@ -1095,7 +1096,13 @@ The [binary writer](compiler/binary.dx) shares function types by the ordered Was
 The export boundary normalizes nonzero booleans to one and unit arguments to zero.
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
 The output needs no host imports.
-Arrays with elements other than `i32/T`, recursive records, enums and host functions still require the bootstrap.
+Arrays with elements other than `i32/T`, recursive data types and host functions still require the bootstrap.
+
+Nonrecursive enums use a WasmGC recursion group with an open tag struct.
+When any case has a payload, each case gets its own final subtype in declaration order.
+The group and case positions determine whether separately compiled modules can exchange these values.
+Patterns check the tag before casting to the subtype and reading the payload.
+The comparison suite passes the same five error cases to the [reader’s](compiler/reader.dx) `format-error` function compiled by both backends.
 
 Nonrecursive records use WasmGC structs with fields in declaration order.
 The backend resolves generic field types before interning layouts and preserves field mutability.
