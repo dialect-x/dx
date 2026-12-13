@@ -6,7 +6,9 @@ For example, `(i64/* x y)` multiplies two i64 values and `(f64// x y)` divides t
 Integers also accept `%`, `&`, `|`, `^`, `<<`, `>>` and `>>>`.
 Integer division, remainder and ordering use signed operands.
 Use `>>>` for a logical right shift and explicit names such as `i64/div-unsigned` for unsigned division.
-Existing word forms such as `i64/mul` denote the same operations.
+Word forms such as `i64/mul` denote the same operations as their symbolic equivalents.
+Importing `std/f64` as `double` also makes `double/T` and `double/+` available.
+If you use a numeric prefix such as `i64` for a different namespace, calls through that prefix resolve only in the imported namespace.
 
 ### Integer bit counts and comparisons
 

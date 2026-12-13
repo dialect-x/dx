@@ -211,9 +211,15 @@
 (fn/private make-type [(ctx Context) (token reader/Form) (written text/T) (args (array/T Type))]
   (result/T Type Error)
   (let/* [
-    (name (if (and (! (text/= written "array/T")) (text/ends-with written "/T")
-      (symbol/imports (get ctx index) (owner ctx) written "std/array" "T")) "array/T" written))
-    (head (try/result (resolve ctx token name args)))
+    (resolved (if (text/ends-with written "/T")
+      (if (symbol/imports (get ctx index) (owner ctx) written "std/array" "T")
+        (variant option/T Some "array/T")
+        (symbol/scalar (get ctx index) (owner ctx) written))
+      (variant _ Some written)))
+    (name (option/value-or resolved written))
+    (head (match resolved
+      ((None) (try/result (named ctx token written args)))
+      (_ (try/result (resolve ctx token name args)))))
     (display (match head
       ((Named item) (symbol/spelling (get ctx index) (get ctx display-owner) item))
       (_ name)))]

@@ -345,6 +345,17 @@ The exported Wasm function takes the entry path, a loader closure and the standa
 For diagnostics check stderr, a nonzero exit status and empty stdout.
 See [migration tests](migration.md#executable-output) for coverage.
 
+### Scalar operators
+
+Resolve the namespace with `symbol/scalar` before translating named operators to symbols in `body/scalar-operator`.
+Test the same call through the default numeric prefix, an aliased standard float import and a user namespace that owns that prefix.
+An ordinary import can hide an intrinsic even when it supplies no matching member.
+Check diagnostics against the written token.
+
+Use `node tests/signatures.mjs --numeric` to compare execution with the bootstrap and check that named and symbolic forms produce identical binaries.
+Group related operators into a single module with several exports to share compiler setup.
+When testing exact float payloads, convert the result to integer bits inside Wasm before it crosses the host boundary.
+
 ### Inspecting host imports and memory
 
 To inspect the scanner with just one callback, run the following command.

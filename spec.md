@@ -16,7 +16,10 @@ Use `./dx build --stdio FILE` with the same compiler selection for repeated Wasm
 Each request reloads the graph and checks the current sources.
 The host reopens the compiler when the entry gains or loses a manifest or a granted directory changes identity.
 
-Both compilers support `i32/count-leading-zeros`, `i32/count-trailing-zeros` and `i32/count-ones`.
+Both compilers support [scalar operators](.claude/skills/dx/references/numerics.md), integer bit counts and zero tests.
+The standalone compiler lowers named and symbolic forms such as `i64/mul` and `i64/*` to the same operation.
+It supports `f32/from-f64`, `f64/from-f32` and exact binary64 word construction and extraction.
+Native wide arithmetic returning a pair remains outside the standalone subset.
 Both compilers accept [wide numeric defaults](tests/numeric_default.test.dx) for parameters and record fields.
 The standalone compiler checks local records, enums and type aliases even if no executable code uses them.
 The standalone compiler checks function names and named Wasm bindings during symbol collection, including unused imports and private declarations.
@@ -852,11 +855,11 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Close the standalone compiler’s remaining scalar operation gaps.
-Start with `i32/is-zero`, `f32/from-f64` and `f64/from-f32`.
-Check `f64/from-bits`, `f64/high-bits` and `f64/low-bits` on signed zero and NaN payloads.
-Route named operations such as `i64/mul` through the same lowering as their symbolic equivalents.
-Compare both type checking and emitted Wasm behavior with the bootstrap.
+Support `v128/T` values in standalone Wasm layouts and emit `v128/literal` in functions and globals.
+Check the exact byte count and reject fractional or out-of-range lanes.
+Pass a vector through a helper and inspect it through a scalar result inside Wasm.
+Exercise vector defaults on omitted and supplied arguments.
+Then extend SIMD operations and cover native wide arithmetic separately.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

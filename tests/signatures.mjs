@@ -1055,7 +1055,54 @@ function checkTextEmission(min, max, pack, read) {
   compareEmission('(fn f [] bool/T (ref/same "🙂" "🙂"))', [[]])
 }
 
+function checkScalarOperators() {
+  const comparisons = {equal: '=', 'not-equal': '!=', less: '<', greater: '>', 'less-equal': '<=', 'greater-equal': '>='}
+  const arithmetic = {add: '+', sub: '-', mul: '*'}
+  const integer = {rem: '%', and: '&', or: '|', xor: '^', 'shift-left': '<<', 'shift-right': '>>', 'shift-right-unsigned': '>>>'}
+  const functions = []
+  const symbols = []
+  const cases = new Map()
+  for (const type of ['i32', 'i64', 'f32', 'f64']) {
+    const integral = type.startsWith('i')
+    const pairs = integral ? [[-7, 3], [17, -2], [-1, 33], [0, 1]] :
+      [[-0, 0], [-7.25, 3], [NaN, 1], [Infinity, -Infinity]]
+    const ops = {...comparisons, div: '/', ...type === 'i32' ? {} : arithmetic, ...integral ? integer : {}}
+    for (const [op, symbol] of Object.entries(ops)) {
+      const key = type + '-' + op
+      const output = op in comparisons ? 'bool' : type
+      const fn = name => `(fn ${key} [(x ${type}/T) (y ${type}/T)] ${output}/T (${type}/${name} x y))`
+      functions.push(fn(op))
+      symbols.push(fn(symbol))
+      cases.set(key, type === 'i64' ? pairs.map(pair => pair.map(BigInt)) : pairs)
+    }
+  }
+  const options = {kind: 'emit', name: [...cases.keys()]}
+  const input = functions.join('\n')
+  const expected = assemble(compiler.compile(input, '{}'))
+  const bytes = query(input, 0, options)
+  assert.deepEqual(bytes, query(symbols.join('\n'), 0, options))
+  const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  for (const [name, pairs] of cases) {
+    for (const args of pairs) assert.equal(actual[name](...args), expected[name](...args), name)
+  }
+  compareEmission(`(namespace math :as i64 (fn mul [] i32/T 20) (fn * [] i32/T 22))
+(fn f [] i32/T (+ (i64/mul) (i64/*)))`, [[]])
+}
+
 function checkNumericConversions() {
+  checkScalarOperators()
+  // Keep NaN payloads in Wasm until both words have been inspected.
+  const words = [[0, 1], [-2147483648, 0], [0x7ff00000, 1], [0x7ff80000, -1], [-524288, 42]]
+  compareEmission(`(fn f [(high i32/T) (low i32/T)] i64/T
+  (i64/reinterpret-f64 (f64/from-bits high low)))`, words)
+  compareEmission(`(fn f [(bits i64/T)] i64/T
+  (let x (f64/reinterpret-i64 bits) (i64/from-bits (f64/high-bits x) (f64/low-bits x))))`,
+    words.map(([hi, lo]) => [(BigInt(hi) << 32n) | BigInt(lo >>> 0)]))
+  compareEmission(`(import std/f64 :as double)
+(global zero double/T (double/from-bits -2147483648 0))
+(fn f [(x double/T)] i32/T (double/high-bits (double/add x (global/get zero))))`,
+    [[-0], [0], [1.5], [-Infinity]], {standard: true})
+  compareEmission('(fn f [] i32/T (f64/low-bits (f64/from-bits (return 42) (trap))))', [[]])
   for (const op of ['count-leading-zeros', 'count-trailing-zeros', 'count-ones']) {
     compareEmission(`(fn f [(x i32/T)] i32/T (i32/${op} x))`, [[0], [-1], [1], [48], [-2147483648]])
   }
@@ -1078,6 +1125,11 @@ function checkNumericConversions() {
     functions.push(`(fn ${key} [(x ${from}/T)] ${to}/T (${name} x))`)
     cases.set(key, {inputs, traps})
   }
+  add('i32/is-zero', 'i32', 'bool', [0, 1, -1, -2147483648])
+  const floats = [-0, 0, Infinity, -Infinity, NaN, Number.MIN_VALUE, Number.MAX_VALUE,
+    2 ** -149, 1 + 2 ** -24, 1 + 2 ** -24 + Number.EPSILON]
+  add('f32/from-f64', 'f64', 'f32', floats)
+  add('f64/from-f32', 'f32', 'f64', floats)
   for (const integer of ['i32', 'i64']) {
     const values = integer === 'i32' ? [0, 1, -1, -2147483648, 16777217] :
       [0n, 1n, -1n, -(1n << 63n), 9007199254740993n]

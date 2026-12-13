@@ -22,6 +22,28 @@
         ((Err _) (trap))
         ((Ok sig) sig)))))
 
+(test "named scalar operators lower to the same primitive as symbolic calls"
+  (let index (index-of "(fn f [(x i64/T)] i64/T (i64/mul x x))")
+    (match (body/check index (signature index "f"))
+      ((Ok {op (Primitive "i64/*" (:array _ _))}) true)
+      (_ false))))
+
+(test "scalar diagnostics retain the written operator"
+  (let index (index-of "(fn f [] i32/T (i32/div 1))")
+    (match (body/check index (signature index "f"))
+      ((Err {token {start 16} message "'i32/div' expects 2 arguments, got 1"}) true)
+      (_ false))))
+
+(test "a local namespace can supply its own named and symbolic operators"
+  (let index (index-of "(namespace math :as i64 (fn mul [] i32/T 20) (fn * [] i32/T 22)) (fn f [] i32/T (+ (i64/mul) (i64/*)))")
+    (result/is-ok (body/check index (signature index "f")))))
+
+(test "an unavailable namespace member does not fall back to a numeric primitive"
+  (let index (index-of "(namespace math :as i64 (fn x [] i32/T 1)) (fn f [] i32/T (i64/low-bits (trap)))")
+    (match (body/check index (signature index "f"))
+      ((Err {message "unbound name 'i64/low-bits'"}) true)
+      (_ false))))
+
 (test "each shadowing initializer refers to the previous binder"
   (let/* [
     (index (index-of "(fn f [(x i32/T)] i32/T (let/* [(x x) (x x)] x))"))

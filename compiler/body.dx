@@ -1383,7 +1383,8 @@
   (name text/T) (arity i32/T) (input text/T) (output text/T)] (result/T Expr signature/Error)
   (let/* [
     (type (builtin scope form input))
-    (args (try/result (arguments scope items 1 name arity (lambda [_] type))))]
+    (written (match (get (array/get items 0) value) ((Symbol label) label) (_ name)))
+    (args (try/result (arguments scope items 1 written arity (lambda [_] type))))]
     (variant _ Ok (match name
       ((:or "and" "or")
         (match args
@@ -1676,10 +1677,13 @@
       ((Local init) init)
       ((Host _ _) (raise (signature/error ctx (get item token) "expected a local global initializer")))))
     ; Emit exact bit patterns directly because reinterpretation is not a Wasm constant instruction.
+    (op (match (get form value)
+      ((Group 40 (:array {value (Symbol label)} :rest)) (symbol/scalar index owner label))
+      (_ (variant _ None))))
     (expr (match (get form value)
-      ((Group 40 (:array {value (Symbol "f32/from-bits")} word))
+      ((Group 40 (:array _ word)) :when (match op ((Some "f32/from-bits") true) (_ false))
         (literal scope form "f32/T" (variant _ Float32 (try/result (bit-word scope word)))))
-      ((Group 40 (:array {value (Symbol "f64/from-bits")} high low))
+      ((Group 40 (:array _ high low)) :when (match op ((Some "f64/from-bits") true) (_ false))
         (literal scope form "f64/T" (variant _ Float64
           (i64/from-bits (try/result (bit-word scope high)) (try/result (bit-word scope low))))))
       (_ (try/result (infer scope form (variant _ Some type))))))]
@@ -2451,10 +2455,60 @@
         (set target used true)
         (variant _ Ok (new Expr form (exit-type scope form) (variant Op Leave (get target token) value)))))))
 
-(fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor))]
+(fn/private ordinary-call [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
   (let token (array/get items 0)
+    (match (try/result (target scope token name))
+      ((DelayedLocal token pending) (delayed-call scope form items name 1 token pending expected guide))
+      ((Bound expr) (call scope form items name 1 expr))
+      ((Declared sig) (named-call scope form items name 1 sig expected guide))
+      ((Missing)
+        (match name
+          ((:or "+" "-" "*") (primitive scope form items name 2 "i32/T" "i32/T"))
+          ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
+          (_ (match (symbol/intrinsic (get scope index) (get scope owner) name)
+            ((Some op) (invoke scope form items op expected guide))
+            (_ (raise (unbound scope token name))))))))))
+
+; Retain the original call token for diagnostics while lowering both spellings to one operation.
+(fn/private scalar-operator [(prefix text/T) (written text/T)] text/T
+  (let/* [
+    (op (text/slice written 4 (text/code-unit-length written)))
+    (integer (or (text/= prefix "i32") (text/= prefix "i64")))
+    (symbol (match op
+      ("add" :when (! (text/= prefix "i32")) "+")
+      ("sub" :when (! (text/= prefix "i32")) "-")
+      ("mul" :when (! (text/= prefix "i32")) "*")
+      ("div" "/")
+      ("rem" :when integer "%")
+      ("and" :when integer "&")
+      ("or" :when integer "|")
+      ("xor" :when integer "^")
+      ("shift-left" :when integer "<<")
+      ("shift-right" :when integer ">>")
+      ("shift-right-unsigned" :when integer ">>>")
+      ("equal" "=")
+      ("not-equal" "!=")
+      ("less" "<")
+      ("greater" ">")
+      ("less-equal" "<=")
+      ("greater-equal" ">=")
+      (_ (return written))))]
+    (text/format prefix "/" symbol)))
+
+(fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (written text/T) (expected (option/T signature/Type))
+  (guide (option/T signature/Constructor))]
+  (result/T Expr signature/Error)
+  (let/* [
+    (token (array/get items 0))
+    (resolved (match (symbol/scalar (get scope index) (get scope owner) written)
+      ((Some value) value)
+      (_ (return (ordinary-call scope form items written expected guide)))))
+    (name (if (or (text/starts-with resolved "i32/") (text/starts-with resolved "i64/")
+      (text/starts-with resolved "f32/") (text/starts-with resolved "f64/"))
+      (scalar-operator (text/slice resolved 0 3) resolved)
+      resolved))]
     (match name
       ("try"
         (match items
@@ -2628,8 +2682,11 @@
       ("i64/reinterpret-f64" (primitive scope form items name 1 "f64/T" "i64/T"))
       ("f64/reinterpret-i64" (primitive scope form items name 1 "i64/T" "f64/T"))
       ((:or "i32/sign-extend-8" "i32/sign-extend-16") (primitive scope form items name 1 "i32/T" "i32/T"))
-      ("i32/shift-right-unsigned" (primitive scope form items "i32/>>>" 2 "i32/T" "i32/T"))
-      ("i64/shift-right-unsigned" (primitive scope form items "i64/>>>" 2 "i64/T" "i64/T"))
+      ("i32/is-zero" (primitive scope form items name 1 "i32/T" "bool/T"))
+      ("f32/from-f64" (primitive scope form items name 1 "f64/T" "f32/T"))
+      ("f64/from-f32" (primitive scope form items name 1 "f32/T" "f64/T"))
+      ("f64/from-bits" (primitive scope form items name 2 "i32/T" "f64/T"))
+      ((:or "f64/low-bits" "f64/high-bits") (primitive scope form items name 1 "f64/T" "i32/T"))
       ((:or "i32/count-leading-zeros" "i32/count-trailing-zeros" "i32/count-ones")
         (primitive scope form items name 1 "i32/T" "i32/T"))
       ((:or "f32/from-i32" "f32/from-i32-unsigned") (primitive scope form items name 1 "i32/T" "f32/T"))
@@ -2707,17 +2764,7 @@
         (match (memory-op/maybe-find name)
           ((Some op) (memory-operation scope form items name op))
           (_
-            (match (try/result (target scope token name))
-              ((DelayedLocal token pending) (delayed-call scope form items name 1 token pending expected guide))
-              ((Bound expr) (call scope form items name 1 expr))
-              ((Declared sig) (named-call scope form items name 1 sig expected guide))
-              ((Missing)
-                (match name
-                  ((:or "+" "-" "*") (primitive scope form items name 2 "i32/T" "i32/T"))
-                  ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
-                  (_ (match (symbol/intrinsic (get scope index) (get scope owner) name)
-                    ((Some op) (invoke scope form items op expected guide))
-                    (_ (raise (unbound scope token name))))))))))))))
+            (ordinary-call scope form items written expected guide)))))))
 
 (fn/private access [(scope Scope) (form reader/Form) (input reader/Form) (label reader/Form)
   (name text/T) (write (option/T reader/Form))] (result/T Expr signature/Error)
