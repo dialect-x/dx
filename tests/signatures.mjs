@@ -29,11 +29,11 @@ function assemble(wat) {
   return new WebAssembly.Instance(new WebAssembly.Module(reference)).exports
 }
 
-function compareEmission(input, cases, {name = 'f', fromFile = false, traps = [], read = x => x} = {}) {
+function compareEmission(input, cases, {name = 'f', fromFile = false, standard = false, traps = [], read = x => x} = {}) {
   const expected = assemble(compiler.compile(input, '{}'))[name]
   if (fromFile) writeFileSync(entry, input)
   const source = fromFile ? {root: dir, file: 'main.dx'} : {}
-  const bytes = query(fromFile ? '' : input, 0, {...source, kind: 'emit', name})
+  const bytes = query(fromFile ? '' : input, 0, {...source, standard, kind: 'emit', name})
   assert.ok(WebAssembly.validate(bytes), input)
   const module = new WebAssembly.Module(bytes)
   assert.deepEqual(WebAssembly.Module.imports(module), [])
@@ -107,6 +107,9 @@ function checkReader(min, max, pack, read) {
   }
 
   const texts = ['', 'abc', '()[]{}";,', 'hi🙂a\u2003b\u00a0c', '\r\n; (🙂)\n', 'a'.repeat(100000) + '\n']
+  const location = emit('location')
+  const diagnostic = emit('diagnostic')
+  const label = pack('src/🙂/位置.dx')
   const advance = emit('advance')
   const position = assemble(`(module
     (type $p (struct (field i32) (field i32)))
@@ -116,6 +119,9 @@ function checkReader(min, max, pack, read) {
     const value = pack(s)
     const ends = s.length > 100 ? [0, 1, s.length - 1, s.length] : Array.from({length: s.length + 1}, (_, i) => i)
     for (const end of ends) {
+      const message = pack(end === 0 ? '' : 'expected “🙂”')
+      assert.equal(read(location(label, value, end)), read(expected.location(label, value, end)))
+      assert.equal(read(diagnostic(label, value, end, message)), read(expected.diagnostic(label, value, end, message)))
       const result = advance(value, end, 0, 1, 1)
       assert.equal(position.row(result), expected.row(value, end))
       assert.equal(position.col(result), expected.col(value, end))
@@ -136,6 +142,31 @@ function checkReader(min, max, pack, read) {
       }
     }
   }
+}
+
+function checkFormatting(min, max, pack, read) {
+  function compare(source, cases, options = {}) {
+    return compareEmission('(import std/text) ' + source, cases, {fromFile: true, standard: true, read, ...options})
+  }
+  const values = [min, min + 1, -1, 0, 1, max - 1, max]
+  for (let power = 10; power <= 1e9; power *= 10) {
+    for (const n of [power - 1, power, power + 1]) values.push(n, -n)
+  }
+  const numbers = compare('(fn f [(n i32/T)] text/T (text/format n))', values.map(n => [n]))
+  const listing = bytes => execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  assert.doesNotMatch(listing(numbers), /\(data |\(start |\(array \(mut i32\)/)
+  compare('(fn f [] text/T (text/format))', [[]])
+  compare('(fn f [(s text/T)] text/T (text/format s))', [[pack('abc')], [pack('\ud800')]], {read: x => x})
+  compare('(fn f [(n i32/T) (b bool/T)] text/T (text/format n ":" b () n))', [[min, 0], [max, -1], [0, 2]])
+  const joined = compare('(fn f [(s text/T) (t text/T)] text/T (text/format s t))',
+    [[pack(''), pack('')], [pack('hello'), pack('🙂')], [pack('\ud83d'), pack('\ude42')]],
+    {traps: [[pack('\ud800'), pack('a')], [pack(''), pack('\udc00')], [pack('x'), pack('\ud800')]]})
+  assert.doesNotMatch(listing(joined), /i32\.(div_s|rem_s)/)
+  compare(`(struct Counter [(mut n i32/T)])
+    (fn/private next [(c Counter)] i32/T (do (set c n (+ (get c n) 1)) (get c n)))
+    (fn f [] text/T
+      (let c (new Counter 0)
+        (text/format (next c) (text/format (next c)) (next c) (get c n))))`, [[]])
 }
 
 function checkRecords(read) {
@@ -272,6 +303,7 @@ function checkTextEmission(min, max) {
   function read(value) {
     return Array.from({length: text.len(value)}, (_, i) => String.fromCharCode(text.get(value, i))).join('')
   }
+  checkFormatting(min, max, pack, read)
   checkRecords(read)
   checkReader(min, max, pack, read)
   checkIntArrays(min, max, read)
@@ -411,6 +443,7 @@ function bootstrap(input) {
 
 try {
   mkdirSync(dir)
+  cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
   execFileSync('./dx', ['build', 'compiler/lookup.dx', '-o', wasm])
   // Precompile only this freshly built checker, outside the fixture grant.
   // Each query still starts a fresh guest with its own input and permissions.
@@ -509,7 +542,6 @@ function checkSignatures() {
   assert.equal(query('', 0, {...local, kind: 'body'}), matched)
 
   // Resolve standard traits and types through the same aliases as real programs.
-  cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
   const standardBody = {...local, kind: 'body', standard: true}
   const traits = '(import std/equal :as e)\n(import std/hash :as h)\n'
   const hashKey = declarations => traits + declarations + '\n(fn f [(x K)] i32/T (h/of x))'

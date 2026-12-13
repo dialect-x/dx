@@ -119,6 +119,8 @@ Use `delimiter` to see integer array construction and UTF-16 conversion.
 Use `advance` to inspect a recursive function returning a nonrecursive record.
 Read its result with `struct.get` using `(type $position (struct (field i32) (field i32)))` as in `checkReader`.
 The two fields hold the line and column.
+Use `location` and `diagnostic` to exercise `text/format` with text and integer fields.
+The generated module measures and writes decimal digits without allocating a temporary string for each number.
 Supply text from another WasmGC module with a `(ref $text)` result and `(type $text (array (mut i16)))`.
 See `checkTextEmission` in [the comparison suite](../../../../tests/signatures.mjs) for a runnable adapter.
 

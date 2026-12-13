@@ -749,11 +749,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile the [reader’s](compiler/reader.dx) public `location` and `diagnostic` functions.
-Lower `text/format` for text and signed 32-bit integers, including the minimum integer.
-Preserve left-to-right evaluation and compute the output length before allocating the packed text.
-Compare diagnostics with the bootstrap for Unicode filenames, line endings, empty messages and long lines.
-Then compile `format-error` using nonrecursive enums and payload patterns.
+Compile the [reader’s](compiler/reader.dx) `format-error` function using nonrecursive enums and payload patterns.
+Check the tag before inspecting a payload and preserve bindings across alternatives.
+Compare every error case against the bootstrap with foreign WasmGC values.
+Then lower option and result propagation for compiler helpers.
 
 ## Design goals
 
@@ -1084,7 +1083,7 @@ Standard imports supply declarations and signatures.
 Their bodies are checked only when the standard module itself is the entry.
 
 The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
-Together these cover 373 function bodies across all 26 non-test dX modules directly under `compiler/`.
+Together these cover 382 function bodies across all 26 non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 MoonBit still builds the compiler commands and remains the production compiler.
@@ -1109,6 +1108,9 @@ The comparison suite reads both fields of the [reader’s](compiler/reader.dx) p
 The backend represents `text/T` as a non-null reference to a packed, mutable WasmGC array of 16-bit code units.
 Text operations include length, indexing, [equality and slicing](compiler/text-op.dx).
 Slices validate the selected UTF-16 range.
+The backend lowers `text/format` for text, signed 32-bit integers, booleans and unit.
+It evaluates arguments in order, measures the output and fills one packed array from the end.
+The reader’s `location` and `diagnostic` functions exercise this path with Unicode source positions.
 Equal literals share one global initialized at startup from passive little-endian data.
 The writer omits unused helpers, literal storage and GC types.
 

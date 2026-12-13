@@ -1,5 +1,6 @@
 (import binary)
 (import std/array)
+(import std/byte-array)
 (import std/vector)
 
 ; The module writer appends the final end instruction.
@@ -11,6 +12,13 @@
   (do (vector/push out 251)
     (vector/push out opcode)
     (binary/unsigned out type)))
+
+; Both callers use single-byte local indices.
+(fn/private check-unit [(out (vector/T i32/T)) (unit i32/T) (pending i32/T)] unit/T
+  (append out (array/literal i32/T
+    32 pending 32 unit 65 10 118 65 55 70 71   ; pending != (unit >>> 10 == 55)
+    4 64 0 11                                  ; trap on missing or unexpected low surrogate
+    32 unit 65 10 118 65 54 70 33 pending)))   ; pending = (unit >>> 10 == 54)
 
 ; Parameters 0..2 hold source, start, end.
 ; Locals 3..6 hold the result, the source index, the current code unit and the pending high surrogate flag.
@@ -38,10 +46,8 @@
         (do (append out (array/literal i32/T 32 5 65))
           (binary/signed out 65535)
           (append out (array/literal i32/T 75 4 64 0 11)))) ; trap if unit > 65535, unsigned
+      (check-unit out 5 6)
       (append out (array/literal i32/T
-        32 6 32 5 65 10 118 65 55 70 71   ; pending != (unit >>> 10 == 55)
-        4 64 0 11                          ; trap on missing or unexpected low surrogate
-        32 5 65 10 118 65 54 70 33 6      ; pending = (unit >>> 10 == 54)
         32 3 32 4 32 1 107 32 5))         ; result, index - start, unit
       (array-op out 14 target)             ; array.set
       (append out (array/literal i32/T
@@ -90,3 +96,64 @@
         11 0))                             ; end loop, unreachable
       (new binary/Function (array/literal binary/Value text text) int
         (array/literal binary/Value int int) (binary/bytes out)))))
+
+;; Use to check a complete formatted string.
+;; Validate the joined units across fragment boundaries and return the same array.
+(fn validate [(heap binary/Heap)] binary/Function
+  (let/* [
+    (type (binary/text-type heap))
+    (text (variant binary/Value Ref type))
+    (int (variant binary/Value I32))
+    (out ((vector/create i32/T)))]
+    (do
+      (append out (array/literal i32/T
+        2 64 3 64                          ; block, loop
+        32 1 32 0 251 15 70 13 1          ; exit when index reaches length
+        32 0 32 1))
+      (array-op out 13 type)
+      (append out (array/literal i32/T 33 2))
+      (check-unit out 2 3)
+      (append out (array/literal i32/T
+        32 1 65 1 106 33 1 12 0 11 11     ; increment index and repeat
+        32 3 4 64 0 11 32 0))             ; reject a trailing high surrogate
+      (new binary/Function (array/literal binary/Value text) text
+        (array/literal binary/Value int int int) (binary/bytes out)))))
+
+;; Use to reserve space for a decimal integer.
+;; Count the sign and at least one digit with signed division toward zero.
+(fn decimal-length [] binary/Function
+  (let int (variant binary/Value I32)
+    (new binary/Function (array/literal binary/Value int) int (array/literal binary/Value int)
+      (byte-array/of-array (array/literal i32/T
+        32 0 65 0 72 33 1                 ; count = value < 0
+        3 64
+        32 1 65 1 106 33 1                ; count one digit
+        32 0 65 10 109 34 0 13 0 11       ; repeat while the quotient is nonzero
+        32 1)))))
+
+;; Use to fill a measured decimal field.
+;; Write digits backwards into the packed output and return the field start.
+(fn write-decimal [(heap binary/Heap)] binary/Function
+  (let/* [
+    (type (binary/text-type heap))
+    (text (variant binary/Value Ref type))
+    (int (variant binary/Value I32))
+    (out ((vector/create i32/T)))]
+    (do
+      ; Parameters hold the output, exclusive end and signed input.
+      ; Keep the dividend nonpositive so the minimum signed integer fits.
+      (append out (array/literal i32/T
+        32 2 65 0 72 34 3 69 4 64         ; if the input is nonnegative
+        65 0 32 2 107 33 2 11             ; negate it
+        3 64
+        32 0 32 1 65 1 107 34 1           ; output, --end
+        65 48 32 2 65 10 111 107))        ; '0' - signed remainder
+      (array-op out 14 type)
+      (append out (array/literal i32/T
+        32 2 65 10 109 34 2 13 0 11       ; divide by ten and repeat
+        32 3 4 64                          ; if negative
+        32 0 32 1 65 1 107 34 1 65 45))   ; output, --end, '-'
+      (array-op out 14 type)
+      (append out (array/literal i32/T 11 32 1))
+      (new binary/Function (array/literal binary/Value text int int) int
+        (array/literal binary/Value int) (binary/bytes out)))))

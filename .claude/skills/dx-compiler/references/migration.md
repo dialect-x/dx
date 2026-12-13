@@ -190,6 +190,8 @@ Check validation as well as the runtime trap.
 Pass the same foreign GC reference to the bootstrap and migrated functions to check interoperability and identity.
 Compare freshly allocated text results by reading code units.
 Include malformed input from a foreign array when testing UTF-16 validation.
+For formatted output, check a surrogate pair split across two fragments and a single argument that must retain its identity.
+Run the focused emission tests independently so their standard library fixtures never depend on setup from later checks.
 
 When adding a GC type, request its index through `binary/Heap`.
 Use signed LEB128 for heap types in reference encodings and unsigned indices for GC instructions.

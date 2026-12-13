@@ -23,7 +23,7 @@
 ; Distinct binder tokens keep shadowed names and sibling branches apart.
 (struct/private Binding [(token reader/Form) (index i32/T)])
 (struct/private Instance [(target symbol/Definition) (types (array/T signature/Type))])
-(enum/private Work (User Instance) (Slice) (Equal) (FromUnits))
+(enum/private Work (User Instance) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength) (WriteDecimal))
 (struct/private Record [(type signature/Type) (fields (array/T record/Field)) (index i32/T)])
 (struct/private Plan [(index symbol/T) (records (vector/T Record)) (heap binary/Heap) (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
 (struct/private State [(source source/Source) (plan Plan)
@@ -66,6 +66,9 @@
 ; A recursive edge reuses its existing index even when its body is still in progress.
 (fn/private same-work [(left Work) (right Work)] bool/T
   (match left
+    ((Validate) (match right ((Validate) true) (_ false)))
+    ((DecimalLength) (match right ((DecimalLength) true) (_ false)))
+    ((WriteDecimal) (match right ((WriteDecimal) true) (_ false)))
     ((FromUnits) (match right ((FromUnits) true) (_ false)))
     ((Slice) (match right ((Slice) true) (_ false)))
     ((Equal) (match right ((Equal) true) (_ false)))
@@ -103,16 +106,18 @@
       (binary/unsigned out index)
       (vector/push out 212))))
 
-(fn/private store [(state State) (type signature/Type)] (result/T i32/T signature/Error)
+(fn/private save [(state State) (value binary/Value)] i32/T
   (let/* [
     (out (get state out))
     (locals (get state locals))
-    (index (+ (get state parameters) (vector/length locals)))
-    (value (try/result (layout state type)))]
+    (index (+ (get state parameters) (vector/length locals)))]
     (do (vector/push out 33)
       (binary/unsigned out index)
       (vector/push locals value)
-      (variant _ Ok index))))
+      index)))
+
+(fn/private store [(state State) (type signature/Type)] (result/T i32/T signature/Error)
+  (variant _ Ok (save state (try/result (layout state type)))))
 
 ; Labeled arguments evaluate in written order.
 ; Spill only when that differs from the order the callee expects on the operand stack.
@@ -375,6 +380,97 @@
             ("array/fill" (do (gc out 16 index) (constant out 0)))
             (_ (do (gc out 17 index) (binary/unsigned out index) (constant out 0)))))))))
 
+(struct/private Fragment [(slot i32/T) (decimal bool/T)])
+
+(fn/private fragment [(state State) (arg body/Expr) (type i32/T)] (result/T Fragment signature/Error)
+  (let out (get state out)
+    (do (try/result (expression state arg false))
+      (match (concrete state (get arg type))
+        ({name "i32/T"} (variant _ Ok (new Fragment (save state (variant _ I32)) true)))
+        ({name "text/T"} (variant _ Ok (new Fragment (save state (variant _ Ref type)) false)))
+        ({name "unit/T"}
+          (do (vector/push out 26)
+            (literal state "()")
+            (variant _ Ok (new Fragment (save state (variant _ Ref type)) false))))
+        ({name "bool/T"}
+          (do (vector/push out 4)
+            (binary/value out (variant _ Ref type))
+            (literal state "true")
+            (vector/push out 5)
+            (literal state "false")
+            (vector/push out 11)
+            (variant _ Ok (new Fragment (save state (variant _ Ref type)) false))))
+        (_ (raise (signature/problem (get state source) (get arg form) "unsupported format argument")))))))
+
+(fn/private measure [(state State) (parts (array/T Fragment))] i32/T
+  (let/* [
+    (out (get state out))
+    (_ (constant out 0))
+    (cursor (save state (variant _ I32)))]
+    (do (array/for-each parts (lambda [part]
+      (do (load out cursor)
+        (load out (get part slot))
+        (if (get part decimal) (call state (variant _ DecimalLength) false)
+          (do (vector/push out 251) (vector/push out 15)))
+        (vector/push out 106)
+        (vector/push out 34)
+        (binary/unsigned out cursor)
+        ; The sum of two nonnegative signed lengths overflows precisely when the sign bit is set.
+        (constant out 0)
+        (vector/push out 72)
+        (vector/push out 4)
+        (vector/push out 64)
+        (vector/push out 0)
+        (vector/push out 11))))
+      cursor)))
+
+; Fill from the end so decimal conversion needs no temporary text or per-field size local.
+(fn/private fill-text [(state State) (type i32/T) (target i32/T) (cursor i32/T)
+  (parts (array/T Fragment)) (remaining i32/T)] unit/T
+  (if (= remaining 0) ()
+    (let/* [
+      (out (get state out))
+      (part (array/get parts (- remaining 1)))
+      (slot (get part slot))]
+      (do (load out target)
+        (load out cursor)
+        (load out slot)
+        (if (get part decimal)
+          (do (call state (variant _ WriteDecimal) false)
+            (vector/push out 33)
+            (binary/unsigned out cursor))
+          (do (vector/push out 251)
+            (vector/push out 15)
+            (vector/push out 107)
+            (vector/push out 34)
+            (binary/unsigned out cursor)
+            (load out slot)
+            (constant out 0)
+            (load out slot)
+            (vector/push out 251)
+            (vector/push out 15)
+            (gc out 17 type)
+            (binary/unsigned out type)))
+        (fill-text state type target cursor parts (- remaining 1))))))
+
+(fn/private format-text [(state State) (args (array/T body/Expr)) (tail bool/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (type (binary/text-type (get (get state plan) heap)))
+    (parts (try/result (array/try-map args (lambda [arg] (fragment state arg type)))))]
+    (match parts
+      ((:array) (variant _ Ok (literal state "")))
+      ((:array {slot index decimal false}) (variant _ Ok (load out index)))
+      (_ (let/* [
+        (cursor (measure state parts))
+        (_ (load out cursor))
+        (_ (gc out 7 type))
+        (target (save state (variant _ Ref type)))]
+        (do (fill-text state type target cursor parts (array/length parts))
+          (load out target)
+          (variant _ Ok (if (array/any args (lambda [arg] (text/= (get (concrete state (get arg type)) name) "text/T")))
+            (call state (variant _ Validate) tail) ()))))))))
+
 (fn/private text-operation [(state State) (name text/T) (args (array/T body/Expr)) (tail bool/T)]
   (result/T unit/T signature/Error)
   (let out (get state out)
@@ -455,6 +551,7 @@
       ((Local token) (read-binding state token))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((Do steps) (sequence state steps 0 tail))
+      ((Primitive "text/format" args) (format-text state args tail))
       ((Primitive "and" args) (logical state args 0 true tail))
       ((Primitive "or" args) (logical state args 0 false tail))
       ((Primitive (:as (:or "text/code-unit-length" "text/code-unit-at" "text/=" "text/slice" "text/from-code-units") name) args)
@@ -617,6 +714,9 @@
       (let body (match item
         ((User target) (try/result (lower items plan target (= (vector/length out) 0))))
         ((Equal) (text-op/equal (get plan heap)))
+        ((Validate) (text-op/validate (get plan heap)))
+        ((DecimalLength) (text-op/decimal-length))
+        ((WriteDecimal) (text-op/write-decimal (get plan heap)))
         ((FromUnits) (text-op/from-code-units (get plan heap)))
         ((Slice) (text-op/slice (get plan heap))))
         (do (vector/push out body)
