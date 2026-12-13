@@ -43,22 +43,40 @@
     ((Empty) false)
     ((Link first rest) (or (ref/same first item) (recursive rest item)))))
 
-; Alias bodies see the defining module's imports and only their own parameters.
+; Aliases and record fields see the defining module and its own parameters.
+(fn/private instantiate [(ctx Context) (item symbols/Definition) (params (array/T reader/Form))
+  (args (array/T Type)) (aliases (list/T symbols/Definition)) (public-interface bool/T)]
+  (result/T Context Error)
+  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) aliases public-interface)
+    (do
+      (try-result (array/try-fold args 0 (lambda [(i i32/T) (arg Type)] (result/T i32/T Error)
+        (let param (array/get params (+ i 1))
+          (match (get param value)
+            ((Symbol name)
+              (if (map/contains (get child variables) name)
+                (raise (error child param (text/format "duplicate type parameter '" name "'")))
+                (do (map/put (get child variables) name arg)
+                  (variant _ Ok (+ i 1)))))
+            (_ (raise (error child param "unsupported type parameter"))))))))
+      (variant _ Ok child))))
+
 (fn/private expand [(ctx Context) (token reader/Form) (item symbols/Definition)
   (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)] (result/T Head Error)
   (if (recursive (get ctx aliases) item) (raise (error ctx token "cyclic type alias"))
-    (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/prepend item (get ctx aliases)) (! (get item private)))
-      (do
-        (try-result (array/try-fold args 0 (lambda [(i i32/T) (arg Type)] (result/T i32/T Error)
-          (let param (array/get params (+ i 1))
-            (match (get param value)
-              ((Symbol name)
-                (if (map/contains (get child variables) name) (raise (error child param "duplicate alias parameter"))
-                  (do (map/put (get child variables) name arg)
-                    (variant _ Ok (+ i 1)))))
-              (_ (raise (error child param "unsupported alias parameter"))))))))
-        (let value (try-result (annotation child body))
-          (variant _ Ok (variant Head Alias item value)))))))
+    (let/* [(child (try-result (instantiate ctx item params args (list/prepend item (get ctx aliases)) (! (get item private)))))
+      (value (try-result (annotation child body)))]
+      (variant _ Ok (variant Head Alias item value)))))
+
+(fn/private type-params [(head reader/Form)] (array/T reader/Form)
+  (match (get head value)
+    ((Group 40 items) items)
+    (_ (array/literal reader/Form head))))
+
+(fn field-context [(ctx Context) (item symbols/Definition) (head reader/Form)
+  (args (array/T Type)) (public-interface bool/T)] (result/T Context Error)
+  (let params (type-params head)
+    (do (try-result (check-arity ctx head "record" (- (array/length params) 1) (array/length args)))
+      (instantiate ctx item params args (list/empty) public-interface))))
 
 (fn/private named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))] (result/T Head Error)
   (let/* [(owner (get (get ctx item) owner))
@@ -72,9 +90,7 @@
         (raise (error ctx token (text/format "private type in public signature: " name))) ())
       (match (get (get item form) value)
         ((Group _ (:as (:array {value (Symbol tag)} head :rest) forms))
-          (let params (match (get head value)
-            ((Group 40 items) items)
-            (_ (array/literal reader/Form head)))
+          (let params (type-params head)
             (do
               (try-result (check-arity ctx token name (- (array/length params) 1) (array/length args)))
               (match tag

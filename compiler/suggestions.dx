@@ -1,0 +1,41 @@
+(import std/array)
+(import std/iter)
+(import std/option)
+(import std/text)
+
+(fn/private first-difference [(left (array/T i32/T)) (right (array/T i32/T)) (i i32/T) (gap i32/T)] i32/T
+  (if (and (< i (array/length left)) (= (array/get left i) (array/get right (+ i gap))))
+    (first-difference left right (+ i 1) gap)
+    i))
+
+; At the first mismatch, skip one extra scalar, a substitution or an adjacent swap.
+(fn/private one-name-edit [(left (array/T i32/T)) (right (array/T i32/T))] bool/T
+  (let/* [(size (array/length left)) (gap (- (array/length right) size))]
+    (if (< gap 0) (one-name-edit right left)
+      (and (<= gap 1)
+        (let i (first-difference left right 0 0)
+          (if (= i size) (= gap 1)
+            (let next (if (= gap 1) i
+              (if (and (< (+ i 1) size)
+                (= (array/get left i) (array/get right (+ i 1)))
+                (= (array/get left (+ i 1)) (array/get right i)))
+                (+ i 2) (+ i 1)))
+              (= (first-difference left right next gap) size))))))))
+
+(fn/private search [(written (array/T i32/T)) (units i32/T) (candidates (array/T text/T))
+  (i i32/T) (found (option/T text/T))] (option/T text/T)
+  (if (= i (array/length candidates)) found
+    (let/* [(candidate (array/get candidates i)) (delta (- (text/code-unit-length candidate) units))]
+      (if (and (>= delta -2) (<= delta 2)
+        (! (text/= candidate "_")) (! (text/contains candidate "/"))
+        (one-name-edit written (array/of-iter (iter/of-text candidate))))
+        (match found
+          ((Some _) (variant _ None))
+          ((None) (search written units candidates (+ i 1) (variant _ Some candidate))))
+        (search written units candidates (+ i 1) found)))))
+
+(fn unique [(name text/T) (candidates (array/T text/T))] (option/T text/T)
+  (if (text/contains name "/") (variant _ None)
+    (let written (array/of-iter (iter/of-text name))
+      (if (< (array/length written) 3) (variant _ None)
+        (search written (text/code-unit-length name) candidates 0 (variant _ None))))))

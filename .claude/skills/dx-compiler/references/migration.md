@@ -8,6 +8,7 @@ The bootstrap compiles the dX components into WasmGC commands. Run these command
 | Files, imports, inline namespaces | `modules.dx`, `sources.dx`, `deps.dx` | `./dx test compiler/sources_test.dx` |
 | Names and visibility | `symbols.dx`, `lookup.dx` | `./dx test compiler/symbols_test.dx` |
 | Written types, alias expansion and equality | `signatures.dx` | `./dx test compiler/signatures_test.dx` |
+| Record fields and spelling suggestions | `records.dx`, `suggestions.dx` | `./dx test compiler/bodies_test.dx compiler/suggestions_test.dx` |
 | Expressions, scope and generic calls | `bodies.dx`, `inference.dx`, `arrays.dx` | `./dx test compiler/bodies_test.dx` |
 
 Run `./dx test compiler` across stages. [tests/signatures.mjs](../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files. Keep header queries independent of the body. A body query checks one function against its declared result and only inspects callees’ signatures. Compare both success and failure, including source positions when available. For example, check a generic function whose callback captures two outer parameters.
@@ -34,3 +35,5 @@ For [dX signature checks](../../dx/references/commands.md#checking-a-written-sig
 For [body checks](../../dx/references/commands.md#checking-one-function-body), use `./dx test compiler/bodies_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap. Include shadowed names and a call through an import alias. Check binder identity directly because a wrong reference can still produce the expected result type. For generic calls, compare resolved types with `signatures/same` and inspect the ordered type arguments on the `Function` node. The result token may still name the original type parameter after substitution.
 
 For lambda annotations, reuse the enclosing signature’s `body-context`. Test a type parameter that shadows a named type and a private type inside a public function. Both should resolve locally. Keep the separate negative test for exposing a private type in a public signature.
+
+For record fields, check opacity before examining field names. Compare declaration tokens across repeated reads and use different type arguments on the same record. Exercise a field whose type mentions both a local declaration in the defining file and a caller type parameter of the same name. Check the checker itself with `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/bodies.dx body arrow`.

@@ -1,0 +1,24 @@
+(import suggestions)
+(import std/array)
+
+(fn/private suggests [(name text/T) (candidate text/T)] bool/T
+  (match (suggestions/unique name (array/literal text/T candidate))
+    ((Some value) (text/= value candidate))
+    ((None) false)))
+
+(test "suggestions accept exactly one insertion, deletion, replacement or adjacent swap"
+  (and (suggests "cont" "count") (suggests "counts" "count")
+    (suggests "cound" "count") (suggests "coutn" "count")
+    (! (suggests "count" "count")) (! (suggests "cxxnt" "count"))
+    (! (suggests "ocunz" "count")) (! (suggests "cnt" "count"))))
+
+(test "suggestions measure lengths and edits in Unicode scalars"
+  (and (suggests "a🙂b" "a𐐀b") (suggests "abc" "ab🙂c")
+    (suggests "a🙂b" "ab🙂") (! (suggests "a🙂" "ab🙂"))))
+
+(test "suggestions exclude qualified names and ambiguous matches"
+  (and (! (suggests "a/b" "axb")) (! (suggests "axb" "a/b"))
+    (match (suggestions/unique "coust" (array/literal text/T "count" "court"))
+      ((None) true) (_ false))
+    (match (suggestions/unique "coutn" (array/literal text/T "_" "court" "count" "counted"))
+      ((Some "count") true) (_ false))))

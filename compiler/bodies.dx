@@ -1,6 +1,7 @@
 (import arrays)
 (import inference)
 (import reader)
+(import records)
 (import signatures)
 (import sources)
 (import symbols)
@@ -16,7 +17,7 @@
 (struct Expr [(form reader/Form) (type signatures/Type) (op Op)])
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Local reader/Form)
   (Function symbols/Definition (array/T signatures/Type)) (Call Expr (array/T Expr)) (Primitive text/T (array/T Expr))
-  (Lambda (array/T signatures/Parameter) Expr)
+  (Lambda (array/T signatures/Parameter) Expr) (Get Expr reader/Form records/Field)
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)))
 (struct Binding [(token reader/Form) (value Expr)])
 (struct/private Local [(name text/T) (token reader/Form) (type signatures/Type)])
@@ -303,6 +304,11 @@
         ((Bound expr) (variant _ Ok expr))
         ((Declared sig) (reference scope form name sig expected))
         ((Missing) (raise (unbound scope form name)))))
+    ((Group 40 (:array {value (Symbol "get")} input (:as {value (Symbol name)} label)))
+      (let/* [(receiver (try-result (infer scope input)))
+        (field (try-result (records/lookup (get scope context) (get scope owner) (get receiver type)
+          (get scope source) label name)))]
+        (variant _ Ok (new Expr form (get field type) (variant Op Get receiver label field)))))
     ((Group 40 (:as (:array {value (Symbol "lambda")}
       (:as {value (Group _ (:as (:array {value (Symbol "list")} :rest) tokens))} header) :rest) items))
       (let hints (match expected

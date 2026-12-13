@@ -89,15 +89,21 @@ try {
   const generic = bootstrap('(import dep :as d)\n(fn f [(x (array/T d/T))] (d/Vec d/T) (d/copy x))')
   assert.equal(query('', 0, {...local, kind: 'body'}), generic)
 
+  // The callback takes dep's T and returns the caller's T.
+  writeFileSync(dep, '(struct T []) (type/alias (Callback A) (-> T A)) (struct (Box B) [(run (Callback B))])')
+  const field = bootstrap('(import dep :as d)\n(fn (f T) [(b (d/Box T)) (x d/T)] T (apply (get b run) x))')
+  assert.equal(query('', 0, {...local, kind: 'body'}), field)
+
   // Compare live declarations and bodies, including the checker itself.
   for (const [file, name, kind = 'signature'] of [
     ['std/array.dx', 'any', 'body'], ['std/array.dx', 'of-iter', 'body'], ['std/list.dx', 'filter', 'body'],
+    ['compiler/bodies.dx', 'arrow', 'body'], ['compiler/sources.dx', 'location', 'body'],
     ['compiler/signatures.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
     ['std/result.dx', 'map'], ['std/array.dx', 'try-map'], ['std/array.dx', 'map', 'body'],
   ]) {
     const path = resolve(file)
     const lines = readFile(path).split('\n')
-    const row = lines.findIndex(line => line.startsWith('(fn ' + name + ' ') || line.startsWith('(fn (' + name + ' '))
+    const row = lines.findIndex(line => /^\(fn(?:\/private)? \(?([^ ]+) /.exec(line)?.[1] === name)
     assert.notEqual(row, -1, name)
     const signature = compiler.type_at(path, row + 1, lines[row].indexOf(name) + 1)
     assert.equal(query('', 0, {root: '.', file, name, kind, standard: true}), signature, file + ' ' + name)
@@ -150,6 +156,12 @@ try {
     '(fn (use A B) [(x A) (h (-> A B))] B (h x)) (fn f [] bool/T (let y (use 1 (lambda [n] (< n 2))) y))',
     '(fn (f A) [(xs (array/T A))] A (array/get xs (- (array/length xs) 1)))',
     '(type/alias (Vec T) (array/T T)) (fn f [(xs (Vec bool/T))] bool/T (array/get xs 0))',
+    '(struct (Box A) [(mut value A)]) (fn (f T) [(b (Box (Box T)))] T (get (get b value) value))',
+    '(struct I [(x i32/T)]) (struct B [(x bool/T)]) (fn f [(i I) (b B)] i32/T (if (get b x) (get i x) 0))',
+    '(struct (Box A) [(x A)]) (type/alias Flag (Box bool/T)) (fn f [(b Flag)] bool/T (get b x))',
+    '(struct (Table A B) [(fs (array/T (-> B A)))]) (fn (f A B) [(t (Table B A))] (-> A B) (array/get (get t fs) 0))',
+    '(struct/private S [(x bool/T)]) (fn/private f [(s S)] bool/T (get s x))',
+    '(struct/opaque S [(x i32/T)]) (fn f [(s S)] i32/T (get s x))',
     '(fn f [] bool/T (let h (lambda [(x i32/T)] bool/T (< x 1)) (h 0)))',
     '(fn f [] (-> bool/T i32/T i32/T) (lambda [(b bool/T) n] (if b n 0)))',
     '(fn (f A) [] (-> A A) (lambda [(x A)] A x))',
@@ -190,6 +202,12 @@ try {
     '(fn f [(x (array/T bool/T))] (array/T i32/T) x)',
     '(fn f [(x (-> i32/T))] (-> bool/T) x)',
     '(namespace a (struct T [])) (namespace b (struct T [])) (fn f [(x a/T)] b/T x)',
+    '(struct S [(x i32/T)]) (fn f [(s S)] bool/T (get s x))',
+    '(namespace n (struct/private S [(x i32/T)])) (fn/private f [(s n/S)] i32/T (get s x))',
+    '(namespace m :as n (struct (S A) [(value A)])) (fn f [(s (n/S i32/T))] i32/T (get s bad))',
+    '(struct S [(value i32/T)]) (fn f [(s S)] i32/T (get s valu))',
+    '(struct S [(count i32/T) (court bool/T)]) (fn f [(s S)] i32/T (get s coust))',
+    '(struct S [(value i32/T) (mut value bool/T)]) (fn f [(s S)] i32/T (get s value))',
     '(fn f [] bool/T\r\n  (do "😀" missing true))',
     '(fn f [] (-> i32/T bool/T) (lambda [] true))',
     '(fn f [] (-> i32/T bool/T bool/T) (lambda [x] true))',
@@ -208,8 +226,12 @@ try {
     const message = body(input, 1).replace('<stdin>', entry)
     assert.throws(() => bootstrap(input), {message}, input)
   }
-  // The bootstrap reports array errors without source positions.
+  // The bootstrap reports these errors without source positions.
   for (const [input, expected, diagnostic] of [
+    ['(fn f [] i32/T (get 1 x))', /ExpectedRecord/, /expected a record, got i32\/T/],
+    ['(enum E (X)) (fn f [(e E)] i32/T (get e x))', /ExpectedRecord/, /expected a record, got E/],
+    ['(namespace n (struct/opaque S [(x i32/T)])) (fn f [(s n/S)] i32/T (get s x))',
+      /OpaqueRecord/, /opaque.*n\/S|n\/S.*opaque/i],
     ['(fn f [] i32/T (array/length true))', /ExpectedArray/, /expected an array, got bool\/T/],
     ['(fn f [] i32/T (array/get false 0))', /ExpectedArray/, /expected an array, got bool\/T/],
     ['(fn f [(xs (array/T bool/T))] bool/T (array/get xs true))', /TypeMismatch/, /argument 2 of 'array\/get' expects i32\/T, got bool\/T/],

@@ -102,3 +102,27 @@
                 (_ false))))
           (_ false)))
       (_ false))))
+
+(test "repeated field reads retain distinct uses and the same mutable field declaration"
+  (let index (index-of "(struct S [(padding bool/T) (mut n i32/T :packed 8)]) (fn f [(s S)] i32/T (+ (get s n) (get s n)))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Primitive "+" (:array
+        {op (Get _ first {token a index 1 mutable true})}
+        {op (Get _ second {token b index 1 mutable true})}))})
+        (and (ref/same a b) (< (get a start) (get first start)) (< (get first start) (get second start))))
+      (_ false))))
+
+(test "a generic field keeps its declaration through nested specializations"
+  (let/* [(index (index-of "(struct (Box T) [(item T)]) (fn (f T) [(b (Box (Box T)))] T (get (get b item) item))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {type outer op (Get {type inner op (Get _ _ {token a})} _ {token b})})
+        (and (ref/same a b) (signatures/same outer (get sig result))
+          (text/= (signatures/render-type inner) "(Box T)")))
+      (_ false))))
+
+(test "opaque records never suggest a hidden field"
+  (let index (index-of "(namespace secret (struct/opaque T [(balance i32/T)])) (fn f [(x secret/T)] i32/T (get x balanc))")
+    (match (bodies/check index (signature index "f"))
+      ((Err {message msg}) (text/= msg "opaque record 'secret/T'"))
+      (_ false))))

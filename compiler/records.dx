@@ -1,0 +1,57 @@
+(import reader)
+(import signatures)
+(import sources)
+(import suggestions)
+(import symbols)
+(import std/array)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Keep the declaration separate from the label used by the expression.
+(struct Field [(record symbols/Definition) (token reader/Form) (name text/T)
+  (index i32/T) (mutable bool/T) (type signatures/Type)])
+
+(fn/private field [(ctx signatures/Context) (item symbols/Definition) (seen (set/T text/T))
+  (form reader/Form) (index i32/T)] (result/T Field signatures/Error)
+  (match (get form value)
+    ((Group 40 (:as (:array _ _ :rest) parts))
+      (let/* [(mutable (match parts ((:array {value (Symbol "mut")} _ _ :rest) true) (_ false)))
+        (at (if mutable 1 0)) (token (array/get parts at))]
+        (match (get token value)
+          ((Symbol name)
+            (if (set/insert seen name)
+              (let type (try-result (signatures/annotation ctx (array/get parts (+ at 1))))
+                (variant _ Ok (new Field item token name index mutable type)))
+              (raise (new signatures/Error (get item source) token (text/format "duplicate field '" name "'")))))
+          (_ (raise (new signatures/Error (get item source) token "expected a field name"))))))
+    (_ (raise (new signatures/Error (get item source) form "unsupported field declaration")))))
+
+(fn/private fields [(ctx signatures/Context) (owner text/T) (type signatures/Type)
+  (source sources/Source) (use reader/Form)] (result/T (array/T Field) signatures/Error)
+  (match (get type head)
+    ((Named item)
+      (match (get (get item form) value)
+        ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque") tag))} head
+          {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} :rest))
+          (if (and (text/= tag "struct/opaque") (! (text/= owner (get item owner))))
+            (raise (new signatures/Error source use (text/format "opaque record '" (signatures/render-type type) "'")))
+            (let/* [(child (try-result (signatures/field-context ctx item head (get type args) (text/= tag "struct"))))
+              (seen ((set/create text/T)))]
+              (array/try-init (- (array/length items) 1)
+                (lambda [i] (field child item seen (array/get items (+ i 1)) i))))))
+        (_ (raise (new signatures/Error source use (text/format "expected a record, got " (signatures/render-type type)))))))
+    (_ (raise (new signatures/Error source use (text/format "expected a record, got " (signatures/render-type type)))))))
+
+(fn lookup [(ctx signatures/Context) (owner text/T) (receiver signatures/Type)
+  (source sources/Source) (use reader/Form) (name text/T)] (result/T Field signatures/Error)
+  (let/* [(type (signatures/underlying receiver)) (all (try-result (fields ctx owner type source use)))]
+    (match (array/find all (lambda [f] (text/= (get f name) name)))
+      ((Some found) (variant _ Ok found))
+      ((None)
+        (let hint (match (suggestions/unique name (array/map all (lambda [f] (get f name))))
+          ((Some label) (text/format ". Did you mean '" label "'?"))
+          ((None) ""))
+          (raise (new signatures/Error source use
+            (text/format "record '" (signatures/render-type type) "' has no field '" name "'" hint))))))))

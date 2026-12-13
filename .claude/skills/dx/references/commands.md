@@ -232,6 +232,8 @@ Direct calls and `apply` infer unconstrained type parameters through arrays, nam
 
 A lambda can use explicit annotations, as in `(lambda [(n i32/T)] bool/T (< n 2))`. The surrounding callback type supplies missing parameter types. If the result is unknown, the checker infers it from the body. Nested lambdas keep access to outer bindings. The checker also understands `array/length` and `array/get`. Try `./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map`.
 
+Field reads such as `(get box value)` resolve through record aliases and generic applications. An opaque record allows field access only inside its defining namespace. A misspelled field gets a suggestion when exactly one visible label matches.
+
 This query covers a subset of dX. Constructors, pattern matching and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
 
 ## Querying types
