@@ -146,7 +146,7 @@ checkContinuations()
 for (const [type, body, opcode, position] of [
   ['(type $a (array i32))', 'i32.const 0 array.new_default $a array.len', 'array.new_default', 1],
   ['(type $a (array funcref)) (elem func)', 'i32.const 0 i32.const 0 array.new_elem $a 0 array.len', 'array.new_elem', 2],
-  ['(type $s (struct (field externref)))', 'ref.null extern struct.new $s ref.is_null', 'struct.new', 1],
+  ['(type $s (struct (field anyref)))', 'ref.null any struct.new $s ref.is_null', 'struct.new', 1],
 ]) {
   const binary = execFileSync('wasm-tools', ['parse'], {input:
     `(module ${type} (func (export "run") (result i32) ${body}))`})
@@ -327,9 +327,24 @@ assert.match(withMask.stdout, /\(i8x16\/bitmask /)
 assert.equal(new WebAssembly.Instance(buildRecovered(withMask.stdout)).exports.ok(), 42)
 assert.doesNotMatch(reverse('ok').stdout, /bitmask/)
 
+for (const module of recoveredModules(`(module
+  (import "host" "current" (global $current (mut externref)))
+  (func (export "pair") (param (ref extern)) (result externref (ref extern))
+    global.get $current local.get 0))`)) {
+  const current = new WebAssembly.Global({value: 'externref', mutable: true}, null)
+  const {pair} = new WebAssembly.Instance(module, {host: {current}}).exports
+  const token = {}
+  assert.equal(pair(token)[0], null)
+  current.value = {}
+  const [first, second] = pair(token)
+  assert.equal(first, current.value)
+  assert.equal(second, token)
+  assert.throws(() => pair(null), TypeError)
+}
+
 for (const body of [
   '(table 1 externref)',
-  '(func (param externref) (result externref) local.get 0)',
+  '(func (param anyref) (result anyref) local.get 0)',
   '(type $base (sub (func))) (func (type $base))',
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
@@ -527,7 +542,7 @@ for (const module of [new WebAssembly.Module(readFileSync(binaryPath)), refProbe
 }
 // An unsupported private cell must also fail when there is no export to select.
 for (const [field, error] of [
-  ['(global externref (ref.null extern))', /unsupported global type at index 0/],
+  ['(global anyref (ref.null any))', /unsupported global type at index 0/],
   ['(global i32 (i32.wrap_i64 (i64.const 0)))', /unsupported global initializer/],
 ]) {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${field})`})
@@ -1031,7 +1046,7 @@ for (const module of recoveredModules('(module (func (export "") (result i32) i3
 }
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module
   (func (export "ok") (result i32) i32.const 1)
-  (global (export "bad") externref (ref.null extern)))`})
+  (global (export "bad") anyref (ref.null any)))`})
 const unsupported = reverse()
 assert.equal(unsupported.status, 1)
 assert.equal(unsupported.stdout, '')
@@ -1149,7 +1164,7 @@ for (const module of recoveredModules(tableWat, ['local'])) {
   assert.equal(api.local.get(0)(41), 42)
 }
 for (const [field, message] of [
-  ['(global (export "field") externref (ref.null extern))', /unsupported global type at index 0/],
+  ['(global (export "field") anyref (ref.null any))', /unsupported global type at index 0/],
   ['(table (export "field") 1 externref)', /unsupported table at index 0/],
   ['(export "field" (global 7))', /unknown global index/],
   ['(export "field" (memory 7))', /unsupported memory index/],

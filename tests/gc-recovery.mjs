@@ -113,7 +113,64 @@ function checkSegmentNames(compile, recover, recoverAll) {
   }
 }
 
+function checkExternRecovery(compile, recover, recoverAll) {
+  const load = (bytes, imports) => new WebAssembly.Instance(new WebAssembly.Module(bytes), imports).exports
+  const token = Object.freeze({})
+  for (const [type, name] of [['(ref extern)', 'extern/T'], ['externref', '(Nullable extern/T)']]) {
+    const provider = assemble(`(module
+      (func (export "echo") (param ${type}) (result ${type}) local.get 0))`)
+    const client = assemble(`(module
+      (import "host" "echo" (func $echo (param ${type}) (result ${type})))
+      (func (export "relay") (param ${type}) (result ${type}) local.get 0 call $echo))`)
+    const echo = recover(provider, 'echo')
+    assert.ok(echo.includes(`] ${name}`), echo)
+    const relay = recoverAll(client)
+    assert.ok(relay.includes(`"echo" [${name}] ${name}`), relay)
+    for (const [a, b] of [[provider, compile(relay)], [compile(echo), client]]) {
+      const {relay} = load(b, {host: load(a)})
+      assert.equal(relay(token), token)
+      if (type === 'externref') assert.equal(relay(null), null)
+      else assert.throws(() => relay(null), TypeError)
+    }
+  }
+
+  for (const [result, body] of [
+    ['eqref', 'local.get 0'],
+    ['externref', 'ref.null none'],
+    ['(ref extern)', 'local.get 0'],
+    ['i32', 'local.get 0 local.get 0 ref.eq'],
+  ]) {
+    const invalid = assemble(`(module
+      (func (export "bad") (param externref) (result ${result}) ${body}))`)
+    assert.equal(WebAssembly.validate(invalid), false)
+    assert.equal(recover(invalid, 'bad'), 'invalid', body)
+  }
+
+  const storage = assemble(`(module
+    (type $items (array (mut externref)))
+    (type $box (struct (field (ref extern))))
+    (global $saved (export "saved") (mut externref) (ref.null noextern))
+    (func (export "optional") (param externref i32) (result externref)
+      (local $value externref)
+      local.get 1 if local.get 0 local.set $value end local.get $value)
+    (func (export "save") (param (ref extern))
+      local.get 0 struct.new $box struct.get $box 0
+      array.new_fixed $items 1 i32.const 0 array.get $items global.set $saved)
+    (func (export "read") (result (ref extern)) global.get $saved ref.as_non_null))`)
+  for (const binary of [storage, compile(recoverAll(storage))]) {
+    const {saved, save, read, optional} = load(binary)
+    assert.equal(optional(token, 0), null)
+    assert.equal(optional(token, 1), token)
+    assert.equal(saved.value, null)
+    assert.throws(read, WebAssembly.RuntimeError)
+    save(token)
+    assert.equal(saved.value, token)
+    assert.equal(read(), token)
+  }
+}
+
 export function checkGcRecovery(compile, recover, recoverAll) {
+  checkExternRecovery(compile, recover, recoverAll)
   checkGlobalExports(compile, recover, recoverAll)
   checkSegmentNames(compile, recover, recoverAll)
   const globals = compile(`(import-global seed "m" "seed" i32/T)
@@ -664,7 +721,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
     '(rec (type (struct (field (ref null 1)))) (type (struct (field (ref null 0)))) (type (struct)))',
     '(rec (type (struct (field (ref null 0)))) (type (struct (field (ref null 1)))))',
     '(rec (type (struct (field (ref null 1)))) (type (sub (struct (field (ref null 0))))))',
-    '(type (struct (field externref)))', '(type (sub (struct (field i32))))',
+    '(type (struct (field anyref)))', '(type (sub (struct (field i32))))',
     '(rec (type (struct (field i32))) (type (array i32)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
@@ -1214,7 +1271,7 @@ export function checkNumericArrays(compile, {recover, recoverAll}) {
     assert.equal(WebAssembly.validate(invalid), false, body)
     assert.match(recover(invalid, 'bad'), /^(invalid|missing operand)$/, body)
   }
-  for (const type of ['(type (array i32))', '(type (array (mut i16)))', '(type (array (mut externref)))',
+  for (const type of ['(type (array i32))', '(type (array (mut i16)))', '(type (array (mut anyref)))',
     '(type (sub (array (mut i32))))', '(rec (type (array (mut i32))) (type (struct)))']) {
     const unsupported = assemble(`(module ${type}
       (func (export "run") (result i32) i32.const 1 array.new_default 0 array.len))`)
@@ -1604,7 +1661,7 @@ export function checkArrayBoundary(compile, {recover, recoverAll}) {
       assert.throws(() => run(1), WebAssembly.RuntimeError)
     }
   }
-  for (const type of ['(array i32)', '(array (mut i16))', '(array (mut externref))']) {
+  for (const type of ['(array i32)', '(array (mut i16))', '(array (mut anyref))']) {
     const unsupported = assemble(`(module (type $a ${type})
       (func (export "id") (param (ref $a)) (result (ref $a)) local.get 0))`)
     assert.ok(WebAssembly.validate(unsupported))

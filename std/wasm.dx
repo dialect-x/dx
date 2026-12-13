@@ -4251,11 +4251,12 @@
   (match (get ref heap) ((:or (Eq) (I31) (Struct) (Array)) true) (_ false)))
 
 (fn/private gc-slot-type [(ref RefType)] bool/T
-  (match (get ref heap) ((Exn) true) (_ (eq-slot-type ref))))
+  (match (get ref heap) ((:or (Exn) (Extern)) true) (_ (eq-slot-type ref))))
 
 (fn/private gc-heap-name [(heap HeapType)] text/T
   (match heap
     ((Exn) "exception")
+    ((Extern) "extern/T")
     ((Eq) "eq/T")
     ((I31) "i31/T")
     ((TypeIndex index) (aggregate-name index))

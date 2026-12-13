@@ -224,9 +224,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Opaque host references](.claude/skills/dx/references/wasm-interop.md#opaque-host-references) preserve object identity across function imports, exports, globals and arrays. Use `extern/T` for a non-null value and `(Nullable extern/T)` when the host can supply null. Access to host operations requires explicit imports.
 
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers nullable and non-null external references in function signatures, locals, globals, struct fields and array elements. The original and recovered modules can exchange handles through imports and exports.
+
 ## Next small milestone
 
-Recover Wasm functions with `(ref extern)` and `externref` parameters and results into dX. Round-trip an identity export and a host import, preserving nullability. Link the original and rebuilt modules in both directions and verify object identity. Follow with recovery of globals and arrays, then evaluate support for external reference tables.
+Support Wasm32 tables of `(Nullable extern/T)`. Start with local and imported tables, export, size, get and set. Link a JavaScript `externref` table and check null initialization, shared writes, object identity and out-of-bounds traps. Reject indirect calls through these tables and incompatible function elements. Follow with bulk operations and binary recovery.
 
 ## Design goals
 
