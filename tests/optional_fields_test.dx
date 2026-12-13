@@ -114,3 +114,12 @@
       (o/value-or (get (right true) second) false)
       (match (get a second) ((None) true) (_ false))
       (match (get b first) ((None) true) (_ false)))))
+
+(type/alias (Nested X) (Box (Maybe X)))
+
+(test "local alias constructors wrap only the outer optional field"
+  (let/* [(pack (lambda [x] (new Nested {item x})))
+    (absent (pack (variant (o/T i32/T) None)))
+    (present (apply pack (variant o/T Some true)))]
+    (and (match (get absent item) ((Some (None)) true) (_ false))
+      (match (get present item) ((Some (Some flag)) flag) (_ false)))))

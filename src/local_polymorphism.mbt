@@ -370,16 +370,34 @@ fn Scope::local_constructor(
   binder : Form,
   head : Form,
   inputs : ArrayView[Form],
-  owner : String,
+  spelling : String,
   target : LambdaConstructor,
   args : ArrayView[Form],
   order : Array[Int32],
   ops : Array[CheckedExpr],
 ) -> FunctionTemplate? raise CompileError {
-  guard !self.decl.bindings.contains(owner) &&
+  // Access checks use the underlying declaration. Inference and the
+  // specialization key must retain the alias's own parameter order.
+  guard !self.decl.bindings.contains(spelling) &&
+    self.constructor_head(head, Symbol(spelling)) is Some((owner, site)) &&
     self.records.templates.get(owner) is Some(nominal) &&
     !nominal.params.is_empty() else {
     return None
+  }
+  let type_params = match site {
+    Some(slots) => slots.params
+    None => nominal.params
+  }
+  fn project(annotation : Form) -> Form raise CompileError {
+    guard site is Some({ projection: Some(view), .. }) else {
+      return annotation
+    }
+    self.records.substitute_type(
+      annotation,
+      nominal.params,
+      view.patterns,
+      type_params,
+    )
   }
   let (kind, payload, written) = match target {
     CaseLambda(Symbol(label) as token) if !nominal.is_record => {
@@ -437,7 +455,8 @@ fn Scope::local_constructor(
     Some(indices) => indices.map(pair => order[pair.1])
     None => order
   }
-  guard self.records.constructor_sources(nominal.params, payload, inputs, order)
+  let payload = if site is Some(_) { payload.map(project) } else { payload }
+  guard self.records.constructor_sources(type_params, payload, inputs, order)
     is Some(sources) else {
     return None
   }
@@ -446,13 +465,13 @@ fn Scope::local_constructor(
     check_parameter_binder(input, names, self.registry.documents)
   }
   let slots = order.map(i => i.to_string()).join(" ")
-  let key = "[\{kind} \{owner} \{slots}]"
+  let key = "[\{kind} \{spelling} \{slots}]"
   let template = match self.registry.templates.get(key) {
     Some(t) => t
     None => {
       let params = Array::makei(inputs.length(), i => (Symbol("p\{i}"), Null))
       let result : Form = List(
-        [Symbol(owner), ..nominal.params.map(name => Symbol(name))],
+        [Symbol(spelling), ..type_params.map(name => Symbol(name))],
       )
       let body : Array[Form] = match target {
         CaseLambda(Symbol(label)) => [Symbol("variant"), result, Symbol(label)]
@@ -479,7 +498,7 @@ fn Scope::local_constructor(
         keyword: Null,
         bounds: Map([]),
         name: key,
-        type_params: nominal.params,
+        type_params,
         params,
         forwarding: None,
         lambda_binding: None,
@@ -514,7 +533,7 @@ fn Scope::local_constructor(
         if physical_equal(probe.token, field) {
           // An explicit label describes storage. Its value token describes
           // the input, which is the unwrapped payload for optional fields.
-          let stored = nominal.members[field_index].annotations[0]
+          let stored = project(nominal.members[field_index].annotations[0])
           let view = { ..template, params: [(field, stored)], }
           probe.generic_alias = Some((view, Some(0)))
         }

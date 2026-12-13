@@ -936,7 +936,7 @@ A receiver alias keeps the signature it had when bound. In this example, `check`
 
 When a receiver returns the callback, repeated uses of one projection at the same signature return the same function object. Aliases share that object. Separately bound lambdas have distinct identities even when the compiler shares their code.
 
-A local **enum constructor lambda** can specialize under the same use rules as a projection. Name the generic enum directly. Pass each unannotated input exactly once as a payload, in any order. The case’s payload types must determine every enum type parameter. For example, `Some` determines the entire option type from its input. A lone `Ok` leaves the error type open and still uses ordinary lambda inference.
+A local **enum constructor lambda** can specialize under the same use rules as a projection. Name the generic enum or a generic alias for it. Pass each unannotated input exactly once as a payload, in any order. The case’s payload types must determine every enum type parameter. For example, `Some` determines the entire option type from its input. A lone `Ok` leaves the error type open and still uses ordinary lambda inference.
 
 ```dx
 (import std/option :as o)
@@ -1001,6 +1001,21 @@ Constructor inputs can determine type arguments through arrays, nested nominal t
 ```
 
 All occurrences of a parameter within one call must agree. An empty `(array/literal _)` needs its own element type or context from that call. A previous call cannot supply it. An alias such as `(type/alias (Fixed X) (array/T i32/T))` discards `X`, so a field of type `(Fixed A)` alone cannot determine `A`. An associated type alone also cannot determine its receiver.
+
+A generic alias can name the record or enum in the lambda body. The compiler checks each call against the alias’s type parameters. For example, fixing the error type makes `Ok` sufficient to infer the rest of a result.
+
+```dx
+(import std/result :as r)
+
+(type/alias (Reply Value) (r/T Value text/T))
+
+(test "a constructor alias fixes the error type"
+  (let ok (lambda [value] (variant Reply Ok value))
+    (and (= (r/value-or (ok 42) 0) 42)
+      (r/value-or (apply ok true) false))))
+```
+
+An alias may reorder or repeat arguments. The resulting value still has the underlying nominal type, and an alias cannot expose an opaque constructor. Every alias parameter must be inferable from the supplied inputs. For example, `(type/alias (Unused Value Tag) (Reply Value))` leaves `Tag` undetermined.
 
 A **forwarding lambda** can also specialize at repeated calls. Pass every input exactly once to a generic function, in any order. The caller’s expressions run once each from left to right before the function receives the reordered values. A named target can take [argument labels](language.md#argument-labels) inside the lambda. The checker resolves the target at the binding and checks its trait bounds independently at each use.
 

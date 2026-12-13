@@ -298,6 +298,28 @@ async function checkCallbacks() {
     await compare(false)
     assert.equal((await request()).diagnostic, `${file}:4:31: cannot infer type argument 'A' for 'Group'`)
   }
+  // The alias and lambda each permute the underlying record parameters.
+  {
+    const source = ['(struct (Triple A B C) [(first A) (second B) (third C)])',
+      '(type/alias (Rotated X Y Z) (Triple Z X Y))',
+      '(fn run [] (Triple i32/T bool/T i64/T)',
+      '  (let row (lambda [x y z] (new Rotated y z x))',
+      '    (let _ (row true true true)',
+      '      (row (i64/from-i32 1) 42 false))))'].join('\n')
+    for (const [arg, type] of [['true', 'bool/T'], ['"ok"', 'text/T']]) {
+      writeFileSync(file, source.replace('true true true', arg + ' true true'))
+      await compare(true)
+      assert.deepEqual(await request('definition 4 33'), {ok: true, definition: file + ':2:14'})
+      for (const [position, signature] of [
+        ['4 8', '(-> Y Z X (Triple Z X Y))'],
+        ['4 21', 'Y'], ['4 23', 'Z'], ['4 25', 'X'],
+        ['5 13', `(-> ${type} bool/T bool/T (Triple bool/T bool/T ${type}))`],
+        ['6 8', '(-> i64/T i32/T bool/T (Triple i32/T bool/T i64/T))'],
+      ]) {
+        assert.deepEqual(await request('type ' + position), {ok: true, type: signature})
+      }
+    }
+  }
   // Optional shorthand reads a payload while navigating to the stored option.
   {
     const source = ['(import std/option :as o)',

@@ -260,7 +260,7 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local record constructor lambdas](.claude/skills/dx/references/types.md#function-values) specialize like enum constructors when the supplied fields determine all type parameters. Named construction can omit default and optional fields. A supplied named optional field takes the payload, while a positional argument takes the stored option. Positional construction, named fields and shorthand all preserve caller evaluation order. Each call creates a fresh record.
 
-[Constructor lambdas](.claude/skills/dx/references/types.md#function-values) can infer type parameters through nested arrays, nominal applications, callback signatures and aliases. A discarded alias argument or an associated type projection alone provides no evidence. Each call must resolve its own type arguments.
+[Constructor lambdas](.claude/skills/dx/references/types.md#function-values) can infer type parameters through nested arrays, nominal applications, callback signatures and aliases. A discarded alias argument or an associated type projection alone provides no evidence. Each call must resolve its own type arguments. A generic alias can also name the constructor itself. Its fixed and reordered arguments constrain every use, and the underlying record or enum retains its identity and visibility.
 
 [Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged exactly once to a generic function, in any order. A direct call inside the lambda can use labels, omit default or optional arguments and wrap supplied optional payloads in `Some`. Omitted arguments use the target’s defaults at each invocation. An `apply` in the body requires every argument and takes complete options unchanged. Calls to the lambda remain positional and require all inputs. Arguments evaluate once in the caller’s written order. The lambda’s type reflects its own parameter order. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
 
@@ -280,7 +280,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Support [local constructor lambdas](.claude/skills/dx/references/types.md#function-values) that name the constructor through a generic type alias. Start with `(type/alias (Wrapper A) (Box A))` and `(lambda [x] (new Wrapper x))`. Check reordered and fixed arguments, a discarded parameter, an enum case and an opaque type across namespaces. Preserve the underlying nominal identity and query types at both the binding and the calls.
+Allow a local binding such as `(let wrap (variant/fn o/T Some) ...)` to infer its signature from uses. Exercise a single use and repeated calls with i32 and bool, `apply`, a typed callback and an alias that fixes the error type of `Ok`. Reuse [constructor inference](.claude/skills/dx/references/types.md#function-values). Check function identity against explicit case references. Preserve missing-type diagnostics for a case with no evidence and access checks for opaque enums.
 
 ## Design goals
 

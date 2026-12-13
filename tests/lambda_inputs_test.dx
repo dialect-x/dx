@@ -699,3 +699,39 @@
     (check (wrap (lambda [(n i32/T)] (= n 42))))
     (number (wrap (lambda [(flag bool/T)] (if flag 42 0))))]
     (apply (get check run) (apply (get number run) true))))
+
+(type/alias/private (Wrapper Item) (Cell Item))
+
+(test "record alias constructors specialize at direct and callback uses"
+  (let/* [(wrap (lambda [x] (new Wrapper x)))
+    (make (keep-maker wrap 0))
+    (flag (wrap true))
+    (n (make 42))]
+    (and (get flag value) (= (get n value) 42))))
+
+(type/alias/private (Rotated X Y Z) (Row Z X Y))
+(type/alias/private (Columns A B C) (Rotated A B C))
+
+(test "local constructors respect alias and field order independently"
+  (let/* [(row (lambda [x y z] (new Columns {middle y last z first x})))
+    (left (row 42 true (i64/from-i32 7)))
+    (right (apply row false (i64/from-i32 8) 41))]
+    (and (= (get left first) 42)
+      (get left middle)
+      (i64/= (get left last) (i64/from-i32 7))
+      (! (get right first))
+      (i64/= (get right middle) (i64/from-i32 8))
+      (= (get right last) 41))))
+
+(type/alias (Reply Value) (result/T Value bool/T))
+(type/alias (Numbered Value) (result/T Value i32/T))
+
+(test "local enum aliases keep different fixed arguments at equal input types"
+  (let/* [(reply (lambda [x] (variant Reply Ok x)))
+    (numbered (lambda [x] (variant Numbered Ok x)))
+    (a (invoke reply 42))
+    (b (numbered 42))]
+    (and (= (result/value-or a 0) 42)
+      (= (result/value-or b 0) 42)
+      (match (reply true) ((Ok flag) flag) ((Err flag) (! flag)))
+      (match (apply numbered true) ((Ok flag) flag) ((Err n) (= n 0))))))

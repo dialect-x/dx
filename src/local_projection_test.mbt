@@ -500,3 +500,73 @@ test "local record lambdas distinguish optional storage and payload queries" {
     }
   }
 }
+
+///|
+test "local constructor aliases keep fixed arguments and diagnose discarded parameters" {
+  let fixed =
+    #|(struct (Pair A B) [(first A) (second B)])
+    #|(type/alias (Tagged A) (Pair A bool/T))
+    #|(fn run [] (Pair i32/T bool/T)
+    #|  (let row (lambda [x y] (new Tagged x y))
+    #|    (let _ (row true true) (row 42 1))))
+  let discarded =
+    #|(struct (Box A) [(value A)])
+    #|(type/alias (Wrapper A Tag) (Box A))
+    #|(fn run [] bool/T
+    #|  (let/* [(wrap (lambda [x] (new Wrapper x)))
+    #|    (a (wrap 42))
+    #|    (b (wrap true))]
+    #|    (and (= (get a value) 42) (get b value))))
+  for
+    (source, expected) in [
+      (fixed, @dx.ArgumentTypeAt("", 5, 36, "row", 2, "bool/T", "i32/T")),
+      (discarded, @dx.CannotInferTypeArgumentAt("", 4, 34, "Wrapper", "Tag")),
+    ] {
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(expected))
+  }
+}
+
+///|
+test "local constructor aliases cannot expose an opaque representation" {
+  for
+    (declaration, build, expected) in [
+      (
+        "(struct/opaque (T A) [(item A)])",
+        "(new Box x)",
+        @dx.OpaqueRecord("vault/T"),
+      ),
+      (
+        "(enum/opaque (T A) (Store A))",
+        "(variant Box Store x)",
+        @dx.OpaqueEnum("vault/T"),
+      ),
+    ] {
+    let library =
+      $|\{declaration}
+      $|(type/alias (Box X) (T X))
+      $|(fn make [] (T i32/T)
+      $|  (let wrap (lambda [x] \{build})
+      $|    (let _ (wrap true) (wrap 42))))
+    let source = "(import vault) (fn run [] (vault/T i32/T) (vault/make))"
+    ignore(@dx.compile_source_with_loader(source, _ => library))
+    let forged = build.replace(old="Box", new="vault/Box")
+    let invalid =
+      $|\{source}
+      $|(fn forge [] (vault/T i32/T)
+      $|  (let wrap (lambda [x] \{forged})
+      $|    (let _ (wrap true) (wrap 42))))
+    let err = try {
+      ignore(@dx.compile_source_with_loader(invalid, _ => library))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(expected))
+  }
+}
