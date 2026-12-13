@@ -93,28 +93,60 @@
     ((Err {message "missing definition of associated type 'Item'"}) true)
     (_ false)))
 
-(fn/private rejects-impl [(decl text/T) (name text/T) (detail text/T)] bool/T
+(fn/private rejects-declaration [(decl text/T) (name text/T) (detail text/T)] bool/T
   (match (check "(import dep) (fn f [] unit/T ())" decl)
     ((Err {source {path "dep.dx"} token {value (Symbol token)} message message})
       (and (text/= name token) (text/contains message detail)))
     (_ false)))
 
+(test "unused trait methods resolve all annotations in their declaring file"
+  (and
+    (rejects-declaration "(trait Read (read [Self] Missing))" "Missing" "unknown type")
+    (rejects-declaration "(trait/private Read ((read A) [Self A Missing] A))" "Missing" "unknown type")
+    (rejects-declaration "(trait Read (read [i32/T] Self))" "read" "expected a Self receiver")
+    (rejects-declaration "(trait Read (read [Self] Self) ((read A) [Self A] A))" "read" "duplicate method")
+    (rejects-declaration "(trait Read (read [Self] Self :other))" "read" "unsupported trait method modifiers")))
+
+(test "unused traits reject cycles and invalid parents"
+  (and
+    (rejects-declaration "(trait A :extends B) (trait B :extends C) (trait C :extends A)" "A" "cyclic trait requirement")
+    (rejects-declaration "(trait A :extends Missing)" "Missing" "unknown trait")
+    (rejects-declaration "(trait A :extends B B) (trait B (type Item))" "B" "duplicate trait bound")))
+
+(test "unused traits distinguish parent names from members"
+  (array/all (array/literal text/T "(trait Empty)" "(trait Empty :extends)" "(trait T :extends (type Item))"
+    "(trait T (type Self))" "(trait T (type _))" "(trait T (type A/B))" "(trait T (read [Self]))"
+    "(trait T (read [Self] Self) extra)" "(trait T (type Item) ((read Item) [Self] Item))")
+    (lambda [decl] (match (check decl "") ((Err _) true) (_ false)))))
+
+(test "an unused child can use inherited associated types and static methods"
+  (result/is-ok (check (text/format "(trait Child :extends Parent ((map A) [Self (-> Item A)] A) "
+    "(create [] Self :static)) (trait Parent (type Item))") "")))
+
+(test "a shared associated name is ambiguous only at an unqualified use"
+  (let base "(trait A (type Item)) (trait B (type Item)) "
+    (and
+      (rejects-declaration (text/format base "(trait C :extends A B (read [Self] Item))") "Item" "ambiguous associated type")
+      (result/is-ok (check (text/format base "(trait C :extends A B)") ""))
+      (result/is-ok (check (text/format base "(trait C :extends A B (type Item) (read [Self] Item))") ""))
+      (result/is-ok (check (text/format base "(trait L :extends A) (trait R :extends A) (trait C :extends L R (read [Self] Item))") "")))))
+
 (test "unused implementation errors identify the declaration and the offending name"
   (let base "(trait Read (read [Self] i32/T)) (fn f [(x i32/T)] i32/T x) "
     (and
-      (rejects-impl "(impl Missing i32/T)" "Missing" "unknown trait")
-      (rejects-impl (text/format base "(impl Read i32/T (other f))") "other" "unknown method")
-      (rejects-impl (text/format base "(impl Read i32/T (read f) (read f))") "read" "duplicate method")
-      (rejects-impl (text/format base "(impl Read i32/T (read missing))") "missing" "unknown function"))))
+      (rejects-declaration "(impl Missing i32/T)" "Missing" "unknown trait")
+      (rejects-declaration (text/format base "(impl Read i32/T (other f))") "other" "unknown method")
+      (rejects-declaration (text/format base "(impl Read i32/T (read f) (read f))") "read" "duplicate method")
+      (rejects-declaration (text/format base "(impl Read i32/T (read missing))") "missing" "unknown function"))))
 
 (test "unused methods check receiver, associated result and generic constraints"
   (let base "(trait Read (type Item) (read [Self] Item)) (impl Read i32/T (type Item bool/T) (read target)) "
     (and
-      (rejects-impl (text/format base "(fn target [(x bool/T)] bool/T x)") "target" "expected receiver i32/T, got bool/T")
-      (rejects-impl (text/format base "(fn target [(x i32/T)] i32/T x)") "target" "expected result bool/T, got i32/T")
-      (rejects-impl (text/format base "(fn (target A) [(x A)] bool/T true)") "target" "expected 0 type parameters")
-      (rejects-impl (text/format base "(fn target [] bool/T true)") "target" "expected 1 parameter")
-      (rejects-impl (text/format "(trait Mark (mark [Self] bool/T)) (trait Use ((use A) [Self A] A)) "
+      (rejects-declaration (text/format base "(fn target [(x bool/T)] bool/T x)") "target" "expected receiver i32/T, got bool/T")
+      (rejects-declaration (text/format base "(fn target [(x i32/T)] i32/T x)") "target" "expected result bool/T, got i32/T")
+      (rejects-declaration (text/format base "(fn (target A) [(x A)] bool/T true)") "target" "expected 0 type parameters")
+      (rejects-declaration (text/format base "(fn target [] bool/T true)") "target" "expected 1 parameter")
+      (rejects-declaration (text/format "(trait Mark (mark [Self] bool/T)) (trait Use ((use A) [Self A] A)) "
         "(fn (target (A Mark)) [(n i32/T) (a A)] A a) (impl Use i32/T (use target))")
         "target" "stronger method bounds"))))
 
@@ -122,11 +154,11 @@
   (let base (text/format "(struct (Box A) [(item A)]) (trait Pick ((pick A) [Self A] A)) "
     "(impl Pick Box (pick target)) ")
     (and (result/is-ok (check (text/format base "(fn (target X Y) [(b (Box X)) (y Y)] Y y)") ""))
-      (rejects-impl (text/format base "(fn (target X Y) [(b (Box X)) (y X)] X y)") "target" "expected parameter 2"))))
+      (rejects-declaration (text/format base "(fn (target X Y) [(b (Box X)) (y X)] X y)") "target" "expected parameter 2"))))
 
 (test "an unused child implementation requires a parent even across imports"
   (let child "(trait Read (read [Self] i32/T)) (trait Access :extends Read) (impl Access i32/T) "
-    (and (rejects-impl child "Access" "'Access' requires i32/T to implement Read")
+    (and (rejects-declaration child "Access" "'Access' requires i32/T to implement Read")
       (result/is-ok (check "(import dep) (fn f [] unit/T ())"
         (text/format child "(fn value [(x i32/T)] i32/T x) (impl Read i32/T (read value))"))))))
 
@@ -134,7 +166,7 @@
   (let base (text/format "(trait Read (read [Self] i32/T)) (trait Access :extends Read (use [Self] i32/T)) "
     "(struct (Box A) [(x A)]) (impl Access Box (use consume)) "
     "(fn (get-val (T Read)) [(x (Box T))] i32/T 1) (impl Read Box (read get-val)) ")
-    (and (rejects-impl (text/format base "(fn (consume T) [(x (Box T))] i32/T 1)")
+    (and (rejects-declaration (text/format base "(fn (consume T) [(x (Box T))] i32/T 1)")
       "Access" "A to implement Read")
       (result/is-ok (check (text/format base "(fn (consume (T Read)) [(x (Box T))] i32/T 1)") "")))))
 
@@ -143,12 +175,12 @@
     "(struct (Box A) [(x A)]) (impl Access Box (use consume)) "
     "(fn (get-val (T Read)) [(x (Box T))] i32/T 1) (impl Read Box (read get-val)) "
     "(fn (consume V (A Read)) [(x (Box V)) (a A)] A a)")
-    (rejects-impl base "Access" "A to implement Read")))
+    (rejects-declaration base "Access" "A to implement Read")))
 
 (test "a specialized parent cannot satisfy a whole constructor"
   (let base (text/format "(trait Read (read [Self] i32/T)) (trait Access :extends Read) "
     "(fn value [(x (array/T i32/T))] i32/T 1) (impl Read (array/T i32/T) (read value)) ")
-    (and (rejects-impl (text/format base "(impl Access array/T)") "Access" "to implement Read")
+    (and (rejects-declaration (text/format base "(impl Access array/T)") "Access" "to implement Read")
       (result/is-ok (check (text/format base "(impl Access (array/T i32/T))") "")))))
 
 (test "a graph has at most one initializer across its imports"

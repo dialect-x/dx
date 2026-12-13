@@ -396,7 +396,7 @@
       (do (try/result (validate source parts (variant _ None)))
         (let trait (try/result (symbol/lookup index owner (variant _ Trait) name)
           :map-error (lambda [_] (signature/problem source form "unknown trait")))
-          (array/try-for-each parts (lambda [part] (check-default index trait part))))))
+          (check-trait index trait parts))))
     ((Group 40 (:as (:array {value (Symbol "impl")} (:as {value (Symbol name)} token) receiver :rest) parts))
       (let/* [
         (trait (try/result (symbol/lookup index owner (variant _ Trait) name)
@@ -802,33 +802,59 @@
               (array/any parents (lambda [parent] (ref/same (get bound trait) parent)))))))))
       (variant _ Ok sig) (raise failure))))
 
-(fn/private check-default [(index symbol/T) (trait symbol/Definition) (part reader/Form)]
+(fn/private after-parents [(parts (array/T reader/Form)) (at i32/T)] i32/T
+  (match (array/maybe-get parts at)
+    ((Some {value (Symbol _)}) (after-parents parts (+ at 1)))
+    (_ at)))
+
+; Checks the entire trait even when no implementation selects its methods.
+(fn/private check-trait [(index symbol/T) (trait symbol/Definition) (parts (array/T reader/Form))]
   (result/T unit/T signature/Error)
-  (match (get part value)
-    ((Group 40 (:as (:array site {value (Group 91 params)} result _ :rest) parts))
-      (let options (try/result (modifiers (get trait source) site parts))
-        (match (get options fallback)
-          ((None) (variant _ Ok ()))
-          ((Some target)
+  (let/* [
+    (source (get trait source))
+    (start (match parts
+      ((:array _ _) (raise (signature/problem source (get trait token) "expected a trait member or parent")))
+      ((:array _ _ {value (Keyword "extends")} {value (Symbol _)} :rest) (after-parents parts 4))
+      ((:array _ _ token :rest) :when (match (get token value) ((Keyword "extends") true) (_ false))
+        (raise (signature/problem source token "expected a parent trait")))
+      (_ 2)))
+    (members (try/result (abstract-members index trait)))
+    (seen ((set/create text/T)))]
+    (iter/try-for-each (iter/range start (array/length parts)) (lambda [(i i32/T)] (result/T unit/T signature/Error)
+      (let part (array/get parts i)
+        (match (get part value)
+          ((Group 40 (:array {value (Symbol "type")} (:as {value (Symbol name)} token)))
+            (if (or (text/= name "Self") (text/= name "_") (text/contains name "/"))
+              (raise (signature/problem source token (text/format "invalid associated type '" name "'")))
+              (variant _ Ok ())))
+          ((Group 40 (:as (:array site {value (Group 91 params)} result :rest) fields))
             (let/* [
+              (token (match (get site value)
+                ((Group 40 (:array label :rest)) label)
+                (_ site)))
+              (name (match (get token value)
+                ((Symbol name) name)
+                (_ (raise (signature/problem source token "expected a method name")))))
+              (_ (if (set/insert seen name) ()
+                (raise (signature/problem source token (text/format "duplicate method '" name "'")))))
+              (options (try/result (modifiers source site fields)))
               (_ (if (get options static) ()
                 (match params
                   ((:array _ {value (Symbol "Self")} :rest) ())
-                  (_ (raise (signature/problem (get trait source) site "expected a Self receiver"))))))
-              (sig (try/result (default-function index trait target site)))
-              (binder (array/get (get sig variables) 0))
-              (self (new signature/Type (get trait source) binder "Self" (variant _ Variable binder (array/filter (get sig bounds) (lambda [b] (= (get b slot) 0)))) (array/literal signature/Type)))
-              (ctx (signature/method-context index trait self (try/result (method-items index sig site trait self)) resolve-item))
-              (variables (try/result (signature/variables ctx site (variant _ Some (vector/create)))))
-              (extra (array/map variables (lambda [token]
-                (new signature/Type (get trait source) token "_" (variant _ Variable token (array/literal signature/Bound)) (array/literal signature/Type)))))
-              (inputs (try/result (array/try-init (- (array/length params) 1) (lambda [i]
-                (signature/annotation ctx (array/get params (+ i 1)))))))
-              (output (try/result (signature/annotation ctx result)))]
-              (if (matches sig (combined (array/literal signature/Type self) extra) inputs output)
-                (variant _ Ok ())
-                (raise (signature/problem (get trait source) target "incompatible default method signature"))))))))
-    (_ (variant _ Ok ()))))
+                  (_ (raise (signature/problem source token "expected a Self receiver"))))))
+              (self (get members receiver))
+              (method (try/result (resolve-header index trait self (get members items) site params result)))]
+              (match (get options fallback)
+                ((None) (variant _ Ok ()))
+                ((Some target)
+                  (let/* [
+                    (sig (try/result (default-function index trait target site)))
+                    (extra (method-types trait (get method variables) (get method bounds)))
+                    (args (combined (array/literal signature/Type self) extra))]
+                    (if (matches sig args (get method parameters) (get method result))
+                      (variant _ Ok ())
+                      (raise (signature/problem source target "incompatible default method signature"))))))))
+          (_ (raise (signature/problem source part "expected a trait member")))))))))
 
 (fn/private fallback [(index symbol/T) (trait symbol/Definition) (name text/T) (receiver signature/Type)
   (inputs (array/T signature/Type)) (output signature/Type) (failure signature/Error) (extra (array/T signature/Type))]

@@ -2426,7 +2426,7 @@ function checkDefaultMethods() {
   for (const [definition, diagnostic] of [
     ['', /invalid default method/],
     ['(fn fallback [(n i32/T)] i32/T n)', /invalid default method/],
-    ['(trait Other) (fn (fallback (T Other)) [(x T)] i32/T 0)', /invalid default method/],
+    ['(trait Other (type Item)) (fn (fallback (T Other)) [(x T)] i32/T 0)', /invalid default method/],
     ['(fn (fallback T) [(x T)] bool/T true)', /incompatible default method/],
     ['(fn (fallback T) [(x T) (y T)] i32/T 0)', /incompatible default method/],
   ]) {
@@ -2506,7 +2506,35 @@ function checkParentRequirements() {
   }
 }
 
+function checkTraitDeclarations() {
+  compareEmission(`
+(trait A (type Item))
+(trait C :extends A (type Item) (read [Self] Item))
+(impl A i32/T (type Item bool/T))
+(impl C i32/T (type Item i32/T) (read identity))
+(fn identity [(x i32/T)] i32/T x)
+(fn f [] i32/T (method C read 42))`, [[]])
+  compareEmission(`
+(trait Child :extends Parent ((map A) [Self (-> Item A)] A) (create [] Self :static))
+(trait Parent (type Item))
+(fn f [] i32/T 42)`, [[]])
+  for (const [decl, diagnostic] of [
+    ['(trait Read (read [Self] Missing))', /unknown type 'Missing'/],
+    ['(trait Read (read [i32/T] Self))', /expected a Self receiver/],
+    ['(trait Read (read [Self] Self) ((read A) [Self A] A))', /duplicate method 'read'/],
+    ['(trait A :extends B) (trait B :extends A)', /cyclic trait requirement/],
+    ['(trait Read (type Self))', /invalid associated type 'Self'/],
+    ['(trait Empty)', /expected a trait member or parent/],
+    ['(trait A (type Item)) (trait B (type Item)) (trait C :extends A B (read [Self] Item))', /ambiguous associated type 'Item'/],
+  ]) {
+    const input = decl + '\n(fn f [] i32/T 42)'
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic, input)
+  }
+}
+
 function checkUnusedImplementations() {
+  checkTraitDeclarations()
   checkParentRequirements()
   checkMethodTargets()
   const prefix = `(struct (Box K V) [(key K) (value V)])

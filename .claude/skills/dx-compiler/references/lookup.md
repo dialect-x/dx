@@ -378,6 +378,11 @@ Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/json.dx body dec
 Parameters and the result can refer to associated types.
 The typed call retains the declared parameter types so an argument that always exits cannot hide a mismatched implementation.
 Follow `trait/receiver-template` for parameter order and `trait/structured` for matching a nested or repeated receiver pattern.
+For unused trait declarations, follow `trait/check-trait` through `abstract-members` and `resolve-header`.
+Test the declaration in an imported file without an implementation, default or call so no later check can mask the error.
+In `signature/method-context`, keep direct items first and defer inherited conflicts until the annotation uses the name.
+Check a shared ancestor, two independent parents and a local declaration with the same name.
+
 For unused implementations, follow `trait/check-overlap` and `overlap/matches`.
 Trace method labels through `check-labels` and target signatures through `check-required` and `check-target` in `compiler/trait.dx`.
 Keep the receiver parameters before method variables and compare their binder identities even if their names coincide.
@@ -681,5 +686,5 @@ A successful check of a `*.test.dx` file says nothing about the outcome of its t
 Run `./dx test FILE` for those results.
 
 This query covers a subset of dX.
-Vector defaults, full validation of unused trait headers and inference from later uses of a local function still require the bootstrap checker.
+Vector defaults and inference from later uses of a local function still require the bootstrap checker.
 Use `./dx check FILE` to validate the whole program.

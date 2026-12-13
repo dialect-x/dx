@@ -2960,6 +2960,9 @@ The destination determines this type before the compiler checks the source.
 
 Use `(Item Self)` when the source must provide the whole destination type.
 A method can also refer to an unambiguous inherited item.
+If two parents declare `Item` independently, use an explicit projection such as `(type/of Source Item Self)` to select its owner.
+A child’s own `Item` takes precedence over inherited names.
+Two paths to the same ancestor still name one item.
 An implementation may rename parameters or require less evidence.
 It cannot fix the source item to an integer if the method promises to accept any item matching the destination.
 

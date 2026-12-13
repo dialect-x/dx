@@ -835,9 +835,9 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Validate unused trait declarations in the standalone compiler even when no implementation or default exists.
-Resolve method types against abstract `Self`, reject duplicate method names and check receiver placement.
-Diagnose inheritance cycles before any method is called.
+Report both operands of failed text equality tests in the standalone runner.
+Match the production runner’s quoting and first differing UTF-16 offset.
+Exercise empty strings, different lengths, non-BMP characters and side effects to ensure each operand runs once.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1316,7 +1316,13 @@ An omitted receiver or [static method](tests/static_methods.test.dx) specializes
 A [default method](tests/transfer.test.dx) can use a parent’s associated type in a method parameter’s bound.
 The [UTF-8 stream](std/utf8.dx) supplies the result of `iter/Cursor.next`.
 The [map implementation of Lookup](std/lookup.dx) uses separate key and value types.
-The [program checker](compiler/program.test.dx) rejects unknown traits, unknown or repeated method labels and missing target functions.
+The [program checker](compiler/program.test.dx) checks trait declarations even when no implementation or call uses them.
+It resolves method signatures against an abstract `Self` and checks receivers, duplicate names and inheritance cycles.
+A direct associated type shadows inherited names.
+Two distinct inherited declarations with the same name conflict only at an unqualified use.
+A diamond that reaches one declaration twice is unambiguous.
+
+The checker rejects unknown traits, unknown or repeated method labels and missing target functions.
 The standalone compiler checks target signatures at the implementation using the receiver, associated types and method parameters.
 A mismatch points to the written target name.
 The standalone checker verifies each parent on the full receiver even for an unused implementation.
@@ -1355,7 +1361,7 @@ The [method generator](compiler/derive-form.dx) encodes records in field order a
 Enums with no payloads decode from strings.
 Mixed enums check the tag and arity before decoding payloads at their original array indices.
 A case without payloads encodes as a string and a case with payloads encodes as an array starting with its name.
-Validation of unused trait headers and other derivations still requires the bootstrap.
+Other derivations still require the bootstrap.
 
 [Trait views](compiler/view.dx) lower to records of closures before ordinary type checking.
 The pack function binds the receiver once and all its methods capture that same value.
