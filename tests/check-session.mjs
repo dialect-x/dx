@@ -1055,7 +1055,43 @@ ${binding}
       {ok: true, type: '(array/T (-> i32/T (r/T i32/T bool/T)))'})
   }
 }
+// These patterns inspect at most two elements. Length three represents
+// every longer array, so enumeration covers every distinguishable input.
+async function checkArrayCoverage() {
+  const inputs = [[]]
+  for (let n = 0; n < 3; n++) {
+    for (const xs of inputs.filter(xs => xs.length === n)) {
+      inputs.push([...xs, true], [...xs, false])
+    }
+  }
+  const patterns = []
+  for (const prefix of [[], [true], [false], ['_'], [true, '_'], ['_', false], ['_', '_']]) {
+    for (const rest of [false, true]) {
+      const form = [':array', ...prefix, ...(rest ? [':rest'] : [])].join(' ')
+      const matches = xs => (rest ? xs.length >= prefix.length : xs.length === prefix.length) &&
+        prefix.every((item, i) => item === '_' || xs[i] === item)
+      patterns.push({form, matches})
+    }
+  }
+  for (const first of patterns) {
+    const remaining = inputs.filter(xs => !first.matches(xs))
+    for (const second of patterns) {
+      const arms = `((${first.form}) 1) ((${second.form}) 2)`
+      writeFileSync(file, `(fn f [(xs (array/T bool/T))] i32/T (match xs ${arms}))`)
+      const reply = await request()
+      if (!remaining.some(second.matches)) {
+        assert.match(reply.diagnostic, /unreachable match pattern/, arms)
+      } else if (!remaining.every(second.matches)) {
+        assert.match(reply.diagnostic, /is missing case/, arms)
+      } else {
+        assert.deepEqual(reply, {ok: true}, arms)
+      }
+    }
+  }
+}
+
 async function checkPatterns() {
+  await checkArrayCoverage()
   {
     const choice = '    (if n (array/literal _) (match n (true (array/literal _)) (_ (return 0))))'
     writeFileSync(file, [

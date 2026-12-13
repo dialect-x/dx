@@ -272,7 +272,14 @@ fn read_forms(
           (
             form
             is (Symbol(_)
-            | Keyword("when" | "or" | "default" | "optional" | "packed")) ||
+            | Keyword(
+              "when"
+              | "or"
+              | "rest"
+              | "default"
+              | "optional"
+              | "packed",
+            )) ||
             (form is Keyword(_) && forms is [Symbol("map"), ..])
           ) {
           doc.anchors.push((form, token.start))

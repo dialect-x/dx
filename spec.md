@@ -66,7 +66,7 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Named record patterns](.claude/skills/dx/references/types.md#records) can bind fields directly from fresh constructors and copies. The compiler preserves evaluation order, delayed reads of nested mutable fields, packed storage conversions and visibility. [Type queries](tests/type-query.mjs) cover shorthand, labels and renamed bindings.
 
-[Exact array patterns](.claude/skills/dx/references/types.md#exact-array-patterns) match `(:array)` or a fixed number of element patterns. The checker tracks coverage by length and element, checks the length before any element read and accounts for mutations in guards. The [copy command](examples/copy.dx) handles zero, one and excess arguments this way.
+[Array patterns](.claude/skills/dx/references/types.md#array-patterns) match exact lengths or a prefix ending in `:rest`. The [hello script](examples/hello.dx) handles empty and nonempty arrays exhaustively without copying the remaining arguments. The checker tracks coverage by length and element, checks the length before any element read and accounts for mutations in guards. The [copy command](examples/copy.dx) handles zero, one and excess arguments this way.
 
 [Pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) point to the opening delimiter of a mismatched pair or record pattern and show the actual type. The [resident checker tests](tests/check-session.mjs) compare repeated patterns after edits with fresh checks.
 
@@ -236,7 +236,7 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged exactly once to a generic function, in any order. Arguments evaluate once in the caller’s written order. The lambda’s type reflects its own parameter order. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
 
-The [focused launch benchmark](bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`. The latest local medians were 87 ms for hello and 105 ms for completion. Moon's selection alone took 54 ms. [Scripts with host grants](bench/README.md#source-scripts-with-host-grants) use a temporary runner that loads Wasm separately and prefers the SDK’s shared runtime. This cut directory listing and process capture startup by about three quarters. Keep the 50 ms goal open and preserve source and compiler invalidation.
+The [focused launch benchmark](bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`. With prefix matching in hello, seven local samples gave medians of 90 ms for hello and 103 ms for completion. Moon's selection alone took 58 ms. [Scripts with host grants](bench/README.md#source-scripts-with-host-grants) use a temporary runner that loads Wasm separately and prefers the SDK’s shared runtime. This cut directory listing and process capture startup by about three quarters. Keep the 50 ms goal open and preserve source and compiler invalidation.
 
 [Packed integer tables](.claude/skills/dx/references/wasm-interop.md#packed-integer-tables) support `i31/T` and `(Nullable i31/T)` entries. The compiler and [Wasm reader](.claude/skills/dx/references/wasm-reader.md#packed-integer-tables) preserve limits, imports, packed initializers, active and passive segments, mutations and growth. Null and packed zero remain distinct.
 
@@ -252,7 +252,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend array matching to a fixed prefix with an ignored remainder. Start with the [hello script](examples/hello.dx), where only the first argument matters. Check coverage across exact and open lengths, guard fallthrough and nested element patterns. Avoid allocating a slice for ignored elements. Keep the startup benchmark as a separate performance check.
+Match packed byte sequences by exact length or prefix. Use [the Wasm header reader](std/wasm.dx) as the first client. Preserve the distinction between short input, invalid magic and unsupported versions, including byte offsets. Check unsigned byte loads, reject out-of-range literals and prove coverage over 0 through 255. Share the array pattern machinery and avoid copying or unpacking the whole input.
 
 ## Design goals
 

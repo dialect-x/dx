@@ -250,21 +250,40 @@ Declare a file-local enum with `(enum/private State (Idle) (Busy i32/T))` or a g
 
 Declare a public enum with module-private cases using `(enum/opaque (T Item) (Empty) (Held Item))`. Clients can name the type, pass it through functions, and bind it as a whole inside another pattern. Construction and constructor patterns require the declaring module, including nested patterns, alternatives, and generic specializations. A type alias preserves that ownership. The hidden payload can contain file-private types.
 
-### Exact array patterns
+### Array patterns
 
-Use `(:array)` for an empty array and `(:array first second)` for exactly two elements. Brackets such as `[first second]` still match a pair. The subject must have type `(array/T A)`. Its expression runs once. Each arm checks the length before reading any elements. End with a wildcard to handle all remaining lengths.
+Use `(:array)` for an empty array and `(:array first second)` for exactly two elements. Brackets such as `[first second]` still match a pair. The subject must have type `(array/T A)`. Its expression runs once. Each arm checks the length before reading any elements. A final `:rest` ignores zero or more elements without allocating a slice. Write it once at the end. For example, `(:array first :rest)` matches every nonempty array and `(:array :rest)` matches every array, including an empty one.
+
+The checker combines length and element coverage. These two arms cover every length, so a trailing wildcard would be unreachable. The [hello command](../../../../examples/hello.dx) uses the same pattern.
+
+```dx
+(fn/private (first-or A) [(items (array/T A)) (fallback A)] A
+  (match items
+    ((:array) fallback)
+    ((:array first :rest) first)))
+
+(test "the prefix can have an empty remainder"
+  (and (= (first-or (array/literal _) 42) 42)
+    (= (first-or (array/literal _ 42) 0) 42)
+    (= (first-or (array/literal _ 42 7) 0) 42)))
+```
+
+An exact arm can precede a more general prefix. Put a wildcard last when lengths or element values remain uncovered.
 
 ```dx
 (fn/private score [(args (array/T text/T))] i32/T
   (match args
     ((:array) 0)
     ((:array (:or "list" "show")) 1)
+    ((:array "list" :rest) 3)
     ((:array "open" path) :when (> (text/code-unit-length path) 0) 2)
     (_ -1)))
 
 (test "a command pattern checks arity and content"
   (and (= (score (array/literal _)) 0)
     (= (score (array/literal _ "show")) 1)
+    (= (score (array/literal _ "list")) 1)
+    (= (score (array/literal _ "list" "extra")) 3)
     (= (score (array/literal _ "open" "file.dx")) 2)
     (= (score (array/literal _ "open" "")) -1)
     (= (score (array/literal _ "show" "extra")) -1)))

@@ -401,11 +401,14 @@ priv enum PatternSpace {
   TextValue(String)
   TextExcept(@hashset.HashSet[String])
   IntegerRange(ValueType, Int64, Int64)
+  // Slot zero is the length interval. Remaining slots constrain the prefix.
   ArrayItems(String, Array[PatternSpace])
-  OtherLengths(String, @hashset.HashSet[Int32])
   RecordFields(Int32, String, Array[PatternSpace])
   Constructor(Int32, String, Int32, Array[PatternSpace])
 }
+
+///|
+const MaxArrayLength : Int64 = 4294967295L
 
 ///|
 const ReferenceNull = 1
@@ -617,22 +620,11 @@ fn TypeEnv::split_pattern(
       (fields, product, args => Constructor(index, name, tag, args))
     }
     ArrayItems(name, fields) => {
-      // Split out this length once, then use the ordinary product algorithm
-      // for its elements. Other lengths stay together, without enumerating them.
-      let size = fields.length()
+      // Compare lengths first. A shorter prefix leaves any constraints
+      // on later elements intact, including when an exact length is split off.
       let product = match region {
-        ArrayItems(_, args) if args.length() == size => args.copy()
-        AnyValue | OtherLengths(_, _) => {
-          let excluded = match region {
-            OtherLengths(_, lengths) => lengths
-            _ => @hashset.HashSet::empty()
-          }
-          if excluded.contains(size) {
-            return (None, [region])
-          }
-          remaining.push(OtherLengths(name, excluded.insert(size)))
-          Array::make(size, AnyValue)
-        }
+        ArrayItems(_, args) => args.copy()
+        AnyValue => [IntegerRange(I32, 0L, MaxArrayLength)]
         _ => return (None, [region])
       }
       (fields, product, args => ArrayItems(name, args))
@@ -648,6 +640,10 @@ fn TypeEnv::split_pattern(
     _ => return (Some(region), [])
   }
   for i, field in fields {
+    // Grow an array region only after its length admits this element.
+    if i == product.length() {
+      product.push(AnyValue)
+    }
     let (both, outside) = self.split_pattern(product[i], field)
     guard both is Some(overlap) else { return (None, [region]) }
     for part in outside {
@@ -681,8 +677,8 @@ fn TypeEnv::after_pattern_guard(
   }
   let fields = match region {
     // A guard can replace any element through an alias, but length is fixed.
-    ArrayItems(name, items) if items.iter().any(item => !(item is AnyValue)) =>
-      return Some(ArrayItems(name, Array::make(items.length(), AnyValue)))
+    ArrayItems(name, fields) if fields.length() > 1 =>
+      return Some(ArrayItems(name, [fields[0]]))
     Constructor(_, _, _, fields) | RecordFields(_, _, fields) => fields
     _ => return None
   }
@@ -806,7 +802,6 @@ fn TypeEnv::missing_pattern(
         },
       )
     AnyValue => MissingCase(owner, label)
-    OtherLengths(name, _) => MissingCase(name, "_")
     ArrayItems(name, _) | RecordFields(_, name, _) =>
       MissingCase(name, self.record_witness(region))
     Constructor(index, name, tag, fields) => {
@@ -836,10 +831,17 @@ fn TypeEnv::record_witness(self : TypeEnv, space : PatternSpace) -> String {
     IntegerRange(_, low, _) => low.to_string()
     TextValue(literal) => @json.Json::string(literal).stringify()
     BinaryCase(_, value) => value.to_string()
-    ArrayItems(_, items) => {
+    ArrayItems(_, [IntegerRange(_, low, _), .. items]) => {
+      // The shortest missing length is at most one beyond a written pattern.
       let parts = [":array"]
-      for item in items {
-        parts.push(self.record_witness(item))
+      for i in 0..<low.to_int() {
+        parts.push(
+          if i < items.length() {
+            self.record_witness(items[i])
+          } else {
+            "_"
+          },
+        )
       }
       "(" + parts.join(" ") + ")"
     }
@@ -1145,18 +1147,37 @@ fn Scope::check_pattern(
     guard value.ty is ArrayType(index, name) else {
       raise ExpectedArray(value.ty.name())
     }
-    // pattern_condition short-circuits in insertion order. No element
-    // projection may run until this exact length test has succeeded.
+    let (items, open) = match items {
+      [.. prefix, Keyword("rest")] => (prefix, true)
+      _ => (items, false)
+    }
+    if open && items.is_empty() {
+      return AnyValue
+    }
+    // Short-circuit the length test before any element projection.
+    let size = items.length().to_int64()
     if tests is Some(conditions) {
       conditions.push(
         scalar_literal_test(
           self.array_length(value),
-          items.length().to_string(),
+          size.to_string(),
+          comparison=if open { "ge_u" } else { "eq" },
         ),
       )
     }
-    let fields = []
+    let fields = [
+      IntegerRange(I32, size, if open { MaxArrayLength } else { size }),
+    ]
     for i, item in items {
+      if item is Keyword("rest") {
+        if source_token_position(self.registry.documents, item)
+          is Some((doc, line, column)) {
+          raise InvalidPatternAt(
+            doc, line, column, "put :rest once at the end of an array pattern",
+          )
+        }
+        raise InvalidPattern
+      }
       let projected = strict_operation(
         self.records.array_elements[index],
         Plain("array.get $a\{index}"),
