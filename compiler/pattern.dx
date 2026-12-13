@@ -18,8 +18,8 @@
 (struct T [(form reader/Form) (type signature/Type) (op Op)])
 ;; Use to distinguish pattern operations.
 ;; Describe the test and the child patterns needed to match a value.
-(enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Text text/T) (Interval i32/T i32/T) (Or (array/T Alternative))
-  (Record (array/T text/T) (array/T Projection))
+(enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Text text/T) (Interval i64/T i64/T bool/T) (Or (array/T Alternative))
+  (Record (array/T record/Field) (array/T Projection))
   (Array (array/T T) bool/T)
   (Null) (Present T) (Narrow T)
   (Case reader/Form variant/Case (array/T text/T) (array/T T)))
@@ -38,7 +38,7 @@
   (guard (option/T reader/Form)) (body reader/Form)])
 
 (struct/private Scope [(ctx signature/Context) (source source/Source)
-  (seen (set/T text/T)) (parameters (vector/T Binding)) (byte bool/T)])
+  (seen (set/T text/T)) (parameters (vector/T Binding)) (limit i32/T)])
 
 (fn/private error [(scope Scope) (site reader/Form) (message text/T)] signature/Error
   (signature/problem (get scope source) site message))
@@ -98,10 +98,21 @@
   (match (get form value)
     ((Number _ n)
       (match (reader/maybe-i32 n)
-        ((Some value) :when (or (! (get scope byte)) (and (>= value 0) (<= value 255))) (variant _ Ok value))
-        (_ :when (get scope byte) (raise (error scope form "expected a byte pattern from 0 through 255")))
+        ((Some value) :when (or (= (get scope limit) 0) (and (>= value 0) (<= value (get scope limit)))) (variant _ Ok value))
+        (_ :when (= (get scope limit) 65535) (raise (error scope form "expected a packed field pattern from 0 through 65535")))
+        (_ :when (= (get scope limit) 255) (raise (error scope form "expected a byte pattern from 0 through 255")))
         (_ (raise (error scope form "expected an i32/T literal")))))
     (_ (raise (error scope form "expected an i32/T literal")))))
+
+(fn/private endpoint [(scope Scope) (form reader/Form) (wide bool/T)] (result/T i64/T signature/Error)
+  (if wide
+    (match (get form value)
+      ((Group 40 (:array {value (Symbol "i64/literal")} arg))
+        (match (reader/maybe-i64 arg)
+          ((Some n) (variant _ Ok n))
+          (_ (raise (error scope arg "expected a signed decimal i64/T literal")))))
+      (_ (raise (error scope form "expected an i64/literal pattern"))))
+    (variant _ Ok (i64/from-i32 (try/result (bound scope form))))))
 
 ; Brace patterns have a synthetic map head.
 ; Expand shorthand only in label position and keep separate occurrences for the label and binder.
@@ -138,9 +149,9 @@
           (field (get input field))
           (label (match (get input label) ((Some token) token) (_ (trap))))
           (child (try/result (if binding (binder scope (get field type) (get input value))
-            (check scope (get field type) (get input value) true))))]
+            (check (with scope {limit (record/limit field)}) (get field type) (get input value) true))))]
           (variant _ Ok (new Projection label field child)))))))]
-    (variant _ Ok (new T form type (variant Op Record (array/map fields (lambda [field] (get field name))) members)))))
+    (variant _ Ok (new T form type (variant Op Record fields members)))))
 
 ; Project pairs through their declared fields after checking nominal identity.
 (fn/private pair [(scope Scope) (type signature/Type) (form reader/Form) (items (array/T reader/Form))
@@ -170,7 +181,7 @@
   (seen (set/T text/T))]
   (result/T Alternative signature/Error)
   (let/* [
-    (scope (new Scope ctx source seen (vector/create) false))
+    (scope (new Scope ctx source seen (vector/create) 0))
     (pattern (try/result (binder scope type form)))]
     (variant _ Ok (new Alternative pattern (array/of-vector (get scope parameters))))))
 
@@ -183,7 +194,7 @@
           (new signature/Type (get scope source) form "i32/T" (variant _ Builtin) (array/literal signature/Type)))
         (_ (raise (error scope form "expected byte-array/T"))))
       (try/result (array-type/require-element type (get scope source) form))))
-    (local (with scope {byte bytes}))
+    (local (with scope {limit (if bytes 255 0)}))
     (last (- (array/length items) 1))
     (prefix (match (get (array/get items last) value) ((Keyword "rest") true) (_ false)))
     (count (if prefix (- last 1) last))
@@ -243,15 +254,20 @@
     ((Text s) :when (text/= (get (signature/underlying type) name) "text/T")
       (variant _ Ok (new T form type (variant Op Text s))))
     ((Number _ _) :when (text/= (get (signature/underlying type) name) "i32/T")
-      (let value (try/result (bound scope form))
-        (variant _ Ok (new T form type (variant Op Interval value value)))))
+      (let value (try/result (endpoint scope form false))
+        (variant _ Ok (new T form type (variant Op Interval value value false)))))
+    ((Group 40 (:array {value (Symbol "i64/literal")} :rest))
+      :when (text/= (get (signature/underlying type) name) "i64/T")
+      (let value (try/result (endpoint scope form true))
+        (variant _ Ok (new T form type (variant Op Interval value value true)))))
     ((Group 40 (:array {value (Keyword "range")} start end))
-      :when (text/= (get (signature/underlying type) name) "i32/T")
+      :when (match (signature/underlying type) ({head (Builtin) name (:or "i32/T" "i64/T")} true) (_ false))
       (let/* [
-        (low (try/result (bound scope start)))
-        (high (try/result (bound scope end)))]
-        (if (> low high) (raise (error scope form "range lower bound exceeds upper bound"))
-          (variant _ Ok (new T form type (variant Op Interval low high))))))
+        (wide (text/= (get (signature/underlying type) name) "i64/T"))
+        (low (try/result (endpoint scope start wide)))
+        (high (try/result (endpoint scope end wide)))]
+        (if (i64/> low high) (raise (error scope form "range lower bound exceeds upper bound"))
+          (variant _ Ok (new T form type (variant Op Interval low high wide))))))
     ((Boolean b) :when (text/= (get (signature/underlying type) name) "bool/T")
       (variant _ Ok (new T form type (variant Op Bool b))))
     ((Group 40 (:array {value (Keyword "as")} inner (:as {value (Symbol name)} token)))
@@ -274,7 +290,7 @@
 ;; Resolve its pattern and collect the bindings visible in the guard and body.
 (fn arm [(ctx signature/Context) (source source/Source) (type signature/Type)
   (form reader/Form)] (result/T Arm signature/Error)
-  (let scope (new Scope ctx source (set/create) (vector/create) false)
+  (let scope (new Scope ctx source (set/create) (vector/create) 0)
     (match (get form value)
       ((Group 40 (:array pattern body))
         (let checked (try/result (check scope type pattern false))
@@ -333,7 +349,7 @@
     ((Alias child _) (shape child))
     ((Or choices) (variant _ Or (array/map choices (lambda [item] (shape (get item pattern))))))
     ((Text s) (variant _ Text s))
-    ((Interval low high) (variant _ Interval low high))
+    ((Interval low high wide) (variant _ Interval low high wide))
     ((Bool b) (variant _ Case "bool/T" (array/literal text/T "false" "true")
       (if b 1 0) (array/literal coverage/Pattern)))
     ((:as (:or (Null) (Present _) (Narrow _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)

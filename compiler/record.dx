@@ -12,15 +12,50 @@
 
 ; Keep the declaration separate from the label used by the expression.
 ;; Use to identify a resolved record field.
-;; Keep the declaring record, field index, type, mutability and omission rule.
+;; Keep the declaring record, field index, type, mutability, omission rule and packed width.
 (struct Field [(record symbol/Definition) (token reader/Form) (name text/T)
-  (index i32/T) (mutable bool/T) (type signature/Type) (presence default/Presence)])
+  (index i32/T) (mutable bool/T) (type signature/Type) (presence default/Presence) (width i32/T)])
 ;; Use to track a field initializer.
 ;; Pair the destination field with its optional label and written expression.
 (struct Input [(field Field) (label (option/T reader/Form)) (value reader/Form)])
 ;; Use to separate record evaluation from storage order.
 ;; Preserve supplied inputs in source order and list fields left out.
 (struct Plan [(supplied (array/T Input)) (omitted (array/T Field))])
+
+;; Use to check a pattern against the unsigned value read from storage.
+;; Return the maximum for a packed field or zero for ordinary storage.
+(fn limit [(field Field)] i32/T
+  (match (get field width) (8 255) (16 65535) (_ 0)))
+
+; Validate the declaration before substitution so an unconstrained parameter cannot become packed.
+(fn/private width [(ctx signature/Context) (name text/T) (type signature/Type)
+  (parts (array/T reader/Form)) (at i32/T)] (result/T i32/T signature/Error)
+  (let remaining (- (array/length parts) at)
+    (if (= remaining 0) (variant _ Ok 0)
+      (let marker (array/get parts at)
+        (match (get marker value)
+          ((Keyword "packed")
+            (let/* [
+              (bits (if (< remaining 2) 0
+                (match (get (array/get parts (+ at 1)) value)
+                  ((Number _ n) (match (reader/maybe-i32 n) ((Some value) value) (_ 0)))
+                  (_ 0))))
+              (_ (if (or (= bits 8) (= bits 16)) ()
+                (raise (signature/error ctx marker (text/format "packed field '" name "' expects a width of 8 or 16")))))
+              (_ (if (> remaining 2)
+                (let next (array/get parts (+ at 2))
+                  (match (get next value)
+                    ((Keyword "packed") (raise (signature/error ctx next (text/format "duplicate :packed on field '" name "'"))))
+                    (_ ()))) ()))]
+              (match (signature/underlying type)
+                ({head (Builtin) name "i32/T"} (variant _ Ok bits))
+                (_ (raise (signature/error ctx marker (text/format "packed field '" name "' requires i32/T")))))))
+          ((Keyword "default") :when (> remaining 2)
+            (let next (array/get parts (+ at 2))
+              (match (get next value)
+                ((Keyword "packed") (raise (signature/error ctx next (text/format "put :packed before :default on field '" name "'"))))
+                (_ (variant _ Ok 0)))))
+          (_ (variant _ Ok 0)))))))
 
 (fn/private field [(ctx signature/Context) (declaration signature/Context) (item symbol/Definition) (seen (set/T text/T))
   (form reader/Form) (index i32/T)] (result/T Field signature/Error)
@@ -37,8 +72,10 @@
                 (type (try/result (signature/annotation ctx (array/get parts (+ at 1)))))
                 (declared (if (= (array/length parts) (+ at 2)) type
                   (try/result (signature/annotation declaration (array/get parts (+ at 1))))))
-                (mode (try/result (default/presence declaration (get item source) name declared parts (+ at 2) true)))]
-                (variant _ Ok (new Field item token name index mutable type mode)))
+                (bits (try/result (width declaration name declared parts (+ at 2))))
+                (mode (try/result (default/presence declaration (get item source) name declared parts
+                  (+ at (if (= bits 0) 2 4)) true)))]
+                (variant _ Ok (new Field item token name index mutable type mode bits)))
               (raise (signature/problem (get item source) token (text/format "duplicate field '" name "'")))))
           (_ (raise (signature/problem (get item source) token "expected a field name"))))))
     (_ (raise (signature/problem (get item source) form "unsupported field declaration")))))

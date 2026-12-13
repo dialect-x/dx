@@ -25,6 +25,17 @@
 (struct Document [(roots (array/T Form)) (written (array/T Form))])
 (struct/private Frame [(start i32/T) (close i32/T) (fields bool/T) (items (vector/T Form))])
 
+;; Use to read an exact signed decimal argument to i64/literal.
+;; Accept an optional leading plus without converting through floating point.
+(fn maybe-i64 [(arg Form)] (option/T i64/T)
+  (match (get arg value)
+    ((Text digits)
+      (if (and (> (text/code-unit-length digits) 1) (= (text/code-unit-at digits 0) 43)
+        (!= (text/code-unit-at digits 1) 45))
+        (text/parse-i64 (text/slice digits 1 (text/code-unit-length digits)))
+        (text/parse-i64 digits)))
+    (_ (variant _ None))))
+
 (fn/private separator [(c i32/T)] bool/T
   ; Comma and Unicode White_Space.
   (match c

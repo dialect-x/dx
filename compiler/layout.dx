@@ -120,7 +120,7 @@
     ((Closure parts) (variant binary/Shape Closure (array/map parts (lambda [part] (assigned state part)))))
     ((Array element) (variant binary/Shape Array (assigned state element)))
     ((Fields fields) (variant binary/Shape Record (array/map fields (lambda [field]
-      (new binary/Field (assigned state (get field type)) (get field mutable))))))
+      (new binary/Field (assigned state (get field type)) (get field mutable) (get field width))))))
     ((Cases cases) (variant binary/Shape Cases (array/map cases (lambda [item]
       (array/map (get item payload) (lambda [part] (assigned state part))))))))
     (new binary/Member shape (get node marker))))

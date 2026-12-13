@@ -112,7 +112,7 @@
 
 ;; Use to describe one field in a WasmGC struct.
 ;; Pair its storage type with its write permission.
-(struct Field [(type Value) (mutable bool/T)])
+(struct Field [(type Value) (mutable bool/T) (width i32/T)])
 
 ; A marker adds sibling function types without changing the fields of a live object.
 ; Split the encoded name into groups of 32 bytes with four scalar parameters per byte.
@@ -137,7 +137,10 @@
   (do (vector/push out 95)
     (unsigned out (array/length fields))
     (array/for-each fields (lambda [field]
-      (do (value out (get field type))
+      (do (match (get field width)
+        (8 (vector/push out 120))
+        (16 (vector/push out 119))
+        (_ (value out (get field type))))
         (vector/push out (if (get field mutable) 1 0)))))))
 
 (fn/private write-array [(out (vector/T i32/T)) (element Value)] unit/T
@@ -246,7 +249,7 @@
       (vector/push (get heap entries) (array/of-vector out))
       (vector/push base 80)
       (unsigned base 0)
-      (write-struct base (array/literal Field (new Field (variant _ Ref index) false)))
+      (write-struct base (array/literal Field (new Field (variant _ Ref index) false 0)))
       (vector/push (get heap entries) (array/of-vector base)))))
 
 ;; Use to store the captured values of a lambda.
@@ -258,7 +261,7 @@
         (unsigned out 1)
         (unsigned out base)
         (write-struct out (array/init (+ 1 (array/length fields)) (lambda [i]
-          (new Field (if (= i 0) (variant _ Ref (- base 1)) (array/get fields (- i 1))) false))))
+          (new Field (if (= i 0) (variant _ Ref (- base 1)) (array/get fields (- i 1))) false 0))))
         (type-index (get heap indices) (get heap entries) (array/of-vector out))))))
 
 ;; Use to emit a function reference for a callback.

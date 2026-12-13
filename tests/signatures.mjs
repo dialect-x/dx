@@ -1524,6 +1524,57 @@ function checkStaticMethods() {
     ['{}', '{"extra":42}', '[]', 'null'].map(s => [pack(s)]), standard)
 }
 
+function checkWidePatterns() {
+  const min = -(1n << 63n)
+  const max = (1n << 63n) - 1n
+  const pivot = 9007199254740993n
+  const inputs = [min, min + 1n, -1n, 0n, pivot - 1n, pivot, pivot + 1n, max].map(x => [x])
+  compareEmission(`(fn f [(x i64/T)] i32/T
+  (match x
+    ((:or (i64/literal "${min}") (i64/literal "${pivot}")) :when (i64/> x (i64/from-i32 0)) 1)
+    ((:range (i64/literal "${min}") (i64/literal "-1")) 2)
+    ((:range (i64/literal "0") (i64/literal "${max}")) 3)))`, inputs)
+  compareEmission(`(fn f [(x i64/T)] bool/T
+  (match x
+    ((:range (i64/literal "${min + 1n}") (i64/literal "${max}")) true)
+    (_ false)))`, inputs)
+  for (const [pattern, diagnostic] of [
+    ['(i64/literal "9223372036854775808")', /signed decimal/],
+    ['(:range (i64/literal "1") (i64/literal "-1"))', /lower bound exceeds/],
+  ]) {
+    const input = `(fn f [(x i64/T)] i32/T (match x (${pattern} 1) (_ 2)))`
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+}
+
+function checkPackedFields() {
+  const bytes = compareEmission(`
+(struct Packet [(mut tag i32/T :packed 8) (size i32/T :packed 16)])
+(fn f [(x i32/T) (y i32/T)] i32/T
+  (let p (new Packet 0 y)
+    (do (set p tag x)
+      (+ (get p tag) (i32/sign-extend-16 (get p size))))))`,
+    [[-1, 65535], [256, 32768], [42, -65536]])
+  const wat = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  assert.match(wat, /\(mut i8\)/)
+  assert.match(wat, /\(field i16\)/)
+  assert.match(wat, /struct\.get_u/)
+  for (const [type, pattern, diagnostic] of [
+    ['i32/T :packed 7', '_', /width of 8 or 16/],
+    ['bool/T :packed 8', '_', /requires i32\/T/],
+    ['i32/T :packed 8 :packed 16', '_', /duplicate :packed/],
+    ['i32/T :default 0 :packed 8', '_', /put :packed before :default/],
+    ['i32/T :packed 8', '256', /byte pattern from 0 through 255/],
+    ['i32/T :packed 16', '(:range 0 65536)', /packed field pattern from 0 through 65535/],
+  ]) {
+    const input = `(struct Row [(x ${type})])
+(fn f [(row Row)] i32/T (match row ({x ${pattern}} 1) (_ 0)))`
+    assert.throws(() => compiler.compile(input, '{}'), diagnostic)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+}
+
 function checkDerivedDisplay() {
   const {read} = textAdapter()
   compareEmission(`
@@ -2149,6 +2200,8 @@ function checkAssociated() {
   checkGlobals()
   checkFloatingPoint()
   checkEnumValues()
+  checkWidePatterns()
+  checkPackedFields()
   checkDerivedDisplay()
   checkJsonDerivation()
   checkStaticMethods()

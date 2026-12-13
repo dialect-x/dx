@@ -1588,8 +1588,7 @@
     (variant _ Ok (new Expr form type (variant Op Primitive name args)))))
 
 (fn/private resolved-field [(state inference/T) (field record/Field)] record/Field
-  (new record/Field (get field record) (get field token) (get field name) (get field index)
-    (get field mutable) (inference/substitute state (get field type)) (get field presence)))
+  (with field {type (inference/substitute state (get field type))}))
 
 ; Only named construction accepts an optional field's payload.
 ; Copies and positional calls replace the stored option itself.
@@ -1996,13 +1995,7 @@
   (let/* [
     (_ (try/result (check-count scope items 1 "i64/literal" 1)))
     (arg (array/get items 1))
-    (value (match (get arg value)
-      ((Text digits)
-        (if (and (> (text/code-unit-length digits) 1) (= (text/code-unit-at digits 0) 43)
-          (!= (text/code-unit-at digits 1) 45))
-          (text/parse-i64 (text/slice digits 1 (text/code-unit-length digits)))
-          (text/parse-i64 digits)))
-      (_ (variant _ None))))]
+    (value (reader/maybe-i64 arg))]
     (match value
       ((Some n) (variant _ Ok (literal scope form "i64/T" (variant Op Int64 n))))
       ((None) (raise (error scope arg "expected a signed decimal i64/T literal"))))))
@@ -2209,6 +2202,7 @@
         (primitive scope form items name 2 "i64/T" "bool/T"))
       ("i64/reinterpret-f64" (primitive scope form items name 1 "f64/T" "i64/T"))
       ("f64/reinterpret-i64" (primitive scope form items name 1 "i64/T" "f64/T"))
+      ((:or "i32/sign-extend-8" "i32/sign-extend-16") (primitive scope form items name 1 "i32/T" "i32/T"))
       ("i32/shift-right-unsigned" (primitive scope form items "i32/>>>" 2 "i32/T" "i32/T"))
       ("i64/shift-right-unsigned" (primitive scope form items "i64/>>>" 2 "i64/T" "i64/T"))
       ("i32/count-leading-zeros" (primitive scope form items name 1 "i32/T" "i32/T"))

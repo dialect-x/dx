@@ -753,8 +753,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Lower packed record fields in the dX compiler.
-Check [the field tests](tests/fields_test.dx) for unsigned reads, copies, derivation and pattern coverage after a guard.
+Implement `trait/view` in the dX compiler.
+Start with the single-method view in [std/display](std/display.dx) and the fixed `IntSource` in [the view tests](tests/trait_views_test.dx).
+Pack each receiver once and preserve its identity across calls.
+Then support the generic [lookup view](std/lookup.dx), inherited methods and private views.
+Resolve closed type names in the declaring trait’s namespace even when a view parameter has the same spelling.
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1255,7 +1258,10 @@ A case without payloads encodes as a string and a case with payloads encodes as 
 General implementation validation and other derivations still require the bootstrap.
 Trait views still require the bootstrap.
 
-Integer literals and inclusive ranges share an interval representation.
+Integer literals and inclusive ranges share an interval representation with signed 64-bit endpoints.
+The subject width determines both the exhaustiveness domain and the Wasm comparison instructions.
+Exact `i64/literal` bounds use the same decimal parser as expressions.
+Wrapping subtraction and unsigned comparison handle ranges that cross zero, including both signed extremes.
 Coverage splits a range where the set of matching arms changes and checks the remaining payload fields at each split.
 The dX checker also supports text equality, UTF-16 code unit access, slicing and construction from code units.
 It checks the reader’s `separator`, `atom-end`, `comment-end`, `atom`, `field-context`, `advance` and `delimiter` against the bootstrap.
@@ -1425,6 +1431,10 @@ The comparison suite passes the same five error cases to the [reader’s](compil
 
 Records use WasmGC structs with fields in declaration order.
 The backend resolves generic field types before interning layouts and preserves field mutability.
+[Packed fields](tests/fields_test.dx) use 8-bit or 16-bit WasmGC storage and unsigned loads.
+Construction and assignment truncate automatically.
+Pattern coverage uses the unsigned storage range while a bound field value has the ordinary `i32/T` type.
+Packed fields need a custom JSON decoder to check the input range.
 Named construction evaluates inputs in written order.
 Field reads and writes preserve identity through aliases.
 A `with` copy reads inherited fields before evaluating replacements and allocates a fresh record.

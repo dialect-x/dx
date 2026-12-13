@@ -110,10 +110,13 @@
       (and (= tag 255) (= size 65534) (= (get packet tag) 1)
         (= (get copy tag) 255) (= (i32/sign-extend-16 size) -2)))))
 
-(struct Color [(red i32/T :packed 8)] :derive [equal/Eq])
+(struct Color [(red i32/T :packed 8)] :derive [equal/Eq text/Display])
 
 (test "derived equality compares packed values after truncation"
   (equal/same (new Color 256) (new Color 0)))
+
+(test "derived display reads the unsigned packed value"
+  (text/= (text/of (new Color -1)) "(Color {red 255})"))
 
 (fn/private (classify A) [(packet (Packet A))] i32/T
   (match packet

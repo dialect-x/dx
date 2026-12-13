@@ -12,7 +12,7 @@
 
 ; Infer requirements on declaration parameters, without expanding recursive applications.
 ; Each pass can discover another declaration or mark a slot.
-(struct/private Member [(name text/T) (type signature/Type) (mutable bool/T)])
+(struct/private Member [(name text/T) (type signature/Type) (mutable bool/T) (packed bool/T)])
 (struct/private Rule [(trait symbol/Definition) (needed (array/T bool/T))])
 (struct/private Schema [(item symbol/Definition) (variables (array/T reader/Form))
   (members (array/T Member)) (rules (array/T Rule))])
@@ -30,12 +30,12 @@
         (out ((vector/create Member)))]
         (do (array/for-each cases (lambda [case]
           (do (array/fold (get case payload) 1 (lambda [i payload]
-            (do (vector/push out (new Member (text/format (get case name) "[" i "]") payload false))
+            (do (vector/push out (new Member (text/format (get case name) "[" i "]") payload false false))
               (+ i 1)))) ())))
           (variant _ Ok (array/of-vector out))))
       (let fields (try/result (record/fields ctx (get item owner) type source site))
         (variant _ Ok (array/map fields (lambda [field]
-          (new Member (get field name) (get field type) (get field mutable)))))))))
+          (new Member (get field name) (get field type) (get field mutable) (> (get field width) 0)))))))))
 
 (fn/private requested [(item symbol/Definition)] (array/T reader/Form)
   (match (get (get item form) value)
@@ -173,6 +173,11 @@
             (type (get field type))
             (label (get field name))
             (trait (get rule trait))
+            (_ (match trait
+              ({owner "std/json" token {value (Symbol "Decode")}} :when (get field packed)
+                (raise (signature/problem (get item source) (get type token)
+                  (text/format "packed field '" label "' requires a custom JSON decoder to check its range"))))
+              (_ ())))
             (_ (if (and (get field mutable) (or (text/= (get trait owner) "std/hash") (text/= (get trait owner) "std/order")))
               (raise (signature/problem (get item source) (get type token)
                 (text/format "cannot derive " (if (text/= (get trait owner) "std/hash") "hashing" "ordering")

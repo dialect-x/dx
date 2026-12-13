@@ -97,7 +97,7 @@
                 (= (i32/| covered (get c mask)) covered))))))))))))
 
 (fn/private span [(low i32/T) (high i32/T)] coverage/Pattern
-  (variant _ Interval low high))
+  (variant _ Interval (i64/from-i32 low) (i64/from-i32 high) false))
 
 (test "interval coverage keeps both signed endpoints and an interior gap"
   (let/* [
@@ -123,7 +123,7 @@
         ((Some {type "bool/T" name "true"}) true) (_ false)))))
 
 (fn/private contains [(pattern coverage/Pattern) (n i32/T)] bool/T
-  (match pattern ((Interval a b) (and (<= a n) (<= n b))) (_ false)))
+  (match pattern ((Interval a b _) (and (i64/<= a (i64/from-i32 n)) (i64/<= (i64/from-i32 n) b))) (_ false)))
 
 (test "interval usefulness agrees with enumeration over all triples of five-point intervals"
   (let/* [
@@ -183,3 +183,17 @@
               (if (coverage/useful rows (get c pattern))
                 (!= (i32/| covered (get c mask)) covered)
                 (= (i32/| covered (get c mask)) covered))))))))))))
+
+(test "wide coverage advances across the last gap without overflowing either endpoint"
+  (let/* [
+    (min (i64/literal "-9223372036854775808"))
+    (max (i64/literal "9223372036854775807"))
+    (span (variant coverage/Pattern Interval min (i64/- max (i64/from-i32 1)) true))
+    (last (variant coverage/Pattern Interval max max true))
+    (rows (array/literal coverage/Pattern span))
+    (all (array/literal coverage/Pattern span last))
+    (labels (array/literal text/T "_"))]
+    (and (coverage/useful rows last)
+      (! (coverage/useful all last))
+      (match (coverage/missing rows "i64/T" labels) ((Some _) true) (_ false))
+      (match (coverage/missing all "i64/T" labels) ((None) true) (_ false)))))

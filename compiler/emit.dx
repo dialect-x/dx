@@ -140,6 +140,8 @@
     ("i64/from-i32" (variant _ Some 172))
     ("i64/from-i32-unsigned" (variant _ Some 173))
     ("i64/reinterpret-f64" (variant _ Some 189))
+    ("i32/sign-extend-8" (variant _ Some 192))
+    ("i32/sign-extend-16" (variant _ Some 193))
     ("i64/sign-extend-8" (variant _ Some 194))
     ("i64/sign-extend-16" (variant _ Some 195))
     ("i64/sign-extend-32" (variant _ Some 196))
@@ -543,14 +545,17 @@
       ((Bool value)
         (do (read-slot state index)
           (variant _ Ok (if value () (vector/push out 69)))))
-      ((Interval low high)
+      ((Interval low high wide)
         ; Wrapping subtraction maps the signed interval to [0, high-low].
-        (do (read-slot state index)
-          (constant out low)
-          (if (= low high) (variant _ Ok (vector/push out 70))
-            (do (vector/push out 107)
-              (constant out (- high low))
-              (variant _ Ok (vector/push out 77))))))
+        (let emit-bound (lambda [(n i64/T)] unit/T
+          (if wide (do (vector/push out 66) (binary/signed64 out n))
+            (constant out (i64/low-bits n))))
+          (do (read-slot state index)
+            (emit-bound low)
+            (if (i64/= low high) (variant _ Ok (vector/push out (if wide 81 70)))
+              (do (vector/push out (if wide 125 107))
+                (emit-bound (i64/- high low))
+                (variant _ Ok (vector/push out (if wide 88 77))))))))
       ((Or choices) (alternatives state index choices)))))
 
 ; Branch to the outer result block after a successful arm.
@@ -756,7 +761,8 @@
   (storage/record-layout (get (get state plan) types) (concrete state (get expr type))))
 
 (fn/private access [(out (vector/T i32/T)) (opcode i32/T) (entry storage/Record) (field record/Field)] unit/T
-  (do (gc out opcode (get entry index)) (binary/unsigned out (get field index))))
+  (do (gc out (if (and (= opcode 2) (> (get field width) 0)) 4 opcode) (get entry index))
+    (binary/unsigned out (get field index))))
 
 (fn/private construct [(state State) (expr body/Expr) (inputs (array/T body/Initializer))]
   (result/T unit/T signature/Error)
@@ -1277,11 +1283,11 @@
         (order (new Order group (try/result (tag "Less")) (try/result (tag "Equal")) (try/result (tag "Greater"))))]
         (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output (variant _ Ordering order))))))))
 
-(fn/private read-field [(out (vector/T i32/T)) (param i32/T) (index i32/T) (field i32/T) (cast bool/T)] unit/T
+(fn/private read-field [(out (vector/T i32/T)) (param i32/T) (index i32/T) (field i32/T) (cast bool/T) (packed bool/T :default false)] unit/T
   (do (load out param)
     (if cast
       (do (vector/push out 251) (vector/push out 22) (binary/signed out index)) ())
-    (gc out 2 index)
+    (gc out (if packed 4 2) index)
     (binary/unsigned out field)))
 
 ; A false comparison skips all later fields, including custom implementations.
@@ -1306,7 +1312,7 @@
 ; A record starts at zero and an enum starts at its tag.
 ; Visit fields in declaration order and delegate to their concrete implementations.
 (fn/private derived-fields [(plan Plan) (item Derivation) (out (vector/T i32/T)) (index i32/T)
-  (fields (array/T signature/Type)) (payload bool/T)] (result/T unit/T signature/Error)
+  (fields (array/T signature/Type)) (payload bool/T) (members (array/T record/Field) :default (array/literal _))] (result/T unit/T signature/Error)
   (let/* [
     (op (get item operation))
     (hash (match op ((Hash) true) (_ false)))
@@ -1316,10 +1322,11 @@
         (let/* [
           (work (try/result (method-work plan (get item origin) (get item trait) name
             (signature/underlying field) (array/repeat field (if hash 1 2)) (get item output) (array/literal signature/Type))))
+          (packed (and (! payload) (> (get (array/get members i) width) 0)))
           (target (enqueue (get plan queue) work 0))]
           (do (if hash (do (constant out 31) (vector/push out 108)) ())
-            (read-field out 0 index i payload)
-            (if hash () (read-field out 1 index i payload))
+            (read-field out 0 index i payload packed)
+            (if hash () (read-field out 1 index i payload packed))
             (vector/push out 16) (binary/function-index out target)
             (match op
               ((Hash) (vector/push out 106))
@@ -1383,7 +1390,7 @@
       (let record (try/result (storage/record-layout (get plan types) type))
         (do (if hash (constant out 0) ())
           (try/result (derived-fields plan item out (get record index)
-            (array/map (get record fields) (lambda [field] (get field type))) false)))))
+            (array/map (get record fields) (lambda [field] (get field type))) false (get record fields))))))
       (variant _ Ok (new binary/Function params result locals (array/of-vector out))))))
 
 (fn/private lower-generated [(plan Plan) (origin Instance) (receiver signature/Type)

@@ -1,4 +1,5 @@
 (import reference)
+(import record)
 (import signature)
 (import std/array)
 (import std/list)
@@ -10,10 +11,10 @@
 (enum Pattern
   (Any)
   (Checked signature/Type Pattern)
-  (Record text/T (array/T text/T) (array/T Pattern) bool/T)
+  (Record text/T (array/T record/Field) (array/T Pattern) bool/T)
   (Array text/T (array/T Pattern) bool/T)
   (Text text/T)
-  (Interval i32/T i32/T)
+  (Interval i64/T i64/T bool/T)
   (Case text/T (array/T text/T) i32/T (array/T Pattern))
   (Or (array/T Pattern)))
 ; The path records a witness for each expanded column.
@@ -101,33 +102,42 @@
       ((None) (alternatives rows choices rest (+ i 1)))
       ((:as _ gap) gap))))
 
-(fn/private at-point [(rows (list/T (list/T Pattern))) (point i32/T)] (list/T (list/T Pattern))
+(fn/private witness [(point i64/T) (wide bool/T)] text/T
+  (if wide (text/format "(i64/literal \"" point "\")") (text/of-i64 point)))
+
+(fn/private at-point [(rows (list/T (list/T Pattern))) (point i64/T)] (list/T (list/T Pattern))
   (list/filter-map rows (lambda [items]
     (match items
       ((Link (Any) rest) (variant _ Some rest))
-      ((Link (Interval low high) rest) :when (and (<= low point) (<= point high))
+      ((Link (Interval low high _) rest) :when (and (i64/<= low point) (i64/<= point high))
         (variant _ Some rest))
       (_ (variant _ None))))))
 
 ; The active rows stay constant until the next start or inclusive end.
 ; Subtract only from a later start and advance only below the upper bound.
-(fn/private segment-end [(rows (list/T (list/T Pattern))) (point i32/T) (limit i32/T)] i32/T
+(fn/private segment-end [(rows (list/T (list/T Pattern))) (point i64/T) (limit i64/T)] i64/T
   (list/fold rows limit (lambda [end items]
     (match items
-      ((Link (Interval low _) _) :when (and (> low point) (<= low end)) (- low 1))
-      ((Link (Interval _ high) _) :when (and (>= high point) (< high end)) high)
+      ((Link (Interval low _ _) _) :when (and (i64/> low point) (i64/<= low end)) (i64/- low (i64/from-i32 1)))
+      ((Link (Interval _ high _) _) :when (and (i64/>= high point) (i64/< high end)) high)
       (_ end)))))
 
 (fn/private interval [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
-  (point i32/T) (limit i32/T)] (option/T Missing)
+  (point i64/T) (limit i64/T) (wide bool/T)] (option/T Missing)
   (match (at-point rows point)
-    ((Empty) (variant _ Some (gap "i32/T" (text/of-i32 point))))
+    ((Empty) (variant _ Some (gap (if wide "i64/T" "i32/T") (witness point wide))))
     ((:as _ active)
       (match (search active rest)
         ((None)
           (let end (segment-end rows point limit)
-            (if (= end limit) (variant _ None) (interval rows rest (+ end 1) limit))))
-        ((:as _ answer) (prefix (text/of-i32 point) 0 answer))))))
+            (if (i64/= end limit) (variant _ None) (interval rows rest (i64/+ end (i64/from-i32 1)) limit wide))))
+        ((:as _ answer) (prefix (witness point wide) 0 answer))))))
+
+(fn/private full-range [(rows (list/T (list/T Pattern))) (rest (list/T Pattern)) (wide bool/T)]
+  (option/T Missing)
+  (if wide
+    (interval rows rest (i64/literal "-9223372036854775808") (i64/literal "9223372036854775807") true)
+    (interval rows rest (i64/from-i32 -2147483648) (i64/from-i32 2147483647) false)))
 
 ; A literal can match an equal decoded string or a wildcard.
 ; For an arbitrary string only wildcard rows can cover the unseen values.
@@ -147,14 +157,14 @@
           (_ (variant _ Some (gap "text/T" "_")))))
         (_ (variant _ None)))))))
 
-(fn/private render-product [(type text/T) (labels (option/T (array/T text/T))) (count i32/T)
+(fn/private render-product [(type text/T) (labels (option/T (array/T record/Field))) (count i32/T)
   (path (list/T text/T))] text/T
   (let values (array/of-list (list/take path count))
     (match labels
       ((Some names)
         (let fields (array/init (array/length values) (lambda [i]
           (let value (array/get values i)
-            (if (text/= value "") "" (text/format (array/get names i) " " value)))))
+            (if (text/= value "") "" (text/format (get (array/get names i) name) " " value)))))
           (text/format "{" (text/join (array/filter fields (lambda [s] (! (text/= s "")))) " ") "}")))
       ((None)
         (let fields (array/init count (lambda [i]
@@ -170,22 +180,27 @@
     (pad items (- count 1) (list/prepend (variant Pattern Any) rest))))
 
 ; Limit wildcard candidates to the values an unsigned packed load can produce.
-(fn/private byte-domain [(item Pattern)] Pattern
-  (match item
-    ((Any) (variant _ Interval 0 255))
-    ((Or choices) (variant _ Or (array/map choices byte-domain)))
-    (_ item)))
+(fn/private domain [(item Pattern) (limit i32/T)] Pattern
+  (if (= limit 0) item
+    (match item
+      ((Any) (variant _ Interval (i64/from-i32 0) (i64/from-i32 limit) false))
+      ((Or choices) (variant _ Or (array/map choices (lambda [part] (domain part limit)))))
+      (_ item))))
 
-(fn/private candidate [(type text/T) (parts (array/T Pattern)) (count i32/T) (rest (list/T Pattern))]
-  (list/T Pattern)
-  (if (text/= type "byte-array/T")
-    (push (array/init count (lambda [i]
-      (if (< i (array/length parts)) (byte-domain (array/get parts i)) (variant Pattern Interval 0 255))))
-      count rest)
-    (pad parts count rest)))
+(fn/private candidate [(type text/T) (labels (option/T (array/T record/Field)))
+  (parts (array/T Pattern)) (count i32/T) (rest (list/T Pattern))] (list/T Pattern)
+  (match labels
+    ((Some fields)
+      (push (array/init count (lambda [i]
+        (domain (array/get parts i) (record/limit (array/get fields i))))) count rest))
+    (_ :when (text/= type "byte-array/T")
+      (push (array/init count (lambda [i]
+        (if (< i (array/length parts)) (domain (array/get parts i) 255) (variant Pattern Interval (i64/from-i32 0) (i64/from-i32 255) false))))
+        count rest))
+    (_ (pad parts count rest))))
 
 (fn/private product [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
-  (type text/T) (labels (option/T (array/T text/T))) (parts (array/T Pattern)) (count i32/T)]
+  (type text/T) (labels (option/T (array/T record/Field))) (parts (array/T Pattern)) (count i32/T)]
   (option/T Missing)
   (let active (list/filter-map rows (lambda [items]
     (match items
@@ -197,7 +212,7 @@
       (_ (variant _ None)))))
     (match active
       ((Empty) (variant _ Some (gap type (render-product type labels count (list/empty)))))
-      (_ (match (search active (candidate type parts count rest))
+      (_ (match (search active (candidate type labels parts count rest))
         ((None) (variant _ None))
         ((Some found)
           (let/* [
@@ -252,7 +267,7 @@
           ((Empty) (variant _ Some (gap (signature/render-type target) "_")))
           (_ (search matching (list/prepend child rest))))))
     ((Link (Text s) rest) (strings rows rest (variant _ Some s)))
-    ((Link (Interval low high) rest) (interval rows rest low high))
+    ((Link (Interval low high wide) rest) (interval rows rest low high wide))
     ((Link (Or choices) rest) (alternatives rows choices rest 0))
     ((Link (Case type names i fields) rest)
       (match (specialize rows i (array/repeat (variant Pattern Any) (array/length fields)))
@@ -273,7 +288,7 @@
               (_ (gap "eq/T" "array")))))
             ((:as _ defaults) (prefix "" 0 (search defaults rest)))))
         ((Some (Link (Text _) _)) (strings rows rest (variant _ None)))
-        ((Some (Link (Interval _ _) _)) (interval rows rest -2147483648 2147483647))
+        ((Some (Link (Interval _ _ wide) _)) (full-range rows rest wide))
         ((Some (Link (Case type names _ _) _)) (wildcard rows rest type names))
         (_ (prefix "" 0 (search (list/map rows (lambda [items] (list/tail items))) rest)))))))
 
@@ -323,8 +338,8 @@
 ;; Find a missing case given the subject type and its constructor names.
 (fn missing [(previous (array/T Pattern)) (type text/T) (names (array/T text/T))] (option/T Missing)
   (let rows (expand (matrix previous))
-    (if (text/= type "i32/T")
-      (match (interval rows (list/empty) -2147483648 2147483647)
+    (if (or (text/= type "i32/T") (text/= type "i64/T"))
+      (match (full-range rows (list/empty) (text/= type "i64/T"))
         ((Some _) (variant _ Some (gap type "_")))
         ((None) (variant _ None)))
       (match rows

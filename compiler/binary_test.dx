@@ -221,10 +221,10 @@
 (test "record heap layouts distinguish mutability and preserve nested reference indices"
   (let/* [
     (heap (binary/heap))
-    (fixed (new binary/Field (variant _ I32) false))
-    (writable (new binary/Field (variant _ I32) true))
+    (fixed (new binary/Field (variant _ I32) false 0))
+    (writable (new binary/Field (variant _ I32) true 0))
     (first (binary/struct-type heap (array/literal binary/Field fixed writable)))
-    (nested (new binary/Field (variant _ Ref first) false))]
+    (nested (new binary/Field (variant _ Ref first) false 0))]
     (and (= first 0)
       (= (binary/struct-type heap (array/literal binary/Field writable fixed)) 1)
       (= (binary/struct-type heap (array/literal binary/Field fixed writable)) first)

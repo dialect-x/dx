@@ -28,8 +28,6 @@
       (marker (array/get parts start))
       (remaining (- (array/length parts) start))]
       (match (get marker value)
-        ((Keyword "packed") :when (and field (>= remaining 2) (<= start 3))
-          (presence ctx source name type parts (+ start 2) field))
         ((Keyword "default") :when (= remaining 2)
           (let value (array/get parts (+ start 1))
             (match (get value value)

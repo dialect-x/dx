@@ -410,6 +410,12 @@ Only narrow the latter when reading it, including when forwarding a capture thro
 Check both paths with `./dx test --compiler FILE.wasm tests/nullable_value_test.dx tests/nullable_patterns_test.dx`.
 Use `node tests/signatures.mjs --items` for missing cases, redundant arms and the explicit null trap.
 
+For packed record fields, follow `record/width` through `layout.dx` to `binary/write-struct`.
+Verify unsigned loads on direct reads, copies, patterns and derived operations with `tests/fields_test.dx`.
+An omitted packed field still constrains the domain of a wildcard during exhaustiveness checking.
+Keep the full declaration in the coverage matrix so `coverage/candidate` can recover each field’s limit.
+Check `checkPackedFields` in `tests/signatures.mjs` for Wasm storage widths and diagnostics.
+
 For array patterns, trace `pattern.dx` for element types, `coverage/after-guard` for mutation through aliases and `emit.dx` for length checks before projection.
 Keep packed byte bounds local to the pattern so that a bound byte has the full integer domain when matched again in its body.
 Check the behavior with `./dx test --compiler FILE.wasm compiler/binary_test.dx tests/byte-array_test.dx tests/array_patterns_test.dx`.
@@ -426,6 +432,8 @@ Distinct spellings of the same decoded string cover the same values.
 
 Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body separator` for a mix of integer literals and ranges inside one alternative group.
 Use `body advance` to include text indexing and recursive calls.
+For 64-bit patterns, trace `reader/maybe-i64` through `pattern/endpoint`, `coverage/segment-end` and `emit/predicate`.
+Exercise the exact endpoints and a gap above the binary64 precision limit in `checkWidePatterns` and `compiler/coverage_test.dx`.
 Text operations include `text/=`, `text/code-unit-length`, `text/code-unit-at`, `text/slice` and `text/from-code-units`.
 
 For a check that combines alternatives with shared bindings and text formatting, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body format-error`.
