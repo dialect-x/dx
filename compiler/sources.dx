@@ -28,10 +28,10 @@
     ((Unavailable file why) (text/format file ": " why))
     ((Import s at file why) (text/format (location s at) ": " file ": " why))))
 
-(struct/private State [(by-name (map/T text/T Unit)) (units (vector/T Unit))])
+(struct/private State [(standard bool/T) (by-name (map/T text/T Unit)) (units (vector/T Unit))])
 
-(fn/private create [] State
-  (new State (map/create) (vector/create)))
+(fn/private create [(standard bool/T)] State
+  (new State standard (map/create) (vector/create)))
 
 (fn/private add [(state State) (source Source) (body modules/T)] Unit
   (let item (new Unit source body)
@@ -58,7 +58,7 @@
       (variant _ Ok entry))))
 
 (fn single [(source Source)] (result/T Program Error)
-  (let state (create)
+  (let state (create false)
     (do (try-result (register state source ""))
       (variant _ Ok (new Program "" (array/of-vector (get state units)))))))
 
@@ -70,7 +70,8 @@
     (match (map/get (get state by-name) target)
       ((Some item) (variant _ Ok item))
       ((None)
-        (let/* [(file (path/join root (text/format target ".dx")))
+        (let/* [(base (if (text/starts-with target "std/") "" root))
+          (file (path/join base (text/format target ".dx")))
           (content (try-result (apply load file)
             :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why))))]
           (register state (new Source file content) target))))))
@@ -86,18 +87,19 @@
         (if (= i (array/length imports)) (walk state root load seen rest)
           (let/* [(binding (array/get imports i)) (target (get binding target))
             (more (list/prepend (new Frame unit (+ i 1)) rest))]
-            (if (or (text/starts-with target "std/") (! (set/insert seen target)))
+            (if (or (and (! (get state standard)) (text/starts-with target "std/")) (! (set/insert seen target)))
               (walk state root load seen more)
               (let child (try-result (dependency state root load (get unit source) binding))
                 (walk state root load seen (list/prepend (new Frame child 0) more))))))))))
 
-(fn load [(entry text/T) (read Loader)] (result/T Program Error)
+(fn load [(entry text/T) (read Loader) (standard bool/T :default false)] (result/T Program Error)
   (if (! (and (modules/valid-path entry) (text/ends-with entry ".dx")))
     (raise (variant Error InvalidEntry entry))
     (let/* [(leaf (option/value-or (path/file-name entry) ""))
-      (owner (text/slice leaf 0 (- (text/code-unit-length leaf) 3)))
+      (id (if (and standard (text/starts-with entry "std/")) entry leaf))
+      (owner (text/slice id 0 (- (text/code-unit-length id) 3)))
       (parent (path/parent entry)) (root (if (text/= parent ".") "" parent))
-      (state (create)) (seen ((set/create text/T)))
+      (state (create standard)) (seen ((set/create text/T)))
       (content (try-result (apply read entry) :map-error (lambda [why] (variant Error Unavailable entry why))))
       (first (try-result (register state (new Source entry content) owner)))]
       (do

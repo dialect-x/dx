@@ -308,7 +308,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Start the dX type checker with written function signatures. Decode ordinary and generic function headers from [indexed declarations](compiler/symbols.dx), preserving each parameter and result token. Resolve primitives, type parameters and named types through local and imported scopes. Validate duplicate parameters, private type access and type argument counts. Compare source locations and decoded signatures with bootstrap type queries. Keep unsupported annotations explicit. Defer body inference and manifest resolution until these signatures work.
+Start checking function bodies in dX with a small expression subset. Compare resolved types by declaration and binder identity after expanding aliases. Accept literal booleans, text, unit, unambiguous i32 constants and references to parameters. Check the declared result and both arms of `if`. Keep the signature query independent and reject unsupported bodies explicitly in a separate check. Compare success, error locations and messages with the bootstrap compiler. Exercise a generic identity, a private helper and distinct nominal types with identical spellings in different modules.
 
 ## Design goals
 
@@ -417,9 +417,9 @@ Run `tests/commands.sh source-ranges` to compare written ranges, expanded forms,
 
 [Module collection](compiler/modules.dx) separates the entry module and inline namespaces. Each owns its debug name, explicit export setting, import bindings and declarations. Repeated imports remain separate occurrences. Bindings and declarations retain the original reader forms in source order within each collection.
 
-The [declaration index](compiler/symbols.dx) records function, type, trait and global names separately and keeps their name tokens. [Lookup](compiler/lookup.dx) resolves local and alias-qualified names on stdin or in the local import graph. The [source loader](compiler/sources.dx) accepts a read callback, tracks each module’s physical source and visits shared dependencies once. It leaves standard library imports unresolved and does not consult manifests. See [lookup commands](.claude/skills/dx/references/commands.md#looking-up-declarations).
+The [declaration index](compiler/symbols.dx) records function, type, trait and global names separately and keeps their name tokens. [Lookup](compiler/lookup.dx) resolves local and alias-qualified names on stdin or in the local import graph. The [source loader](compiler/sources.dx) accepts a read callback, tracks each module’s physical source and visits shared dependencies once. With `--entry` and `--std` it follows standard library imports under the directory grant. It does not consult manifests. See [lookup commands](.claude/skills/dx/references/commands.md#looking-up-declarations).
 
-Lookup distinguishes private names from unavailable namespaces. It does not check signatures, bodies, opaque field access or generated declarations. Run `./dx test compiler` and `tests/commands.sh tree-tools type-query source-ranges` to compare with the bootstrap compiler.
+The [signature checker](compiler/signatures.dx) resolves written function signatures, including generic parameters, callbacks, arrays, named types and aliases. It keeps the original use and declaration tokens and expands aliases in their defining scope. It checks the requested header only. Body inference, trait constraints, destructuring, optional and default parameters, native multiple results and specialized Wasm annotations remain outside this subset. Run `./dx test compiler` and `tests/commands.sh signatures tree-tools type-query source-ranges` to compare with the bootstrap compiler.
 
 The [dependency report](compiler/deps.dx) reads files directly and deduplicates graph edges. For example, `./dx run --read-dir compiler compiler/deps.dx --direct deps` lists the tool’s own imports. The graph uses source spellings and does not resolve external libraries. See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).
 

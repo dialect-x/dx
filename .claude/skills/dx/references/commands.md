@@ -201,7 +201,18 @@ With `--entry FILE`, lookup follows local imports under a directory grant. For e
 
 Use a relative entry path under the grant. The entry’s parent is the source root. Every import `a/b` refers to `a/b.dx` there, even from a nested module. A file registers its inline namespaces before any of its imports are followed. `--from` accepts a loaded module path without the extension. Locations use the containing file’s grant-relative path. The entry’s own namespace is its filename without `.dx`. With no `--entry`, lookup only reads stdin.
 
-The index follows written declarations. It leaves `std/` dependencies unresolved, ignores manifests and does not generate declarations, bind local variables or type-check bodies. Use `./dx definition FILE LINE COLUMN` for a checked reference at a use site.
+Add `--std` with `--entry` to resolve `std/` paths under the granted directory, including standard library cycles. When the entry itself begins with `std/`, its owner keeps that prefix. Without this flag the loader skips standard library imports. The index ignores manifests and generated declarations. Use `./dx definition FILE LINE COLUMN` for a checked reference at a use site.
+
+### Checking a written signature
+
+Use `signature` in place of `fn` to check one header and print its arrow type in the function’s declaring scope. These examples exercise a higher-order generic function and the dX signature checker itself.
+
+```sh
+./dx run compiler/lookup.dx signature map < std/array.dx
+./dx run --read-dir . compiler/lookup.dx --std --entry compiler/signatures.dx signature check
+```
+
+The first prints `(-> (array/T A) (-> A B) (array/T B))`. The second prints `(-> symbols/T symbols/Definition (result/T T Error))`. A signature query checks ordinary parameter names, type arguments, visibility and alias expansion. It accepts repeated discard parameters. It requires explicit annotations, simple binders and unconstrained type parameters. It does not check the function body. Run `./dx check FILE` for full validation.
 
 ## Querying types
 

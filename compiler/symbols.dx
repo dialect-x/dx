@@ -6,6 +6,7 @@
 (import std/map)
 (import std/option)
 (import std/pair)
+(import std/path)
 (import std/result)
 (import std/text)
 
@@ -86,3 +87,24 @@
               (match (map/get (get index scopes) target)
                 ((None) (raise (variant Error MissingScope target)))
                 ((Some imported) (find imported kind (get parts second) true))))))))))
+
+; Prefer the ordinary import label, then the first alias in lexical order.
+(fn/private prefix [(index T) (owner text/T) (target text/T)] text/T
+  (match (map/get (get index scopes) owner)
+    ((None) target)
+    ((Some scope)
+      (let/* [(aliases (get scope aliases))
+        (base (option/value-or (path/file-name target) target))
+        (matches (lambda [(label text/T)] bool/T
+          (match (map/get aliases label)
+            ((Some path) (text/= path target))
+            ((None) false))))]
+        (if (apply matches base) base
+          (option/value-or (array/find (map/keys aliases) matches) target))))))
+
+(fn spelling [(index T) (owner text/T) (item Definition)] text/T
+  (match (get (get item token) value)
+    ((Symbol name)
+      (if (text/= owner (get item owner)) name
+        (text/format (prefix index owner (get item owner)) "/" name)))
+    (_ (trap))))

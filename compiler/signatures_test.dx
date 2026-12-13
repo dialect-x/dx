@@ -1,0 +1,55 @@
+(import signatures)
+(import sources)
+(import symbols)
+(import std/array)
+(import std/result)
+(import std/text)
+
+(fn/private check [(input text/T)] (result/T signatures/T signatures/Error)
+  (match (sources/single (new sources/Source "input.dx" input))
+    ((Err _) (trap))
+    ((Ok program)
+      (match (symbols/collect program)
+        ((Err _) (trap))
+        ((Ok index)
+          (match (symbols/lookup index "" (variant _ Function) "f")
+            ((Err _) (trap))
+            ((Ok item) (signatures/check index item))))))))
+
+(test "type variable occurrences keep their own tokens and resolve to the same binder"
+  (match (check "(struct A []) (fn (f A) [(x A)] A x)")
+    ((Ok {variables (:array binder)
+      parameters (:array {token param type {token arg head (Substitution {head (Variable first)})}})
+      result {token output head (Substitution {head (Variable last)})}})
+      (and (ref/same first binder) (ref/same last binder)
+        (< (get binder start) (get param start)) (< (get param start) (get arg start))
+        (< (get arg start) (get output start))))
+    (_ false)))
+
+(test "named applications share a definition while each argument keeps its own type"
+  (match (check "(struct (Box X) [(x X)]) (fn f [(x (Box bool/T))] (Box i32/T) (new (Box i32/T) 1))")
+    ((Ok {parameters (:array {type {head (Named first) args (:array {name "bool/T"})}})
+      result {head (Named last) args (:array {name "i32/T"})}})
+      (ref/same first last))
+    (_ false)))
+
+(test "aliases substitute in their definition scope without capturing a caller type parameter"
+  (match (check "(namespace p/q :as m (struct T []) (type/alias (F A) (-> T A))) (fn (f T) [(x (m/F T))] (m/F T) x)")
+    ((Ok sig) (text/= (signatures/render sig) "(-> (-> m/T T) (-> m/T T))"))
+    (_ false)))
+
+(test "private functions can use local private types"
+  (match (check "(enum/private E (A)) (fn/private f [(e E)] E e)")
+    ((Ok sig) (text/= (signatures/render sig) "(-> E E)"))
+    (_ false)))
+
+(test "duplicate parameters point to the second binding, while discard binders may repeat"
+  (and (result/is-ok (check "(fn f [(_ i32/T) (_ bool/T)] unit/T ())"))
+    (match (check "(fn f [(x i32/T) (x bool/T)] i32/T x)")
+      ((Err {token {start 18} message "duplicate binding 'x'"}) true)
+      (_ false))))
+
+(test "an alias cycle points to the reference closing the cycle"
+  (match (check "(type/alias A B) (type/alias B A) (fn f [(x A)] A x)")
+    ((Err {token {start 31} message "cyclic type alias"}) true)
+    (_ false)))
