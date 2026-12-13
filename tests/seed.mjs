@@ -8,8 +8,7 @@ function snapshot(dir) {
 }
 
 /**
- * Use to prepare a compiler seed for a process without build tools.
- * Emit the compiler with its host interface and capture the compiler and library sources.
+ * Captures a compiler seed and its library sources for tests without build tools.
  */
 export function prepare(emit) {
   const seed = emit('compiler/adapter.dx', [

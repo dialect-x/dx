@@ -7,8 +7,8 @@ import {fileURLToPath} from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 
 /**
- * Use to build a dX client with the bootstrap compiler.
- * Pass module sources to the command and assemble its WAT into Wasm bytes.
+ * Compiles a dX client and its module sources with the bootstrap compiler.
+ * @returns Wasm bytes assembled from the generated WAT.
  */
 export function compileMoonBit(work, source, modules = new Map(), assembler = 'wasm-tools') {
   const args = Array.from(modules, ([name, body]) => ['--module-source', name, body]).flat()
@@ -17,8 +17,7 @@ export function compileMoonBit(work, source, modules = new Map(), assembler = 'w
 }
 
 /**
- * Use to turn compiler text output into an executable module.
- * Write the WAT in the working directory and return bytes from the selected assembler.
+ * Writes WAT in the working directory and assembles it into Wasm bytes.
  */
 export function assembleWat(work, output, assembler = 'wasm-tools') {
   const wat = join(work, 'client.wat')
@@ -30,8 +29,8 @@ export function assembleWat(work, output, assembler = 'wasm-tools') {
 }
 
 /**
- * Use to compile multiple fixtures with one session.
- * Return a compiler that prefers direct Wasm emission unless an assembler is explicitly requested.
+ * Creates a session for compiling multiple fixtures.
+ * The session prefers direct Wasm emission unless the caller selects an assembler.
  */
 export function fixtureCompiler(work) {
   let compiler

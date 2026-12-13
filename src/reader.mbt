@@ -1,6 +1,5 @@
 ///|
-/// Use to inspect the structure of a parsed expression.
-/// Match literals, symbols and lists after bracket and brace sugar expands.
+/// Represents literals, symbols and lists after bracket and brace expansion.
 #derive(Eq, Debug)
 pub(all) enum Form {
   Null
@@ -13,8 +12,7 @@ pub(all) enum Form {
 }
 
 ///|
-/// Use to locate malformed input during parsing.
-/// Interpret offsets as UTF-16 code units from the start of the input.
+/// Identifies malformed input by its UTF-16 code unit offset from the start of the source.
 #derive(Eq, Debug)
 pub(all) suberror ReadError {
   UnexpectedClose(Int32, Char)
@@ -54,15 +52,15 @@ fn atom(token : StringView, offset : Int32) -> Form raise ReadError {
 }
 
 ///|
-/// Use to parse a complete source string.
-/// Return all top-level forms in source order or raise a read error.
+/// Parses a complete source string and raises a read error on malformed input.
+/// @returns All top-level forms in source order.
 pub fn read(source : String) -> Array[Form] raise ReadError {
   read_forms(source, None)
 }
 
 ///|
-/// Use to select written forms without synthetic heads from bracket sugar.
-/// Collect half-open UTF-16 ranges with children before parents and one range for each bracketed form.
+/// Collects half-open UTF-16 ranges in child-first order.
+/// Each bracketed form contributes one range without a synthetic head.
 pub fn form_ranges(source : String) -> Array[(Int32, Int32)] raise ReadError {
   let out = []
   ignore(read_forms(source, None, ranges=Some(out)))
@@ -429,8 +427,7 @@ fn pattern_offset(
 }
 
 ///|
-/// Use to display a token location to a reader.
-/// Convert a UTF-16 offset to a one-based line and Unicode scalar column.
+/// Converts a UTF-16 offset to a one-based line and Unicode scalar column.
 pub fn source_position(source : String, offset : Int32) -> (Int32, Int32) {
   token_position(source, offset, utf16=false)
 }

@@ -73,8 +73,7 @@ function standaloneSuite({compiler, workspace}, {file, block, entry}) {
 }
 
 /**
- * Use to reuse a compiler session across test suites.
- * Return a compilation function that tracks input hashes for cache validation.
+ * Creates a test compiler that tracks input hashes for cache validation.
  */
 export function suiteCompiler({binary, compiler, standalone}) {
   let session, inputs
@@ -153,8 +152,8 @@ function startWorker(data) {
 }
 
 /**
- * Use to compile test entries with bounded parallelism.
- * Reuse cached results and yield individual results in input order.
+ * Compiles test entries with bounded parallelism and reuses cached results.
+ * @yields Individual results in input order.
  */
 export async function* compileTests(entries, list, jobs, standalone) {
   const binary = standalone ? null : compilerBinary()

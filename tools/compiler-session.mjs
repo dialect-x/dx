@@ -6,8 +6,8 @@ import {fileURLToPath} from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 
 /**
- * Use to answer a type or definition query at a cursor position.
- * Return the type directly or resolve a definition location against the checkout root.
+ * Looks up the type or definition at a cursor position.
+ * Resolves relative definition paths against the checkout root.
  */
 export function queryPosition(compiler, entry, kind, line, column) {
   if (kind === 'type') return compiler.type_at(entry, line, column)
@@ -31,8 +31,9 @@ function buildSession() {
 }
 
 /**
- * Use to build the compiler for an in-process session.
- * Return Wasm bytes on success and throw a compiler error on build failure when recovery is enabled.
+ * Builds the compiler for an in-process session.
+ * @returns The compiler's Wasm bytes.
+ * @throws {CompilerError} If the build fails with recovery enabled.
  */
 export function compilerBinary({recover = false} = {}) {
   const build = buildSession()
@@ -48,14 +49,12 @@ export function compilerBinary({recover = false} = {}) {
 }
 
 /**
- * Use to handle compiler diagnostics in a long-running tool.
- * Catch this error to report a failed compilation and continue processing requests.
+ * Reports a failed compilation while allowing the session to handle further requests.
  */
 export class CompilerError extends Error {}
 
 /**
- * Use to share one compiled module across compiler sessions.
- * Compile the Wasm bytes with JavaScript string builtins and imported string constants.
+ * Compiles a reusable module with JavaScript string builtins and imported string constants.
  */
 export function compilerModule(binary) {
   return new WebAssembly.Module(binary,
@@ -63,8 +62,8 @@ export function compilerModule(binary) {
 }
 
 /**
- * Use to run repeated compiler requests in one instance.
- * Bind the supplied file reader and manifest observer and return the instance exports.
+ * Binds the file reader and manifest observer to a reusable compiler instance.
+ * @returns The instance exports.
  */
 export function createCompilerSession(readFile, binary = compilerBinary(), observeFile = () => {}) {
   const module = binary instanceof WebAssembly.Module ? binary : compilerModule(binary)

@@ -1,13 +1,12 @@
 ///|
-/// Use to report a driver failure to the host.
-/// Extract the formatted message for display.
+/// Carries the formatted diagnostic for a driver failure.
 pub suberror Diagnostic {
   Diagnostic(String)
 }
 
 ///|
-/// Use to check or build an entry with project imports.
-/// Resolve its dependencies and report failures as formatted diagnostics.
+/// Resolves project dependencies and checks or builds the entry.
+/// Reports failures as formatted diagnostics.
 pub fn compile(
   source : String,
   label : String,
@@ -625,8 +624,7 @@ fn derived_field_message(
 }
 
 ///|
-/// Use to display a compiler error in a command.
-/// Render the error variant and its details as a diagnostic message.
+/// Formats a compiler error and its details for display.
 pub fn format_error(err : @language.CompileError) -> String {
   match err {
     DerivedFieldMissingImpl(record, field, required, actual) =>
@@ -656,8 +654,7 @@ pub fn format_error(err : @language.CompileError) -> String {
 }
 
 ///|
-/// Use to point a reader failure back to the source.
-/// Convert the error offset to a position and include the source label.
+/// Formats a reader error with its source label and position.
 pub fn format_read_error(
   label : String,
   source : String,

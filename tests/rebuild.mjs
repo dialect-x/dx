@@ -9,8 +9,8 @@ function instantiate(bytes) {
 const entry = 'compiler/adapter.dx'
 
 /**
- * Use to exercise the self-built compiler with isolated source snapshots.
- * Rebuild twice, verify identical modules and share the last instance across requests.
+ * Rebuilds the compiler twice and checks that both modules are identical.
+ * @returns A shared compiler instance wrapped for isolated source snapshots.
  */
 export function rebuild({seed, sources, standardLibrary}) {
   let host = instantiate(seed)

@@ -1,6 +1,5 @@
 ///|
-/// Use to explain why an implementation fails a method requirement.
-/// Identify the mismatched target, type bound or part of the signature.
+/// Identifies the target, type bound or signature mismatch that prevents a method implementation.
 #derive(Eq, Debug)
 pub(all) enum MethodMismatch {
   UnknownTarget
@@ -13,8 +12,7 @@ pub(all) enum MethodMismatch {
 }
 
 ///|
-/// Use to handle rejected programs before presenting diagnostics.
-/// Match the error variant to recover details about the invalid source or its imports.
+/// Describes a rejected program or an invalid import.
 #derive(Eq, Debug)
 pub(all) suberror CompileError {
   ExpectedOneExpression
@@ -3949,15 +3947,14 @@ fn Scope::field_access(
 }
 
 ///|
-/// Use to compile parsed forms without supplying user modules.
-/// Emit WAT for an expression or a sequence of mutually visible function declarations.
+/// Emits WAT for a parsed expression or mutually visible functions without user modules.
 pub fn compile_wat(forms : Array[Form]) -> String raise CompileError {
   compile_wat_with_modules(forms, {})
 }
 
 ///|
-/// Use to compile against an in-memory collection of modules.
-/// Look up imported sources by name and raise `UnknownModule` for a missing entry.
+/// Compiles parsed forms against an in-memory collection of modules.
+/// A missing import raises `UnknownModule`.
 pub fn compile_wat_with_modules(
   forms : Array[Form],
   modules : Map[String, String],
@@ -3969,8 +3966,7 @@ pub fn compile_wat_with_modules(
 }
 
 ///|
-/// Use to compile parsed forms with lazy import resolution.
-/// Load reachable user modules on demand and give embedded standard modules precedence.
+/// Loads reachable user modules on demand and gives embedded standard modules precedence.
 pub fn compile_wat_with_loader(
   forms : Array[Form],
   load : (String) -> String raise CompileError,
@@ -3980,8 +3976,7 @@ pub fn compile_wat_with_loader(
 }
 
 ///|
-/// Use to check or compile source text with location information.
-/// Resolve imports through the loader and preserve source positions for name and call arity errors.
+/// Resolves imports through the loader and preserves source positions for name and call arity errors.
 /// The entry module uses the empty name.
 /// Imported modules use their logical import path.
 /// Set emit_wat=false to validate every body and declaration and return an empty string.

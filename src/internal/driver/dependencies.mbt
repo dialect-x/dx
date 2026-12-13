@@ -29,8 +29,8 @@ fn relative_path(
 }
 
 ///|
-/// Use to inspect the libraries a build would resolve.
-/// Render the dependency graph as text or JSON with project paths relative to the entry directory for comparison across checkouts.
+/// Renders the library dependency graph as text or JSON.
+/// Project paths are relative to the entry directory so graphs compare across checkouts.
 pub fn dependencies(
   dir : @path.Path,
   read : (String) -> String raise @language.CompileError,

@@ -4,30 +4,27 @@ import {getSystemErrorMessage} from 'node:util'
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 
 /**
- * Use to discover test suites in a directory.
- * Match the dedicated dX test suffix.
+ * Checks whether a filename ends in `.test.dx`.
  */
 export function isTestFile(name) {
   return name.endsWith('.test.dx')
 }
 
 /**
- * Use to collect dX modules for compilation or documentation.
- * Exclude dedicated test suites from the source inventory.
+ * Recognizes dX source modules and excludes dedicated test suites.
  */
 export function isModuleFile(name) {
   return name.endsWith('.dx') && !isTestFile(name)
 }
 
 /**
- * Use to distinguish source loading failures from compiler failures.
- * Catch this error to display a file read or decoding diagnostic.
+ * Reports a file read or decoding failure.
  */
 export class SourceError extends Error {}
 
 /**
- * Use to load source for the checker.
- * Decode strict UTF-8 and report read or decoding failures with the file path.
+ * Reads a source file as strict UTF-8.
+ * @throws {SourceError} Includes the file path when reading or decoding fails.
  */
 export function readFile(path) {
   let bytes

@@ -208,8 +208,7 @@ fn emit_test_helpers(
 }
 
 ///|
-/// Use to decide whether to check a documentation example.
-/// Detect a top-level test so incomplete snippets or examples with omitted imports can be skipped.
+/// Detects a top-level test so the documentation runner can skip incomplete examples.
 pub fn has_test_declaration(source : String) -> Bool {
   let mut depth = 0
   let mut head = false

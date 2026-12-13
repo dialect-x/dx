@@ -94,8 +94,8 @@ fn Library::permitted(self : Library) -> Set[String] {
 }
 
 ///|
-/// Use to prepare a host fetch without running Git in the compiler.
-/// Validate the manifest and return its name, Git pins, allowed repositories and local dependency names as JSON.
+/// Validates a manifest before the host fetches dependencies.
+/// @returns JSON containing the library name, Git pins, allowed repositories and local dependency names.
 pub fn fetch_plan(
   dir : @path.Path,
   read : (String) -> String raise @language.CompileError,
