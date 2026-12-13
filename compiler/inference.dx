@@ -204,3 +204,19 @@
     (if (array/any (get plan arguments) (lambda [arg] (ref/same arg pattern)))
       (check-shape (get plan state) pattern actual)
       (variant _ Ok ()))))
+
+; Substitution retains the original argument object through every alias.
+; A repeated declaration grows without bound when a slot contains its own earlier argument under another constructor.
+(fn/private wraps [(input signature/Type) (argument signature/Type)] bool/T
+  (array/any (get (signature/underlying input) args) (lambda [part]
+    (or (ref/same (signature/underlying part) argument) (wraps part argument)))))
+
+(fn/private growing-slot [(previous (array/T signature/Type)) (current (array/T signature/Type)) (i i32/T)] bool/T
+  (and (< i (array/length current))
+    (or (wraps (array/get current i) (signature/underlying (array/get previous i)))
+      (growing-slot previous current (+ i 1)))))
+
+;; Use to detect expanding recursion on the same declaration.
+;; Check whether a type argument wraps its earlier value in another constructor.
+(fn grows [(previous (array/T signature/Type)) (current (array/T signature/Type))] bool/T
+  (and (= (array/length previous) (array/length current)) (growing-slot previous current 0)))

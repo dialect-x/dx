@@ -81,6 +81,24 @@
 
 (enum/private Output (Lines (array/T text/T)) (Module byte-array/T))
 
+(fn/private emit-entry [(input source/Program) (index symbol/T) (start text/T) (name text/T)]
+  (result/T byte-array/T text/T)
+  (let/* [
+    (target (try/result (symbol/lookup index start (variant _ Function) name)
+      :map-error (lambda [error] (explain (variant Query Emit) name error))))
+    (items (try/result (graph/check input index) :map-error signature/format-error))]
+    (result/map-error (emit/module (get input entry) index items target name) signature/format-error)))
+
+;; Use to compile a function from an in-memory source graph.
+;; Load the entry and its imports through the supplied reader and return WasmGC bytes or a diagnostic.
+(fn compile [(entry text/T) (loader source/Loader) (name text/T) (standard bool/T :default false)]
+  (result/T byte-array/T text/T)
+  (let/* [
+    (input (try/result (source/load entry loader standard) :map-error source/format-error))
+    (index (try/result (symbol/collect input)
+      :map-error (lambda [error] (explain (variant Query Emit) name error))))]
+    (emit-entry input index (get input entry) name)))
+
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
@@ -103,13 +121,7 @@
         (variant _ Ok (variant _ Lines
           (array/map (try/result (graph/check input index) :map-error signature/format-error) describe))))
       ((Emit)
-        (let/* [
-          (name (array/get names 0))
-          (target (try/result (symbol/lookup index start (variant _ Function) name)
-            :map-error (lambda [error] (explain query name error))))
-          (items (try/result (graph/check input index) :map-error signature/format-error))
-          (data (try/result (emit/module (get input entry) index items target name) :map-error signature/format-error))]
-          (variant _ Ok (variant _ Module data))))
+        (variant _ Ok (variant _ Module (try/result (emit-entry input index start (array/get names 0))))))
       (_ (variant _ Ok (variant _ Lines
         (try/result (array/try-map names (lambda [name] (resolve index start query name))))))))))
 

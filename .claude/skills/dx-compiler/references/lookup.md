@@ -103,8 +103,9 @@ This prints `42`.
 Use `--entry` and a read grant as for graph checks.
 The selected name becomes the sole export.
 Select a monomorphic entry.
-Reachable generic helpers specialize at calls with `i32/T`, `bool/T`, `unit/T`, `i64/T`, `f32/T`, `f64/T`, `text/T`, `(array/T i32/T)` or named types without type arguments.
-The first three use Wasm `i32` storage.
+Reachable generic helpers specialize at concrete calls, including nested arrays and named types.
+Check `inference/grows` for the expanding recursion guard shared by function specialization and heap layout.
+The types `i32/T`, `bool/T` and `unit/T` use Wasm `i32` storage.
 Exported functions accept any nonzero integer as true and ignore the host value of a unit argument.
 
 To inspect the reader’s own private separator predicate, run the query in its defining namespace.
@@ -164,7 +165,9 @@ A type parameter can use the bounds of its own binder.
 A concrete key needs an implementation of each required trait, including parents.
 The checker uses `ref/same` to compare declaration identities.
 For method calls, inspect `trait/method-result` for the declared result and `trait/resolve-method` for the concrete implementation.
-Emission currently requires a single explicit implementation with a matching monomorphic function and only `Self` parameters.
+Explicit implementations require a matching signature with only `Self` parameters.
+A generic implementation takes its type arguments from the receiver in declaration order.
+Derived equality and hashing use the same work queue as named functions so recursive payloads can refer to a method being emitted.
 
 For defaults, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/source.dx body load`.
 The printed arrow includes the trailing boolean.

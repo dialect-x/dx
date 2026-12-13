@@ -573,6 +573,27 @@
     (args (try/result (arguments scope items 1 name arity (lambda [_] type))))]
     (variant _ Ok (literal scope form output (variant Op Primitive name args)))))
 
+(fn/private byte-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (arity (match name
+      ("byte-array/literal" (- (array/length items) 1))
+      ("byte-array/length" 1)
+      ("byte-array/set" 3)
+      ("byte-array/fill" 4)
+      ("byte-array/copy" 5)
+      (_ 2)))
+    (output (match name
+      ((:or "byte-array/literal" "byte-array/repeat") "byte-array/T")
+      ((:or "byte-array/set" "byte-array/fill" "byte-array/copy") "unit/T")
+      (_ "i32/T")))
+    (args (try/result (arguments scope items 1 name arity (lambda [i]
+      (builtin scope form (match name
+        ((:or "byte-array/literal" "byte-array/repeat") "i32/T")
+        ("byte-array/copy" :when (= i 2) "byte-array/T")
+        (_ (if (= i 0) "byte-array/T" "i32/T"))))))))]
+    (variant _ Ok (literal scope form output (variant Op Primitive name args)))))
+
 ; Text indexing and slicing check operands independently.
 ; In particular, from-code-units cannot supply the element of an empty inferred array.
 (fn/private text-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
@@ -1007,7 +1028,7 @@
       ("ref/same" (same-reference scope form items))
       ("i64/literal" (int64 scope form items))
       ((:or "i64/from-i32" "i64/from-i32-unsigned") (primitive scope form items name 1 "i32/T" "i64/T"))
-      ("i64/low-bits" (primitive scope form items name 1 "i64/T" "i32/T"))
+      ((:or "i64/low-bits" "i64/high-bits") (primitive scope form items name 1 "i64/T" "i32/T"))
       ("i64/is-zero" (primitive scope form items name 1 "i64/T" "bool/T"))
       ((:or "i64/count-leading-zeros" "i64/count-trailing-zeros" "i64/count-ones"
         "i64/sign-extend-8" "i64/sign-extend-16" "i64/sign-extend-32")
@@ -1020,6 +1041,8 @@
         (primitive scope form items name 2 "i64/T" "bool/T"))
       ("i64/reinterpret-f64" (primitive scope form items name 1 "f64/T" "i64/T"))
       ("f64/reinterpret-i64" (primitive scope form items name 1 "i64/T" "f64/T"))
+      ("i32/shift-right-unsigned" (primitive scope form items "i32/>>>" 2 "i32/T" "i32/T"))
+      ("i64/shift-right-unsigned" (primitive scope form items "i64/>>>" 2 "i64/T" "i64/T"))
       ("i32/count-leading-zeros" (primitive scope form items name 1 "i32/T" "i32/T"))
       ("f32/from-i32" (primitive scope form items name 1 "i32/T" "f32/T"))
       ("f32/from-bits" (primitive scope form items name 1 "i32/T" "f32/T"))
@@ -1035,6 +1058,9 @@
         (text-operation scope form items name))
       (_ :when (symbol/imports (get scope index) (get scope owner) name "std/text" "format")
         (format-text scope form items))
+      ((:or "byte-array/literal" "byte-array/repeat" "byte-array/length" "byte-array/get"
+        "byte-array/get-signed" "byte-array/set" "byte-array/fill" "byte-array/copy")
+        (byte-operation scope form items name))
       ("array/literal" :when (> (array/length items) 1) (array-literal scope form items expected))
       ("array/new-default"
         (let/* [

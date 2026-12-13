@@ -413,6 +413,8 @@ function checkSource(pack, read) {
   const sources = Object.fromEntries(readdirSync('compiler')
     .filter(name => name.endsWith('.dx') && !name.endsWith('_test.dx'))
     .map(name => ['compiler/' + name, readFile('compiler/' + name)]))
+  checkGeneratedChecker(pack, read, host, sources)
+  checkSymbolIndex(pack, read, host, sources)
   const graph = compareGraph('compiler/lookup.dx', sources)
   assert.match(graph, /^entry lookup /)
   assert.match(graph, /compiler\/reader\.dx reader /)
@@ -435,6 +437,151 @@ function checkSource(pack, read) {
     const error = host.failure(i, pack('项目.dx'), pack('🙂\nx'))
     assert.equal(read(actual(error)), read(host['format-error'](error)))
   }
+}
+
+const compilerGraphs = new Map()
+
+function checkGeneratedChecker(pack, read, host, sources) {
+  const root = mkdtempSync(join(work, 'checker-'))
+  cpSync('std', join(root, 'std'), {recursive: true, errorOnExist: true, force: false})
+  const adapter = String.raw`
+(fn report [(path text/T) (read-file source/Loader)] text/T
+  (match (source/load path read-file true)
+    ((Err e) (source/format-error e))
+    ((Ok input)
+      (match (symbol/collect input)
+        ((Err e) (explain (variant Query Check) "" e))
+        ((Ok index)
+          (match (graph/check input index)
+            ((Err e) (signature/format-error e))
+            ((Ok functions) (text/join (array/map functions describe) "\n"))))))))
+`
+  const table = host.files()
+  for (const [path, source] of Object.entries(sources)) {
+    const file = path.slice('compiler/'.length)
+    writeFileSync(join(root, file), file === 'lookup.dx' ? source + adapter : source, {flag: 'wx'})
+    host.put(table, pack(path), pack(source))
+  }
+  for (const file of readdirSync('std').filter(name => name.endsWith('.dx'))) {
+    host.put(table, pack('std/' + file), pack(readFile('std/' + file)))
+  }
+  const bytes = query('', 0, {root, file: 'lookup.dx', standard: true, kind: 'emit', name: 'report'})
+  const module = new WebAssembly.Module(bytes)
+  assert.deepEqual(WebAssembly.Module.imports(module), [])
+  const report = new WebAssembly.Instance(module).exports.report
+  const loader = host.loader(table)
+  for (const path of ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx']) {
+    const actual = read(report(pack(path), loader))
+    const expected = query('', 0, {kind: 'check', name: [], root: '.', file: path, standard: true})
+    assert.equal(actual, expected, path)
+    compilerGraphs.set(path, actual)
+  }
+  for (const bad of ['(fn f [] bool/T 1)', '(fn f [] i32/T 0) (fn f [] i32/T 2)', '🙂 (]']) {
+    host.put(table, pack('bad.dx'), pack(bad))
+    writeFileSync(join(root, 'bad.dx'), bad)
+    assert.equal(read(report(pack('bad.dx'), loader)),
+      query('', 1, {kind: 'check', name: [], root, file: 'bad.dx', standard: true}))
+  }
+}
+
+function checkSymbolIndex(pack, read, files, sources) {
+  // Keep source/Program imported on both sides so it carries the same nominal marker.
+  const root = mkdtempSync(join(work, 'index-'))
+  cpSync('std', join(root, 'std'), {recursive: true, errorOnExist: true, force: false})
+  const modules = {}
+  for (const name of ['source', 'module', 'reader']) {
+    modules[name] = sources['compiler/' + name + '.dx']
+    writeFileSync(join(root, name + '.dx'), modules[name], {flag: 'wx'})
+  }
+  const source = sources['compiler/symbol.dx'] + `
+(fn program [(entry text/T) (read source/Loader)] source/Program
+  (match (source/load entry read) ((Ok p) p) (_ (trap))))`
+  writeFileSync(join(root, 'symbol.dx'), source, {flag: 'wx'})
+  const host = assemble(compiler.compile(source + `
+(fn unwrap [(r (result/T T Error))] T (match r ((Ok t) t) (_ (trap))))
+(fn category-at [(n i32/T)] Kind
+  (match n (0 (variant _ Function)) (1 (variant _ Type)) (2 (variant _ Trait)) (_ (variant _ Global))))
+(fn problem [(e Error)] text/T
+  (match e
+    ((Duplicate s at name) (text/format (source/location s at) " duplicate " name))
+    ((Private name) (text/format "private " name))
+    ((Unknown name) (text/format "unknown " name))
+    ((MissingScope name) (text/format "missing " name))))
+(fn status [(r (result/T T Error))] text/T (match r ((Ok _) "ok") ((Err e) (problem e))))
+(fn answer [(r (result/T Definition Error))] text/T
+  (match r
+    ((Ok d) (source/location (get d source) (get (get d token) start)))
+    ((Err e) (problem e))))`, JSON.stringify(modules)))
+  function emit(name) {
+    const bytes = query('', 0, {root, file: 'symbol.dx', standard: true, kind: 'emit', name})
+    return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
+  }
+  const program = emit('program')
+  const collect = emit('collect')
+  const lookup = emit('lookup')
+  function compare(entry, inputs, queries, status = 'ok') {
+    const table = files.files()
+    for (const [name, input] of Object.entries(inputs)) files.put(table, pack(name), pack(input))
+    const args = [pack(entry), files.loader(table)]
+    const actual = collect(program(...args))
+    const expected = host.collect(host.program(...args))
+    assert.equal(read(host.status(actual)), read(host.status(expected)))
+    assert.equal(read(host.status(actual)), status)
+    for (const [owner, kind, name, pattern] of queries) {
+      const key = [pack(owner), host['category-at'](kind), pack(name)]
+      const answer = read(host.answer(lookup(host.unwrap(actual), ...key)))
+      assert.equal(answer, read(host.answer(host.lookup(host.unwrap(expected), ...key))), name)
+      assert.match(answer, pattern)
+    }
+  }
+  compare('compiler/lookup.dx', sources, [
+    ['lookup', 0, 'graph/check', /^compiler\/program\.dx:/],
+    ['symbol', 1, 'Kind', /^compiler\/symbol\.dx:/],
+    ['lookup', 1, 'symbol/Key', /^private /],
+    ['lookup', 0, 'no-such-function', /^unknown /],
+  ])
+  compare('main.dx', {'main.dx': '(fn F [] i32/T 1)\n(struct F [])\n(trait F (size [Self] i32/T))\n(global F i32/T 2)'}, [
+    ['main', 0, 'F', /^main\.dx:1:/], ['main', 1, 'F', /^main\.dx:2:/],
+    ['main', 2, 'F', /^main\.dx:3:/], ['main', 3, 'F', /^main\.dx:4:/],
+  ])
+  compare('main.dx', {'main.dx': '(fn f [] i32/T 1)\n(fn f [] i32/T 2)'}, [], 'main.dx:2:5 duplicate f')
+}
+
+function checkDerivations(pack) {
+  const library = {standard: true, fromFile: true}
+  compareEmission(`(fn f [(n i32/T)] i32/T
+    (let bytes (byte-array/literal 0 n 128 255)
+      (do (byte-array/copy bytes 0 bytes 1 3)
+        (byte-array/fill bytes 2 n 2)
+        (+ (byte-array/get bytes 0) (+ (byte-array/get-signed bytes 1) (byte-array/get-signed bytes 3))))))`,
+    [[0], [127], [128], [-1], [256]])
+  compareEmission(`(fn f [(n i64/T)] i64/T (i64/shift-right-unsigned n (i64/from-i32 32)))`,
+    [[0n], [-1n], [1n << 55n]])
+  const traits = '(import std/equal :as e) (import std/hash :as h) '
+  const keys = traits + `(enum Kind (Function) (Type) (Trait) (Global) :derive [e/Eq h/Hash])
+    (struct Key [(kind Kind) (name text/T)] :derive [e/Eq h/Hash])
+    (fn/private key [(tag i32/T) (s text/T)] Key
+      (new Key (match tag (0 (variant _ Function)) (1 (variant _ Type))
+        (2 (variant _ Trait)) (_ (variant _ Global))) s)) `
+  compareEmission(keys + '(fn f [(tag i32/T) (s text/T)] i32/T (h/of (key tag s)))',
+    [0, 1, 2, 3].flatMap(i => ['', 'name', '🙂', 'long'.repeat(64)].map(s => [i, pack(s)])), library)
+  compareEmission(keys + '(fn f [(i i32/T) (j i32/T)] bool/T (e/same (key i "X") (key j "X")))',
+    [[0, 0], [0, 1], [1, 2], [3, 3]], library)
+  const tree = traits + `(enum (Tree A) (Empty) (Leaf A) (Branch (Tree A) (Tree A)) :derive [e/Eq h/Hash])
+    (fn/private make [(x i32/T)] (Tree i32/T)
+      (if (< x 0) (variant _ Empty)
+        (variant _ Branch (variant _ Leaf x) (variant _ Leaf 2)))) `
+  compareEmission(tree + '(fn f [(x i32/T)] i32/T (h/of (make x)))', [[-1], [0], [2147483647]], library)
+  compareEmission(tree + '(fn f [(x i32/T) (y i32/T)] bool/T (e/same (make x) (make y)))',
+    [[-1, -1], [-1, 1], [1, 1], [1, 2]], library)
+  compareEmission(traits + `(struct Wide [(x i64/T)] :derive [e/Eq h/Hash])
+    (fn f [(x i64/T)] i32/T (h/of (new Wide x)))`, [[1n], [-1n], [1n << 42n]], library)
+  compareEmission(traits + `(struct Stop [])
+    (fn fail [(x Stop) (y Stop)] bool/T (trap))
+    (impl e/Eq Stop (equal fail))
+    (struct Pair [(first i32/T) (last Stop)] :derive [e/Eq])
+    (fn f [(x i32/T)] bool/T (e/same (new Pair x (new Stop)) (new Pair 0 (new Stop))))`,
+    [[1]], {...library, traps: [[0]]})
 }
 
 function checkNominalTypes() {
@@ -775,6 +922,7 @@ function checkTextEmission(min, max) {
   checkCallbacks(pack, read)
   checkTypeParams(pack)
   checkReferenceArrays(pack, read)
+  checkDerivations(pack)
   checkSource(pack, read)
   checkNominalTypes()
   checkEnums(read)
@@ -968,8 +1116,12 @@ function checkEmission() {
   compareEmission('(fn/private (loop A) [(n i32/T) (v A)] A (if (= n 0) v (loop (- n 1) v))) ' +
     '(fn f [(b bool/T)] bool/T (loop 100000 b))', [[0], [1], [-1]])
   // A failure after writing the first operand must leave stdout empty.
-  assert.match(query('(fn (g A) [(x A)] i32/T 0)\n(fn f [] i32/T\n  (+ 1 (g (array/literal bool/T true))))', 1, {kind: 'emit'}),
-    /^<stdin>:3:8: .*unsupported/)
+  assert.match(query('(fn (g A) [(x A)] i32/T (+ 1 (g (array/literal A x))))\n(fn f [] i32/T (g true))', 1, {kind: 'emit'}),
+    /^<stdin>:1:30: .*expanding generic call/)
+  assert.match(query('(fn (g A) [(x A)] i32/T (h (array/literal A x))) ' +
+    '(fn (h A) [(y A)] i32/T (g y)) (fn f [] i32/T (g true))', 1, {kind: 'emit'}), /expanding generic call/)
+  compareEmission('(fn (id A) [(x A)] A x) ' +
+    '(fn f [] bool/T (array/get (array/get (id (array/literal (array/T bool/T) (array/literal bool/T true))) 0) 0))', [[]])
   assert.match(query('(fn (f A) [] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:6: .*unsupported generic/)
   assert.match(query('(fn f [(x i31/T)] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:11: .*unsupported/)
 }
@@ -1194,8 +1346,7 @@ function checkSignatures() {
   // Compare the union with an independent scan so a skipped file fails here.
   const graph = {kind: 'check', name: []}
   const checked = new Map()
-  for (const file of ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx']) {
-    const answers = query('', 0, {...graph, root: '.', file, standard: true})
+  for (const answers of compilerGraphs.values()) {
     for (const line of answers.split('\n')) {
       const split = line.indexOf(' ')
       const key = line.slice(0, split)

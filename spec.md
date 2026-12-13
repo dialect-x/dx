@@ -749,10 +749,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile the [symbol index’s](compiler/symbol.dx) `collect` function.
-Start by lowering derived equality and hashing for the tag-only `Kind` enum and the immutable `Key` record.
-Compare hash codes with the bootstrap and verify that declarations with the same spelling in different categories stay distinct.
-Pass a program from `source/load` to the generated indexer and compare lookups and duplicate diagnostics.
+Run the [emission comparison suite](tests/signatures.mjs) through the rebuilt compiler.
+Start with standalone programs and the existing in-memory source provider.
+Compare results, traps and located diagnostics against the production compiler.
+Share the compiler instance across requests and test that no definitions or diagnostics leak between requests.
+Keep the production CLI on MoonBit while extending coverage.
 
 ## Design goals
 
@@ -941,11 +942,23 @@ Exercise optional WebAssembly proposals with a runtime or validator that support
 
 ## Self-hosting
 
-Keep one production compiler.
-Use dX for pieces that can be tested independently and reused by tools.
-The first target is source inspection, which is useful for structural editing even before a compiler transition.
-The [data S-expression library](std/sexp.dx) has a restricted tag and string model.
-A source reader also needs numbers, keywords, symbols, sugar and precise source locations.
+The dX compiler can rebuild its own [`compile` entry point](compiler/lookup.dx).
+The production toolchain still provides the CLI, host integration and language features outside the self-hosting subset.
+Keep one production compiler until the rebuilt implementation passes the transition criteria below.
+
+Run `tests/commands.sh self-host` from the repository root.
+The [test](tests/self-host.mjs) uses MoonBit to build the dX compiler command and a host adapter.
+The command emits the first WasmGC module exporting `compile`.
+That module reads the same compiler and library sources through a callback and emits a second generation.
+The second generation repeats the build.
+All three modules must be byte-identical and have no host imports.
+The final generation must compile a separate program that runs correctly and diagnose an invalid program.
+
+The entry takes a relative path, a source loader, a function name and a flag controlling standard library imports.
+It returns `(result/T byte-array/T text/T)`.
+A successful result contains a WasmGC module exporting the named function.
+The loader receives paths and returns source text or a diagnostic.
+It determines which inputs are available to the compiler.
 
 The bootstrap baseline is commit `3a70758` on `bootstrap/moonbit`.
 Keep that branch available for independent bootstrap fixes.
@@ -1059,14 +1072,18 @@ Each bound retains the type parameter and trait declaration identities.
 The checker follows `:extends` in the declaring namespace and accepts evidence from the caller’s bounds or direct implementations on primitive and non-generic named types.
 
 A `method` call can use a directly declared trait member with only `Self` parameters and a written result.
-The emitter selects a unique monomorphic implementation for the concrete receiver and checks its signature before calling it.
+The emitter selects a unique explicit implementation and checks its specialized signature before calling it.
+Generic implementations bind their variables in receiver argument order and must satisfy the bounds on their implementation functions.
 This handles equality and hashing of text keys in the namespace collector.
 
 The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash` and `Ord` in the declaring namespace on demand.
 It propagates field and payload requirements across recursive types until the required type parameters stabilize.
 Phantom parameters need no bound.
 Mutable fields preclude derived hashing and ordering.
-General implementation method validation, generic handwritten implementations, other derivations and associated types still require the bootstrap.
+The emitter generates equality and hashing for records and enums, including recursive payloads.
+It compares tags before reading payloads and stops at the first unequal field.
+Hashing starts at the variant tag or zero for a record and combines field hashes in declaration order with a multiplier of 31.
+General implementation validation, derived ordering, other derivations and associated types still require the bootstrap.
 
 Integer literals and inclusive ranges share an interval representation.
 Coverage splits a range where the set of matching arms changes and checks the remaining payload fields at each split.
@@ -1088,13 +1105,15 @@ Standard imports supply declarations and signatures.
 Graph checks skip standard bodies outside the entry namespace.
 
 The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
-Together these cover 441 function bodies across all 28 non-test dX modules directly under `compiler/`.
+Together these cover 453 function bodies across all 28 non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 MoonBit still builds the compiler commands and remains the production compiler.
 
 The [dX backend](compiler/emit.dx) emits [executable Wasm](.claude/skills/dx-compiler/references/lookup.md#emitting-an-executable-function) directly from checked functions.
 It starts from one monomorphic export and specializes reachable direct calls by declaration identity and concrete type arguments.
+Finite nested arguments are allowed.
+The backend rejects a recursive call that wraps an earlier type argument in another constructor in the same parameter slot.
 The emitter checks imported standard-library bodies on first use and reuses the checked definition across specializations.
 The reader’s `field-context` and `open-group` now use `std/vector` specialized for `Form`.
 The comparison suite passes bootstrap frames into the generated code and reads the resulting synthetic heads back through the bootstrap.
@@ -1105,6 +1124,7 @@ The export boundary normalizes nonzero booleans to one and unit arguments to zer
 The backend stores `i64/T`, `f32/T` and `f64/T` in their corresponding Wasm types.
 It emits signed 64-bit literals, integer arithmetic, bit operations, signed and unsigned comparisons and the floating-point operations used by the decimal parser.
 It supports `array/new-default` for numeric, boolean and unit elements.
+Packed byte arrays support literals, repetition, length, signed and unsigned reads, writes, fill and overlapping copies.
 The reader’s `maybe-i32` returns a standard option that a bootstrap consumer can inspect directly.
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
 Unlabeled `while` loops require a boolean condition and a unit body.
@@ -1116,6 +1136,8 @@ The backend compiles the [namespace collector](compiler/module.dx) and the [sour
 The loader accepts a callback for reading files and has no direct filesystem access.
 The comparison suite supplies the compiler’s own sources through a bootstrap closure and compares the loaded graph with the bootstrap.
 It also checks import cycles, standard library resolution, inline namespaces and failure diagnostics.
+The generated symbol index separates same-name declarations of different kinds and reports duplicate names with source locations.
+The generated checker verifies its own compiler graphs and reports the same signatures and selected diagnostics as the bootstrap-built dX checker.
 
 The dX backend compiles the full [reader](compiler/reader.dx) entry `read`, including JSON strings and correctly rounded decimal conversion.
 The [comparison suite](tests/signatures.mjs) runs both readers on the reader’s own source and on valid and malformed inputs.

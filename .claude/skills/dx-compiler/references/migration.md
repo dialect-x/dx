@@ -159,6 +159,20 @@ Resolve the bound in the callee’s namespace, each parent in its declaring name
 Use two unrelated traits with the same name and a caller with two distinct type parameters to catch accidental matches.
 A diamond must share the common parent within each parameter while keeping the parameters separate.
 
+## Rebuilding the compiler
+
+Run `tests/commands.sh self-host` to exercise [the full rebuild](../../../../tests/self-host.mjs).
+Keep the compiler and library sources unchanged until the run finishes.
+The seed comes from `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/lookup.dx emit compile`.
+The two following generations take source text through the same in-memory loader.
+Compare the module bytes before testing a new program and a negative case with the last generation.
+
+If a rebuild fails, emit the nearest failing stage separately.
+Start with `source/load`, `symbol/collect`, `program/check` and `emit/module` in dependency order.
+Use the declaring file as `--entry` and the unqualified function name after `emit`.
+Keep the entry namespace consistent across modules that exchange nominal types.
+An entry’s local declarations and the same declarations imported from elsewhere can have different identity markers.
+
 ## Executable output
 
 Use [emit](lookup.md#emitting-an-executable-function) to exercise the migrated backend.

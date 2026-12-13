@@ -71,6 +71,11 @@
 (fn text-type [(heap Heap)] i32/T
   (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 119 1)))
 
+;; Use to store packed octets.
+;; Reserve or reuse the mutable 8-bit array type and return its index.
+(fn byte-array-type [(heap Heap)] i32/T
+  (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 120 1)))
+
 ;; Use to encode an integer array reference.
 ;; Reserve or reuse the mutable 32-bit array type and return its index.
 (fn int-array-type [(heap Heap)] i32/T

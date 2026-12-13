@@ -4,7 +4,9 @@ dX is a statically typed language with S-expressions and a single compilation ta
 The goal is to make a short script easy to write and let it grow into a tested library, a command-line tool or eventually a compiler.
 We aim for fast feedback after edits, small binaries and explicit control over host access.
 
-The [compiler](src) is written in MoonBit and the [standard library](std) in dX.
+The [production compiler](src) is written in MoonBit and the [standard library](std) in dX.
+The [compiler written in dX](compiler) can rebuild its own in-memory compilation entry point.
+It supports the subset of the language used by that entry point.
 The language is under active development.
 Syntax and APIs can change.
 See the [language reference and roadmap](spec.md) for current behavior and planned work.
@@ -424,6 +426,11 @@ Run `tests/commands.sh` to check the source and portable commands, or `tests/com
 [Wasmtime releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11)
 
 ## Compiler usage
+
+Run `tests/commands.sh self-host` to verify the [self-hosting milestone](spec.md#self-hosting).
+The test uses the production toolchain to start the build, rebuilds the compiler twice in memory and checks that each generation produces identical WasmGC bytes.
+It then runs a program compiled by the final generation and checks a type error.
+The regular `./dx` commands still use the production compiler.
 
 For an exact 64-bit integer, write `(i64/literal "9007199254740993")`.
 An exported function returning i64 delivers a BigInt to a JavaScript caller.
