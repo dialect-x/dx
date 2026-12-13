@@ -3638,12 +3638,9 @@ fn Scope::instruction_position(self : Scope, head : Form) -> (Int32, Int32)? {
     head is Symbol(name) {
     for doc in docs {
       if doc.function_bodies.get(self.decl.name) is Some(origin) &&
-        origin.heads.get(name) is Some(heads) {
-        for (token, line, column) in heads {
-          if physical_equal(token, head) {
-            return Some((line, column))
-          }
-        }
+        origin.heads.get(name) is Some(heads) &&
+        heads.lookup(head) is Some(position) {
+        return Some(position)
       }
     }
   }
@@ -3930,7 +3927,13 @@ pub fn compile_source_with_loader(
   } else {
     ""
   }
-  let forms = read_module_source(owner, source, Some(documents), pass?)
+  let forms = read_module_source(
+    owner,
+    source,
+    Some(documents),
+    map_instructions=command && command_body is Some(_),
+    pass?,
+  )
   let type_query = match type_at {
     Some((line, column, _)) =>
       documents[0].type_probe(forms, line, column, owner)
@@ -4029,12 +4032,14 @@ fn compile_with_sources(
     report?=test_case,
   )
   let (module_name, explicit_exports, forms) = extract_module_options(forms)
+  let map_instructions = command && command_body is Some(_)
   let forms = resolve_imports(
     forms,
     entry_owner,
     load,
     privacy,
     documents,
+    map_instructions~,
     pass?,
     resolve_import?,
   )
@@ -4062,13 +4067,7 @@ fn compile_with_sources(
     first_definition,
     symbolic_types,
   ) = collect_functions(
-    forms,
-    records,
-    privacy,
-    documents,
-    probe,
-    command,
-    command && command_body is Some(_),
+    forms, records, privacy, documents, probe, command, map_instructions,
   )
   let bodies = Array::make(adapters.length(), "")
   // Table initializers can see imported globals and forward function declarations.

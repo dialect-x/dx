@@ -20,6 +20,8 @@ Start with the [quick start](README.md#quick-start). The following references de
 
 [`./dx run --source-map FILE`](.claude/skills/dx/references/commands.md#source-maps) appends source locations to recognized Wasmtime traps. A caller frame identifies which call reached the failing function, even for two invocations of the same captured closure. A failed `table/call` or `table/call-values` dispatch points to the call itself. A successful tail dispatch replaces the caller’s frame. Both the CLI and embedded runner preserve the guest’s exit status. [Run tests](tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.
 
+[Instruction position lookup](bench/README.md#repeated-call-positions) searches from the last match for the same name within a function. Type checking skips this data. A later mapped build in the same session reparses any user modules that lack it.
+
 The build tool uses [std/source-map](.claude/skills/dx/references/standard-library.md#wasm-source-map-segments) to encode byte offsets and original source positions in dX. The encoder validates each segment before changing its state. Use `result/is-ok` to check success or match the error for details.
 
 [`./dx locate OFFSET... < FILE.wasm.map`](.claude/skills/dx/references/commands.md#looking-up-a-backtrace) resolves decimal and hexadecimal offsets with a single dX index. [`std/source-map`](std/source-map.dx) decodes the mappings string, preserves gaps and finds the last applicable segment by binary search.
@@ -268,7 +270,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Measure command compilation with hundreds to thousands of calls to the same function in one body. Check whether instruction position lookup scales linearly. If repeated scans dominate, index or reuse source positions without changing diagnostics or maps. Compare adjacent calls, nested calls, reordered named arguments and generic specializations. Keep the ordinary checker and cached launcher fast.
+Extend [local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) to generic targets called with argument labels. Start with a lambda that passes every parameter once and names the target arguments in reverse order. Call the lambda at two types. Preserve written evaluation order, check trait bounds at each use and keep diagnostics at the original labels. Reject duplicate or missing arguments under the same rules as a direct call.
 
 ## Design goals
 

@@ -13410,6 +13410,59 @@ test "direct call trap markers distinguish repeated calls and skip tail calls" {
 }
 
 ///|
+test "repeated trap markers retain nested and reordered generic calls" {
+  let source =
+    #|(fn (pick A) [(x A) (y A)] A x)
+    #|(fn (run A) [(v A)] A
+    #|  (pick :y (pick v v)
+    #|    :x (pick (pick v v) (pick v v))))
+    #|(fn number [] i32/T (run 1))
+    #|(fn flag [] bool/T (run true))
+    #|(export "number" number)
+    #|(export "flag" flag)
+    #|(fn main [] unit/T ())
+  let wat = @dx.compile_source_with_loader(
+    source,
+    name => raise @dx.UnknownModule(name),
+    command=true,
+    command_body=fn(_, _, _) { () },
+  )
+  // Each specialization must report each inner call exactly once.
+  for marker in ["2 11", "3 7", "3 13", "3 24"] {
+    assert_eq(wat.split("call (;dx.trap " + marker + ";)").count(), 3)
+  }
+  assert_false(wat.contains("dx.trap 2 2;"))
+}
+
+///|
+test "cached checks can enable trap markers for both entry and imported bodies" {
+  let session = @dx.CompileSession::new()
+  let source = "(import math) (fn main [] unit/T (do (math/divide 1) ()))"
+  let math = "(fn divide [(x i32/T)] i32/T (i32// 42 x))"
+  ignore(
+    @dx.compile_source_with_loader(source, _ => math, session~, emit_wat=false),
+  )
+  for _ in 0..<2 {
+    let mapped = @dx.compile_source_with_loader(
+      source,
+      _ => math,
+      session~,
+      command=true,
+      command_body=fn(_, _, _) { () },
+    )
+    assert_true(mapped.contains("call (;dx.trap "))
+    assert_true(mapped.contains("i32.div_s (;dx.trap "))
+    let plain = @dx.compile_source_with_loader(
+      source,
+      _ => math,
+      session~,
+      command=true,
+    )
+    assert_false(plain.contains("dx.trap"))
+  }
+}
+
+///|
 test "closure trap markers survive direct lowering and skip tail references" {
   let source =
     #|(fn twice [(f (-> i32/T i32/T))] i32/T

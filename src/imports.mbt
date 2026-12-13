@@ -120,6 +120,7 @@ fn read_module_source(
   name : String,
   source : String,
   documents : Array[SourceDocument]?,
+  map_instructions~ : Bool,
   builtin~ : Bool = false,
   pass? : ParsePass,
 ) -> Array[Form] raise CompileError {
@@ -127,6 +128,7 @@ fn read_module_source(
     pass is Some(cache) &&
     cache.previous.get(name) is Some((doc, forms)) &&
     doc.builtin == builtin &&
+    (!map_instructions || builtin || doc.map_instructions) &&
     doc.source == source {
     all.push(doc)
     cache.current[name] = (doc, forms)
@@ -138,6 +140,7 @@ fn read_module_source(
       name,
       source,
       builtin,
+      map_instructions,
       function_bodies: Map([]),
       test_bodies: [],
       anchors: [],
@@ -333,6 +336,7 @@ fn resolve_imports(
   load : (String) -> String raise CompileError,
   privacy : PrivateFunctions,
   documents : Array[SourceDocument]?,
+  map_instructions~ : Bool,
   pass? : ParsePass,
   resolve_import? : (String, String, Bool) -> String raise CompileError,
 ) -> Array[Form] raise CompileError {
@@ -372,6 +376,7 @@ fn resolve_imports(
               source,
               documents,
               builtin~,
+              map_instructions~,
               pass?,
             )
             if builtin {

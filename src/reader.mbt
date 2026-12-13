@@ -67,9 +67,43 @@ pub fn form_ranges(source : String) -> Array[(Int32, Int32)] raise ReadError {
 }
 
 ///|
+priv struct HeadPositions {
+  entries : Array[(Form, Int32, Int32)]
+  mut next : Int32
+}
+
+///|
+/// Adjacent calls usually finish in source order, nested calls in reverse.
+/// Search outward from the last match. The cursor is only a hint, since
+/// labels can reorder checks and specializations revisit the same tokens.
+fn HeadPositions::lookup(self : HeadPositions, head : Form) -> (Int32, Int32)? {
+  let mut right = self.next
+  let mut left = right - 1
+  while left >= 0 || right < self.entries.length() {
+    if right < self.entries.length() {
+      let (token, line, column) = self.entries[right]
+      if physical_equal(token, head) {
+        self.next = right + 1
+        return Some((line, column))
+      }
+      right += 1
+    }
+    if left >= 0 {
+      let (token, line, column) = self.entries[left]
+      if physical_equal(token, head) {
+        self.next = left + 1
+        return Some((line, column))
+      }
+      left -= 1
+    }
+  }
+  None
+}
+
+///|
 priv struct SourceFunction {
   start : Int32
-  heads : Map[String, Array[(Form, Int32, Int32)]]
+  heads : Map[String, HeadPositions]
   lambdas : Array[(Form, Int32)]
 }
 
@@ -77,6 +111,7 @@ priv struct SourceFunction {
 priv struct SourceDocument {
   cache_name : String
   builtin : Bool
+  map_instructions : Bool
   name : String
   source : String
   function_bodies : Map[String, SourceFunction]
@@ -151,7 +186,9 @@ fn read_forms(
           lambdas: [],
           heads: Map([]),
         }
-        current_function = Some(origin)
+        if doc.map_instructions {
+          current_function = Some(origin)
+        }
         let owner = if parents.length() == 2 &&
           parents[1].0 is [Symbol("namespace"), Symbol(path), ..] {
           path
@@ -286,9 +323,9 @@ fn read_forms(
             utf16=true,
           )
           position_start = opener
-          origin.heads
-          .get_or_init(name, () => [])
-          .push((form, position.0 - 1, position.1 - 1))
+          origin.heads.get_or_init(name, () => { entries: [], next: 0, }).entries.push(
+            (form, position.0 - 1, position.1 - 1),
+          )
         }
         if document is Some(doc) &&
           (

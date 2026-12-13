@@ -15,6 +15,25 @@ Compilation timing includes the MoonBit CLI process, WAT emission, assembly and 
 
 Each workload has ten warmup rounds and nine measured rounds. Compare results on the same machine under similar load.
 
+## Repeated call positions
+
+Run `node bench/call-positions.mjs 7` from the repository root. For a paired comparison, pass the path to an earlier WasmGC compiler artifact as the second argument. Save the `artifacts_path` output file from `moon run src/cmd/dx --target wasm-gc --build-only --quiet` before editing the compiler.
+
+The benchmark copies both artifacts into one temporary directory, alternates invocation order and excludes one warmup per compiler at each size. Each timed `moonrun` invocation requests `--command-inputs`, including WAT with source markers, input tracking and JSON serialization. The benchmark checks each call’s line and column and compares the complete replies byte for byte outside the timer.
+
+Seven measured samples per compiler and size on Linux x86-64, Intel Core i9-9980HK, CPU affinity fixed to one logical CPU, Node 26.15.0 and Moon 0.1.20261207 gave these medians.
+
+| Calls in one body | From the first token (ms) | From the previous match (ms) |
+| ---: | ---: | ---: |
+| 500 | 174.3 | 172.2 |
+| 2,000 | 343.6 | 336.6 |
+| 8,000 | 611.0 | 573.7 |
+| 16,000 | 991.9 | 849.5 |
+
+For adjacent calls to the same name, starting at the first token required one more comparison per call. The reader now keeps a cursor per name within each function. Adjacent calls take one comparison each. Nested calls can finish in reverse order, so lookup also checks nearby earlier tokens. Arbitrary jumps can still scan the entire group. Token identity decides the match.
+
+The 16,000-call case improved by 14%. Small differences at 500 calls overlap run-to-run variation. Ordinary checks skip instruction positions. A separate seven-sample comparison on the 8,000-call file measured 374 ms before and 376 ms after for `--check-file`. Cached launches bypass the changed lookup. A separate `node bench/warm-run.mjs --runs-only 7` run with normal CPU affinity measured 90.4 ms for hello and 107.0 ms for completion, still above the 50 ms goal.
+
 ## Source checking
 
 On the Wasm recovery client `tools/wasm-to-dx.dx`, the median elapsed time was 694 ms for checking and 761 ms for WAT compilation. Both commands used `moon run src/cmd/dx --`, followed by `--check-file` or `--file` and the client path, with stdout redirected to `/dev/null`. The comparison alternated command order, discarded two warmups per command and timed nine runs each. It includes CLI startup and source loading. The ordinary compiler emitted 1,524,366 bytes of WAT. Its output matched the pre-change file byte for byte.
