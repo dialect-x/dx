@@ -1,3 +1,4 @@
+(import bodies)
 (import signatures)
 (import sources)
 (import std/option)
@@ -7,19 +8,20 @@
 (import std/result)
 (import std/text)
 
-(enum/private Query (Function) (Signature) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
     ((Function) "fn")
     ((Signature) "signature")
+    ((Body) "body")
     ((Type) "type")
     ((Trait) "trait")
     ((Global) "global")))
 
 (fn/private kind [(query Query)] symbols/Kind
   (match query
-    ((:or (Function) (Signature)) (variant _ Function))
+    ((:or (Function) (Signature) (Body)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -56,9 +58,13 @@
     (start (option/value-or owner (get input entry)))
     (item (try-result (symbols/lookup index start (kind query) name) :map-error explain))]
     (match query
-      ((Signature)
+      ((:or (Signature) (Body))
         (let signature (try-result (signatures/check index item) :map-error signatures/format-error)
-          (variant _ Ok (signatures/render signature))))
+          (do
+            (match query
+              ((Body) (do (try-result (bodies/check index signature) :map-error signatures/format-error) ()))
+              (_ ()))
+            (variant _ Ok (signatures/render signature)))))
       (_ (variant _ Ok (sources/location (get item source) (get (get item token) start)))))))
 
 (fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (name text/T)] unit/T
@@ -67,7 +73,7 @@
     ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
 
 (fn main [] unit/T
-  (cli/parse-as "lookup" "Locate a declaration or check a written function signature."
+  (cli/parse-as "lookup" "Locate a declaration or check a function signature or body."
     (cli/combine4
       (cli/combine
         (cli/option "entry" "e" "FILE" "Load this file and local imports under the granted directory.")
@@ -75,6 +81,6 @@
         (lambda [entry standard] (new Input entry standard)))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
       (cli/required "name" "Local name or alias-qualified reference.")
       run)))

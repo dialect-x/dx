@@ -214,6 +214,18 @@ Use `signature` in place of `fn` to check one header and print its arrow type in
 
 The first prints `(-> (array/T A) (-> A B) (array/T B))`. The second prints `(-> symbols/T symbols/Definition (result/T T Error))`. A signature query checks ordinary parameter names, type arguments, visibility and alias expansion. It accepts repeated discard parameters. It requires explicit annotations, simple binders and unconstrained type parameters. It does not check the function body. Run `./dx check FILE` for full validation.
 
+### Checking one function body
+
+Use `body` with the same inputs and options as `signature`. This example prints `(-> i32/T i32/T)`.
+
+```sh
+printf '%s\n' '(fn abs [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))' | ./dx run compiler/lookup.dx body abs
+```
+
+The dX checker accepts unit, booleans, text, integral i32 literals, parameter and local references, simple `let` and `let/*` bindings, `do`, `if`, boolean operators, i32 addition, subtraction, multiplication and comparisons. It checks both branches, even for constant conditions. A function can have type parameters and call a callback with those types. Direct calls and function values for named functions require a non-generic signature. Calls can be recursive because only the selected function’s body is checked.
+
+This query covers a subset of dX. Generic function instantiation, lambdas, constructors and pattern matching still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
+
 ## Querying types
 
 Use `./dx type FILE LINE COLUMN` to print a type. Lines and columns start at one. Columns count Unicode scalars. Place the cursor inside an identifier. For example, try these positions in [the file finder](../../../../tools/find-files.dx).

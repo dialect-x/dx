@@ -1,0 +1,45 @@
+(import bodies)
+(import signatures)
+(import sources)
+(import symbols)
+(import std/result)
+(import std/text)
+
+(fn/private index-of [(input text/T)] symbols/T
+  (match (sources/single (new sources/Source "input.dx" input))
+    ((Err _) (trap))
+    ((Ok program)
+      (match (symbols/collect program)
+        ((Err _) (trap))
+        ((Ok index) index)))))
+
+(fn/private signature [(index symbols/T) (name text/T)] signatures/T
+  (match (symbols/lookup index "" (variant _ Function) name)
+    ((Err _) (trap))
+    ((Ok item)
+      (match (signatures/check index item)
+        ((Err _) (trap))
+        ((Ok sig) sig)))))
+
+(test "each shadowing initializer refers to the previous binder"
+  (let/* [(index (index-of "(fn f [(x i32/T)] i32/T (let/* [(x x) (x x)] x))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {op (Let (:array {token first value {op (Local param)}} {token second value {op (Local from-first)}}) {op (Local final)})})
+        (and (ref/same first from-first) (ref/same second final) (! (ref/same first second))
+          (match (get sig parameters)
+            ((:array {token x}) (ref/same x param))
+            (_ false))))
+      (_ false))))
+
+(test "a recursive call retains the function definition and typed argument"
+  (let/* [(index (index-of "(fn f [(x i32/T)] i32/T (if true x (f 42)))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {op (If {op (Bool true)} {type left} {type right op (Call {op (Function item)} (:array {op (Int 42) type arg}))})})
+        (and (ref/same item (get sig definition)) (signatures/same left right) (signatures/same left arg)))
+      (_ false))))
+
+(test "equally spelled generic variables in different functions have distinct identities"
+  (let index (index-of "(fn (f T) [(x T)] T x) (fn (g T) [(x T)] T x)")
+    (! (signatures/same (get (signature index "f") result) (get (signature index "g") result)))))

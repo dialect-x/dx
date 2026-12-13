@@ -15,7 +15,7 @@
 (struct Type [(source sources/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
 (struct Parameter [(token reader/Form) (type Type)])
 (struct T [(definition symbols/Definition) (variables (array/T reader/Form))
-  (parameters (array/T Parameter)) (result Type)])
+  (parameters (array/T Parameter)) (result Type) (body reader/Form)])
 (struct Error [(source sources/Source) (token reader/Form) (message text/T)])
 
 (struct/private Context [(index symbols/T) (display-owner text/T) (item symbols/Definition)
@@ -149,16 +149,43 @@
     (_ (raise (error ctx form "unsupported parameter declaration")))))
 
 (fn check [(index symbols/T) (item symbols/Definition)] (result/T T Error)
-  (let ctx (new Context index (get item owner) item (map/create) (list/empty))
+  (check-in index item (get item owner)))
+
+; Resolve names at the definition but render types in the caller's scope.
+(fn check-in [(index symbols/T) (item symbols/Definition) (owner text/T)] (result/T T Error)
+  (let ctx (new Context index owner item (map/create) (list/empty))
     (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
-        {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result _))
+        {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result body))
         (let/* [(vars (try-result (variables ctx header))) (seen ((set/create text/T)))
           (inputs (try-result (array/try-init (- (array/length params) 1)
             (lambda [i] (parameter ctx seen (array/get params (+ i 1)))))))
           (output (try-result (annotation ctx result)))]
-          (variant _ Ok (new T item vars inputs output))))
+          (variant _ Ok (new T item vars inputs output body))))
       (_ (raise (error ctx (get item token) "expected a function with a written result type"))))))
+
+(fn underlying [(type Type)] Type
+  (match (get type head)
+    ((:or (Alias _ value) (Substitution value)) (underlying value))
+    (_ type)))
+
+; Spelling depends on the caller and cannot establish nominal identity.
+(fn/private same-head [(a Type) (b Type)] bool/T
+  (match (get a head)
+    ((Builtin) (match (get b head) ((Builtin) (text/= (get a name) (get b name))) (_ false)))
+    ((Named item) (match (get b head) ((Named other) (ref/same item other)) (_ false)))
+    ((Variable token) (match (get b head) ((Variable other) (ref/same token other)) (_ false)))
+    (_ false)))
+
+(fn/private same-args [(a (array/T Type)) (b (array/T Type)) (i i32/T)] bool/T
+  (or (= i (array/length a))
+    (and (same (array/get a i) (array/get b i)) (same-args a b (+ i 1)))))
+
+(fn same [(left Type) (right Type)] bool/T
+  (let/* [(a (underlying left)) (b (underlying right))]
+    (or (ref/same a b)
+      (and (same-head a b) (= (array/length (get a args)) (array/length (get b args)))
+        (same-args (get a args) (get b args) 0)))))
 
 (fn render-type [(type Type)] text/T
   (match (get type head)

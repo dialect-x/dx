@@ -11,10 +11,10 @@ const wasm = join(dir, 'lookup.wasm')
 const entry = join(dir, 'main.dx')
 const compiler = createCompilerSession(readFile)
 
-function query(input, status = 0, {root, file, name = 'f', standard = false} = {}) {
+function query(input, status = 0, {root, file, name = 'f', standard = false, kind = 'signature'} = {}) {
   const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y',
     ...(root ? ['--dir', root + '::.'] : []), wasm, ...(file ? ['--entry', file] : []),
-    ...(standard ? ['--std'] : []), 'signature', name], {input, encoding: 'utf8'})
+    ...(standard ? ['--std'] : []), kind, name], {input, encoding: 'utf8'})
   assert.equal(result.status, status, input + '\n' + result.stderr)
   assert.equal(status ? result.stdout : result.stderr, '')
   return (status ? result.stderr : result.stdout).trimEnd()
@@ -23,9 +23,9 @@ function query(input, status = 0, {root, file, name = 'f', standard = false} = {
 function bootstrap(input) {
   writeFileSync(entry, input)
   const lines = input.split('\n')
-  const row = lines.findIndex(line => /\(fn \(?f /.test(line))
+  const row = lines.findIndex(line => /\(fn(?:\/private)? \(?f /.test(line))
   assert.notEqual(row, -1, input)
-  const prefix = lines[row].match(/^(.*\(fn \(?)f /)[1]
+  const prefix = lines[row].match(/^(.*\(fn(?:\/private)? \(?)f /)[1]
   return compiler.type_at(entry, row + 1, [...prefix].length + 1)
 }
 
@@ -76,6 +76,15 @@ try {
   writeFileSync(dep, '(type/alias (Vec A)\n  (array/T Missing))')
   assert.match(query('', 1, local), /^dep.dx:2:12: unknown type 'Missing'/)
 
+  writeFileSync(dep, '(struct T []) (fn id [(x T)] T x)')
+  const crossFile = '(import dep :as d)\n(fn f [(x d/T)] d/T (d/id x))'
+  const callType = bootstrap(crossFile)
+  assert.equal(query('', 0, {...local, kind: 'body'}), callType)
+  const wrong = crossFile.replace('(d/id x)', '(d/id true)')
+  writeFileSync(entry, wrong)
+  const message = query('', 1, {...local, kind: 'body'}).replace('main.dx', entry)
+  assert.throws(() => bootstrap(wrong), {message})
+
   // Compare signatures in live source trees, including the checker itself.
   for (const [file, name] of [
     ['compiler/signatures.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
@@ -92,6 +101,70 @@ try {
   assert.match(query('', 1, {root: '.', file: 'compiler/signatures.dx', name: 'check'}),
     /namespace unavailable in input: std\/result/)
 
+  const body = (input, status = 0) => query(input, status, {kind: 'body'})
+  for (const input of [
+    '(fn f [] bool/T true)',
+    '(fn f [] text/T "😀")',
+    '(fn f [] unit/T ())',
+    '(fn f [] unit/T (do))',
+    '(fn f [] i32/T (if false -2147483648 2147483647))',
+    '(fn f [] i32/T (if true 1.0 1e3))',
+    '(fn/private f [(x i32/T)] i32/T x)',
+    '(fn (f A) [(x A)] A x)',
+    '(fn (f A) [(x A) (y A) (b bool/T)] A (if b x y))',
+    '(fn f [(x i32/T)] bool/T (let/* [(x x) (x true)] x))',
+    '(fn f [] i32/T (do (let x 2 x) (let/* [] 3)))',
+    '(type/alias Flag bool/T) (fn f [(b Flag)] Flag (if b false b))',
+    '(type/alias (Id A) A) (fn (f A) [(x (Id A))] A x)',
+    '(namespace m (struct T [])) (import m :as n) (fn f [(x m/T)] n/T x)',
+    '(fn f [(x (array/T (-> i32/T bool/T)))] (array/T (-> i32/T bool/T)) x)',
+    '(fn f [] i32/T (+ 1 (* 2 3)))',
+    '(fn f [(x i32/T)] i32/T (if (i32/= x 0) 0 (f (- x 1))))',
+    '(fn f [] bool/T (and (! false) (or (< 1 2) (>= 2 1))))',
+    '(fn f [] i32/T (g 1)) (fn/private g [(x i32/T)] i32/T x)',
+    '(fn g [] bool/T true) (fn f [] bool/T (let h g (h)))',
+    '(fn (f A B) [(x A) (g (-> A B))] B (apply g x))',
+    '(type/alias F (-> bool/T bool/T)) (fn f [(g F)] bool/T (g true))',
+  ]) assert.equal(body(input), bootstrap(input), input)
+
+  for (const input of [
+    '(fn f [] i32/T (+ 1 false))',
+    '(fn f [] i32/T (unknown 1))',
+    '(fn g [(x i32/T)] i32/T x) (fn f [] i32/T (g true))',
+    '(fn g [(x i32/T)] i32/T x) (fn f [] i32/T (g))',
+    '(fn f [(g (-> i32/T bool/T))] bool/T (apply g false))',
+    '(namespace n (fn/private g [] i32/T 1)) (fn f [] i32/T (n/g))',
+    '(fn f [] bool/T 1)',
+    '(fn f [(x i32/T)] bool/T x)',
+    '(fn f [] i32/T (if 1 2 3))',
+    '(fn f [] bool/T (if true 1 2))',
+    '(fn f [] i32/T (if true false 3))',
+    '(fn f [] i32/T (if true 1 (if true true 2)))',
+    '(fn f [] i32/T (if true 1 (do true false)))',
+    '(fn f [] i32/T (if true 1))',
+    '(fn f [] i32/T (if true 1 missing))',
+    '(fn f [] i32/T (let x x x))',
+    '(fn f [] i32/T (do (let x 1 x) x))',
+    '(fn f [] i32/T (let/* [(x y) (y 1)] x))',
+    '(fn f [(_ i32/T)] i32/T _)',
+    '(fn (f A B) [(x A)] B x)',
+    '(fn f [(x (array/T bool/T))] (array/T i32/T) x)',
+    '(fn f [(x (-> i32/T))] (-> bool/T) x)',
+    '(namespace a (struct T [])) (namespace b (struct T [])) (fn f [(x a/T)] b/T x)',
+    '(fn f [] bool/T\r\n  (do "😀" missing true))',
+  ]) {
+    const message = body(input, 1).replace('<stdin>', entry)
+    assert.throws(() => bootstrap(input), {message}, input)
+  }
+  for (const number of ['1.5', '-2147483649', '2147483648', '1e400']) {
+    const input = '(fn f [] i32/T ' + number + ')'
+    assert.throws(() => bootstrap(input), /ExpectedI32/)
+    assert.match(body(input, 1), /expected an i32\/T literal/)
+  }
+  assert.equal(body('(fn g [] i32/T false) (fn f [] i32/T (g))'), '(-> i32/T)')
+  assert.match(body('(fn (id A) [(x A)] A x) (fn f [] bool/T (id true))', 1), /unsupported generic/)
+  assert.match(body('(fn g [] bool/T true) (fn f [(g bool/T)] bool/T (g))', 1), /expected a function/)
+  assert.match(body('(fn f [] unit/T (while false ()))', 1), /unsupported expression/)
   // Header inspection deliberately does not check the function body.
   assert.equal(query('(fn f [] bool/T 1)'), '(-> bool/T)')
   assert.match(query('(fn/private f [] 1)', 1), /written result type/)
