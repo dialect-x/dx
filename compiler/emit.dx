@@ -1,15 +1,18 @@
 (import array-type)
 (import binary)
 (import body)
+(import function)
 (import inference)
 (import pattern)
 (import program)
 (import reader)
+(import record)
 (import signature)
 (import source)
 (import symbol)
 (import text-op)
 (import std/array)
+(import std/list)
 (import std/map)
 (import std/option)
 (import std/result)
@@ -21,7 +24,8 @@
 (struct/private Binding [(token reader/Form) (index i32/T)])
 (struct/private Instance [(target symbol/Definition) (types (array/T signature/Type))])
 (enum/private Work (User Instance) (Slice) (Equal) (FromUnits))
-(struct/private Plan [(heap binary/Heap) (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
+(struct/private Record [(type signature/Type) (fields (array/T record/Field)) (index i32/T)])
+(struct/private Plan [(index symbol/T) (records (vector/T Record)) (heap binary/Heap) (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
 (struct/private State [(source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
   (locals (vector/T binary/Value)) (out (vector/T i32/T))])
@@ -192,21 +196,44 @@
       (constant out 0)
       (variant _ Ok (vector/push out 11)))))
 
+(fn/private record-pattern [(state State) (index i32/T) (type signature/Type) (members (array/T pattern/Projection))]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (entry (try/result (resolve-record (get state plan) (concrete state type) (list/empty))))]
+    (do (constant out 1)
+      (array/try-for-each members (lambda [(member pattern/Projection)] (result/T unit/T signature/Error)
+        (let part (get member pattern)
+          (do (load out index)
+            (access out 2 entry (get member field))
+            (try/result (predicate state (try/result (store state (get part type))) part))
+            (variant _ Ok (vector/push out 113)))))))))
+
+; Wasm cannot infer definite assignment across a successful alternative's branch.
+; Only these shared reference locals allow null and every successful path initializes them.
+(fn/private read-binding [(state State) (token reader/Form)] (result/T unit/T signature/Error)
+  (let/* [
+    (index (try/result (slot state token 0)))
+    (out (get state out))]
+    (do (load out index)
+      (variant _ Ok (match (vector/maybe-get (get state locals) (- index (get state parameters)))
+        ((Some (Nullable _)) (vector/push out 212))
+        (_ ()))))))
+
 ; Alternatives may bind the same name to different positions.
 ; Copy the first successful choice's values into shared locals.
-; Array aliases always denote the subject and need no additional reference local.
 (fn/private alternatives [(state State) (index i32/T) (choices (array/T pattern/Alternative))]
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
     (params (get (array/get choices 0) parameters))
-    (targets (array/map params (lambda [param]
+    (targets (try/result (array/try-map params (lambda [(param function/Parameter)] (result/T Binding signature/Error)
       (let/* [
         (locals (get state locals))
-        (slot (if (int-array (inference/substitute (get state bindings) (get param type))) index
-          (let next (+ (get state parameters) (vector/length locals))
-            (do (vector/push locals (variant _ I32)) next))))]
-        (new Binding (get param token) slot)))))]
+        (slot (+ (get state parameters) (vector/length locals)))
+        (type (try/result (layout state (get param type))))]
+        (do (vector/push locals (match type ((Ref i) (variant _ Nullable i)) (_ type)))
+          (variant _ Ok (new Binding (get param token) slot))))))))]
     (do (vector/push out 2)
       (vector/push out 127)
       (try/result (array/try-for-each choices
@@ -217,10 +244,9 @@
             (try/result (array/try-for-each targets
               (lambda [(target Binding)] (result/T unit/T signature/Error)
                 (let token (pattern/corresponding choice (get target token))
-                  (if (= (get target index) index) (variant _ Ok ())
-                    (do (load out (try/result (slot state token 0)))
-                      (vector/push out 33)
-                      (variant _ Ok (binary/unsigned out (get target index)))))))))
+                  (do (try/result (read-binding state token))
+                    (vector/push out 33)
+                    (variant _ Ok (binary/unsigned out (get target index))))))))
             (constant out 1)
             (vector/push out 12)
             (vector/push out 1)
@@ -236,6 +262,7 @@
       ((Bind)
         (do (vector/push (get state slots) (new Binding (get pattern form) index))
           (variant _ Ok (constant out 1))))
+      ((Record _ members) (record-pattern state index (get pattern type) members))
       ((Array parts prefix) (array-pattern state index parts prefix))
       ((Alias inner token)
         (do (vector/push (get state slots) (new Binding token index))
@@ -255,15 +282,7 @@
             (do (vector/push out 107)
               (constant out (- high low))
               (variant _ Ok (vector/push out 77))))))
-      ((Or choices) :when (int-array (inference/substitute (get state bindings) (get pattern type)))
-        (alternatives state index choices))
-      ((Or choices)
-        (do (try/result (array/try-fold choices 0
-          (lambda [(i i32/T) (choice pattern/Alternative)] (result/T i32/T signature/Error)
-            (do (try/result (predicate state index (get choice pattern)))
-              (if (= i 0) () (vector/push out 114))
-              (variant _ Ok (+ i 1))))))
-          (variant _ Ok ())))
+      ((Or choices) (alternatives state index choices))
       (_ (raise (signature/problem (get state source) (get pattern form) "unsupported Wasm pattern"))))))
 
 ; Branch to the outer result block after a successful arm.
@@ -368,6 +387,48 @@
           ("text/code-unit-length" (do (vector/push out 251) (vector/push out 15)))
           (_ (gc out 13 (binary/text-type (get (get state plan) heap)))))))))
 
+(fn/private shape [(state State) (expr body/Expr)] (result/T Record signature/Error)
+  (resolve-record (get state plan) (concrete state (get expr type)) (list/empty)))
+
+(fn/private access [(out (vector/T i32/T)) (opcode i32/T) (entry Record) (field record/Field)] unit/T
+  (do (gc out opcode (get entry index)) (binary/unsigned out (get field index))))
+
+(fn/private construct [(state State) (expr body/Expr) (inputs (array/T body/Initializer))]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (entry (try/result (shape state expr)))
+    (types (array/map (get entry fields) (lambda [field] (get field type))))
+    (args (array/map inputs (lambda [input]
+      (new body/Argument (get (get input field) index) (get input label) (get input value)))))]
+    (do (try/result (arguments state types args))
+      (variant _ Ok (gc (get state out) 0 (get entry index))))))
+
+; Evaluate the receiver once and snapshot inherited fields before replacements can mutate it.
+(fn/private copy-record [(state State) (base body/Expr) (inputs (array/T body/Initializer))]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (entry (try/result (shape state base)))
+    (fields (get entry fields))
+    (slots (array/repeat -1 (array/length fields)))
+    (_ (try/result (expression state base false)))
+    (receiver (try/result (store state (get base type))))]
+    (do
+      (array/for-each inputs (lambda [input] (array/set slots (get (get input field) index) -2)))
+      (try/result (array/try-for-each fields (lambda [(field record/Field)] (result/T unit/T signature/Error)
+        (let i (get field index)
+          (variant _ Ok (if (= (array/get slots i) -1)
+            (do (load out receiver)
+              (access out 2 entry field)
+              (array/set slots i (try/result (store state (get field type)))))
+            ()))))))
+      (try/result (array/try-for-each inputs (lambda [(input body/Initializer)] (result/T unit/T signature/Error)
+        (let field (get input field)
+          (do (try/result (expression state (get input value) false))
+            (variant _ Ok (array/set slots (get field index) (try/result (store state (get field type))))))))))
+      (array/for-each slots (lambda [index] (load out index)))
+      (variant _ Ok (gc out 0 (get entry index))))))
+
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   ; Wasm resumes validation after the end of a nested block.
   ; Reassert that an expression with no normal continuation leaves no typed value.
@@ -377,12 +438,21 @@
 (fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get expr op)
+      ((New inputs) (construct state expr inputs))
+      ((With base inputs) (copy-record state base inputs))
+      ((Get base _ field)
+        (do (try/result (expression state base false))
+          (variant _ Ok (access out 2 (try/result (shape state base)) field))))
+      ((Set base _ field value)
+        (do (try/result (expression state base false))
+          (try/result (expression state value false))
+          (access out 5 (try/result (shape state base)) field)
+          (variant _ Ok (constant out 0))))
       ((Match subject arms) (branches state (get expr type) subject arms tail))
       ((Text value) (variant _ Ok (literal state value)))
       ((Int n) (variant _ Ok (constant out n)))
       ((Bool value) (variant _ Ok (constant out (if value 1 0))))
-      ((Local token)
-        (variant _ Ok (load out (try/result (slot state token 0)))))
+      ((Local token) (read-binding state token))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((Do steps) (sequence state steps 0 tail))
       ((Primitive "and" args) (logical state args 0 true tail))
@@ -442,15 +512,56 @@
     (_ :when (int-array type) true)
     (_ false)))
 
+(fn/private known-record [(records (vector/T Record)) (type signature/Type) (i i32/T)] (option/T Record)
+  (match (vector/maybe-get records i)
+    ((Some item) :when (! (signature/same (get item type) type)) (known-record records type (+ i 1)))
+    ((:as _ found) found)))
+
+; A nested Box of Box consumes a type argument.
+; A recursive field that revisits a declaration without descending needs a recursive group.
+(fn/private contains-type [(outer signature/Type) (inner signature/Type)] bool/T
+  (array/any (get (signature/underlying outer) args)
+    (lambda [arg] (or (signature/same arg inner) (contains-type arg inner)))))
+
+(fn/private resolve-record [(plan Plan) (type signature/Type) (path (list/T signature/Type))]
+  (result/T Record signature/Error)
+  (let records (get plan records)
+    (match (known-record records type 0)
+      ((Some item) (variant _ Ok item))
+      ((None)
+        (let/* [
+          (item (match (get type head) ((Named item) item) (_ (trap))))
+          (owner (get item owner))
+          (ctx (signature/context (get plan index) item owner))
+          (_ (match (list/find path (lambda [parent] (signature/same-head type parent)))
+            ((Some parent) :when (! (contains-type parent type))
+              (raise (signature/problem (get type source) (get type token) "recursive record layout is unsupported")))
+            (_ ())))
+          (fields (try/result (record/fields ctx owner type (get type source) (get type token))))
+          (next (list/prepend type path))
+          (storage (try/result (array/try-map fields (lambda [(field record/Field)] (result/T binary/Field signature/Error)
+            (variant _ Ok (new binary/Field (try/result (storage-type plan (signature/underlying (get field type)) next))
+              (get field mutable)))))))
+          (entry (new Record type fields (binary/struct-type (get plan heap) storage)))]
+          (do (vector/push records entry) (variant _ Ok entry)))))))
+
+(fn/private concrete [(state State) (type signature/Type)] signature/Type
+  (signature/underlying (inference/substitute (get state bindings) type)))
+
 (fn/private layout [(state State) (type signature/Type)] (result/T binary/Value signature/Error)
-  (match (signature/underlying (inference/substitute (get state bindings) type))
+  (storage-type (get state plan) (concrete state type) (list/empty)))
+
+(fn/private storage-type [(plan Plan) (type signature/Type) (path (list/T signature/Type))]
+  (result/T binary/Value signature/Error)
+  (match type
+    ({head (Named _)} (variant _ Ok (variant _ Ref (get (try/result (resolve-record plan type path)) index))))
     ({head (Builtin) name "text/T"}
-      (variant _ Ok (variant _ Ref (binary/text-type (get (get state plan) heap)))))
+      (variant _ Ok (variant _ Ref (binary/text-type (get plan heap)))))
     ((:as _ resolved) :when (int-array resolved)
-      (variant _ Ok (variant _ Ref (binary/int-array-type (get (get state plan) heap)))))
+      (variant _ Ok (variant _ Ref (binary/int-array-type (get plan heap)))))
     ({head (Builtin) name (:or "i32/T" "bool/T" "unit/T")} (variant _ Ok (variant _ I32)))
     ({head (Exit)} (variant _ Ok (variant _ I32)))
-    (_ (raise (signature/problem (get state source) (get type token) "unsupported Wasm value type")))))
+    (_ (raise (signature/problem (get type source) (get type token) "unsupported Wasm value type")))))
 
 ; Host callers pass raw i32 values.
 ; Normalize boolean parameters at the exported boundary so internal code can rely on zero or one.
@@ -513,9 +624,9 @@
 
 ;; Use to compile one checked entry.
 ;; Specialize reachable calls and emit a Wasm module with a single named export.
-(fn module [(items (array/T program/Function)) (target symbol/Definition) (name text/T)]
+(fn module [(index symbol/T) (items (array/T program/Function)) (target symbol/Definition) (name text/T)]
   (result/T byte-array/T signature/Error)
-  (let plan (new Plan (binary/heap) (vector/create) (vector/create) (map/create))
+  (let plan (new Plan index (vector/create) (binary/heap) (vector/create) (vector/create) (map/create))
     (do (vector/push (get plan queue) (variant _ User (new Instance target (array/literal signature/Type))))
       (let functions (try/result (reachable items plan (vector/create)))
         (variant _ Ok (binary/module name functions (get plan heap) (array/of-vector (get plan literals))))))))

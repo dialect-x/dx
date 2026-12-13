@@ -196,3 +196,8 @@ Use signed LEB128 for heap types in reference encodings and unsigned indices for
 Test both discovery orders with text and require that a program using only the new type omits the packed text array.
 Check literal initialization when the text index is nonzero.
 For mutable arrays, compare contents and identity separately and give each execution fresh input when mutations could mask a mismatch.
+
+For record copies, test a replacement that mutates an inherited field on the original.
+Read that field before running the replacement.
+When alternatives bind references from different fields, give each shared local the correct nullable heap type and narrow on read after the successful branch initializes it.
+See `checkRecords` in [the comparison suite](../../../../tests/signatures.mjs).

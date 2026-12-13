@@ -86,6 +86,8 @@ function checkReader(min, max, pack, read) {
 (fn probe [(c i32/T)] bool/T (separator c))
 (fn mark [(c i32/T)] text/T (delimiter c))
 (fn scan-atom [(s text/T) (i i32/T)] i32/T (atom-end s i))
+(fn row [(s text/T) (end i32/T)] i32/T (get (advance s end 0 1 1) line))
+(fn col [(s text/T) (end i32/T)] i32/T (get (advance s end 0 1 1) column))
 (fn scan-comment [(s text/T) (i i32/T)] i32/T (comment-end s i))`, '{}'))
   function emit(name) {
     const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name})
@@ -105,6 +107,20 @@ function checkReader(min, max, pack, read) {
   }
 
   const texts = ['', 'abc', '()[]{}";,', 'hi🙂a\u2003b\u00a0c', '\r\n; (🙂)\n', 'a'.repeat(100000) + '\n']
+  const advance = emit('advance')
+  const position = assemble(`(module
+    (type $p (struct (field i32) (field i32)))
+    (func (export "row") (param (ref $p)) (result i32) (struct.get $p 0 (local.get 0)))
+    (func (export "col") (param (ref $p)) (result i32) (struct.get $p 1 (local.get 0))))`)
+  for (const s of [...texts, '\r', '\n', '\r\n', 'a🙂b\rc\nd\r\ne', 'x'.repeat(100000)]) {
+    const value = pack(s)
+    const ends = s.length > 100 ? [0, 1, s.length - 1, s.length] : Array.from({length: s.length + 1}, (_, i) => i)
+    for (const end of ends) {
+      const result = advance(value, end, 0, 1, 1)
+      assert.equal(position.row(result), expected.row(value, end))
+      assert.equal(position.col(result), expected.col(value, end))
+    }
+  }
   for (const kind of ['atom', 'comment']) {
     const actual = emit(kind + '-end')
     const reference = expected['scan-' + kind]
@@ -120,6 +136,56 @@ function checkReader(min, max, pack, read) {
       }
     }
   }
+}
+
+function checkRecords(read) {
+  const point = '(struct Point [(mut x i32/T) (y i32/T :default 7)]) '
+  compareEmission(point + '(fn f [(x i32/T)] i32/T (get (new Point {x x}) y))', [[5]])
+  compareEmission(point + `(fn f [(n i32/T)] i32/T
+    (let p (new Point n 9)
+      (let q (new Point {y (do (set p x (+ n 1)) n) x (get p x)})
+        (- (get q x) (get q y)))))`, [[0], [20], [2147483647]])
+  compareEmission(point + `(fn f [(n i32/T)] i32/T
+    (let p (new Point n 9)
+      (let q (with p {y (do (set p x 99) (get p x))})
+        (if (ref/same p q) 0 (+ (get q x) (get q y))))))`, [[0], [-2], [10]])
+  compareEmission(point + `(struct (Box A) [(item A)])
+    (fn/private (wrap A) [(x A)] (Box A) (new (Box A) x))
+    (fn f [(n i32/T)] bool/T
+      (let p (new Point n 9)
+        (let q (new (Box Point) p)
+          (do (set (get q item) x (get (wrap (+ n 1)) item))
+            (and (ref/same p (get q item)) (= (get p x) (+ n 1)))))))`, [[-1], [42]])
+  compareEmission('(struct Empty []) (fn f [] bool/T (ref/same (new Empty) (new Empty)))', [[]])
+  compareEmission(`(struct (Box A) [(v A)])
+    (fn f [(n i32/T)] i32/T
+      (get (get (new (Box (Box i32/T)) (new (Box i32/T) n)) v) v))`, [[42]])
+  const layout = compareEmission(point + `(fn/private pick [(a Point) (b Point)] Point
+    (match (get a x) (0 b) (_ a)))
+    (fn f [(n i32/T)] i32/T
+      (let p (if (< n 0) (new Point 1 2) (new Point n 3))
+        (get (pick :b (new Point 4 5) :a p) y)))`, [[-1], [0], [1]])
+  const listing = execFileSync('wasm-tools', ['print', '-'], {input: layout, encoding: 'utf8'})
+  assert.match(listing, /\(struct \(field \(mut i32\)\) \(field i32\)\)/)
+  assert.doesNotMatch(listing, /\(array /)
+  compareEmission(point + `(fn f [] text/T
+    (let p (new Point 1 2) (if (= (get p x) 1) "ok" "no")))`, [[]], {read})
+  // A guard may mutate the subject after the pattern has bound its fields.
+  compareEmission(point + `(fn f [(n i32/T)] i32/T
+    (let p (new Point n 3)
+      (match p
+        ({x old} :when (do (set p x 77) (> old 0)) old)
+        ({x current} current))))`, [[-5], [0], [8]])
+  compareEmission(`(struct Pair [(left text/T) (right text/T)])
+    (fn f [(n i32/T)] i32/T
+      (match (new Pair (if (= n 0) "a" "long") "b")
+        ((:or {left "a" right s} {left s}) (text/code-unit-length s))))`, [[0], [1]])
+  compareEmission(`(struct Row [(a (array/T i32/T)) (b (array/T i32/T))])
+    (fn f [(n i32/T)] i32/T
+      (match (new Row (array/literal i32/T n) (array/literal i32/T 10))
+        ((:or {a (:array 0) b xs} {a xs}) (array/get xs 0))))`, [[0], [5]])
+  assert.match(query('(struct Cycle [(next Cycle)]) (fn f [(x Cycle)] Cycle x)', 1, {kind: 'emit'}),
+    /recursive record layout/)
 }
 
 function checkIntArrays(min, max, readText) {
@@ -206,6 +272,7 @@ function checkTextEmission(min, max) {
   function read(value) {
     return Array.from({length: text.len(value)}, (_, i) => String.fromCharCode(text.get(value, i))).join('')
   }
+  checkRecords(read)
   checkReader(min, max, pack, read)
   checkIntArrays(min, max, read)
   const a = pack('A🙂B')

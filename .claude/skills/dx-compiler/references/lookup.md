@@ -116,6 +116,9 @@ To inspect the reader’s own private separator predicate, run the query in its 
 The result contains just the predicate.
 Replace `separator` with `atom-end` or `comment-end` to inspect text scanning.
 Use `delimiter` to see integer array construction and UTF-16 conversion.
+Use `advance` to inspect a recursive function returning a nonrecursive record.
+Read its result with `struct.get` using `(type $position (struct (field i32) (field i32)))` as in `checkReader`.
+The two fields hold the line and column.
 Supply text from another WasmGC module with a `(ref $text)` result and `(type $text (array (mut i16)))`.
 See `checkTextEmission` in [the comparison suite](../../../../tests/signatures.mjs) for a runnable adapter.
 

@@ -749,12 +749,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile the [reader’s](compiler/reader.dx) `advance` function and its private `Position` record.
-Start with nonrecursive WasmGC structs.
-Preserve field order, mutability and reference identity.
-Lower positional and named construction, reads and updates without reordering initializers.
-Compare the line and column fields with bootstrap results for empty input, CRLF, isolated line breaks, supplementary characters and long lines.
-Then extend record support to generic records, copies and patterns.
+Compile the [reader’s](compiler/reader.dx) public `location` and `diagnostic` functions.
+Lower `text/format` for text and signed 32-bit integers, including the minimum integer.
+Preserve left-to-right evaluation and compute the output length before allocating the packed text.
+Compare diagnostics with the bootstrap for Unicode filenames, line endings, empty messages and long lines.
+Then compile `format-error` using nonrecursive enums and payload patterns.
 
 ## Design goals
 
@@ -1085,7 +1084,7 @@ Standard imports supply declarations and signatures.
 Their bodies are checked only when the standard module itself is the entry.
 
 The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
-Together these cover 361 function bodies across all 26 non-test dX modules directly under `compiler/`.
+Together these cover 373 function bodies across all 26 non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 MoonBit still builds the compiler commands and remains the production compiler.
@@ -1097,7 +1096,15 @@ The [binary writer](compiler/binary.dx) shares function types by the ordered Was
 The export boundary normalizes nonzero booleans to one and unit arguments to zero.
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
 The output needs no host imports.
-Arrays with elements other than `i32/T`, records, enums and host functions still require the bootstrap.
+Arrays with elements other than `i32/T`, recursive records, enums and host functions still require the bootstrap.
+
+Nonrecursive records use WasmGC structs with fields in declaration order.
+The backend resolves generic field types before interning layouts and preserves field mutability.
+Named construction evaluates inputs in written order.
+Field reads and writes preserve identity through aliases.
+A `with` copy reads inherited fields before evaluating replacements and allocates a fresh record.
+Record patterns bind projected values before guards run.
+The comparison suite reads both fields of the [reader’s](compiler/reader.dx) private `Position` result from an independent Wasm module and compares them with bootstrap calls to `advance`.
 
 The backend represents `text/T` as a non-null reference to a packed, mutable WasmGC array of 16-bit code units.
 Text operations include length, indexing, [equality and slicing](compiler/text-op.dx).

@@ -42,8 +42,8 @@
   (do (vector/push out id) (sized out data)))
 
 ;; Use to describe Wasm storage.
-;; Distinguish a 32-bit integer from a non-null indexed reference.
-(enum Value (I32) (Ref i32/T) :derive [equal/Eq])
+;; Distinguish a 32-bit integer from an indexed reference with its nullability.
+(enum Value (I32) (Ref i32/T) (Nullable i32/T) :derive [equal/Eq])
 ;; Use to submit a lowered function to the writer.
 ;; Group parameters, result and ordered locals with instructions that omit the final end opcode.
 (struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
@@ -75,7 +75,23 @@
 (fn value [(out (vector/T i32/T)) (type Value)] unit/T
   (match type
     ((I32) (vector/push out 127))
+    ((Nullable index) (do (vector/push out 99) (signed out index)))
     ((Ref index) (do (vector/push out 100) (signed out index)))))
+
+;; Use to describe one field in a WasmGC struct.
+;; Pair its storage type with its write permission.
+(struct Field [(type Value) (mutable bool/T)])
+
+;; Use to encode a record reference.
+;; Intern the field layout in declaration order and return the heap index.
+(fn struct-type [(heap Heap) (fields (array/T Field))] i32/T
+  (let out ((vector/create i32/T))
+    (do (vector/push out 95)
+      (unsigned out (array/length fields))
+      (array/for-each fields (lambda [field]
+        (do (value out (get field type))
+          (vector/push out (if (get field mutable) 1 0)))))
+      (type-index (get heap indices) (get heap entries) (array/of-vector out)))))
 
 (fn/private function-type [(item Function)] (array/T i32/T)
   (let/* [
