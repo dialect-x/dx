@@ -22,6 +22,38 @@
 
 (fn/private (invoke A B) [(f (-> A B)) (x A)] B (f x))
 
+(test "a computed argument supplies a local input"
+  (let keep (lambda [n] n)
+    (= (keep (+ 40 2)) 42)))
+
+(test "a later operation reads the previous binding before shadowing"
+  (let n 41
+    (let/* [(keep (lambda [x] x))
+      (n (+ n 1))]
+      (= (invoke keep n) 42))))
+
+(test "a comparison supplies a boolean inside a floating point operation"
+  (let choose (lambda [ok]
+    (if ok (f32/literal "42") (f32/literal "0")))
+    (f32/= (choose (< 1 2)) (f32/literal "42"))))
+
+(test "operator operands execute once in source order"
+  (let/* [(state (array/literal _ 0))
+    (keep (lambda [x] x))
+    (result (invoke :x (+
+      (do (array/set state 0 (+ (array/get state 0) 1)) 40)
+      (do (array/set state 0 (* (array/get state 0) 2)) 2)) :f keep))]
+    (and (= result 42) (= (array/get state 0) 2))))
+
+(namespace custom
+  (fn + [(x i32/T) (y i32/T)] bool/T (< x y))
+  (fn answer [] bool/T
+    (let keep (lambda [n] n)
+      (and (keep (+ 1 2)) true))))
+
+(test "a namespace operator supplies its own result type"
+  (custom/answer))
+
 (test "a later argument supplies the callback input"
   (= (invoke (lambda [(x (option/T _))] (option/value-or x 0))
     (variant (option/T i32/T) Some 42)) 42))

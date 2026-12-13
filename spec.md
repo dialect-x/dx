@@ -216,9 +216,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Generic callback checking](bench/README.md#generic-callback-inputs) indexes a single call with literal arguments alongside the callback. Each call infers its own type arguments. A second use can contribute result information, so the checker retains the full scan for those callbacks. At 128 independent callbacks the median warm check fell from 110.5 to 13.5 ms in a paired run.
 
+[Computed arguments](.claude/skills/dx/references/types.md#function-values) can supply a local lambda’s input type through integer and floating-point arithmetic, comparisons and scalar conversions. Namespace resolution follows ordinary calls. Operand validation and evaluation stay in source order.
+
 ## Next small milestone
 
-Use the known result of a built-in binary operation as input evidence for a local lambda. Start with `(let keep (lambda [n] n) (= (keep (+ 40 2)) 42))`. Reuse the ordinary operator lookup, including namespace shadowing. Check comparisons, different numeric widths, generic callback arguments and errors at the original operand. Keep argument evaluation in source order.
+Share argument inference between direct local calls and generic callback receivers. Start with `(let keep (lambda [n] n) (= (keep (if flag 41 42)) 42))` for a boolean `flag`. Cover `apply`, branch and sequence results, early exits, shadowing and mismatched operands. Check the resident edit path and avoid rescanning deep expressions.
 
 ## Design goals
 

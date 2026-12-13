@@ -3538,6 +3538,21 @@ fn Scope::has_module_operator(self : Scope, name : String) -> Bool {
 }
 
 ///|
+// Nested expressions still use source spellings. A namespace can replace
+// an unqualified operator or redirect a qualified built-in name.
+fn Scope::visible_binary_opcode(
+  self : Scope,
+  name : String,
+) -> (String, ValueType, ValueType)? {
+  guard opcode(name) is Some(op) &&
+    !self.has_module_operator(name) &&
+    (!name.contains("/") || self.visible_call_name(name) == Some(name)) else {
+    return None
+  }
+  Some(op)
+}
+
+///|
 fn Scope::checked_binary_result(
   self : Scope,
   op : String,
@@ -3597,9 +3612,7 @@ fn Scope::check_binary(
     match step {
       Operand(form, expected, parent, index) => {
         if form is List([Symbol(child) as token, .. children]) &&
-          opcode(child) is Some((op, input, ty)) &&
-          !self.has_module_operator(child) &&
-          (!child.contains("/") || self.visible_call_name(child) == Some(child)) {
+          self.visible_binary_opcode(child) is Some((op, input, ty)) {
           let (left, right) = self.binary_operands(token, child, children)
           pending.push(Finish(op, ty, expected, parent, index))
           pending.push(Operand(right, input, token, 1))

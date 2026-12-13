@@ -770,7 +770,7 @@ A lambda bound by `let` or `let/*` can infer its inputs from one direct call suc
 
 When the call is the final expression and each name in the alias chain appears only in the next alias or the call, the compiler can optimize it like a direct application. Other mentions, including field shorthand, can prevent that optimization.
 
-Direct calls, `apply` and uses as a callback argument to named functions share one signature. Arguments such as literals, typed locals and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
+Direct calls, `apply` and uses as a callback argument to named functions share one signature. Literals, typed locals, built-in operations and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
 
 ```dx
 (test "two local calls share an inferred input"
@@ -904,7 +904,15 @@ A sibling argument can also come from a literal or plain alias bound later in th
     (apply-one step offset)) 42))
 ```
 
-For a computed input, the annotation on `count` supplies the type of `n`. If the computation returns a different type, the diagnostic points to its initializer.
+Integer arithmetic, comparisons and scalar conversions can supply the input type of a local lambda. The checker uses the operation’s result type. For example, `(< 1 2)` supplies `bool/T` and `(i64/from-i32 42)` supplies `i64/T`. A function that shadows a built-in operator in a namespace supplies its own result type. The checker still validates each operand at its source location.
+
+```dx
+(test "an arithmetic argument determines a local input"
+  (let keep (lambda [n] n)
+    (= (keep (+ 40 2)) 42)))
+```
+
+A later binding such as `count` can also carry an explicit annotation. Here the addition already supplies `i32/T`. The annotation ensures that a change to a different type produces a diagnostic at the initializer.
 
 ```dx
 (fn (transform A B) [(value A) (step (-> A B))] B (step value))

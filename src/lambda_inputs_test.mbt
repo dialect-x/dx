@@ -902,11 +902,72 @@ test "generic receiver infers local callback from a sibling in either argument o
 }
 
 ///|
+test "operator results guide local callbacks without changing code" {
+  for
+    (ty, arg) in [
+      ("i32/T", "(+ 40 2)"),
+      ("bool/T", "(< 1 2)"),
+      ("i64/T", "(i64/* (i64/literal \"6\") (i64/literal \"7\"))"),
+      ("bool/T", "(i64/= (i64/literal \"6\") (i64/literal \"7\"))"),
+      ("f32/T", "(f32/+ (f32/literal \"40\") (f32/literal \"2\"))"),
+      ("bool/T", "(f64/< (f64/literal 1) (f64/literal 2))"),
+      ("i64/T", "(i64/from-i32 42)"),
+    ] {
+    for
+      call in [
+        "(keep " + arg + ")",
+        "(apply keep " + arg + ")",
+        "(through keep " + arg + ")",
+      ] {
+      let source =
+        $|(fn (through A B) [(f (-> A B)) (x A)] B (f x))
+        $|(fn answer [] \{ty}
+        $|  (let keep (lambda [n] n)
+        $|    (do () \{call})))
+        $|(export "compute" answer)
+        $|(fn main [] unit/T ())
+      let explicit = source.replace(old="[n]", new="[(n " + ty + ")]")
+      for command in [false, true] {
+        let types = []
+        let got = @dx.compile_source_with_loader(
+          source,
+          _ => "",
+          command~,
+          type_at=(3, 8, fn(t) { types.push(t) }),
+        )
+        assert_eq(types, ["(-> " + ty + " " + ty + ")"], msg=call)
+        assert_eq(
+          got,
+          @dx.compile_source_with_loader(explicit, _ => "", command~),
+          msg=call,
+        )
+      }
+    }
+  }
+}
+
+///|
+test "operator input inference preserves the original operand diagnostic" {
+  let source =
+    #|(fn answer [] bool/T (let keep (lambda [n] n) (= (keep (+ 40 false)) 42)))
+  let error = try {
+    ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(
+    error,
+    Some(@dx.ArgumentTypeAt("", 1, 62, "+", 2, "i32/T", "bool/T")),
+  )
+}
+
+///|
 test "generic receiver needs independent evidence for a local callback" {
   for
     body in [
-      "(let alias f (invoke alias f))", "(let n (+ n 1) (invoke f n))", "(let invoke 0 (invoke f n))",
-      "(invoke f f)", "(do (invoke f (trap)) (invoke f (trap)))",
+      "(let alias f (invoke alias f))", "(let invoke 0 (invoke f n))", "(invoke f f)",
+      "(do (invoke f (trap)) (invoke f (trap)))",
     ] {
     // Keep the function result from supplying the missing input type.
     let source =
@@ -1562,10 +1623,11 @@ test "match siblings preserve coverage, guard and arm diagnostics" {
 test "sequence siblings infer callback inputs from the final lexical scope" {
   for
     input in [
-      "(do () 41)", "(let n 41 n)", "(let step 41 step)", "(let (step i32/T) (+ 20 21) step)",
-      "(let/* [(step 41) (step step)] step)", "(let/* [(n 41) (saved n) (n false)] (do n saved))",
-      "(if flag (do (return 7) false) 41)", "(if flag 41 (let x (return 7) false))",
-      "(if flag (do (do (return 7) ()) false) 41)", "(if flag 41 (let x (let y (return 7) 1) false))",
+      "(do () 41)", "(let/* [(n true) (n (+ 20 21))] n)", "(let n 41 n)", "(let step 41 step)",
+      "(let (step i32/T) (+ 20 21) step)", "(let/* [(step 41) (step step)] step)",
+      "(let/* [(n 41) (saved n) (n false)] (do n saved))", "(if flag (do (return 7) false) 41)",
+      "(if flag 41 (let x (return 7) false))", "(if flag (do (do (return 7) ()) false) 41)",
+      "(if flag 41 (let x (let y (return 7) 1) false))",
     ] {
     let source =
       $|(fn (through A B) [(value A) (step (-> A B))] B (step value))
@@ -1593,8 +1655,7 @@ test "sequence siblings infer callback inputs from the final lexical scope" {
 test "sequence siblings reject missing or unreachable input evidence" {
   for
     input in [
-      "(do (return 7) 41)", "(let n (trap) 41)", "(let/* [(n true) (n (+ 20 21))] n)",
-      "(let x (let y (do (trap) 41) y) 41)",
+      "(do (return 7) 41)", "(let n (trap) 41)", "(let x (let y (do (trap) 41) y) 41)",
     ] {
     let source =
       $|(fn (through A B) [(value A) (step (-> A B))] B (step value))

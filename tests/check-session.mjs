@@ -132,6 +132,24 @@ async function checkCallbacks() {
       }
     }
   }
+  // A qualified built-in can become a user function after an import edit.
+  {
+    const entry = '(fn answer [] i32/T\n  (let keep (lambda [x] 42) (do () (keep (i64/+ 1 2)))))'
+    writeFileSync(dep, '(fn + [(x i32/T) (y i32/T)] bool/T (< x y))')
+    const builtin = entry.replace('1 2', '(i64/literal "1") (i64/literal "2")')
+    for (const [program, input] of [
+      [builtin, 'i64/T'], ['(import dep :as i64) ' + entry, 'bool/T'],
+      [entry, null], [builtin, 'i64/T'],
+    ]) {
+      writeFileSync(file, program)
+      await compare(input !== null)
+      if (input) {
+        assert.deepEqual(await request('type 2 8'), {ok: true, type: `(-> ${input} i32/T)`})
+      } else {
+        assert.match((await request()).diagnostic, /argument 1 of 'i64\/\+' expects i64\/T, got i32\/T/)
+      }
+    }
+  }
   // Editing one generic call must not change its sibling's substitution.
   for (const [arg, type] of [['true', 'bool/T'], ['"dx"', 'text/T'], ['same', null], ['41', 'i32/T']]) {
     writeFileSync(file, `(fn (through A B) [(f (-> A B)) (x A)] B (f x))

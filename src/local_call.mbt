@@ -1013,6 +1013,25 @@ fn Scope::sibling_evidence(
 }
 
 ///|
+// Read only the declared result. The normal operand checks still own
+// effects, captures and diagnostics, including failures in nested calls.
+fn Scope::operation_result(
+  self : Scope,
+  name : String,
+  arity : Int32,
+) -> ValueType? {
+  if arity == 2 && self.visible_binary_opcode(name) is Some((_, _, ty)) {
+    return Some(ty)
+  }
+  if scalar_op(name) is Some((_, _, ty, count)) &&
+    count == arity &&
+    self.visible_call_name(name) == Some(name) {
+    return Some(ty)
+  }
+  None
+}
+
+///|
 // Never look up a captured value through lexical_value here. Doing so
 // would allocate a capture before the argument is actually checked.
 fn Scope::simple_sibling(
@@ -1042,6 +1061,8 @@ fn Scope::simple_sibling(
       Some(ArrayOfLiteral(literal_evidence_type(first))) catch {
         _ => None
       }
+    List([Symbol(name), .. args]) if self.operation_result(name, args.length())
+      is Some(ty) => Some(Known(ty))
     List([Symbol(name), ..]) if !later.contains(name) &&
       self.declared_call_result(name) is Some(ty) => Some(Known(ty))
     _ => Some(Known(literal_evidence_type(arg))) catch { _ => None }
@@ -1795,16 +1816,8 @@ fn Scope::local_lambda_signature(
             | "and"
             | "or"
             | "!"
-            | "+"
-            | "-"
-            | "*"
-            | "="
-            | "!="
-            | "<"
-            | "<="
-            | ">"
-            | ">="
             | "return" => ()
+            _ if self.operation_result(head, args.length()) is Some(_) => ()
             _ => {
               if local_call(token, args, true) {
                 continue
