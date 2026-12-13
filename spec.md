@@ -835,9 +835,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Check entry-file test declarations and their bodies with the standalone `check` command.
-Share declaration parsing with the test runner and verify one-shot and resident diagnostics.
-Ignore imported tests and keep ordinary builds independent of test-only code.
+Validate explicit exports in standalone `check` even when the file has no command entry point.
+Share label and target validation with command builds.
+Reject missing or generic targets and conflicting names across all export kinds.
+Reserve the generated `_start` name only when building a command.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1079,7 +1080,10 @@ The release check compiles every example command with the same rebuilt compiler 
 The rebuilt [location command](tools/locate.dx) reads source maps through a derived record decoder.
 Its comparisons include Unicode filenames, invalid JSON, an invalid array member, a missing field and an integer outside the signed 32-bit range.
 
-The [test compiler](compiler/suite.dx) turns entry-file tests into private function definitions with their original body forms.
+The [test declaration reader](compiler/test-case.dx) turns entry-file tests into private function definitions with their original body forms.
+Standalone `check` validates these bodies without emitting code or running them.
+The type and definition queries inspect test expressions and seed references without exposing generated function names.
+The [test compiler](compiler/suite.dx) exports the same declarations for execution.
 Each exported `dx.test:NAME` returns a boolean and optionally accepts one signed 32-bit seed.
 The `dx.tests` custom section stores a pair of little-endian 32-bit UTF-16 offsets per test in export order.
 The first offset includes the beginning of the body and the second points just past its end.

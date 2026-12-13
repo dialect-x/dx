@@ -657,7 +657,8 @@ Each body is one expression of type `bool/T`.
 Use a `let` or a helper for setup.
 Tests can call private definitions and import modules.
 Only entry-file tests run.
-`./dx check FILE` checks those bodies, and regular builds omit them.
+Both compilers check entry-file test bodies with `./dx check FILE` and omit them from regular builds.
+Use `./dx type` and `./dx definition` inside tests to inspect expressions or follow references to a seed or helper.
 
 When the result is a direct `=`, `i32/=`, `i64/=`, `f32/=`, `f64/=` or `text/=` comparison, put the actual expression on the left and the expected expression on the right.
 Setup in `let`, `let/*` or `do` can precede it.

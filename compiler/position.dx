@@ -8,6 +8,7 @@
 (import signature)
 (import source)
 (import symbol)
+(import test-case)
 (import variant)
 (import trait)
 (import std/array)
@@ -250,6 +251,7 @@
     (cursor (new symbol/Cursor file at definition ""))
     (index (symbol/watch index cursor))
     (items (get (try/result (program/check input index)) functions))
+    (tests (try/result (test-case/check input index)))
     (q (new Query index (get input entry) file at cursor definition ""))]
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
@@ -259,6 +261,13 @@
               (do (set q owner (get (get unit body) owner)) (declaration q form))
               (variant _ Ok ()))))
           (variant _ Ok ())))))
+      ; A test has a source body and optional seed but no callable name at the test keyword.
+      (array/for-each tests (lambda [test]
+        (let sig (get test signature)
+          (if (contains q (get (get sig definition) form))
+            (do
+              (if definition () (parameters q (get sig parameters)))
+              (match (get test body) ((Some expr) (visit q expr)) (_ ()))) ()))))
       (array/for-each items (lambda [item]
         (let/* [
           (sig (get item signature))

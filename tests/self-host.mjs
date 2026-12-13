@@ -84,6 +84,27 @@ function checkScripts(command, cwd) {
   invoke('build', ['main.dx'], 0)
   assert.ok(WebAssembly.validate(readFileSync(join(script, 'main.wasm'))))
   assert.equal(invoke('run', ['main.dx', '--two words'], 17).stdout, '--two words\nstream\n')
+  write('checks.dx', '(fn main [] unit/T ())\n(test "bad" missing)')
+  const diagnostic = invoke('check', ['checks.dx'], 1).stderr.trim()
+  assert.match(diagnostic, /checks\.dx:2:13: unbound name 'missing'/)
+  const session = spawnSync(launcher, ['check', '--compiler', command, '--stdio', 'checks.dx'],
+    {cwd: script, input: 'check\ncheck\n', encoding: 'utf8'})
+  assert.equal(session.status, 0, session.stderr)
+  assert.deepEqual(session.stdout.trim().split('\n').map(line => JSON.parse(line)),
+    [{ok: false, diagnostic}, {ok: false, diagnostic}])
+  invoke('build', ['checks.dx'], 0)
+  write('seed.test.dx', '(import checks)\n(fn id [(x i32/T)] i32/T x)\n(test "seed" [n] (= (id n) n))')
+  invoke('check', ['seed.test.dx'], 0)
+  assert.equal(invoke('type', ['seed.test.dx', '3', '22'], 0).stdout, '(-> i32/T i32/T)\n')
+  assert.match(invoke('definition', ['seed.test.dx', '3', '25'], 0).stdout, /seed\.test\.dx:3:15\n$/)
+  for (const [file, test, error] of [
+    ['wrong-type.dx', '(test "type" 42)', /test expects bool\/T/],
+    ['duplicate.dx', '(test "both" true) (test "both" false)', /duplicate test/],
+    ['bad-seed.dx', '(test "seed" [a b] true)', /expected .*seed/],
+  ]) {
+    write(file, test)
+    assert.match(invoke('check', [file], 1).stderr, error)
+  }
   write('bad.dx', '(fn main [] unit/T missing)')
   for (const mode of ['check', 'build', 'run']) {
     const result = invoke(mode, ['bad.dx'], 1)
@@ -216,7 +237,7 @@ function checkSuites(command, cwd) {
   assert.deepEqual(WebAssembly.Module.exports(new WebAssembly.Module(empty.stdout)), [])
   for (const [source, diagnostic] of [
     ['(test "dup" true)\n(test "dup" false)', /2:2: duplicate test 'dup'/],
-    ['(test "bad" 1)', /1:13: function result expects bool\/T/],
+    ['(test "bad" 1)', /1:13: test expects bool\/T/],
     ['(test "bad" [a b] true)', /expected .*seed/],
     [`(test "nested" (let make ${nested} true))`, /cannot infer array element type/],
     ['(test "   " true)', /expected .*boolean-expression/],

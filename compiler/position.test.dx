@@ -80,3 +80,12 @@
       (at code 4 26 "i32/T" false)
       (at code 5 41 "i32/T" false)
       (at code 5 45 "i32/T" false))))
+
+(test "test bodies navigate to seeds and helpers without exposing the generated function"
+  (let code "(fn id [(x i32/T)] i32/T x)\n(test \"seed\" [n] (= (id n) n))"
+    (and (at code 2 2 "" false)
+      (at code 2 15 "i32/T" false)
+      (at code 2 22 "sample.dx:1:5")
+      (at code 2 22 "(-> i32/T i32/T)" false)
+      (at code 2 25 "sample.dx:2:15")
+      (at code 2 28 "i32/T" false))))

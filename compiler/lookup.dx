@@ -11,6 +11,7 @@
 (import std/option)
 (import std/path)
 (import suite)
+(import test-case)
 (import symbol)
 (import view)
 (import std/array)
@@ -261,8 +262,10 @@
               (variant _ Ok (variant _ Lines (array/literal text/T answer)))))
           (_ (raise "position queries take a line and column without --from"))))
       ((Check)
-        (variant _ Ok (variant _ Lines
-          (array/map (get (try/result (graph/check input index) :map-error signature/format-error) functions) describe))))
+        (let/* [
+          (checked (try/result (graph/check input index) :map-error signature/format-error))
+          (_ (try/result (test-case/check input index) :map-error signature/format-error))]
+          (variant _ Ok (variant _ Lines (array/map (get checked functions) describe)))))
       ((Tests)
         (variant _ Ok (variant _ Module (try/result (suite/compile input index) :map-error signature/format-error))))
       ((Build)

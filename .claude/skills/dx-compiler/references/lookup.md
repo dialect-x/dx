@@ -156,7 +156,9 @@ Keep future source suites in that comparison automatically by naming them `*.tes
 A file error prevents all its tests from running.
 
 Use the standalone query `--std --entry tests/random.test.dx tests` to inspect the Wasm directly.
-Follow `suite/compile` for test definitions, `binary/with-custom` for source ranges and `standaloneSuite` in `tools/test-compiler.mjs` for runner integration.
+Keep test declaration parsing in `test-case.dx` so position queries can check test bodies without importing the emitter.
+Run `./dx test compiler/position.test.dx` to verify seed references and helper calls.
+Follow `suite/compile` for test exports, `binary/with-custom` for source ranges and `standaloneSuite` in `tools/test-compiler.mjs` for runner integration.
 An entry with no tests emits a valid module with no function exports.
 For Markdown, pass the padded block to `--std --entry guide/example.md --test-block tests` on stdin.
 Keep `source/load` callable with the same three Wasm arguments when adding another source input.
@@ -687,9 +689,9 @@ When adding a second method for the same type, test both methods in a single exp
 Run `node tests/signatures.mjs --items` for round trips, recursive payloads, error paths and opaque records.
 Use `tests/commands.sh self-host` to compare the rebuilt location command with the production version.
 
-The `check` query validates local functions and skips test bodies.
-A successful check of a `*.test.dx` file says nothing about the outcome of its tests.
-Run `./dx test FILE` for those results.
+The `check` query validates local functions and entry-file tests without executing them.
+Keep test validation out of ordinary builds and imported files.
+Run `./dx test FILE` for execution results.
 
 This query covers a subset of dX.
 Vector defaults and inference from later uses of a local function still require the bootstrap checker.

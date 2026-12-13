@@ -19,6 +19,13 @@
 (struct T [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
   (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)])
 
+; Recognizes a test wrapper whose generated name and function head share the source keyword.
+(fn is-test [(item symbol/Definition)] bool/T
+  (match item
+    ({private true token {value (Symbol name) start at} form {value (Group 40 (:array head :rest))}}
+      (and (= at (get head start)) (text/starts-with name "dx.test:")))
+    (_ false)))
+
 ; Destructures one required parameter.
 ; Checks its projections against the input type and reserves the names for the whole parameter list.
 (fn destructure [(ctx signature/Context) (seen (set/T text/T)) (token reader/Form) (type signature/Type)]

@@ -1,60 +1,16 @@
 (import emit)
 (import binary)
 (import program)
-(import reader)
 (import signature)
 (import source)
 (import symbol)
+(import test-case)
 (import std/array)
 (import std/byte-array)
 (import std/result)
-(import std/set)
-(import std/text)
-(import std/utf8)
-(import std/vector)
-
-(struct/private Test [(name text/T) (target symbol/Definition) (body reader/Form)])
-
-(fn/private blank [(name text/T) (at i32/T)] bool/T
-  (if (= at (text/code-unit-length name)) true
-    (match (text/code-unit-at name at)
-      ((:or (:range 9 13) 32 133 160 5760 (:range 8192 8202) 8232 8233 8239 8287 12288)
-        (blank name (+ at 1)))
-      (_ false))))
-
-(fn/private symbol [(site reader/Form) (name text/T)] reader/Form
-  (with site {value (variant _ Symbol name)}))
-
-; Use a separate definition for each test without adding callable names to the source namespace.
-(fn/private declaration [(unit source/Unit) (form reader/Form) (head reader/Form) (items (array/T reader/Form))
-  (seen (set/T text/T))] (result/T Test signature/Error)
-  (let/* [
-    (source (get unit source))
-    (label (match items
-      ((:array _ {value (Text name)} :rest)
-        :when (and (or (= (array/length items) 3) (= (array/length items) 4))
-          (! (blank name 0)) (result/is-ok (utf8/encode name))) name)
-      (_ (raise (signature/problem source head "expected (test \"name\" boolean-expression)")))))
-    (_ (if (set/insert seen label) ()
-      (raise (signature/problem source head (text/format "duplicate test '" label "'")))))
-    (name (text/format "dx.test:" label))
-    (token (symbol head name))
-    (list (symbol head "list"))
-    (args (match items
-      ((:array _ _ _) (array/literal reader/Form list))
-      ((:array _ _ {value (Group 91 (:array _ (:as {value (Symbol _)} seed)))} _)
-        (let param (with seed {value (variant _ Group 40 (array/literal reader/Form seed (symbol seed "i32/T")))})
-          (array/literal reader/Form list param)))
-      (_ (raise (signature/problem source head "expected (test \"name\" [seed] boolean-expression)")))))
-    (params (with head {value (variant _ Group 91 args)}))
-    (body (array/get items (- (array/length items) 1)))
-    (parts (array/literal reader/Form (symbol head "fn/private") token params (symbol head "bool/T") body))
-    (target (new symbol/Definition source (get (get unit body) owner) token
-      (with form {value (variant _ Group 40 parts)}) true))]
-    (variant _ Ok (new Test name target body))))
 
 ; Store half-open UTF-16 ranges in function export order.
-(fn/private ranges [(tests (array/T Test))] byte-array/T
+(fn/private ranges [(tests (array/T test-case/T))] byte-array/T
   (let data (byte-array/create (* 8 (array/length tests)))
     (do
       (array/fold tests 0 (lambda [at test]
@@ -67,16 +23,7 @@
 ; Exports boolean checks with their original source ranges and optional i32 seeds.
 (fn compile [(input source/Program) (index symbol/T)] (result/T byte-array/T signature/Error)
   (let/* [
-    (unit (array/get (get input units) 0))
-    (seen ((set/create text/T)))
-    (out ((vector/create Test)))
-    (_ (try/result (array/try-for-each (get (get unit body) declarations)
-      (lambda [(form reader/Form)] (result/T unit/T signature/Error)
-        (match (get form value)
-          ((Group 40 (:as (:array (:as {value (Symbol "test")} head) :rest) items))
-            (variant _ Ok (vector/push out (try/result (declaration unit form head items seen)))))
-          (_ (variant _ Ok ())))))))
-    (tests (array/of-vector out))
+    (tests (try/result (test-case/declarations input)))
     (items (try/result (program/check input index)))
     (bytes (try/result (emit/module (get input entry) index items
       (array/map tests (lambda [test] (new emit/Export (get test name) (get test target) false))))))]

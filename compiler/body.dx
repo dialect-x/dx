@@ -2990,5 +2990,5 @@
       ((Some form) form)
       ((None) (raise (error scope (get item token) "imported function has no body")))))
     (value (try/result (parameter-body scope (get signature parameters) 0 body (variant _ Some (get signature result)) (variant _ None))))]
-    (do (try/result (require-type scope (get signature result) value "function result"))
+    (do (try/result (require-type scope (get signature result) value (if (function/is-test item) "test" "function result")))
       (variant _ Ok value))))
