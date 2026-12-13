@@ -37,3 +37,5 @@ For [body checks](../../dx/references/commands.md#checking-one-function-body), u
 For lambda annotations, reuse the enclosing signature’s `body-context`. Test a type parameter that shadows a named type and a private type inside a public function. Both should resolve locally. Keep the separate negative test for exposing a private type in a public signature.
 
 For record fields, check opacity before examining field names. Compare declaration tokens across repeated reads and use different type arguments on the same record. Exercise a field whose type mentions both a local declaration in the defining file and a caller type parameter of the same name. Check the checker itself with `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/bodies.dx body arrow`.
+
+For bare record constructors, resolve the declaration by name before collecting type arguments. A caller’s type parameter can have the same spelling as the record. Compare two different instantiations in one body and check the field declaration token across `new` and `get`.

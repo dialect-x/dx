@@ -234,7 +234,9 @@ A lambda can use explicit annotations, as in `(lambda [(n i32/T)] bool/T (< n 2)
 
 Field reads such as `(get box value)` resolve through record aliases and generic applications. An opaque record allows field access only inside its defining namespace. A misspelled field gets a suggestion when exactly one visible label matches.
 
-This query covers a subset of dX. Constructors, pattern matching and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
+Positional `new` checks every field in declaration order, including fields with defaults. For a generic record, the checker accepts a complete annotation such as `(new (Box i32/T) 1)` or infers arguments in `(new Box 1)`. Check a standard-library constructor with `./dx run --read-dir . compiler/lookup.dx --std --entry std/pair.dx body make`.
+
+This query covers a subset of dX. Named record initializers, enum constructors, pattern matching and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
 
 ## Querying types
 

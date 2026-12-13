@@ -78,13 +78,17 @@
     (do (try-result (check-arity ctx head "record" (- (array/length params) 1) (array/length args)))
       (instantiate ctx item params args (list/empty) public-interface))))
 
-(fn/private named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))] (result/T Head Error)
+(fn/private lookup-type [(ctx Context) (token reader/Form) (name text/T)] (result/T symbols/Definition Error)
   (let/* [(owner (get (get ctx item) owner))
     (item (try-result (symbols/lookup (get ctx index) owner (variant _ Type) name)
       :map-error (lambda [problem]
         (error ctx token (match problem
           ((MissingScope path) (text/format "namespace unavailable in input: " path))
           (_ (text/format "unknown type '" name "'")))))))]
+    (variant _ Ok item)))
+
+(fn/private named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))] (result/T Head Error)
+  (let item (try-result (lookup-type ctx token name))
     (do
       (if (and (get item private) (get ctx public-interface))
         (raise (error ctx token (text/format "private type in public signature: " name))) ())
@@ -155,6 +159,26 @@
                     (variant _ Ok token))))
               (_ (raise (error ctx token "unsupported generic parameter"))))))))
     (_ (raise (error ctx header "invalid function header")))))
+
+(struct Constructor [(type Type) (variables (array/T reader/Form))])
+
+; A bare generic record name introduces fresh inference slots for this use.
+; Only its declaration's own binders participate in field inference.
+(fn constructor [(ctx Context) (form reader/Form)] (result/T Constructor Error)
+  (match (get form value)
+    ((Symbol name)
+      (let item (try-result (lookup-type ctx form name))
+        (match (get (get item form) value)
+          ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))}
+            head :rest))
+            (let/* [(child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false))
+              (vars (try-result (variables child head)))
+              (args (try-result (array/try-map vars (lambda [token] (annotation child token)))))
+              (type (new Type (get (get ctx item) source) form
+                (symbols/spelling (get ctx index) (get ctx display-owner) item) (variant Head Named item) args))]
+              (variant _ Ok (new Constructor type vars))))
+          (_ (variant _ Ok (new Constructor (try-result (annotation ctx form)) (array/literal reader/Form)))))))
+    (_ (variant _ Ok (new Constructor (try-result (annotation ctx form)) (array/literal reader/Form))))))
 
 (fn parameter [(ctx Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter Error)
   (match (get form value)

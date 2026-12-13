@@ -9,8 +9,10 @@
 (struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signatures/Type)))])
 
 (fn create [(signature signatures/T)] T
-  (let binders (get signature variables)
-    (new T binders (array/repeat (variant (option/T signatures/Type) None) (array/length binders)))))
+  (of-binders (get signature variables)))
+
+(fn of-binders [(binders (array/T reader/Form))] T
+  (new T binders (array/repeat (variant (option/T signatures/Type) None) (array/length binders))))
 
 (fn/private slot [(state T) (token reader/Form) (i i32/T)] i32/T
   (if (= i (array/length (get state binders))) -1

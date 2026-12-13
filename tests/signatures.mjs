@@ -94,9 +94,13 @@ try {
   const field = bootstrap('(import dep :as d)\n(fn (f T) [(b (d/Box T)) (x d/T)] T (apply (get b run) x))')
   assert.equal(query('', 0, {...local, kind: 'body'}), field)
 
+  const built = bootstrap('(import dep :as d)\n(fn (f A) [(h (-> d/T A))] (d/Box A) (new (d/Box A) h))')
+  assert.equal(query('', 0, {...local, kind: 'body'}), built)
+
   // Compare live declarations and bodies, including the checker itself.
   for (const [file, name, kind = 'signature'] of [
     ['std/array.dx', 'any', 'body'], ['std/array.dx', 'of-iter', 'body'], ['std/list.dx', 'filter', 'body'],
+    ['compiler/bodies.dx', 'error', 'body'], ['std/pair.dx', 'make', 'body'],
     ['compiler/bodies.dx', 'arrow', 'body'], ['compiler/sources.dx', 'location', 'body'],
     ['compiler/signatures.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
     ['std/result.dx', 'map'], ['std/array.dx', 'try-map'], ['std/array.dx', 'map', 'body'],
@@ -168,6 +172,12 @@ try {
     '(type/alias (F A) (-> A A)) (fn (f A) [] (F A) (lambda [x] A x))',
     '(struct/private S []) (fn f [] bool/T (do (lambda [(x S)] true) true))',
     '(fn (use A B) [(x A) (h (-> A B))] B (h x)) (fn f [] bool/T (use 1 (lambda [x] bool/T (< x 2))))',
+    '(struct Point [(x i32/T)]) (type/alias P Point) (fn f [] P (new P 1))',
+    '(struct (Box A) [(x A)]) (fn f [] i32/T (get (new Box 1) x))',
+    '(struct (Box A) [(x A)]) (fn (f Box) [(v Box)] Box (get (new Box v) x))',
+    '(struct (Tag A) []) (fn f [] (Tag bool/T) (new Tag))',
+    '(struct (Box A) [(x A)]) (fn (f T) [(x T)] (Box T) (new (Box T) x))',
+    '(struct (R A B) [(x A) (h (-> A B))]) (fn f [] bool/T (let r (new R 1 (lambda [n] (< n 2))) (apply (get r h) (get r x))))',
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
@@ -185,6 +195,11 @@ try {
     '(fn g [(x i32/T)] i32/T x) (fn f [] i32/T (g))',
     '(fn f [(g (-> i32/T bool/T))] bool/T (apply g false))',
     '(namespace n (fn/private g [] i32/T 1)) (fn f [] i32/T (n/g))',
+    '(struct Point [(x i32/T)]) (fn f [] Point (new Point true))',
+    '(struct (Box A) [(x A) (y A)]) (fn f [] unit/T (do (new Box 1 true) ()))',
+    '(struct (Tag A) []) (fn f [] unit/T (do (new Tag) ()))',
+    '(namespace lib :as d (struct (S A) [(x A)])) (fn f [] (d/S i32/T) (new d/S true))',
+    '(struct (Box A) [(x A)]) (fn f [] (Box bool/T) (new (Box bool/T) 1))',
     '(fn f [] bool/T 1)',
     '(fn f [(x i32/T)] bool/T x)',
     '(fn f [] i32/T (if 1 2 3))',
@@ -228,6 +243,9 @@ try {
   }
   // The bootstrap reports these errors without source positions.
   for (const [input, expected, diagnostic] of [
+    ['(struct S [(x i32/T :default 0)]) (fn f [] S (new S))', /WrongArity/, /expects 1 field, got 0/],
+    ['(struct S []) (fn f [] S (new S 1))', /WrongArity/, /expects 0 fields, got 1/],
+    ['(namespace m (struct/opaque T [])) (fn f [] m/T (new m/T))', /OpaqueRecord/, /opaque record 'm\/T'/],
     ['(fn f [] i32/T (get 1 x))', /ExpectedRecord/, /expected a record, got i32\/T/],
     ['(enum E (X)) (fn f [(e E)] i32/T (get e x))', /ExpectedRecord/, /expected a record, got E/],
     ['(namespace n (struct/opaque S [(x i32/T)])) (fn f [(s n/S)] i32/T (get s x))',

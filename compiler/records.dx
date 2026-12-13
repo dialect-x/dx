@@ -28,7 +28,7 @@
           (_ (raise (new signatures/Error (get item source) token "expected a field name"))))))
     (_ (raise (new signatures/Error (get item source) form "unsupported field declaration")))))
 
-(fn/private fields [(ctx signatures/Context) (owner text/T) (type signatures/Type)
+(fn fields [(ctx signatures/Context) (owner text/T) (type signatures/Type)
   (source sources/Source) (use reader/Form)] (result/T (array/T Field) signatures/Error)
   (match (get type head)
     ((Named item)

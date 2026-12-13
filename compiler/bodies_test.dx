@@ -126,3 +126,22 @@
     (match (bodies/check index (signature index "f"))
       ((Err {message msg}) (text/= msg "opaque record 'secret/T'"))
       (_ false))))
+
+(test "positional initialization and a later projection share the specialized declaration"
+  (let index (index-of "(struct (Pair A B) [(x A) (y B)]) (fn f [] bool/T (get (new Pair 1 true) y))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {type projected op (Get {type receiver op (New (:array
+        {field {index 0 type first} value {op (Int 1)}}
+        {field {index 1 type second token init} value {op (Bool true)}}))} _ {token read})})
+        (and (ref/same init read) (signatures/same second projected)
+          (text/= (signatures/render-type first) "i32/T")
+          (text/= (signatures/render-type receiver) "(Pair i32/T bool/T)")))
+      (_ false))))
+
+(test "positional construction keeps independent type arguments for the same record"
+  (let index (index-of "(struct (Box T) [(item T)]) (fn f [] bool/T (let a (new Box 1) (get (new Box (= 1 (get a item))) item)))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Let (:array {value {type a}}) {op (Get {type b} _ _)})})
+        (and (text/= (signatures/render-type a) "(Box i32/T)")
+          (text/= (signatures/render-type b) "(Box bool/T)")))
+      (_ false))))
