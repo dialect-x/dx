@@ -387,21 +387,41 @@
       (vector/push body 11)
       (sized out body))))
 
-; Each literal owns one nullable global and one passive data segment.
-; The start function fills the globals once and drops the source bytes.
-(fn/private globals [(out (vector/T i32/T)) (count i32/T) (text-index i32/T)] unit/T
+; Scalar declarations and shared literals use one Wasm index space.
+;; Use to describe a reachable global.
+;; Supply a text literal or a typed constant expression without its final end opcode.
+(enum Global (Literal text/T) (Scalar Value bool/T (array/T i32/T)))
+
+; Only text literals need a data segment and a startup assignment.
+(struct/private Segment [(slot i32/T) (text text/T)])
+
+(fn/private segments [(slots (array/T Global))] (array/T Segment)
+  (let out ((vector/create Segment))
+    (do (array/fold slots 0 (lambda [i slot]
+      (do (match slot
+        ((Literal text) (vector/push out (new Segment i text)))
+        (_ ()))
+        (+ i 1))))
+      (array/of-vector out))))
+
+(fn/private globals [(out (vector/T i32/T)) (slots (array/T Global)) (text-index i32/T)] unit/T
   (let fields ((vector/create i32/T))
-    (do (unsigned fields count)
-      (iter/for-each (iter/range 0 count) (lambda [_]
-        (do (vector/push fields 99)
-          (signed fields text-index)
-          (vector/push fields 1)
-          (vector/push fields 208)
-          (signed fields text-index)
+    (do (unsigned fields (array/length slots))
+      (array/for-each slots (lambda [slot]
+        (do (match slot
+          ((Literal _)
+            (do (value fields (variant _ Nullable text-index))
+              (vector/push fields 1)
+              (vector/push fields 208)
+              (signed fields text-index)))
+          ((Scalar type mutable code)
+            (do (value fields type)
+              (vector/push fields (if mutable 1 0))
+              (array/for-each code (lambda [byte] (vector/push fields byte))))))
           (vector/push fields 11))))
       (section out 6 fields))))
 
-(fn/private initializer [(code (vector/T i32/T)) (literals (array/T text/T)) (text-index i32/T)] unit/T
+(fn/private initializer [(code (vector/T i32/T)) (literals (array/T Segment)) (text-index i32/T)] unit/T
   (let body ((vector/create i32/T))
     (do (vector/push body 0)
       (array/fold literals 0 (lambda [index literal]
@@ -410,13 +430,13 @@
           (vector/push body 65)
           (signed body 0)
           (vector/push body 65)
-          (signed body (text/code-unit-length literal))
+          (signed body (text/code-unit-length (get literal text)))
           (vector/push body 251)
           (vector/push body 9)
           (unsigned body text-index)
           (unsigned body index)
           (vector/push body 36)
-          (unsigned body index)
+          (unsigned body (get literal slot))
           (vector/push body 252)
           (vector/push body 9)
           (unsigned body index)
@@ -424,15 +444,15 @@
       (vector/push body 11)
       (sized code body))))
 
-(fn/private data-section [(out (vector/T i32/T)) (literals (array/T text/T))] unit/T
+(fn/private data-section [(out (vector/T i32/T)) (literals (array/T Segment))] unit/T
   (let data ((vector/create i32/T))
     (do (unsigned data (array/length literals))
       (array/for-each literals (lambda [literal]
-        (let count (text/code-unit-length literal)
+        (let count (text/code-unit-length (get literal text))
           (do (vector/push data 1)
             (unsigned data (* 2 count))
             (iter/for-each (iter/range 0 count) (lambda [i]
-              (let unit (text/code-unit-at literal i)
+              (let unit (text/code-unit-at (get literal text) i)
                 (do (vector/push data (i32/& unit 255))
                   (vector/push data (i32/>>> unit 8))))))))))
       (section out 11 data))))
@@ -460,7 +480,7 @@
 ;; Use to build a standalone Wasm module.
 ;; Export the requested functions and initialize shared text literals at startup.
 (fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
-  (literals (array/T text/T) :default (array/literal _))
+  (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))
   (command bool/T :default false)] byte-array/T
   (let/* [
@@ -475,6 +495,7 @@
     (exports ((vector/create i32/T)))
     (code ((vector/create i32/T)))
     (count (array/length items))
+    (literals (segments slots))
     (initialize (> (array/length literals) 0))
     (text-index (if initialize (text-type heap) -1))
     (wrapper (if initialize (+ count 1) count))
@@ -508,7 +529,7 @@
       (if (> base 0) (section out 2 imports) ())
       (section out 3 functions)
       (if (> (array/length memories) 0) (memory-section out memories) ())
-      (if initialize (globals out (array/length literals) text-index) ())
+      (if (> (array/length slots) 0) (globals out slots text-index) ())
 
       (unsigned exports (array/fold memories (array/length names)
         (lambda [count item] (+ count (array/length (get item names))))))

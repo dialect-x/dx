@@ -47,15 +47,20 @@ function checkSuites(command, cwd) {
     assert.equal(actual.stdout, reference.stdout)
     assert.equal(actual.stderr, reference.stderr)
   }
-  const files = ['tests/enum_values_test.dx', 'tests/random_test.dx', 'compiler/body_test.dx']
+  const files = ['tests/enum_values_test.dx', 'tests/random_test.dx', 'compiler/body_test.dx',
+    'tests/discards_test.dx', 'tests/directory_walk_test.dx']
   compare(['--list', ...files], 0)
   compare(['--jobs', '2', '--seed', '-2', '--cases', '5', ...files], 0)
   writeFileSync(join(cwd, 'helper.dx'), '(fn ok [] bool/T true) (test "imported" false)', {flag: 'wx'})
   writeFileSync(join(cwd, 'suite.dx'), `(import helper)
 (memory scratch 1)
+(global (mut visits) i32/T 0)
 (fn/private fresh [] bool/T
   (let n (memory/load-i32 scratch 0)
-    (do (memory/store-i32 scratch 0 1) (= n 0))))
+    (do
+      (memory/store-i32 scratch 0 1)
+      (global/set visits (+ (global/get visits) 1))
+      (and (= n 0) (= (global/get visits) 1)))))
 (test "isolated" (and (fresh) (helper/ok)))
 (test "fresh cases" [seed] (fresh))
 (test "false 🙂" false)

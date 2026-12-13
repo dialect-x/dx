@@ -15,6 +15,15 @@ It checks that `main` is public, takes no arguments and returns unit.
 The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
 Use `tests/commands.sh self-host` to exercise the command and the in-memory compiler together.
 
+## Tracing scalar globals
+
+Start in `compiler/global.dx` for name lookup, mutability and annotations in the defining namespace.
+Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
+Trace `emit/global-slot` for dependency order and `binary.dx` for the shared index space of scalars and text literals.
+Resolve aliases with `signature/underlying` before choosing a Wasm storage type.
+Run `node tests/signatures.mjs --items` to exercise aliased declarations, interleaved text literals and unreachable globals.
+Compare complete file results across standalone sweeps because clearing one diagnostic can expose another in the same file.
+
 ## Compiling tests
 
 Run `./dx test --compiler FILE.wasm tests/enum_values_test.dx tests/random_test.dx` from the repository root with a freshly rebuilt compiler.

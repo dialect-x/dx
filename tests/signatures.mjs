@@ -1496,6 +1496,59 @@ ${definition}
   }
 }
 
+function checkGlobals() {
+  const counter = `
+(type/alias Count i32/T)
+(global base Count 3)
+(global limit Count (+ 2 (* (global/get base) 4)))
+(fn f [(n i32/T)] i32/T
+  (do (global/set value (+ (global/get value) n))
+    (global/get value)))
+(global (mut value) Count (global/get limit))`
+  const bytes = compareEmission(counter, [[2], [-1], [2147483647], [1]])
+  assert.deepEqual(query(counter + '\n(global unused i32/T 42)', 0, {kind: 'emit'}), bytes)
+  compareEmission(`
+(global initial i64/T (i64/literal "9223372036854775807"))
+(global (mut total) i64/T (i64/+ (global/get initial) (i64/literal "1")))
+(fn f [(n i64/T)] i64/T
+  (do (global/set total (i64/- (global/get total) n)) (global/get total)))`, [[0n], [1n], [-2n]])
+  compareEmission(`
+(global single f32/T (f32/from-bits 2139095041))
+(fn f [] i32/T (i32/reinterpret-f32 (global/get single)))`, [[]])
+  compareEmission(`
+(global double f64/T (f64/from-bits -2147483648 0))
+(fn f [] i64/T (i64/reinterpret-f64 (global/get double)))`, [[]])
+  compareEmission(`
+(global (mut rate) f64/T (f64/literal 0.25))
+(fn f [(n f64/T)] f64/T
+  (let previous (global/get rate) (do (global/set rate n) previous)))`, [[-0], [NaN], [0.5]])
+  const {read} = textAdapter()
+  compareEmission(`
+(import std/text)
+(namespace state
+  (global (mut count) i32/T 1)
+  (fn advance [] unit/T (global/set count (+ (global/get count) 1))))
+(global (mut count) i32/T 9)
+(fn f [] text/T
+  (do (state/advance)
+    (text/format "local=" (global/get count) ", other=" (global/get state/count) "!")))`,
+    [[], []], {fromFile: true, standard: true, read})
+  for (const [declaration, diagnostic] of [
+    ['(global g i32/T true)', /initializer expects i32/],
+    ['(global g bool/T true)', /scalar global type/],
+    ['(global g i32/T (f))', /constant global initializer/],
+    ['(global g i32/T (global/get later)) (global later i32/T 1)', /earlier global/],
+    ['(global (mut g) i32/T 1) (global h i32/T (global/get g))', /mutable global/],
+    ['(global g i32/T 1) (fn bad [] unit/T (global/set g 0))', /immutable global/],
+    ['(global (mut g) i32/T 1) (fn bad [] unit/T (global/set g true))', /global\/set.*expects i32/],
+    ['(global g f32/T (f32/from-bits (+ 1 2)))', /signed i32/],
+  ]) {
+    const input = declaration + ' (fn f [] i32/T 42)'
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+}
+
 function checkFloatingPoint() {
   const pairs = [[-1.5, 3], [4, -2.5], [-0, 0], [NaN, 1], [Infinity, Infinity], [2.5, -Infinity]]
   for (const type of ['f32', 'f64']) {
@@ -1532,6 +1585,7 @@ function checkFloatingPoint() {
 }
 
 function checkAssociated() {
+  checkGlobals()
   checkFloatingPoint()
   checkEnumValues()
   checkJsonDerivation()

@@ -1,0 +1,47 @@
+(import reader)
+(import signature)
+(import source)
+(import symbol)
+(import std/result)
+(import std/text)
+
+;; Use to resolve a local scalar global before checking its initializer.
+;; Retain the declaration and its mutability across references from different functions.
+(struct T [(item symbol/Definition) (type signature/Type) (mutable bool/T) (init reader/Form)])
+
+;; Use to read a global declaration in its defining scope.
+;; Resolve type aliases and reject unsupported value types.
+(fn lookup [(index symbol/T) (owner text/T) (source source/Source) (token reader/Form)]
+  (result/T T signature/Error)
+  (let/* [
+    (name (match (get token value)
+      ((Symbol name) name)
+      (_ (raise (signature/problem source token "expected a global name")))))
+    (item (try/result (symbol/lookup index owner (variant _ Global) name)
+      :map-error (lambda [_] (signature/problem source token (text/format "unknown global " name)))))
+    (ctx (signature/context index item (get item owner)))]
+    (match (get (get item form) value)
+      ((Group 40 (:array {value (Symbol "global")} header annotation init))
+        (let/* [
+          (mutable (match (get header value)
+            ((Symbol _) false)
+            ((Group 40 (:array {value (Symbol "mut")} {value (Symbol _)})) true)
+            (_ (raise (signature/error ctx header "invalid global declaration")))))
+          (type (try/result (signature/annotation ctx annotation)))]
+          (match (signature/underlying type)
+            ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T")}
+              (variant _ Ok (new T item type mutable init)))
+            (_ (raise (signature/error ctx annotation "expected a scalar global type"))))))
+      ((Group 40 (:array {value (Symbol "import/global")} :rest))
+        (raise (signature/error ctx (get item token) "imported globals are unsupported")))
+      (_ (raise (signature/error ctx (get item token) "invalid global declaration"))))))
+
+;; Use to check a global even when no reachable code accesses it.
+;; Find its name in either an immutable or mutable declaration.
+(fn declaration [(index symbol/T) (owner text/T) (source source/Source) (form reader/Form)]
+  (result/T T signature/Error)
+  (match (get form value)
+    ((Group 40 (:array _ (:as {value (Symbol _)} token) _ _)) (lookup index owner source token))
+    ((Group 40 (:array _ {value (Group 40 (:array {value (Symbol "mut")} token))} _ _))
+      (lookup index owner source token))
+    (_ (raise (signature/problem source form "invalid global declaration")))))

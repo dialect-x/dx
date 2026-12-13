@@ -753,10 +753,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Implement mutable scalar globals in the dX compiler.
-Start with `(global (mut seen) i32/T 0)`, `global/get` and `global/set` in [the discard tests](tests/discards_test.dx).
-Check initializer types, mutability, ordering of effects and isolation across test instances.
-Share the Wasm global index space with text literals and omit unreachable globals.
+Implement byte-array patterns in the dX compiler.
+Start with the literal prefixes, wildcards and trailing `:rest` used by [the Wasm section reader](std/wasm.dx).
+Check length before loading bytes and compare the standalone compiler’s results on [the binary tests](compiler/binary_test.dx) with the production compiler.
+Extend coverage to exact lengths, unsigned ranges and bindings in [the byte-array tests](tests/byte-array_test.dx).
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1307,6 +1307,13 @@ Field reads and writes preserve identity through aliases.
 A `with` copy reads inherited fields before evaluating replacements and allocates a fresh record.
 Record patterns bind projected values before guards run.
 The comparison suite reads both fields of the [reader’s](compiler/reader.dx) private `Position` result from an independent Wasm module and compares them with bootstrap calls to `advance`.
+
+The dX backend checks local globals of type `i32/T`, `i64/T`, `f32/T` or `f64/T` even when unused.
+Initializers accept scalar constants, integer addition, subtraction and multiplication and reads of earlier immutable globals in the same namespace.
+Functions can use qualified names with `global/get` and can update mutable globals with `global/set`.
+The writer emits only reachable globals and their dependencies.
+Scalar globals and text literals share Wasm global indices while text data segments have their own numbering.
+Imported globals, explicit global exports and reference-valued globals still require the production compiler.
 
 The backend represents `text/T` as a non-null reference to a packed, mutable WasmGC array of 16-bit code units.
 Text operations include length, indexing, [equality and slicing](compiler/text-op.dx).

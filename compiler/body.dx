@@ -9,6 +9,7 @@
 (import reader)
 (import record)
 (import function)
+(import global :as cell)
 (import signature)
 (import source)
 (import symbol)
@@ -33,6 +34,7 @@
 ;; Distinguish literals, resolved references, calls, constructors and control flow.
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Float32 i32/T) (Float64 i64/T) (Local reader/Form)
   (Native symbol/Definition) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
+  (GlobalGet cell/T) (GlobalSet cell/T Expr)
   (Memory symbol/Definition text/T (array/T Expr))
   (Method symbol/Definition text/T signature/Type (array/T signature/Type) (array/T Expr))
   (Lambda (array/T function/Parameter) Expr) (Get Expr reader/Form record/Field)
@@ -652,6 +654,68 @@
     (type (builtin scope form input))
     (args (try/result (arguments scope items 1 name arity (lambda [_] type))))]
     (variant _ Ok (literal scope form output (variant Op Primitive name args)))))
+
+(fn/private global-access [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (write (text/= name "global/set"))
+    (_ (try/result (check-count scope items 1 name (if write 2 1))))
+    (token (array/get items 1))
+    (target (try/result (cell/lookup (get scope index) (get scope owner) (get scope source) token)))
+    (type (get target type))]
+    (if write
+      (let/* [
+        (_ (if (get target mutable) () (raise (error scope token "cannot write an immutable global"))))
+        (value (try/result (infer scope (array/get items 2) (variant _ Some type))))]
+        (do (try/result (check-argument scope name 1 type value))
+          (variant _ Ok (literal scope form "unit/T" (variant _ GlobalSet target value)))))
+      (variant _ Ok (new Expr form type (variant _ GlobalGet target))))))
+
+; Global initializers have no parameters or effects and may read only earlier immutable globals.
+(fn/private constant [(scope Scope) (before i32/T) (expr Expr)] (result/T unit/T signature/Error)
+  (match (get expr op)
+    ((:or (Int _) (Int64 _) (Float32 _) (Float64 _)) (variant _ Ok ()))
+    ((GlobalGet target)
+      (let item (get target item)
+        (if (get target mutable) (raise (error scope (get expr form) "global initializer reads a mutable global"))
+          (if (and (text/= (get item owner) (get scope owner))
+            (< (get (get item token) start) before))
+            (variant _ Ok ())
+            (raise (error scope (get expr form) "expected an earlier global in this namespace"))))))
+    ((Primitive (:or "+" "-" "*" "i32/+" "i32/-" "i32/*" "i64/+" "i64/-" "i64/*") args)
+      (array/try-for-each args (lambda [arg] (constant scope before arg))))
+    (_ (raise (error scope (get expr form) "expected a constant global initializer")))))
+
+(fn/private bit-word [(scope Scope) (form reader/Form)] (result/T i32/T signature/Error)
+  (match (get form value)
+    ((Number _ n)
+      (match (reader/maybe-i32 n)
+        ((Some word) (variant _ Ok word))
+        (_ (raise (error scope form "expected a signed i32/T word")))))
+    (_ (raise (error scope form "expected a signed i32/T word")))))
+
+;; Use to validate a scalar global in its declaration namespace.
+;; Return a typed constant expression for the Wasm global section.
+(fn global-initializer [(index symbol/T) (target cell/T)] (result/T Expr signature/Error)
+  (let/* [
+    (item (get target item))
+    (owner (get item owner))
+    (ctx (signature/context index item owner))
+    (type (get target type))
+    (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx))
+    (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false))
+    (form (get target init))
+    ; Emit exact bit patterns directly because reinterpretation is not a Wasm constant instruction.
+    (expr (match (get form value)
+      ((Group 40 (:array {value (Symbol "f32/from-bits")} word))
+        (literal scope form "f32/T" (variant _ Float32 (try/result (bit-word scope word)))))
+      ((Group 40 (:array {value (Symbol "f64/from-bits")} high low))
+        (literal scope form "f64/T" (variant _ Float64
+          (i64/from-bits (try/result (bit-word scope high)) (try/result (bit-word scope low))))))
+      (_ (try/result (infer scope form (variant _ Some type))))))]
+    (do (try/result (require-type scope type expr "global initializer"))
+      (try/result (constant scope (get (get item token) start) expr))
+      (variant _ Ok expr))))
 
 (fn/private memory-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
@@ -1273,6 +1337,7 @@
         (text-operation scope form items name))
       (_ :when (symbol/imports (get scope index) (get scope owner) name "std/text" "format")
         (format-text scope form items))
+      ((:or "global/get" "global/set") (global-access scope form items name))
       ((:or "memory/size" "memory/grow" "memory/load-byte" "memory/load-u16" "memory/load-i32"
         "memory/store-byte" "memory/store-i16" "memory/store-i32")
         (memory-operation scope form items name))

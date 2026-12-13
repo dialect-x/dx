@@ -1,5 +1,6 @@
 (import binary)
 (import body)
+(import global :as cell)
 (import layout :as storage)
 (import inference)
 (import memory)
@@ -30,7 +31,8 @@
 (enum/private Work (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Json Instance signature/Type signature/Type signature/Type bool/T) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private Plan [(memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function))
-  (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
+  (queue (vector/T Work)) (globals (vector/T binary/Global))
+  (indices (map/T text/T i32/T)) (variables (vector/T Binding))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 (struct/private State [(origin Instance) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
@@ -230,13 +232,34 @@
     (index (match (map/get indices value)
       ((Some previous) previous)
       ((None)
-        (let next (vector/length (get plan literals))
+        (let next (vector/length (get plan globals))
           (do (map/put indices value next)
-            (vector/push (get plan literals) value)
+            (vector/push (get plan globals) (variant _ Literal value))
             next)))))]
     (do (vector/push out 35)
       (binary/unsigned out index)
       (vector/push out 212))))
+
+; Reserve dependencies before their users so global.get is valid in constant expressions.
+(fn/private global-slot [(state State) (target cell/T) (i i32/T)] (result/T i32/T signature/Error)
+  (let/* [
+    (plan (get state plan))
+    (variables (get plan variables))
+    (token (get (get target item) token))]
+    (match (vector/maybe-get variables i)
+      ((Some entry)
+        (if (ref/same token (get entry token)) (variant _ Ok (get entry index))
+          (global-slot state target (+ i 1))))
+      ((None)
+        (let/* [
+          (expr (try/result (body/global-initializer (get plan symbols) target)))
+          (type (try/result (storage/value (get plan types) (signature/underlying (get target type)))))
+          (code ((vector/create i32/T)))
+          (_ (try/result (expression (with state {out code}) expr false)))
+          (index (vector/length (get plan globals)))]
+          (do (vector/push variables (new Binding token index))
+            (vector/push (get plan globals) (variant _ Scalar type (get target mutable) (array/of-vector code)))
+            (variant _ Ok index)))))))
 
 (fn/private save [(state State) (value binary/Value)] i32/T
   (let/* [
@@ -957,6 +980,14 @@
       ((Local token) (read-binding state token (get expr type)))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((Do steps) (sequence state steps 0 tail))
+      ((GlobalGet target)
+        (do (vector/push out 35)
+          (variant _ Ok (binary/unsigned out (try/result (global-slot state target 0))))))
+      ((GlobalSet target value)
+        (do (try/result (expression state value false))
+          (vector/push out 36)
+          (binary/unsigned out (try/result (global-slot state target 0)))
+          (variant _ Ok (constant out 0))))
       ((Memory item name args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
           (memory/access (get (get state plan) memories) (get (get state plan) symbols) item name out)))
@@ -1280,7 +1311,7 @@
     (heap (binary/heap))
     (exports (if command (array/literal text/T "_start") names))
     (plan (new Plan (memory/create exports) (storage/create entry index heap) heap index
-      (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create)))
+      (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create) (vector/create)))
     (_ (if command
       (let/* [
         (target (array/get targets 0))
@@ -1294,5 +1325,5 @@
       (array/for-each targets (lambda [target]
         (vector/push (get plan queue) (variant _ Entry (new Instance target (array/literal signature/Type) (variant _ None))))))
       (let functions (try/result (reachable plan (vector/create)))
-        (variant _ Ok (binary/module exports functions (get plan heap) (array/of-vector (get plan literals))
+        (variant _ Ok (binary/module exports functions (get plan heap) (array/of-vector (get plan globals))
           (memory/layouts (get plan memories)) command))))))
