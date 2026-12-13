@@ -1,15 +1,18 @@
+import {takeCompiler} from './standalone.mjs'
+import {standaloneReader} from './reader.mjs'
 import {repair} from './indent-dx.mjs'
 import {createCompilerSession} from './compiler-session.mjs'
 import {sourceText, replaceFile} from './select.mjs'
 
 try {
   const args = process.argv.slice(2)
+  const compiler = takeCompiler(args)
   const write = args[0] === '--write'
   if (write) args.shift()
-  if (args.length !== 1 || args[0].startsWith('--')) throw new Error('Usage: dx fix [--write] FILE')
+  if (args.length !== 1 || args[0].startsWith('--')) throw new Error('Usage: dx fix [--compiler FILE.wasm] [--write] FILE')
   const path = args[0]
   const source = sourceText(path)
-  const session = createCompilerSession(sourceText)
+  const session = compiler ? standaloneReader(compiler) : createCompilerSession(sourceText)
   let fixed = source
   try {
     session.form_ranges(path, source)

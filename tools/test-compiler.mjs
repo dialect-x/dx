@@ -46,7 +46,7 @@ function save(path, suite) {
 // Report columns in Unicode scalars and treat CRLF as a single line break.
 function standaloneSuite(compiler, {file, block, entry}) {
   const source = block?.source ?? readFile(file)
-  const bytes = compileStandalone(compiler, entry, 'tests', block)
+  const bytes = compileStandalone(compiler, entry, 'tests', {block})
   const module = new WebAssembly.Module(bytes)
   const exports = WebAssembly.Module.exports(module).filter(e => e.kind === 'function' && e.name.startsWith('dx.test:'))
   const sections = WebAssembly.Module.customSections(module, 'dx.tests')

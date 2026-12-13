@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx definition FILE LINE COLUMN | dx check [--stdio | --compiler FILE.wasm] FILE | dx run [--compiler FILE.wasm] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx definition FILE LINE COLUMN | dx check [--stdio | --compiler FILE.wasm] FILE | dx run [--compiler FILE.wasm] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
 [[ $# -ge 2 || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
@@ -62,7 +62,10 @@ if [[ $mode == test ]]; then
   run_session_tool "$repo/tools/test.mjs" "$@"
 fi
 if [[ $mode == type || $mode == definition ]]; then exec node "$repo/tools/type.mjs" "$mode" "$@"; fi
-if [[ $mode == search ]]; then run_session_tool "$repo/tools/search.mjs" "$@"; fi
+if [[ $mode == search ]]; then
+  if [[ ${1-} == --compiler ]]; then exec node "$repo/tools/search.mjs" "$@"; fi
+  run_session_tool "$repo/tools/search.mjs" "$@"
+fi
 if [[ $mode == fix ]]; then exec node "$repo/tools/fix.mjs" "$@"; fi
 if [[ $mode == select ]]; then exec node "$repo/tools/select.mjs" "$@"; fi
 if [[ $mode == fmt ]]; then

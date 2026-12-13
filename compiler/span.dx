@@ -1,0 +1,31 @@
+(import reader)
+(import std/array)
+
+; Receives one written form in closing order.
+(import/fn report "reader" "range" [i32/T i32/T] unit/T)
+
+; Holds the source and diagnostic label as UTF-16 code units.
+(memory scratch 1)
+; Shares the input buffer with the host.
+(export "memory" (memory scratch))
+
+(fn/private input [(base i32/T) (size i32/T)] text/T
+  (let units (array/init size (lambda [i] (memory/load-u16 scratch (* (+ base i) 2))))
+    (text/from-code-units units 0 size)))
+
+; Reports written forms after the entire source parses successfully.
+; @returns A located diagnostic or an empty string on success.
+(fn ranges [(size i32/T) (label i32/T)] text/T
+  (let source (input 0 size)
+    (match (reader/read source)
+      ((Ok doc)
+        (do
+          (array/for-each (get doc written) (lambda [form] (report (get form start) (get form end))))
+          ""))
+      ((Err error) (reader/format-error (input size label) source error)))))
+
+; Counts UTF-16 code units in a diagnostic.
+(fn length [(message text/T)] i32/T (text/code-unit-length message))
+
+; Copies one diagnostic code unit to the host.
+(fn unit-at [(message text/T) (index i32/T)] i32/T (text/code-unit-at message index))

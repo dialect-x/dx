@@ -6,7 +6,7 @@ The MoonBit compiler checks dX source and targets WasmGC through direct binary e
 The same compiler powers scripts, reusable command builds and the resident checker.
 The standard library is written in dX and embedded at build time.
 
-Pass `--compiler FILE.wasm` immediately after `check`, `build`, `run` or `test` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Pass `--compiler FILE.wasm` immediately after `check`, `build`, `run`, `test`, `search`, `select` or `fix` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 This path reads local imports and standard library sources through separate WASI directory grants.
 It bypasses the MoonBit build and cache.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
@@ -766,10 +766,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Make the ordinary source search tool usable with a standalone compiler.
-Exercise literal search, path listing, stdin and failures outside the checkout.
-Compare output, diagnostics and status with the production tool and include a clean run without MoonBit.
-Then extend the same workflow to structural selection and patch previews.
+Start standalone definition queries with references to top-level functions.
+Resolve names through the existing symbol index and follow local imports and aliases.
+Compare paths and one-based positions with the production query, including Unicode and CRLF.
+Then cover local bindings and type queries from the checked function body.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1028,6 +1028,8 @@ The standalone runner can report those values for signed integers and floating-p
 Capturing structured and text comparisons still requires the production compiler.
 The standalone compiler checks explicit local annotations in `let` and `let/*` and passes the expected type into generic initializers.
 
+The [source range adapter](compiler/span.dx) reports written forms in closing order to the selector and bracket repair tool.
+It uses UTF-16 offsets so the host can slice the original source without translating byte offsets.
 The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
 Only the hit callback survives when the host requests scanning and path transfer.
 A second module exercises directory traversal with a simulated directory tree.

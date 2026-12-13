@@ -20,6 +20,17 @@ It checks that `main` is public, takes no arguments and returns unit.
 The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
 Use `tests/commands.sh self-host` to exercise the command and the in-memory compiler together.
 
+## Checking source tools
+
+Run `node tests/search.mjs --compiler "$PWD/dx.wasm"` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
+Use an absolute compiler path because the fixtures run outside the checkout.
+Both commands also run without the flag against the production compiler.
+
+The standalone selector compiles [span.dx](../../../../compiler/span.dx) once and passes each source and label through shared memory.
+The adapter returns written forms in closing order through a host callback after parsing succeeds.
+Keep the source and label lengths in UTF-16 code units and test a source larger than one memory page.
+Use [range.dx](../../../../compiler/range.dx) for the separate stdin inspection command.
+
 ## Tracing trait views
 
 Start with `prepare` in `compiler/lookup.dx`.

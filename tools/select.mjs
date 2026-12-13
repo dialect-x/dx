@@ -1,3 +1,5 @@
+import {takeCompiler} from './standalone.mjs'
+import {standaloneReader} from './reader.mjs'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 import {basename, join} from 'node:path'
@@ -125,10 +127,10 @@ export function* files(paths, file, metadata) {
   for (const root of paths) yield* visit(root, root !== '-' && lstatSync(root).isDirectory(), false)
 }
 
-function jsonTree(path, input) {
+function jsonTree(path, input, compiler) {
   const dx = fileURLToPath(new URL('../dx', import.meta.url))
   const script = fileURLToPath(new URL('./json-sexp.dx', import.meta.url))
-  const output = spawnSync(dx, ['run', script], {input, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024})
+  const output = spawnSync(dx, ['run', ...(compiler ? ['--compiler', compiler] : []), script], {input, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024})
   if (output.error) throw output.error
   if (output.status !== 0) throw new Error(path + ': ' + output.stderr.trim())
   return output.stdout
@@ -234,7 +236,7 @@ function records(path, source, hits) {
  */
 export function run(args, session, print = console.log) {
   let json = false, write = false
-  const usage = 'Usage: dx select [--json] [--write] QUERY FILE...'
+  const usage = 'Usage: dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE...'
   while (args[0]?.startsWith('--')) {
     const flag = args.shift()
     if (flag === '--json') json = true
@@ -256,7 +258,7 @@ export function run(args, session, print = console.log) {
     const adapted = path.endsWith('.json')
     if (adapted && replacement !== undefined) throw new Error('JSON views are read-only')
     const raw = sourceText(path === '-' ? 0 : path)
-    const source = adapted ? jsonTree(path, raw) : raw
+    const source = adapted ? jsonTree(path, raw, session.compiler) : raw
     const label = adapted ? path + '#sexp' : path
     const roots = tree(session, label, source)
     const nodes = table ? selectRows(roots, source, table) : select(roots, parts)
@@ -289,8 +291,10 @@ export function run(args, session, print = console.log) {
 
 if (import.meta.main) {
   try {
-    const session = createCompilerSession(sourceText)
-    if (!run(process.argv.slice(2), session)) process.exitCode = 1
+    const args = process.argv.slice(2)
+    const compiler = takeCompiler(args)
+    const session = compiler ? standaloneReader(compiler) : createCompilerSession(sourceText)
+    if (!run(args, session)) process.exitCode = 1
   } catch (error) {
     console.error(error.message)
     process.exitCode = 2

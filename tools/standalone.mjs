@@ -5,24 +5,32 @@ import {fileURLToPath} from 'node:url'
 
 const standard = fileURLToPath(new URL('../std', import.meta.url))
 
+/** Extracts the optional compiler argument before a tool parses its own flags. */
+export function takeCompiler(args) {
+  if (args[0] !== '--compiler') return null
+  const [, path] = args.splice(0, 2)
+  if (!path) throw new Error('--compiler requires FILE.wasm')
+  return resolve(path)
+}
+
 /**
  * Runs a trusted compiler with independent source and standard library directories.
  * @returns The compiler output without consuming the script's stdin.
  */
-export function compileStandalone(compiler, entry, query, block) {
+export function compileStandalone(compiler, entry, query, {block, names = []} = {}) {
   const root = dirname(resolve(entry))
   if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   try {
     return execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
       '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
-      '--std-preopen', '--entry', basename(entry), ...(block ? ['--test-block'] : []), query],
+      '--std-preopen', '--entry', basename(entry), ...(block ? ['--test-block'] : []), query, ...names],
       {input: block?.source, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
   } catch (error) {
     throw new Error(error.stderr?.toString().trimEnd() || error.message)
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const [, , compiler, entry, output] = process.argv
   try {
     const bytes = compileStandalone(compiler, entry, output ? 'build' : 'check')

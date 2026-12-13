@@ -1439,8 +1439,11 @@ Build prerequisites are in the [README](../../../../README.md#running-scripts).
 
 ## Structural editing
 
-Run `./dx select [--json] [--write] QUERY FILE...` with a quoted S-expression.
+Run `./dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE...` with a quoted S-expression.
 The compiler reader parses both the query and the files.
+With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' examples/hello.dx` builds the reader once for the query, inputs and patch validation.
+JSON views use the same compiler to build their converter.
+Use `./dx fix --compiler dx.wasm FILE` for a repair preview without MoonBit.
 Queries are data.
 Names match source spellings, including import aliases and modifiers.
 The matcher has no knowledge of binding identity or shadowing.
@@ -1579,7 +1582,10 @@ Explicit files bypass traversal filters.
 The host supplies one directory listing at a time and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
 The host loads one file at a time and caches the compiled matcher by compiler, matcher and repository module content under `_build/dx-search`.
-Search needs a buildable compiler, Node and `wasm-tools`.
+The default search needs a buildable compiler, Node and `wasm-tools`.
+Use `./dx search --compiler FILE.wasm -l TERM` to compile the matcher directly with a trusted standalone compiler and Wasmtime.
+The compiler receives the tool sources and standard library.
+The host supplies search input separately, including stdin for `-`.
 
 ### Child processes
 

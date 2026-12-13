@@ -1,3 +1,4 @@
+import {standaloneReader} from '../tools/reader.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
@@ -11,9 +12,11 @@ import {repair} from '../tools/indent-dx.mjs'
 const dir = mkdtempSync(join(tmpdir(), 'dx edit '))
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const path = join(dir, 'code.dx')
-const session = createCompilerSession(sourceText)
+const flags = process.argv.slice(2)
+const session = flags.length ? standaloneReader(flags[1]) : createCompilerSession(sourceText)
 const read = () => readFileSync(path, 'utf8')
 function command(...args) {
+  if (['select', 'check', 'fix'].includes(args[0])) args.splice(1, 0, ...flags)
   return spawnSync(dx, args, {cwd: dir, encoding: 'utf8'})
 }
 function query(...args) {
@@ -23,6 +26,14 @@ function query(...args) {
   return rows
 }
 try {
+  writeFileSync(join(dir, 'value.json'), '{"x":9007199254740993}', {flag: 'wx'})
+  const view = command('select', '(form number)', 'value.json')
+  assert.equal(view.status, 0, view.stderr)
+  assert.match(view.stdout, /9007199254740993/)
+  const large = ';' + '🙂'.repeat(20000) + '\n(fn name [] unit/T ())'
+  writeFileSync(join(dir, 'large.dx'), large, {flag: 'wx'})
+  const match = command('select', '(form fn name)', 'large.dx')
+  assert.equal(match.stdout, 'large.dx:2:1: (fn name [] unit/T ())\n', match.stderr)
   const compact = [
     '(fn demo [] i32/T',
     '  ; (let/* [(old 0)] old)',

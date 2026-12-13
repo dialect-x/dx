@@ -192,6 +192,9 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
   const command = rebuildCommand(cwd)
   checkScripts(command, cwd)
+  for (const tool of ['search', 'select']) {
+    execFileSync(process.execPath, [`tests/${tool}.mjs`, '--compiler', command], {stdio: 'inherit'})
+  }
   checkSuites(command, cwd)
   const {seed, sources, standardLibrary} = prepare((file, names) =>
     execFileSync('wasmtime', [...features, '--dir', '.', command, '--std', '--entry', file, 'emit', ...names]))

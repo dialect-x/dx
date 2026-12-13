@@ -3,6 +3,7 @@ import {existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync
 import {join, normalize} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {compilerBinary, createCompilerSession} from './compiler-session.mjs'
+import {compileStandalone, takeCompiler} from './standalone.mjs'
 import {assembleWat} from './moonbit.mjs'
 
 function matcher(binary) {
@@ -32,24 +33,28 @@ function matcher(binary) {
 }
 
 /**
- * Use to find a literal term across repository files.
- * Print matching lines or just matching paths with the `-l` flag.
+ * Finds a literal term across repository files.
+ * @returns The number of matching lines or paths with `-l`.
  */
 export function search(args, print = console.log) {
+  const compiler = takeCompiler(args)
   const list = args[0] === '-l'
   if (list) args.shift()
   if (args[0] === '--') args.shift()
   const [term, ...paths] = args
-  if (!term || /[\r\n]/.test(term)) throw new Error('Usage: dx search [-l] TERM [PATH ...]')
+  if (!term || /[\r\n]/.test(term)) throw new Error('Usage: dx search [--compiler FILE.wasm] [-l] TERM [PATH ...]')
   if (!paths.length) {
     paths.push('.')
     if (existsSync('.claude/skills')) paths.push('.claude/skills')
   }
   const profile = process.env.DX_SEARCH_PROFILE === '1'
   const ready = performance.now()
-  const binary = compilerBinary()
+  const binary = compiler ? null : compilerBinary()
   const checked = performance.now()
-  const module = matcher(binary)
+  const module = compiler
+    ? new WebAssembly.Module(compileStandalone(compiler, fileURLToPath(new URL('./search.dx', import.meta.url)),
+      'emit', {names: ['pattern', 'scan', 'path-text', 'path-size', 'write-path', 'walk', 'add-entry']}))
+    : matcher(binary)
   const loaded = performance.now()
   let root, current, count = 0
   const api = new WebAssembly.Instance(module, {search: {

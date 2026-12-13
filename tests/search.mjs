@@ -7,10 +7,13 @@ import {fileURLToPath} from 'node:url'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx search '))
+const flags = process.argv.slice(2)
 function check(args, status, output, input) {
-  const result = spawnSync(dx, ['search', ...args], {cwd, input, encoding: 'utf8'})
+  const result = spawnSync(dx, ['search', ...flags, ...args], {cwd, input, encoding: 'utf8'})
   assert.equal(result.status, status, result.stderr)
   assert.equal(result.stdout, output)
+  if (status === 2) assert.match(result.stderr, args[0] ? /absent/ : /Usage: dx search/)
+  else assert.equal(result.stderr, '')
 }
 try {
   mkdirSync(join(cwd, '.local'))
