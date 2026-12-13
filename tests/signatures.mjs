@@ -1636,6 +1636,49 @@ function checkPackedFields() {
 }
 
 function checkReferenceTables() {
+  compareEmission(`
+(fn/private step [(x i32/T)] i32/T (+ x 1))
+(fn/private wide [(x i64/T)] i64/T x)
+(table slots funcref 3)
+(elements slots 0 [step wide])
+(fn f [(slot i32/T)] i32/T (table/call slots slot [i32/T] i32/T 41))`,
+    [[0]], {traps: [[1], [2], [3], [-1]]})
+  for (const type of ['funcref', 'non-null-funcref', '(Nullable (FnRef i32/T i32/T))']) {
+    compareEmission(`
+(fn/private identity [(n i32/T)] i32/T n)
+(fn/private next [(n i32/T)] i32/T (+ n 1))
+(table slots ${type} 1 :init (ref/func identity))
+(fn f [] i32/T
+  (table/call slots
+    (do (table/set slots 0 (ref/func identity)) 0)
+    [i32/T] i32/T
+    (do (table/set slots 0 (ref/func next)) 41)))`, [[], []])
+  }
+  compareEmission(`
+(global (mut count) i32/T 0)
+(fn/private visit [(n i32/T)] unit/T (global/set count n))
+(table slots funcref 1)
+(elements slots 0 [(ref/values visit)])
+(fn f [(n i32/T)] i32/T
+  (do (table/call slots 0 [i32/T] unit/T n) (global/get count)))`, [[1], [-2], [42]])
+  compareEmission(`
+(import std/pair)
+(fn/private split [(n i32/T)] (pair/T bool/T i32/T) (pair/make (> n 0) n))
+(table slots funcref 1)
+(elements slots 0 [(ref/values split)])
+(fn f [(n i32/T)] i32/T
+  (let [positive value] (table/call-values slots 0 [i32/T] (pair/T bool/T i32/T) n)
+    (if positive value (- 0 value))))`, [[-2], [0], [42]], {standard: true})
+  compareEmission(`
+(table slots funcref 1)
+(fn f [(n i32/T)] i32/T
+  (table/call slots (if (= n 0) (return 17) 1) [i32/T i32/T] i32/T (return 42) (trap)))`,
+    [[0], [1]])
+  compareEmission(`
+(table slots funcref 1)
+(elements slots 0 [f])
+(fn f [(n i32/T)] i32/T
+  (if (= n 0) 42 (table/call slots 0 [i32/T] i32/T (- n 1))))`, [[100000]])
   for (const expression of [
     '(table/copy slots slots (return 17) (trap) 1)',
     '(table/fill slots (return 17) (trap) 1)',

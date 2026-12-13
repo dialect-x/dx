@@ -20,6 +20,18 @@
     (let [a [b ok]] result
       (and ok (= (- a (i64/low-bits b)) 42)))))
 
+(table erased funcref 2)
+(elements erased 0 [(ref/values split) increment])
+
+(fn/private increment [(x i32/T)] i32/T (+ x 1))
+
+(test "each call to an erased table supplies its own signature"
+  (let/* [
+    (before (global/get calls))
+    ([a [b ok]] (table/call-values erased 0 [i32/T] (pair/T i32/T (pair/T i64/T bool/T)) 39))
+    (answer (table/call erased 1 [i32/T] i32/T (+ a (i64/low-bits b))))]
+    (and ok (= answer 42) (= (global/get calls) (+ before 1)))))
+
 (fn/private (duplicate A) [(x A)] (pair/T A A)
   (pair/make x x))
 

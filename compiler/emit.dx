@@ -1038,25 +1038,32 @@
             (variant _ Ok i)))))))
 
 ; Evaluate the slot first but let call_indirect read the entry after evaluating the arguments.
-(fn/private indirect [(state State) (target body/Table) (position body/Expr) (args (array/T body/Expr))
+(fn/private indirect [(state State) (target body/Table) (callback signature/Type) (args (array/T body/Expr))
   (result signature/Type) (tail bool/T)] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
     (index (try/result (table-slot state target 0)))
-    (base (try/result (callback-index state (get target type))))
-    (parts (get (signature/underlying (get target type)) args))
+    (type (concrete state callback))
+    (base (try/result (callback-index state type)))
+    (parts (get type args))
     (multiple (vector-result parts))
-    (_ (try/result (expression state position false)))
+    (_ (try/result (expression state (array/get args 0) false)))
     (slot (save state (variant _ I32)))]
     (do
-      (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+      (try/result (iter/try-for-each (iter/range 1 (array/length args))
+        (lambda [i] (expression state (array/get args i) false))))
       (load out slot)
       (vector/push out (if (and tail (! multiple)) 19 17))
       (binary/unsigned out base)
       (binary/unsigned out index)
       (if multiple
-        (pack-results state (concrete state result) (array/length (get (array/get parts (array/length args)) args)))
-        (variant _ Ok ())))))
+        (let/* [
+          (slots (get (array/get parts (- (array/length parts) 1)) args))
+          (types (try/result (array/try-map slots (lambda [part] (layout state part)))))]
+          (do (normalize-results state slots types 0 (- (array/length slots) 1))
+            (pack-results state (concrete state result) (array/length slots))))
+        (variant _ Ok (if (and (! tail) (text/= (get (concrete state result) name) "bool/T"))
+          (normalize-boolean out) ()))))))
 
 ; Save the callee once before evaluating arguments.
 ; A dynamic error mapper takes its argument from the saved failure payload.
@@ -1258,7 +1265,7 @@
       ((Local token) (read-binding state token (get expr type)))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((:or (Do steps) (Interrupted _ steps)) (sequence state steps 0 tail))
-      ((Indirect target slot args) (indirect state target slot args (get expr type) tail))
+      ((Indirect target callback args) (indirect state target callback args (get expr type) tail))
       ((DropElements segment)
         (let slot (try/result (element-slot state segment 0))
           (do (vector/push out 252)
@@ -1447,12 +1454,15 @@
 (fn/private layout [(state State) (type signature/Type)] (result/T binary/Value signature/Error)
   (storage/value (get (get state plan) types) (concrete state type)))
 
+; Maps any nonzero i32 on the stack to one.
+(fn/private normalize-boolean [(out (vector/T i32/T))] unit/T
+  (do (vector/push out 69) (vector/push out 69)))
+
 ; Host callers pass raw i32 values.
 ; Normalize boolean parameters at the exported boundary so internal code can rely on zero or one.
 (fn/private normalize [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (load out index)
-    (vector/push out 69)
-    (vector/push out 69)
+    (normalize-boolean out)
     (vector/push out 33)
     (binary/unsigned out index)))
 
@@ -1477,7 +1487,7 @@
         (normalize-results state slots types (+ first 1) top)
         (do
           (if (text/= (get (signature/underlying (array/get slots top)) name) "bool/T")
-            (do (vector/push out 69) (vector/push out 69)) ())
+            (normalize-boolean out) ())
           (if (= first top) ()
             (let local (save state (array/get types top))
               (do (normalize-results state slots types first (- top 1))

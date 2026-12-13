@@ -191,7 +191,7 @@
                   (follow-method q token item name))))
             (_ ()))
           (array/for-each args child)))
-      ((Indirect _ value args) (do (visit q value) (array/for-each args child)))
+      ((Indirect _ _ args) (array/for-each args child))
       ((:or (Do args) (Project _ args) (Primitive _ args) (Memory _ _ args) (Bulk _ args) (ArraySegment _ _ args)
         (Interrupted _ args) (TableInit _ _ args) (TableCopy _ _ args) (TableAccess _ _ args) (Throw _ args))
         (array/for-each args child))

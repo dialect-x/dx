@@ -35,7 +35,7 @@ Use `tests/commands.sh self-host` to exercise the command and the in-memory comp
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the default compiler.
 Append one or more group names for a focused run.
-Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `extern`, `active-elements`, `passive-elements`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
+Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `extern`, `indirect`, `active-elements`, `passive-elements`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
 Use `bindings` to link providers and consumers across both compilers.
 The command builder appends `main` as the final target and reserves the final label for `_start`.
 The emitter queues each target once and passes its local slot to the binary writer for each label.
@@ -456,6 +456,10 @@ Keep a bare result variable distinct from an entire result vector when collectin
 Check the right spine again after specialization because a generic final field may become a pair and change the native arity.
 For named elements, trace `table-entry` and `named-reference` in `compiler/body.dx`.
 Exercise both a named element and a `ref/func` initializer because the two positions use different syntax.
+Trace `table-signature` in `compiler/body.dx` and `indirect` in `compiler/emit.dx`.
+Keep the call signature separate from the storage type because each slot of an erased table may have a different signature.
+Run `node tests/command-exports.mjs --compiler FILE.wasm indirect` to test host replacements and boolean normalization.
+Use a raw Wasm entry for a noncanonical boolean because a dX callback already normalizes its result.
 When testing indirect calls, mutate the table while evaluating the arguments to catch an early lookup.
 Run `./dx test --compiler FILE.wasm tests/native_impl.test.dx tests/native_results.test.dx` and `node tests/signatures.mjs --items`.
 

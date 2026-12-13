@@ -57,7 +57,7 @@
   (Cast bool/T signature/Type Expr)
   (Native symbol/Definition (array/T signature/Type)) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (TableInit Table Passive (array/T Expr)) (DropElements Passive)
-  (TableCopy Table Table (array/T Expr)) (TableAccess Table text/T (array/T Expr)) (Indirect Table Expr (array/T Expr))
+  (TableCopy Table Table (array/T Expr)) (TableAccess Table text/T (array/T Expr)) (Indirect Table signature/Type (array/T Expr))
   (GlobalGet cell/T) (GlobalSet cell/T Expr)
   (ArraySegment Segment bool/T (array/T Expr))
   (Memory symbol/Definition memory/Access (array/T Expr)) (Bulk memory/Bulk (array/T Expr))
@@ -1540,6 +1540,37 @@
       (_ (raise (signature/error ctx annotation "a non-null table needs an initializer")))))]
     (variant _ Ok (new Table item type min max origin))))
 
+; Keeps the dispatch signature separate from the table's storage type.
+(fn/private table-signature [(scope Scope) (form reader/Form) (type signature/Type)
+  (parts (array/T signature/Type)) (multiple bool/T)] (result/T signature/Type signature/Error)
+  (let/* [
+    (last (- (array/length parts) 1))
+    (result (signature/underlying (array/get parts last)))
+    (unit (text/= (get result name) "unit/T"))
+    (_ (if (and multiple unit) (raise (error scope form "expected a native result pair")) ()))
+    (native (if multiple (try/result (signature/native-parts parts "table/call-values")) parts))
+    (slots (get (array/get native last) args))
+    (_ (if (and multiple (! (array/all slots (lambda [slot] (function/abi-value slot false)))))
+      (raise (error scope form "invalid table call result slot")) ()))]
+    (match (reference/heap type)
+      ((:as {head (Builtin) name "FnRef" args actual} callback)
+        (let/* [
+          (void (and unit (text/= (get (array/get actual (- (array/length actual) 1)) name) "[values]")))
+          (expected (if void (try/result (signature/native-parts parts)) native))]
+          (if (signature/same-types actual expected) (variant _ Ok callback)
+            (raise (error scope form "table call signature mismatch")))))
+      ({head (Builtin) name "non-null-funcref"}
+        (let/* [
+          (_ (try/result (iter/try-for-each (iter/range 0 last) (lambda [i]
+            (let param (array/get parts i)
+              (if (function/abi-value param false) (variant _ Ok ())
+                (raise (error scope (get param token) "invalid table call parameter"))))))))
+          (_ (if (or multiple (function/abi-value result true)) ()
+            (raise (error scope form "invalid table call result"))))
+          (expected (if unit (try/result (signature/native-parts parts)) native))]
+          (variant _ Ok (new signature/Type (get scope source) form "FnRef" (variant _ Builtin) expected))))
+      (_ (raise (error scope form "expected a function table"))))))
+
 (fn/private table-access [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
@@ -1573,17 +1604,10 @@
               (count (- (array/length params) 1))
               (parts (try/result (array/try-init (+ count 1) (lambda [i]
                 (if (= i count) (variant _ Ok result) (signature/annotation ctx (array/get params (+ i 1))))))))
-              (actual (match (signature/underlying type)
-                ({head (Builtin) name "FnRef" args parts} parts)
-                (_ (raise (error scope form "expected a typed function table")))))
-              (multiple (text/= name "table/call-values"))
-              (unit (text/= (get (signature/underlying result) name) "unit/T"))
-              (_ (if (and multiple unit) (raise (error scope written "expected a native result pair")) ()))
-              (void (and unit (text/= (get (array/get actual (- (array/length actual) 1)) name) "[values]")))
-              (expected (if (or multiple void) (try/result (signature/native-parts parts)) parts))
-              (_ (if (signature/same-types actual expected) () (raise (error scope written "table call signature mismatch"))))
-              (args (try/result (arguments scope items 5 name count (lambda [i] (array/get parts i)))))]
-              (variant _ Ok (new Expr form result (variant _ Indirect target slot args)))))
+              (callback (try/result (table-signature scope written type parts (text/= name "table/call-values"))))
+              (args (try/result (arguments scope items 5 name count (lambda [i] (array/get parts i)))))
+              (operands (array/init (+ count 1) (lambda [i] (if (= i 0) slot (array/get args (- i 1))))))]
+              (variant _ Ok (strict-operation form result (variant Op Indirect target callback operands) operands))))
           (_ (raise (error scope form "expected a table, slot, parameter types and result")))))
       (_ (let/* [
         (count (match name ("table/size" 0) ("table/get" 1) ("table/fill" 3) (_ 2)))

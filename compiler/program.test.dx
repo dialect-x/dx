@@ -150,6 +150,10 @@
     "(fn f [] unit/T (table/init fixed seed 0 0 1))"
     "(fn f [] (array/T extern/T) (array/from-elements extern/T seed 0 1))"
     "(fn f [] i32/T (table/call handles 0 [] i32/T))"
+    "(fn f [] i32/T (table/call callbacks 0 [unit/T] i32/T ()))"
+    "(fn f [] (-> i32/T) (table/call callbacks 0 [] (-> i32/T)))"
+    "(fn f [] unit/T (table/call-values callbacks 0 [] unit/T))"
+    "(fn f [] i32/T (table/call callbacks (return 1) [i32/T] i32/T false))"
     "(fn f [(v extern/T)] bool/T (ref/same v v))"
     "(fn f [(v extern/T)] bool/T (ref/test eq/T v))"
     "(fn f [(v eq/T)] extern/T (ref/cast extern/T v))")

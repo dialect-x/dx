@@ -55,14 +55,19 @@
     ({head (Builtin) args parts} (array/all parts stable))
     (_ false)))
 
+; Checks whether a value can cross a Wasm function boundary.
+; @param output Allows `unit/T` to stand for an empty result list.
+(fn abi-value [(type signature/Type) (output bool/T)] bool/T
+  (match (signature/underlying type)
+    ({head (Builtin) name "unit/T"} output)
+    ({head (Builtin) name "->"} false)
+    (_ (stable type))))
+
 (fn/private host-type [(ctx signature/Context) (written reader/Form) (output bool/T)]
   (result/T signature/Type signature/Error)
   (let/* [
     (type (try/result (signature/annotation ctx written)))
-    (valid (match (signature/underlying type)
-      ({head (Builtin) name "unit/T"} output)
-      ({head (Builtin) name "->"} false)
-      (_ (stable type))))]
+    (valid (abi-value type output))]
     (if valid (variant _ Ok type)
       (raise (signature/error ctx written "invalid host function type")))))
 

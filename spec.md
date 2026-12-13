@@ -29,6 +29,8 @@ Both compilers support local table and exception tag exports, including declarat
 An exported table retains its initializer and active element segments even when no function reads it.
 Use `import/tag` for a supplied exception tag and `import/table` for a supplied reference table.
 Both compilers retain these bindings even when no function uses them.
+Both compilers support `table/call` and `table/call-values` on typed and erased function tables.
+An erased table can hold different signatures in different slots, as in the [native result tests](tests/native_results.test.dx).
 Tables of `extern/T` and `(Nullable extern/T)` preserve host object identity across element segments and arrays.
 A table default can read an immutable imported global while a segment can also read an immutable local global.
 Active element segments run in declaration order before startup, even when two imports refer to the same host table.
@@ -827,8 +829,8 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support indirect calls through untyped `funcref` tables in the standalone compiler.
-Use the written signature for runtime checks and cover nulls, wrong signatures, argument order, tail calls and native multiple results.
+Support `i64/literal`, `f32/literal` and `f64/literal` as parameter defaults in the standalone compiler.
+Reuse the ordinary literal checks and cover signed zero, rounding, range errors and explicit arguments that override the default.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1509,7 +1511,12 @@ A [native reference](tests/native_results.test.dx) made with `ref/values` expose
 The same function can supply a single pair reference through `ref/func`.
 [Receiver matching](tests/native_impl.test.dx) distinguishes these shapes even behind aliases or in arrays.
 The checker infers type parameters from individual result slots and verifies the result count again after specialization.
-A local or imported typed function table supports `table/get`, `table/set`, `table/size`, `table/call` and `table/call-values`.
+Local and imported function tables support `table/get`, `table/set`, `table/size`, `table/call` and `table/call-values`.
+A typed table checks the written call signature at compile time even when the entry is nullable.
+For `funcref` and `non-null-funcref`, the written signature determines the Wasm dispatch type.
+Null, out-of-bounds and mismatched entries trap at dispatch.
+An erased call with result `unit/T` expects zero Wasm results.
+Use `ref/values` for a dX procedure or a function that returns multiple native results.
 The slot expression runs before the arguments and the indirect call reads the entry after they run.
 Local tables support nullable reference slots, constant reference initializers and active element segments.
 `table/fill`, `table/grow` and `table/copy` use the corresponding Wasm instructions.

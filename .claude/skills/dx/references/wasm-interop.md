@@ -921,10 +921,12 @@ Invoke a table entry with `(table/call callbacks slot [i32/T i64/T] i64/T x y)`.
 Use `[]` for zero parameters.
 Boolean, numeric, vector, text and funcref types each denote one Wasm value.
 For example, `(table/call callbacks slot [i32/T bool/T] bool/T n active)` calls a predicate.
-The same signature works in a typed table and a `funcref` table.
+Both compilers check the written signature against a typed table, including a nullable `FnRef`.
+For `funcref` or `non-null-funcref`, each call supplies its own signature.
+See the [mixed table example](../../../../tests/native_results.test.dx) for a scalar and a three-result call through the same table.
 dX normalizes boolean results used in expressions.
 Tail calls forward results directly, so hand-written Wasm entries must return 0 or 1 for booleans.
-A `unit/T` result denotes a Wasm function with zero results.
+On an erased table a `unit/T` result denotes a Wasm function with zero results.
 For example, `(table/call callbacks slot [] unit/T)` runs a host callback and produces dX unit.
 The i32 slot evaluates before the arguments.
 A runtime signature mismatch, null entry or out-of-range slot traps after the arguments run.

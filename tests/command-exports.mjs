@@ -570,6 +570,43 @@ function checkStartup() {
   assert.throws(() => new WebAssembly.Instance(trap, {host: {record() {}}}), WebAssembly.RuntimeError)
 }
 
+function checkIndirect(compile) {
+  const bytes = compile(`
+(import std/pair)
+(import/table slots "host" "slots" funcref 2)
+(fn step [(x i32/T)] i32/T (+ x 1))
+(fn split [(x i32/T)] (pair/T i32/T i32/T) (pair/make x 17))
+(export/values "parts" split)
+(fn flags [(x i32/T)] (pair/T bool/T i32/T) (pair/make (!= x 0) 17))
+(export/values "flags" flags)
+(fn call [(x i32/T)] i32/T (table/call slots 0 [i32/T] i32/T x))
+(fn predicate [(x i32/T)] bool/T
+  (let value (table/call slots 0 [i32/T] bool/T x) value))
+(fn flag [(x i32/T)] bool/T
+  (let [active value] (table/call-values slots 1 [i32/T] (pair/T bool/T i32/T) x)
+    (and (= value 17) active)))`, new Map(), ['step', 'call', 'flag', 'predicate'])
+  const slots = new WebAssembly.Table({element: 'anyfunc', initial: 2})
+  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host: {slots}}).exports
+  assert.throws(() => api.call(41), WebAssembly.RuntimeError)
+  slots.set(0, api.step)
+  assert.equal(api.call(41), 42)
+  slots.set(0, api.parts)
+  assert.throws(() => api.call(41), WebAssembly.RuntimeError)
+  slots.set(1, api.parts)
+  assert.throws(() => api.flag(0), WebAssembly.RuntimeError)
+  slots.set(1, api.flags)
+  assert.equal(api.flag(0), 0)
+  assert.equal(api.flag(-2), 1)
+
+  // A raw Wasm entry can return a noncanonical boolean despite the signature marker.
+  const raw = execFileSync('wasm-tools', ['parse'], {input: `(module
+    (rec (type (func (param i32) (result i32))) (type (func (param i32 i64))))
+    (func (export "predicate") (type 0) local.get 0))`})
+  slots.set(0, new WebAssembly.Instance(new WebAssembly.Module(raw)).exports.predicate)
+  assert.equal(api.predicate(0), 0)
+  assert.equal(api.predicate(-2), 1)
+}
+
 const checks = new Map([
   ['memory', checkMemory],
   ['scalar-memory', () => checkScalarMemory(memoryBinaries)],
@@ -580,6 +617,7 @@ const checks = new Map([
   })],
   ['integer-data', () => checkIntegerData(memoryBinaries)],
   ['array-data', () => checkSegments(checkArrayData)],
+  ['indirect', () => checkSegments(checkIndirect)],
   ['extern', () => checkSegments(checkExternReferences)],
   ['active-elements', checkActiveElements],
   ['passive-elements', () => checkSegments(checkPassiveElements)],
