@@ -46,7 +46,7 @@ For propagation, compare a successful operand with a different enclosing success
 
 For lambda annotations, reuse the enclosing signature’s `body-context`. Test a type parameter that shadows a named type and a private type inside a public function. Both should resolve locally. Keep the separate negative test for exposing a private type in a public signature.
 
-For record fields, check opacity before examining field names. Compare declaration tokens across repeated reads and use different type arguments on the same record. Exercise a field whose type mentions both a local declaration in the defining file and a caller type parameter of the same name. Check the checker itself with `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/bodies.dx body arrow`.
+For record fields, check opacity before examining field names. For writes, check for an exact immutable field before filtering suggestions to mutable fields. Compare declaration tokens across reads and writes and use different type arguments on the same record. Exercise a field whose type mentions both a local declaration in the defining file and a caller type parameter of the same name. Check the checker itself with `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/bodies.dx body arrow`.
 
 For bare record constructors, resolve the declaration by name before collecting type arguments. A caller’s type parameter can have the same spelling as the record. Compare two different instantiations in one body and check the field declaration token across `new` and `get`.
 
@@ -55,5 +55,7 @@ For named construction, test three orders separately. Declarations determine fie
 For enum cases, check that a nullary default can construct a case opaque to the caller when the record and enum share a namespace. A direct call outside that namespace must fail without exposing candidate names. Compare the position of the `:default` marker separately from the case token of an explicit constructor.
 
 For match changes, compare usefulness and missing cases with the independent boolean truth tables and integer enumeration in `compiler/coverage_test.dx`. Include an overlapping pair of patterns that covers each column separately but leaves a particular combination unmatched. Guarded arms must be reachable but add no coverage. Within one `:or`, earlier alternatives still cover later ones. Check a redundant choice with different bindings to verify that reachability wins over binding compatibility. Test choices in two sibling fields against a previously covered combination. Check binder identity in guards, bodies and fallbacks, including a shadowed outer parameter of the same type.
+
+For text coverage, test equal literals with different source escapes. Use an enum payload with a second field to check that a literal and a wildcard can cover different parts of the same row.
 
 For integer coverage, exercise both signed endpoints and a gap of one value. Compare missing cases at the top level and inside a payload. The bootstrap reports `_` for the former and a concrete uncovered integer for the latter. Keep a test where overlapping ranges cover different values of a sibling field.

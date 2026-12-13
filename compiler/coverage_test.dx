@@ -134,3 +134,16 @@
             (let uncovered (array/any points (lambda [n]
               (and (contains c n) (! (contains a n)) (! (contains b n)))))
               (if uncovered (coverage/useful rows c) (! (coverage/useful rows c)))))))))))))
+
+(test "text alternatives and defaults constrain only their own suffix"
+  (let/* [(x (variant coverage/Pattern Text "x")) (y (variant coverage/Pattern Text "y"))
+    (rows (array/literal coverage/Pattern (end)
+      (pair (either x y) (bit 0)) (pair x (bit 1))))
+    (complete (array/literal coverage/Pattern (end)
+      (pair x (bit 0)) (pair (any) (bit 0)) (pair (any) (bit 1))))]
+    (and (! (coverage/useful rows (pair x (any))))
+      (coverage/useful rows (pair y (any)))
+      (! (coverage/useful rows (pair y (bit 0))))
+      (match (coverage/missing rows "Tree" (names))
+        ((Some {type "text/T" name "_"}) true) (_ false))
+      (match (coverage/missing complete "Tree" (names)) ((None) true) (_ false)))))

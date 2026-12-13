@@ -56,7 +56,7 @@ A lambda can use explicit annotations, as in `(lambda [(n i32/T)] bool/T (< n 2)
 
 For array operations, check `body clone` and `body init-rest` in the same file. The checker handles `array/literal`, `array/repeat`, `array/length`, `array/get`, `array/set`, `array/fill` and `array/copy` with matching element types. The element can be explicit, as in `(array/literal T)`, or inferred with `_` from the surrounding type or a sibling value. A later element can supply a type for an empty nested literal or a lambda with untyped parameters. Nested type holes and copies that widen reference types still require the bootstrap.
 
-Field reads such as `(get box value)` resolve through record aliases and generic applications. An opaque record allows field access only inside its defining namespace. A misspelled field gets a suggestion when exactly one visible label matches.
+Field reads such as `(get box value)` resolve through record aliases and generic applications. An opaque record allows field access only inside its defining namespace. A write such as `(set box value x)` requires a mutable field. Its type supplies the expected type of `x`. A misspelled field gets a suggestion when exactly one eligible label matches. Only mutable fields are eligible for writes.
 
 Positional `new` checks every field in declaration order, including fields with defaults. For a generic record, the checker accepts a complete annotation such as `(new (Box i32/T) 1)` or infers arguments in `(new Box 1)`. Check a standard-library constructor with `./dx run --read-dir . compiler/lookup.dx --std --entry std/pair.dx body make`.
 
@@ -64,7 +64,9 @@ Named construction accepts field shorthand and can use a known result type for `
 
 Use `(variant Color Red)` for an explicit case or `(variant _ Some x)` when the surrounding expression supplies the enum type. Generic constructors can infer parameters from payloads and fill in individual holes, as in `(variant (Choice _ bool/T) Left 1)`. A record field can default to a case without a payload. Its declaring namespace determines which cases are accessible. Check a recursive payload with `./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body prepend`.
 
-For `match`, the checker supports enum cases, nested payload patterns, boolean and i32 literals, inclusive i32 ranges, `:or` alternatives, `_`, `:as` aliases and `:when` guards. Each guard and body can use the bindings of its own pattern. A guarded arm leaves the same cases available to later arms. To check nested patterns in the checker itself, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body specialize`.
+For `match`, the checker supports enum cases, nested payload patterns, boolean, text and i32 literals, inclusive i32 ranges, `:or` alternatives, `_`, `:as` aliases and `:when` guards. Each guard and body can use the bindings of its own pattern. A guarded arm leaves the same cases available to later arms. To check nested patterns in the checker itself, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body specialize`.
+
+Try `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/modules.dx body valid-path valid` for text alternatives inside a callback. Distinct spellings of the same decoded string cover the same values.
 
 Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body separator` for a mix of integer literals and ranges inside one alternative group. Use `body advance` to include text indexing and recursive calls. Text operations include `text/=`, `text/code-unit-length`, `text/code-unit-at`, `text/slice` and `text/from-code-units`.
 

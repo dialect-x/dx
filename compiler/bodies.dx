@@ -22,6 +22,7 @@
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Local reader/Form)
   (Function symbols/Definition (array/T signatures/Type)) (Call Expr (array/T Expr)) (Primitive text/T (array/T Expr))
   (Lambda (array/T signatures/Parameter) Expr) (Get Expr reader/Form records/Field)
+  (Set Expr reader/Form records/Field Expr)
   (New (array/T Initializer)) (With Expr (array/T Initializer))
   (Variant reader/Form variants/Case (array/T Expr))
   (Default) (Absent) (Present Expr)
@@ -723,6 +724,18 @@
               ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
               (_ (raise (unbound scope token name))))))))))
 
+(fn/private access [(scope Scope) (form reader/Form) (input reader/Form) (label reader/Form)
+  (name text/T) (write (option/T reader/Form))] (result/T Expr signatures/Error)
+  (let/* [(receiver (try-result (infer scope input)))
+    (field (try-result (records/lookup (get scope context) (get scope owner) (get receiver type)
+      (get scope source) label name (match write ((Some _) true) (_ false)))))]
+    (match write
+      ((None) (variant _ Ok (new Expr form (get field type) (variant Op Get receiver label field))))
+      ((Some token)
+        (let value (try-result (infer scope token (variant _ Some (get field type))))
+          (do (try-result (require-type scope (get field type) value (text/format "field '" name "'")))
+            (variant _ Ok (literal scope form "unit/T" (variant Op Set receiver label field value)))))))))
+
 (fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signatures/Type) :default (variant _ None))
   (context (option/T inference/T) :default (variant _ None))] (result/T Expr signatures/Error)
   (match (get form value)
@@ -743,10 +756,9 @@
     ((Group 40 (:as (:array {value (Symbol "variant")} head (:as {value (Symbol name)} token) :rest) items))
       (make-variant scope form items head token name (try-result (enum-constructor scope head expected)) expected))
     ((Group 40 (:array {value (Symbol "get")} input (:as {value (Symbol name)} label)))
-      (let/* [(receiver (try-result (infer scope input)))
-        (field (try-result (records/lookup (get scope context) (get scope owner) (get receiver type)
-          (get scope source) label name)))]
-        (variant _ Ok (new Expr form (get field type) (variant Op Get receiver label field)))))
+      (access scope form input label name (variant _ None)))
+    ((Group 40 (:array {value (Symbol "set")} input (:as {value (Symbol name)} label) value))
+      (access scope form input label name (variant _ Some value)))
     ((Group 40 (:as (:array {value (Symbol "lambda")}
       (:as {value (Group _ (:as (:array {value (Symbol "list")} :rest) tokens))} header) :rest) items))
       (let hints (match expected

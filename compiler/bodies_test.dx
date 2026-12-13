@@ -351,3 +351,12 @@
     (match (bodies/check index (signature index "f"))
       ((Ok {op (Int64 value)}) (i64/= value (i64/literal "9223372036854775807")))
       (_ false))))
+
+(test "set and get share the mutable declaration and keep distinct label occurrences"
+  (let index (index-of "(struct (Box A) [(mut item A)]) (fn (f A) [(b (Box A)) (x A)] A (do (set b item x) (get b item)))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Do (:array
+        {type {name "unit/T"} op (Set _ write {token a mutable true type slot} {type value})}
+        {op (Get _ read {token b})}))})
+        (and (ref/same a b) (! (ref/same write read)) (signatures/same slot value)))
+      (_ false))))

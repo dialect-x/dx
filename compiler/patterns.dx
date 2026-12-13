@@ -11,7 +11,7 @@
 (import std/vector)
 
 (struct T [(form reader/Form) (type signatures/Type) (op Op)])
-(enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Interval i32/T i32/T) (Or (array/T Alternative))
+(enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Text text/T) (Interval i32/T i32/T) (Or (array/T Alternative))
   (Case reader/Form variants/Case (array/T text/T) (array/T T)))
 (struct Alternative [(pattern T) (parameters (array/T signatures/Parameter))])
 (struct Arm [(pattern T) (parameters (array/T signatures/Parameter))
@@ -84,6 +84,8 @@
     ((Symbol name) :when nested
       (do (try-result (bind scope form name type))
         (variant _ Ok (new T form type (variant Op Bind)))))
+    ((Text s) :when (text/= (get (signatures/underlying type) name) "text/T")
+      (variant _ Ok (new T form type (variant Op Text s))))
     ((Number _ _) :when (text/= (get (signatures/underlying type) name) "i32/T")
       (let value (try-result (bound scope form))
         (variant _ Ok (new T form type (variant Op Interval value value)))))
@@ -121,6 +123,7 @@
     ((:or (Bind) (Wildcard)) (variant _ Any))
     ((Alias child _) (shape child))
     ((Or choices) (variant _ Or (array/map choices (lambda [item] (shape (get item pattern))))))
+    ((Text s) (variant _ Text s))
     ((Interval low high) (variant _ Interval low high))
     ((Bool b) (variant _ Case "bool/T" (array/literal text/T "false" "true")
       (if b 1 0) (array/literal coverage/Pattern)))

@@ -82,9 +82,9 @@
     (_ (raise (new signatures/Error source use (text/format "expected a record, got " (signatures/render-type type)))))))
 
 (fn lookup [(ctx signatures/Context) (owner text/T) (receiver signatures/Type)
-  (source sources/Source) (use reader/Form) (name text/T)] (result/T Field signatures/Error)
+  (source sources/Source) (use reader/Form) (name text/T) (write bool/T)] (result/T Field signatures/Error)
   (let/* [(type (signatures/underlying receiver)) (all (try-result (fields ctx owner type source use)))]
-    (find all (signatures/render-type type) source use name (array/literal reader/Form))))
+    (find all (signatures/render-type type) source use name (array/literal reader/Form) write)))
 
 ; Exclude labels on both sides of a typo. Collect them only on a failed lookup.
 (fn/private supplied [(entries (array/T reader/Form)) (name text/T) (i i32/T)] bool/T
@@ -93,11 +93,15 @@
       (supplied entries name (+ i 2)))))
 
 (fn/private find [(all (array/T Field)) (record text/T) (source sources/Source)
-  (use reader/Form) (name text/T) (entries (array/T reader/Form))] (result/T Field signatures/Error)
+  (use reader/Form) (name text/T) (entries (array/T reader/Form)) (write bool/T)] (result/T Field signatures/Error)
   (match (array/find all (lambda [f] (text/= (get f name) name)))
+    ((Some found) :when (and write (! (get found mutable)))
+      (raise (new signatures/Error source use
+        (text/format "field '" name "' of record '" record "' is immutable"))))
     ((Some found) (variant _ Ok found))
     ((None)
-      (let/* [(names (array/map all (lambda [f] (get f name))))
+      (let/* [(eligible (if write (array/filter all (lambda [f] (get f mutable))) all))
+        (names (array/map eligible (lambda [f] (get f name))))
         (available (array/filter names (lambda [label] (! (supplied entries label 1)))))
         (hint (match (suggestions/unique name available)
           ((Some label) (text/format ". Did you mean '" label "'?"))
@@ -122,7 +126,7 @@
       (let/* [(at (+ 1 (* i 2))) (label (array/get entries at))]
         (match (get label value)
           ((Symbol name)
-            (let field (try-result (find all record source label name entries))
+            (let field (try-result (find all record source label name entries false))
               (if (set/insert seen name)
                 (variant _ Ok (new Input field (variant _ Some label) (array/get entries (+ at 1))))
                 (raise (new signatures/Error source label (text/format "field '" name "' supplied twice for record '" record "'"))))))

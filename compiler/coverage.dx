@@ -5,6 +5,7 @@
 
 (enum Pattern
   (Any)
+  (Text text/T)
   (Interval i32/T i32/T)
   (Case text/T (array/T text/T) i32/T (array/T Pattern))
   (Or (array/T Pattern)))
@@ -107,10 +108,29 @@
             (if (= end limit) (variant _ None) (interval rows rest (+ end 1) limit))))
         ((:as _ gap) gap)))))
 
+; A literal can match an equal decoded string or a wildcard. For an
+; arbitrary string only wildcard rows can cover the unseen values.
+(fn/private strings [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
+  (candidate (option/T text/T))] (option/T Missing)
+  (let active (list/filter-map rows (lambda [items]
+    (match items
+      ((Link (Any) tail) (variant _ Some tail))
+      ((Link (Text value) tail) :when (match candidate
+        ((Some s) (text/= s value)) (_ false)) (variant _ Some tail))
+      (_ (variant _ None)))))
+    (match active
+      ((Empty) (variant _ Some (new Missing "text/T" "_")))
+      (_ (match (search active rest)
+        ((Some gap) (match candidate
+          ((Some _) (variant _ Some gap))
+          (_ (variant _ Some (new Missing "text/T" "_")))))
+        (_ (variant _ None)))))))
+
 ; The matrix is nonempty here. An empty candidate is therefore covered.
 (fn/private search-column [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
   (match candidate
     ((Empty) (variant _ None))
+    ((Link (Text s) rest) (strings rows rest (variant _ Some s)))
     ((Link (Interval low high) rest) (interval rows rest low high))
     ((Link (Or choices) rest) (alternatives rows choices rest 0))
     ((Link (Case type names i fields) rest)
@@ -119,6 +139,7 @@
         ((:as _ branch) (search branch (push fields (array/length fields) rest)))))
     ((Link (Any) rest)
       (match (list/find rows (lambda [items] (match items ((Link (Any) _) false) (_ true))))
+        ((Some (Link (Text _) _)) (strings rows rest (variant _ None)))
         ((Some (Link (Interval _ _) _)) (interval rows rest -2147483648 2147483647))
         ((Some (Link (Case type names _ _) _)) (wildcard rows rest type names))
         (_ (search (list/map rows (lambda [items] (list/tail items))) rest))))))

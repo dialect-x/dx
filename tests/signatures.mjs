@@ -170,6 +170,7 @@ try {
   const groups = new Map()
   for (const [file, name, kind = 'signature'] of [
     ...functions.map(name => [reader, name, 'body']),
+    ...['valid-path', 'valid', 'finish', 'declaration', 'format-error'].map(name => ['compiler/modules.dx', name, 'body']),
     ['compiler/coverage.dx', 'segment-end', 'body'],
     ['std/array.dx', 'init-rest', 'body'], ['std/array.dx', 'clone', 'body'],
     ['compiler/inference.dx', 'of-binders', 'body'],
@@ -210,6 +211,8 @@ try {
 
   const body = (input, status = 0) => query(input, status, {kind: 'body'})
   const match = arms => '(enum E (Empty) (Pair i32/T bool/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
+  const string = arms => '(fn f [(s text/T)] i32/T (match s ' + arms + '))'
+  const tagged = arms => '(enum E (A text/T bool/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
   const integer = arms => '(fn f [(n i32/T)] i32/T (match n ' + arms + '))'
   const reordered = arms => '(enum E (A i32/T bool/T) (B bool/T i32/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
   for (const input of [
@@ -222,6 +225,13 @@ try {
     '(fn f [(g (-> i32/T i32/T))] i32/T ((g) 1))',
     '(fn f [] i64/T (i64/literal "+9223372036854775807"))',
     '(fn f [] i64/T (i64/literal "-9223372036854775808"))',
+    string('((:or "" "." "..") 1) (_ 0)'),
+    string('("run" :when false 1) ((:or "run" "exec") 2) (_ 0)'),
+    string('((:as "x" name) (text/code-unit-length name)) (_ 0)'),
+    tagged('((A "x" _) 1) ((A _ true) 2) ((A _ false) 3)'),
+    tagged('((A (:or "a" "b") true) 1) ((A "b" false) 2) (_ 0)'),
+    '(struct (S A) [(mut x A)]) (fn (f A) [(s (S A)) (n A)] unit/T (set s x n))',
+    '(struct S [(mut cb (-> i32/T i32/T))]) (fn f [(s S)] unit/T (set s cb (lambda [x] x)))',
     integer('((:range -2147483648 2147483647) 1)'),
     integer('((:or (:range -2147483648 -1) (:range 0 2147483647)) 1)'),
     integer('(-2147483648 1) ((:range -2147483647 2147483646) 2) (2147483647 3)'),
@@ -356,6 +366,18 @@ try {
     '(fn f [] f64/T (f64/reinterpret-i64 true))',
     '(fn f [] i32/T (i32/truncate-saturating-f64 1))',
     '(fn f [] bool/T (f64/= 1 1))',
+    string('("x" 1) (_ :when true 2)'),
+    string('((:or "a" "\\u0061") 1) (_ 2)'),
+    string('("🌕" 1) ("🌕" 2) (_ 0)'),
+    string('((:or "a" "b") 1) ("a" :when true 2) (_ 0)'),
+    tagged('((A "x" _) 1) ((A _ true) 2)'),
+    tagged('((A "x" true) 1) ((A "x" false) 2) ((A "x" _) 3) (_ 0)'),
+    '(struct S [(x i32/T)]) (fn f [(s S)] unit/T (set s x 1))',
+    '(struct S [(mut count i32/T) (court i32/T)]) (fn f [(s S)] unit/T (set s coust 1))',
+    '(struct S [(mut count i32/T) (court i32/T)]) (fn f [(s S)] unit/T (set s cort 1))',
+    '(struct (S A) [(x A)]) (fn f [(s (S bool/T))] unit/T (set s x false))',
+    '(struct S [(mut x i32/T)]) (fn f [(s S)] unit/T (set s y 1))',
+    '(struct S [(mut x i32/T)]) (fn f [(s S)] i32/T (set s x 1))',
     integer('((:range -2147483648 2147483646) 1)'),
     integer('((:range -2147483648 0) 1) ((:range 1 2147483647) 2) (_ 0)'),
     integer('((:range 0 1) 1) ((:range 2 3) 2) ((:range 0 3) 3) (_ 4)'),
@@ -506,6 +528,8 @@ try {
     ['(fn f [] i64/T (i64/literal "9223372036854775808"))', /InvalidI64Literal/, /signed decimal/],
     ['(fn f [] i64/T (i64/literal "+-2"))', /InvalidI64Literal/, /signed decimal/],
     ['(fn f [] i64/T (i64/literal 1))', /InvalidI64Literal/, /signed decimal/],
+    ['(struct S [(mut x i32/T)]) (fn f [(s S)] unit/T (set s x false))', /TypeMismatch/, /field 'x' expects i32\/T, got bool\/T/],
+    ['(fn f [] unit/T (set 1 x 1))', /ExpectedRecord/, /expected a record, got i32\/T/],
     [integer('((:range 2 1) 1) (_ 0)'), /InvalidPattern/, /lower bound exceeds upper bound/],
     [integer('((:range 0 1.5) 1) (_ 0)'), /ExpectedI32/, /expected an i32\/T literal/],
     [integer('(-2147483649 1) (_ 0)'), /ExpectedI32/, /expected an i32\/T literal/],
