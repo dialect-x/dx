@@ -1,4 +1,5 @@
 (import std/array)
+(import std/f32)
 (import std/f64)
 (import std/json)
 (import std/list)
@@ -36,6 +37,42 @@
         (text/parse-i64 (text/slice digits 1 (text/code-unit-length digits)))
         (text/parse-i64 digits)))
     (_ (variant _ None))))
+
+; Preserves exact integers and floating-point bit patterns across literal uses.
+(enum Wide (Int64 i64/T) (Float32 i32/T) (Float64 i64/T))
+
+; Identifies the built-in type of a decoded numeric literal.
+(fn wide-type [(value Wide)] text/T
+  (match value
+    ((Int64 _) "i64/T")
+    ((Float32 _) "f32/T")
+    ((Float64 _) "f64/T")))
+
+; Decodes an explicit numeric literal without rounding binary32 through binary64.
+; @returns the exact value or a diagnostic for the argument.
+(fn try-wide [(name text/T) (items (array/T Form))] (result/T Wide text/T)
+  (let arg (match items
+    ((:array _ arg) arg)
+    (_ (raise "expected one literal argument")))
+    (match name
+      ("i64/literal"
+        (match (maybe-i64 arg)
+          ((Some n) (variant _ Ok (variant _ Int64 n)))
+          (_ (raise "expected a signed decimal i64/T literal"))))
+      ("f64/literal"
+        (match (get arg value)
+          ((Number _ n) (variant _ Ok (variant _ Float64 (i64/reinterpret-f64 n))))
+          (_ (raise "expected a number literal"))))
+      ("f32/literal"
+        (match (get arg value)
+          ((Text digits) :when (match (json/read-number digits) ((Ok token) (text/= token digits)) (_ false))
+            ; Valid decimal syntax leaves overflow as the only parse failure.
+            (let bits (match (f32/of-text digits)
+              ((Some n) (i32/reinterpret-f32 n))
+              ((None) (if (= (text/code-unit-at digits 0) 45) -8388608 2139095040)))
+              (variant _ Ok (variant _ Float32 bits))))
+          (_ (raise "expected a decimal f32/T string literal"))))
+      (_ (raise "expected a numeric literal")))))
 
 (fn/private separator [(c i32/T)] bool/T
   ; Comma and Unicode White_Space.

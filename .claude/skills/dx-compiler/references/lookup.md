@@ -242,7 +242,10 @@ printf '%s\n' '(fn f [] i32/T 1)' | ./dx run compiler/lookup.dx check
 Pass no names or `--from`.
 The first command prints `f (-> i32/T)`.
 The second checks the lookup command and its local dependencies, including unused private functions and inline namespaces.
-It prints qualified names and arrow types in loader and declaration order only after all functions pass.
+It prints qualified names and arrow types in loader and declaration order only after the graph passes.
+Check unused types through `check-type` in `compiler/program.dx`.
+For declaration errors, include an unused imported declaration in `compiler/program.test.dx` and assert the defining file and token.
+A constructor or call in the test can mask missing checks by resolving the declaration on demand.
 Imported standard modules supply declarations without checking their bodies.
 Set a standard module as the entry to check its own functions.
 
@@ -542,7 +545,9 @@ For a generic record, the checker accepts a complete annotation such as `(new (B
 Check a standard-library constructor with `./dx run --read-dir . compiler/lookup.dx --std --entry std/pair.dx body make`.
 
 Named construction accepts field shorthand and can use a known result type for `(new {:item})`.
-The checker supports boolean, text, unit, i32 and empty-array defaults.
+The checker supports boolean, text, unit, i32, i64, f32, f64 and empty-array defaults.
+Trace explicit numeric defaults through `reader/try-wide`, `default/presence` and `wide-op` in `compiler/body.dx`.
+Keep exact bits through omission and check a decimal just above a binary32 rounding midpoint with `./dx test tests/numeric_default.test.dx`.
 A named optional field takes a payload and wraps it once.
 Positional construction and `with` updates take the stored option directly.
 A later field or call argument can determine the input of an earlier lambda.
@@ -664,5 +669,5 @@ A successful check of a `*.test.dx` file says nothing about the outcome of its t
 Run `./dx test FILE` for those results.
 
 This query covers a subset of dX.
-Wider numeric defaults, generic handwritten implementations and inference from later uses of a local function still require the bootstrap checker.
+Vector defaults, generic handwritten implementations and inference from later uses of a local function still require the bootstrap checker.
 Use `./dx check FILE` to validate the whole program.

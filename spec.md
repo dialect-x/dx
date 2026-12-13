@@ -16,6 +16,9 @@ Use `./dx build --stdio FILE` with the same compiler selection for repeated Wasm
 Each request reloads the graph and checks the current sources.
 The host reopens the compiler when the entry gains or loses a manifest or a granted directory changes identity.
 
+Both compilers accept [wide numeric defaults](tests/numeric_default.test.dx) for parameters and record fields.
+The standalone compiler checks local records, enums and type aliases even if no executable code uses them.
+
 Standalone commands export a generated `_start` wrapper and honor explicit function exports such as `(export "answer" answer)`.
 Multiple host names for one function share its Wasm index.
 The builder reserves `_start` and checks duplicate names across function, memory, global, table and tag exports.
@@ -829,8 +832,8 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support `i64/literal`, `f32/literal` and `f64/literal` as parameter defaults in the standalone compiler.
-Reuse the ordinary literal checks and cover signed zero, rounding, range errors and explicit arguments that override the default.
+Reject overlapping trait implementations in the standalone compiler even when no method is called.
+Compare receiver types after expanding aliases and cover repeated parameters, nested types and callable signatures in both declaration orders.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1157,7 +1160,7 @@ See [lookup commands](.claude/skills/dx-compiler/references/lookup.md#looking-up
 The [function checker](compiler/function.dx) uses [type resolution](compiler/signature.dx) to check written signatures, including generic parameters, callbacks, arrays, named types and aliases.
 It keeps the original use and declaration tokens and expands aliases in their defining scope.
 It checks the requested header only.
-Wider numeric defaults and specialized Wasm annotations such as continuations remain outside this subset.
+Vector defaults and specialized Wasm annotations such as continuations remain outside this subset.
 Run `./dx test compiler` and `tests/commands.sh signatures tree-tools type-query source-ranges` to compare with the bootstrap compiler.
 
 The [body checker](compiler/body.dx) builds a typed expression tree for one explicitly annotated function.
@@ -1367,6 +1370,8 @@ Comparisons include the reader’s `string-form`, `leaf`, `add-leaf` and `scan`.
 They also cover `array/try-init` and its recursive helper.
 
 The [program checker](compiler/program.dx) checks functions across a local import graph, including private functions and inline namespaces.
+It resolves local type aliases, record fields and enum payloads with the declaration’s own type parameters.
+This catches invalid defaults and cyclic aliases in unused declarations while allowing recursive records and enums.
 Each typed body retains the signature that supplied its binders.
 Single-result `import/fn` declarations have positional parameters and no body.
 Multi-result `import/values` declarations require a pair and validate every native result slot even when the function is unused.
@@ -1397,7 +1402,8 @@ It emits signed 64-bit literals, integer arithmetic, bit operations and signed a
 Both floating-point widths support explicit literals, arithmetic, comparisons, rounding, square root, minimum, maximum and sign operations.
 The compiler rounds binary32 literal strings directly at binary32 precision and takes binary64 values from the reader.
 Both widths preserve signed zero.
-Numeric defaults for these widths still require the bootstrap.
+Parameter and record defaults use the same literal decoder as ordinary expressions.
+The checker stores the decoded value with the declaration and lowers it only when the caller omits the input.
 It supports `array/new-default` for numeric, boolean, unit and nullable reference elements.
 
 [Nullable references](tests/nullable_value.test.dx) use the same heap type as their non-null counterparts.

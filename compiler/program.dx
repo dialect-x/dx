@@ -3,10 +3,12 @@
 (import global :as cell)
 (import memory)
 (import reader)
+(import record)
 (import signature)
 (import source)
 (import symbol)
 (import trait)
+(import variant)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -31,6 +33,24 @@
     (item (try/result (symbol/lookup index owner (variant _ Function) name)
       :map-error (lambda [_] (signature/problem (get unit source) form (text/format "unknown function " name)))))]
     (check-definition index item)))
+
+; Check declarations with their own type variables before any use can specialize them.
+(fn/private check-type [(index symbol/T) (owner text/T) (file source/Source) (tag text/T) (head reader/Form)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (token (match (get head value) ((Group 40 (:array name :rest)) name) (_ head)))
+    (name (match (get token value)
+      ((Symbol name) name)
+      (_ (raise (signature/problem file token "expected a type name")))))
+    (item (try/result (symbol/lookup index owner (variant _ Type) name)
+      :map-error (lambda [_] (signature/problem file token "unknown type"))))
+    (ctx (signature/for-body (signature/context index item owner)))
+    (type (get (try/result (signature/constructor ctx token)) type))]
+    (match tag
+      ((:or "type/alias" "type/alias/private") (variant _ Ok ()))
+      ((:or "enum" "enum/private" "enum/opaque")
+        (do (try/result (variant/cases ctx type file token)) (variant _ Ok ())))
+      (_ (do (try/result (record/fields ctx owner type file token)) (variant _ Ok ()))))))
 
 ; Checks a single resolved function on demand.
 ; Retains its generic body for reuse across specializations.
@@ -85,6 +105,9 @@
               (match (get form value)
                 ((Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/fn" "import/values"))} :rest))
                   (variant _ Ok (vector/push out (try/result (check-one index unit form)))))
+                ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque"
+                  "enum" "enum/private" "enum/opaque" "type/alias" "type/alias/private") tag))} head :rest))
+                  (check-type index owner (get unit source) tag head))
                 ((Group 40 (:array {value (Symbol "start")} (:as {value (Symbol name)} token)))
                   (initializer index unit form token name starts))
                 ((Group 40 (:array {value (Symbol "start")} :rest))

@@ -1,0 +1,30 @@
+(namespace sample
+  (type/alias Count i64/T)
+
+  (fn count [(n Count :default (i64/literal "+9223372036854775807"))] Count n)
+
+  (fn (rounded A) [(seed A) (x f32/T :default (f32/literal "1.000000059604644775390626"))] i32/T
+    (i32/reinterpret-f32 x))
+
+  (struct Reading [
+    (count Count :default (i64/literal "-9223372036854775808"))
+    (single f32/T :default (f32/literal "-0"))
+    (wide f64/T :default (f64/literal -0.0))]))
+
+(test "integer defaults preserve both signed limits through an alias"
+  (let reading (new sample/Reading {})
+    (and (i64/= (sample/count) (i64/literal "9223372036854775807"))
+      (i64/= (get reading count) (i64/literal "-9223372036854775808"))
+      (i64/= (sample/count (i64/literal "0")) (i64/literal "0")))))
+
+(test "binary32 defaults round once even when another parameter is generic"
+  (and (= (sample/rounded true) 1065353217)
+    (= (sample/rounded 42 :x (f32/literal "1")) 1065353216)))
+
+(test "record fields preserve signed zero and honor explicit overrides"
+  (let/* [
+    (reading (new sample/Reading {}))
+    (changed (new sample/Reading {wide (f64/literal 0)}))]
+    (and (= (i32/reinterpret-f32 (get reading single)) -2147483648)
+      (i64/= (i64/reinterpret-f64 (get reading wide)) (i64/literal "-9223372036854775808"))
+      (i64/= (i64/reinterpret-f64 (get changed wide)) (i64/literal "0")))))

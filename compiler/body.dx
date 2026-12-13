@@ -20,9 +20,7 @@
 (import trait)
 (import variant)
 (import std/array)
-(import std/f32)
 (import std/iter)
-(import std/json)
 (import std/list)
 (import std/option)
 (import std/result)
@@ -1996,6 +1994,7 @@
     ((CaseDefault form token item)
       (new Expr form type (variant Op Variant token item (array/literal Expr))))
     ((Default form) (new Expr form type (variant Op Default)))
+    ((Wide form value) (new Expr form type (wide-op value)))
     ((Optional marker) (new Expr marker type (variant Op Absent)))
     ((Required) (trap))))
 
@@ -2350,33 +2349,20 @@
     (translate (try/result (translate-error scope value (get input failure) (get target failure) mapper)))]
     (variant _ Ok (new Expr form (get input success) (variant Op TryResult (get target type) value translate)))))
 
-(fn/private float-literal [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+(fn/private wide-op [(value reader/Wide)] Op
+  (match value
+    ((Int64 n) (variant _ Int64 n))
+    ((Float32 bits) (variant _ Float32 bits))
+    ((Float64 bits) (variant _ Float64 bits))))
+
+(fn/private wide-literal [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
     (_ (try/result (check-count scope items 1 name 1)))
     (arg (array/get items 1))]
-    (if (text/= name "f64/literal")
-      (match (get arg value)
-        ((Number _ n) (variant _ Ok (literal scope form "f64/T" (variant _ Float64 (i64/reinterpret-f64 n)))))
-        (_ (raise (error scope arg "expected a number literal"))))
-      (match (get arg value)
-        ((Text digits) :when (match (json/read-number digits) ((Ok token) (text/= token digits)) (_ false))
-          ; Valid decimal syntax leaves overflow as the only parse failure.
-          (let bits (match (f32/of-text digits)
-            ((Some n) (i32/reinterpret-f32 n))
-            ((None) (if (= (text/code-unit-at digits 0) 45) -8388608 2139095040)))
-            (variant _ Ok (literal scope form "f32/T" (variant _ Float32 bits)))))
-        (_ (raise (error scope arg "expected a decimal f32/T string literal")))))))
-
-(fn/private int64 [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
-  (result/T Expr signature/Error)
-  (let/* [
-    (_ (try/result (check-count scope items 1 "i64/literal" 1)))
-    (arg (array/get items 1))
-    (value (reader/maybe-i64 arg))]
-    (match value
-      ((Some n) (variant _ Ok (literal scope form "i64/T" (variant Op Int64 n))))
-      ((None) (raise (error scope arg "expected a signed decimal i64/T literal"))))))
+    (match (reader/try-wide name items)
+      ((Ok value) (variant _ Ok (literal scope form (reader/wide-type value) (wide-op value))))
+      ((Err message) (raise (error scope arg message))))))
 
 (fn/private tag-type [(ctx signature/Context) (token reader/Form)] (result/T signature/Type signature/Error)
   (let type (try/result (signature/annotation ctx token))
@@ -2615,8 +2601,7 @@
       ("eq/of-ref" (erase scope form items))
       ((:or "ref/cast" "ref/test") (cast scope form items name))
       ("ref/same" (same-reference scope form items))
-      ("i64/literal" (int64 scope form items))
-      ((:or "f32/literal" "f64/literal") (float-literal scope form items name))
+      ((:or "i64/literal" "f32/literal" "f64/literal") (wide-literal scope form items name))
       ("i64/from-bits" (primitive scope form items name 2 "i32/T" "i64/T"))
       ("i31/from-i32" (primitive scope form items name 1 "i32/T" "i31/T"))
       ((:or "i32/from-i31" "i32/from-i31-unsigned") (primitive scope form items name 1 "i31/T" "i32/T"))

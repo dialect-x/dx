@@ -34,6 +34,48 @@
     ((Err {source {path "dep.dx"} message "function result expects bool/T, got i32/T"}) true)
     (_ false)))
 
+(test "malformed numeric defaults point to the unused declaration in its own file"
+  (array/all (array/literal text/T
+    "(fn/private unused [(x i64/T :default (i64/literal \"9223372036854775808\"))] i64/T x)"
+    "(fn/private unused [(x i64/T :default (i64/literal \"-9223372036854775809\"))] i64/T x)"
+    "(struct Bad [(x f32/T :default (f32/literal \"1e+\"))])"
+    "(struct Bad [(x f32/T :default (f32/literal 1))])"
+    "(struct Bad [(x f64/T :default (f64/literal \"1\"))])"
+    "(struct Bad [(x f64/T :default (f64/literal))])"
+    "(struct Bad [(x f64/T :default (f64/literal 1 2))])")
+    (lambda [decl]
+      (match (check "(import dep) (fn f [] i32/T 0)" decl)
+        ((Err {source {path "dep.dx"} token {value (Keyword "default")} message "invalid literal default for 'x'"}) true)
+        (_ false)))))
+
+(test "numeric defaults require the declared concrete type"
+  (and
+    (match (check "(fn f [(x f64/T :default (f32/literal \"1\"))] f64/T x)" "")
+      ((Err {message "default for 'x' expects f64/T, got f32/T"}) true)
+      (_ false))
+    (match (check "(fn (f A) [(x A :default (i64/literal \"1\"))] A x)" "")
+      ((Err {message "default for 'x' needs a concrete type"}) true)
+      (_ false))))
+
+(test "unused type declarations resolve their members and aliases"
+  (array/all (array/literal text/T
+    "(type/alias MissingType Missing)"
+    "(type/alias/private (Loop A) (Loop A))"
+    "(enum/opaque Choice (Left) (Left))"
+    "(enum/private (Choice A) (Left A) (Right Missing))"
+    "(struct/opaque (Box A) [(item A) (item A)])"
+    "(struct/private (Box A) [(item A :default (i64/literal \"1\"))])")
+    (lambda [decl]
+      (match (check "(import dep) (fn f [] i32/T 0)" decl)
+        ((Err {source {path "dep.dx"}}) true)
+        (_ false)))))
+
+(test "unused generic types allow forward references and recursive members"
+  (result/is-ok (check "(import dep) (fn f [] i32/T 0)"
+    (text/format "(type/alias (Root A) (Node A)) "
+      "(struct (Node T) [(children (Children T))]) "
+      "(enum (Children X) (Leaf X) (Branch (Root X)))"))))
+
 (fn/private recursive [(item text/T)] (result/T (array/T program/Function) signature/Error)
   (check (text/format "(import std/equal :as e) "
     "(struct (Root T Tag) [(next (Branch T Tag))] :derive [e/Eq]) "

@@ -1053,6 +1053,18 @@ function checkTextEmission(min, max, pack, read) {
 }
 
 function checkNumericConversions() {
+  for (const [type, literal, override] of [
+    ['i64/T', '(i64/literal "-9223372036854775808")', '(i64/literal "+9223372036854775807")'],
+    ['f32/T', '(f32/literal "1.000000059604644775390626")', '(f32/literal "-0")'],
+    ['f64/T', '(f64/literal -0.0)', '(f64/literal 1.25)'],
+  ]) {
+    compareEmission(`
+(type/alias Scalar ${type})
+(fn/private read [(x Scalar :default ${literal})] Scalar x)
+(fn f [(override bool/T)] Scalar
+  (if override (read :x ${override}) (read)))`, [[0], [1]])
+  }
+
   const functions = []
   const cases = new Map()
   function add(name, from, to, inputs, traps = []) {
@@ -2711,6 +2723,10 @@ function checkSignatures() {
   for (const input of [
     '(fn f [(x i32/T) (x bool/T)] i32/T x)',
     '(fn f [(x i32/T :default true)] i32/T x)',
+    '(fn f [(x i64/T :default (i64/literal "9223372036854775808"))] i64/T x)',
+    '(fn f [(x f32/T :default (f32/literal "1e+"))] f32/T x)',
+    '(fn f [(x f64/T :default (f64/literal "1"))] f64/T x)',
+    '(fn f [(x f32/T :default (f64/literal 1))] f32/T x)',
     '(fn f [(x i32/T :default 1) (y i32/T)] i32/T x)',
     '(fn f [(x i32/T :default (+ 1 2))] i32/T x)',
     '(fn (f A) [(x A :default 1)] A x)',

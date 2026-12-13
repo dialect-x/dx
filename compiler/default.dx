@@ -9,7 +9,8 @@
 
 ; Distinguishes required inputs from omittable ones.
 ; Describes a default expression, default enum case or optional payload.
-(enum Presence (Required) (Default reader/Form) (CaseDefault reader/Form reader/Form variant/Case) (Optional reader/Form))
+(enum Presence (Required) (Default reader/Form) (Wide reader/Form reader/Wide)
+  (CaseDefault reader/Form reader/Form variant/Case) (Optional reader/Form))
 
 ; Recognizes an optional input.
 ; @returns the type inside a standard option after alias expansion.
@@ -34,8 +35,7 @@
               ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "_")} (:as {value (Symbol label)} token)))
                 (let item (try/result (check-case ctx source name type marker label))
                   (variant _ Ok (variant _ CaseDefault value token item))))
-              (_ (do (try/result (check source name type marker value))
-                (variant _ Ok (variant _ Default value)))))))
+              (_ (check source name type marker value)))))
         ((Keyword "optional") :when (= remaining 1)
           (match (payload type)
             ((Some _) (variant _ Ok (variant _ Optional marker)))
@@ -62,28 +62,32 @@
         (raise (signature/problem source marker (text/format "case '" label "' " context " requires a payload")))))))
 
 (fn/private check [(source source/Source) (name text/T) (type signature/Type)
-  (marker reader/Form) (value reader/Form)] (result/T unit/T signature/Error)
+  (marker reader/Form) (value reader/Form)] (result/T Presence signature/Error)
   (let/* [
     (expected (signature/underlying type))
-    (label (text/format "default for '" name "'"))]
+    (label (text/format "default for '" name "'"))
+    (plain (variant Presence Default value))
+    (accept (lambda [(actual text/T) (mode Presence)] (result/T Presence signature/Error)
+      (if (text/= (get expected name) actual) (variant _ Ok mode)
+        (raise (signature/problem source marker
+          (text/format label " expects " (signature/render-type expected) ", got " actual))))))]
     (match (get value value)
       ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
-        (if (text/= (get expected name) "array/T") (variant _ Ok ())
+        (if (text/= (get expected name) "array/T") (variant _ Ok plain)
           (raise (signature/problem source marker (text/format "empty array " label " needs an array type")))))
-      (_
-        (if (! (concrete type))
-          (raise (signature/problem source marker (text/format label " needs a concrete type")))
-          (let actual (match (get value value)
-            ((Boolean _) "bool/T")
-            ((Text _) "text/T")
-            ((Group 40 (:array)) "unit/T")
-            ((Number _ n)
-              (match (reader/maybe-i32 n)
-                ((Some _) "i32/T")
-                ((None) (raise (signature/problem source marker (text/format "invalid literal " label))))))
-            ((Group 40 (:array {value (Symbol (:or "i64/literal" "f32/literal" "f64/literal" "v128/literal"))} :rest))
-              (raise (signature/problem source marker (text/format "unsupported numeric " label))))
-            (_ (raise (signature/problem source marker (text/format label " must be a literal")))))
-            (if (text/= (get expected name) actual) (variant _ Ok ())
-              (raise (signature/problem source marker
-                (text/format label " expects " (signature/render-type expected) ", got " actual))))))))))
+      (_ :when (! (concrete type))
+        (raise (signature/problem source marker (text/format label " needs a concrete type"))))
+      ((Boolean _) (apply accept "bool/T" plain))
+      ((Text _) (apply accept "text/T" plain))
+      ((Group 40 (:array)) (apply accept "unit/T" plain))
+      ((Number _ n)
+        (match (reader/maybe-i32 n)
+          ((Some _) (apply accept "i32/T" plain))
+          (_ (raise (signature/problem source marker (text/format "invalid literal " label))))))
+      ((Group 40 (:as (:array {value (Symbol (:as (:or "i64/literal" "f32/literal" "f64/literal") op))} :rest) items))
+        (match (reader/try-wide op items)
+          ((Ok n) (apply accept (reader/wide-type n) (variant _ Wide value n)))
+          (_ (raise (signature/problem source marker (text/format "invalid literal " label))))))
+      ((Group 40 (:array {value (Symbol "v128/literal")} :rest))
+        (raise (signature/problem source marker (text/format "unsupported numeric " label))))
+      (_ (raise (signature/problem source marker (text/format label " must be a literal")))))))

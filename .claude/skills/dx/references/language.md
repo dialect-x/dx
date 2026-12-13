@@ -576,7 +576,20 @@ Passing `:high 42 :low 1` sets both bounds.
 
 The compiler checks every default at its declaration, including in unused and generic functions.
 Scalar defaults require a concrete type or a concrete alias.
-Accepted values are i32 numbers, booleans, text, `()` and the explicit `i64/literal`, `f32/literal`, `f64/literal` and `v128/literal` forms.
+Both compilers accept i32 numbers, booleans, text, `()` and the explicit `i64/literal`, `f32/literal` and `f64/literal` forms.
+Use a decimal string for i64 and f32 and a number for f64.
+The bootstrap compiler also accepts `v128/literal`.
+
+```dx
+(fn/private sample [(value f32/T :default (f32/literal "-0"))] i32/T
+  (i32/reinterpret-f32 value))
+
+(test "an omitted float preserves the sign of zero"
+  (and (= (sample) -2147483648)
+    (= (sample :value (f32/literal "0")) 0)))
+```
+
+See [numeric defaults](../../../../tests/numeric_default.test.dx) for record fields and generic functions.
 A function may have generic parameters elsewhere.
 A default cannot refer to another parameter or execute an expression.
 
