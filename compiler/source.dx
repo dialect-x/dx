@@ -42,10 +42,13 @@
     ((Unavailable file why) (text/format file ": " why))
     ((Import s at file why) (text/format (location s at) ": " file ": " why))))
 
-(struct/private State [(standard bool/T) (by-name (map/T text/T Unit)) (units (vector/T Unit))])
+; Maps each import to a namespace identity and each identity to a source file.
+(struct Resolver [(target module/Resolver) (file (-> text/T text/T))])
 
-(fn/private create [(standard bool/T)] State
-  (new State standard (map/create) (vector/create)))
+(struct/private State [(resolver (option/T Resolver)) (standard bool/T) (by-name (map/T text/T Unit)) (units (vector/T Unit))])
+
+(fn/private create [(standard bool/T) (resolver (option/T Resolver))] State
+  (new State resolver standard (map/create) (vector/create)))
 
 (fn/private add [(state State) (source Source) (body module/T)] Unit
   (let item (new Unit source body)
@@ -58,7 +61,7 @@
   (let/* [
     (doc (try/result (reader/read (get source text))
       :map-error (lambda [e] (variant Error Read source e))))
-    (file (try/result (module/collect owner doc)
+    (file (try/result (module/collect owner doc (option/map (get state resolver) (lambda [r] (get r target))))
       :map-error (lambda [e] (variant Error Module source e))))
     (entry (add state source (get file entry)))]
     (do
@@ -75,11 +78,15 @@
 ; Checks a standalone document.
 ; Parses one source and collects its inline namespaces.
 (fn single [(source Source)] (result/T Program Error)
-  (let state (create false)
+  (let state (create false (variant _ None))
     (do (try/result (register state source ""))
       (variant _ Ok (new Program "" (array/of-vector (get state units)))))))
 
 (struct/private Frame [(unit Unit) (next i32/T)])
+
+; Keep a project directory named std distinct from the standard library preopen.
+(fn/private local-path [(path text/T)] text/T
+  (if (text/starts-with path "std/") (text/format "./" path) path))
 
 (fn/private dependency [(state State) (root text/T) (load Loader) (source Source)
   (binding module/Binding)] (result/T Unit Error)
@@ -88,8 +95,10 @@
       ((Some item) (variant _ Ok item))
       ((None)
         (let/* [
-          (base (if (text/starts-with target "std/") "" root))
-          (file (path/join base (text/format target ".dx")))
+          (file (if (text/starts-with target "std/") (text/format target ".dx")
+            (match (get state resolver)
+              ((Some resolver) (local-path (apply (get resolver file) target)))
+              (_ (path/join root (text/format target ".dx"))))))
           (content (try/result (apply load file)
             :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why))))]
           (register state (new Source file content) target))))))
@@ -118,14 +127,20 @@
 ; Resolves a local program.
 ; Follows imports from the entry using the supplied reader and optional standard library resolution.
 (fn load [(entry text/T) (read Loader) (standard bool/T :default false)] (result/T Program Error)
-  (load-entry entry read standard (variant _ None)))
+  (load-entry entry read standard (variant _ None) (variant _ None)))
 
 ; Loads a fenced example with imports relative to the document.
 ; @param block Source padded to match the original line numbers.
 (fn load-block [(entry text/T) (read Loader) (standard bool/T) (block text/T)] (result/T Program Error)
-  (load-entry entry read standard (variant _ Some block)))
+  (load-entry entry read standard (variant _ Some block) (variant _ None)))
 
-(fn/private load-entry [(entry text/T) (read Loader) (standard bool/T) (block (option/T text/T))]
+; Loads a library entry or documentation block under a shared namespace resolver.
+(fn load-library [(entry text/T) (read Loader) (standard bool/T) (block (option/T text/T)) (resolver Resolver)]
+  (result/T Program Error)
+  (load-entry entry read standard block (variant _ Some resolver)))
+
+(fn/private load-entry [(entry text/T) (read Loader) (standard bool/T) (block (option/T text/T))
+  (resolver (option/T Resolver))]
   (result/T Program Error)
   (if (! (and (module/valid-path entry) (match block
     ((None) (text/ends-with entry ".dx"))
@@ -134,17 +149,20 @@
     (let/* [
       (leaf (option/value-or (path/file-name entry) ""))
       (id (if (and standard (text/starts-with entry "std/")) entry leaf))
-      (owner (match block
-        ((None) (text/slice id 0 (- (text/code-unit-length id) 3)))
-        ((Some _) "")))
+      (owner (match resolver
+        ((Some _) "")
+        (_ (match block
+          ((None) (text/slice id 0 (- (text/code-unit-length id) 3)))
+          ((Some _) "")))))
+      (file (match resolver ((Some _) (local-path entry)) (_ entry)))
       (parent (path/parent entry))
       (root (if (text/= parent ".") "" parent))
-      (state (create standard))
+      (state (create standard resolver))
       (seen ((set/create text/T)))
       (content (match block
-        ((None) (try/result (apply read entry) :map-error (lambda [why] (variant Error Unavailable entry why))))
+        ((None) (try/result (apply read file) :map-error (lambda [why] (variant Error Unavailable file why))))
         ((Some text) (if (reader/has-test text) text ""))))
-      (first (try/result (register state (new Source entry content) owner)))]
+      (first (try/result (register state (new Source file content) owner)))]
       (do
         (set/insert seen owner)
         (try/result (walk state root read seen (list/prepend (new Frame first 0) (list/empty))))

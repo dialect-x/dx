@@ -5,7 +5,7 @@ import {codeBlocks} from './markdown.mjs'
 import {availableParallelism} from 'node:os'
 import {compileTests} from './test-compiler.mjs'
 
-const usage = 'Usage: dx test [--compiler FILE.wasm] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]'
+const usage = 'Usage: dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]'
 let list = false
 let filter = ''
 let firstSeed = 0
@@ -15,8 +15,9 @@ const paths = []
 const args = process.argv.slice(2)
 let standalone
 if (args[0] === '--compiler' && args[1]) {
-  standalone = resolve(args[1])
+  standalone = {compiler: resolve(args[1])}
   args.splice(0, 2)
+  if (args[0] === '--workspace' && args[1]) standalone.workspace = resolve(args.splice(0, 2)[1])
 }
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]

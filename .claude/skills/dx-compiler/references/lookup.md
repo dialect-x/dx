@@ -8,7 +8,7 @@ See [migration checks](migration.md) for comparisons with the bootstrap.
 
 See [compiler usage](../../../../README.md#compiler-usage) to bootstrap the standalone command.
 For the ordinary launcher, use `./dx build --compiler FILE.wasm examples/hello.dx` or `./dx run --compiler FILE.wasm examples/hello.dx`.
-The launcher uses `tools/standalone.mjs` to supply the entry directory on descriptor 3 and the standard library on descriptor 4 with `--std-preopen`.
+The launcher uses `tools/standalone.mjs` to supply the entry directory or explicit library workspace on descriptor 3 and the standard library on descriptor 4 with `--std-preopen`.
 The compiler opens files relative to each descriptor explicitly.
 A second WASI grant alone cannot redirect a lookup relative to descriptor 3.
 
@@ -38,6 +38,13 @@ Use `deps` or `deps-json` on the standalone command with the library directory i
 Keep [manifest parsing](../../../../compiler/manifest.dx) independent of file access.
 The [library graph](../../../../compiler/library.dx) takes a loader and checks workspace boundaries before requesting a manifest.
 Verify both a shared dependency reached through two branches and an edge back to an active ancestor.
+
+For program queries the launcher selects `--library` when `dx.lib` exists beside the entry.
+The graph supplies a resolver to `source/load-library`.
+Resolve each import and inline namespace in `module/bind` before consulting the loaded namespace cache.
+Keep the written alias and use the provider’s declared name for namespace identity.
+Exercise a private import from a later file after its provider has loaded the same namespace.
+The integration fixture in `tests/deps.mjs` checks shared opaque types, position queries and separate workspace and script grants.
 
 ## Checking position queries
 

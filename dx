@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--compiler FILE.wasm [--read-dir WORKSPACE]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm] FILE LINE COLUMN | dx definition [--compiler FILE.wasm] FILE LINE COLUMN | dx check [--stdio | --compiler FILE.wasm] FILE | dx run [--compiler FILE.wasm] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx definition [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx check [--stdio | --compiler FILE.wasm [--workspace DIR]] FILE | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
 [[ $# -ge 2 || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
@@ -36,7 +36,7 @@ if [[ $mode == fetch ]]; then
 fi
 if [[ $mode == deps ]]; then
   if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
-    echo 'Usage: dx deps [--compiler FILE.wasm [--read-dir WORKSPACE]] [--json] [DIR]'
+    echo 'Usage: dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR]'
     echo 'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).'
     exit 0
   fi
@@ -45,7 +45,7 @@ if [[ $mode == deps ]]; then
     case $2 in /*) compiler=$2 ;; *) compiler=$PWD/$2 ;; esac
     shift 2
     workspace=
-    if [[ ${1-} == --read-dir ]]; then
+    if [[ ${1-} == --workspace ]]; then
       [[ -n ${2-} ]] || { usage; exit 2; }
       workspace=$2
       shift 2
@@ -105,10 +105,16 @@ if [[ $mode == fmt ]]; then
   exec node "$repo/tools/indent-dx.mjs" "${flags[@]}" "$1"
 fi
 standalone=
+workspace=
 if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compiler ]]; then
   [[ $# -ge 3 && -f $2 && $3 != --stdio ]] || { usage; exit 2; }
   standalone=$2
   shift 2
+  if [[ $1 == --workspace ]]; then
+    [[ $# -ge 3 && -n $2 && $3 != --stdio ]] || { usage; exit 2; }
+    workspace=$2
+    shift 2
+  fi
 fi
 stdio=0
 if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
@@ -172,7 +178,7 @@ entry=$1
 shift
 case $entry in /*) ;; *) entry=$PWD/$entry ;; esac
 if [[ $mode == check ]]; then
-  if [[ -n $standalone ]]; then exec node "$repo/tools/standalone.mjs" "$standalone" "$entry"; fi
+  if [[ -n $standalone ]]; then exec node "$repo/tools/standalone.mjs" "$standalone" "$workspace" "$entry"; fi
   cd "$repo"
   if (( stdio )); then run_session_tool tools/check-session.mjs "$entry"; fi
   exec moon run src/cmd/dx --target wasm-gc --release -- --check-file "$entry" >&2
@@ -340,7 +346,7 @@ assemble_command() {
 assembler=
 if [[ -n $standalone ]]; then
   run_module=$work/command.wasm
-  imports=$(node "$repo/tools/standalone.mjs" "$standalone" "$entry" "$run_module")
+  imports=$(node "$repo/tools/standalone.mjs" "$standalone" "$workspace" "$entry" "$run_module")
   read -r clock process <<< "$imports"
   set_host_flags "$clock" "$process"
 elif (( ${#map_flags[@]} == 0 )); then

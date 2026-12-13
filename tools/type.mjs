@@ -1,18 +1,19 @@
 import {coordinate} from './coordinate.mjs'
-import {dirname, resolve} from 'node:path'
+import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {compileStandalone, takeCompiler} from './standalone.mjs'
+import {compileStandalone, sourceLayout, takeCompiler} from './standalone.mjs'
 import {createCompilerSession, queryPosition} from './compiler-session.mjs'
 import {readFile} from './check-source.mjs'
 
 const [mode, ...args] = process.argv.slice(2)
-const usage = `Usage: dx ${mode} [--compiler FILE.wasm] FILE LINE COLUMN`
+const usage = `Usage: dx ${mode} [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN`
 const definition = mode === 'definition'
 if (args[0] === '--compiler' && !args[1]) {
   console.error(usage)
   process.exit(2)
 }
 const standalone = takeCompiler(args)
+const workspace = standalone && args[0] === '--workspace' ? args.splice(0, 2)[1] : null
 const [file, line, column] = args
 if (args.length === 1 && ['-h', '--help'].includes(file)) {
   console.log(usage)
@@ -21,16 +22,17 @@ if (args.length === 1 && ['-h', '--help'].includes(file)) {
     : 'Print a local, function, record field or enum constructor type at a one-based line and column.')
   process.exit(0)
 }
-if (args.length !== 3 || !coordinate(line) || !coordinate(column)) {
+if (workspace === '' || args.length !== 3 || !coordinate(line) || !coordinate(column)) {
   console.error(usage)
   process.exit(2)
 }
 function query() {
   const entry = resolve(file)
   if (!standalone) return queryPosition(createCompilerSession(readFile), entry, mode, Number(line), Number(column))
-  const answer = compileStandalone(standalone, entry, mode + '-at', {names: [line, column]}).toString().trimEnd()
+  const layout = sourceLayout(entry, workspace)
+  const answer = compileStandalone(standalone, entry, mode + '-at', {names: [line, column], layout}).toString().trimEnd()
   if (!definition || !answer) return answer
-  const root = answer.startsWith('std/') ? fileURLToPath(new URL('../', import.meta.url)) : dirname(entry)
+  const root = answer.startsWith('std/') ? fileURLToPath(new URL('../', import.meta.url)) : layout.root
   return resolve(root, answer)
 }
 

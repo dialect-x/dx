@@ -1,4 +1,5 @@
 (import library)
+(import source)
 (import std/array)
 (import std/result)
 (import std/text)
@@ -41,3 +42,48 @@
     (fails "(library \"a\" (depend c (path \"child\")) (depend d (path \"other\")))" "conflicting library 'sub'")
     (fails "(library \"a\" (depend c (path \"child\")) (depend d (path \"./child/\")))" "duplicate dependency directory")
     (fails "(library \"a\" (depend c (path \"../secret\")))" "outside the granted directory")))
+
+(fn/private project [(file text/T)] (result/T text/T text/T)
+  (match file
+    ("dx.lib" (variant _ Ok "(library \"app\" (source \"src\") (depend pkg (path \"std\")))"))
+    ("std/dx.lib" (variant _ Ok "(library \"provider\" (expose api))"))
+    ("main.dx" (variant _ Ok "(import pkg/api :as m) (namespace tools (import local)) (import std/text)"))
+    ("src/local.dx" (variant _ Ok "(import tools)"))
+    ("./std/api.dx" (variant _ Ok "(import internal)"))
+    ("./std/internal.dx" (variant _ Ok ""))
+    ("std/text.dx" (variant _ Ok ""))
+    (_ (raise file))))
+
+(test "library scopes retain written aliases and separate workspace files from standard imports"
+  (match (library/resolve "." project)
+    ((Err _) false)
+    ((Ok graph)
+      (match (source/load-library "main.dx" project true (variant _ None) (library/resolver graph))
+        ((Ok {units (:array
+          {body {imports (:array {alias "m" target "provider/api"} {target "app/tools"} {target "std/text"})}}
+          {body {owner "app/tools"}}
+          {source {path "./std/api.dx"}}
+          {body {owner "provider/internal"}}
+          {source {path "src/local.dx"} body {owner "app/local"}}
+          {source {path "std/text.dx"}})}) true)
+        (_ false)))))
+
+(test "an internal namespace stays hidden after its provider loads it"
+  (let/* [
+    (reads ((vector/create text/T)))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (do (vector/push reads file)
+        (match file
+          ("main.dx" (variant _ Ok "(import pkg/api) (import local)"))
+          ("src/local.dx" (variant _ Ok "(import pkg/internal)"))
+          (_ (project file))))))]
+    (match (library/resolve "." project)
+      ((Err _) false)
+      ((Ok graph)
+        (match (source/load-library "main.dx" load true (variant _ None) (library/resolver graph))
+          ((Err e)
+            (and (text/contains (source/format-error e) "src/local.dx:1:1: namespace 'pkg/internal' is not exposed")
+              (match (array/of-vector reads)
+                ((:array "main.dx" "./std/api.dx" "./std/internal.dx" "src/local.dx") true)
+                (_ false))))
+          (_ false))))))

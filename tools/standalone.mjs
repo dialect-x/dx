@@ -1,6 +1,6 @@
 import {execFileSync} from 'node:child_process'
-import {writeFileSync} from 'node:fs'
-import {basename, dirname, resolve} from 'node:path'
+import {realpathSync, statSync, writeFileSync} from 'node:fs'
+import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const standard = fileURLToPath(new URL('../std', import.meta.url))
@@ -13,17 +13,31 @@ export function takeCompiler(args) {
   return resolve(path)
 }
 
+/** Resolves a compiler workspace independently of the script's runtime grants. */
+export function sourceLayout(entry, workspace) {
+  const dir = realpathSync(dirname(resolve(entry)))
+  const root = workspace ? realpathSync(workspace) : dir
+  const prefix = relative(root, dir)
+  if (prefix === '..' || prefix.startsWith('../')) throw new Error('Expected an entry inside the granted workspace')
+  const library = !!statSync(join(dir, 'dx.lib'), {throwIfNoEntry: false})
+  if (library && statSync(join(dir, 'dx.lock'), {throwIfNoEntry: false})) {
+    throw new Error('dx.lock requires the default compiler')
+  }
+  // A loose script needs only its own directory even when a suite spans many projects.
+  return library ? {root, file: join(prefix, basename(entry)), library} : {root: dir, file: basename(entry), library}
+}
+
 /**
  * Runs a trusted compiler with independent source and standard library directories.
  * @returns The compiler output without consuming the script's stdin.
  */
-export function compileStandalone(compiler, entry, query, {block, names = []} = {}) {
-  const root = dirname(resolve(entry))
+export function compileStandalone(compiler, entry, query, {block, names = [], layout = sourceLayout(entry)} = {}) {
+  const {root, file, library} = layout
   if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   try {
     return execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
       '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
-      '--std-preopen', '--entry', basename(entry), ...(block ? ['--test-block'] : []), query, ...names],
+      '--std-preopen', '--entry', file, ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names],
       {input: block?.source, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
   } catch (error) {
     throw new Error(error.stderr?.toString().trimEnd() || error.message)
@@ -31,9 +45,9 @@ export function compileStandalone(compiler, entry, query, {block, names = []} = 
 }
 
 if (import.meta.main) {
-  const [, , compiler, entry, output] = process.argv
+  const [, , compiler, workspace, entry, output] = process.argv
   try {
-    const bytes = compileStandalone(compiler, entry, output ? 'build' : 'check')
+    const bytes = compileStandalone(compiler, entry, output ? 'build' : 'check', {layout: sourceLayout(entry, workspace)})
     if (output) {
       const imports = WebAssembly.Module.imports(new WebAssembly.Module(bytes))
       const needs = (module, name) => imports.some(i => i.module === module && i.name === name)

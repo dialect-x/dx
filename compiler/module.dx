@@ -22,12 +22,15 @@
 (struct File [(entry T) (namespaces (array/T T))])
 ; Diagnoses namespace collection.
 ; Identifies invalid declarations and conflicting bindings at their source offsets.
-(enum Error (Invalid i32/T) (Duplicate i32/T text/T)
+(enum Error (Resolution i32/T text/T) (Invalid i32/T) (Duplicate i32/T text/T)
   (InvalidModuleName i32/T) (DuplicateModuleName i32/T) (InvalidModuleExports i32/T))
 
 (struct/private Scope [(mut name (option/T text/T)) (mut explicit bool/T)
   (aliases (map/T text/T text/T)) (imports (vector/T Binding)) (declarations (vector/T reader/Form))])
-(struct/private State [(names (set/T text/T)) (namespaces (vector/T T))])
+; Resolves a written path in its declaring file before checking aliases.
+(type/alias Resolver (-> text/T text/T bool/T (result/T text/T text/T)))
+
+(struct/private State [(owner text/T) (resolve (option/T Resolver)) (names (set/T text/T)) (namespaces (vector/T T))])
 
 (fn/private begin-scope [] Scope
   (new Scope (variant _ None) false (map/create) (vector/create) (vector/create)))
@@ -48,19 +51,24 @@
     (! (and inline (or (text/= name "std") (text/starts-with name "std/"))))))
 
 (fn/private bind [(state State) (scope Scope) (item reader/Form) (inline bool/T)
-  (name text/T) (alias text/T)] (result/T unit/T Error)
+  (name text/T) (alias text/T)] (result/T text/T Error)
   (let/* [
     (at (get item start))
-    (aliases (get scope aliases))]
+    (aliases (get scope aliases))
+    (_ (if (or (! (valid name inline)) (text/= alias "") (text/contains alias "/"))
+      (raise (variant Error Invalid at)) ()))
+    (name (match (get state resolve)
+      ((Some resolve) (try/result (apply resolve (get state owner) name inline)
+        :map-error (lambda [why] (variant Error Resolution at why))))
+      (_ name)))]
     (do
-      (if (or (! (valid name inline)) (text/= alias "") (text/contains alias "/"))
-        (raise (variant Error Invalid at)) ())
       (if (and inline (! (set/insert (get state names) name)))
         (raise (variant Error Duplicate at name)) ())
       (match (map/get aliases alias)
         ((Some old) (if (text/= old name) () (raise (variant Error Duplicate at alias))))
         ((None) (map/put aliases alias name)))
-      (variant _ Ok (vector/push (get scope imports) (new Binding name alias inline item))))))
+      (vector/push (get scope imports) (new Binding name alias inline item))
+      (variant _ Ok name))))
 
 (struct/private Header [(target text/T) (alias text/T) (body i32/T)])
 
@@ -80,11 +88,10 @@
   (let/* [
     (at (get form start))
     (h (try/result (header items at)))
-    (target (get h target))]
+    (_ (if (and (! inline) (!= (array/length items) (get h body)))
+      (raise (variant Error Invalid at)) ()))
+    (target (try/result (bind state scope form inline (get h target) (get h alias))))]
     (do
-      (if (and (! inline) (!= (array/length items) (get h body)))
-        (raise (variant Error Invalid at)) ())
-      (try/result (bind state scope form inline target (get h alias)))
       (if inline
         (let child (begin-scope)
           (do (try/result (visit state child items (get h body) false))
@@ -124,9 +131,9 @@
 
 ; Organizes a parsed document.
 ; Separates imports, declarations and nested namespaces under the supplied owner.
-(fn collect [(owner text/T) (doc reader/Document)] (result/T File Error)
+(fn collect [(owner text/T) (doc reader/Document) (resolve (option/T Resolver) :default (variant _ None))] (result/T File Error)
   (let/* [
-    (state (new State (set/create) (vector/create)))
+    (state (new State owner resolve (set/create) (vector/create)))
     (entry (begin-scope))]
     (do (set/insert (get state names) owner)
       (try/result (visit state entry (get doc roots) 0 true))
@@ -136,6 +143,7 @@
 ; Renders the failure with its file and source location.
 (fn format-error [(file text/T) (source text/T) (error Error)] text/T
   (match error
+    ((Resolution at why) (reader/diagnostic file source at why))
     ((Invalid at) (reader/diagnostic file source at "invalid import"))
     ((Duplicate at name) (reader/diagnostic file source at (text/format "duplicate name " name)))
     ((InvalidModuleName at) (reader/diagnostic file source at "invalid module name"))

@@ -6,14 +6,16 @@ The MoonBit compiler checks dX source and targets WasmGC through direct binary e
 The same compiler powers scripts, reusable command builds and the resident checker.
 The standard library is written in dX and embedded at build time.
 
-Pass `--compiler FILE.wasm` immediately after `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Pass `--compiler FILE.wasm` immediately after `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 This path reads local imports and standard library sources through separate WASI directory grants.
 It bypasses the MoonBit build and cache.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
 
 Use [`./dx deps --compiler FILE.wasm`](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) to inspect local libraries as S-expressions or JSON.
-The command grants the project directory by default and accepts `--read-dir WORKSPACE` for sibling libraries.
-Program imports through manifests and Git dependencies still require the default compiler.
+The standalone launcher discovers `dx.lib` beside the entry file and resolves local libraries for checking, building, running, testing and position queries.
+Pass `--workspace DIR` immediately after the compiler path to include sibling libraries.
+The compiler defaults to the entry directory and never passes its workspace grant to the script.
+Git dependencies and root lockfiles still require the default compiler.
 
 Name modules in the singular.
 For example, `(import std/byte-array)` brings `byte-array/T` and `byte-array/get` into scope.
@@ -780,11 +782,11 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Resolve imports in the standalone compiler through the local graph in `compiler/library.dx`.
-Start with the namespace and source path rules in `src/internal/driver/libraries.mbt`.
-Check exposure at each import site before reusing a loaded module.
-Use the diamond in `tests/libraries.mjs` to verify that both arms share one opaque type while internal namespaces stay private.
-Then connect checking and building to the same workspace grant as dependency inspection.
+Start offline verification of pinned libraries with a pure SHA-256 implementation for byte arrays in dX.
+Compare empty, Unicode, padding boundary and multi-block inputs against independent digests.
+Then reproduce the sorted file inventory in `src/internal/driver/pins.mbt` and verify the digest before parsing a provider manifest.
+Keep the verified source bytes for compilation and reject unlisted files.
+Leave fetching to the existing host command.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1105,7 +1107,7 @@ Pass several names to share a source graph and declaration index.
 Answers appear in argument order after every query succeeds.
 The [source loader](compiler/source.dx) accepts a read callback, tracks each module’s physical source and visits shared dependencies once.
 With `--entry` and `--std` it follows standard library imports under the directory grant.
-It does not consult manifests.
+Pass `--library` to the standalone command to resolve imports through `dx.lib` beside the entry file.
 See [lookup commands](.claude/skills/dx-compiler/references/lookup.md#looking-up-declarations).
 
 The [function checker](compiler/function.dx) uses [type resolution](compiler/signature.dx) to check written signatures, including generic parameters, callbacks, arrays, named types and aliases.

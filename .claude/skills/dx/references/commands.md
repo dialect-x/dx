@@ -1,11 +1,11 @@
 # Running and distributing scripts
 
-To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition`.
+To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition`.
 For example, `./dx run --compiler dx.wasm examples/hello.dx world` prints `world`.
-Use a trusted compiler because it receives the script directory and the launcher’s standard library directory.
+Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
 This path skips the cache and supports Wasm and native builds.
-Use the default compiler for manifests, source maps, WAT output and resident sessions.
+Use the default compiler for Git dependencies, source maps, WAT output and resident sessions.
 
 Ordinary `./dx build` binaries omit the Wasm `name` section.
 Use `--source-map` or an explicit `(module/name "daily counts")` to retain debug names.
@@ -253,18 +253,30 @@ It also verifies any [pinned snapshots](#fetching-pinned-git-libraries) against 
 It includes unused dependencies and does not require an entry program or check that exposed source files exist.
 Use `./dx check FILE` to check a program.
 
-For a local graph, `./dx deps --compiler dx.wasm [--read-dir WORKSPACE] [--json] [DIR]` runs the standalone compiler.
+For a local graph, `./dx deps --compiler dx.wasm [--workspace DIR] [--json] [DIR]` runs the standalone compiler.
 It grants access to `DIR` by default.
 If the calculator and its dependencies are siblings under the current directory, use the following command.
 
 ```sh
-./dx deps --compiler dx.wasm --read-dir . --json calculator
+./dx deps --compiler dx.wasm --workspace . --json calculator
 ```
 
 Choose the smallest shared workspace containing the root library and all of its dependencies.
 Paths in the report stay relative to the root library.
 The standalone launcher rejects a root lockfile and the standalone reader rejects Git declarations.
-Use the default compiler for pinned libraries and to resolve library imports in a program.
+Use the default compiler for pinned libraries.
+
+Standalone `check`, `build`, `run`, `type`, `definition` and `test` discover `dx.lib` in the entry file’s directory.
+For tests, each source file or Markdown document is its own entry.
+Pass `--workspace DIR` immediately after `--compiler FILE.wasm` to include sibling libraries.
+The workspace controls compiler access only.
+Give the script its own `--read-dir` grant if it needs to open files at runtime.
+
+```sh
+./dx check --compiler dx.wasm --workspace . calculator/main.dx
+./dx run --compiler dx.wasm --workspace . calculator/main.dx
+./dx test --compiler dx.wasm --workspace . calculator
+```
 
 For the calculator example, `./dx deps calculator` prints one S-expression.
 

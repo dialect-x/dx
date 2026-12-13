@@ -4,6 +4,7 @@
 (import std/json)
 (import std/list)
 (import std/map)
+(import std/pair)
 (import std/path)
 (import std/result)
 (import std/set)
@@ -106,6 +107,45 @@
 
 (fn/private lookup [(items (map/T text/T T)) (key text/T)] T
   (match (map/get items key) ((Some item) item) (_ (trap))))
+
+(fn/private first [(path text/T)] text/T
+  (match (text/split-once path "/")
+    ((Some parts) (get parts first))
+    (_ path)))
+
+; Check visibility on the written edge before sharing the canonical namespace.
+(fn/private target [(graph Graph) (owner text/T) (path text/T) (inline bool/T)] (result/T text/T text/T)
+  (if (text/starts-with path "std/") (variant _ Ok path)
+    (if (or (text/= path "std") (text/starts-with owner "std/")) (raise "invalid import")
+      (let/* [
+        (caller (if (text/= owner "") (get graph root) (lookup (get graph names) (first owner))))
+        (data (get caller manifest))
+        (prefix (first path))]
+        (match (array/find (get data dependencies) (lambda [edge] (text/= prefix (get edge nickname))))
+          ((None) (variant _ Ok (text/format (get data name) "/" path)))
+          ((Some edge)
+            (let/* [
+              (dir (join (get caller directory) (get edge directory)))
+              (provider (get (lookup (get graph directories) dir) manifest))
+              (name (get provider name))]
+              (match (text/split-once path "/")
+                ((Some parts) :when (and (! inline)
+                  (array/any (get provider exposed) (lambda [item] (text/= item (get parts second)))))
+                  (variant _ Ok (text/format name "/" (get parts second))))
+                (_ (raise (text/format "namespace '" path "' is not exposed by library '" name "'")))))))))))
+
+(fn/private file [(graph Graph) (name text/T)] text/T
+  (match (text/split-once name "/")
+    ((Some parts)
+      (let lib (lookup (get graph names) (get parts first))
+        (join (join (get lib directory) (get (get lib manifest) source)) (text/format (get parts second) ".dx"))))
+    (_ (trap))))
+
+; Resolves aliases and source paths using the library that owns each import.
+(fn resolver [(graph Graph)] source/Resolver
+  (new source/Resolver
+    (lambda [owner path inline] (target graph owner path inline))
+    (lambda [name] (file graph name))))
 
 (fn/private entry [(graph Graph) (base (array/T text/T)) (name text/T) (json bool/T)] text/T
   (let/* [

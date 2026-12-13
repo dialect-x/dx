@@ -467,12 +467,13 @@ wasmtime "$work/measure.wasm" --unit bytes '🙂'
 
 The example prints `4`.
 To try the experimental test compiler, run `./dx test --compiler "$work/dx.wasm" tests/enum_values.test.dx tests/random.test.dx` from the same shell.
-Use a trusted compiler because Wasmtime gives it access to the entry file’s directory and this checkout’s `std/` directory.
+Use a trusted compiler because Wasmtime gives it access to the source workspace and this checkout’s `std/` directory.
 Scripts receive their own runtime grants separately.
-This experimental path supports local imports and the standard library.
-Use `./dx deps --compiler "$work/dx.wasm" DIR` to inspect local manifests.
-Grant a shared parent directory explicitly for [sibling libraries](.claude/skills/dx/references/commands.md#inspecting-library-dependencies).
-Use the production compiler for building programs with library dependencies, Git pins, source maps, WAT output and full diagnostics.
+The standalone compiler resolves local library imports when `dx.lib` sits beside the entry file.
+The workspace defaults to the entry directory.
+For [sibling libraries](.claude/skills/dx/references/commands.md#inspecting-library-dependencies), grant their shared parent explicitly with `./dx run --compiler "$work/dx.wasm" --workspace . calculator/main.dx`.
+Use `./dx deps --compiler "$work/dx.wasm" --workspace . calculator` to inspect the same graph.
+Use the production compiler for Git pins, source maps, WAT output and full diagnostics.
 The standalone compiler runs all discovered `*.test.dx` suites in this checkout.
 Pass a Markdown path explicitly to run its named examples, as in `./dx test --compiler "$work/dx.wasm" README.md`.
 The default command interface still uses MoonBit.

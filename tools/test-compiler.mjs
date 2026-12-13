@@ -5,7 +5,7 @@ import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {compileStandalone} from './standalone.mjs'
+import {compileStandalone, sourceLayout} from './standalone.mjs'
 import {Worker} from 'node:worker_threads'
 import {readFile} from './check-source.mjs'
 import {compilerBinary, compilerModule, createCompilerSession} from './compiler-session.mjs'
@@ -44,9 +44,9 @@ function save(path, suite) {
 
 // The compiler records UTF-16 expression ranges in function export order.
 // Report columns in Unicode scalars and treat CRLF as a single line break.
-function standaloneSuite(compiler, {file, block, entry}) {
+function standaloneSuite({compiler, workspace}, {file, block, entry}) {
   const source = block?.source ?? readFile(file)
-  const bytes = compileStandalone(compiler, entry, 'tests', {block})
+  const bytes = compileStandalone(compiler, entry, 'tests', {block, layout: sourceLayout(entry, workspace)})
   const module = new WebAssembly.Module(bytes)
   const exports = WebAssembly.Module.exports(module).filter(e => e.kind === 'function' && e.name.startsWith('dx.test:'))
   const sections = WebAssembly.Module.customSections(module, 'dx.tests')
