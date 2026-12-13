@@ -946,6 +946,23 @@ For example, `invoke` declares its first parameter as a function. The type of `i
       (= (invoke :item 42 :f keep) 42))))
 ```
 
+A local lambda can **invoke a callback parameter** with `(f x)` or `(apply f x)`. For `(lambda [f x] (apply f x))`, the checker infers `(-> (-> T0 T1) T0 T1)`. The callback input and result are independent. Even a single call can supply the input type of an inline callback from a later argument.
+
+```dx
+(test "each call chooses its own callback signature"
+  (let/* [(relay (lambda [f x] (apply f x)))
+    (positive (relay (lambda [n] (> n 0)) 7))]
+    (= (relay (lambda [flag] (if flag 42 0)) positive) 42)))
+
+(test "a local callback slot follows reordered arguments"
+  (let/* [(keep (lambda [x] x))
+    (relay (lambda [f x] (f x)))
+    (call (lambda [x f] (relay f x)))]
+    (and (call true keep) (= (call 42 keep) 42))))
+```
+
+For this inference rule, leave the inputs unannotated and call one of them with all the others. The callback can take zero or more arguments. Arguments may appear in any order and may repeat. The caller evaluates each expression once in written order. Only the invoked parameter supplies a callback context. Passing the callback to itself is outside this rule.
+
 A receiver alias keeps the signature it had when bound. In this example, `check` still expects a boolean callback after the local name `flag` starts referring to `number`.
 
 ```dx

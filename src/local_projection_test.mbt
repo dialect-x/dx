@@ -1445,3 +1445,89 @@ test "local array fixed copy checks the source even at zero length" {
   }
   assert_eq(err, Some(@dx.TypeMismatch("bool/T", "i32/T")))
 }
+
+///|
+test "local invocation queries preserve callback types and lexical definitions" {
+  let source =
+    #|(fn positive [(n i32/T)] bool/T (> n 0))
+    #|(fn count [(b bool/T)] i32/T (if b 42 0))
+    #|(fn run [] i32/T
+    #|  (let invoke (lambda [f x] (apply f x))
+    #|    (invoke count (apply invoke positive 1))))
+    #|(export "probe" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (4, 8, "(-> (-> T0 T1) T0 T1)"),
+        (4, 24, "(-> T0 T1)"),
+        (4, 26, "T0"),
+        (4, 36, "(-> T0 T1)"),
+        (4, 38, "T0"),
+        (5, 6, "(-> (-> bool/T i32/T) bool/T i32/T)"),
+        (5, 26, "(-> (-> i32/T bool/T) i32/T bool/T)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+    for (column, target) in [(36, 24), (38, 26)] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        definition_at=(
+          4,
+          column,
+          fn(_, line, col) { answers.push((line, col)) },
+        ),
+      )
+      assert_eq(answers, [(4, target)])
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "local invocation rejects mismatched arguments in unused generic bodies" {
+  let source =
+    #|(fn (bad T) [(f (-> T bool/T)) (x T)] bool/T
+    #|  (let invoke (lambda [f x] (apply f x))
+    #|    (do (invoke f x) (invoke f true))))
+  let err = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(
+    err,
+    Some(@dx.ArgumentTypeAt("", 3, 32, "invoke", 2, "T", "bool/T")),
+  )
+}
+
+///|
+test "local invocation callback input must agree with its argument" {
+  let source =
+    #|(fn accept [(f (-> (-> i32/T bool/T) bool/T bool/T))] bool/T
+    #|  (f (lambda [n] (> n 0)) true))
+    #|(fn (bad T) [(f (-> T bool/T)) (x T)] bool/T
+    #|  (let relay (lambda [f x] (apply f x))
+    #|    (do (relay f x) (accept relay))))
+  let forms = @dx.read(source)
+  let err = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(err, Some(@dx.TypeMismatch("i32/T", "bool/T")))
+}

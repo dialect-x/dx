@@ -921,3 +921,75 @@
       (apply replace b (array/literal _ true))
       (and (ref/same xs (get n value))
         (array/get (get b value) 0)))))
+
+(fn/private positive [(n i32/T)] bool/T (> n 0))
+(fn/private score [(b bool/T)] i32/T (if b 42 0))
+
+(test "local invocation infers independent callback inputs and results"
+  (let call (lambda [f x] (apply f x))
+    (= (call score (apply call positive 1)) 42)))
+
+(test "local invocation uses a captured callback and infers inline lambda inputs"
+  (let/* [(offset 40)
+    (add (lambda [(x i32/T)] (+ x offset)))
+    (call (lambda [x f] (f x)))]
+    (and (= (call 2 add) 42)
+      (apply call false (lambda [flag] (! flag))))))
+
+(fn/private subtract [(a i32/T) (b i32/T)] i32/T (- a b))
+(fn/private when-set [(b bool/T) (n i32/T)] i32/T (if b n 0))
+
+(test "local invocation reorders operands after evaluating arguments left to right"
+  (let/* [(flip (lambda [x f y] (apply f y x)))
+    (log (new (Cell i32/T) 0))
+    (n (flip (note log 1 8) (note log 2 subtract) (note log 3 50)))]
+    (and (= (get log value) 123)
+      (= n 42)
+      (= (flip 42 when-set true) 42))))
+
+(test "local invocation evaluates a repeated argument once"
+  (let/* [(twice (lambda [f x] (f x x)))
+    (log (new (Cell i32/T) 0))]
+    (and (= (twice subtract (note log 1 42)) 0)
+      (= (get log value) 1)
+      (twice (lambda [x y] (and x y)) true))))
+
+(test "local invocation supports callbacks with no arguments"
+  (let run (lambda [f] (apply f))
+    (and (= (run (lambda [] 42)) 42)
+      (run (lambda [] true)))))
+
+(fn/private (via A B) [(relay (-> (-> A B) A B)) (f (-> A B)) (x A)] B
+  (relay f x))
+
+(test "local invocation can itself serve as a typed callback"
+  (let relay (lambda [f x] (f x))
+    (= (via relay score (via relay positive 1)) 42)))
+
+(test "local invocation aliases retain the callback slot after shadowing"
+  (let/* [(keep (lambda [x] x))
+    (relay (lambda [x f] (apply f x)))
+    (saved relay)
+    (relay (lambda [f x] (f x)))]
+    (and (saved true keep)
+      (= (apply saved 42 keep) 42)
+      (relay keep true)
+      (= (relay keep 42) 42))))
+
+(test "local invocation distinguishes same-arity callback permutations"
+  (let/* [(straight (lambda [f a b] (apply f a b)))
+    (reverse (lambda [f a b] (apply f b a)))]
+    (and (= (straight subtract 50 8) 42)
+      (= (reverse subtract 50 8) -42)
+      (= (straight when-set true 7) 7)
+      (= (reverse when-set 7 true) 7))))
+
+(test "one local invocation guides an inline callback from a later argument"
+  (let relay (lambda [f x] (apply f x))
+    (= (relay (lambda [n] (+ n 1)) 41) 42)))
+
+(test "forwarding a local invocation remaps the generic callback slot"
+  (let/* [(keep (lambda [x] x))
+    (relay (lambda [f x] (f x)))
+    (call (lambda [x f] (relay f x)))]
+    (and (call true keep) (= (call 42 keep) 42))))

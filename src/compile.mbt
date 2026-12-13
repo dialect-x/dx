@@ -1937,9 +1937,14 @@ fn Scope::check_let_chain(
             if lambda_uses is None {
               lambda_uses = Some(inner.local_lambda_uses(form))
             }
+            // An invocation can solve an inline callback's input from
+            // another argument even when there is only one call.
             if lambda_uses is Some(uses) &&
               uses.get(position) is Some(usage) &&
-              usage.calls > 1 &&
+              (
+                usage.calls > 1 ||
+                (usage.calls == 1 && candidate is Invocation(_, _, _))
+              ) &&
               !usage.escapes {
               let template = match candidate {
                 ArrayOperation(op, args, inputs, annotation, source, order) =>
@@ -1949,6 +1954,10 @@ fn Scope::check_let_chain(
                 FieldAccess(input, annotation, obj, field, setter) =>
                   inner.local_field_access(
                     binder, head, input, annotation, obj, field, setter, ops,
+                  )
+                Invocation(operands, order, direct) =>
+                  inner.local_invocation(
+                    binder, head, params, operands, order, direct, ops,
                   )
                 Projection(index) =>
                   Some(

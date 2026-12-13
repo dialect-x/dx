@@ -29,6 +29,7 @@ fn array_index_slot(op : String, slot : Int32) -> Bool {
 ///|
 priv enum LocalLambdaBody {
   Projection(Int32)
+  Invocation(ArrayView[Form], Array[Int32], Bool)
   ArrayOperation(
     String,
     ArrayView[Form],
@@ -204,12 +205,21 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
     }
     List([Symbol("new"), _, .. args]) =>
       constructor_lambda(inputs, body, PositionalRecord, args)
-    List([Symbol("apply"), Symbol(name) as target, .. args])
-    | List([Symbol(name) as target, .. args]) => {
+    List([Symbol("apply"), Symbol(_) as target, .. args])
+    | List([Symbol(_) as target, .. args]) => {
       // Only named calls accept labels. Check their arity after resolving
       // the target so a missing or duplicate argument keeps its diagnostic.
       guard !inputs.is_empty() else { return None }
       let direct = !(body is List([Symbol("apply"), ..]))
+      if inputs.contains(target) {
+        // Calling a parameter imposes a function type on that input.
+        // Passing it to itself would require a recursive signature.
+        guard !args.contains(target) else { return None }
+        let operands = [target, ..args]
+        return lambda_sources(inputs, operands[:]).map(order => {
+          Invocation(operands[:], order, direct)
+        })
+      }
       if args.any(arg => arg is Keyword(_)) {
         guard direct && args.all(arg => arg is (Symbol(_) | Keyword(_))) else {
           return None
@@ -219,9 +229,7 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
         return None
       }
       for param in inputs {
-        guard param is Symbol(id) && id != "_" && id != name else {
-          return None
-        }
+        guard param is Symbol(id) && id != "_" else { return None }
       }
       Some(Forward(target, args, direct))
     }
@@ -489,21 +497,14 @@ fn Scope::local_projection(
       let params = Array::makei(inputs.length(), i => {
         (Symbol("p\{i}"), Symbol(vars[i]))
       })
-      let t : FunctionTemplate = {
-        equalities: [],
-        keyword: Null,
-        bounds: Map([]),
-        name: key,
-        type_params: vars,
+      self.register_local_lambda(
+        None,
+        key,
+        vars,
         params,
-        forwarding: None,
-        lambda_binding: None,
-        defaults: [],
-        result: params[result].1,
-        body: params[result].0,
-      }
-      self.registry.templates[key] = t
-      t
+        params[result].1,
+        params[result].0,
+      )
     }
   }
   if self.registry.probe is Some(probe) {
@@ -516,6 +517,79 @@ fn Scope::local_projection(
     probe.observe_binder(body, inputs[result])
     self.registry.observe_type(body, Rigid(template.type_params[result]))
   }
+  self.bind_lambda_inputs(template, inputs, ops)
+}
+
+///|
+/// Give each value input its own type variable and use the final variable
+/// for the callback result. Repeated operands share an input type.
+fn Scope::local_invocation(
+  self : Scope,
+  binder : Form,
+  head : Form,
+  inputs : ArrayView[Form],
+  operands : ArrayView[Form],
+  order : Array[Int32],
+  direct : Bool,
+  ops : Array[CheckedExpr],
+) -> FunctionTemplate? raise CompileError {
+  guard operands[0] is Symbol(name) &&
+    (!direct || self.valid_local_callee(name)) else {
+    return None
+  }
+  let names = Set([])
+  let origins = []
+  let callback = order[0]
+  for i, input in inputs {
+    check_parameter_binder(input, names, self.registry.documents)
+    if i != callback {
+      origins.push(input)
+    }
+  }
+  origins.push(inputs[callback])
+  let key = "[invoke " + order.map(i => i.to_string()).join(" ") + "]"
+  let template = match self.registry.templates.get(key) {
+    Some(t) => t
+    None => {
+      let vars = Array::makei(inputs.length(), i => "T\{i}")
+      let result = Symbol(vars[vars.length() - 1])
+      let params = Array::makei(inputs.length(), i => {
+        let index = if i > callback { i - 1 } else { i }
+        (Symbol("p\{i}"), Symbol(vars[index]))
+      })
+      let signature : Array[Form] = [Symbol("->")]
+      let body : Array[Form] = [Symbol("apply"), params[callback].0]
+      for i in order[1:] {
+        signature.push(params[i].1)
+        body.push(params[i].0)
+      }
+      signature.push(result)
+      params[callback] = (params[callback].0, List(signature))
+      self.register_local_lambda(None, key, vars, params, result, List(body))
+    }
+  }
+  if self.registry.probe is Some(probe) {
+    if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
+      probe.local_signature(self, template)
+    }
+    for slot, i in order {
+      probe.observe_binder(operands[slot], inputs[i])
+      if physical_equal(probe.token, inputs[i]) ||
+        physical_equal(probe.token, operands[slot]) {
+        probe.local_signature(self, template, input=i)
+      }
+    }
+  }
+  Some(self.bind_lambda_inputs(template, origins[:], ops))
+}
+
+///|
+fn Scope::bind_lambda_inputs(
+  self : Scope,
+  template : FunctionTemplate,
+  inputs : ArrayView[Form],
+  ops : Array[CheckedExpr],
+) -> FunctionTemplate {
   // Keep source names on the binding, never on the shared specialization.
   {
     ..template,
@@ -1270,6 +1344,7 @@ priv struct LocalLambdaUse {
 priv enum CallbackReceiver {
   Declared(FunctionTemplate)
   Closure(Int32)
+  LocalInvoker(Int32, Int32)
 }
 
 ///|
@@ -1298,7 +1373,7 @@ fn Scope::callback_receiver(
 }
 
 ///|
-/// Only an explicit function parameter supplies a callback context. A bare
+/// Only a known function parameter supplies a callback context. A bare
 /// generic parameter may store or compare the value instead. Leave invalid
 /// calls to the ordinary checker so this scan never changes error order.
 fn Scope::local_lambda_callback(
@@ -1310,6 +1385,7 @@ fn Scope::local_lambda_callback(
   direct~ : Bool,
 ) -> Bool raise CompileError {
   let target = match receiver {
+    LocalInvoker(arity, slot) => return args.length() == arity && index == slot
     Closure(id) => {
       let signature = self.records.signatures[id]
       return signature.length() == args.length() + 1 &&
@@ -1394,18 +1470,34 @@ fn Scope::local_lambda_uses(
   let mut tail = form
   let mut position = 0
   while tail is List([Symbol("let"), binder, init, body]) {
+    let mut receiver = None
     if binder is Symbol(name) &&
       name != "_" &&
       init.local_lambda_body() is Some(candidate) {
       // Count the call to an earlier binding before its name can be hidden.
       let usage = LocalLambdaUse::{ calls: 0, escapes: false, }
-      if candidate is Forward(target, args, _) {
+      if candidate is Invocation(operands, order, direct) &&
+        operands[0] is Symbol(id) &&
+        (!direct || self.valid_local_callee(id)) &&
+        init is List([_, List([Symbol("list"), .. params]), _]) {
+        // Only the called parameter has a known function shape. A value
+        // argument could itself be a closure that escapes through the call.
+        receiver = Some(LocalInvoker(params.length(), order[0]))
+      } else if candidate is Forward(target, args, direct) {
         inspect(init)
         if target is Symbol(id) &&
           active.get(id) is Some(previous) &&
           init is List([_, List([Symbol("list"), .. params]), _]) &&
-          lambda_sources(params, args) is Some(_) {
+          lambda_sources(params, args) is Some(order) {
           forwards.push((usage, previous))
+          // Follow the callback through a permutation, provided the same
+          // input isn't also passed to an unconstrained value slot.
+          if (!direct || self.valid_local_callee(id)) &&
+            bound.get(id) is Some(Some(LocalInvoker(arity, slot))) &&
+            args.length() == arity &&
+            order.iter().filter(i => i == order[slot]).count() == 1 {
+            receiver = Some(LocalInvoker(params.length(), order[slot]))
+          }
         }
       }
       uses[position] = usage
@@ -1424,7 +1516,7 @@ fn Scope::local_lambda_uses(
     if binder is Symbol(name) && name != "_" && init is Symbol(source) {
       bound[name] = self.callback_receiver(source, bound)
     } else {
-      pattern_names(binder.binding_target().0, name => bound[name] = None)
+      pattern_names(binder.binding_target().0, name => bound[name] = receiver)
     }
     position += 1
     tail = body
