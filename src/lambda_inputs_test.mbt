@@ -701,6 +701,48 @@ test "indexed named callbacks preserve fixed and independent generic inputs" {
 }
 
 ///|
+test "indexed generic calls infer separate inputs and open results" {
+  let source =
+    #|(fn (through A B) [(f (-> A B)) (x A)] B (f x))
+    #|(fn answer [] i32/T
+    #|  (let/* [(first (lambda [n] (+ n 1)))
+    #|    (positive (lambda [v] (> v 0)))
+    #|    (pick (lambda [ok] (if ok 42 0)))
+    #|    (same (lambda [s] s))]
+    #|    (do
+    #|      (through first 1)
+    #|      (through :x 41 :f positive)
+    #|      (through same "text")
+    #|      (through :f pick :x true))))
+    #|(export "compute" answer)
+    #|(fn main [] unit/T ())
+  let explicit = source
+    .replace(old="[n]", new="[(n i32/T)]")
+    .replace(old="[v]", new="[(v i32/T)]")
+    .replace(old="[ok]", new="[(ok bool/T)]")
+    .replace(old="[s]", new="[(s text/T)]")
+  for command in [false, true] {
+    let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+    for
+      (line, ty) in [
+        (4, "(-> i32/T bool/T)"),
+        (5, "(-> bool/T i32/T)"),
+        (6, "(-> text/T text/T)"),
+      ] {
+      let types = []
+      let got = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, 6, fn(t) { types.push(t) }),
+      )
+      assert_eq(types, [ty])
+      assert_eq(got, expected)
+    }
+  }
+}
+
+///|
 test "indexed local callbacks keep earlier evidence and conflict locations" {
   let source =
     #|(fn answer [] i32/T

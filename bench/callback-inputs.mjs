@@ -13,6 +13,7 @@ const shapes = {
   calls: [1, 32, 128],
   local: [16, 64, 128],
   named: [16, 64, 128],
+  generic: [16, 64, 128],
   chain: [32, 256, 1024],
   nested: [16, 64, 256],
   results: [64, 256, 1024],
@@ -34,6 +35,23 @@ function program(shape, size, annotated, edit) {
 (fn main [] unit/T (do (answer) ()))`
   }
   const arg = annotated ? '(n i32/T)' : 'n'
+  if (shape === 'generic') {
+    const names = Array.from({length: size}, (_, i) => 'step' + i)
+    const bindings = names.map((name, i) => {
+      const input = i % 2 ? 'bool/T' : 'i32/T'
+      const param = annotated ? '(n ' + input + ')' : 'n'
+      const body = i % 2 ? '(if n 42 0)' : '(+ n 1)'
+      return `(${name} (lambda [${param}] ${body}))`
+    })
+    const calls = names.map((name, i) => i % 2
+      ? `(through :x true :f ${name})` : `(through ${name} 41)`)
+    return `(fn answer [] i32/T
+  (let/* [
+    ${bindings.join('\n    ')}]
+    (do ${edit} ${calls.join(' ')})))
+(fn (through A B) [(f (-> A B)) (x A)] B (f x))
+(fn main [] unit/T (do (answer) ()))`
+  }
   if (shape === 'local' || shape === 'named') {
     const names = Array.from({length: size}, (_, i) => 'step' + i)
     const bindings = names.map(name => `(${name} (lambda [${arg}] i32/T (+ n 1)))`)
@@ -92,13 +110,14 @@ for (const [shape, sizes] of Object.entries(shapes)) {
       assert.equal(compiler.check(entry), '')
       const column = source.split('\n')[2].indexOf(annotated || shape === 'results' ? '(n i32/T)' : '[n]') + 2
       assert.equal(compiler.type_at(entry, 3, column), 'i32/T')
-      if (shape === 'local' || shape === 'named') {
+      if (shape === 'local' || shape === 'named' || shape === 'generic') {
+        const lastType = shape === 'generic' ? 'bool/T' : 'i32/T'
         const last = size + 2
         const lastColumn = column + String(size - 1).length - 1
-        assert.equal(compiler.type_at(entry, last, lastColumn), 'i32/T')
+        assert.equal(compiler.type_at(entry, last, lastColumn), lastType)
         source = program(shape, size, annotated, 42)
         assert.equal(compiler.check(entry), '')
-        assert.equal(compiler.type_at(entry, last, lastColumn), 'i32/T')
+        assert.equal(compiler.type_at(entry, last, lastColumn), lastType)
       }
       const output = compiler.compile_command(entry, source)
       wat ??= output

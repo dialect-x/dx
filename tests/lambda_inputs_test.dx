@@ -330,6 +330,23 @@
     (let run (lambda [] (+ (unwrap wrap 20) (unwrap wrap 22)))
       (= (run) 42))))
 
+(test "a second receiver can complete a generic callback through an alias"
+  (let/* [(first (lambda [x] x))
+    (wrap (lambda [n] (variant _ Some n)))
+    (left (invoke :x 20 :f wrap))
+    (next wrap)
+    (right (unwrap next 22))]
+    (= (+ (option/value-or left 0) right) (first 42))))
+
+(test "generic callbacks retain separate inputs and inferred results"
+  (let/* [(base (lambda [n] (+ n 1)))
+    (pick (lambda [flag] (if flag 21 0)))
+    (positive (lambda [n] (> n 0)))
+    (left (invoke base 20))
+    (right (invoke :x true :f pick))
+    (ok (invoke :f positive :x 42))]
+    (and ok (= (+ left right) 42))))
+
 (test "a later fixed result fills the hole left by a generic receiver"
   (let/* [(wrap (lambda [x] (option/T _) (variant _ Some x)))
     (first (invoke wrap 20))]

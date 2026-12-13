@@ -381,7 +381,7 @@ A seven-sample run of all workloads measured 54.92 to 7.44 ms at 128 callbacks. 
 
 ### Fixed signatures on named functions
 
-The index also handles top-level functions with fixed signatures. It matches labels in written order, skips omitted defaults and respects shadowing by any local binding. The checker resolves each callback at its original binding. Generic calls still use the full scan to infer their own type arguments.
+The index also handles top-level functions with fixed signatures. It matches labels in written order, skips omitted defaults and respects shadowing by any local binding. The checker resolves each callback at its original binding.
 
 Paired medians in milliseconds against `706add9` on the same machine and toolchain, with five warmups and 15 samples per row. The two workloads ran separately. Compare each new result with the baseline on its own row.
 
@@ -395,6 +395,24 @@ Paired medians in milliseconds against `706add9` on the same machine and toolcha
 | Local | 128 | 7.02 | 7.05 | 6.22 | 6.14 |
 
 An independent nine-sample run measured 88.45 to 9.39 ms for 128 callbacks passed to the named function.
+
+### Generic callback inputs
+
+The `generic` workload passes each lambda to `(fn (through A B) [(f (-> A B)) (x A)] B (f x))` once. Integer calls use positional arguments. Boolean calls reverse the argument order with labels. The control annotates the inputs. Both versions leave the lambda result open, so both previously scanned the rest of the chain for result information.
+
+For a single use with literal siblings, the index keeps the call syntax. At the original binding the checker infers that call’s type arguments and lets the body determine any open result. Another mention can supply additional constraints, so it sends the callback through the full scan. This includes a later alias passed to a receiver with a fixed result.
+
+Median milliseconds per caller edit against `b4a414a` on the same machine and toolchain. Each workload used five warmups and 15 samples with `node --liftoff-only bench/callback-inputs.mjs 15 base.wasm generic` or the corresponding receiver name. The runner compared the first and last parameter types, edited type queries, command WAT and diagnostics from a failing edit.
+
+| Receiver | Callbacks | Previous inferred | Current inferred | Previous input annotated | Current input annotated |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Generic | 16 | 3.43 | 2.05 | 3.67 | 2.16 |
+| Generic | 64 | 31.44 | 7.26 | 32.21 | 7.63 |
+| Generic | 128 | 110.48 | 13.45 | 112.55 | 14.52 |
+| Named | 128 | 8.03 | 7.83 | 6.76 | 6.79 |
+| Local | 128 | 6.93 | 7.01 | 5.92 | 5.95 |
+
+Timing varies with host load. An independent nine-sample run measured 357.51 to 14.18 ms for 128 inferred callbacks. Use paired comparisons within the same run.
 
 ## Derived enum equality
 

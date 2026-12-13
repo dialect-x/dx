@@ -1286,32 +1286,41 @@ fn Scope::valid_local_callee(self : Scope, id : String) -> Bool {
 priv enum IndexedCallback {
   LocalParameter(Form)
   NamedParameter(Form)
+  GenericCall(Form)
 }
 
 ///|
 // Index the first use of each independent lambda once per binding chain.
-// Only a complete parameter can settle every slot at once. Leave generic
-// substitutions, aliases and earlier mentions to the general use walker.
+// Fixed parameters settle all slots. A generic call can leave the result
+// open, so use it alone only if no other mention can supply more evidence.
 fn Scope::local_callback_inputs(
   self : Scope,
   chain : Form,
 ) -> Map[String, (Form, IndexedCallback)] {
-  let hints = Map([])
+  let hints : Map[String, (Form, IndexedCallback)] = Map([])
   // Even a binding with no known signature hides a top-level receiver.
   let receivers : Map[String, ArrayView[Form]?] = Map([])
   let unused : Map[String, Form] = Map([])
+  let mut has_generic = false
+  fn mention(name : String) -> Unit {
+    unused.remove(name)
+    if has_generic && hints.get(name) is Some((_, GenericCall(_))) {
+      hints.remove(name)
+    }
+  }
   fn observe(arg : Form, input : IndexedCallback?) -> Unit {
-    if arg is Symbol(name) && unused.get(name) is Some(binder) {
-      if input is Some(parameter) {
-        hints[name] = (binder, parameter)
+    if arg is Symbol(name) {
+      let binder = unused.get(name)
+      mention(name)
+      if binder is Some(target) && input is Some(parameter) {
+        hints[name] = (target, parameter)
       }
-      unused.remove(name)
     } else if arg is List(_) {
-      visit_mentions([arg], name => unused.remove(name))
+      visit_mentions([arg], mention)
     }
   }
   fn inspect(expr : Form) -> Unit {
-    if unused.is_empty() {
+    if unused.is_empty() && !has_generic {
       return
     }
     let call = match expr {
@@ -1323,7 +1332,7 @@ fn Scope::local_callback_inputs(
     if call is Some((id, args)) &&
       receivers.get(id) is Some(Some(inputs)) &&
       inputs.length() == args.length() {
-      unused.remove(id)
+      mention(id)
       for i, arg in args {
         let (_, annotation) = inputs[i].binding_target()
         observe(
@@ -1343,8 +1352,28 @@ fn Scope::local_callback_inputs(
       self.visible_call_name(id) is Some(resolved) &&
       self.registry.templates.get(self.declaration_key(resolved))
       is Some(template) &&
-      template.type_params.is_empty() &&
       self.valid_local_callee(id) {
+      if !template.type_params.is_empty() {
+        // Keep the call syntax, never a shared substitution. Literal
+        // siblings have the same meaning at the binder and at the call.
+        let mut target = None
+        for arg in args {
+          match arg {
+            Keyword(_) | Number(_) | Boolean(_) | Text(_) | List([]) => ()
+            Symbol(name) if target is None => target = Some(name)
+            _ => {
+              visit_mentions([expr], mention)
+              return
+            }
+          }
+        }
+        if target is Some(name) && unused.get(name) is Some(binder) {
+          unused.remove(name)
+          hints[name] = (binder, GenericCall(expr))
+          has_generic = true
+        }
+        return
+      }
       // Reuse the call checker's written order, including labels and
       // omitted defaults. Invalid calls retain their normal diagnostics.
       let supplied = self.callback_arguments(
@@ -1365,7 +1394,7 @@ fn Scope::local_callback_inputs(
         return
       }
     }
-    visit_mentions([expr], name => unused.remove(name))
+    visit_mentions([expr], mention)
   }
   let mut tail = chain
   while tail is List([Symbol("let"), binder, init, body]) {
@@ -1477,6 +1506,7 @@ fn Scope::local_lambda_signature(
       ) catch {
         _ => ()
       }
+    Some(GenericCall(call)) => pending.push(Inspect(call))
     Some(NamedParameter(pattern)) => {
       let signature = self.records.callback_hints(pattern, [], Map([])) catch {
         _ => None

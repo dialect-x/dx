@@ -132,6 +132,22 @@ async function checkCallbacks() {
       }
     }
   }
+  // Editing one generic call must not change its sibling's substitution.
+  for (const [arg, type] of [['true', 'bool/T'], ['"dx"', 'text/T'], ['same', null], ['41', 'i32/T']]) {
+    writeFileSync(file, `(fn (through A B) [(f (-> A B)) (x A)] B (f x))
+(fn answer [] i32/T
+  (let/* [(first (lambda [v] v))
+    (same (lambda [n] n))
+    (pick (lambda [ok] (if ok 42 0)))]
+    (do (through first 1) (through :x ${arg} :f same) (through pick true))))`)
+    await compare(type !== null)
+    if (type) {
+      assert.deepEqual(await request('type 4 6'), {ok: true, type: `(-> ${type} ${type})`})
+      assert.deepEqual(await request('type 5 6'), {ok: true, type: '(-> bool/T i32/T)'})
+    } else {
+      assert.match((await request()).diagnostic, /cannot infer the type of lambda parameter 'n'/)
+    }
+  }
   // Drop all independent evidence, then restore it with a different input.
   for (const [arg, type] of [['41', 'i32/T'], ['step', null], ['true', 'bool/T']]) {
     writeFileSync(file, `(fn answer [] i32/T

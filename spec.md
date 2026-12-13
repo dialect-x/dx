@@ -214,9 +214,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Named functions with fixed signatures](bench/README.md#fixed-signatures-on-named-functions) also use the callback index. Label order and omitted defaults follow ordinary call checking. A paired run with 128 callbacks measured 55.5 ms before and 7.3 ms after this change.
 
+[Generic callback checking](bench/README.md#generic-callback-inputs) indexes a single call with literal arguments alongside the callback. Each call infers its own type arguments. A second use can contribute result information, so the checker retains the full scan for those callbacks. At 128 independent callbacks the median warm check fell from 110.5 to 13.5 ms in a paired run.
+
 ## Next small milestone
 
-Measure independent callbacks passed to a generic receiver in one binding chain. Start with `(fn (through A B) [(f (-> A B)) (x A)] B (f x))` and literal arguments. If repeated scans dominate, index calls whose inputs can be determined independently. Keep substitutions local to each call and leave open results to the lambda body. Compare type queries, errors, generated code and paired timings, including alternating input types and reordered labels.
+Use the known result of a built-in binary operation as input evidence for a local lambda. Start with `(let keep (lambda [n] n) (= (keep (+ 40 2)) 42))`. Reuse the ordinary operator lookup, including namespace shadowing. Check comparisons, different numeric widths, generic callback arguments and errors at the original operand. Keep argument evaluation in source order.
 
 ## Design goals
 
