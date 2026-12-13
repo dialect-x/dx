@@ -14,6 +14,17 @@ static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
   } else {
     return;
   }
+#ifdef DX_TRACE
+  // The script runner has a private channel for offsets. Guest stderr
+  // can contain arbitrary bytes and is never parsed by this host.
+  wasm_frame_vec_t frames;
+  if (trap) wasm_trap_trace(trap, &frames);
+  else wasmtime_error_wasm_trace(error, &frames);
+  for (size_t i = 0; i < frames.size; i++) {
+    dprintf(4, "%zu\n", wasm_frame_module_offset(frames.data[i]));
+  }
+  wasm_frame_vec_delete(&frames);
+#endif
   fwrite(message.data, 1, message.size, stderr);
   fputc('\n', stderr);
   exit(1);

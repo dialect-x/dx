@@ -18,6 +18,8 @@ Start with the [quick start](README.md#quick-start). The following references de
 
 [Source maps](.claude/skills/dx/references/commands.md#source-maps) locate user function and lambda bodies, explicit traps, integer division and remainder, and trapping float-to-integer conversions. With `./dx build FILE --source-map`, [nested divisions](tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
 
+[`./dx run --source-map FILE`](.claude/skills/dx/references/commands.md#source-maps) appends source locations to recognized Wasmtime traps. Both the CLI and embedded runner preserve the guest’s exit status. [Run tests](tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.
+
 The build tool uses [std/source-map](.claude/skills/dx/references/standard-library.md#wasm-source-map-segments) to encode byte offsets and original source positions in dX. The encoder validates each segment before changing its state. Use `result/is-ok` to check success or match the error for details.
 
 [`./dx locate OFFSET... < FILE.wasm.map`](.claude/skills/dx/references/commands.md#looking-up-a-backtrace) resolves decimal and hexadecimal offsets with a single dX index. [`std/source-map`](std/source-map.dx) decodes the mappings string, preserves gaps and finds the last applicable segment by binary search.
@@ -266,7 +268,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Add opt-in source locations to Wasmtime failures from `./dx run`. Use the existing map and lookup code. Preserve stderr, stdout, stdin and exit status, including when a program writes its own errors or exits deliberately. Check a nested trap in an imported function, an unmapped wrapper and a successful command. Keep the ordinary warm run path unchanged.
+Map a caller’s frame to the direct call expression when a named dX callee traps. Distinguish two call sites in the same function and check a call with a multi-byte function index. Keep tail calls and tree shaking intact. Verify both `dx run --source-map` and a portable build with `dx locate`.
 
 ## Design goals
 

@@ -36,3 +36,17 @@
   (match (utf8/encode (sm/mappings m))
     ((Ok data) data)
     ((Err _) (trap))))
+
+(fn index [(m sm/T)] sm/Index
+  (match (sm/try-decode (sm/mappings m))
+    ((Ok table) table)
+    ((Err _) (trap))))
+
+(fn lookup [(table sm/Index) (offset i32/T)] (Nullable sm/Location)
+  (match (sm/maybe-lookup table offset)
+    ((Some loc) (ref/nullable loc))
+    ((None) (ref/null sm/Location))))
+
+(fn source [(loc sm/Location)] i32/T (get loc source))
+(fn line [(loc sm/Location)] i32/T (get loc line))
+(fn column [(loc sm/Location)] i32/T (get loc column))

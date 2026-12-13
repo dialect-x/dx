@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx definition FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx definition FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
 [[ $# -ge 2 || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
@@ -90,7 +90,14 @@ programs=()
 wasmtime_env=()
 grant_dir=
 dir_writable=0
-while [[ ${1-} == --allow-clock || ${1-} == --allow-run || ${1-} == --env || ${1-} == --read-dir || ${1-} == --write-dir ]]; do
+map_flags=()
+while [[ ( $mode == run && ${1-} == --source-map ) || ${1-} == --allow-clock || ${1-} == --allow-run || ${1-} == --env || ${1-} == --read-dir || ${1-} == --write-dir ]]; do
+  if [[ $1 == --source-map ]]; then
+    [[ $# -ge 2 ]] || { usage; exit 2; }
+    map_flags=(--source-map)
+    shift
+    continue
+  fi
   if [[ $1 == --allow-clock ]]; then
     [[ $# -ge 2 ]] || { usage; exit 2; }
     allow_clock=1
@@ -125,7 +132,6 @@ if [[ $mode == check ]]; then
   if (( stdio )); then run_session_tool tools/check-session.mjs "$entry"; fi
   exec moon run src/cmd/dx --target wasm-gc -- --check-file "$entry" >&2
 fi
-map_flags=()
 format=wasm
 case $mode in
   run) ;;
@@ -321,8 +327,29 @@ if [[ $mode == run || $format == native ]] && (( needs_clock && !allow_clock ));
   echo 'Monotonic clock access requires --allow-clock' >&2
   exit 1
 fi
+# A failed lookup must never replace the guest's exit status.
+report_trace() {
+  if [[ $1 != 0 && -s $work/frames ]]; then
+    node "$repo/tools/source-map.mjs" "$work" --trace "$work/frames" >&2 </dev/null ||
+      echo 'Unable to resolve dX source positions.' >&2
+  fi
+  exit "$1"
+}
 if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
-  wasmtime run -W gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y "${wasmtime_env[@]}" "$run_module" "$@"
+  runtime=(wasmtime run -W gc=y,function-references=y,tail-call=y,stack-switching=y,wide-arithmetic=y,custom-page-sizes=y "${wasmtime_env[@]}")
+  if (( ${#map_flags[@]} )); then
+    assemble_command
+    # Preserve stdout on fd 4 while forwarding stderr through the reader.
+    # Collect the engine status even when the calling shell exported pipefail.
+    {
+      set +e
+      "${runtime[@]}" "$work/command.wasm" "$@" 2>&1 >&4 4>&- |
+        node "$repo/tools/trace-stderr.mjs" "$work/command.wasm" "$work/frames" 4>&-
+      report_trace "${PIPESTATUS[0]}"
+    } 4>&1
+  else
+    "${runtime[@]}" "$run_module" "$@"
+  fi
 elif [[ $format == wat ]]; then
   cp -- "$work/command.wat" "$output"
 else
@@ -341,6 +368,7 @@ else
     optimization=-O2
     if [[ $mode == run ]]; then
       host_flags+=(-DDX_SCRIPT)
+      if (( ${#map_flags[@]} )); then host_flags+=(-DDX_TRACE); fi
       if [[ -f $sdk/lib/libwasmtime.so ]]; then runtime=$sdk/lib/libwasmtime.so; fi
       optimization=-O0
     fi
@@ -355,7 +383,13 @@ else
     "${CC:-cc}" "${host_flags[@]}" "$optimization" -s -I"$work" -I"$sdk/include" "$repo/tools/native-command.c" \
       "$runtime" -pthread -ldl -lm -o "$work/command.bin"
     if [[ $mode == run ]]; then
-      "$work/command.bin" "$@" 3< "$work/command.wasm"
+      if (( ${#map_flags[@]} )); then
+        status=0
+        "$work/command.bin" "$@" 3< "$work/command.wasm" 4> "$work/frames" || status=$?
+        report_trace "$status"
+      else
+        "$work/command.bin" "$@" 3< "$work/command.wasm"
+      fi
     else
       install -m 755 -- "$work/command.bin" "$output"
     fi

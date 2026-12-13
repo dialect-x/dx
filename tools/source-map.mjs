@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url'
 import {trapProbe} from './trap-markers.mjs'
 import {assembleWat, compileMoonBit} from './moonbit.mjs'
 
-const [work, output] = process.argv.slice(2)
+const [work, output, frames] = process.argv.slice(2)
 const binary = readFileSync(join(work, 'command.wasm'))
 const {mapping, compiler} = JSON.parse(readFileSync(join(work, 'mapping.json')))
 
@@ -47,10 +47,7 @@ function outputBytes(data) {
   for (let i = 0; i < buffer.length; i++) buffer[i] = api.byte(data, i)
   return buffer
 }
-const name = basename(output)
-const encoded = api['url-section'](input(Buffer.from(encodeURIComponent(name + '.map'))))
-const section = outputBytes(encoded)
-const directory = dirname(resolve(output))
+const directory = frames ? process.cwd() : dirname(resolve(output))
 const sources = []
 const sourceIndices = new Map()
 const segments = api.segments()
@@ -94,16 +91,37 @@ for (const [ordinal, path, line, column] of mapping) {
   }
   if (!api.unmapped(segments, end)) throw new Error('Invalid function end at byte ' + end)
 }
-const mappings = outputBytes(api.mappings(segments)).toString('ascii')
-const map = {version: 3, file: name, sources, names: [], mappings}
+if (frames) {
+  const index = api.index(segments)
+  const offsets = readFileSync(frames, 'utf8').trim().split('\n').map(Number)
+  const lines = []
+  for (const [i, offset] of offsets.entries()) {
+    if (!Number.isInteger(offset) || offset < 0 || offset >= binary.length) continue
+    const loc = api.lookup(index, offset)
+    if (loc === null) continue
+    const path = sources[api.source(loc)]
+    lines.push(`  ${i}: ${path}:${api.line(loc) + 1}:${api.column(loc) + 1}`)
+  }
+  if (lines.length) console.error('dX source locations\n' + lines.join('\n'))
+} else {
+  writeSidecar()
+}
 
-// Stage complete files on the destination filesystem before publishing the binary.
-const temp = mkdtempSync(join(directory, '.dx-map-'))
-try {
-  writeFileSync(join(temp, 'map'), JSON.stringify(map) + '\n')
-  writeFileSync(join(temp, 'module'), Buffer.concat([binary, section]))
-  renameSync(join(temp, 'map'), output + '.map')
-  renameSync(join(temp, 'module'), output)
-} finally {
-  rmSync(temp, {recursive: true, force: true})
+function writeSidecar() {
+  const name = basename(output)
+  const encoded = api['url-section'](input(Buffer.from(encodeURIComponent(name + '.map'))))
+  const section = outputBytes(encoded)
+  const mappings = outputBytes(api.mappings(segments)).toString('ascii')
+  const map = {version: 3, file: name, sources, names: [], mappings}
+
+  // Stage complete files on the destination filesystem before publishing the binary.
+  const temp = mkdtempSync(join(directory, '.dx-map-'))
+  try {
+    writeFileSync(join(temp, 'map'), JSON.stringify(map) + '\n')
+    writeFileSync(join(temp, 'module'), Buffer.concat([binary, section]))
+    renameSync(join(temp, 'map'), output + '.map')
+    renameSync(join(temp, 'module'), output)
+  } finally {
+    rmSync(temp, {recursive: true, force: true})
+  }
 }

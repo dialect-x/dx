@@ -14,6 +14,7 @@ const groups = new Map()
 for (const name of ['git-graph', 'git-libraries', 'libraries', 'search-cache', 'command-cache', 'run-cache', 'run-compiler', 'command-reachability', 'source-map', 'arithmetic-map', 'check-session', 'dx-test', 'doc-test', 'type-query', 'command-runner']) {
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
+groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
 groups.set('library', ['./dx', 'test', join(repo, 'tests')])
 for (const name of ['format-errors', 'select', 'test-report']) {
   groups.set(name, [process.execPath, `tests/${name}.mjs`])

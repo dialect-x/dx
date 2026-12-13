@@ -10,6 +10,20 @@ Directory grants and reachable clock or process imports select a temporary C run
 
 ## Source maps
 
+Use `./dx run --source-map FILE [ARG ...]` to append source locations to a Wasmtime trap. For example, a division by zero in an imported function can produce these lines after the runtime diagnostic.
+
+```text
+dX source locations
+  0: math.dx:3:5
+  1: main.dx:4:3
+```
+
+Frame numbers follow the runtime backtrace. A frame without source is omitted. Paths are relative to the working directory with URL escapes. Lines and UTF-16 columns start at one. The fault can point to a specific instruction while the caller points to its function body.
+
+The launcher assembles the module with debug names and builds the source index on failure. It keeps the program’s exit status and leaves no map file. Put `--source-map` before the source file. After the file, it is an ordinary script argument. Leave the flag off for the fastest cached run.
+
+The embedded runner supplies offsets through a private descriptor. The Wasmtime CLI path forwards stderr through a pipe and recognizes a trap diagnostic for the current module in the last 128 KiB. A missing, unusually long or unrecognized backtrace can leave a trap without annotations. Use [manual lookup](#looking-up-a-backtrace) for a separate portable build with a matching sidecar.
+
 Use `./dx build FILE --source-map -o app.wasm` to write a version 3 source map beside the portable binary as `app.wasm.map`. The binary embeds the sidecar’s relative URL. Each emitted named function and source-authored lambda defined in FILE or a user module has a range from its first Wasm instruction through the end of the body. That range points to the opening token of its dX body in the defining file. A closure points to its own body, including when it captures a local or is emitted in several specializations of the same generic function. Embedded library functions, generated helpers and the WASI wrapper remain unmapped. The map gives individual locations to explicit `(trap)` instructions, integer division and remainder, and trapping float-to-integer conversions. Both integer widths and both signedness choices are covered. Each opcode points to the opening parenthesis of its expression. The next instruction resumes the body location unless it has its own mapping.
 
 In `(i32// x (i32// y z))`, a zero `z` traps at the inner division. If `y` is zero and `z` is one, the inner division succeeds and the outer one traps. [Runtime tests](../../../../tests/arithmetic-map.mjs) check both offsets against the sidecar and compare ordinary builds with the mapped binary after removing debug metadata.
@@ -313,7 +327,7 @@ Use `tests/commands.sh` for portable command checks and `tests/commands.sh --nat
 | Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
 | Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
 | Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
-| Generated source positions | `tests/commands.sh arithmetic-map source-map packaging` |
+| Generated source positions | `tests/commands.sh --native run-map arithmetic-map source-map packaging` |
 | Command test driver | `tests/commands.sh command-runner` |
 
 The default uses up to four available workers and falls back to one when `flock` is unavailable. Use `--timings` to see elapsed seconds by group and end-to-end wall time. Group durations overlap in parallel runs. Use `--jobs 1` to isolate failures and `--jobs 4` for a four-worker run. Results print in the order requested. A failed group reports its name and exit code, and the suite returns a failure after collecting the other results.

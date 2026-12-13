@@ -137,6 +137,8 @@ On Linux x86-64, [inspect and run a built Wasm command](.claude/skills/dx/refere
 
 With jq and GNU sha256sum available, `./dx run` and `./dx build` can verify an unchanged command without starting Node. Node handles cache misses, source maps, WAT output that needs trap markers removed and systems without those tools. See [warm command measurements](bench/README.md#warm-command-launches).
 
+Use `./dx run --source-map script.dx` to see dX source locations after a Wasmtime trap. The original backtrace stays on stderr. A mapped run leaves no sidecar on disk. Put the flag before the script name so it goes to the launcher.
+
 Add `--source-map` to a portable build to map Wasm byte offsets back to dX. Copy the offsets from a runtime backtrace into [`dx locate`](.claude/skills/dx/references/commands.md#source-maps). For example, if the first two frames report `0x2c0` and `0x7ab`, run `./dx locate 0x2c0 0x7ab < hello.wasm.map`. Use the map from the same build. Each output line gives a source path, line and column or `unmapped` for a frame without dX source.
 
 For repeated checks from an editor, start `./dx check --stdio FILE`, send a line containing `check` after each save, and read one JSON reply. The process exits on EOF. [Command reference](.claude/skills/dx/references/commands.md)

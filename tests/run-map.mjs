@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import {spawnSync} from 'node:child_process'
+import {mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+
+const dx = fileURLToPath(new URL('../dx', import.meta.url))
+const cwd = mkdtempSync(join(tmpdir(), 'dx-run-map-'))
+const entry = 'entry #.dx'
+const helper = join(cwd, 'math.dx')
+const divide = '(fn divide [(n i32/T)] i32/T\n  (+ 1\n    (i32// 42 n)))'
+const input = 'bytes 🙂\n'
+function run(flags, arg, stdin = input) {
+  const result = spawnSync(dx, ['run', ...flags, entry, arg], {cwd, input: stdin, encoding: 'utf8'})
+  assert.ifError(result.error)
+  assert.equal(result.signal, null)
+  return result
+}
+try {
+  writeFileSync(helper, divide)
+  writeFileSync(join(cwd, entry), [
+    '(import math)',
+    '(import std/cli)',
+    '(fn main [] unit/T',
+    '  (let arg (array/get (cli/args) 0)',
+    '    (do',
+    '      (match (cli/read-stdin-text)',
+    '        ((Ok data) (do (cli/print data) (cli/eprint data)))',
+    '        ((Err _) (cli/exit 9)))',
+    '      (match arg',
+    '        ("trap" (cli/println (math/divide 0)))',
+    '        ("exit" (cli/exit 37))',
+    '        (_ (cli/println arg))))))',
+  ].join('\n'))
+  const mapped = ['--source-map']
+  const hosts = [[]]
+  if (process.argv.includes('--native')) hosts.push(['--read-dir', cwd])
+  for (const flags of hosts) {
+    const success = run([...mapped, ...flags], '--source-map')
+    assert.equal(success.status, 0, success.stderr)
+    assert.equal(success.stdout, input + '--source-map\n')
+    assert.equal(success.stderr, input)
+
+    // A deliberate exit with a guest-written stack
+    // must survive byte for byte, even beyond the diagnostic suffix limit.
+    const message = 'x'.repeat(160000) + '\0error while executing at wasm backtrace:\n' +
+      '    0:    0x2c0 - <unknown>!<wasm function 2>\n    2: wasm trap: unreachable\n'
+    const exit = run([...flags, ...mapped], 'exit', message)
+    assert.equal(exit.status, 37, flags.join(' ') + ' ' + exit.stderr.slice(-500))
+    assert.equal(exit.stdout, message)
+    assert.equal(exit.stderr, message)
+
+    const plain = run(flags, 'trap')
+    assert.notEqual(plain.status, 0)
+    assert.match(plain.stderr, /integer divide by zero/)
+    assert.doesNotMatch(plain.stderr, /dX source locations/)
+    const trap = run([...flags, ...mapped], 'trap', message)
+    assert.equal(trap.status, plain.status)
+    assert.equal(trap.stdout, message)
+    assert.ok(trap.stderr.startsWith(message))
+    assert.match(trap.stderr, /integer divide by zero/)
+    assert.match(trap.stderr.slice(message.length), /dX source locations\n  0: math\.dx:3:5\n  1: entry%20%23\.dx:4:3\n$/)
+  }
+  writeFileSync(helper, '\n\n' + divide)
+  assert.match(run(mapped, 'trap').stderr, /0: math\.dx:5:5/)
+  assert.deepEqual(readdirSync(cwd).sort(), [entry, 'math.dx'])
+} finally {
+  rmSync(cwd, {recursive: true, force: true})
+}
