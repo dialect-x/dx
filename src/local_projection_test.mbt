@@ -895,3 +895,82 @@ test "a nullary constructor lambda retains a generic binding and concrete calls"
     assert_eq(answers, [expected])
   }
 }
+
+///|
+test "repeated constructor parameters distinguish the lambda and case signatures" {
+  let source =
+    #|(enum (Box A B) (Put A B))
+    #|(fn run [] (Box i32/T i32/T)
+    #|  (let wrap (lambda [x] (variant Box Put x x))
+    #|    (let _ (wrap true) (wrap 42))))
+    #|(export "answer" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (3, 8, "(-> A (Box A A))"),
+        (3, 22, "A"),
+        (3, 38, "(-> A A (Box A A))"),
+        (3, 42, "A"),
+        (3, 44, "A"),
+        (4, 13, "(-> bool/T (Box bool/T bool/T))"),
+        (4, 25, "(-> i32/T (Box i32/T i32/T))"),
+      ] {
+      let answers = []
+      let queried = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(queried, plain)
+    }
+  }
+}
+
+///|
+test "repeated constructor parameters reject incompatible or recursive field types" {
+  for
+    (fields, expected) in [
+      ("(left i32/T) (right bool/T)", "bool/T"),
+      ("(left A) (right (array/T A))", "(array/T i32/T)"),
+    ] {
+    let source =
+      $|(struct (Bad A) [\{fields}])
+      $|(fn run [] (Bad i32/T)
+      $|  (let dup (lambda [x] (new Bad x x))
+      $|    (let _ (dup 1) (dup 2))))
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      err,
+      Some(@dx.FieldTypeAt("", 3, 35, "Bad", "right", expected, "i32/T")),
+    )
+  }
+}
+
+///|
+test "repeated constructor parameters unify type holes at their written positions" {
+  let source =
+    #|(struct (Duo A B) [(left A) (right B)])
+    #|(fn run [] (Duo i32/T i32/T)
+    #|  (let dup (lambda [x] (new (Duo _ _) x x))
+    #|    (let _ (dup true) (dup 42))))
+  let plain = @dx.compile_source_with_loader(source, _ => "")
+  for column in [21, 34, 36, 39, 41] {
+    let answers = []
+    let queried = @dx.compile_source_with_loader(
+      source,
+      _ => "",
+      type_at=(3, column, fn(ty) { answers.push(ty) }),
+    )
+    assert_eq(answers, ["T0"], msg="column \{column}")
+    assert_eq(queried, plain)
+  }
+}

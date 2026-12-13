@@ -37,8 +37,8 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
     List([Symbol("variant"), _, Symbol(_) as token, .. args]) =>
       constructor_lambda(inputs, body, CaseLambda(token), args)
     List([Symbol("new"), _, List([Keyword("fields"), .. entries])]) => {
-      guard entries.length() == 2 * inputs.length() else { return None }
-      let values = Array::makei(inputs.length(), i => entries[2 * i + 1])
+      guard entries.length() % 2 == 0 else { return None }
+      let values = Array::makei(entries.length() / 2, i => entries[2 * i + 1])
       constructor_lambda(inputs, body, NamedRecord(entries), values[:])
     }
     List([Symbol("new"), _, .. args]) =>
@@ -69,25 +69,27 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
 }
 
 ///|
-/// Require a permutation so every input is used once, with no captures or computed arguments.
+/// Every input must occur. Multiple slots can read the same bound value.
 fn constructor_lambda(
   inputs : ArrayView[Form],
   body : Form,
   target : LambdaConstructor,
   args : ArrayView[Form],
 ) -> LocalLambdaBody? {
-  guard args.length() == inputs.length() else { return None }
+  guard args.length() >= inputs.length() else { return None }
   let positions = Map([])
   for i, input in inputs {
     guard input is Symbol(id) && id != "_" else { return None }
     positions[id] = i
   }
+  let used = Set([])
   let order = []
   for arg in args {
     guard arg is Symbol(id) && positions.get(id) is Some(i) else { return None }
-    positions.remove(id)
+    used.insert(i)
     order.push(i)
   }
+  guard used.length() == inputs.length() else { return None }
   Some(ConstructorLambda(body, target, args, order))
 }
 
@@ -333,7 +335,6 @@ fn Scope::partial_owner(
         holes.push(form)
         labels.push(label)
         params.push(name)
-        self.registry.observe_type(form, Rigid(name))
         Symbol(name)
       }
       List([head, .. parts]) if form.first_type_hole() is Some(_) ||
@@ -368,8 +369,65 @@ fn Scope::partial_owner(
 }
 
 ///|
-/// Construct a closed generic function from a nominal declaration. Each
-/// payload is a distinct parameter, so no evaluation moves out of the body.
+/// Solve equalities imposed by repeated uses before inferring individual
+/// calls. For example, duplicating x into (Pair A B) gives (Pair A A).
+/// Fall back to ordinary lambda checking for incompatible annotations.
+fn TypeEnv::constructor_substitutions(
+  self : TypeEnv,
+  params : Array[String],
+  payload : Array[Form],
+  order : Array[Int32],
+) -> Map[String, Form]? raise CompileError {
+  let links = Map([])
+  fn resolve(form : Form) -> Form {
+    match form {
+      Symbol(id) if links.get(id) is Some(bound) => resolve(bound)
+      List([head, .. parts]) => List([head, ..parts.map(resolve)])
+      _ => form
+    }
+  }
+  fn unify(left : Form, right : Form) -> Bool raise CompileError {
+    let a = self.expand_outer_aliases(resolve(left), params)
+    let b = self.expand_outer_aliases(resolve(right), params)
+    if a == b {
+      return true
+    }
+    match (a, b) {
+      (term, Symbol(id)) if params.contains(id) => {
+        guard !term.mentions_receiver_param([id]) else { return false }
+        links[id] = term
+        true
+      }
+      (Symbol(id), _) if params.contains(id) => unify(b, a)
+      (List([h, .. xs]), List([k, .. ys])) if h == k &&
+        h != Symbol("type/of") &&
+        xs.length() == ys.length() => {
+        for i, x in xs {
+          guard unify(x, ys[i]) else { return false }
+        }
+        true
+      }
+      _ => false
+    }
+  }
+  let first = Map([])
+  for slot, i in order {
+    if first.get(i) is Some(previous) {
+      guard unify(previous, payload[slot]) else { return None }
+    } else {
+      first[i] = payload[slot]
+    }
+  }
+  for id in params {
+    if links.contains(id) {
+      links[id] = resolve(Symbol(id))
+    }
+  }
+  Some(links)
+}
+
+///|
+/// Construct a closed generic function with one parameter per caller input.
 fn Scope::local_constructor(
   self : Scope,
   binder : Form,
@@ -493,7 +551,7 @@ fn Scope::local_constructor(
   let order = if target is CaseReference(_) {
     Array::makei(payload.length(), i => i)
   } else {
-    guard payload.length() == inputs.length() else { return None }
+    guard payload.length() == order.length() else { return None }
     match written {
       Some(indices) => indices.map(pair => order[pair.1])
       None => order
@@ -502,6 +560,63 @@ fn Scope::local_constructor(
   let names = Set([])
   for input in inputs {
     check_parameter_binder(input, names, self.registry.documents)
+  }
+  let arity = if target is CaseReference(_) {
+    order.length()
+  } else {
+    inputs.length()
+  }
+  let links = if order.length() > arity {
+    guard self.records.constructor_substitutions(type_params, payload, order)
+      is Some(links) else {
+      return None
+    }
+    links
+  } else {
+    Map([])
+  }
+  let open_slots = []
+  let replacements = []
+  for i, name in type_params {
+    if links.get(name) is Some(bound) {
+      replacements.push(bound)
+    } else {
+      open_slots.push(i)
+      replacements.push(Symbol(name))
+    }
+  }
+  let remaining = open_slots.map(i => type_params[i])
+  fn specialize(form : Form) -> Form raise CompileError {
+    if links.is_empty() {
+      form
+    } else {
+      self.records.substitute_type(
+        form,
+        type_params,
+        replacements[:],
+        remaining,
+      )
+    }
+  }
+  if anchor.written is Some(holes) && self.registry.probe is Some(probe) {
+    for i, hole in holes {
+      if physical_equal(probe.token, hole) {
+        let bindings = self.records.symbolic_bindings(remaining, [])
+        self.registry.observe_type(
+          hole,
+          self.records.resolve_type(replacements[i], bindings),
+        )
+      }
+    }
+  }
+  let anchor = if links.is_empty() {
+    anchor
+  } else {
+    {
+      ..anchor,
+      params: open_slots.map(i => anchor.params[i]),
+      written: anchor.written.map(tokens => open_slots.map(i => tokens[i])[:]),
+    }
   }
   let slots = order.map(i => i.to_string()).join(" ")
   let identity = match partial {
@@ -512,10 +627,10 @@ fn Scope::local_constructor(
   let template = match self.registry.templates.get(key) {
     Some(t) => t
     None => {
-      let params = Array::makei(payload.length(), i => (Symbol("p\{i}"), Null))
+      let params = Array::makei(arity, i => (Symbol("p\{i}"), Null))
       let arguments = match partial {
-        Some(view) => view.args
-        None => type_params.map(name => Symbol(name))
+        Some(view) => view.args.map(specialize)
+        None => replacements
       }
       let result : Form = List([Symbol(spelling), ..arguments])
       let body : Array[Form] = match target {
@@ -528,7 +643,7 @@ fn Scope::local_constructor(
       let fields : Array[Form] = []
       for slot, i in order {
         let name = params[i].0
-        params[i] = (name, payload[slot])
+        params[i] = (name, specialize(payload[slot]))
         if written is Some(indices) && !nominal.defaults.is_empty() {
           fields.push(Symbol(nominal.members[indices[slot].0].label))
           fields.push(name)
@@ -545,7 +660,7 @@ fn Scope::local_constructor(
         keyword: Null,
         bounds: Map([]),
         name: key,
-        type_params,
+        type_params: remaining,
         params,
         forwarding: None,
         lambda_binding: None,
@@ -571,7 +686,10 @@ fn Scope::local_constructor(
       probe.local_signature(self, original)
     }
     // A case reference has a signature but no written lambda inputs.
-    for slot, i in order[:inputs.length()] {
+    for slot, i in order {
+      if inputs.is_empty() {
+        break
+      }
       let (field_index, source) = match written {
         Some(indices) => indices[slot]
         None => (slot, slot)
@@ -582,7 +700,9 @@ fn Scope::local_constructor(
         if physical_equal(probe.token, field) {
           // An explicit label describes storage. Its value token describes
           // the input, which is the unwrapped payload for optional fields.
-          let stored = project(nominal.members[field_index].annotations[0])
+          let stored = specialize(
+            project(nominal.members[field_index].annotations[0]),
+          )
           let view = { ..template, params: [(field, stored)], }
           probe.local_signature(self, view, input=0)
         }

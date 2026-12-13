@@ -793,3 +793,40 @@
     ((flag (option/T bool/T)) (apply empty))]
     (and (= (option/value-or n 42) 42)
       (option/value-or flag true))))
+
+(struct/private (Twice A) [(left A) (right A)])
+
+(test "repeated constructor parameters evaluate each argument once"
+  (let/* [(count (array/literal _ 0))
+    (dup (lambda [x] (new Twice x x)))
+    (n (dup (do (array/set count 0 (+ (array/get count 0) 1)) 42)))
+    (b (apply dup true))
+    (xs (invoke dup count))]
+    (and (= (array/get count 0) 1)
+      (= (get n left) 42)
+      (= (get n right) 42)
+      (get b right)
+      (ref/same (get xs left) (get xs right)))))
+
+(test "repeated constructor parameters preserve caller order across named fields"
+  (let/* [(state (array/literal _ 0))
+    (make (lambda [x y] (new Row {middle y first x last y})))
+    (a (make (do (array/set state 0 42) true) (array/get state 0)))
+    (b (apply make 7 true))]
+    (and (get a first)
+      (= (get a middle) 42)
+      (= (get a last) 42)
+      (= (get b first) 7)
+      (get b last)
+      (get b middle))))
+
+(enum/private (Copies A B C) (Triple B A C))
+
+(test "repeated constructor parameters constrain nested enum payloads"
+  (let/* [(wrap (lambda [x y] (variant (Copies _ (array/T _) _) Triple x y x)))
+    (a (wrap (array/literal _ true) 42))
+    (b (apply wrap (array/literal _ 7) true))]
+    (and (match a
+      ((Triple first n last) (and (ref/same first last) (= n 42))))
+      (match b
+        ((Triple first flag last) (and flag (= (array/get first 0) 7) (ref/same first last)))))))

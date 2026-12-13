@@ -964,7 +964,7 @@ A receiver alias keeps the signature it had when bound. In this example, `check`
 
 When a receiver returns the callback, repeated uses of one projection at the same signature return the same function object. Aliases share that object. Separately bound lambdas have distinct identities even when the compiler shares their code.
 
-A local **enum constructor lambda** can specialize under the same use rules as a projection. Name the generic enum or a generic alias for it. Pass each unannotated input exactly once as a payload, in any order. The arguments and expected result together must determine every open type parameter. For example, `Some` determines the entire option type from its input. For `Ok`, a result annotation at the call can supply the error type. Fixing the error type in `(lambda [x] (variant (result/T _ text/T) Ok x))` lets the success type vary at each call.
+A local **enum constructor lambda** can specialize under the same use rules as a projection. Name the generic enum or a generic alias for it. Pass each unannotated input at least once as a payload, in any order. The arguments and expected result together must determine every open type parameter. For example, `Some` determines the entire option type from its input. For `Ok`, a result annotation at the call can supply the error type. Fixing the error type in `(lambda [x] (variant (result/T _ text/T) Ok x))` lets the success type vary at each call.
 
 ```dx
 (import std/option :as o)
@@ -992,7 +992,7 @@ Both calls below use the same constructor. Removing either annotation leaves the
 
 A zero-argument constructor can take all its type information from the expected result. For example, a local `(lambda [] (variant o/T None))` can return `(o/T i32/T)` at one call and `(o/T bool/T)` at another. For a record with defaults for every field, `(lambda [] (new Buffer {}))` evaluates the defaults afresh at every call.
 
-Type queries at the case name follow the declaration’s payload order. Queries at the lambda follow its parameter order. Captured values, computed payloads and repeated parameters keep the usual single signature.
+Type queries at the case name follow the declaration’s payload order. Queries at the lambda follow its parameter order. Captured values and computed payloads keep the usual single signature.
 
 A local **record constructor lambda** follows the same rules for a generic struct. The expected record type can supply parameters missing from the fields. Named construction can omit fields with defaults and optional fields. Positional construction takes every field in declaration order. A field can be mutable. Each call allocates a fresh record, even when two calls use the same callback object and arguments.
 
@@ -1020,6 +1020,20 @@ Use `_` for each type that should vary independently. Here the value type change
     (count (attach "count" 42))
     (ready (attach "ready" true))]
     (and (= (get count value) 42) (get ready value))))
+```
+
+A record or enum constructor can use one input in several positions. The caller evaluates the argument once. All positions must accept the same type. For example, `dup` below has type `(-> A (Duo A A))`. Passing an array stores two references to the same array.
+
+```dx
+(struct (Duo A B) [(left A) (right B)])
+
+(test "duplicate an input at two types"
+  (let/* [(dup (lambda [x] (new Duo x x)))
+    (flags (dup true))
+    (numbers (apply dup (array/literal _ 42)))]
+    (and (get flags left)
+      (get flags right)
+      (ref/same (get numbers left) (get numbers right)))))
 ```
 
 Arguments evaluate once in caller order. For example, `(lambda [a b] (new Pair {right b left a}))` still evaluates the argument for `a` first. Go to definition on a field label or shorthand to find the declaration. An explicit value name leads to its lambda parameter.
