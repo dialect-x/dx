@@ -222,7 +222,9 @@ cached_command() {
     mv -- "$work/plain.wat" "$work/command.wat" || return 1
   fi
   if [[ $mode == run || $format == native ]]; then detect_host_imports; fi
-  if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]] && assemble_run; then
+  # Both script hosts consume the same verified binary. The embedded host
+  # still validates its supported features and installs fresh grants below.
+  if [[ $mode == run ]] && assemble_run; then
     run_module=$work/command.wasm
   fi
 }
@@ -353,7 +355,7 @@ if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
 elif [[ $format == wat ]]; then
   cp -- "$work/command.wat" "$output"
 else
-  if [[ -z $assembler ]]; then assemble_command; fi
+  if [[ -z $assembler && ${run_module-} != "$work/command.wasm" ]]; then assemble_command; fi
   if [[ $format == native || $mode == run ]]; then
     [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The embedded command runner currently supports Linux x86-64.' >&2; exit 2; }
     # The pinned C SDK can compile continuation opcodes but aborts on execution.
@@ -383,6 +385,10 @@ else
     "${CC:-cc}" "${host_flags[@]}" "$optimization" -s -I"$work" -I"$sdk/include" "$repo/tools/native-command.c" \
       "$runtime" -pthread -ldl -lm -o "$work/command.bin"
     if [[ $mode == run ]]; then
+      # Wasmtime includes the executable mtime in its module cache namespace.
+      # Use the linked engine's timestamp across temporary script hosts. The
+      # runner and its grants are rebuilt for every invocation.
+      touch -r "$runtime" "$work/command.bin" 2>/dev/null || true
       if (( ${#map_flags[@]} )); then
         status=0
         "$work/command.bin" "$@" 3< "$work/command.wasm" 4> "$work/frames" || status=$?

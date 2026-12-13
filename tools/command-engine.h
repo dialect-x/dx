@@ -37,6 +37,12 @@ static wasm_engine_t *command_engine(void) {
   wasmtime_config_wasm_wide_arithmetic_set(config, true);
   wasmtime_config_wasm_function_references_set(config, true);
   wasmtime_config_wasm_tail_call_set(config, true);
+#if defined(DX_SCRIPT) && defined(WASMTIME_FEATURE_CACHE)
+  // Cache compiled guest code only. Host imports and grants are set up
+  // on a fresh store. A bad cache configuration must not block execution.
+  wasmtime_error_t *error = wasmtime_config_cache_config_load(config, NULL);
+  if (error) wasmtime_error_delete(error);
+#endif
   return wasm_engine_new_with_config(config);
 }
 

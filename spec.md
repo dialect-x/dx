@@ -254,7 +254,7 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged exactly once to a generic function, in any order. A direct call inside the lambda can use labels, omit default or optional arguments and wrap supplied optional payloads in `Some`. Omitted arguments use the target’s defaults at each invocation. An `apply` in the body requires every argument and takes complete options unchanged. Calls to the lambda remain positional and require all inputs. Arguments evaluate once in the caller’s written order. The lambda’s type reflects its own parameter order. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
 
-The [focused launch benchmark](bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`. Eleven local samples gave medians of 85.2 ms for hello and 98.8 ms for completion. Measured separately, Moon’s compiler lookup took 53.0 ms and hashing the compiler took 38.3 ms. These steps can overlap. [Scripts with host grants](bench/README.md#source-scripts-with-host-grants) use a temporary runner that loads Wasm separately and prefers the SDK’s shared runtime. This cut directory listing and process capture startup by about three quarters. Keep the 50 ms goal open and preserve source and compiler invalidation.
+The [focused launch benchmark](bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`. [Scripts with host grants](bench/README.md#reusing-compiled-guest-code-across-script-hosts) reuse verified Wasm and Wasmtime’s compiled guest code. Each invocation rebuilds the host with fresh permissions. Nine paired samples reduced median directory listing from 444 to 281 ms and process capture from 476 to 333 ms. Ordinary hello and completion still took about 90 and 104 ms. Moon lookup alone took 57 ms. Keep the 50 ms goal open and preserve source and compiler invalidation.
 
 [Packed integer tables](.claude/skills/dx/references/wasm-interop.md#packed-integer-tables) support `i31/T` and `(Nullable i31/T)` entries. The compiler and [Wasm reader](.claude/skills/dx/references/wasm-reader.md#packed-integer-tables) preserve limits, imports, packed initializers, active and passive segments, mutations and growth. Null and packed zero remain distinct.
 
@@ -270,7 +270,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Revisit the [warm command launch](bench/README.md#warm-command-launches) budget. Measure compiler selection, hashing and execution on the current checkout. Reduce the largest repeat cost for unchanged scripts while preserving invalidation after source, standard library, compiler or toolchain changes. Compare hello and completion with the original launcher, verify a failed rebuild cannot execute stale code and keep the 50 ms target visible.
+Recover nullable `funcref` globals in the [Wasm reader](.claude/skills/dx/references/wasm-reader.md). Start with an exported mutable global initialized by `ref.null func`. Cover an immutable imported seed, multiple exports of the same storage and a host write observed through both labels. Check the whole module and a named selection. Reject unsupported reference initializers without emitting partial source.
 
 ## Design goals
 

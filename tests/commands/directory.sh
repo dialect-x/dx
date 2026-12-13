@@ -33,8 +33,43 @@ if "$repo/dx" run "$source_file" > out 2> err; then exit 1; fi
 [[ ! -s out ]]
 grep -Fxq 'Cannot list directory: .' err
 if [[ ${1-} == --native ]]; then
-  "$repo/dx" run --read-dir 'grant dir' "$source_file" > out
-  cmp expected out
+  (
+    # Two fresh hosts should reuse one module while granting different roots.
+    export XDG_CACHE_HOME="$work/cache" XDG_CONFIG_HOME="$work/config"
+    real_tools=$(command -v wasm-tools)
+    export real_tools
+    "$repo/dx" run --read-dir 'grant dir' "$source_file" > out
+    cmp expected out
+    "$repo/dx" run --read-dir outside "$source_file" > out
+    printf 'secret\n' | cmp - out
+    if jq -n 'empty | stderr' >/dev/null 2>&1 && sha256sum --version 2>/dev/null | grep -q 'GNU coreutils'; then
+      mkdir shims
+      cat >shims/wasm-tools <<'SH'
+#!/bin/sh
+case $1 in
+  parse|strip) touch assembled; exit 71 ;;
+  validate) touch validated ;;
+esac
+exec "$real_tools" "$@"
+SH
+      chmod +x shims/wasm-tools
+      PATH="$work/shims:$PATH" "$repo/dx" run --read-dir 'grant dir' "$source_file" > out
+      cmp expected out
+      [[ ! -e assembled && -f validated ]]
+    fi
+    # The pinned SDK uses a directory per engine build. Stats are updated
+    # asynchronously, so check the module files themselves.
+    sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
+    if grep -q '^#define WASMTIME_FEATURE_CACHE' "$sdk/include/wasmtime/conf.h"; then
+      shopt -s nullglob
+      modules=("$XDG_CACHE_HOME"/wasmtime/modules/*/*)
+      count=0
+      for file in "${modules[@]}"; do
+        if [[ $file != *.stats ]]; then ((count += 1)); fi
+      done
+      [[ $count == 1 ]]
+    fi
+  )
   "$repo/dx" build --read-dir 'grant dir' "$source_file" --format native -o list
   check_directory env -i PATH=/nonexistent ./list
 fi
