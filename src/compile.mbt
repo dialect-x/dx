@@ -1956,7 +1956,7 @@ fn Scope::check_let_chain(
                     binder, head, input, annotation, obj, field, setter, ops,
                   )
                 Invocation(plan) =>
-                  inner.local_invocation(binder, head, params, plan, ops)
+                  inner.local_invocation(binder, head, plan, ops)
                 Projection(index) =>
                   Some(
                     inner.local_projection(

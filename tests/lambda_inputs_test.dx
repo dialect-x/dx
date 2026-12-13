@@ -1078,3 +1078,78 @@
     (forward (lambda [x f] (twice f x)))]
     (and (= (forward 40 (lambda [n] (+ n 1))) 42)
       (forward true (lambda [flag] (! flag))))))
+
+(test "returned composition specializes the captured callbacks independently"
+  (let/* [(compose (lambda [g f] (lambda [x] (g (apply f x)))))
+    (number (compose score positive))
+    (flag (apply compose positive score))]
+    (and (= (number 7) 42) (flag true))))
+
+(test "returned composition keeps separate captures at the same signature"
+  (let/* [(offset 40)
+    (add (lambda [(x i32/T)] (+ x offset)))
+    (compose (lambda [g f] (lambda [x] (g (f x)))))
+    (first (compose inc add))
+    (second (compose inc inc))
+    (third (compose inc add))]
+    (and (= (first 1) 42)
+      (= (second 1) 3)
+      (= (third 1) 42)
+      (! (ref/same first third)))))
+
+(test "returned composition captures once and delays both stages"
+  (let/* [(log (new (Cell i32/T) 0))
+    (inner (lambda [(n i32/T)] (note log 3 (> n 0))))
+    (outer (lambda [(b bool/T)] (note log 4 (score b))))
+    (compose (lambda [g f] (lambda [x] (apply g (f x)))))
+    (run (compose (note log 1 outer) (note log 2 inner)))]
+    (and (= (get log value) 12)
+      (= (run 1) 42)
+      (= (get log value) 1234)
+      (= (run 0) 0)
+      (= (get log value) 123434))))
+
+(test "returned composition preserves each capture boundary"
+  (let/* [(pair (lambda [f] (lambda [x] (lambda [y] (f x y)))))
+    (minus (pair subtract))
+    (choose (pair when-set))
+    (from-50 (minus 50))
+    (from-10 (minus 10))
+    (yes (choose true))]
+    (and (= (from-50 8) 42)
+      (= (from-10 8) 2)
+      (= (yes 42) 42))))
+
+(test "returned composition supports repeated callbacks and deferred zero-argument calls"
+  (let/* [(twice (lambda [f] (lambda [x] (f (f x)))))
+    (later (lambda [f x] (lambda [] (f (f x)))))
+    (step (twice inc))
+    (same (twice flip))
+    (number (later inc 40))
+    (flag (later flip true))]
+    (and (= (step 40) 42) (same true) (= (number) 42) (flag))))
+
+(fn/private (use-factory A) [(factory (-> (-> A A) (-> A A))) (op (-> A A)) (v A)] A
+  (apply (factory op) v))
+
+(test "returned composition can specialize as a callback"
+  (let twice (lambda [f] (lambda [x] (f (f x))))
+    (and (= (use-factory twice inc 40) 42)
+      (use-factory twice flip true))))
+
+(test "returned composition distinguishes immediate and delayed versions of the same call"
+  (let/* [(now (lambda [f x] (f x)))
+    (delay (lambda [f x] (lambda [] (f x))))
+    (partial (lambda [f] (lambda [x] (f x))))
+    (step (partial inc))
+    (invert (partial flip))
+    (value (delay inc 41))
+    (flag (delay flip false))]
+    (and (= (now inc 41) 42) (now flip false)
+      (= (step 41) 42) (invert false) (= (value) 42) (flag))))
+
+(test "returned composition uses a result signature for a delayed callback"
+  (let/* [(later (lambda [x] (lambda [f] (f x))))
+    ((pending (-> (-> i32/T i32/T) i32/T)) (later 41))
+    ((other (-> (-> bool/T bool/T) bool/T)) (later false))]
+    (and (= (pending inc) 42) (other flip))))

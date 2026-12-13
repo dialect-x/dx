@@ -183,6 +183,8 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
       inputs
       .search_by(p => p is Symbol(id) && id == selected)
       .map(i => Projection(i))
+    List([Symbol("lambda"), _, _]) if !inputs.is_empty() =>
+      local_invocation_plan(inputs, body).map(plan => Invocation(plan))
     List([Symbol("array/literal"), element, .. args]) if !inputs.is_empty() &&
       element.first_type_hole() is Some(_) =>
       lambda_sources(inputs, args).map(order => {
@@ -519,6 +521,9 @@ fn Scope::local_projection(
 /// the inputs first, then each call result in evaluation order. Repeated
 /// calls share a signature but always have distinct result expressions.
 priv struct LocalInvocation {
+  inputs : ArrayView[Form]
+  // The head and first parameter index of every returned lambda.
+  layers : Array[(Form, Int32)]
   callbacks : Array[Bool]
   classes : Array[Int32]
   calls : Array[(Int32, Array[Int32])]
@@ -528,9 +533,33 @@ priv struct LocalInvocation {
 
 ///|
 fn local_invocation_plan(
-  inputs : ArrayView[Form],
-  body : Form,
+  outer : ArrayView[Form],
+  expr : Form,
 ) -> LocalInvocation? {
+  // Solve one set of constraints across the captured and delayed inputs.
+  // A shadowed outer input cannot occur in the final expression.
+  let layers = []
+  let mut body = expr
+  let inputs = if body is List([Symbol("lambda"), ..]) {
+    let all = outer.to_owned()
+    while body
+          is List(
+            [
+              Symbol("lambda") as head,
+              List([Symbol("list"), .. params]),
+              nested,
+            ],
+          ) {
+      layers.push((head, all.length()))
+      for param in params {
+        all.push(param)
+      }
+      body = nested
+    }
+    all[:]
+  } else {
+    outer
+  }
   let positions = Map([])
   for i, input in inputs {
     guard input is Symbol(id) && id != "_" else { return None }
@@ -619,14 +648,14 @@ fn local_invocation_plan(
       break
     }
   }
-  guard callbacks.iter().filter(x => x).count() + values.length() ==
-    inputs.length() else {
+  guard !calls.is_empty() &&
+    callbacks.iter().filter(x => x).count() + values.length() == inputs.length() else {
     return None
   }
   for i in 0..<inputs.length() {
     classes[i] = root(i)
   }
-  Some({ callbacks, classes, calls, references, direct, })
+  Some({ inputs, layers, callbacks, classes, calls, references, direct, })
 }
 
 ///|
@@ -636,13 +665,13 @@ fn Scope::local_invocation(
   self : Scope,
   binder : Form,
   head : Form,
-  inputs : ArrayView[Form],
   plan : LocalInvocation,
   ops : Array[CheckedExpr],
 ) -> FunctionTemplate? raise CompileError {
   guard plan.direct.iter().all(id => self.valid_local_callee(id)) else {
     return None
   }
+  let inputs = plan.inputs
   let names = Set([])
   let origins = []
   let variables = Array::make(inputs.length(), -1)
@@ -655,6 +684,9 @@ fn Scope::local_invocation(
   }
   let key = StringBuilder()
   key.write_string("[invoke \{inputs.length()}")
+  for (_, start) in plan.layers {
+    key.write_string(" /\{start}")
+  }
   for i, input in inputs {
     check_parameter_binder(input, names, self.registry.documents)
     if !plan.callbacks[i] {
@@ -691,14 +723,24 @@ fn Scope::local_invocation(
           List([Symbol("apply"), param, ..args.map(i => expressions[i])]),
         )
       }
-      self.register_local_lambda(
-        None,
-        key,
-        vars,
-        params,
-        types.last().unwrap(),
-        expressions.last().unwrap(),
-      )
+      // Restore the lexical boundaries so the ordinary closure lowering
+      // captures outer values and executes calls only at the final layer.
+      let mut body = expressions.last().unwrap()
+      let mut result = types.last().unwrap()
+      let mut end = inputs.length()
+      for (_, start) in plan.layers.rev_iter() {
+        let inner = params[start:end]
+        let binders = List([Symbol("list"), ..inner.map(p => List([p.0, p.1]))])
+        body = List([Symbol("lambda"), binders, body])
+        result = List([Symbol("->"), ..inner.map(p => p.1), result])
+        end = start
+      }
+      let outer = if plan.layers.is_empty() {
+        params
+      } else {
+        params[:end].to_owned()
+      }
+      self.register_local_lambda(None, key, vars, outer, result, body)
     }
   }
   if self.registry.probe is Some(probe) {
@@ -709,11 +751,44 @@ fn Scope::local_invocation(
       probe.observe_binder(token, inputs[i])
       if physical_equal(probe.token, inputs[i]) ||
         physical_equal(probe.token, token) {
-        probe.local_signature(self, template, input=i)
+        probe.invocation_signature(self, template, plan, input=i)
+      }
+    }
+    for (token, _) in plan.layers {
+      if physical_equal(probe.token, token) {
+        probe.invocation_signature(self, template, plan)
       }
     }
   }
   Some(self.bind_lambda_inputs(template, origins[:], ops))
+}
+
+///|
+/// Walk the result signatures without requesting a concrete specialization.
+fn TypeProbe::invocation_signature(
+  self : TypeProbe,
+  scope : Scope,
+  template : FunctionTemplate,
+  plan : LocalInvocation,
+  input? : Int32,
+) -> Unit {
+  if input is Some(i) && i < template.params.length() {
+    self.local_signature(scope, template, input=i)
+    return
+  }
+  let mut result = template.result
+  for (head, start) in plan.layers {
+    guard result is List([Symbol("->"), .. parts]) else { return }
+    let count = parts.length() - 1
+    result = parts[count]
+    if physical_equal(self.token, head) ||
+      (input is Some(i) && i < start + count) {
+      let params = Array::makei(count, i => (plan.inputs[start + i], parts[i]))
+      let view = { ..template, params, result, }
+      self.local_signature(scope, view, input?=input.map(i => i - start))
+      return
+    }
+  }
 }
 
 ///|
@@ -1612,7 +1687,11 @@ fn Scope::local_lambda_uses(
       let usage = LocalLambdaUse::{ calls: 0, escapes: false, }
       if candidate is Invocation(plan) &&
         plan.direct.iter().all(id => self.valid_local_callee(id)) {
-        receiver = Some(LocalInvoker(plan.callbacks))
+        let slots = match plan.layers.get(0) {
+          Some((_, start)) => plan.callbacks[:start].to_owned()
+          None => plan.callbacks
+        }
+        receiver = Some(LocalInvoker(slots))
       } else if candidate is Forward(target, args, direct) {
         inspect(init)
         if target is Symbol(id) &&

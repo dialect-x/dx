@@ -1744,3 +1744,81 @@ test "repeated callbacks plan deep invocations on the work stack" {
   let wat = @dx.compile_wat(@dx.read(source.to_string()))
   assert_true(wat.contains("call_ref"))
 }
+
+///|
+test "returned composition queries distinguish captured and delayed parameters" {
+  let source =
+    #|(fn positive [(n i32/T)] bool/T (> n 0))
+    #|(fn score [(b bool/T)] i32/T (if b 42 0))
+    #|(fn run [] bool/T
+    #|  (let/* [(compose (lambda [g f] (lambda [x] (g (f x)))))
+    #|    (a (compose score positive))
+    #|    (b (compose positive score))]
+    #|    (and (= (a 7) 42) (b true))))
+    #|(export "probe" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (4, 12, "(-> (-> T1 T2) (-> T0 T1) (-> T0 T2))"),
+        (4, 21, "(-> (-> T1 T2) (-> T0 T1) (-> T0 T2))"),
+        (4, 29, "(-> T1 T2)"),
+        (4, 31, "(-> T0 T1)"),
+        (4, 35, "(-> T0 T2)"),
+        (4, 43, "T0"),
+        (4, 47, "(-> T1 T2)"),
+        (4, 50, "(-> T0 T1)"),
+        (4, 52, "T0"),
+        (5, 9, "(-> (-> bool/T i32/T) (-> i32/T bool/T) (-> i32/T i32/T))"),
+        (6, 9, "(-> (-> i32/T bool/T) (-> bool/T i32/T) (-> bool/T bool/T))"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+    for (column, target) in [(47, 29), (50, 31), (52, 43)] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        definition_at=(
+          4,
+          column,
+          fn(_, line, col) { answers.push((line, col)) },
+        ),
+      )
+      assert_eq(answers, [(4, target)])
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "returned composition rejects incompatible captures in an unused generic body" {
+  let source =
+    #|(fn (bad T) [(g (-> i32/T T)) (f (-> T bool/T))] (-> T T)
+    #|  (let compose (lambda [g f] (lambda [x] (g (f x))))
+    #|    (compose g f)))
+  let err = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(
+    err,
+    Some(
+      @dx.ArgumentTypeAt(
+        "", 3, 16, "compose", 2, "(-> T i32/T)", "(-> T bool/T)",
+      ),
+    ),
+  )
+}

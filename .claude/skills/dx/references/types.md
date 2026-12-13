@@ -974,6 +974,20 @@ For **callback composition**, the result of each inner call supplies the corresp
 
 Leave the inputs unannotated for this rule. Use every parameter in the body. Each parameter either supplies a value or is called as a function. Passing a callback to itself falls outside this rule. The caller evaluates its arguments once in written order. The body then evaluates sibling calls from left to right.
 
+A local helper can **return a composed closure**. For `compose` below, the inferred type is `(-> (-> T1 T2) (-> T0 T1) (-> T0 T2))`. The returned lambda takes `T0` and returns `T2`. Each call to `compose` captures the supplied functions. Calling the returned closure runs `f` first and passes its result to `g`.
+
+```dx
+(test "compose now and supply the value later"
+  (let/* [(positive (lambda [(n i32/T)] (> n 0)))
+    (score (lambda [(b bool/T)] (if b 42 0)))
+    (compose (lambda [g f] (lambda [x] (g (f x)))))
+    (number (compose score positive))
+    (flag (compose positive score))]
+    (and (= (number 1) 42) (flag true))))
+```
+
+Several nested lambdas can delay arguments one at a time, as in `(lambda [f] (lambda [x] (lambda [y] (f x y))))`. For this inference rule, use distinct parameter names across the layers. A result annotation can supply a type that appears only in the returned closure. For example, `(lambda [x] (lambda [f] (f x)))` needs evidence for the result of `f` when the outer helper is called.
+
 **Repeated callback calls** share one signature within each use of the helper. In `(f (f x))`, the result of the inner call must fit the input of the outer call. This gives `twice` the type `(-> (-> T0 T0) T0 T0)`.
 
 ```dx
