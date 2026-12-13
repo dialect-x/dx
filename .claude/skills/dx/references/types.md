@@ -951,7 +951,7 @@ A local **enum constructor lambda** can specialize under the same use rules as a
 
 Type queries at the case name follow the declaration’s payload order. Queries at the lambda follow its parameter order. Captured values, computed payloads and repeated parameters keep the usual single signature.
 
-A local **record constructor lambda** follows the same rules for a generic struct with no defaults or optional fields. Supply every field, either positionally or by name. The field types must determine every type parameter. A field can be mutable. Each call allocates a fresh record, even when two calls use the same callback object and arguments.
+A local **record constructor lambda** follows the same rules for a generic struct. The supplied field types must determine every type parameter. Named construction can omit fields with defaults and optional fields. Positional construction takes every field in declaration order. A field can be mutable. Each call allocates a fresh record, even when two calls use the same callback object and arguments.
 
 ```dx
 (struct (Cell A) [(mut value A)])
@@ -968,6 +968,23 @@ A local **record constructor lambda** follows the same rules for a generic struc
 ```
 
 Arguments evaluate once in caller order. For example, `(lambda [a b] (new Pair {right b left a}))` still evaluates the argument for `a` first. Go to definition on a field label or shorthand to find the declaration. An explicit value name leads to its lambda parameter.
+
+Default expressions run at each call. Two calls omitting an array field get independent arrays. For a named optional field, the lambda takes the payload and the constructor wraps it in `Some` once. A positional argument supplies the stored option. An omitted optional field supplies `None` and gives no type information.
+
+```dx
+(import std/option :as o)
+
+(struct (Entry A) [(visits i32/T :default 0) (value A) (previous (o/T A) :optional)])
+
+(test "one constructor omits a counter and a previous value"
+  (let/* [(fresh (lambda [value] (new Entry {:value})))
+    (number (fresh 42))
+    (flag (apply fresh true))]
+    (and (= (get number visits) 0)
+      (= (get number value) 42)
+      (get flag value)
+      (match (get flag previous) ((None) true) (_ false)))))
+```
 
 Constructor inputs can determine type arguments through arrays, nested nominal types, function signatures and aliases. Here the element type of each array determines `A` for that call.
 

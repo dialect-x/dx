@@ -298,6 +298,21 @@ async function checkCallbacks() {
     await compare(false)
     assert.equal((await request()).diagnostic, `${file}:4:31: cannot infer type argument 'A' for 'Group'`)
   }
+  // Optional shorthand reads a payload while navigating to the stored option.
+  {
+    const source = ['(import std/option :as o)',
+      '(struct (Entry A) [(value (o/T A) :optional)])',
+      '(fn run [] (Entry i32/T)',
+      '  (let wrap (lambda [value] (new Entry {:value}))',
+      '    (let _ (wrap true) (wrap 42))))'].join('\n')
+    for (const [arg, type] of [['true', 'bool/T'], ['"ok"', 'text/T']]) {
+      writeFileSync(file, source.replace('true', arg))
+      await compare(true)
+      assert.deepEqual(await request('type 4 41'), {ok: true, type: 'A'})
+      assert.deepEqual(await request('definition 4 41'), {ok: true, definition: file + ':2:21'})
+      assert.deepEqual(await request('type 5 13'), {ok: true, type: `(-> ${type} (Entry ${type}))`})
+    }
+  }
   // Shorthand navigates to the field. Explicit values navigate to the lambda input.
   {
     const fields = ['(struct (Row B C A) [(last C) (first A) (middle B)])',

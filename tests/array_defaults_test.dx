@@ -54,3 +54,16 @@
   (let fresh (lambda [x] (for-item x))
     (and (! (ref/same (fresh 1) (apply fresh 2)))
       (= (array/length (fresh true)) 0))))
+
+(fn/private (maker A) [(make (-> A (Batch A))) (seed A)] (-> A (Batch A))
+  make)
+
+(test "local record constructors allocate omitted arrays for each callback call"
+  (let/* [(wrap (lambda [seed] (new Batch {:seed})))
+    (make (maker wrap 1))
+    (a (make 1))
+    (b (make 1))
+    (c (wrap true))]
+    (and (! (ref/same (get a values) (get b values)))
+      (get c seed)
+      (= (array/length (get c values)) 0))))

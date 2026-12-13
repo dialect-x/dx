@@ -381,35 +381,60 @@ fn Scope::local_constructor(
     !nominal.params.is_empty() else {
     return None
   }
-  let (kind, payload) = match target {
+  let (kind, payload, written) = match target {
     CaseLambda(Symbol(label) as token) if !nominal.is_record => {
       let tag = self.template_case_tag(nominal, owner, label, token)
-      ("variant \{tag}", nominal.members[tag].annotations)
+      ("variant \{tag}", nominal.members[tag].annotations, None)
     }
-    PositionalRecord | NamedRecord(_) if nominal.is_record &&
-      nominal.defaults.is_empty() => {
+    PositionalRecord if nominal.is_record => {
       self.check_record_owner(owner)
-      ("new", nominal.members.map(field => field.annotations[0]))
+      ("new", nominal.members.map(field => field.annotations[0]), None)
+    }
+    NamedRecord(entries) if nominal.is_record => {
+      self.check_record_owner(owner)
+      let labels = nominal.members.map(field => field.label)
+      let (fields, _, _) = self.record_field_order(owner, labels, entries)
+      // Canonicalize by declaration position. The body reads only bound
+      // parameters, so caller expressions still run in their written order.
+      let inverse = Array::make(labels.length(), -1)
+      for source, field in fields {
+        inverse[field] = source
+      }
+      let supplied = []
+      let annotations = []
+      for field, source in inverse {
+        let fallback = nominal.defaults.get(labels[field])
+        if source < 0 {
+          // Leave missing-field diagnostics at the original opening brace.
+          guard fallback is Some(_) else { return None }
+          continue
+        }
+        let stored = nominal.members[field].annotations[0]
+        let annotation = if fallback is Some(Optional(_)) {
+          guard self.records.option_payload(stored, nominal.params)
+            is Some(item) else {
+            raise InvalidRecord
+          }
+          item
+        } else {
+          stored
+        }
+        annotations.push(annotation)
+        supplied.push((field, source))
+      }
+      // Different omissions can have identical input types and arity.
+      let kind = if nominal.defaults.is_empty() {
+        "new"
+      } else {
+        "fields " + supplied.map(pair => pair.0.to_string()).join(" ")
+      }
+      (kind, annotations, Some(supplied))
     }
     _ => return None
   }
   guard payload.length() == inputs.length() else { return None }
-  // Normalize the body to declaration order. Values are already bound
-  // parameters, so this never reorders evaluation of caller expressions.
-  let written = match target {
-    NamedRecord(entries) => {
-      let labels = nominal.members.map(field => field.label)
-      let (fields, _, _) = self.record_field_order(owner, labels, entries)
-      let inverse = Array::make(fields.length(), 0)
-      for i, slot in fields {
-        inverse[slot] = i
-      }
-      Some(inverse)
-    }
-    _ => None
-  }
   let order = match written {
-    Some(indices) => indices.map(i => order[i])
+    Some(indices) => indices.map(pair => order[pair.1])
     None => order
   }
   guard self.records.constructor_sources(nominal.params, payload, inputs, order)
@@ -433,10 +458,21 @@ fn Scope::local_constructor(
         CaseLambda(Symbol(label)) => [Symbol("variant"), result, Symbol(label)]
         _ => [Symbol("new"), result]
       }
+      // Keep named construction when defaults are present. The ordinary
+      // checker then inserts defaults and wraps optional payloads per call.
+      let fields : Array[Form] = []
       for slot, i in order {
         let name = params[i].0
         params[i] = (name, payload[slot])
-        body.push(name)
+        if written is Some(indices) && !nominal.defaults.is_empty() {
+          fields.push(Symbol(nominal.members[indices[slot].0].label))
+          fields.push(name)
+        } else {
+          body.push(name)
+        }
+      }
+      if !fields.is_empty() {
+        body.push(List([Keyword("fields"), ..fields]))
       }
       let t : FunctionTemplate = {
         equalities: [],
@@ -468,17 +504,21 @@ fn Scope::local_constructor(
       probe.generic_alias = Some((original, None))
     }
     for slot, i in order {
-      let source = match written {
+      let (field_index, source) = match written {
         Some(indices) => indices[slot]
-        None => slot
+        None => (slot, slot)
       }
       probe.observe_binder(args[source], inputs[i])
       if target is NamedRecord(entries) {
         let field = entries[2 * source]
         if physical_equal(probe.token, field) {
-          probe.generic_alias = Some((template, Some(i)))
+          // An explicit label describes storage. Its value token describes
+          // the input, which is the unwrapped payload for optional fields.
+          let stored = nominal.members[field_index].annotations[0]
+          let view = { ..template, params: [(field, stored)], }
+          probe.generic_alias = Some((view, Some(0)))
         }
-        probe.observe_field_definition(field, nominal.declarations[slot])
+        probe.observe_field_definition(field, nominal.declarations[field_index])
       }
       if physical_equal(probe.token, inputs[i]) ||
         physical_equal(probe.token, args[source]) {

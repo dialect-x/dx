@@ -1498,7 +1498,7 @@ fn Scope::begin_record_constructor(
         Some(fallback) => {
           // Track contextual defaults in operand order. Missing type evidence
           // belongs to the constructor, not the declaration's placeholder.
-          if fallback is Variant(_, _) ||
+          if fallback is (Variant(_, _) | Optional(_)) ||
             fallback is Literal(_, List([Symbol("array/literal"), Symbol("_")])) {
             let slots = default_slots.unwrap_or_else(() => Map([]))
             slots[values.length()] = fallback

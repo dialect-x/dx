@@ -441,3 +441,62 @@ test "nested constructor lambdas check shared and missing evidence per call" {
     assert_eq(err, Some(expected))
   }
 }
+
+///|
+test "local record lambdas locate missing fields and omitted type evidence" {
+  let required =
+    #|(struct (Entry A) [(value A) (mut visits i32/T) (limit i32/T :default 5)])
+    #|(fn run [] (Entry bool/T)
+    #|  (let wrap (lambda [value] (new Entry {:value}))
+    #|    (let _ (wrap 42) (wrap true))))
+  let absent =
+    #|(import std/option :as o)
+    #|(struct (Entry A B) [(value A) (note (o/T B) :optional)])
+    #|(fn run [] (Entry bool/T i32/T)
+    #|  (let wrap (lambda [value] (new Entry {:value}))
+    #|    (let _ (wrap 42) (wrap true))))
+  for
+    (source, expected) in [
+      (required, @dx.MissingFieldAt("", 3, 40, "Entry", "visits")),
+      (absent, @dx.CannotInferTypeArgumentAt("", 4, 34, "Entry", "B")),
+    ] {
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(expected))
+  }
+}
+
+///|
+test "local record lambdas distinguish optional storage and payload queries" {
+  let source =
+    #|(import std/option :as o)
+    #|(struct (Entry A) [(value (o/T A) :optional)])
+    #|(fn run [] (Entry i32/T)
+    #|  (let wrap (lambda [x] (new Entry {value x}))
+    #|    (let _ (wrap true) (wrap 42))))
+    #|(export "answer" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (column, expected) in [
+        (8, "(-> A (Entry A))"),
+        (37, "(o/T A)"),
+        (43, "A"),
+      ] {
+      let answers = []
+      let queried = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(4, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected])
+      assert_eq(queried, plain)
+    }
+  }
+}

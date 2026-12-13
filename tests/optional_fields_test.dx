@@ -76,3 +76,41 @@
     (match (get parent child)
       ((Some {:item}) (= item 42))
       ((None) false))))
+
+(struct/private (Entry A) [(mut visits i32/T :default 0) (value A)
+  (note (Maybe A) :optional)])
+
+(test "local record constructors omit defaults and optional fields"
+  (let/* [(wrap (lambda [value] (new Entry {:value})))
+    (a (wrap 42))
+    (b (apply wrap true))]
+    (do (set a visits 1)
+      (and (= (get a value) 42) (get b value)
+        (= (get b visits) 0)
+        (match (get a note) ((None) true) (_ false))))))
+
+(test "local record constructors distinguish payloads from positional options"
+  (let/* [(named (lambda [x] (new Box {item x})))
+    (positional (lambda [x] (new Box x)))
+    (some (named 42))
+    (absent (positional (variant (o/T i32/T) None)))
+    (nested (named (variant (o/T bool/T) None)))
+    (flag (apply positional (variant o/T Some true)))]
+    (and (= (o/value-or (get some item) 0) 42)
+      (match (get absent item) ((None) true) (_ false))
+      (match (get nested item) ((Some (None)) true) (_ false))
+      (o/value-or (get flag item) false))))
+
+(struct/private (Choice A) [(first (Maybe A) :optional) (second (Maybe A) :optional)])
+
+(test "local record constructors distinguish omissions at the same signature"
+  (let/* [(left (lambda [x] (new Choice {first x})))
+    (right (lambda [x] (new Choice {second x})))
+    (a (left 42))
+    (b (right 42))]
+    (and (= (o/value-or (get a first) 0) 42)
+      (= (o/value-or (get b second) 0) 42)
+      (o/value-or (get (left true) first) false)
+      (o/value-or (get (right true) second) false)
+      (match (get a second) ((None) true) (_ false))
+      (match (get b first) ((None) true) (_ false)))))

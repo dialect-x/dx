@@ -79,3 +79,14 @@
   (let pick (lambda [item fallback] (choose :item item :fallback fallback))
     (and (pick (variant _ Chosen true) false)
       (= (pick (variant _ Empty) 42) 42))))
+
+(test "local record constructors preserve imported defaults between supplied fields"
+  (let/* [(make (lambda [x y] (new jobs/Task {last y first x})))
+    (numbers (make 1 42))
+    (flags (apply make true false))]
+    (and (= (get numbers last) 42)
+      (= (get numbers first) 1)
+      (get flags first)
+      (! (get flags last))
+      (match (get numbers state) ((Pending) true) (_ false))
+      (match (get flags mode) ((Full) true) (_ false)))))

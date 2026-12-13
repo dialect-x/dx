@@ -258,7 +258,7 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur exactly once as a payload. The chosen case’s payload types must determine all enum type parameters. Reordering inputs preserves caller evaluation order.
 
-[Local record constructor lambdas](.claude/skills/dx/references/types.md#function-values) specialize like enum constructors when the struct has no defaults or optional fields and the fields determine all type parameters. Positional construction, named fields and shorthand all preserve caller evaluation order. Each call creates a fresh record.
+[Local record constructor lambdas](.claude/skills/dx/references/types.md#function-values) specialize like enum constructors when the supplied fields determine all type parameters. Named construction can omit default and optional fields. A supplied named optional field takes the payload, while a positional argument takes the stored option. Positional construction, named fields and shorthand all preserve caller evaluation order. Each call creates a fresh record.
 
 [Constructor lambdas](.claude/skills/dx/references/types.md#function-values) can infer type parameters through nested arrays, nominal applications, callback signatures and aliases. A discarded alias argument or an associated type projection alone provides no evidence. Each call must resolve its own type arguments.
 
@@ -280,7 +280,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend [local record constructor lambdas](.claude/skills/dx/references/types.md#function-values) to structs with default and optional fields. Start with `(lambda [value] (new Entry {:value}))` where an omitted counter defaults to zero. Keep omitted array defaults fresh, wrap a supplied optional payload exactly once and check a positional option unchanged. Test missing required fields and a type parameter used only by an omitted field.
+Support [local constructor lambdas](.claude/skills/dx/references/types.md#function-values) that name the constructor through a generic type alias. Start with `(type/alias (Wrapper A) (Box A))` and `(lambda [x] (new Wrapper x))`. Check reordered and fixed arguments, a discarded parameter, an enum case and an opaque type across namespaces. Preserve the underlying nominal identity and query types at both the binding and the calls.
 
 ## Design goals
 
