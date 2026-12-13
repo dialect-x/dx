@@ -72,3 +72,12 @@
 ; Earlier arguments can fix the type of a later callback or empty collection.
 (fn hint [(state T) (pattern signatures/Type)] (option/T signatures/Type)
   (if (known state pattern) (variant _ Some (substitute state pattern)) (variant _ None)))
+
+; The expected result can guide a callback without committing any new
+; bindings before the remaining positional arguments have been checked.
+(fn with-result [(state T) (result signatures/Type) (expected (option/T signatures/Type))] T
+  (match expected
+    ((None) state)
+    ((Some type)
+      (let copy (new T (get state binders) (array/clone (get state values)))
+        (do (collect copy result type) copy)))))

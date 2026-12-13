@@ -230,7 +230,9 @@ Direct calls and `apply` infer unconstrained type parameters through arrays, nam
 ./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body filter
 ```
 
-This query covers a subset of dX. Lambdas, constructors, pattern matching and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
+For a lambda with simple names, the surrounding callback type supplies parameter types. If its result is unknown, the checker infers it from the body. Nested lambdas keep access to outer bindings. The checker also understands `array/length` and `array/get`. Try `./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map`.
+
+This query covers a subset of dX. Explicit lambda annotations, constructors, pattern matching and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
 
 ## Querying types
 

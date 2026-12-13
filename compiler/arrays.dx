@@ -1,0 +1,18 @@
+(import reader)
+(import signatures)
+(import sources)
+(import std/result)
+(import std/text)
+
+; Keep the resolved element type, including its generic binder or declaration.
+(fn result-type [(name text/T) (input signatures/Type) (source sources/Source) (token reader/Form)]
+  (result/T signatures/Type signatures/Error)
+  (match (signatures/underlying input)
+    ({head (Builtin) name "array/T" args (:array element)}
+      (match name
+        ("array/get" (variant _ Ok element))
+        ("array/length" (variant _ Ok
+          (new signatures/Type source token "i32/T" (variant _ Builtin) (array/literal signatures/Type))))
+        (_ (raise (new signatures/Error source token (text/format "unsupported array operation '" name "'"))))))
+    (_ (raise (new signatures/Error source token
+      (text/format "expected an array, got " (signatures/render-type input)))))))

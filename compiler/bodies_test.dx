@@ -64,3 +64,26 @@
           (signatures/same arg (get sig result))
           (! (signatures/same arg (get (signature index "id") result)))))
       (_ false))))
+
+(test "a nested lambda captures the nearest binder even when all three have the same type"
+  (let/* [(index (index-of "(fn f [(x i32/T)] (-> i32/T (-> i32/T i32/T)) (lambda [x] (lambda [y] (+ x y))))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {op (Lambda (:array {token outer})
+        {op (Lambda (:array {token inner})
+          {op (Primitive "+" (:array {op (Local x)} {op (Local y)}))})})})
+        (and (ref/same x outer) (ref/same y inner)
+          (match (get sig parameters)
+            ((:array {token shadowed}) (! (ref/same shadowed x)))
+            (_ false))))
+      (_ false))))
+
+(test "an inferred lambda result specializes its enclosing generic call"
+  (let index (index-of "(fn (g A B) [(x A) (h (-> A B))] B (h x)) (fn f [] bool/T (let b (g 1 (lambda [n] (< n 2))) b))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Let (:array {value {op (Call {op (Function _ (:array input output))}
+        (:array _ {op (Lambda (:array {type param}) {type result})}))}}) _)})
+        (and (signatures/same param input) (signatures/same result output)
+          (text/= (signatures/render-type input) "i32/T")
+          (text/= (signatures/render-type output) "bool/T")))
+      (_ false))))

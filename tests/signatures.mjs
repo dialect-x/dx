@@ -93,7 +93,7 @@ try {
   for (const [file, name, kind = 'signature'] of [
     ['std/array.dx', 'any', 'body'], ['std/array.dx', 'of-iter', 'body'], ['std/list.dx', 'filter', 'body'],
     ['compiler/signatures.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
-    ['std/result.dx', 'map'], ['std/array.dx', 'try-map'], ['std/array.dx', 'map'],
+    ['std/result.dx', 'map'], ['std/array.dx', 'try-map'], ['std/array.dx', 'map', 'body'],
   ]) {
     const path = resolve(file)
     const lines = readFile(path).split('\n')
@@ -142,6 +142,14 @@ try {
     '(fn (id A) [(x A)] A x) (fn f [] (-> bool/T bool/T) id)',
     '(fn (id A) [(x A)] A x) (fn f [] bool/T (apply id true))',
     '(fn (id A) [(x A)] A x) (fn (use T) [(x T) (h (-> T T))] T (h x)) (fn f [] bool/T (use true id))',
+    '(fn f [(x i32/T)] (-> i32/T) (lambda [] x))',
+    '(fn f [] (-> i32/T bool/T bool/T) (lambda [_ _] true))',
+    '(fn f [(x i32/T)] (-> i32/T (-> bool/T i32/T)) (lambda [n] (lambda [x] (if x n 0))))',
+    '(type/alias (F T) (-> T T)) (fn (f A) [] (F A) (lambda [x] x))',
+    '(fn (use A) [(x A) (h (-> A A))] A (h x)) (fn f [] bool/T (use true (lambda [b] (! b))))',
+    '(fn (use A B) [(x A) (h (-> A B))] B (h x)) (fn f [] bool/T (let y (use 1 (lambda [n] (< n 2))) y))',
+    '(fn (f A) [(xs (array/T A))] A (array/get xs (- (array/length xs) 1)))',
+    '(type/alias (Vec T) (array/T T)) (fn f [(xs (Vec bool/T))] bool/T (array/get xs 0))',
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
@@ -177,9 +185,26 @@ try {
     '(fn f [(x (-> i32/T))] (-> bool/T) x)',
     '(namespace a (struct T [])) (namespace b (struct T [])) (fn f [(x a/T)] b/T x)',
     '(fn f [] bool/T\r\n  (do "😀" missing true))',
+    '(fn f [] (-> i32/T bool/T) (lambda [] true))',
+    '(fn f [] (-> i32/T bool/T bool/T) (lambda [x] true))',
+    '(fn f [] (-> i32/T bool/T bool/T) (lambda [x x] true))',
+    '(fn f [] (-> i32/T bool/T) (lambda [x] (! x)))',
+    '(fn f [] (-> i32/T bool/T) (lambda [x] x))',
+    '(fn f [] (-> bool/T bool/T) (lambda [_] _))',
   ]) {
     const message = body(input, 1).replace('<stdin>', entry)
     assert.throws(() => bootstrap(input), {message}, input)
+  }
+  // The bootstrap reports array errors without source positions.
+  for (const [input, expected, diagnostic] of [
+    ['(fn f [] i32/T (array/length true))', /ExpectedArray/, /expected an array, got bool\/T/],
+    ['(fn f [] i32/T (array/get false 0))', /ExpectedArray/, /expected an array, got bool\/T/],
+    ['(fn f [(xs (array/T bool/T))] bool/T (array/get xs true))', /TypeMismatch/, /argument 2 of 'array\/get' expects i32\/T, got bool\/T/],
+    ['(fn f [(xs (array/T bool/T))] bool/T (array/get xs))', /WrongArity/, /'array\/get' expects 2 arguments, got 1/],
+    ['(fn f [] i32/T (array/length))', /WrongArity/, /'array\/length' expects 1 argument, got 0/],
+  ]) {
+    assert.throws(() => bootstrap(input), expected)
+    assert.match(body(input, 1), diagnostic)
   }
   for (const number of ['1.5', '-2147483649', '2147483648', '1e400']) {
     const input = '(fn f [] i32/T ' + number + ')'
