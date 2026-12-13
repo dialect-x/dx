@@ -137,14 +137,17 @@
     ((Some n) (do (set output decimals (record-typed (get output decimals) name n)) true))
     ((None) false)))
 
+(fn/private decimal-rule [(fallback (option/T (Default f64/T)))] Conversion
+  (variant Conversion Decimal (ref/func record-decimal) fallback))
+
 (fn decimal [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] Spec
-  (new Spec {kind (variant Kind Option label) conversion (variant Conversion Decimal (ref/func record-decimal) (variant _ None)) :required :name :short :help}))
+  (new Spec {kind (variant Kind Option label) conversion (decimal-rule (variant _ None)) :required :name :short :help}))
 
 (fn decimal-or [(name text/T) (fallback f64/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "")] Spec
   (let item (new Default fallback text/of-f64)
-    (new Spec {kind (variant Kind Option label) conversion (variant Conversion Decimal (ref/func record-decimal) (variant _ Some item)) :name :short :help})))
+    (new Spec {kind (variant Kind Option label) conversion (decimal-rule (variant _ Some item)) :name :short :help})))
 
 (fn decimals [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] Spec
@@ -196,6 +199,19 @@
 
 (fn required [(name text/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Required) conversion (variant Conversion Text (variant _ None)) :name :help}))
+
+(fn required-decimal [(name text/T) (help text/T :default "")] Spec
+  (new Spec {kind (variant Kind Required) conversion (decimal-rule (variant _ None)) :name :help}))
+
+(fn optional-decimal [(name text/T) (help text/T :default "")] Spec
+  (new Spec {kind (variant Kind Optional) conversion (decimal-rule (variant _ None)) :name :help}))
+
+(fn optional-decimal-or [(name text/T) (fallback f64/T) (help text/T :default "")] Spec
+  (let item (new Default fallback text/of-f64)
+    (new Spec {kind (variant Kind Optional) conversion (decimal-rule (variant _ Some item)) :name :help})))
+
+(fn rest-decimals [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
+  (new Spec {kind (variant Kind Rest) conversion (decimal-rule (variant _ None)) :name :help :required}))
 
 (fn required-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)] Spec

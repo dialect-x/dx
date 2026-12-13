@@ -102,3 +102,38 @@ if grep -Fq i64.ctz decimal.wat; then
   echo "decimal input alone retained the float formatter" >&2
   exit 1
 fi
+
+cat > positional.dx <<'DX'
+(import std/cli)
+(import std/option)
+(import std/text)
+
+(fn/private show [(x f64/T) (y f64/T) (z (option/T f64/T)) (tail (array/T f64/T))] unit/T
+  (cli/println (text/format x "," y "," (option/value-or z (f64/literal 0)) "," (array/length tail))))
+
+(fn main [] unit/T
+  (cli/parse-as "point" "Read coordinates."
+    (cli/combine4
+      (cli/required-decimal "x")
+      (cli/optional-decimal-or "y" (f64/literal 0.5) "Vertical coordinate.")
+      (cli/optional-decimal "z")
+      (cli/rest-decimals "extra")
+      show)))
+DX
+"$repo/dx" build positional.dx -o point.wasm
+wasmtime run point.wasm -h > help
+grep -Fxq 'Usage: point [OPTIONS] <x> [y] [z] [extra...]' help
+grep -Fxq '      Vertical coordinate. (default: 0.5)' help
+[[ $(wasmtime run point.wasm -- -2.5) == '-2.5,0.5,0,0' ]]
+[[ $("$repo/dx" run positional.dx -- -.5 2e1 -1 0 1) == '-0.5,20,-1,2' ]]
+point_error() {
+  local message=$1 status=0
+  shift
+  wasmtime run point.wasm "$@" > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fxq "point: $message" err
+}
+point_error 'missing argument <x>'
+point_error "invalid x 'NaN', expected a finite decimal" NaN
+point_error "invalid y '1e309', expected a finite decimal" 1 1e309
+point_error "invalid extra '1e-', expected a finite decimal" 1 2 3 1e- 4

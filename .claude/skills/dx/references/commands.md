@@ -247,7 +247,7 @@ Use `tests/commands.sh` for portable command checks and `tests/commands.sh --nat
 | Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
 | Compiler cache or diagnostics | `tests/commands.sh check-session command-cache run-cache` |
 | Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
-| Typed numeric, text and choice options | `tests/commands.sh integer-options decimal-options duration-options text-options choice-options` |
+| Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
 | Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
 | Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
 | Generated source positions | `tests/commands.sh source-map packaging` |
@@ -309,9 +309,13 @@ Use `cli/parse-as` to receive a typed value with no name lookup. A single field 
 | `(cli/optional-integer-or "start" 1 :min 0)` | A positional `i32/T` with a default of 1, as in [number-lines](../../../../examples/number-lines.dx) |
 | `cli/required-integer` | `i32/T` from a required positional |
 | `cli/rest` | `(array/T text/T)` |
+| `(cli/required-decimal "x")` | A required positional `f64/T` |
+| `(cli/optional-decimal "y")` | A positional `(option/T f64/T)` |
+| `(cli/optional-decimal-or "y" (f64/literal 0.5))` | A positional `f64/T` with a default of 0.5 |
+| `(cli/rest-decimals "samples")` | An `(array/T f64/T)` of trailing positional values |
 | `(cli/rest-integers "byte" :min 0 :max 255 :required true)` | `(array/T i32/T)` in input order, as in [utf8-decode](../../../../examples/utf8-decode.dx) |
 
-Use `cli/rest`, `cli/rest-choices` or `cli/rest-integers` for the last positional declaration. Each accepts zero or more values by default. Add `:required true` for one or more. Help shows `[byte...]` or `<byte...>` respectively. A required list cannot follow an optional positional. Options may appear between values. Put negative numbers after `--`.
+Use `cli/rest`, `cli/rest-choices`, `cli/rest-decimals` or `cli/rest-integers` for the last positional declaration. Each accepts zero or more values by default. Add `:required true` for one or more. Help shows `[byte...]` or `<byte...>` respectively. A required list cannot follow an optional positional. Options may appear between values. Put negative numbers after `--`.
 
 The compiler checks handler argument types. The existing `args` parser validates the entire command before running any handler. Help, completion and usage errors exit before decoding. Try `./dx run tools/imports.dx --help`. For a long `--version` option pass `:version "1.0"` after the parser in `cli/parse-as`. See [greet](../../../../examples/greet.dx).
 
@@ -373,6 +377,10 @@ Match `(UnknownOption key hint)` or `(UnknownCommand key hint)` in a pure parser
 | `(args/required "src" "Source file.")` | Require a positional value. |
 | `(args/optional "dst" "Destination.")` | Accept a positional value if present. |
 | `(args/rest "files" "Additional files.")` | Collect remaining positionals. Add `:required true` to require at least one. |
+| `(args/required-decimal "x")` | Read a required positional with `args/expect-decimal`. Use `--` before negative positionals. |
+| `(args/optional-decimal "y")` | Read a positional with `args/decimal-value`. Omission gives `None`. |
+| `(args/optional-decimal-or "y" (f64/literal 0.5))` | Read an explicit value or its default with `args/expect-decimal`. |
+| `(args/rest-decimals "samples" :required true)` | Require at least one trailing value. Use `args/decimal-values` for parsed values and `args/values` for their original spellings. |
 | `(args/rest-integers "delta" :min -5 :max 5)` | Validate each positional against inclusive bounds. Read the numbers with `args/numbers` and the original spellings with `args/values`. Both preserve duplicates. An omitted required list yields `MissingArgument`. |
 | `(args/one-of spec (array/literal text/T "csv" "json"))` | Restrict a text declaration to listed choices and show them in help. |
 
@@ -386,7 +394,7 @@ Decimal options display `DECIMAL` by default. The parser checks every occurrence
 printf '%s\n' -2 -1.20 .125 5e2 | ./dx run examples/in-range.dx --min -1.2 --max=1.25e-1
 ```
 
-Use `decimal-or` for a finite binary64 default. Help shows its shortest round-trip spelling, preserving `-0`. NaN and infinite defaults produce `BadSpec` even if the caller supplies a valid override. The fallback affects only `args/decimal-value` and `args/expect-decimal`. When omitted, the option has zero occurrences and both `args/decimal-values` and `args/values` return empty arrays. The separate declaration lets commands that only read decimals omit the float formatter.
+Use `decimal-or` for a named option or `optional-decimal-or` for a positional argument with a finite binary64 default. Help shows its shortest round-trip spelling, preserving `-0`. NaN and infinite defaults produce `BadSpec` even if the caller supplies a valid override. The fallback affects only `args/decimal-value` and `args/expect-decimal`. When omitted, the argument has zero occurrences and both `args/decimal-values` and `args/values` return empty arrays. The separate declaration lets commands that only read decimals omit the float formatter.
 
 ```sh
 ./dx run examples/scale.dx -v3 -v-0 --value=1e-1

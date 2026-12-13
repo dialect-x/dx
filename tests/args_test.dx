@@ -816,3 +816,43 @@
           (f64/= (args/expect-decimal opts "scale") (f64/literal 1.5))
           (equal/same (args/expect-duration opts "wait") (duration/of-milliseconds 2))))
       (_ false))))
+
+(test "positional decimals preserve spellings and separate defaults from occurrences"
+  (let specs (array/literal _
+    (args/required-decimal "x")
+    (args/optional-decimal-or "y" (f64/literal 0.25))
+    (args/optional-decimal "z")
+    (args/rest-decimals "tail"))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _ "--" "-1e2"))
+        ((Ok (Run opts))
+          (and (f64/= (args/expect-decimal opts "x") (f64/literal -100))
+            (text/= (args/expect-value opts "x") "-1e2")
+            (f64/= (args/expect-decimal opts "y") (f64/literal 0.25))
+            (= (args/count opts "y") 0)
+            (match (args/decimal-value opts "z") ((None) true) (_ false))
+            (= (array/length (args/decimal-values opts "tail")) 0)))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "1" ".5" "2" "3" "3.0"))
+        ((Ok (Run opts))
+          (and (f64/= (args/expect-decimal opts "y") (f64/literal 0.5))
+            (f64/= (args/expect-decimal opts "z") (f64/literal 2))
+            (equal/same (args/values opts "tail") (array/literal _ "3" "3.0"))
+            (= (array/length (args/decimal-values opts "tail")) 2)))
+        (_ false)))))
+
+(test "positional decimals enforce declaration order and finite defaults"
+  (let/* [(optional (args/optional-decimal "x"))
+    (tail (args/rest-decimals "tail" :required true))
+    (invalid (args/optional-decimal-or "y" (f64/reinterpret-i64 (i64/literal "9218868437227405312"))))]
+    (and
+      (match (args/parse "demo" "" (array/literal _ optional (args/required-decimal "y")) (array/literal _))
+        ((Err (BadSpec "y")) true) (_ false))
+      (match (args/parse "demo" "" (array/literal _ optional tail) (array/literal _))
+        ((Err (BadSpec "tail")) true) (_ false))
+      (match (args/parse "demo" "" (array/literal _ invalid) (array/literal _ "1"))
+        ((Err (BadSpec "y")) true) (_ false))
+      (match (args/parse "demo" "" (array/literal _ tail) (array/literal _))
+        ((Err (MissingArgument "tail")) true) (_ false))
+      (match (args/parse "demo" "" (array/literal _ tail) (array/literal _ "1" "1e309" "2"))
+        ((Err (InvalidDecimal "tail" "1e309")) true) (_ false)))))

@@ -178,9 +178,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [CLI argument conversion](bench/README.md#cli-argument-conversion) is independent of argument position. Named and positional integers share bounds checking and conversion. Each explicit occurrence is validated as it arrives. Typed storage is allocated on the first successful conversion, and defaults stay separate from explicit values. Commands without integer declarations can omit the signed integer parser.
 
+[Positional decimals](.claude/skills/dx/references/commands.md#declaring-a-cli) support required, optional, defaulted and trailing values. Use `--` before negative positionals. Every value must be finite, including a default with an explicit override.
+
 ## Next small milestone
 
-Add required and optional positional decimals to `std/args` and `std/cli`. Reuse the finite decimal converter and positional ordering checks. Exercise missing values, negative arguments after `--`, overflow, help and typed handler inputs. Check that flag-only commands still omit numeric parsers.
+Infer a single concrete input type for a local lambda called more than once with consistent arguments. Start with `(let add (lambda [x] (+ x 1)) (+ (add 19) (add 21)))`. Reject incompatible calls, respect shadowing and preserve evaluation order. Keep the single-call optimization restricted to cases where it is valid.
 
 ## Design goals
 

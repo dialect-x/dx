@@ -339,6 +339,18 @@
 (fn required [(name text/T) (help text/T :default "")] (Parser text/T)
   (field (args/required name help) (lambda [opts] (args/expect-value opts name))))
 
+(fn required-decimal [(name text/T) (help text/T :default "")] (Parser f64/T)
+  (field (args/required-decimal name help) (lambda [opts] (args/expect-decimal opts name))))
+
+(fn optional-decimal [(name text/T) (help text/T :default "")] (Parser (option/T f64/T))
+  (field (args/optional-decimal name help) (lambda [opts] (args/decimal-value opts name))))
+
+(fn optional-decimal-or [(name text/T) (fallback f64/T) (help text/T :default "")] (Parser f64/T)
+  (field (args/optional-decimal-or name fallback help) (lambda [opts] (args/expect-decimal opts name))))
+
+(fn rest-decimals [(name text/T) (help text/T :default "") (required bool/T :default false)] (Parser (array/T f64/T))
+  (field (args/rest-decimals name help required) (lambda [opts] (args/decimal-values opts name))))
+
 (fn required-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)] (Parser i32/T)
   (field (args/required-integer name help min max) (lambda [opts] (args/expect-number opts name))))
