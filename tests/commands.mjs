@@ -56,7 +56,7 @@ const env = {...process.env}
 const start = performance.now()
 const elapsed = since => ((performance.now() - since) / 1000).toFixed(2)
 // Start the longest native builds early.
-// Report in requested order even when a later group finishes first.
+// Timed runs report groups on completion and ordinary runs preserve request order.
 const queue = names.map((_, i) => i)
 if (jobs > 1 && values.native) {
   const heavy = new Set(['files', 'proposals', 'process-host', 'lines'])
@@ -78,6 +78,16 @@ function libraryEnvironment() {
 const results = []
 let next = 0
 
+function report(i, {error, stdout, stderr, seconds}) {
+  process.stdout.write(stdout)
+  process.stderr.write(stderr)
+  if (values.timings) console.error(`${names[i]} ${seconds}s`)
+  if (error) {
+    console.error(`${names[i]} failed (${error.signal ?? error.code})`)
+    process.exitCode = 1
+  }
+}
+
 async function worker() {
   while (next < names.length) {
     const index = queue[next++]
@@ -86,11 +96,13 @@ async function worker() {
     const childEnv = ['search-cache', 'run-compiler'].includes(names[index]) ? process.env :
       env.DX_TEST_LOCK && libraryGroups.has(names[index]) ? libraryEnvironment() : env
     const since = performance.now()
-    results[index] = await new Promise(resolve => {
+    const result = await new Promise(resolve => {
       execFile(program, args, {cwd: repo, env: childEnv, maxBuffer: 16 * 1024 * 1024}, (error, stdout, stderr) => {
         resolve({error, stdout, stderr, seconds: elapsed(since)})
       })
     })
+    if (values.timings) report(index, result)
+    else results[index] = result
   }
 }
 
@@ -119,14 +131,8 @@ esac
     env.PATH = work + ':' + env.PATH
   }
   await Promise.all(Array.from({length: Math.min(jobs, names.length)}, worker))
-  for (const [i, {error, stdout, stderr, seconds}] of results.entries()) {
-    process.stdout.write(stdout)
-    process.stderr.write(stderr)
-    if (values.timings) console.error(`${names[i]} ${seconds}s`)
-    if (error) {
-      console.error(`${names[i]} failed (${error.signal ?? error.code})`)
-      process.exitCode = 1
-    }
+  if (!values.timings) {
+    for (const [index, result] of results.entries()) report(index, result)
   }
   if (values.timings) console.error(`total ${elapsed(start)}s`)
   if (!process.exitCode) console.log('dX command checks passed')

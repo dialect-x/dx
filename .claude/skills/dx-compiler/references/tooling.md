@@ -103,11 +103,11 @@ Group names select the same checks used by the full suite.
 | Command test driver | `tests/commands.sh command-runner` |
 
 The default uses up to four available workers and falls back to one when `flock` is unavailable.
-Use `--timings` to see elapsed seconds by group and end-to-end wall time.
+Use `--timings` to report each group’s output and duration as soon as it finishes, followed by the total wall time.
 Group durations overlap in parallel runs.
 Use `--jobs 1` to isolate failures and `--jobs 4` for a four-worker run.
-Results print in the order requested.
-A failed group reports its name and exit code, and the suite returns a failure after collecting the other results.
+Without `--timings`, results print in the order requested.
+A failed group reports its name and exit code and the suite returns a failure after collecting the other results.
 When limiting output, save both streams to a temporary log and check the exit status.
 A trailing timing summary can hide the failing group and its diagnostics.
 

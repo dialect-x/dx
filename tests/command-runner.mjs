@@ -1,6 +1,6 @@
 // Exercise the suite driver against small stand-ins, including a silent failure and a second job that completes before the first one.
 import assert from 'node:assert/strict'
-import {spawnSync} from 'node:child_process'
+import {spawn, spawnSync} from 'node:child_process'
 import {copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -31,12 +31,38 @@ esac
   assert.equal(run('unknown').status, 2)
   assert.equal(run('--list').stdout.includes('process-host'), false)
   assert.equal(run('--native', '--list').stdout.includes('process-host'), true)
-  for (const jobs of ['1', '2']) {
-    if (jobs === '2' && spawnSync('bash', ['-c', 'command -v flock']).status !== 0) continue
+  const parallel = spawnSync('bash', ['-c', 'command -v flock']).status === 0
+  for (const jobs of parallel ? ['1', '2'] : ['1']) {
     const result = run('--jobs', jobs, 'paths', 'lines', 'display', 'paths', 'formats')
     assert.equal(result.status, 1)
     assert.equal(result.stdout, 'first\nlast\n')
     assert.equal(result.stderr, 'diagnostic\nlines failed (7)\n')
+  }
+  if (parallel) {
+    // The longer job can finish only once the driver reports the shorter job's failure.
+    writeFileSync(join(dir, 'clock.sh'), `for i in {1..100}; do
+  if test -f released; then exit 0; fi
+  sleep 0.05
+done
+exit 8
+`, {flag: 'wx'})
+    const child = spawn(process.execPath, ['tests/commands.mjs', '--timings', '--jobs', '2', 'clock', 'lines'], {cwd, env})
+    let log = ''
+    let released = false
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', chunk => {
+      log += chunk
+      if (!released && log.includes('lines failed (7)')) {
+        released = true
+        writeFileSync(join(cwd, 'released'), '', {flag: 'wx'})
+      }
+    })
+    const status = await new Promise((resolve, reject) => {
+      child.once('error', reject)
+      child.once('close', resolve)
+    })
+    assert.equal(status, 1)
+    assert.match(log, /^lines [0-9.]+s\nlines failed \(7\)\nclock [0-9.]+s\ntotal [0-9.]+s\n$/)
   }
 } finally {
   rmSync(cwd, {recursive: true, force: true})
