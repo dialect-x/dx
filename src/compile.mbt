@@ -1802,6 +1802,7 @@ fn Scope::check_let_chain(
   let mut searched = false
   let mut candidate = None
   let mut callbacks = None
+  let mut local_inputs = None
   let mut candidates = None
   fn needs_result(init : Form, name : String) -> Bool {
     guard init.may_infer_callback_result() else { return false }
@@ -1892,6 +1893,9 @@ fn Scope::check_let_chain(
             callbacks = Some(
               inner.single_callback_hints(chain, hint, propagated_result),
             )
+          } else if local_inputs is None {
+            // Pay for an index only when the chain needs a second lookup.
+            local_inputs = Some(inner.local_callback_inputs(form))
           }
           if callbacks.bind(hints => hints.get(name)) is Some(slot) &&
             physical_equal(slot.binder, binder) {
@@ -1908,6 +1912,11 @@ fn Scope::check_let_chain(
               params,
               body,
               infer_result=needs_result(init, name),
+              first_input=match local_inputs {
+                Some(index) if index.get(name) is Some((target, ty)) &&
+                  physical_equal(target, binder) => Some(ty)
+                _ => None
+              },
             )
             is Some((signature, result_hint)) {
             inner.check_lambda(head, forms, Some(signature), result_hint~)

@@ -210,9 +210,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Local lambda inference](.claude/skills/dx/references/types.md#function-values) can use a direct call, `apply` or a callback parameter inside a larger expression or nested lambda. A local function can supply a callback type through a known signature or a declared parameter, even when the function is bound later or written inline in `apply`. Plain aliases and captures share a signature. Local bindings hide outer declarations. A single final use still qualifies for command inlining.
 
+[Local callback checking](bench/README.md#many-callbacks-in-one-binding-chain) indexes first uses when several lambdas in a binding chain need inference. At 128 callbacks the median warm check fell from 159 to 13 ms in a paired run. Earlier uses, shadowing and aliases still follow lexical scope.
+
 ## Next small milestone
 
-Measure [resident callback inference](bench/README.md#callback-inputs-in-the-resident-checker) for many independent local callbacks in one `let/*` chain. Compare inferred and annotated inputs as the chain grows. Check for repeated scans of unrelated bindings, then optimize the dominant cost if the measurements justify it. Compare edited type queries, diagnostics, generated code and warm timings against the baseline.
+Measure the same binding chain with a top-level function receiving each callback. If repeated scans dominate, share the work for fixed signatures. Preserve shadowing, argument order and source locations. Include labeled arguments, a changed imported receiver and generic calls that must still infer from their own arguments. Compare warm timings, type queries, diagnostics and command output against the local receiver workload.
 
 ## Design goals
 

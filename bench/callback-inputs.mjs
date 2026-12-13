@@ -11,10 +11,13 @@ const binaries = [compilerBinary()]
 if (process.argv[3]) binaries.unshift(readFileSync(process.argv[3]))
 const shapes = {
   calls: [1, 32, 128],
+  local: [16, 64, 128],
   chain: [32, 256, 1024],
   nested: [16, 64, 256],
   results: [64, 256, 1024],
 }
+
+if (process.argv[4]) assert.ok(Object.hasOwn(shapes, process.argv[4]), 'unknown workload')
 
 function program(shape, size, annotated, edit) {
   if (shape === 'results') {
@@ -30,6 +33,16 @@ function program(shape, size, annotated, edit) {
 (fn main [] unit/T (do (answer) ()))`
   }
   const arg = annotated ? '(n i32/T)' : 'n'
+  if (shape === 'local') {
+    const names = Array.from({length: size}, (_, i) => 'step' + i)
+    const bindings = names.map(name => `(${name} (lambda [${arg}] i32/T (+ n 1)))`)
+    return `(fn answer [] i32/T
+  (let/* [
+    ${bindings.join('\n    ')}
+    (run (lambda [(f (-> i32/T i32/T))] (f ${edit})))]
+    (do ${names.map(name => '(run ' + name + ')').join(' ')})))
+(fn main [] unit/T (do (answer) ()))`
+  }
   let value = String(edit)
   if (shape === 'chain') {
     value = '(let/* [(v0 ' + value + ')' +
@@ -48,6 +61,7 @@ function program(shape, size, annotated, edit) {
 console.log('median ms per changed source,', samples, 'samples')
 console.log('shape size', binaries.length === 2 ? 'base-inferred base-typed inferred typed' : 'inferred typed')
 for (const [shape, sizes] of Object.entries(shapes)) {
+  if (process.argv[4] && shape !== process.argv[4]) continue
   for (const size of sizes) {
     // Separate resident sessions so each edit changes only the input literal.
     const runs = binaries.flatMap(binary => [false, true].map(annotated => ({
@@ -74,6 +88,14 @@ for (const [shape, sizes] of Object.entries(shapes)) {
       assert.equal(compiler.check(entry), '')
       const column = source.split('\n')[2].indexOf(annotated || shape === 'results' ? '(n i32/T)' : '[n]') + 2
       assert.equal(compiler.type_at(entry, 3, column), 'i32/T')
+      if (shape === 'local') {
+        const last = size + 2
+        const lastColumn = column + String(size - 1).length - 1
+        assert.equal(compiler.type_at(entry, last, lastColumn), 'i32/T')
+        source = source.replace('(f 41)', '(f 42)')
+        assert.equal(compiler.check(entry), '')
+        assert.equal(compiler.type_at(entry, last, lastColumn), 'i32/T')
+      }
       const output = compiler.compile_command(entry, source)
       wat ??= output
       assert.ok(output === wat, 'command output changed')

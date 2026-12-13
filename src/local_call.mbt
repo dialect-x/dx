@@ -1275,6 +1275,80 @@ fn callback_candidates(chain : Form) -> Set[String] {
 }
 
 ///|
+fn Scope::valid_local_callee(self : Scope, id : String) -> Bool {
+  validate_function_name(self.visible_call_name(id).unwrap_or(id)) catch {
+    _ => return false
+  }
+  true
+}
+
+///|
+// Index the first use of each independent lambda once per binding chain.
+// Only a complete local parameter can settle every slot at once. Leave
+// aliases, earlier mentions and nested calls to the general use walker.
+fn Scope::local_callback_inputs(
+  self : Scope,
+  chain : Form,
+) -> Map[String, (Form, Form)] {
+  let hints = Map([])
+  let receivers : Map[String, ArrayView[Form]] = Map([])
+  let unused : Map[String, Form] = Map([])
+  fn inspect(expr : Form) -> Unit {
+    if unused.is_empty() {
+      return
+    }
+    let call = match expr {
+      List([Symbol("apply"), Symbol(id), .. args]) => Some((id, args))
+      List([Symbol(id), .. args]) if receivers.contains(id) &&
+        self.valid_local_callee(id) => Some((id, args))
+      _ => None
+    }
+    if call is Some((id, args)) &&
+      receivers.get(id) is Some(inputs) &&
+      inputs.length() == args.length() {
+      unused.remove(id)
+      for i, arg in args {
+        if arg is Symbol(name) && unused.get(name) is Some(binder) {
+          let (_, annotation) = inputs[i].binding_target()
+          if annotation is Some(ty) && ty.first_type_hole() is None {
+            hints[name] = (binder, ty)
+          }
+          unused.remove(name)
+        } else if arg is List(_) {
+          visit_mentions([arg], name => unused.remove(name))
+        }
+      }
+    } else {
+      visit_mentions([expr], name => unused.remove(name))
+    }
+  }
+  let mut tail = chain
+  while tail is List([Symbol("let"), binder, init, body]) {
+    inspect(init)
+    let (pattern, _) = binder.binding_target()
+    pattern_names(pattern, id => {
+      unused.remove(id)
+      receivers.remove(id)
+    })
+    if binder is Symbol(id) &&
+      id != "_" &&
+      init is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), ..]) {
+      unused[id] = binder
+      receivers[id] = inputs
+    }
+    tail = body
+  }
+  if tail is List([Symbol("do"), .. items]) {
+    for item in items {
+      inspect(item)
+    }
+  } else {
+    inspect(tail)
+  }
+  hints
+}
+
+///|
 priv enum LambdaUseTask {
   Callback(Array[ValueType?], CallbackResultHint?)
   Inspect(Form)
@@ -1316,6 +1390,7 @@ fn Scope::local_lambda_signature(
   params : ArrayView[Form],
   body : Form,
   infer_result~ : Bool,
+  first_input~ : Form?,
 ) -> (Array[ValueType?], CallbackResultHint?)? {
   // simple_sibling copies this marker for plain aliases. The normal
   // binding stack then hides and restores each alias independently.
@@ -1323,12 +1398,6 @@ fn Scope::local_lambda_signature(
   later[name] = Some(LambdaTarget)
   fn targets_lambda(id : String) -> Bool {
     later.get(id) is Some(Some(LambdaTarget))
-  }
-  fn valid_callee(id : String) -> Bool {
-    validate_function_name(self.visible_call_name(id).unwrap_or(id)) catch {
-      _ => return false
-    }
-    true
   }
   let slots : Array[ValueType?] = Array::make(params.length() + 1, None)
   let mut has_call = false
@@ -1345,7 +1414,25 @@ fn Scope::local_lambda_signature(
   fn complete() -> Bool {
     missing == 0 && (!infer_result || slots[output] is Some(_))
   }
-  let pending : Array[LambdaUseTask] = [Inspect(body)]
+  let pending : Array[LambdaUseTask] = []
+  fn schedule_callback(ty : ValueType) -> Unit {
+    if ty is ClosureType(index, _) {
+      let signature = self.records.signatures[index]
+      if signature.length() == slots.length() {
+        pending.push(Callback(signature.map(ty => Some(ty)), None))
+      }
+    }
+  }
+  // Resolve only at the original binder so type registration and errors
+  // retain their source order. An unusable hint leaves the scan intact.
+  if first_input is Some(annotation) {
+    schedule_callback(self.records.resolve_type(annotation, self.decl.bindings)) catch {
+      _ => ()
+    }
+  }
+  if pending.is_empty() {
+    pending.push(Inspect(body))
+  }
   fn local_call(callee : Form, args : ArrayView[Form], direct : Bool) -> Bool {
     let value = match callee {
       Symbol(id) => {
@@ -1357,7 +1444,8 @@ fn Scope::local_lambda_signature(
               _ => None
             }
         }
-        guard receiver is Some(value) && (!direct || valid_callee(id)) else {
+        guard receiver is Some(value) &&
+          (!direct || self.valid_local_callee(id)) else {
           return false
         }
         value
@@ -1390,12 +1478,7 @@ fn Scope::local_lambda_signature(
           signature[i]
         }
       }
-      if parameter is ClosureType(index, _) {
-        let signature = self.records.signatures[index]
-        if signature.length() == slots.length() {
-          pending.push(Callback(signature.map(ty => Some(ty)), None))
-        }
-      }
+      schedule_callback(parameter)
     }
     // Visit an inline receiver before its arguments. Its parameters
     // shadow outer bindings only inside the receiver body.
@@ -1585,7 +1668,8 @@ fn Scope::local_lambda_signature(
       Inspect(List([Symbol(head) as token, .. args])) => {
         let operands = match (head, args) {
           ("apply", [Symbol(id), .. rest]) if targets_lambda(id) => Some(rest)
-          _ if targets_lambda(head) && valid_callee(head) => Some(args)
+          _ if targets_lambda(head) && self.valid_local_callee(head) =>
+            Some(args)
           _ => None
         }
         if operands is Some(items) {

@@ -363,6 +363,22 @@ A paired run against `676286f` on Linux, Core i9-9980HK, Node 26.15.0 and Moon 0
 
 Repeated checks for unconditional exits accounted for most of the extra cost at depth 256. With iterative binding checks already enabled, sharing the exit scan alone reduced the inferred median from 23.00 to 10.61 ms in a separate paired run. Skipping use counting for an unrelated callee had a smaller effect on nesting. Ordinary call timings varied across runs.
 
+### Many callbacks in one binding chain
+
+The `local` workload binds independent callbacks in one `let/*`, then passes each to the same locally declared function in a `do`. The receiver supplies the input type. The control annotates every callback. Each timed edit changes the literal passed by the receiver. The runner checks the first and last parameter types, queries the last again after an edit, compares generated command WAT and checks a failing edit against fresh diagnostics. To isolate a workload, pass its name after the baseline path, for example `node --liftoff-only bench/callback-inputs.mjs 15 base.wasm local`. Use `''` in place of the path for one compiler.
+
+The checker previously scanned the remaining bindings for every callback. After a second inference request in a chain it now indexes first uses at local calls. A prior mention, alias or nested use leaves inference to the full scope-aware scan. The index stores syntax so the checker resolves types in binding order.
+
+Median milliseconds per edit against `dd6f2b5`, with five warmups and 15 samples on Linux, Core i9-9980HK, Node 26.15.0 with `--liftoff-only` and Moon 0.1.20261207.
+
+| Callbacks | Previous inferred | Indexed inferred | Previous annotated | Indexed annotated |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 7.91 | 4.21 | 3.67 | 3.88 |
+| 64 | 37.86 | 5.57 | 5.28 | 5.01 |
+| 128 | 158.73 | 13.02 | 12.93 | 12.36 |
+
+A seven-sample run of all workloads measured 54.92 to 7.44 ms at 128 callbacks. Compare within each run. The separate 1,024-binding `results` workload varied from 60.29 to 113.38 ms in that run and from 35.24 to 34.01 ms in an isolated nine-sample repeat. Its typed inputs and lack of callback arguments bypass the new index.
+
 ## Derived enum equality
 
 The [compiler fixture](../src/derive_equality_test.mbt) exports a comparison of two enum parameters and includes an empty command entry. The table shows complete command sizes in bytes with wasm-tools 1.264.0, stripping the name section. The previous build was `bb0ac89`.

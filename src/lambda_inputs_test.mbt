@@ -642,6 +642,64 @@ test "local receivers supply the visible callback type in both binding orders" {
 }
 
 ///|
+test "indexed local callbacks keep earlier evidence and conflict locations" {
+  let source =
+    #|(fn answer [] i32/T
+    #|  (let/* [(first (lambda [x] x))
+    #|    (step (lambda [x] i32/T 42))
+    #|    (run (lambda [(f (-> i32/T i32/T))] (f 42)))]
+    #|    (do (first 1) (step true) (run step))))
+  let error = try {
+    ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(
+    error,
+    Some(
+      @dx.ArgumentTypeAt(
+        "", 5, 36, "run", 1, "(-> i32/T i32/T)", "(-> bool/T i32/T)",
+      ),
+    ),
+  )
+}
+
+///|
+test "indexed local callbacks keep distinct types across receiver rebinding" {
+  let source =
+    #|(fn answer [] i32/T
+    #|  (let/* [(first (lambda [x] x))
+    #|    (pick (lambda [flag] (if flag 20 0)))
+    #|    (add (lambda [n] (+ n 1)))
+    #|    (run (lambda [(f (-> bool/T i32/T))] (f true)))
+    #|    (base (apply run pick))
+    #|    (run (lambda [(f (-> i32/T i32/T))] (f 21)))
+    #|    (increment (run add))]
+    #|    (do (first false) (+ base increment))))
+    #|(export "run" answer)
+    #|(fn main [] unit/T ())
+  let explicit = source
+    .replace(old="[x]", new="[(x bool/T)]")
+    .replace(old="[flag]", new="[(flag bool/T)]")
+    .replace(old="[n]", new="[(n i32/T)]")
+  for command in [false, true] {
+    let expected = @dx.compile_source_with_loader(explicit, _ => "", command~)
+    for (line, ty) in [(3, "(-> bool/T i32/T)"), (4, "(-> i32/T i32/T)")] {
+      let types = []
+      let got = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, 6, fn(t) { types.push(t) }),
+      )
+      assert_eq(types, [ty])
+      assert_eq(got, expected)
+    }
+  }
+}
+
+///|
 test "local receiver arguments report errors at the written call" {
   for
     (call, name, column) in [
