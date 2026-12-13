@@ -294,8 +294,12 @@ Text operations include `text/=`, `text/code-unit-length`, `text/code-unit-at`, 
 
 For a check that combines alternatives with shared bindings and text formatting, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body format-error`.
 The checker recognizes `text/format` through an import of `std/text`, including aliases.
-It accepts text, unit, booleans and primitive numbers.
-General `Display` resolution still requires the bootstrap.
+For text, unit, booleans and signed integers, follow `fragment` in `emit.dx`.
+Other arguments go through `display` in `body.dx` and ordinary method resolution.
+
+For explicit floating-point literals, follow `float-literal` in `body.dx` and `word` in `emit.dx`.
+Keep the original binary32 decimal string until rounding to avoid a second rounding through binary64.
+Run `node tests/signatures.mjs --items` to compare both widths across literals, arithmetic, comparisons and formatting.
 
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body scan` for `raise` and `try/result`.
 The enclosing function or lambda must have a known result type.
@@ -320,6 +324,10 @@ Generated forms that access opaque fields or cases use the declaration's import 
 When adding a second method for the same type, test both methods in a single export to catch collisions in the work queue.
 Run `node tests/signatures.mjs --items` for round trips, recursive payloads, error paths and opaque records.
 Use `tests/commands.sh self-host` to compare the rebuilt location command with the production version.
+
+The `check` query validates local functions and skips test bodies.
+A successful check of a `*_test.dx` file says nothing about the outcome of its tests.
+Run `./dx test FILE` for those results.
 
 This query covers a subset of dX.
 Wider numeric defaults, generic handwritten implementations and inference from later uses of a local function still require the bootstrap checker.

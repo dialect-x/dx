@@ -1496,7 +1496,43 @@ ${definition}
   }
 }
 
+function checkFloatingPoint() {
+  const pairs = [[-1.5, 3], [4, -2.5], [-0, 0], [NaN, 1], [Infinity, Infinity], [2.5, -Infinity]]
+  for (const type of ['f32', 'f64']) {
+    const literals = type === 'f32'
+      ? ['"-0"', '"1.00000005960464477539062500001"', '"1e-45"', '"-1e40"']
+      : ['-0.0', '0.1', '5e-324', '1.7976931348623157e308']
+    const numeric = [
+      ...literals.map(value => `(${type}/literal ${value})`),
+      ...['abs', 'neg', 'ceil', 'floor', 'truncate', 'nearest', 'sqrt'].map(op => `(${type}/${op} x)`),
+      ...['+', '-', '*', '/', 'min', 'max', 'copy-sign'].map(op => `(${type}/${op} x y)`),
+    ]
+    const comparisons = ['=', '!=', '<', '>', '<=', '>='].map(op => `(${type}/${op} x y)`)
+    for (const [result, expressions] of [[type, numeric], ['bool', comparisons]]) {
+      const arms = expressions.map((expr, i) => `(${i} ${expr})`).join(' ')
+      compareEmission(`(fn f [(n i32/T) (x ${type}/T) (y ${type}/T)] ${result}/T
+  (match n ${arms} (_ (trap))))`, expressions.flatMap((_, i) => pairs.map(pair => [i, ...pair])))
+    }
+  }
+  for (const [type, arg] of [['f32', '1'], ['f32', '" 1"'], ['f32', '"01"'], ['f64', '"1"']]) {
+    const input = `(fn f [] ${type}/T (${type}/literal ${arg}))`
+    assert.throws(() => compiler.compile(input, '{}'))
+    assert.match(query(input, 1, {kind: 'emit'}), /expected .*literal/)
+  }
+  const {read} = textAdapter()
+  compareEmission(`
+(import std/text :as t)
+(struct Marker [(n i32/T)])
+(fn show [(marker Marker)] text/T (t/format "[" (get marker n) "]"))
+(impl t/Display Marker (display show))
+(fn (render (A t/Display)) [(item A)] text/T (t/format "<" item ">"))
+(fn f [(x f32/T) (y f64/T)] text/T
+  (t/format (new Marker 42) x "/" y (render (new Marker 17))))`,
+    pairs, {fromFile: true, standard: true, read})
+}
+
 function checkAssociated() {
+  checkFloatingPoint()
   checkEnumValues()
   checkJsonDerivation()
   checkStaticMethods()

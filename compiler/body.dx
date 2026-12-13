@@ -15,7 +15,9 @@
 (import trait)
 (import variant)
 (import std/array)
+(import std/f32)
 (import std/iter)
+(import std/json)
 (import std/list)
 (import std/option)
 (import std/result)
@@ -29,7 +31,7 @@
 (struct Expr [(form reader/Form) (type signature/Type) (op Op)])
 ;; Use to dispatch on expression behavior.
 ;; Distinguish literals, resolved references, calls, constructors and control flow.
-(enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Local reader/Form)
+(enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Float32 i32/T) (Float64 i64/T) (Local reader/Form)
   (Native symbol/Definition) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (Memory symbol/Definition text/T (array/T Expr))
   (Method symbol/Definition text/T signature/Type (array/T signature/Type) (array/T Expr))
@@ -692,16 +694,27 @@
             (variant _ Ok arg)))))))]
     (variant _ Ok (literal scope form (if (= arity 3) "text/T" "i32/T") (variant Op Primitive name args)))))
 
-; Until trait resolution is available, accept only the built-in Display instances.
+; Preserve the direct formatting paths for primitives and dispatch other values through Display.
+(fn/private display [(scope Scope) (arg Expr)] (result/T Expr signature/Error)
+  (let/* [
+    (site (get arg form))
+    (index (get scope index))
+    (receiver (get arg type))
+    (decl (try/result (symbol/lookup index "std/text" (variant _ Trait) "Display")
+      :map-error (lambda [_] (error scope site "missing std/text Display trait"))))
+    (sig (try/result (trait/method-signature index (get scope caller) site decl "display" receiver 1 false)))]
+    (variant _ Ok (new Expr site (get sig result)
+      (variant Op Method decl "display" receiver (get sig parameters) (array/literal Expr arg))))))
+
 (fn/private format-text [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
   (result/T Expr signature/Error)
   (let args (try/result (array/try-init (- (array/length items) 1)
     (lambda [(i i32/T)] (result/T Expr signature/Error)
       (let arg (try/result (infer scope (array/get items (+ i 1))))
         (match (signature/underlying (get arg type))
-          ({head (Builtin) name (:or "text/T" "bool/T" "unit/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T")}
+          ({head (Builtin) name (:or "text/T" "bool/T" "unit/T" "i32/T" "i64/T")}
             (variant _ Ok arg))
-          (_ (raise (error scope (get arg form) "unsupported Display type in body check"))))))))
+          (_ (display scope arg)))))))
     (variant _ Ok (literal scope form "text/T" (variant Op Primitive "text/format" args)))))
 
 (fn/private array-value [(scope Scope) (form reader/Form) (name text/T) (element signature/Type)
@@ -1064,6 +1077,24 @@
     (translate (try/result (translate-error scope value (get input failure) (get target failure) mapper)))]
     (variant _ Ok (new Expr form (get input success) (variant Op TryResult (get target type) value translate)))))
 
+(fn/private float-literal [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (_ (try/result (check-count scope items 1 name 1)))
+    (arg (array/get items 1))]
+    (if (text/= name "f64/literal")
+      (match (get arg value)
+        ((Number _ n) (variant _ Ok (literal scope form "f64/T" (variant _ Float64 (i64/reinterpret-f64 n)))))
+        (_ (raise (error scope arg "expected a number literal"))))
+      (match (get arg value)
+        ((Text digits) :when (match (json/read-number digits) ((Ok token) (text/= token digits)) (_ false))
+          ; Valid decimal syntax leaves overflow as the only parse failure.
+          (let bits (match (f32/of-text digits)
+            ((Some n) (i32/reinterpret-f32 n))
+            ((None) (if (= (text/code-unit-at digits 0) 45) -8388608 2139095040)))
+            (variant _ Ok (literal scope form "f32/T" (variant _ Float32 bits)))))
+        (_ (raise (error scope arg "expected a decimal f32/T string literal")))))))
+
 (fn/private int64 [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
   (result/T Expr signature/Error)
   (let/* [
@@ -1186,6 +1217,7 @@
             (_ (call scope form items name 2 (try/result (infer scope callee)))))))
       ("ref/same" (same-reference scope form items))
       ("i64/literal" (int64 scope form items))
+      ((:or "f32/literal" "f64/literal") (float-literal scope form items name))
       ("i64/from-bits" (primitive scope form items name 2 "i32/T" "i64/T"))
       ((:or "i64/from-i32" "i64/from-i32-unsigned") (primitive scope form items name 1 "i32/T" "i64/T"))
       ((:or "i64/low-bits" "i64/high-bits") (primitive scope form items name 1 "i64/T" "i32/T"))
@@ -1207,12 +1239,21 @@
       ("f32/from-i32" (primitive scope form items name 1 "i32/T" "f32/T"))
       ("f32/from-bits" (primitive scope form items name 1 "i32/T" "f32/T"))
       ("i32/reinterpret-f32" (primitive scope form items name 1 "f32/T" "i32/T"))
-      ((:or "f32/*" "f32//") (primitive scope form items name 2 "f32/T" "f32/T"))
-      ((:or "f64/*" "f64//") (primitive scope form items name 2 "f64/T" "f64/T"))
+      ((:or "f32/abs" "f32/neg" "f32/ceil" "f32/floor" "f32/truncate" "f32/nearest" "f32/sqrt")
+        (primitive scope form items name 1 "f32/T" "f32/T"))
+      ((:or "f32/+" "f32/-" "f32/*" "f32//" "f32/min" "f32/max" "f32/copy-sign")
+        (primitive scope form items name 2 "f32/T" "f32/T"))
+      ((:or "f32/=" "f32/!=" "f32/<" "f32/>" "f32/<=" "f32/>=")
+        (primitive scope form items name 2 "f32/T" "bool/T"))
+      ((:or "f64/abs" "f64/neg" "f64/ceil" "f64/floor" "f64/truncate" "f64/nearest" "f64/sqrt")
+        (primitive scope form items name 1 "f64/T" "f64/T"))
+      ((:or "f64/+" "f64/-" "f64/*" "f64//" "f64/min" "f64/max" "f64/copy-sign")
+        (primitive scope form items name 2 "f64/T" "f64/T"))
+      ((:or "f64/=" "f64/!=" "f64/<" "f64/>" "f64/<=" "f64/>=")
+        (primitive scope form items name 2 "f64/T" "bool/T"))
       ("f64/from-i64" (primitive scope form items name 1 "i64/T" "f64/T"))
       ("f64/from-i32" (primitive scope form items name 1 "i32/T" "f64/T"))
       ("i32/truncate-saturating-f64" (primitive scope form items name 1 "f64/T" "i32/T"))
-      ("f64/=" (primitive scope form items name 2 "f64/T" "bool/T"))
       ("text/=" (primitive scope form items name 2 "text/T" "bool/T"))
       ((:or "text/code-unit-length" "text/code-unit-at" "text/slice" "text/from-code-units")
         (text-operation scope form items name))

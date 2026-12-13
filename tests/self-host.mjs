@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -101,23 +101,66 @@ try {
     assert.equal(actual.stdout, expected.stdout)
     assert.equal(actual.stderr, expected.stderr)
   }
+  const checked = new Set()
+  function buildExample(name) {
+    const path = `examples/${name}.dx`
+    buildTool(path, name + '.wasm')
+    assert.ok(WebAssembly.validate(readFileSync(join(cwd, name + '.wasm'))), path)
+    checked.add(name)
+    return path
+  }
   for (const [name, calls] of [
     ['measure', [
       [['-u', 'bytes', '🙂'], 0], [['--unit=utf16', '🙂'], 0], [['--help'], 0],
       [['--dx-complete', '--unit='], 0], [['--unit=wrong', 'x'], 2],
     ]],
     ['greet', [[[], 0], [['-lLfr'], 0], [['--language=es'], 2]]],
+    ['scale', [
+      [['-v', '0.1', '-v', '2'], 0], [['--factor=-1.5', '--value=2'], 0], [['-v', 'bad'], 2],
+    ]],
+    ['in-range', [
+      [['--min=0.5', '--max=2'], 0, '0.25\n0.5\n1.5\n2\n2.1\n'],
+      [['--min=1'], 1, '2\ninvalid\n'], [['--min=2', '--max=1'], 2],
+    ]],
+    ['json-total', [
+      [[], 0, '{"payments":[{"paid":true,"cents":17},{"paid":false,"cents":9}]}\n'],
+      [[], 1, '{"payments":[]}\n{"payments":[{}]}\n'], [[], 1, '{\n'],
+    ]],
   ]) {
-    const path = `examples/${name}.dx`
-    buildTool(path, name + '.wasm')
-    for (const [args, status] of calls) {
-      const expected = spawnSync('./dx', ['run', path, ...args])
-      const actual = spawnSync('wasmtime', [...features, name + '.wasm', ...args], {cwd})
+    const path = buildExample(name)
+    for (const [args, status, input = ''] of calls) {
+      const expected = spawnSync('./dx', ['run', path, ...args], {input})
+      const actual = spawnSync('wasmtime', [...features, name + '.wasm', ...args], {cwd, input})
       assert.equal(expected.status, status, expected.stderr.toString())
       assert.equal(actual.status, status, actual.stderr.toString())
       assert.deepEqual(actual.stdout, expected.stdout)
       assert.deepEqual(actual.stderr, expected.stderr)
     }
+  }
+  // Use identical deterministic hosts without granting access to a real clock or child process.
+  const time = buildExample('time')
+  execFileSync('./dx', ['build', time, '-o', join(cwd, 'reference.wasm')])
+  writeFileSync(join(cwd, 'clock.wat'), `(module (global $tick (mut i64) (i64.const 0))
+    (func (export "now") (result i64)
+      (global.set $tick (i64.add (global.get $tick) (i64.const 2500000)))
+      (global.get $tick)))`, {flag: 'wx'})
+  writeFileSync(join(cwd, 'process.wat'),
+    '(module (func (export "run") (param i32 i32) (result i32) (i32.const 0)))', {flag: 'wx'})
+  for (const [limit, status] of [['1ms', 1], ['3ms', 0]]) {
+    for (const file of ['reference.wasm', 'time.wasm']) {
+      const result = spawnSync('wasmtime', ['run', ...features,
+        '--preload', 'wasi:clocks/monotonic-clock@0.2.0=clock.wat', '--preload', 'dx_process_v1=process.wat',
+        file, '--max', limit, '/example'], {cwd, encoding: 'utf8'})
+      assert.equal(result.status, status, result.stderr)
+      assert.equal(result.stdout, '')
+      assert.equal(result.stderr, '2.5 ms\n' + (status ? 'time: exceeded 1 ms\n' : ''))
+    }
+  }
+  if (destination) {
+    for (const file of readdirSync('examples')) {
+      if (file.endsWith('.dx') && !checked.has(file.slice(0, -3))) buildExample(file.slice(0, -3))
+    }
+    console.log(`Validated ${checked.size} example commands with the release compiler`)
   }
   const locate = 'tools/locate.dx'
   buildTool(locate, 'locate.wasm')

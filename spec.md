@@ -749,10 +749,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Extend numerical support in the dX backend until it builds the remaining example commands.
-Start with `f64/>=`, `f64/<=` and `f64/<` for [in-range](examples/in-range.dx) and `f64/literal` for [scale](examples/scale.dx).
-Investigate the unsupported display conversions in [json-total](examples/json-total.dx) and [time](examples/time.dx).
-Check execution, diagnostics and exit status against the production CLI.
+Compile named boolean tests in the dX backend.
+Start with [the enumeration tests](tests/enum_values_test.dx) and expose each body as a nullary function returning `bool/T` under the production `dx.test:` export name.
+Compare names, outcomes, failure locations and isolation with `./dx test`.
+Preserve private helpers and source ranges, skip imported tests and diagnose duplicate names.
+Then add seeded tests and run the repository suite to identify remaining gaps.
+Prioritize mutable globals for tests that track order and side effects, such as [the discard tests](tests/discards_test.dx).
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -981,6 +983,9 @@ The directory check exercises suffix filtering, nested paths and hidden files.
 The rebuilt command compiles [the test catalog](tools/test-report.dx) from its actual source graph.
 The test compares CSV output, filtered names, a group description and a failed lookup with the production command.
 The rebuilt [measure](examples/measure.dx) and [greet](examples/greet.dx) commands exercise derived enum choices, including defaults, completion and invalid input.
+The rebuilt [scale](examples/scale.dx), [in-range](examples/in-range.dx) and [json-total](examples/json-total.dx) commands must match the production CLI on output, diagnostics and exit status.
+The [time command](examples/time.dx) runs against deterministic clock and process hosts to check both sides of the time limit.
+The release check compiles every example command with the same rebuilt compiler and validates its WasmGC output.
 The rebuilt [location command](tools/locate.dx) reads source maps through a derived record decoder.
 Its comparisons include Unicode filenames, invalid JSON, an invalid array member, a missing field and an integer outside the signed 32-bit range.
 
@@ -1006,8 +1011,8 @@ It determines which inputs are available to the compiler.
 
 The bootstrap baseline is commit `3a70758` on `bootstrap/moonbit`.
 Keep that branch available for independent bootstrap fixes.
-Develop on `main` and pin an exact tested revision for each bootstrap handoff.
-If new dX compiler sources require a newer language feature, verify the next seed compiler against those sources before advancing the pin.
+Develop on `main` and check that a fresh checkout can build with a compatible seed.
+When changing the compiler’s own syntax, verify a working bootstrap path before adopting it throughout the compiler.
 
 ### Current reader
 
@@ -1098,7 +1103,7 @@ The checker handles the recursive `list/prepend` constructor and `list/empty`.
 The [pattern checker](compiler/pattern.dx) handles enum, boolean, i32 and text patterns, including aliases, wildcards, guards and `:or` alternatives.
 Each alternative keeps its own binding tokens.
 The guard and body refer to the first alternative’s tokens after the checker verifies matching names and types.
-The checker handles `text/format` for primitive values and now checks its own reader’s `format-error` and `location` functions.
+The checker resolves `text/Display` for formatted values, including receivers with a generic bound.
 The [coverage checker](compiler/coverage.dx) tests whether each arm can match a value left by earlier unguarded arms and reports missing cases.
 The dX checker now checks `list/head`, `list/fold`, `option/value-or`, `option/filter`, `result/map` and its own `coverage/specialize` and `coverage/useful` functions.
 
@@ -1194,7 +1199,11 @@ The [binary writer](compiler/binary.dx) shares function types by the ordered Was
 `i32/T`, `bool/T` and `unit/T` use Wasm `i32`.
 The export boundary normalizes nonzero booleans to one and unit arguments to zero.
 The backend stores `i64/T`, `f32/T` and `f64/T` in their corresponding Wasm types.
-It emits signed 64-bit literals, integer arithmetic, bit operations, signed and unsigned comparisons and the floating-point operations used by the decimal parser.
+It emits signed 64-bit literals, integer arithmetic, bit operations and signed and unsigned comparisons.
+Both floating-point widths support explicit literals, arithmetic, comparisons, rounding, square root, minimum, maximum and sign operations.
+The compiler rounds binary32 literal strings directly at binary32 precision and takes binary64 values from the reader.
+Both widths preserve signed zero.
+Numeric defaults for these widths still require the bootstrap.
 It supports `array/new-default` for numeric, boolean and unit elements.
 Packed byte arrays support literals, repetition, length, signed and unsigned reads, writes, fill and overlapping copies.
 The reader’s `maybe-i32` returns a standard option that a bootstrap consumer can inspect directly.
@@ -1291,7 +1300,8 @@ The comparison suite reads both fields of the [reader’s](compiler/reader.dx) p
 The backend represents `text/T` as a non-null reference to a packed, mutable WasmGC array of 16-bit code units.
 Text operations include length, indexing, [equality and slicing](compiler/text-op.dx).
 Slices validate the selected UTF-16 range.
-The backend lowers `text/format` for text, signed 32-bit and 64-bit integers, booleans and unit.
+The backend formats text, signed 32-bit and 64-bit integers, booleans and unit directly.
+Other arguments to `text/format` call the receiver’s `text/Display` implementation.
 It evaluates arguments in order, measures the output and fills one packed array from the end.
 The reader’s `location` and `diagnostic` functions exercise this path with Unicode source positions.
 Equal literals share one global initialized at startup from passive little-endian data.
