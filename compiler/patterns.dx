@@ -1,4 +1,6 @@
+(import arrays)
 (import coverage)
+(import records)
 (import reader)
 (import signatures)
 (import sources)
@@ -12,7 +14,10 @@
 
 (struct T [(form reader/Form) (type signatures/Type) (op Op)])
 (enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Text text/T) (Interval i32/T i32/T) (Or (array/T Alternative))
+  (Record (array/T text/T) (array/T Projection))
+  (Array (array/T T) bool/T)
   (Case reader/Form variants/Case (array/T text/T) (array/T T)))
+(struct Projection [(label reader/Form) (field records/Field) (pattern T)])
 (struct Alternative [(pattern T) (parameters (array/T signatures/Parameter))])
 (struct Arm [(pattern T) (parameters (array/T signatures/Parameter))
   (guard (option/T reader/Form)) (body reader/Form)])
@@ -77,6 +82,53 @@
         ((None) (raise (error scope form "expected an i32/T literal")))))
     (_ (raise (error scope form "expected an i32/T literal")))))
 
+; Brace patterns have a synthetic map head. Expand shorthand only in
+; label position and keep separate occurrences for the label and binder.
+(fn/private entries [(scope Scope) (items (array/T reader/Form)) (i i32/T) (out (vector/T reader/Form))]
+  (result/T (array/T reader/Form) signatures/Error)
+  (if (= i (array/length items)) (variant _ Ok (array/of-vector out))
+    (let token (array/get items i)
+      (match (get token value)
+        ((Keyword name)
+          (do (vector/push out (with token {value (variant _ Symbol name)}))
+            (vector/push out (with token {value (variant _ Symbol name)}))
+            (entries scope items (+ i 1) out)))
+        ((Symbol name) :when (= (+ i 1) (array/length items))
+          (raise (error scope token (text/format "field '" name "' needs a binding. Use {:" name "} or {" name " name}"))))
+        ((Symbol _)
+          (do (vector/push out token)
+            (vector/push out (array/get items (+ i 1)))
+            (entries scope items (+ i 2) out)))
+        (_ (raise (error scope token "expected a field name")))))))
+
+(fn/private record [(scope Scope) (type signatures/Type) (form reader/Form) (items (array/T reader/Form))]
+  (result/T T signatures/Error)
+  (let/* [(ctx (get scope ctx)) (base (signatures/underlying type))
+    (fields (try-result (records/fields ctx (signatures/owner ctx) base (get scope source) form)))
+    (out ((vector/create reader/Form))) (_ (vector/push out (array/get items 0)))
+    (parts (try-result (entries scope items 1 out)))
+    (plan (try-result (records/named fields (signatures/render-type type) (get scope source) form parts (variant _ Pattern))))
+    (members (try-result (array/try-map (get plan supplied)
+      (lambda [(input records/Input)] (result/T Projection signatures/Error)
+        (let/* [(field (get input field)) (label (match (get input label) ((Some token) token) (_ (trap))))
+          (child (try-result (check scope (get field type) (get input value) true)))]
+          (variant _ Ok (new Projection label field child)))))))]
+    (variant _ Ok (new T form type (variant Op Record (array/map fields (lambda [field] (get field name))) members)))))
+
+(fn/private sequence [(scope Scope) (type signatures/Type) (form reader/Form) (items (array/T reader/Form))]
+  (result/T T signatures/Error)
+  (let/* [(element (try-result (arrays/require-element type (get scope source) form)))
+    (last (- (array/length items) 1))
+    (prefix (match (get (array/get items last) value) ((Keyword "rest") true) (_ false)))
+    (count (if prefix (- last 1) last))
+    (children (try-result (array/try-init count
+      (lambda [(i i32/T)] (result/T T signatures/Error)
+        (let child (array/get items (+ i 1))
+          (match (get child value)
+            ((Keyword "rest") (raise (error scope child "put :rest once at the end of an array pattern")))
+            (_ (check scope element child true))))))))]
+    (variant _ Ok (new T form type (variant Op Array children prefix)))))
+
 (fn/private check [(scope Scope) (type signatures/Type) (form reader/Form) (nested bool/T)]
   (result/T T signatures/Error)
   (match (get form value)
@@ -100,6 +152,9 @@
       (let child (try-result (check scope type inner nested))
         (do (try-result (bind scope token name type))
           (variant _ Ok (new T form type (variant Op Alias child token))))))
+    ((Group 123 items) (record scope type form items))
+    ((Group 40 (:as (:array {value (Keyword "array")} :rest) items))
+      (sequence scope type form items))
     ((Group 40 (:as (:array {value (Keyword "or")} :rest) parts))
       (alternatives scope type form parts))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) parts))
@@ -118,6 +173,29 @@
           (variant _ Ok (new Arm checked (array/of-vector (get scope parameters)) (variant _ Some guard) body))))
       (_ (raise (error scope form "invalid match arm"))))))
 
+; Bindings follow source order. Coverage uses declaration order and
+; treats omitted fields as wildcards.
+(fn/private product [(pattern T) (parts (array/T coverage/Pattern))] coverage/Pattern
+  (let type (signatures/render-type (get pattern type))
+    (match (get pattern op)
+      ((Case _ item labels _) (variant _ Case type labels (get item index) parts))
+      ((Array _ prefix)
+        (if (and prefix (= (array/length parts) 0)) (variant _ Any)
+          (variant _ Array type parts prefix)))
+      ((Record labels members)
+        (let fields (array/repeat (variant coverage/Pattern Any) (array/length labels))
+          (do (array/fold members 0 (lambda [i member]
+            (do (array/set fields (get (get member field) index) (array/get parts i)) (+ i 1))))
+            (if (array/all parts (lambda [p] (match p ((Any) true) (_ false))))
+              (variant _ Any) (variant _ Record type labels fields)))))
+      (_ (trap)))))
+
+(fn/private children [(op Op)] (array/T T)
+  (match op
+    ((:or (Case _ _ _ items) (Array items _)) items)
+    ((Record _ members) (array/map members (lambda [member] (get member pattern))))
+    (_ (trap))))
+
 (fn shape [(pattern T)] coverage/Pattern
   (match (get pattern op)
     ((:or (Bind) (Wildcard)) (variant _ Any))
@@ -127,9 +205,8 @@
     ((Interval low high) (variant _ Interval low high))
     ((Bool b) (variant _ Case "bool/T" (array/literal text/T "false" "true")
       (if b 1 0) (array/literal coverage/Pattern)))
-    ((Case _ item labels children)
-      (variant _ Case (signatures/render-type (get pattern type)) labels (get item index)
-        (array/map children shape)))))
+    ((:as (:or (Case _ _ _ _) (Record _ _) (Array _ _)) op)
+      (product pattern (array/map (children op) shape)))))
 
 (fn/private lookup [(params (array/T signatures/Parameter)) (name text/T)] (option/T signatures/Parameter)
   (array/find params (lambda [p] (text/= (binding-name p) name))))
@@ -170,16 +247,15 @@
     (_ :when (and root (! (coverage/useful previous (rebuild (shape pattern)))))
       (raise (new signatures/Error source (get pattern form) "unreachable match pattern")))
     ((Alias child _) (inspect source child previous rebuild false))
-    ((Case _ item labels children)
-      (let fields (array/map children shape)
-        (do (try-result (array/try-fold children 0
+    ((:as (:or (Case _ _ _ _) (Record _ _) (Array _ _)) op)
+      (let/* [(items (children op)) (fields (array/map items shape))]
+        (do (try-result (array/try-fold items 0
           (lambda [(i i32/T) (child T)] (result/T i32/T signatures/Error)
             (do (try-result (inspect source child previous
               (lambda [replacement]
                 (let parts (array/clone fields)
                   (do (array/set parts i replacement)
-                    (rebuild (variant coverage/Pattern Case (signatures/render-type (get pattern type))
-                      labels (get item index) parts))))) false))
+                    (rebuild (product pattern parts))))) false))
               (variant _ Ok (+ i 1))))))
           (variant _ Ok ()))))
     (_ (variant _ Ok ()))))

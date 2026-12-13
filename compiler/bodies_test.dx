@@ -360,3 +360,15 @@
         {op (Get _ read {token b})}))})
         (and (ref/same a b) (! (ref/same write read)) (signatures/same slot value)))
       (_ false))))
+
+(test "record shorthand keeps written order and distinct labels, declarations and binders"
+  (let index (index-of "(struct Row [(ok bool/T) (n i32/T)]) (fn f [(r Row)] i32/T (match r ({:n :ok} :when ok n) ({} 0)))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Match _ (:array
+        {pattern {op (Record _ (:array
+          {label label field {index 1 token decl} pattern {form n}}
+          {field {index 0} pattern {form ok}}))}
+          guard (Some {op (Local condition)}) body {op (Local value)}} _))})
+        (and (ref/same n value) (ref/same ok condition)
+          (! (ref/same label n)) (! (ref/same label decl)) (! (ref/same n decl))))
+      (_ false))))

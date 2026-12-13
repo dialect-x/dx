@@ -59,3 +59,5 @@ For match changes, compare usefulness and missing cases with the independent boo
 For text coverage, test equal literals with different source escapes. Use an enum payload with a second field to check that a literal and a wildcard can cover different parts of the same row.
 
 For integer coverage, exercise both signed endpoints and a gap of one value. Compare missing cases at the top level and inside a payload. The bootstrap reports `_` for the former and a concrete uncovered integer for the latter. Keep a test where overlapping ranges cover different values of a sibling field.
+
+For record and array patterns, distinguish binding order from coverage order. Reverse the labels in a duplicate arm and check the original binder identities separately. Compare exact lengths and prefixes through one element beyond the longest pattern. Include an unconstrained product before a constrained sibling, such as `(P (:array :rest) true)`. The missing case should identify the sibling’s `false` value.

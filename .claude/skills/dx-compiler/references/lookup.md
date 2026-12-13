@@ -66,6 +66,8 @@ Use `(variant Color Red)` for an explicit case or `(variant _ Some x)` when the 
 
 For `match`, the checker supports enum cases, nested payload patterns, boolean, text and i32 literals, inclusive i32 ranges, `:or` alternatives, `_`, `:as` aliases and `:when` guards. Each guard and body can use the bindings of its own pattern. A guarded arm leaves the same cases available to later arms. To check nested patterns in the checker itself, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body specialize`.
 
+Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/modules.dx body header module-name visit` to check nested record and array patterns in one batch. For field identity, inspect the projections in `patterns/Op` before coverage reorders them. Each projection keeps the label occurrence, resolved field and typed subpattern. Even shorthand such as `{:ok}` has separate label and binder tokens.
+
 Try `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/modules.dx body valid-path valid` for text alternatives inside a callback. Distinct spellings of the same decoded string cover the same values.
 
 Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body separator` for a mix of integer literals and ranges inside one alternative group. Use `body advance` to include text indexing and recursive calls. Text operations include `text/=`, `text/code-unit-length`, `text/code-unit-at`, `text/slice` and `text/from-code-units`.
@@ -74,4 +76,4 @@ For a check that combines alternatives with shared bindings and text formatting,
 
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body scan` for `raise` and `try-result`. The enclosing function or lambda must have a known result type. The successful value can differ from the enclosing success type. A `:map-error` callback translates the operand’s error into the error expected at the return site. Inference from a mapper back into an unresolved operand still needs the bootstrap.
 
-This query covers a subset of dX. Wider numeric defaults, record and array patterns, and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
+This query covers a subset of dX. Wider numeric defaults, trait constraints and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.

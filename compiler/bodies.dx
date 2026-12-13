@@ -539,9 +539,9 @@
     (fields (try-result (records/fields (get scope context) (get scope owner) pattern (get scope source) head)))
     (plan (try-result (match items
       ((:array _ (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
-        (records/named fields label (get scope source) group entries false))
+        (records/named fields label (get scope source) group entries (variant _ Construct)))
       ((:array _ _ (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
-        (records/named fields label (get scope source) group entries false))
+        (records/named fields label (get scope source) group entries (variant _ Construct)))
       (_ (records/positional fields label (get scope source) items)))))
     (initializers (try-result (initialize scope plan state pattern head label false)))
     (result (inference/substitute state (get ctor type)))]
@@ -552,7 +552,7 @@
   (let/* [(value (try-result (infer scope base))) (type (signatures/underlying (get value type)))
     (label (signatures/render-type type))
     (fields (try-result (records/fields (get scope context) (get scope owner) type (get scope source) base)))
-    (plan (try-result (records/named fields label (get scope source) group entries true)))
+    (plan (try-result (records/named fields label (get scope source) group entries (variant _ Copy))))
     (state (inference/of-binders (array/literal reader/Form)))
     (updates (try-result (initialize scope plan state type base label true)))]
     (variant _ Ok (new Expr form (get value type) (variant Op With value updates)))))

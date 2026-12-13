@@ -170,7 +170,8 @@ try {
   const groups = new Map()
   for (const [file, name, kind = 'signature'] of [
     ...functions.map(name => [reader, name, 'body']),
-    ...['valid-path', 'valid', 'finish', 'declaration', 'format-error'].map(name => ['compiler/modules.dx', name, 'body']),
+    ...['valid-path', 'valid', 'finish', 'header', 'declaration', 'module-name', 'visit', 'format-error']
+      .map(name => ['compiler/modules.dx', name, 'body']),
     ['compiler/coverage.dx', 'segment-end', 'body'],
     ['std/array.dx', 'init-rest', 'body'], ['std/array.dx', 'clone', 'body'],
     ['compiler/inference.dx', 'of-binders', 'body'],
@@ -214,8 +215,20 @@ try {
   const string = arms => '(fn f [(s text/T)] i32/T (match s ' + arms + '))'
   const tagged = arms => '(enum E (A text/T bool/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
   const integer = arms => '(fn f [(n i32/T)] i32/T (match n ' + arms + '))'
+  const rowMatch = arms => '(struct Row [(ok bool/T) (n i32/T)]) (fn f [(r Row)] i32/T (match r ' + arms + '))'
+  const arrayMatch = arms => '(fn f [(xs (array/T bool/T))] i32/T (match xs ' + arms + '))'
   const reordered = arms => '(enum E (A i32/T bool/T) (B bool/T i32/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
   for (const input of [
+    rowMatch('({n value ok true} value) ({ok false} 0)'),
+    rowMatch('({:ok :n} :when ok n) ({} 0)'),
+    rowMatch('((:as {ok true} row) (get row n)) ({n value} value)'),
+    '(struct (Box T) [(value T)]) (type/alias (Wrap A) (Box A)) ' +
+      '(fn (f A) [(box (Wrap A))] A (match box ({value x} x)))',
+    arrayMatch('((:array) 0) ((:array true :rest) 1) ((:array false :rest) 2)'),
+    arrayMatch('((:array b) :when b 1) ((:array _) 2) ((:array _ _ :rest) 3) ((:array) 0)'),
+    arrayMatch('((:as (:array _ :rest) all) (array/length all)) ((:array) 0)'),
+    arrayMatch('((:array :rest) 1)'),
+    '(struct Row [(n i32/T)]) (fn f [(xs (array/T Row))] i32/T (match xs ((:array {n value} :rest) value) (_ 0)))',
     '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id bool/T) true))',
     '(fn (id A) [(x A)] A x) (fn (f A) [(x A)] A ((id A) x))',
     '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id _) true))',
@@ -351,6 +364,20 @@ try {
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
+    rowMatch('({ok true n _} 1) ({n _ ok true} 2) (_ 0)'),
+    rowMatch('({ok a ok b} 1)'),
+    rowMatch('({n a ok a} 1)'),
+    rowMatch('({okk true} 1) (_ 0)'),
+    rowMatch('({ok true} 1)'),
+    '(struct S [(x bool/T) (y bool/T)]) (fn f [(v S)] i32/T (match v ({x true y true} 1) ({x false} 2)))',
+    '(struct S [(x bool/T)]) (enum E (P S bool/T)) (fn f [(v E)] i32/T (match v ((P {} true) 1)))',
+    '(enum E (P (array/T bool/T) bool/T)) (fn f [(v E)] i32/T (match v ((P (:array :rest) true) 1)))',
+    arrayMatch('((:array _ :rest) 1) ((:array true) 2) (_ 0)'),
+    arrayMatch('((:array :rest tail) 1) (_ 0)'),
+    arrayMatch('((:array a a) 1) (_ 0)'),
+    arrayMatch('((:array) 0)'),
+    arrayMatch('((:array _ :rest) 1)'),
+    arrayMatch('((:array) 0) ((:array true :rest) 1)'),
     '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id) true))',
     '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id Unknown) true))',
     '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id (array/T _)) true))',

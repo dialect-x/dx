@@ -118,8 +118,10 @@
       (raise (new signatures/Error source (array/get items 1) (text/format "record '" record "' expects " count
         (if (= count 1) " field, got " " fields, got ") given))))))
 
+(enum Mode (Construct) (Copy) (Pattern))
+
 (fn named [(all (array/T Field)) (record text/T) (source sources/Source)
-  (group reader/Form) (entries (array/T reader/Form)) (copy bool/T)] (result/T Plan signatures/Error)
+  (group reader/Form) (entries (array/T reader/Form)) (mode Mode)] (result/T Plan signatures/Error)
   (let/* [(seen ((set/create text/T))) (length (- (array/length entries) 1))
     (_ (if (= (i32/& length 1) 0) () (raise (new signatures/Error source group "expected field and value pairs"))))
     (inputs (try-result (array/try-init (i32/>>> length 1) (lambda [(i i32/T)] (result/T Input signatures/Error)
@@ -129,9 +131,14 @@
             (let field (try-result (find all record source label name entries false))
               (if (set/insert seen name)
                 (variant _ Ok (new Input field (variant _ Some label) (array/get entries (+ at 1))))
-                (raise (new signatures/Error source label (text/format "field '" name "' supplied twice for record '" record "'"))))))
+                (raise (new signatures/Error source label
+                  (match mode
+                    ((Pattern) (text/format "duplicate field '" name "' in record pattern"))
+                    (_ (text/format "field '" name "' supplied twice for record '" record "'"))))))))
           (_ (raise (new signatures/Error source label "expected a field name")))))))))
-    (missing (if copy (array/literal Field) (array/filter all (lambda [f] (! (set/contains seen (get f name)))))))]
+    (missing (match mode
+      ((Construct) (array/filter all (lambda [f] (! (set/contains seen (get f name))))))
+      (_ (array/literal Field))))]
     (match (array/find missing (lambda [f] (match (get f presence) ((Required) true) (_ false))))
       ((Some f) (raise (new signatures/Error source group (text/format "record '" record "' requires field '" (get f name) "'"))))
       ((None) (variant _ Ok (new Plan inputs missing))))))

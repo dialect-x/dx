@@ -147,3 +147,31 @@
       (match (coverage/missing rows "Tree" (names))
         ((Some {type "text/T" name "_"}) true) (_ false))
       (match (coverage/missing complete "Tree" (names)) ((None) true) (_ false)))))
+
+; Bits enumerate [], [false], [true], [false false], ... through length
+; three. The last length represents every length beyond the longest row.
+(fn/private sequence [(items (array/T coverage/Pattern)) (more bool/T) (mask i32/T)] Example
+  (new Example (variant _ Array "A" items more) mask))
+
+(test "exact and prefix array coverage agree with boolean arrays through length three"
+  (let cases (array/literal Example
+    (sequence (array/literal coverage/Pattern) false 1)
+    (sequence (array/literal coverage/Pattern) true 32767)
+    (sequence (array/literal coverage/Pattern (any)) false 6)
+    (sequence (array/literal coverage/Pattern (any)) true 32766)
+    (sequence (array/literal coverage/Pattern (bit 0)) true 1946)
+    (sequence (array/literal coverage/Pattern (bit 1)) true 30820)
+    (sequence (array/literal coverage/Pattern (any) (any)) false 120)
+    (sequence (array/literal coverage/Pattern (any) (any)) true 32760)
+    (sequence (array/literal coverage/Pattern (any) (bit 0)) true 6568))
+    (array/all cases (lambda [a]
+      (array/all cases (lambda [b]
+        (let/* [(rows (array/literal coverage/Pattern (get a pattern) (get b pattern)))
+          (covered (i32/| (get a mask) (get b mask)))]
+          (and
+            (match (coverage/missing rows "A" (array/literal text/T "_"))
+              ((None) (= covered 32767)) (_ (!= covered 32767)))
+            (array/all cases (lambda [c]
+              (if (coverage/useful rows (get c pattern))
+                (!= (i32/| covered (get c mask)) covered)
+                (= (i32/| covered (get c mask)) covered))))))))))))

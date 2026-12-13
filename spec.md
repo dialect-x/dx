@@ -308,7 +308,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Check record and array patterns in dX. Start with `compiler/modules.dx`’s `header`, `module-name` and `visit`. Keep field declaration identity and written binding order. Compare reordered record fields, omitted fields, exact array lengths, final `:rest` prefixes, guarded fallthrough and missing cases against the bootstrap. Follow with trait constraints for the map and set calls in `begin-scope`, `bind` and `collect`.
+Check trait constraints on generic calls in dX. Start with `map/create` and `set/create`. Resolve `hash/Hash` in the callee’s namespace, retain its `equal/Eq` requirement and check inferred and explicit keys. Compare a text key, a bounded type parameter and a rejected unconstrained key with the bootstrap. Then check `begin-scope`, `bind` and `collect` in [the module collector](compiler/modules.dx).
 
 ## Design goals
 
@@ -429,7 +429,9 @@ The [enum checker](compiler/variants.dx) resolves cases for explicit and context
 
 The [pattern checker](compiler/patterns.dx) handles enum, boolean, i32 and text patterns, including aliases, wildcards, guards and `:or` alternatives. Each alternative keeps its own binding tokens. The guard and body refer to the first alternative’s tokens after the checker verifies matching names and types. The checker handles `text/format` for primitive values and now checks its own reader’s `format-error` and `location` functions. The [coverage checker](compiler/coverage.dx) tests whether each arm can match a value left by earlier unguarded arms and reports missing cases. The dX checker now checks `list/head`, `list/fold`, `option/value-or`, `option/filter`, `result/map` and its own `coverage/specialize` and `coverage/useful` functions.
 
-Text patterns compare decoded contents. For a particular string, coverage considers matching literals and wildcards. Only wildcard rows can cover strings absent from the patterns. The suite checks `valid-path`, `valid`, `finish`, `declaration` and `format-error` in [the module collector](compiler/modules.dx).
+Text patterns compare decoded contents. For a particular string, coverage considers matching literals and wildcards. Only wildcard rows can cover strings absent from the patterns.
+
+Record patterns bind fields in written order. Coverage compares them in declaration order and treats omitted fields as wildcards. Array patterns match an exact length or a prefix ending in `:rest`. The suite compares eight of eleven [module collector](compiler/modules.dx) bodies with the bootstrap, including `header`, `module-name` and `visit`.
 
 Integer literals and inclusive ranges share an interval representation. Coverage splits a range where the set of matching arms changes and checks the remaining payload fields at each split. The dX checker also supports text equality, UTF-16 code unit access, slicing and construction from code units. It checks the reader’s `separator`, `atom-end`, `comment-end`, `atom`, `field-context`, `advance` and `delimiter` against the bootstrap.
 
