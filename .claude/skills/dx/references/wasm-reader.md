@@ -186,7 +186,7 @@ A record can have one or more fields of its own type. For example, `(struct Node
 
 ### Records with recursive callbacks
 
-The reader can recover a two-member Wasm recursion group with a record first and a callback second. The first argument is a non-null reference to the record. Additional arguments can be any combination of `i32`, `i64`, `f32`, `f64` and `v128`. Its result can be a non-null reference to that record or a single `i32`, `i64`, `f32`, `f64` or `v128` value. Both types must be final and have no parent. At least one field must refer to the callback. The field can be nullable or mutable, and the record can have other supported fields. Here is the corresponding dX shape.
+The reader can recover a two-member Wasm recursion group with a record first and a callback second. The first argument is a reference to the record. Additional arguments can be any combination of `i32`, `i64`, `f32`, `f64` and `v128`. Its result can be a reference to that record or a single `i32`, `i64`, `f32`, `f64` or `v128` value. Both types must be final and have no parent. At least one field must refer to the callback. The field can be nullable or mutable, and the record can have other supported fields. Here is the corresponding dX shape.
 
 ```dx
 (struct Node [(visit (FnRef Node Node))])
@@ -218,6 +218,17 @@ Additional arguments follow the record in both the function type and the call. T
 (test "a recursive callback accepts an offset"
   (let node (new Node 40 (ref/func add-offset))
     (= (apply (get node add) node 2) 42)))
+```
+
+The field, first argument and record result each have their own nullability. In this example the field always holds a callable function and the argument must be a record. The function may return null to signal the end of a traversal.
+
+```dx
+(struct Node [(next (FnRef Node (Nullable Node)))])
+(fn stop [(node Node)] (Nullable Node) (ref/null Node))
+
+(test "a present callback can return null"
+  (let node (new Node (ref/func stop))
+    (ref/is-null (apply (get node next) node))))
 ```
 
 The callback signature refers back to the record by name. The reader checks both directions of the cycle and compares the ordered field types before sharing a declaration across equivalent groups. A function declared outside the group with the same parameters and result has a different Wasm identity. Recovery rejects that declaration because dX would assign it the group’s function type.

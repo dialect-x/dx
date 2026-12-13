@@ -2600,7 +2600,7 @@
 ; must point inside this group. A matching signature outside it is distinct.
 (fn/private callback-record [(value ValueType) (index i32/T)] bool/T
   (match value
-    ((Reference ref) :when (! (get ref nullable))
+    ((Reference ref)
       (match (get ref heap) ((TypeIndex i) (= index i)) (_ false)))
     (_ false)))
 
@@ -2644,7 +2644,7 @@
     (and (> (get params count) 0) (= (get result count) 1)
       (let record (parameter-type params 0)
         (match record
-          ((Gc ref _) :when (! (get ref nullable))
+          ((Gc ref _)
             (match (get ref heap)
               ((TypeIndex i)
                 (let group (match (type-group types i) ((Some g) g) (_ (return false)))
@@ -2658,7 +2658,9 @@
 ; The only references in a validated signature point to the canonical record.
 (fn/private record-callback-signature [(types TypeSection) (group RecGroup) (record SlotType)] (result/T CallSignature ExpressionError)
   (let sig (try-result (result/of-option (record-callback-type types group) (variant ExpressionError UnsupportedSignature)))
-    (signature-layout sig (variant SignatureScope Recursive record))))
+    (match record
+      ((Gc ref label) (signature-layout sig (variant SignatureScope Recursive (get ref heap) label)))
+      (_ (variant _ Err (variant ExpressionError UnsupportedSignature))))))
 
 (fn/private record-callback-slot [(bindings DeclarationBindings) (group RecGroup) (ref RefType)] (result/T SlotType ExpressionError)
   (let/* [(index (get group first))
@@ -2814,9 +2816,11 @@
     ((Some group) (match slot
       ((Callback cb) :when (match (get (get cb type) heap)
         ((TypeIndex i) (in-group group i)) (_ false))
-        (let nullable (get (get cb type) nullable)
-          (do (text/append out (if nullable "(Nullable (FnRef @0" "(FnRef @0"))
-            (write-parameter-types out (get (get cb shape) parameters) 1)
+        (let/* [(nullable (get (get cb type) nullable))
+          (params (get (get cb shape) parameters))]
+          (do (text/append out (if nullable "(Nullable (FnRef " "(FnRef "))
+            (write-aggregate-slot out (parameter-type params 0) key)
+            (write-parameter-types out params 1)
             (text/append out " ")
             (write-aggregate-slot out (get (get (get cb shape) result) first) key)
             (text/append out (if nullable "))" ")")))))
@@ -2897,7 +2901,7 @@
 ; A callback can refer to an earlier singleton function or continuation type.
 ; At the inner signature, stop resolving indexed types. This bounds expansion
 ; and rejects recursive references before following them.
-(enum/private SignatureScope (Recursive SlotType) (Direct DeclarationBindings bool/T) (Leaves) (Module TypeSection) (Inside TypeSection i32/T))
+(enum/private SignatureScope (Recursive HeapType text/T) (Direct DeclarationBindings bool/T) (Leaves) (Module TypeSection) (Inside TypeSection i32/T))
 
 (fn/private callback-layout [(types TypeSection) (index i32/T) (sig FunctionType)] (result/T CallSignature ExpressionError)
   (signature-layout sig (variant SignatureScope Inside types index)))
@@ -3557,7 +3561,8 @@
     ((Reference ref)
       (let/* [(fail (variant ExpressionError UnsupportedSignature))
         (inner (match scope
-          ((Recursive record) (return (variant _ Ok record)))
+          ((Recursive heap label)
+            (return (variant _ Ok (variant SlotType Gc (new RefType (get ref nullable) heap) label))))
           ((Direct bindings require-identity)
             (let types (get (get bindings interface) types)
               (match (get ref heap)

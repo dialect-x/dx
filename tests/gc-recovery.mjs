@@ -1089,6 +1089,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkRecursiveCallbacks(compile, recover, recoverAll)
   checkCallbackResults(compile, recover, recoverAll)
   checkCallbackInputs(compile, recover, recoverAll)
+  checkCallbackNullability(compile, recover, recoverAll)
   checkRecursiveRecords(compile, recover, recoverAll)
   checkRecordGroups(compile, recover, recoverAll)
   checkMixedGroups(compile, recover, recoverAll)
@@ -1315,6 +1316,51 @@ function checkCallbackInputs(compile, recover, recoverAll) {
     (func (export "swapped") (param (ref $node_wide) i64 i32) (result i32) local.get 2))`)
   assert.equal(recover(separate, 'bad'), 'signature')
   assert.ok(WebAssembly.validate(compile(recover(separate, 'swapped'))))
+}
+
+function checkCallbackNullability(compile, recover, recoverAll) {
+  const group = id => `(rec
+    (type $node_${id} (struct (field i32) (field (ref ${id === 'field' ? 'null' : ''} $cb_${id}))))
+    (type $cb_${id} (func (param (ref ${id === 'both' ? 'null' : ''} $node_${id}))
+      (result (ref ${['result', 'both'].includes(id) ? 'null' : ''} $node_${id})))))`
+  const cases = ['required', 'field', 'result', 'both']
+  const original = assemble(`(module ${cases.map(group).join(' ')}
+    ${cases.map(id => `
+      (func (export "read_${id}") (param (ref $node_${id})) (result i32)
+        local.get 0 struct.get $node_${id} 0)
+      (func (export "keep_${id}") (type $cb_${id}) local.get 0)`).join(' ')}
+    (func (export "missing") (type $cb_result) ref.null $node_result)
+    (func (export "next") (type $cb_result)
+      local.get 0 local.get 0 struct.get $node_result 1 call_ref $cb_result))`)
+  const client = new WebAssembly.Module(assemble(`(module ${group('result')} ${group('both')}
+    (import "lib" "keep_result" (func $keep (type $cb_result)))
+    (import "lib" "missing" (func $missing (type $cb_result)))
+    (import "lib" "next" (func $next (type $cb_result)))
+    (import "lib" "keep_both" (func $both (type $cb_both)))
+    (elem declare func $keep $missing)
+    (func (export "run") (result i32) (local $item (ref $node_result))
+      i32.const 42 ref.func $keep struct.new $node_result local.tee $item
+      call $next local.get $item ref.eq
+      i32.const 42 ref.func $missing struct.new $node_result call $next ref.is_null i32.and
+      ref.null $node_both call $both ref.is_null i32.and))`))
+  const check = new WebAssembly.Module(assemble(`(module ${group('result')}
+    (import "lib" "read" (func (param (ref $node_result)) (result i32))))`))
+  const source = recoverAll(original)
+  assert.equal(source.match(/\(struct /g).length, cases.length)
+  const rebuilt = compile(source)
+  for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
+    const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(new WebAssembly.Instance(client, {lib}).exports.run(), 1)
+    new WebAssembly.Instance(check, {lib: {read: lib.read_result}})
+    for (const read of [lib.read_required, lib.read_field, lib.read_both]) {
+      assert.throws(() => new WebAssembly.Instance(check, {lib: {read}}), WebAssembly.LinkError)
+    }
+  }
+  const separate = assemble(`(module ${group('both')}
+    (func (export "same") (param (ref null $node_both)) (result (ref null $node_both)) local.get 0)
+    (func (export "distinct") (param (ref $node_both)) (result (ref null $node_both)) local.get 0))`)
+  assert.equal(recover(separate, 'same'), 'signature')
+  assert.ok(WebAssembly.validate(compile(recover(separate, 'distinct'))))
 }
 
 function checkPackedRecords(compile, recover, recoverAll) {
