@@ -4374,9 +4374,9 @@ fn compile_with_sources(
         (body_registry.trim_command_exits(emitted), scope.extra_locals),
       )
     } else if binary &&
-      decl.params.is_empty() &&
       decl.result == I32 &&
-      emitted.op is I32Const(_) &&
+      decl.params.all(param => param.1 == I32) &&
+      emitted.op is (I32Const(_) | LocalGet(_)) &&
       emitted.operands.is_empty() &&
       scope.extra_locals.is_empty() {
       deferred.push((emitted, scope.extra_locals))

@@ -6,7 +6,6 @@ fn scalar_module_candidate(
   registry : FunctionRegistry,
 ) -> Bool {
   !registry.functions.is_empty() &&
-  registry.functions.all(f => f.params.is_empty() && f.result == I32) &&
   forms.all(form => {
     form is (Number(_) | List([Symbol("fn" | "fn/private" | "export"), ..]))
   })
@@ -32,8 +31,10 @@ fn encode_scalar_module(
 ) -> Bytes? raise CompileError {
   let out = @buffer.Buffer()
   out.write_bytesview(b"\x00asm\x01\x00\x00\x00")
-  // A single shared signature, () -> i32.
-  out.write_bytesview(b"\x01\x05\x01\x60\x00\x01\x7f")
+  // Every parameter and result is i32, so arity determines the signature.
+  // Assign type indices in first-use order, independently of function indices.
+  let signatures : Map[Int32, Int32] = Map([])
+  let arities = []
   let functions = @buffer.Buffer()
   let code = @buffer.Buffer()
   let labels = []
@@ -41,19 +42,48 @@ fn encode_scalar_module(
   code.write_leb128(bodies.length().reinterpret_as_uint())
   let body = @buffer.Buffer()
   for index, checked in bodies {
-    functions.write_byte(0)
+    let arity = registry.functions[index].params.length()
+    let signature = match signatures.get(arity) {
+      Some(id) => id
+      None => {
+        let id = arities.length()
+        signatures[arity] = id
+        arities.push(arity)
+        id
+      }
+    }
+    functions.write_leb128(signature.reinterpret_as_uint())
     if registry.implicit_export(index, 0, explicit) {
       labels.push((registry.functions[index].name, index))
     }
-    guard checked.0.op is I32Const(value) else { return None }
     body.reset()
     body.write_byte(0) // No local declarations.
-    body.write_byte(0x41)
-    body.write_leb128(value)
+    match checked.0.op {
+      I32Const(value) => {
+        body.write_byte(0x41)
+        body.write_leb128(value)
+      }
+      LocalGet(slot) => {
+        body.write_byte(0x20)
+        body.write_leb128(slot.reinterpret_as_uint())
+      }
+      _ => return None
+    }
     body.write_byte(0x0b)
     code.write_leb128(body.length().reinterpret_as_uint())
     code.write_bytesview(body.to_bytes())
   }
+  let types = @buffer.Buffer()
+  types.write_leb128(arities.length().reinterpret_as_uint())
+  for arity in arities {
+    types.write_byte(0x60)
+    types.write_leb128(arity.reinterpret_as_uint())
+    for i = 0; i < arity; i = i + 1 {
+      types.write_byte(0x7f)
+    }
+    types.write_bytesview(b"\x01\x7f")
+  }
+  binary_section(out, 1, types)
   binary_section(out, 3, functions)
   for (label, target) in exports {
     guard target is FunctionIndex(index) else { return None }

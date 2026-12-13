@@ -575,11 +575,12 @@ Run `tests/commands.sh command-reachability` for byte-by-byte checks across star
 
 ## Direct binary emission for fixtures
 
-Run `node bench/binary-emission.mjs 21` with `wasm-tools` on PATH. Both paths compile identical source in the same resident session. The benchmark warms each path, checks that direct emission skips the WAT file, alternates timing order and compares every output byte outside the timed interval. Each exported function returns a negative integer.
+Run `node bench/binary-emission.mjs 21` with `wasm-tools` on PATH. Both paths compile identical source in the same resident session. The benchmark warms each path, checks that direct emission skips the WAT file, alternates timing order and compares every output byte outside the timed interval. The constant workload returns negative integers. The mixed workload alternates constants and identity functions to exercise two shared signatures. Compare paths within each row. The session stays warm across workloads.
 
 | Functions | Wasm bytes | WAT and assembly | Direct |
 |---|---:|---:|---:|
-| 1 | 35 | 7.09 ms | 0.36 ms |
-| 130 | 1,678 | 7.15 ms | 3.13 ms |
+| 1 constant | 35 | 7.00 ms | 0.34 ms |
+| 130 constants | 1,678 | 7.74 ms | 3.03 ms |
+| 65 constants and 65 identities | 1,650 | 5.46 ms | 1.15 ms |
 
 These are medians of 21 samples on Linux with Node 26.15.0, Moon 0.1.20261207 and wasm-tools 1.264.0. The WAT path includes file I/O and starting the assembler. Direct emission includes the base64 transfer from the compiler to JavaScript. The measurements exclude compiler startup and apply only to resident library fixtures. The CLI still assembles WAT.

@@ -19,6 +19,7 @@ test "binary emission preserves WAT fallback and check-only behavior" {
   let prefer_binary = bytes => outputs.push(bytes)
   for
     source in [
+      "(fn x [(a i64/T)] i32/T 42)", "(fn x [(a i32/T)] i32/T a) (fn y [(b i32/T)] i32/T (i32/+ b 1))",
       "(fn x [] i32/T 42) (fn y [] i32/T (x))", "(fn x [] bool/T true)", "(module/name \"example\") (fn x [] i32/T 42)",
     ] {
     let expected = @dx.compile_source_with_loader(source, _ => "")
@@ -50,4 +51,21 @@ test "binary emission preserves WAT fallback and check-only behavior" {
   }
   assert_true(failed)
   assert_true(outputs.is_empty())
+}
+
+///|
+test "binary emission shares signatures and selects the second parameter" {
+  let source =
+    #|(fn first [(a i32/T) (b i32/T)] i32/T a)
+    #|(fn second [(x i32/T) (y i32/T)] i32/T y)
+  let outputs = []
+  let text = @dx.compile_source_with_loader(source, _ => "", prefer_binary=bytes => {
+    outputs.push(bytes)
+  })
+  assert_eq(text, "")
+  assert_eq(outputs.length(), 1)
+  assert_eq(
+    outputs[0],
+    b"\x00asm\x01\x00\x00\x00\x01\x07\x01\x60\x02\x7f\x7f\x01\x7f\x03\x03\x02\x00\x00\x07\x12\x02\x05first\x00\x00\x06second\x00\x01\x0a\x0b\x02\x04\x00\x20\x00\x0b\x04\x00\x20\x01\x0b",
+  )
 }

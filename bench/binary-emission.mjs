@@ -10,8 +10,10 @@ const work = mkdtempSync(join(tmpdir(), 'dx-binary-'))
 try {
   const compile = fixtureCompiler(work)
   const wat = join(work, 'client.wat')
-  for (const count of [1, 130]) {
-    const source = Array.from({length: count}, (_, i) => '(fn f' + i + ' [] i32/T ' + (-1 - i) + ')').join('\n')
+  const constant = i => '(fn f' + i + ' [] i32/T ' + (-1 - i) + ')'
+  const mixed = i => i % 2 ? '(fn f' + i + ' [(x i32/T)] i32/T x)' : constant(i)
+  for (const [count, generate] of [[1, constant], [130, constant], [130, mixed]]) {
+    const source = Array.from({length: count}, (_, i) => generate(i)).join('\n')
     const modules = new Map()
     const paths = {
       assembled: () => compile(source, modules, 'wasm-tools'),
@@ -32,7 +34,7 @@ try {
       }
     }
     const median = times => times.sort((a, b) => a - b)[Math.floor(rounds / 2)]
-    console.log({count, rounds, bytes: expected.length,
+    console.log({workload: generate.name, count, rounds, bytes: expected.length,
       assembledMs: median(samples.assembled), directMs: median(samples.direct)})
   }
 } finally {
