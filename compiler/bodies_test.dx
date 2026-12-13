@@ -327,3 +327,27 @@
     (match (bodies/check index (signature index "f"))
       ((Err {message text}) (text/contains text "returning result/T"))
       (_ false))))
+
+(test "explicit calls retain the declaration and the caller's written type occurrence"
+  (let/* [(index (index-of "(fn (id A) [(x A)] A x) (fn (f A) [(x A)] A ((id A) x))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {form {value (Group _ (:array {value (Group _ (:array name token))} _))}
+        op (Call {form site op (Function item (:array (:as {token written} type)))} _)})
+        (and (ref/same item (get (signature index "id") definition))
+          (ref/same site name) (ref/same token written)
+          (signatures/same type (get sig result))
+          (! (signatures/same type (get (signature index "id") result)))))
+      (_ false))))
+
+(test "explicit arguments keep independent holes in a single callback type"
+  (let index (index-of "(fn (id A) [(x A)] A x) (fn f [(g (-> bool/T i32/T))] (-> bool/T i32/T) ((id (-> _ _)) g))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Call {op (Function _ (:array {name "->" args (:array {name "bool/T"} {name "i32/T"})}))} _)}) true)
+      (_ false))))
+
+(test "signed i64 constants retain all 64 bits"
+  (let index (index-of "(fn f [] i64/T (i64/literal \"+9223372036854775807\"))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Int64 value)}) (i64/= value (i64/literal "9223372036854775807")))
+      (_ false))))

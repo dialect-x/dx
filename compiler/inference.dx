@@ -4,6 +4,7 @@
 (import std/option)
 (import std/result)
 (import std/text)
+(import std/vector)
 
 ; One independent set of slots per call, in declaration order.
 (struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signatures/Type)))])
@@ -83,3 +84,58 @@
     ((Some type)
       (let copy (new T (get state binders) (array/clone (get state values)))
         (do (collect copy result type) copy)))))
+
+
+; Substitute the written arguments once before ordinary call inference.
+; Only their holes are open, never the caller's own generic variables.
+(struct Application [(state T) (types (array/T signatures/Type))
+  (arguments (array/T signatures/Type)) (holes (array/T signatures/Type))])
+
+(fn explicit [(ctx signatures/Context) (signature signatures/T) (types (array/T signatures/Type))
+  (written (array/T reader/Form))] (result/T Application signatures/Error)
+  (let/* [(slots ((vector/create signatures/Type))) (variables (get signature variables))
+    (args (try-result (array/try-init (array/length variables)
+      (lambda [i]
+        (match (get (array/get variables i) value)
+          ((Symbol name) (signatures/type-form ctx (array/get written (+ i 1))
+            (variant _ Some (new signatures/Holes name slots))))
+          (_ (trap)))))))
+    (bindings (new T variables (array/map args (lambda [arg] (variant option/T Some arg)))))
+    (holes (array/of-vector slots))
+    (state (of-binders (array/map holes (lambda [hole] (get hole token)))))]
+    (variant _ Ok (new Application state
+      (array/map types (lambda [type] (substitute bindings type))) args holes))))
+
+(fn instances [(application Application)] (result/T (array/T signatures/Type) signatures/Type)
+  (let state (get application state)
+    (match (array/find (get application holes) (lambda [hole] (! (known state hole))))
+      ((Some hole) (raise hole))
+      ((None) (variant _ Ok (array/map (get application arguments) (lambda [arg] (substitute state arg))))))))
+
+; If an operand cannot supply a nested hole, report the first incompatible
+; written constructor before falling back to a missing argument diagnostic.
+(fn/private check-shape [(state T) (pattern signatures/Type) (actual signatures/Type)]
+  (result/T unit/T signatures/Error)
+  (let/* [(p (signatures/underlying pattern)) (a (signatures/underlying actual))]
+    (if (or (known state pattern) (signatures/exits a)) (variant _ Ok ())
+      (match (get p head)
+        ((Variable _) (variant _ Ok ()))
+        (_ :when (! (signatures/same-head p a))
+          (raise (new signatures/Error (get pattern source) (get pattern token)
+            (text/format (if (text/= (get pattern name) "->") "type argument '->' expects a function"
+              (text/format "expected " (get pattern name) " in type argument"))
+              ", got " (signatures/render-type actual)))))
+        (_ :when (= (array/length (get p args)) (array/length (get a args)))
+          (do (try-result (array/try-fold (get p args) 0
+            (lambda [(i i32/T) (child signatures/Type)] (result/T i32/T signatures/Error)
+              (do (try-result (check-shape state child (array/get (get a args) i)))
+                (variant _ Ok (+ i 1))))))
+            (variant _ Ok ())))
+        (_ (variant _ Ok ()))))))
+
+(fn check-argument [(plan Application) (i i32/T) (actual signatures/Type)]
+  (result/T unit/T signatures/Error)
+  (let pattern (signatures/underlying (array/get (get plan types) i))
+    (if (array/any (get plan arguments) (lambda [arg] (ref/same arg pattern)))
+      (check-shape (get plan state) pattern actual)
+      (variant _ Ok ()))))

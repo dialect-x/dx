@@ -136,13 +136,27 @@
     (variant _ Ok (new Type (get (get ctx item) source) token display head args))))
 
 (fn annotation [(ctx Context) (form reader/Form)] (result/T Type Error)
+  (type-form ctx form (variant _ None)))
+
+; Each written hole is its own binder, including repeated holes inside
+; a single argument. Ordinary annotations still reject holes.
+(struct Holes [(parameter text/T) (slots (vector/T Type))])
+
+(fn type-form [(ctx Context) (form reader/Form) (holes (option/T Holes))] (result/T Type Error)
   (match (get form value)
+    ((Symbol "_")
+      (match holes
+        ((None) (raise (error ctx form "unsupported annotation: _")))
+        ((Some open)
+          (let slot (new Type (get (get ctx item) source) form (get open parameter)
+            (variant Head Variable form) (array/literal Type))
+            (do (vector/push (get open slots) slot) (variant _ Ok slot))))))
     ((Symbol name) (make-type ctx form name (array/literal Type)))
     ((Group 40 (:array (:as {value (Symbol (:or "type/of" "Nullable" "FnRef" "cont/T"))} token) :rest))
       (raise (error ctx token "unsupported type constructor")))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items))
       (let args (try-result (array/try-init (- (array/length items) 1)
-        (lambda [i] (annotation ctx (array/get items (+ i 1))))))
+        (lambda [i] (type-form ctx (array/get items (+ i 1)) holes))))
         (make-type ctx token name args)))
     (_ (raise (error ctx form "unsupported type annotation")))))
 

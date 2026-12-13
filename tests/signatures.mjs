@@ -17,7 +17,7 @@ const compiler = createCompilerSession(readFile)
 function query(input, status = 0, {root, file, name = 'f', standard = false, kind = 'signature'} = {}) {
   const result = spawnSync('wasmtime', ['run', ...features, '--allow-precompiled',
     ...(root ? ['--dir', root + '::.'] : []), compiled, ...(file ? ['--entry', file] : []),
-    ...(standard ? ['--std'] : []), kind, name], {input, encoding: 'utf8'})
+    ...(standard ? ['--std'] : []), kind, ...[name].flat()], {input, encoding: 'utf8'})
   assert.equal(result.status, status, input + '\n' + result.stderr)
   assert.equal(status ? result.stdout : result.stderr, '')
   return (status ? result.stderr : result.stdout).trimEnd()
@@ -161,8 +161,16 @@ try {
     assert.throws(() => bootstrap(input), {message}, input)
   }
 
-  // Compare live declarations and bodies, including the checker itself.
+  // Include every reader body, including new private helpers. Resolve each
+  // group against one index and compare the answers in request order.
+  const reader = 'compiler/reader.dx'
+  const declarations = /^\(fn(?:\/private)?\s+\(?([^\s)]+)/gm
+  const functions = [...readFile(resolve(reader)).matchAll(declarations)].map(m => m[1])
+  assert.ok(functions.includes('read') && functions.includes('scan'))
+  const groups = new Map()
   for (const [file, name, kind = 'signature'] of [
+    ...functions.map(name => [reader, name, 'body']),
+    ['compiler/coverage.dx', 'segment-end', 'body'],
     ['std/array.dx', 'init-rest', 'body'], ['std/array.dx', 'clone', 'body'],
     ['compiler/inference.dx', 'of-binders', 'body'],
     ['std/array.dx', 'any', 'body'], ['std/array.dx', 'of-iter', 'body'], ['std/list.dx', 'filter', 'body'],
@@ -171,28 +179,31 @@ try {
     ['std/list.dx', 'head', 'body'], ['std/option.dx', 'value-or', 'body'], ['std/result.dx', 'map', 'body'],
     ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
     ['compiler/coverage.dx', 'specialize', 'body'], ['compiler/coverage.dx', 'useful', 'body'],
-    ['compiler/reader.dx', 'scan', 'body'], ['compiler/reader.dx', 'add-leaf', 'body'],
-    ['compiler/reader.dx', 'string-form', 'body'], ['compiler/reader.dx', 'leaf', 'body'],
     ['std/array.dx', 'try-init-rest', 'body'], ['std/array.dx', 'try-init', 'body'],
     ['compiler/propagation.dx', 'destination', 'body'], ['compiler/sources.dx', 'single', 'body'],
-    ['compiler/reader.dx', 'atom-end', 'body'], ['compiler/reader.dx', 'comment-end', 'body'],
-    ['compiler/reader.dx', 'atom', 'body'], ['compiler/reader.dx', 'field-context', 'body'],
-    ['compiler/reader.dx', 'advance', 'body'], ['compiler/reader.dx', 'delimiter', 'body'],
-    ['compiler/reader.dx', 'separator', 'body'], ['compiler/coverage.dx', 'segment-end', 'body'],
-    ['compiler/reader.dx', 'format-error', 'body'],
-    ['compiler/reader.dx', 'location', 'body'],
     ['compiler/bodies.dx', 'error', 'body'], ['std/pair.dx', 'make', 'body'],
     ['compiler/bodies.dx', 'arrow', 'body'], ['compiler/sources.dx', 'location', 'body'],
     ['compiler/signatures.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
     ['std/result.dx', 'map'], ['std/array.dx', 'try-map'], ['std/array.dx', 'map', 'body'],
   ]) {
+    const key = file + ':' + kind
+    if (!groups.has(key)) groups.set(key, {file, kind, names: []})
+    groups.get(key).names.push(name)
+  }
+  for (const {file, kind, names} of groups.values()) {
     const path = resolve(file)
     const lines = readFile(path).split('\n')
-    const row = lines.findIndex(line => /^\(fn(?:\/private)? \(?([^ ]+) /.exec(line)?.[1] === name)
-    assert.notEqual(row, -1, name)
-    const signature = compiler.type_at(path, row + 1, lines[row].indexOf(name) + 1)
-    assert.equal(query('', 0, {root: '.', file, name, kind, standard: true}), signature, file + ' ' + name)
+    const expected = names.map(name => {
+      const row = lines.findIndex(line => /^\(fn(?:\/private)? \(?([^ ]+) /.exec(line)?.[1] === name)
+      assert.notEqual(row, -1, name)
+      return compiler.type_at(path, row + 1, lines[row].indexOf(name) + 1)
+    })
+    const answers = query('', 0, {root: '.', file, name: names, kind, standard: true})
+    assert.deepEqual(answers.split('\n'), expected, file + ' ' + names.join(' '))
   }
+  const pair = '(fn a [] i32/T 1) (fn b [] bool/T true)'
+  assert.equal(query(pair, 0, {kind: 'body', name: ['b', 'a', 'b']}), '(-> bool/T)\n(-> i32/T)\n(-> bool/T)')
+  assert.equal(query(pair, 1, {kind: 'body', name: ['a', 'missing']}), 'unknown body missing')
   assert.match(query('', 1, {standard: true}), /--std requires --entry/)
   assert.match(query('', 1, {root: '.', file: 'compiler/signatures.dx', name: 'check'}),
     /namespace unavailable in input: std\/result/)
@@ -202,6 +213,15 @@ try {
   const integer = arms => '(fn f [(n i32/T)] i32/T (match n ' + arms + '))'
   const reordered = arms => '(enum E (A i32/T bool/T) (B bool/T i32/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
   for (const input of [
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id bool/T) true))',
+    '(fn (id A) [(x A)] A x) (fn (f A) [(x A)] A ((id A) x))',
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id _) true))',
+    '(fn (pick A B) [(x A) (y B)] B y) (fn f [] bool/T ((pick i32/T _) 1 true))',
+    '(fn (id A) [(x A)] A x) (fn f [] (array/T bool/T) ((id (array/T _)) (array/literal bool/T true)))',
+    '(fn (id A) [(x A)] A x) (fn f [] (-> bool/T i32/T) ((id (-> _ _)) (lambda [(b bool/T)] 1)))',
+    '(fn f [(g (-> i32/T i32/T))] i32/T ((g) 1))',
+    '(fn f [] i64/T (i64/literal "+9223372036854775807"))',
+    '(fn f [] i64/T (i64/literal "-9223372036854775808"))',
     integer('((:range -2147483648 2147483647) 1)'),
     integer('((:or (:range -2147483648 -1) (:range 0 2147483647)) 1)'),
     integer('(-2147483648 1) ((:range -2147483647 2147483646) 2) (2147483647 3)'),
@@ -321,6 +341,21 @@ try {
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id) true))',
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id Unknown) true))',
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id (array/T _)) true))',
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id (-> _ _)) true))',
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id (array/T (array/T _))) (array/literal bool/T true)))',
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id bool/T) 1))',
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id Missing Missing)))',
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T ((id Missing Missing) true))',
+    '(fn (k A B) [(x A)] A x) (fn f [] bool/T ((k _ _) true))',
+    '(fn (k A) [] i32/T 1) (fn f [] i32/T ((k (array/T _))))',
+    '(fn f [(id (-> bool/T bool/T))] bool/T ((id bool/T) true))',
+    '(fn f [] bool/T ((missing bool/T) true))',
+    '(fn f [] f64/T (f64/reinterpret-i64 true))',
+    '(fn f [] i32/T (i32/truncate-saturating-f64 1))',
+    '(fn f [] bool/T (f64/= 1 1))',
     integer('((:range -2147483648 2147483646) 1)'),
     integer('((:range -2147483648 0) 1) ((:range 1 2147483647) 2) (_ 0)'),
     integer('((:range 0 1) 1) ((:range 2 3) 2) ((:range 0 3) 3) (_ 4)'),
@@ -468,6 +503,9 @@ try {
     ['(fn f [] text/T (text/slice 1 0 1))', /TypeMismatch/, /argument 1 .* expects text\/T, got i32\/T/],
     ['(fn f [] text/T (text/from-code-units (array/literal bool/T true) 0 1))', /TypeMismatch/, /expects .*i32\/T.*got .*bool\/T/],
     ['(fn f [] i32/T (text/code-unit-length))', /WrongArity/, /expects 1 argument, got 0/],
+    ['(fn f [] i64/T (i64/literal "9223372036854775808"))', /InvalidI64Literal/, /signed decimal/],
+    ['(fn f [] i64/T (i64/literal "+-2"))', /InvalidI64Literal/, /signed decimal/],
+    ['(fn f [] i64/T (i64/literal 1))', /InvalidI64Literal/, /signed decimal/],
     [integer('((:range 2 1) 1) (_ 0)'), /InvalidPattern/, /lower bound exceeds upper bound/],
     [integer('((:range 0 1.5) 1) (_ 0)'), /ExpectedI32/, /expected an i32\/T literal/],
     [integer('(-2147483649 1) (_ 0)'), /ExpectedI32/, /expected an i32\/T literal/],

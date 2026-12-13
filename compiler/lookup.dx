@@ -45,18 +45,17 @@
           ((Ok source) (result/map-error (sources/single (new sources/Source "<stdin>" source))
             sources/format-error)))))))
 
-(fn/private resolve [(request Input) (owner (option/T text/T)) (query Query) (name text/T)]
+(fn/private explain [(query Query) (name text/T) (error symbols/Error)] text/T
+  (match error
+    ((Duplicate source at label) (text/format (sources/location source at) ": duplicate name " label))
+    ((MissingScope path) (text/format "namespace unavailable in input: " path))
+    ((Unknown _) (text/format "unknown " (spelling query) " " name))
+    ((Private _) (text/format "private " (spelling query) " " name))))
+
+(fn/private resolve [(index symbols/T) (start text/T) (query Query) (name text/T)]
   (result/T text/T text/T)
-  (let/* [(input (try-result (program request)))
-    (explain (lambda [(error symbols/Error)] text/T
-      (match error
-        ((Duplicate source at label) (text/format (sources/location source at) ": duplicate name " label))
-        ((MissingScope path) (text/format "namespace unavailable in input: " path))
-        ((Unknown _) (text/format "unknown " (spelling query) " " name))
-        ((Private _) (text/format "private " (spelling query) " " name)))))
-    (index (try-result (symbols/collect input) :map-error explain))
-    (start (option/value-or owner (get input entry)))
-    (item (try-result (symbols/lookup index start (kind query) name) :map-error explain))]
+  (let item (try-result (symbols/lookup index start (kind query) name)
+    :map-error (lambda [error] (explain query name error)))
     (match query
       ((:or (Signature) (Body))
         (let signature (try-result (signatures/check index item) :map-error signatures/format-error)
@@ -67,9 +66,19 @@
             (variant _ Ok (signatures/render signature)))))
       (_ (variant _ Ok (sources/location (get item source) (get (get item token) start)))))))
 
-(fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (name text/T)] unit/T
-  (match (resolve entry owner query name)
-    ((Ok location) (cli/println location))
+; Share one source graph and declaration index. Buffer answers until every
+; query succeeds so callers never consume a partial set after an error.
+(fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
+  (result/T (array/T text/T) text/T)
+  (let/* [(input (try-result (program request)))
+    (index (try-result (symbols/collect input)
+      :map-error (lambda [error] (explain query (array/get names 0) error))))
+    (start (option/value-or owner (get input entry)))]
+    (array/try-map names (lambda [name] (resolve index start query name)))))
+
+(fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
+  (match (batch entry owner query names)
+    ((Ok answers) (array/for-each answers cli/println))
     ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
 
 (fn main [] unit/T
@@ -82,5 +91,5 @@
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
         (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (cli/required "name" "Local name or alias-qualified reference.")
+      (cli/rest "name" "One or more local names or alias-qualified references." :required true)
       run)))

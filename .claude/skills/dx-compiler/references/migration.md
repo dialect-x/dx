@@ -20,6 +20,8 @@ Run `./dx test compiler` across stages. [tests/signatures.mjs](../../../../tests
 tests/commands.sh signatures
 ```
 
+Group live comparisons by entry file and query kind. Pass the names together to `lookup.dx` and compare each answer in order. The suite discovers all reader functions, so a new helper must pass the body check too. Keep an independent check that a failing batch emits no partial output.
+
 ## Reading forms
 
 During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes. Compare both views of the [dX reader](../../../../compiler/reader.dx). Use `form_ranges` for child-first written spans and the bootstrap CLI’s `--read` on **whole top-level forms** for expanded trees. Testing atoms separately misses context-dependent field shorthand. Compare numeric bits including signed zero. Keep synthetic heads out of the range stream. For malformed input, put a non-BMP character before a bad delimiter to distinguish UTF-16 offsets from scalar diagnostic columns. Check the failure status and empty stdout as well as the error.
@@ -35,6 +37,8 @@ For dependency impact, use `./dx run --read-dir std compiler/deps.dx --prefix st
 For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signatures_test.dx` and `tests/commands.sh signatures`. Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling. Resolve the alias body in the defining scope and display its expansion in the function’s scope. Compare declaration identity separately from rendered text.
 
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/bodies_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap. Include shadowed names and a call through an import alias. Check binder identity directly because a wrong reference can still produce the expected result type. For generic calls, compare resolved types with `signatures/same` and inspect the ordered type arguments on the `Function` node. The result token may still name the original type parameter after substitution.
+
+For explicit calls, compare the caller’s written type token separately from the callee’s declaration. Test two holes in one annotation with distinct inferred types. When both value and type arguments are wrong, check value arity first, then type arity, then resolve the written types.
 
 When deferring an argument or literal element, preserve its original position in the typed operands. Check both the result type and the operand order in `bodies_test.dx`. Use distinct caller and callee binders with the same spelling to catch accidental capture. For array literals, compare the one-based element number and the source position on a mismatch.
 

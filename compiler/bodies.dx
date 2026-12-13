@@ -19,7 +19,7 @@
 
 ; References carry the original binder token, including through shadowing.
 (struct Expr [(form reader/Form) (type signatures/Type) (op Op)])
-(enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Local reader/Form)
+(enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Local reader/Form)
   (Function symbols/Definition (array/T signatures/Type)) (Call Expr (array/T Expr)) (Primitive text/T (array/T Expr))
   (Lambda (array/T signatures/Parameter) Expr) (Get Expr reader/Form records/Field)
   (New (array/T Initializer)) (With Expr (array/T Initializer))
@@ -314,19 +314,45 @@
         ((Some expr) (variant _ Ok expr))
         ((None) (check-one i)))))))
 
+(fn/private type-count [(scope Scope) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)]
+  (result/T unit/T signatures/Error)
+  (if (= wanted actual) (variant _ Ok ())
+    (raise (error scope token (text/format "'" name "' expects " wanted
+      (if (= wanted 1) " type argument, got " " type arguments, got ") actual)))))
+
 (fn/private named-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (start i32/T) (signature signatures/T) (expected (option/T signatures/Type))] (result/T Expr signatures/Error)
-  (let/* [(token (array/get items (- start 1))) (types (arrow signature)) (count (- (array/length types) 1))]
-    (if (= (array/length (get signature variables)) 0)
-      (call scope form items name start (function scope token signature types (array/literal signatures/Type)))
-      (let/* [(_ (try-result (check-count scope items start name count)))
-        (state (inference/create signature))
-        (args (try-result (infer-inputs scope state (get signature result) expected count
+  (let/* [(head (array/get items (- start 1))) (declared (arrow signature))
+    (count (- (array/length declared) 1)) (variables (array/length (get signature variables)))
+    (token (match (get head value) ((Group _ parts) (array/get parts 0)) (_ head)))
+    (_ (try-result (arity scope (if (= start 2) (array/get items 0) token)
+      (if (= start 2) "apply" name) count (- (array/length items) start))))
+    (application (match (get head value)
+      ((Group 40 parts)
+        (do (try-result (type-count scope token name variables (- (array/length parts) 1)))
+          (variant (option/T inference/Application) Some
+            (try-result (inference/explicit (get scope context) signature declared parts)))))
+      (_ (variant _ None))))]
+    (if (= variables 0)
+      (call scope form items name start (function scope token signature declared (array/literal signatures/Type)))
+      (let/* [(state (match application ((Some plan) (get plan state)) (_ (inference/create signature))))
+        (types (match application ((Some plan) (get plan types)) (_ declared)))
+        (result (array/get types count))
+        (args (try-result (infer-inputs scope state result expected count
           (lambda [i] (array/get items (+ i start))) (lambda [i] (array/get types i)))))
-        (_ (match expected
-          ((Some hint) (inference/collect state (get signature result) hint))
-          ((None) ())))
-        (callee (try-result (specialize scope token name signature types state)))
+        (_ (match application
+          ((Some plan) :when (> (array/length (get plan holes)) 0)
+            (do (try-result (array/try-fold args 0 (lambda [(i i32/T) (arg Expr)] (result/T i32/T signatures/Error)
+              (do (try-result (inference/check-argument plan i (get arg type)))
+                (variant _ Ok (+ i 1)))))) ()))
+          (_ ())))
+        (_ (match expected ((Some hint) (inference/collect state result hint)) ((None) ())))
+        (callee (match application
+          ((None) (try-result (specialize scope token name signature types state)))
+          ((Some plan)
+            (let instances (try-result (inference/instances plan) :map-error (lambda [hole]
+              (error scope (get hole token) (text/format "cannot infer type argument '" (get hole name) "' for '" name "'"))))
+              (function scope token signature (array/map types (lambda [type] (inference/substitute state type))) instances)))))
         (resolved (get (get callee type) args))]
         (do (try-result (validate scope name resolved args 0))
           (variant _ Ok (new Expr form (array/get resolved count) (variant Op Call callee args))))))))
@@ -626,6 +652,21 @@
     (translate (try-result (translate-error scope value (get input failure) (get target failure) mapper)))]
     (variant _ Ok (new Expr form (get input success) (variant Op TryResult (get target type) value translate)))))
 
+(fn/private int64 [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
+  (result/T Expr signatures/Error)
+  (let/* [(_ (try-result (check-count scope items 1 "i64/literal" 1)))
+    (arg (array/get items 1))
+    (value (match (get arg value)
+      ((Text digits)
+        (if (and (> (text/code-unit-length digits) 1) (= (text/code-unit-at digits 0) 43)
+          (!= (text/code-unit-at digits 1) 45))
+          (text/parse-i64 (text/slice digits 1 (text/code-unit-length digits)))
+          (text/parse-i64 digits)))
+      (_ (variant _ None))))]
+    (match value
+      ((Some n) (variant _ Ok (literal scope form "i64/T" (variant Op Int64 n))))
+      ((None) (raise (error scope arg "expected a signed decimal i64/T literal"))))))
+
 (fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T) (expected (option/T signatures/Type))]
   (result/T Expr signatures/Error)
   (let token (array/get items 0)
@@ -651,6 +692,11 @@
                 ((Declared sig) (named-call scope form items id 2 sig expected))
                 ((Missing) (raise (unbound scope callee id)))))
             (_ (call scope form items name 2 (try-result (infer scope callee)))))))
+      ("i64/literal" (int64 scope form items))
+      ("f64/reinterpret-i64" (primitive scope form items name 1 "i64/T" "f64/T"))
+      ("f64/from-i32" (primitive scope form items name 1 "i32/T" "f64/T"))
+      ("i32/truncate-saturating-f64" (primitive scope form items name 1 "f64/T" "i32/T"))
+      ("f64/=" (primitive scope form items name 2 "f64/T" "bool/T"))
       ("text/=" (primitive scope form items name 2 "text/T" "bool/T"))
       ((:or "text/code-unit-length" "text/code-unit-at" "text/slice" "text/from-code-units")
         (text-operation scope form items name))
@@ -733,6 +779,13 @@
           (infer scope (array/get items (+ i 1)) (if (= (+ i 1) count) expected (variant _ None)))))))
         (type (if (= count 0) (builtin scope form "unit/T") (get (array/get steps (- count 1)) type)))]
         (variant _ Ok (new Expr form type (variant Op Do steps)))))
+    ((Group 40 (:as (:array {value (Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) parts))} :rest) items))
+      (match (try-result (target scope token name))
+        ((Declared sig) (named-call scope form items name 1 sig expected))
+        ((Bound expr)
+          (do (try-result (type-count scope token name 0 (- (array/length parts) 1)))
+            (call scope form items name 1 expr)))
+        ((Missing) (raise (unbound scope token name)))))
     ((Group 40 (:as (:array {value (Symbol name)} :rest) items))
       (invoke scope form items name expected))
     (_ (raise (error scope form "unsupported expression in body check")))))
