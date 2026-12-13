@@ -7,7 +7,12 @@ See [migration checks](migration.md) for comparisons with the bootstrap.
 ## Building a WASI command
 
 See [compiler usage](../../../../README.md#compiler-usage) to bootstrap the standalone command.
-Run it with Wasmtime and grant the source directory with `--dir .`.
+For the ordinary launcher, use `./dx build --compiler FILE.wasm examples/hello.dx` or `./dx run --compiler FILE.wasm examples/hello.dx`.
+The launcher uses `tools/standalone.mjs` to supply the entry directory on descriptor 3 and the standard library on descriptor 4 with `--std-preopen`.
+The compiler opens files relative to each descriptor explicitly.
+A second WASI grant alone cannot redirect a lookup relative to descriptor 3.
+
+For a direct invocation from the checkout, run it with Wasmtime and grant the source directory with `--dir .`.
 Use `--std --entry tools/find-files.dx build` to produce an executable command or `--std --entry compiler/lookup.dx emit main` to export the ordinary dX function.
 Redirect stdout to a new Wasm file and check the exit status before using it.
 The `build` query accepts no names or `--from`.

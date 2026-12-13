@@ -143,14 +143,14 @@
       (or (i32/<= extra 0) (!= (memory/grow scratch extra) -1)))))
 
 ; The dX host installs its single directory at descriptor 3.
-(fn/private open-file [(path text/T) (flags i32/T) (rights i32/T) (lookup i32/T :default 1)] (result/T File i32/T)
+(fn/private open-file [(path text/T) (flags i32/T) (rights i32/T) (lookup i32/T :default 1) (directory i32/T :default 3)] (result/T File i32/T)
   (match (utf8/encode path)
     ((Err _) (variant result/T Err 25))
     ((Ok bytes)
       (let n (byte-array/length bytes)
         (if (! (reserve (+ 16 n))) (variant result/T Err 48)
           (do (copy bytes 0 0 n)
-            (let error (path-open 3 lookup 16 n flags (i64/from-i32 rights) (i64/from-i32 0) 0 8)
+            (let error (path-open directory lookup 16 n flags (i64/from-i32 rights) (i64/from-i32 0) 0 8)
               (if (!= error 0) (variant result/T Err error)
                 (variant result/T Ok (new File (memory/load-i32 scratch 8)))))))))))
 
@@ -300,7 +300,12 @@
 ; Loads a complete text file.
 ; Reads and decodes the file as UTF-8 and closes it after use.
 (fn read-file-text [(path text/T)] (result/T text/T TextReadError)
-  (scoped-file (open-read path) (lambda [(file File)] (result/T text/T TextReadError)
+  (read-file-text-at 3 path))
+
+; Reads UTF-8 text relative to a directory opened by the host.
+; @param directory WASI directory descriptor, typically 3 for the first grant.
+(fn read-file-text-at [(directory i32/T) (path text/T)] (result/T text/T TextReadError)
+  (scoped-file (open-file path 0 2 :directory directory) (lambda [(file File)] (result/T text/T TextReadError)
     (collect-text (text-chunks (get file fd))))
     (variant/fn TextReadError Io)))
 

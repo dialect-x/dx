@@ -3,8 +3,9 @@
 import {execFileSync} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
-import {join, relative, resolve} from 'node:path'
+import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {compileStandalone} from './standalone.mjs'
 import {Worker} from 'node:worker_threads'
 import {readFile} from './check-source.mjs'
 import {compilerBinary, compilerModule, createCompilerSession} from './compiler-session.mjs'
@@ -44,17 +45,8 @@ function save(path, suite) {
 // The compiler records UTF-16 expression ranges in function export order.
 // Report columns in Unicode scalars and treat CRLF as a single line break.
 function standaloneSuite(compiler, {file, block, entry}) {
-  const path = relative(process.cwd(), entry)
-  if (path.startsWith('../')) throw new Error('Test file is outside the working directory')
   const source = block?.source ?? readFile(file)
-  let bytes
-  try {
-    bytes = execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
-      '--dir', '.', compiler, '--std', '--entry', path, ...(block ? ['--test-block'] : []), 'tests'],
-      {input: block?.source, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
-  } catch (error) {
-    throw new Error(error.stderr?.toString().trimEnd() || error.message)
-  }
+  const bytes = compileStandalone(compiler, entry, 'tests', block)
   const module = new WebAssembly.Module(bytes)
   const exports = WebAssembly.Module.exports(module).filter(e => e.kind === 'function' && e.name.startsWith('dx.test:'))
   const sections = WebAssembly.Module.customSections(module, 'dx.tests')

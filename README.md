@@ -6,7 +6,7 @@ We aim for fast feedback after edits, small binaries and explicit control over h
 
 The [production compiler](src) is written in MoonBit and the [standard library](std) in dX.
 The [compiler written in dX](compiler) can rebuild both its standalone WASI command and its in-memory compiler.
-It supports the subset of the language needed for those builds and several repository tools.
+With a [trusted compiler seed](#bootstrap-the-standalone-compiler) you can check, build, run and test local scripts without MoonBit.
 The language is under active development.
 Syntax and APIs can change.
 See the [language reference and roadmap](spec.md) for current behavior and planned work.
@@ -446,6 +446,8 @@ Run these commands from the repository root with Node.js and Wasmtime available.
 ```sh
 work=$(mktemp -d)
 node tools/bootstrap.mjs "$work/dx.wasm" /path/to/seed.wasm
+./dx check --compiler "$work/dx.wasm" examples/hello.dx
+./dx run --compiler "$work/dx.wasm" examples/hello.dx "Hello from dX!"
 ./dx test --compiler "$work/dx.wasm"
 ```
 
@@ -455,13 +457,16 @@ If you need a seed, use MoonBit to create one and try the rebuilt compiler on an
 work=$(mktemp -d)
 ./dx build compiler/lookup.dx -o "$work/seed.wasm"
 node tools/bootstrap.mjs "$work/dx.wasm" "$work/seed.wasm"
-wasmtime -W gc=y,function-references=y,tail-call=y,exceptions=y --dir . "$work/dx.wasm" --std --entry examples/measure.dx build > "$work/measure.wasm"
+./dx build --compiler "$work/dx.wasm" examples/measure.dx -o "$work/measure.wasm"
 wasmtime "$work/measure.wasm" --unit bytes '🙂'
 ```
 
 The example prints `4`.
 To try the experimental test compiler, run `./dx test --compiler "$work/dx.wasm" tests/enum_values.test.dx tests/random.test.dx` from the same shell.
-Use a trusted compiler because the runner grants it access to the working directory.
+Use a trusted compiler because Wasmtime gives it access to the entry file’s directory and this checkout’s `std/` directory.
+Scripts receive their own runtime grants separately.
+This experimental path supports local imports and the standard library.
+Use the production compiler for library manifests, source maps, WAT output and full diagnostics.
 The standalone compiler runs all discovered `*.test.dx` suites in this checkout.
 Pass a Markdown path explicitly to run its named examples, as in `./dx test --compiler "$work/dx.wasm" README.md`.
 The default command interface still uses MoonBit.

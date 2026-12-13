@@ -1,5 +1,12 @@
 # Running and distributing scripts
 
+To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `check`, `build`, `run` or `test`.
+For example, `./dx run --compiler dx.wasm examples/hello.dx world` prints `world`.
+Use a trusted compiler because it receives the script directory and the launcher’s standard library directory.
+The script itself needs separate grants.
+This path skips the cache and supports Wasm and native builds.
+Use the default compiler for manifests, source maps, WAT output and resident sessions.
+
 Ordinary `./dx build` binaries omit the Wasm `name` section.
 Use `--source-map` or an explicit `(module/name "daily counts")` to retain debug names.
 WAT output keeps symbolic identifiers.
@@ -559,8 +566,6 @@ Use `--` before a path starting with a dash.
 ```
 
 For migration checks, put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler).
-Run from the repository root with source files under that directory.
-Wasmtime grants the compiler access to the working directory and resolves `std/` from there.
 This mode compiles complete files even for `--list` and bypasses the compilation cache.
 Pass Markdown files explicitly to exercise their named tests.
 Failed primitive numeric equalities include the expected and actual values.
@@ -1247,6 +1252,7 @@ The cursor stops after either error and leaves stdin open.
 Use one cursor throughout a stream because it can hold pending bytes.
 
 Read a whole UTF-8 file with `(cli/read-file-text path)` or stdin with `(cli/read-stdin-text)`.
+When the host provides multiple WASI directories, use `(cli/read-file-text-at directory path)` with the corresponding descriptor.
 Both return `(result/T text/T cli/TextReadError)`.
 A successful read preserves every scalar, including a BOM, NUL and the original line terminators.
 Match `(Io errno)` for I/O failures or `(InvalidUtf8 byte-offset)` for the first malformed sequence.

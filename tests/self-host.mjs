@@ -36,6 +36,49 @@ function rebuildCommand(cwd) {
   return rebuilt
 }
 
+function checkScripts(command, cwd) {
+  const launcher = fileURLToPath(new URL('../dx', import.meta.url))
+  const script = join(cwd, 'external script')
+  mkdirSync(script)
+  const write = (name, source) => writeFileSync(join(script, name), source, {flag: 'wx'})
+  write('local.dx', '(fn code [] i32/T 17)')
+  write('main.dx', `(import local)
+(import std/cli)
+(fn main [] unit/T
+  (do
+    (match (cli/read-file-text "local.dx")
+      ((Ok _) (trap))
+      ((Err _) ()))
+    (match (cli/args)
+      ((:array arg) (cli/println arg))
+      (_ (trap)))
+    (match (cli/read-stdin-text)
+      ((Ok input) (cli/println input))
+      ((Err _) (trap)))
+    (cli/exit (local/code))))`)
+  function invoke(mode, args, expected) {
+    const result = spawnSync(launcher, [mode, '--compiler', command, ...args],
+      {cwd: script, input: 'stream', encoding: 'utf8'})
+    assert.equal(result.status, expected, result.stderr)
+    return result
+  }
+  assert.equal(invoke('check', ['main.dx'], 0).stdout, '')
+  invoke('build', ['main.dx'], 0)
+  assert.ok(WebAssembly.validate(readFileSync(join(script, 'main.wasm'))))
+  assert.equal(invoke('run', ['main.dx', '--two words'], 17).stdout, '--two words\nstream\n')
+  write('bad.dx', '(fn main [] unit/T missing)')
+  for (const mode of ['check', 'build', 'run']) {
+    const result = invoke(mode, ['bad.dx'], 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /bad\.dx:1:.*missing/)
+  }
+  for (const output of ['main.dx', command, '.']) invoke('build', ['main.dx', '-o', output], 2)
+  invoke('build', ['main.dx', '--format', 'wat'], 2)
+  invoke('run', ['--source-map', 'main.dx'], 2)
+  write('timer.dx', '(import std/clock) (fn main [] unit/T (do (clock/now) ()))')
+  assert.match(invoke('run', ['timer.dx'], 1).stderr, /requires --allow-clock/)
+}
+
 function checkSuites(command, cwd) {
   const launcher = fileURLToPath(new URL('../dx', import.meta.url))
   function compare(args, status, dir = process.cwd()) {
@@ -84,6 +127,8 @@ function checkSuites(command, cwd) {
 (test "double" (do () (f64/= (f64/literal 1.25) (f64/literal 4.5))))
 `, {flag: 'wx'})
   compare(['numbers.dx'], 1, cwd)
+  writeFileSync(join(cwd, 'text.test.dx'), '(import std/text) (test "std" (text/= "a" "a"))', {flag: 'wx'})
+  compare(['text.test.dx'], 0, cwd)
   const guides = '.claude/skills/dx/references'
   compare(['README.md', ...readdirSync(guides).filter(name => name.endsWith('.md')).map(name => join(guides, name))], 0)
   const compile = input => spawnSync('wasmtime', [...features, command, 'tests'], {input, timeout: 10000})
@@ -146,6 +191,7 @@ const hits = execFileSync('./dx', ['search', term, 'tools/search.dx'], {encoding
 const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
   const command = rebuildCommand(cwd)
+  checkScripts(command, cwd)
   checkSuites(command, cwd)
   const {seed, sources, standardLibrary} = prepare((file, names) =>
     execFileSync('wasmtime', [...features, '--dir', '.', command, '--std', '--entry', file, 'emit', ...names]))

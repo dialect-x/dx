@@ -36,22 +36,25 @@
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
 
-(fn/private read [(path text/T)] (result/T text/T text/T)
-  (match (cli/read-file-text path)
+(fn/private read [(separate bool/T) (path text/T)] (result/T text/T text/T)
+  (match (if (and separate (text/starts-with path "std/"))
+    (cli/read-file-text-at 4 (text/slice path 4 (text/code-unit-length path)))
+    (cli/read-file-text path))
     ((Ok source) (variant _ Ok source))
     ((Err (Io code)) (raise (text/format "cannot read file (WASI errno " code ")")))
     ((Err (InvalidUtf8 at)) (raise (text/format "invalid UTF-8 at byte " at)))))
 
-(struct/private Input [(entry (option/T text/T)) (standard bool/T) (block bool/T)])
+(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T)])
 
 (fn/private program [(input Input)] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
-      (if (get input block)
-        (match (cli/read-stdin-text)
-          ((Err _) (raise "cannot read documentation block"))
-          ((Ok text) (result/map-error (source/load-block path read (get input standard) text) source/format-error)))
-        (result/map-error (source/load path read (get input standard)) source/format-error)))
+      (let load (lambda [(file text/T)] (result/T text/T text/T) (read (get input separate) file))
+        (if (get input block)
+          (match (cli/read-stdin-text)
+            ((Err _) (raise "cannot read documentation block"))
+            ((Ok text) (result/map-error (source/load-block path load (get input standard) text) source/format-error)))
+          (result/map-error (source/load path load (get input standard)) source/format-error))))
     ((None)
       (if (get input standard) (raise "--std requires --entry")
         (match (cli/read-stdin-text)
@@ -173,11 +176,12 @@
 (fn main [] unit/T
   (cli/parse-as "lookup" "Inspect declarations, check local functions or emit a Wasm module."
     (cli/combine4
-      (cli/combine3
+      (cli/combine4
         (cli/option "entry" "e" "FILE" "Load this file and local imports under the granted directory.")
         (cli/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
+        (cli/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
         (cli/flag "test-block" :help "Read a documentation example on stdin with locations relative to --entry.")
-        (lambda [entry standard block] (new Input entry standard block)))
+        (lambda [entry standard separate block] (new Input entry (or standard separate) separate block)))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
         (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Emit) (variant _ Build) (variant _ Tests) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)

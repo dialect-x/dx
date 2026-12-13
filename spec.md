@@ -6,6 +6,11 @@ The MoonBit compiler checks dX source and targets WasmGC through direct binary e
 The same compiler powers scripts, reusable command builds and the resident checker.
 The standard library is written in dX and embedded at build time.
 
+Pass `--compiler FILE.wasm` immediately after `check`, `build`, `run` or `test` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+This path reads local imports and standard library sources through separate WASI directory grants.
+It bypasses the MoonBit build and cache.
+The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
+
 Name modules in the singular.
 For example, `(import std/byte-array)` brings `byte-array/T` and `byte-array/get` into scope.
 
@@ -537,7 +542,7 @@ Use `./dx test --jobs 1` for a serial comparison.
 Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone compiler](README.md#bootstrap-the-standalone-compiler).
 The same runner handles filtering, ordered reporting and property replay.
 Pass a Markdown file explicitly to compile its named examples independently.
-The standalone compiler recompiles each file or example and uses the current directory to resolve standard library sources.
+The standalone compiler recompiles each file or example and resolves standard library sources from the launcher’s checkout.
 
 [Wasm debug names](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) now cover types, struct fields, control labels, element segments and data segments.
 The reader checks nested maps independently for each owner and reports malformed metadata at its byte offset.
@@ -761,11 +766,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Build and run scripts from the ordinary launcher with an explicit standalone compiler.
-Start with a small WASI command, then exercise arguments, input, diagnostics and the exit status of a failing program.
-Use a clean checkout and a trusted compiler seed without MoonBit on the search path.
-Keep compiler access to source files separate from runtime directory grants.
-Preserve the production checks on output paths and unavailable capabilities.
+Make the ordinary source search tool usable with a standalone compiler.
+Exercise literal search, path listing, stdin and failures outside the checkout.
+Compare output, diagnostics and status with the production tool and include a clean run without MoonBit.
+Then extend the same workflow to structural selection and patch previews.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

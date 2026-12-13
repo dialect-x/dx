@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx definition FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx definition FILE LINE COLUMN | dx check [--stdio | --compiler FILE.wasm] FILE | dx run [--compiler FILE.wasm] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
 [[ $# -ge 2 || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
@@ -71,6 +71,12 @@ if [[ $mode == fmt ]]; then
   [[ $# == 1 && $1 != --* ]] || { usage; exit 2; }
   exec node "$repo/tools/indent-dx.mjs" "${flags[@]}" "$1"
 fi
+standalone=
+if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compiler ]]; then
+  [[ $# -ge 3 && -f $2 && $3 != --stdio ]] || { usage; exit 2; }
+  standalone=$2
+  shift 2
+fi
 stdio=0
 if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
   stdio=1
@@ -79,7 +85,7 @@ if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
 fi
 if [[ $mode == check && ( $# != 1 || $1 == --* ) ]]; then usage; exit 2; fi
 # Built modules use the restricted linker, with no inherited Preview 1 host.
-if [[ $mode == inspect || ( $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ) ]]; then
+if [[ $mode == inspect || ( -z $standalone && $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ) ]]; then
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The restricted linker currently supports Linux x86-64.' >&2; exit 2; }
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
   [[ -f $sdk/lib/libwasmtime.so ]] || { echo 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' >&2; exit 2; }
@@ -133,6 +139,7 @@ entry=$1
 shift
 case $entry in /*) ;; *) entry=$PWD/$entry ;; esac
 if [[ $mode == check ]]; then
+  if [[ -n $standalone ]]; then exec node "$repo/tools/standalone.mjs" "$standalone" "$entry"; fi
   cd "$repo"
   if (( stdio )); then run_session_tool tools/check-session.mjs "$entry"; fi
   exec moon run src/cmd/dx --target wasm-gc --release -- --check-file "$entry" >&2
@@ -169,7 +176,7 @@ case $mode in
       echo 'Build sessions support wasm and wat output without source maps.' >&2
       exit 2
     fi
-    if [[ $entry -ef $output || -d $output ]]; then
+    if [[ $entry -ef $output || -d $output || ( -n $standalone && $standalone -ef $output ) ]]; then
       echo "Invalid output path: $output" >&2
       exit 2
     fi ;;
@@ -180,7 +187,12 @@ if (( stdio )); then
 fi
 # Start Moon after argument validation, in parallel with temporary directory setup and cache validation.
 # Source maps need the compiler's mapping record.
-if (( ${#map_flags[@]} == 0 )); then
+if [[ -n $standalone ]]; then
+  if [[ $format == wat || ${#map_flags[@]} != 0 || $entry != *.dx ]]; then
+    echo 'The standalone compiler requires a .dx script and supports Wasm or native output without source maps.' >&2
+    exit 2
+  fi
+elif (( ${#map_flags[@]} == 0 )); then
   exec 3< <(cd -- "$repo" && exec moon run src/cmd/dx --target wasm-gc --release --build-only --quiet </dev/null)
   builder=$!
 fi
@@ -293,7 +305,12 @@ assemble_command() {
   source "$repo/tools/assemble-command.sh" "$work" "${map_flags[*]}"
 }
 assembler=
-if (( ${#map_flags[@]} == 0 )); then
+if [[ -n $standalone ]]; then
+  run_module=$work/command.wasm
+  imports=$(node "$repo/tools/standalone.mjs" "$standalone" "$entry" "$run_module")
+  read -r clock process <<< "$imports"
+  set_host_flags "$clock" "$process"
+elif (( ${#map_flags[@]} == 0 )); then
   predicted=$repo/_build/wasm-gc/release/build/cmd/dx/dx.wasm
   # Validate the command while Moon refreshes the compiler.
   # Always join the build before checking its bytes or falling back to Node.
