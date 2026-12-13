@@ -907,17 +907,20 @@ A **projection** is a lambda that returns one of its parameters directly. When a
 
 For `second`, a type query at the binding reports `(-> T0 T1 T1)`. The first call specializes it to `(-> i32/T bool/T bool/T)`. All arguments still run once in source order, including the discarded first argument. The compiler shares code for calls with the same input types.
 
-A **forwarding lambda** can also specialize at repeated calls. Pass every input exactly once to a generic function, in any order. The caller’s expressions run once each from left to right before the function receives the reordered values. The call can use direct syntax or `apply`. The checker resolves the target at the binding and checks its trait bounds independently at each use.
+A **forwarding lambda** can also specialize at repeated calls. Pass every input exactly once to a generic function, in any order. The caller’s expressions run once each from left to right before the function receives the reordered values. A named target can take [argument labels](language.md#argument-labels) inside the lambda. The checker resolves the target at the binding and checks its trait bounds independently at each use.
 
 ```dx
 (import std/option :as o)
 
 (test "a forwarding lambda keeps the relationship between inputs and result"
-  (let unwrap (lambda [fallback item] (o/value-or item fallback))
+  (let unwrap (lambda [fallback item]
+    (o/value-or :fallback fallback :value item))
     (and
       (= (unwrap 42 (variant o/T None)) 42)
       (apply unwrap false (variant o/T Some true)))))
 ```
+
+Here `:fallback` and `:value` name parameters of `o/value-or`. The body is equivalent to `(o/value-or item fallback)`. Call `unwrap` positionally, either directly or through `apply`. An `apply` inside the lambda also takes positional arguments.
 
 A later binding named `unwrap` or a new binding that shadows the target leaves earlier aliases intact. A type query on the lambda shows its inputs in local order. A query on the target shows the declaration’s order. For example, the first input of `unwrap` is the fallback value and the first input of `o/value-or` is an option. Duplicating or omitting a parameter keeps the lambda at one signature.
 

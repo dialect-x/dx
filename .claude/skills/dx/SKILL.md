@@ -204,6 +204,8 @@ Run `tests/commands.sh command-reachability --timings` for command optimization 
 
 For inference across bindings, shadow a captured name with a different type at the call and query both uses in command and library mode. For aliases, also shadow the original function and call a surviving alias. Test reserved names with matching arity so an arity mismatch cannot mask a mistaken call target. Check both a standalone file and one with imports. The checker can see either a written `let/*` or its expansion into nested `let` forms. See [lambda input tests](../../../src/lambda_inputs_test.mbt).
 
+For forwarding lambdas, compare labeled and positional bodies in library and command mode with `moon test --filter '*forwarding lambdas*'`. Use distinct input types to check type and definition queries after reordering. Test caller effects and early exits with `./dx test tests/generic_apply_test.dx`.
+
 For test runner changes, compare `./dx test --jobs 1` and the default on both cold and warm inputs. Use the [isolated benchmark](../../../bench/README.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup. Check failing output order with `tests/commands.sh dx-test doc-test`.
 
 When adding lookahead from local bindings, run the [callback benchmark](../../../bench/README.md#callback-inputs-in-the-resident-checker). Compare inferred and annotated results as the chain grows. A scan from every binding can be quadratic even if each individual walk is iterative. For warm inference measurements, edit the function that contains the bindings in every workload. Changing only a callee body can leave the caller cached. Check the first and last inferred types and compare a failing edit with a fresh check.

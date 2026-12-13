@@ -20,13 +20,20 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
       .search_by(p => p is Symbol(id) && id == selected)
       .map(i => Projection(i))
     List([Symbol("apply"), Symbol(name) as target, .. args])
-    | List([Symbol(name) as target, .. args]) if args.length() ==
-      inputs.length() => {
-      for i, param in inputs {
-        guard param is Symbol(id) &&
-          id != "_" &&
-          id != name &&
-          args[i] is Symbol(_) else {
+    | List([Symbol(name) as target, .. args]) => {
+      // Only named calls accept labels. Check their arity after resolving
+      // the target so a missing or duplicate argument keeps its diagnostic.
+      if args.any(arg => arg is Keyword(_)) {
+        guard !(body is List([Symbol("apply"), ..])) &&
+          args.all(arg => arg is (Symbol(_) | Keyword(_))) else {
+          return None
+        }
+      } else if args.length() != inputs.length() ||
+        !args.all(arg => arg is Symbol(_)) {
+        return None
+      }
+      for param in inputs {
+        guard param is Symbol(id) && id != "_" && id != name else {
           return None
         }
       }
@@ -94,7 +101,13 @@ fn Scope::local_forwarder(
   for input in inputs {
     check_parameter_binder(input, names, self.registry.documents)
   }
-  guard template.forwarded(inputs, args) is Some(visible) else { return None }
+  // The operands are just local names. Resolve labels to declaration
+  // slots here, leaving evaluation of the caller's expressions to finish_call.
+  let (args, _, _) = self.registry.call_operands(template, target, false, args)
+  guard args.length() == inputs.length() &&
+    template.forwarded(inputs, args) is Some(visible) else {
+    return None
+  }
   if self.registry.probe is Some(probe) {
     if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
       probe.generic_alias = Some((visible, None))

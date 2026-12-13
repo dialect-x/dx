@@ -156,3 +156,44 @@
   (let run (lambda [value f] (invoke f value))
     (and (= (run 41 (lambda [x] (+ x 1))) 42)
       (apply run true identity))))
+
+(test "labeled forwarding lambdas specialize and preserve caller order"
+  (let/* [(last (lambda [a b] (first :y a :x b)))
+    (again last)]
+    (do (global/set count 0)
+      (and (= (last (next) (next)) 2)
+        (apply again false true)
+        (= (global/get count) 2)))))
+
+(test "labeled forwarding lambdas retain imported signatures through shadowing"
+  (let/* [(source o/value-or)
+    (pick (lambda [fallback item] (source :fallback fallback :value item)))
+    (source (lambda [(x i32/T)] (+ x 1)))]
+    (and (= (pick 42 (variant o/T None)) 42)
+      (apply pick false (variant o/T Some true))
+      (= (source 41) 42))))
+
+(test "labeled forwarding lambdas infer callbacks from their arguments"
+  (let run (lambda [value f] (invoke :item value :f f))
+    (and (= (run 41 (lambda [x] (+ x 1))) 42)
+      (apply run true identity))))
+
+(fn/private (middle A B C) [(left A) (center B) (right C)] B center)
+
+(test "mixed forwarding labels compose with a second permutation"
+  (let/* [(rotate (lambda [x y z] (middle z :right y :center x)))
+    (pick-last (lambda [a b c] (rotate c a b)))]
+    (and (rotate true 0 "dx")
+      (= (rotate 42 true 0) 42)
+      (pick-last 0 "dx" true)
+      (= (apply pick-last true 0 42) 42))))
+
+(fn/private leave-forwarder [] i32/T
+  (let pick (lambda [a b] (first :y a :x b))
+    (if (pick false true)
+      (pick (return 42) (next))
+      0)))
+
+(test "labeled forwarders stop at the first written exit"
+  (do (global/set count 0)
+    (and (= (leave-forwarder) 42) (= (global/get count) 0))))

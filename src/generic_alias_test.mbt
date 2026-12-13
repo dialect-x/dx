@@ -145,7 +145,7 @@ test "forwarding lambdas check bounds at each call including symbolic bodies" {
 }
 
 ///|
-test "forwarding lambdas require a direct positional call without captures" {
+test "forwarding lambdas require plain arguments and positional uses" {
   for
     (body, expected) in [
       (
@@ -159,6 +159,10 @@ test "forwarding lambdas require a direct positional call without captures" {
       (
         "(let f (lambda [id] (id id)) (do (f true) (f 42)))",
         @dx.ExpectedCallable("bool/T"),
+      ),
+      (
+        "(let f (lambda [x] (id :v x)) (do (f 1) (f :v 2)))",
+        @dx.WrongArity("f", 1),
       ),
       (
         "(let f (lambda [x] (id x)) (do (f 1) (f :v 2)))",
@@ -191,47 +195,55 @@ test "reordered forwarding lambdas distinguish the local and target signatures" 
     #|    (if (pick 0 true) (apply pick false 42) 0)))
     #|(export "probe" answer)
     #|(fn main [] unit/T ())
-  for command in [true, false] {
-    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
-    for
-      (line, column, row, col) in [
-        (3, 28, 1, 6),
-        (3, 35, 3, 24),
-        (3, 37, 3, 22),
-        (4, 10, 3, 8),
-        (4, 30, 3, 8),
-      ] {
-      let answers = []
-      let wat = @dx.compile_source_with_loader(
-        source,
-        _ => "",
-        command~,
-        definition_at=(line, column, fn(_, l, c) { answers.push((l, c)) }),
+  for (call, x, y) in [("choose y x", 37, 35), ("choose :b x :a y", 38, 43)] {
+    let positional = source
+    let source = positional.replace(old="choose y x", new=call)
+    for command in [true, false] {
+      let plain = @dx.compile_source_with_loader(positional, _ => "", command~)
+      assert_eq(
+        @dx.compile_source_with_loader(source, _ => "", command~),
+        plain,
       )
-      assert_eq(answers, [(row, col)], msg="\{line}:\{column}")
-      assert_eq(wat, plain)
-    }
-    for
-      (line, column, expected) in [
-        (3, 8, "(-> B A A)"),
-        (3, 14, "(-> B A A)"),
-        (3, 22, "B"),
-        (3, 24, "A"),
-        (3, 28, "(-> A B A)"),
-        (3, 35, "A"),
-        (3, 37, "B"),
-        (4, 10, "(-> i32/T bool/T bool/T)"),
-        (4, 30, "(-> bool/T i32/T i32/T)"),
-      ] {
-      let answers = []
-      let wat = @dx.compile_source_with_loader(
-        source,
-        _ => "",
-        command~,
-        type_at=(line, column, fn(t) { answers.push(t) }),
-      )
-      assert_eq(answers, [expected], msg="\{line}:\{column}")
-      assert_eq(wat, plain)
+      for
+        (line, column, row, col) in [
+          (3, 28, 1, 6),
+          (3, y, 3, 24),
+          (3, x, 3, 22),
+          (4, 10, 3, 8),
+          (4, 30, 3, 8),
+        ] {
+        let answers = []
+        let wat = @dx.compile_source_with_loader(
+          source,
+          _ => "",
+          command~,
+          definition_at=(line, column, fn(_, l, c) { answers.push((l, c)) }),
+        )
+        assert_eq(answers, [(row, col)], msg="\{line}:\{column}")
+        assert_eq(wat, plain)
+      }
+      for
+        (line, column, expected) in [
+          (3, 8, "(-> B A A)"),
+          (3, 14, "(-> B A A)"),
+          (3, 22, "B"),
+          (3, 24, "A"),
+          (3, 28, "(-> A B A)"),
+          (3, y, "A"),
+          (3, x, "B"),
+          (4, 10, "(-> i32/T bool/T bool/T)"),
+          (4, 30, "(-> bool/T i32/T i32/T)"),
+        ] {
+        let answers = []
+        let wat = @dx.compile_source_with_loader(
+          source,
+          _ => "",
+          command~,
+          type_at=(line, column, fn(t) { answers.push(t) }),
+        )
+        assert_eq(answers, [expected], msg="\{line}:\{column}")
+        assert_eq(wat, plain)
+      }
     }
   }
 }
@@ -239,27 +251,29 @@ test "reordered forwarding lambdas distinguish the local and target signatures" 
 ///|
 test "reordered forwarding lambdas check the bound on the moved argument" {
   for (header, ty) in [("bad [(t Token)]", "Token"), ("(bad T) [(t T)]", "T")] {
-    let source =
-      $|(import std/hash)
-      $|(struct Token [])
-      $|(fn (code (A hash/Hash) B) [(x A) (_ B)] i32/T (hash/of x))
-      $|(fn \{header} i32/T
-      $|  (let f (lambda [x y] (code y x))
-      $|    (do (f t 42) (apply f 42 t))))
-    let forms = @dx.read(source)
-    let err = try {
-      ignore(@dx.compile_wat(forms))
-      None
-    } catch {
-      e => Some(e)
+    for args in ["y x", ":other x :x y"] {
+      let source =
+        $|(import std/hash)
+        $|(struct Token [])
+        $|(fn (code (A hash/Hash) B) [(x A) (other B)] i32/T (hash/of x))
+        $|(fn \{header} i32/T
+        $|  (let f (lambda [x y] (code \{args}))
+        $|    (do (f t 42) (apply f 42 t))))
+      let forms = @dx.read(source)
+      let err = try {
+        ignore(@dx.compile_wat(forms))
+        None
+      } catch {
+        e => Some(e)
+      }
+      assert_eq(err, Some(@dx.MissingImpl("std/hash/Hash", ty)))
     }
-    assert_eq(err, Some(@dx.MissingImpl("std/hash/Hash", ty)))
   }
 }
 
 ///|
 test "reordered forwarding lambdas cannot repeat or replace a parameter" {
-  for args in ["x x", "x captured"] {
+  for args in ["x x", "x captured", ":b x :a x", ":b captured :a x"] {
     let source =
       $|(fn (choose A B) [(a A) (b B)] A a)
       $|(fn answer [(captured bool/T)] i32/T
@@ -273,5 +287,35 @@ test "reordered forwarding lambdas cannot repeat or replace a parameter" {
       e => Some(e)
     }
     assert_eq(err, Some(@dx.TypeMismatch("bool/T", "i32/T")))
+  }
+}
+
+///|
+test "labeled forwarding lambdas diagnose the written imported call" {
+  let lib = "(fn (choose A B) [(a A) (b B)] A a)"
+  for
+    (args, col, message) in [
+      (":b x :b y", 42, "argument :b supplied twice"),
+      (":b x :c y", 42, "unknown argument label :c"),
+      (":b x", 37, "missing required argument :a"),
+      (":a x", 28, "missing required argument :b"),
+      (":b x :a", 42, "missing value for :a"),
+    ] {
+    let source =
+      $|(import pick :as k)
+      $|(fn answer [] i32/T
+      $|  (let pick (lambda [x y] (k/choose \{args}))
+      $|    (if (pick 0 true) (pick false 42) 0)))
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => lib))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      err,
+      Some(@dx.ArgumentLabelAt("", 3, col, "k/choose", message)),
+      msg=args,
+    )
   }
 }
