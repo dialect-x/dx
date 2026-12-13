@@ -258,9 +258,9 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local constructor references](.claude/skills/dx/references/types.md#constructor-functions) such as `(let wrap (variant/fn o/T Some) ...)` can specialize independently at direct calls, `apply` sites and callback arguments. A partial owner such as `(variant/fn (r/T _ text/T) Ok)` fixes the error type and infers the success type at each use. An expected result can supply missing type arguments for a case with no payload. Direct calls avoid closure allocation. Callback identity is shared across aliases of one binding at the same concrete signature.
 
-[Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur exactly once as a payload. The chosen case’s payload types must determine all enum type parameters. Reordering inputs preserves caller evaluation order.
+[Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur exactly once as a payload. The payload types must determine all remaining type parameters. For example, `(lambda [x] (variant (result/T _ text/T) Ok x))` fixes the error type and infers the success type. Reordering inputs preserves caller evaluation order.
 
-[Local record constructor lambdas](.claude/skills/dx/references/types.md#function-values) specialize like enum constructors when the supplied fields determine all type parameters. Named construction can omit default and optional fields. A supplied named optional field takes the payload, while a positional argument takes the stored option. Positional construction, named fields and shorthand all preserve caller evaluation order. Each call creates a fresh record.
+[Local record constructor lambdas](.claude/skills/dx/references/types.md#function-values) specialize like enum constructors when the supplied fields determine all open type parameters. In `(new (Box _) x)`, each call can supply a different type for `x`. Written types, including enclosing generic parameters, stay fixed. Named construction can omit default and optional fields. A supplied named optional field takes the payload, while a positional argument takes the stored option. Positional construction, named fields and shorthand all preserve caller evaluation order. Each call creates a fresh record.
 
 [Constructor lambdas](.claude/skills/dx/references/types.md#function-values) can infer type parameters through nested arrays, nominal applications, callback signatures and aliases. A discarded alias argument or an associated type projection alone provides no evidence. Each call must resolve its own type arguments. A generic alias can also name the constructor itself. Its fixed and reordered arguments constrain every use, and the underlying record or enum retains its identity and visibility.
 
@@ -282,7 +282,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend partial owners to local record constructor lambdas. Start with `(lambda [x] (new (Box _) x))` used at both `i32/T` and `bool/T`. Reuse the inference for `variant/fn`. Cover a fixed field type, reordered named fields and an enclosing type parameter. Keep fully specified owners monomorphic.
+Reduce warm launch time for hello and completion. In two 11-sample runs on Linux x64 (i9-9980HK, Node 26.15.0, Moon 0.1.20261207, Wasmtime 48.0.11), `node bench/warm-run.mjs --runs-only 11` and `node bench/warm-run.mjs 11` gave medians of 84–89 ms for hello and 102–103 ms for completion. Compiler lookup varied from 22 to 56 ms. Running assembled Wasm alone took 14 and 25 ms respectively. Profile the shell launcher with paired measurements before changing compiler selection. Check compiler, source and dependency invalidation with `tests/commands.sh command-cache run-cache run-compiler`.
 
 ## Design goals
 

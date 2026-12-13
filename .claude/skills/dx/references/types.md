@@ -964,7 +964,7 @@ A receiver alias keeps the signature it had when bound. In this example, `check`
 
 When a receiver returns the callback, repeated uses of one projection at the same signature return the same function object. Aliases share that object. Separately bound lambdas have distinct identities even when the compiler shares their code.
 
-A local **enum constructor lambda** can specialize under the same use rules as a projection. Name the generic enum or a generic alias for it. Pass each unannotated input exactly once as a payload, in any order. The case’s payload types must determine every enum type parameter. For example, `Some` determines the entire option type from its input. A lone `Ok` leaves the error type open and still uses ordinary lambda inference.
+A local **enum constructor lambda** can specialize under the same use rules as a projection. Name the generic enum or a generic alias for it. Pass each unannotated input exactly once as a payload, in any order. The case’s payload types must determine every type parameter left open. For example, `Some` determines the entire option type from its input. A lone `Ok` leaves the error type open and still uses ordinary lambda inference. Fixing the error type in `(lambda [x] (variant (result/T _ text/T) Ok x))` lets the success type vary at each call.
 
 ```dx
 (import std/option :as o)
@@ -979,7 +979,7 @@ A local **enum constructor lambda** can specialize under the same use rules as a
 
 Type queries at the case name follow the declaration’s payload order. Queries at the lambda follow its parameter order. Captured values, computed payloads and repeated parameters keep the usual single signature.
 
-A local **record constructor lambda** follows the same rules for a generic struct. The supplied field types must determine every type parameter. Named construction can omit fields with defaults and optional fields. Positional construction takes every field in declaration order. A field can be mutable. Each call allocates a fresh record, even when two calls use the same callback object and arguments.
+A local **record constructor lambda** follows the same rules for a generic struct. The supplied field types must determine every type parameter left open. Named construction can omit fields with defaults and optional fields. Positional construction takes every field in declaration order. A field can be mutable. Each call allocates a fresh record, even when two calls use the same callback object and arguments.
 
 ```dx
 (struct (Cell A) [(mut value A)])
@@ -993,6 +993,18 @@ A local **record constructor lambda** follows the same rules for a generic struc
       (and (= (get first value) 42)
         (= (get second value) 41)
         (get flag value)))))
+```
+
+Use `_` for each type that should vary independently. Here the value type changes between calls while the label stays `text/T`. A fully specified type gives the lambda a single signature.
+
+```dx
+(struct (Tagged A Label) [(value A) (label Label)])
+
+(test "vary the value type while keeping text labels"
+  (let/* [(attach (lambda [name x] (new (Tagged _ text/T) x name)))
+    (count (attach "count" 42))
+    (ready (attach "ready" true))]
+    (and (= (get count value) 42) (get ready value))))
 ```
 
 Arguments evaluate once in caller order. For example, `(lambda [a b] (new Pair {right b left a}))` still evaluates the argument for `a` first. Go to definition on a field label or shorthand to find the declaration. An explicit value name leads to its lambda parameter.

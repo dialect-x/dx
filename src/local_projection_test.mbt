@@ -739,3 +739,69 @@ test "partial case references diagnose each written hole and fixed result" {
     assert_eq(err, Some(expected))
   }
 }
+
+///|
+test "partial record lambdas preserve enclosing types and reordered fields" {
+  let source =
+    #|(struct (Row B C A) [(last C) (first A) (middle B)])
+    #|(fn (run E) [(seed E)] bool/T
+    #|  (let row (lambda [x y z] (new (Row E _ _) {middle y last z first x}))
+    #|    (let a (row 42 seed false)
+    #|      (let b (row true seed 42)
+    #|        (and (get b first) (= (get a first) (get b last)))))))
+    #|(fn a [] bool/T (run 0))
+    #|(fn b [] bool/T (run true))
+    #|(fn main [] unit/T (do (a) (b) ()))
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (column, expected) in [
+        (8, "(-> T1 E T0 (Row E T0 T1))"),
+        (21, "T1"),
+        (23, "E"),
+        (25, "T0"),
+        (40, "T0"),
+        (42, "T1"),
+        (46, "E"),
+        (53, "E"),
+        (55, "T0"),
+        (68, "T1"),
+      ] {
+      let answers = []
+      let queried = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(3, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected], msg="column \{column}")
+      assert_eq(queried, plain)
+    }
+  }
+}
+
+///|
+test "record lambdas never generalize fixed owner arguments" {
+  let fixed =
+    #|(struct (Box A) [(value A)])
+    #|(fn run [] unit/T
+    #|  (let wrap (lambda [x] (new (Box i32/T) x))
+    #|    (do (wrap 42) (wrap true) ())))
+  let partial =
+    #|(struct (Box A B) [(value A) (tag B)])
+    #|(fn run [] unit/T
+    #|  (let wrap (lambda [x y] (new (Box _ i32/T) x y))
+    #|    (do (wrap 42 1) (wrap true false) ())))
+  for (source, column, slot) in [(fixed, 25, 1), (partial, 32, 2)] {
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      err,
+      Some(@dx.ArgumentTypeAt("", 4, column, "wrap", slot, "i32/T", "bool/T")),
+    )
+  }
+}

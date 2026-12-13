@@ -735,3 +735,22 @@
       (= (result/value-or b 0) 42)
       (match (reply true) ((Ok flag) flag) ((Err flag) (! flag)))
       (match (apply numbered true) ((Ok flag) flag) ((Err n) (= n 0))))))
+
+(fn/private (partial-row E) [(seed E)] bool/T
+  (let/* [(row (lambda [x y z] (new (Row E _ _) {middle y last z first x})))
+    (a (row 42 seed false))
+    (b (apply row true seed 42))]
+    (and (get b first) (! (get a last)) (= (get a first) (get b last)))))
+
+(test "partial record lambdas keep the enclosing field type and infer the others"
+  (and (partial-row "tag") (partial-row 7)))
+
+(test "partial positional constructors work as callbacks"
+  (let wrap (lambda [x] (new (Cell _) x))
+    (and (= (get (wrap 42) value) 42)
+      (get (invoke wrap true) value))))
+
+(test "partial enum lambdas can fix arguments absent from the payload"
+  (let ok (lambda [x] (variant (result/T _ text/T) Ok x))
+    (and (= (result/value-or (ok 42) 0) 42)
+      (result/value-or (apply ok true) false))))

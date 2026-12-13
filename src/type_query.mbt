@@ -376,12 +376,13 @@ fn queried_declaration(
 }
 
 ///|
-/// A partial case may close over a type in the surrounding generic body.
+/// A partial owner may close over a type in the surrounding generic body.
 /// Read it in that environment before a concrete call specializes the body.
 fn TypeProbe::local_signature(
   self : TypeProbe,
   scope : Scope,
   template : FunctionTemplate,
+  input? : Int32,
 ) -> Unit {
   if scope.checking_template {
     let decl = template.instantiate(
@@ -390,9 +391,12 @@ fn TypeProbe::local_signature(
     ) catch {
       _ => return
     }
-    self.signature(scope.registry, decl)
+    match input {
+      Some(i) => scope.registry.observe_type(self.token, decl.params[i].1)
+      None => self.signature(scope.registry, decl)
+    }
   } else {
-    self.generic_alias = Some((template, None))
+    self.generic_alias = Some((template, input))
   }
 }
 

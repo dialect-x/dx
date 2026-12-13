@@ -262,10 +262,12 @@ async function checkCallbacks() {
     assert.deepEqual(await request('type 2 16'), {ok: true, type: 'i32/T'})
   }
   // One constructor binding, two specializations. Edit only the first call.
-  for (const [declaration, body] of [
+  for (const [declaration, body, param = 'A'] of [
     ['(enum (Box A) (Put A))', '(lambda [x] (variant Box Put x))'],
     ['(enum (Box A) (Put A))', '(variant/fn Box Put)'],
     ['(struct (Box A) [(value A)])', '(lambda [x] (new Box x))'],
+    ['(struct (Box A) [(value A)])', '(lambda [x] (new (Box _) x))', 'T0'],
+    ['(enum (Box A) (Put A))', '(lambda [x] (variant (Box _) Put x))', 'T0'],
   ]) {
     const source = [declaration,
       '(fn run [] (Box i32/T)',
@@ -274,7 +276,7 @@ async function checkCallbacks() {
     for (const [arg, type] of [['true', 'bool/T'], ['"ok"', 'text/T']]) {
       writeFileSync(file, source.replace('ARG', arg))
       await compare(true)
-      assert.deepEqual(await request('type 3 8'), {ok: true, type: '(-> A (Box A))'})
+      assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${param} (Box ${param}))`})
       assert.deepEqual(await request('type 4 13'), {ok: true, type: `(-> ${type} (Box ${type}))`})
       assert.deepEqual(await request('type 4 25'), {ok: true, type: '(-> i32/T (Box i32/T))'})
     }
