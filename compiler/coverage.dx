@@ -1,3 +1,5 @@
+(import reference)
+(import signature)
 (import std/array)
 (import std/list)
 (import std/option)
@@ -7,6 +9,7 @@
 ;; Describe the values covered by nested pattern tests.
 (enum Pattern
   (Any)
+  (Checked signature/Type Pattern)
   (Record text/T (array/T text/T) (array/T Pattern) bool/T)
   (Array text/T (array/T Pattern) bool/T)
   (Text text/T)
@@ -238,6 +241,16 @@
     ((Link (Record type labels parts _) rest)
       (product rows rest type (variant _ Some labels) parts (array/length parts)))
     ((Link (Array type parts more) rest) (sequence rows rest type parts more))
+    ((Link (Checked target child) rest)
+      (let matching (list/filter-map rows (lambda [items]
+        (match items
+          ((Link (Any) _) (variant _ Some items))
+          ((Link (Checked other part) tail) :when (signature/same target other)
+            (variant _ Some (list/prepend part tail)))
+          (_ (variant _ None)))))
+        (match matching
+          ((Empty) (variant _ Some (gap (signature/render-type target) "_")))
+          (_ (search matching (list/prepend child rest))))))
     ((Link (Text s) rest) (strings rows rest (variant _ Some s)))
     ((Link (Interval low high) rest) (interval rows rest low high))
     ((Link (Or choices) rest) (alternatives rows choices rest 0))
@@ -251,6 +264,14 @@
           (product rows rest type (variant _ Some labels)
             (array/repeat (variant Pattern Any) (array/length labels)) (array/length labels)))
         ((Some (Link (Array type _ _) _)) (sequence rows rest type (array/literal Pattern) true))
+        ; The set of concrete heap types is open even after a complete match on one type.
+        ((Some (Link (Checked target _) _))
+          (match (specialize rows -1 (array/literal Pattern))
+            ((Empty) (variant _ Some (match (reference/kind target)
+              ("funcref" (gap "funcref" "non-null"))
+              ("structref" (gap "eq/T" "struct"))
+              (_ (gap "eq/T" "array")))))
+            ((:as _ defaults) (prefix "" 0 (search defaults rest)))))
         ((Some (Link (Text _) _)) (strings rows rest (variant _ None)))
         ((Some (Link (Interval _ _) _)) (interval rows rest -2147483648 2147483647))
         ((Some (Link (Case type names _ _) _)) (wildcard rows rest type names))
@@ -262,6 +283,7 @@
 (fn/private tests-mutable [(item Pattern)] bool/T
   (match item
     ((Array _ parts _) (array/any parts (lambda [p] (match p ((Any) false) (_ true)))))
+    ((Checked _ child) (tests-mutable child))
     ((Record _ _ fields mutable) (or mutable (array/any fields tests-mutable)))
     ((:or (Case _ _ _ parts) (Or parts)) (array/any parts tests-mutable))
     (_ false)))
@@ -306,6 +328,6 @@
         ((Some _) (variant _ Some (gap type "_")))
         ((None) (variant _ None)))
       (match rows
-        ((Link (Link (:or (Record _ _ _ _) (Array _ _ _)) _) _)
+        ((Link (Link (:or (Record _ _ _ _) (Array _ _ _) (Checked _ _)) _) _)
           (search-column rows (row (variant Pattern Any))))
         (_ (wildcard rows (list/empty) type names))))))

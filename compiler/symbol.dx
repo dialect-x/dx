@@ -26,7 +26,7 @@
 (struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
 ;; Use to share symbol resolution across a program.
 ;; Index names, import aliases and trait implementations by scope.
-(struct/opaque T [(scopes (map/T text/T Scope)) (instances (vector/T Implementation))])
+(struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))])
 ;; Use to explain a failed symbol operation.
 ;; Distinguish duplicates, missing scopes, unknown names and private declarations.
 (enum Error (Duplicate source/Source i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
@@ -78,10 +78,14 @@
       (try/result (array/try-for-each (get body declarations) (lambda [form] (declare scope unit form))))
       (variant _ Ok (map/put (get index scopes) owner scope)))))
 
+;; Use to distinguish entry declarations from imported nominal types.
+;; Return the name of the program’s entry namespace.
+(fn entry [(index T)] text/T (get index root))
+
 ;; Use to prepare a program for name resolution.
 ;; Index declarations and implementations across its loaded namespaces.
 (fn collect [(program source/Program)] (result/T T Error)
-  (let index (new T (map/create) (vector/create))
+  (let index (new T (get program entry) (map/create) (vector/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
       ; Implementations may precede their trait or import it from a later unit.

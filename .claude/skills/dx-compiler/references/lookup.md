@@ -375,6 +375,14 @@ For `match`, the checker supports enum cases, nested payload patterns, boolean, 
 Each guard and body can use the bindings of its own pattern.
 A guarded arm contributes no coverage because the guard may fail.
 
+For checked references, start with `reference.dx` and compare `pattern/narrow` with `body/cast`.
+Use a namespace for a record meant to have runtime identity.
+A concrete `:is` arm covers one type in an open class, so retain a witness for the rest of that class.
+Check the missing case with `checkReferenceCasts` in `tests/signatures.mjs`.
+Emit a signed heap index for a cast, including negative indices for abstract heap types.
+Use both source and destination indices for `array.copy` when element types differ.
+Run `./dx test --compiler FILE.wasm tests/reference_cast_test.dx tests/closure_casts_test.dx tests/checked_patterns_test.dx tests/reference_arrays_test.dx`.
+
 For nullable patterns, look for the reader’s `Null` value and the `non-null` form in `pattern/check`.
 Treat null and presence as two cases in coverage.
 In `layout.dx`, follow the inner reference for heap dependencies and keep nullability on the field or value itself.

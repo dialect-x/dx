@@ -1,6 +1,7 @@
 (import array-type)
 (import coverage)
 (import record)
+(import reference)
 (import reader)
 (import signature)
 (import source)
@@ -20,7 +21,7 @@
 (enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Text text/T) (Interval i32/T i32/T) (Or (array/T Alternative))
   (Record (array/T text/T) (array/T Projection))
   (Array (array/T T) bool/T)
-  (Null) (Present T)
+  (Null) (Present T) (Narrow T)
   (Case reader/Form variant/Case (array/T text/T) (array/T T)))
 ;; Use to match a named record field.
 ;; Keep its label, resolved field and nested pattern together.
@@ -195,18 +196,46 @@
             (_ (check local element child true))))))))]
     (variant _ Ok (new T form type (variant Op Array children prefix)))))
 
+; Nullable equality references have an outer presence case and an inner heap class.
+(fn/private narrow [(scope Scope) (type signature/Type) (form reader/Form) (target signature/Type)
+  (child reader/Form)] (result/T T signature/Error)
+  (let/* [
+    (base (reference/heap type))
+    (_ (match base
+      ({head (Builtin) name "eq/T"} :when (reference/equality target) ())
+      ({head (Builtin) name "non-null-funcref"} :when (text/= (reference/kind target) "funcref") ())
+      (_ (raise (error scope form "checked pattern requires a compatible eq/T or funcref subject")))))
+    (part (try/result (check scope target child true)))
+    (test (new T form base (variant Op Narrow part)))]
+    (variant _ Ok (if (reference/nullable type) (new T form type (variant Op Present test)) test))))
+
 (fn/private check [(scope Scope) (type signature/Type) (form reader/Form) (nested bool/T)]
   (result/T T signature/Error)
   (match (get form value)
     ((Symbol "_") (variant _ Ok (new T form type (variant Op Wildcard))))
+    ((Group 40 (:array {value (Keyword "is")} annotation child))
+      (let target (try/result (signature/annotation (get scope ctx) annotation))
+        (if (reference/concrete (get scope ctx) target)
+          (narrow scope type form target child)
+          (raise (error scope annotation "expected a concrete type with runtime identity")))))
+    ((Group 40 (:array (:as {value (Symbol (:as (:or "struct" "array" "i31") tag))} token)
+      (:as {value (Symbol _)} child))) :when (text/= (reference/kind type) "eq/T")
+      (let/* [
+        (name (match tag ("struct" "structref") ("array" "arrayref") (_ "i31/T")))
+        (target (new signature/Type (get scope source) token name (variant _ Builtin) (array/literal signature/Type)))]
+        (narrow scope type form target child)))
     ((Null)
       (match (signature/underlying type)
-        ({head (Builtin) name "Nullable"} (variant _ Ok (new T form type (variant Op Null))))
+        ({head (Builtin) name (:or "Nullable" "funcref")} (variant _ Ok (new T form type (variant Op Null))))
         (_ (raise (error scope form "null pattern requires a nullable reference")))))
     ((Group 40 (:array {value (Symbol "non-null")} child))
       (match (signature/underlying type)
         ({head (Builtin) name "Nullable" args (:array inner)}
           (variant _ Ok (new T form type (variant Op Present (try/result (check scope inner child true))))))
+        ({head (Builtin) name "funcref"}
+          (variant _ Ok (new T form type (variant Op Present (try/result (check scope (reference/heap type) child true))))))
+        ({head (Builtin) name (:or "eq/T" "non-null-funcref")} :when (match (get child value) ((Symbol _) true) (_ false))
+          (check scope type child true))
         (_ (raise (error scope form "non-null pattern requires a nullable reference")))))
     ((Symbol name) :when nested
       (do (try/result (bind scope form name type))
@@ -260,6 +289,16 @@
 (fn/private product [(pattern T) (parts (array/T coverage/Pattern))] coverage/Pattern
   (let type (signature/render-type (get pattern type))
     (match (get pattern op)
+      ((Narrow child)
+        (let/* [
+          (target (get child type))
+          (tag (match (reference/kind target) ("structref" 0) ("arrayref" 1) (_ 2)))
+          (part (match (signature/underlying target)
+            ({head (Builtin) name (:or "structref" "arrayref" "i31/T")} (variant coverage/Pattern Any))
+            (_ (variant _ Checked target (array/get parts 0)))))]
+          (if (text/= (reference/kind target) "funcref") part
+            (variant _ Case type (array/literal text/T "struct" "array" "i31") tag
+              (array/literal coverage/Pattern part)))))
       ((:or (Null) (Present _))
         (variant _ Case type (array/literal text/T "null" "non-null") (array/length parts) parts))
       ((Case _ item labels _) (variant _ Case type labels (get item index) parts))
@@ -281,7 +320,7 @@
 (fn/private children [(op Op)] (array/T T)
   (match op
     ((Null) (array/literal T))
-    ((Present child) (array/literal T child))
+    ((:or (Present child) (Narrow child)) (array/literal T child))
     ((:or (Case _ _ _ items) (Array items _)) items)
     ((Record _ members) (array/map members (lambda [member] (get member pattern))))
     (_ (trap))))
@@ -297,7 +336,7 @@
     ((Interval low high) (variant _ Interval low high))
     ((Bool b) (variant _ Case "bool/T" (array/literal text/T "false" "true")
       (if b 1 0) (array/literal coverage/Pattern)))
-    ((:as (:or (Null) (Present _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)
+    ((:as (:or (Null) (Present _) (Narrow _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)
       (product pattern (array/map (children op) shape)))))
 
 (fn/private lookup [(params (array/T Binding)) (name text/T)] (option/T Binding)
@@ -354,7 +393,7 @@
     (_ :when (and root (! (coverage/useful previous (rebuild (shape pattern)))))
       (raise (signature/problem source (get pattern form) "unreachable match pattern")))
     ((Alias child _) (inspect source child previous rebuild false))
-    ((:as (:or (Null) (Present _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)
+    ((:as (:or (Null) (Present _) (Narrow _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)
       (let/* [
         (items (children op))
         (fields (array/map items shape))]
@@ -385,7 +424,8 @@
       (label (signature/render-type type))
       (labels (match previous
         ((:array (Case _ labels _ _) :rest) labels)
-        (_ :when (text/= (get (signature/underlying type) name) "Nullable") (array/literal text/T "null" "non-null"))
+        (_ :when (text/= (get (signature/underlying type) name) "eq/T") (array/literal text/T "struct" "array" "i31"))
+        (_ :when (reference/nullable type) (array/literal text/T "null" "non-null"))
         (_ (if (variant/is-enum type) (names (try/result (variant/cases ctx type source token)))
           (if (text/= label "bool/T") (array/literal text/T "false" "true") (array/literal text/T "_"))))))]
       (match (coverage/missing previous label labels)

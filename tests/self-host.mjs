@@ -54,6 +54,8 @@ function checkSuites(command, cwd) {
     'tests/partial_constructors_test.dx', 'tests/partial_calls_test.dx', 'tests/immediate_apply_test.dx',
     'tests/partial_locals_test.dx', 'tests/partial_arrays_test.dx', 'tests/lambda_results_test.dx',
     'tests/callback_results_test.dx', 'tests/propagation_test.dx', 'tests/lambda_inputs_test.dx',
+    'tests/checked_patterns_test.dx', 'tests/closure_casts_test.dx',
+    'tests/reference_cast_test.dx', 'tests/reference_arrays_test.dx',
     'tests/nullable_patterns_test.dx', 'tests/nullable_value_test.dx',
     'tests/array_traversal_test.dx', 'tests/private_results_test.dx',
     'tests/array_defaults_test.dx', 'tests/optional_fields_test.dx',

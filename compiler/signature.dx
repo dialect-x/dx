@@ -112,6 +112,10 @@
     ((Group 40 items) items)
     (_ (array/literal reader/Form head))))
 
+;; Use to validate the runtime identity of a cast target.
+;; Return the entry namespace of the current program.
+(fn entry [(ctx Context)] text/T (symbol/entry (get ctx index)))
+
 ;; Use to resolve names in the defining namespace.
 ;; Return the owner of the declaration under inspection.
 (fn owner [(ctx Context)] text/T
@@ -446,9 +450,20 @@
   (match (get type head) ((Exit) true) (_ false)))
 
 ;; Use to check an expression against an expected type.
-;; Accept matching types and expressions that exit before producing a value.
+;; Accept matching types, native function reference widening and expressions that exit early.
 (fn accepts [(expected Type) (actual Type)] bool/T
-  (or (exits actual) (same expected actual)))
+  (or (exits actual) (same expected actual)
+    (match (underlying expected)
+      ({head (Builtin) name "funcref"}
+        (match (underlying actual)
+          ((:or {head (Builtin) name (:or "FnRef" "non-null-funcref")}
+            {head (Builtin) name "Nullable" args (:array {head (Builtin) name "FnRef"})}) true)
+          (_ false)))
+      ({head (Builtin) name "non-null-funcref"}
+        (match (underlying actual) ({head (Builtin) name "FnRef"} true) (_ false)))
+      ({head (Builtin) name "Nullable" args (:array inner)}
+        (match (underlying actual) ({head (Builtin) name "FnRef"} (same inner actual)) (_ false)))
+      (_ false))))
 
 ; Spelling depends on the caller and cannot establish nominal identity.
 ;; Use to compare resolved constructors.

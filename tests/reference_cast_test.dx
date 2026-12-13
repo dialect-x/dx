@@ -1,0 +1,40 @@
+(namespace model
+  (struct Row [(value i32/T)])
+  (struct Other [(value i32/T)]))
+
+(test "runtime identity distinguishes equal layouts and keeps the original object"
+  (let/* [
+    (row (new model/Row 42))
+    (value (eq/of-ref row))]
+    (and (ref/test model/Row value)
+      (! (ref/test model/Other value))
+      (ref/test structref value)
+      (! (ref/test arrayref value))
+      (ref/same row (ref/cast model/Row value)))))
+
+(test "erasing a nullable reference preserves absence"
+  (let value (eq/of-ref (ref/null model/Row))
+    (and (ref/is-null value)
+      (! (ref/test model/Row value))
+      (ref/test (Nullable model/Row) value)
+      (ref/is-null (ref/cast (Nullable model/Row) value)))))
+
+(fn/private inc [(n i32/T)] i32/T (+ n 1))
+(fn/private flip [(flag bool/T)] bool/T (! flag))
+
+(fn/private run [(f funcref)] i32/T
+  (match f
+    ((:is (FnRef i32/T i32/T) step) (apply step 41))
+    (null 0)
+    (_ -1)))
+
+(test "native reference patterns distinguish signatures and reject null before the call"
+  (and (= (run (ref/func inc)) 42)
+    (= (run (ref/func flip)) -1)
+    (= (run (ref/null-func)) 0)))
+
+(test "native casts use the signature of the called function"
+  (let f (ref/func inc)
+    (and (ref/test (FnRef i32/T i32/T) f)
+      (! (ref/test (FnRef bool/T bool/T) f))
+      (= (apply (ref/cast (FnRef i32/T i32/T) f) 41) 42))))

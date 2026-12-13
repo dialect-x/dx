@@ -411,7 +411,7 @@
 (fn/private read-binding [(state State) (token reader/Form) (type signature/Type)] (result/T unit/T signature/Error)
   (let index (try/result (slot state token type 0))
     (variant _ Ok (match (concrete state type)
-      ({head (Builtin) name "Nullable"} (load (get state out) index))
+      ({head (Builtin) name (:or "Nullable" "funcref")} (load (get state out) index))
       (_ (read-slot state index))))))
 
 (fn/private project [(state State) (part pattern/T)] (result/T unit/T signature/Error)
@@ -489,6 +489,15 @@
             (constant out 0)
             (variant _ Ok (vector/push out 11))))))))
 
+; Cast instructions use signed heap type indices, including negative abstract heap codes.
+(fn/private cast [(out (vector/T i32/T)) (test-only bool/T) (target binary/Value)] unit/T
+  (let op (if test-only 20 22)
+    (do (vector/push out 251)
+      (match target
+        ((Ref index) (do (vector/push out op) (binary/signed out index)))
+        ((Nullable index) (do (vector/push out (+ op 1)) (binary/signed out index)))
+        (_ (trap))))))
+
 (fn/private predicate [(state State) (index i32/T) (pattern pattern/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get pattern op)
@@ -498,6 +507,18 @@
           (variant _ Ok (constant out 1))))
       ((Null)
         (do (load out index) (variant _ Ok (vector/push out 209))))
+      ((Narrow child)
+        (let target (try/result (layout state (get child type)))
+          (do (load out index)
+            (cast out true target)
+            (vector/push out 4)
+            (vector/push out 127)
+            (load out index)
+            (cast out false target)
+            (try/result (project (nested state) child))
+            (vector/push out 5)
+            (constant out 0)
+            (variant _ Ok (vector/push out 11)))))
       ((Present child)
         ; Only the present branch can narrow this slot and project its fields.
         (do (load out index)
@@ -604,7 +625,9 @@
     (type (match name
       ((:or "array/literal" "array/new-default" "array/repeat" "byte-array/literal" "byte-array/repeat") (get expr type))
       (_ (get (array/get args 0) type))))
-    (index (try/result (array-index state type)))]
+    (index (try/result (array-index state type)))
+    (source (if (or (text/= name "array/copy") (text/= name "byte-array/copy"))
+      (try/result (array-index state (get (array/get args 2) type))) index))]
     (if (and (or (text/= name "array/literal") (text/= name "byte-array/literal")) (> (array/length args) 10000))
       (large-array state type index args)
       (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
@@ -619,7 +642,7 @@
             ("byte-array/get" (gc out 13 index))
             ((:or "array/set" "byte-array/set") (do (gc out 14 index) (constant out 0)))
             ((:or "array/fill" "byte-array/fill") (do (gc out 16 index) (constant out 0)))
-            (_ (do (gc out 17 index) (binary/unsigned out index) (constant out 0)))))))))
+            (_ (do (gc out 17 index) (binary/unsigned out source) (constant out 0)))))))))
 
 (struct/private Fragment [(slot i32/T) (decimal (option/T bool/T))])
 
@@ -1078,7 +1101,10 @@
             (do (vector/push out 208)
               (variant _ Ok (binary/signed out index))))
           (_ (trap))))
-      ((Primitive "ref/nullable" (:array arg)) (expression state arg tail))
+      ((Primitive (:or "ref/nullable" "eq/of-ref") (:array arg)) (expression state arg tail))
+      ((Cast test-only target arg)
+        (do (try/result (expression state arg false))
+          (variant _ Ok (cast out test-only (try/result (layout state target))))))
       ((Primitive name args)
         (match (opcode name)
           ((Some code)

@@ -1677,6 +1677,44 @@ function checkLocalProjections() {
   }
 }
 
+function checkReferenceCasts() {
+  const model = `
+(namespace model
+  (struct Row [(value i32/T)])
+  (struct Other [(value i32/T)]))
+(fn/private choose [(flag bool/T)] eq/T
+  (if flag (eq/of-ref (new model/Row 42)) (eq/of-ref (new model/Other 41))))`
+  compareEmission(model + `
+(fn f [(flag bool/T)] i32/T
+  (get (ref/cast model/Row (choose flag)) value))`, [[true]], {traps: [[false]]})
+  compareEmission(model + `
+(fn f [(flag bool/T)] i32/T
+  (match (choose flag)
+    ((:is model/Row {value n}) n)
+    ((:is model/Other {value n}) (- 0 n))
+    (_ 0)))`, [[true], [false]])
+  compareEmission(`
+(fn/private next [(x i32/T)] i32/T (+ x 1))
+(fn/private read [(f funcref)] i32/T
+  (match f ((:is (FnRef i32/T i32/T) step) (apply step 41)) (null 0) (_ -1)))
+(fn f [(flag bool/T)] i32/T
+  (if flag (read (ref/func next)) (read (ref/null-func))))`, [[true], [false]])
+  for (const [input, diagnostic] of [
+    ['(struct Row []) (fn f [(v eq/T)] bool/T (ref/test Row v))', /invalid cast target/],
+    ['(fn f [(v eq/T)] bool/T (ref/test (FnRef i32/T) v))', /expected a function reference/],
+    ['(fn f [(v funcref)] bool/T (ref/test text/T v))', /expected a GC reference/],
+    ['(fn f [(v eq/T)] bool/T (match v ((:is text/T _) true) ((i31 _) false) ((struct _) false)))', /missing case array/],
+    ['(fn f [(v eq/T)] bool/T (match v ((array _) true) ((:is text/T _) false) (_ false)))', /unreachable match pattern/],
+    ['(fn f [(v eq/T)] bool/T (match v ((:is text/T _) true) ((:is text/T _) false) (_ false)))', /unreachable match pattern/],
+    ['(fn f [(v funcref)] bool/T (match v ((:is (FnRef i32/T) _) true) (null false)))', /missing case non-null/],
+    ['(fn f [(a (array/T text/T)) (b (array/T (Nullable text/T)))] unit/T (array/copy a 0 b 0 1))', /argument 3/],
+    ['(fn f [(a (array/T arrayref)) (b (array/T structref))] unit/T (array/copy a 0 b 0 1))', /argument 3/],
+  ]) {
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+}
+
 function checkNullableValues() {
   compareEmission(`
 (struct/private Row [(value i32/T)])
@@ -1987,6 +2025,7 @@ function checkAssociated() {
   checkDefaultMethods()
   checkAppliedLambdas()
   checkLocalProjections()
+  checkReferenceCasts()
   checkNullableValues()
   checkNamedBlocks()
   checkSiblingInference()

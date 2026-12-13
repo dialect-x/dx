@@ -10,6 +10,7 @@
 (import propagation)
 (import reader)
 (import record)
+(import reference)
 (import function)
 (import global :as cell)
 (import signature)
@@ -36,6 +37,7 @@
 ;; Distinguish literals, resolved references, calls, constructors and control flow.
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Float32 i32/T) (Float64 i64/T) (Local reader/Form)
   (Project i32/T (array/T Expr))
+  (Cast bool/T signature/Type Expr)
   (Native symbol/Definition (array/T signature/Type)) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (GlobalGet cell/T) (GlobalSet cell/T Expr)
   (Memory symbol/Definition text/T (array/T Expr))
@@ -1261,11 +1263,15 @@
     (type (get value type))
     (_ (if (signature/exits type) (return (variant _ Ok value)) ()))
     (result (match name
-      ("ref/nullable" (try/result (signature/nullable (get scope source) arg type)))
+      ("ref/nullable" (match (signature/underlying type)
+        ({head (Builtin) name "non-null-funcref"} (builtin scope form "funcref"))
+        (_ (try/result (signature/nullable (get scope source) arg type)))))
       (_ (match (signature/underlying type)
         ({head (Builtin) name "Nullable" args (:array inner)}
           (if (text/= name "ref/is-null") (builtin scope form "bool/T") inner))
-        ({head (Builtin) name "FnRef"} :when (text/= name "ref/is-null") (builtin scope form "bool/T"))
+        ({head (Builtin) name "funcref"}
+          (if (text/= name "ref/is-null") (builtin scope form "bool/T") (reference/heap type)))
+        ({head (Builtin) name (:or "FnRef" "non-null-funcref")} :when (text/= name "ref/is-null") (builtin scope form "bool/T"))
         (_ (raise (error scope arg (text/format "expected a nullable reference, got " (signature/render-type type)))))))))]
     (variant _ Ok (new Expr form result (variant Op Primitive name (array/literal Expr value))))))
 
@@ -1273,20 +1279,47 @@
   (result/T Expr signature/Error)
   (let/* [
     (arg (try/result (infer scope form hint)))
-    (type (match (signature/underlying (get arg type))
-      ({head (Builtin) name "Nullable" args (:array inner)} (signature/underlying inner))
-      ((:as _ type) type)))]
+    (type (get arg type))]
     (do
-      (match (get type head)
-        ((:or (Named _) (Exit)) ())
-        ((Builtin) :when (match (get type name)
-          ((:or "array/T" "->" "text/T" "eq/T" "arrayref" "structref" "i31/T" "byte-array/T") true)
-          (_ false)) ())
-        (_ (raise (error scope form (text/format "expected a GC reference, got " (signature/render-type type))))))
+      (if (or (signature/exits type) (reference/equality type)) ()
+        (raise (error scope form (text/format "expected a GC reference, got " (signature/render-type type)))))
       (match hint
         ((Some expected) (try/result (require-type scope expected arg "second operand of 'ref/same'")))
         (_ ()))
       (variant _ Ok arg))))
+
+(fn/private erase [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
+  (result/T Expr signature/Error)
+  (let/* [
+    (_ (try/result (check-count scope items 1 "eq/of-ref" 1)))
+    (arg (try/result (reference-operand scope (array/get items 1) (variant _ None))))
+    (eq (builtin scope form "eq/T"))
+    (type (if (reference/nullable (get arg type))
+      (try/result (signature/nullable (get scope source) form eq)) eq))]
+    (variant _ Ok (if (signature/exits (get arg type)) arg
+      (new Expr form type (variant Op Primitive "eq/of-ref" (array/literal Expr arg)))))))
+
+(fn/private cast [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (_ (try/result (check-count scope items 1 name 2)))
+    (annotation (array/get items 1))
+    (target (try/result (signature/annotation (get scope context) annotation)))
+    (heap (reference/heap target))
+    (_ (match heap
+      ({head (Builtin) name (:or "eq/T" "structref" "arrayref" "i31/T")} ())
+      (_ (if (reference/concrete (get scope context) heap) ()
+        (raise (error scope annotation (text/format "invalid cast target " (signature/render-type target))))))))
+    (site (array/get items 2))
+    (arg (if (text/= (reference/kind heap) "funcref")
+      (let value (try/result (infer scope site))
+        (if (or (signature/exits (get value type)) (text/= (reference/kind (get value type)) "funcref"))
+          value (raise (error scope site "expected a function reference"))))
+      (try/result (reference-operand scope site (variant _ None)))))
+    (test-only (text/= name "ref/test"))
+    (result (if test-only (builtin scope form "bool/T") target))]
+    (variant _ Ok (if (signature/exits (get arg type)) arg
+      (new Expr form result (variant Op Cast test-only target arg))))))
 
 (fn/private same-reference [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
   (result/T Expr signature/Error)
@@ -1533,6 +1566,10 @@
     (arity (match name ("array/length" 1) ("array/get" 2) ("array/set" 3) ("array/fill" 4) ("array/copy" 5) (_ (trap))))
     (_ (try/result (check-count scope items 1 name arity)))
     (input (try/result (infer scope (array/get items 1))))
+    (_ (match (signature/underlying (get input type))
+      ({head (Builtin) name "arrayref"} :when (text/= name "array/length")
+        (return (variant _ Ok (literal scope form "i32/T" (variant Op Primitive name (array/literal Expr input))))))
+      (_ ())))
     (element (try/result (array-type/require-element (get input type) (get scope source) (get input form))))
     (int (builtin scope form "i32/T"))
     (type (match name ("array/length" int) ("array/get" element) (_ (builtin scope form "unit/T"))))
@@ -1543,8 +1580,10 @@
             (copy (and (= i 2) (text/= name "array/copy")))
             (hint (if copy (get input type) (if (= i 2) element int)))
             (arg (try/result (infer scope (array/get items (+ i 1)) (variant _ Some hint))))]
-            (do (if copy (do (try/result (array-type/require-element (get arg type) (get scope source) (get arg form))) ()) ())
-              (try/result (check-argument scope name i hint arg))
+            (do (if copy
+              (let source (try/result (array-type/require-element (get arg type) (get scope source) (get arg form)))
+                (if (reference/can-copy source element) () (try/result (check-argument scope name i hint arg))))
+              (try/result (check-argument scope name i hint arg)))
               (variant _ Ok arg))))))))]
     (variant _ Ok (new Expr form type (variant Op Primitive name args)))))
 
@@ -2100,6 +2139,9 @@
           ((:array _ base (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
             (copy-record scope form base group entries))
           (_ (raise (error scope form "expected a record and named fields")))))
+      ("ref/null-func"
+        (do (try/result (check-count scope items 1 name 0))
+          (variant _ Ok (literal scope form "funcref" (variant Op Primitive "ref/null" (array/literal Expr))))))
       ("ref/func"
         (match items
           ((:array _ (:as {value (Symbol id)} token))
@@ -2137,6 +2179,8 @@
                 (_ (call scope form items name 2 (try/result (infer scope callee))))))))))
       ((:or "ref/null" "ref/nullable" "ref/require-non-null" "ref/is-null")
         (nullable-operation scope form items name expected))
+      ("eq/of-ref" (erase scope form items))
+      ((:or "ref/cast" "ref/test") (cast scope form items name))
       ("ref/same" (same-reference scope form items))
       ("i64/literal" (int64 scope form items))
       ((:or "f32/literal" "f64/literal") (float-literal scope form items name))

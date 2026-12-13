@@ -39,6 +39,8 @@
   (match type
     ({head (Builtin) name "byte-array/T"} (variant _ Some (variant _ Ref (binary/byte-array-type (get state heap)))))
     ({head (Builtin) name "text/T"} (variant _ Some (variant _ Ref (binary/text-type (get state heap)))))
+    ({head (Builtin) name "funcref"} (variant _ Some (variant _ Nullable -16)))
+    ({head (Builtin) name "non-null-funcref"} (variant _ Some (variant _ Ref -16)))
     ({head (Builtin) name "extern/T"} (variant _ Some (variant _ Ref -17)))
     ({head (Builtin) name "eq/T"} (variant _ Some (variant _ Ref -19)))
     ({head (Builtin) name "i31/T"} (variant _ Some (variant _ Ref -20)))

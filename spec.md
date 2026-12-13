@@ -753,11 +753,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Preserve runtime type identity when widening concrete references to `eq/T` in the dX compiler.
-Start with `eq/of-ref`, `ref/test` and `ref/cast` for two records with identical fields.
-Verify that the wrong record fails the test and traps on a cast.
-Check [closure casts](tests/closure_casts_test.dx) with distinct signatures that share Wasm storage types.
-Then support [checked patterns](tests/checked_patterns_test.dx) with a type test before narrowing or reading any fields.
+Resolve structured trait receivers in the dX compiler.
+Start with the `Rows` implementation for `(array/T (array/T A))` in [the nested implementation tests](tests/nested_impl_test.dx).
+Infer `A` from the inner array and use the same substitution for the associated type, the static constructor and the instance method.
+Keep the type arguments in the implementation’s declared parameter order when checking bounds and emitting calls.
+Then check [repeated variables](tests/repeated_impl_test.dx), [nominal applications](tests/nominal_impl_test.dx), [nullable receivers](tests/nullable_impl_test.dx) and [callbacks](tests/callback_impl_test.dx).
+Reject conflicting bindings and ambiguous implementations before selecting code to emit.
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1293,6 +1294,17 @@ The operation `ref/require-non-null` traps on null.
 A [non-null pattern](tests/nullable_patterns_test.dx) checks for absence before reading fields, inspecting enum payloads or indexing arrays.
 After a failed guard, the checker discards exclusions that depend on mutable fields the guard could have changed.
 
+[Runtime type checks](tests/reference_cast_test.dx) can distinguish named records from other namespaces even when they have identical fields.
+Use `eq/of-ref` to widen a GC reference without changing identity or nullability.
+Use `ref/test` to check the target type and `ref/cast` to narrow the value or trap.
+Casts require runtime identity for the concrete target, including the components of array and function types.
+The entry namespace’s own unmarked records and enums cannot serve as cast targets.
+[Checked patterns](tests/checked_patterns_test.dx) test the type before projecting a payload or field.
+A concrete record pattern covers only that type, while `(struct _)` covers the entire struct class.
+The other equality reference classes are `array` and `i31`.
+[Closures](tests/closure_casts_test.dx) retain their captures when narrowed from `eq/T`.
+Native function references use `funcref` and can be narrowed to a concrete `FnRef` signature.
+
 Packed byte arrays support literals, repetition, length, signed and unsigned reads, writes, fill and overlapping copies.
 The dX compiler checks [byte-array patterns](tests/byte-array_test.dx) over the unsigned range from 0 through 255.
 It checks the length before reading any elements, skips wildcard loads and binds each captured byte as an ordinary `i32/T`.
@@ -1419,6 +1431,8 @@ Equal literals share one global initialized at startup from passive little-endia
 The writer omits unused helpers, literal storage and GC types.
 
 Mutable WasmGC arrays support integer, boolean, unit, double and reference elements with either nullability.
+[Reference array copies](tests/reference_arrays_test.dx) allow elements to widen as they move into the destination.
+Both arrays retain their original element types.
 Boolean and unit arrays have different group markers from integer arrays even though all three use 32-bit storage.
 The backend handles literals, repetition, length, indexed reads and writes, fill and overlapping copy.
 Large literals seed a fresh array with the first element and evaluate the remaining elements once in source order with bounded operand stack use.
