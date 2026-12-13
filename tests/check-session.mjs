@@ -262,10 +262,13 @@ async function checkCallbacks() {
     assert.deepEqual(await request('type 2 16'), {ok: true, type: 'i32/T'})
   }
   // One constructor binding, two specializations. Edit only the first call.
-  {
-    const source = ['(enum (Box A) (Put A))',
+  for (const [declaration, body] of [
+    ['(enum (Box A) (Put A))', '(variant Box Put x)'],
+    ['(struct (Box A) [(value A)])', '(new Box x)'],
+  ]) {
+    const source = [declaration,
       '(fn run [] (Box i32/T)',
-      '  (let wrap (lambda [x] (variant Box Put x))',
+      `  (let wrap (lambda [x] ${body})`,
       '    (let _ (wrap ARG) (wrap 42))))'].join('\n')
     for (const [arg, type] of [['true', 'bool/T'], ['"ok"', 'text/T']]) {
       writeFileSync(file, source.replace('ARG', arg))
@@ -274,6 +277,25 @@ async function checkCallbacks() {
       assert.deepEqual(await request('type 4 13'), {ok: true, type: `(-> ${type} (Box ${type}))`})
       assert.deepEqual(await request('type 4 25'), {ok: true, type: '(-> i32/T (Box i32/T))'})
     }
+  }
+  // Shorthand navigates to the field. Explicit values navigate to the lambda input.
+  {
+    const fields = ['(struct (Row B C A) [(last C) (first A) (middle B)])',
+      '(fn run [] (Row bool/T bool/T bool/T)',
+      '  (let row (lambda [x middle z] (new Row {:middle last z first x}))',
+      '    (let _ (row true 42 (i64/from-i32 0)) (row true true true))))'].join('\n')
+    writeFileSync(file, fields)
+    await compare(true)
+    for (const [column, type, target] of [
+      [43, 'B', '1:42'], [51, 'C', '1:23'], [56, 'C', '3:30'],
+      [58, 'A', '1:32'], [64, 'A', '3:21'],
+    ]) {
+      assert.deepEqual(await request('type 3 ' + column), {ok: true, type})
+      assert.deepEqual(await request('definition 3 ' + column), {ok: true, definition: file + ':' + target})
+    }
+    writeFileSync(file, fields.replace('first x', 'last x'))
+    await compare(false)
+    assert.equal((await request()).diagnostic, `${file}:3:58: field 'last' supplied twice for record 'Row'`)
   }
   // A later sibling is the only evidence for the earlier callback.
   {

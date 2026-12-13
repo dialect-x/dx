@@ -320,3 +320,81 @@ test "local enum lambdas enforce shared payload types and exclude captures" {
     )
   }
 }
+
+///|
+test "local record lambdas distinguish field, parameter and type order" {
+  let source =
+    #|(struct (Row B C A) [(last C) (first A) (middle B)])
+    #|(fn run [] (Row bool/T bool/T bool/T)
+    #|  (let row (lambda [x y z] (new Row z x y))
+    #|    (let _ (row true 42 (i64/from-i32 0)) (row true true true))))
+    #|(export "answer" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (3, 8, "(-> A B C (Row B C A))"),
+        (3, 37, "C"),
+        (3, 39, "A"),
+        (4, 13, "(-> bool/T i32/T i64/T (Row i32/T i64/T bool/T))"),
+      ] {
+      let answers = []
+      let queried = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(queried, plain)
+    }
+    assert_false(plain.contains("call_ref"))
+  }
+}
+
+///|
+test "local record lambdas enforce shared type parameters" {
+  let source =
+    #|(struct (Pair A) [(left A) (right A)])
+    #|(fn run [] (Pair bool/T)
+    #|  (let make (lambda [x y] (new Pair x y))
+    #|    (let _ (make 1 2) (make true 42))))
+  let err = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(
+    err,
+    Some(@dx.ArgumentTypeAt("", 4, 34, "make", 2, "bool/T", "i32/T")),
+  )
+}
+
+///|
+test "local record lambdas respect opaque ownership even with a cached template" {
+  let modules = {
+    "vault": (
+      #|(struct/opaque (T A) [(item A)])
+      #|(fn make [] (T i32/T)
+      #|  (let wrap (lambda [x] (new T x))
+      #|    (let _ (wrap true) (wrap 42))))
+    ),
+  }
+  let valid = "(import vault) (fn run [] (vault/T i32/T) (vault/make))"
+  ignore(@dx.compile_wat_with_modules(@dx.read(valid), modules))
+  let invalid =
+    #|(fn forge [] (vault/T i32/T)
+    #|  (let wrap (lambda [x] (new vault/T x))
+    #|    (let _ (wrap true) (wrap 42))))
+  let err = try {
+    ignore(
+      @dx.compile_wat_with_modules(@dx.read(valid + " " + invalid), modules),
+    )
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_true(err is Some(@dx.OpaqueRecord("vault/T")))
+}

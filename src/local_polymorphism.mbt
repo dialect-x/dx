@@ -1,7 +1,14 @@
 ///|
+priv enum LambdaConstructor {
+  CaseLambda(Form)
+  PositionalRecord
+  NamedRecord(ArrayView[Form])
+}
+
+///|
 priv enum LocalLambdaBody {
   Projection(Int32)
-  EnumLambda(String, Form, ArrayView[Form], Array[Int32])
+  ConstructorLambda(String, LambdaConstructor, ArrayView[Form], Array[Int32])
   Forward(Form, ArrayView[Form], Bool)
 }
 
@@ -20,25 +27,15 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
       inputs
       .search_by(p => p is Symbol(id) && id == selected)
       .map(i => Projection(i))
-    List([Symbol("variant"), Symbol(owner), Symbol(_) as token, .. args]) => {
-      guard owner != "_" && args.length() == inputs.length() else {
-        return None
-      }
-      let positions = Map([])
-      for i, input in inputs {
-        guard input is Symbol(id) && id != "_" else { return None }
-        positions[id] = i
-      }
-      let order = []
-      for arg in args {
-        guard arg is Symbol(id) && positions.get(id) is Some(i) else {
-          return None
-        }
-        positions.remove(id)
-        order.push(i)
-      }
-      Some(EnumLambda(owner, token, args, order))
+    List([Symbol("variant"), Symbol(owner), Symbol(_) as token, .. args]) =>
+      constructor_lambda(inputs, owner, CaseLambda(token), args)
+    List([Symbol("new"), Symbol(owner), List([Keyword("fields"), .. entries])]) => {
+      guard entries.length() == 2 * inputs.length() else { return None }
+      let values = Array::makei(inputs.length(), i => entries[2 * i + 1])
+      constructor_lambda(inputs, owner, NamedRecord(entries), values[:])
     }
+    List([Symbol("new"), Symbol(owner), .. args]) =>
+      constructor_lambda(inputs, owner, PositionalRecord, args)
     List([Symbol("apply"), Symbol(name) as target, .. args])
     | List([Symbol(name) as target, .. args]) => {
       // Only named calls accept labels. Check their arity after resolving
@@ -61,6 +58,29 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
     }
     _ => None
   }
+}
+
+///|
+/// Require a permutation so every input is used once, with no captures or computed arguments.
+fn constructor_lambda(
+  inputs : ArrayView[Form],
+  owner : String,
+  target : LambdaConstructor,
+  args : ArrayView[Form],
+) -> LocalLambdaBody? {
+  guard owner != "_" && args.length() == inputs.length() else { return None }
+  let positions = Map([])
+  for i, input in inputs {
+    guard input is Symbol(id) && id != "_" else { return None }
+    positions[id] = i
+  }
+  let order = []
+  for arg in args {
+    guard arg is Symbol(id) && positions.get(id) is Some(i) else { return None }
+    positions.remove(id)
+    order.push(i)
+  }
+  Some(ConstructorLambda(owner, target, args, order))
 }
 
 ///|
@@ -271,7 +291,7 @@ fn Scope::local_projection(
 }
 
 ///|
-/// Construct a closed generic function from the case declaration. Each
+/// Construct a closed generic function from a nominal declaration. Each
 /// payload is a distinct parameter, so no evaluation moves out of the body.
 fn Scope::local_constructor(
   self : Scope,
@@ -279,21 +299,47 @@ fn Scope::local_constructor(
   head : Form,
   inputs : ArrayView[Form],
   owner : String,
-  token : Form,
+  target : LambdaConstructor,
   args : ArrayView[Form],
   order : Array[Int32],
   ops : Array[CheckedExpr],
 ) -> FunctionTemplate? raise CompileError {
-  guard token is Symbol(label) &&
-    !self.decl.bindings.contains(owner) &&
-    self.records.templates.get(owner) is Some(enum_) &&
-    !enum_.is_record &&
-    !enum_.params.is_empty() else {
+  guard !self.decl.bindings.contains(owner) &&
+    self.records.templates.get(owner) is Some(nominal) &&
+    !nominal.params.is_empty() else {
     return None
   }
-  let tag = self.template_case_tag(enum_, owner, label, token)
-  let payload = enum_.members[tag].annotations
+  let (kind, payload) = match target {
+    CaseLambda(Symbol(label) as token) if !nominal.is_record => {
+      let tag = self.template_case_tag(nominal, owner, label, token)
+      ("variant \{tag}", nominal.members[tag].annotations)
+    }
+    PositionalRecord | NamedRecord(_) if nominal.is_record &&
+      nominal.defaults.is_empty() => {
+      self.check_record_owner(owner)
+      ("new", nominal.members.map(field => field.annotations[0]))
+    }
+    _ => return None
+  }
   guard payload.length() == inputs.length() else { return None }
+  // Normalize the body to declaration order. Values are already bound
+  // parameters, so this never reorders evaluation of caller expressions.
+  let written = match target {
+    NamedRecord(entries) => {
+      let labels = nominal.members.map(field => field.label)
+      let (fields, _, _) = self.record_field_order(owner, labels, entries)
+      let inverse = Array::make(fields.length(), 0)
+      for i, slot in fields {
+        inverse[slot] = i
+      }
+      Some(inverse)
+    }
+    _ => None
+  }
+  let order = match written {
+    Some(indices) => indices.map(i => order[i])
+    None => order
+  }
   // A phantom parameter may need context from a different call. Keep
   // ordinary lambda inference when any variable has no direct input.
   let by_type = Map([])
@@ -303,7 +349,7 @@ fn Scope::local_constructor(
     }
   }
   let sources = []
-  for param in enum_.params {
+  for param in nominal.params {
     guard by_type.get(param) is Some(input) else { return None }
     sources.push(input)
   }
@@ -312,15 +358,18 @@ fn Scope::local_constructor(
     check_parameter_binder(input, names, self.registry.documents)
   }
   let slots = order.map(i => i.to_string()).join(" ")
-  let key = "[variant \{owner} \{tag} \{slots}]"
+  let key = "[\{kind} \{owner} \{slots}]"
   let template = match self.registry.templates.get(key) {
     Some(t) => t
     None => {
       let params = Array::makei(inputs.length(), i => (Symbol("p\{i}"), Null))
       let result : Form = List(
-        [Symbol(owner), ..enum_.params.map(name => Symbol(name))],
+        [Symbol(owner), ..nominal.params.map(name => Symbol(name))],
       )
-      let body : Array[Form] = [Symbol("variant"), result, Symbol(label)]
+      let body : Array[Form] = match target {
+        CaseLambda(Symbol(label)) => [Symbol("variant"), result, Symbol(label)]
+        _ => [Symbol("new"), result]
+      }
       for slot, i in order {
         let name = params[i].0
         params[i] = (name, payload[slot])
@@ -331,7 +380,7 @@ fn Scope::local_constructor(
         keyword: Null,
         bounds: Map([]),
         name: key,
-        type_params: enum_.params,
+        type_params: nominal.params,
         params,
         forwarding: None,
         lambda_binding: None,
@@ -350,15 +399,26 @@ fn Scope::local_constructor(
     if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
       probe.generic_alias = Some((template, None))
     }
-    if physical_equal(probe.token, token) {
+    if target is CaseLambda(token) && physical_equal(probe.token, token) {
       // The case signature follows the declaration, even for a reordered lambda.
       let original = { ..template, params: order.map(i => template.params[i]), }
       probe.generic_alias = Some((original, None))
     }
     for slot, i in order {
-      probe.observe_binder(args[slot], inputs[i])
+      let source = match written {
+        Some(indices) => indices[slot]
+        None => slot
+      }
+      probe.observe_binder(args[source], inputs[i])
+      if target is NamedRecord(entries) {
+        let field = entries[2 * source]
+        if physical_equal(probe.token, field) {
+          probe.generic_alias = Some((template, Some(i)))
+        }
+        probe.observe_field_definition(field, nominal.declarations[slot])
+      }
       if physical_equal(probe.token, inputs[i]) ||
-        physical_equal(probe.token, args[slot]) {
+        physical_equal(probe.token, args[source]) {
         probe.generic_alias = Some((template, Some(i)))
       }
     }

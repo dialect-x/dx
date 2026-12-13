@@ -258,6 +258,8 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur exactly once as a payload. Each enum type parameter must occur directly as a payload type of the chosen case. Reordering inputs preserves caller evaluation order.
 
+[Local record constructor lambdas](.claude/skills/dx/references/types.md#function-values) specialize like enum constructors when the struct has no defaults or optional fields and each type parameter appears directly as a field type. Positional construction, named fields and shorthand all preserve caller evaluation order. Each call creates a fresh record.
+
 [Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged exactly once to a generic function, in any order. A direct call inside the lambda can use labels, omit default or optional arguments and wrap supplied optional payloads in `Some`. Omitted arguments use the target’s defaults at each invocation. An `apply` in the body requires every argument and takes complete options unchanged. Calls to the lambda remain positional and require all inputs. Arguments evaluate once in the caller’s written order. The lambda’s type reflects its own parameter order. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
 
 The [focused launch benchmark](bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`. [Scripts with host grants](bench/README.md#reusing-compiled-guest-code-across-script-hosts) reuse verified Wasm and Wasmtime’s compiled guest code. Each invocation rebuilds the host with fresh permissions. Nine paired samples reduced median directory listing from 444 to 281 ms and process capture from 476 to 333 ms. Ordinary hello and completion still took about 90 and 104 ms. Moon lookup alone took 57 ms. Keep the 50 ms goal open and preserve source and compiler invalidation.
@@ -276,7 +278,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend [local lambda specialization](.claude/skills/dx/references/types.md#function-values) to positional generic record construction such as `(lambda [x] (new Box x))`. Share the constructor checks with enum lambdas. Test distinct instantiations, reordered fields, a fresh allocation per call, opaque ownership and a callback returned through an alias. Leave captured values, defaults and named fields on the ordinary inference path until their semantics are covered.
+Extend [local constructor lambda specialization](.claude/skills/dx/references/types.md#function-values) to type parameters inferred through nested fields and payloads. Start with a record whose only field has type `(array/T A)`. Test two array element types, an alias, an enum payload, a shared constraint and missing evidence. Expand aliases before counting type evidence so a discarded argument never fixes a type parameter.
 
 ## Design goals
 

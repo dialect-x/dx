@@ -308,10 +308,19 @@ fn FunctionRegistry::observe_field(
 ) -> Unit {
   guard self.probe is Some(probe) else { return }
   self.observe_type(token, record.fields[index].1)
-  if probe.definition_token is Some(selected) &&
+  probe.observe_field_definition(token, record.declarations[index])
+}
+
+///|
+fn TypeProbe::observe_field_definition(
+  self : TypeProbe,
+  token : Form,
+  declaration : Form,
+) -> Unit {
+  if self.definition_token is Some(selected) &&
     physical_equal(token, selected) &&
-    record.declarations[index].field_label() is Some(label) {
-    probe.definition = Some(Field(label))
+    declaration.field_label() is Some(label) {
+    self.definition = Some(Field(label))
   }
 }
 

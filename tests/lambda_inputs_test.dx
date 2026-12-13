@@ -623,3 +623,48 @@
       ((Item n ok tag) (and ok (= n 42) (i64/= tag (i64/from-i32 9)))))
       (match second
         ((Item ok n tag) (and ok (= n 42) (i64/= tag (i64/from-i32 7))))))))
+
+(struct/private (Cell A) [(mut value A)])
+
+(fn/private (keep-maker A) [(make (-> A (Cell A))) (sample A)] (-> A (Cell A))
+  make)
+
+(test "local record constructors allocate fresh cells through an alias"
+  (let/* [(wrap (lambda [x] (new Cell x)))
+    (alias wrap)
+    (number (keep-maker alias 0))
+    (first (number 41))
+    (second (apply wrap 41))
+    (flag (invoke wrap true))]
+    (do (set first value 42)
+      (and (= (get first value) 42)
+        (= (get second value) 41)
+        (get flag value)
+        (ref/same number (keep-maker wrap 1))))))
+
+(struct/private (Row B C A) [(last C) (first A) (middle B)])
+
+(test "local record constructors distinguish field, argument and type order"
+  (let/* [(row (lambda [first middle last] (new Row last first middle)))
+    (one (row true 42 (i64/from-i32 9)))
+    (two (apply row 42 (i64/from-i32 7) true))]
+    (and (get one first)
+      (= (get one middle) 42)
+      (i64/= (get one last) (i64/from-i32 9))
+      (= (get two first) 42)
+      (i64/= (get two middle) (i64/from-i32 7))
+      (get two last))))
+
+(test "local record constructors preserve caller order with named fields"
+  (let/* [(state (array/literal i32/T 0))
+    (row (lambda [x middle z] (new Row {:middle last z first x})))
+    (one (row (do (array/set state 0 41) true)
+      (array/get state 0)
+      (do (array/set state 0 42) (i64/from-i32 7))))
+    (two (row (array/get state 0) true false))]
+    (and (get one first)
+      (= (get one middle) 41)
+      (i64/= (get one last) (i64/from-i32 7))
+      (= (get two first) 42)
+      (get two middle)
+      (! (get two last)))))

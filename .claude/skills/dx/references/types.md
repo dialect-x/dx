@@ -951,6 +951,24 @@ A local **enum constructor lambda** can specialize under the same use rules as a
 
 Type queries at the case name follow the declaration’s payload order. Queries at the lambda follow its parameter order. Captured values, computed payloads and repeated parameters keep the usual single signature.
 
+A local **record constructor lambda** follows the same rules for a generic struct with no defaults or optional fields. Supply every field, either positionally or by name. Each type parameter must appear directly as a field type. A field can be mutable. Each call allocates a fresh record, even when two calls use the same callback object and arguments.
+
+```dx
+(struct (Cell A) [(mut value A)])
+
+(test "a local constructor creates independent cells"
+  (let/* [(wrap (lambda [value] (new Cell {:value})))
+    (first (wrap 41))
+    (second (apply wrap 41))
+    (flag (wrap true))]
+    (do (set first value 42)
+      (and (= (get first value) 42)
+        (= (get second value) 41)
+        (get flag value)))))
+```
+
+Arguments evaluate once in caller order. For example, `(lambda [a b] (new Pair {right b left a}))` still evaluates the argument for `a` first. Go to definition on a field label or shorthand to find the declaration. An explicit value name leads to its lambda parameter.
+
 A **forwarding lambda** can also specialize at repeated calls. Pass every input exactly once to a generic function, in any order. The caller’s expressions run once each from left to right before the function receives the reordered values. A named target can take [argument labels](language.md#argument-labels) inside the lambda. The checker resolves the target at the binding and checks its trait bounds independently at each use.
 
 ```dx

@@ -1921,9 +1921,9 @@ fn Scope::check_let_chain(
                       ops,
                     ),
                   )
-                EnumLambda(owner, token, args, order) =>
+                ConstructorLambda(owner, target, args, order) =>
                   inner.local_constructor(
-                    binder, head, params, owner, token, args, order, ops,
+                    binder, head, params, owner, target, args, order, ops,
                   )
                 Forward(target, args, direct) =>
                   inner.local_forwarder(

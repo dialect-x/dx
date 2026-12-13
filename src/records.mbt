@@ -1395,6 +1395,32 @@ fn Scope::repeated_field(
 }
 
 ///|
+fn Scope::record_field_order(
+  self : Scope,
+  name : String,
+  labels : Array[String],
+  entries : ArrayView[Form],
+) -> (Array[Int32], Map[String, Int32], Bool) raise CompileError {
+  let indices : Map[String, Int32] = Map([])
+  for i, label in labels {
+    indices[label] = i
+  }
+  let order : Array[Int32] = []
+  let mut reordered = false
+  for i = 0; i < entries.length(); i = i + 2 {
+    guard entries[i] is Symbol(label) else { raise InvalidRecord }
+    let field = self.field_index(indices, name, label, entries[i], entries~)
+    guard field >= 0 else { raise self.repeated_field(entries[i], name, label) }
+    indices[label] = -1
+    if order.last() is Some(previous) && field < previous {
+      reordered = true
+    }
+    order.push(field)
+  }
+  (order, indices, reordered)
+}
+
+///|
 fn Scope::begin_record_constructor(
   self : Scope,
   head : Form,
@@ -1424,22 +1450,9 @@ fn Scope::begin_record_constructor(
       (template.members.map(f => f.label), template.defaults)
     _ => raise InvalidRecord
   }
-  let indices : Map[String, Int32] = Map([])
-  for i, label in labels {
-    indices[label] = i
-  }
-  let order : Array[Int32] = []
-  let mut reordered = false
-  for i = 0; i < entries.length(); i = i + 2 {
-    guard entries[i] is Symbol(label) else { raise InvalidRecord }
-    let field = self.field_index(indices, name, label, entries[i], entries~)
-    guard field >= 0 else { raise self.repeated_field(entries[i], name, label) }
-    indices[label] = -1
-    if order.last() is Some(previous) && field < previous {
-      reordered = true
-    }
-    order.push(field)
-  }
+  let (order, indices, reordered) = self.record_field_order(
+    name, labels, entries,
+  )
   // Check supplied values as payloads. Wrapping too early hides record
   // and callback hints from partially inferred nested constructors.
   let mut optional_slots : Array[Int32]? = None
