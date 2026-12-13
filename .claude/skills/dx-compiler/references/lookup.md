@@ -59,7 +59,15 @@ printf '%s\n' '(fn double [(x i32/T)] i32/T (* x 2))' |
     console.log(new WebAssembly.Instance(module).exports.double(21))'
 ```
 
-This prints `42`. Use `--entry` and a read grant as for graph checks. The selected name becomes the sole export. Each reachable function needs monomorphic `i32/T` parameters and result. A private helper can be reached through its caller. For diagnostics check stderr, a nonzero exit status and empty stdout. See [migration tests](migration.md#executable-output) for coverage.
+This prints `42`. Use `--entry` and a read grant as for graph checks. The selected name becomes the sole export. Select a monomorphic entry. Reachable generic helpers specialize at calls with `i32/T` or `bool/T` type arguments. Both use Wasm `i32` storage. The exported function accepts any nonzero integer as true.
+
+To inspect the reader’s own private separator predicate, run the query in its defining namespace.
+
+```sh
+./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx emit separator | wasm-tools print -
+```
+
+The result contains just the predicate. The other reader functions still need text and aggregate support. For diagnostics check stderr, a nonzero exit status and empty stdout. See [migration tests](migration.md#executable-output) for coverage.
 
 ### Checking one function body
 

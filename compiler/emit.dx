@@ -1,5 +1,7 @@
 (import binary)
 (import bodies)
+(import inference)
+(import patterns)
 (import program)
 (import reader)
 (import signatures)
@@ -13,11 +15,14 @@
 
 ; Parameters and let bindings share the function's local index space.
 ; Distinct binder tokens keep shadowed names and sibling branches apart.
-(struct/private State [(source sources/Source) (queue (vector/T symbols/Definition)) (slots (vector/T reader/Form)) (out (vector/T i32/T))])
+(struct/private Binding [(token reader/Form) (index i32/T)])
+(struct/private Instance [(target symbols/Definition) (types (array/T signatures/Type))])
+(struct/private State [(source sources/Source) (queue (vector/T Instance))
+  (bindings inference/T) (slots (vector/T Binding)) (mut next i32/T) (out (vector/T i32/T))])
 
 (fn/private slot [(state State) (token reader/Form) (index i32/T)] (result/T i32/T signatures/Error)
   (match (vector/maybe-get (get state slots) index)
-    ((Some binder) (if (ref/same binder token) (variant _ Ok index) (slot state token (+ index 1))))
+    ((Some binder) (if (ref/same (get binder token) token) (variant _ Ok (get binder index)) (slot state token (+ index 1))))
     ((None) (raise (signatures/problem (get state source) token "missing local binder")))))
 
 (fn/private opcode [(name text/T)] (option/T i32/T)
@@ -48,16 +53,19 @@
 
 ; Assign an index on discovery, before lowering the callee. A recursive
 ; edge reuses its existing index even when its body is still in progress.
-(fn/private enqueue [(queue (vector/T symbols/Definition)) (item symbols/Definition) (i i32/T)] i32/T
+(fn/private enqueue [(queue (vector/T Instance)) (item Instance) (i i32/T)] i32/T
   (match (vector/maybe-get queue i)
     ((None) (do (vector/push queue item) i))
-    ((Some known) (if (ref/same item known) i (enqueue queue item (+ i 1))))))
+    ((Some known)
+      (if (and (ref/same (get item target) (get known target))
+        (signatures/same-types (get item types) (get known types)))
+        i (enqueue queue item (+ i 1))))))
 
-(fn/private store [(state State) (token reader/Form)] i32/T
-  (let/* [(slots (get state slots)) (out (get state out)) (index (vector/length slots))]
+(fn/private store [(state State)] i32/T
+  (let/* [(out (get state out)) (index (get state next))]
     (do (vector/push out 33)
       (binary/unsigned out index)
-      (vector/push slots token)
+      (set state next (+ index 1))
       index)))
 
 ; Labeled arguments evaluate in written order. Spill only when that
@@ -71,7 +79,7 @@
         (do (try-result (array/try-for-each args (lambda [(arg bodies/Argument)] (result/T unit/T signatures/Error)
           (let value (get arg value)
             (do (try-result (expression state value false))
-              (variant _ Ok (array/set temps (get arg slot) (store state (get value form)))))))))
+              (variant _ Ok (array/set temps (get arg slot) (store state))))))))
           (variant _ Ok (array/for-each temps (lambda [index]
             (do (vector/push out 32) (binary/unsigned out index))))))))))
 
@@ -104,13 +112,83 @@
           (vector/push out 26)
           (sequence state steps (+ i 1) tail))))))
 
+(fn/private constant [(out (vector/T i32/T)) (n i32/T)] unit/T
+  (do (vector/push out 65) (binary/signed out n)))
+
+(fn/private load [(out (vector/T i32/T)) (index i32/T)] unit/T
+  (do (vector/push out 32) (binary/unsigned out index)))
+
+; Scalar patterns have no effects. Test alternatives with i32.or and
+; share one local for the subject, its aliases and every guard.
+(fn/private predicate [(state State) (index i32/T) (pattern patterns/T)] (result/T unit/T signatures/Error)
+  (let out (get state out)
+    (match (get pattern op)
+      ((Wildcard) (variant _ Ok (constant out 1)))
+      ((Alias inner token)
+        (do (vector/push (get state slots) (new Binding token index))
+          (predicate state index inner)))
+      ((Bool value)
+        (do (load out index)
+          (variant _ Ok (if value () (vector/push out 69)))))
+      ((Interval low high)
+        ; Wrapping subtraction maps the signed interval to [0, high-low].
+        (do (load out index)
+          (constant out low)
+          (if (= low high) (variant _ Ok (vector/push out 70))
+            (do (vector/push out 107)
+              (constant out (- high low))
+              (variant _ Ok (vector/push out 77))))))
+      ((Or choices)
+        (do (try-result (array/try-fold choices 0
+          (lambda [(i i32/T) (choice patterns/Alternative)] (result/T i32/T signatures/Error)
+            (do (try-result (predicate state index (get choice pattern)))
+              (if (= i 0) () (vector/push out 114))
+              (variant _ Ok (+ i 1))))))
+          (variant _ Ok ())))
+      (_ (raise (signatures/problem (get state source) (get pattern form) "unsupported Wasm pattern"))))))
+
+; Branch to the outer result block after a successful arm. A failed
+; guard resumes at the next arm, never the next alternative.
+(fn/private arm [(state State) (index i32/T) (item bodies/Arm) (tail bool/T)]
+  (result/T unit/T signatures/Error)
+  (let out (get state out)
+    (do (try-result (predicate state index (get item pattern)))
+      (match (get item guard)
+        ((Some guard)
+          (do (vector/push out 4)
+            (vector/push out 127)
+            (try-result (expression state guard false))
+            (vector/push out 5)
+            (constant out 0)
+            (vector/push out 11)))
+        ((None) ()))
+      (vector/push out 4)
+      (vector/push out 64)
+      (try-result (expression state (get item body) tail))
+      (vector/push out 12)
+      (vector/push out 1)
+      (variant _ Ok (vector/push out 11)))))
+
+(fn/private branches [(state State) (subject bodies/Expr) (arms (array/T bodies/Arm)) (tail bool/T)]
+  (result/T unit/T signatures/Error)
+  (let/* [(out (get state out))
+    (_ (try-result (expression state subject false)))
+    (index (store state))]
+    (do (vector/push out 2)
+      (vector/push out 127)
+      (try-result (array/try-for-each arms (lambda [item] (arm state index item tail))))
+      ; Exhaustiveness was checked before lowering.
+      (vector/push out 0)
+      (variant _ Ok (vector/push out 11)))))
+
 (fn/private expression [(state State) (expr bodies/Expr) (tail bool/T)] (result/T unit/T signatures/Error)
   (let out (get state out)
     (match (get expr op)
-      ((Int n) (do (vector/push out 65) (variant _ Ok (binary/signed out n))))
-      ((Bool value) (do (vector/push out 65) (variant _ Ok (vector/push out (if value 1 0)))))
+      ((Match subject arms) (branches state subject arms tail))
+      ((Int n) (variant _ Ok (constant out n)))
+      ((Bool value) (variant _ Ok (constant out (if value 1 0))))
       ((Local token)
-        (do (vector/push out 32) (variant _ Ok (binary/unsigned out (try-result (slot state token 0))))))
+        (variant _ Ok (load out (try-result (slot state token 0)))))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((Do steps) (sequence state steps 0 tail))
       ((Primitive "and" args) (logical state args 0 true tail))
@@ -122,22 +200,28 @@
               (variant _ Ok (vector/push out code))))
           ((None) (raise (signatures/problem (get state source) (get expr form)
             (text/format "unsupported primitive " name))))))
-      ((Call {op (Function target (:array))} args)
-        (do
-          (try-result (arguments state args))
-          (vector/push out (if tail 18 16))
-          (variant _ Ok (binary/unsigned out (enqueue (get state queue) target 0)))))
+      ((Call {op (Function target types)} args)
+        (let concrete (array/map types (lambda [type] (inference/substitute (get state bindings) type)))
+          (do
+            ; Reject unsupported instantiations before adding a recursive
+            ; edge that could otherwise grow a type without bound.
+            (if (array/all concrete supported) ()
+              (raise (signatures/problem (get state source) (get expr form) "unsupported generic argument")))
+            (try-result (arguments state args))
+            (vector/push out (if tail 18 16))
+            (variant _ Ok (binary/unsigned out (enqueue (get state queue) (new Instance target concrete) 0))))))
       ((Default)
         (match (get (get expr form) value)
+          ((Boolean value) (variant _ Ok (constant out (if value 1 0))))
           ((Number _ n) (match (reader/maybe-i32 n)
-            ((Some value) (do (vector/push out 65) (variant _ Ok (binary/signed out value))))
+            ((Some value) (variant _ Ok (constant out value)))
             (_ (trap))))
           (_ (raise (signatures/problem (get state source) (get expr form) "unsupported default")))))
       ((Let bindings body)
         (do
           (try-result (array/try-for-each bindings (lambda [(binding bodies/Binding)] (result/T unit/T signatures/Error)
             (do (try-result (expression state (get binding value) false))
-              (store state (get binding token))
+              (vector/push (get state slots) (new Binding (get binding token) (store state)))
               (variant _ Ok ())))))
           (expression state body tail)))
       ((If test yes no)
@@ -151,14 +235,28 @@
       ((Trap) (variant _ Ok (vector/push out 0)))
       (_ (raise (signatures/problem (get state source) (get expr form) "unsupported expression for Wasm emission"))))))
 
-(fn/private integer [(source sources/Source) (type signatures/Type)] (result/T unit/T signatures/Error)
+(fn/private supported [(type signatures/Type)] bool/T
   (match (signatures/underlying type)
-    ({head (Builtin) name "i32/T"} (variant _ Ok ()))
-    (_ (raise (signatures/problem source (get type token) "unsupported export type, expected i32/T")))))
+    ({head (Builtin) name (:or "i32/T" "bool/T")} true)
+    (_ false)))
 
-(fn/private lower [(items (array/T program/Function)) (queue (vector/T symbols/Definition)) (target symbols/Definition)]
+(fn/private scalar [(source sources/Source) (bindings inference/T) (type signatures/Type)] (result/T unit/T signatures/Error)
+  (if (supported (inference/substitute bindings type)) (variant _ Ok ())
+    (raise (signatures/problem source (get type token) "unsupported function type, expected i32/T or bool/T"))))
+
+; Host callers pass raw i32 values. Normalize boolean parameters at
+; the exported boundary so internal code can rely on zero or one.
+(fn/private normalize [(out (vector/T i32/T)) (index i32/T)] unit/T
+  (do (load out index)
+    (vector/push out 69)
+    (vector/push out 69)
+    (vector/push out 33)
+    (binary/unsigned out index)))
+
+(fn/private lower [(items (array/T program/Function)) (queue (vector/T Instance))
+  (instance Instance) (exported bool/T)]
   (result/T binary/Function signatures/Error)
-  (let/* [(source (get target source)) (token (get target token))
+  (let/* [(target (get instance target)) (source (get target source)) (token (get target token))
     (item (match (array/find items (lambda [item] (ref/same target (get (get item signature) definition))))
       ((Some item) item)
       ((None) (raise (signatures/problem source token "unsupported external function")))))
@@ -166,29 +264,35 @@
     (body (match (get item body)
       ((Some expr) expr)
       ((None) (raise (signatures/problem source token "unsupported host function")))))
-    (_ (if (= (array/length (get sig variables)) 0) ()
+    (_ (if (= (array/length (get sig variables)) (array/length (get instance types))) ()
       (raise (signatures/problem source token "unsupported generic function"))))
-    (slots ((vector/create reader/Form)))
+    (bindings (inference/of-arguments (get sig variables) (get instance types)))
+    (slots ((vector/create Binding)))
     (params (get sig parameters))
-    (_ (try-result (array/try-for-each params (lambda [param] (integer source (get param type))))))
-    (_ (try-result (integer source (get sig result))))
-    (state (new State source queue slots (vector/create)))]
+    (_ (try-result (array/try-for-each params (lambda [param] (scalar source bindings (get param type))))))
+    (_ (try-result (scalar source bindings (get sig result))))
+    (state (new State source queue bindings slots (array/length params) (vector/create)))]
     (do
-      (array/for-each params (lambda [param] (vector/push slots (get param token))))
+      (array/for-each params (lambda [param]
+        (let index (vector/length slots)
+          (do (vector/push slots (new Binding (get param token) index))
+            (match (signatures/underlying (get param type))
+              ({name "bool/T"} :when exported (normalize (get state out) index))
+              (_ ()))))))
       (try-result (expression state body true))
-      (variant _ Ok (new binary/Function (array/length params) (- (vector/length slots) (array/length params))
+      (variant _ Ok (new binary/Function (array/length params) (- (get state next) (array/length params))
         (binary/bytes (get state out)))))))
 
-(fn/private reachable [(items (array/T program/Function)) (queue (vector/T symbols/Definition))
+(fn/private reachable [(items (array/T program/Function)) (queue (vector/T Instance))
   (out (vector/T binary/Function))] (result/T (array/T binary/Function) signatures/Error)
   (match (vector/maybe-get queue (vector/length out))
     ((None) (variant _ Ok (array/of-vector out)))
     ((Some target)
-      (do (vector/push out (try-result (lower items queue target)))
+      (do (vector/push out (try-result (lower items queue target (= (vector/length out) 0))))
         (reachable items queue out)))))
 
 (fn module [(items (array/T program/Function)) (target symbols/Definition) (name text/T)]
   (result/T bytes/T signatures/Error)
-  (let queue ((vector/create symbols/Definition))
-    (do (vector/push queue target)
+  (let queue ((vector/create Instance))
+    (do (vector/push queue (new Instance target (array/literal signatures/Type)))
       (variant _ Ok (binary/module name (try-result (reachable items queue (vector/create))))))))

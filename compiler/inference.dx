@@ -16,6 +16,10 @@
 (fn of-binders [(binders (array/T reader/Form))] T
   (new T binders (array/repeat (variant (option/T signatures/Type) None) (array/length binders))))
 
+; A checked call supplies all type arguments in binder order.
+(fn of-arguments [(binders (array/T reader/Form)) (args (array/T signatures/Type))] T
+  (new T binders (array/map args (lambda [arg] (variant option/T Some arg)))))
+
 (fn/private slot [(state T) (token reader/Form) (i i32/T)] i32/T
   (if (= i (array/length (get state binders))) -1
     (if (ref/same token (array/get (get state binders) i)) i
@@ -124,7 +128,7 @@
           ((Symbol name) (signatures/type-form ctx (array/get written (+ i 1))
             (variant _ Some (new signatures/Holes name slots))))
           (_ (trap)))))))
-    (bindings (new T variables (array/map args (lambda [arg] (variant option/T Some arg)))))
+    (bindings (of-arguments variables args))
     (holes (array/of-vector slots))
     (state (of-binders (array/map holes (lambda [hole] (get hole token)))))]
     (variant _ Ok (new Application state

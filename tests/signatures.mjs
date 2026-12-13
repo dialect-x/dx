@@ -24,10 +24,14 @@ function query(input, status = 0, {root, file, name = 'f', standard = false, kin
   return (status ? result.stderr : result.stdout).toString().trimEnd()
 }
 
-function compareEmission(input, cases, {name = 'f', fromFile = false, traps = []} = {}) {
+function bootstrapExport(input, name) {
   const wat = compiler.compile(input, '{}')
   const reference = execFileSync('wasm-tools', ['parse', '-'], {input: wat})
-  const expected = new WebAssembly.Instance(new WebAssembly.Module(reference)).exports[name]
+  return new WebAssembly.Instance(new WebAssembly.Module(reference)).exports[name]
+}
+
+function compareEmission(input, cases, {name = 'f', fromFile = false, traps = []} = {}) {
+  const expected = bootstrapExport(input, name)
   if (fromFile) writeFileSync(entry, input)
   const source = fromFile ? {root: dir, file: 'main.dx'} : {}
   const bytes = query(fromFile ? '' : input, 0, {...source, kind: 'emit', name})
@@ -47,9 +51,45 @@ function compareEmission(input, cases, {name = 'f', fromFile = false, traps = []
   return bytes
 }
 
+function checkScalarMatches(min, max) {
+  // Exported booleans accept any nonzero i32, even when returned directly.
+  const flags = [[0], [1], [-1], [2], [min], [max]]
+  compareEmission('(fn f [(b bool/T)] bool/T b)', flags)
+  compareEmission('(fn f [(b bool/T)] bool/T (match b (true false) (false true)))', flags)
+  compareEmission('(fn f [(b bool/T)] i32/T (match b ((:or true false) 42)))', flags)
+  const boundaries = [[min], [min + 1], [-2], [-1], [0], [1], [2], [3], [4], [max - 1], [max]]
+  compareEmission('(fn f [(x i32/T)] bool/T (match x ((:range -2147483648 2147483647) true)))',
+    boundaries)
+  compareEmission('(fn f [(x i32/T)] i32/T (match x ' +
+    '(-2147483648 1) ((:range -2147483647 1) 2) ((:range 1 3) 3) (2147483647 4) (_ 5)))',
+    boundaries)
+  // Bind the same name through either alternative. A failing guard falls through
+  // to the next arm, and a nonmatching pattern must skip the division entirely.
+  compareEmission('(fn f [(x i32/T)] i32/T (match x ' +
+    '((:or (:as (:range -2 -1) n) (:as (:range 1 3) n)) :when (!= (i32// 20 n) 6) (+ n 100)) ' +
+    '((:as _ n) :when (< n 0) (- n 1)) (_ 0)))', boundaries)
+  compareEmission('(fn f [(x i32/T)] i32/T (match (i32// 1 x) (_ 42)))',
+    [[1], [-1]], {traps: [[0]]})
+  // Even a pure subject must run only once across multiple tests and arms.
+  const subject = compareEmission('(fn/private step [(x i32/T)] i32/T (+ x 1)) ' +
+    '(fn f [(x i32/T)] i32/T (match (step x) ((:or 1 3) 7) ((:range 4 8) 9) (_ 0)))', boundaries)
+  const wat = execFileSync('wasm-tools', ['print', '-'], {input: subject, encoding: 'utf8'})
+  assert.equal(wat.match(/\bcall \d+/g)?.length, 1)
+  compareEmission('(fn f [(n i32/T)] i32/T (match n (0 7) ((:as _ k) (f (- k 1)))))', [[0], [1], [100000]])
+
+  // Expose the private reader predicate to the bootstrap without duplicating its rules.
+  const file = 'compiler/reader.dx'
+  const expected = bootstrapExport(readFile(file) + '\n(fn probe [(c i32/T)] bool/T (separator c))', 'probe')
+  const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'separator'})
+  const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.separator
+  for (let c = 0; c <= 0xffff; c++) assert.equal(actual(c), expected(c), 'separator ' + c)
+  for (const c of [min, -1, 0x10000, max]) assert.equal(actual(c), expected(c), 'separator ' + c)
+}
+
 function checkEmission() {
   const min = -2147483648
   const max = 2147483647
+  checkScalarMatches(min, max)
   for (const n of [min, -65, -64, -1, 0, 63, 64, max]) {
     compareEmission(`(fn f [] i32/T ${n})`, [[]])
   }
@@ -110,11 +150,20 @@ function checkEmission() {
   writeFileSync(entry, '(import math) (fn step [(x i32/T)] i32/T (+ x 1)) (fn f [] i32/T (math/step (step 48)))')
   const imported = query('', 0, {root: dir, file: 'main.dx', kind: 'emit'})
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(imported)).exports.f(), 42)
+  // Specialize one helper at two scalar types and reuse its i32 instance.
+  const generic = compareEmission('(fn/private (id A) [(x A)] A x) ' +
+    '(fn/private (relay A) [(v A)] A (id v)) ' +
+    '(fn f [(x i32/T)] i32/T (if (relay (< x 0)) (relay x) ((id i32/T) (+ x 1))))',
+    [[-1], [0], [max]])
+  const listing = execFileSync('wasm-tools', ['print', '-'], {input: generic, encoding: 'utf8'})
+  assert.equal(listing.match(/^  \(func /gm)?.length, 5)
+  compareEmission('(fn/private (loop A) [(n i32/T) (v A)] A (if (= n 0) v (loop (- n 1) v))) ' +
+    '(fn f [(b bool/T)] bool/T (loop 100000 b))', [[0], [1], [-1]])
   // A failure after writing the first operand must leave stdout empty.
-  assert.match(query('(fn (g A) [(x A)] A x)\n(fn f [] i32/T\n  (+ 1 (g 1)))', 1, {kind: 'emit'}),
+  assert.match(query('(fn (g A) [(x A)] i32/T 0)\n(fn f [] i32/T\n  (+ 1 (g "s")))', 1, {kind: 'emit'}),
     /^<stdin>:3:8: .*unsupported/)
   assert.match(query('(fn (f A) [] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:6: .*unsupported generic/)
-  assert.match(query('(fn f [(x bool/T)] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:11: .*unsupported/)
+  assert.match(query('(fn f [(x text/T)] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:11: .*unsupported/)
 }
 
 function bootstrap(input) {

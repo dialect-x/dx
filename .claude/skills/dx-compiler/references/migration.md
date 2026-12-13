@@ -82,3 +82,7 @@ For generic calls, check the same bound on an inferred call, an explicit call an
 Use [emit](lookup.md#emitting-an-executable-function) to exercise the migrated backend. Run `node tests/signatures.mjs --emit` during lowering edits. It compares execution and traps with independently assembled bootstrap WAT. Run `tests/commands.sh signatures` at integration to check the emitter’s own source as well.
 
 Reserve function indices on discovery so recursive calls see a stable target. Test both a deep tail cycle and a non-tail recursive call with pending arithmetic. Add an unreachable helper with a type outside the lowering subset and require identical bytes. For reordered labels, preserve evaluation order before loading arguments by parameter slot. Compare a shadowed local by binder identity and exercise both sides of index 127.
+
+For specialization, compare declaration identity and resolved type arguments before reusing a function index. Equal Wasm storage types alone cannot establish dX type identity. Test two instantiations, a repeated one through another generic and a recursive call. Probe exported booleans with raw host values such as `-1` and `2`.
+
+For match lowering, check both the number of subject calls in the emitted code and a trap in a skipped guard. Test ranges spanning the signed boundary and the full integer domain. For a private compiler helper, append a public wrapper to the bootstrap input in memory and emit the original helper directly from its source file.

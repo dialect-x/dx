@@ -304,11 +304,13 @@
   (or (= i (array/length a))
     (and (same (array/get a i) (array/get b i)) (same-args a b (+ i 1)))))
 
+(fn same-types [(a (array/T Type)) (b (array/T Type))] bool/T
+  (and (= (array/length a) (array/length b)) (same-args a b 0)))
+
 (fn same [(left Type) (right Type)] bool/T
   (let/* [(a (underlying left)) (b (underlying right))]
     (or (ref/same a b)
-      (and (same-head a b) (= (array/length (get a args)) (array/length (get b args)))
-        (same-args (get a args) (get b args) 0)))))
+      (and (same-head a b) (same-types (get a args) (get b args))))))
 
 (fn render-type [(type Type)] text/T
   (match (get type head)
