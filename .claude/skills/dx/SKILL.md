@@ -212,7 +212,7 @@ For inference across bindings, shadow a captured name with a different type at t
 
 For local projections, run `moon test --filter '*local projection*'` and `./dx test tests/lambda_inputs_test.dx`. Include a call without enough type evidence after another projection of the same shape. Shared code must still report the current parameter’s name and location. Test closure identity by returning the callback twice and comparing the results with `ref/same`. Comparing the original binder directly can force a single signature and bypass specialization.
 
-Test a local callback helper with one call and with two distinct signatures. A second call can switch the inference path. For the single call, use an inline lambda whose input comes from a later argument. For the repeated calls, move the callback slot through a forwarder and pass a local identity function. Run `./dx test tests/lambda_inputs_test.dx`.
+Test a local callback helper with one call and with two distinct signatures. A second call can switch the inference path. For the single call, use an inline lambda whose input comes from a later argument. Make the call the entire final expression of the binding to exercise the immediate-call optimization. Wrapping it in an assertion can bypass that path. For the repeated calls, move the callback slot through a forwarder and pass a local identity function. Run `./dx test tests/lambda_inputs_test.dx`.
 
 For forwarding chains, test a helper whose only written call is inside the next lambda. Call only the last forwarder at two types. An extra direct call to the helper can hide a failure to propagate those uses. Run `tests/run-wasm.sh arrays` and check that sharing generated code preserves fresh allocations.
 

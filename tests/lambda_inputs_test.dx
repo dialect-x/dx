@@ -993,3 +993,46 @@
     (relay (lambda [f x] (f x)))
     (call (lambda [x f] (relay f x)))]
     (and (call true keep) (= (call 42 keep) 42))))
+
+(test "local composition links the inner result to the outer input"
+  (let pipe (lambda [x f g] (g (apply f x)))
+    (and (= (pipe 1 positive score) 42)
+      (apply pipe true score positive))))
+
+(test "local composition keeps argument order separate from stage order"
+  (let/* [(log (new (Cell i32/T) 0))
+    (pipe (lambda [g x f] (apply g (f x))))
+    (inner (lambda [(n i32/T)] (note log 4 (> n 0))))
+    (outer (lambda [(flag bool/T)] (note log 5 (score flag))))
+    (v (pipe (note log 1 outer) (note log 2 7) (note log 3 inner)))]
+    (and (= v 42)
+      (= (get log value) 12345)
+      (pipe positive true score))))
+
+(test "local composition tracks multiple callback slots through a forwarder"
+  (let/* [(keep (lambda [x] x))
+    (pipe (lambda [x f g] (g (f x))))
+    (compose (lambda [g f x] (pipe x f g)))]
+    (and (= (compose keep score true) 42)
+      (compose positive keep 42))))
+
+(test "local composition evaluates sibling calls left to right"
+  (let/* [(log (new (Cell i32/T) 0))
+    (combine (lambda [join f g x] (join (f x) (g x))))
+    (left (lambda [(n i32/T)] (note log 1 (+ n 42))))
+    (right (lambda [(n i32/T)] (note log 2 n)))]
+    (and (= (combine subtract left right 7) 42)
+      (= (get log value) 12)
+      (= (combine when-set positive (lambda [n] (+ n 41)) 1) 42))))
+
+(test "local composition guides a chain of inline callbacks"
+  (let run (lambda [x f g h] (h (g (f x))))
+    (= (run 0 (lambda [x] (+ x 1)) (lambda [y] (> y 0))
+      (lambda [b] (if b 42 0))) 42)))
+
+(fn/private composed-once [] i32/T
+  (let pipe (lambda [x f g] (g (f x)))
+    (pipe 42 (lambda [n] (> n 0)) (lambda [b] (if b 42 0)))))
+
+(test "local composition guides inline callbacks in a single final call"
+  (= (composed-once) 42))

@@ -1943,7 +1943,7 @@ fn Scope::check_let_chain(
               uses.get(position) is Some(usage) &&
               (
                 usage.calls > 1 ||
-                (usage.calls == 1 && candidate is Invocation(_, _, _))
+                (usage.calls == 1 && candidate is Invocation(_))
               ) &&
               !usage.escapes {
               let template = match candidate {
@@ -1955,10 +1955,8 @@ fn Scope::check_let_chain(
                   inner.local_field_access(
                     binder, head, input, annotation, obj, field, setter, ops,
                   )
-                Invocation(operands, order, direct) =>
-                  inner.local_invocation(
-                    binder, head, params, operands, order, direct, ops,
-                  )
+                Invocation(plan) =>
+                  inner.local_invocation(binder, head, params, plan, ops)
                 Projection(index) =>
                   Some(
                     inner.local_projection(

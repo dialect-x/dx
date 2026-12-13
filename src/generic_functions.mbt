@@ -2027,6 +2027,32 @@ fn PendingCall::refresh_context(self : PendingCall) -> Unit {
 }
 
 ///|
+/// A callback input may conflict before its result has been inferred.
+/// Complete only the diagnostic signature from the supplied callback,
+/// preserving every constraint already established by the call.
+fn TypeEnv::diagnostic_argument_hint(
+  self : TypeEnv,
+  call : PendingCall,
+  i : Int32,
+  actual : ValueType,
+) -> ValueType? raise CompileError {
+  let pattern = call.argument_pattern(i)
+  let params = call.template.type_params
+  if !(actual is ClosureType(_, _)) ||
+    pattern.parameters_bound(params, call.contextual) {
+    return self.argument_hint(pattern, params, call.contextual)
+  }
+  let inferred = Map([])
+  self.unify_argument(pattern, actual, params, inferred) catch {
+    _ => return None
+  }
+  for name, ty in call.contextual {
+    inferred[name] = ty
+  }
+  self.argument_hint(pattern, params, inferred)
+}
+
+///|
 fn Scope::constrain_argument(
   self : Scope,
   call : PendingCall,
@@ -2046,11 +2072,7 @@ fn Scope::constrain_argument(
       | ExpectedCallable(_) as cause => {
         call.refresh_context()
         if self.registry.documents is Some(_) &&
-          self.records.argument_hint(
-            call.argument_pattern(i),
-            call.template.type_params,
-            call.contextual,
-          )
+          self.records.diagnostic_argument_hint(call, i, operand.ty)
           is Some(expected) {
           raise self.registry.argument_mismatch(
             call.native_apply.map(site => site.head).unwrap_or(call.callee),

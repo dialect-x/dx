@@ -29,7 +29,7 @@ fn array_index_slot(op : String, slot : Int32) -> Bool {
 ///|
 priv enum LocalLambdaBody {
   Projection(Int32)
-  Invocation(ArrayView[Form], Array[Int32], Bool)
+  Invocation(LocalInvocation)
   ArrayOperation(
     String,
     ArrayView[Form],
@@ -212,13 +212,7 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
       guard !inputs.is_empty() else { return None }
       let direct = !(body is List([Symbol("apply"), ..]))
       if inputs.contains(target) {
-        // Calling a parameter imposes a function type on that input.
-        // Passing it to itself would require a recursive signature.
-        guard !args.contains(target) else { return None }
-        let operands = [target, ..args]
-        return lambda_sources(inputs, operands[:]).map(order => {
-          Invocation(operands[:], order, direct)
-        })
+        return local_invocation_plan(inputs, body).map(plan => Invocation(plan))
       }
       if args.any(arg => arg is Keyword(_)) {
         guard direct && args.all(arg => arg is (Symbol(_) | Keyword(_))) else {
@@ -521,65 +515,144 @@ fn Scope::local_projection(
 }
 
 ///|
-/// Give each value input its own type variable and use the final variable
-/// for the callback result. Repeated operands share an input type.
+/// Each callback parameter is called once. Its slot then names the result
+/// passed to its parent. Calls are recorded from the leaves to the root.
+priv struct LocalInvocation {
+  callbacks : Array[Bool]
+  calls : Array[(Int32, Array[Int32])]
+  references : Array[(Form, Int32)]
+  direct : Array[String]
+}
+
+///|
+fn local_invocation_plan(
+  inputs : ArrayView[Form],
+  body : Form,
+) -> LocalInvocation? {
+  let positions = Map([])
+  for i, input in inputs {
+    guard input is Symbol(id) && id != "_" else { return None }
+    positions[id] = i
+  }
+  let callbacks = Array::make(inputs.length(), false)
+  let values = Set([])
+  let references = []
+  let direct = []
+  let calls = []
+  fn visit(expr : Form) -> Int32? {
+    match expr {
+      Symbol(id) => {
+        guard positions.get(id) is Some(i) && !callbacks[i] else { return None }
+        values.insert(i)
+        references.push((expr, i))
+        Some(i)
+      }
+      List([Symbol("apply"), Symbol(id) as target, .. args])
+      | List([Symbol(id) as target, .. args]) => {
+        guard positions.get(id) is Some(i) &&
+          !callbacks[i] &&
+          !values.contains(i) else {
+          return None
+        }
+        callbacks[i] = true
+        references.push((target, i))
+        if !(expr is List([Symbol("apply"), ..])) {
+          direct.push(id)
+        }
+        let slots = []
+        for arg in args {
+          guard visit(arg) is Some(slot) else { return None }
+          slots.push(slot)
+        }
+        calls.push((i, slots))
+        Some(i)
+      }
+      _ => None
+    }
+  }
+  guard visit(body) is Some(_) &&
+    calls.length() + values.length() == inputs.length() else {
+    return None
+  }
+  Some({ callbacks, calls, references, direct, })
+}
+
+///|
+/// Assign variables to value inputs, then to callback results in evaluation
+/// order. An inner result and its use in the enclosing call share a variable.
 fn Scope::local_invocation(
   self : Scope,
   binder : Form,
   head : Form,
   inputs : ArrayView[Form],
-  operands : ArrayView[Form],
-  order : Array[Int32],
-  direct : Bool,
+  plan : LocalInvocation,
   ops : Array[CheckedExpr],
 ) -> FunctionTemplate? raise CompileError {
-  guard operands[0] is Symbol(name) &&
-    (!direct || self.valid_local_callee(name)) else {
-    return None
-  }
+  guard plan.direct.all(id => self.valid_local_callee(id)) else { return None }
   let names = Set([])
-  let origins = []
-  let callback = order[0]
+  let variable_order = []
+  let key = StringBuilder()
+  key.write_string("[invoke")
   for i, input in inputs {
     check_parameter_binder(input, names, self.registry.documents)
-    if i != callback {
-      origins.push(input)
+    if !plan.callbacks[i] {
+      variable_order.push(i)
     }
   }
-  origins.push(inputs[callback])
-  let key = "[invoke " + order.map(i => i.to_string()).join(" ") + "]"
+  for (callback, args) in plan.calls {
+    variable_order.push(callback)
+    key.write_string(" (\{callback}")
+    for i in args {
+      key.write_string(" \{i}")
+    }
+    key.write_string(")")
+  }
+  key.write_string("]")
+  let key = key.to_string()
   let template = match self.registry.templates.get(key) {
     Some(t) => t
     None => {
       let vars = Array::makei(inputs.length(), i => "T\{i}")
-      let result = Symbol(vars[vars.length() - 1])
-      let params = Array::makei(inputs.length(), i => {
-        let index = if i > callback { i - 1 } else { i }
-        (Symbol("p\{i}"), Symbol(vars[index]))
-      })
-      let signature : Array[Form] = [Symbol("->")]
-      let body : Array[Form] = [Symbol("apply"), params[callback].0]
-      for i in order[1:] {
-        signature.push(params[i].1)
-        body.push(params[i].0)
+      let types = Array::make(inputs.length(), Null)
+      for i, slot in variable_order {
+        types[slot] = Symbol(vars[i])
       }
-      signature.push(result)
-      params[callback] = (params[callback].0, List(signature))
-      self.register_local_lambda(None, key, vars, params, result, List(body))
+      let expressions = Array::makei(inputs.length(), i => Symbol("p\{i}"))
+      let params = Array::makei(inputs.length(), i => (expressions[i], types[i]))
+      for (callback, args) in plan.calls {
+        let param = expressions[callback]
+        let signature = List(
+          [Symbol("->"), ..args.map(i => types[i]), types[callback]],
+        )
+        params[callback] = (param, signature)
+        expressions[callback] = List(
+          [Symbol("apply"), param, ..args.map(i => expressions[i])],
+        )
+      }
+      let (root, _) = plan.calls.last().unwrap()
+      self.register_local_lambda(
+        None,
+        key,
+        vars,
+        params,
+        types[root],
+        expressions[root],
+      )
     }
   }
   if self.registry.probe is Some(probe) {
     if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
       probe.local_signature(self, template)
     }
-    for slot, i in order {
-      probe.observe_binder(operands[slot], inputs[i])
+    for (token, i) in plan.references {
+      probe.observe_binder(token, inputs[i])
       if physical_equal(probe.token, inputs[i]) ||
-        physical_equal(probe.token, operands[slot]) {
+        physical_equal(probe.token, token) {
         probe.local_signature(self, template, input=i)
       }
     }
   }
+  let origins = variable_order.map(i => inputs[i])
   Some(self.bind_lambda_inputs(template, origins[:], ops))
 }
 
@@ -1344,7 +1417,7 @@ priv struct LocalLambdaUse {
 priv enum CallbackReceiver {
   Declared(FunctionTemplate)
   Closure(Int32)
-  LocalInvoker(Int32, Int32)
+  LocalInvoker(Array[Bool])
 }
 
 ///|
@@ -1385,7 +1458,8 @@ fn Scope::local_lambda_callback(
   direct~ : Bool,
 ) -> Bool raise CompileError {
   let target = match receiver {
-    LocalInvoker(arity, slot) => return args.length() == arity && index == slot
+    LocalInvoker(slots) =>
+      return args.length() == slots.length() && slots[index]
     Closure(id) => {
       let signature = self.records.signatures[id]
       return signature.length() == args.length() + 1 &&
@@ -1476,13 +1550,9 @@ fn Scope::local_lambda_uses(
       init.local_lambda_body() is Some(candidate) {
       // Count the call to an earlier binding before its name can be hidden.
       let usage = LocalLambdaUse::{ calls: 0, escapes: false, }
-      if candidate is Invocation(operands, order, direct) &&
-        operands[0] is Symbol(id) &&
-        (!direct || self.valid_local_callee(id)) &&
-        init is List([_, List([Symbol("list"), .. params]), _]) {
-        // Only the called parameter has a known function shape. A value
-        // argument could itself be a closure that escapes through the call.
-        receiver = Some(LocalInvoker(params.length(), order[0]))
+      if candidate is Invocation(plan) &&
+        plan.direct.all(id => self.valid_local_callee(id)) {
+        receiver = Some(LocalInvoker(plan.callbacks))
       } else if candidate is Forward(target, args, direct) {
         inspect(init)
         if target is Symbol(id) &&
@@ -1493,10 +1563,15 @@ fn Scope::local_lambda_uses(
           // Follow the callback through a permutation, provided the same
           // input isn't also passed to an unconstrained value slot.
           if (!direct || self.valid_local_callee(id)) &&
-            bound.get(id) is Some(Some(LocalInvoker(arity, slot))) &&
-            args.length() == arity &&
-            order.iter().filter(i => i == order[slot]).count() == 1 {
-            receiver = Some(LocalInvoker(params.length(), order[slot]))
+            bound.get(id) is Some(Some(LocalInvoker(slots))) &&
+            args.length() == slots.length() {
+            let mapped = Array::make(params.length(), true)
+            for slot, i in order {
+              if !slots[slot] {
+                mapped[i] = false
+              }
+            }
+            receiver = Some(LocalInvoker(mapped))
           }
         }
       }

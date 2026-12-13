@@ -961,7 +961,18 @@ A local lambda can **invoke a callback parameter** with `(f x)` or `(apply f x)`
     (and (call true keep) (= (call 42 keep) 42))))
 ```
 
-For this inference rule, leave the inputs unannotated and call one of them with all the others. The callback can take zero or more arguments. Arguments may appear in any order and may repeat. The caller evaluates each expression once in written order. Only the invoked parameter supplies a callback context. Passing the callback to itself is outside this rule.
+For **callback composition**, the result of each inner call supplies the corresponding input of its parent. For example, `pipe` below has type `(-> T0 (-> T0 T1) (-> T1 T2) T2)`. The intermediate `T1` is a boolean in the first call and an integer in the second.
+
+```dx
+(test "compose callbacks with different intermediate types"
+  (let/* [(positive (lambda [(n i32/T)] (> n 0)))
+    (score (lambda [(b bool/T)] (if b 42 0)))
+    (pipe (lambda [x f g] (g (apply f x))))]
+    (and (= (pipe 1 positive score) 42)
+      (pipe true score positive))))
+```
+
+Leave the inputs unannotated for this rule. Use every parameter in the body. Call each callback parameter once, with zero or more arguments. The remaining parameters can appear in any order and may repeat. A body can branch, as in `(join (f x) (g x))`. The caller evaluates its arguments once in written order. The body then evaluates sibling calls from left to right. Only called parameters supply callback contexts. Calling the same parameter twice or passing it to itself falls outside this rule.
 
 A receiver alias keeps the signature it had when bound. In this example, `check` still expects a boolean callback after the local name `flag` starts referring to `number`.
 

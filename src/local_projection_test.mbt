@@ -1531,3 +1531,106 @@ test "local invocation callback input must agree with its argument" {
   }
   assert_eq(err, Some(@dx.TypeMismatch("i32/T", "bool/T")))
 }
+
+///|
+test "local composition queries retain the shared intermediate and original binders" {
+  let source =
+    #|(fn positive [(n i32/T)] bool/T (> n 0))
+    #|(fn score [(b bool/T)] i32/T (if b 42 0))
+    #|(fn run [] bool/T
+    #|  (let pipe (lambda [x f g] (g (apply f x)))
+    #|    (and (= (pipe 1 positive score) 42)
+    #|      (pipe true score positive))))
+    #|(export "probe" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (4, 8, "(-> T0 (-> T0 T1) (-> T1 T2) T2)"),
+        (4, 24, "(-> T0 T1)"),
+        (4, 26, "(-> T1 T2)"),
+        (4, 30, "(-> T1 T2)"),
+        (4, 39, "(-> T0 T1)"),
+        (4, 41, "T0"),
+        (5, 14, "(-> i32/T (-> i32/T bool/T) (-> bool/T i32/T) i32/T)"),
+        (6, 8, "(-> bool/T (-> bool/T i32/T) (-> i32/T bool/T) bool/T)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+    for (column, target) in [(30, 26), (39, 24), (41, 22)] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        definition_at=(
+          4,
+          column,
+          fn(_, line, col) { answers.push((line, col)) },
+        ),
+      )
+      assert_eq(answers, [(4, target)])
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "local composition locates an incompatible callback in either parameter order" {
+  for
+    (params, args, column, slot, want) in [
+      ("x f g", "1 positive positive", 26, 3, "(-> bool/T bool/T)"),
+      ("g f x", "positive positive 1", 24, 2, "(-> i32/T i32/T)"),
+    ] {
+    let source =
+      $|(fn positive [(n i32/T)] bool/T (> n 0))
+      $|(fn run [] bool/T
+      $|  (let pipe (lambda [\{params}] (g (f x)))
+      $|    (do (pipe \{args}) (pipe \{args}))))
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      err,
+      Some(
+        @dx.ArgumentTypeAt(
+          "", 4, column, "pipe", slot, want, "(-> i32/T bool/T)",
+        ),
+      ),
+    )
+  }
+}
+
+///|
+test "local composition checks the intermediate in an unused generic final call" {
+  let source =
+    #|(fn (bad T) [(x T) (f (-> T bool/T)) (g (-> i32/T bool/T))] bool/T
+    #|  (let pipe (lambda [x f g] (g (f x)))
+    #|    (pipe x f g)))
+  let err = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(
+    err,
+    Some(
+      @dx.ArgumentTypeAt(
+        "", 3, 15, "pipe", 3, "(-> bool/T bool/T)", "(-> i32/T bool/T)",
+      ),
+    ),
+  )
+}

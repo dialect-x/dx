@@ -294,6 +294,13 @@ fn Scope::local_lambda_call(
   hint : ValueType?,
 ) -> CheckStep? raise CompileError {
   guard init is List([Symbol("lambda") as token, .. forms]) else { return None }
+  // Inferring each argument in isolation loses the connection between
+  // callback slots. Let the invocation template supply these constraints.
+  if binder is Symbol(_) &&
+    call.aliases.all(pair => pair.0 is Symbol(_)) &&
+    init.local_lambda_body() is Some(Invocation(_)) {
+    return None
+  }
   let (name, id, annotation) = match binder {
     Symbol(name) => (name, binder, None)
     List([Symbol(name) as id, slot]) if !binder.is_binding_pattern() &&
