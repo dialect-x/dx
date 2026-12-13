@@ -25,7 +25,7 @@
         (array/init given (lambda [i] (new Input i (variant _ None) (array/get items (+ i 1)))))
         (array/init (- total given) (lambda [i] (+ given i)))))
       (let minimum (array/fold params 0 (lambda [n p] (if (required p) (+ n 1) n)))
-        (raise (new signatures/Error source token (text/format "'" name "' expects "
+        (raise (signatures/problem source token (text/format "'" name "' expects "
           (if (= minimum total) "" (text/format minimum " to ")) total
           (if (and (= minimum 1) (= total 1)) " argument, got " " arguments, got ") given)))))))
 
@@ -33,7 +33,7 @@
   (labels (map/T text/T i32/T)) (seen (array/T bool/T)) (inputs (vector/T Input))])
 
 (fn/private error [(call Call) (token reader/Form) (message text/T)] signatures/Error
-  (new signatures/Error (get call source) token (text/format "'" (get call name) "': " message)))
+  (signatures/problem (get call source) token (text/format "'" (get call name) "': " message)))
 
 (fn/private keyword [(form reader/Form)] bool/T
   (match (get form value) ((Keyword _) true) (_ false)))

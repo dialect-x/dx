@@ -18,12 +18,12 @@
 (fn destination [(source sources/Source) (token reader/Form) (name text/T)
   (output (option/T signatures/Type))] (result/T Parts signatures/Error)
   (match output
-    ((None) (raise (new signatures/Error source token
+    ((None) (raise (signatures/problem source token
       (text/format "cannot infer lambda result for '" name "'"))))
     ((Some type)
       (match (parts type)
         ((Some target) (variant _ Ok target))
-        ((None) (raise (new signatures/Error source token
+        ((None) (raise (signatures/problem source token
           (text/format "'" name "' requires a function or lambda returning result/T, got "
             (signatures/render-type type)))))))))
 
@@ -51,4 +51,4 @@
           (array/literal signatures/Type)))
           (type (with base {args (array/literal signatures/Type slot (get target failure))}))]
           (variant _ Ok (new signatures/Constructor type (array/literal reader/Form binder)))))
-      (_ (raise (new signatures/Error (get base source) (get base token) "invalid result declaration"))))))
+      (_ (raise (signatures/problem (get base source) (get base token) "invalid result declaration"))))))

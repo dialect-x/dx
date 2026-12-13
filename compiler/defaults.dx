@@ -33,9 +33,9 @@
         ((Keyword "optional") :when (= remaining 1)
           (match (payload type)
             ((Some _) (variant _ Ok (variant _ Optional marker)))
-            ((None) (raise (new signatures/Error source marker
+            ((None) (raise (signatures/problem source marker
               (text/format "optional " (if field "field" "parameter") " '" name "' expects (option/T Item)"))))))
-        (_ (raise (new signatures/Error source marker (if field "unsupported field modifier" "unsupported parameter declaration"))))))))
+        (_ (raise (signatures/problem source marker (if field "unsupported field modifier" "unsupported parameter declaration"))))))))
 
 ; Validate before specializing a call or a constructor.
 (fn/private concrete [(type signatures/Type)] bool/T
@@ -47,12 +47,12 @@
 (fn/private check-case [(ctx signatures/Context) (source sources/Source) (name text/T) (type signatures/Type)
   (marker reader/Form) (label text/T)] (result/T variants/Case signatures/Error)
   (if (! (variants/is-enum type))
-    (raise (new signatures/Error source marker (text/format "variant default for '" name "' needs an enum type")))
+    (raise (signatures/problem source marker (text/format "variant default for '" name "' needs an enum type")))
     (let/* [(all (try-result (variants/cases ctx type source marker)))
       (context (text/format "in default for '" name "'"))
       (item (try-result (variants/lookup all source marker label context)))]
       (if (= (array/length (get item payload)) 0) (variant _ Ok item)
-        (raise (new signatures/Error source marker (text/format "case '" label "' " context " requires a payload")))))))
+        (raise (signatures/problem source marker (text/format "case '" label "' " context " requires a payload")))))))
 
 (fn/private check [(source sources/Source) (name text/T) (type signatures/Type)
   (marker reader/Form) (value reader/Form)] (result/T unit/T signatures/Error)
@@ -61,10 +61,10 @@
     (match (get value value)
       ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
         (if (text/= (get expected name) "array/T") (variant _ Ok ())
-          (raise (new signatures/Error source marker (text/format "empty array " label " needs an array type")))))
+          (raise (signatures/problem source marker (text/format "empty array " label " needs an array type")))))
       (_
         (if (! (concrete type))
-          (raise (new signatures/Error source marker (text/format label " needs a concrete type")))
+          (raise (signatures/problem source marker (text/format label " needs a concrete type")))
           (let actual (match (get value value)
             ((Boolean _) "bool/T")
             ((Text _) "text/T")
@@ -72,10 +72,10 @@
             ((Number _ n)
               (match (reader/maybe-i32 n)
                 ((Some _) "i32/T")
-                ((None) (raise (new signatures/Error source marker (text/format "invalid literal " label))))))
+                ((None) (raise (signatures/problem source marker (text/format "invalid literal " label))))))
             ((Group 40 (:array {value (Symbol (:or "i64/literal" "f32/literal" "f64/literal" "v128/literal"))} :rest))
-              (raise (new signatures/Error source marker (text/format "unsupported numeric " label))))
-            (_ (raise (new signatures/Error source marker (text/format label " must be a literal")))))
+              (raise (signatures/problem source marker (text/format "unsupported numeric " label))))
+            (_ (raise (signatures/problem source marker (text/format label " must be a literal")))))
             (if (text/= (get expected name) actual) (variant _ Ok ())
-              (raise (new signatures/Error source marker
+              (raise (signatures/problem source marker
                 (text/format label " expects " (signatures/render-type expected) ", got " actual))))))))))

@@ -17,7 +17,7 @@
   (result/T signatures/Type signatures/Error)
   (match (element input)
     ((Some item) (variant _ Ok item))
-    ((None) (raise (new signatures/Error source token
+    ((None) (raise (signatures/problem source token
       (text/format "expected an array, got " (signatures/render-type input)))))))
 
 (fn literal-hint [(ctx signatures/Context) (source sources/Source) (head reader/Form)
@@ -29,7 +29,7 @@
         ((Some type)
           (match (element type)
             ((Some item) (variant _ Ok (variant _ Some item)))
-            ((None) (raise (new signatures/Error source head
+            ((None) (raise (signatures/problem source head
               (text/format "expected " (signatures/render-type type) ", got an array literal"))))))))
     (_ (variant _ Ok (variant _ Some (try-result (signatures/annotation ctx annotation)))))))
 

@@ -40,6 +40,8 @@ For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx tes
 
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/bodies_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap. Include shadowed names and a call through an import alias. Check binder identity directly because a wrong reference can still produce the expected result type. For generic calls, compare resolved types with `signatures/same` and inspect the ordered type arguments on the `Function` node. The result token may still name the original type parameter after substitution.
 
+For delayed inference, put the expression in a `let` initializer to remove the enclosing result hint. Compare a constructor with a generic call in the same branch. Only the former can take its type from a sibling branch. Check a shadowed binder after resolving a pending match arm. Keep an unresolved nested call chain in the comparison suite to catch repeated work when no new type variable has been bound.
+
 For labeled calls, reverse two arguments with conflicting types to verify which parameter determines inference. Inspect the typed arguments separately to confirm they keep source evaluation order. Check that defaults use declaration tokens, omitted values provide no inference evidence and optional payloads wrap once. Compare a direct call with `apply` and a stored function.
 
 After changing compiler imports, check each affected module as an entry file as well as through `compiler/lookup.dx`. A cycle back to the entry can give one declaration two identities. Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.

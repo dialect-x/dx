@@ -14,7 +14,13 @@
   (Alias symbols/Definition Type) (Substitution Type))
 (struct Type [(source sources/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
 (struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbols/Definition)])
-(struct Error [(source sources/Source) (token reader/Form) (message text/T)])
+; A constructor can learn its type from another branch. A generic
+; call needs an enclosing expectation or another argument of its caller.
+(enum Demand (Invalid) (Argument) (Sibling))
+(struct Error [(source sources/Source) (token reader/Form) (message text/T) (demand Demand)])
+
+(fn problem [(source sources/Source) (token reader/Form) (message text/T)] Error
+  (new Error source token message (variant _ Invalid)))
 
 (struct/opaque Context [(index symbols/T) (display-owner text/T) (item symbols/Definition)
   (variables (map/T text/T Type)) (aliases (list/T symbols/Definition)) (public-interface bool/T)])
@@ -28,7 +34,7 @@
 (fn source [(ctx Context)] sources/Source (get (get ctx item) source))
 
 (fn error [(ctx Context) (token reader/Form) (message text/T)] Error
-  (new Error (get (get ctx item) source) token message))
+  (problem (source ctx) token message))
 
 (fn format-error [(problem Error)] text/T
   (text/format (sources/location (get problem source) (get (get problem token) start)) ": " (get problem message)))

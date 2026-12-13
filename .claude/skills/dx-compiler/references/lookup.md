@@ -50,6 +50,8 @@ For defaults, run `./dx run --read-dir . compiler/lookup.dx --std --entry compil
 
 Explicit calls put the type arguments in the call head. For example, `((list/empty Frame))` has one type argument and no value arguments. Use `_` for individual unknowns, as in `((pick i32/T _) 1 true)`. Nested holes such as `(-> _ _)` can resolve independently. The numeric subset includes `i64/literal` with signed decimal text, `f64/reinterpret-i64`, `f64/from-i32`, `i32/truncate-saturating-f64` and `f64/=`.
 
+For nested calls, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body expand strings product`. In `expand`, the result of the outer fold guides the inner empty list. In `strings` and `product`, the callback signature supplies the option declaration while the payload determines its element type. Use `body branch collect-arms finish-inputs` on `compiler/bodies.dx` to check how the checker handles deferred expressions.
+
 Direct calls and `apply` infer type arguments through arrays, named types, aliases and callback signatures. An earlier argument can supply the expected type of a later one. An expected result can fill in missing type arguments. A generic function used as a value needs a known callback type. For example, this checks a call in which the list and predicate determine the type of the empty accumulator.
 
 ```sh

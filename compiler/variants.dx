@@ -25,8 +25,8 @@
         (let payload (try-result (array/try-init (- (array/length items) 1)
           (lambda [i] (signatures/annotation ctx (array/get items (+ i 1))))))
           (variant _ Ok (new Case item token name index payload)))
-        (raise (new signatures/Error (get item source) token (text/format "duplicate case '" name "'")))))
-    (_ (raise (new signatures/Error (get item source) form "invalid enum case")))))
+        (raise (signatures/problem (get item source) token (text/format "duplicate case '" name "'")))))
+    (_ (raise (signatures/problem (get item source) form "invalid enum case")))))
 
 ; Check access before inspecting case names, including spelling suggestions.
 (fn cases [(ctx signatures/Context) (type signatures/Type) (source sources/Source) (use reader/Form)]
@@ -36,14 +36,14 @@
       ((Named (:as {form {value (Group 40 (:as (:array
         {value (Symbol (:as (:or "enum" "enum/private" "enum/opaque") tag))} head :rest) forms))}} item))
         (if (and (text/= tag "enum/opaque") (! (text/= (signatures/owner ctx) (get item owner))))
-          (raise (new signatures/Error source use (text/format "opaque enum '" (signatures/render-type base) "'")))
+          (raise (signatures/problem source use (text/format "opaque enum '" (signatures/render-type base) "'")))
           (let/* [(child (try-result (signatures/member-context ctx item head (get base args) (text/= tag "enum"))))
             (seen ((set/create text/T))) (size (array/length forms))
             (count (if (match (get (array/get forms (- size 2)) value) ((Keyword "derive") true) (_ false))
               (- size 4) (- size 2)))]
-            (if (<= count 0) (raise (new signatures/Error (get item source) head "expected enum cases"))
+            (if (<= count 0) (raise (signatures/problem (get item source) head "expected enum cases"))
               (array/try-init count (lambda [i] (read-case child item seen (array/get forms (+ i 2)) i)))))))
-      (_ (raise (new signatures/Error source use (text/format "expected an enum, got " (signatures/render-type base))))))))
+      (_ (raise (signatures/problem source use (text/format "expected an enum, got " (signatures/render-type base))))))))
 
 (fn lookup [(all (array/T Case)) (source sources/Source) (token reader/Form) (name text/T) (context text/T)]
   (result/T Case signatures/Error)
@@ -53,4 +53,4 @@
       (let hint (match (suggestions/unique name (array/map all (lambda [item] (get item name))))
         ((Some label) (text/format ". Did you mean '" label "'?"))
         ((None) ""))
-        (raise (new signatures/Error source token (text/format "unknown case '" name "' " context hint)))))))
+        (raise (signatures/problem source token (text/format "unknown case '" name "' " context hint)))))))

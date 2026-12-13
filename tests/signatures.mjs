@@ -205,7 +205,7 @@ try {
     ...bodies('compiler/defaults.dx', ['payload', 'presence', 'check']),
     ...bodies('compiler/arguments.dx', ['positional', 'labeled', 'plan']),
     ...bodies('compiler/modules.dx', ['begin-scope', 'bind', 'collect']),
-    ['compiler/coverage.dx', 'segment-end', 'body'],
+    ...bodies('compiler/coverage.dx', ['expand', 'segment-end', 'specialize', 'useful', 'missing']),
     ['std/array.dx', 'init-rest', 'body'], ['std/array.dx', 'clone', 'body'],
     ...bodies('compiler/inference.dx', ['of-binders', 'substitute', 'instances']),
     ...bodies('compiler/functions.dx', ['parameter', 'check', 'check-in']),
@@ -219,11 +219,10 @@ try {
     ['std/option.dx', 'filter', 'body'], ['std/list.dx', 'fold', 'body'],
     ['std/list.dx', 'head', 'body'], ['std/option.dx', 'value-or', 'body'], ['std/result.dx', 'map', 'body'],
     ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
-    ['compiler/coverage.dx', 'specialize', 'body'], ['compiler/coverage.dx', 'useful', 'body'],
     ['std/array.dx', 'try-init-rest', 'body'], ['std/array.dx', 'try-init', 'body'],
     ...bodies('compiler/propagation.dx', ['destination', 'open-success']),
-    ['compiler/bodies.dx', 'error', 'body'], ['std/pair.dx', 'make', 'body'],
-    ['compiler/bodies.dx', 'arrow', 'body'],
+    ...bodies('compiler/bodies.dx', ['error', 'arrow', 'collect-arms', 'infer', 'check']),
+    ['std/pair.dx', 'make', 'body'],
     ['compiler/signatures.dx', 'underlying'], ['compiler/functions.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
     ['std/result.dx', 'map'], ['std/array.dx', 'try-map'], ['std/array.dx', 'map', 'body'],
   ]) {
@@ -252,6 +251,10 @@ try {
   const body = (input, status = 0) => query(input, status, {kind: 'body'})
   const defaults = '(fn/private g [(x i32/T) (y bool/T :default true)] i32/T x) '
   const empty = '(fn (empty A) [(xs (array/T A) :default (array/literal _))] (array/T A) xs) '
+  const nested = expr => '(fn (empty A) [] (array/T A) (array/literal _)) ' +
+    '(fn (id A) [(x A)] A x) (fn (pick A) [(x A) (y A)] A x) (fn f [] (array/T i32/T) ' + expr + ')'
+  // A let initializer has no expected result. Only sibling branches can supply the type.
+  const branch = expr => '(enum (E A) (Some A) (None)) (fn f [(v (E i32/T))] (E i32/T) (let x ' + expr + ' x))'
   const pick = args => '(fn pick [(x i32/T) (flag bool/T) (y i32/T :default 1)] i32/T (if flag x y)) ' +
     '(fn f [] i32/T (pick ' + args + '))'
   const keyTrait = '(trait Key (value [Self] i32/T)) '
@@ -271,6 +274,18 @@ try {
     defaults + '(fn f [] (-> i32/T bool/T i32/T) g)',
     empty + '(fn f [] (array/T bool/T) (empty))',
     empty + '(fn f [] (array/T bool/T) ((empty bool/T)))',
+    '(struct (Box T) [(value T)]) (fn (map A) [(h (-> (Box A)))] (Box A) (h)) ' +
+      '(fn f [] (Box i32/T) (let r (map (lambda [] (new {value 1}))) r))',
+    '(enum (E A) (Some A) (None)) (fn (run A B) [(x A) (h (-> A (E B)))] (E B) (h x)) ' +
+      '(fn f [] (E i32/T) (let y (run 1 (lambda [x] (if true (variant _ None) (variant _ Some x)))) y))',
+    nested('(id (id (empty)))'),
+    nested('(let x (pick (empty) (array/literal i32/T 1)) x)'),
+    nested('(pick (empty) (trap))'),
+    branch('(if true (variant _ Some 1) v)'),
+    branch('(if true (if false (variant _ None) (trap)) v)'),
+    branch('(match true (true (variant _ Some 1)) (_ v))'),
+    '(fn f [] (array/T i32/T) (let x (if true (array/literal _) (array/literal i32/T 1)) x))',
+    '(fn f [] (array/T i32/T) (let x (match false (true (array/literal _)) (_ (array/literal i32/T))) x))',
     '(namespace n (enum/opaque E (End)) (fn g [(x E :default (variant _ End))] E x)) (fn f [] n/E (n/g))',
     pick(':flag true :x 1'),
     pick(':flag true 1 :x 2'),
@@ -431,6 +446,14 @@ try {
     defaults + '(fn f [] i32/T (apply g 1))',
     defaults + '(fn f [] i32/T (let h g (h 1)))',
     empty + '(fn f [] unit/T (do (empty) ()))',
+    nested('(pick (empty) (array/literal bool/T true))'),
+    nested('(let x (pick (empty) (trap)) x)'),
+    nested('(id (pick (empty)))'),
+    // Unresolved inner calls should be retried only when a slot was filled.
+    nested('(do ' + '(id '.repeat(24) + '(empty)' + ')'.repeat(24) + ' (array/literal i32/T))'),
+    nested('(let x (if true (empty) (array/literal i32/T)) x)'),
+    branch('(if true (variant _ Some true) v)'),
+    branch('(if true (variant _ Some 1) (trap))'),
     '(fn (g A) [(x A) (y A)] A x) (fn f [] bool/T (g :y true :x 1))',
     '(fn g [(x i32/T) (y bool/T)] i32/T x) (fn f [] i32/T (g :y 1 :x true))',
     pick(':flag true :x true'),

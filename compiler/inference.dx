@@ -41,6 +41,11 @@
         (collect-args state (get p args) (get a args) 0)
         ())))))
 
+; Slots are filled once. The count changes only when an operand adds evidence.
+(fn bound-count [(state T)] i32/T
+  (array/fold (get state values) 0 (lambda [n value]
+    (match value ((Some _) (+ n 1)) (_ n)))))
+
 (fn finish [(state T)] (result/T (array/T signatures/Type) text/T)
   (array/try-init (array/length (get state binders))
     (lambda [(i i32/T)] (result/T signatures/Type text/T)
@@ -76,6 +81,24 @@
 ; Earlier arguments can fix the type of a later callback or empty collection.
 (fn hint [(state T) (pattern signatures/Type)] (option/T signatures/Type)
   (if (known state pattern) (variant _ Some (substitute state pattern)) (variant _ None)))
+
+(fn/private uses [(type signatures/Type) (binder reader/Form)] bool/T
+  (let base (signatures/underlying type)
+    (match (get base head)
+      ((Variable token) (ref/same token binder))
+      (_ (array/any (get base args) (lambda [arg] (uses arg binder)))))))
+
+; A known nominal head can guide a constructor before all its slots
+; have a type. Only the still-open binders in this result may be solved.
+(fn partial [(state T) (pattern signatures/Type)] (option/T signatures/Constructor)
+  (match (get (signatures/underlying pattern) head)
+    ((Named _)
+      (let open (array/filter (get state binders) (lambda [binder]
+        (and (uses pattern binder)
+          (match (array/get (get state values) (slot state binder 0)) ((None) true) (_ false)))))
+        (if (= (array/length open) 0) (variant _ None)
+          (variant _ Some (new signatures/Constructor (substitute state pattern) open)))))
+    (_ (variant _ None))))
 
 ; The expected result can guide a callback without committing any new
 ; bindings before the remaining positional arguments have been checked.
@@ -122,7 +145,7 @@
       (match (get p head)
         ((Variable _) (variant _ Ok ()))
         (_ :when (! (signatures/same-head p a))
-          (raise (new signatures/Error (get pattern source) (get pattern token)
+          (raise (signatures/problem (get pattern source) (get pattern token)
             (text/format (if (text/= (get pattern name) "->") "type argument '->' expects a function"
               (text/format "expected " (get pattern name) " in type argument"))
               ", got " (signatures/render-type actual)))))

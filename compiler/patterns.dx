@@ -27,7 +27,7 @@
   (seen (set/T text/T)) (parameters (vector/T functions/Parameter))])
 
 (fn/private error [(scope Scope) (site reader/Form) (message text/T)] signatures/Error
-  (new signatures/Error (get scope source) site message))
+  (signatures/problem (get scope source) site message))
 
 (fn/private bind [(scope Scope) (token reader/Form) (name text/T) (type signatures/Type)]
   (result/T unit/T signatures/Error)
@@ -219,15 +219,15 @@
       (lambda [(param functions/Parameter)] (result/T unit/T signatures/Error)
         (let name (binding-name param)
           (match (lookup actual name)
-            ((None) (raise (new signatures/Error source site (text/format "alternative does not bind '" name "'"))))
+            ((None) (raise (signatures/problem source site (text/format "alternative does not bind '" name "'"))))
             ((Some found)
               (if (signatures/same (get param type) (get found type)) (variant _ Ok ())
-                (raise (new signatures/Error source (get found token)
+                (raise (signatures/problem source (get found token)
                   (text/format "pattern binding '" name "' has type " (signatures/render-type (get found type))
                     ", expected " (signatures/render-type (get param type)) " from the first alternative"))))))))))
       (match (array/find actual (lambda [p] (match (lookup expected (binding-name p)) ((None) true) (_ false))))
         ((None) (variant _ Ok ()))
-        ((Some extra) (raise (new signatures/Error source site
+        ((Some extra) (raise (signatures/problem source site
           (text/format "alternative introduces extra binding '" (binding-name extra) "'"))))))))
 
 ; Replace one choice at a time in its enclosing pattern. Other fields
@@ -246,7 +246,7 @@
                   (vector/push seen (rebuild (shape child)))
                   (variant _ Ok ()))))))))
     (_ :when (and root (! (coverage/useful previous (rebuild (shape pattern)))))
-      (raise (new signatures/Error source (get pattern form) "unreachable match pattern")))
+      (raise (signatures/problem source (get pattern form) "unreachable match pattern")))
     ((Alias child _) (inspect source child previous rebuild false))
     ((:as (:or (Case _ _ _ _) (Record _ _) (Array _ _)) op)
       (let/* [(items (children op)) (fields (array/map items shape))]
@@ -277,5 +277,5 @@
       (match (coverage/missing previous label labels)
         ((None) (variant _ Ok ()))
         ((Some gap)
-          (raise (new signatures/Error source token
+          (raise (signatures/problem source token
             (text/format "match on " (get gap type) " is missing case " (get gap name)))))))))

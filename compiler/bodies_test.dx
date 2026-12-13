@@ -425,3 +425,34 @@
         {op (Call _ (:array {value {type c op (Local _)}}))}))})
         (and (signatures/same a b) (signatures/same b c) (signatures/same c (get sig result))))
       (_ false))))
+
+(test "a pending match arm retains its own shadowing binder"
+  (let/* [(index (index-of "(enum E (A i32/T) (B)) (fn f [(x E)] E (let y (match x ((A x) (variant _ A x)) ((B) x)) y))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {op (Let (:array {value {op (Match _ (:array
+        {pattern {op (Case _ _ _ (:array {form binder}))}
+          body {op (Variant _ _ (:array {op (Local use)}))}}
+        {body {op (Local outer)}}))}}) _)})
+        (and (ref/same binder use) (! (ref/same use outer))
+          (match (get sig parameters)
+            ((:array {token original}) (ref/same outer original))
+            (_ false))))
+      (_ false))))
+
+(test "a callback learns its enum owner from the signature and element from a later payload"
+  (let index (index-of "(enum (E A) (Some A) (None)) (fn (run A B) [(x A) (h (-> A (E B)))] (E B) (h x)) (fn f [] (E i32/T) (let y (run 1 (lambda [x] (if true (variant _ None) (variant _ Some x)))) y))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Let (:array {value {op (Call {op (Function _ (:array _ inferred))}
+        (:array _ {value {op (Lambda _ {op (If _ {type a} {type b})})}}))}}) _)})
+        (and (text/= (signatures/render-type inferred) "i32/T") (signatures/same a b) (text/= (signatures/render-type a) "(E i32/T)")))
+      (_ false))))
+
+(test "delayed generic calls preserve original argument order and specialize once"
+  (let index (index-of "(fn (empty A) [] (array/T A) (array/literal _)) (fn (pick A) [(x A) (y A)] A x) (fn f [] (array/T i32/T) (let x (pick (empty) (array/literal _ 1)) x))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Let (:array {value {op (Call _ (:array
+        {slot 0 value {type a op (Call {op (Function _ (:array {name "i32/T"}))} (:array))}}
+        {slot 1 value {type b op (Primitive "array/literal" _)}}))}}) _)})
+        (signatures/same a b))
+      (_ false))))

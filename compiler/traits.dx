@@ -37,6 +37,6 @@
     (let/* [(type (signatures/underlying (array/get instances (get bound slot))))
       (trait (get bound trait)) (item (get caller definition))]
       (if (satisfies index (get caller bounds) trait type) (variant _ Ok ())
-        (raise (new signatures/Error (get item source) site
+        (raise (signatures/problem (get item source) site
           (text/format "'" name "' requires " (signatures/render-type type) " to implement "
             (symbols/spelling index (get item owner) trait)))))))))
