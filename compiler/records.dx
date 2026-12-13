@@ -1,3 +1,4 @@
+(import defaults)
 (import reader)
 (import signatures)
 (import sources)
@@ -11,9 +12,36 @@
 
 ; Keep the declaration separate from the label used by the expression.
 (struct Field [(record symbols/Definition) (token reader/Form) (name text/T)
-  (index i32/T) (mutable bool/T) (type signatures/Type)])
+  (index i32/T) (mutable bool/T) (type signatures/Type) (presence Presence)])
+(enum Presence (Required) (Default reader/Form) (Optional reader/Form))
+(struct Input [(field Field) (label (option/T reader/Form)) (value reader/Form)])
+(struct Plan [(supplied (array/T Input)) (omitted (array/T Field))])
 
-(fn/private field [(ctx signatures/Context) (item symbols/Definition) (seen (set/T text/T))
+(fn payload [(type signatures/Type)] (option/T signatures/Type)
+  (match (signatures/underlying type)
+    ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
+      (variant _ Some item))
+    (_ (variant _ None))))
+
+(fn/private presence [(source sources/Source) (name text/T) (type signatures/Type)
+  (parts (array/T reader/Form)) (start i32/T)] (result/T Presence signatures/Error)
+  (if (= start (array/length parts)) (variant _ Ok (variant _ Required))
+    (let/* [(marker (array/get parts start)) (remaining (- (array/length parts) start))]
+      (match (get marker value)
+        ((Keyword "packed") :when (and (>= remaining 2) (<= start 3))
+          (presence source name type parts (+ start 2)))
+        ((Keyword "default") :when (= remaining 2)
+          (let value (array/get parts (+ start 1))
+            (do (try-result (defaults/check source name type marker value))
+              (variant _ Ok (variant _ Default value)))))
+        ((Keyword "optional") :when (= remaining 1)
+          (match (payload type)
+            ((Some _) (variant _ Ok (variant _ Optional marker)))
+            ((None) (raise (new signatures/Error source marker
+              (text/format "optional field '" name "' expects (option/T Item)"))))))
+        (_ (raise (new signatures/Error source marker "unsupported field modifier")))))))
+
+(fn/private field [(ctx signatures/Context) (declaration signatures/Context) (item symbols/Definition) (seen (set/T text/T))
   (form reader/Form) (index i32/T)] (result/T Field signatures/Error)
   (match (get form value)
     ((Group 40 (:as (:array _ _ :rest) parts))
@@ -22,8 +50,11 @@
         (match (get token value)
           ((Symbol name)
             (if (set/insert seen name)
-              (let type (try-result (signatures/annotation ctx (array/get parts (+ at 1))))
-                (variant _ Ok (new Field item token name index mutable type)))
+              (let/* [(type (try-result (signatures/annotation ctx (array/get parts (+ at 1)))))
+                (declared (if (= (array/length parts) (+ at 2)) type
+                  (try-result (signatures/annotation declaration (array/get parts (+ at 1))))))
+                (mode (try-result (presence (get item source) name declared parts (+ at 2))))]
+                (variant _ Ok (new Field item token name index mutable type mode)))
               (raise (new signatures/Error (get item source) token (text/format "duplicate field '" name "'")))))
           (_ (raise (new signatures/Error (get item source) token "expected a field name"))))))
     (_ (raise (new signatures/Error (get item source) form "unsupported field declaration")))))
@@ -38,20 +69,60 @@
           (if (and (text/= tag "struct/opaque") (! (text/= owner (get item owner))))
             (raise (new signatures/Error source use (text/format "opaque record '" (signatures/render-type type) "'")))
             (let/* [(child (try-result (signatures/field-context ctx item head (get type args) (text/= tag "struct"))))
+              (declaration (try-result (signatures/declaration-context ctx item head (text/= tag "struct"))))
               (seen ((set/create text/T)))]
               (array/try-init (- (array/length items) 1)
-                (lambda [i] (field child item seen (array/get items (+ i 1)) i))))))
+                (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i))))))
         (_ (raise (new signatures/Error source use (text/format "expected a record, got " (signatures/render-type type)))))))
     (_ (raise (new signatures/Error source use (text/format "expected a record, got " (signatures/render-type type)))))))
 
 (fn lookup [(ctx signatures/Context) (owner text/T) (receiver signatures/Type)
   (source sources/Source) (use reader/Form) (name text/T)] (result/T Field signatures/Error)
   (let/* [(type (signatures/underlying receiver)) (all (try-result (fields ctx owner type source use)))]
-    (match (array/find all (lambda [f] (text/= (get f name) name)))
-      ((Some found) (variant _ Ok found))
-      ((None)
-        (let hint (match (suggestions/unique name (array/map all (lambda [f] (get f name))))
+    (find all (signatures/render-type type) source use name (array/literal reader/Form))))
+
+; Exclude labels on both sides of a typo. Collect them only on a failed lookup.
+(fn/private supplied [(entries (array/T reader/Form)) (name text/T) (i i32/T)] bool/T
+  (and (< i (array/length entries))
+    (or (match (get (array/get entries i) value) ((Symbol key) (text/= name key)) (_ false))
+      (supplied entries name (+ i 2)))))
+
+(fn/private find [(all (array/T Field)) (record text/T) (source sources/Source)
+  (use reader/Form) (name text/T) (entries (array/T reader/Form))] (result/T Field signatures/Error)
+  (match (array/find all (lambda [f] (text/= (get f name) name)))
+    ((Some found) (variant _ Ok found))
+    ((None)
+      (let/* [(names (array/map all (lambda [f] (get f name))))
+        (available (array/filter names (lambda [label] (! (supplied entries label 1)))))
+        (hint (match (suggestions/unique name available)
           ((Some label) (text/format ". Did you mean '" label "'?"))
-          ((None) ""))
-          (raise (new signatures/Error source use
-            (text/format "record '" (signatures/render-type type) "' has no field '" name "'" hint))))))))
+          ((None) "")))]
+        (raise (new signatures/Error source use
+          (text/format "record '" record "' has no field '" name "'" hint)))))))
+
+(fn positional [(all (array/T Field)) (record text/T) (source sources/Source)
+  (items (array/T reader/Form))] (result/T Plan signatures/Error)
+  (let/* [(count (array/length all)) (given (- (array/length items) 2))]
+    (if (= count given)
+      (variant _ Ok (new Plan (array/init count (lambda [i]
+        (new Input (array/get all i) (variant _ None) (array/get items (+ i 2))))) (array/literal Field)))
+      (raise (new signatures/Error source (array/get items 1) (text/format "record '" record "' expects " count
+        (if (= count 1) " field, got " " fields, got ") given))))))
+
+(fn named [(all (array/T Field)) (record text/T) (source sources/Source)
+  (group reader/Form) (entries (array/T reader/Form)) (copy bool/T)] (result/T Plan signatures/Error)
+  (let/* [(seen ((set/create text/T))) (length (- (array/length entries) 1))
+    (_ (if (= (i32/& length 1) 0) () (raise (new signatures/Error source group "expected field and value pairs"))))
+    (inputs (try-result (array/try-init (i32/>>> length 1) (lambda [(i i32/T)] (result/T Input signatures/Error)
+      (let/* [(at (+ 1 (* i 2))) (label (array/get entries at))]
+        (match (get label value)
+          ((Symbol name)
+            (let field (try-result (find all record source label name entries))
+              (if (set/insert seen name)
+                (variant _ Ok (new Input field (variant _ Some label) (array/get entries (+ at 1))))
+                (raise (new signatures/Error source label (text/format "field '" name "' supplied twice for record '" record "'"))))))
+          (_ (raise (new signatures/Error source label "expected a field name")))))))))
+    (missing (if copy (array/literal Field) (array/filter all (lambda [f] (! (set/contains seen (get f name)))))))]
+    (match (array/find missing (lambda [f] (match (get f presence) ((Required) true) (_ false))))
+      ((Some f) (raise (new signatures/Error source group (text/format "record '" record "' requires field '" (get f name) "'"))))
+      ((None) (variant _ Ok (new Plan inputs missing))))))

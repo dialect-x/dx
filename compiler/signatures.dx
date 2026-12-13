@@ -160,6 +160,12 @@
               (_ (raise (error ctx token "unsupported generic parameter"))))))))
     (_ (raise (error ctx header "invalid function header")))))
 
+(fn declaration-context [(ctx Context) (item symbols/Definition) (head reader/Form)
+  (public-interface bool/T)] (result/T Context Error)
+  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) public-interface)
+    (do (try-result (variables child head))
+      (variant _ Ok child))))
+
 (struct Constructor [(type Type) (variables (array/T reader/Form))])
 
 ; A bare generic record name introduces fresh inference slots for this use.

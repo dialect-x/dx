@@ -236,7 +236,9 @@ Field reads such as `(get box value)` resolve through record aliases and generic
 
 Positional `new` checks every field in declaration order, including fields with defaults. For a generic record, the checker accepts a complete annotation such as `(new (Box i32/T) 1)` or infers arguments in `(new Box 1)`. Check a standard-library constructor with `./dx run --read-dir . compiler/lookup.dx --std --entry std/pair.dx body make`.
 
-This query covers a subset of dX. Named record initializers, enum constructors, pattern matching and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
+Named construction accepts field shorthand and can use a known result type for `(new {:item})`. The checker supports boolean, text, unit, i32 and empty-array defaults. A named optional field takes a payload and wraps it once. Positional construction and `with` updates take the stored option directly. A later field or call argument can determine the input of an earlier lambda. To check a real optional field through aliases, run `./dx run --read-dir . compiler/lookup.dx --std --entry tests/optional_fields_test.dx body missing`.
+
+This query covers a subset of dX. Enum and wider numeric defaults, enum constructors, pattern matching and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
 
 ## Querying types
 

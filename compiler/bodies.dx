@@ -18,9 +18,10 @@
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Local reader/Form)
   (Function symbols/Definition (array/T signatures/Type)) (Call Expr (array/T Expr)) (Primitive text/T (array/T Expr))
   (Lambda (array/T signatures/Parameter) Expr) (Get Expr reader/Form records/Field)
-  (New (array/T Initializer))
+  (New (array/T Initializer)) (With Expr (array/T Initializer))
+  (Default) (Absent) (Present Expr)
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)))
-(struct Initializer [(field records/Field) (value Expr)])
+(struct Initializer [(field records/Field) (label (option/T reader/Form)) (value Expr)])
 (struct Binding [(token reader/Form) (value Expr)])
 (struct/private Local [(name text/T) (token reader/Form) (type signatures/Type)])
 (struct/private Scope [(index symbols/T) (owner text/T) (source sources/Source) (context signatures/Context) (locals (list/T Local))])
@@ -210,6 +211,43 @@
           (_ (infer scope form (inference/hint context pattern))))))
     (_ (infer scope form (inference/hint state pattern)))))
 
+; A later sibling can determine an unannotated callback input. Defer only
+; its checking and keep the resulting expressions in written order.
+(fn/private needs-input [(state inference/T) (form reader/Form) (pattern signatures/Type)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "lambda")} {value (Group _ (:as (:array _ _ :rest) params))} :rest))
+      (match (signatures/underlying pattern)
+        ({head (Builtin) name "->" args types} :when (= (array/length params) (array/length types))
+          (missing-input state params types 0))
+        (_ false)))
+    (_ false)))
+
+(fn/private missing-input [(state inference/T) (params (array/T reader/Form)) (types (array/T signatures/Type))
+  (i i32/T)] bool/T
+  (and (< (+ i 1) (array/length params))
+    (or (match (get (array/get params (+ i 1)) value)
+      ((Symbol _) (match (inference/hint state (array/get types i)) ((None) true) (_ false)))
+      (_ false))
+      (missing-input state params types (+ i 1)))))
+
+(fn/private infer-inputs [(scope Scope) (state inference/T) (result signatures/Type)
+  (expected (option/T signatures/Type)) (count i32/T)
+  (form-at (-> i32/T reader/Form)) (type-at (-> i32/T signatures/Type))]
+  (result/T (array/T Expr) signatures/Error)
+  (let/* [(check-one (lambda [(i i32/T)] (result/T Expr signatures/Error)
+    (let/* [(pattern (type-at i))
+      (value (try-result (generic-argument scope (form-at i) state pattern result expected)))]
+      (do (inference/collect state pattern (get value type))
+        (variant _ Ok value)))))
+    (early (try-result (array/try-init count (lambda [(i i32/T)] (result/T (option/T Expr) signatures/Error)
+      (if (needs-input state (form-at i) (type-at i))
+        (variant _ Ok (variant _ None))
+        (variant _ Ok (variant _ Some (try-result (check-one i)))))))))]
+    (array/try-init count (lambda [i]
+      (match (array/get early i)
+        ((Some expr) (variant _ Ok expr))
+        ((None) (check-one i)))))))
+
 (fn/private named-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (start i32/T) (signature signatures/T) (expected (option/T signatures/Type))] (result/T Expr signatures/Error)
   (let/* [(token (array/get items (- start 1))) (types (arrow signature)) (count (- (array/length types) 1))]
@@ -217,11 +255,8 @@
       (call scope form items name start (function scope token signature types (array/literal signatures/Type)))
       (let/* [(_ (try-result (check-count scope items start name count)))
         (state (inference/create signature))
-        (args (try-result (array/try-init count (lambda [(i i32/T)] (result/T Expr signatures/Error)
-          (let/* [(pattern (array/get types i))
-            (arg (try-result (generic-argument scope (array/get items (+ i start)) state pattern (get signature result) expected)))]
-            (do (inference/collect state pattern (get arg type))
-              (variant _ Ok arg)))))))
+        (args (try-result (infer-inputs scope state (get signature result) expected count
+          (lambda [i] (array/get items (+ i start))) (lambda [i] (array/get types i)))))
         (_ (match expected
           ((Some hint) (inference/collect state (get signature result) hint))
           ((None) ())))
@@ -259,10 +294,61 @@
           (array/literal Expr input index)))))]
     (variant _ Ok (new Expr form type (variant Op Primitive name args)))))
 
+(fn/private resolved-field [(state inference/T) (field records/Field)] records/Field
+  (new records/Field (get field record) (get field token) (get field name) (get field index)
+    (get field mutable) (inference/substitute state (get field type)) (get field presence)))
+
+; Only named construction accepts an optional field's payload. Copies and
+; positional calls replace the stored option itself.
+(fn/private input-type [(field records/Field) (wrap bool/T)] signatures/Type
+  (let type (get field type)
+    (if wrap (match (records/payload type) ((Some payload) payload) (_ (trap))) type)))
+
+(fn/private wraps [(input records/Input) (copy bool/T)] bool/T
+  (and (! copy) (match input
+    ({label (Some _) field {presence (Optional _)}} true)
+    (_ false))))
+
+(fn/private provided [(scope Scope) (state inference/T) (label text/T) (input records/Input)
+  (value Expr) (copy bool/T)] (result/T Initializer signatures/Error)
+  (let/* [(field (resolved-field state (get input field))) (wrap (wraps input copy))
+    (type (input-type field wrap)) (site (option/value-or (get input label) (get value form)))]
+    (if (signatures/same type (get value type))
+      (variant _ Ok (new Initializer field (get input label)
+        (if wrap (new Expr (get value form) (get field type) (variant Op Present value)) value)))
+      (raise (error scope site (text/format "field '" (get field name) "' of record '" label
+        "' expects " (signatures/render-type type) ", got " (signatures/render-type (get value type))))))))
+
+(fn/private omitted [(state inference/T) (raw records/Field)] Initializer
+  (let/* [(field (resolved-field state raw))
+    (value (match (get field presence)
+      ((Default form) (new Expr form (get field type) (variant Op Default)))
+      ((Optional marker) (new Expr marker (get field type) (variant Op Absent)))
+      ((Required) (trap))))]
+    (new Initializer field (variant _ None) value)))
+
+(fn/private initialize [(scope Scope) (plan records/Plan) (state inference/T) (pattern signatures/Type)
+  (head reader/Form) (label text/T) (copy bool/T)] (result/T (array/T Initializer) signatures/Error)
+  (let/* [(inputs (get plan supplied)) (count (array/length inputs))
+    (values (try-result (infer-inputs scope state pattern (variant _ None) count
+      (lambda [i] (get (array/get inputs i) value))
+      (lambda [i] (let input (array/get inputs i) (input-type (get input field) (wraps input copy)))))))
+    (_ (try-result (inference/finish state) :map-error (lambda [variable]
+      (error scope head (text/format "cannot infer type argument '" variable "' for '" label "'")))))]
+    (array/try-init (+ count (array/length (get plan omitted))) (lambda [i]
+      (if (< i count)
+        (provided scope state label (array/get inputs i) (array/get values i) copy)
+        (variant _ Ok (omitted state (array/get (get plan omitted) (- i count)))))))))
+
 (fn/private construct [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signatures/Type))] (result/T Expr signatures/Error)
   (let/* [(head (array/get items 1))
-    (ctor (try-result (signatures/constructor (get scope context) head)))
+    (ctor (match (get head value)
+      ((Group _ (:array {value (Keyword "fields")} :rest))
+        (match expected
+          ((Some type) (new signatures/Constructor type (array/literal reader/Form)))
+          ((None) (raise (error scope head "cannot infer record type")))))
+      (_ (try-result (signatures/constructor (get scope context) head)))))
     (pattern (signatures/underlying (get ctor type)))
     (state (inference/of-binders (get ctor variables)))
     (_ (match expected ((Some hint) (inference/collect state pattern hint)) (_ ())))
@@ -270,36 +356,37 @@
       ((Some known) (signatures/render-type known))
       ((None) (get pattern name))))
     (fields (try-result (records/fields (get scope context) (get scope owner) pattern (get scope source) head)))
-    (count (array/length fields)) (given (- (array/length items) 2))
-    (_ (if (= count given) ()
-      (raise (error scope head (text/format "record '" label "' expects " count
-        (if (= count 1) " field, got " " fields, got ") given)))))
-    (args (try-result (array/try-init count (lambda [(i i32/T)] (result/T Expr signatures/Error)
-      (let/* [(field (array/get fields i)) (type (get field type))
-        (value (try-result (generic-argument scope (array/get items (+ i 2)) state type pattern expected)))]
-        (do (inference/collect state type (get value type))
-          (variant _ Ok value)))))))
-    (_ (try-result (inference/finish state) :map-error (lambda [variable]
-      (error scope head (text/format "cannot infer type argument '" variable "' for '" label "'")))))
-    (result (inference/substitute state (get ctor type)))
-    (initializers (try-result (array/try-init count (lambda [(i i32/T)] (result/T Initializer signatures/Error)
-      (let/* [(field (array/get fields i)) (value (array/get args i))
-        (type (inference/substitute state (get field type)))
-        (resolved (new records/Field (get field record) (get field token) (get field name) i (get field mutable) type))]
-        (do (try-result (require-type scope type value
-          (text/format "field '" (get field name) "' of record '" label "'")))
-          (variant _ Ok (new Initializer resolved value))))))))]
+    (plan (try-result (match items
+      ((:array _ (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
+        (records/named fields label (get scope source) group entries false))
+      ((:array _ _ (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
+        (records/named fields label (get scope source) group entries false))
+      (_ (records/positional fields label (get scope source) items)))))
+    (initializers (try-result (initialize scope plan state pattern head label false)))
+    (result (inference/substitute state (get ctor type)))]
     (variant _ Ok (new Expr form result (variant Op New initializers)))))
+
+(fn/private copy-record [(scope Scope) (form reader/Form) (base reader/Form)
+  (group reader/Form) (entries (array/T reader/Form))] (result/T Expr signatures/Error)
+  (let/* [(value (try-result (infer scope base))) (type (signatures/underlying (get value type)))
+    (label (signatures/render-type type))
+    (fields (try-result (records/fields (get scope context) (get scope owner) type (get scope source) base)))
+    (plan (try-result (records/named fields label (get scope source) group entries true)))
+    (state (inference/of-binders (array/literal reader/Form)))
+    (updates (try-result (initialize scope plan state type base label true)))]
+    (variant _ Ok (new Expr form (get value type) (variant Op With value updates)))))
 
 (fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T) (expected (option/T signatures/Type))]
   (result/T Expr signatures/Error)
   (let token (array/get items 0)
     (match name
       ("new" :when (>= (array/length items) 2)
+        (construct scope form items expected))
+      ("with"
         (match items
-          ((:array _ _ {value (Group _ (:array {value (Keyword "fields")} :rest))})
-            (raise (error scope form "unsupported named construction in body check")))
-          (_ (construct scope form items expected))))
+          ((:array _ base (:as {value (Group _ (:as (:array {value (Keyword "fields")} :rest) entries))} group))
+            (copy-record scope form base group entries))
+          (_ (raise (error scope form "expected a record and named fields")))))
       ("apply" :when (> (array/length items) 1)
         (let callee (array/get items 1)
           (match (get callee value)

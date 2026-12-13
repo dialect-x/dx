@@ -145,3 +145,47 @@
         (and (text/= (signatures/render-type a) "(Box i32/T)")
           (text/= (signatures/render-type b) "(Box bool/T)")))
       (_ false))))
+
+(test "explicit initializers keep source order and omitted defaults follow them"
+  (let index (index-of "(struct S [(n i32/T :default 1) (x bool/T) (y i32/T)]) (fn f [(x bool/T)] S (new S {y 2 :x}))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (New (:array
+        {field {index 2} label (Some y) value {op (Int 2)}}
+        {field {index 1} label (Some x) value {form use op (Local _)}}
+        {field {index 0} label (None) value {op (Default)}}))})
+        (and (< (get y start) (get x start)) (= (get x start) (get use start)) (! (ref/same x use))))
+      (_ false))))
+
+(test "with retains its base and only stores written replacements"
+  (let index (index-of "(struct S [(count i32/T :default 1) (x bool/T)]) (fn f [(s S)] S (with s {x true}))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (With {op (Local _)} (:array {field {index 1} value {op (Bool true)}}))}) true)
+      (_ false))))
+
+(test "a callback checked after its sibling stays first in the typed record"
+  (let index (index-of "(struct (R A) [(input A) (run (-> A bool/T))]) (fn f [] i32/T (get (new R {run (lambda [n] (< n 1)) input 2}) input))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Get {op (New (:array
+        {field {index 1} value {op (Lambda (:array {type param}) _)}}
+        {field {index 0} value {type arg}}))} _ _)})
+        (signatures/same param arg))
+      (_ false))))
+
+(test "optional payloads wrap once, omission produces absence and updates take stored options"
+  (let/* [(program (sources/load "main.dx" (lambda [path]
+    (match path
+      ("main.dx" (variant _ Ok "(import std/option :as o) (struct S [(n (o/T i32/T) :optional)]) (fn f [(x (o/T i32/T))] S (do (new S {n 1}) (new S {}) (with (new S x) {n x})))"))
+      ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+      (_ (variant _ Err path)))) :standard true))
+    (index (match program
+      ((Ok tree) (match (symbols/collect tree) ((Ok found) found) (_ (trap))))
+      (_ (trap))))
+    (item (match (symbols/lookup index "main" (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (sig (match (signatures/check index item) ((Ok checked) checked) (_ (trap))))]
+    (match (bodies/check index sig)
+      ((Ok {op (Do (:array
+        {op (New (:array {value {op (Present {op (Int 1)})}}))}
+        {op (New (:array {value {op (Absent)}}))}
+        {op (With {op (New (:array {value {op (Local a)}}))} (:array {value {op (Local b)}}))}))})
+        (ref/same a b))
+      (_ false))))

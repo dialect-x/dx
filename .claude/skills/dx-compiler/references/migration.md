@@ -8,7 +8,7 @@ The bootstrap compiles the dX components into WasmGC commands. Run these command
 | Files, imports, inline namespaces | `modules.dx`, `sources.dx`, `deps.dx` | `./dx test compiler/sources_test.dx` |
 | Names and visibility | `symbols.dx`, `lookup.dx` | `./dx test compiler/symbols_test.dx` |
 | Written types, alias expansion and equality | `signatures.dx` | `./dx test compiler/signatures_test.dx` |
-| Record fields and spelling suggestions | `records.dx`, `suggestions.dx` | `./dx test compiler/bodies_test.dx compiler/suggestions_test.dx` |
+| Record fields and spelling suggestions | `records.dx`, `defaults.dx`, `suggestions.dx` | `./dx test compiler/bodies_test.dx compiler/suggestions_test.dx` |
 | Expressions, scope and generic calls | `bodies.dx`, `inference.dx`, `arrays.dx` | `./dx test compiler/bodies_test.dx` |
 
 Run `./dx test compiler` across stages. [tests/signatures.mjs](../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files. Keep header queries independent of the body. A body query checks one function against its declared result and only inspects callees’ signatures. Compare both success and failure, including source positions when available. For example, check a generic function whose callback captures two outer parameters.
@@ -39,3 +39,5 @@ For lambda annotations, reuse the enclosing signature’s `body-context`. Test a
 For record fields, check opacity before examining field names. Compare declaration tokens across repeated reads and use different type arguments on the same record. Exercise a field whose type mentions both a local declaration in the defining file and a caller type parameter of the same name. Check the checker itself with `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/bodies.dx body arrow`.
 
 For bare record constructors, resolve the declaration by name before collecting type arguments. A caller’s type parameter can have the same spelling as the record. Compare two different instantiations in one body and check the field declaration token across `new` and `get`.
+
+For named construction, test three orders separately. Declarations determine field indices, source order determines evaluation, and inference may need a later argument first. Check defaults using the declaration’s type parameters before specialization. A concrete call can otherwise hide an invalid generic default. Inspect the typed tree for optional fields because the stored result type alone cannot detect a second wrapper.

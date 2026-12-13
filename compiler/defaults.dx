@@ -1,0 +1,40 @@
+(import reader)
+(import signatures)
+(import sources)
+(import std/array)
+(import std/result)
+(import std/text)
+
+; Check the declaration before substituting the constructor's type arguments.
+(fn/private concrete [(type signatures/Type)] bool/T
+  (match (get type head)
+    ((Variable _) false)
+    ((Substitution bound) (concrete bound))
+    (_ (array/all (get type args) concrete))))
+
+(fn check [(source sources/Source) (name text/T) (type signatures/Type)
+  (marker reader/Form) (value reader/Form)] (result/T unit/T signatures/Error)
+  (let/* [(expected (signatures/underlying type))
+    (label (text/format "default for '" name "'"))]
+    (match (get value value)
+      ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
+        (if (text/= (get expected name) "array/T") (variant _ Ok ())
+          (raise (new signatures/Error source marker (text/format "empty array " label " needs an array type")))))
+      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "_")} {value (Symbol _)}))
+        (raise (new signatures/Error source marker (text/format "unsupported variant " label))))
+      (_
+        (if (! (concrete type))
+          (raise (new signatures/Error source marker (text/format label " needs a concrete type")))
+          (let actual (match (get value value)
+            ((Boolean _) "bool/T")
+            ((Text _) "text/T")
+            ((Group 40 (:array)) "unit/T")
+            ((Number _ n)
+              (if (f64/= (f64/from-i32 (i32/truncate-saturating-f64 n)) n) "i32/T"
+                (raise (new signatures/Error source marker (text/format "invalid literal " label)))))
+            ((Group 40 (:array {value (Symbol (:or "i64/literal" "f32/literal" "f64/literal" "v128/literal"))} :rest))
+              (raise (new signatures/Error source marker (text/format "unsupported numeric " label))))
+            (_ (raise (new signatures/Error source marker (text/format label " must be a literal")))))
+            (if (text/= (get expected name) actual) (variant _ Ok ())
+              (raise (new signatures/Error source marker
+                (text/format label " expects " (signatures/render-type expected) ", got " actual))))))))))

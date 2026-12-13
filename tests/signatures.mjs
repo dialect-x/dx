@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
@@ -97,9 +97,35 @@ try {
   const built = bootstrap('(import dep :as d)\n(fn (f A) [(h (-> d/T A))] (d/Box A) (new (d/Box A) h))')
   assert.equal(query('', 0, {...local, kind: 'body'}), built)
 
+  // Use the same option declaration as real programs, through an alias.
+  cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
+  const standardBody = {...local, kind: 'body', standard: true}
+  const optional = '(import std/option :as o)\n(type/alias (Maybe A) (o/T A))\n' +
+    '(struct (Row A) [(mut item (Maybe A) :optional) (count i32/T :default 0)])\n'
+  for (const input of [
+    optional + '(fn f [] (Row bool/T) (new {}))',
+    optional + '(fn f [] bool/T (let r (new Row {item true}) (o/value-or (get r item) false)))',
+    optional + '(fn f [(x (o/T bool/T))] (Row bool/T) (new Row x 1))',
+    optional + '(fn f [(x (o/T bool/T)) (r (Row bool/T))] (Row bool/T) (with r {item x}))',
+    '(import std/option :as o)\n(struct (Task A) [(callback (o/T (-> A bool/T)) :optional) (input A)])\n' +
+      '(fn f [] i32/T (get (new Task {callback (lambda [x] (< x 1)) input 0}) input))',
+  ]) {
+    const expected = bootstrap(input)
+    assert.equal(query('', 0, standardBody), expected, input)
+  }
+  for (const input of [
+    optional + '(fn f [] (Row bool/T) (new Row {item 1}))',
+    optional + '(fn f [(r (Row i32/T))] (Row i32/T) (with r {item 1}))',
+  ]) {
+    writeFileSync(entry, input)
+    const message = query('', 1, standardBody).replace('main.dx', entry)
+    assert.throws(() => bootstrap(input), {message}, input)
+  }
+
   // Compare live declarations and bodies, including the checker itself.
   for (const [file, name, kind = 'signature'] of [
     ['std/array.dx', 'any', 'body'], ['std/array.dx', 'of-iter', 'body'], ['std/list.dx', 'filter', 'body'],
+    ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
     ['compiler/bodies.dx', 'error', 'body'], ['std/pair.dx', 'make', 'body'],
     ['compiler/bodies.dx', 'arrow', 'body'], ['compiler/sources.dx', 'location', 'body'],
     ['compiler/signatures.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
@@ -178,6 +204,16 @@ try {
     '(struct (Tag A) []) (fn f [] (Tag bool/T) (new Tag))',
     '(struct (Box A) [(x A)]) (fn (f T) [(x T)] (Box T) (new (Box T) x))',
     '(struct (R A B) [(x A) (h (-> A B))]) (fn f [] bool/T (let r (new R 1 (lambda [n] (< n 2))) (apply (get r h) (get r x))))',
+    '(struct S []) (fn f [] S (new S {}))',
+    '(struct S [(mut x i32/T) (ok bool/T)]) (fn f [(x i32/T)] S (new S {ok true :x}))',
+    '(struct S [(x i32/T :default 1) (y bool/T)]) (fn f [] S (new S {y false}))',
+    '(struct (R A B) [(x A) (y B)]) (fn f [(y bool/T)] i32/T (get (new R {:y x 1}) x))',
+    '(struct (Box A) [(x A)]) (fn (f T) [(x T)] (Box T) (new (Box T) {:x}))',
+    '(struct S [(x i32/T)]) (fn f [(s S)] S (with s {}))',
+    '(struct (Box A) [(x A) (mut y bool/T)]) (fn (f T) [(s (Box T)) (x T)] (Box T) (with s {y true :x}))',
+    '(struct S [(x i32/T) (h (-> i32/T bool/T))]) (fn f [(s S)] S (with s {h (lambda [v] (< v 2))}))',
+    '(struct (S A) [(xs (array/T A) :default (array/literal _))]) (fn f [] (S bool/T) (new {}))',
+    '(fn (g A B) [(h (-> A B)) (x A)] B (h x)) (fn f [] bool/T (g (lambda [x] (< x 1)) 0))',
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
@@ -200,6 +236,24 @@ try {
     '(struct (Tag A) []) (fn f [] unit/T (do (new Tag) ()))',
     '(namespace lib :as d (struct (S A) [(x A)])) (fn f [] (d/S i32/T) (new d/S true))',
     '(struct (Box A) [(x A)]) (fn f [] (Box bool/T) (new (Box bool/T) 1))',
+    '(struct S [(mut x i32/T) (y bool/T :default true)]) (fn f [] S (new S {}))',
+    '(struct S [(x i32/T)]) (fn f [(x i32/T)] S (new S {x 1 :x}))',
+    '(struct S [(x i32/T)]) (fn f [(x i32/T) (s S)] S (with s {:x x 1}))',
+    '(struct S [(count i32/T) (court bool/T)]) (fn f [] S (new S {coust 1 court true}))',
+    '(struct S [(count i32/T) (court bool/T)]) (fn f [(count i32/T) (s S)] S (with s {:count coust true}))',
+    '(struct S [(value i32/T)]) (fn f [(s S)] S (with s {valu 1 value 2}))',
+    '(struct S [(x i32/T)]) (fn f [] S (new S {x false}))',
+    '(struct S [(x i32/T)]) (fn f [(x bool/T) (s S)] S (with s {:x}))',
+    '(struct S [(x i32/T)]) (fn f [] S (new S {x (if true 1 false)}))',
+    '(struct S [(x i32/T)]) (fn f [(s S)] S (with s {x (+ 1 false)}))',
+    '(struct (Box A) [(x A) (y A)]) (fn f [] unit/T (do (new Box {y true x 1}) ()))',
+    '(namespace lib :as d (struct (S A) [(x A)])) (fn f [(s (d/S i32/T))] (d/S i32/T) (with s {x false}))',
+    '(namespace lib :as d (struct (S A) [(x A)])) (fn f [] (d/S i32/T) (new d/S {x false}))',
+    '(struct S [(count i32/T)]) (fn f [(coun i32/T)] S (new S {:coun}))',
+    '(struct S [(x i32/T)]) (fn f [] S (new S {:x}))',
+    '(struct S [(x bool/T :default 0)]) (fn f [] S (new S {}))',
+    '(struct (Box A) [(x A :default 1)]) (fn f [] (Box i32/T) (new {}))',
+    '(struct S [(x i32/T :optional)]) (fn f [] S (new S {}))',
     '(fn f [] bool/T 1)',
     '(fn f [(x i32/T)] bool/T x)',
     '(fn f [] i32/T (if 1 2 3))',
@@ -246,6 +300,8 @@ try {
     ['(struct S [(x i32/T :default 0)]) (fn f [] S (new S))', /WrongArity/, /expects 1 field, got 0/],
     ['(struct S []) (fn f [] S (new S 1))', /WrongArity/, /expects 0 fields, got 1/],
     ['(namespace m (struct/opaque T [])) (fn f [] m/T (new m/T))', /OpaqueRecord/, /opaque record 'm\/T'/],
+    ['(fn f [] i32/T (with 1 {}))', /ExpectedRecord/, /expected a record, got i32\/T/],
+    ['(namespace m (struct/opaque T [])) (fn f [(s m/T)] m/T (with s {}))', /OpaqueRecord/, /opaque record 'm\/T'/],
     ['(fn f [] i32/T (get 1 x))', /ExpectedRecord/, /expected a record, got i32\/T/],
     ['(enum E (X)) (fn f [(e E)] i32/T (get e x))', /ExpectedRecord/, /expected a record, got E/],
     ['(namespace n (struct/opaque S [(x i32/T)])) (fn f [(s n/S)] i32/T (get s x))',
