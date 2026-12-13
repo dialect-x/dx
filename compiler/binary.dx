@@ -587,15 +587,16 @@
       (section out 5 payload))))
 
 ; Defined functions follow imports in the Wasm function index space.
-; Exported functions occupy the first slots in request order.
+; Multiple export names may refer to the same function slot.
 ; Calls, references, exports and the initializer all use the same base.
 
 ; Builds a standalone Wasm module.
-; Exports the requested functions and initializes shared text literals at startup.
+; A command wraps the final selected function in a nullary WASI entry.
+; @param indices-by-name Local function slots in export order, defaulting to consecutive slots.
 (fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
   (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))
-  (command bool/T :default false)] byte-array/T
+  (command bool/T :default false) (indices-by-name (array/T i32/T) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -613,10 +614,16 @@
     (literals (segments slots))
     (initialize (> (array/length literals) 0))
     (text-index (if initialize (text-type heap) -1))
+    (last (- (array/length names) 1))
+    (slot (lambda [(i i32/T)] i32/T
+      (if (= (array/length indices-by-name) 0) i (array/get indices-by-name i))))
     (wrapper (if initialize (+ count 1) count))
     (total (if command (+ wrapper 1) wrapper))]
     (do
-      (if (or (and command (= (array/length names) 0)) (> (array/length names) count)) (trap) ())
+      (if (or (and command (< last 0))
+        (if (= (array/length indices-by-name) 0) (> (array/length names) first-reader)
+          (or (!= (array/length indices-by-name) (array/length names))
+            (array/any indices-by-name (lambda [i] (or (< i 0) (>= i first-reader))))))) (trap) ())
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
       (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
@@ -665,7 +672,7 @@
       (iter/for-each (iter/range 0 (array/length names)) (lambda [i]
         (do (label exports (array/get names i))
           (vector/push exports 0)
-          (unsigned exports (+ base (if command wrapper i))))))
+          (unsigned exports (+ base (if (and command (= i last)) wrapper (apply slot i)))))))
       (iter/for-each (iter/range 0 (array/length memories)) (lambda [i]
         (array/for-each (get (array/get memories i) names) (lambda [name]
           (do (label exports name) (vector/push exports 2) (unsigned exports i))))))
@@ -687,7 +694,7 @@
       ; Drop the dX unit value without changing the signature of internal calls to main.
       (if command
         (let body ((vector/create i32/T))
-          (do (vector/push body 0) (vector/push body 16) (unsigned body base)
+          (do (vector/push body 0) (vector/push body 16) (unsigned body (+ base (apply slot last)))
             (vector/push body 26) (vector/push body 11)
             (sized code body))) ())
       (section out 10 code)

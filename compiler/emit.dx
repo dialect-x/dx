@@ -1651,21 +1651,22 @@
   (result/T byte-array/T signature/Error)
   (let/* [
     (heap (binary/heap))
-    (exports (if command (array/literal text/T "_start") names))
-    (plan (new Plan (memory/create exports) (storage/create entry index heap) heap index
+    (plan (new Plan (memory/create names) (storage/create entry index heap) heap index
       (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (if command
       (let/* [
-        (target (array/get targets 0))
+        (target (array/get targets (- (array/length targets) 1)))
         (sig (get (try/result (checked plan target 0)) signature))]
-        (if (and (= (array/length targets) 1) (= (array/length (get sig parameters)) 0)
+        (if (and (= (array/length (get sig parameters)) 0)
           (= (array/length (get sig variables)) 0)
           (match (signature/underlying (get sig result)) ({head (Builtin) name "unit/T"} true) (_ false)))
           () (raise (signature/problem (get target source) (get target token) "expected (fn main [] unit/T ...)"))))
+      ()))
+    (indices (array/map targets (lambda [target]
+      (enqueue (get plan queue) (variant _ Entry (new Instance target (array/literal signature/Type) (variant _ None))) 0))))
+    (functions (try/result (reachable plan (vector/create))))
+    (_ (if command
+      (try/result (memory/retain-exports (get plan memories) index (array/get targets (- (array/length targets) 1))))
       ()))]
-    (do
-      (array/for-each targets (lambda [target]
-        (vector/push (get plan queue) (variant _ Entry (new Instance target (array/literal signature/Type) (variant _ None))))))
-      (let functions (try/result (reachable plan (vector/create)))
-        (variant _ Ok (binary/module exports functions (get plan heap) (array/of-vector (get plan globals))
-          (memory/layouts (get plan memories)) command))))))
+    (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
+      (memory/layouts (get plan memories)) command indices))))

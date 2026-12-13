@@ -16,6 +16,11 @@ Use `./dx build --stdio FILE` with the same compiler selection for repeated Wasm
 Each request reloads the graph and checks the current sources.
 The host reopens the compiler when the entry gains or loses a manifest or a granted directory changes identity.
 
+Standalone commands export a generated `_start` wrapper and honor explicit function exports such as `(export "answer" answer)`.
+Multiple host names for one function share its Wasm index.
+The builder reserves `_start` and checks duplicate names across function and memory exports.
+Use the default compiler for `export/values` and explicit global, table or tag exports.
+
 The standalone compiler reads local imports and standard library sources through separate WASI directory grants.
 It bypasses the MoonBit build and cache.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
@@ -794,10 +799,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Honor explicit function exports in standalone commands alongside the generated `_start` wrapper.
-Use `tests/command-reachability.mjs` and `tests/source-map.mjs` as references for named exports, imported targets and dead imports.
-Compare export names and actual calls against the default compiler in both one-shot and resident builds.
-Reject duplicate names and collisions with `_start` before emission.
+Support `export/values` for standalone commands.
+Share the existing `ref/values` result lowering for unit and right-nested pairs and reject scalar results.
+Compare actual host results in `tests/command-exports.mjs` and verify that ordinary dX calls still see the original result.
+Check alias identity, duplicate labels and dead import elimination with both one-shot and resident builds.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1427,6 +1432,7 @@ Local function indices follow the import section, including targets of `call`, `
 
 The [memory lowering stage](compiler/memory.dx) supports reachable local Wasm32 memories with minimum and optional maximum page counts.
 It retains explicit memory exports in the declaring namespace.
+An exported local memory in the command entry survives even when no live function accesses it.
 The supported operations are `memory/size`, `memory/grow`, `memory/load-byte`, `memory/load-u16`, `memory/load-i32`, `memory/store-byte`, `memory/store-i16` and `memory/store-i32`.
 Imported memories, active data initializers, shared memory and Memory64 still require the bootstrap.
 The WASI comparison runs a compiled `std/cli` byte echo in Wasmtime.

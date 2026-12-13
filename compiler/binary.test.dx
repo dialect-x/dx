@@ -41,6 +41,20 @@
         ((Ok exports) (= (get (array/get (array/of-list exports) 0) index) 2))
         (_ false)))))
 
+(test "command aliases share a slot and the WASI wrapper follows the literal initializer"
+  (let/* [
+    (heap (binary/heap))
+    (_ (binary/import-function heap "host" "f" (array/literal binary/Value) (variant _ I32) false))
+    (items (array/repeat (scalar 0 0 (array/literal i32/T 65 0)) 2))
+    (names (array/literal text/T "a" "b" "run" "_start"))
+    (bytes (binary/module names items heap (array/literal binary/Global (variant _ Literal "hi"))
+      (array/literal binary/Memory) true (array/literal i32/T 0 0 1 1)))]
+    (match (wasm/exports bytes)
+      ((Ok exports)
+        (equal/same (array/map (array/of-list exports) (lambda [item] (get item index)))
+          (array/literal i32/T 1 1 2 4)))
+      (_ false))))
+
 ; Compare complete modules with wasm-tools parse output for these functions.
 ; (func (export "f") (result i32) i32.const 42)
 (test "constant export has no locals or imports and one function end"

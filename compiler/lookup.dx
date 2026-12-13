@@ -5,6 +5,7 @@
 (import manifest)
 (import position)
 (import program :as graph)
+(import reader)
 (import signature)
 (import source)
 (import std/option)
@@ -19,6 +20,7 @@
 (import std/result)
 (import std/set)
 (import std/text)
+(import std/vector)
 
 (enum/private Query (Function) (Signature) (Body) (Check) (Session) (Emit) (Build) (Tests) (Deps) (DepsJson) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
 
@@ -128,22 +130,58 @@
 
 (enum/private Output (Lines (array/T text/T)) (Module byte-array/T) (Command byte-array/T source/Program))
 
-(fn/private export-target [(index symbol/T) (start text/T) (seen (set/T text/T)) (name text/T)]
+(fn/private export-target [(index symbol/T) (start text/T) (name text/T)]
   (result/T symbol/Definition text/T)
   (let/* [
-    (_ (if (set/insert seen name) () (raise (text/format "duplicate export " name))))
     (target (try/result (symbol/lookup index start (variant _ Function) name)
       :map-error (lambda [error] (explain (variant Query Emit) name error))))]
     (if (get target private) (raise (text/format "private function " name)) (variant _ Ok target))))
 
-(fn/private emit-entry [(input source/Program) (index symbol/T) (start text/T) (names (array/T text/T))
-  (command bool/T :default false)]
+(fn/private emit-entry [(input source/Program) (index symbol/T) (start text/T) (names (array/T text/T))]
   (result/T byte-array/T text/T)
   (let/* [
     (seen ((set/create text/T)))
-    (targets (try/result (array/try-map names (lambda [name] (export-target index start seen name)))))
+    (targets (try/result (array/try-map names (lambda [name]
+      (if (set/insert seen name) (export-target index start name) (raise (text/format "duplicate export " name)))))))
     (items (try/result (graph/check input index) :map-error signature/format-error))]
-    (result/map-error (emit/module (get input entry) index items targets names command) signature/format-error)))
+    (result/map-error (emit/module (get input entry) index items targets names) signature/format-error)))
+
+; The final target supplies the generated WASI wrapper.
+(fn/private command [(input source/Program) (index symbol/T)] (result/T byte-array/T text/T)
+  (let/* [
+    (start (get input entry))
+    (seen ((set/create text/T)))
+    (main (try/result (export-target index start "main")))
+    (_ (match (get (get main form) value)
+      ((Group _ (:array {value (Symbol "fn")} :rest)) ())
+      (_ (raise "expected a local (fn main [] unit/T ...)"))))
+    (names ((vector/create text/T)))
+    (targets ((vector/create symbol/Definition)))
+    (_ (set/insert seen "_start"))
+    (_ (try/result (array/try-for-each (symbol/declarations index main)
+      (lambda [(form reader/Form)] (result/T unit/T text/T)
+        (match (get form value)
+          ((Group 40 (:array {value (Symbol "export")} {value (Text label)} target))
+            (do
+              (if (text/= label "") (raise "empty export name") ())
+              (if (set/insert seen label) () (raise (text/format "duplicate export " label)))
+              (match (get target value)
+                ((Symbol name)
+                  (let item (try/result (symbol/lookup index start (variant _ Function) name)
+                    :map-error (lambda [error] (explain (variant Query Build) name error)))
+                    (do (vector/push names label) (variant _ Ok (vector/push targets item)))))
+                ((Group 40 (:array {value (Symbol "memory")} {value (Symbol _)})) (variant _ Ok ()))
+                (_ (raise "invalid export")))))
+          ((Group 40 (:array {value (Symbol "export/values")} :rest))
+            (raise "unsupported command export/values"))
+          ((Group 40 (:array {value (Symbol "export")} :rest)) (raise "invalid export"))
+          (_ (variant _ Ok ())))))))
+    (items (try/result (graph/check input index) :map-error signature/format-error))]
+    (do
+      (vector/push names "_start")
+      (vector/push targets main)
+      (result/map-error (emit/module start index items (array/of-vector targets) (array/of-vector names) true)
+        signature/format-error))))
 
 (struct/private Prepared [(graph source/Program) (index symbol/T)])
 
@@ -226,7 +264,7 @@
       ((Tests)
         (variant _ Ok (variant _ Module (try/result (suite/compile input index) :map-error signature/format-error))))
       ((Build)
-        (variant _ Ok (variant _ Command (try/result (emit-entry input index start (array/literal text/T "main") true)) input)))
+        (variant _ Ok (variant _ Command (try/result (command input index)) input)))
       ((Emit)
         (variant _ Ok (variant _ Module (try/result (emit-entry input index start names)))))
       (_ (variant _ Ok (variant _ Lines

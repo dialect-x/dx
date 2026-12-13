@@ -73,6 +73,19 @@
         (vector/push (get state definitions) item)
         (variant _ Ok i)))))
 
+; Retains memory exported by the entry file even when no live function reads it.
+(fn retain-exports [(state T) (symbols symbol/T) (main symbol/Definition)] (result/T unit/T signature/Error)
+  (array/try-for-each (symbol/declarations symbols main)
+    (lambda [(form reader/Form)] (result/T unit/T signature/Error)
+      (match (get form value)
+        ((Group 40 (:array {value (Symbol "export")} {value (Text _)}
+          {value (Group 40 (:array {value (Symbol "memory")} {value (Symbol target)}))}))
+          (match (symbol/lookup symbols (get main owner) (variant _ Memory) target)
+            ((Ok item) :when (text/= (get item owner) (get main owner))
+              (do (try/result (register state symbols item 0)) (variant _ Ok ())))
+            (_ (raise (signature/problem (get main source) form (text/format "expected a local memory " target))))))
+        (_ (variant _ Ok ()))))))
+
 ; Lowers a checked memory access after its operands.
 ; Emits the opcode and memory immediate and produces unit after a store.
 (fn access [(state T) (symbols symbol/T) (item symbol/Definition) (name text/T) (out (vector/T i32/T))]

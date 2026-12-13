@@ -31,6 +31,12 @@ It checks that `main` is public, takes no arguments and returns unit.
 The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
 Use `tests/commands.sh self-host` to exercise the command and the in-memory compiler together.
 
+Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the default compiler.
+The command builder appends `main` as the final target and reserves the final label for `_start`.
+The emitter queues each target once and passes its local slot to the binary writer for each label.
+The wrapper calls the slot for `main` even when an earlier explicit export already selected that function.
+Check alias identity and host calls in addition to inspecting export names.
+
 ## Checking source tools
 
 Run `node tests/search.mjs --compiler "$PWD/dx.wasm"` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
