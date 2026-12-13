@@ -99,3 +99,10 @@
           (and (= (bytes/length (get problem prefix)) 0)
             (match (get problem error) ((NonzeroBits (i64/literal "1")) true) (_ false))))
         (_ false)))))
+
+(test "a single Base64 digit excludes padding and URL substitutions"
+  (and
+    (match (b64/maybe-digit 65) ((Some 0) true) (_ false))
+    (match (b64/maybe-digit 47) ((Some 63) true) (_ false))
+    (match (b64/maybe-digit 61) ((None) true) (_ false))
+    (match (b64/maybe-digit 45) ((None) true) (_ false))))

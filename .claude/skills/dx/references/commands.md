@@ -18,6 +18,22 @@ In `(i32// 42 (i32/truncate-f64 x))`, NaN and out-of-range values point to the c
 
 Original columns count UTF-16 code units. Source paths are relative to the sidecar directory, so keep the source reachable from that location when moving a build.
 
+### Looking up a backtrace
+
+Use `./dx locate OFFSET... < FILE.wasm.map` with absolute Wasm byte offsets in decimal or hexadecimal. Pass the `0x` prefix for hexadecimal values. The [locator](../../../../tools/locate.dx) reads one version 3 dX sidecar from stdin and writes one result per offset in argument order. The following example looks up byte 16 twice, followed by byte 20 where the mapping ends.
+
+```sh
+echo '{"version":3,"sources":["math.dx"],"mappings":"gBACA,I"}' | ./dx locate 16 0x10 20
+```
+
+```text
+math.dx:2:1
+math.dx:2:1
+unmapped
+```
+
+Paths retain the spelling in the sidecar, including URL escapes. Lines and UTF-16 columns in this command start at one. The [library API](standard-library.md#wasm-source-map-segments) uses zero-based coordinates. Use the sidecar from the same build as the backtrace. The tool does not open the source files or check which binary produced the offsets.
+
 ## Formatting and checking
 
 Use `./dx fmt FILE` to format one source file with two-space indentation. `./dx fmt --check FILE` prints the path on stderr and exits with status 1 if formatting would change it. Both resolve relative paths from the caller’s working directory. An unexpected, mismatched or unclosed delimiter or an unterminated string stops formatting before any write. Both modes return status 1 with a path, one-based line and Unicode scalar column in the original input. Use `dx check` for full syntax and type checking.

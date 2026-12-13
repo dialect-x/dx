@@ -14457,8 +14457,16 @@ test "source map segments are embedded and usable without host imports" {
     #|    (match (sm/try-map m offset 0 0 0)
     #|      ((Ok _) (sm/mappings m))
     #|      ((Err _) (trap)))))
+    #|(fn lookup [(data text/T) (offset i32/T)] i32/T
+    #|  (match (sm/try-decode data)
+    #|    ((Ok index)
+    #|      (match (sm/maybe-lookup index offset)
+    #|        ((Some {:line}) line)
+    #|        ((None) -1)))
+    #|    ((Err _) -2)))
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("(export \"location\")"))
+  assert_true(wat.contains("(export \"lookup\")"))
   assert_false(wat.contains("(import "))
 }
 

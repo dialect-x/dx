@@ -619,6 +619,8 @@ For a GC-backed `bytes/T` buffer, import `std/bytes` and call `bytes/read-u16-le
 
 ### Base64
 
+`base64/maybe-digit` takes one UTF-16 code unit and returns its value from 0 through 63 in `Some`, or `None` for padding or any other character outside the alphabet.
+
 `base64/encode` converts `bytes/T` to text using the standard alphabet with `+` and `/`. It pads the final group with `=` as needed and adds no line breaks. `base64/decode` returns `(result/T bytes/T base64/Error)`. It requires canonical padding and rejects whitespace, the URL-safe alphabet and nonzero unused bits.
 
 ```dx
@@ -686,6 +688,24 @@ Import [std/source-map](../../../../std/source-map.dx) to build the `mappings` f
 `try-unmap` begins a gap. The next mapped segment still encodes its original position relative to the preceding mapped segment. Both operations return `(result/T unit/T sm/Error)`. A negative or decreasing byte offset gives `InvalidOffset` with the previous and requested offsets. Negative source coordinates give `InvalidLocation` with the requested source index, line and column. Both failures leave the encoder unchanged.
 
 `mappings` returns a text snapshot. The [build tool](../../../../tools/source-map.dx) uses this encoder for [source maps](commands.md#source-maps). The host supplies the source paths and writes the JSON sidecar.
+
+Use `sm/try-decode` to build a reusable `sm/Index` from the mappings string. `sm/maybe-lookup` uses binary search and returns the last segment at or before the requested byte. An unmapped segment ends the previous mapping. Before the first segment, in a gap or on an empty map the result is `None`.
+
+```dx
+(import std/source-map :as sm)
+
+(test "look up a byte in a mapped range and the first byte after it"
+  (match (sm/try-decode "gBACA,I")
+    ((Ok index)
+      (and
+        (match (sm/maybe-lookup index 19)
+          ((Some {source 0 line 1 column 0}) true)
+          (_ false))
+        (match (sm/maybe-lookup index 20) ((None) true) (_ false))))
+    ((Err _) false)))
+```
+
+The decoder accepts the single generated line and one-field or four-field segments that dX emits. Coordinates range from 0 through 2147483647. `sm/DecodeError` gives the zero-based UTF-16 offset in the mappings string for a bad digit, incomplete or redundant encoding, overflow, decreasing byte offset or extra field. Resolve the source index against the sidecar’s `sources` array. See [the lookup command](commands.md#looking-up-a-backtrace).
 
 ### LEB128
 

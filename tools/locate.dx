@@ -1,0 +1,64 @@
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/result)
+(import std/source-map :as sm)
+(import std/text)
+
+(struct/private Sidecar [(version i32/T) (sources (array/T text/T)) (mappings text/T)] :derive [json/Decode])
+
+(fn/private hex [(s text/T) (at i32/T) (n i32/T)] (result/T i32/T text/T)
+  (if (= at (text/code-unit-length s))
+    (if (= at 2) (variant _ Err s) (variant _ Ok n))
+    (let/* [(c (text/code-unit-at s at))
+      (digit (match c
+        ((:range 48 57) (- c 48))
+        ((:range 65 70) (- c 55))
+        ((:range 97 102) (- c 87))
+        (_ -1)))]
+      (if (or (< digit 0) (> n 134217727)) (variant _ Err s)
+        (hex s (+ at 1) (+ (* n 16) digit))))))
+
+(fn/private parse-offset [(s text/T)] (result/T i32/T text/T)
+  (if (or (text/starts-with s "0x") (text/starts-with s "0X"))
+    (hex s 2 0)
+    (match (text/parse-i32 s)
+      ((Some n) :when (>= n 0) (variant _ Ok n))
+      (_ (variant _ Err s)))))
+
+(fn/private one-based [(n i32/T)] i64/T
+  (i64/+ (i64/from-i32 n) (i64/literal "1")))
+
+(fn/private locate [(index sm/Index) (sources (array/T text/T)) (offset i32/T)] (result/T text/T text/T)
+  (match (sm/maybe-lookup index offset)
+    ((None) (variant _ Ok "unmapped"))
+    ((Some {:source :line :column})
+      (match (array/maybe-get sources source)
+        ((None) (variant _ Err (text/format "unknown source index " source)))
+        ((Some path) (variant _ Ok (text/format path ":" (one-based line) ":" (one-based column))))))))
+
+(fn/private resolve [(input text/T) (offsets (array/T i32/T))] (result/T (array/T text/T) text/T)
+  (let map (try-result ((json/read-as Sidecar) input) :map-error (lambda [e] (text/of e)))
+    (if (!= (get map version) 3) (variant _ Err "expected source map version 3")
+      (match (sm/try-decode (get map mappings))
+        ((Err (:or (InvalidDigit at) (UnexpectedEnd at) (Noncanonical at)
+          (Overflow at) (DecreasingOffset at) (ExtraField at)))
+          (variant _ Err (text/format "invalid mappings at UTF-16 offset " at)))
+        ((Ok index)
+          (array/try-map offsets (lambda [offset] (locate index (get map sources) offset))))))))
+
+(fn/private fail [(message text/T) (code i32/T)] unit/T
+  (do (cli/eprintln (text/format "locate: " message)) (cli/exit code)))
+
+(fn main [] unit/T
+  (let args (cli/parse-as "locate" "Resolve Wasm byte offsets using a dX source map on stdin."
+    (cli/rest "offset" "Decimal or 0x-prefixed byte offset." :required true))
+    (match (array/try-map args parse-offset)
+      ((Err arg) (fail (text/format "invalid offset " arg) 2))
+      ((Ok offsets)
+        (match (cli/read-stdin-text)
+          ((Err _) (fail "could not read UTF-8 from stdin" 1))
+          ((Ok input)
+            (match (resolve input offsets)
+              ((Err message) (fail message 1))
+              ((Ok lines) (array/for-each lines (lambda [line] (cli/println line)))))))))))

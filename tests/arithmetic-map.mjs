@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
+import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {SourceMap} from 'node:module'
 import {tmpdir} from 'node:os'
@@ -58,7 +58,8 @@ try {
   writeFileSync(file, source.join('\r\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
   const bytes = readFileSync(wasm)
-  const map = new SourceMap(JSON.parse(readFileSync(wasm + '.map')))
+  const sidecar = JSON.parse(readFileSync(wasm + '.map'))
+  const map = new SourceMap(sidecar)
   const module = new WebAssembly.Module(bytes)
   const api = new WebAssembly.Instance(module, {wasi_snapshot_preview1: {proc_exit() {}}}).exports
   function trap(label, args, line, column, path = 'main.dx') {
@@ -104,6 +105,34 @@ try {
   assert.equal(api.nested(42, 4, 2), 21)
   trap('apply-rem', [0], 2, closure[2].indexOf('(i32/rem'), 'math.dx')
   assert.equal(api['apply-rem'](3), 3)
+  // Compare every byte, including gaps and bytes after the last body.
+  // Terminate the line only for Node, whose reader can misinterpret a
+  // final one-field segment at EOF. dX receives the original mappings.
+  const reader = new SourceMap({...sidecar, mappings: sidecar.mappings + ';'})
+  assert.match(execFileSync(dx, ['locate', '--help'], {encoding: 'utf8'}), /0x-prefixed byte offset/)
+  function query(input, offsets, status = 0) {
+    const reply = spawnSync(dx, ['locate', ...offsets], {cwd: work, input: JSON.stringify(input), encoding: 'utf8'})
+    assert.equal(reply.status, status, reply.stderr)
+    assert.equal(status ? reply.stdout : reply.stderr, '')
+    return (status ? reply.stderr : reply.stdout).trimEnd().split('\n')
+  }
+  const offsets = Array.from({length: bytes.length}, (_, i) => i)
+  const expected = offsets.map(offset => {
+    const pos = reader.findEntry(0, offset)
+    return pos.originalSource === undefined ? 'unmapped'
+      : `${pos.originalSource}:${pos.originalLine + 1}:${pos.originalColumn + 1}`
+  })
+  assert.deepEqual(query(sidecar, offsets.map(i => i % 2 ? String(i) : '0x' + i.toString(16))), expected)
+  assert.deepEqual(query({...sidecar, mappings: 'AAAA,C'}, ['1', '0', '0X7FFFFFFF']),
+    ['unmapped', sidecar.sources[0] + ':1:1', 'unmapped'])
+  assert.deepEqual(query({...sidecar, mappings: 'AAAA,AA'}, ['0'], 1),
+    ['locate: invalid mappings at UTF-16 offset 7'])
+  assert.deepEqual(query({...sidecar, sources: ['a'], mappings: 'AAAA,CCAA'}, ['0', '1'], 1),
+    ['locate: unknown source index 1'])
+  assert.deepEqual(query(sidecar, ['0x80000000'], 2), ['locate: invalid offset 0x80000000'])
+  // A long map must not consume one stack frame per segment.
+  assert.deepEqual(query({...sidecar, mappings: 'CAAC,'.repeat(20000) + 'C'}, ['20001', '20000']),
+    ['unmapped', sidecar.sources[0] + ':1:20001'])
   const plain = join(work, 'plain.wasm')
   const wat = join(work, 'plain.wat')
   execFileSync(dx, ['build', file, '-o', plain])

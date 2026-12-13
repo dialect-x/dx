@@ -187,11 +187,12 @@ Use [namespaces](references/language.md#namespaces) for source scopes and librar
 | Scalar operations, conversions, SIMD and wide integers | [Numeric operations](references/numerics.md) |
 | Host imports, exports, typed callbacks, tables, memory and exception tags | [Wasm interop](references/wasm-interop.md) |
 | Lists, iterators, arrays, maps, text, packed bytes and error propagation | [Standard library](references/standard-library.md) |
+| Resolving runtime offsets with `./dx locate OFFSET... < FILE.wasm.map` | [Looking up a backtrace](references/commands.md#looking-up-a-backtrace) |
 | Writing custom sections, reading a Wasm binary or recovering dX source for an export | [Wasm binary reader](references/wasm-reader.md) |
 
 ## Extending dX
 
-For [source maps](references/commands.md#source-maps), verify positions against runtime trap offsets. Folded WAT lists an operator before its children, while Wasm encodes ordinary arithmetic after its operands. Test two adjacent instances of the same opcode with different source locations. Run `tests/commands.sh arithmetic-map source-map` and keep unmapped builds byte-identical. For [segment encoding](references/standard-library.md#wasm-source-map-segments), run `./dx test tests/source_map_test.dx` and compare a two-file sidecar before and after the edit at the same output path. Verify the final unmapped segment directly as one field. Node 26.15 can return the preceding source for the last segment of `AAAA,C` even when it reports the correct byte offset.
+For [source maps](references/commands.md#source-maps), verify positions against runtime trap offsets. Folded WAT lists an operator before its children, while Wasm encodes ordinary arithmetic after its operands. Test two adjacent instances of the same opcode with different source locations. Run `tests/commands.sh arithmetic-map source-map` and keep unmapped builds byte-identical. For [segment encoding and lookup](references/standard-library.md#wasm-source-map-segments), run `./dx test tests/source_map_test.dx` and compare a two-file sidecar before and after the edit at the same output path. Verify the final unmapped segment directly as one field. Node 26.15 can return the preceding source for the last segment of `AAAA,C` even when it reports the correct byte offset. Give the independent Node reader a line terminator and pass the original mappings to dX.
 
 Run `tests/commands.sh command-reachability --timings` for command optimization changes. The repeated binary fixtures share a compiler session. After changing command assembly or the session driver, use `node tests/command-reachability.mjs --verify-cli` to compare each binary byte for byte with `dx build`. The source-map fixtures always use the launcher.
 

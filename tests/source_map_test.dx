@@ -38,3 +38,79 @@
           (result/is-ok (sm/try-unmap m 1))
           (text/= first "AAAA")
           (text/= (sm/mappings m) "AAAA,C"))))))
+
+(fn/private absent [(index sm/Index) (offset i32/T)] bool/T
+  (match (sm/maybe-lookup index offset) ((None) true) (_ false)))
+
+(test "mapped intervals use the last segment at each offset"
+  (match (sm/try-decode "CAAA,gBCoBG,C,CDpBH,AACC,E")
+    ((Ok index)
+      (and
+        (absent index -1)
+        (absent index 0)
+        (match (sm/maybe-lookup index 1) ((Some {source 0 line 0 column 0}) true) (_ false))
+        (match (sm/maybe-lookup index 16) ((Some {source 0 line 0 column 0}) true) (_ false))
+        (match (sm/maybe-lookup index 17) ((Some {source 1 line 20 column 3}) true) (_ false))
+        (absent index 18)
+        (match (sm/maybe-lookup index 19) ((Some {source 0 line 1 column 1}) true) (_ false))
+        (absent index 21)
+        (absent index 2147483647)))
+    (_ false)))
+
+(test "empty mappings and a final gap remain unmapped"
+  (and
+    (match (sm/try-decode "") ((Ok index) (absent index 0)) (_ false))
+    (match (sm/try-decode "AAAA,C")
+      ((Ok index) (and (absent index 1) (absent index 2)))
+      (_ false))))
+
+(test "source map fields preserve the largest deltas in both directions"
+  (match (sm/try-decode "AAA+/////D,+/////DAA//////D")
+    ((Ok index)
+      (and
+        (match (sm/maybe-lookup index 0) ((Some {column 2147483647}) true) (_ false))
+        (match (sm/maybe-lookup index 2147483647) ((Some {column 0}) true) (_ false))))
+    (_ false)))
+
+(test "malformed segments report the failing UTF-16 offset"
+  (and
+    (match (sm/try-decode ",") ((Err (UnexpectedEnd 0)) true) (_ false))
+    (match (sm/try-decode "AAAA,") ((Err (UnexpectedEnd 5)) true) (_ false))
+    (match (sm/try-decode "A,,A") ((Err (UnexpectedEnd 2)) true) (_ false))
+    (match (sm/try-decode "AA") ((Err (UnexpectedEnd 2)) true) (_ false))
+    (match (sm/try-decode "AAA,A") ((Err (UnexpectedEnd 3)) true) (_ false))
+    (match (sm/try-decode "AAAAA") ((Err (ExtraField 4)) true) (_ false))
+    (match (sm/try-decode "A=AA") ((Err (InvalidDigit 1)) true) (_ false))
+    (match (sm/try-decode "AA🙂") ((Err (InvalidDigit 2)) true) (_ false))
+    (match (sm/try-decode "AAAg") ((Err (UnexpectedEnd 4)) true) (_ false))
+    (match (sm/try-decode "gA") ((Err (Noncanonical 1)) true) (_ false))))
+
+(test "invalid deltas cannot wrap an offset or source coordinate"
+  (and
+    (match (sm/try-decode "C,D") ((Err (DecreasingOffset 2)) true) (_ false))
+    (match (sm/try-decode "B") ((Err (Overflow 0)) true) (_ false))
+    (match (sm/try-decode "ADAA") ((Err (Overflow 1)) true) (_ false))
+    (match (sm/try-decode "ggggggE") ((Err (Overflow 6)) true) (_ false))
+    (match (sm/try-decode "gggggggA") ((Err (Overflow 6)) true) (_ false))
+    (match (sm/try-decode "+/////D,C") ((Err (Overflow 8)) true) (_ false))
+    (match (sm/try-decode "AAA+/////D,AAAC") ((Err (Overflow 14)) true) (_ false))))
+
+(test "coordinates survive increasing and decreasing deltas across gaps" [seed]
+  (let/* [(m (sm/create))
+    (a (i32/& seed 2147483647))
+    (b (- 2147483647 a))]
+    (and
+      (result/is-ok (sm/try-map m 0 a b a))
+      (result/is-ok (sm/try-unmap m 1))
+      (result/is-ok (sm/try-map m 2 b a b))
+      (match (sm/try-decode (sm/mappings m))
+        ((Ok index)
+          (and
+            (match (sm/maybe-lookup index 0)
+              ((Some {:source :line :column}) (and (= source a) (= line b) (= column a)))
+              (_ false))
+            (absent index 1)
+            (match (sm/maybe-lookup index 2)
+              ((Some {:source :line :column}) (and (= source b) (= line a) (= column b)))
+              (_ false))))
+        (_ false)))))

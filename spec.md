@@ -20,6 +20,8 @@ Start with the [quick start](README.md#quick-start). The following references de
 
 The build tool uses [std/source-map](.claude/skills/dx/references/standard-library.md#wasm-source-map-segments) to encode byte offsets and original source positions in dX. The encoder validates each segment before changing its state. Use `result/is-ok` to check success or match the error for details.
 
+[`./dx locate OFFSET... < FILE.wasm.map`](.claude/skills/dx/references/commands.md#looking-up-a-backtrace) resolves decimal and hexadecimal offsets with a single dX index. [`std/source-map`](std/source-map.dx) decodes the mappings string, preserves gaps and finds the last applicable segment by binary search.
+
 An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and an imported file share a resolver. A top-level `(namespace math ...)` can move to `math.dx` with `(import math)` at its old location.
 
 [Local libraries](.claude/skills/dx/references/language.md#local-libraries) support direct and transitive path dependencies between separate checkouts. A shared provider has one nominal identity across callers. Library cycles and conflicting identities report the dependency chains. The compiler reads a data-only `dx.lib` beside the entry file, enforces exposed namespaces and resolves each provider’s internal imports under its own source root. Run `tests/commands.sh libraries` to check cross-library edits, including manifest changes that preserve source order.
@@ -264,7 +266,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Read the Wasm mappings emitted by `std/source-map` back into dX and resolve a byte offset to a source index, line and UTF-16 column. Preserve unmapped gaps, including a final one-field segment at the end of the string. Reject malformed or overflowing fields with a position. Compare lookups against an independent reader using a command with multiple source files and nested traps.
+Add opt-in source locations to Wasmtime failures from `./dx run`. Use the existing map and lookup code. Preserve stderr, stdout, stdin and exit status, including when a program writes its own errors or exits deliberately. Check a nested trap in an imported function, an unmapped wrapper and a successful command. Keep the ordinary warm run path unchanged.
 
 ## Design goals
 
