@@ -423,6 +423,9 @@ priv struct LocalCallbackHint {
 priv enum SiblingEvidence {
   // The lambda under inference and its aliases have no known type yet.
   LambdaTarget
+  // A later lambda may declare a callback parameter before its own
+  // result is known. Do not check its body or allocate captures here.
+  LambdaInputs(ArrayView[Form])
   Known(ValueType)
   Annotation(Form)
   ArrayOfLiteral(ValueType)
@@ -458,7 +461,7 @@ fn Scope::resolved_evidence(
   evidence : SiblingEvidence,
 ) -> ValueType? raise CompileError {
   match evidence {
-    LambdaTarget => None
+    LambdaTarget | LambdaInputs(_) => None
     Known(ty) => Some(ty)
     ArrayOfLiteral(element) => Some(self.records.array_type(element))
     Annotation(form) =>
@@ -1321,8 +1324,7 @@ fn Scope::local_lambda_signature(
   fn targets_lambda(id : String) -> Bool {
     later.get(id) is Some(Some(LambdaTarget))
   }
-  fn direct_call(id : String) -> Bool {
-    guard targets_lambda(id) else { return false }
+  fn valid_callee(id : String) -> Bool {
     validate_function_name(self.visible_call_name(id).unwrap_or(id)) catch {
       _ => return false
     }
@@ -1344,6 +1346,64 @@ fn Scope::local_lambda_signature(
     missing == 0 && (!infer_result || slots[output] is Some(_))
   }
   let pending : Array[LambdaUseTask] = [Inspect(body)]
+  fn local_call(callee : Form, args : ArrayView[Form], direct : Bool) -> Bool {
+    let value = match callee {
+      Symbol(id) => {
+        let receiver = match later.get(id) {
+          Some(value) => value
+          None =>
+            match self.local_binding(id) {
+              Some(RuntimeLocal(_, ty)) => Some(Known(ty))
+              _ => None
+            }
+        }
+        guard receiver is Some(value) && (!direct || valid_callee(id)) else {
+          return false
+        }
+        value
+      }
+      List([Symbol("lambda"), List([Symbol("list"), .. inputs]), ..]) =>
+        LambdaInputs(inputs)
+      _ => return false
+    }
+    for i = args.length() - 1; i >= 0; i = i - 1 {
+      let arg = args[i]
+      guard arg is Symbol(name) && targets_lambda(name) else {
+        pending.push(Inspect(arg))
+        continue
+      }
+      let parameter = match value {
+        LambdaInputs(inputs) if inputs.length() == args.length() => {
+          let (_, annotation) = inputs[i].binding_target()
+          guard annotation is Some(ty) && ty.first_type_hole() is None else {
+            continue
+          }
+          self.records.resolve_type(ty, self.decl.bindings) catch {
+            _ => continue
+          }
+        }
+        _ => {
+          let ty = self.resolved_evidence(value) catch { _ => None }
+          guard ty is Some(ClosureType(index, _)) else { continue }
+          let signature = self.records.signatures[index]
+          guard signature.length() == args.length() + 1 else { continue }
+          signature[i]
+        }
+      }
+      if parameter is ClosureType(index, _) {
+        let signature = self.records.signatures[index]
+        if signature.length() == slots.length() {
+          pending.push(Callback(signature.map(ty => Some(ty)), None))
+        }
+      }
+    }
+    // Visit an inline receiver before its arguments. Its parameters
+    // shadow outer bindings only inside the receiver body.
+    if callee is List(_) {
+      pending.push(Inspect(callee))
+    }
+    true
+  }
   fn named_call(
     head : Form,
     explicit : ArrayView[Form]?,
@@ -1503,6 +1563,9 @@ fn Scope::local_lambda_signature(
         let (pattern, annotation) = binder.binding_target()
         let evidence = match annotation {
           Some(ty) if ty.first_type_hole() is None => Some(Annotation(ty))
+          _ if init
+            is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), ..]) =>
+            Some(LambdaInputs(inputs))
           _ => self.simple_sibling(init, later)
         }
         scoped(pattern, evidence, None, tail)
@@ -1522,7 +1585,7 @@ fn Scope::local_lambda_signature(
       Inspect(List([Symbol(head) as token, .. args])) => {
         let operands = match (head, args) {
           ("apply", [Symbol(id), .. rest]) if targets_lambda(id) => Some(rest)
-          _ if direct_call(head) => Some(args)
+          _ if targets_lambda(head) && valid_callee(head) => Some(args)
           _ => None
         }
         if operands is Some(items) {
@@ -1547,8 +1610,11 @@ fn Scope::local_lambda_signature(
         } else {
           // A pattern or a type annotation may use the same spelling.
           match head {
+            "apply" =>
+              if args is [callee, .. rest] && local_call(callee, rest, false) {
+                continue
+              }
             "do"
-            | "apply"
             | "if"
             | "if/likely"
             | "if/unlikely"
@@ -1567,6 +1633,9 @@ fn Scope::local_lambda_signature(
             | ">="
             | "return" => ()
             _ => {
+              if local_call(token, args, true) {
+                continue
+              }
               let scheduled = named_call(token, None, args) catch { _ => false }
               if scheduled || self.declared_call_result(head) is None {
                 continue

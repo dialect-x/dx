@@ -251,6 +251,31 @@
 
 (fn/private at-41 [(f (-> i32/T i32/T))] i32/T (f 41))
 
+(test "a later local receiver supplies a callback input"
+  (let step (lambda [n] (+ n 1))
+    (let run (lambda [(f (-> i32/T i32/T))] (f 41))
+      (= (run step) 42))))
+
+(test "an earlier local receiver supplies the second argument through apply"
+  (let/* [(run (lambda [(x i32/T) (f (-> bool/T i32/T))] (+ x (f true))))
+    (step (lambda [ok] (if ok 2 0)))]
+    (= (apply run 40 step) 42)))
+
+(test "an inline receiver parameter can share the callback name"
+  (let step (lambda [n] (+ n 1))
+    (= (apply (lambda [(step (-> i32/T i32/T))] (step 41)) step) 42)))
+
+(test "a nested receiver supplies a result without running the callback early"
+  (let/* [(state (array/literal _ 0))
+    (wrap (lambda [(x i32/T)]
+      (do
+        (array/set state 0 (+ (array/get state 0) x))
+        (variant _ Some x))))
+    (run (lambda [(f (-> i32/T (option/T i32/T)))]
+      (option/value-or (f 42) 0)))
+    (go (lambda [] (apply run wrap)))]
+    (and (= (array/get state 0) 0) (= (go) 42) (= (array/get state 0) 42))))
+
 (test "one named receiver supplies a captured input"
   (let step (lambda [n] (+ n 1))
     (let run (lambda [] (at-41 step))

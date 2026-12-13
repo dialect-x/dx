@@ -93,6 +93,20 @@ async function checkNameSuggestions() {
   }
 }
 async function checkCallbacks() {
+  // The local signature overrides the unchanged top-level declaration.
+  for (const input of ['bool/T', 'text/T', null, 'i32/T']) {
+    writeFileSync(file, `(fn invoke [(f (-> i32/T i32/T))] i32/T (f 41))
+(fn answer [] i32/T
+  (let step (lambda [n] 42)
+    (let invoke (lambda [(f ${input ? `(-> ${input} i32/T)` : 'i32/T'})] 42)
+      (invoke step))))`)
+    await compare(input !== null, true)
+    if (input) {
+      assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${input} i32/T)`})
+    } else {
+      assert.match((await request()).diagnostic, /cannot infer the type of lambda parameter 'n'/)
+    }
+  }
   // Only the imported receiver changes. Removing its callback parameter
   // must not leave the previous callback input in the resident session.
   {

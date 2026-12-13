@@ -815,6 +815,15 @@ The receiving call can appear in a nested lambda or a larger expression. The che
       (= (run) 42))))
 ```
 
+A local function can also supply the callback type. If the function is already in scope, the checker uses its known signature. If it is bound later, a complete annotation on its callback parameter or on the binding supplies the type. Both direct calls and `apply` work, including `apply` with an inline lambda. A local function hides any top-level function of the same name, even when the local parameter has no annotation.
+
+```dx
+(test "a local function supplies the callback type"
+  (let step (lambda [n] (+ n 1))
+    (let run (lambda [(f (-> i32/T i32/T))] (f 41))
+      (= (run step) 42))))
+```
+
 When several named calls receive the same lambda, they must agree on its input types. A generic function can supply a concrete input from another argument or an explicit type argument. Each call resolves its own type parameters. The callback keeps one signature across all uses, including calls through aliases. A conflicting call reports the incompatible argument. A known callback result also guides the lambda body, even if its inputs are already annotated. When no call supplies a concrete result, the body can determine it independently.
 
 ```dx

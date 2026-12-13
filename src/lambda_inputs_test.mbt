@@ -598,12 +598,81 @@ test "a known callback input exposes the conflicting second argument" {
 }
 
 ///|
+test "local receivers supply the visible callback type in both binding orders" {
+  let receiver = "(lambda [(action (-> bool/T bool/T)) (n bool/T)] (if (action n) 42 0))"
+  for
+    body in [
+      "(let f (lambda [x] x) (apply " + receiver + " f true))",
+      "(let f (lambda [x] x) (let invoke " +
+      receiver +
+      " (+ (invoke f true) (invoke f false))))",
+      "(let invoke " +
+      receiver +
+      " (let f (lambda [x] x) (apply invoke f true)))",
+      "(let f (lambda [x] x) (let invoke " +
+      receiver +
+      " (let use invoke (apply use f true))))",
+      "(let f (lambda [x] x) (let (invoke (-> (-> bool/T bool/T) bool/T i32/T)) " +
+      receiver +
+      " (invoke f true)))",
+    ] {
+    let source =
+      $|(fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))
+      $|(fn answer [] i32/T
+      $|  \{body})
+      $|(export "run" answer)
+      $|(fn main [] unit/T ())
+    let explicit = source.replace(old="[x]", new="[(x bool/T)]")
+    for command in [false, true] {
+      let types = []
+      let got = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(3, body.find("let f").unwrap() + 7, fn(t) { types.push(t) }),
+      )
+      assert_eq(types, ["(-> bool/T bool/T)"], msg=body)
+      assert_eq(
+        got,
+        @dx.compile_source_with_loader(explicit, _ => "", command~),
+        msg=body,
+      )
+    }
+  }
+}
+
+///|
+test "local receiver arguments report errors at the written call" {
+  for
+    (call, name, column) in [
+      ("(run step false)", "run", 17),
+      ("(apply run step false)", "apply", 23),
+    ] {
+    let source =
+      $|(fn answer [] i32/T
+      $|  (let step (lambda [n] (+ n 1))
+      $|    (let run (lambda [(f (-> i32/T i32/T)) (x i32/T)] (f x))
+      $|      \{call})))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      error,
+      Some(@dx.ArgumentTypeAt("", 4, column, name, 2, "i32/T", "bool/T")),
+    )
+  }
+}
+
+///|
 test "a fixed callback needs a visible callee and independent evidence" {
   for
     body in [
       "(let run (lambda [(invoke i32/T)] (invoke f 2)) (run 1))", "(let run (lambda [] (let invoke 0 (invoke f 2))) (run))",
       "(let invoke (lambda [(n i32/T)] n) (invoke f 2))", "(let f 42 (invoke f 2))",
-      "(let invoke (lambda [(action (-> bool/T bool/T)) (n bool/T)] 42) (+ (invoke f true) (invoke f false)))",
+      "(let invoke (lambda [action n] 42) (invoke f true))",
     ] {
     let source =
       $|(fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))

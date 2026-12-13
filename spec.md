@@ -208,11 +208,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Enum diagnostics](.claude/skills/dx/references/types.md#enums-and-matching) suggest a visible case of the resolved enum for a unique one-edit match. The optional suggestion is the final field of `UnknownCaseAt`. Parameter and record defaults consider only cases without payloads.
 
-[Local lambda inference](.claude/skills/dx/references/types.md#function-values) can use one direct call, `apply` or a named function’s callback parameter inside a larger expression or nested lambda. Either candidate or the condition of `select` can supply type information. Plain aliases and captures share a signature. Inner parameters and local bindings hide outer names within their scope. A single final use still qualifies for command inlining.
+[Local lambda inference](.claude/skills/dx/references/types.md#function-values) can use a direct call, `apply` or a callback parameter inside a larger expression or nested lambda. A local function can supply a callback type through a known signature or a declared parameter, even when the function is bound later or written inline in `apply`. Plain aliases and captures share a signature. Local bindings hide outer declarations. A single final use still qualifies for command inlining.
 
 ## Next small milestone
 
-Use a local receiver’s declared callback parameter to infer a lambda input. Start with `(let step (lambda [n] (+ n 1)) (let run (lambda [(f (-> i32/T i32/T))] (f 41)) (run step)))`, which should return 42. Cover a receiver bound before the callback and one bound after it. When the receiver shadows a top-level declaration, use only the local signature. Check direct calls, `apply`, argument diagnostics and resident edits to the annotation.
+Measure [resident callback inference](bench/README.md#callback-inputs-in-the-resident-checker) for many independent local callbacks in one `let/*` chain. Compare inferred and annotated inputs as the chain grows. Check for repeated scans of unrelated bindings, then optimize the dominant cost if the measurements justify it. Compare edited type queries, diagnostics, generated code and warm timings against the baseline.
 
 ## Design goals
 
