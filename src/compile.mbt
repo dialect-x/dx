@@ -2780,8 +2780,8 @@ fn Scope::check_expression(
     }
     List([Symbol("table/copy" | "table/init" as op), .. args]) =>
       self.table_transfer(op, args)
-    List([Symbol("table/call" | "table/call-values" as op), .. args]) =>
-      self.table_call(op, args)
+    List([Symbol("table/call" | "table/call-values" as op) as head, .. args]) =>
+      self.table_call(head, op, args)
     List([Symbol("elements/drop"), .. args]) => {
       guard args is [arg] else { raise WrongArity("elements/drop", 1) }
       let id = self.registry.tables.segment(arg)
@@ -4370,6 +4370,7 @@ fn compile_with_sources(
     native_targets.push(index)
   }
   let native_entries = StringBuilder()
+  let native_origins : Array[Int32?] = []
   while native_targets.pop() is Some(index) {
     guard candidates.get(index) is Some((body, locals, layout)) else {
       continue
@@ -4387,6 +4388,7 @@ fn compile_with_sources(
       None
     }
     if signature is Some(_) && registry.functions[index].needs_host_entry() {
+      native_origins.push(None)
       registry.functions[index].emit_host_entry(
         native_entries,
         registry.host_values_target(index),
@@ -4395,6 +4397,7 @@ fn compile_with_sources(
         signature~,
       )
     }
+    native_origins.push(Some(index))
     native_entries.write_string(" (func $values\{index}")
     if signature is Some(sig) && !registry.functions[index].needs_host_entry() {
       native_entries.write_string(" (type \{sig})")
@@ -4588,10 +4591,18 @@ fn compile_with_sources(
         )
       }
     }
-    // The lambda functions immediately follow the named definitions in the code section.
+    // Native entries can contain a second lowering of the same source body.
     let mut ordinal = match live {
       Some(layout) => layout.slots.length() - emitted_imports
       None => bodies.length()
+    }
+    for entry in native_origins {
+      if entry is Some(index) &&
+        index >= imports.length() &&
+        origins.get(registry.functions[index].name) is Some((owner, origin)) {
+        report(ordinal, owner, origin.start)
+      }
+      ordinal += 1
     }
     for i, lambda in records.lambdas {
       if live is Some(kept) && !kept.lambda_locals.contains(i) {
@@ -4673,6 +4684,11 @@ fn compile_with_sources(
     }
     module_text.write_char(')')
   }
+  // Keep all source bodies before the synthetic lambda adapters, text
+  // helpers and command wrapper so their ordinals need no helper counts.
+  if command_entry is Some(_) {
+    module_text.write_string(native_entries.to_string())
+  }
   records.emit_lambda_functions(module_text, live)
   if data is Some(wat) {
     module_text.write_string(wat)
@@ -4692,7 +4708,9 @@ fn compile_with_sources(
       " (func (export \"_start\") (drop (call \{emitted_index(live, index)})))",
     )
   }
-  module_text.write_string(native_entries.to_string())
+  if command_entry is None {
+    module_text.write_string(native_entries.to_string())
+  }
   for index in registry.host_entries {
     if live is Some(layout) && !layout.slots.contains(index) {
       continue

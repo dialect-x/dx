@@ -475,6 +475,7 @@ fn emit_elements(
 ///|
 fn Scope::table_call(
   self : Scope,
+  head : Form,
   op : String,
   args : ArrayView[Form],
 ) -> CheckedExpr raise CompileError {
@@ -572,6 +573,14 @@ fn Scope::table_call(
     return { ..index, ty: Never(result), }
   }
   operands.push({ ty: I32, op: LocalGet(slot), operands: [], })
+  // Even a tail call can trap during dispatch, before replacing the
+  // caller. Keep the marker with the immediates for both opcode choices.
+  let call_signature = if self.instruction_position(head)
+    is Some((line, column)) {
+    "(;dx.trap \{line} \{column};) " + call_signature
+  } else {
+    call_signature
+  }
   let op = if void_result && result == UnitType {
     IndirectProcedure(call_signature)
   } else if pair_types is Some(pair) {

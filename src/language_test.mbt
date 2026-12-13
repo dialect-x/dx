@@ -13434,6 +13434,30 @@ test "closure trap markers survive direct lowering and skip tail references" {
 }
 
 ///|
+test "table trap markers follow dispatch through tail and procedure lowering" {
+  let source =
+    #|(table first funcref 0)
+    #|(table slots funcref 1)
+    #|(fn invoke [(i i32/T)] i32/T
+    #|  (do (table/call slots i [] unit/T)
+    #|    (+ 1 (table/call slots i [] i32/T))))
+    #|(fn tail [(i i32/T)] i32/T
+    #|  (do 0 (table/call slots i [] i32/T)))
+    #|(export "invoke" invoke)
+    #|(export "tail" tail)
+    #|(fn main [] unit/T ())
+  let wat = @dx.compile_source_with_loader(
+    source,
+    name => raise @dx.UnknownModule(name),
+    command=true,
+    command_body=fn(_, _, _) { () },
+  )
+  assert_true(wat.contains("(call_indirect (;dx.trap 3 6;) 1"))
+  assert_true(wat.contains("(call_indirect (;dx.trap 4 9;) 1"))
+  assert_true(wat.contains("(return_call_indirect (;dx.trap 6 8;) 1"))
+}
+
+///|
 test "arithmetic trap markers retain nested heads and skip ordinary compilation" {
   let source =
     #|(fn divide [(x i32/T) (y i32/T)] i32/T

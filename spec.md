@@ -16,9 +16,9 @@ Start with the [quick start](README.md#quick-start). The following references de
 | Decoding and recovering modules | [WebAssembly reader](.claude/skills/dx/references/wasm-reader.md) |
 | Running, building, testing and editing | [Commands](.claude/skills/dx/references/commands.md) |
 
-[Source maps](.claude/skills/dx/references/commands.md#source-maps) locate user function and lambda bodies, calls to named dX functions, closures and typed function references, explicit traps, integer division and remainder, and trapping float-to-integer conversions. With `./dx build FILE --source-map`, [nested divisions](tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
+[Source maps](.claude/skills/dx/references/commands.md#source-maps) locate user function and lambda bodies, calls to named dX functions, closures and typed function references, table dispatch, explicit traps, integer division and remainder, and trapping float-to-integer conversions. With `./dx build FILE --source-map`, [nested divisions](tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
 
-[`./dx run --source-map FILE`](.claude/skills/dx/references/commands.md#source-maps) appends source locations to recognized Wasmtime traps. A caller frame identifies which call reached the failing function, even for two invocations of the same captured closure. Tail calls retain no caller frame. Both the CLI and embedded runner preserve the guest’s exit status. [Run tests](tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.
+[`./dx run --source-map FILE`](.claude/skills/dx/references/commands.md#source-maps) appends source locations to recognized Wasmtime traps. A caller frame identifies which call reached the failing function, even for two invocations of the same captured closure. A failed `table/call` or `table/call-values` dispatch points to the call itself. A successful tail dispatch replaces the caller’s frame. Both the CLI and embedded runner preserve the guest’s exit status. [Run tests](tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.
 
 The build tool uses [std/source-map](.claude/skills/dx/references/standard-library.md#wasm-source-map-segments) to encode byte offsets and original source positions in dX. The encoder validates each segment before changing its state. Use `result/is-ok` to check success or match the error for details.
 
@@ -268,7 +268,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Map `table/call` to the written call when dispatch fails or a selected function traps. Cover the type and table indexes, check a nonzero table and preserve tail-call behavior. Exercise a missing entry, a mismatched signature and a successful call with an observable result.
+Measure command compilation with hundreds to thousands of calls to the same function in one body. Check whether instruction position lookup scales linearly. If repeated scans dominate, index or reuse source positions without changing diagnostics or maps. Compare adjacent calls, nested calls, reordered named arguments and generic specializations. Keep the ordinary checker and cached launcher fast.
 
 ## Design goals
 

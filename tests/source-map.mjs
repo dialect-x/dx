@@ -114,7 +114,9 @@ try {
     '(fn plain [] (-> i32/T i32/T)', '  (lambda [(x i32/T)] i32/T', '    (* x 2)))',
     '(fn main [] unit/T', '  (let/* [(a (plain)) (b (u/capture 10)) (c (u/adapter)) (t (u/capture "OK"))]',
     '    (do (cli/println (a (c (b 0)))) (cli/println (t "unused")))))',
-    '(export "plain" plain)', '(export "adapter" u/adapter)']
+    '(export "plain" plain)', '(export "adapter" u/adapter)',
+    '(fn check [(flag bool/T)] unit/T', '  (if flag (trap) ()))',
+    '(global callback funcref (ref/values check))', '(export "callback" (global callback))']
   writeFileSync(file, factorySource.join('\r\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
   assert.equal(execFileSync('wasmtime', ['run', wasm], {encoding: 'utf8'}), '22\nOK\n')
@@ -123,6 +125,16 @@ try {
   const wat = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
   const definitions = [...wat.matchAll(/^\(;@[\da-f]+\s+;\)  \(func (?:([$][^ ]+) )?\(;(\d+);\)[^\n]*\n([\s\S]*?)^\(;@([\da-f]+)\s+;\)  \)$/gm)]
   const firstInstruction = body => Number.parseInt(/^\(;@([\da-f]+)\s+;\)    (?!\(local )/m.exec(body)[1], 16)
+  // The generated boolean adapter precedes the actual zero-result body.
+  // Both consume an ordinal before the lambda definitions.
+  const adapter = definitions.find(def => /^\$hostValues\d+$/.test(def[1]))
+  const adapterStart = firstInstruction(adapter[3])
+  assert.notEqual(decoded.findEntry(0, adapterStart).generatedColumn, adapterStart)
+  const callback = definitions.find(def => def[1] === adapter[1].replace('hostValues', 'values'))
+  const callbackStart = firstInstruction(callback[3])
+  const checked = decoded.findEntry(0, callbackStart)
+  assert.deepEqual([checked.generatedColumn, checked.originalSource, checked.originalLine, checked.originalColumn],
+    [callbackStart, '../src%20%23.dx', factorySource.indexOf('  (if flag (trap) ()))'), 2])
   const closures = []
   for (const [, , index, body] of definitions) {
     const pos = decoded.findEntry(0, firstInstruction(body))

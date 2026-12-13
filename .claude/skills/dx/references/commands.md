@@ -24,6 +24,10 @@ A direct call to a named dX function points to the opening parenthesis of the ca
 
 A known closure can compile to a direct call and retain its location. Inlining removes the call, and a tail call replaces the caller’s frame. Neither adds a synthetic frame to the backtrace.
 
+For `table/call` and `table/call-values`, an out-of-bounds index, empty slot or signature mismatch points to the dispatch expression. This also works in tail position because the failure occurs before control transfers. If the selected function traps, a surviving caller frame points to the dispatch. The mapping covers both the type and table indexes.
+
+An `export-values` entry can contain a second compiled copy of a function body. Both copies refer to the same dX source. Generated argument adapters carry no source location.
+
 The launcher assembles the module with debug names and builds the source index on failure. It keeps the program’s exit status and leaves no map file. Put `--source-map` before the source file. After the file, it is an ordinary script argument. Leave the flag off for the fastest cached run.
 
 The embedded runner supplies offsets through a private descriptor. The Wasmtime CLI path forwards stderr through a pipe and recognizes a trap diagnostic for the current module in the last 128 KiB. A missing, unusually long or unrecognized backtrace can leave a trap without annotations. Use [manual lookup](#looking-up-a-backtrace) for a separate portable build with a matching sidecar.

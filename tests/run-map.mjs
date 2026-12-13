@@ -34,8 +34,15 @@ try {
     '        ("other" (cli/println (math/divide 0)))',
     '        ("closure" (let f (math/make 42)',
     '          (cli/println (+ (f 2) (apply f 0)))))',
+    '        ("dispatch" (cli/println',
+    '          (table/call slots 0 [i32/T] i32/T 0)))',
+    '        ("empty" (cli/println (missing)))',
     '        ("exit" (cli/exit 37))',
     '        (_ (cli/println arg))))))',
+    '(table slots funcref 2)',
+    '(elements slots 0 [math/divide])',
+    '(fn missing [] i32/T',
+    '  (do 0 (table/call slots 1 [i32/T] i32/T 2)))',
   ].join('\n'))
   const mapped = ['--source-map']
   const hosts = [[]]
@@ -71,6 +78,12 @@ try {
     const closure = run([...flags, ...mapped], 'closure')
     assert.equal(closure.status, plain.status)
     assert.match(closure.stderr, /dX source locations\n  0: math\.dx:6:5\n  1: entry%20%23\.dx:13:33\n$/)
+    const dispatch = run([...flags, ...mapped], 'dispatch')
+    assert.equal(dispatch.status, plain.status)
+    assert.match(dispatch.stderr, /dX source locations\n  0: math\.dx:3:5\n  1: entry%20%23\.dx:15:11\n$/)
+    const empty = run([...flags, ...mapped], 'empty')
+    assert.equal(empty.status, plain.status)
+    assert.match(empty.stderr, /dX source locations\n  0: entry%20%23\.dx:22:9\n  1: entry%20%23\.dx:16:31\n$/)
   }
   writeFileSync(helper, '\n\n' + divide + factory)
   assert.match(run(mapped, 'trap').stderr, /0: math\.dx:5:5/)

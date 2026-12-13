@@ -64,8 +64,8 @@ if (traps.length) {
     }
     trap.offset = offset
     trap.end = offset + 1
-    // A call includes its unsigned LEB128 function or type index.
-    if (trap.original === 0x10 || trap.original === 0x14) {
+    // Include both the type and table indexes of an indirect call.
+    for (let i = 0; i < trap.indexes; i++) {
       while (binary[trap.end++] & 0x80) {}
     }
     count++

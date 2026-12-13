@@ -143,9 +143,9 @@ try {
 
   // Keep enough exported functions and record types live to force two-byte
   // function and signature indexes after tree shaking.
-  const wide = ['(fn unused [] i32/T 0)']
+  const wide = ['(import std/pair)', '(fn unused [] i32/T 0)']
   for (let i = 0; i < 128; i++) {
-    wide.push(`(struct R${i} [(n i32/T)])`,
+    wide.push(`(table pad${i} funcref 0)`, `(struct R${i} [(n i32/T)])`,
       `(fn f${i} [(r R${i})] i32/T (get r n)) (export "f${i}" f${i})`)
   }
   wide.push('(fn divide [(x i32/T)] i32/T (i32// 42 x))', '(export "divide" divide)',
@@ -162,7 +162,19 @@ try {
     '(fn lifted [(n i32/T)] i32/T',
     '  (let f (lambda [(x i32/T)] i32/T (i32// n x))',
     '    (+ (f 2) (apply f 0))))',
-    '(export "lifted" lifted)', '(fn main [] unit/T ())')
+    '(export "lifted" lifted)',
+    '(table slots funcref 3)',
+    '(fn wrong [] i32/T 12)',
+    '(elements slots 0 [divide wrong])',
+    '(fn dispatch [(i i32/T) (n i32/T)] i32/T',
+    '  (+ 1 (table/call slots i [i32/T] i32/T n)))',
+    '(export "dispatch" dispatch)',
+    '(fn tail [(i i32/T)] i32/T',
+    '  (do 0 (table/call slots i [i32/T] i32/T 2)))',
+    '(export "tail" tail)',
+    '(fn split [] (pair/T i32/T i64/T)',
+    '  (do 0 (table/call-values slots 2 [] (pair/T i32/T i64/T))))',
+    '(export-values "split" split)', '(fn main [] unit/T ())')
   writeFileSync(file, wide.join('\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
   const wideBytes = readFileSync(wasm)
@@ -170,12 +182,12 @@ try {
   const instance = new WebAssembly.Instance(new WebAssembly.Module(wideBytes),
     {wasi_snapshot_preview1: {proc_exit() {}}})
   const {caller, twice, native, lifted} = instance.exports
-  function callerOffset(run, checkTarget = false) {
+  function trapOffset(run, frame, checkTarget = false) {
     let call
     assert.throws(run, error => {
       assert.ok(error instanceof WebAssembly.RuntimeError)
       const frames = [...error.stack.matchAll(/wasm-function\[(\d+)\]:(0x[0-9a-f]+)/g)]
-      call = Number(frames[1][2])
+      call = Number(frames[frame][2])
       if (checkTarget) {
         const index = Number(frames[0][1])
         assert.ok(index >= 128 && index < 16384)
@@ -191,22 +203,45 @@ try {
     assert.equal(wideBytes[call], opcode)
     assert.ok(wideBytes[call + 1] >= 128 && wideBytes[call + 2] < 128)
     const site = `main.dx:${expression}:${column}`
-    callOffsets.push('0x' + call.toString(16), ...[1, 2, 3].map(delta => String(call + delta)))
-    locations.push(site, site, site, `main.dx:${body}:3`)
+    const indirect = opcode === 0x11 || opcode === 0x13
+    if (indirect) assert.deepEqual([...wideBytes.subarray(call + 3, call + 5)], [0x80, 1])
+    const width = indirect ? 5 : 3
+    for (let i = 0; i < width; i++) {
+      callOffsets.push('0x' + (call + i).toString(16))
+      locations.push(site)
+    }
+    callOffsets.push(String(call + width))
+    locations.push(`main.dx:${body}:3`)
   }
   assert.equal(caller(2), 22)
-  const direct = callerOffset(() => caller(0), true)
+  const direct = trapOffset(() => caller(0), 1, true)
   const line = wide.indexOf('  (+ 1 (divide x)))') + 1
   checkCall(direct, 0x10, line, line, 8)
 
   const twiceLine = wide.indexOf('    (+ (f a) (apply f b))))') + 1
   assert.equal(twice(2, 3), 35)
-  checkCall(callerOffset(() => twice(0, 3)), 0x14, twiceLine - 1, twiceLine, 8)
-  checkCall(callerOffset(() => twice(2, 0)), 0x14, twiceLine - 1, twiceLine, 14)
+  checkCall(trapOffset(() => twice(0, 3), 1), 0x14, twiceLine - 1, twiceLine, 8)
+  checkCall(trapOffset(() => twice(2, 0), 1), 0x14, twiceLine - 1, twiceLine, 14)
   const nativeLine = wide.indexOf('  (+ 1 (apply (ref/func divide) x)))') + 1
-  checkCall(callerOffset(() => native(0)), 0x14, nativeLine, nativeLine, 8)
+  checkCall(trapOffset(() => native(0), 1), 0x14, nativeLine, nativeLine, 8)
   const liftedLine = wide.indexOf('    (+ (f 2) (apply f 0))))') + 1
-  checkCall(callerOffset(() => lifted(42)), 0x10, liftedLine - 1, liftedLine, 14)
+  checkCall(trapOffset(() => lifted(42), 1), 0x10, liftedLine - 1, liftedLine, 14)
+  // Dispatch can fail at the instruction or succeed and trap in the callee.
+  const {dispatch, tail, split} = instance.exports
+  assert.equal(dispatch(0, 2), 22)
+  assert.equal(tail(0), 21)
+  const indirect = trapOffset(() => dispatch(0, 0), 1)
+  const tailCall = trapOffset(() => tail(1), 0)
+  for (const index of [1, 2, 3]) { // wrong signature, empty slot, out of bounds
+    assert.equal(trapOffset(() => dispatch(index, 2), 0), indirect)
+    assert.equal(trapOffset(() => tail(index), 0), tailCall)
+  }
+  const dispatchLine = wide.indexOf('  (+ 1 (table/call slots i [i32/T] i32/T n)))') + 1
+  checkCall(indirect, 0x11, dispatchLine, dispatchLine, 8)
+  const tailLine = wide.indexOf('  (do 0 (table/call slots i [i32/T] i32/T 2)))') + 1
+  checkCall(tailCall, 0x13, tailLine, tailLine, 9)
+  const splitLine = wide.indexOf('  (do 0 (table/call-values slots 2 [] (pair/T i32/T i64/T))))') + 1
+  checkCall(trapOffset(split, 0), 0x13, splitLine, splitLine, 9)
   assert.deepEqual(query(wideMap, callOffsets), locations)
   execFileSync(dx, ['build', file, '-o', plain])
   assert.deepEqual(readFileSync(plain),
