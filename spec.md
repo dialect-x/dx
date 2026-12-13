@@ -12,6 +12,7 @@ An explicit `--compiler` takes precedence and an invalid selection fails without
 Formatting, inspection and running prebuilt Wasm bypass compiler selection.
 
 With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, type queries and definition queries.
+Use `./dx build --stdio FILE` with the same compiler selection for repeated Wasm builds.
 Each request reloads the graph and checks the current sources.
 The host reopens the compiler when the entry gains or loses a manifest or a granted directory changes identity.
 
@@ -437,7 +438,9 @@ It caches either the binary payload or fallback WAT separately from the mapped W
 [Build sessions](.claude/skills/dx/references/commands.md#build-sessions) keep the compiler loaded between edits.
 Start `./dx build --stdio FILE` and send `build` on its own line after each save.
 A successful reply follows replacement of the Wasm or WAT output.
-Each request reselects the compiler and rereads the sources.
+The default session reselects the compiler and rereads the sources on each request.
+The standalone session validates the Wasm bytes and checks the destination against the compiler and loaded source files before replacing it.
+Failures leave the last successful output intact.
 [Paired edit timings](bench/README.md#build-sessions) compare both emission paths with one-shot builds.
 
 [Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation.
@@ -791,10 +794,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support `./dx build --stdio` for standalone Wasm output.
-Keep the compiler alive between builds and compare each module with a one-shot build.
-Use `tests/build-session.mjs` to verify atomic publication, preservation of the previous output after errors and recovery after edits.
-Protect the compiler file and source files from output aliases.
+Honor explicit function exports in standalone commands alongside the generated `_start` wrapper.
+Use `tests/command-reachability.mjs` and `tests/source-map.mjs` as references for named exports, imported targets and dead imports.
+Compare export names and actual calls against the default compiler in both one-shot and resident builds.
+Reject duplicate names and collisions with `_start` before emission.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

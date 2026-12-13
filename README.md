@@ -187,10 +187,12 @@ Use the source runner above for Preview 1 scripts such as Hello World.
 
 For small integer programs, `./dx build` can [emit Wasm directly](bench/README.md#direct-command-builds).
 An empty `(fn main [] unit/T ())` compiles to 55 bytes.
-Programs with host imports such as the hello script above still need the Wasm assembler.
+The default compiler uses a Wasm assembler for host imports such as those in the hello script.
+The standalone compiler emits these commands directly.
 
 For repeated edits, keep `./dx build --stdio examples/hello.dx -o hello.wasm` running.
 Type `build` and press Enter after each save.
+Set `DX_COMPILER` to use the [standalone compiler](#bootstrap-the-standalone-compiler) for repeated Wasm builds.
 The [build session](.claude/skills/dx/references/commands.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.
 
 With jq and GNU sha256sum available, `./dx run` and `./dx build` can verify an unchanged command without starting Node.
@@ -460,7 +462,7 @@ printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio examples/hello.d
 Choose a trusted compiler by absolute path so changing directories keeps the same selection.
 An explicit `--compiler FILE.wasm` immediately after the command overrides the shell setting for one invocation.
 An invalid selection fails without falling back to MoonBit.
-Run `unset DX_COMPILER` to restore the default compiler for source maps, WAT output or resident builds.
+Run `unset DX_COMPILER` to restore the default compiler for source maps or WAT output.
 
 If you need a seed, use MoonBit to create one and try the rebuilt compiler on an example.
 

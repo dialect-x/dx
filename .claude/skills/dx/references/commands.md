@@ -8,7 +8,7 @@ Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER` 
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
 This path skips the cache and supports Wasm and native builds.
-Use the default compiler for source maps, WAT output and resident builds.
+Use the default compiler for source maps and WAT output.
 
 Ordinary `./dx build` binaries omit the Wasm `name` section.
 Use `--source-map` or an explicit `(module/name "daily counts")` to retain debug names.
@@ -220,9 +220,15 @@ A failure returns `{"ok":false,"diagnostic":"..."}` and leaves the previous outp
 Close stdin to end the session.
 Use ordinary builds for native packaging and source maps.
 
-The session rechecks Moon’s compiler selection on each request and replaces its Wasm instance when the bytes change.
+For Wasm output use `./dx build --compiler FILE.wasm [--workspace DIR] --stdio FILE [-o OUTPUT]` or select the compiler with `DX_COMPILER`.
+The standalone session keeps Wasmtime running between requests and reads the current source graph for each build.
+It validates the module before publication and rejects symbolic links and outputs that alias the compiler or a loaded dX source.
+Restart the session to use a different compiler binary.
+
+The default session rechecks Moon’s compiler selection on each request and replaces its Wasm instance when the bytes change.
 It rereads source dependencies and uses the same assembler rules as one-shot builds.
-Output is staged beside the destination and renamed into place.
+
+Both sessions stage output beside the destination and rename it into place.
 Choose a regular file in a writable directory.
 Run `tests/commands.sh build-session` to verify dependency edits, compiler and assembler failures, repair and output parity.
 

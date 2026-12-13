@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync} from 'node:fs'
+import {linkSync, symlinkSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
 import {fileURLToPath} from 'node:url'
 
+const [, , flag, seed] = process.argv
+if (flag && (flag !== '--compiler' || !seed)) throw new Error('Expected --compiler FILE.wasm')
+
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx build session-'))
+// Hard links require the compiler and its output to share a filesystem.
+const standalone = seed && join(cwd, 'compiler.wasm')
+if (standalone) process.env.DX_COMPILER = standalone
+else delete process.env.DX_COMPILER
 const entry = join(cwd, 'main.dx')
 const leaf = join(cwd, 'leaf.dx')
 const output = join(cwd, 'session.wasm')
@@ -20,6 +27,7 @@ const fresh = format => {
 }
 
 try {
+  if (standalone) writeFileSync(standalone, readFileSync(seed), {flag: 'wx'})
   writeFileSync(entry, '(import leaf) (fn main [] unit/T (leaf/go))')
   const simple = '(fn go [] unit/T ())'
   writeFileSync(leaf, simple)
@@ -36,6 +44,7 @@ try {
     const block = name => writeFileSync(join(cwd, name), '#!/bin/sh\necho blocked\nexit 1\n',
       {flag: 'wx', mode: 0o755})
     block('wasm-tools')
+    if (standalone) block('moon')
     assert.deepEqual(await request(), {ok: true})
     const first = fresh('wasm')
     assert.deepEqual(readFileSync(output), first)
@@ -46,22 +55,44 @@ try {
     assert.equal(reply.ok, false)
     assert.ok(invalid.stderr.trimEnd().endsWith(reply.diagnostic), invalid.stderr)
     writeFileSync(leaf, Buffer.from([255]))
-    assert.deepEqual(await request(), {ok: false, diagnostic: leaf + ': invalid UTF-8'})
+    const utf8 = await request()
+    if (standalone) {
+      assert.equal(utf8.ok, false)
+      assert.match(utf8.diagnostic, /leaf\.dx.*invalid UTF-8/)
+    } else assert.deepEqual(utf8, {ok: false, diagnostic: leaf + ': invalid UTF-8'})
     unlinkSync(leaf)
     assert.match((await request()).diagnostic, /leaf\.dx/)
-    writeFileSync(leaf, '(import std/cli) (fn go [] unit/T (cli/println "hello"))')
-    assert.equal((await request()).ok, false)
     assert.deepEqual(readFileSync(output), first)
-    unlinkSync(join(cwd, 'wasm-tools'))
+    writeFileSync(leaf, '(import std/cli) (fn go [] unit/T (cli/println "hello"))')
+    if (!standalone) {
+      assert.equal((await request()).ok, false)
+      assert.deepEqual(readFileSync(output), first)
+      unlinkSync(join(cwd, 'wasm-tools'))
+    }
     assert.deepEqual(await request(), {ok: true})
     const second = fresh('wasm')
     assert.notDeepEqual(second, first)
     assert.deepEqual(readFileSync(output), second)
     writeFileSync(leaf, simple)
-    block('moon')
-    assert.deepEqual(await request(), {ok: false, diagnostic: 'blocked'})
-    assert.deepEqual(readFileSync(output), second)
-    unlinkSync(join(cwd, 'moon'))
+    if (standalone) {
+      for (const target of [entry, leaf, standalone]) {
+        unlinkSync(output)
+        linkSync(target, output)
+        const denied = await request()
+        assert.equal(denied.ok, false)
+        assert.match(denied.diagnostic, /Invalid output path/)
+        assert.deepEqual(readFileSync(output), readFileSync(target))
+      }
+      unlinkSync(output)
+      symlinkSync(leaf, output)
+      assert.match((await request()).diagnostic, /Invalid output path/)
+      unlinkSync(output)
+    } else {
+      block('moon')
+      assert.deepEqual(await request(), {ok: false, diagnostic: 'blocked'})
+      assert.deepEqual(readFileSync(output), second)
+      unlinkSync(join(cwd, 'moon'))
+    }
     proc.stdin.write('build\nbuild\n')
     for (let i = 0; i < 2; i++) assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true})
     assert.deepEqual(readFileSync(output), first)
@@ -69,9 +100,15 @@ try {
     proc.stdin.end()
     assert.deepEqual(await closed, [0, null])
   }
-  const reply = execFileSync(dx, ['build', '--stdio', entry, '--format', 'wat'], {cwd, input: 'build\n'})
-  assert.deepEqual(JSON.parse(reply), {ok: true})
-  assert.deepEqual(readFileSync(join(cwd, 'main.wat')), fresh('wat'))
+  if (standalone) {
+    for (const args of [['--format', 'wat'], ['-o', standalone]]) {
+      assert.equal(spawnSync(dx, ['build', '--stdio', entry, ...args], {cwd}).status, 2)
+    }
+  } else {
+    const reply = execFileSync(dx, ['build', '--stdio', entry, '--format', 'wat'], {cwd, input: 'build\n'})
+    assert.deepEqual(JSON.parse(reply), {ok: true})
+    assert.deepEqual(readFileSync(join(cwd, 'main.wat')), fresh('wat'))
+  }
   for (const args of [['--format', 'native'], ['--source-map'], ['-o', entry]]) {
     assert.equal(spawnSync(dx, ['build', '--stdio', entry, ...args], {cwd}).status, 2)
   }

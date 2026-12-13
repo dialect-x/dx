@@ -35,28 +35,35 @@ export function standaloneSession(compiler, entry, workspace) {
   }
   return {
     close,
-    async check(position) {
-      try {
-        const layout = sourceLayout(entry, workspace)
-        const args = compilerArgs(compiler, layout, 'session')
-        // A directory replaced at the same path needs a new WASI descriptor.
-        const identity = [layout.root, standard].map(dir => {
-          const {dev, ino} = statSync(dir, {bigint: true})
-          return String(dev) + ':' + ino
-        })
-        const key = JSON.stringify([args, identity])
-        if (worker?.key !== key) {
-          close()
-          worker = start(args, key)
-        }
-        const reply = await worker.request(position
-          ? [position.kind, position.line, position.column].join(' ') : 'check')
-        if (reply.definition) reply.definition = definitionPath(reply.definition, layout)
-        return reply
-      } catch (error) {
-        close()
-        return {ok: false, diagnostic: error.message}
-      }
+    check(position) {
+      return request(position ? [position.kind, position.line, position.column].join(' ') : 'check')
     },
+    build() { return request('build') },
+  }
+
+  async function request(line) {
+    try {
+      const layout = sourceLayout(entry, workspace)
+      const args = compilerArgs(compiler, layout, 'session')
+      // A directory replaced at the same path needs a new WASI descriptor.
+      const identity = [layout.root, standard].map(dir => {
+        const {dev, ino} = statSync(dir, {bigint: true})
+        return String(dev) + ':' + ino
+      })
+      const key = JSON.stringify([args, identity])
+      if (worker?.key !== key) {
+        close()
+        worker = start(args, key)
+      }
+      const reply = await worker.request(line)
+      if (line === 'build' && reply.ok) {
+        reply.sources = reply.sources.map(file => definitionPath(file, layout))
+      }
+      if (reply.definition) reply.definition = definitionPath(reply.definition, layout)
+      return reply
+    } catch (error) {
+      close()
+      return {ok: false, diagnostic: error.message}
+    }
   }
 }

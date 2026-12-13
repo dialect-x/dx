@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx definition [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx check [--compiler FILE.wasm [--workspace DIR]] [--stdio] FILE | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx definition [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx check [--compiler FILE.wasm [--workspace DIR]] [--stdio] FILE | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
   echo 'Set DX_COMPILER to an absolute path to a trusted compiler. An explicit --compiler takes precedence.' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
@@ -134,8 +134,8 @@ if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compile
     workspace=$2
     shift 2
   fi
-  if [[ $1 == --stdio && $mode != check ]]; then
-    echo 'The standalone compiler does not support --stdio. Use a one-shot command or select the default compiler.' >&2
+  if [[ $1 == --stdio && $mode == run ]]; then
+    usage
     exit 2
   fi
 fi
@@ -247,9 +247,6 @@ case $mode in
     fi ;;
   *) usage; exit 2 ;;
 esac
-if (( stdio )); then
-  exec node "$repo/tools/build-session.mjs" "$entry" "$output" "$format"
-fi
 # Start Moon after argument validation, in parallel with temporary directory setup and cache validation.
 # Source maps need the compiler's mapping record.
 if [[ -n $standalone ]]; then
@@ -257,7 +254,11 @@ if [[ -n $standalone ]]; then
     echo 'The standalone compiler requires a .dx script and supports Wasm or native output without source maps.' >&2
     exit 2
   fi
-elif (( ${#map_flags[@]} == 0 )); then
+fi
+if (( stdio )); then
+  exec node "$repo/tools/build-session.mjs" "$entry" "$output" "$format" "$standalone" "$workspace"
+fi
+if [[ -z $standalone && ${#map_flags[@]} == 0 ]]; then
   exec 3< <(cd -- "$repo" && exec moon run src/cmd/dx --target wasm-gc --release --build-only --quiet </dev/null)
   builder=$!
 fi
