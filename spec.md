@@ -256,6 +256,8 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls, `apply` sites and callback arguments to concrete or generic functions. The receiving parameter must declare a function type, possibly through a type alias. Plain aliases preserve the projection or receiver they name at binding time. A callback returned to the caller keeps its identity per binding and concrete signature, including through nested captures. A lambda that escapes as a value still receives a single contextual signature.
 
+[Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur exactly once as a payload. Each enum type parameter must occur directly as a payload type of the chosen case. Reordering inputs preserves caller evaluation order.
+
 [Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged exactly once to a generic function, in any order. A direct call inside the lambda can use labels, omit default or optional arguments and wrap supplied optional payloads in `Some`. Omitted arguments use the target’s defaults at each invocation. An `apply` in the body requires every argument and takes complete options unchanged. Calls to the lambda remain positional and require all inputs. Arguments evaluate once in the caller’s written order. The lambda’s type reflects its own parameter order. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
 
 The [focused launch benchmark](bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`. [Scripts with host grants](bench/README.md#reusing-compiled-guest-code-across-script-hosts) reuse verified Wasm and Wasmtime’s compiled guest code. Each invocation rebuilds the host with fresh permissions. Nine paired samples reduced median directory listing from 444 to 281 ms and process capture from 476 to 333 ms. Ordinary hello and completion still took about 90 and 104 ms. Moon lookup alone took 57 ms. Keep the 50 ms goal open and preserve source and compiler invalidation.
@@ -274,7 +276,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend [local lambda specialization](.claude/skills/dx/references/types.md#function-values) to a generic enum constructor such as `(lambda [x] (variant o/T Some x))`. Use one binding at i32 and bool in both call orders. Exercise direct calls, `apply` and a callback with a concrete signature. Preserve the enum’s nominal identity and reject incompatible payloads. Keep mutable captures and other effects out of this generalization.
+Extend [local lambda specialization](.claude/skills/dx/references/types.md#function-values) to positional generic record construction such as `(lambda [x] (new Box x))`. Share the constructor checks with enum lambdas. Test distinct instantiations, reordered fields, a fresh allocation per call, opaque ownership and a callback returned through an alias. Leave captured values, defaults and named fields on the ordinary inference path until their semantics are covered.
 
 ## Design goals
 

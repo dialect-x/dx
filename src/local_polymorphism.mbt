@@ -1,6 +1,7 @@
 ///|
 priv enum LocalLambdaBody {
   Projection(Int32)
+  EnumLambda(String, Form, ArrayView[Form], Array[Int32])
   Forward(Form, ArrayView[Form], Bool)
 }
 
@@ -19,6 +20,25 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
       inputs
       .search_by(p => p is Symbol(id) && id == selected)
       .map(i => Projection(i))
+    List([Symbol("variant"), Symbol(owner), Symbol(_) as token, .. args]) => {
+      guard owner != "_" && args.length() == inputs.length() else {
+        return None
+      }
+      let positions = Map([])
+      for i, input in inputs {
+        guard input is Symbol(id) && id != "_" else { return None }
+        positions[id] = i
+      }
+      let order = []
+      for arg in args {
+        guard arg is Symbol(id) && positions.get(id) is Some(i) else {
+          return None
+        }
+        positions.remove(id)
+        order.push(i)
+      }
+      Some(EnumLambda(owner, token, args, order))
+    }
     List([Symbol("apply"), Symbol(name) as target, .. args])
     | List([Symbol(name) as target, .. args]) => {
       // Only named calls accept labels. Check their arity after resolving
@@ -179,7 +199,8 @@ fn Scope::local_forwarder(
 ///|
 /// The generic template shares code. Function values belong to the
 /// individual let binding and are initialized once per concrete signature.
-priv struct ProjectionBinding {
+priv struct LocalLambdaBinding {
+  // Source binder for each type parameter, in type argument order.
   inputs : ArrayView[Form]
   frame : Array[ValueType]
   ops : Array[CheckedExpr]
@@ -218,7 +239,7 @@ fn Scope::local_projection(
         type_params: vars,
         params,
         forwarding: None,
-        projection_binding: None,
+        lambda_binding: None,
         defaults: [],
         result: params[result].1,
         body: params[result].0,
@@ -240,7 +261,7 @@ fn Scope::local_projection(
   // Keep source names on the binding, never on the shared specialization.
   {
     ..template,
-    projection_binding: Some({
+    lambda_binding: Some({
       inputs,
       frame: self.extra_locals,
       ops,
@@ -250,8 +271,112 @@ fn Scope::local_projection(
 }
 
 ///|
+/// Construct a closed generic function from the case declaration. Each
+/// payload is a distinct parameter, so no evaluation moves out of the body.
+fn Scope::local_constructor(
+  self : Scope,
+  binder : Form,
+  head : Form,
+  inputs : ArrayView[Form],
+  owner : String,
+  token : Form,
+  args : ArrayView[Form],
+  order : Array[Int32],
+  ops : Array[CheckedExpr],
+) -> FunctionTemplate? raise CompileError {
+  guard token is Symbol(label) &&
+    !self.decl.bindings.contains(owner) &&
+    self.records.templates.get(owner) is Some(enum_) &&
+    !enum_.is_record &&
+    !enum_.params.is_empty() else {
+    return None
+  }
+  let tag = self.template_case_tag(enum_, owner, label, token)
+  let payload = enum_.members[tag].annotations
+  guard payload.length() == inputs.length() else { return None }
+  // A phantom parameter may need context from a different call. Keep
+  // ordinary lambda inference when any variable has no direct input.
+  let by_type = Map([])
+  for slot, annotation in payload {
+    if annotation is Symbol(name) && !by_type.contains(name) {
+      by_type[name] = inputs[order[slot]]
+    }
+  }
+  let sources = []
+  for param in enum_.params {
+    guard by_type.get(param) is Some(input) else { return None }
+    sources.push(input)
+  }
+  let names = Set([])
+  for input in inputs {
+    check_parameter_binder(input, names, self.registry.documents)
+  }
+  let slots = order.map(i => i.to_string()).join(" ")
+  let key = "[variant \{owner} \{tag} \{slots}]"
+  let template = match self.registry.templates.get(key) {
+    Some(t) => t
+    None => {
+      let params = Array::makei(inputs.length(), i => (Symbol("p\{i}"), Null))
+      let result : Form = List(
+        [Symbol(owner), ..enum_.params.map(name => Symbol(name))],
+      )
+      let body : Array[Form] = [Symbol("variant"), result, Symbol(label)]
+      for slot, i in order {
+        let name = params[i].0
+        params[i] = (name, payload[slot])
+        body.push(name)
+      }
+      let t : FunctionTemplate = {
+        equalities: [],
+        keyword: Null,
+        bounds: Map([]),
+        name: key,
+        type_params: enum_.params,
+        params,
+        forwarding: None,
+        lambda_binding: None,
+        defaults: [],
+        result,
+        body: List(body),
+      }
+      if self.registry.privacy.opaque_owners.get(owner) is Some(module_name) {
+        self.registry.privacy.function_owners[key] = module_name
+      }
+      self.registry.templates[key] = t
+      t
+    }
+  }
+  if self.registry.probe is Some(probe) {
+    if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
+      probe.generic_alias = Some((template, None))
+    }
+    if physical_equal(probe.token, token) {
+      // The case signature follows the declaration, even for a reordered lambda.
+      let original = { ..template, params: order.map(i => template.params[i]), }
+      probe.generic_alias = Some((original, None))
+    }
+    for slot, i in order {
+      probe.observe_binder(args[slot], inputs[i])
+      if physical_equal(probe.token, inputs[i]) ||
+        physical_equal(probe.token, args[slot]) {
+        probe.generic_alias = Some((template, Some(i)))
+      }
+    }
+  }
+  Some({
+    ..template,
+    lambda_binding: Some({
+      inputs: sources[:],
+      frame: self.extra_locals,
+      ops,
+      slots: Map([]),
+    }),
+  })
+}
+
+///|
 priv struct LocalLambdaUse {
-  projection : Bool
+  accepts_callbacks : Bool
   mut calls : Int32
   mut escapes : Bool
 }
@@ -291,7 +416,7 @@ fn Scope::callback_receiver(
 /// Only an explicit function parameter supplies a callback context. A bare
 /// generic parameter may store or compare the value instead. Leave invalid
 /// calls to the ordinary checker so this scan never changes error order.
-fn Scope::projection_callback(
+fn Scope::local_lambda_callback(
   self : Scope,
   receiver : CallbackReceiver,
   head : Form,
@@ -353,13 +478,13 @@ fn Scope::local_lambda_uses(
       name => if active.get(name) is Some(usage) { usage.escapes = true },
       callback=fn(head, args, i, name, direct) {
         guard active.get(name) is Some(usage) &&
-          usage.projection &&
+          usage.accepts_callbacks &&
           head is Symbol(target) &&
           (!direct || self.valid_local_callee(target)) &&
           self.callback_receiver(target, bound) is Some(receiver) else {
           return false
         }
-        let accepted = self.projection_callback(
+        let accepted = self.local_lambda_callback(
           receiver,
           head,
           args,
@@ -392,7 +517,7 @@ fn Scope::local_lambda_uses(
         inspect(init)
       }
       let usage = LocalLambdaUse::{
-        projection: candidate is Projection(_),
+        accepts_callbacks: !(candidate is Forward(_, _, _)),
         calls: 0,
         escapes: false,
       }

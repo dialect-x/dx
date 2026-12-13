@@ -206,3 +206,117 @@ test "local projection callbacks resolve fixed receiver aliases before shadowing
     }
   }
 }
+
+///|
+test "local enum lambdas report abstract and specialized signatures" {
+  let source =
+    #|(enum (Box A) (Put A))
+    #|(fn run [] (Box i32/T)
+    #|  (let wrap (lambda [x] (variant Box Put x))
+    #|    (let _ (wrap true) (wrap 42))))
+    #|(export "answer" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (3, 8, "(-> A (Box A))"),
+        (3, 22, "A"),
+        (3, 38, "(-> A (Box A))"),
+        (3, 42, "A"),
+        (4, 13, "(-> bool/T (Box bool/T))"),
+        (4, 25, "(-> i32/T (Box i32/T))"),
+      ] {
+      let answers = []
+      let queried = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(queried, plain)
+    }
+    assert_false(plain.contains("call_ref"))
+  }
+}
+
+///|
+test "local enum lambdas preserve nominal result and payload types" {
+  for want in ["(Other i32/T)", "(Box bool/T)"] {
+    let source =
+      $|(enum (Box A) (Put A))
+      $|(enum (Other A) (Put A))
+      $|(fn run [] \{want}
+      $|  (let wrap (lambda [x] (variant Box Put x))
+      $|    (let _ (wrap true) (wrap 42))))
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      err,
+      Some(@dx.FunctionResultTypeAt("", 4, 3, want, "(Box i32/T)")),
+    )
+  }
+}
+
+///|
+test "local enum lambdas respect opaque constructor ownership" {
+  let modules = {
+    "vault": (
+      #|(enum/opaque (T A) (Store A))
+      #|(fn make [] (T i32/T)
+      #|  (let wrap (lambda [x] (variant T Store x))
+      #|    (let _ (wrap true) (wrap 42))))
+    ),
+  }
+  let valid = "(import vault) (fn run [] (vault/T i32/T) (vault/make))"
+  ignore(@dx.compile_wat_with_modules(@dx.read(valid), modules))
+  let invalid =
+    #|(import vault)
+    #|(fn run [] (vault/T i32/T)
+    #|  (let wrap (lambda [x] (variant vault/T Store x))
+    #|    (let _ (wrap true) (wrap 42))))
+  let err = try {
+    ignore(@dx.compile_wat_with_modules(@dx.read(invalid), modules))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_true(err is Some(@dx.OpaqueEnum("vault/T")))
+}
+
+///|
+test "local enum lambdas enforce shared payload types and exclude captures" {
+  let repeated =
+    #|(enum (Twice A) (Both A A))
+    #|(fn run [] (Twice bool/T)
+    #|  (let wrap (lambda [x y] (variant Twice Both x y))
+    #|    (let _ (wrap true true) (wrap true 42))))
+  let captured =
+    #|(enum (Box A) (Put A i32/T))
+    #|(fn run [] (Box bool/T)
+    #|  (let/* [(seed (array/literal i32/T 0))
+    #|    (wrap (lambda [x] (variant Box Put x (array/get seed 0))))
+    #|    (_ (wrap 42))]
+    #|    (wrap true)))
+  for
+    (source, line, column, slot, expected, actual) in [
+      (repeated, 4, 40, 2, "bool/T", "i32/T"),
+      (captured, 6, 11, 1, "i32/T", "bool/T"),
+    ] {
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      err,
+      Some(@dx.ArgumentTypeAt("", line, column, "wrap", slot, expected, actual)),
+    )
+  }
+}

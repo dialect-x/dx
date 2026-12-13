@@ -168,18 +168,18 @@ fn Scope::lookup(
       value
     })
   self.registry.observe_type(form, adapter.ty)
-  match template.projection_binding {
+  match template.lambda_binding {
     None => adapter
-    Some(binding) => self.projection_value(binding, index, adapter)
+    Some(binding) => self.local_lambda_value(binding, index, adapter)
   }
 }
 
 ///|
 /// A returned callback can be compared by reference. Allocate the adapter
 /// in the defining frame even if its first use occurs in a branch or lambda.
-fn Scope::projection_value(
+fn Scope::local_lambda_value(
   self : Scope,
-  binding : ProjectionBinding,
+  binding : LocalLambdaBinding,
   index : Int32,
   adapter : CheckedExpr,
 ) -> CheckedExpr {

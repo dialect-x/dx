@@ -261,6 +261,20 @@ async function checkCallbacks() {
     await compare(true)
     assert.deepEqual(await request('type 2 16'), {ok: true, type: 'i32/T'})
   }
+  // One constructor binding, two specializations. Edit only the first call.
+  {
+    const source = ['(enum (Box A) (Put A))',
+      '(fn run [] (Box i32/T)',
+      '  (let wrap (lambda [x] (variant Box Put x))',
+      '    (let _ (wrap ARG) (wrap 42))))'].join('\n')
+    for (const [arg, type] of [['true', 'bool/T'], ['"ok"', 'text/T']]) {
+      writeFileSync(file, source.replace('ARG', arg))
+      await compare(true)
+      assert.deepEqual(await request('type 3 8'), {ok: true, type: '(-> A (Box A))'})
+      assert.deepEqual(await request('type 4 13'), {ok: true, type: `(-> ${type} (Box ${type}))`})
+      assert.deepEqual(await request('type 4 25'), {ok: true, type: '(-> i32/T (Box i32/T))'})
+    }
+  }
   // A later sibling is the only evidence for the earlier callback.
   {
     const invoke = ['(fn (invoke A) [(action (-> A A)) (n A)] A (action n))',

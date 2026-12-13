@@ -620,7 +620,7 @@ fn function_template(
       type_params: [],
       params,
       forwarding: None,
-      projection_binding: None,
+      lambda_binding: None,
       defaults: [],
       result: Symbol("bool/T"),
       body,
@@ -714,7 +714,7 @@ fn function_template(
     type_params,
     params,
     forwarding: None,
-    projection_binding: None,
+    lambda_binding: None,
     defaults,
     result,
     body,
@@ -1920,6 +1920,10 @@ fn Scope::check_let_chain(
                       index,
                       ops,
                     ),
+                  )
+                EnumLambda(owner, token, args, order) =>
+                  inner.local_constructor(
+                    binder, head, params, owner, token, args, order, ops,
                   )
                 Forward(target, args, direct) =>
                   inner.local_forwarder(
@@ -4150,7 +4154,7 @@ fn compile_with_sources(
     // Replay its symbolic bodies for queries even on a cache hit. The
     // cached whole-graph check already covers imported bodies and cycles.
     if !reusable || probe is Some(_) {
-      // Checking a body may intern a local projection template.
+      // Checking a body may intern a local lambda template.
       for template in registry.templates.values().to_array() {
         let name = template.name
         // Inline namespaces also belong to the entry document.

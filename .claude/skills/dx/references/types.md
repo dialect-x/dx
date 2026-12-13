@@ -936,6 +936,21 @@ A receiver alias keeps the signature it had when bound. In this example, `check`
 
 When a receiver returns the callback, repeated uses of one projection at the same signature return the same function object. Aliases share that object. Separately bound lambdas have distinct identities even when the compiler shares their code.
 
+A local **enum constructor lambda** can specialize under the same use rules as a projection. Name the generic enum directly. Pass each unannotated input exactly once as a payload, in any order. Each enum type parameter must appear directly as a payload type of that case. For example, `Some` determines the entire option type from its input. A lone `Ok` leaves the error type open and still uses ordinary lambda inference.
+
+```dx
+(import std/option :as o)
+
+(test "one constructor wraps numbers and flags"
+  (let/* [(wrap (lambda [x] (variant o/T Some x)))
+    (number (wrap 42))
+    (flag (apply wrap true))]
+    (and (= (o/value-or number 0) 42)
+      (o/value-or flag false))))
+```
+
+Type queries at the case name follow the declaration’s payload order. Queries at the lambda follow its parameter order. Captured values, computed payloads and repeated parameters keep the usual single signature.
+
 A **forwarding lambda** can also specialize at repeated calls. Pass every input exactly once to a generic function, in any order. The caller’s expressions run once each from left to right before the function receives the reordered values. A named target can take [argument labels](language.md#argument-labels) inside the lambda. The checker resolves the target at the binding and checks its trait bounds independently at each use.
 
 ```dx

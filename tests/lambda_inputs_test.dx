@@ -584,3 +584,42 @@
       (if flag (receive keep) (apply receive keep))))]
     (and (ref/same (pick false) (pick true))
       (ref/same (pick true) (receive keep)))))
+
+(fn/private wrap-number [(f (-> i32/T (option/T i32/T)))] i32/T
+  (option/value-or (f 42) 0))
+
+(fn/private wrap-flag [(f (-> bool/T (option/T bool/T)))] (-> bool/T (option/T bool/T))
+  f)
+
+(test "local enum constructors specialize in either call order"
+  (let/* [(wrap (lambda [x] (variant option/T Some x)))
+    (other (lambda [x] (variant option/T Some x)))
+    (n (wrap 42))
+    (flag (apply wrap true))
+    (ok (other true))
+    (m (apply other 42))]
+    (and (= (option/value-or n 0) 42)
+      (option/value-or flag false)
+      (option/value-or ok false)
+      (= (option/value-or m 0) 42))))
+
+(test "local enum callbacks keep binding identity and concrete signatures"
+  (let/* [(wrap (lambda [x] (variant option/T Some x)))
+    (alias wrap)
+    (other (lambda [x] (variant option/T Some x)))]
+    (and (= (wrap-number wrap) 42)
+      (option/value-or (invoke alias true) false)
+      (ref/same (wrap-flag wrap) (wrap-flag alias))
+      (! (ref/same (wrap-flag wrap) (wrap-flag other)))
+      (= (wrap-number other) 42))))
+
+(enum/private (Entry K V W) (Item K V W))
+
+(test "local enum constructors preserve payload order"
+  (let/* [(entry (lambda [v w k] (variant Entry Item k v w)))
+    (first (entry true (i64/from-i32 9) 42))
+    (second (entry 42 (i64/from-i32 7) true))]
+    (and (match first
+      ((Item n ok tag) (and ok (= n 42) (i64/= tag (i64/from-i32 9)))))
+      (match second
+        ((Item ok n tag) (and ok (= n 42) (i64/= tag (i64/from-i32 7))))))))
