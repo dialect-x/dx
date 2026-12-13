@@ -4,21 +4,24 @@
 (import std/sexp)
 (import std/text)
 
+;; Use to prepare JSON data for tree queries.
+;; Return a printed S-expression or a conversion diagnostic.
+(fn convert [(source text/T)] (result/T text/T text/T)
+  (let/* [
+    (value (try/result (json/read source)
+      :map-error (lambda [at] (text/format "invalid JSON at UTF-16 offset " at))))
+    (tree (try/result (sexp/of-json value) :map-error (lambda [_] "tree too deep")))]
+    (result/map-error (sexp/write tree) (lambda [_] "cannot encode tree"))))
+
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
-;; Use to prepare JSON data for tree queries.
-;; Convert a JSON value from stdin into a printed S-expression.
+;; Use to convert JSON from a shell pipeline.
+;; Read stdin and print the S-expression or report an error on stderr.
 (fn main [] unit/T
   (match (cli/read-stdin-text)
     ((Err _) (fail "cannot read UTF-8 input"))
     ((Ok source)
-      (match (json/read source)
-        ((Err at) (fail (text/format "invalid JSON at UTF-16 offset " at)))
-        ((Ok value)
-          (match (sexp/of-json value)
-            ((Err _) (fail "tree too deep"))
-            ((Ok tree)
-              (match (sexp/write tree)
-                ((Err _) (fail "cannot encode tree"))
-                ((Ok data) (cli/println data))))))))))
+      (match (convert source)
+        ((Err message) (fail message))
+        ((Ok data) (cli/println data))))))

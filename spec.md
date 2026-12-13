@@ -749,10 +749,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Let the rebuilt compiler emit several named functions into one WasmGC module.
-Start with two exports that share a private helper and verify that the helper is emitted once.
-Reject missing, private and duplicate export requests before writing the module.
-Use this capability to build the source loader and result accessors in the [host adapter](tests/seed.mjs) with dX.
+Emit reachable single-result `import/fn` declarations in the dX backend.
+Start with an integer callback and check calls, exports and function references after imports shift function indices.
+Verify that unused host declarations create no imports and that shared imports appear only once.
+Use this to work toward running the [JSON adapter](tools/json-sexp.dx) with host input and output.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -947,22 +947,31 @@ The production toolchain still provides the CLI, host integration and language f
 Keep one production compiler until the rebuilt implementation passes the transition criteria below.
 
 Run `tests/commands.sh self-host` from the repository root.
-The [test](tests/self-host.mjs) uses MoonBit to build the dX compiler command and [prepare the host adapters](tests/seed.mjs).
-The command emits the first WasmGC module exporting `compile`.
-A [fresh Node process](tests/self-host-check.mjs) loads the saved module, adapters and sources from a temporary directory with an empty `PATH`.
+The [test](tests/self-host.mjs) uses MoonBit to build the dX compiler command.
+The command [emits a seed](tests/seed.mjs) containing `lookup/compile` and the [host interface](compiler/adapter.dx).
+The same module supplies source tables, loader callbacks, export names, UTF-16 conversion and result access.
+A [fresh Node process](tests/self-host-check.mjs) loads the saved module and sources from a temporary directory with an empty `PATH`.
 That module reads the same compiler and library sources through a callback and emits a second generation.
 The second generation repeats the build.
 All three modules must be byte-identical and have no host imports.
 The final generation must observe edits and deletions at the same path, report errors at the same locations as the production compiler and compile a valid program again.
 
+The rebuilt compiler also compiles the pure `convert` function in [the JSON adapter](tools/json-sexp.dx).
+The test supplies a source graph with the actual command and a small result reader.
+It checks that no host imports survive and compares output and status with the production command on the scanner corpus, duplicate fields, malformed JSON and excessive nesting.
+The command’s `main` still needs host functions that the dX backend cannot emit.
+
+Run `node tests/signatures.mjs --exports` for multiple exports, visibility, shared helpers and reader interop.
 Run `node tests/signatures.mjs --emit` for [emission comparisons](tests/signatures.mjs).
 Each request runs in a fresh bootstrap-built dX command and in one shared [rebuilt compiler](tests/rebuild.mjs).
 Compare the emitted bytes or diagnostic before using the rebuilt output for execution checks.
 Where the production compiler supplies an independent implementation, compare return values, traps and foreign reference behavior against it.
 
-The entry takes a relative path, a source loader, a function name and a flag controlling standard library imports.
+The entry takes a relative path, a source loader, an array of function names and a flag controlling standard library imports.
 It returns `(result/T byte-array/T text/T)`.
-A successful result contains a WasmGC module exporting the named function.
+A successful result contains a WasmGC module exporting the named functions in request order.
+Provide at least one public function and use each name once.
+A missing, private or duplicate name fails the entire request.
 The loader receives paths and returns source text or a diagnostic.
 It determines which inputs are available to the compiler.
 
@@ -1110,14 +1119,15 @@ Multi-result `import/values` still requires the bootstrap.
 Standard imports supply declarations and signatures.
 Graph checks skip standard bodies outside the entry namespace.
 
-The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
-Together these cover 453 function bodies across all 28 non-test dX modules directly under `compiler/`.
+The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `adapter.dx`, `lookup.dx`, `dependency.dx` and `range.dx`.
+It compares the resulting declarations with an independent scan of all non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 MoonBit still builds the compiler commands and remains the production compiler.
 
 The [dX backend](compiler/emit.dx) emits [executable Wasm](.claude/skills/dx-compiler/references/lookup.md#emitting-an-executable-function) directly from checked functions.
-It starts from one monomorphic export and specializes reachable direct calls by declaration identity and concrete type arguments.
+It queues all requested monomorphic exports before lowering any body.
+It specializes reachable direct calls by declaration identity and concrete type arguments so exports can share helpers.
 Finite nested arguments are allowed.
 The backend rejects a recursive call that wraps an earlier type argument in another constructor in the same parameter slot.
 The emitter checks imported standard-library bodies on first use and reuses the checked definition across specializations.

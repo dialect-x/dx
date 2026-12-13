@@ -1074,7 +1074,7 @@
             (array/map (get record fields) (lambda [field] (get field type))) false)))))
       (variant _ Ok (new binary/Function params (variant _ I32) (array/literal binary/Value) (binary/bytes out))))))
 
-(fn/private reachable [(plan Plan)
+(fn/private reachable [(plan Plan) (exports i32/T)
   (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
   (match (vector/maybe-get (get plan queue) (vector/length out))
     ((None) (variant _ Ok (array/of-vector out)))
@@ -1082,7 +1082,7 @@
       (let body (match item
         ((Derived item) (try/result (derived-function plan item)))
         ((Callback code) code)
-        ((User target) (try/result (lower plan target (= (vector/length out) 0))))
+        ((User target) (try/result (lower plan target (< (vector/length out) exports))))
         ((Equal) (text-op/equal (get plan heap)))
         ((Validate) (text-op/validate (get plan heap)))
         ((DecimalLength) (text-op/decimal-length))
@@ -1090,16 +1090,19 @@
         ((FromUnits) (text-op/from-code-units (get plan heap)))
         ((Slice) (text-op/slice (get plan heap))))
         (do (vector/push out body)
-          (reachable plan out))))))
+          (reachable plan exports out))))))
 
-;; Use to compile one checked entry.
-;; Specialize reachable calls and emit a Wasm module with a single named export.
-(fn module [(entry text/T) (index symbol/T) (items (array/T program/Function)) (target symbol/Definition) (name text/T)]
+;; Use to compile checked entries together.
+;; Share reachable functions and literals across the selected exports.
+(fn module [(entry text/T) (index symbol/T) (items (array/T program/Function))
+  (targets (array/T symbol/Definition)) (names (array/T text/T))]
   (result/T byte-array/T signature/Error)
   (let/* [
     (heap (binary/heap))
     (plan (new Plan (storage/create entry index heap) heap index
       (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create)))]
-    (do (vector/push (get plan queue) (variant _ User (new Instance target (array/literal signature/Type) (variant _ None))))
-      (let functions (try/result (reachable plan (vector/create)))
-        (variant _ Ok (binary/module name functions (get plan heap) (array/of-vector (get plan literals))))))))
+    (do
+      (array/for-each targets (lambda [target]
+        (vector/push (get plan queue) (variant _ User (new Instance target (array/literal signature/Type) (variant _ None))))))
+      (let functions (try/result (reachable plan (array/length targets) (vector/create)))
+        (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan literals))))))))

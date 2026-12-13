@@ -9,6 +9,7 @@
 (import std/array)
 (import std/cli)
 (import std/result)
+(import std/set)
 (import std/text)
 
 (enum/private Query (Function) (Signature) (Body) (Check) (Emit) (Type) (Trait) (Global))
@@ -82,23 +83,32 @@
 
 (enum/private Output (Lines (array/T text/T)) (Module byte-array/T))
 
-(fn/private emit-entry [(input source/Program) (index symbol/T) (start text/T) (name text/T)]
-  (result/T byte-array/T text/T)
+(fn/private export-target [(index symbol/T) (start text/T) (seen (set/T text/T)) (name text/T)]
+  (result/T symbol/Definition text/T)
   (let/* [
+    (_ (if (set/insert seen name) () (raise (text/format "duplicate export " name))))
     (target (try/result (symbol/lookup index start (variant _ Function) name)
-      :map-error (lambda [error] (explain (variant Query Emit) name error))))
-    (items (try/result (graph/check input index) :map-error signature/format-error))]
-    (result/map-error (emit/module (get input entry) index items target name) signature/format-error)))
+      :map-error (lambda [error] (explain (variant Query Emit) name error))))]
+    (if (get target private) (raise (text/format "private function " name)) (variant _ Ok target))))
 
-;; Use to compile a function from an in-memory source graph.
-;; Load the entry and its imports through the supplied reader and return WasmGC bytes or a diagnostic.
-(fn compile [(entry text/T) (loader source/Loader) (name text/T) (standard bool/T :default false)]
+(fn/private emit-entry [(input source/Program) (index symbol/T) (start text/T) (names (array/T text/T))]
   (result/T byte-array/T text/T)
   (let/* [
+    (seen ((set/create text/T)))
+    (targets (try/result (array/try-map names (lambda [name] (export-target index start seen name)))))
+    (items (try/result (graph/check input index) :map-error signature/format-error))]
+    (result/map-error (emit/module (get input entry) index items targets names) signature/format-error)))
+
+;; Use to compile public functions from an in-memory source graph.
+;; Load the entry and its imports through the supplied reader and return WasmGC bytes or a diagnostic.
+(fn compile [(entry text/T) (loader source/Loader) (names (array/T text/T)) (standard bool/T :default false)]
+  (result/T byte-array/T text/T)
+  (let/* [
+    (_ (if (= (array/length names) 0) (raise "expected at least one name") ()))
     (input (try/result (source/load entry loader standard) :map-error source/format-error))
     (index (try/result (symbol/collect input)
-      :map-error (lambda [error] (explain (variant Query Emit) name error))))]
-    (emit-entry input index (get input entry) name)))
+      :map-error (lambda [error] (explain (variant Query Emit) (array/get names 0) error))))]
+    (emit-entry input index (get input entry) names)))
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
@@ -110,9 +120,6 @@
       (if (or (!= (array/length names) 0) (match owner ((Some _) true) (_ false)))
         (raise "check takes no names or --from") ())
       (if (= (array/length names) 0) (raise "expected at least one name") ())))
-    (_ (match query
-      ((Emit) :when (!= (array/length names) 1) (raise "emit expects exactly one name"))
-      (_ ())))
     (input (try/result (program request)))
     (index (try/result (symbol/collect input)
       :map-error (lambda [error] (explain query (if all "" (array/get names 0)) error))))
@@ -122,7 +129,7 @@
         (variant _ Ok (variant _ Lines
           (array/map (try/result (graph/check input index) :map-error signature/format-error) describe))))
       ((Emit)
-        (variant _ Ok (variant _ Module (try/result (emit-entry input index start (array/get names 0))))))
+        (variant _ Ok (variant _ Module (try/result (emit-entry input index start names)))))
       (_ (variant _ Ok (variant _ Lines
         (try/result (array/try-map names (lambda [name] (resolve index start query name))))))))))
 
@@ -133,7 +140,7 @@
     ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
 
 ;; Use to inspect a program during compiler migration.
-;; Resolve declarations, check typed functions or emit a selected Wasm export.
+;; Resolve declarations, check typed functions or emit selected Wasm exports.
 (fn main [] unit/T
   (cli/parse-as "lookup" "Inspect declarations, check local functions or emit a Wasm module."
     (cli/combine4
@@ -144,5 +151,5 @@
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
         (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Emit) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (cli/rest "name" "Local or qualified names. Omit for check. Give one name for emit.")
+      (cli/rest "name" "Local or qualified names. Omit for check. Give public functions for emit.")
       run)))

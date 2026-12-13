@@ -163,7 +163,7 @@ A diamond must share the common parent within each parameter while keeping the p
 
 Run `tests/commands.sh self-host` to exercise [the full rebuild](../../../../tests/self-host.mjs).
 Keep the compiler and library sources unchanged until the run finishes.
-The seed comes from `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/lookup.dx emit compile`.
+The seed exports `lookup/compile` and the [host interface](../../../../compiler/adapter.dx) together in one module.
 Keep bootstrap dependencies in [seed preparation](../../../../tests/seed.mjs).
 The [fresh process](../../../../tests/self-host-check.mjs) runs from a temporary directory with an empty `PATH`.
 The two following generations take source text through the same in-memory loader.
@@ -171,6 +171,11 @@ Use [rebuild](../../../../tests/rebuild.mjs) to check the module bytes and reuse
 Change the contents and imports at the same path across requests, remove a definition and follow failures with a successful request.
 This catches stale state that isolated compiler runs miss.
 
+For command migration, separate the pure transformation from host I/O as in [the JSON adapter](../../../../tools/json-sexp.dx).
+Compile the real source graph and assert that the pure export has no imports.
+Compare success output and failure diagnostics with the production command.
+
+Run `node tests/signatures.mjs --exports` first for export order, shared helpers, argument normalization and the reader fixture.
 Run `node tests/signatures.mjs --emit` to compare every emission request with a fresh bootstrap-built dX command.
 Normalize only the input filename when comparing stdin diagnostics with file diagnostics.
 Run `tests/commands.sh type-query` when changing lookup errors.
@@ -210,7 +215,9 @@ Count both the loop and its enclosing block when computing the branch depth to t
 
 For match lowering, check both the number of subject calls in the emitted code and a trap in a skipped guard.
 Test ranges spanning the signed boundary and the full integer domain.
-For a private compiler helper, append a public wrapper to the bootstrap input in memory and emit the original helper directly from its source file.
+To probe a private helper, expose it only in a test copy or add a public wrapper there.
+Include the types in its public signature when adjusting fixture visibility.
+Keep a negative test that rejects direct exports of private functions from the original source.
 
 When adding a Wasm value type, exercise a conditional, match result, local and reordered labeled argument of that type.
 Use the destination parameter layout for argument spills.

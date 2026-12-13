@@ -400,11 +400,11 @@
     (do (unsigned payload index) (section out id payload))))
 
 ; Function indices are positions in the reachable array.
-; The entry at index zero is the sole export.
+; Exported functions occupy the first slots in request order.
 ; Calls in each body use those same indices.
 ;; Use to build a standalone Wasm module.
-;; Export the first reachable function and initialize shared text literals at startup.
-(fn module [(name text/T) (items (array/T Function)) (heap Heap)
+;; Export the requested functions and initialize shared text literals at startup.
+(fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
   (literals (array/T text/T) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
@@ -413,7 +413,6 @@
     (types ((vector/create i32/T)))
     (functions ((vector/create i32/T)))
     (declared ((vector/create i32/T)))
-    (label ((vector/create i32/T)))
     (exports ((vector/create i32/T)))
     (code ((vector/create i32/T)))
     (count (array/length items))
@@ -421,7 +420,7 @@
     (text-index (if initialize (text-type heap) -1))
     (total (if initialize (+ count 1) count))]
     (do
-      (if (= count 0) (trap) ())
+      (if (or (= (array/length names) 0) (> (array/length names) count)) (trap) ())
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
       (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
@@ -439,13 +438,16 @@
       (section out 3 functions)
       (if initialize (globals out (array/length literals) text-index) ())
 
-      (match (utf8/encode name)
-        ((Ok data) (append label data))
-        ((Err _) (trap)))
-      (vector/push exports 1)
-      (sized exports label)
-      (vector/push exports 0)
-      (unsigned exports 0)
+      (unsigned exports (array/length names))
+      (iter/for-each (iter/range 0 (array/length names)) (lambda [i]
+        (let label ((vector/create i32/T))
+          (do
+            (match (utf8/encode (array/get names i))
+              ((Ok data) (append label data))
+              ((Err _) (trap)))
+            (sized exports label)
+            (vector/push exports 0)
+            (unsigned exports i)))))
       (section out 7 exports)
 
       (if initialize (index-section out 8 count) ())

@@ -4,6 +4,7 @@
 (import std/equal)
 (import std/iter)
 (import std/leb128)
+(import std/text)
 (import std/vector)
 (import std/wasm)
 
@@ -29,7 +30,7 @@
 ; (func (export "f") (result i32) i32.const 42)
 (test "constant export has no locals or imports and one function end"
   (let item (scalar 0 0 (byte-array/of-array (array/literal i32/T 65 42)))
-    (equal/same (octets (binary/module "f" (array/literal binary/Function item) (binary/heap)))
+    (equal/same (octets (binary/module (array/literal text/T "f") (array/literal binary/Function item) (binary/heap)))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 5 1 96 0 1 127
         3 2 1 0
@@ -39,7 +40,7 @@
 ; (func (export "倍") (param i32) (result i32) (local i32 ... x128) local.get 0)
 (test "export and body sizes count UTF-8 bytes and multibyte local counts"
   (let item (scalar 1 128 (byte-array/of-array (array/literal i32/T 32 0)))
-    (equal/same (octets (binary/module "倍" (array/literal binary/Function item) (binary/heap)))
+    (equal/same (octets (binary/module (array/literal text/T "倍") (array/literal binary/Function item) (binary/heap)))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 6 1 96 1 127 1 127
         3 2 1 0
@@ -54,7 +55,7 @@
     (scalar 0 0 (byte-array/of-array (array/literal i32/T 16 2 16 1)))
     (scalar 1 0 (byte-array/of-array (array/literal i32/T 32 0)))
     (scalar 0 0 (byte-array/of-array (array/literal i32/T 65 7))))
-    (equal/same (octets (binary/module "f" items (binary/heap)))
+    (equal/same (octets (binary/module (array/literal text/T "f") items (binary/heap)))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 10 2 96 0 1 127 96 1 127 1 127
         3 4 3 0 1 0
@@ -65,11 +66,24 @@
   (let/* [
     (instructions (byte-array/of-array (array/literal i32/T 65 0)))
     (items (array/init 129 (lambda [n] (scalar n 0 instructions))))]
-    (match (wasm/defined-functions (binary/module "f" items (binary/heap)))
+    (match (wasm/defined-functions (binary/module (array/literal text/T "f") items (binary/heap)))
       ((Ok functions)
         (and (= (array/length functions) 129)
           (= (get (array/get functions 128) type-index) 128)
           (= (get (get (array/get functions 128) body) length) 4)))
+      (_ false))))
+
+(test "export counts and indices can span multiple bytes"
+  (let/* [
+    (item (scalar 0 0 (byte-array/of-array (array/literal i32/T 65 0))))
+    (names (array/init 129 (lambda [i] (text/format "倍" i))))
+    (bytes (binary/module names (array/repeat item 129) (binary/heap)))]
+    (match (wasm/exports bytes)
+      ((Ok exports)
+        (let items (array/of-list exports)
+          (and (= (array/length items) 129)
+            (= (get (array/get items 128) index) 128)
+            (text/= (get (array/get items 128) name) "倍128"))))
       (_ false))))
 
 (test "mixed signatures distinguish parameter order and result while grouping consecutive locals"
@@ -87,7 +101,7 @@
       (new binary/Function reverse s none second)
       (new binary/Function forward i none second)
       (new binary/Function forward s none first)))]
-    (equal/same (octets (binary/module "f" items heap))
+    (equal/same (octets (binary/module (array/literal text/T "f") items heap))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 27 4 94 119 1
         96 2 100 0 127 1 100 0
@@ -103,7 +117,7 @@
     (heap (binary/heap))
     (s (variant binary/Value Ref (binary/text-type heap)))
     (item (scalar 0 0 (byte-array/of-array (array/literal i32/T 65 42))))]
-    (equal/same (octets (binary/module "f" (array/literal binary/Function
+    (equal/same (octets (binary/module (array/literal text/T "f") (array/literal binary/Function
       (with item {locals (array/literal binary/Value s)})) heap))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 8 2 94 119 1 96 0 1 127
@@ -116,7 +130,7 @@
   (let/* [
     (heap (binary/heap))
     (item (scalar 0 0 (byte-array/of-array (array/literal i32/T 65 0 251 7 (binary/text-type heap) 251 15))))]
-    (equal/same (octets (binary/module "f" (array/literal binary/Function item) heap))
+    (equal/same (octets (binary/module (array/literal text/T "f") (array/literal binary/Function item) heap))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 8 2 94 119 1 96 0 1 127
         3 2 1 1
@@ -128,7 +142,7 @@
     (heap (binary/heap))
     (none (array/literal binary/Value))
     (item (new binary/Function none (variant _ Ref (binary/text-type heap)) none (byte-array/of-array (array/literal i32/T 35 0 212))))]
-    (equal/same (octets (binary/module "f" (array/literal binary/Function item) heap (array/literal text/T "A😀")))
+    (equal/same (octets (binary/module (array/literal text/T "f") (array/literal binary/Function item) heap (array/literal text/T "A😀")))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 12 3 94 119 1 96 0 1 100 0 96 0 0
         3 3 2 1 2
@@ -164,7 +178,7 @@
     (ints (variant binary/Value Ref (binary/int-array-type heap)))
     (item (new binary/Function (array/literal binary/Value ints) (variant _ I32)
       (array/literal binary/Value) (byte-array/of-array (array/literal i32/T 32 0 251 15))))]
-    (equal/same (octets (binary/module "f" (array/literal binary/Function item) heap))
+    (equal/same (octets (binary/module (array/literal text/T "f") (array/literal binary/Function item) heap))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 10 2 94 127 1 96 1 100 0 1 127
         3 2 1 1
@@ -178,7 +192,7 @@
     (s (variant binary/Value Ref (binary/text-type heap)))
     (item (new binary/Function (array/literal binary/Value ints) s
       (array/literal binary/Value) (byte-array/of-array (array/literal i32/T 35 0 212))))]
-    (equal/same (octets (binary/module "f" (array/literal binary/Function item) heap (array/literal text/T "A")))
+    (equal/same (octets (binary/module (array/literal text/T "f") (array/literal binary/Function item) heap (array/literal text/T "A")))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 17 4 94 127 1 94 119 1 96 1 100 0 1 100 1 96 0 0
         3 3 2 2 3

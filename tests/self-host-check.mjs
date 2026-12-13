@@ -2,11 +2,9 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {rebuild} from './rebuild.mjs'
 
-const {sources, standardLibrary, diagnostics} = JSON.parse(readFileSync('input.json', 'utf8'))
+const {sources, standardLibrary, diagnostics, conversion, cases} = JSON.parse(readFileSync('input.json', 'utf8'))
 const rebuilt = rebuild({
   seed: readFileSync('seed.wasm'),
-  host: readFileSync('host.wasm'),
-  arrays: readFileSync('arrays.wasm'),
   sources,
   standardLibrary,
 })
@@ -36,3 +34,24 @@ for (const [invalid, expected] of diagnostics) {
   assert.equal(error, expected.replace(/^<input>:/, path + ':'))
 }
 assert.equal(example({[path]: source}, true)(7), 42)
+
+// Read a fallible result without prescribing its WasmGC representation in JavaScript.
+const probe = `
+(import json-sexp)
+(import std/result)
+(fn status [(r (result/T text/T text/T))] i32/T
+  (match r ((Ok _) 0) ((Err _) 1)))
+(fn output [(r (result/T text/T text/T))] text/T
+  (match r ((Ok value) value) ((Err message) message)))`
+const project = {'tools/json-sexp.dx': conversion, 'tools/probe.dx': probe}
+const names = ['json-sexp/convert', 'status', 'output']
+const {bytes, error} = rebuilt.compile(project, 'tools/probe.dx', names, true)
+assert.ifError(error)
+const module = new WebAssembly.Module(bytes)
+assert.deepEqual(WebAssembly.Module.imports(module), [])
+const tool = new WebAssembly.Instance(module).exports
+for (const {input, status, output} of cases) {
+  const result = tool['json-sexp/convert'](rebuilt.pack(input))
+  assert.equal(tool.status(result), status)
+  assert.equal(rebuilt.unpack(tool.output(result)) + '\n', output)
+}

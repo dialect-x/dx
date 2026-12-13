@@ -159,10 +159,14 @@ function checkReader(min, max, pack, read) {
 (fn row [(s text/T) (end i32/T)] i32/T (get (advance s end 0 1 1) line))
 (fn col [(s text/T) (end i32/T)] i32/T (get (advance s end 0 1 1) column))
 (fn scan-comment [(s text/T) (i i32/T)] i32/T (comment-end s i))`, '{}'))
-  function emit(name) {
-    const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name})
-    return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
-  }
+  const names = ['read', 'field-context', 'open-group', 'maybe-i32', 'separator', 'delimiter',
+    'format-error', 'location', 'diagnostic', 'advance', 'atom-end', 'comment-end']
+  let fixture = source.replace('(struct/private Position', '(struct Position')
+  for (const name of names) fixture = fixture.replace('(fn/private ' + name + ' ', '(fn ' + name + ' ')
+  writeFileSync(entry, fixture)
+  const bytes = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit', name: names})
+  const reader = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const emit = name => reader[name]
   const parse = emit('read')
   function snapshot(input, result) {
     const error = read(expected['error-message'](input, result))
@@ -499,7 +503,7 @@ function checkGeneratedChecker(pack, read, host, sources) {
   assert.deepEqual(WebAssembly.Module.imports(module), [])
   const report = new WebAssembly.Instance(module).exports.report
   const loader = host.loader(table)
-  for (const path of ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx']) {
+  for (const path of ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx', 'compiler/adapter.dx']) {
     const actual = read(report(pack(path), loader))
     const expected = query('', 0, {kind: 'check', name: [], root: '.', file: path, standard: true})
     assert.equal(actual, expected, path)
@@ -815,7 +819,11 @@ function checkTypeParams(pack) {
 (fn expected [(head reader/Form)] (array/T reader/Form) (type-params head))
 (fn count [(items (array/T reader/Form))] i32/T (array/length items))
 (fn child [(items (array/T reader/Form)) (i i32/T)] reader/Form (array/get items i))`, JSON.stringify(modules)))
-  const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'type-params'})
+  const root = mkdtempSync(join(work, 'params-'))
+  cpSync('std', join(root, 'std'), {recursive: true})
+  for (const [name, input] of Object.entries(modules)) writeFileSync(join(root, name + '.dx'), input, {flag: 'wx'})
+  writeFileSync(join(root, 'signature.dx'), readFile(file).replace('(fn/private type-params ', '(fn type-params '), {flag: 'wx'})
+  const bytes = query('', 0, {root, file: 'signature.dx', standard: true, kind: 'emit', name: 'type-params'})
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports['type-params']
   for (const input of ['Foo', '()', '(Box A)', '(Pair (Box A) B)', '[a b]', '(Tree (Node (Leaf 1)))']) {
     const form = host.parse(pack(input))
@@ -925,7 +933,7 @@ function checkIntArrays(min, max, readText) {
     [[empty], [pack(65, 66)]], {read: readText})
 }
 
-function checkTextEmission(min, max) {
+function textAdapter() {
   // Use the same independent packed array with both compiler outputs.
   const text = assemble(`(module
     (type $t (array (mut i16)))
@@ -941,6 +949,10 @@ function checkTextEmission(min, max) {
   function read(value) {
     return Array.from({length: text.len(value)}, (_, i) => String.fromCharCode(text.get(value, i))).join('')
   }
+  return {pack, read}
+}
+
+function checkTextEmission(min, max, pack, read) {
   checkFormatting(min, max, pack, read)
   checkPropagation()
   compareEmission(`(fn/private (choose A) [(x A) (y A) (b bool/T)] A
@@ -956,7 +968,6 @@ function checkTextEmission(min, max) {
   checkNominalTypes()
   checkEnums(read)
   checkRecords(read)
-  checkReader(min, max, pack, read)
   compareEmission(`(import std/f32) (fn f [(s text/T)] i32/T
     (match (f32/of-text s) ((Some n) (i32/reinterpret-f32 n)) ((None) -1)))`,
     ['-0', '1.5', '5e-10', '1e38', '3.4028234663852886e38', '1e39', '1e-45', 'bad'].map(s => [pack(s)]),
@@ -1068,12 +1079,43 @@ function checkWideIntegers() {
     [[0], [-0], [Number.MAX_VALUE], [Infinity], [-Infinity], [NaN]], {standard: true, fromFile: true})
 }
 
+function checkExports() {
+  const source = `
+(fn/private step [(x i32/T)] i32/T (+ x 1))
+(fn second [(x i32/T)] i32/T (step (step x)))
+(fn first [(x i32/T)] i32/T (step x))
+(fn flag [(b bool/T)] bool/T b)
+(fn ignored [(u unit/T)] unit/T u)
+(fn unused [] i32/T 99)`
+  const name = ['first', 'second', 'flag', 'ignored']
+  const bytes = query(source, 0, {kind: 'emit', name})
+  const module = new WebAssembly.Module(bytes)
+  assert.deepEqual(WebAssembly.Module.exports(module).map(item => item.name), name)
+  const listing = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  assert.equal(listing.match(/^  \(func /gm).length, 5, listing)
+  const actual = new WebAssembly.Instance(module).exports
+  assert.equal(actual.first(41), 42)
+  assert.equal(actual.second(40), 42)
+  assert.equal(actual.flag(-9), 1)
+  assert.equal(actual.ignored(123), 0)
+  for (const [names, diagnostic] of [
+    [[], 'expected at least one name'],
+    [['first', 'step'], 'private function step'],
+    [['first', 'absent'], 'unknown function absent'],
+    [['first', 'first'], 'duplicate export first'],
+  ]) assert.equal(query(source, 1, {kind: 'emit', name: names}), diagnostic)
+}
+
 function checkEmission() {
-  checkWideIntegers()
   const min = -2147483648
   const max = 2147483647
+  const {pack, read} = textAdapter()
+  checkExports()
+  checkReader(min, max, pack, read)
+  if (process.argv[2] === '--exports') return
+  checkWideIntegers()
   checkScalarMatches(min, max)
-  checkTextEmission(min, max)
+  checkTextEmission(min, max, pack, read)
   for (const n of [min, -65, -64, -1, 0, 63, 64, max]) {
     compareEmission(`(fn f [] i32/T ${n})`, [[]])
   }
@@ -1171,13 +1213,11 @@ try {
   // Precompile only this freshly built checker, outside the fixture grant.
   // Each query still starts a fresh guest with its own input and permissions.
   execFileSync('wasmtime', ['compile', ...features, wasm, '-o', compiled])
-  const seed = bootstrapQuery('', 0, {
-    root: '.', file: 'compiler/lookup.dx', standard: true, kind: 'emit', name: 'compile',
-  })
-  rebuilt = rebuild(prepare(compiler, seed))
+  rebuilt = rebuild(prepare((file, name) =>
+    bootstrapQuery('', 0, {root: '.', file, standard: true, kind: 'emit', name})))
   checkEmission()
   console.log(`dX self-built compiler matched ${emitted} emission requests`)
-  if (process.argv[2] !== '--emit') checkSignatures()
+  if (!['--emit', '--exports'].includes(process.argv[2])) checkSignatures()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

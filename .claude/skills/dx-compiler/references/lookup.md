@@ -87,7 +87,7 @@ It does not independently validate every unused type or trait declaration.
 
 ### Emitting an executable function
 
-Pass one name to `emit`.
+Pass one or more distinct public function names to `emit`.
 The command checks the local graph and writes a binary module to stdout only after every reachable function lowers successfully.
 Inspect the output with `wasm-tools print -` or pipe it directly to a runtime.
 
@@ -101,24 +101,24 @@ printf '%s\n' '(fn double [(x i32/T)] i32/T (* x 2))' |
 
 This prints `42`.
 Use `--entry` and a read grant as for graph checks.
-The selected name becomes the sole export.
-Select a monomorphic entry.
+Each requested name becomes an export in request order.
+Select monomorphic entries.
+Missing, private and duplicate names fail the whole request.
+Exported functions share one queue of reachable helpers and one table of literals.
 Reachable generic helpers specialize at concrete calls, including nested arrays and named types.
 Check `inference/grows` for the expanding recursion guard shared by function specialization and heap layout.
 The types `i32/T`, `bool/T` and `unit/T` use Wasm `i32` storage.
 Exported functions accept any nonzero integer as true and ignore the host value of a unit argument.
 
-To inspect the reader’s own private separator predicate, run the query in its defining namespace.
+To compile the reader and its diagnostics together, run the following command.
 
 ```sh
-./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx emit separator | wasm-tools print -
+./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx emit read location diagnostic format-error | wasm-tools print -
 ```
 
-The result contains just the predicate.
-Replace `separator` with `read` to compile the full reader without host imports.
 Use `checkReader` in the comparison suite to pass packed UTF-16 input and inspect the result through bootstrap accessors.
-For a failure in number or string handling, emit `numeric` or `string-form` separately.
-Replace `separator` with `atom-end` or `comment-end` to inspect text scanning.
+The fixture exposes selected private helpers and their signature types in a test copy.
+Inspect `separator`, `atom-end` and `comment-end` there for text scanning.
 Use `delimiter` to see integer array construction and UTF-16 conversion.
 Use `maybe-i32` to inspect a floating-point input and the nominal marker for the returned option.
 Use `field-context` or `open-group` to inspect the reachable vector functions specialized for the reader’s `Form`.
@@ -133,7 +133,7 @@ The foreign constructors in `checkReader` build all five cases in the same recur
 Supply text from another WasmGC module with a `(ref $text)` result and `(type $text (array (mut i16)))`.
 See `checkTextEmission` in [the comparison suite](../../../../tests/signatures.mjs) for a runnable adapter.
 
-To inspect the recursive layout of a syntax tree, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/signature.dx emit type-params | wasm-tools print -`.
+To inspect the recursive layout of a syntax tree, emit `read` from `compiler/reader.dx`.
 The record, enum cases and array of children share a recursion group.
 See `checkTypeParams` for interop with the bootstrap parser.
 

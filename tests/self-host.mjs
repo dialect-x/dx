@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
+import {execFileSync, spawnSync} from 'node:child_process'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -8,10 +8,9 @@ import {fileURLToPath} from 'node:url'
 import {prepare} from './seed.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
-const entry = 'compiler/lookup.dx'
-const seed = execFileSync('./dx', ['run', '--read-dir', '.', entry, '--std', '--entry', entry, 'emit', 'compile'])
+const {seed, sources, standardLibrary} = prepare((file, names) =>
+  execFileSync('./dx', ['run', '--read-dir', '.', 'compiler/lookup.dx', '--std', '--entry', file, 'emit', ...names]))
 const bootstrap = createCompilerSession(readFile)
-const {host, arrays, sources, standardLibrary} = prepare(bootstrap, seed)
 const diagnostics = []
 for (const invalid of [
   '(fn answer [] i32/T false)',
@@ -25,12 +24,24 @@ for (const invalid of [
   })
 }
 
+const tool = 'tools/json-sexp.dx'
+const conversion = readFile(tool)
+const cases = [
+  [readFile('tests/scanner-corpus.json'), 0],
+  ['{"x":1.00,"x":[false,null,"🙂",9007199254740993]}', 0],
+  ['["🙂",]', 1],
+  ['{"x":'.repeat(66) + '0' + '}'.repeat(66), 1],
+].map(([input, status]) => {
+  const result = spawnSync('./dx', ['run', tool], {input, encoding: 'utf8'})
+  assert.equal(result.status, status, result.stderr)
+  assert.equal(status ? result.stdout : result.stderr, '')
+  return {input, status, output: status ? result.stderr : result.stdout}
+})
+
 const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
-  for (const [name, bytes] of Object.entries({seed, host, arrays})) {
-    writeFileSync(join(cwd, name + '.wasm'), bytes, {flag: 'wx'})
-  }
-  writeFileSync(join(cwd, 'input.json'), JSON.stringify({sources, standardLibrary, diagnostics}), {flag: 'wx'})
+  writeFileSync(join(cwd, 'seed.wasm'), seed, {flag: 'wx'})
+  writeFileSync(join(cwd, 'input.json'), JSON.stringify({sources, standardLibrary, diagnostics, conversion, cases}), {flag: 'wx'})
   const check = fileURLToPath(new URL('./self-host-check.mjs', import.meta.url))
   execFileSync(process.execPath, [check], {cwd, env: {PATH: ''}, stdio: 'inherit'})
 } finally {
