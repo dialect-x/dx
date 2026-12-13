@@ -754,3 +754,42 @@
   (let ok (lambda [x] (variant (result/T _ text/T) Ok x))
     (and (= (result/value-or (ok 42) 0) 42)
       (result/value-or (apply ok true) false))))
+
+(type/alias/private (Outcome Error Item) (result/T Item Error))
+
+(test "an expected result supplies the missing error type through an alias"
+  (let/* [(ok (lambda [x] (variant Outcome Ok x)))
+    ((n (result/T i32/T text/T)) (ok 42))
+    ((flag (result/T bool/T i32/T)) (apply ok true))
+    ((other (result/T i32/T bool/T)) (invoke ok 7))]
+    (and (= (result/value-or n 0) 42)
+      (result/value-or flag false)
+      (= (result/value-or other 0) 7))))
+
+(struct/private (Noted A B) [(value A) (note (option/T B) :optional)])
+
+(test "a record result fixes the omitted optional field type per call"
+  (let/* [(wrap (lambda [value] (new Noted {:value})))
+    ((a (Noted i32/T text/T)) (wrap 42))
+    ((b (Noted bool/T i32/T)) (apply wrap true))]
+    (and (= (get a value) 42) (get b value)
+      (match (get a note) ((None) true) (_ false))
+      (match (get b note) ((None) true) (_ false)))))
+
+(type/alias/private (Ignore A B) (array/T A))
+(type/alias/private (Fixed X) (Ignore i32/T X))
+(struct/private (Hidden A) [(items (Fixed A))])
+
+(test "a record result can supply a type discarded by a field alias"
+  (let/* [(wrap (lambda [xs] (new Hidden xs)))
+    ((a (Hidden i32/T)) (wrap (array/literal _ 41)))
+    ((b (Hidden bool/T)) (wrap (array/literal _ 42)))]
+    (and (= (array/get (get a items) 0) 41)
+      (= (array/get (get b items) 0) 42))))
+
+(test "a zero argument constructor uses each call’s expected option type"
+  (let/* [(empty (lambda [] (variant option/T None)))
+    ((n (option/T i32/T)) (empty))
+    ((flag (option/T bool/T)) (apply empty))]
+    (and (= (option/value-or n 42) 42)
+      (option/value-or flag true))))

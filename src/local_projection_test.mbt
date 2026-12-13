@@ -419,7 +419,7 @@ test "nested constructor lambdas check shared and missing evidence per call" {
     #|(struct (Hidden A) [(items (Fixed A))])
     #|(fn run [] (Hidden bool/T)
     #|  (let wrap (lambda [xs] (new Hidden xs))
-    #|    (let _ (as (Hidden i32/T) (wrap (array/literal i32/T 42)))
+    #|    (let _ (wrap (array/literal i32/T 42))
     #|      (wrap (array/literal i32/T 1)))))
   for
     (source, expected) in [
@@ -803,5 +803,95 @@ test "record lambdas never generalize fixed owner arguments" {
       err,
       Some(@dx.ArgumentTypeAt("", 4, column, "wrap", slot, "i32/T", "bool/T")),
     )
+  }
+}
+
+///|
+test "local constructors require independent evidence for each result" {
+  for
+    (init, column) in [
+      ("(variant/fn r/T Ok)", 23),
+      ("(lambda [x] (variant r/T Ok x))", 32),
+      ("(lambda [x] (variant (r/T _ _) Ok x))", 39),
+    ] {
+    let source =
+      $|(import std/result :as r)
+      $|(fn run [] unit/T
+      $|  (let ok \{init}
+      $|    (do (as (r/T i32/T text/T) (ok 42)) (ok true) ())))
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      err,
+      Some(@dx.CannotInferTypeArgumentAt("", 3, column, "r/T", "E")),
+    )
+  }
+}
+
+///|
+test "expected result specializes constructor lambdas like case references" {
+  for command in [false, true] {
+    for init in ["(lambda [x] (variant r/T Ok x))", "(variant/fn r/T Ok)"] {
+      let source =
+        $|(import std/result :as r)
+        $|(fn run [] bool/T
+        $|  (let/* [(ok \{init})
+        $|    ((a (r/T i32/T text/T)) (ok 42))
+        $|    ((b (r/T bool/T i32/T)) (ok true))]
+        $|    (and (= (r/value-or a 0) 42)
+        $|      (r/value-or b false))))
+        $|(fn main [] unit/T (do (run) ()))
+      let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+      for
+        (line, column, expected) in [
+          (3, 12, "(-> Item (r/T Item E))"),
+          (4, 30, "(-> i32/T (r/T i32/T text/T))"),
+          (5, 30, "(-> bool/T (r/T bool/T i32/T))"),
+        ] {
+        let answers = []
+        let queried = @dx.compile_source_with_loader(
+          source,
+          _ => "",
+          command~,
+          type_at=(line, column, fn(ty) { answers.push(ty) }),
+        )
+        assert_eq(answers, [expected], msg="\{init} at \{line}:\{column}")
+        assert_eq(queried, plain)
+      }
+      assert_false(plain.contains("call_ref"))
+    }
+  }
+}
+
+///|
+test "a nullary constructor lambda retains a generic binding and concrete calls" {
+  let source =
+    #|(struct (Buffer A) [(items (array/T A) :default (array/literal _))])
+    #|(fn run [] bool/T
+    #|  (let/* [(make (lambda [] (new Buffer {})))
+    #|    ((a (Buffer i32/T)) (make))
+    #|    ((b (Buffer i32/T)) (apply make))
+    #|    ((c (Buffer bool/T)) (make))]
+    #|    (and (! (ref/same (get a items) (get b items)))
+    #|      (= (array/length (get c items)) 0))))
+  for
+    (line, column, expected) in [
+      (3, 12, "(-> (Buffer A))"),
+      (4, 26, "(-> (Buffer i32/T))"),
+      (6, 27, "(-> (Buffer bool/T))"),
+    ] {
+    let answers = []
+    ignore(
+      @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      ),
+    )
+    assert_eq(answers, [expected])
   }
 }

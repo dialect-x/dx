@@ -1863,9 +1863,13 @@ fn Scope::check_let_chain(
     }
     if binder is Symbol(name) &&
       name != "_" &&
-      init is List([Symbol("variant/fn") as head, ..]) &&
+      init
+      is List(
+        [Symbol("variant/fn") as head, ..]
+        | [Symbol("lambda") as head, List([Symbol("list")]), _],
+      ) &&
       init.local_lambda_body()
-      is Some(ConstructorLambda(owner, target, args, order)) {
+      is Some(ConstructorLambda(construction, target, args, order)) {
       if lambda_uses is None {
         lambda_uses = Some(inner.local_lambda_uses(form))
       }
@@ -1877,7 +1881,7 @@ fn Scope::check_let_chain(
           binder,
           head,
           [],
-          owner,
+          construction,
           target,
           args,
           order,
@@ -1948,9 +1952,9 @@ fn Scope::check_let_chain(
                       ops,
                     ),
                   )
-                ConstructorLambda(owner, target, args, order) =>
+                ConstructorLambda(construction, target, args, order) =>
                   inner.local_constructor(
-                    binder, head, params, owner, target, args, order, ops,
+                    binder, head, params, construction, target, args, order, ops,
                   )
                 Forward(target, args, direct) =>
                   inner.local_forwarder(

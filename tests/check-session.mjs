@@ -281,6 +281,29 @@ async function checkCallbacks() {
       assert.deepEqual(await request('type 4 25'), {ok: true, type: '(-> i32/T (Box i32/T))'})
     }
   }
+  // Only the second call loses its expected error type between edits.
+  {
+    const source = ['(import std/result :as r)',
+      '(fn run [] unit/T',
+      '  (let ok (lambda [x] (variant r/T Ok x))',
+      '    (let (a (r/T i32/T text/T)) (ok 42)',
+      '      (let BINDER (ok true) ()))))'].join('\n')
+    for (const error of ['i32/T', null, 'bool/T']) {
+      const binder = error ? `(b (r/T bool/T ${error}))` : 'b'
+      const edited = source.replace('BINDER', binder)
+      writeFileSync(file, edited)
+      await compare(error !== null)
+      if (error === null) {
+        assert.equal((await request()).diagnostic, `${file}:3:32: cannot infer type argument 'E' for 'r/T'`)
+        continue
+      }
+      for (const [line, item, failure] of [[4, 'i32/T', 'text/T'], [5, 'bool/T', error]]) {
+        const column = edited.split('\n')[line - 1].indexOf('ok ') + 1
+        assert.deepEqual(await request(`type ${line} ${column}`),
+          {ok: true, type: `(-> ${item} (r/T ${item} ${failure}))`})
+      }
+    }
+  }
   // Editing the fixed slot changes both uses while each hole stays independent.
   {
     const source = ['(import std/result :as r)',

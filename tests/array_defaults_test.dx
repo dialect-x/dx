@@ -67,3 +67,13 @@
     (and (! (ref/same (get a values) (get b values)))
       (get c seed)
       (= (array/length (get c values)) 0))))
+
+(struct/private (Buffer A) [(items (array/T A) :default (array/literal _))])
+
+(test "a zero argument constructor creates fresh arrays at each result type"
+  (let/* [(make (lambda [] (new Buffer {})))
+    ((a (Buffer i32/T)) (make))
+    ((b (Buffer i32/T)) (apply make))
+    ((c (Buffer bool/T)) (make))]
+    (and (! (ref/same (get a items) (get b items)))
+      (= (array/length (get c items)) 0))))

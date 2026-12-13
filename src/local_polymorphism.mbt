@@ -22,11 +22,10 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
       (annotation is List(_) && annotation.first_type_hole() is Some(_)) else {
       return None
     }
-    return Some(ConstructorLambda(annotation, CaseReference(token), [], []))
+    return Some(ConstructorLambda(init, CaseReference(token), [], []))
   }
   guard init
     is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), body]) &&
-    !inputs.is_empty() &&
     inputs.all(p => p is Symbol(_)) else {
     return None
   }
@@ -35,19 +34,20 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
       inputs
       .search_by(p => p is Symbol(id) && id == selected)
       .map(i => Projection(i))
-    List([Symbol("variant"), owner, Symbol(_) as token, .. args]) =>
-      constructor_lambda(inputs, owner, CaseLambda(token), args)
-    List([Symbol("new"), owner, List([Keyword("fields"), .. entries])]) => {
+    List([Symbol("variant"), _, Symbol(_) as token, .. args]) =>
+      constructor_lambda(inputs, body, CaseLambda(token), args)
+    List([Symbol("new"), _, List([Keyword("fields"), .. entries])]) => {
       guard entries.length() == 2 * inputs.length() else { return None }
       let values = Array::makei(inputs.length(), i => entries[2 * i + 1])
-      constructor_lambda(inputs, owner, NamedRecord(entries), values[:])
+      constructor_lambda(inputs, body, NamedRecord(entries), values[:])
     }
-    List([Symbol("new"), owner, .. args]) =>
-      constructor_lambda(inputs, owner, PositionalRecord, args)
+    List([Symbol("new"), _, .. args]) =>
+      constructor_lambda(inputs, body, PositionalRecord, args)
     List([Symbol("apply"), Symbol(name) as target, .. args])
     | List([Symbol(name) as target, .. args]) => {
       // Only named calls accept labels. Check their arity after resolving
       // the target so a missing or duplicate argument keeps its diagnostic.
+      guard !inputs.is_empty() else { return None }
       let direct = !(body is List([Symbol("apply"), ..]))
       if args.any(arg => arg is Keyword(_)) {
         guard direct && args.all(arg => arg is (Symbol(_) | Keyword(_))) else {
@@ -72,7 +72,7 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
 /// Require a permutation so every input is used once, with no captures or computed arguments.
 fn constructor_lambda(
   inputs : ArrayView[Form],
-  owner : Form,
+  body : Form,
   target : LambdaConstructor,
   args : ArrayView[Form],
 ) -> LocalLambdaBody? {
@@ -88,7 +88,7 @@ fn constructor_lambda(
     positions.remove(id)
     order.push(i)
   }
-  Some(ConstructorLambda(owner, target, args, order))
+  Some(ConstructorLambda(body, target, args, order))
 }
 
 ///|
@@ -304,79 +304,6 @@ fn Scope::local_projection(
 }
 
 ///|
-/// Follow the positions that unify_argument can learn from. Alias bodies
-/// have their own parameters. Summarize each once instead of expanding
-/// repeated subtrees or counting an argument discarded by an alias.
-fn TypeEnv::constructor_sources(
-  self : TypeEnv,
-  params : Array[String],
-  payload : Array[Form],
-  inputs : ArrayView[Form],
-  order : Array[Int32],
-) -> Array[Form]? {
-  let by_type = Map([])
-  // Prefer a direct input for diagnostics when both shapes occur.
-  for slot, annotation in payload {
-    if annotation is Symbol(name) && !by_type.contains(name) {
-      by_type[name] = inputs[order[slot]]
-    }
-  }
-  if params.any(name => !by_type.contains(name)) {
-    let slots : Map[String, Array[Int32]] = Map([])
-    fn collect(pattern : Form, found : Set[String]) -> Unit {
-      match pattern {
-        Symbol(name) => found.insert(name)
-        // An associated type does not identify its receiver.
-        List([Symbol("type/of"), ..]) => ()
-        List([Symbol(owner), .. args]) if self.aliases.get(owner)
-          is Some(definition) => {
-          guard args.length() == definition.params.length() else { return }
-          let used = slots
-            .get(owner)
-            .unwrap_or_else(() => {
-              let names = Set([])
-              collect(definition.target, names)
-              let indices = []
-              for i, param in definition.params {
-                if names.contains(param) {
-                  indices.push(i)
-                }
-              }
-              slots[owner] = indices
-              indices
-            })
-          for i in used {
-            collect(args[i], found)
-          }
-        }
-        List([_, .. parts]) =>
-          for part in parts {
-            collect(part, found)
-          }
-        _ => ()
-      }
-    }
-    for slot, annotation in payload {
-      if annotation is List(_) {
-        let found = Set([])
-        collect(annotation, found)
-        for name in found {
-          if !by_type.contains(name) {
-            by_type[name] = inputs[order[slot]]
-          }
-        }
-      }
-    }
-  }
-  let sources = []
-  for param in params {
-    guard by_type.get(param) is Some(input) else { return None }
-    sources.push(input)
-  }
-  Some(sources)
-}
-
-///|
 priv struct PartialOwner {
   args : Array[Form]
   params : Array[String]
@@ -448,7 +375,7 @@ fn Scope::local_constructor(
   binder : Form,
   head : Form,
   inputs : ArrayView[Form],
-  annotation : Form,
+  construction : Form,
   target : LambdaConstructor,
   args : ArrayView[Form],
   order : Array[Int32],
@@ -456,12 +383,13 @@ fn Scope::local_constructor(
 ) -> FunctionTemplate? raise CompileError {
   // Access checks use the underlying declaration. Inference and the
   // specialization key must retain the alias's own parameter order.
+  guard construction is List([keyword, annotation, ..]) else { return None }
   let spelling = match annotation {
     Symbol(name) if name != "_" && !self.decl.bindings.contains(name) => name
     List([Symbol(name), ..]) => name
     _ => return None
   }
-  guard self.constructor_head(head, annotation) is Some((owner, site)) &&
+  guard self.constructor_head(keyword, annotation) is Some((owner, site)) &&
     self.records.templates.get(owner) is Some(nominal) &&
     !nominal.params.is_empty() else {
     return None
@@ -554,28 +482,22 @@ fn Scope::local_constructor(
     _ => return None
   }
   let payload = if site is Some(_) { payload.map(project) } else { payload }
-  let (order, source) = if target is CaseReference(_) {
-    // Case references have no written parameters. The receiving signature
-    // or expected result may also determine arguments absent from the case.
-    let anchor : ConstructorSlots = match partial {
-      Some(view) => view.site
-      None => { head, params: type_params, written: None, projection: None, }
-    }
-    (
-      Array::makei(payload.length(), i => i),
-      LocalTypeSource::ConstructorOwner(anchor),
-    )
+  // The expected result can supply parameters missing from the payloads,
+  // including omitted optional fields. Keep diagnostics at this constructor
+  // even if a different binding has already created the same template.
+  let anchor : ConstructorSlots = match partial {
+    Some(view) => view.site
+    None =>
+      { head: keyword, params: type_params, written: None, projection: None, }
+  }
+  let order = if target is CaseReference(_) {
+    Array::makei(payload.length(), i => i)
   } else {
     guard payload.length() == inputs.length() else { return None }
-    let order = match written {
+    match written {
       Some(indices) => indices.map(pair => order[pair.1])
       None => order
     }
-    guard self.records.constructor_sources(type_params, payload, inputs, order)
-      is Some(sources) else {
-      return None
-    }
-    (order, LocalTypeSource::LambdaInputs(sources[:]))
   }
   let names = Set([])
   for input in inputs {
@@ -614,7 +536,8 @@ fn Scope::local_constructor(
           body.push(name)
         }
       }
-      if !fields.is_empty() {
+      if written is Some(_) && !nominal.defaults.is_empty() {
+        // An empty field list still asks for defaults at each invocation.
         body.push(List([Keyword("fields"), ..fields]))
       }
       let t : FunctionTemplate = {
@@ -674,7 +597,7 @@ fn Scope::local_constructor(
   Some({
     ..template,
     lambda_binding: Some({
-      source,
+      source: ConstructorOwner(anchor),
       frame: self.extra_locals,
       ops,
       slots: Map([]),
