@@ -462,6 +462,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-source-map",
+  command: "moon tool embed --text --name source_map_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-source-map",
+  input: "../std/source-map.dx",
+  output: "source_map_source.mbt",
+)
+
+rule(
   name: "embed-utf8",
   command: "moon tool embed --text --name utf8_source -i $input -o $output",
 )

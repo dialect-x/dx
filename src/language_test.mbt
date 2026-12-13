@@ -14449,6 +14449,20 @@ test "optional parameters wrap direct calls across module aliases and generics" 
 }
 
 ///|
+test "source map segments are embedded and usable without host imports" {
+  let source =
+    #|(import std/source-map :as sm)
+    #|(fn location [(offset i32/T)] text/T
+    #|  (let m (sm/create)
+    #|    (match (sm/try-map m offset 0 0 0)
+    #|      ((Ok _) (sm/mappings m))
+    #|      ((Err _) (trap)))))
+  let wat = @dx.compile_wat(@dx.read(source))
+  assert_true(wat.contains("(export \"location\")"))
+  assert_false(wat.contains("(import "))
+}
+
+///|
 test "unsigned LEB128 is embedded and usable without host imports" {
   let source =
     #|(import std/leb128 :as leb)

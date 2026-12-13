@@ -1,5 +1,7 @@
 (import std/wasm :as w)
 (import std/pair)
+(import std/result)
+(import std/source-map :as sm)
 (import std/utf8)
 
 (fn url-section [(url bytes/T)] bytes/T
@@ -21,3 +23,16 @@
     (locals (match (w/body-locals b body) ((Ok layout) layout) (_ (trap))))]
     (pair/make (get locals instructions-offset) (+ (get body offset) (get body length)))))
 (export-values "locate" locate)
+
+(fn segments [] sm/T (sm/create))
+
+(fn mapped [(m sm/T) (offset i32/T) (source i32/T) (line i32/T) (column i32/T)] bool/T
+  (result/is-ok (sm/try-map m offset source line column)))
+
+(fn unmapped [(m sm/T) (offset i32/T)] bool/T
+  (result/is-ok (sm/try-unmap m offset)))
+
+(fn mappings [(m sm/T)] bytes/T
+  (match (utf8/encode (sm/mappings m))
+    ((Ok data) data)
+    ((Err _) (trap))))

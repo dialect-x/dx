@@ -1,0 +1,69 @@
+(import std/result)
+(import std/vector)
+
+; A Wasm source map has one generated line. Offsets count bytes from
+; the start of the module. Original lines and UTF-16 columns start at zero.
+(struct/opaque T
+  [(digits (vector/T i32/T))
+    (mut offset i32/T)
+    (mut source i32/T)
+    (mut line i32/T)
+    (mut column i32/T)])
+
+(enum Error
+  (InvalidOffset i32/T i32/T)
+  (InvalidLocation i32/T i32/T i32/T))
+
+(fn create [] T
+  (new T (vector/create) 0 0 0 0))
+
+(fn/private emit [(out (vector/T i32/T)) (bits i32/T)] unit/T
+  (let/* [(rest (i32/>>> bits 5))
+    (digit (i32/| (i32/& bits 31) (if (= rest 0) 0 32)))]
+    (do
+      (vector/push out (text/code-unit-at "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" digit))
+      (if (= rest 0) () (emit out rest)))))
+
+; Each delta is a difference of two nonnegative i32 values. Its
+; magnitude fits in 31 bits, with the sign in the low bit.
+(fn/private delta [(out (vector/T i32/T)) (value i32/T)] unit/T
+  (emit out (if (< value 0)
+    (i32/| (i32/<< (- 0 value) 1) 1)
+    (i32/<< value 1))))
+
+(fn/private begin [(map T) (offset i32/T)] unit/T
+  (let out (get map digits)
+    (do
+      (if (= (vector/length out) 0) () (vector/push out 44))
+      (delta out (- offset (get map offset)))
+      (set map offset offset))))
+
+(fn try-map [(map T) (offset i32/T) (source i32/T) (line i32/T) (column i32/T)] (result/T unit/T Error)
+  (if (< offset (get map offset))
+    (variant _ Err (variant Error InvalidOffset (get map offset) offset))
+    (if (or (< source 0) (< line 0) (< column 0))
+      (variant _ Err (variant Error InvalidLocation source line column))
+      (let out (get map digits)
+        (do
+          (begin map offset)
+          (delta out (- source (get map source)))
+          (delta out (- line (get map line)))
+          (delta out (- column (get map column)))
+          (set map source source)
+          (set map line line)
+          (set map column column)
+          (variant _ Ok ()))))))
+
+; An unmapped interval preserves the previous original position.
+(fn try-unmap [(map T) (offset i32/T)] (result/T unit/T Error)
+  (if (< offset (get map offset))
+    (variant _ Err (variant Error InvalidOffset (get map offset) offset))
+    (do (begin map offset) (variant _ Ok ()))))
+
+(fn mappings [(map T)] text/T
+  (let/* [(digits (get map digits))
+    (n (vector/length digits))
+    (out (array/new-default i32/T n))]
+    (do
+      (vector/copy-into digits out 0)
+      (text/from-code-units out 0 n))))

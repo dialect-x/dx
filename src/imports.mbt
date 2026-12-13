@@ -274,6 +274,7 @@ fn standard_source(name : String) -> String? {
       "std/gen" => gen_source
       "std/equal" => equal_source
       "std/wasm" => wasm_source
+      "std/source-map" => source_map_source
       "std/utf8" => utf8_source
       "std/bytes" => bytes_source
       "std/base64" => base64_source

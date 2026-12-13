@@ -1689,6 +1689,7 @@ try {
     const size = expr => `(fn size [] i32/T ${expr})
 (export "size" size)
 (fn main [] unit/T ())`
+    assert.deepEqual(build('(import std/source-map) (fn main [] unit/T ())'), empty)
     assert.deepEqual(build('(import std/base64) (fn main [] unit/T ())'), empty)
     const packed = '(bytes/literal 0 1 2 3 4 5 6 7 8 9 10 11 255)'
     assert.deepEqual(build(`(fn dead [] bytes/T ${packed}) (fn main [] unit/T ())`), empty)

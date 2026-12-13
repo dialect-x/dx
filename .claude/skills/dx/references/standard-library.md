@@ -667,6 +667,26 @@ Each successful chunk returns the bytes from complete groups. On failure, `base6
 
 See the [stdin command](../../../../examples/base64.dx). Run `tests/run-wasm.sh base64` to compare against an independent implementation and `tests/commands.sh formats` for the script and compiled command.
 
+### Wasm source map segments
+
+Import [std/source-map](../../../../std/source-map.dx) to build the `mappings` field of a Wasm source map. Start with `source-map/create`. Pass absolute positions to `try-map` in nondecreasing order of byte offset from the start of the module. The other three numbers are the index in the map’s `sources` array, the line and the UTF-16 column. All start at zero.
+
+```dx
+(import std/source-map :as sm)
+(import std/result)
+
+(test "map bytes 16 through 19 to the start of the second line"
+  (let m (sm/create)
+    (and
+      (result/is-ok (sm/try-map m 16 0 1 0))
+      (result/is-ok (sm/try-unmap m 20))
+      (text/= (sm/mappings m) "gBACA,I"))))
+```
+
+`try-unmap` begins a gap. The next mapped segment still encodes its original position relative to the preceding mapped segment. Both operations return `(result/T unit/T sm/Error)`. A negative or decreasing byte offset gives `InvalidOffset` with the previous and requested offsets. Negative source coordinates give `InvalidLocation` with the requested source index, line and column. Both failures leave the encoder unchanged.
+
+`mappings` returns a text snapshot. The [build tool](../../../../tools/source-map.dx) uses this encoder for [source maps](commands.md#source-maps). The host supplies the source paths and writes the JSON sidecar.
+
 ### LEB128
 
 Import [std/leb128](../../../../std/leb128.dx). Each reader takes `data at limit` and returns a result with either a record containing `value` and the next offset `end`, or a `leb128/Error`. Unsigned values use all bits of the carrier, so `-1` represents the largest unsigned value. Signed reads extend the sign to 64 bits.
@@ -768,7 +788,7 @@ Use `option/map` for a callback returning a plain value and `option/and-then` fo
 
 Use `result/map` to change the success type and preserve the error payload. The callback can infer its parameter from the input result, as in `(result/map value (lambda [x] (> x 0)))`.
 
-Import `std/result` for `(result/T T E)`. Construct an `Ok T` or an `Err E` with `variant`. `result/value-or` returns the success payload or the supplied fallback. `option/of-result` converts success to `Some` and an error to `None`. Import `std/option` to call `option/of-result`. In the other direction, `(result/of-option value error)` returns `Ok` for `Some` and `Err error` for `None`. Both arguments are evaluated on every call. For a lazy error and early return, use [`(try-option value :error expression)`](types.md#returning-an-error-for-a-missing-option).
+Import `std/result` for `(result/T T E)`. Construct an `Ok T` or an `Err E` with `variant`. Use `result/is-ok` to test for success when you do not need the payload. `result/value-or` returns the success payload or the supplied fallback. `option/of-result` converts success to `Some` and an error to `None`. Import `std/option` to call `option/of-result`. In the other direction, `(result/of-option value error)` returns `Ok` for `Some` and `Err error` for `None`. Both arguments are evaluated on every call. For a lazy error and early return, use [`(try-option value :error expression)`](types.md#returning-an-error-for-a-missing-option).
 
 Use `(array/try-init length make)` to build an array from a fallible function of the zero-based index. Like `array/init`, it traps on a negative length. It visits each index once in ascending order and stops at the first error.
 

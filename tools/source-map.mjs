@@ -42,26 +42,18 @@ function input(data) {
 const bytes = input(binary)
 const bodies = api.bodies(bytes)
 
-const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-function vlq(n) {
-  let value = 2 * Math.abs(n) + Number(n < 0)
-  let result = ''
-  do {
-    const digit = value % 32
-    value = Math.floor(value / 32)
-    result += alphabet[digit + (value ? 32 : 0)]
-  } while (value)
-  return result
+function outputBytes(data) {
+  const buffer = Buffer.alloc(api.size(data))
+  for (let i = 0; i < buffer.length; i++) buffer[i] = api.byte(data, i)
+  return buffer
 }
 const name = basename(output)
 const encoded = api['url-section'](input(Buffer.from(encodeURIComponent(name + '.map'))))
-const section = Buffer.alloc(api.size(encoded))
-for (let i = 0; i < section.length; i++) section[i] = api.byte(encoded, i)
+const section = outputBytes(encoded)
 const directory = dirname(resolve(output))
 const sources = []
 const sourceIndices = new Map()
-const segments = []
-let generated = 0, previousSource = 0, previousLine = 0, previousColumn = 0
+const segments = api.segments()
 const {wat: probeWat, traps} = trapProbe(readFileSync(join(work, 'command.wat'), 'utf8'))
 if (traps.length) {
   const probe = assembleWat(work, probeWat)
@@ -78,11 +70,9 @@ if (traps.length) {
   if (count !== traps.length) throw new Error('Missing trap instruction')
 }
 function mapped(offset, index, line, column) {
-  segments.push([offset - generated, index - previousSource, line - previousLine, column - previousColumn].map(vlq).join(''))
-  generated = offset
-  previousSource = index
-  previousLine = line
-  previousColumn = column
+  if (!api.mapped(segments, offset, index, line, column)) {
+    throw new Error('Invalid source position at byte ' + offset)
+  }
 }
 let cursor = 0
 for (const [ordinal, path, line, column] of mapping) {
@@ -102,10 +92,10 @@ for (const [ordinal, path, line, column] of mapping) {
       mapped(trap.offset + 1, index, line, column)
     }
   }
-  segments.push(vlq(end - generated))
-  generated = end
+  if (!api.unmapped(segments, end)) throw new Error('Invalid function end at byte ' + end)
 }
-const map = {version: 3, file: name, sources, names: [], mappings: segments.join(',')}
+const mappings = outputBytes(api.mappings(segments)).toString('ascii')
+const map = {version: 3, file: name, sources, names: [], mappings}
 
 // Stage complete files on the destination filesystem before publishing the binary.
 const temp = mkdtempSync(join(directory, '.dx-map-'))

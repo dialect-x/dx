@@ -1,0 +1,40 @@
+(import std/result)
+(import std/source-map :as sm)
+
+(test "source changes and unmapped offsets retain the previous original position"
+  (let m (sm/create)
+    (and
+      (text/= (sm/mappings m) "")
+      (result/is-ok (sm/try-map m 0 0 0 0))
+      (result/is-ok (sm/try-map m 16 1 20 3))
+      (result/is-ok (sm/try-unmap m 17))
+      (result/is-ok (sm/try-map m 18 0 0 0))
+      (text/= (sm/mappings m) "AAAA,gBCoBG,C,CDpBH"))))
+
+(test "bad positions leave the encoder unchanged"
+  (let m (sm/create)
+    (and
+      (result/is-ok (sm/try-map m 3 1 1 1))
+      (bool/! (result/is-ok (sm/try-unmap m -1)))
+      (match (sm/try-unmap m 2) ((Err (InvalidOffset 3 2)) true) (_ false))
+      (match (sm/try-map m 1 1 1 1) ((Err (InvalidOffset 3 1)) true) (_ false))
+      (match (sm/try-map m 7 2 -1 0) ((Err (InvalidLocation 2 -1 0)) true) (_ false))
+      (result/is-ok (sm/try-map m 4 1 1 1))
+      (text/= (sm/mappings m) "GCCC,CAAA"))))
+
+(test "maximum positive and negative deltas use all 32 encoded bits"
+  (let m (sm/create)
+    (and
+      (result/is-ok (sm/try-map m 0 0 0 2147483647))
+      (result/is-ok (sm/try-map m 2147483647 0 0 0))
+      (text/= (sm/mappings m) "AAA+/////D,+/////DAA//////D"))))
+
+(test "a trailing unmapped byte has one field and does not change an earlier snapshot"
+  (let m (sm/create)
+    (and
+      (result/is-ok (sm/try-map m 0 0 0 0))
+      (let first (sm/mappings m)
+        (and
+          (result/is-ok (sm/try-unmap m 1))
+          (text/= first "AAAA")
+          (text/= (sm/mappings m) "AAAA,C"))))))

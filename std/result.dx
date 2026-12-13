@@ -5,6 +5,9 @@
 
 (enum (T Item E) (Ok Item) (Err E) :derive [equal/Eq hash/Hash order/Ord])
 
+(fn (is-ok Item E) [(value (T Item E))] bool/T
+  (match value ((Ok _) true) ((Err _) false)))
+
 (fn (of-option Item E) [(value (option/T Item)) (error E)] (T Item E)
   (match value ((Some item) (variant T Ok item)) ((None) (variant T Err error))))
 
