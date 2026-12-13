@@ -42,12 +42,16 @@
     ((Err (Io code)) (raise (text/format "cannot read file (WASI errno " code ")")))
     ((Err (InvalidUtf8 at)) (raise (text/format "invalid UTF-8 at byte " at)))))
 
-(struct/private Input [(entry (option/T text/T)) (standard bool/T)])
+(struct/private Input [(entry (option/T text/T)) (standard bool/T) (block bool/T)])
 
 (fn/private program [(input Input)] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
-      (result/map-error (source/load path read :standard (get input standard)) source/format-error))
+      (if (get input block)
+        (match (cli/read-stdin-text)
+          ((Err _) (raise "cannot read documentation block"))
+          ((Ok text) (result/map-error (source/load-block path read (get input standard) text) source/format-error)))
+        (result/map-error (source/load path read (get input standard)) source/format-error)))
     ((None)
       (if (get input standard) (raise "--std requires --entry")
         (match (cli/read-stdin-text)
@@ -137,6 +141,9 @@
       (if (or (!= (array/length names) 0) (match owner ((Some _) true) (_ false)))
         (raise (text/format (spelling query) " takes no names or --from")) ())
       (if (= (array/length names) 0) (raise "expected at least one name") ())))
+    (_ (if (and (get request block) (or (match query ((Tests) false) (_ true))
+      (match (get request entry) ((None) true) (_ false))))
+      (raise "--test-block requires --entry and tests") ()))
     (input (try/result (program request)))
     (prepared (try/result (prepare input query (if all "" (array/get names 0)))))
     (input (get prepared graph))
@@ -166,10 +173,11 @@
 (fn main [] unit/T
   (cli/parse-as "lookup" "Inspect declarations, check local functions or emit a Wasm module."
     (cli/combine4
-      (cli/combine
+      (cli/combine3
         (cli/option "entry" "e" "FILE" "Load this file and local imports under the granted directory.")
         (cli/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
-        (lambda [entry standard] (new Input entry standard)))
+        (cli/flag "test-block" :help "Read a documentation example on stdin with locations relative to --entry.")
+        (lambda [entry standard block] (new Input entry standard block)))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
         (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Emit) (variant _ Build) (variant _ Tests) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)

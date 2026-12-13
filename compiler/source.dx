@@ -118,17 +118,32 @@
 ; Resolves a local program.
 ; Follows imports from the entry using the supplied reader and optional standard library resolution.
 (fn load [(entry text/T) (read Loader) (standard bool/T :default false)] (result/T Program Error)
-  (if (! (and (module/valid-path entry) (text/ends-with entry ".dx")))
+  (load-entry entry read standard (variant _ None)))
+
+; Loads a fenced example with imports relative to the document.
+; @param block Source padded to match the original line numbers.
+(fn load-block [(entry text/T) (read Loader) (standard bool/T) (block text/T)] (result/T Program Error)
+  (load-entry entry read standard (variant _ Some block)))
+
+(fn/private load-entry [(entry text/T) (read Loader) (standard bool/T) (block (option/T text/T))]
+  (result/T Program Error)
+  (if (! (and (module/valid-path entry) (match block
+    ((None) (text/ends-with entry ".dx"))
+    ((Some _) true))))
     (raise (variant Error InvalidEntry entry))
     (let/* [
       (leaf (option/value-or (path/file-name entry) ""))
       (id (if (and standard (text/starts-with entry "std/")) entry leaf))
-      (owner (text/slice id 0 (- (text/code-unit-length id) 3)))
+      (owner (match block
+        ((None) (text/slice id 0 (- (text/code-unit-length id) 3)))
+        ((Some _) "")))
       (parent (path/parent entry))
       (root (if (text/= parent ".") "" parent))
       (state (create standard))
       (seen ((set/create text/T)))
-      (content (try/result (apply read entry) :map-error (lambda [why] (variant Error Unavailable entry why))))
+      (content (match block
+        ((None) (try/result (apply read entry) :map-error (lambda [why] (variant Error Unavailable entry why))))
+        ((Some text) (if (reader/has-test text) text ""))))
       (first (try/result (register state (new Source entry content) owner)))]
       (do
         (set/insert seen owner)

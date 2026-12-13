@@ -1575,7 +1575,44 @@ function checkPackedFields() {
   }
 }
 
+function checkReferenceTables() {
+  compareEmission(`
+(tag first [i32/T i64/T])
+(tag second [i32/T i64/T])
+(fn f [(n i32/T)] i32/T
+  (try
+    (try
+      (try (throw first n (i64/literal "2"))
+        (catch/ref first [x y caught] (rethrow caught)))
+      (catch second [a b] 0))
+    (catch first [x y] (+ x (i64/low-bits y)))))`, [[0], [40]])
+  compareEmission(`
+(tag stop [])
+(fn f [] i32/T (try (throw stop) (catch stop [] 42)))`, [[]])
+  compareEmission(`
+(fn private-step [(n i32/T)] i32/T (+ n 1))
+(type/alias Step (FnRef i32/T i32/T))
+(global saved Step (ref/func private-step))
+(table slots Step 3 :init (ref/func private-step))
+(fn f [(n i32/T)] i32/T
+  (do (table/fill slots 1 (global/get saved) 2)
+    (apply (table/get slots 2) n)))`, [[1], [41]])
+  for (const [input, error] of [
+    ['(tag fail [i32/T]) (fn f [] i32/T (throw fail false))', /expects i32/],
+    ['(tag fail [i32/T]) (fn f [] i32/T (try 1 (catch fail [] 2)))', /handler bindings/],
+    ['(table slots i31/T 1) (fn f [] i32/T 0)', /needs an initializer/],
+    ['(table t (Nullable i31/T) 1) (elements t 0 [1]) (fn f [] i32/T 0)', /constant table initializer/]
+  ]) {
+    assert.throws(() => compiler.compile(input, '{}'))
+    assert.match(query(input, 1, {kind: 'emit'}), error)
+  }
+}
+
 function checkNativeResults() {
+  for (const op of ['i32/from-i31', 'i32/from-i31-unsigned']) {
+    compareEmission(`(fn f [(n i32/T)] i32/T (${op} (i31/from-i32 n)))`,
+      [[0], [-1], [1073741824], [-2147483648], [2147483647]])
+  }
   compareEmission(`
 (fn/private identity [(n i32/T)] i32/T n)
 (fn/private next [(n i32/T)] i32/T (+ n 1))
@@ -2284,6 +2321,7 @@ function checkAssociated() {
   checkEnumValues()
   checkWidePatterns()
   checkPackedFields()
+  checkReferenceTables()
   checkNativeResults()
   checkViews()
   checkDerivedDisplay()

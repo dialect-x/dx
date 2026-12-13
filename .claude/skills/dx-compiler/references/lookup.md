@@ -49,6 +49,11 @@ A file error prevents all its tests from running.
 Use the standalone query `--std --entry tests/random.test.dx tests` to inspect the Wasm directly.
 Follow `suite/compile` for test definitions, `binary/with-custom` for source ranges and `standaloneSuite` in `tools/test-compiler.mjs` for runner integration.
 An entry with no tests emits a valid module with no function exports.
+For Markdown, pass the padded block to `--std --entry guide/example.md --test-block tests` on stdin.
+Keep `source/load` callable with the same three Wasm arguments when adding another source input.
+A defaulted dX parameter still changes the exported Wasm signature.
+Use `checkSource` in `tests/signatures.mjs` to exercise the host calling convention.
+Compare deliberately failing tests as well as passing ones to check operand values, source ranges and replay instructions.
 Exercise this boundary alongside duplicate names, private helpers, Unicode columns and seeded replay with `tests/commands.sh self-host`.
 
 ## Looking up declarations

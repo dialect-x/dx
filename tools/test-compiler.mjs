@@ -44,14 +44,14 @@ function save(path, suite) {
 // The compiler records UTF-16 expression ranges in function export order.
 // Report columns in Unicode scalars and treat CRLF as a single line break.
 function standaloneSuite(compiler, {file, block, entry}) {
-  if (block) throw new Error('The standalone compiler requires a .dx test file')
   const path = relative(process.cwd(), entry)
   if (path.startsWith('../')) throw new Error('Test file is outside the working directory')
-  const source = readFile(file)
+  const source = block?.source ?? readFile(file)
   let bytes
   try {
     bytes = execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
-      '--dir', '.', compiler, '--std', '--entry', path, 'tests'], {stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
+      '--dir', '.', compiler, '--std', '--entry', path, ...(block ? ['--test-block'] : []), 'tests'],
+      {input: block?.source, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
   } catch (error) {
     throw new Error(error.stderr?.toString().trimEnd() || error.message)
   }

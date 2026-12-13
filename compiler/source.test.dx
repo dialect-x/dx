@@ -1,3 +1,4 @@
+(import reader)
 (import source)
 (import symbol)
 (import std/array)
@@ -55,3 +56,10 @@
         (if (text/= file "main.dx") (variant _ Ok (text/format "(import " target ")")) (trap))))
         ((Err (Module _ _)) true)
         (_ false)))))
+
+(test "documentation checks only top-level test heads"
+  (and (reader/has-test "( ; note\r\n ,test \"name\" true)")
+    (reader/has-test "(test \"unfinished\"")
+    (! (reader/has-test "; (test commented)\n(fn test [] bool/T true)"))
+    (! (reader/has-test "(fn f [] bool/T (test nested))"))
+    (! (reader/has-test "[test] (test-data true) \"(test quoted)\""))))

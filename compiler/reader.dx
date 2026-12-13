@@ -65,6 +65,25 @@
         ((Err offset) (raise (variant Error InvalidString (+ start offset))))))
       (_ (string-form s start (+ at 1))))))
 
+; Stop at the first test head so an unfinished test still reaches the normal parser.
+(fn/private test-head [(s text/T) (at i32/T) (depth i32/T) (head bool/T)] bool/T
+  (if (>= at (text/code-unit-length s)) false
+    (let c (text/code-unit-at s at)
+      (match c
+        (59 (test-head s (comment-end s (+ at 1)) depth head))
+        (34 (match (string-form s at (+ at 1))
+          ((Ok token) (test-head s (get token end) depth false))
+          (_ false)))
+        ((:or 40 91 123) (test-head s (+ at 1) (+ depth 1) (and (= c 40) (= depth 0))))
+        ((:or 41 93 125) (test-head s (+ at 1) (if (> depth 0) (- depth 1) 0) false))
+        (_ (if (separator c) (test-head s (+ at 1) depth head)
+          (let end (atom-end s at)
+            (or (and head (text/= (text/slice s at end) "test"))
+              (test-head s end depth false)))))))))
+
+; Detects top-level tests in documentation without requiring unrelated fragments to parse.
+(fn has-test [(s text/T)] bool/T (test-head s 0 0 false))
+
 ; JSON syntax excludes spellings such as +1 and 01, which remain symbols.
 ; After syntax validation, a failed finite conversion means overflow.
 (fn/private numeric [(token text/T)] Value

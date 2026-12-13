@@ -36,7 +36,7 @@
 (struct/private Plan [(memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
-  (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form))])
+  (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 (struct/private State [(origin Instance) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
@@ -950,6 +950,11 @@
       (do (if (> count 2) (try/result (pack-results state (array/get (get pair args) 1) (- count 1))) ())
         (variant _ Ok (gc (get state out) 0 (get entry index)))))))
 
+(fn/private constant-code [(state State) (value body/Expr)] (result/T (array/T i32/T) signature/Error)
+  (let out ((vector/create i32/T))
+    (do (try/result (expression (with state {out out}) value false))
+      (variant _ Ok (array/of-vector out)))))
+
 (fn/private table-slot [(state State) (target body/Table) (i i32/T)] (result/T i32/T signature/Error)
   (let/* [
     (plan (get state plan))
@@ -960,10 +965,13 @@
       ((None)
         (let/* [
           (type (try/result (layout state (get target type))))
-          (out ((vector/create i32/T)))
-          (_ (try/result (expression (with state {out out}) (get target init) false)))]
+          (init (try/result (constant-code state (get target init))))
+          (segments (try/result (array/try-map (get target segments)
+            (lambda [(item body/Elements)] (result/T binary/Elements signature/Error)
+              (let entries (try/result (array/try-map (get item entries) (lambda [entry] (constant-code state entry))))
+                (variant _ Ok (new binary/Elements (get item offset) entries)))))))]
           (do (vector/push tables token)
-            (binary/add-table (get plan heap) type (get target minimum) (get target maximum) (array/of-vector out))
+            (binary/add-table (get plan heap) type (get target minimum) (get target maximum) init segments)
             (variant _ Ok i)))))))
 
 ; Evaluate the slot first but let call_indirect read the entry after evaluating the arguments.
@@ -1015,29 +1023,88 @@
           (pack-results state packed (array/length (get output args))))
         (variant _ Ok ())))))
 
-; The inner block receives the caught exception and the outer block receives the final result.
+(fn/private tag-slot [(state State) (tag body/Tag) (i i32/T)] (result/T i32/T signature/Error)
+  (let/* [
+    (plan (get state plan))
+    (tags (get plan tags))
+    (token (get (get tag item) token))]
+    (match (vector/maybe-get tags i)
+      ((Some known) (if (ref/same token known) (variant _ Ok i) (tag-slot state tag (+ i 1))))
+      ((None)
+        (let params (try/result (array/try-map (get tag payload) (lambda [type] (layout state type))))
+          (do (vector/push tags token)
+            (binary/add-tag (get plan heap) params)
+            (variant _ Ok i)))))))
+
+; The inner block receives the payload and optional exception reference.
 ; Keep calls inside the protected expression on the stack until the handler is out of scope.
-(fn/private catch-all [(state State) (type signature/Type) (body body/Expr)
-  (token (option/T reader/Form)) (handler body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
+(fn/private catch-arm [(state State) (type signature/Type) (body body/Expr)
+  (arm body/Handler) (handler body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
     (done (nested state))
     (inner (with (nested (nested done)) {protected true}))
-    (exception (variant binary/Value Ref -23))]
+    (params (match (get arm tag)
+      ((Some tag) (get tag payload))
+      (_ (array/literal signature/Type))))
+    (names (get arm binders))
+    (count (array/length names))
+    (values (try/result (array/try-init count (lambda [i]
+      (if (= i (array/length params)) (variant _ Ok (variant binary/Value Ref -23))
+        (layout state (array/get params i)))))))
+    (capture (if (get arm capture) 1 0))]
     (do (vector/push out 2)
       (binary/value out (try/result (layout state type)))
       (vector/push out 2)
-      (binary/value out exception)
-      ; try_table with one catch_all_ref targeting the inner block.
+      (binary/block-results (get (get state plan) heap) out values)
       (vector/push out 31) (vector/push out 64) (vector/push out 1)
-      (vector/push out 3) (vector/push out 0)
+      (match (get arm tag)
+        ((Some tag) (do (vector/push out capture) (binary/unsigned out (try/result (tag-slot state tag 0)))))
+        ((None) (vector/push out (+ 2 capture))))
+      (vector/push out 0)
       (try/result (expression inner body false))
       (vector/push out 12) (vector/push out 2)
       (vector/push out 11) (vector/push out 0) (vector/push out 11)
-      (match token
-        ((Some name) (vector/push (get state slots) (new Binding name (save state exception))))
-        ((None) (vector/push out 26)))
+      (iter/for-each (iter/range 0 count) (lambda [n]
+        (let i (- (- count 1) n)
+          (vector/push (get state slots) (new Binding (array/get names i) (save state (array/get values i)))))))
       (try/result (expression done handler tail))
+      (variant _ Ok (vector/push out 11)))))
+
+; Capture only a test's final comparison, through setup forms that forward its value.
+(fn/private observe [(expr body/Expr)] body/Expr
+  (match (get expr op)
+    ((Let bindings value) (with expr {op (variant _ Let bindings (observe value))}))
+    ((Do steps) :when (> (array/length steps) 0)
+      (let/* [
+        (copy (array/clone steps))
+        (last (- (array/length copy) 1))]
+        (do (array/set copy last (observe (array/get copy last)))
+          (with expr {op (variant _ Do copy)}))))
+    ((Primitive (:as (:or "=" "i32/=" "i64/=" "f32/=" "f64/=") name) (:array left right))
+      (with expr {op (variant _ TestEqual name left right)}))
+    (_ expr)))
+
+(fn/private compare-test [(state State) (name text/T) (left body/Expr) (right body/Expr)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (plan (get state plan))
+    (out (get state out))
+    (type (try/result (layout state (get left type))))
+    (slot (binary/snapshot (get plan heap) (get plan globals) type))
+    (_ (try/result (expression state left false)))
+    (a (save state type))
+    (_ (try/result (expression state right false)))
+    (b (save state type))]
+    (do (load out a) (load out b)
+      (vector/push out (match (opcode name) ((Some op) op) (_ (trap))))
+      (vector/push out 4) (vector/push out 127)
+      (constant out 1)
+      (vector/push out 5)
+      (constant out 1) (vector/push out 36) (binary/unsigned out slot)
+      (load out a) (vector/push out 36) (binary/unsigned out (+ slot 1))
+      (load out b) (vector/push out 36) (binary/unsigned out (+ slot 2))
+      (constant out 0)
       (variant _ Ok (vector/push out 11)))))
 
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
@@ -1049,7 +1116,12 @@
 (fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get expr op)
-      ((Try body token handler) (catch-all state (get expr type) body token handler tail))
+      ((TestEqual name left right) (compare-test state name left right))
+      ((Try body arm handler) (catch-arm state (get expr type) body arm handler tail))
+      ((Throw tag args)
+        (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+          (vector/push out 8)
+          (variant _ Ok (binary/unsigned out (try/result (tag-slot state tag 0))))))
       ((Rethrow arg)
         (do (try/result (expression state arg false))
           (variant _ Ok (vector/push out 10))))
@@ -1124,15 +1196,26 @@
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((:or (Do steps) (Interrupted _ steps)) (sequence state steps 0 tail))
       ((Indirect target slot args) (indirect state target slot args (get expr type) tail))
+      ((TableCopy target source args)
+        (let/* [
+          (to (try/result (table-slot state target 0)))
+          (from (try/result (table-slot state source 0)))]
+          (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+            (vector/push out 252)
+            (vector/push out 14)
+            (binary/unsigned out to)
+            (binary/unsigned out from)
+            (variant _ Ok (constant out 0)))))
       ((TableAccess target name args)
         (let index (try/result (table-slot state target 0))
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (match name
               ("table/get" (vector/push out 37))
               ("table/set" (vector/push out 38))
-              (_ (do (vector/push out 252) (vector/push out 16))))
+              (_ (do (vector/push out 252)
+                (vector/push out (match name ("table/grow" 15) ("table/size" 16) (_ 17))))))
             (binary/unsigned out index)
-            (variant _ Ok (if (text/= name "table/set") (constant out 0) ())))))
+            (variant _ Ok (if (or (text/= name "table/set") (text/= name "table/fill")) (constant out 0) ())))))
       ((GlobalGet target)
         (do (vector/push out 35)
           (variant _ Ok (binary/unsigned out (try/result (global-slot state target 0))))))
@@ -1174,6 +1257,10 @@
         "array/set" "array/fill" "array/copy" "byte-array/literal" "byte-array/repeat" "byte-array/length"
         "byte-array/get" "byte-array/get-signed" "byte-array/set" "byte-array/fill" "byte-array/copy") name) args)
         (array-operation state expr name args))
+      ((Primitive (:as (:or "i31/from-i32" "i32/from-i31" "i32/from-i31-unsigned") name) (:array arg))
+        (do (try/result (expression state arg false))
+          (vector/push out 251)
+          (variant _ Ok (vector/push out (match name ("i31/from-i32" 28) ("i32/from-i31" 29) (_ 30))))))
       ((Primitive "ref/null" _)
         (match (try/result (layout state (get expr type)))
           ((Nullable index)
@@ -1359,7 +1446,10 @@
                 (try/result (unpack-results state result))))))
         ((None)
           (match (get item body)
-            ((Some body) (try/result (expression state body true)))
+            ((Some body)
+              (let test (and exported (get target private)
+                (match (get token value) ((Symbol name) (text/starts-with name "dx.test:")) (_ false)))
+                (try/result (expression state (if test (observe body) body) true))))
             ((None) (host-call state target parameters output (get sig result))))))
       (variant _ Ok (new binary/Function parameters output (array/of-vector (get state locals))
         (array/of-vector (get state out)))))))
@@ -1563,7 +1653,7 @@
     (heap (binary/heap))
     (exports (if command (array/literal text/T "_start") names))
     (plan (new Plan (memory/create exports) (storage/create entry index heap) heap index
-      (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create) (vector/create) (vector/create)))
+      (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (if command
       (let/* [
         (target (array/get targets 0))

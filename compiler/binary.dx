@@ -5,6 +5,7 @@
 (import std/leb128)
 (import std/map)
 (import std/option)
+(import std/text)
 (import std/utf8)
 (import std/vector)
 
@@ -69,12 +70,12 @@
 
 ; Shares type indices across functions.
 ; Interns heap layouts in discovery order.
-(struct/opaque Heap [(tables (vector/T Table)) (imports (vector/T Import)) (mut grouped i32/T) (callbacks (map/T i32/T i32/T)) (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
+(struct/opaque Heap [(tags (vector/T i32/T)) (snapshots (vector/T Snapshot)) (tables (vector/T Table)) (imports (vector/T Import)) (mut grouped i32/T) (callbacks (map/T i32/T i32/T)) (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
 
 ; Starts a new module.
 ; Creates an empty registry for heap types.
 (fn heap [] Heap
-  (new Heap (vector/create) (vector/create) 0 (map/create) (map/create) (vector/create)))
+  (new Heap (vector/create) (vector/create) (vector/create) (vector/create) 0 (map/create) (map/create) (vector/create)))
 
 (fn/private intern-import [(items (vector/T Import)) (item Import) (i i32/T)] i32/T
   (match (vector/maybe-get items i)
@@ -338,6 +339,22 @@
         (do (vector/push out 1) (value out result)))
       (array/of-vector out))))
 
+; Registers a tag with its own identity even when another tag carries the same types.
+(fn add-tag [(heap Heap) (params (array/T Value))] unit/T
+  (vector/push (get heap tags) (type-index (get heap indices) (get heap entries)
+    (function-type params (variant _ I32) true))))
+
+; Encodes the result types of a handler block with no inputs.
+(fn block-results [(heap Heap) (out (vector/T i32/T)) (types (array/T Value))] unit/T
+  (match types
+    ((:array) (vector/push out 64))
+    ((:array type) (value out type))
+    (_ (let sig ((vector/create i32/T))
+      (do (vector/push sig 96) (unsigned sig 0)
+        (unsigned sig (array/length types))
+        (array/for-each types (lambda [type] (value sig type)))
+        (signed out (type-index (get heap indices) (get heap entries) (array/of-vector sig))))))))
+
 (fn/private label [(out (vector/T i32/T)) (name text/T)] unit/T
   (match (utf8/encode name)
     ((Ok data) (do (unsigned out (byte-array/length data)) (append out data)))
@@ -384,11 +401,13 @@
   (array/for-each words (lambda [word]
     (if (< word 0) (unsigned out (+ base (- -1 word))) (vector/push out word)))))
 
-(struct/private Table [(type Value) (minimum i32/T) (maximum (option/T i32/T)) (init (array/T i32/T))])
+; Carries a table offset and the constant expression for each initial entry.
+(struct Elements [(offset i32/T) (entries (array/T (array/T i32/T)))])
+(struct/private Table [(type Value) (minimum i32/T) (maximum (option/T i32/T)) (init (array/T i32/T)) (segments (array/T Elements))])
 
 ; Registers a reachable typed table with a constant initializer.
-(fn add-table [(heap Heap) (type Value) (minimum i32/T) (maximum (option/T i32/T)) (init (array/T i32/T))] unit/T
-  (vector/push (get heap tables) (new Table type minimum maximum init)))
+(fn add-table [(heap Heap) (type Value) (minimum i32/T) (maximum (option/T i32/T)) (init (array/T i32/T)) (segments (array/T Elements))] unit/T
+  (vector/push (get heap tables) (new Table type minimum maximum init segments)))
 
 (fn/private table-section [(out (vector/T i32/T)) (tables (vector/T Table)) (base i32/T)] unit/T
   (let data ((vector/create i32/T))
@@ -405,6 +424,36 @@
           (instructions data (get item init) base)
           (vector/push data 11))))
       (section out 4 data))))
+
+(fn/private element-section [(out (vector/T i32/T)) (tables (vector/T Table)) (base i32/T)
+  (declared (vector/T i32/T))] unit/T
+  (let/* [
+    (data ((vector/create i32/T)))
+    (count (vector/fold tables (if (> (vector/length declared) 0) 1 0)
+      (lambda [n item] (+ n (array/length (get item segments))))))]
+    (if (= count 0) ()
+      (do (unsigned data count)
+        (if (> (vector/length declared) 0)
+          (do (unsigned data 3)
+            (vector/push data 0)
+            (unsigned data (vector/length declared))
+            (vector/fold declared () (lambda [_ i] (unsigned data (+ base i))))) ())
+        (vector/fold tables 0 (lambda [index item]
+          (do
+            (array/for-each (get item segments) (lambda [segment]
+              (do
+                ; Explicit table, offset expression, reference type and initializer expressions.
+                (unsigned data 6)
+                (unsigned data index)
+                (vector/push data 65)
+                (signed data (get segment offset))
+                (vector/push data 11)
+                (value data (get item type))
+                (unsigned data (array/length (get segment entries)))
+                (array/for-each (get segment entries) (lambda [code]
+                  (do (instructions data code base) (vector/push data 11)))))))
+            (+ index 1))))
+        (section out 9 data)))))
 
 (fn/private function-body [(out (vector/T i32/T)) (item Function) (base i32/T)] unit/T
   (let/* [
@@ -423,6 +472,38 @@
 ; Supplies a text literal or a typed constant expression without its final end opcode.
 (enum Global (Literal text/T) (Scalar Value bool/T (array/T i32/T)))
 
+(struct/private Snapshot [(name text/T) (type Value) (index i32/T)])
+
+; Reserves a seen flag and two operands for each numeric comparison kind in a test module.
+; @returns the global index of the seen flag.
+(fn snapshot [(heap Heap) (globals (vector/T Global)) (type Value)] i32/T
+  (let/* [
+    (name (match type ((I32) "i32") ((I64) "i64") ((F32) "f32") ((F64) "f64") (_ (trap))))
+    (known (vector/fold (get heap snapshots) -1 (lambda [found item]
+      (if (text/= (get item name) name) (get item index) found))))]
+    (if (>= known 0) known
+      (let/* [
+        (index (vector/length globals))
+        (zero (match type
+          ((I32) (array/literal i32/T 65 0))
+          ((I64) (array/literal i32/T 66 0))
+          ((F32) (array/literal i32/T 67 0 0 0 0))
+          ((F64) (array/literal i32/T 68 0 0 0 0 0 0 0 0))
+          (_ (trap))))]
+        (do (vector/push (get heap snapshots) (new Snapshot name type index))
+          (vector/push globals (variant _ Scalar (variant _ I32) true (array/literal i32/T 65 0)))
+          (vector/push globals (variant _ Scalar type true zero))
+          (vector/push globals (variant _ Scalar type true zero))
+          index)))))
+
+(fn/private snapshot-reader [(out (vector/T i32/T)) (item Snapshot)] unit/T
+  (let body ((vector/create i32/T))
+    (do (unsigned body 0)
+      (iter/for-each (iter/range 0 3) (lambda [i]
+        (do (vector/push body 35) (unsigned body (+ (get item index) i)))))
+      (vector/push body 11)
+      (sized out body))))
+
 ; Only text literals need a data segment and a startup assignment.
 (struct/private Segment [(slot i32/T) (text text/T)])
 
@@ -435,7 +516,7 @@
         (+ i 1))))
       (array/of-vector out))))
 
-(fn/private globals [(out (vector/T i32/T)) (slots (array/T Global)) (text-index i32/T)] unit/T
+(fn/private globals [(out (vector/T i32/T)) (slots (array/T Global)) (text-index i32/T) (base i32/T)] unit/T
   (let fields ((vector/create i32/T))
     (do (unsigned fields (array/length slots))
       (array/for-each slots (lambda [slot]
@@ -448,7 +529,7 @@
           ((Scalar type mutable code)
             (do (value fields type)
               (vector/push fields (if mutable 1 0))
-              (array/for-each code (lambda [byte] (vector/push fields byte))))))
+              (instructions fields code base))))
           (vector/push fields 11))))
       (section out 6 fields))))
 
@@ -526,7 +607,9 @@
     (declared ((vector/create i32/T)))
     (exports ((vector/create i32/T)))
     (code ((vector/create i32/T)))
-    (count (array/length items))
+    (snapshots (get heap snapshots))
+    (first-reader (array/length items))
+    (count (+ first-reader (vector/length snapshots)))
     (literals (segments slots))
     (initialize (> (array/length literals) 0))
     (text-index (if initialize (text-type heap) -1))
@@ -545,13 +628,20 @@
           (unsigned imports (type-index indices entries
             (function-type (get item parameters) (get item result) (get item void)))))))
       (unsigned functions total)
-      (iter/for-each (iter/range 0 count) (lambda [i]
+      (iter/for-each (iter/range 0 first-reader) (lambda [i]
         (match (map/get (get heap callbacks) i)
           ((Some code) (do (unsigned functions code) (vector/push declared i)))
           ((None)
             (let item (array/get items i)
               (unsigned functions (type-index indices entries
                 (function-type (get item parameters) (get item result) false))))))))
+      (vector/fold snapshots () (lambda [_ item]
+        (let sig ((vector/create i32/T))
+          (do (vector/push sig 96) (unsigned sig 0) (unsigned sig 3)
+            (value sig (variant _ I32))
+            (value sig (get item type))
+            (value sig (get item type))
+            (unsigned functions (type-index indices entries (array/of-vector sig)))))))
       (iter/for-each (iter/range count total) (lambda [_]
         (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0)))))
       (unsigned types (- (vector/length entries) (get heap grouped)))
@@ -562,9 +652,15 @@
       (section out 3 functions)
       (if (> (vector/length (get heap tables)) 0) (table-section out (get heap tables) base) ())
       (if (> (array/length memories) 0) (memory-section out memories) ())
-      (if (> (array/length slots) 0) (globals out slots text-index) ())
+      (if (> (vector/length (get heap tags)) 0)
+        (let data ((vector/create i32/T))
+          (do (unsigned data (vector/length (get heap tags)))
+            (vector/fold (get heap tags) () (lambda [_ index]
+              (do (vector/push data 0) (unsigned data index))))
+            (section out 13 data))) ())
+      (if (> (array/length slots) 0) (globals out slots text-index base) ())
 
-      (unsigned exports (array/fold memories (array/length names)
+      (unsigned exports (array/fold memories (+ (array/length names) (vector/length snapshots))
         (lambda [count item] (+ count (array/length (get item names))))))
       (iter/for-each (iter/range 0 (array/length names)) (lambda [i]
         (do (label exports (array/get names i))
@@ -573,20 +669,19 @@
       (iter/for-each (iter/range 0 (array/length memories)) (lambda [i]
         (array/for-each (get (array/get memories i) names) (lambda [name]
           (do (label exports name) (vector/push exports 2) (unsigned exports i))))))
+      (vector/fold snapshots (+ base first-reader) (lambda [index item]
+        (do (label exports (text/format "dx.failure:" (get item name)))
+          (vector/push exports 0)
+          (unsigned exports index)
+          (+ index 1))))
       (section out 7 exports)
 
       (if initialize (index-section out 8 (+ base count)) ())
-      (if (> (vector/length declared) 0)
-        (let segment ((vector/create i32/T))
-          (do (unsigned segment 1)
-            (unsigned segment 3)
-            (vector/push segment 0)
-            (unsigned segment (vector/length declared))
-            (vector/fold declared () (lambda [_ i] (unsigned segment (+ base i))))
-            (section out 9 segment))) ())
+      (element-section out (get heap tables) base declared)
       (if initialize (index-section out 12 (array/length literals)) ())
       (unsigned code total)
       (array/for-each items (lambda [item] (function-body code item base)))
+      (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item)))
       (if initialize (initializer code literals text-index) ())
       ; WASI calls a nullary function with no result.
       ; Drop the dX unit value without changing the signature of internal calls to main.

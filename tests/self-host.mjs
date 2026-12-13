@@ -68,6 +68,24 @@ function checkSuites(command, cwd) {
   compare(['--cases', '4', 'suite.dx'], 1, cwd)
   compare(['--filter', 'fresh', 'suite.dx'], 0, cwd)
   compare(['--seed', '2', '--cases', '1', '--filter', 'replay', 'suite.dx'], 1, cwd)
+  mkdirSync(join(cwd, 'guide'))
+  writeFileSync(join(cwd, 'guide/helper.dx'), '(fn ok [] bool/T true)', {flag: 'wx'})
+  const guide = 'guide/examples.md'
+  writeFileSync(join(cwd, guide), [
+    '~~~dx', '(import missing)', '; (test "ignored" false)', '(unfinished', '~~~',
+    '~~~dx', '(import helper)', '(test "same" (helper/ok))', '~~~',
+    '~~~dx', '(test "same" [seed]', '  (= seed 0))', '~~~',
+  ].join('\r\n'), {flag: 'wx'})
+  compare(['--list', guide], 0, cwd)
+  compare(['--cases', '2', guide], 1, cwd)
+  writeFileSync(join(cwd, 'numbers.dx'), `
+(test "wide" (let n (i64/literal "8") (i64/= n (i64/literal "2"))))
+(test "single" (f32/= (f32/literal "1.25") (f32/literal "4.5")))
+(test "double" (do () (f64/= (f64/literal 1.25) (f64/literal 4.5))))
+`, {flag: 'wx'})
+  compare(['numbers.dx'], 1, cwd)
+  const guides = '.claude/skills/dx/references'
+  compare(['README.md', ...readdirSync(guides).filter(name => name.endsWith('.md')).map(name => join(guides, name))], 0)
   const compile = input => spawnSync('wasmtime', [...features, command, 'tests'], {input, timeout: 10000})
   // Retrying a nested body without new evidence doubles the work at each level.
   let nested = '(array/literal _)'

@@ -536,7 +536,8 @@ Use `./dx test --jobs 1` for a serial comparison.
 
 Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone compiler](README.md#bootstrap-the-standalone-compiler).
 The same runner handles filtering, ordered reporting and property replay.
-This experimental path recompiles files and supports only the language subset implemented in dX.
+Pass a Markdown file explicitly to compile its named examples independently.
+The standalone compiler recompiles each file or example and uses the current directory to resolve standard library sources.
 
 [Wasm debug names](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) now cover types, struct fields, control labels, element segments and data segments.
 The reader checks nested maps independently for each owner and reports malformed metadata at its byte offset.
@@ -760,10 +761,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Run named Markdown tests with the standalone compiler.
-Preserve document locations, resolve sibling imports relative to the document and keep fenced examples independent.
-Exercise the ordinary `./dx test --compiler FILE.wasm FILE.md` path without a MoonBit executable or cached compiler.
-Track the remaining gaps separately from the discovered source suites.
+Build and run scripts from the ordinary launcher with an explicit standalone compiler.
+Start with a small WASI command, then exercise arguments, input, diagnostics and the exit status of a failing program.
+Use a clean checkout and a trusted compiler seed without MoonBit on the search path.
+Keep compiler access to source files separate from runtime directory grants.
+Preserve the production checks on output paths and unavailable capabilities.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1012,7 +1014,14 @@ The first offset includes the beginning of the body and the second points just p
 The runner recovers the expression and Unicode scalar location from the source.
 Imported tests stay out of the suite.
 The [self-hosting check](tests/self-host.mjs) compares listing and execution with the production runner across all recursively discovered `*.test.dx` files.
-This covers the source suites in the repository, while Markdown examples, host behavior and negative compiler tests have separate checks.
+It also compares the README and all Markdown guides in the language skill.
+The runner pads each example with blank lines and sends it over stdin with `--test-block`.
+The document path supplies the diagnostic label and import directory.
+A reader scan ignores examples without top-level tests, including incomplete fragments.
+An unfinished test still reaches the parser.
+For a final primitive numeric equality, the generated module records both operands on failure without evaluating either twice.
+The standalone runner can report those values for signed integers and floating-point numbers.
+Capturing structured and text comparisons still requires the production compiler.
 The standalone compiler checks explicit local annotations in `let` and `let/*` and passes the expected type into generic initializers.
 
 The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
@@ -1357,7 +1366,10 @@ A `leave` targets the nearest matching `block` in the same function or lambda.
 Its value and the ordinary fallthrough must agree with the block result type.
 [Propagated errors](tests/propagation.test.dx) from `raise` and `try/option :error` share type information independently of successful returns.
 A typed `:map-error` callback can supply a missing error type for an `Ok` operand.
-A single `catch/all` handler can recover from a Wasm exception or bind the original `exception` for `rethrow`.
+The dX backend supports local exception tags with ordered payloads and a single `catch`, `catch/ref` or `catch/all` arm.
+A captured exception retains its tag and payload across storage and `rethrow`.
+A null exception reference traps on rethrow.
+Imported tags and multiple handler arms remain migration work.
 Calls inside the protected expression retain their exception handler even in an explicit return.
 Wasm traps bypass the handler.
 The backend also supports `i64/from-bits` with high and low words in that order.
@@ -1421,7 +1433,10 @@ The same function can supply a single pair reference through `ref/func`.
 The checker infers type parameters from individual result slots and verifies the result count again after specialization.
 A local typed function table with a named initializer supports `table/get`, `table/set`, `table/size`, `table/call` and `table/call-values`.
 The slot expression runs before the arguments and the indirect call reads the entry after they run.
-Imported tables, element segments and native multi-result imports and exports remain migration work.
+Local tables support nullable reference slots, constant reference initializers and active element segments.
+`table/fill`, `table/grow` and `table/copy` use the corresponding Wasm instructions.
+Copies can widen reference types and preserve the identity of stored values.
+Imported tables, passive element segments and native multi-result imports and exports remain migration work.
 
 A `variant/fn` constructor lowers to a lambda with one parameter per payload field.
 A callback signature can supply generic arguments or the enum owner for `_`.
@@ -1466,7 +1481,8 @@ Initializers accept scalar constants, integer addition, subtraction and multipli
 Functions can use qualified names with `global/get` and can update mutable globals with `global/set`.
 The writer emits only reachable globals and their dependencies.
 Scalar globals and text literals share Wasm global indices while text data segments have their own numbering.
-Imported globals, explicit global exports and reference-valued globals still require the production compiler.
+Constant initializers can also supply typed function references, packed integers and null references.
+Imported globals and explicit global exports still require the production compiler.
 
 The backend represents `text/T` as a non-null reference to a packed, mutable WasmGC array of 16-bit code units.
 Text operations include length, indexing, [equality and slicing](compiler/text-op.dx).
