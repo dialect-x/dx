@@ -994,7 +994,8 @@
       ((:or "i32/+" "i32/-" "i32/*" "i32//" "i32/%" "i32/&" "i32/|" "i32/^"
         "i32/<<" "i32/>>" "i32/>>>" "i32/rotate-left" "i32/rotate-right" "i32/div-unsigned" "i32/rem-unsigned")
         (primitive scope form items name 2 "i32/T" "i32/T"))
-      ((:or "i32/=" "i32/!=" "i32/<" "i32/>" "i32/<=" "i32/>=")
+      ((:or "i32/=" "i32/!=" "i32/<" "i32/>" "i32/<=" "i32/>="
+        "i32/less-unsigned" "i32/greater-unsigned" "i32/less-equal-unsigned" "i32/greater-equal-unsigned")
         (primitive scope form items name 2 "i32/T" "bool/T"))
       ((:or "let" "let/*" "lambda" "match" "apply" "while" "return" "new" "variant")
         (raise (error scope form "unsupported expression in body check")))

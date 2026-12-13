@@ -82,7 +82,26 @@ function checkScalarMatches(min, max) {
 function checkReader(min, max, pack, read) {
   // Expose the private scanner functions without duplicating their rules.
   const file = 'compiler/reader.dx'
-  const expected = assemble(compiler.compile(readFile(file) + `
+  const source = readFile(file).replace('(struct/private Frame', '(struct Frame')
+  const expected = assemble(compiler.compile(source + `
+(fn parent [(s text/T)] Frame
+  (match (read s)
+    ((Ok doc)
+      (let xs ((vector/create Form))
+        (do (array/for-each (get doc roots) (lambda [form] (vector/push xs form)))
+          (new Frame 0 0 false xs))))
+    (_ (trap))))
+(fn items [(frame Frame)] (vector/T Form) (get frame items))
+(fn fields [(frame Frame)] bool/T (field-context (get frame items)))
+(fn group [(frame Frame) (at i32/T) (c i32/T)] Frame (open-group frame at c))
+(fn describe [(frame Frame)] text/T
+  (text/format (get frame start) "/" (get frame close) "/" (get frame fields) "/"
+    (vector/length (get frame items)) "/"
+    (match (vector/maybe-get (get frame items) 0)
+      ((None) "")
+      ((Some x)
+        (text/format (get x start) "/" (get x end) "/"
+          (match (get x value) ((Keyword name) (text/format ":" name)) ((Symbol name) name) (_ "?")))))))
 (fn probe [(c i32/T)] bool/T (separator c))
 (fn unpack [(v (option/T i32/T))] f64/T
   (match v ((Some n) (f64/from-i32 n)) ((None) (f64/from-i32 0))))
@@ -96,6 +115,17 @@ function checkReader(min, max, pack, read) {
   function emit(name) {
     const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name})
     return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
+  }
+  const fields = emit('field-context')
+  const group = emit('open-group')
+  for (const input of ['', 'new', 'new Pair', 'with', 'with base', 'with base extra', '42', 'other']) {
+    const frame = expected.parent(pack(input))
+    assert.equal(fields(expected.items(frame)), expected.fields(frame), input)
+    for (const c of [40, 91, 123]) {
+      const at = input.length + 1
+      assert.equal(read(expected.describe(group(frame, at, c))),
+        read(expected.describe(expected.group(frame, at, c))), input + ' opener ' + c)
+    }
   }
   const integer = emit('maybe-i32')
   for (const n of [min - 1, min, min + 0.5, -1, -0, 0, 0.5, 1, max - 0.5, max, max + 1,
@@ -579,6 +609,19 @@ function checkTextEmission(min, max) {
   checkEnums(read)
   checkRecords(read)
   checkReader(min, max, pack, read)
+  const library = {fromFile: true, standard: true}
+  assert.deepEqual(compareEmission('(import std/vector) (fn f [] i32/T 42)', [[]], library),
+    compareEmission('(fn f [] i32/T 42)', [[]]))
+  compareEmission(`(import std/vector :as v)
+    (fn f [(i i32/T)] i32/T
+      (let xs ((v/create i32/T))
+        (do (v/push xs 10) (v/push xs 20) (v/push xs 30) (v/push xs 40)
+          (match (v/maybe-get xs i) ((Some n) n) ((None) -1)))))`,
+    [[min], [-1], [0], [1], [2], [3], [4], [max]], library)
+  for (const op of ['less', 'greater', 'less-equal', 'greater-equal']) {
+    compareEmission(`(fn f [(x i32/T) (y i32/T)] bool/T (i32/${op}-unsigned x y))`,
+      [[min, max], [0, -1], [0, 0], [-1, -1], [-1, 1]])
+  }
   checkIntArrays(min, max, read)
   const a = pack('A🙂B')
   const b = pack('A🙂B')

@@ -25,7 +25,13 @@
       ((Group 40 (:array _ {value (Group 40 (:array {value (Symbol name)} :rest))} :rest)) name)
       (_ (raise (signature/problem (get unit source) form "expected a function name")))))
     (item (try/result (symbol/lookup index owner (variant _ Function) name)
-      :map-error (lambda [_] (signature/problem (get unit source) form (text/format "unknown function " name)))))
+      :map-error (lambda [_] (signature/problem (get unit source) form (text/format "unknown function " name)))))]
+    (check-definition index item)))
+
+;; Use to check a single resolved function on demand.
+;; Retain its generic body for reuse across specializations.
+(fn check-definition [(index symbol/T) (item symbol/Definition)] (result/T Function signature/Error)
+  (let/* [
     (sig (try/result (function/check index item)))
     (body (match (get sig body)
       ((None) (variant (option/T body/Expr) None))
@@ -33,7 +39,7 @@
     (variant _ Ok (new Function sig body))))
 
 ; Standard imports supply declarations.
-; Check their bodies only when that module itself is the requested entry.
+; The emitter checks imported standard bodies as it reaches them.
 ;; Use to validate functions across a local graph.
 ;; Check local definitions and retain host signatures without executable bodies.
 (fn check [(input source/Program) (index symbol/T)] (result/T (array/T Function) signature/Error)

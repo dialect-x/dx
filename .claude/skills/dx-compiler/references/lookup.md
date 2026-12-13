@@ -103,7 +103,7 @@ This prints `42`.
 Use `--entry` and a read grant as for graph checks.
 The selected name becomes the sole export.
 Select a monomorphic entry.
-Reachable generic helpers specialize at calls with `i32/T`, `bool/T`, `unit/T`, `f64/T`, `text/T` or `(array/T i32/T)` type arguments.
+Reachable generic helpers specialize at calls with `i32/T`, `bool/T`, `unit/T`, `f64/T`, `text/T`, `(array/T i32/T)` or named types without type arguments.
 The first three use Wasm `i32` storage.
 Exported functions accept any nonzero integer as true and ignore the host value of a unit argument.
 
@@ -117,6 +117,8 @@ The result contains just the predicate.
 Replace `separator` with `atom-end` or `comment-end` to inspect text scanning.
 Use `delimiter` to see integer array construction and UTF-16 conversion.
 Use `maybe-i32` to inspect a floating-point input and the nominal marker for the returned option.
+Use `field-context` or `open-group` to inspect the reachable vector functions specialized for the reader’s `Form`.
+The emitter checks each imported standard function once per module and shares its typed body across specializations.
 Use `advance` to inspect a recursive function returning a nonrecursive record.
 Read its result with `struct.get` using `(type $position (struct (field i32) (field i32)))` as in `checkReader`.
 The two fields hold the line and column.

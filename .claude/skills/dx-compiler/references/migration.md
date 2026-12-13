@@ -175,6 +175,9 @@ Compare a shadowed local by binder identity and exercise both sides of index 127
 For specialization, compare declaration identity and resolved type arguments before reusing a function index.
 Equal Wasm storage types alone cannot establish dX type identity.
 Test two instantiations, a repeated one through another generic and a recursive call.
+For a standard import, compare bytes with and without the unused import.
+Then exercise a call that reaches a private helper in the imported namespace.
+Use `checkReader` to verify that the bootstrap can both supply and inspect values containing a specialized vector.
 Probe exported booleans with raw host values such as `-1` and `2`.
 
 For match lowering, check both the number of subject calls in the emitted code and a trap in a skipped guard.

@@ -14,6 +14,7 @@
 (import text-op)
 (import variant)
 (import std/array)
+(import std/iter)
 (import std/map)
 (import std/option)
 (import std/result)
@@ -26,6 +27,7 @@
 (struct/private Instance [(target symbol/Definition) (types (array/T signature/Type))])
 (enum/private Work (User Instance) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength) (WriteDecimal))
 (struct/private Plan [(types storage/T) (heap binary/Heap)
+  (symbols symbol/T) (items (vector/T program/Function))
   (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
 (struct/private State [(depth i32/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
@@ -54,9 +56,13 @@
     ((:or "=" "i32/=") (variant _ Some 70))
     ((:or "!=" "i32/!=") (variant _ Some 71))
     ((:or "<" "i32/<") (variant _ Some 72))
+    ("i32/less-unsigned" (variant _ Some 73))
     ((:or ">" "i32/>") (variant _ Some 74))
+    ("i32/greater-unsigned" (variant _ Some 75))
     ((:or "<=" "i32/<=") (variant _ Some 76))
+    ("i32/less-equal-unsigned" (variant _ Some 77))
     ((:or ">=" "i32/>=") (variant _ Some 78))
+    ("i32/greater-equal-unsigned" (variant _ Some 79))
     ("i32//" (variant _ Some 109))
     ("i32/div-unsigned" (variant _ Some 110))
     ("i32/%" (variant _ Some 111))
@@ -756,6 +762,7 @@
 (fn/private supported [(type signature/Type)] bool/T
   (match (signature/underlying type)
     ({head (Builtin) name (:or "i32/T" "f64/T" "bool/T" "text/T" "unit/T")} true)
+    ({head (Named _) args (:array)} true)
     (_ :when (int-array type) true)
     (_ false)))
 
@@ -774,16 +781,26 @@
     (vector/push out 33)
     (binary/unsigned out index)))
 
-(fn/private lower [(items (array/T program/Function)) (plan Plan)
+(fn/private checked [(plan Plan) (target symbol/Definition) (i i32/T)]
+  (result/T program/Function signature/Error)
+  (match (vector/maybe-get (get plan items) i)
+    ((Some item)
+      (if (ref/same target (get (get item signature) definition))
+        (variant _ Ok item)
+        (checked plan target (+ i 1))))
+    ((None)
+      (let item (try/result (program/check-definition (get plan symbols) target))
+        (do (vector/push (get plan items) item)
+          (variant _ Ok item))))))
+
+(fn/private lower [(plan Plan)
   (instance Instance) (exported bool/T)]
   (result/T binary/Function signature/Error)
   (let/* [
     (target (get instance target))
     (source (get target source))
     (token (get target token))
-    (item (match (array/find items (lambda [item] (ref/same target (get (get item signature) definition))))
-      ((Some item) item)
-      ((None) (raise (signature/problem source token "unsupported external function")))))
+    (item (try/result (checked plan target 0)))
     (sig (get item signature))
     (body (match (get item body)
       ((Some expr) expr)
@@ -811,13 +828,13 @@
       (variant _ Ok (new binary/Function parameters output (array/of-vector (get state locals))
         (binary/bytes (get state out)))))))
 
-(fn/private reachable [(items (array/T program/Function)) (plan Plan)
+(fn/private reachable [(plan Plan)
   (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
   (match (vector/maybe-get (get plan queue) (vector/length out))
     ((None) (variant _ Ok (array/of-vector out)))
     ((Some item)
       (let body (match item
-        ((User target) (try/result (lower items plan target (= (vector/length out) 0))))
+        ((User target) (try/result (lower plan target (= (vector/length out) 0))))
         ((Equal) (text-op/equal (get plan heap)))
         ((Validate) (text-op/validate (get plan heap)))
         ((DecimalLength) (text-op/decimal-length))
@@ -825,7 +842,7 @@
         ((FromUnits) (text-op/from-code-units (get plan heap)))
         ((Slice) (text-op/slice (get plan heap))))
         (do (vector/push out body)
-          (reachable items plan out))))))
+          (reachable plan out))))))
 
 ;; Use to compile one checked entry.
 ;; Specialize reachable calls and emit a Wasm module with a single named export.
@@ -833,7 +850,8 @@
   (result/T byte-array/T signature/Error)
   (let/* [
     (heap (binary/heap))
-    (plan (new Plan (storage/create entry index heap) heap (vector/create) (vector/create) (map/create)))]
+    (plan (new Plan (storage/create entry index heap) heap index
+      (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create)))]
     (do (vector/push (get plan queue) (variant _ User (new Instance target (array/literal signature/Type))))
-      (let functions (try/result (reachable items plan (vector/create)))
+      (let functions (try/result (reachable plan (vector/create)))
         (variant _ Ok (binary/module name functions (get plan heap) (array/of-vector (get plan literals))))))))

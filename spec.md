@@ -749,10 +749,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile the [reader’s](compiler/reader.dx) `field-context` and `open-group` functions.
-Check and specialize reachable standard-library helpers on demand, starting with the vector operations on `Form`.
-Compare ordinary groups, field groups and synthetic heads against the bootstrap.
-Keep unreachable standard-library bodies out of emitted programs.
+Add `i64/T` storage, signed literals and bit reinterpretation between `i64/T` and `f64/T` to the dX backend.
+Exercise the [reader’s](compiler/reader.dx) positive and negative infinity bit patterns and the [range reporter’s](compiler/range.dx) reverse conversion.
+Check signed limits, negative zero and NaN payloads by round-tripping bits inside Wasm.
+Then follow the remaining calls from `numeric` before attempting `add-leaf`.
 
 ## Design goals
 
@@ -1084,13 +1084,17 @@ Standard imports supply declarations and signatures.
 Their bodies are checked only when the standard module itself is the entry.
 
 The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
-Together these cover 429 function bodies across all 28 non-test dX modules directly under `compiler/`.
+Together these cover 431 function bodies across all 28 non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 MoonBit still builds the compiler commands and remains the production compiler.
 
 The [dX backend](compiler/emit.dx) emits [executable Wasm](.claude/skills/dx-compiler/references/lookup.md#emitting-an-executable-function) directly from checked functions.
 It starts from one monomorphic export and specializes reachable direct calls by declaration identity and concrete type arguments.
+The emitter checks imported standard-library bodies on first use and reuses the checked definition across specializations.
+The reader’s `field-context` and `open-group` now use `std/vector` specialized for `Form`.
+The comparison suite passes bootstrap frames into the generated code and reads the resulting synthetic heads back through the bootstrap.
+
 The [binary writer](compiler/binary.dx) shares function types by the ordered Wasm layouts of parameters and results.
 `i32/T`, `bool/T` and `unit/T` use Wasm `i32`.
 The export boundary normalizes nonzero booleans to one and unit arguments to zero.
