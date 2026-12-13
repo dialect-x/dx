@@ -244,11 +244,11 @@ The [focused launch benchmark](bench/README.md#warm-command-launches) checks cac
 
 [Shell completion](.claude/skills/dx/references/commands.md#shell-completion) works in Bash, Zsh and Fish. The adapters pass arguments through the cursor to the same dX parser. The command exits after writing candidates and skips the handler.
 
-[Go to definition](.claude/skills/dx/references/commands.md#querying-types) follows direct function calls through aliases, inline namespaces and imports. `dx definition FILE LINE COLUMN` and the resident checker's `definition LINE COLUMN` use the same one-based Unicode coordinates as type queries.
+[Go to definition](.claude/skills/dx/references/commands.md#querying-types) follows function references across namespaces and imports. Local uses resolve to their lexical bindings, including captured parameters, sequential bindings, pattern variables and inlined function aliases. `dx definition FILE LINE COLUMN` and the resident checker's `definition LINE COLUMN` use the same one-based Unicode coordinates as type queries.
 
 ## Next small milestone
 
-Extend definition queries to lexical bindings. Start with function parameters and simple `let` and `let/*` bindings. Resolve each use to the original binder, including captures, shadowing and calls through function parameters. Check a binding initializer against the preceding scope and keep type queries and generated Wasm unchanged.
+Extend definition queries to record fields. Use the checked receiver type to choose between identical field names, including generic records and imported aliases. Cover reads, writes, named construction and updates. Keep local variable queries distinct from field labels and document how shorthand fields behave.
 
 ## Design goals
 

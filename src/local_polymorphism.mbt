@@ -84,7 +84,7 @@ fn Scope::local_forwarder(
 ) -> FunctionTemplate? raise CompileError {
   guard target is Symbol(name) &&
     self.valid_local_callee(name) &&
-    self.local_binding(name) is (None | Some(GenericAlias(_))) &&
+    self.local_binding(name) is (None | Some(GenericAlias(_, _))) &&
     self.generic_callback(name) is Some(template) &&
     template.params.length() == inputs.length() &&
     template.defaults.is_empty() else {
@@ -99,12 +99,20 @@ fn Scope::local_forwarder(
     if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
       probe.generic_alias = Some((visible, None))
     }
+    self.observe_reference(target, name, function=template.keyword)
     if physical_equal(probe.token, target) {
       probe.generic_alias = Some((template, None))
     }
     for i, input in inputs {
       if physical_equal(probe.token, input) {
         probe.generic_alias = Some((visible, Some(i)))
+      }
+      if probe.definition_token is Some(token) && physical_equal(token, args[i]) {
+        for param in inputs {
+          if param is Symbol(id) && args[i] is Symbol(arg) && id == arg {
+            probe.observe_binder(token, param)
+          }
+        }
       }
       if physical_equal(probe.token, args[i]) {
         probe.generic_alias = Some((template, Some(i)))
@@ -160,6 +168,7 @@ fn Scope::local_projection(
     for i, input in inputs {
       self.registry.observe_type(input, Rigid(template.type_params[i]))
     }
+    probe.observe_binder(body, inputs[result])
     self.registry.observe_type(body, Rigid(template.type_params[result]))
   }
   template

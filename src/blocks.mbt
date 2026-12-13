@@ -170,7 +170,7 @@ fn Scope::bind_block_results(
     slots.push((slot, field.ty))
     if binder is Symbol(name) && name != "_" {
       self.registry.observe_type(binder, field.ty)
-      self.locals[name] = RuntimeLocal(slot, field.ty)
+      self.locals[name] = RuntimeLocal(slot, field.ty, binder)
     }
   }
   for i, args in exits {

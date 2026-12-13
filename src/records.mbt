@@ -956,7 +956,7 @@ fn Scope::bind_native_results(
     slots.push(Some(slot))
     if field is Symbol(name) {
       self.registry.observe_type(field, ty)
-      self.locals[name] = RuntimeLocal(slot, ty)
+      self.locals[name] = RuntimeLocal(slot, ty, field)
     } else {
       self.bind_pattern_value(
         field,
@@ -1188,7 +1188,7 @@ fn Scope::bind_pattern_value(
     match pattern {
       Symbol(name) => {
         self.registry.observe_type(pattern, value.ty)
-        self.locals[name] = RuntimeLocal(slot, value.ty)
+        self.locals[name] = RuntimeLocal(slot, value.ty, pattern)
       }
       _ =>
         for (_, child, read) in self.project_binding_fields(pattern, saved) {

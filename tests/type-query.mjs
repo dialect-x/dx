@@ -54,7 +54,12 @@ try {
   assert.equal(compiler.definition_at(calls, 3, imported), helper + ':1:5')
   writeFileSync(helper, '\n  (fn value [] i32/T 2)')
   assert.equal(compiler.definition_at(calls, 3, imported), helper + ':2:7')
-  assert.equal(compiler.definition_at(calls, 4, 41), '')
+  assert.equal(run(0, 'definition', 'calls.dx', '4', '41').stdout, calls + ':4:14\n')
+  const definitionAt = (line, column) => compiler.definition_at(join(cwd, file), line, column)
+  for (const [line, column, row, col] of [
+    [3, 48, 2, 14], [3, 53, 3, 41], [5, 8, 3, 13], [5, 16, 4, 6],
+    [6, 41, 6, 36], [7, 52, 7, 30],
+  ]) assert.equal(definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
   assert.match(run(1, 'definition', 'calls.dx', '3', '1').stderr, /no definition at this position/)
   assert.match(run(2, 'definition', 'calls.dx', '0', '1').stderr, /Usage: dx definition/)
   assert.match(run(0, 'definition', '--help').stdout, /Usage: dx definition/)
@@ -122,6 +127,7 @@ try {
     '    (h (ref/func inc))]',
     '    (id (env (f (get pair first))))))',
     '(fn shadow [(inc (-> bool/T bool/T))] bool/T (inc true))',
+    '(fn explicit [(inc i32/T)] i32/T (apply (ref/func inc) inc))',
   ].join('\n')
   writeFileSync(join(cwd, file), functions)
   const increment = '(-> i32/T i32/T)'
@@ -133,6 +139,34 @@ try {
     [12, 5, '(-> (-> bool/T bool/T) bool/T)'], [12, 47, '(-> bool/T bool/T)'],
   ]) assert.equal(typeAt(line, column), type, line + ':' + column)
   assert.equal(query(0, 7, 18).stdout, '(-> i32/T bool/T (p/T i32/T bool/T))\n')
+  const explicit = functions.split('\n')[12]
+  assert.equal(definitionAt(13, explicit.indexOf('inc)') + 1), join(cwd, file) + ':3:13')
+  assert.equal(definitionAt(13, explicit.lastIndexOf('inc') + 1), join(cwd, file) + ':13:16')
+  const locals = [
+    '(fn (id A) [(x A)] A x)',
+    '(fn capture [(x i32/T)] (-> i32/T i32/T)',
+    '  (let/* [(x (+ x 1))',
+    '    (f (lambda [(n i32/T)] i32/T (+ x n)))',
+    '    (x 0)]',
+    '    f))',
+    '(fn chain [] i32/T',
+    '  (let/* [(f (lambda [n] n))',
+    '    (g f)',
+    '    (h g)]',
+    '    (h 42)))',
+    '(fn generic [] i32/T',
+    '  (let/* [(first id) (second first)]',
+    '    (second (second 42))))',
+  ]
+  writeFileSync(join(cwd, file), locals.join('\n'))
+  for (const [line, name, row, col] of [
+    [3, 'x', 2, 15], [4, 'x', 3, 12], [4, 'n', 4, 18], [6, 'f', 4, 6],
+    [8, 'n', 8, 23], [9, 'f', 8, 12], [10, 'g', 9, 6], [11, 'h', 10, 6],
+    [13, 'id', 1, 6], [13, 'first', 13, 12], [14, 'second', 13, 23],
+  ]) {
+    const column = locals[line - 1].lastIndexOf(name) + 1
+    assert.equal(definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
+  }
   const choices = [
     '(enum Answer (Yes) (No) (Both bool/T i32/T))',
     '(fn value [] Answer (variant Answer Both true 42))',
@@ -142,6 +176,8 @@ try {
   assert.equal(typeAt(1, choices[0].indexOf('Yes') + 1), '(-> Answer)')
   assert.equal(query(0, 2, choices[1].indexOf('Both') + 1).stdout, '(-> bool/T i32/T Answer)\n')
   assert.equal(typeAt(3, choices[2].indexOf('Both') + 1), '(-> bool/T i32/T Answer)')
+  assert.equal(definitionAt(3, choices[2].lastIndexOf('n)') + 1),
+    join(cwd, file) + ':3:' + (choices[2].indexOf('_ n') + 3))
   const defaults = [
     '(import std/option :as o)',
     '(type/alias (Maybe A) (o/T A))',

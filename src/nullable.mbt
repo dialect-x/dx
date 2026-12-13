@@ -197,7 +197,7 @@ fn Scope::check_reference_match(
     let aliases = Map([])
     let pattern = self.bind_pattern_aliases(pattern, saved, aliases)
     let mut inner = self
-    let binding : (String, CheckedExpr)? = match pattern {
+    let binding : (String, Form, CheckedExpr)? = match pattern {
       Null => {
         if covers_null {
           raise self.registry.unreachable_arm(head, i)
@@ -208,7 +208,7 @@ fn Scope::check_reference_match(
         covers_null = covering
         None
       }
-      List([Symbol("non-null"), Symbol(name)]) => {
+      List([Symbol("non-null"), Symbol(name) as token]) => {
         if remaining_kinds == 0 {
           raise self.registry.unreachable_arm(head, i)
         }
@@ -225,6 +225,7 @@ fn Scope::check_reference_match(
         Some(
           (
             name,
+            token,
             if value.ty is (EqRef | NonNullFuncRef) {
               saved
             } else {
@@ -233,7 +234,7 @@ fn Scope::check_reference_match(
           ),
         )
       }
-      List([Keyword("is"), annotation, Symbol(name)]) if element
+      List([Keyword("is"), annotation, Symbol(name) as token]) if element
         is (EqRef | NonNullFuncRef) => {
         let (narrowed, kind) = self.concrete_pattern_type(annotation, value.ty)
         if (remaining_kinds & kind) == 0 || covered_types.contains(narrowed) {
@@ -242,9 +243,11 @@ fn Scope::check_reference_match(
         if covering {
           covered_types.insert(narrowed)
         }
-        Some((name, narrow_reference_pattern(saved, narrowed, Some(tests))))
+        Some(
+          (name, token, narrow_reference_pattern(saved, narrowed, Some(tests))),
+        )
       }
-      List([Symbol(kind), Symbol(name)]) if element is EqRef &&
+      List([Symbol(kind), Symbol(name) as token]) if element is EqRef &&
         eq_pattern_kind(kind) is Some((narrowed, cases)) => {
         if (remaining_kinds & cases) == 0 {
           raise self.registry.unreachable_arm(head, i)
@@ -252,7 +255,9 @@ fn Scope::check_reference_match(
         if covering {
           remaining_kinds = remaining_kinds ^ cases
         }
-        Some((name, narrow_reference_pattern(saved, narrowed, Some(tests))))
+        Some(
+          (name, token, narrow_reference_pattern(saved, narrowed, Some(tests))),
+        )
       }
       Symbol("_") => {
         if covering {
@@ -266,21 +271,19 @@ fn Scope::check_reference_match(
       }
       _ => raise self.pattern_shape_error(pattern, value.ty)
     }
-    if !aliases.is_empty() || (binding is Some((name, _)) && name != "_") {
+    if !aliases.is_empty() || (binding is Some((name, _, _)) && name != "_") {
       inner = { ..self, locals: self.locals.copy(), }
     }
-    for name, _ in aliases {
-      inner.locals[name] = RuntimeLocal(slot, value.ty)
+    for name, whole in aliases {
+      inner.locals[name] = RuntimeLocal(slot, value.ty, whole.token)
     }
-    if binding is Some((name, narrowed)) && name != "_" {
-      if pattern is List([.., Symbol(_) as token]) {
-        self.registry.observe_type(token, narrowed.ty)
-      }
+    if binding is Some((name, token, narrowed)) && name != "_" {
+      self.registry.observe_type(token, narrowed.ty)
       if aliases.get(name) is Some(whole) {
         raise duplicate_binding(self.registry.documents, name, whole.token)
       }
       let binding_slot = inner.allocate_slot(narrowed.ty)
-      inner.locals[name] = RuntimeLocal(binding_slot, narrowed.ty)
+      inner.locals[name] = RuntimeLocal(binding_slot, narrowed.ty, token)
       bindings.push({
         ty: UnitType,
         op: LocalSet(binding_slot),

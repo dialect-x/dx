@@ -231,7 +231,7 @@ fn Scope::bind_callable_params(
       Symbol(name) => {
         self.registry.observe_type(binder, ty)
         if name != "_" {
-          self.locals[name] = RuntimeLocal(slot, ty)
+          self.locals[name] = RuntimeLocal(slot, ty, binder)
         }
       }
       _ =>
@@ -1209,7 +1209,7 @@ fn Scope::call_template(
   written : String,
   resolved : String,
 ) -> FunctionTemplate? raise CompileError {
-  if self.local_binding(written) is Some(GenericAlias(template)) {
+  if self.local_binding(written) is Some(GenericAlias(template, _)) {
     return Some(template)
   }
   self.registry.templates.get(self.function_key(resolved))
@@ -1734,12 +1734,7 @@ fn Scope::begin_call(
       },
     )
   }
-  if self.registry.probe is Some(probe) &&
-    probe.definition_token is Some(token) &&
-    physical_equal(token, callee) &&
-    template.keyword is Symbol("fn" | "fn/private") {
-    probe.definition = Some(template.keyword)
-  }
+  self.observe_reference(callee, written, function=template.keyword)
   let (args, positions, evaluation_order) = self.registry.call_operands(
     template,
     callee,
@@ -1816,6 +1811,7 @@ fn Scope::immediate_native_call(
     !template.type_params.is_empty() else {
     return None
   }
+  self.observe_reference(token, name, function=template.keyword, explicit=true)
   let inputs = if operation == "cont/resume" {
     args[:resume_operand_count(args)]
   } else {

@@ -1598,6 +1598,14 @@ async function checkAll() {
   }
   await checkNameSuggestions()
   await checkCallbacks()
+  // Same use, same type, different binding after renaming the inner binder.
+  for (const [name, target] of [['y', '1:11'], ['x', '2:8'], ['y', '1:11']]) {
+    writeFileSync(file, `(fn run [(x i32/T)] i32/T
+  (let ${name} x x))`)
+    assert.deepEqual(await request('definition 2 10'), {ok: true, definition: file + ':1:11'})
+    assert.deepEqual(await request('type 2 12'), {ok: true, type: 'i32/T'})
+    assert.deepEqual(await request('definition 2 12'), {ok: true, definition: file + ':' + target})
+  }
   // A cached call site follows the dependency's current nominal signature.
   writeFileSync(file, '(import dep :as model)\n(fn run [] unit/T (let x (model/make) ()))')
   const signature = () => request('type 2 27')

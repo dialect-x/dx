@@ -332,6 +332,20 @@ fn Scope::local_lambda_call(
       _ => return None
     }
   }
+  // This optimization skips the normal binding and lookup steps. Trace
+  // each use to its immediate binder in the same backwards order as the call.
+  if self.registry.probe is Some(probe) {
+    let mut reference = call.callee
+    for (binding, init) in call.aliases {
+      let token = match binding {
+        List([token, _]) => token
+        _ => binding
+      }
+      probe.observe_binder(reference, token)
+      reference = init
+    }
+    probe.observe_binder(reference, id)
+  }
   Some(
     self.immediate_apply(
       call.head,
@@ -729,7 +743,7 @@ fn Scope::strict_callee(self : Scope, name : String, count : Int32) -> Bool {
   name == "apply" ||
   self.operation_result(name, count) is Some(_) ||
   self.local_binding(name)
-  is Some(GenericAlias(_) | RuntimeLocal(_, ClosureType(_, _))) ||
+  is Some(GenericAlias(_, _) | RuntimeLocal(_, ClosureType(_, _), _)) ||
   (
     self.visible_call_name(name) is Some(resolved) &&
     self.registry.templates.contains(self.declaration_key(resolved))
@@ -942,7 +956,7 @@ fn Scope::generic_sibling(
     return None
   }
   let template = match self.local_binding(name) {
-    Some(GenericAlias(template)) => template
+    Some(GenericAlias(template, _)) => template
     Some(_) => return None
     None => {
       guard self.registry.templates.get(self.declaration_key(resolved))
@@ -1105,9 +1119,9 @@ fn Scope::simple_sibling(
     Symbol(name) if later.get(name) is Some(ty) => ty
     Symbol(name) =>
       match self.local_binding(name) {
-        Some(RuntimeLocal(_, ty)) => Some(Known(ty))
-        Some(LiteralLocal(_, Integer(_))) => Some(Known(I32))
-        Some(LiteralLocal(_, InternedText(_))) => Some(Known(TextType))
+        Some(RuntimeLocal(_, ty, _)) => Some(Known(ty))
+        Some(LiteralLocal(_, Integer(_), _)) => Some(Known(I32))
+        Some(LiteralLocal(_, InternedText(_), _)) => Some(Known(TextType))
         _ => None
       }
     // Keep array registration lazy. Only the ordinary checker visits
@@ -1136,7 +1150,7 @@ fn Scope::simple_sibling(
 /// allocate a capture or check a call ahead of its turn.
 fn Scope::declared_call_result(self : Scope, name : String) -> ValueType? {
   match self.local_binding(name) {
-    Some(RuntimeLocal(_, ClosureType(index, _))) =>
+    Some(RuntimeLocal(_, ClosureType(index, _), _)) =>
       self.records.signatures[index].last()
     Some(_) => None
     None => {
@@ -1252,7 +1266,7 @@ fn Scope::single_callback_hints(
     _ => return Map([])
   }
   guard head is Symbol(name) &&
-    self.local_binding(name) is (None | Some(GenericAlias(_))) &&
+    self.local_binding(name) is (None | Some(GenericAlias(_, _))) &&
     self.visible_call_name(name) is Some(resolved) else {
     return Map([])
   }
@@ -1611,7 +1625,7 @@ fn Scope::local_lambda_signature(
           Some(value) => value
           None =>
             match self.local_binding(id) {
-              Some(RuntimeLocal(_, ty)) => Some(Known(ty))
+              Some(RuntimeLocal(_, ty, _)) => Some(Known(ty))
               _ => None
             }
         }
@@ -1670,7 +1684,7 @@ fn Scope::local_lambda_signature(
     }
     validate_function_name(resolved)
     let template = match self.local_binding(id) {
-      Some(GenericAlias(t)) => t
+      Some(GenericAlias(t, _)) => t
       Some(_) => return false
       None => {
         guard self.registry.templates.get(self.declaration_key(resolved))

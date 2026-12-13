@@ -7,7 +7,7 @@ priv struct TypeProbe {
   declaration : String?
   mut generic_alias : (FunctionTemplate, Int32?)?
   mut definition_token : Form?
-  mut definition : Form?
+  mut definition : Definition?
   mut answer : String?
 }
 
@@ -51,12 +51,69 @@ fn SourceDocument::type_probe(
 }
 
 ///|
+priv enum Definition {
+  Binder(Form)
+  FunctionKeyword(Form)
+}
+
+///|
+/// Consult the lexical environment only at the selected use. Looking up
+/// metadata through capture parents never allocates another capture.
+fn Scope::observe_reference(
+  self : Scope,
+  token : Form,
+  name : String,
+  function~ : Form = Null,
+  explicit~ : Bool = false,
+) -> Unit {
+  guard self.registry.probe is Some(probe) &&
+    probe.definition_token is Some(selected) &&
+    physical_equal(token, selected) else {
+    return
+  }
+  // Explicit ref/func and ref/values select a declaration even under shadowing.
+  let binding = if explicit { None } else { self.local_binding(name) }
+  match binding {
+    Some(
+      RuntimeLocal(_, _, binder)
+      | LiteralLocal(_, _, binder)
+      | GenericAlias(_, binder),
+    ) => probe.definition = Some(Binder(binder))
+    None =>
+      if function is Symbol("fn" | "fn/private") {
+        probe.definition = Some(FunctionKeyword(function))
+      }
+  }
+}
+
+///|
+fn TypeProbe::observe_binder(
+  self : TypeProbe,
+  reference : Form,
+  binder : Form,
+) -> Unit {
+  if self.definition_token is Some(token) && physical_equal(token, reference) {
+    self.definition = Some(Binder(binder))
+  }
+}
+
+///|
 fn TypeProbe::report_definition(
   self : TypeProbe,
   documents : Array[SourceDocument],
   report : (String, Int32, Int32) -> Unit,
 ) -> Unit {
-  guard self.definition is Some(keyword) else { return }
+  let keyword = match self.definition {
+    None => return
+    Some(Binder(token)) => {
+      if source_token_position(Some(documents), token)
+        is Some((owner, line, column)) {
+        report(owner, line, column)
+      }
+      return
+    }
+    Some(FunctionKeyword(keyword)) => keyword
+  }
   // Resolution can rewrite the binder. The original fn keyword survives,
   // and the next anchored identifier names both plain and generic functions.
   for doc in documents {

@@ -43,9 +43,9 @@ fn NameUse::accepts(self : NameUse, binding : LocalBinding) -> Bool {
     ValueUse => true
     CallUse =>
       binding
-      is (RuntimeLocal(_, ClosureType(_, _) | NativeRef(_, _))
-      | GenericAlias(_))
-    GenericCallUse => binding is GenericAlias(_)
+      is (RuntimeLocal(_, ClosureType(_, _) | NativeRef(_, _), _)
+      | GenericAlias(_, _))
+    GenericCallUse => binding is GenericAlias(_, _)
   }
 }
 

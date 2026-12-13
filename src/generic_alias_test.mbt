@@ -194,6 +194,24 @@ test "reordered forwarding lambdas distinguish the local and target signatures" 
   for command in [true, false] {
     let plain = @dx.compile_source_with_loader(source, _ => "", command~)
     for
+      (line, column, row, col) in [
+        (3, 28, 1, 6),
+        (3, 35, 3, 24),
+        (3, 37, 3, 22),
+        (4, 10, 3, 8),
+        (4, 30, 3, 8),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        definition_at=(line, column, fn(_, l, c) { answers.push((l, c)) }),
+      )
+      assert_eq(answers, [(row, col)], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+    for
       (line, column, expected) in [
         (3, 8, "(-> B A A)"),
         (3, 14, "(-> B A A)"),

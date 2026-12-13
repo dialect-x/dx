@@ -822,9 +822,9 @@ fn Scope::command_literal(self : Scope, value : CheckedExpr) -> CommandLiteral? 
 
 ///|
 priv enum LocalBinding {
-  RuntimeLocal(Int32, ValueType)
-  LiteralLocal(Int32, CommandLiteral)
-  GenericAlias(FunctionTemplate)
+  RuntimeLocal(Int32, ValueType, Form)
+  LiteralLocal(Int32, CommandLiteral, Form)
+  GenericAlias(FunctionTemplate, Form)
 }
 
 ///|
@@ -1852,7 +1852,8 @@ fn Scope::check_let_chain(
         ) {
         probe.generic_alias = Some((template, None))
       }
-      inner.locals[local_name] = GenericAlias(template)
+      inner.observe_reference(init, target, function=template.keyword)
+      inner.locals[local_name] = GenericAlias(template, binder)
       continue
     }
     if init is List([Symbol("lambda"), ..]) &&
@@ -1918,7 +1919,7 @@ fn Scope::check_let_chain(
                   inner.local_forwarder(binder, head, params, target, args)
               }
               if template is Some(t) {
-                inner.locals[name] = GenericAlias(t)
+                inner.locals[name] = GenericAlias(t, binder)
                 continue
               }
             }
@@ -1993,21 +1994,19 @@ fn Scope::check_let_chain(
     } else {
       operand
     }
-    if inner.registry.probe is Some(_) {
-      let token = match binder {
-        List([token, _]) => token
-        _ => binder
-      }
-      inner.registry.observe_type(token, value.ty)
+    let token = match binder {
+      List([token, _]) => token
+      _ => binder
     }
+    inner.registry.observe_type(token, value.ty)
     if name == "_" {
       ops.push({ ty: UnitType, op: Plain("drop"), operands: [value], })
     } else {
       let slot = inner.allocate_slot(value.ty)
       inner.locals[name] = if inner.command_literal(value) is Some(literal) {
-        LiteralLocal(slot, literal)
+        LiteralLocal(slot, literal, token)
       } else {
-        RuntimeLocal(slot, value.ty)
+        RuntimeLocal(slot, value.ty, token)
       }
       inner.bind_callee(slot, value)
       ops.push({ ty: UnitType, op: LocalSet(slot), operands: [value], })
@@ -2032,7 +2031,7 @@ fn Scope::check_let_chain(
   }
   // Intervening initializers must run before the call, in their own scopes.
   let caller = if inline_target is Some((name, index)) &&
-    inner.locals.get(name) is Some(RuntimeLocal(slot, _)) {
+    inner.locals.get(name) is Some(RuntimeLocal(slot, _, _)) {
     { ..inner, inline_binding: Some((slot, index)), }
   } else {
     inner
@@ -2432,6 +2431,7 @@ fn Scope::check_expression(
         guard self.lexical_value(name) is Some(value) else {
           raise MissingImport(name)
         }
+        self.observe_reference(head, name)
         self.registry.observe_type(head, value.ty)
         return ApplyArguments(self.prepare_apply(value, args, name, head))
       }
@@ -2635,6 +2635,7 @@ fn Scope::check_expression(
       guard self.named_callback(name) is Some(template) else {
         return ApplyCallee(head, token, args)
       }
+      self.observe_reference(token, name, function=template.keyword)
       return self.apply_template(
         head, token, template, args, hint, propagated_result,
       )
@@ -3164,6 +3165,7 @@ fn Scope::check_expression(
             type_arguments=true,
           )
         }
+        self.observe_reference(callee, name)
         self.registry.observe_type(callee, value.ty)
         return ApplyArguments(self.prepare_apply(value, args, name, callee))
       }
@@ -3226,6 +3228,7 @@ fn Scope::check_expression(
         _ => name
       }
       if self.lexical_value(written) is Some(value) {
+        self.observe_reference(callee, written)
         self.registry.observe_type(callee, value.ty)
         return ApplyArguments(self.prepare_apply(value, args, written, callee))
       }
@@ -4717,8 +4720,16 @@ fn Scope::native_reference(
   }
   let key = self.function_key(resolved)
   let values = kind == "ref/values"
-  if self.registry.templates.get(key) is Some(template) &&
-    !template.type_params.is_empty() {
+  let declaration = self.registry.templates.get(key)
+  if self.registry.probe is Some(_) && declaration is Some(template) {
+    self.observe_reference(
+      target,
+      name,
+      function=template.keyword,
+      explicit=true,
+    )
+  }
+  if declaration is Some(template) && !template.type_params.is_empty() {
     let signature = if hint is Some(ty) &&
       ty.table_signature() is Some(NativeRef(sig, _)) {
       Some(NativeHints::{

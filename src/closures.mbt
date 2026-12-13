@@ -132,6 +132,7 @@ fn Scope::lookup(
   signature : Array[ValueType?]?,
 ) -> CheckedExpr raise CompileError {
   if self.lexical_value(name) is Some(value) {
+    self.observe_reference(form, name)
     self.registry.observe_type(form, value.ty)
     return value
   }
@@ -141,6 +142,7 @@ fn Scope::lookup(
   guard self.call_template(name, resolved) is Some(template) else {
     raise self.unbound_name(form)
   }
+  self.observe_reference(form, name, function=template.keyword)
   let bindings = self.records.callback_bindings(template, name, signature)
   let types = self.function_type_arguments(template, bindings, form)
   // Symbolic template checks have their own heap and signature indices.
@@ -295,16 +297,16 @@ fn Scope::local_binding(self : Scope, name : String) -> LocalBinding? {
 ///|
 fn Scope::lexical_value(self : Scope, name : String) -> CheckedExpr? {
   match self.locals.get(name) {
-    Some(RuntimeLocal(slot, ty)) =>
+    Some(RuntimeLocal(slot, ty, _)) =>
       return Some({ ty, op: LocalGet(slot), operands: [], })
-    Some(LiteralLocal(slot, literal)) => {
+    Some(LiteralLocal(slot, literal, _)) => {
       let ty : ValueType = match literal {
         Integer(_) => I32
         InternedText(_) => TextType
       }
       return Some({ ty, op: LiteralGet(slot, literal), operands: [], })
     }
-    Some(GenericAlias(_)) => return None
+    Some(GenericAlias(_, _)) => return None
     None => ()
   }
   guard self.capture is Some(ctx) else { return None }

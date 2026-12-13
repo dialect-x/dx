@@ -1429,6 +1429,27 @@ test "command local lambda inlining crosses bindings without changing source que
     assert_eq(types, ["(-> i32/T i32/T)"])
     assert_eq(queried, wat)
   }
+  for
+    (line, column, row, col) in [
+      (2, 39, 1, 22),
+      (2, 44, 2, 26),
+      (4, 12, 2, 12),
+      (4, 16, 3, 8),
+    ] {
+    let definitions = []
+    let queried = @dx.compile_source_with_loader(
+      source,
+      _ => "",
+      command=true,
+      definition_at=(
+        line,
+        column,
+        fn(owner, l, c) { definitions.push((owner, l, c)) },
+      ),
+    )
+    assert_eq(definitions, [("", row, col)], msg="\{line}:\{column}")
+    assert_eq(queried, wat)
+  }
   let library = @dx.compile_source_with_loader(source, _ => "")
   assert_true(library.contains("call_ref"))
 }

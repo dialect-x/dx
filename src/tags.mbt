@@ -203,7 +203,7 @@ fn Scope::bind_tag_parameters(
     if id != "_" {
       check_binding_name(self.registry.documents, seen, id, binder)
       self.registry.observe_type(binder, ty)
-      self.locals[id] = RuntimeLocal(slot, ty)
+      self.locals[id] = RuntimeLocal(slot, ty, binder)
     }
   }
   slots
@@ -244,7 +244,7 @@ fn Scope::check_try(
         let slot = scope.allocate_slot(ExceptionRef)
         if id != "_" {
           scope.registry.observe_type(binder, ExceptionRef)
-          scope.locals[id] = RuntimeLocal(slot, ExceptionRef)
+          scope.locals[id] = RuntimeLocal(slot, ExceptionRef, binder)
         }
         ({ kind: AllRef, slots: [slot], }, handler)
       }

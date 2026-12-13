@@ -130,7 +130,7 @@ test "definition queries resolve generic calls across inline and imported namesp
     #|  (a/id (b/id n)))
   let session = @dx.CompileSession::new()
   let answers = []
-  for column in [5, 10, 15, 4] {
+  for column in [5, 10, 15, 1, 4] {
     ignore(
       @dx.compile_source_with_loader(
         source,
@@ -147,6 +147,7 @@ test "definition queries resolve generic calls across inline and imported namesp
     )
   }
   assert_eq(answers, [
-    "(-> A A)", "lib/math:1:6", "(-> A A)", ":3:8", "(-> A A)", "(-> A A)", "lib/math:1:6",
+    "(-> A A)", "lib/math:1:6", "(-> A A)", ":3:8", "(-> A A)", ":4:15", "(-> A A)",
+    "(-> A A)", "lib/math:1:6",
   ])
 }

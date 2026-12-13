@@ -1640,10 +1640,10 @@ fn Scope::scalar_pattern_aliases(
     _ => inner
   }
   let scope = { ..self, locals: self.locals.copy(), }
-  for name, _ in whole {
+  for name, binding in whole {
     scope.locals[name] = match literal {
-      Some(index) => LiteralLocal(slot, InternedText(index))
-      None => RuntimeLocal(slot, saved.ty)
+      Some(index) => LiteralLocal(slot, InternedText(index), binding.token)
+      None => RuntimeLocal(slot, saved.ty, binding.token)
     }
   }
   (form, scope)
@@ -2047,12 +2047,16 @@ fn Scope::check_match(
       if shared.contains(name) {
         raise duplicate_binding(self.registry.documents, name, whole.token)
       }
-      inner.locals[name] = RuntimeLocal(slot, value.ty)
+      inner.locals[name] = RuntimeLocal(slot, value.ty, whole.token)
     }
     for name, binding in shared {
       let projection = binding.value
       let binding_slot = inner.allocate_slot(projection.ty)
-      inner.locals[name] = RuntimeLocal(binding_slot, projection.ty)
+      inner.locals[name] = RuntimeLocal(
+        binding_slot,
+        projection.ty,
+        binding.token,
+      )
       bindings.push({
         ty: UnitType,
         op: LocalSet(binding_slot),

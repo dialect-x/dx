@@ -156,7 +156,8 @@ fn Scope::mapper_input(
 ) -> ValueType? raise CompileError {
   match mapper {
     Symbol(name) => {
-      if self.local_binding(name) is Some(RuntimeLocal(_, ClosureType(id, _))) &&
+      if self.local_binding(name)
+        is Some(RuntimeLocal(_, ClosureType(id, _), _)) &&
         self.records.signatures[id] is [input, _] {
         return Some(input)
       }
