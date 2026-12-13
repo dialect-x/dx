@@ -809,7 +809,7 @@ function checkCallbacks(pack, read) {
     (fn wrong [(x i32/T)] bool/T true)
     (impl Key i32/T (value wrong))
     (fn f [] i32/T (method Key value 1))`
-  assert.match(query(mismatch, 1, {kind: 'emit'}), /expected one matching implementation/)
+  assert.match(query(mismatch, 1, {kind: 'emit'}), /'wrong' cannot implement 'value'.*expected result i32\/T, got bool\/T/)
   // Exchange closures with the same public signature across module boundaries.
   const source = `(fn make [(n i32/T)] (-> i32/T bool/T) (lambda [x] (< x n)))
     (fn invoke [(p (-> i32/T bool/T)) (x i32/T)] bool/T (p x))
@@ -2080,7 +2080,7 @@ function checkReceiverPatterns() {
 (fn (take (A Mark)) [(x bool/T) (v A)] A v)
 (impl Use bool/T (use take))
 (fn f [] i32/T (method Use use true 1))`,
-      /expected one matching implementation of method use/],
+      /'take' cannot implement 'use'.*stronger method bounds/],
     [`(trait Select (get-value [Self] i32/T))
 (fn (one A) [(xs (array/T A))] i32/T 1)
 (fn two [(xs (array/T i32/T))] i32/T 2)
@@ -2449,7 +2449,40 @@ function checkDefaultMethods() {
   assert.match(query(ambiguous, 1, {kind: 'emit'}), /ambiguous inherited method/)
 }
 
+function checkMethodTargets() {
+  compareEmission(`
+(type/alias Row (array/T i32/T))
+(trait Read (read [Self] i32/T))
+(fn size [(x Row)] i32/T (array/length x))
+(impl Read Row (read size))
+(fn f [] i32/T (method Read read (array/literal _ 1 2 3)))`, [[]])
+  const base = `(trait Read (read [Self] i32/T))
+(fn f [] i32/T 42)
+(impl Read i32/T (read target))`
+  for (const target of [
+    '',
+    '(fn target [] i32/T 1)',
+    '(fn target [(x i32/T)] bool/T true)',
+    '(fn target [(x bool/T)] i32/T 42)',
+    '(fn (target T) [(x T)] i32/T 42)',
+  ]) {
+    const input = base + '\n' + target
+    const message = query(input, 1, {kind: 'emit'})
+    assert.throws(() => compiler.compile(input, '{}'), error => {
+      assert.equal(message, error.message.replace(/^<input>:/, '<stdin>:'), input)
+      return true
+    })
+  }
+  for (const target of [
+    '(fn/private target [(n i32/T)] _ n)',
+    '(fn target [(n i32/T :default 7)] i32/T n)',
+  ]) {
+    compareEmission(base.replace('42', '(method Read read 42)') + '\n' + target, [[]])
+  }
+}
+
 function checkUnusedImplementations() {
+  checkMethodTargets()
   const prefix = `(struct (Box K V) [(key K) (value V)])
 (trait Read (type Item))
 (fn f [] i32/T 42)`
@@ -2532,7 +2565,7 @@ function checkAssociated() {
   compareEmission(method, [[]])
   assert.match(query(method.replace('send 0 true', 'send 0 1'), 1, {kind: 'emit'}), /expects bool\/T, got i32\/T/)
   assert.match(query(method.replace('(b bool/T)] bool/T b', '(b i32/T)] bool/T true'), 1,
-    {kind: 'emit'}), /expected one matching implementation/)
+    {kind: 'emit'}), /'send' cannot implement 'send'.*expected parameter 2 of type bool\/T, got i32\/T/)
   const negative = [
     ['(type Item i32/T) ', ''],
     ['(type Item i32/T)', '(type Item i32/T) (type Item bool/T)'],

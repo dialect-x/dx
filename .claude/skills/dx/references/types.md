@@ -3232,7 +3232,10 @@ If one parent redeclares a method inherited from another, the more specific decl
 If unrelated parents declare the same label, name the intended trait in the call, for example `(method Hashable code key)`.
 
 In `(impl s/Score Counter (score current))`, the compiler checks `current` against the signature of `score` with `Self` bound to `Counter`.
+Both compilers check the target even if no method call uses it.
 A signature mismatch points at `current`.
+A closed alias such as `(type/alias Row (array/T i32/T))` names one receiver.
+An implementation for `Row` applies to integer arrays and leaves other element types available for separate implementations.
 Parameter numbering starts at one for the receiver.
 A whole-constructor implementation is checked with the constructor’s parameter names.
 Source-aware MoonBit clients receive `ImplSignatureAt(module, line, column, trait_name, label, target, detail)`.

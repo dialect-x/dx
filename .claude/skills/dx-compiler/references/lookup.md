@@ -379,6 +379,11 @@ Parameters and the result can refer to associated types.
 The typed call retains the declared parameter types so an argument that always exits cannot hide a mismatched implementation.
 Follow `trait/receiver-template` for parameter order and `trait/structured` for matching a nested or repeated receiver pattern.
 For unused implementations, follow `trait/check-overlap` and `overlap/matches`.
+Trace method labels through `check-labels` and target signatures through `check-required` and `check-target` in `compiler/trait.dx`.
+Keep the receiver parameters before method variables and compare their binder identities even if their names coincide.
+Inspect the target header alone when checking receiver bounds so private result inference cannot reenter the same method call.
+Use `body/resolve` when comparing the result itself.
+Exercise target diagnostics without a call and verify actual dispatch through a closed alias with `node tests/signatures.mjs --overlap`.
 Use declaration tokens to distinguish variables and reject a binding when the proposed type contains the same variable through earlier bindings.
 Keep the internal `[values]` result vector distinct from a single type parameter, including when it has zero slots.
 Run `./dx test compiler/overlap.test.dx tests/native_impl.test.dx` and `node tests/signatures.mjs --overlap` to cover both declaration orders and the diagnostic at the second receiver.
@@ -673,5 +678,5 @@ A successful check of a `*.test.dx` file says nothing about the outcome of its t
 Run `./dx test FILE` for those results.
 
 This query covers a subset of dX.
-Vector defaults, generic handwritten implementations and inference from later uses of a local function still require the bootstrap checker.
+Vector defaults, full parent trait validation and inference from later uses of a local function still require the bootstrap checker.
 Use `./dx check FILE` to validate the whole program.

@@ -323,7 +323,9 @@ This works when the signature names the entire array with a type parameter or sp
 
 [Generic trait methods](.claude/skills/dx/references/types.md#generic-trait-methods) infer their own type arguments at each call.
 Receiver arguments precede method arguments when specializing the implementation.
-The checker validates bounds, default functions and unused implementations.
+Both compilers check method targets even when no call selects the implementation.
+A target can require fewer bounds on a method parameter than the trait declares.
+It cannot require stronger bounds.
 Packed trait objects require fixed signatures.
 
 [Associated types](.claude/skills/dx/references/types.md#associated-types) let a trait declare `(type Item)` and each implementation define it.
@@ -833,9 +835,9 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Validate unused trait implementation members in the standalone compiler.
-Start with unknown traits, unknown or duplicate methods and missing target functions.
-Then check target signatures against the receiver, associated types and method parameters even when no call selects the implementation.
+Check parent trait requirements for unused standalone implementations.
+Allow a parent implementation to follow its child.
+For a generic receiver verify that its own bounds suffice for every parent, including when a parent uses a more specialized pattern.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1314,6 +1316,10 @@ An omitted receiver or [static method](tests/static_methods.test.dx) specializes
 A [default method](tests/transfer.test.dx) can use a parent’s associated type in a method parameter’s bound.
 The [UTF-8 stream](std/utf8.dx) supplies the result of `iter/Cursor.next`.
 The [map implementation of Lookup](std/lookup.dx) uses separate key and value types.
+The [program checker](compiler/program.test.dx) rejects unknown traits, unknown or repeated method labels and missing target functions.
+The standalone compiler checks target signatures at the implementation using the receiver, associated types and method parameters.
+A mismatch points to the written target name.
+A closed type alias selects only its underlying specialization.
 The emitter selects a unique explicit implementation and checks its specialized signature before calling it.
 A structured receiver such as `(array/T (array/T A))` binds variables in first occurrence order as declared by `:params`.
 Fixed components and repeated variables must agree with the entire receiver after substitution.
@@ -1346,7 +1352,7 @@ The [method generator](compiler/derive-form.dx) encodes records in field order a
 Enums with no payloads decode from strings.
 Mixed enums check the tag and arity before decoding payloads at their original array indices.
 A case without payloads encodes as a string and a case with payloads encodes as an array starting with its name.
-General implementation validation and other derivations still require the bootstrap.
+Full parent trait validation and other derivations still require the bootstrap.
 
 [Trait views](compiler/view.dx) lower to records of closures before ordinary type checking.
 The pack function binds the receiver once and all its methods capture that same value.

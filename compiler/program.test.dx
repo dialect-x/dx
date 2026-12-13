@@ -93,6 +93,37 @@
     ((Err {message "missing definition of associated type 'Item'"}) true)
     (_ false)))
 
+(fn/private rejects-impl [(decl text/T) (name text/T) (detail text/T)] bool/T
+  (match (check "(import dep) (fn f [] unit/T ())" decl)
+    ((Err {source {path "dep.dx"} token {value (Symbol token)} message message})
+      (and (text/= name token) (text/contains message detail)))
+    (_ false)))
+
+(test "unused implementation errors identify the declaration and the offending name"
+  (let base "(trait Read (read [Self] i32/T)) (fn f [(x i32/T)] i32/T x) "
+    (and
+      (rejects-impl "(impl Missing i32/T)" "Missing" "unknown trait")
+      (rejects-impl (text/format base "(impl Read i32/T (other f))") "other" "unknown method")
+      (rejects-impl (text/format base "(impl Read i32/T (read f) (read f))") "read" "duplicate method")
+      (rejects-impl (text/format base "(impl Read i32/T (read missing))") "missing" "unknown function"))))
+
+(test "unused methods check receiver, associated result and generic constraints"
+  (let base "(trait Read (type Item) (read [Self] Item)) (impl Read i32/T (type Item bool/T) (read target)) "
+    (and
+      (rejects-impl (text/format base "(fn target [(x bool/T)] bool/T x)") "target" "expected receiver i32/T, got bool/T")
+      (rejects-impl (text/format base "(fn target [(x i32/T)] i32/T x)") "target" "expected result bool/T, got i32/T")
+      (rejects-impl (text/format base "(fn (target A) [(x A)] bool/T true)") "target" "expected 0 type parameters")
+      (rejects-impl (text/format base "(fn target [] bool/T true)") "target" "expected 1 parameter")
+      (rejects-impl (text/format "(trait Mark (mark [Self] bool/T)) (trait Use ((use A) [Self A] A)) "
+        "(fn (target (A Mark)) [(n i32/T) (a A)] A a) (impl Use i32/T (use target))")
+        "target" "stronger method bounds"))))
+
+(test "implementation checking keeps receiver and method variables distinct"
+  (let base (text/format "(struct (Box A) [(item A)]) (trait Pick ((pick A) [Self A] A)) "
+    "(impl Pick Box (pick target)) ")
+    (and (result/is-ok (check (text/format base "(fn (target X Y) [(b (Box X)) (y Y)] Y y)") ""))
+      (rejects-impl (text/format base "(fn (target X Y) [(b (Box X)) (y X)] X y)") "target" "expected parameter 2"))))
+
 (test "a graph has at most one initializer across its imports"
   (match (check "(import dep) (fn boot [] unit/T ()) (start boot)"
     "(fn/private init [] unit/T ()) (start init)")
