@@ -2501,7 +2501,11 @@ fn Scope::function_type_arguments(
     }
     guard inferred is Some(ty) && hole is None else {
       if hole is None &&
-        template.lambda_binding is Some({ inputs, .. }) &&
+        template.lambda_binding is Some({ source: ConstructorOwner(site), .. }) {
+        raise self.registry.unresolved_constructor(site, i, None)
+      }
+      if hole is None &&
+        template.lambda_binding is Some({ source: LambdaInputs(inputs), .. }) &&
         inputs[i] is Symbol(label) {
         if self.registry.token_location(inputs[i]) is Some((file, row, col, _)) {
           raise CannotInferLambdaParameterAt(file, row, col, label)

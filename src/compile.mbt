@@ -1861,6 +1861,33 @@ fn Scope::check_let_chain(
       inner.locals[local_name] = GenericAlias(template, binder)
       continue
     }
+    if binder is Symbol(name) &&
+      name != "_" &&
+      init is List([Symbol("variant/fn") as head, ..]) &&
+      init.local_lambda_body()
+      is Some(ConstructorLambda(owner, target, args, order)) {
+      if lambda_uses is None {
+        lambda_uses = Some(inner.local_lambda_uses(form))
+      }
+      // With no uses, check the original initializer for missing arguments.
+      if lambda_uses is Some(uses) &&
+        uses.get(position) is Some(usage) &&
+        (usage.calls > 0 || usage.escapes) &&
+        inner.local_constructor(
+          binder,
+          head,
+          [],
+          owner,
+          target,
+          args,
+          order,
+          ops,
+        )
+        is Some(t) {
+        inner.locals[name] = GenericAlias(t, binder)
+        continue
+      }
+    }
     if init is List([Symbol("lambda"), ..]) &&
       final_call(binder) is Some(call) &&
       inner.local_lambda_call(binder, init, call, hint) is Some(step) {

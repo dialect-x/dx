@@ -1,6 +1,7 @@
 ///|
 priv enum LambdaConstructor {
   CaseLambda(Form)
+  CaseReference(Form)
   PositionalRecord
   NamedRecord(ArrayView[Form])
 }
@@ -16,6 +17,10 @@ priv enum LocalLambdaBody {
 /// Each candidate has a signature independent of its uses. A forwarding
 /// call must pass the original inputs once each.
 fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
+  if init is List([Symbol("variant/fn"), Symbol(owner), Symbol(_) as token]) &&
+    owner != "_" {
+    return Some(ConstructorLambda(owner, CaseReference(token), [], []))
+  }
   guard init
     is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), body]) &&
     !inputs.is_empty() &&
@@ -217,11 +222,16 @@ fn Scope::local_forwarder(
 }
 
 ///|
+priv enum LocalTypeSource {
+  LambdaInputs(ArrayView[Form])
+  ConstructorOwner(ConstructorSlots)
+}
+
+///|
 /// The generic template shares code. Function values belong to the
 /// individual let binding and are initialized once per concrete signature.
 priv struct LocalLambdaBinding {
-  // Source binder for each type parameter, in type argument order.
-  inputs : ArrayView[Form]
+  source : LocalTypeSource
   frame : Array[ValueType]
   ops : Array[CheckedExpr]
   slots : Map[Int32, Int32]
@@ -282,7 +292,7 @@ fn Scope::local_projection(
   {
     ..template,
     lambda_binding: Some({
-      inputs,
+      source: LambdaInputs(inputs),
       frame: self.extra_locals,
       ops,
       slots: Map([]),
@@ -400,7 +410,8 @@ fn Scope::local_constructor(
     )
   }
   let (kind, payload, written) = match target {
-    CaseLambda(Symbol(label) as token) if !nominal.is_record => {
+    CaseLambda(Symbol(label) as token)
+    | CaseReference(Symbol(label) as token) if !nominal.is_record => {
       let tag = self.template_case_tag(nominal, owner, label, token)
       ("variant \{tag}", nominal.members[tag].annotations, None)
     }
@@ -450,15 +461,31 @@ fn Scope::local_constructor(
     }
     _ => return None
   }
-  guard payload.length() == inputs.length() else { return None }
-  let order = match written {
-    Some(indices) => indices.map(pair => order[pair.1])
-    None => order
-  }
   let payload = if site is Some(_) { payload.map(project) } else { payload }
-  guard self.records.constructor_sources(type_params, payload, inputs, order)
-    is Some(sources) else {
-    return None
+  let (order, source) = if target is CaseReference(_) {
+    // Case references have no written parameters. The receiving signature
+    // or expected result may also determine arguments absent from the case.
+    let anchor : ConstructorSlots = {
+      head,
+      params: type_params,
+      written: None,
+      projection: None,
+    }
+    (
+      Array::makei(payload.length(), i => i),
+      LocalTypeSource::ConstructorOwner(anchor),
+    )
+  } else {
+    guard payload.length() == inputs.length() else { return None }
+    let order = match written {
+      Some(indices) => indices.map(pair => order[pair.1])
+      None => order
+    }
+    guard self.records.constructor_sources(type_params, payload, inputs, order)
+      is Some(sources) else {
+      return None
+    }
+    (order, LocalTypeSource::LambdaInputs(sources[:]))
   }
   let names = Set([])
   for input in inputs {
@@ -469,12 +496,13 @@ fn Scope::local_constructor(
   let template = match self.registry.templates.get(key) {
     Some(t) => t
     None => {
-      let params = Array::makei(inputs.length(), i => (Symbol("p\{i}"), Null))
+      let params = Array::makei(payload.length(), i => (Symbol("p\{i}"), Null))
       let result : Form = List(
         [Symbol(spelling), ..type_params.map(name => Symbol(name))],
       )
       let body : Array[Form] = match target {
-        CaseLambda(Symbol(label)) => [Symbol("variant"), result, Symbol(label)]
+        CaseLambda(Symbol(label)) | CaseReference(Symbol(label)) =>
+          [Symbol("variant"), result, Symbol(label)]
         _ => [Symbol("new"), result]
       }
       // Keep named construction when defaults are present. The ordinary
@@ -517,12 +545,14 @@ fn Scope::local_constructor(
     if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
       probe.generic_alias = Some((template, None))
     }
-    if target is CaseLambda(token) && physical_equal(probe.token, token) {
+    if target is (CaseLambda(token) | CaseReference(token)) &&
+      physical_equal(probe.token, token) {
       // The case signature follows the declaration, even for a reordered lambda.
       let original = { ..template, params: order.map(i => template.params[i]), }
       probe.generic_alias = Some((original, None))
     }
-    for slot, i in order {
+    // A case reference has a signature but no written lambda inputs.
+    for slot, i in order[:inputs.length()] {
       let (field_index, source) = match written {
         Some(indices) => indices[slot]
         None => (slot, slot)
@@ -548,7 +578,7 @@ fn Scope::local_constructor(
   Some({
     ..template,
     lambda_binding: Some({
-      inputs: sources[:],
+      source,
       frame: self.extra_locals,
       ops,
       slots: Map([]),

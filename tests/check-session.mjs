@@ -263,12 +263,13 @@ async function checkCallbacks() {
   }
   // One constructor binding, two specializations. Edit only the first call.
   for (const [declaration, body] of [
-    ['(enum (Box A) (Put A))', '(variant Box Put x)'],
-    ['(struct (Box A) [(value A)])', '(new Box x)'],
+    ['(enum (Box A) (Put A))', '(lambda [x] (variant Box Put x))'],
+    ['(enum (Box A) (Put A))', '(variant/fn Box Put)'],
+    ['(struct (Box A) [(value A)])', '(lambda [x] (new Box x))'],
   ]) {
     const source = [declaration,
       '(fn run [] (Box i32/T)',
-      `  (let wrap (lambda [x] ${body})`,
+      `  (let wrap ${body}`,
       '    (let _ (wrap ARG) (wrap 42))))'].join('\n')
     for (const [arg, type] of [['true', 'bool/T'], ['"ok"', 'text/T']]) {
       writeFileSync(file, source.replace('ARG', arg))

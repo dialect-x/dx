@@ -90,3 +90,49 @@
     (match (apply (variant/fn Pair Both) (next) (= (next) 2))
       ((Both 1 true) (= (global/get count) 2))
       (_ false))))
+
+(test "one call supplies the signature of a local case reference"
+  (let wrap (variant/fn o/T Some)
+    (= (o/value-or (wrap 42) 0) 42)))
+
+(test "local case references specialize through aliases and callbacks"
+  (let/* [(wrap (variant/fn o/T Some))
+    (alias wrap)
+    (number (wrap 42))
+    (flag (apply alias true))
+    (mapped (array/map (array/literal _ 41) alias))]
+    (and (= (o/value-or number 0) 42)
+      (o/value-or flag false)
+      (= (o/value-or (array/get mapped 0) 0) 41)
+      (o/value-or (invoke wrap true) false))))
+
+(test "a result alias supplies the missing error argument of a local case"
+  (let ok (variant/fn Reply Ok)
+    (and (r/value-or (ok true) false)
+      (= (r/value-or (apply ok 42) 0) 42))))
+
+(fn/private keep [(f (-> i32/T (o/T i32/T)))] (-> i32/T (o/T i32/T)) f)
+
+(test "inferred and explicit case references share identity only through a binding"
+  (let/* [(wrap (variant/fn o/T Some))
+    (alias wrap)
+    (other (variant/fn o/T Some))
+    (fixed (variant/fn (o/T i32/T) Some))
+    (read (lambda [] (keep alias)))]
+    (and (ref/same (keep wrap) (read))
+      (! (ref/same (keep wrap) (keep other)))
+      (! (ref/same (keep wrap) fixed))
+      (ref/same fixed (keep fixed))
+      (! (ref/same fixed (variant/fn (o/T i32/T) Some)))
+      (o/value-or (wrap true) false))))
+
+(fn/private no-number [] (o/T i32/T)
+  (let empty (variant/fn o/T None) (empty)))
+
+(test "a local case can infer its missing types from a result"
+  (let/* [(empty (variant/fn o/T None))
+    (flag (as (o/T bool/T) (apply empty)))
+    (n (as (o/T i32/T) (empty)))]
+    (and (! (o/value-or flag false))
+      (= (o/value-or n 42) 42)
+      (= (o/value-or (no-number) 41) 41))))

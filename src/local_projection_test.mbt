@@ -570,3 +570,100 @@ test "local constructor aliases cannot expose an opaque representation" {
     assert_eq(err, Some(expected))
   }
 }
+
+///|
+test "local case references expose generic and concrete types without a direct-call closure" {
+  let source =
+    #|(enum (Box A) (Put A))
+    #|(fn run [] (Box i32/T)
+    #|  (let wrap (variant/fn Box Put)
+    #|    (let _ (wrap true) (wrap 42))))
+    #|(export "answer" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    assert_false(plain.contains("ref.func"))
+    assert_false(plain.contains("call_ref"))
+    for
+      (line, column, expected) in [
+        (3, 8, "(-> A (Box A))"),
+        (3, 14, "(-> A (Box A))"),
+        (3, 29, "(-> A (Box A))"),
+        (4, 13, "(-> bool/T (Box bool/T))"),
+        (4, 25, "(-> i32/T (Box i32/T))"),
+      ] {
+      let answers = []
+      let queried = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(queried, plain)
+    }
+  }
+}
+
+///|
+test "local case references report missing ownership evidence and arity at source" {
+  for
+    body in [
+      "()", "(let _ (empty) ())", "(let alias empty (let _ (apply alias) ()))",
+    ] {
+    let source =
+      $|(import std/option :as o)
+      $|(fn run [] unit/T
+      $|  (let empty (variant/fn o/T None)
+      $|    \{body}))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      error,
+      Some(@dx.CannotInferTypeArgumentAt("", 3, 26, "o/T", "Item")),
+    )
+  }
+  let wrong =
+    #|(enum (Box A) (Put A))
+    #|(fn run [] (Box i32/T)
+    #|  (let wrap (variant/fn Box Put)
+    #|    (let _ (wrap true) (wrap true 42))))
+  let error = try {
+    ignore(@dx.compile_source_with_loader(wrong, _ => ""))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(
+    error,
+    Some(@dx.CallArityAt("", 4, 25, "wrap", 1, 2, type_arguments=false)),
+  )
+}
+
+///|
+test "local case references respect opaque enums through imported aliases" {
+  let library =
+    #|(enum/opaque (T A) (Put A))
+    #|(type/alias (Box X) (T X))
+    #|(fn make [] (T i32/T)
+    #|  (let wrap (variant/fn Box Put) (wrap 42)))
+  let valid = "(import vault) (fn run [] (vault/T i32/T) (vault/make))"
+  ignore(@dx.compile_source_with_loader(valid, _ => library))
+  for owner in ["vault/Box", "vault/T"] {
+    let invalid =
+      $|\{valid}
+      $|(fn forge [] (vault/T i32/T)
+      $|  (let wrap (variant/fn \{owner} Put) (wrap 42)))
+    let error = try {
+      ignore(@dx.compile_source_with_loader(invalid, _ => library))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(@dx.OpaqueEnum("vault/T")))
+  }
+}
