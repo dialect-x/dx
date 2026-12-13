@@ -29,6 +29,23 @@ static wasm_engine_t *command_engine(void) {
   return wasm_engine_new_with_config(config);
 }
 
+// Take ownership of a seekable Wasm file and close it before guest code runs.
+static inline wasmtime_module_t *read_command(wasm_engine_t *engine, FILE *file) {
+  if (fseek(file, 0, SEEK_END)) { perror("Cannot seek Wasm command"); exit(1); }
+  long size = ftell(file);
+  rewind(file);
+  unsigned char *bytes = size > 0 ? malloc(size) : NULL;
+  if (!bytes || fread(bytes, 1, size, file) != (size_t)size) {
+    fputs("Cannot read Wasm command\n", stderr);
+    exit(1);
+  }
+  fclose(file);
+  wasmtime_module_t *module;
+  check(wasmtime_module_new(engine, bytes, size, &module), NULL);
+  free(bytes);
+  return module;
+}
+
 static void run_start(wasmtime_context_t *context, wasmtime_instance_t *instance) {
   wasm_trap_t *trap = NULL;
   wasmtime_extern_t start;

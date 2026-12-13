@@ -331,16 +331,27 @@ else
       exit 2
     fi
     sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
-    [[ -f $sdk/lib/libwasmtime.a ]] || { echo 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' >&2; exit 2; }
+    # A temporary runner can use the SDK in place. Keep distributed commands
+    # independent of that installation, including when both libraries exist.
+    runtime=$sdk/lib/libwasmtime.a
+    optimization=-O2
+    if [[ $mode == run ]]; then
+      host_flags+=(-DDX_SCRIPT)
+      if [[ -f $sdk/lib/libwasmtime.so ]]; then runtime=$sdk/lib/libwasmtime.so; fi
+      optimization=-O0
+    fi
+    [[ -f $runtime ]] || { echo 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' >&2; exit 2; }
     { for name in "${grants[@]}"; do printf '"%s",\n' "$name"; done; echo NULL; } > "$work/env-names.h"
     printf '%s\0' "$grant_dir" | xxd -i -n dx_directory > "$work/directory.h"
     printf 'static const bool dx_writable = %s;\n' "$dir_writable" >> "$work/directory.h"
     { for path in "${programs[@]}"; do printf '%s\0' "$path"; done; printf '\0'; } | xxd -i -n dx_paths > "$work/run-paths.h"
-    xxd -i -n dx_program "$work/command.wasm" > "$work/program.h"
-    "${CC:-cc}" "${host_flags[@]}" -O2 -s -I"$work" -I"$sdk/include" "$repo/tools/native-command.c" \
-      "$sdk/lib/libwasmtime.a" -pthread -ldl -lm -o "$work/command.bin"
+    if [[ $format == native ]]; then
+      xxd -i -n dx_program "$work/command.wasm" > "$work/program.h"
+    fi
+    "${CC:-cc}" "${host_flags[@]}" "$optimization" -s -I"$work" -I"$sdk/include" "$repo/tools/native-command.c" \
+      "$runtime" -pthread -ldl -lm -o "$work/command.bin"
     if [[ $mode == run ]]; then
-      "$work/command.bin" "$@"
+      "$work/command.bin" "$@" 3< "$work/command.wasm"
     else
       install -m 755 -- "$work/command.bin" "$output"
     fi

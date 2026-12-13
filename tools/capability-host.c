@@ -142,19 +142,8 @@ int main(int argc, char **argv) {
   }
   FILE *file = fopen(argv[i], "rb");
   if (!file) { perror(argv[i]); return 1; }
-  if (fseek(file, 0, SEEK_END)) { perror(argv[i]); return 1; }
-  long size = ftell(file);
-  rewind(file);
-  unsigned char *bytes = size > 0 ? malloc(size) : NULL;
-  if (!bytes || fread(bytes, 1, size, file) != (size_t)size) {
-    fputs("Cannot read Wasm command\n", stderr);
-    return 1;
-  }
-  fclose(file);
   wasm_engine_t *engine = command_engine();
-  wasmtime_module_t *module;
-  check(wasmtime_module_new(engine, bytes, size, &module), NULL);
-  free(bytes);
+  wasmtime_module_t *module = read_command(engine, file);
   preflight(module, inspect);
   wasmtime_linker_t *linker = wasmtime_linker_new(engine);
   bool need_sqlite = false;

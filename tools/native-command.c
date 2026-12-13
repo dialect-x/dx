@@ -3,7 +3,9 @@
 #include <stdlib.h>
 #include <wasmtime.h>
 #include <wasi.h>
+#ifndef DX_SCRIPT
 #include "program.h"
+#endif
 #include "directory.h"
 
 #include "command-engine.h"
@@ -62,8 +64,15 @@ int main(void) {
     DX_CLOCK_NAME, sizeof DX_CLOCK_NAME - 1, clock_type, clock_now, NULL, NULL), NULL);
   wasm_functype_delete(clock_type);
 #endif
+#ifdef DX_SCRIPT
+  // The launcher passes the validated private module separately from stdin.
+  FILE *file = fdopen(3, "rb");
+  if (!file) { perror("Cannot open Wasm command"); return 1; }
+  wasmtime_module_t *module = read_command(engine, file);
+#else
   wasmtime_module_t *module;
   check(wasmtime_module_new(engine, dx_program, dx_program_len, &module), NULL);
+#endif
   wasmtime_instance_t instance;
   wasm_trap_t *trap = NULL;
   wasmtime_error_t *error = wasmtime_linker_instantiate(linker, context, module, &instance, &trap);

@@ -3,14 +3,14 @@
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {cpus, platform, arch, tmpdir} from 'node:os'
 import {delimiter, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
-  'runs-only': {type: 'boolean'}
+  'runs-only': {type: 'boolean'}, grants: {type: 'boolean'}
 }})
 const [count = '15', baseline] = positionals
 const samples = Number(count)
@@ -65,6 +65,18 @@ try {
       const label = name + ' build ' + format
       tasks.push([label, () => buildWith('./dx'), digest])
       if (baseline) tasks.push([label + ' baseline', () => buildWith(baseline), digest])
+    }
+  }
+  if (values.grants) {
+    const dir = join(work, 'grant dir')
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'hello'), '', {flag: 'wx'})
+    for (const [name, args] of [
+      ['directory', ['--read-dir', dir, 'examples/list-directory.dx']],
+      ['process', ['--allow-run', '/bin/echo', 'examples/capture.dx', '/bin/echo', 'hello']],
+    ]) {
+      tasks.push([name + ' full', () => run('./dx', 'run', ...args), 'hello\n'])
+      if (baseline) tasks.push([name + ' baseline', () => run(baseline, 'run', ...args), 'hello\n'])
     }
   }
   // Explicit Node measurements use process.execPath. A measured shell launch

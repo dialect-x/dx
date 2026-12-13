@@ -89,6 +89,18 @@ wasmtime run --dir 'write dir::.' copy.wasm 'copied' < /dev/null
 [[ ! -s 'write dir/copied' ]]
 check_writer wasmtime run --dir 'write dir::.' write-file.wasm
 if [[ ${1-} == --native ]]; then
+  # Pass the module independently of binary stdin and script arguments.
+  sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
+  mkdir -p 'test sdk/lib'
+  ln -s "$sdk/include" 'test sdk/include'
+  for library in libwasmtime.so libwasmtime.a; do
+    [[ -f $sdk/lib/$library ]] || continue
+    ln -s "$sdk/lib/$library" "test sdk/lib/$library"
+    WASMTIME_C_API="$work/test sdk" "$repo/dx" run --write-dir 'write dir' \
+      "$repo/examples/copy.dx" "$library.out" < pipeline-input
+    cmp pipeline-input "write dir/$library.out"
+    unlink "test sdk/lib/$library"
+  done
   "$repo/dx" run --write-dir 'write dir' write-file.dx from-source 1
   [[ $(wc -c < 'write dir/from-source') == 1 ]]
   "$repo/dx" build --write-dir 'write dir' write-file.dx --format native -o writer

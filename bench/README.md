@@ -259,6 +259,19 @@ For quick comparisons, run `node bench/warm-run.mjs --runs-only 11 [BASELINE]`. 
 
 With a 4,333,867-byte compiler, 11 paired samples of the same launcher took 6.4 seconds in focused mode on the i9-9980HK. Median times were 55 ms for compiler selection, 39 ms for hashing, 88 ms for hello and 102 ms for completion. Lookup and hashing overlap. The lookup alone exceeded the 50 ms end-to-end goal on this run. Measure the effect on complete launches before changing how the compiler is validated.
 
+### Source scripts with host grants
+
+Run `node bench/warm-run.mjs --runs-only --grants 9 [BASELINE]` on Linux x86-64 with the [native build prerequisites](../README.md#running-scripts) and the shared library from the same SDK. This adds two scripts to the ordinary warm comparison. One lists a temporary directory containing a single file. The other captures the output of `/bin/echo`. Both must print exactly `hello` followed by a newline. Keep each launcher’s matching C sources and headers when comparing revisions.
+
+Nine alternating samples against `d65f6d7` on Linux x86-64, Intel Core i9-9980HK, Node 26.15.0, Moon 0.1.20261207, GCC 16.2.1 and Wasmtime 48.0.11 gave these medians. Both launchers shared the compiler and command cache.
+
+| Workload | Previous run | Temporary runner with shared runtime |
+| --- | ---: | ---: |
+| Directory listing | 1,586 ms | 424 ms |
+| Process capture | 1,721 ms | 430 ms |
+
+The temporary host reads Wasm through a separate file descriptor and links the SDK’s shared runtime when available. Each invocation still compiles a small C host with its own grants. Native builds still embed the program and static runtime. Ordinary hello and completion runs use the Wasmtime CLI and took 87 ms and 105 ms respectively. Compiler selection took 54 ms in isolation.
+
 ### Verified warm runs
 
 The launcher validates the command record while Moon refreshes the compiler. It now hashes a private copy of the previous compiler in parallel and compares the bytes against the selected compiler after Moon finishes. For a paired comparison, pass a previous launcher executable as the second argument after the sample count. Keep the compiler checkout and command cache shared. If cache formats differ, seed separate records from identical sources and compiler bytes. Preserve each launcher's matching helpers, including `tools/cached-run.jq`. Check that both launchers hit their expected cache paths before comparing times. A mismatched helper can silently fall back to Node while producing identical output.
