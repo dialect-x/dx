@@ -753,12 +753,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Infer input types for immediately applied lambdas in the dX compiler.
-Start with [the immediate application tests](tests/immediate_apply_test.dx).
-Check the arguments in the caller’s scope and expose their types to the lambda’s parameters and destructuring patterns.
-Keep explicit parameter types available to arguments and use the surrounding result type to guide the lambda body.
-Verify that arguments run once in order and that a return inside an argument exits the caller.
-Extend the same inference to [partially ascribed callbacks](tests/partial_ascriptions_test.dx) and then to local callbacks whose uses supply missing inputs.
+Specialize unannotated [local projections](.claude/skills/dx/references/types.md#function-values) in the dX compiler.
+Start with the generic `project` helper in [the lambda input tests](tests/lambda_inputs_test.dx).
+Allow a local identity or parameter selector to serve different argument types at direct calls and through `apply`.
+Check plain aliases, declared callback parameters and shadowing.
+Preserve the effects of discarded arguments and keep a single signature for stored functions and closures with captures.
+Then extend specialization to forwarding lambdas such as [the array default helper](tests/array_defaults_test.dx).
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1095,11 +1095,21 @@ A generic call without explicit type arguments in a branch still needs independe
 An [array literal](tests/array_literals_test.dx) can delay a generic factory, anonymous record, callback or nested literal while looking for an element type.
 An early exit supplies no type evidence.
 The checker retains the written order of the elements so an exit prevents later side effects.
+A `do` sequence with an unconditional exit supplies no input type to a later callback.
+One remaining limitation is that a retry can still pass a sibling’s expected type to the unreachable tail of a sequence.
+See `stop-in-arm` in [the partial local tests](tests/partial_locals_test.dx).
 
 Local annotations and `as` expressions can infer independent holes from the value and provide known parts of a callback, record or enum type to it.
 The checker follows reordered aliases and checks the resolved type before erasing the ascription.
 Global initializers require complete ascriptions.
-Inferring a local lambda’s unknown inputs from its later calls still requires the production compiler.
+
+An [immediately applied lambda](tests/immediate_apply_test.dx) infers inputs from its arguments, including discarded values and destructuring patterns.
+Explicit inputs can guide those arguments while the enclosing result guides the body.
+A [partial callback ascription](tests/partial_ascriptions_test.dx) can supply further constraints through an alias.
+The checker can defer a local lambda until a call or callback parameter supplies its missing inputs.
+It checks arguments in the caller’s scope and keeps the original lexical scope for the lambda.
+Plain aliases share the resolved signature.
+Specializing one local lambda at multiple signatures still requires the production compiler.
 
 The [argument planner](compiler/call.dx) resolves direct calls with positional and labeled arguments.
 Inference and diagnostics follow parameter order.

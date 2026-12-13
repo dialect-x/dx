@@ -20,6 +20,7 @@ Start with the relevant stage.
 | Records, enums and spelling suggestions | `record.dx`, `variant.dx`, `default.dx`, `suggestion.dx` | `./dx test compiler/body_test.dx compiler/suggestion_test.dx` |
 | Match bindings and exhaustiveness | `pattern.dx`, `coverage.dx` | `./dx test compiler/coverage_test.dx compiler/body_test.dx` |
 | Early exits and propagation | `propagation.dx`, `body.dx`, `emit.dx` | `./dx test --filter propagation compiler/body_test.dx` |
+| Lambda inputs and delayed bindings | `callback.dx`, `body.dx` | `node tests/signatures.mjs --items` |
 | Expressions, scope and generic calls | `body.dx`, `inference.dx`, `array-type.dx` | `./dx test compiler/body_test.dx` |
 
 Run `./dx test compiler` across stages.
@@ -75,7 +76,10 @@ Exercise an alias that names a type local to the alias’s module and takes a ca
 Resolve the alias body in the defining scope and display its expansion in the function’s scope.
 Compare declaration identity separately from rendered text.
 
-For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap.
+For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body_test.dx` to verify the typed tree.
+Run `node tests/signatures.mjs --types` for exact diagnostic comparisons and signature and body queries.
+This skips rebuilding the compiler in dX, emission comparisons and the independent scan of every compiler function.
+Run `tests/commands.sh signatures` for all of those checks before integration.
 Include shadowed names and a call through an import alias.
 Check binder identity directly because a wrong reference can still produce the expected result type.
 For generic calls, compare resolved types with `signature/same` and inspect the ordered type arguments on the `Function` node.

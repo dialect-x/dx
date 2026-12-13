@@ -1,0 +1,65 @@
+(import inference)
+(import reader)
+(import signature)
+(import std/array)
+(import std/option)
+(import std/result)
+(import std/text)
+
+;; Use to check a lambda against its inputs before checking its body.
+;; Keep the parameter forms and optional result annotation in their original scope.
+(struct T [(form reader/Form) (header reader/Form) (tokens (array/T reader/Form))
+  (result (option/T reader/Form)) (body reader/Form)])
+
+;; Use to identify a lambda at a call or binding site.
+;; Extract a parameter list, optional result annotation and body.
+(fn parse [(form reader/Form)] (option/T T)
+  (match (get form value)
+    ((Group 40 (:as (:array {value (Symbol "lambda")}
+      (:as {value (Group 91 (:as (:array {value (Symbol "list")} :rest) tokens))} header) :rest) items))
+      (match items
+        ((:array _ _ body) (variant _ Some (new T form header tokens (variant _ None) body)))
+        ((:array _ _ result body) (variant _ Some (new T form header tokens (variant _ Some result) body)))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+;; Use to check a written annotation against a concrete type.
+;; Fill independent holes and reject conflicts or missing evidence at the written site.
+(fn resolve [(ctx signature/Context) (plan signature/Constructor) (actual signature/Type) (label text/T)]
+  (result/T signature/Type signature/Error)
+  (let/* [
+    (pattern (get plan type))
+    (slots (get plan variables))
+    (state (inference/of-binders slots))
+    (_ (if (signature/exits actual) () (inference/collect state pattern actual)))
+    (_ (try/result (array/try-fold slots 0 (lambda [(i i32/T) (slot reader/Form)] (result/T i32/T signature/Error)
+      (match (inference/argument state i)
+        ((Some _) (variant _ Ok (+ i 1)))
+        ((None) (raise (signature/error ctx slot (text/format "cannot infer " label " annotation")))))))))
+    (type (inference/substitute state pattern))]
+    (if (signature/accepts type actual) (variant _ Ok type)
+      (raise (signature/error ctx (get pattern token)
+        (text/format label " expects " (signature/render-type type) ", got " (signature/render-type actual)))))))
+
+;; Use to combine a written lambda annotation with a surrounding function type.
+;; Infer written holes using a one-based parameter position or zero for the result.
+(fn annotation [(ctx signature/Context) (token reader/Form) (hint (option/T signature/Type)) (position i32/T)]
+  (result/T signature/Type signature/Error)
+  (let/* [
+    (plan (try/result (signature/open-type ctx token)))
+    (label (if (= position 0) "lambda result" (text/format "lambda parameter " position)))]
+    (match hint
+      ((Some type)
+        (if (= (array/length (get plan variables)) 0)
+          (if (signature/same type (get plan type)) (variant _ Ok type)
+            (let/* [
+              (expected (signature/render-type type))
+              (actual (signature/render-type (get plan type)))]
+              (raise (signature/error ctx token (if (= position 0)
+                (text/format label " expects " expected ", got " actual)
+                (text/format "expected " expected " for " label ", got " actual))))))
+          (resolve ctx plan type label)))
+      ((None) (match (get plan variables)
+        ((:array) (variant _ Ok (get plan type)))
+        ((:array slot :rest) (raise (with (signature/error ctx slot (text/format "cannot infer " label " annotation"))
+          {demand (variant _ Sibling)}))))))))

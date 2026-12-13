@@ -268,6 +268,16 @@ The surrounding callback type supplies missing parameter types.
 If the result is unknown, the checker infers it from the body.
 Nested lambdas keep access to outer bindings.
 
+Use `compiler/callback.dx` for lambda syntax and annotation holes.
+In `compiler/body.dx`, follow `applied-input` and `applied-lambda` for immediate calls.
+Check argument expressions in the calling scope before introducing parameter bindings.
+For local inference, trace `delay`, `delayed-call` and `delayed-reference`.
+The delayed binding retains its original scope and plain aliases share the inferred closure.
+Test shadowing with different types or values at the definition and call sites so a mistaken capture is observable.
+Run `./dx test --compiler FILE.wasm tests/immediate_apply_test.dx tests/partial_ascriptions_test.dx tests/namespace_test.dx` and `node tests/signatures.mjs --items`.
+The comparison checks circular evidence, incompatible uses and discarded arguments.
+Run `node tests/signatures.mjs --types` after changing diagnostics to compare source locations and wording with the production compiler.
+
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry tools/test-report.dx body print-row` for a destructured function parameter.
 The header retains one argument with a checked projection plan.
 The body checker uses the same irrefutable match as a `let` binding.
