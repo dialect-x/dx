@@ -206,7 +206,9 @@
     ; A native reference must never reuse an internal body that trusts raw host values.
     ((Entry item)
       (match right
-        ((Entry known) (ref/same (get item target) (get known target)))
+        ((Entry known)
+          (and (ref/same (get item target) (get known target))
+            (signature/same-types (get item types) (get known types))))
         (_ false)))
     ((User item)
       (match right
@@ -758,13 +760,15 @@
       ((Some parent) (expanding parent target args))
       ((None) false))))
 
-(fn/private instance [(state State) (form reader/Form) (target symbol/Definition) (types (array/T signature/Type))]
+(fn/private instance [(state State) (form reader/Form) (target symbol/Definition) (types (array/T signature/Type))
+  (boundary bool/T :default false)]
   (result/T Work signature/Error)
   (let concrete (array/map types (lambda [type] (inference/substitute (get state bindings) type)))
     ; Reject growing instantiations before adding a recursive edge.
     (if (and (> (array/length concrete) 0) (expanding (get state origin) target concrete))
       (raise (signature/problem (get state source) form "expanding generic call is unsupported"))
-      (variant _ Ok (variant _ User (new Instance target concrete (variant _ Some (get state origin))))))))
+      (let item (new Instance target concrete (variant _ Some (get state origin)))
+        (variant _ Ok (if boundary (variant _ Entry item) (variant _ User item)))))))
 
 ; The error payload is on the operand stack.
 ; Captured locals remain in scope and a nested raise must return only from the mapper.
@@ -1039,17 +1043,16 @@
         (let work (try/result (instance state (get expr form) target types))
           (do (try/result (arguments state (get signature args) args))
             (variant _ Ok (call state work tail)))))
-      ((Native target)
+      ((Native target types)
         (let/* [
           (plan (get state plan))
           (base (try/result (callback-index state (get expr type))))
-          (parts (get (get expr type) args))
+          (parts (get (concrete state (get expr type)) args))
           (boundary (iter/any (iter/range 0 (- (array/length parts) 1)) (lambda [i]
             (match (signature/underlying (array/get parts i))
               ({name (:or "bool/T" "unit/T")} true)
               (_ false)))))
-          (item (new Instance target (array/literal signature/Type) (variant _ Some (get state origin))))
-          (work (if boundary (variant Work Entry item) (variant Work User item)))
+          (work (try/result (instance state (get expr form) target types boundary)))
           (index (enqueue (get plan queue) work 0))]
           (do (binary/declare-function (get plan heap) index base)
             (vector/push out 210)
@@ -1160,7 +1163,7 @@
       (array/for-each params (lambda [param]
         (let index (vector/length slots)
           (do (vector/push slots (new Binding (get param token) index))
-            (match (signature/underlying (get param type))
+            (match (concrete state (get param type))
               ({name "bool/T"} :when exported (normalize (get state out) index))
               ({name "unit/T"} :when exported
                 (do (constant (get state out) 0)

@@ -753,12 +753,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Support plain local aliases of named generic functions in the dX compiler.
-Start with the alias of `cursor/of-vector` in [the vector tests](tests/vector_test.dx).
-Resolve the declaration once at the binding site and specialize each direct call, `apply` or callback use independently.
-Keep the callee’s argument labels and check its trait bounds at each specialization.
-Test shadowing and callback identity through chained aliases.
-Then extend local specialization to field getters with partial annotations in [the lambda input tests](tests/lambda_inputs_test.dx).
+Specialize [enum constructor functions](tests/variant_functions_test.dx) in the dX compiler.
+Start with `(apply (variant/fn _ Some) 42)` in a function returning `(option/T i32/T)`.
+Reuse ordinary constructor inference for the owner, payloads and expected result.
+Then support bare local case references at independent call and callback signatures.
+Check that aliases share a function object per specialization while separate bindings stay distinct.
+Extend local specialization to field getters and setters with partial receiver annotations in [the lambda input tests](tests/lambda_inputs_test.dx).
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1078,9 +1078,15 @@ The [inference module](compiler/inference.dx) specializes generic calls independ
 Explicit calls such as `((vector/create Form))` resolve written types in the caller’s scope.
 Each `_` introduces a separate inference slot, including inside a larger type.
 Each function reference in the typed tree stores its definition and ordered type arguments.
+A plain unannotated binding of a generic function retains its declaration through alias chains and shadowing.
+Each [call or callback use](tests/generic_apply_test.dx) specializes the declaration independently and checks the resulting trait requirements.
+A partially known callback signature can supply enough information to infer the remaining types, as in [the vector cursor test](tests/vector_test.dx).
+An unused alias requires no concrete instance.
+A written function type fixes one signature.
 Lambdas can capture outer bindings, mix explicitly typed and inferred parameters and declare or infer the callback result.
 Body annotations share the enclosing function’s generic binders and may use private types visible in that namespace.
 The [array checker](compiler/array-type.dx) and body checker handle literals, repetition, length, reads, writes, filling and copies between arrays of the same element type.
+An alias of `std/array` also qualifies the built-in array type and operations.
 Comparisons with the bootstrap include `std/array.dx`’s `map`, `init-rest` and `clone` and the checker’s own `inference/of-binders`.
 A [body query](.claude/skills/dx-compiler/references/lookup.md#checking-one-function-body) checks the selected body against its declared result and uses only the signatures of functions it calls.
 The bootstrap compiler still checks complete programs.
@@ -1114,7 +1120,8 @@ A callback and its plain aliases share one closure per binding and concrete sign
 Storing or comparing the callback requires a single signature.
 The same specialization machinery handles simple parameter forwarding to generic functions and constructors, including [array defaults](tests/array_defaults_test.dx) and [omitted fields](tests/optional_fields_test.dx).
 Captured callbacks retain one signature.
-Generic function aliases and local field getters with partial annotations still need the production compiler for independent specializations.
+Forwarding lambdas use the target’s labels and optional payload types to guide arguments in caller order.
+Local field getters with partial annotations still need the production compiler for independent specializations.
 
 The [argument planner](compiler/call.dx) resolves direct calls with positional and labeled arguments.
 Inference and diagnostics follow parameter order.
@@ -1311,11 +1318,13 @@ An inline error mapper has its own return boundary and can capture locals.
 Named mapper functions are direct calls.
 Other mapper values use an indirect call on the failure path.
 
-The dX backend supports single-result `FnRef` signatures and `ref/func` for monomorphic named functions.
+The dX backend supports single-result `FnRef` signatures and `ref/func` for named functions.
+A known native signature or the arguments and result of an immediate `apply` can specialize a generic declaration.
+Each native entry uses the concrete parameter types to normalize boolean and unit inputs from the host.
 The name resolves to a function declaration even when a local binding has the same spelling.
 A native reference needs only the code signature and takes no environment argument.
 The backend can compile the integer option in [std/argument.dx](std/argument.dx) with its native conversion callback.
-Generic native references and native result vectors still require the bootstrap compiler.
+Native result vectors still require the bootstrap compiler.
 
 A `variant/fn` constructor lowers to a lambda with one parameter per payload field.
 A callback signature can supply generic arguments or the enum owner for `_`.

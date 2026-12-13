@@ -171,9 +171,11 @@
               (variant _ Ok (variant Head Builtin)))
             (named ctx token name args))))))))
 
-(fn/private make-type [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))]
+(fn/private make-type [(ctx Context) (token reader/Form) (written text/T) (args (array/T Type))]
   (result/T Type Error)
   (let/* [
+    (name (if (and (! (text/= written "array/T")) (text/ends-with written "/T")
+      (symbol/imports (get ctx index) (owner ctx) written "std/array" "T")) "array/T" written))
     (head (try/result (resolve ctx token name args)))
     (display (match head
       ((Named item) (symbol/spelling (get ctx index) (get ctx display-owner) item))

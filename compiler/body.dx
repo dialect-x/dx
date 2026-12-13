@@ -35,7 +35,7 @@
 ;; Distinguish literals, resolved references, calls, constructors and control flow.
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Float32 i32/T) (Float64 i64/T) (Local reader/Form)
   (Project i32/T (array/T Expr))
-  (Native symbol/Definition) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
+  (Native symbol/Definition (array/T signature/Type)) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (GlobalGet cell/T) (GlobalSet cell/T Expr)
   (Memory symbol/Definition text/T (array/T Expr))
   (Method symbol/Definition text/T signature/Type (array/T signature/Type) (array/T Expr))
@@ -64,10 +64,11 @@
 ;; Retain the binder token and its initializer.
 (struct Binding [(token reader/Form) (value Expr)])
 (struct/private Specialization [(binding Binding) (mut needed bool/T)])
-(struct/private Family [(shape lambda-type/Shape) (instances (vector/T Specialization)) (mut fixed bool/T)])
+(struct/private Forward [(variables (array/T reader/Form)) (params (array/T signature/Type)) (result signature/Type)])
+(struct/private Family [(shape lambda-type/Shape) (forward (option/T Forward)) (instances (vector/T Specialization)) (mut fixed bool/T)])
 (struct/private Delayed [(family (option/T Family)) (scope Scope) (input lambda-type/T) (annotation (option/T reader/Form))
   (problem signature/Error) (mut checking bool/T) (mut value (option/T Expr))])
-(enum/private LocalType (Known signature/Type) (Await Delayed))
+(enum/private LocalType (Generic function/T) (Known signature/Type) (Await Delayed))
 (struct/private Local [(name text/T) (token reader/Form) (type LocalType)])
 (struct/private Scope [(caller function/T) (index symbol/T) (owner text/T) (source source/Source) (context signature/Context) (locals (list/T Local))
   (output (option/T signature/Type)) (in-lambda bool/T)])
@@ -284,19 +285,47 @@
     (result (try/result (apply rest (enter scope (get binding parameters)))))]
     (variant _ Ok (projected form value binding result))))
 
+; Map parameter names to the target's input types without reordering caller expressions.
+; The ordinary body checker validates every use of a repeated parameter.
+(fn/private forwarding [(scope Scope) (input lambda-type/T) (name text/T) (sig function/T)] (option/T Forward)
+  (let/* [
+    (items (match (get (get input body) value) ((Group _ items) items) (_ (trap))))
+    (params (get sig parameters))
+    (direct (match (get (array/get items 0) value) ((Symbol "apply") false) (_ true)))
+    (args (if direct
+      (match (call/plan (get scope source) (array/get items 0) name params items)
+        ((Ok plan) (get plan supplied))
+        (_ (return (variant _ None))))
+      (if (= (array/length items) (+ 2 (array/length params)))
+        (array/init (array/length params) (lambda [i]
+          (new call/Input i (variant _ None) (array/get items (+ 2 i)))))
+        (return (variant _ None)))))
+    (tokens (get input tokens))
+    (patterns (array/init (- (array/length tokens) 1) (lambda [i]
+      (let/* [
+        (label (match (get (array/get tokens (+ i 1)) value) ((Symbol label) label) (_ (trap))))
+        (slot (match (array/find args (lambda [arg]
+          (match (get (get arg value) value) ((Symbol value) (text/= label value)) (_ false))))
+          ((Some arg) (get arg slot))
+          (_ (trap))))]
+        (input-type (get (array/get params slot) type) (optional-input params slot direct))))))]
+    (variant _ Some (new Forward (get sig variables) patterns (get sig result)))))
+
 ; A runtime binding hides a generic declaration even if it has the same spelling.
 (fn/private family [(scope Scope) (input lambda-type/T) (annotation (option/T reader/Form))]
   (option/T Family)
   (match annotation
     ((Some _) (variant _ None))
     (_ (let shape (lambda-type/shape input)
-      (match shape
-        ((Ordinary) (variant _ None))
+      (let plan (match shape
+        ((Ordinary) (return (variant _ None)))
         ((Forward name)
           (match (target scope (get input body) name)
-            ((Ok (Declared {variables (:array _ :rest)})) (variant _ Some (new Family shape (vector/create) false)))
-            (_ (variant _ None))))
-        (_ (variant _ Some (new Family shape (vector/create) false))))))))
+            ((Ok (Declared (:as {variables (:array _ :rest)} sig))) (forwarding scope input name sig))
+            ((Ok (DelayedLocal _ {family (Some _)})) (variant option/T None))
+            (_ (return (variant _ None)))))
+        (_ (variant option/T None)))
+        (variant _ Some (new Family shape plan (vector/create) false)))))))
 
 (fn/private specialized-body [(form reader/Form) (body Expr) (group Family) (problem signature/Error)]
   (result/T Expr signature/Error)
@@ -317,6 +346,15 @@
     (annotation (match (get binder value)
       ((Group 40 (:array _ written)) (variant option/T Some written))
       (_ (variant _ None))))
+    ; A bare declaration alias binds a signature without allocating a runtime local.
+    (_ (match (get init value)
+      ((Symbol original) :when (match annotation ((None) true) (_ false))
+        (match (try/result (target scope init original))
+          ((Declared (:as {variables (:array _ :rest)} sig))
+            (let entry (new Local name token (variant _ Generic sig))
+              (return (apply rest (with scope {locals (list/prepend entry (get scope locals))})))))
+          (_ ())))
+      (_ ())))
     (alias (match (get init value)
       ((Symbol original) (local scope original))
       (_ (variant option/T None))))
@@ -393,6 +431,7 @@
   (match (if declared-only (variant (option/T Local) None) (local scope name))
     ((Some entry)
       (let type (match (get entry type)
+        ((Generic sig) (return (variant _ Ok (variant _ Declared sig))))
         ((Known type) type)
         ((Await pending)
           (match (get pending value)
@@ -447,19 +486,29 @@
     (do (try/result (trait/check (get scope index) (get scope caller) token name signature instances))
       (variant _ Ok (function scope token signature resolved instances)))))
 
+(fn/private native-reference [(value Expr)] Expr
+  (match (get value op)
+    ((Function target types)
+      (new Expr (get value form) (with (get value type) {name "FnRef"}) (variant Op Native target types)))
+    (_ (trap))))
+
 (fn/private reference [(scope Scope) (form reader/Form) (name text/T) (sig function/T)
-  (expected (option/T signature/Type))] (result/T Expr signature/Error)
-  (let types (arrow sig)
-    (if (= (array/length (get sig variables)) 0)
-      (variant _ Ok (function scope form sig types (array/literal signature/Type)))
-      (match expected
-        ((Some hint)
-          (let/* [
-            (state (inference/create sig))
-            (pattern (new signature/Type (get scope source) form "->" (variant _ Builtin) types))]
-            (do (inference/collect state pattern hint)
-              (specialize scope form name sig types state))))
-        ((None) (raise (unresolved scope (variant _ Sibling) form "unsupported generic function reference without an expected type")))))))
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor)) (native bool/T :default false)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (types (arrow sig))
+    (value (if (= (array/length (get sig variables)) 0)
+      (function scope form sig types (array/literal signature/Type))
+      (let/* [
+        (state (inference/create sig))
+        (pattern (new signature/Type (get scope source) form (if native "FnRef" "->") (variant _ Builtin) types))]
+        (do (match expected
+          ((None) :when (match guide ((None) true) (_ false))
+            (raise (unresolved scope (variant _ Sibling) form "cannot infer generic function reference without an expected type")))
+          (_ ()))
+          (inference/collect-result state pattern expected guide)
+          (try/result (specialize scope form name sig types state))))))]
+    (variant _ Ok (if native (native-reference value) value))))
 
 (fn/private lambda-param [(scope Scope) (token reader/Form) (seen (set/T text/T))
   (hint (option/T signature/Type)) (i i32/T)] (result/T function/Parameter signature/Error)
@@ -676,9 +725,10 @@
 
 (fn/private named-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (start i32/T) (signature function/T) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (guide (option/T signature/Constructor)) (native bool/T :default false)] (result/T Expr signature/Error)
   (let/* [
-    (head (array/get items (- start 1)))
+    (written (array/get items (- start 1)))
+    (head (if native (match (get written value) ((Group _ (:array _ token)) token) (_ (trap))) written))
     (declared (arrow signature))
     (params (get signature parameters))
     (count (array/length params))
@@ -742,7 +792,7 @@
             (target (input-type type (optional-input params slot direct)))]
             (do (try/result (check-input scope name input target (array/get args i)))
               (variant _ Ok (+ i 1))))))) ()))
-      (variant _ Ok (complete-call scope form callee params plan args order direct)))))
+      (variant _ Ok (complete-call scope form (if native (native-reference callee) callee) params plan args order direct)))))
 
 (fn/private invocation [(form reader/Form) (target Expr) (args (array/T Expr))] Expr
   (let/* [
@@ -774,7 +824,8 @@
 (fn/private applied-lambda [(scope Scope) (definition Scope) (items (array/T reader/Form))
   (name text/T) (start i32/T)
   (input lambda-type/T) (ascription (option/T reader/Form)) (expected (option/T signature/Type))
-  (guide (option/T signature/Constructor))] (result/T Applied signature/Error)
+  (guide (option/T signature/Constructor)) (forward (option/T Forward) :default (variant _ None))]
+  (result/T Applied signature/Error)
   (let/* [
     (tokens (get input tokens))
     (count (- (array/length tokens) 1))
@@ -782,7 +833,9 @@
     (plan (match ascription
       ((Some token) (variant option/T Some (try/result (signature/open-type (get scope context) token))))
       (_ (variant _ None))))
-    (state (inference/of-binders (match plan ((Some p) (get p variables)) (_ (array/literal reader/Form)))))
+    (state (inference/of-binders (match forward
+      ((Some template) (get template variables))
+      (_ (match plan ((Some p) (get p variables)) (_ (array/literal reader/Form)))))))
     (types (match plan
       ((Some p) (match (signature/underlying (get p type))
         ({head (Builtin) name "->" args parts} :when (= (array/length parts) (+ count 1)) (variant option/T Some parts))
@@ -793,20 +846,32 @@
     (_ (match (apply slot count)
       ((Some output) (inference/collect-result state output expected guide))
       (_ ())))
-    (args (try/result (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
-      (let/* [
-        (hint (apply slot i))
-        (arg (try/result (applied-input scope (array/get tokens (+ i 1)) (array/get items (+ i start)) state hint)))]
-        (do (match hint
-          ((Some type) :when (! (signature/exits (get arg type))) (inference/collect state type (get arg type)))
-          (_ ()))
-          (variant _ Ok arg)))))))
+    (args (match forward
+      ((Some template)
+        (try/result (infer-inputs scope state (get template result) expected count
+          (lambda [i] (array/get items (+ start i))) (lambda [i] (array/get (get template params) i))
+          :guide guide :receiver true)))
+      (_ (try/result (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
+        (let/* [
+          (hint (apply slot i))
+          (arg (try/result (applied-input scope (array/get tokens (+ i 1)) (array/get items (+ i start)) state hint)))]
+          (do (match hint
+            ((Some type) :when (! (signature/exits (get arg type))) (inference/collect state type (get arg type)))
+            (_ ()))
+            (variant _ Ok arg)))))))))
+    (_ (match forward
+      ((Some template) (inference/collect-result state (get template result) expected guide))
+      (_ ())))
     (hints (array/init (+ count 1) (lambda [i]
       (match (apply slot i)
         ((Some type) (inference/hint state type))
         (_ (if (= i count) expected
           (let type (get (array/get args i) type)
-            (if (signature/exits type) (variant option/T None) (variant _ Some type)))))))))
+            (if (signature/exits type)
+              (match forward
+                ((Some template) (inference/hint state (array/get (get template params) i)))
+                (_ (variant option/T None)))
+              (variant _ Some type)))))))))
     (result-guide (match (apply slot count) ((Some output) (inference/partial state output)) (_ guide)))
     (target (try/result (callback definition input hints result-guide)))
     (_ (match plan
@@ -845,7 +910,8 @@
   (let/* [
     (_ (set pending checking (match (get pending family) ((None) true) (_ false))))
     (attempt (applied-lambda scope (get pending scope) items name start
-      (get pending input) (get pending annotation) expected guide))
+      (get pending input) (get pending annotation) expected guide
+      (match (get pending family) ((Some group) (get group forward)) (_ (variant _ None)))))
     (_ (set pending checking false))
     (result (try/result attempt))
     (value (get result target))
@@ -1571,17 +1637,16 @@
         (match items
           ((:array _ (:as {value (Symbol id)} token))
             (match (try/result (target scope token id :declared-only true))
-              ((Declared sig)
-                (if (= (array/length (get sig variables)) 0)
-                  (variant _ Ok (new Expr form
-                    (new signature/Type (get scope source) form "FnRef" (variant _ Builtin) (arrow sig))
-                    (variant Op Native (get sig definition))))
-                  (raise (error scope token "generic native references are unsupported"))))
+              ((Declared sig) (reference scope form id sig expected guide true))
               (_ (raise (unbound scope token id)))))
           (_ (raise (error scope form "expected a function name")))))
       ("apply" :when (> (array/length items) 1)
         (let callee (array/get items 1)
           (match (get callee value)
+            ((Group 40 (:array {value (Symbol "ref/func")} (:as {value (Symbol id)} token)))
+              (match (try/result (target scope token id :declared-only true))
+                ((Declared sig) (named-call scope form items id 2 sig expected guide true))
+                (_ (raise (unbound scope token id)))))
             ((Symbol id)
               (match (try/result (target scope callee id))
                 ((DelayedLocal token pending) (delayed-call scope form items name 2 token pending expected guide))
@@ -1686,7 +1751,9 @@
             (match name
               ((:or "+" "-" "*") (primitive scope form items name 2 "i32/T" "i32/T"))
               ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
-              (_ (raise (unbound scope token name))))))))))
+              (_ (match (symbol/array-operation (get scope index) (get scope owner) name)
+                ((Some op) (invoke scope form items op expected guide))
+                (_ (raise (unbound scope token name))))))))))))
 
 (fn/private access [(scope Scope) (form reader/Form) (input reader/Form) (label reader/Form)
   (name text/T) (write (option/T reader/Form))] (result/T Expr signature/Error)
@@ -1716,7 +1783,7 @@
       (match (try/result (target scope form name))
         ((DelayedLocal token pending) (delayed-reference form token pending receiver expected context guide))
         ((Bound expr) (variant _ Ok expr))
-        ((Declared sig) (reference scope form name sig expected))
+        ((Declared sig) (reference scope form name sig expected guide))
         ((Missing) (raise (unbound scope form name)))))
     ((Group 40 (:as (:array {value (Symbol "as")} :rest) items))
       (do (try/result (check-count scope items 1 "as" 2))

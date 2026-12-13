@@ -256,12 +256,23 @@ Each written hole has its own token even when an alias reorders or discards argu
 Direct calls and `apply` infer type arguments through arrays, named types, aliases and callback signatures.
 An earlier argument can supply the expected type of a later one.
 An expected result can fill in missing type arguments.
-A generic function used as a value needs a known callback type.
+A generic function used as a value needs enough evidence from the callback type to resolve its own parameters.
+Follow `inference/partial` and `inference/collect-result` when a known callback input determines an unknown output.
 For example, this checks a call in which the list and predicate determine the type of the empty accumulator.
 
 ```sh
 ./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body filter
 ```
+
+Trace `delay` and `target` in `compiler/body.dx` for a plain alias of a generic declaration.
+A `Generic` local retains the declaration and each use runs ordinary specialization.
+For forwarding lambdas, follow `forwarding` and `applied-lambda` to see how the declared slots guide the caller’s arguments.
+Run `./dx test --compiler FILE.wasm tests/vector_test.dx tests/generic_apply_test.dx tests/parameters_test.dx tests/enum_defaults_test.dx`.
+
+For native references, trace `native-reference` and the `Native` arm in `compiler/emit.dx`.
+Match both the target and its concrete type arguments before reusing an entry.
+Test different specializations of one generic function in the same module with raw host arguments so identical Wasm representations cannot hide a normalization error.
+Run `node tests/signatures.mjs --exports` for `checkGenericAliases` and `checkNativeReferences`.
 
 A lambda can use explicit annotations, as in `(lambda [(n i32/T)] bool/T (< n 2))`.
 The surrounding callback type supplies missing parameter types.

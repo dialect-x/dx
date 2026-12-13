@@ -128,6 +128,20 @@
         (_ false)))
     (_ false)))
 
+;; Use to recognize array intrinsics through a local namespace alias.
+;; Return the canonical operation only for an import of the standard array module.
+(fn array-operation [(index T) (owner text/T) (name text/T)] (option/T text/T)
+  (match (text/split-once name "/")
+    ((Some {first alias second (:as (:or "literal" "new-default" "repeat" "get" "length" "set" "fill" "copy") op)})
+      :when (! (text/= alias "array"))
+      (match (map/get (get index scopes) owner)
+        ((Some scope)
+          (match (map/get (get scope aliases) alias)
+            ((Some "std/array") (variant _ Some (text/format "array/" op)))
+            (_ (variant _ None))))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
 ; A qualified reference crosses exactly one import boundary.
 ;; Use to resolve a written identifier.
 ;; Follow its import alias and enforce visibility in the requested name space.

@@ -55,6 +55,8 @@ function checkSuites(command, cwd) {
     'tests/array_defaults_test.dx', 'tests/optional_fields_test.dx',
     'tests/default_method_test.dx', 'tests/static_methods_test.dx', 'tests/bool_order_test.dx',
     'tests/duration_test.dx', 'tests/enum_hash_test.dx',
+    'tests/vector_test.dx', 'tests/generic_apply_test.dx', 'tests/parameters_test.dx',
+    'tests/enum_defaults_test.dx',
     'tests/partial_ascriptions_test.dx', 'tests/namespace_test.dx']
   compare(['--list', ...files], 0)
   compare(['--jobs', '2', '--seed', '-2', '--cases', '5', ...files], 0)

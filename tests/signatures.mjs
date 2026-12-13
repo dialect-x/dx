@@ -1306,7 +1306,69 @@ function checkWasi() {
   assert.deepEqual(result.stdout, Buffer.concat([data, Buffer.from('0\n')]))
 }
 
+function checkGenericAliases() {
+  const id = '(fn (id A) [(value A)] A value)'
+  const direct = compareEmission(id + `
+(fn f [(n i32/T)] i32/T
+  (let/* [
+    (keep id)
+    (again keep)
+    (unused id)
+    (id 0)]
+    (if (keep :value true) (apply again n) id)))`, [[42], [-3]])
+  const listing = execFileSync('wasm-tools', ['print', '-'], {input: direct, encoding: 'utf8'})
+  assert.doesNotMatch(listing, /call_ref|ref\.func/)
+
+  compareEmission(id + `
+(fn receive [(f (-> i32/T i32/T))] (-> i32/T i32/T) f)
+(fn f [] bool/T
+  (let/* [
+    (keep id)
+    (again keep)
+    (stored (receive keep))]
+    (and (ref/same stored stored)
+      (! (ref/same stored (receive again))))))`, [[]])
+  compareEmission(`
+(import std/array :as a)
+(fn make [(n i32/T)] (a/T i32/T) (a/literal i32/T n))
+(fn f [(n i32/T)] i32/T
+  (let xs (make n)
+    (do (a/set xs 0 (+ n (a/length xs))) (a/get xs 0))))`,
+    [[-7], [41]], {fromFile: true, standard: true})
+
+  for (const [body, error] of [
+    ['(let pass id (let _ pass 42))', /cannot infer/],
+    ['(let pass (do id) (pass 42))', /cannot infer/],
+    ['(let (pass (-> i32/T i32/T)) id (pass true))', /expects i32/],
+    ['(let pass id (apply (ref/func pass) 42))', /unbound name/],
+  ]) {
+    const input = id + '\n(fn f [] i32/T ' + body + ')'
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), error)
+  }
+  const bound = `
+(trait Key (key [Self] i32/T))
+(fn (read (A Key)) [(x A)] i32/T (method Key key x))
+(fn f [] i32/T (let score read (score true)))`
+  assert.throws(() => compiler.compile(bound, '{}'))
+  assert.match(query(bound, 1, {kind: 'emit'}), /requires bool\/T to implement Key/)
+}
+
 function checkNativeReferences() {
+  const generic = `
+(fn/private (identity A) [(x A)] A x)
+(fn (get-ref A) [(_ A)] (FnRef A A) (ref/func identity))
+(fn flag [] (FnRef bool/T bool/T) (get-ref true))
+(fn unit [] (FnRef unit/T unit/T) (get-ref ()))
+(fn number [] (FnRef i32/T i32/T) (get-ref 0))`
+  const refs = query(generic, 0, {kind: 'emit', name: ['flag', 'unit', 'number']})
+  const exports = new WebAssembly.Instance(new WebAssembly.Module(refs)).exports
+  for (const api of [exports, assemble(compiler.compile(generic, '{}'))]) {
+    assert.equal(api.flag()(7), 1)
+    assert.equal(api.unit()(7), 0)
+    assert.equal(api.number()(7), 7)
+  }
+
   const source = `
 (fn step [(x i32/T)] i32/T (+ x 1))
 (fn/private identity [(x bool/T)] bool/T x)
@@ -1855,6 +1917,7 @@ function checkEmission() {
   const {pack, read} = textAdapter()
   checkExceptionHandlers()
   checkConstructors()
+  checkGenericAliases()
   checkNativeReferences()
   checkExports()
   checkParameterPatterns()
@@ -2708,7 +2771,7 @@ function checkSignatures() {
     assert.match(body(input, 1), /expected an i32\/T literal/)
   }
   assert.equal(body('(fn g [] i32/T false) (fn f [] i32/T (g))'), '(-> i32/T)')
-  assert.match(body('(fn (id A) [(x A)] A x) (fn f [] i32/T (let h id (h 1)))', 1), /unsupported generic/)
+  assert.equal(body('(fn (id A) [(x A)] A x) (fn f [] i32/T (let h id (h 1)))'), '(-> i32/T)')
   assert.match(body('(fn g [] bool/T true) (fn f [(g bool/T)] bool/T (g))', 1), /expected a function/)
   assert.equal(body('(fn f [] unit/T (while false ()))'), '(-> unit/T)')
   assert.match(body('(fn f [] unit/T (while 0 ()))', 1), /argument 1 of 'while'/)
