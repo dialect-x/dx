@@ -259,6 +259,9 @@ For declaration errors, include an unused imported declaration in `compiler/prog
 A constructor or call in the test can mask missing checks by resolving the declaration on demand.
 Imported standard modules supply declarations without checking their bodies.
 Set a standard module as the entry to check its own functions.
+Run `./dx check --compiler FILE.wasm std/result.dx` to exercise the launcher’s namespace selection.
+The release check in `tests/self-host.mjs` checks every standard module through this path.
+A successful program using an import only proves that its reachable definitions compiled.
 
 Use `./dx check FILE` for full program validation.
 This migration query checks function signatures and bodies within the supported subset.
@@ -447,6 +450,8 @@ For nested calls, run `./dx run --read-dir . compiler/lookup.dx --std --entry co
 In `expand`, the result of the outer fold guides the inner empty list.
 In `strings` and `product`, the callback signature supplies the option declaration while the payload determines its element type.
 Use `body branch sibling-hint collect-arms finish-inputs` on `compiler/body.dx` to trace deferred expressions.
+In `named-call`, preserve a partially inferred nominal result when specialization still needs an argument.
+Check that two factories can supply complementary slots and that a bare result variable still needs independent evidence.
 Only use a partial constructor as evidence for the expression that produced it.
 Check the form identity in `partial-result` so an unresolved nested argument cannot supply the outer result type.
 Follow `signature/open-type` and `annotated` for holes in local annotations and `as` expressions.

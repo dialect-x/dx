@@ -16,6 +16,7 @@ Use `./dx build --stdio FILE` with the same compiler selection for repeated Wasm
 Each request reloads the graph and checks the current sources.
 The host reopens the compiler when the entry gains or loses a manifest or a granted directory changes identity.
 
+Both compilers support `i32/count-leading-zeros`, `i32/count-trailing-zeros` and `i32/count-ones`.
 Both compilers accept [wide numeric defaults](tests/numeric_default.test.dx) for parameters and record fields.
 The standalone compiler checks local records, enums and type aliases even if no executable code uses them.
 
@@ -1204,7 +1205,9 @@ A callback may know a record or enum declaration before its type arguments are k
 The checker uses the fields or payloads to infer the remaining arguments.
 An unhinted `if`, `match` or `catch/all` can defer a constructor, callback, empty array or explicitly partial call until a sibling supplies a type.
 Enum cases can supply complementary type arguments even when no single case determines the full result.
-A generic call without explicit type arguments in a branch still needs independent evidence.
+A generic factory returning a record or enum can share its partially inferred result with sibling branches.
+This includes aliases that reorder the arguments of the underlying type.
+A bare result variable alone cannot identify a record or enum family.
 
 An [array literal](tests/array_literals.test.dx) can delay a generic factory, anonymous record, callback or nested literal while looking for an element type.
 An exit cannot determine the element type of a literal.
@@ -1409,6 +1412,9 @@ Single-result `import/fn` declarations have positional parameters and no body.
 Multi-result `import/values` declarations require a pair and validate every native result slot even when the function is unused.
 Standard imports supply declarations and signatures.
 Graph checks skip standard bodies outside the entry namespace.
+The standalone launcher preserves the `std/NAME` identity of a file checked directly in the installed standard library.
+A project directory also named `std` stays local to that project.
+The release check validates each standard module as an entry file so unused helpers receive the same checks as public functions.
 
 The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `adapter.dx`, `lookup.dx`, `dependency.dx` and `range.dx`.
 It compares the resulting declarations with an independent scan of all non-test dX modules directly under `compiler/`.

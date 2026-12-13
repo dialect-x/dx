@@ -1053,6 +1053,9 @@ function checkTextEmission(min, max, pack, read) {
 }
 
 function checkNumericConversions() {
+  for (const op of ['count-leading-zeros', 'count-trailing-zeros', 'count-ones']) {
+    compareEmission(`(fn f [(x i32/T)] i32/T (i32/${op} x))`, [[0], [-1], [1], [48], [-2147483648]])
+  }
   for (const [type, literal, override] of [
     ['i64/T', '(i64/literal "-9223372036854775808")', '(i64/literal "+9223372036854775807")'],
     ['f32/T', '(f32/literal "1.000000059604644775390626")', '(f32/literal "-0")'],
@@ -2506,6 +2509,23 @@ function checkParentRequirements() {
   }
 }
 
+function checkFactoryBranches() {
+  const factory = `(enum (E A B) (Good A) (Bad B))
+(type/alias (R B A) (E A B))
+(fn (bad A B) [(b B)] (R B A) (variant _ Bad b))
+(fn (good A B) [(a A)] (E A B) (variant _ Good a))`
+  for (const arms of [
+    '(if flag (bad false) (good 42))',
+    '(match flag (true (good 42)) (_ (bad false)))',
+    '(select (bad false) (good 42) flag)',
+  ]) {
+    compareEmission(`${factory}
+(fn f [(flag bool/T)] i32/T
+  (let x ${arms}
+    (match x ((Good n) n) ((Bad _) 0))))`, [[0], [1]])
+  }
+}
+
 function checkTraitDeclarations() {
   compareEmission(`
 (trait A (type Item))
@@ -2659,6 +2679,7 @@ function checkEmission() {
   checkWasi()
   checkReader(min, max, pack, read)
   if (process.argv[2] === '--exports') return
+  checkFactoryBranches()
   checkWideIntegers()
   checkNumericConversions()
   checkScalarMatches(min, max)

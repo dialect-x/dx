@@ -524,3 +524,13 @@
     (match (body/check index (signature index "f"))
       ((Err _) true)
       (_ false))))
+
+(test "a nominal factory can learn its argument from a sibling"
+  (let index (index-of "(struct (Box T) [(x T)]) (fn (make T) [] (Box T) (trap)) (fn f [(v (Box i32/T))] i32/T (let item (if false (make) v) (get item x)))")
+    (result/is-ok (body/check index (signature index "f")))))
+
+(test "a bare result variable cannot determine a factory family"
+  (let index (index-of "(fn (make T) [] T (trap)) (fn f [] i32/T (let item (if false (make) 3) item))")
+    (match (body/check index (signature index "f"))
+      ((Err {message message}) (text/contains message "cannot infer type argument"))
+      (_ false))))

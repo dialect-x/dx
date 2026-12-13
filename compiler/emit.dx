@@ -165,6 +165,8 @@
     ("i64/sign-extend-32" (variant _ Some 196))
     ("f64/reinterpret-i64" (variant _ Some 191))
     ("i32/count-leading-zeros" (variant _ Some 103))
+    ("i32/count-trailing-zeros" (variant _ Some 104))
+    ("i32/count-ones" (variant _ Some 105))
     ("f32/from-bits" (variant _ Some 190))
     ("i32/reinterpret-f32" (variant _ Some 188))
     ("f32/abs" (variant _ Some 139))

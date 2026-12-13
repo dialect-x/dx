@@ -20,6 +20,8 @@ export function sourceLayout(entry, workspace) {
   const prefix = relative(root, dir)
   if (prefix === '..' || prefix.startsWith('../')) throw new Error('Expected an entry inside the granted workspace')
   const library = !!statSync(join(dir, 'dx.lib'), {throwIfNoEntry: false})
+  // Preserve the standard namespace only for an entry in this installation's own library.
+  if (!library && dir === realpathSync(standard)) return {root: dir, file: join('std', basename(entry)), library}
   // A loose script needs only its own directory even when a suite spans many projects.
   return library ? {root, file: join(prefix, basename(entry)), library} : {root: dir, file: basename(entry), library}
 }

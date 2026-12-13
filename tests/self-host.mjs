@@ -379,7 +379,13 @@ try {
     for (const file of readdirSync('examples')) {
       if (file.endsWith('.dx') && !checked.has(file.slice(0, -3))) buildExample(file.slice(0, -3))
     }
-    console.log(`Validated ${checked.size} example commands with the release compiler`)
+    // An imported standard module checks only reachable bodies.
+    // Check each entry directly to cover private helpers and its own namespace.
+    const modules = readdirSync('std').filter(file => file.endsWith('.dx'))
+    for (const file of modules) {
+      execFileSync('./dx', ['check', '--compiler', command, join('std', file)])
+    }
+    console.log(`Validated ${checked.size} example commands and ${modules.length} standard modules with the release compiler`)
   }
   const locate = 'tools/locate.dx'
   buildTool(locate, 'locate.wasm')

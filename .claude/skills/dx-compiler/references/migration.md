@@ -179,7 +179,9 @@ A diamond must share the common parent within each parameter while keeping the p
 ## Rebuilding the compiler
 
 Use [the bootstrap helper](../../../../tools/bootstrap.mjs) for a single local compiler build.
-Use `node tests/self-host.mjs --save-command OUTPUT.wasm` to build and validate every example before saving the verified standalone compiler.
+Use `node tests/self-host.mjs --save-command OUTPUT.wasm` to build every example and check every standard module as an entry file before saving the verified standalone compiler.
+Compare a failing standard module with the same code reached through an import.
+If only the direct check fails, inspect its namespace in `tools/standalone.mjs` and check for unused bodies before changing the library.
 When a command depends on time or child processes, compare both builds with identical deterministic hosts as in the `time` example.
 Build the initial command with `./dx build` and run it through Wasmtime to avoid a dependency on the native C SDK.
 Keep routine commits untagged.
