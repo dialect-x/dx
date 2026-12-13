@@ -753,12 +753,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Support nullable WasmGC references in the dX compiler.
-Start with `(Nullable Row)`, `ref/null` and `ref/nullable` for a concrete record.
-Compare a function that returns null with one that returns a populated record using the same result type.
-Then add `null` and `non-null` arms from [the nullable pattern tests](tests/nullable_patterns_test.dx).
-Check for null before projecting fields and preserve the effect of a failed guard on later arms.
-Extend coverage to [closure casts](tests/closure_casts_test.dx) once concrete matches work.
+Preserve runtime type identity when widening concrete references to `eq/T` in the dX compiler.
+Start with `eq/of-ref`, `ref/test` and `ref/cast` for two records with identical fields.
+Verify that the wrong record fails the test and traps on a cast.
+Check [closure casts](tests/closure_casts_test.dx) with distinct signatures that share Wasm storage types.
+Then support [checked patterns](tests/checked_patterns_test.dx) with a type test before narrowing or reading any fields.
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1285,7 +1284,15 @@ Both floating-point widths support explicit literals, arithmetic, comparisons, r
 The compiler rounds binary32 literal strings directly at binary32 precision and takes binary64 values from the reader.
 Both widths preserve signed zero.
 Numeric defaults for these widths still require the bootstrap.
-It supports `array/new-default` for numeric, boolean and unit elements.
+It supports `array/new-default` for numeric, boolean, unit and nullable reference elements.
+
+[Nullable references](tests/nullable_value_test.dx) use the same heap type as their non-null counterparts.
+Use `ref/null` to construct an absent value or `ref/nullable` to widen a present reference without copying it.
+Use `ref/is-null` to test for absence.
+The operation `ref/require-non-null` traps on null.
+A [non-null pattern](tests/nullable_patterns_test.dx) checks for absence before reading fields, inspecting enum payloads or indexing arrays.
+After a failed guard, the checker discards exclusions that depend on mutable fields the guard could have changed.
+
 Packed byte arrays support literals, repetition, length, signed and unsigned reads, writes, fill and overlapping copies.
 The dX compiler checks [byte-array patterns](tests/byte-array_test.dx) over the unsigned range from 0 through 255.
 It checks the length before reading any elements, skips wildcard loads and binds each captured byte as an ordinary `i32/T`.
@@ -1411,7 +1418,7 @@ The reader’s `location` and `diagnostic` functions exercise this path with Uni
 Equal literals share one global initialized at startup from passive little-endian data.
 The writer omits unused helpers, literal storage and GC types.
 
-Mutable WasmGC arrays support integer, boolean, unit, double and non-null reference elements.
+Mutable WasmGC arrays support integer, boolean, unit, double and reference elements with either nullability.
 Boolean and unit arrays have different group markers from integer arrays even though all three use 32-bit storage.
 The backend handles literals, repetition, length, indexed reads and writes, fill and overlapping copy.
 Large literals seed a fresh array with the first element and evaluate the remaining elements once in source order with bounded operand stack use.

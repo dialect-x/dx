@@ -189,7 +189,9 @@
     ("f64/>=" (variant _ Some 102))
     ("f64/from-i64" (variant _ Some 185))
     ("f64/from-i32" (variant _ Some 183))
+    ("ref/is-null" (variant _ Some 209))
     ("ref/same" (variant _ Some 211))
+    ("ref/require-non-null" (variant _ Some 212))
     (_ (variant _ None))))
 
 ; Assign an index on discovery, before lowering the callee.
@@ -407,7 +409,10 @@
         (_ ())))))
 
 (fn/private read-binding [(state State) (token reader/Form) (type signature/Type)] (result/T unit/T signature/Error)
-  (variant _ Ok (read-slot state (try/result (slot state token type 0)))))
+  (let index (try/result (slot state token type 0))
+    (variant _ Ok (match (concrete state type)
+      ({head (Builtin) name "Nullable"} (load (get state out) index))
+      (_ (read-slot state index))))))
 
 (fn/private project [(state State) (part pattern/T)] (result/T unit/T signature/Error)
   (let type (try/result (layout state (get part type)))
@@ -491,6 +496,18 @@
       ((Bind)
         (do (vector/push (get state slots) (new Binding (get pattern form) index))
           (variant _ Ok (constant out 1))))
+      ((Null)
+        (do (load out index) (variant _ Ok (vector/push out 209))))
+      ((Present child)
+        ; Only the present branch can narrow this slot and project its fields.
+        (do (load out index)
+          (vector/push out 209)
+          (vector/push out 4)
+          (vector/push out 127)
+          (constant out 0)
+          (vector/push out 5)
+          (try/result (predicate (nested state) index child))
+          (variant _ Ok (vector/push out 11))))
       ((Case _ item _ parts) (case-pattern state index (get pattern type) item parts))
       ((Record _ members) (record-pattern state index (get pattern type) members))
       ((Array parts prefix) (array-pattern state index (get pattern type) parts prefix))
@@ -879,7 +896,10 @@
         (new binary/Function params result (array/of-vector (get inner locals)) (array/of-vector code))))
       (binary/declare-function heap index (- base 1))
       (vector/push out 210) (binary/function-index out index)
-      (array/for-each captures (lambda [item] (read-slot state (get item outer))))
+      (array/for-each captures (lambda [item]
+        (match (get item type)
+          ((Nullable _) (load out (get item outer)))
+          (_ (read-slot state (get item outer))))))
       (variant _ Ok (gc out 0 env)))))
 
 ; Save the callee once before evaluating arguments.
@@ -1052,6 +1072,13 @@
         "array/set" "array/fill" "array/copy" "byte-array/literal" "byte-array/repeat" "byte-array/length"
         "byte-array/get" "byte-array/get-signed" "byte-array/set" "byte-array/fill" "byte-array/copy") name) args)
         (array-operation state expr name args))
+      ((Primitive "ref/null" _)
+        (match (try/result (layout state (get expr type)))
+          ((Nullable index)
+            (do (vector/push out 208)
+              (variant _ Ok (binary/signed out index))))
+          (_ (trap))))
+      ((Primitive "ref/nullable" (:array arg)) (expression state arg tail))
       ((Primitive name args)
         (match (opcode name)
           ((Some code)

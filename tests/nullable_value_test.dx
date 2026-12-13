@@ -1,0 +1,35 @@
+(struct/private Row [(value i32/T)])
+(struct/private Node [(next (Nullable Node)) (row (Nullable Row))])
+
+(fn/private choose [(flag bool/T)] (Nullable Row)
+  (if flag (ref/nullable (new Row 42)) (ref/null Row)))
+
+(test "null survives storage in a recursive record and capture by a closure"
+  (let/* [
+    (node (new Node (ref/null Node) (choose false)))
+    (row (get node row))
+    (missing (lambda [] (ref/is-null row)))]
+    (and (ref/is-null (get node next)) (missing))))
+
+(test "widening a reference preserves identity"
+  (let row (ref/require-non-null (choose true))
+    (and (= (get row value) 42)
+      (ref/same (ref/nullable row) (ref/nullable row)))))
+
+(test "nullable array elements can hold absent and present references"
+  (let rows (array/literal (Nullable Row) (choose false) (choose true))
+    (and (ref/is-null (array/get rows 0))
+      (= (get (ref/require-non-null (array/get rows 1)) value) 42))))
+
+(test "default construction fills nullable slots with null"
+  (let rows (array/new-default (Nullable Row) 2)
+    (do (array/set rows 1 (choose true))
+      (and (ref/is-null (array/get rows 0))
+        (= (get (ref/require-non-null (array/get rows 1)) value) 42)))))
+
+(test "a captured present binding survives narrowing while the original can stay null"
+  (let read (lambda [(row (Nullable Row))]
+    (match row
+      (null (lambda [] (ref/is-null row)))
+      ((non-null value) (lambda [] (= (get value value) 42)))))
+    (and (apply (read (choose true))) (apply (read (choose false))))))

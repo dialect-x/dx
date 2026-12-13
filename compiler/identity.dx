@@ -25,7 +25,7 @@
     ("funcref" 13)
     ("non-null-funcref" 14)
     ("exception" 15)
-    ("externref" 16)
+    ("extern/T" 16)
     (_ -1)))
 
 (fn/private component [(out (vector/T i32/T)) (value text/T)] unit/T
@@ -47,6 +47,8 @@
             (if (or nested (> (array/length args) 0)) (vector/push out 255) ())
             (let valid (array/all args (lambda [arg] (encode out entry (signature/underlying arg) true)))
               (do (if nested (vector/push out 254) ()) valid)))))
+      ({head (Builtin) name "Nullable" args (:array item)}
+        (do (vector/push out 32) (encode out entry (signature/underlying item) true)))
       ({head (Builtin) name "array/T" args (:array item)}
         (do (vector/push out 33) (encode out entry (signature/underlying item) true)))
       ({head (Builtin) name (:or "->" "FnRef")}

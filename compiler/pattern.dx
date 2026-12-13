@@ -20,6 +20,7 @@
 (enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Text text/T) (Interval i32/T i32/T) (Or (array/T Alternative))
   (Record (array/T text/T) (array/T Projection))
   (Array (array/T T) bool/T)
+  (Null) (Present T)
   (Case reader/Form variant/Case (array/T text/T) (array/T T)))
 ;; Use to match a named record field.
 ;; Keep its label, resolved field and nested pattern together.
@@ -198,6 +199,15 @@
   (result/T T signature/Error)
   (match (get form value)
     ((Symbol "_") (variant _ Ok (new T form type (variant Op Wildcard))))
+    ((Null)
+      (match (signature/underlying type)
+        ({head (Builtin) name "Nullable"} (variant _ Ok (new T form type (variant Op Null))))
+        (_ (raise (error scope form "null pattern requires a nullable reference")))))
+    ((Group 40 (:array {value (Symbol "non-null")} child))
+      (match (signature/underlying type)
+        ({head (Builtin) name "Nullable" args (:array inner)}
+          (variant _ Ok (new T form type (variant Op Present (try/result (check scope inner child true))))))
+        (_ (raise (error scope form "non-null pattern requires a nullable reference")))))
     ((Symbol name) :when nested
       (do (try/result (bind scope form name type))
         (variant _ Ok (new T form type (variant Op Bind)))))
@@ -250,6 +260,8 @@
 (fn/private product [(pattern T) (parts (array/T coverage/Pattern))] coverage/Pattern
   (let type (signature/render-type (get pattern type))
     (match (get pattern op)
+      ((:or (Null) (Present _))
+        (variant _ Case type (array/literal text/T "null" "non-null") (array/length parts) parts))
       ((Case _ item labels _) (variant _ Case type labels (get item index) parts))
       ((Array _ prefix)
         (if (and prefix (= (array/length parts) 0)) (variant _ Any)
@@ -259,11 +271,17 @@
           (do (array/fold members 0 (lambda [i member]
             (do (array/set fields (get (get member field) index) (array/get parts i)) (+ i 1))))
             (if (array/all parts (lambda [p] (match p ((Any) true) (_ false))))
-              (variant _ Any) (variant _ Record type labels fields)))))
+              (variant _ Any) (variant _ Record type labels fields
+                (array/any members (lambda [member]
+                  (let field (get member field)
+                    (and (get field mutable)
+                      (match (array/get fields (get field index)) ((Any) false) (_ true)))))))))))
       (_ (trap)))))
 
 (fn/private children [(op Op)] (array/T T)
   (match op
+    ((Null) (array/literal T))
+    ((Present child) (array/literal T child))
     ((:or (Case _ _ _ items) (Array items _)) items)
     ((Record _ members) (array/map members (lambda [member] (get member pattern))))
     (_ (trap))))
@@ -279,7 +297,7 @@
     ((Interval low high) (variant _ Interval low high))
     ((Bool b) (variant _ Case "bool/T" (array/literal text/T "false" "true")
       (if b 1 0) (array/literal coverage/Pattern)))
-    ((:as (:or (Case _ _ _ _) (Record _ _) (Array _ _)) op)
+    ((:as (:or (Null) (Present _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)
       (product pattern (array/map (children op) shape)))))
 
 (fn/private lookup [(params (array/T Binding)) (name text/T)] (option/T Binding)
@@ -336,7 +354,7 @@
     (_ :when (and root (! (coverage/useful previous (rebuild (shape pattern)))))
       (raise (signature/problem source (get pattern form) "unreachable match pattern")))
     ((Alias child _) (inspect source child previous rebuild false))
-    ((:as (:or (Case _ _ _ _) (Record _ _) (Array _ _)) op)
+    ((:as (:or (Null) (Present _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)
       (let/* [
         (items (children op))
         (fields (array/map items shape))]
@@ -367,6 +385,7 @@
       (label (signature/render-type type))
       (labels (match previous
         ((:array (Case _ labels _ _) :rest) labels)
+        (_ :when (text/= (get (signature/underlying type) name) "Nullable") (array/literal text/T "null" "non-null"))
         (_ (if (variant/is-enum type) (names (try/result (variant/cases ctx type source token)))
           (if (text/= label "bool/T") (array/literal text/T "false" "true") (array/literal text/T "_"))))))]
       (match (coverage/missing previous label labels)

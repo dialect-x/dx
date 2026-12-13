@@ -152,6 +152,22 @@
                 (_ (variant _ Ok (variant Head Named item)))))))
         (_ (raise (error ctx token "invalid type declaration")))))))
 
+;; Use to check whether a type can have a null value.
+;; Resolve aliases before checking for a non-null heap reference.
+(fn reference [(type Type)] bool/T
+  (match (underlying type)
+    ({head (Named _)} true)
+    ({head (Builtin) name (:or "array/T" "->" "FnRef" "text/T" "byte-array/T" "eq/T" "structref"
+      "arrayref" "i31/T" "exception" "extern/T")} true)
+    (_ false)))
+
+;; Use to wrap a non-null heap reference.
+;; Reject scalar types and nested nullable types.
+(fn nullable [(src source/Source) (token reader/Form) (type Type)] (result/T Type Error)
+  (if (reference type)
+    (variant _ Ok (new Type src token "Nullable" (variant _ Builtin) (array/literal Type type)))
+    (raise (problem src token (text/format "expected a GC reference, got " (render-type type))))))
+
 (fn/private resolve [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))] (result/T Head Error)
   (let count (array/length args)
     (match (map/get (get ctx variables) name)
@@ -164,7 +180,11 @@
             (raise (error ctx token "expected a function result type"))))
           ("array/T" (do (try/result (check-arity ctx token name 1 count))
             (variant _ Ok (variant Head Builtin))))
-          ((:or "_" "type/of" "Nullable" "cont/T")
+          ("Nullable"
+            (do (try/result (check-arity ctx token name 1 count))
+              (try/result (nullable (get (get ctx item) source) token (array/get args 0)))
+              (variant _ Ok (variant Head Builtin))))
+          ((:or "_" "type/of" "cont/T")
             (raise (error ctx token (text/format "unsupported annotation: " name))))
           (_ (if (primitive name)
             (do (try/result (check-arity ctx token name 0 count))
@@ -205,7 +225,7 @@
             (variant Head Variable form) (array/literal Type))
             (do (vector/push (get open slots) slot) (variant _ Ok slot))))))
     ((Symbol name) (make-type ctx form name (array/literal Type)))
-    ((Group 40 (:array (:as {value (Symbol (:or "type/of" "Nullable" "cont/T"))} token) :rest))
+    ((Group 40 (:array (:as {value (Symbol (:or "type/of" "cont/T"))} token) :rest))
       (raise (error ctx token "unsupported type constructor")))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items))
       (let args (try/result (array/try-init (- (array/length items) 1)

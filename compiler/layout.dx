@@ -39,6 +39,11 @@
   (match type
     ({head (Builtin) name "byte-array/T"} (variant _ Some (variant _ Ref (binary/byte-array-type (get state heap)))))
     ({head (Builtin) name "text/T"} (variant _ Some (variant _ Ref (binary/text-type (get state heap)))))
+    ({head (Builtin) name "extern/T"} (variant _ Some (variant _ Ref -17)))
+    ({head (Builtin) name "eq/T"} (variant _ Some (variant _ Ref -19)))
+    ({head (Builtin) name "i31/T"} (variant _ Some (variant _ Ref -20)))
+    ({head (Builtin) name "structref"} (variant _ Some (variant _ Ref -21)))
+    ({head (Builtin) name "arrayref"} (variant _ Some (variant _ Ref -22)))
     ({head (Builtin) name "exception"} (variant _ Some (variant _ Ref -23)))
     ({head (Builtin) name "i64/T"} (variant _ Some (variant _ I64)))
     ({head (Builtin) name "f32/T"} (variant _ Some (variant _ F32)))
@@ -92,13 +97,20 @@
       ((Cases _) :when (> (array/length (get node marker)) 0) (+ index 2))
       (_ (+ index 1)))))
 
+; Nullability changes the reference encoding but shares the underlying heap definition.
+(fn/private nullable [(type binary/Value)] binary/Value
+  (match type ((Ref index) (variant _ Nullable index)) (_ (trap))))
+
 (fn/private assigned [(state T) (input signature/Type)] binary/Value
   (let type (signature/underlying input)
-    (match (scalar state type)
-      ((Some value) value)
-      ((None) (match (known state type 0)
-        ((Some node) :when (>= (get node index) 0) (variant _ Ref (get node index)))
-        (_ (trap)))))))
+    (do (match type
+      ({head (Builtin) name "Nullable" args (:array inner)} (return (nullable (assigned state inner))))
+      (_ ()))
+      (match (scalar state type)
+        ((Some value) value)
+        ((None) (match (known state type 0)
+          ((Some node) :when (>= (get node index) 0) (variant _ Ref (get node index)))
+          (_ (trap))))))))
 
 (fn/private member [(state T) (node Node)] binary/Member
   (let shape (match (get node shape)
@@ -141,7 +153,9 @@
 
 (fn/private edge [(state T) (parent Node) (input signature/Type) (path (list/T signature/Type))]
   (result/T unit/T signature/Error)
-  (let type (signature/underlying input)
+  (let type (match (signature/underlying input)
+    ({head (Builtin) name "Nullable" args (:array inner)} (signature/underlying inner))
+    ((:as _ base) base))
     (match (scalar state type)
       ((Some _) (variant _ Ok ()))
       ((None)
@@ -193,9 +207,12 @@
 ;; Use to lower a concrete parameter, result or local.
 ;; Resolve dependencies and return its Wasm storage type.
 (fn value [(state T) (type signature/Type)] (result/T binary/Value signature/Error)
-  (match (scalar state type)
-    ((Some item) (variant _ Ok item))
-    ((None) (variant _ Ok (variant _ Ref (get (try/result (resolve state type)) index))))))
+  (match type
+    ({head (Builtin) name "Nullable" args (:array inner)}
+      (variant _ Ok (nullable (try/result (value state (signature/underlying inner))))))
+    (_ (match (scalar state type)
+      ((Some item) (variant _ Ok item))
+      ((None) (variant _ Ok (variant _ Ref (get (try/result (resolve state type)) index))))))))
 
 ;; Use to address the fields of a concrete record.
 ;; Resolve its heap group and return its fields in declaration order.

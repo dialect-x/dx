@@ -629,6 +629,9 @@ function checkNominalTypes() {
     (variant _ Item b))`
   const host = assemble(compiler.compile(model + `
     (fn box [] (m/Box i32/T) (new (m/Box i32/T) 42))
+    (fn optional [] (m/Box (Nullable text/T)) (new (m/Box (Nullable text/T)) 42))
+    (fn external [] (m/Box (Nullable extern/T)) (new (m/Box (Nullable extern/T)) 43))
+    (fn plain [] (m/Box text/T) (new (m/Box text/T) 44))
     (fn other [] (m/Box bool/T) (new (m/Box bool/T) 42))
     (fn read [(e (m/Event (m/Box i32/T)))] i32/T (match e ((Item b) (get b n)) (_ 0)))
     (fn status [] m/Status (variant _ D))`, '{}'))
@@ -636,6 +639,12 @@ function checkNominalTypes() {
   const make = compile(input)
   assert.equal(host.read(make(host.box())), 42)
   assert.throws(() => make(host.other()), TypeError)
+  const optional = compile(model + '(fn f [(box (m/Box (Nullable text/T)))] i32/T (get box n))')
+  assert.equal(optional(host.optional()), 42)
+  assert.throws(() => optional(host.plain()), TypeError)
+  assert.throws(() => optional(host.external()), TypeError)
+  const external = compile(model + '(fn f [(box (m/Box (Nullable extern/T)))] i32/T (get box n))')
+  assert.equal(external(host.external()), 43)
   const flag = compile(model + '(fn f [(s m/Status)] bool/T (match s ((D) true) (_ false)))')
   assert.equal(flag(host.status()), 1)
   const long = '(namespace example/really-long-namespace-for-chunking :as m (struct T [(n i32/T)])) '
@@ -1668,6 +1677,30 @@ function checkLocalProjections() {
   }
 }
 
+function checkNullableValues() {
+  compareEmission(`
+(struct/private Row [(value i32/T)])
+(fn f [(flag bool/T)] i32/T
+  (let row (if flag (ref/nullable (new Row 42)) (ref/null Row))
+    (get (ref/require-non-null row) value)))`, [[true]], {traps: [[false]]})
+  compareEmission(`
+(fn f [(flag bool/T)] i32/T
+  (let value (if flag (ref/nullable "hello") (ref/null text/T))
+    (match value (null 0) ((non-null "hello") 1) ((non-null _) 2))))`, [[true], [false]])
+  for (const [expression, diagnostic] of [
+    ['(ref/null i32/T)', /expected a GC reference/],
+    ['(ref/nullable (ref/null text/T))', /expected a GC reference/],
+    ['(ref/require-non-null 42)', /expected a nullable reference/],
+    ['(match (ref/null text/T) (null 1))', /missing case non-null/],
+    ['(match (ref/null text/T) ((non-null _) 1))', /missing case null/],
+    ['(match (ref/null text/T) (null 1) (null 2) (_ 3))', /unreachable match pattern/],
+  ]) {
+    const input = `(fn f [] i32/T ${expression})`
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+}
+
 function checkNamedBlocks() {
   for (const expr of [
     '(block :out (+ 1 (block :inner (if flag (leave :out 42) 5))))',
@@ -1954,6 +1987,7 @@ function checkAssociated() {
   checkDefaultMethods()
   checkAppliedLambdas()
   checkLocalProjections()
+  checkNullableValues()
   checkNamedBlocks()
   checkSiblingInference()
   checkBytePatterns()
@@ -2122,7 +2156,7 @@ function checkEmission() {
   compareEmission('(fn (id A) [(x A)] A x) ' +
     '(fn f [] bool/T (array/get (array/get (id (array/literal (array/T bool/T) (array/literal bool/T true))) 0) 0))', [[]])
   assert.match(query('(fn (f A) [] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:6: .*unsupported generic/)
-  assert.match(query('(fn f [(x i31/T)] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:11: .*unsupported/)
+  compareEmission('(fn f [(x i31/T)] i32/T 0)', [[0], [42], [-1]])
 }
 
 function bootstrap(input) {

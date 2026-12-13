@@ -7,7 +7,7 @@
 ;; Describe the values covered by nested pattern tests.
 (enum Pattern
   (Any)
-  (Record text/T (array/T text/T) (array/T Pattern))
+  (Record text/T (array/T text/T) (array/T Pattern) bool/T)
   (Array text/T (array/T Pattern) bool/T)
   (Text text/T)
   (Interval i32/T i32/T)
@@ -187,7 +187,7 @@
   (let active (list/filter-map rows (lambda [items]
     (match items
       ((Link (Any) tail) (variant _ Some (pad (array/literal Pattern) count tail)))
-      ((Link (Record _ _ fields) tail) (variant _ Some (push fields count tail)))
+      ((Link (Record _ _ fields _) tail) (variant _ Some (push fields count tail)))
       ((Link (Array _ fields more) tail)
         :when (or (= count (array/length fields)) (and more (> count (array/length fields))))
         (variant _ Some (pad fields count tail)))
@@ -235,7 +235,7 @@
 (fn/private search-column [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
   (match candidate
     ((Empty) (variant _ None))
-    ((Link (Record type labels parts) rest)
+    ((Link (Record type labels parts _) rest)
       (product rows rest type (variant _ Some labels) parts (array/length parts)))
     ((Link (Array type parts more) rest) (sequence rows rest type parts more))
     ((Link (Text s) rest) (strings rows rest (variant _ Some s)))
@@ -247,7 +247,7 @@
         ((:as _ branch) (search branch (push fields (array/length fields) rest)))))
     ((Link (Any) rest)
       (match (list/find rows (lambda [items] (match items ((Link (Any) _) false) (_ true))))
-        ((Some (Link (Record type labels _) _))
+        ((Some (Link (Record type labels _ _) _))
           (product rows rest type (variant _ Some labels)
             (array/repeat (variant Pattern Any) (array/length labels)) (array/length labels)))
         ((Some (Link (Array type _ _) _)) (sequence rows rest type (array/literal Pattern) true))
@@ -259,13 +259,14 @@
 (fn/private matrix [(previous (array/T Pattern))] (list/T (list/T Pattern))
   (list/map (list/of-array previous) (lambda [pattern] (row pattern))))
 
-(fn/private tests-elements [(item Pattern)] bool/T
+(fn/private tests-mutable [(item Pattern)] bool/T
   (match item
     ((Array _ parts _) (array/any parts (lambda [p] (match p ((Any) false) (_ true)))))
-    ((:or (Case _ _ _ parts) (Record _ _ parts) (Or parts)) (array/any parts tests-elements))
+    ((Record _ _ fields mutable) (or mutable (array/any fields tests-mutable)))
+    ((:or (Case _ _ _ parts) (Or parts)) (array/any parts tests-mutable))
     (_ false)))
 
-; A failed guard can change elements through aliases but cannot change lengths or enum tags.
+; A failed guard can change fields and elements through aliases but cannot change lengths or enum tags.
 (fn/private affected [(item Pattern) (guard Pattern)] bool/T
   (match item
     ((Or choices) (array/any choices (lambda [choice] (affected choice guard))))
@@ -278,15 +279,15 @@
               (let/* [
                 (n (array/length fields))
                 (m (array/length parts))]
-                (and (or more (>= n m)) (or prefix (>= m n)) (tests-elements item))))
-            (_ (tests-elements item))))
+                (and (or more (>= n m)) (or prefix (>= m n)) (tests-mutable item))))
+            (_ (tests-mutable item))))
         ((Case _ _ tag _) (match guard
-          ((Case _ _ other _) (and (= tag other) (tests-elements item)))
-          (_ (tests-elements item))))
-        (_ (tests-elements item))))))))
+          ((Case _ _ other _) (and (= tag other) (tests-mutable item)))
+          (_ (tests-mutable item))))
+        (_ (tests-mutable item))))))))
 
 ;; Use to track match coverage across a possibly effectful guard.
-;; Retain earlier exclusions that do not depend on mutable array contents the guard could change.
+;; Retain earlier exclusions that do not depend on mutable contents the guard could change.
 (fn after-guard [(previous (array/T Pattern)) (guard Pattern)] (array/T Pattern)
   (array/filter previous (lambda [item] (! (affected item guard)))))
 
@@ -305,6 +306,6 @@
         ((Some _) (variant _ Some (gap type "_")))
         ((None) (variant _ None)))
       (match rows
-        ((Link (Link (:or (Record _ _ _) (Array _ _ _)) _) _)
+        ((Link (Link (:or (Record _ _ _ _) (Array _ _ _)) _) _)
           (search-column rows (row (variant Pattern Any))))
         (_ (wildcard rows (list/empty) type names))))))

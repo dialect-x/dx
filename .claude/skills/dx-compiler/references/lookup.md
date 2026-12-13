@@ -374,6 +374,19 @@ Check a recursive payload with `./dx run --read-dir . compiler/lookup.dx --std -
 For `match`, the checker supports enum cases, nested payload patterns, boolean, text and i32 literals, inclusive i32 ranges, `:or` alternatives, `_`, `:as` aliases and `:when` guards.
 Each guard and body can use the bindings of its own pattern.
 A guarded arm contributes no coverage because the guard may fail.
+
+For nullable patterns, look for the reader’s `Null` value and the `non-null` form in `pattern/check`.
+Treat null and presence as two cases in coverage.
+In `layout.dx`, follow the inner reference for heap dependencies and keep nullability on the field or value itself.
+When adding a type constructor, also check its encoding in `identity.dx`.
+Pass a generic record with a phantom argument between the bootstrap and rebuilt modules in `checkNominalTypes`.
+An ordinary round trip inside one module can hide an incompatible marker.
+
+In `emit.dx`, a nullable local can represent a source value or temporary storage for a non-null pattern binding.
+Only narrow the latter when reading it, including when forwarding a capture through a closure.
+Check both paths with `./dx test --compiler FILE.wasm tests/nullable_value_test.dx tests/nullable_patterns_test.dx`.
+Use `node tests/signatures.mjs --items` for missing cases, redundant arms and the explicit null trap.
+
 For array patterns, trace `pattern.dx` for element types, `coverage/after-guard` for mutation through aliases and `emit.dx` for length checks before projection.
 Keep packed byte bounds local to the pattern so that a bound byte has the full integer domain when matched again in its body.
 Check the behavior with `./dx test --compiler FILE.wasm compiler/binary_test.dx tests/byte-array_test.dx tests/array_patterns_test.dx`.

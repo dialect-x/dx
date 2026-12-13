@@ -1236,11 +1236,46 @@
           (variant _ Ok (invocation form target args))))
       (_ (raise (error scope (get target form) (text/format "expected a function, got " (signature/render-type type))))))))
 
+(fn/private nullable-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
+  (expected (option/T signature/Type))] (result/T Expr signature/Error)
+  (let/* [
+    (_ (try/result (check-count scope items 1 name 1)))
+    (arg (array/get items 1))
+    (_ (if (text/= name "ref/null")
+      (let/* [
+        (inner (try/result (signature/annotation (get scope context) arg)))
+        (type (try/result (signature/nullable (get scope source) arg inner)))]
+        (return (variant _ Ok (new Expr form type (variant Op Primitive name (array/literal Expr))))))
+      ()))
+    (hint (match expected
+      ((Some type)
+        (match name
+          ("ref/nullable" (match (signature/underlying type)
+            ({head (Builtin) name "Nullable" args (:array inner)} (variant option/T Some inner))
+            (_ (variant _ None))))
+          ("ref/require-non-null" :when (signature/reference type)
+            (variant _ Some (try/result (signature/nullable (get scope source) form type))))
+          (_ (variant _ None))))
+      (_ (variant _ None))))
+    (value (try/result (infer scope arg hint)))
+    (type (get value type))
+    (_ (if (signature/exits type) (return (variant _ Ok value)) ()))
+    (result (match name
+      ("ref/nullable" (try/result (signature/nullable (get scope source) arg type)))
+      (_ (match (signature/underlying type)
+        ({head (Builtin) name "Nullable" args (:array inner)}
+          (if (text/= name "ref/is-null") (builtin scope form "bool/T") inner))
+        ({head (Builtin) name "FnRef"} :when (text/= name "ref/is-null") (builtin scope form "bool/T"))
+        (_ (raise (error scope arg (text/format "expected a nullable reference, got " (signature/render-type type)))))))))]
+    (variant _ Ok (new Expr form result (variant Op Primitive name (array/literal Expr value))))))
+
 (fn/private reference-operand [(scope Scope) (form reader/Form) (hint (option/T signature/Type))]
   (result/T Expr signature/Error)
   (let/* [
     (arg (try/result (infer scope form hint)))
-    (type (signature/underlying (get arg type)))]
+    (type (match (signature/underlying (get arg type))
+      ({head (Builtin) name "Nullable" args (:array inner)} (signature/underlying inner))
+      ((:as _ type) type)))]
     (do
       (match (get type head)
         ((:or (Named _) (Exit)) ())
@@ -2100,6 +2135,8 @@
                   (let result (try/result (applied-lambda scope scope items name 2 shape annotation expected guide))
                     (variant _ Ok (invocation form (get result target) (get result args)))))
                 (_ (call scope form items name 2 (try/result (infer scope callee))))))))))
+      ((:or "ref/null" "ref/nullable" "ref/require-non-null" "ref/is-null")
+        (nullable-operation scope form items name expected))
       ("ref/same" (same-reference scope form items))
       ("i64/literal" (int64 scope form items))
       ((:or "f32/literal" "f64/literal") (float-literal scope form items name))
@@ -2158,8 +2195,8 @@
           (annotation (array/get items 1))
           (element (try/result (signature/annotation (get scope context) annotation)))
           (_ (match (signature/underlying element)
-            ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "bool/T" "unit/T")} ())
-            (_ (raise (error scope annotation "expected a defaultable scalar element type")))))
+            ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "bool/T" "unit/T" "Nullable")} ())
+            (_ (raise (error scope annotation "expected a defaultable element type")))))
           (int (builtin scope form "i32/T"))
           (count (try/result (infer scope (array/get items 2) (variant _ Some int))))]
           (do (try/result (check-argument scope name 1 int count))
