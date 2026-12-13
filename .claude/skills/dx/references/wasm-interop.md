@@ -522,17 +522,18 @@ Export it with `(export "handler" (global handler))`, then import it in a client
 Writing `(global/set callback (ref/null-func))` clears the same cell in both instances.
 Access its current function or null from JavaScript via `.value`.
 
-Declare an immutable i32 global with `(global limit i32/T 42)` or a mutable one with `(global (mut count) i32 0)`.
+Declare an immutable i32 global with `(global limit i32/T 42)` or a mutable one with `(global (mut count) i32/T 0)`.
 Read either with `(global/get name)`.
 A write such as `(global/set count (+ (global/get count) 1))` evaluates the right-hand side once, stores the i32 result and returns dX unit.
 Each instance allocates its own locally defined globals and can write them during startup.
 A trap during right-hand-side evaluation leaves that store unexecuted.
 
 Use `(import/global limit "env" "limit" i32/T)` to read an external constant.
-Use `(import/global (mut count) "state" "count" i32)` to read and write the provider's cell.
+Use `(import/global (mut count) "state" "count" i32/T)` to read and write the provider's cell.
 A client can re-export either binding with the usual global export form.
 Module and field labels accept Unicode.
-Imported globals receive indices before local globals.
+Both compilers assign global imports indices before local globals and retain unused imports.
+A local initializer can read an immutable import even when the import appears later in the file.
 
 For an i64 global, initialize it with the exact literal form, for example `(global (mut count) i64/T (i64/literal "9007199254740993"))`.
 Increment it with `(global/set count (i64/+ (global/get count) (i64/literal "1")))`.
@@ -631,7 +632,7 @@ A text global accepts a literal or an earlier immutable global of the same type.
 Import a mutable text global to share the cell, or re-export an immutable global to preserve its identity.
 Literal contents are available to the user start function.
 The standalone compiler supports local text globals.
-Use the default compiler for imported or exported globals.
+Use the default compiler for imported or exported text globals.
 
 An `import/fn` can take or return mutable arrays with the same element types as [checked array casts](types.md#reference-patterns-and-checked-casts).
 These include abstract references, erased functions and native callbacks with stable signatures.

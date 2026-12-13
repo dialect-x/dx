@@ -290,6 +290,18 @@
         (do (vector/push globals (variant _ Scalar layout (get target mutable) (array/of-vector code)))
           (variant _ Ok index))))))
 
+; Wasm numbers all imported cells before local globals, including pooled literals.
+(fn/private import-global [(plan Plan) (target cell/T)] (result/T unit/T signature/Error)
+  (match (get target origin)
+    ((Host owner name)
+      (let/* [
+        (layout (try/result (storage/value (get plan types) (signature/underlying (get target type)))))
+        (globals (get plan globals))
+        (binding (new Binding (get (get target item) token) (vector/length globals)))]
+        (do (vector/push (get plan variables) binding)
+          (variant _ Ok (vector/push globals (variant _ Imported owner name layout (get target mutable)))))))
+    ((Local _) (trap))))
+
 ; Reserve dependencies before their users so global.get is valid in constant expressions.
 (fn/private global-slot [(state State) (target cell/T) (i i32/T)] (result/T i32/T signature/Error)
   (let/* [
@@ -1448,6 +1460,11 @@
             (unpack-results state rest))))
       (_ (variant _ Ok ())))))
 
+(fn/private initial-state [(plan Plan) (origin Instance) (file source/Source)
+  (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)] State
+  (new State origin (variant _ None) (vector/create) -1 false file plan bindings slots parameters
+    (vector/create) (vector/create) (list/empty)))
+
 (fn/private lower [(plan Plan)
   (instance Instance) (exported bool/T) (unpack (option/T signature/Type) :default (variant _ None))]
   (result/T binary/Function signature/Error)
@@ -1462,7 +1479,7 @@
     (bindings (inference/of-arguments (get sig variables) (get instance types)))
     (slots ((vector/create Binding)))
     (params (get sig parameters))
-    (state (new State instance (variant _ None) (vector/create) -1 false source plan bindings slots (array/length params) (vector/create) (vector/create) (list/empty)))
+    (state (initial-state plan instance source bindings slots (array/length params)))
     (parameters (try/result (array/try-map params (lambda [param] (layout state (get param type))))))
     (output (try/result (layout state (get sig result))))]
     (do
@@ -1641,8 +1658,7 @@
       ((Some type)
         (do (vector/push slots (new Binding (get receiver token) 0))
           (array/literal binary/Value (try/result (storage/value (get plan types) type)))))))
-    (state (new State origin (variant _ None) (vector/create) -1 false (get receiver source) plan bindings slots
-      (array/length params) (vector/create) (vector/create) (list/empty)))
+    (state (initial-state plan origin (get receiver source) bindings slots (array/length params)))
     (result (try/result (layout state (get expr type))))]
     (do (try/result (expression state expr true))
       (variant _ Ok (new binary/Function params result (array/of-vector (get state locals))
@@ -1716,14 +1732,30 @@
           (variant _ Ok index))))))
 
 ; Compiles checked entries together.
+; Identifies a global selected by a command export.
+(struct GlobalExport [(label text/T) (target cell/T)])
+
+; Retain initializer dependencies before draining the function queue.
+(fn/private retain-globals [(plan Plan) (main symbol/Definition) (items (array/T GlobalExport))]
+  (result/T (array/T binary/GlobalExport) signature/Error)
+  (let/* [
+    (origin (new Instance main (array/literal signature/Type) (variant _ None)))
+    (state (initial-state plan origin (get main source) (inference/of-binders (array/literal reader/Form)) (vector/create) 0))]
+    (array/try-map items (lambda [(item GlobalExport)] (result/T binary/GlobalExport signature/Error)
+      (variant _ Ok (new binary/GlobalExport (get item label)
+        (try/result (global-slot state (get item target) 0))))))))
+
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 (fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
-  (exports (array/T Export)) (command bool/T :default false)]
+  (exports (array/T Export)) (command bool/T :default false)
+  (globals (array/T GlobalExport) :default (array/literal _))]
   (result/T byte-array/T signature/Error)
   (let/* [
     (heap (binary/heap))
     (names (array/map exports (lambda [item] (get item label))))
-    (plan (new Plan (memory/create names) (storage/create entry index heap) heap index
+    (reserved (array/of-iter (iter/chain (iter/of-array names)
+      (iter/map (iter/of-array globals) (lambda [item] (get item label))))))
+    (plan (new Plan (memory/create reserved) (storage/create entry index heap) heap index
       (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (if command
       (let/* [
@@ -1734,8 +1766,11 @@
           (match (signature/underlying (get sig result)) ({head (Builtin) name "unit/T"} true) (_ false)))
           () (raise (signature/problem (get target source) (get target token) "expected (fn main [] unit/T ...)"))))
       ()))
+    (_ (try/result (array/try-for-each (get checked-graph imports) (lambda [item] (import-global plan item)))))
     (indices (try/result (array/try-map exports (lambda [item]
       (export-slot plan (get item target) (get item native))))))
+    (cells (if (= (array/length globals) 0) (array/literal binary/GlobalExport)
+      (try/result (retain-globals plan (get (array/get exports (- (array/length exports) 1)) target) globals))))
     (startup (match (get checked-graph startup)
       ((Some target) (enqueue (get plan queue)
         (variant _ User (new Instance target (array/literal signature/Type) (variant _ None))) 0))
@@ -1745,4 +1780,4 @@
       (try/result (memory/retain-exports (get plan memories) index (get (array/get exports (- (array/length exports) 1)) target)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
-      (memory/layouts (get plan memories)) command indices startup))))
+      (memory/layouts (get plan memories)) command indices startup cells))))

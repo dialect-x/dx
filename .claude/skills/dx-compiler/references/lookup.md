@@ -104,6 +104,9 @@ Run that file alongside `tests/lookup.test.dx` and `tests/lazy_defaults.test.dx`
 
 Start in `compiler/global.dx` for name lookup, mutability and annotations in the defining namespace.
 Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
+Reserve every imported cell before assigning local slots and keep function import indices independent.
+Queue exported globals before draining reachable functions because an initializer can be the only reference to a function.
+Verify aliasing by writing through one label and reading through the other because JavaScript can wrap a cell in distinct objects.
 Trace `emit/global-slot` for dependency order and `binary.dx` for the shared index space of scalars and text literals.
 Resolve aliases with `signature/underlying` before choosing a Wasm storage type.
 The `program/Checked` record carries the optional start target into the reachability queue.

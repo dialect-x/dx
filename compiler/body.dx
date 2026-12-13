@@ -1508,7 +1508,7 @@
           (variant _ Ok (literal scope form "unit/T" (variant _ GlobalSet target value)))))
       (variant _ Ok (new Expr form type (variant _ GlobalGet target))))))
 
-; Global initializers have no parameters or effects and may read only earlier immutable globals.
+; Global initializers have no parameters or effects and may read immutable imports or earlier immutable locals.
 (fn/private constant [(scope Scope) (before i32/T) (expr Expr) (text-global bool/T :default false)] (result/T unit/T signature/Error)
   (match (get expr op)
     ((:or (Int _) (Int64 _) (Float32 _) (Float64 _) (Native _ _)) (variant _ Ok ()))
@@ -1516,8 +1516,9 @@
     ((GlobalGet target) :when (or text-global (! (text/= (get (signature/underlying (get target type)) name) "text/T")))
       (let item (get target item)
         (if (get target mutable) (raise (error scope (get expr form) "global initializer reads a mutable global"))
-          (if (and (text/= (get item owner) (get scope owner))
-            (< (get (get item token) start) before))
+          (if (or (match (get target origin) ((Host _ _) true) (_ false))
+            (and (text/= (get item owner) (get scope owner))
+              (< (get (get item token) start) before)))
             (variant _ Ok ())
             (raise (error scope (get expr form) "expected an earlier global in this namespace"))))))
     ((Primitive (:or "ref/nullable" "eq/of-ref" "ref/null" "i31/from-i32" "+" "-" "*" "i32/+" "i32/-" "i32/*" "i64/+" "i64/-" "i64/*") args)
@@ -1541,7 +1542,9 @@
     (type (get target type))
     (caller (new function/T (array/literal _) item (array/literal _) (array/literal _) type (variant _ None) ctx))
     (scope (new Scope caller index owner (get item source) ctx (list/empty) (variant _ None) false (list/empty) (variant _ None) (list/empty)))
-    (form (get target init))
+    (form (match (get target origin)
+      ((Local init) init)
+      ((Host _ _) (raise (signature/error ctx (get item token) "expected a local global initializer")))))
     ; Emit exact bit patterns directly because reinterpretation is not a Wasm constant instruction.
     (expr (match (get form value)
       ((Group 40 (:array {value (Symbol "f32/from-bits")} word))

@@ -5,9 +5,13 @@
 (import std/result)
 (import std/text)
 
-; Resolves a local global before checking its initializer.
+; Distinguishes a local initializer from the host binding that supplies an imported cell.
+(enum Origin (Local reader/Form) (Host text/T text/T))
+(struct/private Header [(token reader/Form) (annotation reader/Form) (origin Origin)])
+
+; Resolves a global before checking its initializer.
 ; Retains the declaration and its mutability across references from different functions.
-(struct T [(item symbol/Definition) (type signature/Type) (mutable bool/T) (init reader/Form)])
+(struct T [(item symbol/Definition) (type signature/Type) (mutable bool/T) (origin Origin)])
 
 ; Reads a global declaration in its defining scope.
 ; Resolves type aliases and rejects unsupported value types.
@@ -19,29 +23,34 @@
       (_ (raise (signature/problem source token "expected a global name")))))
     (item (try/result (symbol/lookup index owner (variant _ Global) name)
       :map-error (lambda [_] (signature/problem source token (text/format "unknown global " name)))))
-    (ctx (signature/context index item (get item owner)))]
-    (match (get (get item form) value)
+    (ctx (signature/context index item (get item owner)))
+    (parts (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol "global")} header annotation init))
-        (let/* [
-          (mutable (match (get header value)
-            ((Symbol _) false)
-            ((Group 40 (:array {value (Symbol "mut")} {value (Symbol _)})) true)
-            (_ (raise (signature/error ctx header "invalid global declaration")))))
-          (type (try/result (signature/annotation ctx annotation)))]
-          (match (signature/underlying type)
-            ({head (Builtin) name (:or "text/T" "i32/T" "i64/T" "f32/T" "f64/T" "FnRef" "i31/T" "eq/T" "funcref" "non-null-funcref" "Nullable")}
-              (variant _ Ok (new T item type mutable init)))
-            (_ (raise (signature/error ctx annotation "expected a scalar global type"))))))
-      ((Group 40 (:array {value (Symbol "import/global")} :rest))
-        (raise (signature/error ctx (get item token) "imported globals are unsupported")))
-      (_ (raise (signature/error ctx (get item token) "invalid global declaration"))))))
+        (new Header header annotation (variant Origin Local init)))
+      ((Group 40 (:array {value (Symbol "import/global")} header {value (Text module)} {value (Text field)} annotation))
+        (new Header header annotation (variant Origin Host module field)))
+      (_ (raise (signature/error ctx (get item token) "invalid global declaration")))))
+    (header (get parts token))
+    (annotation (get parts annotation))
+    (origin (get parts origin))
+    (mutable (match (get header value)
+      ((Symbol _) false)
+      ((Group 40 (:array {value (Symbol "mut")} {value (Symbol _)})) true)
+      (_ (raise (signature/error ctx header "invalid global declaration")))))
+    (type (try/result (signature/annotation ctx annotation)))]
+    (match (signature/underlying type)
+      ({head (Builtin) name "text/T"} :when (match origin ((Host _ _) true) (_ false))
+        (raise (signature/error ctx annotation "text global imports are unsupported")))
+      ({head (Builtin) name (:or "text/T" "i32/T" "i64/T" "f32/T" "f64/T" "FnRef" "i31/T" "eq/T" "funcref" "non-null-funcref" "Nullable")}
+        (variant _ Ok (new T item type mutable origin)))
+      (_ (raise (signature/error ctx annotation "expected a scalar global type"))))))
 
 ; Checks a global even when no reachable code accesses it.
 ; Finds its name in either an immutable or mutable declaration.
 (fn declaration [(index symbol/T) (owner text/T) (source source/Source) (form reader/Form)]
   (result/T T signature/Error)
   (match (get form value)
-    ((Group 40 (:array _ (:as {value (Symbol _)} token) _ _)) (lookup index owner source token))
-    ((Group 40 (:array _ {value (Group 40 (:array {value (Symbol "mut")} token))} _ _))
+    ((Group 40 (:array _ (:as {value (Symbol _)} token) :rest)) (lookup index owner source token))
+    ((Group 40 (:array _ {value (Group 40 (:array {value (Symbol "mut")} token))} :rest))
       (lookup index owner source token))
     (_ (raise (signature/problem source form "invalid global declaration")))))

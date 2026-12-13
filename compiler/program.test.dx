@@ -62,3 +62,17 @@
     "(fn f [] i32/T 1) (start f)" "(fn f [(x i32/T)] unit/T ()) (start f)"
     "(fn (f A) [] unit/T ()) (start f)")
     (lambda [form] (! (result/is-ok (check form ""))))))
+
+(test "immutable host cells precede local initializers across namespaces"
+  (result/is-ok (check
+    "(import dep) (global answer i32/T (+ (global/get dep/base) (global/get extra))) (import/global extra \"h\" \"n\" i32/T)"
+    "(import/global base \"h\" \"base\" i32/T)")))
+
+(test "global imports require valid labels and types even when unused"
+  (array/all (array/literal text/T
+    "(import/global bad host \"field\" i32/T)"
+    "(import/global bad \"host\" \"field\" bool/T)"
+    "(import/global bad \"host\" \"field\")"
+    "(import/global (mut bad) \"h\" \"x\" i32/T) (global result i32/T (global/get bad))"
+    "(import/global bad \"h\" \"x\" i32/T) (fn f [] unit/T (global/set bad 1))")
+    (lambda [form] (! (result/is-ok (check form ""))))))

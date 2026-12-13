@@ -468,8 +468,8 @@
 ; Scalar declarations and shared literals use one Wasm index space.
 
 ; Describes a reachable global.
-; Supplies a text literal or a typed constant expression without its final end opcode.
-(enum Global (Literal text/T) (TextCopy i32/T) (Scalar Value bool/T (array/T i32/T)))
+; Imported cells precede local constants, literals and writable text copies.
+(enum Global (Imported text/T text/T Value bool/T) (Literal text/T) (TextCopy i32/T) (Scalar Value bool/T (array/T i32/T)))
 
 (struct/private Snapshot [(name text/T) (type Value) (index i32/T)])
 
@@ -515,11 +515,13 @@
         (+ i 1))))
       (array/of-vector out))))
 
-(fn/private globals [(out (vector/T i32/T)) (slots (array/T Global)) (text-index i32/T) (base i32/T)] unit/T
+(fn/private globals [(out (vector/T i32/T)) (slots (array/T Global)) (text-index i32/T) (base i32/T)
+  (first i32/T)] unit/T
   (let fields ((vector/create i32/T))
-    (do (unsigned fields (array/length slots))
-      (array/for-each slots (lambda [slot]
-        (do (match slot
+    (do (unsigned fields (- (array/length slots) first))
+      (iter/for-each (iter/range first (array/length slots)) (lambda [i]
+        (do (match (array/get slots i)
+          ((Imported _ _ _ _) (trap))
           ((:or (Literal _) (TextCopy _))
             (do (value fields (variant _ Nullable text-index))
               (vector/push fields 1)
@@ -583,6 +585,9 @@
     (do (unsigned payload index) (section out id payload))))
 
 ; Describes a local Wasm32 memory.
+; Associates a host label with a Wasm global index.
+(struct GlobalExport [(label text/T) (slot i32/T)])
+
 ; Stores page limits and export names for a reachable memory.
 (struct Memory [(minimum i32/T) (maximum (option/T i32/T)) (names (array/T text/T))])
 
@@ -606,7 +611,7 @@
   (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))
   (command bool/T :default false) (indices-by-name (array/T i32/T) :default (array/literal _))
-  (startup i32/T :default -1)] byte-array/T
+  (startup i32/T :default -1) (global-exports (array/T GlobalExport) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -614,6 +619,8 @@
     (types ((vector/create i32/T)))
     (imports ((vector/create i32/T)))
     (base (vector/length (get heap imports)))
+    (imported (array/fold slots 0 (lambda [count slot]
+      (match slot ((Imported _ _ _ _) (+ count 1)) (_ count)))))
     (functions ((vector/create i32/T)))
     (declared ((vector/create i32/T)))
     (exports ((vector/create i32/T)))
@@ -638,13 +645,19 @@
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
       (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
-      (unsigned imports base)
+      (unsigned imports (+ base imported))
       (vector/fold (get heap imports) () (lambda [_ item]
         (do (label imports (get item owner))
           (label imports (get item name))
           (vector/push imports 0)
           (unsigned imports (type-index indices entries
             (function-type (get item parameters) (get item results)))))))
+      (iter/for-each (iter/range 0 imported) (lambda [i]
+        (match (array/get slots i)
+          ((Imported owner name type mutable)
+            (do (label imports owner) (label imports name) (vector/push imports 3)
+              (value imports type) (vector/push imports (if mutable 1 0))))
+          (_ (trap)))))
       (unsigned functions total)
       (iter/for-each (iter/range 0 first-reader) (lambda [i]
         (match (map/get (get heap callbacks) i)
@@ -666,7 +679,7 @@
       (vector/fold entries () (lambda [_ entry]
         (array/for-each entry (lambda [b] (vector/push types b)))))
       (section out 1 types)
-      (if (> base 0) (section out 2 imports) ())
+      (if (> (+ base imported) 0) (section out 2 imports) ())
       (section out 3 functions)
       (if (> (vector/length (get heap tables)) 0) (table-section out (get heap tables) base) ())
       (if (> (array/length memories) 0) (memory-section out memories) ())
@@ -676,9 +689,9 @@
             (vector/fold (get heap tags) () (lambda [_ index]
               (do (vector/push data 0) (unsigned data index))))
             (section out 13 data))) ())
-      (if (> (array/length slots) 0) (globals out slots text-index base) ())
+      (if (> (array/length slots) imported) (globals out slots text-index base imported) ())
 
-      (unsigned exports (array/fold memories (+ (array/length names) (vector/length snapshots))
+      (unsigned exports (array/fold memories (+ (+ (array/length names) (vector/length snapshots)) (array/length global-exports))
         (lambda [count item] (+ count (array/length (get item names))))))
       (iter/for-each (iter/range 0 (array/length names)) (lambda [i]
         (do (label exports (array/get names i))
@@ -687,6 +700,8 @@
       (iter/for-each (iter/range 0 (array/length memories)) (lambda [i]
         (array/for-each (get (array/get memories i) names) (lambda [name]
           (do (label exports name) (vector/push exports 2) (unsigned exports i))))))
+      (array/for-each global-exports (lambda [item]
+        (do (label exports (get item label)) (vector/push exports 3) (unsigned exports (get item slot)))))
       (vector/fold snapshots (+ base first-reader) (lambda [index item]
         (do (label exports (text/format "dx.failure:" (get item name)))
           (vector/push exports 0)

@@ -41,8 +41,8 @@
       ((Some _) (variant _ Some (try/result (body/check index sig))))))]
     (variant _ Ok (new Function sig body))))
 
-; Carries checked functions and the optional module initializer into lowering.
-(struct Checked [(functions (array/T Function)) (startup (option/T symbol/Definition))])
+; Carries checked functions, imported globals and the optional module initializer into lowering.
+(struct Checked [(functions (array/T Function)) (startup (option/T symbol/Definition)) (imports (array/T cell/T))])
 
 (fn/private initializer [(index symbol/T) (unit source/Unit) (form reader/Form) (token reader/Form)
   (name text/T) (starts (vector/T symbol/Definition))] (result/T unit/T signature/Error)
@@ -67,6 +67,7 @@
 (fn check [(input source/Program) (index symbol/T)] (result/T Checked signature/Error)
   (let/* [
     (out ((vector/create Function)))
+    (imports ((vector/create cell/T)))
     (starts ((vector/create symbol/Definition)))]
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
@@ -90,8 +91,10 @@
                   (raise (signature/problem (get unit source) form "expected an active element segment")))
                 ((Group 40 (:array {value (Symbol "table")} token :rest))
                   (do (try/result (body/resolve-table index owner (get unit source) token)) (variant _ Ok ())))
+                ((Group 40 (:array {value (Symbol "import/global")} :rest))
+                  (variant _ Ok (vector/push imports (try/result (cell/declaration index owner (get unit source) form)))))
                 ((Group 40 (:array {value (Symbol "global")} :rest))
                   (let target (try/result (cell/declaration index owner (get unit source) form))
                     (do (try/result (body/global-initializer index target)) (variant _ Ok ()))))
                 (_ (trait/check-declaration index owner (get unit source) form))))))))))
-      (variant _ Ok (new Checked (array/of-vector out) (vector/maybe-get starts 0))))))
+      (variant _ Ok (new Checked (array/of-vector out) (vector/maybe-get starts 0) (array/of-vector imports))))))

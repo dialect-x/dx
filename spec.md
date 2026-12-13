@@ -18,12 +18,14 @@ The host reopens the compiler when the entry gains or loses a manifest or a gran
 
 Standalone commands export a generated `_start` wrapper and honor explicit function exports such as `(export "answer" answer)`.
 Multiple host names for one function share its Wasm index.
-The builder reserves `_start` and checks duplicate names across function and memory exports.
+The builder reserves `_start` and checks duplicate names across function, memory and global exports.
 Use `export/values` to expose a unit result as zero Wasm results or a right-nested pair as multiple results.
 Native export labels and `ref/values` share a function while ordinary dX calls preserve their original result.
 Use `import/values` for a host function with at least two results.
 Ordinary dX calls receive a right-nested pair and re-exports preserve the native result order.
-Use the default compiler for explicit global, table or tag exports.
+Both compilers accept `import/global` and `(export "count" (global count))` for numeric cells and supported function references.
+An exported global and its initializer dependencies stay live even when no function reads the cell.
+Use the default compiler for text global imports and exports or explicit table and tag exports.
 
 A standalone module can declare one `(start initialize)` across the local import graph.
 Instantiation creates text literals and initializes local text globals before calling the start function.
@@ -807,11 +809,9 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support explicit Wasm exports of local scalar globals from standalone commands.
-Keep exported cells reachable even when no function reads them.
-Compare host reads, writes and mutability with the default compiler.
-Verify aliases by writing through one label and reading through the other because JavaScript can wrap one cell in distinct objects.
-Check collisions with memory and function names and preserve the existing local global initialization order.
+Support non-null text global imports and exports in the standalone compiler.
+Allocate text arrays in Wasm constant expressions and fill them from passive segments before the start function.
+Test sharing between the two compilers in both directions, including mutable aliases and a provider with no local literals.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1535,7 +1535,9 @@ Scalar globals and text literals share Wasm global indices while text data segme
 An immutable text global can refer to a literal or an earlier immutable text global in its namespace.
 A mutable text global starts with the same reference and retains its own writable cell.
 Constant initializers can also supply typed function references, packed integers and null references.
-Imported globals and explicit global exports still require the production compiler.
+Each imported global receives a slot before any local global, even when unused.
+A constant expression can read an immutable imported cell regardless of declaration order or namespace.
+Re-exporting an imported mutable global exposes the provider’s original cell.
 
 The backend represents `text/T` as a non-null reference to a packed, mutable WasmGC array of 16-bit code units.
 Text operations include length, indexing, [equality and slicing](compiler/text-op.dx).

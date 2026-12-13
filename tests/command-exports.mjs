@@ -53,6 +53,18 @@ const source = `(import helper :as h)
 (export "value" h/value)
 (export "flag" flag)
 (export "manually" main)
+(global base i32/T 12)
+(global answer i32/T (+ (global/get base) 30))
+(global (mut count) i32/T 5)
+(global callback (FnRef i32/T) (ref/func only-here))
+(fn/private only-here [] i32/T 37)
+(fn bump [] unit/T (global/set count (+ (global/get count) 1)))
+(export "answer" (global answer))
+(export "count" (global count))
+(export "total" (global count))
+(export "wide" (global h/wide))
+(export "callback" (global callback))
+(export "bump" bump)
 (memory heap 1)
 (export "buffer" (memory heap))`
 
@@ -67,6 +79,16 @@ function exercise(bytes) {
     },
     flag(x) { events.push(x); return x ? -5 : 0 },
   }}).exports
+  assert.equal(api.answer.value, 42)
+  assert.throws(() => { api.answer.value = 1 }, TypeError)
+  assert.equal(api.callback.value(), 37)
+  assert.equal(api.wide.value, 9007199254740993n)
+  assert.equal(api.count.value, 5)
+  // A host can wrap the same Wasm cell in distinct objects.
+  api.total.value = 29
+  assert.equal(api.count.value, 29)
+  api.bump()
+  assert.equal(api.total.value, 30)
   assert.equal(api.alias, api.倍)
   assert.equal(api.倍(7), 14)
   assert.equal(api.value(), 42)
@@ -109,6 +131,24 @@ function build(args, output, resident = false) {
   return readFileSync(path)
 }
 
+function linked(bytes) {
+  const module = new WebAssembly.Module(bytes)
+  const count = new WebAssembly.Global({value: 'i32', mutable: true}, 3)
+  const host = {count, initial: 40, unused: 12n}
+  assert.deepEqual(WebAssembly.Module.imports(module).map(i => [i.module, i.name, i.kind]).sort(),
+    [['外', 'count', 'global'], ['外', 'initial', 'global'], ['外', 'unused', 'global']])
+  const api = new WebAssembly.Instance(module, {外: host}).exports
+  assert.equal(api.sum.value, 42)
+  assert.equal(count.value, 6)
+  api._start()
+  assert.equal(count.value, 48)
+  count.value = 10
+  assert.equal(api.total.value, 10)
+  api.total.value = 0
+  assert.equal(count.value, 0)
+  assert.throws(() => new WebAssembly.Instance(module, {外: {...host, count: 3}}), WebAssembly.LinkError)
+}
+
 function startup(bytes, expected) {
   const module = new WebAssembly.Module(bytes)
   for (let i = 0; i < 2; i++) {
@@ -125,13 +165,28 @@ function startup(bytes, expected) {
 }
 
 try {
-  writeFileSync(join(cwd, 'helper.dx'), '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(join(cwd, 'helper.dx'), '(fn value [] i32/T 42) (global wide i64/T (i64/literal "9007199254740993"))', {flag: 'wx'})
   writeFileSync(entry, source, {flag: 'wx'})
   const expected = exercise(build([], 'reference.wasm'))
   assert.deepEqual(exercise(build([], 'reference-session.wasm', true)), expected)
   const actual = build(selected, 'command.wasm')
   assert.deepEqual(exercise(actual), expected)
   assert.deepEqual(build(selected, 'session.wasm', true), actual)
+
+  writeFileSync(entry, `(global title text/T "abc")
+(import/global (mut count) "外" "count" i32/T)
+(import/global unused "外" "unused" i64/T)
+(global sum i32/T (+ (global/get initial) 2))
+(import/global initial "外" "initial" i32/T)
+(export "total" (global count))
+(export "sum" (global sum))
+(fn init [] unit/T (global/set count (+ (global/get count) (text/code-unit-length (global/get title)))))
+(start init)
+(fn main [] unit/T (global/set count (+ (global/get sum) (global/get count))))`)
+  linked(build([], 'linked-reference.wasm'))
+  const client = build(selected, 'linked.wasm')
+  linked(client)
+  assert.deepEqual(build(selected, 'linked-session.wasm', true), client)
 
   for (const [extra, problem] of [
     ['(fn bad [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/func read))', /non-null-funcref/],
@@ -145,6 +200,11 @@ try {
     ['(export/values "alias" main)', /duplicate export alias/],
     ['(export "alias" main)', /duplicate export alias/],
     ['(export "buffer" main)', /duplicate export buffer/],
+    ['(export "buffer" (global count))', /duplicate export buffer/],
+    ['(export "alias" (global count))', /duplicate export alias/],
+    ['(export "_start" (global count))', /duplicate export _start/],
+    ['(export "new" (global missing))', /unknown global missing/],
+    ['(export/values "new" (global count))', /invalid export/],
     ['(export "new" missing)', /unknown function missing/],
     ['(export "new" (fn twice))', /invalid export/],
   ]) {

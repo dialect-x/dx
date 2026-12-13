@@ -13,7 +13,7 @@
 ; Retains each declaration once and reserves export names across all index spaces.
 (struct/opaque T [(definitions (vector/T symbol/Definition)) (items (vector/T binary/Memory)) (names (set/T text/T))])
 
-; Starts lowering a module with selected function exports.
+; Starts lowering a module with selected function and global exports.
 ; Reserves their names before assigning memory exports.
 (fn create [(names (array/T text/T))] T
   (let seen ((set/create text/T))
