@@ -356,6 +356,19 @@ Use `node tests/signatures.mjs --numeric` to compare execution with the bootstra
 Group related operators into a single module with several exports to share compiler setup.
 When testing exact float payloads, convert the result to integer bits inside Wasm before it crosses the host boundary.
 
+### SIMD operations
+
+Start with `compiler/simd.dx` for the opcode, dynamic operands and immediate kind.
+The operand count excludes lane indices and shuffle masks.
+In a replacement, the scalar operand follows the lane index in source.
+Keep only evaluated operands in the typed expression so early exits preserve their order.
+Use `binary/unsigned` for the opcode after the SIMD prefix and append immediate bytes after it.
+
+Use `reader/lanes` with an exclusive bound of 256 for literal bytes and 32 for shuffle selectors.
+Run `./dx test compiler/program.test.dx` for rejection cases.
+Use `checkVectors` in `node tests/signatures.mjs --numeric` to compare executed results across both compilers.
+Keep vectors inside Wasm and return scalar lanes to JavaScript.
+
 ### Inspecting host imports and memory
 
 To inspect the scanner with just one callback, run the following command.

@@ -39,14 +39,28 @@
     (_ (variant _ None))))
 
 ; Preserves exact integers and floating-point bit patterns across literal uses.
-(enum Wide (Int64 i64/T) (Float32 i32/T) (Float64 i64/T))
+(enum Wide (Int64 i64/T) (Float32 i32/T) (Float64 i64/T) (Vector128 (array/T i32/T)))
 
 ; Identifies the built-in type of a decoded numeric literal.
 (fn wide-type [(value Wide)] text/T
   (match value
     ((Int64 _) "i64/T")
     ((Float32 _) "f32/T")
-    ((Float64 _) "f64/T")))
+    ((Float64 _) "f64/T")
+    ((Vector128 _) "v128/T")))
+
+; Reads sixteen literal bytes or shuffle selectors in source order.
+(fn lanes [(arg Form) (limit i32/T)] (result/T (array/T i32/T) text/T)
+  (match (get arg value)
+    ((Group _ (:as (:array {value (Symbol "list")} :rest) items)) :when (= (array/length items) 17)
+      (array/try-init 16 (lambda [i]
+        (match (get (array/get items (+ i 1)) value)
+          ((Number _ n)
+            (match (maybe-i32 n)
+              ((Some byte) :when (and (>= byte 0) (< byte limit)) (variant _ Ok byte))
+              (_ (raise (text/format "expected a literal lane from 0 to " (- limit 1))))))
+          (_ (raise "expected a literal lane"))))))
+    (_ (raise "expected a list of 16 literal lanes"))))
 
 ; Decodes an explicit numeric literal without rounding binary32 through binary64.
 ; @returns the exact value or a diagnostic for the argument.
@@ -55,6 +69,7 @@
     ((:array _ arg) arg)
     (_ (raise "expected one literal argument")))
     (match name
+      ("v128/literal" (variant _ Ok (variant Wide Vector128 (try/result (lanes arg 256)))))
       ("i64/literal"
         (match (maybe-i64 arg)
           ((Some n) (variant _ Ok (variant _ Int64 n)))

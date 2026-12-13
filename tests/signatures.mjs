@@ -1089,7 +1089,60 @@ function checkScalarOperators() {
 (fn f [] i32/T (+ (i64/mul) (i64/*)))`, [[]])
 }
 
+function checkVectors() {
+  // Vectors stay inside Wasm so the host only needs scalar parameters and results.
+  const literal = '(v128/literal [255 1 128 3 4 0 6 7 8 11 10 9 12 13 14 254])'
+  compareEmission(`(global (mut lanes) v128/T ${literal})
+(fn/private id [(x v128/T :default ${literal})] v128/T x)
+(fn f [(n i32/T)] i32/T
+  (let/* [
+    (v (if (i32/is-zero n) (id) (id :x (i8x16/replace-lane (global/get lanes) 15 n))))
+    (a (array/new-default v128/T 1))]
+    (do
+      (array/set a 0 v)
+      (global/set lanes (array/get a 0))
+      (i32x4/extract-lane (global/get lanes) 3))))`, [[0], [5], [-1]])
+  const functions = []
+  const cases = new Map()
+  function add(key, params, output, body, args) {
+    functions.push(`(fn ${key} [${params}] ${output}/T ${body})`)
+    cases.set(key, args)
+  }
+  for (const [shape, lane, type, inputs] of [
+    ['i8x16', 15, 'i32', [-1, 128, 256]], ['i16x8', 7, 'i32', [-1, 32768, 65536]],
+    ['i32x4', 3, 'i32', [-1, 2147483647]], ['i64x2', 1, 'i64', [-1n, 1n << 48n]],
+    ['f32x4', 3, 'f32', [-0, 0.1, Infinity]], ['f64x2', 1, 'f64', [-0, -1.5, NaN]],
+  ]) {
+    const value = `(${shape}/replace-lane (${shape}/splat x) ${lane} y)`
+    const args = inputs.map((n, i) => [n, inputs[(i + 1) % inputs.length]])
+    for (const i of [0, lane]) {
+      add(shape + '-' + i, `(x ${type}/T) (y ${type}/T)`, type, `(${shape}/extract-lane ${value} ${i})`, args)
+    }
+    if (lane > 4) add(shape + '-unsigned', `(x ${type}/T) (y ${type}/T)`, type,
+      `(${shape}/extract-lane-unsigned ${value} ${lane})`, args)
+  }
+  const x = '(i8x16/splat n)'
+  for (const [i, op] of ['not', '~', 'and', '&', 'and-not', 'or', '|', 'xor', '^', 'bit-select'].entries()) {
+    const operands = ['not', '~'].includes(op) ? x : op === 'bit-select' ?
+      `${x} ${literal} (i8x16/splat 85)` : `${literal} ${x}`
+    add('bits-' + i, '(n i32/T)', 'i32', `(i32x4/extract-lane (v128/${op} ${operands}) 0)`, [[0], [42], [255]])
+  }
+  add('any', '(n i32/T)', 'bool', `(v128/any-true ${x})`, [[0], [1], [128], [256]])
+  add('permute', '(n i32/T)', 'i32', `(i32x4/extract-lane
+    (i8x16/shuffle ${literal} ${x} [0 31 2 16 4 5 6 7 8 9 10 11 12 13 14 15]) 0)`, [[0], [255]])
+  add('pick', '(n i32/T)', 'i32', `(i8x16/extract-lane-unsigned (i8x16/swizzle ${literal} ${x}) 0)`,
+    [[0], [15], [16], [-1]])
+  const source = functions.join('\n')
+  const expected = assemble(compiler.compile(source, '{}'))
+  const bytes = query(source, 0, {kind: 'emit', name: [...cases.keys()]})
+  const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  for (const [name, inputs] of cases) {
+    for (const args of inputs) assert.equal(actual[name](...args), expected[name](...args), name)
+  }
+}
+
 function checkNumericConversions() {
+  checkVectors()
   checkScalarOperators()
   // Keep NaN payloads in Wasm until both words have been inspected.
   const words = [[0, 1], [-2147483648, 0], [0x7ff00000, 1], [0x7ff80000, -1], [-524288, 42]]

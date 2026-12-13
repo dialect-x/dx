@@ -20,6 +20,11 @@ Both compilers support [scalar operators](.claude/skills/dx/references/numerics.
 The standalone compiler lowers named and symbolic forms such as `i64/mul` and `i64/*` to the same operation.
 It supports `f32/from-f64`, `f64/from-f32` and exact binary64 word construction and extraction.
 Native wide arithmetic returning a pair remains outside the standalone subset.
+
+The standalone compiler supports `v128/T` in function signatures, arrays, globals and literal defaults.
+Use `v128/literal` with sixteen bytes in memory order.
+The [SIMD instruction table](compiler/simd.dx) covers whole-vector bit operations, lane splats, extraction and replacement for all six shapes, byte shuffles and swizzles.
+Arithmetic, comparisons and SIMD memory instructions remain outside this subset.
 Both compilers accept [wide numeric defaults](tests/numeric_default.test.dx) for parameters and record fields.
 The standalone compiler checks local records, enums and type aliases even if no executable code uses them.
 The standalone compiler checks function names and named Wasm bindings during symbol collection, including unused imports and private declarations.
@@ -855,11 +860,11 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support `v128/T` values in standalone Wasm layouts and emit `v128/literal` in functions and globals.
-Check the exact byte count and reject fractional or out-of-range lanes.
-Pass a vector through a helper and inspect it through a scalar result inside Wasm.
-Exercise vector defaults on omitted and supplied arguments.
-Then extend SIMD operations and cover native wide arithmetic separately.
+Extend the standalone SIMD instruction table with comparisons and integer lane reductions.
+Check signed and unsigned ordering for the supported shapes and reject unavailable unsigned variants.
+Use bitmasks to inspect comparison results and test floating-point comparisons with NaNs.
+Verify multi-byte opcode encodings through execution.
+Follow with vector arithmetic, memory operations and native wide arithmetic.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1193,7 +1198,8 @@ See [lookup commands](.claude/skills/dx-compiler/references/lookup.md#looking-up
 The [function checker](compiler/function.dx) uses [type resolution](compiler/signature.dx) to check written signatures, including generic parameters, callbacks, arrays, named types and aliases.
 It keeps the original use and declaration tokens and expands aliases in their defining scope.
 It checks the requested header only.
-Vector defaults and specialized Wasm annotations such as continuations remain outside this subset.
+Scalar and vector defaults share the literal reader used by ordinary expressions.
+Specialized Wasm annotations such as continuations remain outside this subset.
 Run `./dx test compiler` and `tests/commands.sh signatures tree-tools type-query source-ranges` to compare with the bootstrap compiler.
 
 The [body checker](compiler/body.dx) builds a typed expression tree for one explicitly annotated function.

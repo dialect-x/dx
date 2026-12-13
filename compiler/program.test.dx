@@ -53,6 +53,27 @@
     ((Err {source {path "dep.dx"} message "function result expects bool/T, got i32/T"}) true)
     (_ false)))
 
+(test "vector constants require sixteen literal bytes in functions, globals and defaults"
+  (array/all (array/literal text/T "" "0" "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16"
+    "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 256"
+    "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 -1"
+    "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 1.5"
+    "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 n")
+    (lambda [bytes]
+      (let value (text/format "(v128/literal [" bytes "])")
+        (and (! (result/is-ok (check (text/format "(fn f [(n i32/T)] v128/T " value ")") "")))
+          (! (result/is-ok (check (text/format "(global v v128/T " value ")") "")))
+          (! (result/is-ok (check (text/format "(fn f [(x v128/T :default " value ")] v128/T x)") ""))))))))
+
+(test "lane operations check scalar types, literal indices and shuffle bounds"
+  (array/all (array/literal text/T
+    "(i8x16/extract-lane v 16)" "(i16x8/extract-lane v -1)" "(i32x4/extract-lane v 1.5)"
+    "(i64x2/replace-lane v 2 (i64/literal \"0\"))" "(i64x2/replace-lane v 0 1)"
+    "(i8x16/replace-lane v n 0)" "(i8x16/replace-lane v 0)" "(f32x4/splat n)"
+    "(i8x16/shuffle v v [0 1])" "(i8x16/shuffle v v [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 32])")
+    (lambda [call]
+      (! (result/is-ok (check (text/format "(fn f [(v v128/T) (n i32/T)] unit/T (do " call " ()))") ""))))))
+
 (test "malformed numeric defaults point to the unused declaration in its own file"
   (array/all (array/literal text/T
     "(fn/private unused [(x i64/T :default (i64/literal \"9223372036854775808\"))] i64/T x)"
