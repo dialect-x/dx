@@ -14,6 +14,7 @@
 (import function)
 (import global :as cell)
 (import memory)
+(import memory-op)
 (import signature)
 (import source)
 (import symbol)
@@ -1715,7 +1716,7 @@
     (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op Bulk op args) args))))
 
 (fn/private memory-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
-  (operation memory/Operation)] (result/T Expr signature/Error)
+  (operation memory-op/T)] (result/T Expr signature/Error)
   (let/* [
     (count (get operation count))
     (start (- (array/length items) count))
@@ -2703,7 +2704,7 @@
       ((:or "let" "let/*" "lambda" "match" "apply" "new" "variant")
         (raise (error scope form "unsupported expression in body check")))
       (_
-        (match (memory/maybe-operation name)
+        (match (memory-op/maybe-find name)
           ((Some op) (memory-operation scope form items name op))
           (_
             (match (try/result (target scope token name))

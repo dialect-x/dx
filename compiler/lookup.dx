@@ -103,6 +103,7 @@
 (fn/private explain [(query Query) (name text/T) (error symbol/Error)] text/T
   (let label (match (kind query) ((Function) "function") (_ (spelling query)))
     (match error
+      ((InvalidName source at name) (text/format (source/location source at) ": invalid declaration name '" name "'"))
       ((Duplicate source at name) (text/format (source/location source at) ": duplicate name " name))
       ((MissingScope path) (text/format "namespace unavailable in input: " path))
       ((Unknown _) (text/format "unknown " label " " name))

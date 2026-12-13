@@ -1,3 +1,4 @@
+(import name)
 (import source)
 (import reader)
 (import std/array)
@@ -67,8 +68,8 @@
         (lambda [i] (if (= i 0) token (array/get stack (- i 1)))))})))))
 
 ; Explains a failed symbol operation.
-; Distinguishes duplicates, missing scopes, unknown names and private declarations.
-(enum Error (Duplicate source/Source i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
+; Distinguishes invalid declarations, duplicates, missing scopes, unknown names and private declarations.
+(enum Error (InvalidName source/Source i32/T text/T) (Duplicate source/Source i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
 
 (fn/private category [(tag text/T)] (option/T Kind)
   (match tag
@@ -91,7 +92,15 @@
     ((Group 40 (:array name :rest)) name)
     (_ head)))
 
-(fn/private declare [(scope Scope) (unit source/Unit) (form reader/Form)] (result/T unit/T Error)
+(fn/private valid-name [(kind Kind) (owner text/T) (root text/T) (private bool/T) (name text/T)] bool/T
+  (match kind
+    ((:or (Type) (Trait)) true)
+    ; Only generated trait view forwarders can have brackets in a symbol.
+    ((Function) (or (and private (text/starts-with name "[view]"))
+      (name/valid-function owner root private name)))
+    (_ (name/valid-binding owner root name))))
+
+(fn/private declare [(root text/T) (scope Scope) (unit source/Unit) (form reader/Form)] (result/T unit/T Error)
   (match (get form value)
     ; An unnamed active segment starts with its target memory.
     ((Group _ (:array {value (Symbol "data")} _ _ _)) (variant _ Ok ()))
@@ -105,10 +114,13 @@
                 (let/* [
                   (key (new Key kind name))
                   (table (get scope definitions))
-                  (private (text/contains tag "/private"))]
+                  (owner (get (get unit body) owner))
+                  (private (text/contains tag "/private"))
+                  (_ (if (valid-name kind owner root private name) ()
+                    (raise (variant Error InvalidName (get unit source) (get token start) name))))]
                   (if (map/contains table key)
                     (raise (variant Error Duplicate (get unit source) (get token start) name))
-                    (variant _ Ok (map/put table key (new Definition (get unit source) (get (get unit body) owner) token form private))))))
+                    (variant _ Ok (map/put table key (new Definition (get unit source) owner token form private))))))
               (_ (variant _ Ok ())))))))
     (_ (variant _ Ok ()))))
 
@@ -120,7 +132,7 @@
     (do
       (array/for-each (get body imports) (lambda [binding]
         (map/put (get scope aliases) (get binding alias) (get binding target))))
-      (try/result (array/try-for-each (get body declarations) (lambda [form] (declare scope unit form))))
+      (try/result (array/try-for-each (get body declarations) (lambda [form] (declare (get index root) scope unit form))))
       (variant _ Ok (map/put (get index scopes) owner scope)))))
 
 ; Distinguishes entry declarations from imported nominal types.

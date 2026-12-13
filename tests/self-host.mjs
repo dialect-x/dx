@@ -82,6 +82,13 @@ function checkScripts(command, cwd) {
   invoke('type', ['query.dx', '0', '1'], 2)
   write('expression.dx', '(import local) (+ (local/code) 25)')
   invoke('check', ['expression.dx'], 0)
+  write('math.dx', '(fn + [(x i32/T) (y i32/T)] i32/T (i32/+ x y)) (fn get [] i32/T 40)')
+  write('operator.dx', '(import math :as m) (m/+ (m/get) 2)')
+  invoke('check', ['operator.dx'], 0)
+  write('reserved.dx', '(fn main [] unit/T ())\n(fn/private (if A) [(x A)] A x)')
+  for (const mode of ['check', 'build']) {
+    assert.match(invoke(mode, ['reserved.dx'], 1).stderr, /reserved\.dx:2:14: invalid declaration name 'if'/)
+  }
   write('mixed.dx', '(fn main [] unit/T ()) 42')
   assert.match(invoke('check', ['mixed.dx'], 1).stderr, /expected a declaration/)
   assert.equal(invoke('check', ['main.dx'], 0).stdout, '')

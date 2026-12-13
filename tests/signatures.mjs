@@ -534,7 +534,7 @@ function checkSymbolIndex(pack, read, files, sources) {
   const root = mkdtempSync(join(work, 'index-'))
   cpSync('std', join(root, 'std'), {recursive: true, errorOnExist: true, force: false})
   const modules = {}
-  for (const name of ['source', 'module', 'reader']) {
+  for (const name of ['source', 'module', 'reader', 'name', 'memory-op']) {
     modules[name] = sources['compiler/' + name + '.dx']
     writeFileSync(join(root, name + '.dx'), modules[name], {flag: 'wx'})
   }
@@ -548,6 +548,7 @@ function checkSymbolIndex(pack, read, files, sources) {
   (match n (0 (variant _ Function)) (1 (variant _ Type)) (2 (variant _ Trait)) (_ (variant _ Global))))
 (fn problem [(e Error)] text/T
   (match e
+    ((InvalidName s at name) (text/format (source/location s at) " invalid " name))
     ((Duplicate s at name) (text/format (source/location s at) " duplicate " name))
     ((Private name) (text/format "private " name))
     ((Unknown name) (text/format "unknown " name))
@@ -589,6 +590,8 @@ function checkSymbolIndex(pack, read, files, sources) {
     ['main', 0, 'F', /^main\.dx:1:/], ['main', 1, 'F', /^main\.dx:2:/],
     ['main', 2, 'F', /^main\.dx:3:/], ['main', 3, 'F', /^main\.dx:4:/],
   ])
+  compare('main.dx', {'main.dx': '(fn (if A) [(x A)] A x)'}, [], 'main.dx:1:6 invalid if')
+  compare('main.dx', {'main.dx': '(import dep)', 'dep.dx': '(fn/private get [] i32/T 1)'}, [], 'dep.dx:1:13 invalid get')
   compare('main.dx', {'main.dx': '(fn f [] i32/T 1)\n(fn f [] i32/T 2)'}, [], 'main.dx:2:5 duplicate f')
 }
 

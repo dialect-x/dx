@@ -125,7 +125,10 @@ Use `(fn/private twice [(x i32/T)] i32/T (+ x x))` for a file-local helper.
 The same form accepts a generic header and trait bounds.
 Ordinary function names use ASCII letters, digits, underscores, hyphens and slashes.
 Modules also support the symbolic names described below.
-The forms `and`, `or`, `lambda`, `apply`, `trait`, `trait/private`, `impl`, `method`, `try/result`, `try/option`, `import`, `import/fn`, `import/values`, `import/memory`, `import/table`, `import/tag`, `import/global`, `global`, `global/get`, `global/set`, `export`, `export/values`, `start`, `enum`, `variant`, `match`, `return`, `fn`, `fn/private`, `struct`, `struct/private`, `struct/opaque`, `enum/private`, `enum/opaque`, `new`, `get`, `set`, `do`, `while`, `trap`, `break`, `continue`, `let`, `let/*` and `if` are reserved as function names.
+Entry functions and private helpers cannot reuse special forms such as `if`, `get` or `try/result` or instruction names such as `i32/count-ones`.
+A public function in a file imported as a namespace or in an inline namespace takes a local name without slashes.
+Its qualified name must be available.
+For example, `(namespace math (fn get [] i32/T 42))` makes `(math/get)` available to the caller.
 Parameters are scoped to their own function.
 Function names within a module and bound names within one signature must each be unique.
 Discards may repeat.

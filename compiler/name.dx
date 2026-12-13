@@ -1,0 +1,157 @@
+(import memory-op)
+(import std/text)
+
+(fn/private spelling [(name text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length name)) true
+    (match (text/code-unit-at name i)
+      ((:or (:range 65 90) (:range 97 122) (:range 48 57) 95 45 47) (spelling name (+ i 1)))
+      (_ false))))
+
+; A numeric instruction reserves only the shapes that implement it.
+(fn/private numeric [(shape text/T) (op text/T)] bool/T
+  (match op
+    ((:or "+" "-" "=" "!=" "equal" "greater" "greater-equal" "less" "less-equal" "not-equal")
+      (match shape ((:or "f32" "f32x4" "f64" "f64x2" "i16x8" "i32" "i32x4" "i64" "i64x2" "i8x16") true) (_ false)))
+    ("*"
+      (match shape ((:or "f32" "f32x4" "f64" "f64x2" "i16x8" "i32" "i32x4" "i64" "i64x2") true) (_ false)))
+    ((:or "abs" "neg")
+      (match shape ((:or "f32" "f32x4" "f64" "f64x2" "i16x8" "i32x4" "i64x2" "i8x16") true) (_ false)))
+    ((:or "max" "min")
+      (match shape ((:or "f32" "f32x4" "f64" "f64x2" "i16x8" "i32x4" "i8x16") true) (_ false)))
+    ((:or "extract-lane" "replace-lane" "splat")
+      (match shape ((:or "f32x4" "f64x2" "i16x8" "i32x4" "i64x2" "i8x16") true) (_ false)))
+    ((:or "shift-left" "shift-right" "shift-right-unsigned")
+      (match shape ((:or "i16x8" "i32" "i32x4" "i64" "i64x2" "i8x16") true) (_ false)))
+    ((:or "greater-equal-unsigned" "greater-unsigned" "less-equal-unsigned" "less-unsigned")
+      (match shape ((:or "i16x8" "i32" "i32x4" "i64" "i8x16") true) (_ false)))
+    ((:or "ceil" "floor" "nearest" "sqrt" "truncate")
+      (match shape ((:or "f32" "f32x4" "f64" "f64x2") true) (_ false)))
+    ("div"
+      (match shape ((:or "f32" "f64" "i32" "i64") true) (_ false)))
+    ("/"
+      (match shape ((:or "f32" "f32x4" "f64" "f64x2" "i32" "i64") true) (_ false)))
+    ((:or "all-true" "bitmask" "relaxed-lane-select")
+      (match shape ((:or "i16x8" "i32x4" "i64x2" "i8x16") true) (_ false)))
+    ((:or "add" "from-bits" "from-i32" "from-i32-unsigned" "literal" "mul" "sub")
+      (match shape ((:or "f32" "f64" "i64") true) (_ false)))
+    ((:or "widen-high" "widen-high-unsigned" "widen-low" "widen-low-unsigned" "widen-mul-high"
+      "widen-mul-high-unsigned" "widen-mul-low" "widen-mul-low-unsigned")
+      (match shape ((:or "i16x8" "i32x4" "i64x2") true) (_ false)))
+    ((:or "max-unsigned" "min-unsigned")
+      (match shape ((:or "i16x8" "i32x4" "i8x16") true) (_ false)))
+    ("count-ones"
+      (match shape ((:or "i32" "i64" "i8x16") true) (_ false)))
+    ((:or "copy-sign" "from-i64" "from-i64-unsigned")
+      (match shape ((:or "f32" "f64") true) (_ false)))
+    ((:or "pseudo-max" "pseudo-min" "relaxed-max" "relaxed-min" "relaxed-mul-add" "relaxed-neg-mul-add")
+      (match shape ((:or "f32x4" "f64x2") true) (_ false)))
+    ((:or "high-bits" "low-bits")
+      (match shape ((:or "f64" "i64") true) (_ false)))
+    ((:or "widen-add-pairwise" "widen-add-pairwise-unsigned")
+      (match shape ((:or "i16x8" "i32x4") true) (_ false)))
+    ((:or "add-saturating" "add-saturating-unsigned" "average-unsigned" "extract-lane-unsigned" "narrow"
+      "narrow-unsigned" "sub-saturating" "sub-saturating-unsigned")
+      (match shape ((:or "i16x8" "i8x16") true) (_ false)))
+    ((:or "and" "count-leading-zeros" "count-trailing-zeros" "div-unsigned" "is-zero" "or" "rem" "rem-unsigned"
+      "rotate-left" "rotate-right" "sign-extend-16" "sign-extend-8" "truncate-f32" "truncate-f32-unsigned"
+      "truncate-f64" "truncate-f64-unsigned" "truncate-saturating-f32" "truncate-saturating-f32-unsigned"
+      "truncate-saturating-f64" "truncate-saturating-f64-unsigned" "xor")
+      (match shape ((:or "i32" "i64") true) (_ false)))
+    ("from-f64"
+      (match shape ("f32" true) (_ false)))
+    ((:or "from-f64x2-zero" "from-i32x4" "from-i32x4-unsigned")
+      (match shape ("f32x4" true) (_ false)))
+    ((:or "from-f32" "reinterpret-i64")
+      (match shape ("f64" true) (_ false)))
+    ((:or "from-low-f32x4" "from-low-i32x4" "from-low-i32x4-unsigned")
+      (match shape ("f64x2" true) (_ false)))
+    ((:or "mul-q15-rounded-saturating" "relaxed-dot" "relaxed-mul-q15-rounded")
+      (match shape ("i16x8" true) (_ false)))
+    ((:or "from-i31" "from-i31-unsigned" "reinterpret-f32")
+      (match shape ("i32" true) (_ false)))
+    ((:or "dot" "relaxed-dot-add" "relaxed-truncate-f32x4" "relaxed-truncate-f32x4-unsigned"
+      "relaxed-truncate-f64x2-unsigned-zero" "relaxed-truncate-f64x2-zero" "truncate-saturating-f32x4"
+      "truncate-saturating-f32x4-unsigned" "truncate-saturating-f64x2-unsigned-zero"
+      "truncate-saturating-f64x2-zero")
+      (match shape ("i32x4" true) (_ false)))
+    ((:or "add128" "mul-wide" "mul-wide-unsigned" "reinterpret-f64" "sign-extend-32" "sub128")
+      (match shape ("i64" true) (_ false)))
+    ((:or "relaxed-swizzle" "shuffle" "swizzle")
+      (match shape ("i8x16" true) (_ false)))
+    (_ false)))
+
+(fn/private atomic-update [(op text/T)] bool/T
+  (match (text/split-once op "-")
+    ((Some {first (:or "add" "sub" "and" "or" "xor" "exchange") second shape})
+      (match shape
+        ((:or "i32" "i64" "u8-as-i32" "u16-as-i32" "u8-as-i64" "u16-as-i64" "u32-as-i64") true)
+        (_ false)))
+    ((Some {first "compare" second tail}) :when (text/starts-with tail "exchange-") (atomic-update tail))
+    (_ false)))
+
+(fn/private reserved [(name text/T)] bool/T
+  (match name
+    ((:or "-" "and" "apply" "as" "block" "break" "catch" "continue" "data" "do" "elements" "enum" "export" "fn"
+      "get" "global" "if" "impl" "import" "lambda" "leave" "let" "match" "memory" "method" "namespace" "new"
+      "or" "passive-data" "passive-elements" "raise" "rethrow" "return" "select" "set" "start" "struct" "table"
+      "tag" "throw" "trait" "trap" "try" "variant" "while" "with") true)
+    ((:or "array/copy" "array/fill" "array/from-data" "array/from-elements" "array/get" "array/init-data"
+      "array/init-elements" "array/length" "array/literal" "array/new-default" "array/repeat" "array/set"
+      "atomic/fence" "byte-array/copy" "byte-array/fill" "byte-array/from-data" "byte-array/get"
+      "byte-array/get-signed" "byte-array/init-data" "byte-array/length" "byte-array/literal"
+      "byte-array/repeat" "byte-array/set" "catch/all" "catch/ref" "cont/bind" "cont/new" "cont/resume"
+      "cont/resume-throw" "cont/resume-throw-ref" "cont/suspend" "cont/switch" "data/drop" "elements/drop"
+      "enum/opaque" "enum/private" "eq/of-ref" "export/values" "fn/private" "global/get" "global/set"
+      "i31/from-i32" "if/likely" "if/unlikely" "import/fn" "import/global" "import/memory" "import/table"
+      "import/tag" "import/values" "method/static" "module/exports" "module/name" "ref/cast" "ref/func"
+      "ref/is-null" "ref/null" "ref/null-func" "ref/nullable" "ref/require-non-null" "ref/same" "ref/test"
+      "ref/values" "struct/opaque" "struct/private" "table/call" "table/call-values" "table/copy" "table/fill"
+      "table/get" "table/grow" "table/init" "table/set" "table/size" "text/code-unit-at" "text/code-unit-length"
+      "text/from-code-units" "text/slice" "trait/private" "try/option" "try/result" "type/alias"
+      "type/alias/private" "v128/and" "v128/and-not" "v128/any-true" "v128/bit-select" "v128/literal" "v128/not"
+      "v128/or" "v128/xor" "variant/fn") true)
+    ((:or "memory/atomic-load-byte" "memory/atomic-load-i32" "memory/atomic-load-i64" "memory/atomic-load-u16"
+      "memory/atomic-load-u16-as-i64" "memory/atomic-load-u32-as-i64" "memory/atomic-load-u8-as-i64"
+      "memory/atomic-notify" "memory/atomic-store-byte" "memory/atomic-store-i16" "memory/atomic-store-i32"
+      "memory/atomic-store-i64" "memory/atomic-store-i64-as-i16" "memory/atomic-store-i64-as-i32"
+      "memory/atomic-store-i64-as-i8" "memory/atomic-wait-i32" "memory/atomic-wait-i64" "memory/copy"
+      "memory/fill" "memory/init" "memory/load-v128" "memory/load16-lane" "memory/load16-splat"
+      "memory/load16x4-signed" "memory/load16x4-unsigned" "memory/load32-lane" "memory/load32-splat"
+      "memory/load32-zero" "memory/load32x2-signed" "memory/load32x2-unsigned" "memory/load64-lane"
+      "memory/load64-splat" "memory/load64-zero" "memory/load8-lane" "memory/load8-splat"
+      "memory/load8x8-signed" "memory/load8x8-unsigned" "memory/store-v128" "memory/store16-lane"
+      "memory/store32-lane" "memory/store64-lane" "memory/store8-lane") true)
+    (_ :when (text/starts-with name "memory/atomic-")
+      (atomic-update (text/slice name 14 (text/code-unit-length name))))
+    (_ (match (memory-op/maybe-find name)
+      ((Some _) true)
+      (_ (match (text/split-once name "/")
+        ((Some parts) (numeric (get parts first) (get parts second)))
+        (_ false)))))))
+
+; A local namespace sharing a standard name has a distinct identity.
+(fn/private member-reserved [(owner text/T) (name text/T)] bool/T
+  (match owner
+    ((:or "array" "bool" "byte-array" "cont" "eq" "f32" "f64" "i31" "i32" "i64" "text" "v128") false)
+    (_ :when (text/starts-with owner "std/")
+      (reserved (text/format (text/slice owner 4 (text/code-unit-length owner)) "/" name)))
+    (_ (reserved (text/format owner "/" name)))))
+
+(fn/private member [(owner text/T) (entry text/T)] bool/T
+  (or (! (text/= owner entry)) (text/starts-with owner "std/")))
+
+; Checks a named Wasm declaration in both its local and qualified forms.
+(fn valid-binding [(owner text/T) (entry text/T) (name text/T)] bool/T
+  (and (! (text/= name "")) (spelling name 0) (! (reserved name))
+    (or (! (member owner entry)) (and (! (text/contains name "/")) (! (member-reserved owner name))))))
+
+; Checks a function name in its declaring namespace.
+; Public members reserve their qualified spelling and private helpers keep their local spelling.
+(fn valid-function [(owner text/T) (entry text/T) (private bool/T) (name text/T)] bool/T
+  (let member (member owner entry)
+    (match name
+      ("" false)
+      ((:or "+" "-" "*" "=" "!=") :when member (or private (! (member-reserved owner name))))
+      (_ :when (and member (! private))
+        (and (! (text/contains name "/")) (spelling name 0) (! (member-reserved owner name))))
+      (_ (and (spelling name 0) (! (reserved name)))))))

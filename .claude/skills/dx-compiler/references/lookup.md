@@ -260,6 +260,13 @@ Keep it out of the symbol index so `(main)` cannot resolve to its own wrapper.
 Give synthetic tokens empty spans so type and definition queries only see written source.
 Exercise both raw emission and file loading with imports when changing this path.
 
+`symbol/collect` checks function and Wasm binding names before indexing them.
+Keep the identifier token from the generic header or mutable binder for diagnostics.
+When adding an instruction, check its reserved spelling in `compiler/name.dx` and test both a supported shape and a nearby unimplemented shape.
+Test symbolic operators through a public namespace as well as directly in the entry file.
+An invalid character in an entry name can hide a missing check on the qualified name of an operator.
+The scalar memory instruction table in `compiler/memory-op.dx` supplies both the validator and the body checker.
+
 Check unused types through `check-type` in `compiler/program.dx`.
 For declaration errors, include an unused imported declaration in `compiler/program.test.dx` and assert the defining file and token.
 A constructor or call in the test can mask missing checks by resolving the declaration on demand.
@@ -343,7 +350,7 @@ To inspect the scanner with just one callback, run the following command.
 ```
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm scalar-memory` for all scalar access widths against host memory.
-Keep opcode, value type, natural alignment exponent and operand count together in `memory/maybe-operation`.
+Keep opcode, value type, natural alignment exponent and operand count together in `memory-op/maybe-find`.
 Use `node tests/signatures.mjs --numeric` to check numeric conversions and the encoded alignment on a second memory since valid alignment hints can produce identical runtime results.
 Before using a new primitive in compiler source, build a seed that can emit it and verify the seed with a fresh rebuild.
 

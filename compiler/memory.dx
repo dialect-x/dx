@@ -1,3 +1,4 @@
+(import memory-op)
 (import binary)
 (import global :as cell)
 (import reader)
@@ -331,44 +332,10 @@
                 (raise (signature/problem (get main source) form (text/format "duplicate export " label)))))))
         (_ (variant _ Ok ()))))))
 
-; Records the Wasm opcode, value type, natural alignment exponent and operand count.
-(struct Operation [(code i32/T) (type text/T) (natural i32/T) (count i32/T)])
-
-; Looks up scalar memory operations without reserving unrelated names in the same namespace.
-(fn maybe-operation [(name text/T)] (option/T Operation)
-  (if (! (text/starts-with name "memory/")) (variant _ None)
-    (match name
-      ("memory/load-i32" (variant _ Some (new Operation 40 "i32/T" 2 1)))
-      ("memory/load-i64" (variant _ Some (new Operation 41 "i64/T" 3 1)))
-      ("memory/load-f32" (variant _ Some (new Operation 42 "f32/T" 2 1)))
-      ("memory/load-f64" (variant _ Some (new Operation 43 "f64/T" 3 1)))
-      ("memory/load-byte-signed" (variant _ Some (new Operation 44 "i32/T" 0 1)))
-      ("memory/load-byte" (variant _ Some (new Operation 45 "i32/T" 0 1)))
-      ("memory/load-i16" (variant _ Some (new Operation 46 "i32/T" 1 1)))
-      ("memory/load-u16" (variant _ Some (new Operation 47 "i32/T" 1 1)))
-      ("memory/load-i8-as-i64" (variant _ Some (new Operation 48 "i64/T" 0 1)))
-      ("memory/load-u8-as-i64" (variant _ Some (new Operation 49 "i64/T" 0 1)))
-      ("memory/load-i16-as-i64" (variant _ Some (new Operation 50 "i64/T" 1 1)))
-      ("memory/load-u16-as-i64" (variant _ Some (new Operation 51 "i64/T" 1 1)))
-      ("memory/load-i32-as-i64" (variant _ Some (new Operation 52 "i64/T" 2 1)))
-      ("memory/load-u32-as-i64" (variant _ Some (new Operation 53 "i64/T" 2 1)))
-      ("memory/store-i32" (variant _ Some (new Operation 54 "i32/T" 2 2)))
-      ("memory/store-i64" (variant _ Some (new Operation 55 "i64/T" 3 2)))
-      ("memory/store-f32" (variant _ Some (new Operation 56 "f32/T" 2 2)))
-      ("memory/store-f64" (variant _ Some (new Operation 57 "f64/T" 3 2)))
-      ("memory/store-byte" (variant _ Some (new Operation 58 "i32/T" 0 2)))
-      ("memory/store-i16" (variant _ Some (new Operation 59 "i32/T" 1 2)))
-      ("memory/store-i64-as-i8" (variant _ Some (new Operation 60 "i64/T" 0 2)))
-      ("memory/store-i64-as-i16" (variant _ Some (new Operation 61 "i64/T" 1 2)))
-      ("memory/store-i64-as-i32" (variant _ Some (new Operation 62 "i64/T" 2 2)))
-      ("memory/size" (variant _ Some (new Operation 63 "i32/T" 0 0)))
-      ("memory/grow" (variant _ Some (new Operation 64 "i32/T" 0 1)))
-      (_ (variant _ None)))))
-
 ; Describes a checked instruction with its encoded alignment and unsigned offset bits.
 (struct Access [(code i32/T) (alignment i32/T) (offset i32/T)])
 
-(fn/private options [(file source/Source) (items (array/T reader/Form)) (op Operation) (at i32/T) (end i32/T)
+(fn/private options [(file source/Source) (items (array/T reader/Form)) (op memory-op/T) (at i32/T) (end i32/T)
   (alignment i32/T) (base i32/T) (has-offset bool/T)] (result/T Access signature/Error)
   (if (>= at end)
     (variant _ Ok (new Access (get op code) (if (< alignment 0) (get op natural) alignment) base))
@@ -392,7 +359,7 @@
         (_ (raise (signature/problem file key "unknown or duplicate memory option")))))))
 
 ; Checks static options between the memory name and the first operand.
-(fn instruction [(file source/Source) (items (array/T reader/Form)) (op Operation) (end i32/T)]
+(fn instruction [(file source/Source) (items (array/T reader/Form)) (op memory-op/T) (end i32/T)]
   (result/T Access signature/Error)
   (options file items op 2 end -1 0 false))
 

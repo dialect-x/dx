@@ -2,6 +2,7 @@
 (import source)
 (import std/array)
 (import std/result)
+(import std/text)
 
 (fn/private index [(source text/T)] symbol/T
   (match (source/single (new source/Source "<test>" source))
@@ -47,3 +48,44 @@
     (and (result/is-ok (symbol/lookup table "" (variant _ Trait) "math/Add"))
       (result/is-ok (symbol/lookup table "" (variant _ Function) "math/+"))
       (result/is-ok (symbol/lookup table "" (variant _ Type) "math/T")))))
+
+(fn/private rejects [(code text/T) (name text/T)] bool/T
+  (match (source/single (new source/Source "case.dx" code))
+    ((Ok input)
+      (match (symbol/collect input)
+        ((Err (InvalidName _ _ actual)) (text/= actual name))
+        (_ false)))
+    (_ false)))
+
+(test "unused declarations reject invalid spellings and reserved instructions"
+  (array/all (array/literal text/T
+    "if" "get" "try/result" "name?" "é" "+" "-" "*" "=" "!=" "i32/count-ones" "f32//"
+    "array/get" "memory/load-i32" "memory/atomic-compare-exchange-u16-as-i64" "i16x8/widen-high"
+    "i8x16/shuffle" "f32x4/relaxed-min" "i64x2/greater" "table/init" "ref/cast")
+    (lambda [name] (rejects (text/format "(fn " name " [] i32/T 0)") name))))
+
+(test "only implemented instruction shapes reserve a name"
+  (let table (index "(fn i64x2/greater-unsigned [] i32/T 1) (fn i32x4/shuffle [] i32/T 2) (fn memory/load-custom [] i32/T 3)")
+    (array/all (array/literal text/T "i64x2/greater-unsigned" "i32x4/shuffle" "memory/load-custom")
+      (lambda [name] (result/is-ok (symbol/lookup table "" (variant _ Function) name))))))
+
+(test "public names use their namespace and private helpers retain local rules"
+  (let table (index "(namespace n (fn get [] i32/T 0) (fn if [] i32/T 0) (fn/private + [] i32/T 1))")
+    (and (result/is-ok (symbol/lookup table "" (variant _ Function) "n/get"))
+      (result/is-ok (symbol/lookup table "" (variant _ Function) "n/if"))
+      (result/is-ok (symbol/lookup table "n" (variant _ Function) "+"))
+      (rejects "(namespace n (fn/private get [] i32/T 0))" "get")
+      (rejects "(namespace n (fn nested/name [] i32/T 0))" "nested/name")
+      (rejects "(namespace memory (fn size [] i32/T 0))" "size")
+      (rejects "(namespace i32x4 (fn + [] i32/T 0))" "+"))))
+
+(test "generic headers and host imports check the declared symbol"
+  (and (rejects "(fn/private (if A) [(x A)] A x)" "if")
+    (rejects "(import/fn get \"env\" \"get\" [] i32/T)" "get")
+    (rejects "(import/values bad? \"env\" \"read\" [] Pair)" "bad?")))
+
+(test "named Wasm declarations check the name even inside a mutable binder"
+  (array/all (array/literal text/T "(global (mut if) i32/T 0)" "(memory if 1)" "(table if funcref 1)"
+    "(passive-data if [1])" "(data if m 0 [1])" "(passive-elements if [])" "(tag if [])"
+    "(namespace n (global if i32/T 1))")
+    (lambda [code] (rejects code "if"))))
