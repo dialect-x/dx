@@ -244,6 +244,8 @@ An enum payload pattern may use `true` or `false` in a boolean field. Cover both
 
 A constructor pattern can appear in any enum-typed payload. In `(match v ((Some (Ok x)) x) ((Some (Err _)) 0) ((None) 0))`, the two `Some` arms cover distinct inner constructors. A name binds one field and must be unique across the entire pattern. Use `_` to ignore a field of any type. An arm that adds no values to those already covered is rejected.
 
+A misspelled case in `variant`, `variant/fn` or a pattern can receive a [spelling suggestion](commands.md). For example, when a function returns `(option/T i32/T)`, writing `(variant _ Smoe 42)` suggests `Some`. A nested pattern uses the enum of the current payload. The checker considers only visible cases of the resolved enum and omits ties. Parameter and record field defaults consider only cases without payloads.
+
 Declare a file-local enum with `(enum/private State (Idle) (Busy i32/T))` or a generic one with `(enum/private (Tree T) (Empty) (Node T (Tree T)))`. Inside the file, use the ordinary `variant` and `match` forms. Each private enum has its own identity and constructor labels. Public interfaces may use a type parameter with the same name. In an applied type such as `(Tree T)`, the head always resolves to the nominal type constructor.
 
 Declare a public enum with module-private cases using `(enum/opaque (T Item) (Empty) (Held Item))`. Clients can name the type, pass it through functions, and bind it as a whole inside another pattern. Construction and constructor patterns require the declaring module, including nested patterns, alternatives, and generic specializations. A type alias preserves that ownership. The hidden payload can contain file-private types.

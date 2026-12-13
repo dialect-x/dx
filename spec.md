@@ -206,9 +206,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Record field diagnostics](.claude/skills/dx/references/types.md#records) offer a unique one-edit suggestion in reads, writes, constructors, copies and patterns. The final field of `UnknownFieldAt` carries the optional spelling. The checker considers only writable fields for `set` and excludes labels already supplied in braces.
 
+[Enum diagnostics](.claude/skills/dx/references/types.md#enums-and-matching) suggest a visible case of the resolved enum for a unique one-edit match. The optional suggestion is the final field of `UnknownCaseAt`. Parameter and record defaults consider only cases without payloads.
+
 ## Next small milestone
 
-Use the same spelling check for unknown enum cases in construction and matching. Consider only cases of the resolved enum after checking visibility. Verify alias-qualified generic types, inferred owners, nested patterns, ties and opaque cases. Check fresh and resident diagnostics after renaming a case.
+Infer a captured local lambda’s inputs from repeated calls inside a nested lambda. Start with `(let step (lambda [n] (+ n 1)) (let run (lambda [] (+ (step 19) (step 21))) (run)))`, which should return 42. Cover direct calls and `apply`, shadowing by inner parameters and bindings, conflicting arguments, and agreement between fresh and resident checks. Keep evaluation order and capture semantics unchanged.
 
 ## Design goals
 

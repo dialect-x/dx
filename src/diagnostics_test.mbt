@@ -2560,3 +2560,86 @@ test "record field suggestions follow access mode, visibility and supplied label
     }
   }
 }
+
+///|
+test "enum case suggestions use the visible owner for construction and patterns" {
+  let applied = "(d/T i32/T)"
+  for
+    (before, token, after, owner, suggestion) in [
+      (
+        "(fn make [] (d/T i32/T) (variant _",
+        "Itme",
+        " 1))",
+        applied,
+        Some("Item"),
+      ),
+      (
+        "(fn make [] unit/T (let x (variant d/T",
+        "Itme",
+        " 1) ()))",
+        "d/T",
+        Some("Item"),
+      ),
+      (
+        "(fn make [] unit/T (let x (variant/fn d/T",
+        "Itme",
+        ") ()))",
+        "d/T",
+        Some("Item"),
+      ),
+      (
+        "(fn make [] (-> i32/T (d/T i32/T)) (variant/fn _",
+        "Itme",
+        "))",
+        applied,
+        Some("Item"),
+      ),
+      ("(fn make [] (d/T i32/T) (variant _", "Coust", "))", applied, None),
+      (
+        "(fn make [] (d/T i32/T) (variant _",
+        "R🙂ady",
+        "))",
+        applied,
+        Some("Ready"),
+      ),
+      (
+        "(fn read [(v Wrap)] i32/T (match v ((Box (",
+        "Itme",
+        " x)) x) (_ 0)))",
+        applied,
+        Some("Item"),
+      ),
+      (
+        "(fn read [(v (d/T i32/T))] i32/T (match v ((:or (Count) (",
+        "Raedy",
+        ")) 1) (_ 0)))",
+        applied,
+        Some("Ready"),
+      ),
+    ] {
+    let source = "(import data :as d) (enum Wrap (Box (d/T i32/T)) (Time))\n" +
+      before +
+      "\n  " +
+      token +
+      after
+    for is_opaque in [false, true] {
+      let error = try {
+        ignore(
+          @dx.compile_source_with_loader(source, _ => {
+            let kind = if is_opaque { "enum/opaque" } else { "enum" }
+            "(" + kind + " (T A) (Item A) (Count) (Court) (Ready))"
+          }),
+        )
+        None
+      } catch {
+        err => Some(err)
+      }
+      let expected = if is_opaque {
+        @dx.OpaqueEnum("data/T")
+      } else {
+        @dx.UnknownCaseAt("", 3, 3, owner, token, suggestion)
+      }
+      assert_eq(error, Some(expected), msg=source)
+    }
+  }
+}

@@ -76,6 +76,21 @@ async function checkNameSuggestions() {
     await compare(expected === null, true)
     if (expected) assert.equal((await request()).diagnostic, expected)
   }
+  writeFileSync(file, '(import dep :as d)\n(fn read [(v (d/T i32/T))] i32/T\n  (match v ((Coust x) x) (_ 0)))')
+  const unknown = `${file}:3:14: unknown case 'Coust' for (d/T i32/T)`
+  for (const [cases, expected] of [
+    ['(Count A)', unknown + ". Did you mean 'Count'?"],
+    ['(Count A) (Court A)', unknown],
+    ['(Court A)', unknown + ". Did you mean 'Court'?"],
+    ['(Coust A)', null],
+    ['(Other A)', unknown],
+  ]) {
+    writeFileSync(dep, `(enum (T A) (Empty) ${cases})`)
+    await compare(expected === null, true)
+    assert.deepEqual(await request('type 3 14'), expected
+      ? {ok: false, diagnostic: expected}
+      : {ok: true, type: '(-> i32/T (d/T i32/T))'})
+  }
 }
 async function checkCallbacks() {
   // Resuming an annotated binding must preserve the initializer location.
@@ -445,7 +460,7 @@ async function checkCallbacks() {
       [line, null],
       [line.replace('true', '1'), "33: argument 2 of 'apply' expects bool/T, got i32/T"],
       [line.replace(' true', ''), "4: 'apply' expects 2 arguments, got 1"],
-      [line.replace('Both', 'Bothh'), "24: unknown case 'Bothh' for Pair"],
+      [line.replace('Both', 'Bothh'), "24: unknown case 'Bothh' for Pair. Did you mean 'Both'?"],
       [line, null],
     ]) {
       writeFileSync(file, source + edited)

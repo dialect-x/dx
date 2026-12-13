@@ -127,12 +127,7 @@ fn Scope::variant_function(
     (slots is Some(_) || !self.decl.bindings.contains(owner)) &&
     self.records.templates.get(owner) is Some(template) &&
     !template.is_record {
-    if self.outside_opaque_owner(owner) {
-      raise OpaqueEnum(owner)
-    }
-    guard template.members.search_by(m => m.label == label) is Some(tag) else {
-      raise self.registry.unknown_case(token, owner, label)
-    }
+    let tag = self.template_case_tag(template, owner, label, token)
     let (bindings, site) = self.constructor_bindings(
       head, owner, template, slots, result,
     )
@@ -246,12 +241,7 @@ fn Scope::make_variant(
     }
     if self.records.templates.get(owner) is Some(template) &&
       !template.is_record {
-      if self.outside_opaque_owner(owner) {
-        raise OpaqueEnum(owner)
-      }
-      guard template.members.search_by(v => v.label == label) is Some(tag) else {
-        raise self.registry.unknown_case(token, owner, label)
-      }
+      let tag = self.template_case_tag(template, owner, label, token)
       let (bindings, slots) = self.constructor_bindings(
         head, owner, template, slots, hint,
       )
@@ -283,11 +273,34 @@ fn Scope::make_variant(
 }
 
 ///|
+fn Scope::template_case_tag(
+  self : Scope,
+  template : NominalTemplate,
+  owner : String,
+  label : String,
+  token : Form,
+) -> Int32 raise CompileError {
+  if self.outside_opaque_owner(owner) {
+    raise OpaqueEnum(owner)
+  }
+  guard template.members.search_by(m => m.label == label) is Some(tag) else {
+    raise self.registry.unknown_case(
+      token,
+      owner,
+      label,
+      template.members.iter().map(m => m.label),
+    )
+  }
+  tag
+}
+
+///|
 fn FunctionRegistry::unknown_case(
   self : FunctionRegistry,
   token : Form,
   owner : String,
   label : String,
+  candidates : Iter[String],
 ) -> CompileError {
   if self.token_location(token) is Some((doc, line, column, _)) {
     return UnknownCaseAt(
@@ -296,6 +309,7 @@ fn FunctionRegistry::unknown_case(
       column,
       self.privacy.local_type_name(doc, owner),
       label,
+      unique_suggestion(label, candidates),
     )
   }
   UnknownCase(owner, label)
@@ -322,7 +336,7 @@ fn Scope::enum_case_tag(
     raise OpaqueEnum(owner)
   }
   guard def.tags.get(label) is Some(tag) else {
-    raise self.registry.unknown_case(token, name, label)
+    raise self.registry.unknown_case(token, name, label, def.tags.keys())
   }
   tag
 }

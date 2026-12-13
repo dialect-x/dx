@@ -1414,21 +1414,44 @@ fn TypeEnv::default_variant_tag(
   case_name : String,
 ) -> Int32 raise CompileError {
   self.validate_annotation(ty, params)
-  let (owner, tag, empty) = match self.expand_outer_aliases(ty, params) {
+  fn missing(candidates : Iter[String]) -> CompileError {
+    let message = "unknown case '\{case_name}' in default for '\{label}'"
+    let diagnostic = match unique_suggestion(case_name, candidates) {
+      Some(candidate) => "\{message}. Did you mean '\{candidate}'?"
+      None => message
+    }
+    parameter_error(documents, marker, diagnostic)
+  }
+  let (tag, empty) = match self.expand_outer_aliases(ty, params) {
     Symbol(name) as annotation if !params.contains(name) &&
       self.parse_type(annotation) is EnumType(index, name) => {
       let def = self.enums[index]
-      let tag = def.tags.get(case_name)
-      (
-        def.source_name(name),
-        tag,
-        tag is Some(i) && def.cases[i].payload.is_empty(),
-      )
+      let owner = def.source_name(name)
+      if self.privacy.outside_opaque_owner(declaring_owner, owner) {
+        raise OpaqueEnum(owner)
+      }
+      guard def.tags.get(case_name) is Some(tag) else {
+        raise missing(
+          def.cases.iter().filter(c => c.payload.is_empty()).map(c => c.label),
+        )
+      }
+      (tag, def.cases[tag].payload.is_empty())
     }
     List([Symbol(name), ..]) if self.templates.get(name) is Some(template) &&
       !template.is_record => {
-      let tag = template.members.search_by(item => item.label == case_name)
-      (name, tag, tag is Some(i) && template.members[i].annotations.is_empty())
+      if self.privacy.outside_opaque_owner(declaring_owner, name) {
+        raise OpaqueEnum(name)
+      }
+      guard template.members.search_by(item => item.label == case_name)
+        is Some(tag) else {
+        raise missing(
+          template.members
+          .iter()
+          .filter(m => m.annotations.is_empty())
+          .map(m => m.label),
+        )
+      }
+      (tag, template.members[tag].annotations.is_empty())
     }
     _ =>
       raise parameter_error(
@@ -1436,16 +1459,6 @@ fn TypeEnv::default_variant_tag(
         marker,
         "variant default for '\{label}' needs an enum type",
       )
-  }
-  if self.privacy.outside_opaque_owner(declaring_owner, owner) {
-    raise OpaqueEnum(owner)
-  }
-  guard tag is Some(tag) else {
-    raise parameter_error(
-      documents,
-      marker,
-      "unknown case '\{case_name}' in default for '\{label}'",
-    )
   }
   guard empty else {
     raise parameter_error(

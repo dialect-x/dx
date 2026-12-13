@@ -116,12 +116,12 @@ pub fn compile(
             column,
             "cyclic type alias: " + cycle.join(" -> "),
           )
-        UnknownCaseAt(name, line, column, owner, label) =>
+        UnknownCaseAt(name, line, column, owner, label, suggestion) =>
           location(
             file_paths.get(name).unwrap_or(name),
             line,
             column,
-            "unknown case '\{label}' for \{owner}",
+            with_suggestion("unknown case '\{label}' for \{owner}", suggestion),
           )
         MissingCaseAt(name, line, column, subject, witness) =>
           location(

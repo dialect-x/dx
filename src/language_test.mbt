@@ -16264,7 +16264,7 @@ test "enum case diagnostics point at constructor names and individual arguments"
     (body, expected) in [
       (
         "(variant o/T Other)",
-        @dx.UnknownCaseAt("", 3, 16, "(o/T i32/T)", "Other"),
+        @dx.UnknownCaseAt("", 3, 16, "(o/T i32/T)", "Other", None),
       ),
       (
         "(variant o/T Some)",

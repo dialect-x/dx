@@ -178,7 +178,7 @@ pub(all) suberror CompileError {
   UnreachablePatternAt(String, Int32, Int32)
   ExpectedEnum(String)
   UnknownCase(String, String)
-  UnknownCaseAt(String, Int32, Int32, String, String)
+  UnknownCaseAt(String, Int32, Int32, String, String, String?)
   MissingCase(String, String)
   MissingCaseAt(String, Int32, Int32, String, String)
   ExpectedRecord(String)

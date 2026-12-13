@@ -22,6 +22,12 @@ test "enum parameter defaults validate unused declarations" {
   for
     (arg, message) in [
       (
+        "(Mode A) :default (variant _ Quik)", "unknown case 'Quik' in default for 'mode'. Did you mean 'Quick'?",
+      ),
+      (
+        "(Mode A) :default (variant _ Fixd)", "unknown case 'Fixd' in default for 'mode'",
+      ),
+      (
         "(Mode A) :default (variant _ Missing)", "unknown case 'Missing' in default for 'mode'",
       ),
       (
@@ -134,6 +140,12 @@ test "enum field defaults lower like explicit cases across imports" {
 test "enum field defaults validate unused records before construction" {
   for
     (decl, message) in [
+      (
+        "(struct R [(mode Mode :default (variant _ Quik))])", "unknown case 'Quik' in default for 'mode'. Did you mean 'Quick'?",
+      ),
+      (
+        "(struct R [(mode Mode :default (variant _ Ful))])", "unknown case 'Ful' in default for 'mode'",
+      ),
       (
         "(struct R [(mode Mode :default (variant _ Unknown))])", "unknown case 'Unknown' in default for 'mode'",
       ),
