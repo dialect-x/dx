@@ -164,8 +164,17 @@ A diamond must share the common parent within each parameter while keeping the p
 Run `tests/commands.sh self-host` to exercise [the full rebuild](../../../../tests/self-host.mjs).
 Keep the compiler and library sources unchanged until the run finishes.
 The seed comes from `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/lookup.dx emit compile`.
+Keep bootstrap dependencies in [seed preparation](../../../../tests/seed.mjs).
+The [fresh process](../../../../tests/self-host-check.mjs) runs from a temporary directory with an empty `PATH`.
 The two following generations take source text through the same in-memory loader.
-Compare the module bytes before testing a new program and a negative case with the last generation.
+Use [rebuild](../../../../tests/rebuild.mjs) to check the module bytes and reuse the last instance.
+Change the contents and imports at the same path across requests, remove a definition and follow failures with a successful request.
+This catches stale state that isolated compiler runs miss.
+
+Run `node tests/signatures.mjs --emit` to compare every emission request with a fresh bootstrap-built dX command.
+Normalize only the input filename when comparing stdin diagnostics with file diagnostics.
+Run `tests/commands.sh type-query` when changing lookup errors.
+Name the declaration kind in a diagnostic even when several query verbs select that kind.
 
 If a rebuild fails, emit the nearest failing stage separately.
 Start with `source/load`, `symbol/collect`, `program/check` and `emit/module` in dependency order.

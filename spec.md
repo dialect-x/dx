@@ -749,11 +749,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Run the [emission comparison suite](tests/signatures.mjs) through the rebuilt compiler.
-Start with standalone programs and the existing in-memory source provider.
-Compare results, traps and located diagnostics against the production compiler.
-Share the compiler instance across requests and test that no definitions or diagnostics leak between requests.
-Keep the production CLI on MoonBit while extending coverage.
+Let the rebuilt compiler emit several named functions into one WasmGC module.
+Start with two exports that share a private helper and verify that the helper is emitted once.
+Reject missing, private and duplicate export requests before writing the module.
+Use this capability to build the source loader and result accessors in the [host adapter](tests/seed.mjs) with dX.
+Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
 
@@ -947,12 +947,18 @@ The production toolchain still provides the CLI, host integration and language f
 Keep one production compiler until the rebuilt implementation passes the transition criteria below.
 
 Run `tests/commands.sh self-host` from the repository root.
-The [test](tests/self-host.mjs) uses MoonBit to build the dX compiler command and a host adapter.
+The [test](tests/self-host.mjs) uses MoonBit to build the dX compiler command and [prepare the host adapters](tests/seed.mjs).
 The command emits the first WasmGC module exporting `compile`.
+A [fresh Node process](tests/self-host-check.mjs) loads the saved module, adapters and sources from a temporary directory with an empty `PATH`.
 That module reads the same compiler and library sources through a callback and emits a second generation.
 The second generation repeats the build.
 All three modules must be byte-identical and have no host imports.
-The final generation must compile a separate program that runs correctly and diagnose an invalid program.
+The final generation must observe edits and deletions at the same path, report errors at the same locations as the production compiler and compile a valid program again.
+
+Run `node tests/signatures.mjs --emit` for [emission comparisons](tests/signatures.mjs).
+Each request runs in a fresh bootstrap-built dX command and in one shared [rebuilt compiler](tests/rebuild.mjs).
+Compare the emitted bytes or diagnostic before using the rebuilt output for execution checks.
+Where the production compiler supplies an independent implementation, compare return values, traps and foreign reference behavior against it.
 
 The entry takes a relative path, a source loader, a function name and a flag controlling standard library imports.
 It returns `(result/T byte-array/T text/T)`.

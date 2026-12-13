@@ -5,6 +5,8 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {readFile} from '../tools/check-source.mjs'
+import {prepare} from './seed.mjs'
+import {rebuild} from './rebuild.mjs'
 
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
 const dir = join(work, 'fixtures')
@@ -14,7 +16,7 @@ const features = ['-W', 'gc=y,function-references=y,tail-call=y']
 const entry = join(dir, 'main.dx')
 const compiler = createCompilerSession(readFile)
 
-function query(input, status = 0, {root, file, name = 'f', standard = false, kind = 'signature'} = {}) {
+function bootstrapQuery(input, status = 0, {root, file, name = 'f', standard = false, kind = 'signature'} = {}) {
   const result = spawnSync('wasmtime', ['run', ...features, '--allow-precompiled',
     ...(root ? ['--dir', root + '::.'] : []), compiled, ...(file ? ['--entry', file] : []),
     ...(standard ? ['--std'] : []), kind, ...[name].flat()], {input})
@@ -22,6 +24,33 @@ function query(input, status = 0, {root, file, name = 'f', standard = false, kin
   assert.equal((status ? result.stdout : result.stderr).length, 0, input)
   if (kind === 'emit' && !status) return result.stdout
   return (status ? result.stderr : result.stdout).toString().trimEnd()
+}
+
+let rebuilt
+let emitted = 0
+function query(input, status = 0, options = {}) {
+  const reference = bootstrapQuery(input, status, options)
+  if (options.kind !== 'emit') return reference
+  const {root, file, name = 'f', standard = false} = options
+  let result
+  if (!file) {
+    result = rebuilt.compile({'main.dx': input}, 'main.dx', name, standard)
+  } else if (root === '.') {
+    result = rebuilt.compileCompilerFile(file, name, standard)
+  } else {
+    const sources = Object.fromEntries(readdirSync(root)
+      .filter(path => path.endsWith('.dx')).map(path => [path, readFile(join(root, path))]))
+    result = rebuilt.compile(sources, file, name, standard)
+  }
+  emitted++
+  if (status) {
+    const diagnostic = file ? result.error : result.error?.replace(/^main\.dx:/, '<stdin>:')
+    assert.equal(diagnostic, reference, input)
+    return diagnostic
+  }
+  assert.ifError(result.error)
+  assert.equal(result.bytes.compare(reference), 0, `different output for ${file ?? input.slice(0, 120)} (${name})`)
+  return result.bytes
 }
 
 function assemble(wat) {
@@ -1142,7 +1171,12 @@ try {
   // Precompile only this freshly built checker, outside the fixture grant.
   // Each query still starts a fresh guest with its own input and permissions.
   execFileSync('wasmtime', ['compile', ...features, wasm, '-o', compiled])
+  const seed = bootstrapQuery('', 0, {
+    root: '.', file: 'compiler/lookup.dx', standard: true, kind: 'emit', name: 'compile',
+  })
+  rebuilt = rebuild(prepare(compiler, seed))
   checkEmission()
+  console.log(`dX self-built compiler matched ${emitted} emission requests`)
   if (process.argv[2] !== '--emit') checkSignatures()
 } finally {
   rmSync(work, {recursive: true, force: true})
@@ -1404,7 +1438,7 @@ function checkSignatures() {
   }
   const pair = '(fn a [] i32/T 1) (fn b [] bool/T true)'
   assert.equal(query(pair, 0, {kind: 'body', name: ['b', 'a', 'b']}), '(-> bool/T)\n(-> i32/T)\n(-> bool/T)')
-  assert.equal(query(pair, 1, {kind: 'body', name: ['a', 'missing']}), 'unknown body missing')
+  assert.equal(query(pair, 1, {kind: 'body', name: ['a', 'missing']}), 'unknown function missing')
   assert.match(query('', 1, {standard: true}), /--std requires --entry/)
   assert.match(query('', 1, {root: '.', file: 'compiler/function.dx', name: 'check'}),
     /namespace unavailable in input: std\/result/)

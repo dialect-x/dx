@@ -351,8 +351,8 @@ try {
     assert.equal(lookup(0, program, ...(owner ? ['--from', owner] : []), kind, name),
       target.replace(input, '<stdin>'))
   }
-  assert.equal(lookup(1, program, 'fn', 'm/hidden'), 'private fn m/hidden')
-  assert.equal(lookup(1, program, 'fn', 'x/id'), 'unknown fn x/id')
+  assert.equal(lookup(1, program, 'fn', 'm/hidden'), 'private function m/hidden')
+  assert.equal(lookup(1, program, 'fn', 'x/id'), 'unknown function x/id')
   assert.equal(lookup(1, '(import other)', 'fn', 'other/id'), 'namespace unavailable in input: other')
   const duplicate = '(fn f [] i32/T 0)\n(fn/private f [] i32/T 1)'
   assert.throws(() => compiler.compile(duplicate, '{}'), /DuplicateName/)
@@ -382,7 +382,7 @@ try {
   assert.equal(projectLookup(0, '--from', 'pkg/branch', 'fn', 'l/id'), 'src/leaf.dx:2:8')
   writeFileSync(app, '(import leaf :as x)\n(fn use [] i32/T (x/secret))')
   assert.throws(() => compiler.definition_at(app, 2, 19), /unbound name 'x\/secret'/)
-  assert.equal(projectLookup(1, 'fn', 'x/secret'), 'private fn x/secret')
+  assert.equal(projectLookup(1, 'fn', 'x/secret'), 'private function x/secret')
   assert.match(lookup(1, '', '--entry', 'src/app.dx', 'fn', 'x/id'), /cannot read file/)
   writeFileSync(app, '(import other :as x) (import pkg/branch :as b)\n(fn use [] i32/T (x/id (b/go)))')
   checkProject('x/id')

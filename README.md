@@ -428,8 +428,10 @@ Run `tests/commands.sh` to check the source and portable commands, or `tests/com
 ## Compiler usage
 
 Run `tests/commands.sh self-host` to verify the [self-hosting milestone](spec.md#self-hosting).
-The test uses the production toolchain to start the build, rebuilds the compiler twice in memory and checks that each generation produces identical WasmGC bytes.
-It then runs a program compiled by the final generation and checks a type error.
+The production toolchain prepares a compiler seed, host adapters and a source snapshot.
+A fresh Node process with an empty `PATH` rebuilds the compiler twice from these files and checks that each generation produces identical WasmGC bytes.
+The test also checks that edits, deletions and failed requests leave the compiler ready for the next program.
+Run `node tests/signatures.mjs --emit` to compare the rebuilt compiler with the bootstrap command across the emission suite.
 The regular `./dx` commands still use the production compiler.
 
 For an exact 64-bit integer, write `(i64/literal "9007199254740993")`.

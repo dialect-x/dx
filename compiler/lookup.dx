@@ -51,11 +51,12 @@
             source/format-error)))))))
 
 (fn/private explain [(query Query) (name text/T) (error symbol/Error)] text/T
-  (match error
-    ((Duplicate source at label) (text/format (source/location source at) ": duplicate name " label))
-    ((MissingScope path) (text/format "namespace unavailable in input: " path))
-    ((Unknown _) (text/format "unknown " (spelling query) " " name))
-    ((Private _) (text/format "private " (spelling query) " " name))))
+  (let label (match (kind query) ((Function) "function") (_ (spelling query)))
+    (match error
+      ((Duplicate source at name) (text/format (source/location source at) ": duplicate name " name))
+      ((MissingScope path) (text/format "namespace unavailable in input: " path))
+      ((Unknown _) (text/format "unknown " label " " name))
+      ((Private _) (text/format "private " label " " name)))))
 
 (fn/private resolve [(index symbol/T) (start text/T) (query Query) (name text/T)]
   (result/T text/T text/T)
