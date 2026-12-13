@@ -34,6 +34,16 @@ assert.match(problem({markdown: 'Reads a value.\n@returns one\n@returns two'}), 
 assert.match(problem({markdown: 'Reads a value.\n@returns'}), /@returns/)
 assert.match(problem({markdown: 'Reads a value.\n@param x'}), /@param/)
 
+assert.match(problem({markdown: 'Reads a value.\n@param x First.\n@param x Again.'}), /duplicate @param x/)
+const example = [
+  'Reads a value.',
+  '  ~~~dx', '; A comment.', '@param x', '  ~~~~',
+  '````markdown', '```dx', '@returns', '```', '````',
+  '@param x Input value.', '@returns the result.',
+].join('\n')
+assert.equal(problem({markdown: example}), undefined)
+assert.match(problem({markdown: example + '\n@returns another result.'}), /@returns/)
+
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx docs '))
 const file = 'guide/notes.md'

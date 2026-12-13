@@ -37,7 +37,10 @@ A tail comment can stand alone for a short declaration.
 Start with what the declaration does.
 Use Markdown for identifiers, links and examples.
 Borrow the `@param` and `@returns` tags from JSDoc when callers need more detail.
+Write each tag on its own line after the summary.
+Document each parameter at most once and use one `@returns` description for all outcomes.
 Keep types in the signature and describe units, bounds, ownership or failure behavior in the comment.
+Inside a fenced Markdown example, lines beginning with `@param` or `@returns` belong to the example.
 Keep side effects in prose.
 The [documentation checker](../../../../tools/check-docs.mjs) checks top-level declarations in maintained modules.
 The reader ignores comments during compilation.
