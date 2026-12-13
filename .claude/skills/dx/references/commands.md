@@ -10,9 +10,11 @@ Directory grants and reachable clock or process imports select a temporary C run
 
 ## Source maps
 
-Use `./dx build FILE --source-map -o app.wasm` to write a version 3 source map beside the portable binary as `app.wasm.map`. The binary embeds the sidecar’s relative URL. Each emitted named function and source-authored lambda defined in FILE or a user module has a range from its first Wasm instruction through the end of the body. That range points to the opening token of its dX body in the defining file. A closure points to its own body, including when it captures a local or is emitted in several specializations of the same generic function. Embedded library functions, generated helpers and the WASI wrapper remain unmapped. The map gives individual locations to explicit `(trap)` instructions and to signed and unsigned division and remainder on `i32/T` and `i64/T`. Each opcode points to the opening parenthesis of its expression. The next instruction resumes the body location unless it has its own mapping.
+Use `./dx build FILE --source-map -o app.wasm` to write a version 3 source map beside the portable binary as `app.wasm.map`. The binary embeds the sidecar’s relative URL. Each emitted named function and source-authored lambda defined in FILE or a user module has a range from its first Wasm instruction through the end of the body. That range points to the opening token of its dX body in the defining file. A closure points to its own body, including when it captures a local or is emitted in several specializations of the same generic function. Embedded library functions, generated helpers and the WASI wrapper remain unmapped. The map gives individual locations to explicit `(trap)` instructions, integer division and remainder, and trapping float-to-integer conversions. Both integer widths and both signedness choices are covered. Each opcode points to the opening parenthesis of its expression. The next instruction resumes the body location unless it has its own mapping.
 
 In `(i32// x (i32// y z))`, a zero `z` traps at the inner division. If `y` is zero and `z` is one, the inner division succeeds and the outer one traps. [Runtime tests](../../../../tests/arithmetic-map.mjs) check both offsets against the sidecar and compare ordinary builds with the mapped binary after removing debug metadata.
+
+In `(i32// 42 (i32/truncate-f64 x))`, NaN and out-of-range values point to the conversion. A value of 0.5 converts to zero, so the division traps and its location is reported. [Saturating conversions](numerics.md) cannot trap and keep the enclosing body location.
 
 Original columns count UTF-16 code units. Source paths are relative to the sidecar directory, so keep the source reachable from that location when moving a build.
 
@@ -295,7 +297,7 @@ Use `tests/commands.sh` for portable command checks and `tests/commands.sh --nat
 | Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
 | Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
 | Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
-| Generated source positions | `tests/commands.sh source-map packaging` |
+| Generated source positions | `tests/commands.sh arithmetic-map source-map packaging` |
 | Command test driver | `tests/commands.sh command-runner` |
 
 The default uses up to four available workers and falls back to one when `flock` is unavailable. Use `--timings` to see elapsed seconds by group and end-to-end wall time. Group durations overlap in parallel runs. Use `--jobs 1` to isolate failures and `--jobs 4` for a four-worker run. Results print in the order requested. A failed group reports its name and exit code, and the suite returns a failure after collecting the other results.

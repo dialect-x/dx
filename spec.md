@@ -16,7 +16,7 @@ Start with the [quick start](README.md#quick-start). The following references de
 | Decoding and recovering modules | [WebAssembly reader](.claude/skills/dx/references/wasm-reader.md) |
 | Running, building, testing and editing | [Commands](.claude/skills/dx/references/commands.md) |
 
-[Source maps](.claude/skills/dx/references/commands.md#source-maps) locate user function and lambda bodies, explicit traps and individual integer divisions and remainders. With `./dx build FILE --source-map`, [nested divisions](tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
+[Source maps](.claude/skills/dx/references/commands.md#source-maps) locate user function and lambda bodies, explicit traps, integer division and remainder, and trapping float-to-integer conversions. With `./dx build FILE --source-map`, [nested divisions](tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
 
 An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and an imported file share a resolver. A top-level `(namespace math ...)` can move to `math.dx` with `(import math)` at its old location.
 
@@ -262,7 +262,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Map the eight trapping float-to-integer conversions to their own source expressions. Check NaN, out-of-range values, and a successful conversion nested inside integer division. Leave saturating conversions at the body location. Keep source-map probes the same width as the original instructions.
+Move source-map segment encoding into a pure dX module. Have the existing build tool use it for both mapped and unmapped segments. Exercise negative deltas, multi-digit fields, adjacent trap sites and source changes. Compare the result against an independent decoder and keep the sidecar stable for existing commands.
 
 ## Design goals
 

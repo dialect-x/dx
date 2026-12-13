@@ -3200,7 +3200,8 @@ fn Scope::check_expression(
         for i, arg in args {
           operands.push(self.checked_operand(callee, i, arg, input))
         }
-        return Done(strict_operation(result, Plain(op), operands))
+        let instruction = self.mapped_instruction(callee, op)
+        return Done(strict_operation(result, Plain(instruction), operands))
       }
       if !self.has_module_operator(name) &&
         opcode(name) is Some((op, input, result)) {
@@ -3605,7 +3606,7 @@ fn Scope::checked_binary_result(
 }
 
 ///|
-fn trapping_integer_op(op : String) -> Bool {
+fn trapping_numeric_op(op : String) -> Bool {
   match op {
     "i32.div_s"
     | "i32.div_u"
@@ -3614,26 +3615,35 @@ fn trapping_integer_op(op : String) -> Bool {
     | "i64.div_s"
     | "i64.div_u"
     | "i64.rem_s"
-    | "i64.rem_u" => true
+    | "i64.rem_u"
+    | "i32.trunc_f32_s"
+    | "i32.trunc_f32_u"
+    | "i32.trunc_f64_s"
+    | "i32.trunc_f64_u"
+    | "i64.trunc_f32_s"
+    | "i64.trunc_f32_u"
+    | "i64.trunc_f64_s"
+    | "i64.trunc_f64_u" => true
     _ => false
   }
 }
 
 ///|
 fn is_trap_head(name : String) -> Bool {
-  name == "trap" ||
-  (
-    (name.has_prefix("i32/") || name.has_prefix("i64/")) &&
-    opcode(name) is Some((op, _, _)) &&
-    trapping_integer_op(op)
-  )
+  guard name.has_prefix("i32/") || name.has_prefix("i64/") else {
+    return name == "trap"
+  }
+  if opcode(name) is Some((op, _, _)) {
+    return trapping_numeric_op(op)
+  }
+  scalar_op(name) is Some((op, _, _, _)) && trapping_numeric_op(op)
 }
 
 ///|
 fn Scope::mapped_instruction(self : Scope, head : Form, op : String) -> String {
   if self.registry.map_instructions &&
     self.registry.documents is Some(docs) &&
-    (op == "unreachable" || trapping_integer_op(op)) {
+    (op == "unreachable" || trapping_numeric_op(op)) {
     for doc in docs {
       if doc.function_bodies.get(self.decl.name) is Some(origin) {
         for (token, line, column) in origin.traps {

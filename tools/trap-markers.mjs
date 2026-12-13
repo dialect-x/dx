@@ -1,5 +1,5 @@
 // Probe instructions have the same encoded width as the original opcodes.
-// Integer addition also preserves the operand and result types.
+// Addition and opposite-signed truncation preserve the operand and result types.
 const probes = new Map([
   ['unreachable', [0x00, 'nop', 0x01]],
   ['i32.div_s', [0x6d, 'i32.add', 0x6a]],
@@ -11,6 +11,15 @@ const probes = new Map([
   ['i64.rem_s', [0x81, 'i64.add', 0x7c]],
   ['i64.rem_u', [0x82, 'i64.add', 0x7c]],
 ])
+
+// Signed and unsigned truncations occupy consecutive single-byte opcodes.
+for (const [op, signed] of [
+  ['i32.trunc_f32', 0xa8], ['i32.trunc_f64', 0xaa],
+  ['i64.trunc_f32', 0xae], ['i64.trunc_f64', 0xb0],
+]) {
+  probes.set(op + '_s', [signed, op + '_u', signed + 1])
+  probes.set(op + '_u', [signed + 1, op + '_s', signed])
+}
 
 // Skip WAT strings, including quoted identifiers. A source string can contain
 // the literal spelling of a compiler marker.

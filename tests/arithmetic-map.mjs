@@ -13,6 +13,7 @@ try {
   const wasm = join(work, 'mapped.wasm')
   const source = ['(import math)', '(fn main [] unit/T ())']
   const checks = []
+  const conversions = []
   for (const width of ['i32', 'i64']) {
     const type = width + '/T'
     const number = width === 'i64' ? BigInt : Number
@@ -23,6 +24,20 @@ try {
       source.push(`(fn ${label} [(x ${type}) (y ${type})] ${type}`, body + ')', `(export "${label}" ${label})`)
       checks.push({label, op: width + '.' + op, line: source.length - 2, column: body.indexOf('(  '), number})
     }
+    for (const input of ['f32', 'f64']) {
+      for (const sign of ['s', 'u']) {
+        const suffix = input + (sign === 'u' ? '-unsigned' : '')
+        const label = width + '-from-' + suffix
+        const line = source.length + 1
+        const body = '  (do "🙂" (' + width + '/truncate-' + suffix + ' x)))'
+        source.push(`(fn ${label} [(x ${input}/T)] ${type}`, body, `(export "${label}" ${label})`,
+          `(fn ${label}-sat [(x ${input}/T)] ${type}`, body.replace('truncate-', 'truncate-saturating-'),
+          `(export "${label}-sat" ${label}-sat)`)
+        const limit = 2 ** ((width === 'i32' ? 32 : 64) - Number(sign === 's'))
+        conversions.push({label, number, limit, line, column: body.indexOf('(' + width),
+          saturating: width + '.trunc_sat_' + input + '_' + sign})
+      }
+    }
   }
   // Both sites emit the same opcode. The inner operation runs first and
   // its next byte is the outer operation, with no intervening instruction.
@@ -30,6 +45,9 @@ try {
     '  (do "🙂" (i32/div x', '    (i32// y z))))', '(export "nested" nested)']
   const outer = source.length + 1
   source.push(...nested)
+  const mixed = source.length + 1
+  source.push('(fn mixed [(x f64/T)] i32/T', '  (i32// 42', '    (i32/truncate-f64 x)))',
+    '(export "mixed" mixed)')
   // The body of the returned closure comes from another file. Its
   // captured divisor and the caller have different source positions.
   const closure = ['(fn make [(y i32/T)] (-> i32/T i32/T)',
@@ -63,6 +81,24 @@ try {
     if (op.endsWith('div_s')) assert.equal(trap(label, [min, number(-1)], line, column), offset)
     if (op.endsWith('rem_s')) assert.equal(api[label](min, number(-1)), number(0))
   }
+  const listing = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
+  const satOffsets = new Map()
+  for (const [, hex, op] of listing.matchAll(/^\(;@([\da-f]+)\s+;\) +(i(?:32|64)\.trunc_sat_f(?:32|64)_[su])$/gm)) {
+    satOffsets.set(op, Number.parseInt(hex, 16))
+  }
+  for (const {label, number, limit, line, column, saturating} of conversions) {
+    const offset = trap(label, [NaN], line, column)
+    assert.equal(trap(label, [limit], line, column), offset)
+    assert.equal(trap(label, [-Infinity], line, column), offset)
+    assert.equal(api[label](42.75), number(42))
+    assert.equal(api[label + '-sat'](NaN), number(0))
+    assert.ok(satOffsets.has(saturating), saturating)
+    const pos = map.findEntry(0, satOffsets.get(saturating))
+    assert.deepEqual([pos.originalLine, pos.originalColumn], [line + 3, 2], saturating)
+  }
+  const conversion = trap('mixed', [NaN], mixed + 1, 4)
+  assert.equal(trap('mixed', [0.5], mixed, 2), conversion + 1)
+  assert.equal(api.mixed(2.75), 21)
   const inner = trap('nested', [42, 1, 0], outer + 1, 4)
   assert.equal(trap('nested', [42, 0, 1], outer, nested[1].indexOf('(i32/div')), inner + 1)
   assert.equal(api.nested(42, 4, 2), 21)

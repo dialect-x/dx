@@ -13418,6 +13418,26 @@ test "arithmetic trap markers retain nested heads and skip ordinary compilation"
 }
 
 ///|
+test "conversion trap markers distinguish saturating and trapping truncation" {
+  let source =
+    #|(fn convert [(x f64/T)] i32/T
+    #|  (i32// (i32/truncate-saturating-f64 x)
+    #|    (i32/truncate-f64-unsigned x)))
+    #|(fn main [] unit/T ())
+    #|(export "convert" convert)
+  let wat = @dx.compile_source_with_loader(
+    source,
+    name => raise @dx.UnknownModule(name),
+    command=true,
+    command_body=fn(_, _, _) { () },
+  )
+  assert_true(wat.contains("i32.div_s (;dx.trap 1 2;)"))
+  assert_true(wat.contains("i32.trunc_f64_u (;dx.trap 2 4;)"))
+  assert_true(wat.contains("i32.trunc_sat_f64_s (local.get"))
+  assert_eq(wat.split("dx.trap").count(), 3)
+}
+
+///|
 test "impl signatures point to the written target and explain each mismatch" {
   let library =
     #|(struct Key [])
