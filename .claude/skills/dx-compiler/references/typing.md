@@ -52,6 +52,8 @@ For partial annotations, preserve the reader’s underscore tokens through modul
 
 ## Callback inference
 
+The MoonBit checker uses an explicit work stack for nested named function calls and type ascriptions. Each call checks operands in source order and uses evidence from earlier operands to infer later ones. Regression tests execute 100 nested type-ascribed `pair/make` calls and exercise 4,000 nested generic calls, including early return and a diagnostic for an invalid innermost operand.
+
 When generalizing [local lambdas](../../dx/references/types.md#function-values), check repeated calls in both orders, under a constructor and across a shadowing binder. Check an escaping use separately. For reordered calls, include a three-way rotation with distinct types. A swap is its own inverse and cannot expose a reversed mapping. Compare the binding and call types after a body-only edit with `tests/commands.sh check-session`. Keep the decision about which uses refer to a binding independent of whether the surrounding operation supplies an inference hint.
 
 When a lambda reuses a parameter, test with more destination positions than inputs. Check the last occurrence with a type query, compare the lambda and target arities, and use a side effect to confirm one evaluation per argument.

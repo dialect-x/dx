@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
@@ -124,9 +124,12 @@ try {
     '(match e ((Run h) (h x)) ((Empty) fallback)))')
   assert.equal(query('', 0, {...local, kind: 'body'}), matched)
 
-  // Use the same option declaration as real programs, through an alias.
+  // Resolve standard traits and types through the same aliases as real programs.
   cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
   const standardBody = {...local, kind: 'body', standard: true}
+  const traits = '(import std/equal :as e)\n(import std/hash :as h)\n'
+  const hashKey = declarations => traits + declarations + '\n(fn f [(x K)] i32/T (h/of x))'
+  const box = '(struct (Box T) [(x T)] :derive [e/Eq h/Hash])\n'
   const result = '(import std/result)\n'
   const alias = '(import std/result :as r)\n(type/alias (R T) (r/T T bool/T))\n'
   const maybe = '(import std/option :as o)\n(type/alias (Maybe A) (o/T A))\n'
@@ -138,6 +141,18 @@ try {
     '(import std/set)\n(fn f [] (set/T text/T) ((set/create text/T)))',
     '(import std/hash :as h)\n(import std/map)\n(fn (f (K h/Hash) V) [] (map/T K V) (map/create))',
     '(import std/hash)\n(import std/equal)\n(fn (f (K hash/Hash)) [(x K)] bool/T (equal/same x x))',
+    hashKey('(struct K [(x text/T)] :derive [h/Hash e/Eq])'),
+    hashKey('(enum Kind (Function) (Trait) :derive [e/Eq h/Hash])\n' +
+      '(struct K [(kind Kind) (name text/T)] :derive [e/Eq h/Hash])'),
+    hashKey('(struct K [(x text/T)] :derive [h/Hash])\n' +
+      '(fn same [(x K) (y K)] bool/T (text/= (get x x) (get y x)))\n(impl e/Eq K (equal same))'),
+    traits + '(enum (Tree A) (Leaf A) (Branch (Tree A) (Tree A)) :derive [e/Eq h/Hash])\n' +
+      '(fn (f (A h/Hash)) [(x (Tree A))] i32/T (h/of x))',
+    traits + '(struct (Tagged A Tag) [(payload A)] :derive [e/Eq h/Hash])\n' +
+      '(type/alias (Key T) (Tagged T unit/T))\n(fn f [(x (Key text/T))] i32/T (h/of x))',
+    traits + '(namespace n (import std/hash :as hash) (import std/equal :as eq) ' +
+      '(struct/opaque K [(x text/T)] :derive [eq/Eq hash/Hash]))\n(fn f [(x n/K)] bool/T (e/same x x))',
+    traits + '(struct K [(mut x text/T)] :derive [e/Eq])\n(fn f [(x K)] bool/T (e/same x x))',
     result + '(fn f [] (result/T i32/T bool/T) (raise true))',
     result + '(fn f [] (result/T bool/T i32/T) (let x (try-result (variant _ Ok 2)) (variant _ Ok (< x 4))))',
     result + '(fn f [] (result/T i32/T bool/T) (if true (raise false) (raise true)))',
@@ -167,6 +182,15 @@ try {
     '(import std/map)\n(fn (f K) [] (map/T K bool/T) (map/create))',
     '(import std/set)\n(fn f [] (set/T unit/T) ((set/create unit/T)))',
     '(import std/hash :as h)\n(import std/equal)\n(fn (f (K equal/Eq)) [(x K)] i32/T (h/of x))',
+    hashKey('(struct K [(x unit/T)] :derive [e/Eq h/Hash])'),
+    hashKey('(enum K (A) (B bool/T unit/T) :derive [e/Eq h/Hash])'),
+    hashKey('(struct R [] :derive [e/Eq])\n(struct K [(x R)] :derive [e/Eq h/Hash])'),
+    hashKey(box + '(struct K [(x (Box unit/T))] :derive [e/Eq h/Hash])'),
+    traits + box + '(fn (f T) [(x (Box T))] i32/T (h/of x))',
+    hashKey('(struct K [(x text/T)] :derive [e/Eq])'),
+    hashKey('(trait Hash (hash [Self] i32/T)) (struct K [(x text/T)] :derive [e/Eq Hash])'),
+    traits + '(trait Hash (hash [Self] i32/T))\n(struct K [(x text/T)] :derive [e/Eq h/Hash])\n' +
+      '(fn (g (A Hash)) [(x A)] i32/T 1)\n(fn f [(x K)] i32/T (g x))',
     result + '(fn f [] i32/T (raise 1))',
     result + '(fn f [(x (result/T bool/T i32/T))] (result/T bool/T text/T) (variant _ Ok (try-result x :map-error)))',
     result + '(fn f [(x (result/T bool/T i32/T))] (result/T bool/T text/T) (variant _ Ok (try-result x :bad 0)))',
@@ -189,39 +213,59 @@ try {
     assert.throws(() => bootstrap(input), {message}, input)
   }
 
-  // Include new private helpers in each fully migrated group. Resolve all
-  // bodies against one index and compare the answers in request order.
-  function bodies(file, required) {
-    const declarations = /^\(fn(?:\/private)?\s+\(?([^\s)]+)/gm
-    const names = [...readFile(resolve(file)).matchAll(declarations)].map(m => m[1])
-    for (const name of required) assert.ok(names.includes(name), file + ' ' + name)
-    return names.map(name => [file, name, 'body'])
+  // These bootstrap failures do not carry source locations.
+  for (const [input, expected, diagnostic] of [
+    [hashKey('(struct K [(x text/T)] :derive [h/Hash])'), /MissingImpl\("equal\/Eq", "K"\)/,
+      /requires K to implement e\/Eq/],
+    [hashKey('(struct K [(mut x text/T)] :derive [e/Eq h/Hash])'), /cannot derive hashing for K: mutable field x/,
+      /cannot derive hashing for K: mutable field x/],
+  ]) {
+    assert.throws(() => bootstrap(input), expected)
+    assert.match(query('', 1, standardBody), diagnostic)
   }
+
+  // The dX checker discovers bodies from each command's local import graph.
+  // Compare the union with an independent scan so a skipped file fails here.
+  const graph = {kind: 'check', name: []}
+  const checked = new Map()
+  for (const file of ['compiler/lookup.dx', 'compiler/deps.dx', 'compiler/ranges.dx']) {
+    const answers = query('', 0, {...graph, root: '.', file, standard: true})
+    for (const line of answers.split('\n')) {
+      const split = line.indexOf(' ')
+      const key = line.slice(0, split)
+      const type = line.slice(split + 1)
+      if (checked.has(key)) assert.equal(type, checked.get(key), key)
+      checked.set(key, type)
+    }
+  }
+  const files = readdirSync('compiler').sort().filter(f => f.endsWith('.dx') && !f.endsWith('_test.dx'))
+  for (const file of files) {
+    const path = resolve('compiler', file)
+    const lines = readFile(path).split('\n')
+    for (const [row, line] of lines.entries()) {
+      const found = /^(\(fn(?:\/private)?\s+\(?)([^\s)]+)/.exec(line)
+      if (!found) continue
+      const key = file.slice(0, -3) + '/' + found[2]
+      assert.equal(checked.get(key), compiler.type_at(path, row + 1, found[1].length + 1), key)
+      checked.delete(key)
+    }
+  }
+  assert.deepEqual([...checked.keys()], [])
+  assert.equal(query('(fn f [] i32/T 1) (namespace n (fn/private p [] bool/T true))', 0, graph),
+    'f (-> i32/T)\nn/p (-> bool/T)')
+  assert.match(query('(fn f [] i32/T 1) (namespace n (fn/private p [] bool/T 1))', 1, graph),
+    /function result expects bool\/T, got i32\/T/)
+  assert.equal(query('', 1, {kind: 'check'}), 'check takes no names or --from')
+  assert.equal(query('', 1, {kind: 'body', name: []}), 'expected at least one name')
   const groups = new Map()
   for (const [file, name, kind = 'signature'] of [
-    ...bodies('compiler/reader.dx', ['read', 'scan']),
-    ...bodies('compiler/traits.dx', ['concrete', 'satisfies', 'check']),
-    ...bodies('compiler/sources.dx', ['single', 'register', 'walk', 'load']),
-    ...bodies('compiler/defaults.dx', ['payload', 'presence', 'check']),
-    ...bodies('compiler/arguments.dx', ['positional', 'labeled', 'plan']),
-    ...bodies('compiler/modules.dx', ['begin-scope', 'bind', 'collect']),
-    ...bodies('compiler/coverage.dx', ['expand', 'segment-end', 'specialize', 'useful', 'missing']),
     ['std/array.dx', 'init-rest', 'body'], ['std/array.dx', 'clone', 'body'],
-    ...bodies('compiler/inference.dx', ['of-binders', 'substitute', 'instances']),
-    ...bodies('compiler/functions.dx', ['parameter', 'check', 'check-in']),
-    ...bodies('compiler/signatures.dx', ['underlying', 'annotation', 'variables']),
-    ...bodies('compiler/patterns.dx', ['shape', 'arm', 'exhaustive']),
-    ...bodies('compiler/arrays.dx', ['element', 'require-element']),
-    ...bodies('compiler/variants.dx', ['cases', 'lookup']),
-    ...bodies('compiler/records.dx', ['fields', 'named']),
     ['std/array.dx', 'any', 'body'], ['std/array.dx', 'of-iter', 'body'], ['std/list.dx', 'filter', 'body'],
     ['std/list.dx', 'empty', 'body'], ['std/list.dx', 'prepend', 'body'],
     ['std/option.dx', 'filter', 'body'], ['std/list.dx', 'fold', 'body'],
     ['std/list.dx', 'head', 'body'], ['std/option.dx', 'value-or', 'body'], ['std/result.dx', 'map', 'body'],
     ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
     ['std/array.dx', 'try-init-rest', 'body'], ['std/array.dx', 'try-init', 'body'],
-    ...bodies('compiler/propagation.dx', ['destination', 'open-success']),
-    ...bodies('compiler/bodies.dx', ['error', 'arrow', 'collect-arms', 'infer', 'check']),
     ['std/pair.dx', 'make', 'body'],
     ['compiler/signatures.dx', 'underlying'], ['compiler/functions.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
     ['std/result.dx', 'map'], ['std/array.dx', 'try-map'], ['std/array.dx', 'map', 'body'],
@@ -249,6 +293,8 @@ try {
     /namespace unavailable in input: std\/result/)
 
   const body = (input, status = 0) => query(input, status, {kind: 'body'})
+  const host = '(import-fn h "env" "h" [i32/T] bool/T) (fn f [] bool/T '
+  assert.match(body('(import-fn f "env" "f" [bool/T] i32/T)', 1), /:1:12: imported function has no body/)
   const defaults = '(fn/private g [(x i32/T) (y bool/T :default true)] i32/T x) '
   const empty = '(fn (empty A) [(xs (array/T A) :default (array/literal _))] (array/T A) xs) '
   const nested = expr => '(fn (empty A) [] (array/T A) (array/literal _)) ' +
@@ -278,6 +324,8 @@ try {
       '(fn f [] (Box i32/T) (let r (map (lambda [] (new {value 1}))) r))',
     '(enum (E A) (Some A) (None)) (fn (run A B) [(x A) (h (-> A (E B)))] (E B) (h x)) ' +
       '(fn f [] (E i32/T) (let y (run 1 (lambda [x] (if true (variant _ None) (variant _ Some x)))) y))',
+    host + '(h 1))',
+    '(fn f [(x f64/T)] i64/T (i64/reinterpret-f64 x))',
     nested('(id (id (empty)))'),
     nested('(let x (pick (empty) (array/literal i32/T 1)) x)'),
     nested('(pick (empty) (trap))'),
@@ -446,6 +494,9 @@ try {
     defaults + '(fn f [] i32/T (apply g 1))',
     defaults + '(fn f [] i32/T (let h g (h 1)))',
     empty + '(fn f [] unit/T (do (empty) ()))',
+    host + '(h false))',
+    host + '(h :x 0))',
+    host + '(h))',
     nested('(pick (empty) (array/literal bool/T true))'),
     nested('(let x (pick (empty) (trap)) x)'),
     nested('(id (pick (empty)))'),

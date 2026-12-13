@@ -1,5 +1,6 @@
 (import bodies)
 (import functions)
+(import program :as graph)
 (import signatures)
 (import sources)
 (import std/option)
@@ -9,20 +10,21 @@
 (import std/result)
 (import std/text)
 
-(enum/private Query (Function) (Signature) (Body) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
     ((Function) "fn")
     ((Signature) "signature")
     ((Body) "body")
+    ((Check) "check")
     ((Type) "type")
     ((Trait) "trait")
     ((Global) "global")))
 
 (fn/private kind [(query Query)] symbols/Kind
   (match query
-    ((:or (Function) (Signature) (Body)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -67,15 +69,27 @@
             (variant _ Ok (functions/render signature)))))
       (_ (variant _ Ok (sources/location (get item source) (get (get item token) start)))))))
 
+(fn/private describe [(value graph/Function)] text/T
+  (let/* [(sig (get value signature)) (item (get sig definition)) (owner (get item owner))
+    (name (match (get (get item token) value) ((Symbol label) label) (_ (trap))))]
+    (text/format (if (text/= owner "") "" (text/format owner "/")) name " " (functions/render sig))))
+
 ; Share one source graph and declaration index. Buffer answers until every
 ; query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T (array/T text/T) text/T)
-  (let/* [(input (try-result (program request)))
+  (let/* [(all (match query ((Check) true) (_ false)))
+    (_ (if all
+      (if (or (!= (array/length names) 0) (match owner ((Some _) true) (_ false)))
+        (raise "check takes no names or --from") ())
+      (if (= (array/length names) 0) (raise "expected at least one name") ())))
+    (input (try-result (program request)))
     (index (try-result (symbols/collect input)
-      :map-error (lambda [error] (explain query (array/get names 0) error))))
+      :map-error (lambda [error] (explain query (if all "" (array/get names 0)) error))))
     (start (option/value-or owner (get input entry)))]
-    (array/try-map names (lambda [name] (resolve index start query name)))))
+    (if all
+      (variant _ Ok (array/map (try-result (graph/check input index) :map-error signatures/format-error) describe))
+      (array/try-map names (lambda [name] (resolve index start query name))))))
 
 (fn/private run [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match (batch entry owner query names)
@@ -83,7 +97,7 @@
     ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
 
 (fn main [] unit/T
-  (cli/parse-as "lookup" "Locate a declaration or check a function signature or body."
+  (cli/parse-as "lookup" "Locate a declaration, inspect a body or check local functions across imports."
     (cli/combine4
       (cli/combine
         (cli/option "entry" "e" "FILE" "Load this file and local imports under the granted directory.")
@@ -91,6 +105,6 @@
         (lambda [entry standard] (new Input entry standard)))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (cli/rest "name" "One or more local names or alias-qualified references." :required true)
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+      (cli/rest "name" "Local or qualified names. Omit for check.")
       run)))

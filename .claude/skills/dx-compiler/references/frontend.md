@@ -10,6 +10,8 @@ Implement language changes in the MoonBit compiler in `src/`. For syntax in type
 
 For sorted user-facing output in MoonBit use `sort_by(String::lexical_compare)` and test names of unequal lengths such as `common` and `left`. Default string ordering compares lengths first.
 
+Use `compile_wat_with_modules(forms, modules)` with a map from module names to source strings.
+
 ## Libraries and resolution
 
 For [pinned Git libraries](../../dx/references/commands.md#fetching-pinned-git-libraries), run `tests/commands.sh git-libraries git-graph` and `moon test --filter '*Git library*'`. Verify a locked reinstall with an empty cache, keep providers unavailable during offline assertions, and check warm cache hits after editing the snapshot.
@@ -29,6 +31,18 @@ When accepting a previously rejected construct, run `moon test --filter 'compile
 Scope independent fixture groups in long JavaScript verifiers inside a block or named function. Run `node --check` before starting the suite to catch duplicate declarations.
 
 Run `tests/run-wasm.sh cli-diagnostics` for source locations, `cli-imports` for project loading and launcher checks or `cli-recovery` for Wasm round trips. Pass several groups together to share one CLI build. The diagnostics group runs name resolution, traits and calls in separate projects under `tests/cli-diagnostics*.mjs`. Keep dependent file edits in the same fixture. Share project setup through `tests/cli-fixture.mjs`.
+
+### Source diagnostic payloads
+
+MoonBit callers with source text can use `compile_source_with_loader` and match `UnboundNameAt(module, line, column, name)`. The entry module has the empty name. Named functions report `CallArityAt` when the number of value arguments or explicit type arguments is wrong. The diagnostic includes the expected and supplied counts. Callers compiling prebuilt forms receive `UnknownExpression` or `WrongArity`.
+
+MoonBit source clients can match `ArgumentTypeAt(module, line, column, callee, argument, expected, actual)`.
+
+Source-aware MoonBit clients can match `GuardTypeAt`, `UnreachablePatternAt` and `MissingCaseAt`. Each carries the original module name, one-based line, and Unicode scalar column. `MissingCaseAt` also carries the subject type and uncovered case.
+
+Source-aware MoonBit clients can match `MissingImplAt(module, line, column, callee, required, actual, required_by~)` or `CannotInferTypeArgumentAt(module, line, column, callee, parameter)`.
+
+MoonBit source clients can inspect the `required_by` field of `MissingImplAt` and `DerivedFieldMissingImplAt`. It contains enclosing (trait, type) pairs from the immediate requirement outward. Direct failures have an empty array.
 
 ## Editor queries
 

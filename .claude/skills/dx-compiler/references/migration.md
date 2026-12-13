@@ -9,7 +9,8 @@ The bootstrap compiles the dX components into WasmGC commands. Run these command
 | Names and visibility | `symbols.dx`, `lookup.dx` | `./dx test compiler/symbols_test.dx` |
 | Written types, alias expansion and equality | `signatures.dx` | `./dx test compiler/signatures_test.dx` |
 | Function headers, defaults and labeled calls | `functions.dx`, `defaults.dx`, `arguments.dx`, `bodies.dx` | `./dx test compiler/signatures_test.dx compiler/bodies_test.dx` |
-| Generic bounds and inherited traits | `signatures.dx`, `symbols.dx`, `traits.dx` | `./dx test compiler/signatures_test.dx compiler/bodies_test.dx` |
+| Local function graph and host imports | `program.dx`, `lookup.dx`, `functions.dx` | `./dx test compiler/program_test.dx` |
+| Generic bounds, inherited and derived traits | `signatures.dx`, `symbols.dx`, `traits.dx`, `derive.dx` | `./dx test compiler/signatures_test.dx compiler/bodies_test.dx` |
 | Records, enums and spelling suggestions | `records.dx`, `variants.dx`, `defaults.dx`, `suggestions.dx` | `./dx test compiler/bodies_test.dx compiler/suggestions_test.dx` |
 | Match bindings and exhaustiveness | `patterns.dx`, `coverage.dx` | `./dx test compiler/coverage_test.dx compiler/bodies_test.dx` |
 | Early exits and result propagation | `propagation.dx`, `bodies.dx` | `./dx test --filter propagation compiler/bodies_test.dx` |
@@ -22,7 +23,9 @@ Run `./dx test compiler` across stages. [tests/signatures.mjs](../../../../tests
 tests/commands.sh signatures
 ```
 
-Group live comparisons by entry file and query kind. Pass the names together to `lookup.dx` and compare each answer in order. The suite discovers all reader functions, so a new helper must pass the body check too. Keep an independent check that a failing batch emits no partial output.
+Group live comparisons by entry file and query kind. Pass the names together to `lookup.dx` and compare each answer in order. Keep an independent check that a failing batch emits no partial output.
+
+For [graph checks](lookup.md#checking-a-local-import-graph), compare the union of qualified names from the compiler commands against an independent scan of compiler sources. A passing command can silently miss a disconnected module. When adding an independent command, include its entry in `tests/signatures.mjs` and rerun `tests/commands.sh signatures`. For derived bounds, pair a stored parameter that requires a trait through recursion with a phantom parameter that must remain unconstrained.
 
 ## Reading forms
 

@@ -68,3 +68,33 @@
   (match (check "(trait A :extends B (a [Self] bool/T)) (trait B :extends A (b [Self] bool/T)) (fn (f (X A)) [(x X)] X x)")
     ((Err {message message}) (text/contains message "cyclic trait requirement"))
     (_ false)))
+
+(test "host functions have positional parameters, original type tokens and no body"
+  (match (check "(type/alias N i32/T) (import-fn f \"env\" \"f\" [N bool/T] unit/T)")
+    ((Ok (:as {body (None) parameters (:array
+      {token (:as {value (Symbol "_")} slot) type {token written} presence (Required)}
+      {token {value (Symbol "_")} presence (Required)})} sig))
+      (and (text/= (functions/render sig) "(-> i32/T bool/T unit/T)")
+        (! (ref/same slot written)) (= (get slot start) (get written start))
+        (match (get written value) ((Symbol "N") true) (_ false))))
+    (_ false)))
+
+(test "host imports accept stable namespaced references and arrays of closures"
+  (and
+    (result/is-ok (check "(namespace n (struct S [])) (import-fn f \"env\" \"make\" [] n/S)"))
+    (result/is-ok (check "(import-fn f \"env\" \"fold\" [(array/T (-> i32/T bool/T))] bool/T)"))
+    (match (check "(struct S []) (import-fn f \"env\" \"make\" [] S)")
+      ((Err {message "invalid host function type"}) true)
+      (_ false))))
+
+(test "host signatures reject unit parameters and direct closures after alias expansion"
+  (and
+    (match (check "(type/alias U unit/T) (import-fn f \"env\" \"f\" [U] unit/T)")
+      ((Err {token {value (Symbol "U")} message "invalid host function type"}) true)
+      (_ false))
+    (match (check "(type/alias F (-> i32/T bool/T)) (import-fn f \"env\" \"f\" [] F)")
+      ((Err {token {value (Symbol "F")} message "invalid host function type"}) true)
+      (_ false))
+    (match (check "(import-fn f env \"f\" [] unit/T)")
+      ((Err {message "invalid host function import"}) true)
+      (_ false))))

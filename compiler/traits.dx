@@ -1,3 +1,4 @@
+(import derive)
 (import reader)
 (import functions)
 (import signatures)
@@ -36,7 +37,9 @@
   (array/try-for-each (get callee bounds) (lambda [(bound signatures/Bound)] (result/T unit/T signatures/Error)
     (let/* [(type (signatures/underlying (array/get instances (get bound slot))))
       (trait (get bound trait)) (item (get caller definition))]
-      (if (satisfies index (get caller bounds) trait type) (variant _ Ok ())
-        (raise (signatures/problem (get item source) site
-          (text/format "'" name "' requires " (signatures/render-type type) " to implement "
-            (symbols/spelling index (get item owner) trait)))))))))
+      (let gap (try-result (derive/check index (get item owner) trait type
+        (lambda [required receiver] (satisfies index (get caller bounds) required receiver))))
+        (match gap
+          ((None) (variant _ Ok ()))
+          ((Some why) (raise (signatures/problem (get item source) site
+            (text/format "'" name "' requires " why))))))))))

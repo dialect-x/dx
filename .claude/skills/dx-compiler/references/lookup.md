@@ -34,6 +34,19 @@ Use `signature` in place of `fn` to check one header and print its arrow type in
 
 The first prints `(-> (array/T A) (-> A B) (array/T B))`. The second prints `(-> symbols/T symbols/Definition (result/T T signatures/Error))`. A signature query checks ordinary parameter names, type arguments, visibility and alias expansion. It accepts repeated discard parameters. It requires explicit annotations and simple binders. It resolves function type parameter bounds such as `(K hash/Hash)` and inherited requirements. The printed arrow omits the bounds. It does not check the function body. Run `./dx check FILE` for full validation.
 
+A single-result `import-fn` has a signature with positional parameters. Asking for its body is an error. Use the bootstrap for `import-values`.
+
+### Checking a local import graph
+
+```sh
+printf '%s\n' '(fn f [] i32/T 1)' | ./dx run compiler/lookup.dx check
+./dx run --read-dir . compiler/lookup.dx --std --entry compiler/lookup.dx check
+```
+
+Pass no names or `--from`. The first command prints `f (-> i32/T)`. The second checks the lookup command and its local dependencies, including unused private functions and inline namespaces. It prints qualified names and arrow types in loader and declaration order only after all functions pass. Imported standard modules supply declarations without checking their bodies. Set a standard module as the entry to check its own functions.
+
+Use `./dx check FILE` for full program validation. This migration query checks function signatures and bodies within the supported subset. It does not independently validate every unused type or trait declaration.
+
 ### Checking one function body
 
 Use `body` with the same inputs and options as `signature`. This example prints `(-> i32/T i32/T)`.
@@ -82,4 +95,6 @@ For a check that combines alternatives with shared bindings and text formatting,
 
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body scan` for `raise` and `try-result`. The enclosing function or lambda must have a known result type. The successful value can differ from the enclosing success type. A `:map-error` callback translates the operand’s error into the error expected at the return site. Inference from a mapper back into an unresolved operand still needs the bootstrap.
 
-This query covers a subset of dX. Wider numeric defaults, derived and whole-constructor trait implementations, and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
+To exercise derived bounds, run the graph query with `--entry compiler/symbols.dx`. The index uses derived equality and hashing on its key. See `derive.dx` for field requirements on standard `Eq`, `Hash` and `Ord`.
+
+This query covers a subset of dX. Wider numeric defaults, generic handwritten implementations, and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.

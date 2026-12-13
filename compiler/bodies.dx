@@ -854,6 +854,7 @@
             (_ (call scope form items name 2 (try-result (infer scope callee)))))))
       ("ref/same" (same-reference scope form items))
       ("i64/literal" (int64 scope form items))
+      ("i64/reinterpret-f64" (primitive scope form items name 1 "f64/T" "i64/T"))
       ("f64/reinterpret-i64" (primitive scope form items name 1 "i64/T" "f64/T"))
       ("f64/from-i32" (primitive scope form items name 1 "i32/T" "f64/T"))
       ("i32/truncate-saturating-f64" (primitive scope form items name 1 "f64/T" "i32/T"))
@@ -971,6 +972,9 @@
     (empty (new Scope signature index (get item owner) (get item source) (get signature body-context) (list/empty)
       (variant _ Some (get signature result)) false))
     (scope (enter empty (get signature parameters)))
-    (value (try-result (infer scope (get signature body) (variant _ Some (get signature result)))))]
+    (body (match (get signature body)
+      ((Some form) form)
+      ((None) (raise (error scope (get item token) "imported function has no body")))))
+    (value (try-result (infer scope body (variant _ Some (get signature result)))))]
     (do (try-result (require-type scope (get signature result) value "function result"))
       (variant _ Ok value))))

@@ -1,0 +1,46 @@
+(import program)
+(import signatures)
+(import sources)
+(import symbols)
+(import std/array)
+(import std/result)
+(import std/text)
+
+(fn/private check [(input text/T) (dependency text/T)]
+  (result/T (array/T program/Function) signatures/Error)
+  (let/* [(loaded (sources/load "app.dx" (lambda [path]
+    (match path
+      ("app.dx" (variant _ Ok input))
+      ("dep.dx" (variant _ Ok dependency))
+      ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T)) (fn (same (A Eq)) [(x A) (y A)] bool/T true) (impl Eq bool/T (equal same-bool)) (fn same-bool [(x bool/T) (y bool/T)] bool/T true)"))
+      (_ (variant _ Err path)))) :standard true))
+    (graph (match loaded ((Ok tree) tree) (_ (trap))))
+    (index (match (symbols/collect graph) ((Ok table) table) (_ (trap))))]
+    (program/check graph index)))
+
+(test "graph checking shares definitions across a cycle and retains imported signatures"
+  (match (check "(import dep) (fn f [(x i32/T)] i32/T (dep/g x))"
+    "(import app) (import-fn h \"env\" \"read\" [] i32/T) (fn g [(x i32/T)] i32/T (if true (h) (app/f x)))")
+    ((Ok (:array
+      {signature {definition f} body (Some {op (Call {op (Function target _)} _)})}
+      {signature {definition h} body (None)}
+      {signature {definition g} body (Some {op (If _ {op (Call {op (Function host _)} _)} {op (Call {op (Function back _)} _)})})}))
+      (and (ref/same target g) (ref/same host h) (ref/same back f)))
+    (_ false)))
+
+(test "graph checking reports an unused private body at its own file"
+  (match (check "(import dep) (fn f [] bool/T true)" "(fn/private unused [] bool/T 1)")
+    ((Err {source {path "dep.dx"} message "function result expects bool/T, got i32/T"}) true)
+    (_ false)))
+
+(fn/private recursive [(item text/T)] (result/T (array/T program/Function) signatures/Error)
+  (check (text/format "(import std/equal :as e) "
+    "(struct (Root T Tag) [(next (Branch T Tag))] :derive [e/Eq]) "
+    "(enum (Branch X Y) (End X) (More (Root X Y)) :derive [e/Eq]) "
+    "(fn same [(x (Root " item " unit/T))] bool/T (e/same x x))") ""))
+
+(test "a forward recursive derivation needs only the stored parameter"
+  (and (result/is-ok (recursive "bool/T"))
+    (match (recursive "unit/T")
+      ((Err {message message}) (text/contains message "requires unit/T to implement e/Eq"))
+      (_ false))))
