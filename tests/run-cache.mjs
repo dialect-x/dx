@@ -37,6 +37,9 @@ try {
     (cli/println (array/get (cli/args) 0))))`)
   writeFileSync(join(work, 'wrapper.dx'), '(import leaf) (fn message [] text/T (leaf/message))')
   update('first')
+  // Whole seconds survive a round trip through utimes without precision loss.
+  const timestamp = Math.floor(Date.now() / 1000)
+  for (const path of [entry, leaf]) utimesSync(path, timestamp, timestamp)
   const expected = (msg, grant = 'hidden') => msg + '\n' + grant + '\n' + literal + '\n'
   assert.equal(invoke(), expected('first'))
   const supportsFastPath = spawnSync('jq', ['-n', 'empty | stderr']).status === 0 &&
@@ -151,12 +154,20 @@ exit "$DX_TEST_STATUS"`)
   shim('jq', 'exit 1')
   assert.equal(invoke(), expected('first'))
   unlinkSync(join(work, 'jq'))
-  const old = statSync(leaf).mtime
   update('other')
-  utimesSync(leaf, old, old)
+  utimesSync(leaf, timestamp, timestamp)
   assert.equal(invoke(), expected('other'))
   // The first edited launch replaces the WAT record. The following hit
   // must reject the still-valid assembly for the previous revision.
+  assert.equal(invoke(), expected('other'))
+  // A same-size edit with a restored timestamp must also invalidate the entry.
+  const source = readFileSync(entry, 'utf8')
+  writeFileSync(entry, source.replace('"hidden"', '"masked"'))
+  utimesSync(entry, timestamp, timestamp)
+  assert.equal(invoke(), expected('other', 'masked'))
+  assert.equal(invoke(), expected('other', 'masked'))
+  writeFileSync(entry, source)
+  utimesSync(entry, timestamp, timestamp)
   assert.equal(invoke(), expected('other'))
   for (const change of [
     data => ({...data, wat: '(module)'}),

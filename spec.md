@@ -234,9 +234,11 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass every parameter unchanged and in order to a generic function. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
 
+The [focused launch benchmark](bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`. The latest local medians were 88 ms for hello and 102 ms for completion. Moon's selection alone took 55 ms. Keep the 50 ms goal open and preserve source and compiler invalidation.
+
 ## Next small milestone
 
-Revisit [warm command launches](bench/README.md#warm-command-launches). Measure cached script execution and compiler selection on the current checkout. Reduce the dominant recurring cost toward the 50 ms goal. Preserve compiler and source invalidation, diagnostics, capability checks and output. Compare alternating runs against a saved baseline and check edits to both the entry file and a dependency.
+Extend [local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) to pass each parameter once in any order. Start with a two-argument swap. Preserve left-to-right evaluation of the caller's arguments, show the reordered signature in type queries and check the target's trait bounds at each call. Keep duplicated and omitted parameters outside this rule.
 
 ## Design goals
 
