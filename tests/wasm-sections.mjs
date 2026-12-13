@@ -83,6 +83,21 @@ const client = `(import std/result)
 (fn/private local-name [(input bytes/T) (func i32/T) (local i32/T)] (pair/T i32/T i32/T)
   (send-debug-name (wasm/local-name input func local)))
 (export-values "localName" local-name)
+(fn/private type-name [(input bytes/T) (index i32/T)] (pair/T i32/T i32/T)
+  (send-debug-name (wasm/type-name input index)))
+(export-values "typeName" type-name)
+(fn/private field-name [(input bytes/T) (owner i32/T) (index i32/T)] (pair/T i32/T i32/T)
+  (send-debug-name (wasm/field-name input owner index)))
+(export-values "fieldName" field-name)
+(fn/private label-name [(input bytes/T) (func i32/T) (index i32/T)] (pair/T i32/T i32/T)
+  (send-debug-name (wasm/label-name input func index)))
+(export-values "labelName" label-name)
+(fn/private element-name [(input bytes/T) (index i32/T)] (pair/T i32/T i32/T)
+  (send-debug-name (wasm/element-name input index)))
+(export-values "elementName" element-name)
+(fn/private data-name [(input bytes/T) (index i32/T)] (pair/T i32/T i32/T)
+  (send-debug-name (wasm/data-name input index)))
+(export-values "dataName" data-name)
 (import-fn emit-import "test" "import" [i32/T i32/T i32/T i32/T] unit/T)
 (import-fn emit-limits "test" "limits" [i32/T i32/T i32/T i32/T i64/T i32/T i64/T i32/T] unit/T)
 (fn/private send-limits [(n i32/T) (element i32/T) (limits wasm/Limits) (page i32/T)] unit/T
@@ -912,6 +927,56 @@ export function checkWasmSections(moduleBinaries, compilers) {
       name = ''
       assert.deepEqual(api.tagName(buffer(debugTags), index), [0, expected ? 1 : 0])
       assert.equal(name, expected)
+    }
+    // A recursion group contributes one type index per member. Fields
+    // restart at zero in each struct, labels in each defined function.
+    const debugTypes = execFileSync('wasm-tools', ['parse'], {input: `(module
+      (rec
+        (type $"Point🙂" (struct (field $"λ" i32) (field i32)))
+        (type $Pair (struct (field $first i64) (field $second i32))))
+      (type (array i32))
+      (import "host" "read" (func $read))
+      (func $demo (block $out (loop $again)))
+      (func (block $done))
+      (elem $items func $demo)
+      (elem func $read)
+      (data $"文字" "abc")
+      (data "xyz"))`})
+    execFileSync('wasm-tools', ['validate'], {input: debugTypes})
+    for (const [lookup, indices, expected] of [
+      ['typeName', [0], 'Point🙂'], ['typeName', [1], 'Pair'], ['typeName', [2], ''],
+      ['fieldName', [0, 0], 'λ'], ['fieldName', [0, 1], ''], ['fieldName', [1, 0], 'first'],
+      ['fieldName', [1, 1], 'second'], ['fieldName', [2, 0], ''],
+      ['labelName', [0, 0], ''], ['labelName', [1, 0], 'out'], ['labelName', [1, 1], 'again'],
+      ['labelName', [2, 0], 'done'], ['labelName', [2, 1], ''],
+      ['elementName', [0], 'items'], ['elementName', [1], ''],
+      ['dataName', [0], '文字'], ['dataName', [1], ''],
+    ]) {
+      name = ''
+      assert.deepEqual(api[lookup](buffer(debugTypes), ...indices), [0, expected ? 1 : 0], lookup)
+      assert.equal(name, expected)
+    }
+    const subsection = (id, ...payload) => [id, ...unsignedLeb(payload.length), ...payload]
+    for (const [lookup, id] of [['typeName', 4], ['elementName', 8], ['dataName', 9]]) {
+      const lookupName = (...payload) => api[lookup](buffer(nameSection(subsection(id, ...payload))), 0)
+      assert.deepEqual(lookupName(2, 0, 1, 65, 0, 0), [12, 21])
+      assert.deepEqual(lookupName(2, 0, 1, 65, 1, 1, 255), [9, 23])
+      assert.deepEqual(lookupName(1, 0, 0), [0, 0])
+    }
+    for (const [lookup, id] of [['fieldName', 10], ['labelName', 3]]) {
+      const high = unsignedLeb(0xffffffff)
+      const names = subsection(id, 2, 0, 0, ...high, 2, 0, 0, ...high, ...wasmName('last'))
+      name = ''
+      assert.deepEqual(api[lookup](buffer(nameSection(map(255), names)), -1, -1), [0, 1])
+      assert.equal(name, 'last')
+      assert.deepEqual(api[lookup](buffer(nameSection(names, subsection(id, 0))), -1, -1), [0, 0])
+      const lookupName = (...payload) => api[lookup](buffer(nameSection(subsection(id, ...payload))), 0, 0)
+      assert.deepEqual(lookupName(2, 1, 0, 0, 0), [12, 20])
+      assert.deepEqual(lookupName(1, 0, 2, 1, 0, 0, 0), [12, 22])
+      // The second owner must be checked even after finding a match.
+      assert.deepEqual(lookupName(2, 0, 1, 0, 1, 65, 1, 1, 0, 1, 255), [9, 27])
+      assert.deepEqual(lookupName(1, 0, 1, 0, 1), [6, 22])
+      assert.deepEqual(lookupName(1, 0, 0, 42), [11, 20])
     }
     function checkLocalName(bytes, func, local, status, expected = '') {
       name = ''

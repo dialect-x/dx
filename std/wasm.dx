@@ -356,23 +356,46 @@
 (fn module-name [(bytes bytes/T)] (result/T (option/T text/T) NameSectionError)
   (debug-name bytes (variant NameQuery Module)))
 
+(fn/private indexed-debug-name [(bytes bytes/T) (section i32/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
+  (debug-name bytes (variant NameQuery Indexed section (variant NameMapLookup Index index))))
+
+(fn/private nested-debug-name [(bytes bytes/T) (section i32/T) (owner i32/T) (index i32/T)]
+  (result/T (option/T text/T) NameSectionError)
+  (debug-name bytes (variant NameQuery Indexed section
+    (variant NameMapLookup Within owner (variant NameMapLookup Index index)))))
+
 (fn function-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
-  (debug-name bytes (variant NameQuery Indexed 1 (variant NameMapLookup Index index))))
-
-(fn tag-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
-  (debug-name bytes (variant NameQuery Indexed 11 (variant NameMapLookup Index index))))
-
-(fn global-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
-  (debug-name bytes (variant NameQuery Indexed 7 (variant NameMapLookup Index index))))
-
-(fn table-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
-  (debug-name bytes (variant NameQuery Indexed 5 (variant NameMapLookup Index index))))
-
-(fn memory-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
-  (debug-name bytes (variant NameQuery Indexed 6 (variant NameMapLookup Index index))))
+  (indexed-debug-name bytes 1 index))
 
 (fn local-name [(bytes bytes/T) (function-index i32/T) (local-index i32/T)] (result/T (option/T text/T) NameSectionError)
-  (debug-name bytes (variant NameQuery Indexed 2 (variant NameMapLookup Within function-index (variant NameMapLookup Index local-index)))))
+  (nested-debug-name bytes 2 function-index local-index))
+
+(fn label-name [(bytes bytes/T) (function-index i32/T) (label-index i32/T)] (result/T (option/T text/T) NameSectionError)
+  (nested-debug-name bytes 3 function-index label-index))
+
+(fn type-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
+  (indexed-debug-name bytes 4 index))
+
+(fn table-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
+  (indexed-debug-name bytes 5 index))
+
+(fn memory-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
+  (indexed-debug-name bytes 6 index))
+
+(fn global-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
+  (indexed-debug-name bytes 7 index))
+
+(fn element-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
+  (indexed-debug-name bytes 8 index))
+
+(fn data-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
+  (indexed-debug-name bytes 9 index))
+
+(fn field-name [(bytes bytes/T) (type-index i32/T) (field-index i32/T)] (result/T (option/T text/T) NameSectionError)
+  (nested-debug-name bytes 10 type-index field-index))
+
+(fn tag-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
+  (indexed-debug-name bytes 11 index))
 
 (fn/private export-name [(bytes bytes/T) (at i32/T) (end i32/T)] (result/T Name ExportError)
   (match (read-name bytes at end)

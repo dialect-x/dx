@@ -188,9 +188,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Test compilation](bench/README.md#test-runner-feedback) shares the checker module across workers. Each worker owns a separate compiler session. Only uncached suites need compilation. The runner executes the selected cases in discovery order with a fresh instance per case. Use `./dx test --jobs 1` for a serial comparison.
 
+[Wasm debug names](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) now cover types, struct fields, control labels, element segments and data segments. The reader checks nested maps independently for each owner and reports malformed metadata at its byte offset.
+
 ## Next small milestone
 
-Extend the Wasm debug name reader with `wasm/type-name` and `wasm/field-name`. Reuse the indexed and nested name maps. Check named and unnamed types, the same field index in different structs, Unicode, malformed subsections and out-of-order indices. Compare with names emitted by an independent assembler.
+Preserve eligible passive data and element segment names in recovered dX declarations and all references to those segments. Keep positional names for missing, conflicting or malformed metadata. Round-trip modules with active segments before passive ones to check index alignment, then compare bulk memory and table behavior.
 
 ## Design goals
 

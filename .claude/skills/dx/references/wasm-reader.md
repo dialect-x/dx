@@ -66,7 +66,17 @@ Use `wasm/global-name` and `wasm/tag-name` with the binary and the index in the 
 
 Use `(wasm/function-name bytes index)` for an imported or defined function and `(wasm/local-name bytes function-index local-index)` for a parameter or a declared local. Both return `(result/T (option/T text/T) wasm/NameSectionError)`. The first defined function follows all imported functions. Local numbering starts at zero in each function, with parameters first. A missing entry or an empty name yields `Ok None`, even when the function has an export name.
 
-Lookup uses the index bits in an `i32/T` and reads only the relevant kind of name map. Indices must increase in unsigned order, including inside every local map. Duplicate or descending indices produce `UnsortedIndex` at the offending index’s first byte. Lookup checks the whole selected subsection before returning a match. If a producer repeats the subsection, the last map supplies its names. This API inspects metadata independently of validating the function or local declarations.
+The following lookups return the same result type. All indices start at zero.
+
+| Call | How to count |
+| --- | --- |
+| `(wasm/type-name bytes index)` | Count each member of a recursion group as a separate type. |
+| `(wasm/field-name bytes type-index field-index)` | Use the struct’s type index and the field’s position within that struct. |
+| `(wasm/label-name bytes function-index label-index)` | Count structured control labels in instruction order within the function. Branch depth is a separate quantity. |
+| `(wasm/element-name bytes index)` | Count segments in the element section, including passive and declarative segments. |
+| `(wasm/data-name bytes index)` | Count active and passive segments in data section order. |
+
+Lookup interprets the bits of each `i32/T` index as unsigned. Indices must increase in unsigned order in each map, including nested maps for locals, labels and fields. Duplicate or descending indices produce `UnsortedIndex` at the offending index’s first byte. Lookup checks the whole selected subsection before returning a match. If a producer repeats the subsection, the last map supplies its names. Lookup skips unrelated map contents and does not check whether the named declarations exist.
 
 `wasm/declaration` writes a valid module name into recovered dX source. Missing or malformed optional name metadata leaves the recovered module anonymous. Use `wasm/module-name` directly when you need diagnostics about this metadata.
 
