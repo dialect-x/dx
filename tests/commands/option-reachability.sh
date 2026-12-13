@@ -7,7 +7,7 @@ trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 
 # Isolate parser reachability from default rendering and output formatting.
-for kind in flag duration decimal required-decimal optional-decimal rest-decimals integer required-integer optional-integer rest-integers; do
+for kind in flag duration required-duration optional-duration rest-durations decimal required-decimal optional-decimal rest-decimals integer required-integer optional-integer rest-integers; do
   cat > "$kind.dx" <<DX
 (import std/cli)
 (fn main [] unit/T
@@ -18,7 +18,7 @@ DX
   # Match the overflow threshold exactly, excluding the default lower bound.
   if grep -Fq '(i32.const -214748364)' "$kind.wat"; then
     case "$kind" in
-      flag|duration|*decimal*) echo "$kind retained the integer parser" >&2; exit 1 ;;
+      flag|*duration*|*decimal*) echo "$kind retained the integer parser" >&2; exit 1 ;;
     esac
   else
     case "$kind" in
@@ -34,7 +34,7 @@ DX
     echo "$kind retained the decimal parser" >&2
     exit 1
   fi
-  if [[ $kind == duration ]]; then
+  if [[ $kind == *duration* ]]; then
     grep -Fq -- '(i64.const -922337203685477580)' "$kind.wat"
     if grep -Fq 'i64.div_s' "$kind.wat"; then exit 1; fi
   elif grep -Fq -- '(i64.const -922337203685477580)' "$kind.wat"; then

@@ -856,3 +856,37 @@
         ((Err (MissingArgument "tail")) true) (_ false))
       (match (args/parse "demo" "" (array/literal _ tail) (array/literal _ "1" "1e309" "2"))
         ((Err (InvalidDecimal "tail" "1e309")) true) (_ false)))))
+
+(test "positional durations preserve spelling, defaults and repeated values"
+  (let specs (array/literal _
+    (args/required-duration "start")
+    (args/optional-duration-or "step" (duration/of-milliseconds 50))
+    (args/optional-duration "end")
+    (args/rest-durations "tail"))
+    (and
+      (match (args/parse "demo" "" specs (array/literal _ "--" "-0.001 s"))
+        ((Ok (Run opts))
+          (and (text/= (args/expect-value opts "start") "-0.001 s")
+            (equal/same (args/expect-duration opts "start") (duration/of-milliseconds -1))
+            (equal/same (args/expect-duration opts "step") (duration/of-milliseconds 50))
+            (! (args/has opts "step"))
+            (= (array/length (args/duration-values opts "step")) 0)
+            (match (args/duration-value opts "end") ((None) true) (_ false))
+            (= (array/length (args/duration-values opts "tail")) 0)))
+        (_ false))
+      (match (args/parse "demo" "" specs (array/literal _ "0s" "1s" "2s" "3ms" "1ms" "3000us"))
+        ((Ok (Run opts))
+          (and (equal/same (args/expect-duration opts "step") (duration/of-milliseconds 1000))
+            (equal/same (args/duration-values opts "tail")
+              (array/literal _ (duration/of-milliseconds 3) (duration/of-milliseconds 1) (duration/of-milliseconds 3)))))
+        (_ false)))))
+
+(test "positional durations validate required tails and stop at the first bad value"
+  (let tail (args/rest-durations "samples" :required true)
+    (and
+      (match (args/parse "demo" "" (array/literal _ (args/optional-duration "delay") tail) (array/literal _))
+        ((Err (BadSpec "samples")) true) (_ false))
+      (match (args/parse "demo" "" (array/literal _ tail) (array/literal _))
+        ((Err (MissingArgument "samples")) true) (_ false))
+      (match (args/parse "demo" "" (array/literal _ tail) (array/literal _ "1s" "0.1ns" "3h"))
+        ((Err (InvalidDuration "samples" "0.1ns")) true) (_ false)))))

@@ -30,3 +30,46 @@ status=0
 wasmtime run options.wasm -l0.5ns -l1s >out 2>err || status=$?
 [[ $status == 2 && ! -s out ]]
 grep -Fxq "demo: invalid --limit '0.5ns', expected a duration in ns, us, ms or s" err
+
+set -C
+cat > positional.dx <<'DX'
+(import std/cli)
+(import std/duration)
+(import std/option)
+(import std/text)
+
+(fn/private show [(start duration/T) (step duration/T) (end (option/T duration/T)) (tail (array/T duration/T))] unit/T
+  (cli/println (text/format start "," step "," (option/value-or end (duration/of-milliseconds 0)) "," (array/length tail))))
+
+(fn main [] unit/T
+  (cli/parse-as "schedule" "Read durations."
+    (cli/combine4
+      (cli/required-duration "start")
+      (cli/optional-duration-or "step" (duration/of-milliseconds 1250) "Step size.")
+      (cli/optional-duration "end")
+      (cli/rest-durations "extra")
+      show)))
+DX
+set +C
+"$dx" build positional.dx -o schedule.wasm
+wasmtime run schedule.wasm -h > help
+grep -Fxq 'Usage: schedule [OPTIONS] <start> [step] [end] [extra...]' help
+grep -Fxq '      Step size. (units: ns, us, ms, s) (default: 1.25 s)' help
+[[ $(wasmtime run schedule.wasm -- -1ns) == '-1 ns,1.25 s,0 ns,0' ]]
+[[ $("$dx" run positional.dx -- -1s 2ms 3us 4ns 5s) == '-1 s,2 ms,3 us,2' ]]
+schedule_error() {
+  local message=$1 status=0
+  shift
+  wasmtime run schedule.wasm "$@" >out 2>err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fxq "schedule: $message" err
+}
+schedule_error 'missing argument <start>'
+schedule_error "invalid start '1h', expected a duration in ns, us, ms or s" 1h
+schedule_error "invalid step '0.1ns', expected a duration in ns, us, ms or s" 1s 0.1ns
+schedule_error "invalid extra '4', expected a duration in ns, us, ms or s" 1s 2s 3s 4 5s
+if [[ ${1-} == --native ]]; then
+  "$dx" build positional.dx --format native -o schedule
+  env -i PATH=/nonexistent ./schedule --help | cmp - help
+  [[ $(env -i PATH=/nonexistent ./schedule -- -1ns) == '-1 ns,1.25 s,0 ns,0' ]]
+fi

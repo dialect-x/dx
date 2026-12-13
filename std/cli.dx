@@ -339,6 +339,18 @@
 (fn required [(name text/T) (help text/T :default "")] (Parser text/T)
   (field (args/required name help) (lambda [opts] (args/expect-value opts name))))
 
+(fn required-duration [(name text/T) (help text/T :default "")] (Parser duration/T)
+  (field (args/required-duration name help) (lambda [opts] (args/expect-duration opts name))))
+
+(fn optional-duration [(name text/T) (help text/T :default "")] (Parser (option/T duration/T))
+  (field (args/optional-duration name help) (lambda [opts] (args/duration-value opts name))))
+
+(fn optional-duration-or [(name text/T) (fallback duration/T) (help text/T :default "")] (Parser duration/T)
+  (field (args/optional-duration-or name fallback help) (lambda [opts] (args/expect-duration opts name))))
+
+(fn rest-durations [(name text/T) (help text/T :default "") (required bool/T :default false)] (Parser (array/T duration/T))
+  (field (args/rest-durations name help required) (lambda [opts] (args/duration-values opts name))))
+
 (fn required-decimal [(name text/T) (help text/T :default "")] (Parser f64/T)
   (field (args/required-decimal name help) (lambda [opts] (args/expect-decimal opts name))))
 

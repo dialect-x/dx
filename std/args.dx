@@ -171,14 +171,20 @@
     ((Some n) (do (set output durations (record-typed (get output durations) name n)) true))
     ((None) false)))
 
+(fn/private duration-rule [] Conversion
+  (variant Conversion Duration (ref/func record-duration) (variant _ None)))
+
+(fn/private default-duration-rule [(fallback duration/T)] Conversion
+  (let item (new Default fallback (lambda [value] (text/of value)))
+    (variant Conversion Duration (ref/func record-duration) (variant _ Some item))))
+
 (fn duration [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "") (required bool/T :default false)] Spec
-  (new Spec {kind (variant Kind Option label) conversion (variant Conversion Duration (ref/func record-duration) (variant _ None)) :required :name :short :help}))
+  (new Spec {kind (variant Kind Option label) conversion (duration-rule) :required :name :short :help}))
 
 (fn duration-or [(name text/T) (fallback duration/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "")] Spec
-  (let item (new Default fallback (lambda [value] (text/of value)))
-    (new Spec {kind (variant Kind Option label) conversion (variant Conversion Duration (ref/func record-duration) (variant _ Some item)) :name :short :help})))
+  (new Spec {kind (variant Kind Option label) conversion (default-duration-rule fallback) :name :short :help}))
 
 (fn durations [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "") (required bool/T :default false)] Spec
@@ -199,6 +205,18 @@
 
 (fn required [(name text/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Required) conversion (variant Conversion Text (variant _ None)) :name :help}))
+
+(fn required-duration [(name text/T) (help text/T :default "")] Spec
+  (new Spec {kind (variant Kind Required) conversion (duration-rule) :name :help}))
+
+(fn optional-duration [(name text/T) (help text/T :default "")] Spec
+  (new Spec {kind (variant Kind Optional) conversion (duration-rule) :name :help}))
+
+(fn optional-duration-or [(name text/T) (fallback duration/T) (help text/T :default "")] Spec
+  (new Spec {kind (variant Kind Optional) conversion (default-duration-rule fallback) :name :help}))
+
+(fn rest-durations [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
+  (new Spec {kind (variant Kind Rest) conversion (duration-rule) :name :help :required}))
 
 (fn required-decimal [(name text/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Required) conversion (decimal-rule (variant _ None)) :name :help}))

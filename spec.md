@@ -174,7 +174,7 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Nullable receiver patterns](.claude/skills/dx/references/types.md#nullable-reference-patterns) bind parameters inside known reference constructors. A nullable reference can be the receiver itself or part of a larger pattern. A nullable row and a non-null row can have separate implementations. This distinction survives alias expansion.
 
-[Monotonic timing](.claude/skills/dx/references/standard-library.md#durations-and-monotonic-time) separates pure signed durations from clock reads. `text/Display` and `duration/parse` round-trip signed nanoseconds exactly using `ns`, `us`, `ms` and `s`. The [timing command](examples/time.dx) measures a child process and checks an optional `--max` threshold after it exits. [Typed duration options](.claude/skills/dx/references/commands.md#declaring-a-cli) support required, optional, defaulted and repeated values without importing a clock. Scripts and native builds use an explicit [clock grant](.claude/skills/dx/references/commands.md#monotonic-clock).
+[Monotonic timing](.claude/skills/dx/references/standard-library.md#durations-and-monotonic-time) separates pure signed durations from clock reads. `text/Display` and `duration/parse` round-trip signed nanoseconds exactly using `ns`, `us`, `ms` and `s`. The [timing command](examples/time.dx) measures a child process and checks an optional `--max` threshold after it exits. [Named and positional durations](.claude/skills/dx/references/commands.md#declaring-a-cli) support required, optional, defaulted and repeated values without importing a clock. Scripts and native builds use an explicit [clock grant](.claude/skills/dx/references/commands.md#monotonic-clock).
 
 [CLI argument conversion](bench/README.md#cli-argument-conversion) is independent of argument position. Named and positional integers share bounds checking and conversion. Each explicit occurrence is validated as it arrives. Typed storage is allocated on the first successful conversion, and defaults stay separate from explicit values. Commands without integer declarations can omit the signed integer parser.
 
@@ -246,7 +246,7 @@ The [focused launch benchmark](bench/README.md#warm-command-launches) checks cac
 
 ## Next small milestone
 
-Extend typed CLI durations to positional arguments. Match the required, optional, defaulted and rest forms already available for decimal values. Use the same duration parser for options and positionals. Exercise generated help, missing arguments, invalid units, fractional nanoseconds and repeated values in source order.
+Add `dx definition FILE LINE COLUMN` for direct calls to top-level functions. Reuse the checked name resolution and cursor coordinates of `dx type`. Start with local functions and explicit imports, including aliases. Print a source path and one-based line and column. Test identical names in two namespaces, Unicode columns and an unresolved cursor.
 
 ## Design goals
 

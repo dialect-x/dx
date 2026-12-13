@@ -301,6 +301,10 @@ Use `cli/parse-as` to receive a typed value with no name lookup. A single field 
 | `(cli/required-duration-option "wait" "w")` | A required `duration/T` |
 | `(cli/duration-or "delay" (duration/of-milliseconds 50))` | A `duration/T` with a default of 50 ms |
 | `(cli/durations "sample" "s")` | An `(array/T duration/T)` in input order |
+| `(cli/required-duration "start")` | A required positional `duration/T` |
+| `(cli/optional-duration "end")` | A positional `(option/T duration/T)` |
+| `(cli/optional-duration-or "step" (duration/of-milliseconds 50))` | A positional `duration/T` with a default of 50 ms |
+| `(cli/rest-durations "samples")` | An `(array/T duration/T)` of trailing positional values in input order |
 | `(cli/decimal "max" "M")` | `(option/T f64/T)` with `None` for omission |
 | `(cli/required-decimal-option "min" "m")` | A required finite `f64/T`, as in [in-range](../../../../examples/in-range.dx) |
 | `(cli/decimal-or "factor" (f64/literal 0.5) "f")` | An `f64/T` with a default of 0.5, as in [scale](../../../../examples/scale.dx) |
@@ -319,7 +323,7 @@ Use `cli/parse-as` to receive a typed value with no name lookup. A single field 
 | `(cli/rest-decimals "samples")` | An `(array/T f64/T)` of trailing positional values |
 | `(cli/rest-integers "byte" :min 0 :max 255 :required true)` | `(array/T i32/T)` in input order, as in [utf8-decode](../../../../examples/utf8-decode.dx) |
 
-Use `cli/rest`, `cli/rest-choices`, `cli/rest-decimals` or `cli/rest-integers` for the last positional declaration. Each accepts zero or more values by default. Add `:required true` for one or more. Help shows `[byte...]` or `<byte...>` respectively. A required list cannot follow an optional positional. Options may appear between values. Put negative numbers after `--`.
+Use `cli/rest`, `cli/rest-choices`, `cli/rest-durations`, `cli/rest-decimals` or `cli/rest-integers` for the last positional declaration. Each accepts zero or more values by default. Add `:required true` for one or more. Help shows `[byte...]` or `<byte...>` respectively. A required list cannot follow an optional positional. Options may appear between values. Put negative numbers after `--`.
 
 The compiler checks handler argument types. The existing `args` parser validates the entire command before running any handler. Help, completion and usage errors exit before decoding. Try `./dx run tools/imports.dx --help`. For a long `--version` option pass `:version "1.0"` after the parser in `cli/parse-as`. See [greet](../../../../examples/greet.dx).
 
@@ -390,7 +394,9 @@ Match `(UnknownOption key hint)` or `(UnknownCommand key hint)` in a pure parser
 
 The only required parameter of `args/flag`, `args/option`, `args/integer`, `args/integers`, `args/decimal`, `args/decimals`, `args/duration`, `args/durations`, `args/required-integer`, `args/optional-integer`, `args/required`, `args/optional`, `args/rest` and `args/rest-integers` is the name. The default help string and short alias are empty. An option displays `TEXT` by default. An integer option displays `N` and accepts the full signed i32 range unless you narrow it with inclusive bounds. Only an explicit `:fallback` supplies a default and displays it in help. The fallback must be in range. Use `args/expect-number` only when the value is guaranteed.
 
-Duration options display `DURATION` by default and list the units `ns`, `us`, `ms` and `s` in help. Every occurrence must pass [duration/parse](standard-library.md#durations-and-monotonic-time), including overridden values. The parser accepts signed durations such as `-1.25ms`. It returns `(InvalidDuration key raw)` for invalid input. Defaults do not count as occurrences. Parsing requires no clock grant.
+For positional durations, use `args/required-duration`, `args/optional-duration`, `args/optional-duration-or` or `args/rest-durations`. Read them with the same accessors as named options. Use `--` before negative positionals, for example `-- -1s 20ms`.
+
+Duration options display `DURATION` by default. Help lists the units `ns`, `us`, `ms` and `s` for both options and positionals. Every occurrence must pass [duration/parse](standard-library.md#durations-and-monotonic-time), including overridden values. The parser accepts signed durations such as `-1.25ms`. It returns `(InvalidDuration key raw)` for invalid input. Defaults do not count as occurrences. Parsing requires no clock grant.
 
 Decimal options display `DECIMAL` by default. The parser checks every occurrence with [`f64/of-text`](numerics.md#floating-point-values), including values later overridden. A malformed value or overflow gives `(InvalidDecimal key raw)`. Use `args/values` for the original spellings. Negative values work as separate arguments and attached to a short or long option. For example, the following command prints `-1.20` and `.125` on separate lines.
 
