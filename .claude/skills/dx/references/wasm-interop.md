@@ -339,6 +339,33 @@ A mutable global can hold an optional typed callback. With `F` defined as `(FnRe
 
 Declare a callback global with `(global seed (FnRef i32/T i32/T) (ref/func inc))`. A mutable callback cell uses `(global (mut selected) (FnRef i32/T i32/T) (global/get seed))`. Reads preserve the callback signature for `apply`, and writes check both parameter and result types. An immutable imported callback global can initialize a typed table. Re-exporting an imported global shares the original cell across instances.
 
+## Equality reference tables
+
+Use `eq/T` to keep packed integers, records and arrays in one Wasm32 table. Wrap each value with `eq/of-ref`. A nullable table also accepts null. Copying entries preserves object identity even if the original slots later change.
+
+```dx
+(struct Box [(number i32/T)])
+(table live eq/T 3 :init (eq/of-ref (i31/from-i32 0)))
+(table saved (Nullable eq/T) 3)
+
+(test "a table copy keeps the same record and array"
+  (let/* [(box (new Box 1))
+    (items (array/literal i32/T 2))]
+    (do
+      (table/set live 0 (eq/of-ref box))
+      (table/set live 1 (eq/of-ref items))
+      (table/copy saved live 0 0 3)
+      (table/set live 0 (eq/of-ref (i31/from-i32 -1)))
+      (array/set items 0 42)
+      (and
+        (ref/same (ref/require-non-null (table/get saved 0)) (eq/of-ref box))
+        (ref/same (ref/require-non-null (table/get saved 1)) (eq/of-ref items))
+        (= (array/get (ref/cast (array/T i32/T) (table/get saved 1)) 0) 42)
+        (ref/same (ref/require-non-null (table/get saved 2)) (eq/of-ref (i31/from-i32 0)))))))
+```
+
+Use `structref` or `arrayref` for a table restricted to that heap. A non-null local table needs an initializer. For example, an immutable imported `structref` global named `seed` can initialize `(table records structref 1 :init (global/get seed))`. A segment or table can copy narrower references into an equality table if nullability permits. Importing a mutable table requires an exact element type, including nullability. Only function tables support indirect calls.
+
 ## Packed integer tables
 
 A Wasm32 table can store signed 31-bit integers as references. A nullable table starts with null entries by default. Packed zero is a present value. Use `ref/nullable` to place a packed integer in a nullable slot.

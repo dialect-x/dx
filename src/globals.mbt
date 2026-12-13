@@ -115,54 +115,13 @@ fn collect_globals(
       if registry.command_globals is Some(graph) {
         graph.owner = Some("$global\{registry.globals.length() - 1}")
       }
-      let mut expected = value_type
-      let mut operand = initializer
-      while operand
-            is List(
-              [Symbol("as" | "ref/nullable" | "eq/of-ref" as op), .. args],
-            ) {
-        if op == "eq/of-ref" {
-          guard args is [inner] else { raise WrongArity(op, 1) }
-          let ty = global_reference_type(inner, registry, records)
-          guard ty.is_eq_reference() else {
-            raise ExpectedGCReference(ty.name())
-          }
-          require_type(
-            if ty is Nullable(_) {
-              Nullable(EqRef)
-            } else {
-              EqRef
-            },
-            expected,
-          )
-          expected = ty
-          operand = inner
-          continue
-        }
-        if op == "ref/nullable" {
-          guard args is [inner] else { raise WrongArity(op, 1) }
-          expected = match expected {
-            Nullable(inner) if inner.is_eq_reference() ||
-              inner
-              is (NativeRef(_, _)
-              | Continuation(_, _)
-              | ExternRef
-              | ExceptionRef) => inner
-            FuncRef => NonNullFuncRef
-            _ => raise InvalidGlobal
-          }
-          operand = inner
-          continue
-        }
-        guard args is [annotation, inner] else { raise WrongArity("as", 2) }
-        let ascribed = records.parse_type(annotation)
-        if !ascribed.widens_to(expected) {
-          require_type(ascribed, expected)
-        }
-        expected = ascribed
-        operand = inner
-      }
-      let initializer = operand
+      let (initializer, expected) = constant_operand_type(
+        initializer,
+        value_type,
+        registry,
+        records,
+        InvalidGlobal,
+      )
       let width = expected.wat()
       let out = StringBuilder()
       out.write_string(" (global ")
@@ -202,10 +161,65 @@ fn collect_globals(
 }
 
 ///|
-fn global_reference_type(
+/// Global, table and element initializers can explicitly widen the same
+/// constant. Check every intermediate type before emitting the inner value.
+fn constant_operand_type(
+  initializer : Form,
+  value_type : ValueType,
+  registry : FunctionRegistry,
+  records : TypeEnv,
+  malformed : CompileError,
+) -> (Form, ValueType) raise CompileError {
+  let mut expected = value_type
+  let mut operand = initializer
+  while operand
+        is List([Symbol("as" | "ref/nullable" | "eq/of-ref" as op), .. args]) {
+    if op == "eq/of-ref" {
+      guard args is [inner] else { raise WrongArity(op, 1) }
+      let ty = constant_reference_type(inner, registry, records, malformed)
+      guard ty.is_eq_reference() else { raise ExpectedGCReference(ty.name()) }
+      require_type(
+        if ty is Nullable(_) {
+          Nullable(EqRef)
+        } else {
+          EqRef
+        },
+        expected,
+      )
+      expected = ty
+      operand = inner
+      continue
+    }
+    if op == "ref/nullable" {
+      guard args is [inner] else { raise WrongArity(op, 1) }
+      expected = match expected {
+        Nullable(inner) if inner.is_eq_reference() ||
+          inner
+          is (NativeRef(_, _) | Continuation(_, _) | ExternRef | ExceptionRef) =>
+          inner
+        FuncRef => NonNullFuncRef
+        _ => raise malformed
+      }
+      operand = inner
+      continue
+    }
+    guard args is [annotation, inner] else { raise WrongArity("as", 2) }
+    let ascribed = records.parse_type(annotation)
+    if !ascribed.widens_to(expected) {
+      require_type(ascribed, expected)
+    }
+    expected = ascribed
+    operand = inner
+  }
+  (operand, expected)
+}
+
+///|
+fn constant_reference_type(
   form : Form,
   registry : FunctionRegistry,
   records : TypeEnv,
+  malformed : CompileError,
 ) -> ValueType raise CompileError {
   match form {
     List([Symbol("as"), annotation, _]) => records.parse_type(annotation)
@@ -214,9 +228,10 @@ fn global_reference_type(
     List([Symbol("ref/null"), annotation]) =>
       records.parse_type(annotation).nullable_type()
     List([Symbol("ref/nullable"), inner]) =>
-      global_reference_type(inner, registry, records).nullable_type()
+      constant_reference_type(inner, registry, records, malformed).nullable_type()
     List([Symbol("eq/of-ref"), inner]) =>
-      if global_reference_type(inner, registry, records) is Nullable(_) {
+      if constant_reference_type(inner, registry, records, malformed)
+        is Nullable(_) {
         Nullable(EqRef)
       } else {
         EqRef
@@ -226,7 +241,7 @@ fn global_reference_type(
         Some(binding) => binding.ty
         None => raise UnknownGlobal(name)
       }
-    _ => raise InvalidGlobal
+    _ => raise malformed
   }
 }
 

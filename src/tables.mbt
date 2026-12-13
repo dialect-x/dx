@@ -23,8 +23,12 @@ fn ValueType::is_function_reference(self : ValueType) -> Bool {
 
 ///|
 fn ValueType::is_table_element(self : ValueType) -> Bool {
+  let heap = match self {
+    Nullable(inner) => inner
+    _ => self
+  }
   self.is_function_reference() ||
-  self is (ExternRef | I31Ref | Nullable(ExternRef | I31Ref))
+  heap is (ExternRef | EqRef | I31Ref | AbstractStructRef | AbstractArrayRef)
 }
 
 ///|
@@ -135,10 +139,9 @@ fn FunctionRegistry::reference_entry(
   records : TypeEnv,
   malformed : CompileError,
 ) -> String raise CompileError {
-  let (value, expected) = match (form, ty) {
-    (List([Symbol("ref/nullable"), inner]), Nullable(heap)) => (inner, heap)
-    _ => (form, ty)
-  }
+  let (value, expected) = constant_operand_type(
+    form, ty, self, records, malformed,
+  )
   match value {
     List([Symbol("global/get"), .. args]) =>
       constant_global_read(

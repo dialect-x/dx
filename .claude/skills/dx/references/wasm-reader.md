@@ -310,6 +310,14 @@ The reader exposes `(Block block-type body)` and `(Loop block-type body)`. An `e
 
 The body reader represents a nested conditional as `(If opcode-offset block-type then-arm else-arm)`. The opcode offset is absolute within the original module. Expression and declaration recovery use this position to restore `if/likely` and `if/unlikely` from body-relative branch hints. An absent or malformed hint payload leaves ordinary conditionals. Its block type can be empty, a single value type, or a type index. The optional else arm distinguishes an absent else from an explicitly empty arm. Only the outer function terminator appears as `End`. An `if` with scalar numeric parameters and independently typed numeric or reference results reconstructs as a dX `if`. Its block signature may name a module type index. A zero-result arm must fall through with an empty stack or exit early. Both arms start with the same input values, evaluated before the condition. An omitted else passes its inputs through and requires matching input and result signatures. The condition runs once. Only the selected arm executes its calls, writes, returns or traps. A local assigned inside a conditional arm uses a per-invocation cell so its value survives the branch. Other block signatures currently report `UnsupportedControl`.
 
+## Equality reference tables
+
+The reader recovers Wasm32 tables over the abstract `eq`, `struct` and `array` heaps. A nullable `eqref` slot becomes `(Nullable eq/T)`. A non-null `(ref eq)` slot becomes `eq/T`. The corresponding abstract struct and array types are `structref` and `arrayref`. These names describe the heap. Nullability always uses `Nullable` in dX.
+
+For active segments, check each initializer against the segment type before widening it to the destination table type. For example, a segment of `structref` values may initialize an `eqref` table. An array reference in that segment must still fail. Keep a passive segment’s own type because several tables or arrays can use it. The [executable examples](wasm-interop.md#equality-reference-tables) compare references at the same nullability and use an array with stable runtime identity for the concrete cast.
+
+Run `tests/run-wasm.sh gc-recovery arrays` to check original and rebuilt providers and clients in both directions. Include a provider with a narrower element type and the same limits to test import invariance independently of table size.
+
 ## Packed integer tables
 
 The reader maps Wasm32 `i31ref` tables to `(Nullable i31/T)` and `(ref i31)` tables to `i31/T`. It keeps null distinct from packed zero and preserves the low 31 bits when packing a word. An initializer can use `ref.i31` after an i32 constant, an immutable imported global read or constant addition, subtraction and multiplication. A segment may also reference immutable local globals. Selecting a table by its export name retains the globals needed by its initializer and active segments.

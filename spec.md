@@ -238,9 +238,11 @@ The [focused launch benchmark](bench/README.md#warm-command-launches) checks cac
 
 [Packed integer tables](.claude/skills/dx/references/wasm-interop.md#packed-integer-tables) support `i31/T` and `(Nullable i31/T)` entries. The compiler and [Wasm reader](.claude/skills/dx/references/wasm-reader.md#packed-integer-tables) preserve limits, imports, packed initializers, active and passive segments, mutations and growth. Null and packed zero remain distinct.
 
+[Equality reference tables](.claude/skills/dx/references/wasm-interop.md#equality-reference-tables) hold packed integers, structs and arrays. The compiler and [reader](.claude/skills/dx/references/wasm-reader.md#equality-reference-tables) support nullable and non-null `eq/T`, `structref` and `arrayref` slots. Bulk copies can widen entries while preserving object identity. Imports require the same element type and nullability.
+
 ## Next small milestone
 
-Extend reference tables to `eq/T` and `(Nullable eq/T)`. Start with null and packed integer initializers, then exercise a struct and an array through the same table. Check reference identity across copies, non-null to nullable transfers, import invariance and binary recovery. Keep indirect calls restricted to function tables.
+Support Wasm32 tables of exception references. Keep the exception inside Wasm. Catch a tagged exception, save it in a nullable table, reload it and rethrow it to an independent consumer. Check the original tag and payload, null handling, import invariance and binary recovery. Reject transfers between the exception and equality heaps.
 
 ## Design goals
 

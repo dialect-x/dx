@@ -2973,6 +2973,11 @@
 (fn/private data-table-slot [(slot SlotType)] bool/T
   (match slot ((Gc _ _) true) (_ false)))
 
+(fn/private entry-text [(value Expression)] text/T
+  (let out (text/builder)
+    (do (write-expression (list/prepend value (list/empty)) out)
+      (text/of-builder out))))
+
 ; Tables precede local globals. Element segments can also read immutable locals.
 (fn/private table-global [(bytes bytes/T) (bindings DeclarationBindings) (index i32/T) (slot SlotType)
   (dest SlotType) (element bool/T) (fail ExpressionError)] (result/T text/T ExpressionError)
@@ -2984,11 +2989,12 @@
       ((:or (GcAlias ref false _ _) (GcNull ref false) (PackedGlobal ref false _)) ref)
       (_ (return (variant _ Err fail)))))
     (source (try-result (entry-slot (get (get bindings interface) types) ref fail)))
-    (read (text/format "(global/get " (source-global bindings index) ")"))]
+    (read (global-reference reader index))]
     (if (accepts-entry slot source)
       (do (map/put (get bindings needed) (text/of-i32 index) true)
-        (variant _ Ok (if (and (data-table-slot source) (needs-initializer source) (! (needs-initializer dest)))
-          (text/format "(ref/nullable " read ")") read)))
+        (variant _ Ok (entry-text (match dest
+          ((Gc target _) (widen-gc ref target read))
+          (_ read)))))
       (variant _ Err fail))))
 
 (fn/private write-table [(bytes bytes/T) (bindings DeclarationBindings) (index i32/T)] (result/T unit/T ExpressionError)
@@ -3047,7 +3053,7 @@
 (fn/private entry-slot [(types TypeSection) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
   (match (get ref heap)
-    ((:or (Extern) (I31)) (variant _ Ok (gc-slot ref)))
+    ((:or (Extern) (Eq) (I31) (Struct) (Array)) (variant _ Ok (gc-slot ref)))
     ((Func) (variant _ Ok (variant _ Erased (get ref nullable))))
     (_ (let shape (try-result (callback-signature types ref fail))
       (variant _ Ok (variant _ Callback (new CallbackType ref shape)))))))
@@ -3101,19 +3107,19 @@
           (if (callback-accepts-heap (get interface types) source target)
             (table-function-name bindings i element) (variant _ Err fail))))
       ((Link (RefNull heap) (Link (End) (Empty))) :when (and (! (needs-initializer slot))
-        (match target
-          ((:or (Extern) (I31)) (abstract-heap-subtype heap target))
-          (_ (callback-accepts-heap (get interface types) heap target))))
-        (let out (text/builder)
-          (do (write-expression (list/prepend (local-default slot) (list/empty)) out)
-            (variant _ Ok (text/of-builder out)))))
-      (_ :when (match target ((I31) true) (_ false))
+        (if (data-table-slot slot)
+          (let kind (match heap
+            ((:or (TypeIndex i) (Exact i)) (try-result (result/of-option (indexed-heap-kind (get interface types) i) fail)))
+            (_ heap))
+            (abstract-heap-subtype kind target))
+          (callback-accepts-heap (get interface types) heap target)))
+        ; Active entries are emitted at the destination table's type.
+        (variant _ Ok (entry-text (local-default (if (data-table-slot slot) dest slot)))))
+      (_ :when (match target ((:or (I31) (Eq)) true) (_ false))
         (let/* [(ref (match dest ((Gc ref _) ref) (_ (return (variant _ Err fail)))))
-          (init (try-result (packed-entry bytes bindings ops (list/empty) element fail)))
-          (out (text/builder))]
+          (init (try-result (packed-entry bytes bindings ops (list/empty) element fail)))]
           (do (mark-global-inputs (list/prepend (initializer-expression init false) (list/empty)) (get bindings needed))
-            (write-expression (list/prepend (packed-value ref init) (list/empty)) out)
-            (variant _ Ok (text/of-builder out)))))
+            (variant _ Ok (entry-text (packed-value ref init))))))
       (_ (variant _ Err fail)))))
 
 (fn/private table-slot [(bindings DeclarationBindings) (index i32/T)] SlotType
