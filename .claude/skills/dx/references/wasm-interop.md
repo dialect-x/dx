@@ -1106,6 +1106,14 @@ Use `(byte-array/from-data segment offset length)` to copy a passive data slice 
 To fill an existing buffer use `(byte-array/init-data segment buffer destination-offset source-offset length)`.
 Use the imported module’s alias for a segment declared in another file.
 
+For numeric storage, use `(array/from-data Element segment byte-offset count)` or `(array/init-data segment target destination-index byte-offset count)`.
+The source offset counts bytes while the destination index and count measure elements.
+For example, `(array/from-data i32/T seed 1 2)` reads bytes 1 through 8 as two little-endian integers.
+The standalone compiler accepts i32, i64, f32 and f64 elements and aliases of these types.
+An out-of-bounds copy traps before changing any element.
+Dropping the segment makes its source length zero for both memory and array operations in that instance.
+Existing arrays keep their contents.
+
 Use `(memory/load-i32 heap :offset 8 :align 2 address)` or `(memory/store-i32 heap :offset 8 :align 2 address value)`.
 Both immediate options are optional and can appear in either order.
 Memory32 accepts an unsigned 32-bit offset.

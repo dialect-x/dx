@@ -134,6 +134,16 @@
     "(import dep :as d) (fn f [] unit/T (do (memory/init d/x d/x 0 0 1) (data/drop d/x)))"
     "(memory x 1) (passive-data x [1])")))
 
+(test "array data operations check segment names, storage types and every operand"
+  (array/all (array/literal text/T
+    "(fn f [] byte-array/T (byte-array/from-data missing 0 0))"
+    "(fn f [] byte-array/T (byte-array/from-data seed 0))"
+    "(fn f [] (array/T bool/T) (array/from-data bool/T seed 0 0))"
+    "(fn f [(a (array/T text/T))] unit/T (array/init-data seed a 0 0 0))"
+    "(fn f [(a (array/T i32/T))] unit/T (byte-array/init-data seed a 0 0 0))"
+    "(fn f [] unit/T (array/init-data seed (return ()) 0 true 1))")
+    (lambda [form] (! (result/is-ok (check (text/format "(passive-data seed []) " form) ""))))))
+
 (test "unused data declarations and bulk memory operands are checked"
   (array/all (array/literal text/T
     "(passive-data bad [256])"

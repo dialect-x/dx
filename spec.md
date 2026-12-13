@@ -33,7 +33,9 @@ An active element segment can populate a supplied table before the start functio
 Use `import/memory` to share an unshared Wasm32 linear memory with the host.
 Active `data` segments accept byte and UTF-8 text literals and apply in declaration order before startup.
 Both compilers accept named `passive-data` segments and the bulk operations `memory/init`, `data/drop`, `memory/copy` and `memory/fill`.
-Use the default compiler for packed data runs, shared memory and Memory64.
+Both compilers can construct and update packed byte arrays and numeric arrays from those segments.
+The standalone compiler supports i32, i64, f32 and f64 elements.
+Use the default compiler for v128 elements, packed data runs, shared memory and Memory64.
 
 A standalone module can declare one `(start initialize)` across the local import graph.
 Instantiation creates text literals and initializes local text globals before calling the start function.
@@ -817,8 +819,8 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support constructing and initializing packed byte arrays and numeric arrays from data segments.
-Check byte offsets, element counts, type aliases, instance isolation and failure after dropping a segment.
+Extend standalone Wasm32 loads and stores to i64, f32 and f64.
+Check alignment and offset immediates, unaligned access, signed packed loads and traps at the end of memory.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

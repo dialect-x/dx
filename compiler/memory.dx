@@ -164,7 +164,8 @@
 (enum Bulk (Init symbol/Definition symbol/Definition) (Drop symbol/Definition)
   (Copy symbol/Definition symbol/Definition) (Fill symbol/Definition))
 
-(fn/private data-slot [(state T) (item symbol/Definition) (i i32/T)] (result/T i32/T signature/Error)
+; Finds the shared data index used by memory and array instructions.
+(fn data-slot [(state T) (item symbol/Definition) (i i32/T :default 0)] (result/T i32/T signature/Error)
   (match (array/maybe-get (get state segments) i)
     ((Some (:or (Passive token _) (Active (Some token) _ _ _))) :when (ref/same token (get item token))
       (variant _ Ok i))
@@ -177,11 +178,11 @@
     (match op
       ((Init target data)
         (do (vector/push out 8)
-          (binary/unsigned out (try/result (data-slot state data 0)))
+          (binary/unsigned out (try/result (data-slot state data)))
           (binary/unsigned out (try/result (register state symbols target 0)))))
       ((Drop data)
         (do (vector/push out 9)
-          (binary/unsigned out (try/result (data-slot state data 0)))))
+          (binary/unsigned out (try/result (data-slot state data)))))
       ((Copy target source)
         (do (vector/push out 10)
           (binary/unsigned out (try/result (register state symbols target 0)))

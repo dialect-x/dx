@@ -54,6 +54,7 @@
   (Native symbol/Definition (array/T signature/Type)) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (TableCopy Table Table (array/T Expr)) (TableAccess Table text/T (array/T Expr)) (Indirect Table Expr (array/T Expr))
   (GlobalGet cell/T) (GlobalSet cell/T Expr)
+  (ArrayData symbol/Definition bool/T (array/T Expr))
   (Memory symbol/Definition text/T (array/T Expr)) (Bulk memory/Bulk (array/T Expr))
   (Method symbol/Definition text/T signature/Type (array/T signature/Type) (array/T signature/Type) (array/T Expr))
   (Lambda (array/T function/Parameter) Expr) (Get Expr reader/Form record/Field)
@@ -1641,6 +1642,46 @@
     (args (try/result (arguments scope items 2 name count (lambda [_] (builtin scope form "i32/T")))))]
     (variant _ Ok (strict-operation form (builtin scope form (if (= count 2) "unit/T" "i32/T")) (variant Op Memory memory name args) args))))
 
+(fn/private numeric-element [(scope Scope) (token reader/Form) (element signature/Type)]
+  (result/T unit/T signature/Error)
+  (match (signature/underlying element)
+    ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T")} (variant _ Ok ()))
+    (_ (raise (error scope token "expected a numeric array element type")))))
+
+(fn/private from-data [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (numeric (text/= name "array/from-data"))
+    (slot (if numeric 2 1))
+    (_ (try/result (check-count scope items 1 name (+ slot 2))))
+    (type (if numeric
+      (let/* [
+        (token (array/get items 1))
+        (element (try/result (signature/annotation (get scope context) token)))]
+        (do (try/result (numeric-element scope token element))
+          (array-type/of-element (get scope source) form element)))
+      (builtin scope form "byte-array/T")))
+    (data (try/result (memory-name scope (array/get items slot) true)))
+    (args (try/result (arguments scope items (+ slot 1) name 2 (lambda [_] (builtin scope form "i32/T")))))]
+    (variant _ Ok (strict-operation form type (variant Op ArrayData data true args) args))))
+
+(fn/private init-data [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (_ (try/result (check-count scope items 1 name 5)))
+    (data (try/result (memory-name scope (array/get items 1) true)))
+    (token (array/get items 2))
+    (target (try/result (infer scope token)))
+    (type (get target type))
+    (_ (if (signature/exits type) ()
+      (if (text/= name "array/init-data")
+        (try/result (numeric-element scope token
+          (try/result (array-type/require-element type (get scope source) token))))
+        (try/result (check-argument scope name 0 (builtin scope token "byte-array/T") target)))))
+    (indices (try/result (arguments scope items 3 name 3 (lambda [_] (builtin scope form "i32/T")))))
+    (args (array/literal Expr target (array/get indices 0) (array/get indices 1) (array/get indices 2)))]
+    (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op ArrayData data false args) args))))
+
 (fn/private byte-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
@@ -1660,7 +1701,7 @@
         ((:or "byte-array/literal" "byte-array/repeat") "i32/T")
         ("byte-array/copy" :when (= i 2) "byte-array/T")
         (_ (if (= i 0) "byte-array/T" "i32/T"))))))))]
-    (variant _ Ok (literal scope form output (variant Op Primitive name args)))))
+    (variant _ Ok (strict form (builtin scope form output) name args))))
 
 ; Text indexing and slicing check operands independently.
 ; In particular, from-code-units cannot supply the element of an empty inferred array.
@@ -2510,6 +2551,8 @@
         (format-text scope form items))
       ((:or "table/get" "table/set" "table/size" "table/copy" "table/grow" "table/fill" "table/call" "table/call-values") (table-access scope form items name))
       ((:or "global/get" "global/set") (global-access scope form items name))
+      ((:or "array/from-data" "byte-array/from-data") (from-data scope form items name))
+      ((:or "array/init-data" "byte-array/init-data") (init-data scope form items name))
       ((:or "memory/init" "data/drop" "memory/copy" "memory/fill")
         (bulk-operation scope form items name))
       ((:or "memory/size" "memory/grow" "memory/load-byte" "memory/load-u16" "memory/load-i32"

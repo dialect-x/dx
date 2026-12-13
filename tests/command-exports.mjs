@@ -1,9 +1,10 @@
+import {checkArrayData} from './array-data.mjs'
 import {checkBulkMemory} from './bulk-memory.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join, resolve} from 'node:path'
+import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const [, , flag, seed, ...groups] = process.argv
@@ -145,6 +146,26 @@ function build(args, output, resident = false) {
     {cwd, input: resident ? 'build\n' : '', encoding: 'utf8'})
   if (resident) assert.deepEqual(JSON.parse(reply), {ok: true})
   return readFileSync(path)
+}
+
+function checkArrays() {
+  let index = 0
+  for (const args of [[], selected]) {
+    checkArrayData((input, modules, names) => {
+      if (!args.length) {
+        for (const [name, contents] of modules) {
+          const path = join(cwd, name + '.dx')
+          mkdirSync(dirname(path), {recursive: true})
+          writeFileSync(path, contents, {flag: 'wx'})
+        }
+      }
+      const exports = names.map(name => `(export "${name}" ${name})`).join('\n')
+      writeFileSync(entry, `${input}\n(fn main [] unit/T ())\n${exports}`)
+      const bytes = build(args, `arrays-${++index}.wasm`)
+      if (args.length) assert.deepEqual(build(args, `resident-arrays-${index}.wasm`, true), bytes)
+      return bytes
+    })
+  }
 }
 
 function checkData() {
@@ -484,6 +505,7 @@ function checkStartup() {
 const checks = new Map([
   ['memory', checkMemory],
   ['data', checkData],
+  ['array-data', checkArrays],
   ['bindings', checkBindings],
   ['exports', checkExports],
   ['globals', checkGlobals],

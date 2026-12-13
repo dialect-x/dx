@@ -192,7 +192,7 @@
             (_ ()))
           (array/for-each args child)))
       ((Indirect _ value args) (do (visit q value) (array/for-each args child)))
-      ((:or (Do args) (Project _ args) (Primitive _ args) (Memory _ _ args) (Bulk _ args)
+      ((:or (Do args) (Project _ args) (Primitive _ args) (Memory _ _ args) (Bulk _ args) (ArrayData _ _ args)
         (Interrupted _ args) (TableCopy _ _ args) (TableAccess _ _ args) (Throw _ args))
         (array/for-each args child))
       ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _) (GlobalGet _)

@@ -1299,6 +1299,9 @@ function checkHostImports() {
 }
 
 function checkMemory() {
+  compareEmission(`(type/alias Word i32/T)
+(passive-data seed [42 0 0 0])
+(fn f [] i32/T (array/get (array/from-data Word seed 0 1) 0))`, [[]])
   const source = `
 (memory a 1 2)
 (memory b 1)
