@@ -308,7 +308,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Check i32 literal and inclusive `:range` patterns in dX. Start with `compiler/reader.dx`’s `separator`, including its mixture of singletons and ranges in one `:or`. Compare overlaps, covered alternatives, inverted bounds, endpoint values and missing cases with the bootstrap. Keep the representation compact for large ranges.
+Check `raise` and plain `try-result` in dX. Track the nearest function or lambda result type, preserve the successful payload type and check the propagated error against the enclosing result. Compare mismatches and nested callbacks with the bootstrap. Use `compiler/reader.dx`’s `string-form`, `leaf` and `scan` as real targets.
 
 ## Design goals
 
@@ -427,7 +427,9 @@ The [record checker](compiler/records.dx) resolves fields in the defining namesp
 
 The [enum checker](compiler/variants.dx) resolves cases for explicit and contextual `variant` expressions and nullary field defaults. It preserves declaration and use tokens, the case index and specialized payload types. Generic record and enum constructors can infer omitted arguments from context and payloads or fill individual `_` slots. The checker handles the recursive `list/prepend` constructor and `list/empty`.
 
-The [pattern checker](compiler/patterns.dx) binds names in nested enum and boolean matches, including aliases, wildcards, guards and `:or` alternatives. Each alternative keeps its own binding tokens. The guard and body refer to the first alternative’s tokens after the checker verifies matching names and types. The checker handles `text/format` for primitive values and now checks its own reader’s `format-error` and `location` functions. The [coverage checker](compiler/coverage.dx) tests whether each arm can match a value left by earlier unguarded arms and reports missing cases. The dX checker now checks `list/head`, `list/fold`, `option/value-or`, `option/filter`, `result/map` and its own `coverage/specialize` and `coverage/useful` functions.
+The [pattern checker](compiler/patterns.dx) handles enum, boolean and i32 patterns, including aliases, wildcards, guards and `:or` alternatives. Each alternative keeps its own binding tokens. The guard and body refer to the first alternative’s tokens after the checker verifies matching names and types. The checker handles `text/format` for primitive values and now checks its own reader’s `format-error` and `location` functions. The [coverage checker](compiler/coverage.dx) tests whether each arm can match a value left by earlier unguarded arms and reports missing cases. The dX checker now checks `list/head`, `list/fold`, `option/value-or`, `option/filter`, `result/map` and its own `coverage/specialize` and `coverage/useful` functions.
+
+Integer literals and inclusive ranges share an interval representation. Coverage splits a range where the set of matching arms changes and checks the remaining payload fields at each split. The dX checker also supports text equality, UTF-16 code unit access, slicing and construction from code units. It checks the reader’s `separator`, `atom-end`, `comment-end`, `atom`, `field-context`, `advance` and `delimiter` against the bootstrap.
 
 The [dependency report](compiler/deps.dx) reads files directly and deduplicates graph edges. For example, `./dx run --read-dir compiler compiler/deps.dx --direct deps` lists the tool’s own imports. The graph uses source spellings and does not resolve external libraries. See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).
 

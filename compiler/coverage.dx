@@ -1,9 +1,11 @@
 (import std/array)
 (import std/list)
 (import std/option)
+(import std/text)
 
 (enum Pattern
   (Any)
+  (Interval i32/T i32/T)
   (Case text/T (array/T text/T) i32/T (array/T Pattern))
   (Or (array/T Pattern)))
 (struct Missing [(type text/T) (name text/T)])
@@ -77,17 +79,47 @@
       ((None) (alternatives rows choices rest (+ i 1)))
       ((:as _ gap) gap))))
 
+(fn/private at-point [(rows (list/T (list/T Pattern))) (point i32/T)] (list/T (list/T Pattern))
+  (list/filter-map rows (lambda [items]
+    (match items
+      ((Link (Any) rest) (variant _ Some rest))
+      ((Link (Interval low high) rest) :when (and (<= low point) (<= point high))
+        (variant _ Some rest))
+      (_ (variant _ None))))))
+
+; The active rows stay constant until the next start or inclusive end.
+; Subtract only from a later start and advance only below the upper bound.
+(fn/private segment-end [(rows (list/T (list/T Pattern))) (point i32/T) (limit i32/T)] i32/T
+  (list/fold rows limit (lambda [end items]
+    (match items
+      ((Link (Interval low _) _) :when (and (> low point) (<= low end)) (- low 1))
+      ((Link (Interval _ high) _) :when (and (>= high point) (< high end)) high)
+      (_ end)))))
+
+(fn/private interval [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
+  (point i32/T) (limit i32/T)] (option/T Missing)
+  (match (at-point rows point)
+    ((Empty) (variant _ Some (new Missing "i32/T" (text/of-i32 point))))
+    ((:as _ active)
+      (match (search active rest)
+        ((None)
+          (let end (segment-end rows point limit)
+            (if (= end limit) (variant _ None) (interval rows rest (+ end 1) limit))))
+        ((:as _ gap) gap)))))
+
 ; The matrix is nonempty here. An empty candidate is therefore covered.
 (fn/private search-column [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
   (match candidate
     ((Empty) (variant _ None))
+    ((Link (Interval low high) rest) (interval rows rest low high))
     ((Link (Or choices) rest) (alternatives rows choices rest 0))
     ((Link (Case type names i fields) rest)
       (match (specialize rows i (array/repeat (variant Pattern Any) (array/length fields)))
         ((Empty) (variant _ Some (new Missing type (array/get names i))))
         ((:as _ branch) (search branch (push fields (array/length fields) rest)))))
     ((Link (Any) rest)
-      (match (list/find rows (lambda [items] (match items ((Link (Case _ _ _ _) _) true) (_ false))))
+      (match (list/find rows (lambda [items] (match items ((Link (Any) _) false) (_ true))))
+        ((Some (Link (Interval _ _) _)) (interval rows rest -2147483648 2147483647))
         ((Some (Link (Case type names _ _) _)) (wildcard rows rest type names))
         (_ (search (list/map rows (lambda [items] (list/tail items))) rest))))))
 
@@ -99,4 +131,9 @@
     (match (search (matrix previous) (row candidate)) ((Some _) true) ((None) false))))
 
 (fn missing [(previous (array/T Pattern)) (type text/T) (names (array/T text/T))] (option/T Missing)
-  (wildcard (expand (matrix previous)) (list/empty) type names))
+  (let rows (expand (matrix previous))
+    (if (text/= type "i32/T")
+      (match (interval rows (list/empty) -2147483648 2147483647)
+        ((Some _) (variant _ Some (new Missing type "_")))
+        ((None) (variant _ None)))
+      (wildcard rows (list/empty) type names))))

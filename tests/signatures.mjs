@@ -146,6 +146,10 @@ try {
     ['std/list.dx', 'head', 'body'], ['std/option.dx', 'value-or', 'body'], ['std/result.dx', 'map', 'body'],
     ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
     ['compiler/coverage.dx', 'specialize', 'body'], ['compiler/coverage.dx', 'useful', 'body'],
+    ['compiler/reader.dx', 'atom-end', 'body'], ['compiler/reader.dx', 'comment-end', 'body'],
+    ['compiler/reader.dx', 'atom', 'body'], ['compiler/reader.dx', 'field-context', 'body'],
+    ['compiler/reader.dx', 'advance', 'body'], ['compiler/reader.dx', 'delimiter', 'body'],
+    ['compiler/reader.dx', 'separator', 'body'], ['compiler/coverage.dx', 'segment-end', 'body'],
     ['compiler/reader.dx', 'format-error', 'body'],
     ['compiler/reader.dx', 'location', 'body'],
     ['compiler/bodies.dx', 'error', 'body'], ['std/pair.dx', 'make', 'body'],
@@ -166,8 +170,16 @@ try {
 
   const body = (input, status = 0) => query(input, status, {kind: 'body'})
   const match = arms => '(enum E (Empty) (Pair i32/T bool/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
+  const integer = arms => '(fn f [(n i32/T)] i32/T (match n ' + arms + '))'
   const reordered = arms => '(enum E (A i32/T bool/T) (B bool/T i32/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
   for (const input of [
+    integer('((:range -2147483648 2147483647) 1)'),
+    integer('((:or (:range -2147483648 -1) (:range 0 2147483647)) 1)'),
+    integer('(-2147483648 1) ((:range -2147483647 2147483646) 2) (2147483647 3)'),
+    integer('((:range 1 4) 1) ((:range 4 8) 2) (_ 3)'),
+    integer('((:as (:range 0 0) x) :when (= x 0) x) (0 2) (_ 0)'),
+    match('((Empty) 0) ((Pair (:range -2147483648 0) _) 1) ((Pair (:range 1 2147483647) _) 2)'),
+    match('((Pair (:range 0 2) true) 1) ((Pair (:range 2 4) false) 2) ((Pair 1 false) 3) (_ 0)'),
     reordered('((:or (A x flag) (B flag x)) :when flag x) ((:or (A x _) (B _ x)) x)'),
     match('((:or (Pair x true) (Pair x _)) x) ((Empty) 0)'),
     match('((Pair x (:or true false)) x) ((Empty) 0)'),
@@ -280,6 +292,13 @@ try {
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
+    integer('((:range -2147483648 2147483646) 1)'),
+    integer('((:range -2147483648 0) 1) ((:range 1 2147483647) 2) (_ 0)'),
+    integer('((:range 0 1) 1) ((:range 2 3) 2) ((:range 0 3) 3) (_ 4)'),
+    integer('((:or (:range 1 3) 3) 0) (_ 1)'),
+    integer('((:range -2147483648 2147483647) :when false 0)'),
+    match('((Empty) 0) ((Pair (:range -2147483648 0) _) 1)'),
+    match('((Pair (:range 0 2) true) 1) ((Pair (:range 2 4) false) 2) ((Pair 2 _) 3) (_ 0)'),
     '(fn f [] (array/T i32/T) (array/literal i32/T true))',
     '(fn f [] i32/T (array/get (array/literal _ 2 true) 0))',
     '(fn f [] (array/T bool/T) (array/literal _ true 2))',
@@ -416,6 +435,14 @@ try {
   }
   // The bootstrap reports these errors without source positions.
   for (const [input, expected, diagnostic] of [
+    ['(fn f [] i32/T (text/code-unit-at "abc" true))', /TypeMismatch/, /argument 2 .* expects i32\/T, got bool\/T/],
+    ['(fn f [] text/T (text/slice 1 0 1))', /TypeMismatch/, /argument 1 .* expects text\/T, got i32\/T/],
+    ['(fn f [] text/T (text/from-code-units (array/literal bool/T true) 0 1))', /TypeMismatch/, /expects .*i32\/T.*got .*bool\/T/],
+    ['(fn f [] i32/T (text/code-unit-length))', /WrongArity/, /expects 1 argument, got 0/],
+    [integer('((:range 2 1) 1) (_ 0)'), /InvalidPattern/, /lower bound exceeds upper bound/],
+    [integer('((:range 0 1.5) 1) (_ 0)'), /ExpectedI32/, /expected an i32\/T literal/],
+    [integer('(-2147483649 1) (_ 0)'), /ExpectedI32/, /expected an i32\/T literal/],
+    [integer('(2147483648 1) (_ 0)'), /ExpectedI32/, /expected an i32\/T literal/],
     ['(struct S [(x i32/T :default 0)]) (fn f [] S (new S))', /WrongArity/, /expects 1 field, got 0/],
     ['(struct S []) (fn f [] S (new S 1))', /WrongArity/, /expects 0 fields, got 1/],
     ['(fn f [] bool/T (variant bool/T X))', /ExpectedEnum/, /expected an enum.*bool\/T/i],

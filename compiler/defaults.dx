@@ -39,8 +39,9 @@
             ((Text _) "text/T")
             ((Group 40 (:array)) "unit/T")
             ((Number _ n)
-              (if (f64/= (f64/from-i32 (i32/truncate-saturating-f64 n)) n) "i32/T"
-                (raise (new signatures/Error source marker (text/format "invalid literal " label)))))
+              (match (reader/maybe-i32 n)
+                ((Some _) "i32/T")
+                ((None) (raise (new signatures/Error source marker (text/format "invalid literal " label))))))
             ((Group 40 (:array {value (Symbol (:or "i64/literal" "f32/literal" "f64/literal" "v128/literal"))} :rest))
               (raise (new signatures/Error source marker (text/format "unsupported numeric " label))))
             (_ (raise (new signatures/Error source marker (text/format label " must be a literal")))))

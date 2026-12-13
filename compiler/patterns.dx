@@ -11,7 +11,7 @@
 (import std/vector)
 
 (struct T [(form reader/Form) (type signatures/Type) (op Op)])
-(enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Or (array/T Alternative))
+(enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Interval i32/T i32/T) (Or (array/T Alternative))
   (Case reader/Form variants/Case (array/T text/T) (array/T T)))
 (struct Alternative [(pattern T) (parameters (array/T signatures/Parameter))])
 (struct Arm [(pattern T) (parameters (array/T signatures/Parameter))
@@ -69,6 +69,14 @@
         (lambda [param] (bind scope (get param token) (binding-name param) (get param type)))))
         (variant _ Ok (new T form type (variant Op Or choices)))))))
 
+(fn/private bound [(scope Scope) (form reader/Form)] (result/T i32/T signatures/Error)
+  (match (get form value)
+    ((Number _ n)
+      (match (reader/maybe-i32 n)
+        ((Some value) (variant _ Ok value))
+        ((None) (raise (error scope form "expected an i32/T literal")))))
+    (_ (raise (error scope form "expected an i32/T literal")))))
+
 (fn/private check [(scope Scope) (type signatures/Type) (form reader/Form) (nested bool/T)]
   (result/T T signatures/Error)
   (match (get form value)
@@ -76,6 +84,14 @@
     ((Symbol name) :when nested
       (do (try-result (bind scope form name type))
         (variant _ Ok (new T form type (variant Op Bind)))))
+    ((Number _ _) :when (text/= (get (signatures/underlying type) name) "i32/T")
+      (let value (try-result (bound scope form))
+        (variant _ Ok (new T form type (variant Op Interval value value)))))
+    ((Group 40 (:array {value (Keyword "range")} start end))
+      :when (text/= (get (signatures/underlying type) name) "i32/T")
+      (let/* [(low (try-result (bound scope start))) (high (try-result (bound scope end)))]
+        (if (> low high) (raise (error scope form "range lower bound exceeds upper bound"))
+          (variant _ Ok (new T form type (variant Op Interval low high))))))
     ((Boolean b) :when (text/= (get (signatures/underlying type) name) "bool/T")
       (variant _ Ok (new T form type (variant Op Bool b))))
     ((Group 40 (:array {value (Keyword "as")} inner (:as {value (Symbol name)} token)))
@@ -105,6 +121,7 @@
     ((:or (Bind) (Wildcard)) (variant _ Any))
     ((Alias child _) (shape child))
     ((Or choices) (variant _ Or (array/map choices (lambda [item] (shape (get item pattern))))))
+    ((Interval low high) (variant _ Interval low high))
     ((Bool b) (variant _ Case "bool/T" (array/literal text/T "false" "true")
       (if b 1 0) (array/literal coverage/Pattern)))
     ((Case _ item labels children)

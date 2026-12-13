@@ -339,6 +339,22 @@
     (args (try-result (arguments scope items 1 name arity (lambda [_] type))))]
     (variant _ Ok (literal scope form output (variant Op Primitive name args)))))
 
+; Text indexing and slicing check operands independently. In particular,
+; from-code-units cannot supply the element of an empty inferred array.
+(fn/private text-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+  (result/T Expr signatures/Error)
+  (let/* [(arity (match name ("text/code-unit-length" 1) ("text/code-unit-at" 2) (_ 3)))
+    (_ (try-result (check-count scope items 1 name arity)))
+    (int (builtin scope form "i32/T"))
+    (source (if (text/= name "text/from-code-units") (arrays/of-element (get scope source) form int)
+      (builtin scope form "text/T")))
+    (args (try-result (array/try-init arity
+      (lambda [(i i32/T)] (result/T Expr signatures/Error)
+        (let arg (try-result (infer scope (array/get items (+ 1 i))))
+          (do (try-result (check-argument scope name i (if (= i 0) source int) arg))
+            (variant _ Ok arg)))))))]
+    (variant _ Ok (literal scope form (if (= arity 3) "text/T" "i32/T") (variant Op Primitive name args)))))
+
 ; Until trait resolution is available, accept only the built-in Display instances.
 (fn/private format-text [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
   (result/T Expr signatures/Error)
@@ -563,6 +579,9 @@
                 ((Declared sig) (named-call scope form items id 2 sig expected))
                 ((Missing) (raise (unbound scope callee id)))))
             (_ (call scope form items name 2 (try-result (infer scope callee)))))))
+      ("text/=" (primitive scope form items name 2 "text/T" "bool/T"))
+      ((:or "text/code-unit-length" "text/code-unit-at" "text/slice" "text/from-code-units")
+        (text-operation scope form items name))
       (_ :when (symbols/imports (get scope index) (get scope owner) name "std/text" "format")
         (format-text scope form items))
       ("array/literal" :when (> (array/length items) 1) (array-literal scope form items expected))
@@ -592,10 +611,9 @@
     ((Boolean b) (variant _ Ok (literal scope form "bool/T" (variant Op Bool b))))
     ((Text s) (variant _ Ok (literal scope form "text/T" (variant Op Text s))))
     ((Number _ n)
-      (let value (i32/truncate-saturating-f64 n)
-        (if (f64/= (f64/from-i32 value) n)
-          (variant _ Ok (literal scope form "i32/T" (variant Op Int value)))
-          (raise (error scope form "expected an i32/T literal")))))
+      (match (reader/maybe-i32 n)
+        ((Some value) (variant _ Ok (literal scope form "i32/T" (variant Op Int value))))
+        ((None) (raise (error scope form "expected an i32/T literal")))))
     ((Group 40 (:array)) (variant _ Ok (literal scope form "unit/T" (variant Op Unit))))
     ((Symbol name)
       (match (try-result (target scope form name))

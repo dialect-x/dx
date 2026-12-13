@@ -93,3 +93,44 @@
               (if (coverage/useful rows (get c pattern))
                 (!= (i32/| covered (get c mask)) covered)
                 (= (i32/| covered (get c mask)) covered))))))))))))
+
+(fn/private span [(low i32/T) (high i32/T)] coverage/Pattern
+  (variant _ Interval low high))
+
+(test "interval coverage keeps both signed endpoints and an interior gap"
+  (let/* [(left (span -2147483648 -1)) (right (span 1 2147483647))
+    (rows (array/literal coverage/Pattern (either left right)))
+    (full (array/literal coverage/Pattern left (span 0 0) right))
+    (labels (array/literal text/T "_"))]
+    (and (! (coverage/useful rows (span -2147483648 -2147483648)))
+      (! (coverage/useful rows (span 2147483647 2147483647)))
+      (coverage/useful rows (span -1 1))
+      (match (coverage/missing rows "i32/T" labels) ((Some {name "_"}) true) (_ false))
+      (! (coverage/useful full (any)))
+      (match (coverage/missing full "i32/T" labels) ((None) true) (_ false)))))
+
+(test "overlapping ranges cover both sibling flags only at their intersection"
+  (let rows (array/literal coverage/Pattern (end)
+    (pair (span -2147483648 2) (bit 0)) (pair (span 2 2147483647) (bit 1)))
+    (and (! (coverage/useful rows (pair (span 2 2) (any))))
+      (coverage/useful rows (pair (span 1 2) (any)))
+      (coverage/useful rows (pair (span 2 3) (any)))
+      (match (coverage/missing rows "Tree" (names))
+        ((Some {type "bool/T" name "true"}) true) (_ false)))))
+
+(fn/private contains [(pattern coverage/Pattern) (n i32/T)] bool/T
+  (match pattern ((Interval a b) (and (<= a n) (<= n b))) (_ false)))
+
+(test "interval usefulness agrees with enumeration over all triples of five-point intervals"
+  (let/* [(points (array/literal i32/T -2 -1 0 1 2))
+    (cases (array/literal coverage/Pattern
+      (span -2 -2) (span -2 -1) (span -2 0) (span -2 1) (span -2 2)
+      (span -1 -1) (span -1 0) (span -1 1) (span -1 2)
+      (span 0 0) (span 0 1) (span 0 2) (span 1 1) (span 1 2) (span 2 2)))]
+    (array/all cases (lambda [a]
+      (array/all cases (lambda [b]
+        (let rows (array/literal coverage/Pattern a b)
+          (array/all cases (lambda [c]
+            (let uncovered (array/any points (lambda [n]
+              (and (contains c n) (! (contains a n)) (! (contains b n)))))
+              (if uncovered (coverage/useful rows c) (! (coverage/useful rows c)))))))))))))

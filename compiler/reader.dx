@@ -2,6 +2,7 @@
 (import std/f64)
 (import std/json)
 (import std/list)
+(import std/option)
 (import std/result)
 (import std/text)
 (import std/vector)
@@ -54,6 +55,11 @@
         ((None) (f64/reinterpret-i64 (if (= (text/code-unit-at token 0) 45)
           (i64/literal "-4503599627370496") (i64/literal "9218868437227405312")))))
         (variant Value Number token value)))))
+
+; Expressions, defaults and pattern bounds accept the same exact i32 values.
+(fn maybe-i32 [(number f64/T)] (option/T i32/T)
+  (let value (i32/truncate-saturating-f64 number)
+    (if (f64/= (f64/from-i32 value) number) (variant _ Some value) (variant _ None))))
 
 (fn/private atom [(token text/T)] Value
   (match (text/code-unit-at token 0)
