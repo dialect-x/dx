@@ -53,18 +53,60 @@ export function compileStandalone(compiler, entry, query, {block, names = [], la
   }
 }
 
+/** Validates a private build artifact with the target engine when Node lacks a Wasm proposal. */
+export function validateWithWasmtime(path, bytes) {
+  // Wasmtime also accepts text and components, while the compiler must return a core binary.
+  if (!bytes.subarray(0, 8).equals(Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]))) {
+    throw new Error('Invalid standalone Wasm output')
+  }
+  // Both build paths use a fresh temporary directory and remove the compiled file with it.
+  execFileSync('wasmtime', ['compile', '-O', 'opt-level=0',
+    '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y,wide-arithmetic=y,custom-page-sizes=y',
+    '-o', path + '.cwasm', path], {stdio: 'pipe'})
+}
+
+// A validated core module starts with optional custom, type and import sections.
+// Stop before function declarations so Node never needs to decode the instruction stream.
+function importPrefix(bytes) {
+  let end = 8
+  while (end < bytes.length && bytes[end] <= 2) {
+    const id = bytes[end++]
+    let size = 0
+    for (let shift = 0; shift < 35; shift += 7) {
+      const byte = bytes[end++]
+      size += (byte & 127) * 2 ** shift
+      if (byte < 128) break
+    }
+    end += size
+    if (id === 2) break
+  }
+  return bytes.subarray(0, end)
+}
+
+function commandImports(bytes, path) {
+  let module
+  try {
+    module = new WebAssembly.Module(bytes)
+  } catch (error) {
+    if (!(error instanceof WebAssembly.CompileError)) throw error
+    validateWithWasmtime(path, bytes)
+    module = new WebAssembly.Module(importPrefix(bytes))
+  }
+  return WebAssembly.Module.imports(module)
+}
+
 if (import.meta.main) {
   const [, , compiler, workspace, entry, output] = process.argv
   try {
     const bytes = compileStandalone(compiler, entry, output ? 'build' : 'check', {layout: sourceLayout(entry, workspace)})
     if (output) {
-      const imports = WebAssembly.Module.imports(new WebAssembly.Module(bytes))
-      const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
       writeFileSync(output, bytes, {flag: 'wx'})
+      const imports = commandImports(bytes, output)
+      const needs = (module, name) => imports.some(i => i.module === module && i.name === name)
       console.log(needs('wasi:clocks/monotonic-clock@0.2.0', 'now'), needs('dx_process_v1', 'run'))
     }
   } catch (error) {
-    console.error(error.message)
+    console.error(error.stderr?.toString().trimEnd() || error.message)
     process.exitCode = 1
   }
 }

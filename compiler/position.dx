@@ -193,7 +193,7 @@
             (_ ()))
           (array/for-each args child)))
       ((Indirect _ _ args) (array/for-each args child))
-      ((:or (Do args) (Project _ args) (Primitive _ args) (Simd _ _ args) (Memory _ _ args) (Bulk _ args) (ArraySegment _ _ args)
+      ((:or (Do args) (Project _ args) (Primitive _ args) (WideArithmetic _ args) (Simd _ _ args) (Memory _ _ args) (Bulk _ args) (ArraySegment _ _ args)
         (Interrupted _ args) (TableInit _ _ args) (TableCopy _ _ args) (TableAccess _ _ args) (Throw _ args))
         (array/for-each args child))
       ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (GlobalGet _) (DropElements _)

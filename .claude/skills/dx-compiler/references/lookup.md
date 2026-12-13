@@ -348,13 +348,24 @@ See [migration tests](migration.md#executable-output) for coverage.
 ### Scalar operators
 
 Resolve the namespace with `symbol/scalar` before translating named operators to symbols in `body/scalar-operator`.
-Test the same call through the default numeric prefix, an aliased standard float import and a user namespace that owns that prefix.
+Test the same call through the default numeric prefix, an aliased standard import and a user namespace that owns that prefix.
+Keep compiler-provided namespaces such as `std/i64` in `source/intrinsic` so imports bind aliases without trying to open a source file.
 An ordinary import can hide an intrinsic even when it supplies no matching member.
 Check diagnostics against the written token.
 
 Use `node tests/signatures.mjs --numeric` to compare execution with the bootstrap and check that named and symbolic forms produce identical binaries.
 Group related operators into a single module with several exports to share compiler setup.
 When testing exact float payloads, convert the result to integer bits inside Wasm before it crosses the host boundary.
+
+### Native wide arithmetic
+
+Use `signature/packed` to resolve the standard pair and `pack-results` to collect Wasm results in low-word then high-word order.
+Run `node tests/signatures.mjs --numeric --quick` to exercise the arithmetic against BigInt and `std/wide` in Wasmtime.
+Drop `--quick` to compare the emitted bytes with a self-built compiler.
+
+When adding proposal instructions, also exercise `node tests/launcher.mjs --compiler FILE.wasm`.
+A successful Wasmtime invocation can miss a rejection by the JavaScript host during import inspection or resident builds.
+Keep validation before output publication and check that a command combining proposal instructions and host imports still requires its grants.
 
 ### SIMD operations
 

@@ -30,6 +30,17 @@
                 ((Ok {source {path "src/nested/c.dx"} owner "nested/c"}) true)
                 (_ false)))))))))
 
+(test "compiler-provided namespaces bind aliases without opening source files"
+  (let load (lambda [(path text/T)] (result/T text/T text/T)
+    (match path
+      ("app.dx" (variant _ Ok (text/format
+        "(import std/i32 :as word) (import std/i64) (import std/eq) (import std/cont) "
+        "(import std/i31) (import std/v128) (import std/unit)")))
+      (_ (raise path))))
+    (match (source/load "app.dx" load :standard true)
+      ((Ok {units (:array _)}) true)
+      (_ false))))
+
 (test "inline imports are registered early and share their containing source"
   (match (source/load "app.dx" (lambda [path]
     (match path

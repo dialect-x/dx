@@ -71,22 +71,25 @@ export function checkNativeWide(compile, work) {
   const binary = compile(`
 (import std/wide)
 (import std/pair)
+(import std/i64 :as n)
 (fn/private words-match [(native wide/T) (portable wide/T) (low i64/T) (high i64/T)] bool/T
   (and (i64/= (get native first) low) (i64/= (get native second) high)
     (i64/= (get portable first) low) (i64/= (get portable second) high)))
-(fn/private check [(al i64/T) (ah i64/T) (bl i64/T) (bh i64/T)
+(fn/private check [(al n/T) (ah n/T) (bl n/T) (bh n/T)
   (sl i64/T) (sh i64/T) (dl i64/T) (dh i64/T)
   (ml i64/T) (mh i64/T) (ul i64/T) (uh i64/T)] bool/T
-  (let/* [(a (pair/make al ah)) (b (pair/make bl bh))]
+  (let/* [
+    (a (pair/make al ah))
+    (b (pair/make bl bh))]
     (and (words-match (i64/add128 al ah bl bh) (wide/+ a b) sl sh)
-      (words-match (i64/sub128 al ah bl bh) (wide/- a b) dl dh)
-      (words-match (i64/mul-wide al bl) (wide/mul-signed al bl) ml mh)
+      (words-match (n/sub128 al ah bl bh) (wide/- a b) dl dh)
+      (words-match (n/mul-wide al bl) (wide/mul-signed al bl) ml mh)
       (words-match (i64/mul-wide-unsigned al bl) (wide/mul-unsigned al bl) ul uh))))
 (fn run [] bool/T (and ${cases.join(' ')}))`)
   const file = join(work, 'wide-arithmetic.wasm')
   writeFileSync(file, binary)
   const result = execFileSync('wasmtime', ['run', '-W', 'wide-arithmetic=y', '--invoke', 'run', file],
-    {encoding: 'utf8'})
+    {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']})
   assert.equal(result.trim(), '1')
 }
 

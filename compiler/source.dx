@@ -107,6 +107,12 @@
             :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why))))]
           (register state (new Source file content) target))))))
 
+; Identifies standard namespaces whose members are supplied entirely by the compiler.
+(fn intrinsic [(target text/T)] bool/T
+  (match target
+    ((:or "std/i32" "std/i64" "std/eq" "std/cont" "std/i31" "std/v128" "std/unit") true)
+    (_ false)))
+
 ; Registration and traversal are separate.
 ; Forward inline references are already registered, but their own imports still need a first visit.
 (fn/private walk [(state State) (root text/T) (load Loader) (seen (set/T text/T))
@@ -123,7 +129,8 @@
             (binding (array/get imports i))
             (target (get binding target))
             (more (list/prepend (new Frame unit (+ i 1)) rest))]
-            (if (or (and (! (get state standard)) (text/starts-with target "std/")) (! (set/insert seen target)))
+            (if (or (intrinsic target) (and (! (get state standard)) (text/starts-with target "std/"))
+              (! (set/insert seen target)))
               (walk state root load seen more)
               (let child (try/result (dependency state root load (get unit source) binding))
                 (walk state root load seen (list/prepend (new Frame child 0) more))))))))))

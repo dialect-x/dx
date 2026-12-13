@@ -13,6 +13,7 @@
       (match path
         ("app.dx" (variant _ Ok input))
         ("dep.dx" (variant _ Ok dependency))
+        ("std/pair.dx" (variant _ Ok "(struct (T A B) [(first A) (second B)])"))
         ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T)) (fn (same (A Eq)) [(x A) (y A)] bool/T true) (impl Eq bool/T (equal same-bool)) (fn same-bool [(x bool/T) (y bool/T)] bool/T true)"))
         (_ (variant _ Err path)))) :standard true))
     (graph (match loaded ((Ok tree) tree) (_ (trap))))
@@ -468,3 +469,17 @@
   (result/is-ok (check
     "(memory m 1) (fn f [] i32/T (memory/store-byte m (return 42) (trap))) (fn g [] bool/T (memory/grow m (return true)))"
     "")))
+
+(test "wide arithmetic requires the standard pair and checks the word count and types"
+  (and
+    (match (check "(fn f [(x i64/T)] i64/T (get (i64/mul-wide x x) first))" "")
+      ((Err {message message}) (text/contains message "std/pair"))
+      (_ false))
+    (array/all (array/literal text/T
+      "(n/add128 x x)" "(n/sub128 x x x true)" "(n/mul-wide 1 x)" "(n/mul-wide-unsigned x x x)")
+      (lambda [call]
+        (! (result/is-ok (check (text/format "(import std/i64 :as n) (import std/pair) "
+          "(fn f [(x n/T)] n/T (get " call " first))") "")))))
+    (result/is-ok (check (text/format "(import std/i64 :as n) (import std/pair :as p) "
+      "(fn product [(x n/T)] (p/T n/T n/T) (n/mul-wide x x)) "
+      "(fn exit [] bool/T (n/add128 (n/literal \"0\") (return true) (trap) (trap)))") ""))))

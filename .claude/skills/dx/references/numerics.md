@@ -153,10 +153,12 @@ Import `std/pair` for the native wide-arithmetic instructions.
 `i64/mul-wide` takes two signed words and `i64/mul-wide-unsigned` takes two unsigned words.
 For `i64/add128` and `i64/sub128`, pass each operand’s low and high i64 words in order.
 All four return a low-word/high-word pair.
+For example, `(get (i64/mul-wide-unsigned a b) second)` gives the high 64 bits of the unsigned product.
+Importing `std/i64` as `n` also makes these operations available through `n/mul-wide` and its siblings.
 `./dx run` enables the proposal.
 For standalone Wasm use `wasmtime run -W wide-arithmetic=y`.
 
-Import `std/wide` for portable 128-bit arithmetic.
+Import `std/wide` for portable 128-bit arithmetic, including in Node-hosted `dx test` suites.
 A `wide/T` is a `(pair/T i64/T i64/T)` with the low word first.
 `wide/+`, `wide/-` and `wide/*` take two such values and wrap modulo 2¹²⁸.
 Given two i64 operands, `wide/mul-signed` and `wide/mul-unsigned` return their exact 128-bit product using the respective signedness.

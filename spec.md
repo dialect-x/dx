@@ -19,7 +19,10 @@ The host reopens the compiler when the entry gains or loses a manifest or a gran
 Both compilers support [scalar operators](.claude/skills/dx/references/numerics.md), integer bit counts and zero tests.
 The standalone compiler lowers named and symbolic forms such as `i64/mul` and `i64/*` to the same operation.
 It supports `f32/from-f64`, `f64/from-f32` and exact binary64 word construction and extraction.
-Native wide arithmetic returning a pair remains outside the standalone subset.
+Both compilers support native wide arithmetic with `std/pair`.
+Use `i64/mul-wide`, `i64/mul-wide-unsigned`, `i64/add128` or `i64/sub128` for a pair of low and high words.
+The standalone launcher validates instructions outside Node’s feature set with Wasmtime before publishing a build.
+Use `std/wide` for portable operations in Node-hosted tests.
 
 The standalone compiler supports `v128/T` in function signatures, arrays, globals and literal defaults.
 Use `v128/literal` with sixteen bytes in memory order.
@@ -866,11 +869,11 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Port native wide integer arithmetic to the standalone compiler.
-Resolve the imported `std/pair` type and pack the low and high words in that order.
-Test signed and unsigned multiplication, addition with carry and subtraction with borrow.
-Reject missing imports, incorrect arity and non-i64 operands.
-Validate the emitted instructions with wide arithmetic enabled and execute them in a supporting runtime.
+Extend standalone Wasm32 memory declarations with explicit address types, shared limits and custom page sizes.
+Use the same limit checks for local and imported memory and require a maximum for shared memory.
+Compare encoded flags, page sizes and unsigned limits against the bootstrap.
+Test the public launcher with custom page sizes and verify host imports even when the runtime needs a proposal.
+Follow with atomic memory operations and Memory64.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

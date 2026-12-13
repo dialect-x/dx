@@ -103,6 +103,19 @@ try {
   invoke(['build', 'main.dx'])
   assert.ok(WebAssembly.validate(readFileSync(join(app, 'main.wasm'))))
   assert.equal(invoke(['run', 'main.dx']), '42\n')
+  const wide = `(import std/pair)
+(import std/i64 :as n)
+(fn main [] unit/T
+  (let product (n/mul-wide-unsigned (n/literal "-1") (n/literal "2"))
+    (if (n/= (get product second) (n/literal "1")) () (trap))))`
+  write('wide.dx', wide)
+  invoke(['build', 'wide.dx'])
+  assert.equal(invoke(['run', 'wide.dx']), '')
+  assert.deepEqual(JSON.parse(invoke(['build', '--stdio', 'wide.dx', '-o', 'wide-session.wasm'],
+    {input: 'build\n'})), {ok: true})
+  assert.deepEqual(readFileSync(join(app, 'wide-session.wasm')), readFileSync(join(app, 'wide.wasm')))
+  write('wide-clock.dx', '(import std/clock)\n' + wide.replace('() (trap)', '(do (clock/now) ()) (trap)'))
+  assert.match(invoke(['run', 'wide-clock.dx'], {status: 1}), /requires --allow-clock/)
   assert.match(invoke(['test']), /1 passed, 0 failed/)
   assert.equal(invoke(['type', 'main.dx', '3', '34']), '(-> i32/T)\n')
   assert.equal(invoke(['definition', 'main.dx', '3', '34']), join(app, 'answer.dx') + ':1:5\n')

@@ -60,6 +60,7 @@
   (TableCopy Table Table (array/T Expr)) (TableAccess Table text/T (array/T Expr)) (Indirect Table signature/Type (array/T Expr))
   (GlobalGet cell/T) (GlobalSet cell/T Expr)
   (ArraySegment Segment bool/T (array/T Expr))
+  (WideArithmetic i32/T (array/T Expr))
   (Simd i32/T (array/T i32/T) (array/T Expr))
   (Memory symbol/Definition memory/Access (array/T Expr)) (Bulk memory/Bulk (array/T Expr))
   (Method symbol/Definition text/T signature/Type (array/T signature/Type) (array/T signature/Type) (array/T Expr))
@@ -1381,6 +1382,15 @@
     (result (if (or (signature/exits (get left type)) (signature/exits (get right type)))
       (exit-type scope form) (builtin scope form "bool/T")))]
     (variant _ Ok (new Expr form result (variant Op Primitive "ref/same" (array/literal Expr left right))))))
+
+(fn/private wide-arithmetic [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (name text/T) (code i32/T) (count i32/T)] (result/T Expr signature/Error)
+  (let/* [
+    (word (builtin scope form "i64/T"))
+    (args (try/result (arguments scope items 1 name count (lambda [_] word))))
+    (slots (with (builtin scope (array/get items 0) "[values]") {args (array/literal signature/Type word word)}))
+    (pair (try/result (signature/packed (get scope index) slots)))]
+    (variant _ Ok (strict-operation form pair (variant Op WideArithmetic code args) args))))
 
 (fn/private primitive [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (arity i32/T) (input text/T) (output text/T)] (result/T Expr signature/Error)
@@ -2705,6 +2715,10 @@
       ((:or "ref/cast" "ref/test") (cast scope form items name))
       ("ref/same" (same-reference scope form items))
       ((:or "i64/literal" "f32/literal" "f64/literal" "v128/literal") (wide-literal scope form items name))
+      ("i64/add128" (wide-arithmetic scope form items written 19 4))
+      ("i64/sub128" (wide-arithmetic scope form items written 20 4))
+      ("i64/mul-wide" (wide-arithmetic scope form items written 21 2))
+      ("i64/mul-wide-unsigned" (wide-arithmetic scope form items written 22 2))
       ("i64/from-bits" (primitive scope form items name 2 "i32/T" "i64/T"))
       ("i31/from-i32" (primitive scope form items name 1 "i32/T" "i31/T"))
       ((:or "i32/from-i31" "i32/from-i31-unsigned") (primitive scope form items name 1 "i31/T" "i32/T"))

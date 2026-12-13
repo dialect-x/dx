@@ -178,7 +178,7 @@
       (if (and external (get item private)) (raise (variant Error Private name))
         (variant _ Ok item)))))
 
-; Resolves scalar spellings through standard float imports.
+; Resolves built-in types and operations through standard namespace aliases.
 ; @returns `None` when an ordinary import owns the numeric prefix.
 (fn scalar [(index T) (owner text/T) (written text/T)] (option/T text/T)
   (match (text/split-once written "/")
@@ -187,6 +187,10 @@
         ((Some scope) (map/get (get scope aliases) prefix))
         (_ (variant _ None)))
         (match target
+          ((Some path) :when (source/intrinsic path)
+            (variant _ Some (text/format (text/slice path 4 (text/code-unit-length path)) "/" op)))
+          ((Some "std/bool") :when (or (text/= op "T") (text/= op "!"))
+            (variant _ Some (text/format "bool/" op)))
           ((Some "std/f32") (variant _ Some (text/format "f32/" op)))
           ((Some "std/f64") (variant _ Some (text/format "f64/" op)))
           ((Some _) :when (match prefix ((:or "i32" "i64" "f32" "f64" "v128" "i8x16" "i16x8" "i32x4" "i64x2" "f32x4" "f64x2") true) (_ false)) (variant _ None))

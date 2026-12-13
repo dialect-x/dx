@@ -6,6 +6,7 @@ import {join, resolve} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {isModuleFile, readFile} from '../tools/check-source.mjs'
 import {prepare} from './seed.mjs'
+import {checkNativeWide} from './wide.mjs'
 import {rebuild} from './rebuild.mjs'
 
 const quick = process.argv.includes('--quick')
@@ -1228,7 +1229,34 @@ function checkVectors() {
   }
 }
 
+function checkNativeArithmetic() {
+  compareEmission(`(import std/i32 :as word)
+(import std/i64 :as long)
+(import std/v128 :as vec)
+(import std/i31 :as small)
+(import std/bool :as flag)
+(import std/unit :as u)
+(global base long/T (long/literal "2"))
+(fn/private noop [] u/T ())
+(fn f [(x word/T) (active flag/T)] long/T
+  (let/* [
+    (a (small/from-i32 x))
+    (v (vec/& (i32x4/splat (word/from-i31 a)) (i32x4/splat 255)))]
+    (do
+      (noop)
+      (if (flag/! active) (global/get base)
+        (long/* (global/get base) (long/from-i32 (i32x4/extract-lane v 2)))))))`,
+    [[0, 0], [-1, 1], [513, 1]], {standard: true})
+  checkNativeWide(source => {
+    writeFileSync(entry, source)
+    const bytes = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit', name: 'run'})
+    execFileSync('wasm-tools', ['validate', '--features', 'wide-arithmetic'], {input: bytes})
+    return bytes
+  }, work)
+}
+
 function checkNumericConversions() {
+  checkNativeArithmetic()
   checkVectors()
   checkScalarOperators()
   // Keep NaN payloads in Wasm until both words have been inspected.
