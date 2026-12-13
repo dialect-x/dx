@@ -938,7 +938,29 @@ A forwarding lambda can target a generic function with [parameter defaults](lang
       (select-by true true false))))
 ```
 
-Both rules require plain unannotated parameters and repeated positional calls. A projection returns a bare parameter. A forwarder calls a generic declaration or generic alias. Omitting a default inside the lambda, targeting a function with `:optional` parameters, computing an argument, capturing a runtime value, adding an explicit annotation or using the lambda as a value keeps one signature. Use a named generic function for more general polymorphism.
+For an `:optional` parameter, the call **inside** the lambda determines its input type. A direct call wraps the payload in `Some`. Using `apply` there passes an option unchanged. Calling the resulting lambda with `apply` preserves that choice.
+
+```dx
+(import std/option :as o)
+
+(fn (box A) [(item (o/T A) :optional)] (o/T A) item)
+
+(test "forwarding a payload or a complete option"
+  (let/* [(pack (lambda [x] (box x)))
+    (pass (lambda [x] (apply box x)))]
+    (and (o/value-or (apply pack true) false)
+      (match (pack (variant (o/T i32/T) None))
+        ((Some (None)) true)
+        (_ false))
+      (match (pass (variant (o/T bool/T) None))
+        ((None) true)
+        (_ false))
+      (= (o/value-or (apply pass (variant o/T Some 42)) 0) 42))))
+```
+
+Here `pack` has type `(-> A (o/T A))` and `pass` has type `(-> (o/T A) (o/T A))`. Both require one input.
+
+Both rules require plain unannotated parameters and repeated positional calls. A projection returns a bare parameter. A forwarder calls a generic declaration or generic alias. Omitting a default or optional argument inside the lambda, computing an argument, capturing a runtime value, adding an explicit annotation or using the lambda as a value keeps one signature. Use a named generic function for more general polymorphism.
 
 For ordinary local lambdas, direct calls, `apply` and uses as a callback argument to named functions share one signature. Literals, typed locals, built-in operations and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
 

@@ -1,7 +1,7 @@
 ///|
 priv enum LocalLambdaBody {
   Projection(Int32)
-  Forward(Form, ArrayView[Form])
+  Forward(Form, ArrayView[Form], Bool)
 }
 
 ///|
@@ -23,9 +23,9 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
     | List([Symbol(name) as target, .. args]) => {
       // Only named calls accept labels. Check their arity after resolving
       // the target so a missing or duplicate argument keeps its diagnostic.
+      let direct = !(body is List([Symbol("apply"), ..]))
       if args.any(arg => arg is Keyword(_)) {
-        guard !(body is List([Symbol("apply"), ..])) &&
-          args.all(arg => arg is (Symbol(_) | Keyword(_))) else {
+        guard direct && args.all(arg => arg is (Symbol(_) | Keyword(_))) else {
           return None
         }
       } else if args.length() != inputs.length() ||
@@ -37,7 +37,7 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
           return None
         }
       }
-      Some(Forward(target, args))
+      Some(Forward(target, args, direct))
     }
     _ => None
   }
@@ -67,14 +67,15 @@ fn FunctionTemplate::forwarded(
     }
     slots.push(slot)
   }
-  let order = match self.forward_order {
-    None => slots
-    Some(previous) => slots.map(slot => previous[slot])
+  let forwarding : Forwarding = match self.forwarding {
+    None => { order: slots, wrap_payloads: false, }
+    Some(previous) =>
+      { ..previous, order: slots.map(slot => previous.order[slot]), }
   }
   Some({
     ..self,
     params: slots.map(slot => self.params[slot]),
-    forward_order: Some(order),
+    forwarding: Some(forwarding),
   })
 }
 
@@ -88,13 +89,13 @@ fn Scope::local_forwarder(
   inputs : ArrayView[Form],
   target : Form,
   args : ArrayView[Form],
+  direct~ : Bool,
 ) -> FunctionTemplate? raise CompileError {
   guard target is Symbol(name) &&
     self.valid_local_callee(name) &&
     self.local_binding(name) is (None | Some(GenericAlias(_, _))) &&
     self.generic_callback(name) is Some(template) &&
-    template.params.length() == inputs.length() &&
-    !template.defaults.any(value => value is Optional(_)) else {
+    template.params.length() == inputs.length() else {
     return None
   }
   let names = Set([])
@@ -113,6 +114,18 @@ fn Scope::local_forwarder(
   }
   let fixed = if template.defaults.is_empty() {
     template
+  } else if direct && template.defaults.any(value => value is Optional(_)) {
+    // Check the caller against payload types. Even an identity permutation
+    // must specialize the original option-taking function and wrap at the call.
+    let order = Array::makei(inputs.length(), i => i)
+    {
+      ..template,
+      defaults: [],
+      params: order.map(i => {
+        (template.params[i].0, template.argument_pattern(i, positions))
+      }),
+      forwarding: Some({ order, wrap_payloads: true, }),
+    }
   } else {
     { ..template, defaults: [], }
   }
@@ -140,7 +153,7 @@ fn Scope::local_forwarder(
         }
       }
       if physical_equal(probe.token, args[i]) {
-        probe.generic_alias = Some((template, Some(i)))
+        probe.generic_alias = Some((fixed, Some(i)))
       }
     }
   }
@@ -177,7 +190,7 @@ fn Scope::local_projection(
         name: key,
         type_params: vars,
         params,
-        forward_order: None,
+        forwarding: None,
         defaults: [],
         result: params[result].1,
         body: params[result].0,
@@ -236,7 +249,7 @@ fn Scope::local_lambda_uses(
       name != "_" &&
       init.local_lambda_body() is Some(candidate) {
       // Count the call to an earlier binding before its name can be hidden.
-      if candidate is Forward(_, _) {
+      if candidate is Forward(_, _, _) {
         inspect(init)
       }
       let usage = LocalLambdaUse::{ calls: 0, escapes: false, }

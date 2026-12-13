@@ -619,7 +619,7 @@ fn function_template(
       equalities: [],
       type_params: [],
       params,
-      forward_order: None,
+      forwarding: None,
       defaults: [],
       result: Symbol("bool/T"),
       body,
@@ -712,7 +712,7 @@ fn function_template(
     equalities,
     type_params,
     params,
-    forward_order: None,
+    forwarding: None,
     defaults,
     result,
     body,
@@ -1918,8 +1918,15 @@ fn Scope::check_let_chain(
                       index,
                     ),
                   )
-                Forward(target, args) =>
-                  inner.local_forwarder(binder, head, params, target, args)
+                Forward(target, args, direct) =>
+                  inner.local_forwarder(
+                    binder,
+                    head,
+                    params,
+                    target,
+                    args,
+                    direct~,
+                  )
               }
               if template is Some(t) {
                 inner.locals[name] = GenericAlias(t, binder)

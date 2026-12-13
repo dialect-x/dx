@@ -375,3 +375,73 @@ test "forwarding lambdas supply imported defaults without inheriting omissions" 
     }
   }
 }
+
+///|
+test "optional forwarding lambdas distinguish payloads from option values through aliases" {
+  let lib =
+    #|(import std/option :as o)
+    #|(fn (box A) [(item (o/T A) :optional)] (o/T A) item)
+  for
+    (body, target, input, flag, number) in [
+      ("w/box :item x", 30, "A", "true", "42"),
+      (
+        "apply w/box x", 36, "(o/T A)", "(variant (o/T bool/T) None)", "(variant o/T Some 42)",
+      ),
+    ] {
+    let source =
+      $|(import boxes :as w)
+      $|(import std/option :as o)
+      $|(fn main [] unit/T
+      $|  (let/* [(pack (lambda [x] (\{body})))
+      $|    (again pack)]
+      $|    (do (again \{flag}) (apply again \{number}) ())))
+    for command in [true, false] {
+      let plain = @dx.compile_source_with_loader(source, _ => lib, command~)
+      // In-order forwarding should need no extra stores or wrapper body.
+      let invoke = if input == "A" { "again" } else { "apply again" }
+      let direct =
+        $|(import boxes :as w)
+        $|(import std/option :as o)
+        $|(fn main [] unit/T
+        $|  (let/* [(pack w/box) (again pack)]
+        $|    (do (\{invoke} \{flag}) (\{invoke} \{number}) ())))
+      assert_eq(
+        plain,
+        @dx.compile_source_with_loader(direct, _ => lib, command~),
+      )
+      for
+        (line, column, expected) in [
+          (4, 12, "(-> " + input + " (o/T A))"),
+          (4, 26, input),
+          (4, target, "(-> (o/T A) (o/T A))"),
+          (4, 42, input),
+          (
+            6,
+            10,
+            "(-> " + input.replace(old="A", new="bool/T") + " (o/T bool/T))",
+          ),
+        ] {
+        let answers = []
+        let queried = @dx.compile_source_with_loader(
+          source,
+          _ => lib,
+          command~,
+          type_at=(line, column, fn(ty) { answers.push(ty) }),
+        )
+        assert_eq(answers, [expected], msg="\{body} at \{line}:\{column}")
+        assert_eq(queried, plain)
+      }
+      let missing = source.replace(old="(again " + flag + ")", new="(again)")
+      let err = try {
+        ignore(@dx.compile_source_with_loader(missing, _ => lib, command~))
+        None
+      } catch {
+        e => Some(e)
+      }
+      assert_eq(
+        err,
+        Some(@dx.CallArityAt("", 6, 10, "again", 1, 0, type_arguments=false)),
+      )
+    }
+  }
+}

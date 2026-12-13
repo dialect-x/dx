@@ -225,3 +225,47 @@
   (let box (lambda [x] (wrap x))
     (and (= (o/value-or (box 42) 0) 42)
       (= (o/value-or (apply box 7) 0) 7))))
+
+(test "direct optional forwarding lambdas wrap exactly once at each type"
+  (let/* [(pack (lambda [x] (wrap x)))
+    (again pack)]
+    (and (o/value-or (pack true) false)
+      (= (o/value-or (apply again 42) 0) 42)
+      (match (pack (variant (o/T i32/T) None))
+        ((Some (None)) true)
+        (_ false)))))
+
+(test "forwarding lambdas using apply preserve None and the original option"
+  (let/* [(pass (lambda [x] (apply wrap x)))
+    (item (variant o/T Some 42))]
+    (and (match (pass (variant (o/T bool/T) None)) ((None) true) (_ false))
+      (ref/same item (apply pass item))
+      (match (pass (variant o/T Some (variant (o/T i32/T) None)))
+        ((Some (None)) true)
+        (_ false)))))
+
+(fn/private (choose-optional A) [(fallback A) (use bool/T :default true)
+  (item (o/T A) :optional)] A
+  (if use (o/value-or item fallback) fallback))
+
+(test "labeled optional forwarding lambdas compose with a second permutation"
+  (let/* [(source choose-optional)
+    (pick (lambda [x flag y] (source :item x :use flag :fallback y)))
+    (again (lambda [a b flag] (apply pick b flag a)))]
+    (do (global/set count 0)
+      (and (= (pick (next) true (next)) 1)
+        (apply pick false false true)
+        (= (again (next) (next) true) 4)
+        (again true false false)
+        (= (global/get count) 4)
+        (= (source 42) 42)))))
+
+(fn/private exit-optional [] i32/T
+  (let pick (lambda [x flag y] (choose-optional :item x :use flag :fallback y))
+    (if (pick true true false)
+      (pick (return 42) false (next))
+      0)))
+
+(test "optional forwarding lambdas preserve early exits before reordering"
+  (do (global/set count 0)
+    (and (= (exit-optional) 42) (= (global/get count) 0))))

@@ -8,6 +8,13 @@ priv enum ParameterDefault {
 }
 
 ///|
+priv struct Forwarding {
+  // Each lambda input names a slot in the original declaration.
+  order : Array[Int32]
+  wrap_payloads : Bool
+}
+
+///|
 priv struct FunctionTemplate {
   equalities : Array[ItemEquality]
   keyword : Form
@@ -15,8 +22,7 @@ priv struct FunctionTemplate {
   name : String
   type_params : Array[String]
   params : Array[(Form, Form)]
-  // A local forwarder maps each visible parameter to a declaration slot.
-  forward_order : Array[Int32]?
+  forwarding : Forwarding?
   // Trailing parameters with defaults or optional payloads.
   defaults : Array[ParameterDefault]
   result : Form
@@ -2382,7 +2388,7 @@ fn Scope::finish_call(
     )
   }
   let site = self.instruction_position(call.callee)
-  if template.forward_order is Some(order) {
+  if template.forwarding is Some({ order, wrap_payloads, }) {
     // Check in lambda order, then call the original specialization. Composing
     // the slot maps keeps argument evaluation in the caller's written order.
     if query is Some(probe) {
@@ -2390,15 +2396,28 @@ fn Scope::finish_call(
     }
     let original = self.registry.templates[template.name]
     let idx = self.registry.specialize(original, types, self.records)
+    // Only a direct call inside the lambda unwraps the parameter pattern.
+    // The caller can invoke the lambda either directly or with apply.
+    if wrap_payloads {
+      for i, slot in order {
+        if original.supplied_payload(slot, None) is Some(_) {
+          let ty = self.registry.functions[idx].params[slot].1
+          operands[i] = self.records.wrap_some(ty, operands[i])
+        }
+      }
+    }
     let (written, slots) = match call.evaluation_order {
       None => (operands, order)
       Some(indices) =>
         (indices.map(i => operands[i]), indices.map(i => order[i]))
     }
-    return self.ordered_operation(
-      self.registry.direct_call(idx, written, site~),
-      slots,
-    )
+    let operation = self.registry.direct_call(idx, written, site~)
+    for i, slot in slots {
+      if slot != i {
+        return self.ordered_operation(operation, slots)
+      }
+    }
+    return operation
   }
   let idx = self.registry.specialize(template, types, self.records)
   if query is Some(probe) {
