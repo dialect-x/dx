@@ -31,6 +31,7 @@ Use `import/tag` for a supplied exception tag and `import/table` for a supplied 
 Both compilers retain these bindings even when no function uses them.
 An active element segment can populate a supplied table before the start function runs.
 Use `import/memory` to share an unshared Wasm32 linear memory with the host.
+Both compilers support scalar Wasm32 loads and stores with optional `:offset` and `:align` immediates.
 Active `data` segments accept byte and UTF-8 text literals and apply in declaration order before startup.
 Both compilers accept named `passive-data` segments and the bulk operations `memory/init`, `data/drop`, `memory/copy` and `memory/fill`.
 Both compilers can construct and update packed byte arrays and numeric arrays from those segments.
@@ -819,8 +820,8 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Extend standalone Wasm32 loads and stores to i64, f32 and f64.
-Check alignment and offset immediates, unaligned access, signed packed loads and traps at the end of memory.
+Support packed integer runs in standalone active and passive data segments.
+Check exact i64 decimal strings, signed and unsigned limits, lane counts and byte order against the bootstrap compiler.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1454,7 +1455,10 @@ Local function indices follow the import section, including targets of `call`, `
 The [memory lowering stage](compiler/memory.dx) supports imported and reachable local Wasm32 memories with minimum and optional maximum page counts.
 It retains explicit memory exports in the declaring namespace.
 An exported local memory in the command entry survives even when no live function accesses it.
-The supported scalar operations are `memory/size`, `memory/grow`, `memory/load-byte`, `memory/load-u16`, `memory/load-i32`, `memory/store-byte`, `memory/store-i16` and `memory/store-i32`.
+Alongside `memory/size` and `memory/grow`, the standalone compiler handles full-width i32, i64, f32 and f64 loads and stores.
+Packed integer loads sign-extend or zero-extend to i32 or i64 and packed stores retain the low bits.
+The static offset is an unsigned 32-bit integer and the alignment is a power of two in bytes up to the access width.
+An effective address beyond the end of memory traps even if wrapping the sum to 32 bits would produce a valid address.
 Re-exporting a qualified memory preserves the provider’s memory and aliases observe growth.
 Active segments keep their target memory and offset dependencies live.
 Named active segments have length zero after instantiation.

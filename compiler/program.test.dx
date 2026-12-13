@@ -158,6 +158,28 @@
     "(fn f [] unit/T (memory/init m seed 0 true 1))")
     (lambda [form] (! (result/is-ok (check (text/format "(memory m 1) (passive-data seed []) " form) ""))))))
 
+(test "scalar memory options and operands are checked even in unused functions"
+  (array/all (array/literal text/T
+    "(memory/load-i64 m :align 3 0)"
+    "(memory/store-i64-as-i8 m :align 2 0 v)"
+    "(memory/load-u32-as-i64 m :align 8 0)"
+    "(memory/load-i32 m :align 0 0)"
+    "(memory/load-i32 m :offset -1 0)"
+    "(memory/load-i32 m :offset 4294967296 0)"
+    "(memory/load-i32 m :offset 0.5 0)"
+    "(memory/load-i32 m :offset 0 :offset 1 0)"
+    "(memory/load-i32 m :align 1 :align 1 0)"
+    "(memory/load-i32 m :offset 0)"
+    "(memory/load-i32 m :unknown 1 0)"
+    "(memory/size m :offset 0)"
+    "(memory/grow m :align 1 0)"
+    "(memory/load-f64 m v)"
+    "(memory/store-i64 m 0 1)"
+    "(memory/store-f32 m (return ()) v)"
+    "(memory/store-i32 m)")
+    (lambda [expr] (! (result/is-ok (check
+      (text/format "(memory m 1) (fn f [(v i64/T)] unit/T (do " expr " ()))") ""))))))
+
 (test "strict memory operations inherit an exiting operand"
   (result/is-ok (check
     "(memory m 1) (fn f [] i32/T (memory/store-byte m (return 42) (trap))) (fn g [] bool/T (memory/grow m (return true)))"

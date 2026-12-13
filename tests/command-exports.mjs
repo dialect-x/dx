@@ -1,3 +1,4 @@
+import {checkScalarMemory} from './scalar-memory.mjs'
 import {checkArrayData} from './array-data.mjs'
 import {checkBulkMemory} from './bulk-memory.mjs'
 import assert from 'node:assert/strict'
@@ -168,14 +169,16 @@ function checkArrays() {
   }
 }
 
+let memoryIndex = 0
+function memoryBinaries(input, names) {
+  const exports = names.map(name => `(export "${name}" ${name})`).join('\n')
+  writeFileSync(entry, `${input}\n(fn main [] unit/T ())\n${exports}`)
+  memoryIndex++
+  return [build([], `reference-data-${memoryIndex}.wasm`), build(selected, `data-${memoryIndex}.wasm`)]
+}
+
 function checkData() {
-  let index = 0
-  checkBulkMemory((input, names) => {
-    const exports = names.map(name => `(export "${name}" ${name})`).join('\n')
-    writeFileSync(entry, `${input}\n(fn main [] unit/T ())\n${exports}`)
-    index++
-    return [build([], `reference-data-${index}.wasm`), build(selected, `data-${index}.wasm`)]
-  })
+  checkBulkMemory(memoryBinaries)
   writeFileSync(join(cwd, 'payload.dx'), `(memory heap 1)
 (passive-data seed [10 "é" 20])
 (data used heap 0 [70])`, {flag: 'wx'})
@@ -504,6 +507,7 @@ function checkStartup() {
 
 const checks = new Map([
   ['memory', checkMemory],
+  ['scalar-memory', () => checkScalarMemory(memoryBinaries)],
   ['data', checkData],
   ['array-data', checkArrays],
   ['bindings', checkBindings],

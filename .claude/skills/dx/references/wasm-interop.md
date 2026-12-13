@@ -1119,11 +1119,13 @@ Both immediate options are optional and can appear in either order.
 Memory32 accepts an unsigned 32-bit offset.
 Memory64 accepts a plain nonnegative integer through 2⁵³−1 or an exact `i64/literal` whose bits supply the unsigned offset.
 For example, `:offset (i64/literal "-1")` encodes 2⁶⁴−1.
-Alignment is in bytes and accepts 1, 2, or 4.
+For i32 loads and stores the alignment can be 1, 2 or 4 bytes.
 The default offset is zero and the default alignment is four bytes.
 Wasm checks the effective address including the static offset.
 
-Full-width i64, f32 and f64 loads and stores accept both options.
+Both compilers accept these options for all scalar Wasm32 loads and stores.
+Supply each option at most once between the memory name and the address.
+Full-width i64, f32 and f64 loads and stores default to their natural alignment.
 Allowed alignments are powers of two up to the number of bytes accessed.
 A packed `memory/load-i32-as-i64` accepts alignments up to four bytes, while a full `memory/load-i64` accepts eight.
 Ordinary unaligned addresses are valid even with natural alignment specified.

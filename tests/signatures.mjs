@@ -1299,6 +1299,16 @@ function checkHostImports() {
 }
 
 function checkMemory() {
+  const packed = compareEmission(`(memory a 1)
+(memory b 1)
+(fn f [(v i64/T)] i64/T
+  (do
+    (memory/store-byte a 0 42)
+    (memory/store-i64-as-i16 b :align 1 :offset 130 0 v)
+    (memory/load-i16-as-i64 b :offset 130 0)))`, [[0n], [-1n], [65537n]])
+  const printed = execFileSync('wasm-tools', ['print', '-'], {input: packed, encoding: 'utf8'})
+  assert.match(printed, /i64\.store16 1 offset=130 align=1/)
+  assert.match(printed, /i64\.load16_s 1 offset=130\s*$/m)
   compareEmission(`(type/alias Word i32/T)
 (passive-data seed [42 0 0 0])
 (fn f [] i32/T (array/get (array/from-data Word seed 0 1) 0))`, [[]])

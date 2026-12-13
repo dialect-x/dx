@@ -35,7 +35,7 @@ Use `tests/commands.sh self-host` to exercise the command and the in-memory comp
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the default compiler.
 Append one or more group names for a focused run.
-Choose from `memory`, `data`, `array-data`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
+Choose from `memory`, `scalar-memory`, `data`, `array-data`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
 Use `bindings` to link providers and consumers across both compilers.
 The command builder appends `main` as the final target and reserves the final label for `_start`.
 The emitter queues each target once and passes its local slot to the binary writer for each label.
@@ -305,6 +305,10 @@ To inspect the scanner with just one callback, run the following command.
 ```sh
 ./dx run --read-dir . compiler/lookup.dx --std --entry tools/search.dx emit pattern scan | wasm-tools print -
 ```
+
+Run `node tests/command-exports.mjs --compiler FILE.wasm scalar-memory` for all scalar access widths against host memory.
+Keep opcode, value type, natural alignment exponent and operand count together in `memory/maybe-operation`.
+Use `tests/signatures.mjs --exports` to check the encoded alignment on a second memory since valid alignment hints can produce identical runtime results.
 
 Trace `memory/segment` for active and passive declarations and `emit/data-segment` for offset dependencies.
 Keep declared segments in source order before pooled text so that lowering knows every named index.

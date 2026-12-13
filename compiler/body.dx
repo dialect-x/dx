@@ -55,7 +55,7 @@
   (TableCopy Table Table (array/T Expr)) (TableAccess Table text/T (array/T Expr)) (Indirect Table Expr (array/T Expr))
   (GlobalGet cell/T) (GlobalSet cell/T Expr)
   (ArrayData symbol/Definition bool/T (array/T Expr))
-  (Memory symbol/Definition text/T (array/T Expr)) (Bulk memory/Bulk (array/T Expr))
+  (Memory symbol/Definition memory/Access (array/T Expr)) (Bulk memory/Bulk (array/T Expr))
   (Method symbol/Definition text/T signature/Type (array/T signature/Type) (array/T signature/Type) (array/T Expr))
   (Lambda (array/T function/Parameter) Expr) (Get Expr reader/Form record/Field)
   (Set Expr reader/Form record/Field Expr)
@@ -1630,17 +1630,18 @@
     (args (try/result (arguments scope items (+ 1 names) name count (lambda [_] (builtin scope form "i32/T")))))]
     (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op Bulk op args) args))))
 
-(fn/private memory-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
-  (result/T Expr signature/Error)
+(fn/private memory-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
+  (operation memory/Operation)] (result/T Expr signature/Error)
   (let/* [
-    (count (match name
-      ("memory/size" 0)
-      ((:or "memory/store-byte" "memory/store-i16" "memory/store-i32") 2)
-      (_ 1)))
-    (_ (try/result (check-count scope items 1 name (+ 1 count))))
+    (count (get operation count))
+    (start (- (array/length items) count))
+    (_ (if (< start 2) (try/result (check-count scope items 1 name (+ 1 count))) ()))
     (memory (try/result (memory-name scope (array/get items 1))))
-    (args (try/result (arguments scope items 2 name count (lambda [_] (builtin scope form "i32/T")))))]
-    (variant _ Ok (strict-operation form (builtin scope form (if (= count 2) "unit/T" "i32/T")) (variant Op Memory memory name args) args))))
+    (op (try/result (memory/instruction (get scope source) items operation start)))
+    (type (get operation type))
+    (args (try/result (arguments scope items start name count (lambda [i]
+      (builtin scope form (if (= i 0) "i32/T" type))))))]
+    (variant _ Ok (strict-operation form (builtin scope form (if (= count 2) "unit/T" type)) (variant Op Memory memory op args) args))))
 
 (fn/private numeric-element [(scope Scope) (token reader/Form) (element signature/Type)]
   (result/T unit/T signature/Error)
@@ -2555,9 +2556,6 @@
       ((:or "array/init-data" "byte-array/init-data") (init-data scope form items name))
       ((:or "memory/init" "data/drop" "memory/copy" "memory/fill")
         (bulk-operation scope form items name))
-      ((:or "memory/size" "memory/grow" "memory/load-byte" "memory/load-u16" "memory/load-i32"
-        "memory/store-byte" "memory/store-i16" "memory/store-i32")
-        (memory-operation scope form items name))
       ((:or "byte-array/literal" "byte-array/repeat" "byte-array/length" "byte-array/get"
         "byte-array/get-signed" "byte-array/set" "byte-array/fill" "byte-array/copy")
         (byte-operation scope form items name))
@@ -2588,17 +2586,20 @@
       ((:or "let" "let/*" "lambda" "match" "apply" "new" "variant")
         (raise (error scope form "unsupported expression in body check")))
       (_
-        (match (try/result (target scope token name))
-          ((DelayedLocal token pending) (delayed-call scope form items name 1 token pending expected guide))
-          ((Bound expr) (call scope form items name 1 expr))
-          ((Declared sig) (named-call scope form items name 1 sig expected guide))
-          ((Missing)
-            (match name
-              ((:or "+" "-" "*") (primitive scope form items name 2 "i32/T" "i32/T"))
-              ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
-              (_ (match (symbol/intrinsic (get scope index) (get scope owner) name)
-                ((Some op) (invoke scope form items op expected guide))
-                (_ (raise (unbound scope token name))))))))))))
+        (match (memory/maybe-operation name)
+          ((Some op) (memory-operation scope form items name op))
+          (_
+            (match (try/result (target scope token name))
+              ((DelayedLocal token pending) (delayed-call scope form items name 1 token pending expected guide))
+              ((Bound expr) (call scope form items name 1 expr))
+              ((Declared sig) (named-call scope form items name 1 sig expected guide))
+              ((Missing)
+                (match name
+                  ((:or "+" "-" "*") (primitive scope form items name 2 "i32/T" "i32/T"))
+                  ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
+                  (_ (match (symbol/intrinsic (get scope index) (get scope owner) name)
+                    ((Some op) (invoke scope form items op expected guide))
+                    (_ (raise (unbound scope token name))))))))))))))
 
 (fn/private access [(scope Scope) (form reader/Form) (input reader/Form) (label reader/Form)
   (name text/T) (write (option/T reader/Form))] (result/T Expr signature/Error)

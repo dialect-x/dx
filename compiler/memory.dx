@@ -96,16 +96,19 @@
 ; Describes a declared data segment in source order.
 (enum Segment (Active (option/T reader/Form) symbol/Definition Offset byte-array/T) (Passive reader/Form byte-array/T))
 
+(fn/private address-bits [(file source/Source) (form reader/Form) (n f64/T) (nested bool/T)]
+  (result/T i32/T signature/Error)
+  ; Encode the upper half of the Wasm32 address space as signed i32 bits.
+  (let bits (if (f64/>= n (f64/literal 2147483648.0)) (f64/- n (f64/literal 4294967296.0)) n)
+    (match (reader/maybe-i32 bits)
+      ((Some value) :when (and (or nested (f64/>= n (f64/literal 0.0))) (f64/< n (f64/literal 4294967296.0)))
+        (variant _ Ok value))
+      (_ (raise (signature/problem file form "invalid memory offset"))))))
+
 (fn/private offset [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form) (nested bool/T)]
   (result/T Offset signature/Error)
   (match (get form value)
-    ((Number _ n)
-      ; Encode the upper half of the Wasm32 address space as signed i32 bits.
-      (let bits (if (f64/>= n (f64/literal 2147483648.0)) (f64/- n (f64/literal 4294967296.0)) n)
-        (match (reader/maybe-i32 bits)
-          ((Some value) :when (and (or nested (f64/>= n (f64/literal 0.0))) (f64/< n (f64/literal 4294967296.0)))
-            (variant _ Ok (variant _ Constant value)))
-          (_ (raise (signature/problem file form "invalid memory offset"))))))
+    ((Number _ n) (variant _ Ok (variant _ Constant (try/result (address-bits file form n nested)))))
     ((Group 40 (:array {value (Symbol "global/get")} token))
       (let target (try/result (cell/lookup symbols owner file token))
         (match (signature/underlying (get target type))
@@ -221,23 +224,84 @@
                 (raise (signature/problem (get main source) form (text/format "duplicate export " label)))))))
         (_ (variant _ Ok ()))))))
 
-; Lowers a checked memory access after its operands.
-; Emits the opcode and memory immediate and produces unit after a store.
-(fn access [(state T) (symbols symbol/T) (item symbol/Definition) (name text/T) (out (vector/T i32/T))]
+; Records the Wasm opcode, value type, natural alignment exponent and operand count.
+(struct Operation [(code i32/T) (type text/T) (natural i32/T) (count i32/T)])
+
+; Looks up scalar memory operations without reserving unrelated names in the same namespace.
+(fn maybe-operation [(name text/T)] (option/T Operation)
+  (if (! (text/starts-with name "memory/")) (variant _ None)
+    (match name
+      ("memory/load-i32" (variant _ Some (new Operation 40 "i32/T" 2 1)))
+      ("memory/load-i64" (variant _ Some (new Operation 41 "i64/T" 3 1)))
+      ("memory/load-f32" (variant _ Some (new Operation 42 "f32/T" 2 1)))
+      ("memory/load-f64" (variant _ Some (new Operation 43 "f64/T" 3 1)))
+      ("memory/load-byte-signed" (variant _ Some (new Operation 44 "i32/T" 0 1)))
+      ("memory/load-byte" (variant _ Some (new Operation 45 "i32/T" 0 1)))
+      ("memory/load-i16" (variant _ Some (new Operation 46 "i32/T" 1 1)))
+      ("memory/load-u16" (variant _ Some (new Operation 47 "i32/T" 1 1)))
+      ("memory/load-i8-as-i64" (variant _ Some (new Operation 48 "i64/T" 0 1)))
+      ("memory/load-u8-as-i64" (variant _ Some (new Operation 49 "i64/T" 0 1)))
+      ("memory/load-i16-as-i64" (variant _ Some (new Operation 50 "i64/T" 1 1)))
+      ("memory/load-u16-as-i64" (variant _ Some (new Operation 51 "i64/T" 1 1)))
+      ("memory/load-i32-as-i64" (variant _ Some (new Operation 52 "i64/T" 2 1)))
+      ("memory/load-u32-as-i64" (variant _ Some (new Operation 53 "i64/T" 2 1)))
+      ("memory/store-i32" (variant _ Some (new Operation 54 "i32/T" 2 2)))
+      ("memory/store-i64" (variant _ Some (new Operation 55 "i64/T" 3 2)))
+      ("memory/store-f32" (variant _ Some (new Operation 56 "f32/T" 2 2)))
+      ("memory/store-f64" (variant _ Some (new Operation 57 "f64/T" 3 2)))
+      ("memory/store-byte" (variant _ Some (new Operation 58 "i32/T" 0 2)))
+      ("memory/store-i16" (variant _ Some (new Operation 59 "i32/T" 1 2)))
+      ("memory/store-i64-as-i8" (variant _ Some (new Operation 60 "i64/T" 0 2)))
+      ("memory/store-i64-as-i16" (variant _ Some (new Operation 61 "i64/T" 1 2)))
+      ("memory/store-i64-as-i32" (variant _ Some (new Operation 62 "i64/T" 2 2)))
+      ("memory/size" (variant _ Some (new Operation 63 "i32/T" 0 0)))
+      ("memory/grow" (variant _ Some (new Operation 64 "i32/T" 0 1)))
+      (_ (variant _ None)))))
+
+; Describes a checked instruction with its encoded alignment and unsigned offset bits.
+(struct Access [(code i32/T) (alignment i32/T) (offset i32/T)])
+
+(fn/private options [(file source/Source) (items (array/T reader/Form)) (op Operation) (at i32/T) (end i32/T)
+  (alignment i32/T) (base i32/T) (has-offset bool/T)] (result/T Access signature/Error)
+  (if (>= at end)
+    (variant _ Ok (new Access (get op code) (if (< alignment 0) (get op natural) alignment) base))
+    (let/* [
+      (key (array/get items at))
+      (_ (if (or (>= (get op code) 63) (>= (+ at 1) end))
+        (raise (signature/problem file key "unexpected memory option")) ()))
+      (value (array/get items (+ at 1)))
+      (n (match (get value value)
+        ((Number _ n) n)
+        (_ (raise (signature/problem file value "expected a numeric memory immediate")))))]
+      (match (get key value)
+        ((Keyword "offset") :when (! has-offset)
+          (options file items op (+ at 2) end alignment (try/result (address-bits file value n false)) true))
+        ((Keyword "align") :when (< alignment 0)
+          (let exponent (match (reader/maybe-i32 n)
+            ((Some 1) 0) ((Some 2) 1) ((Some 4) 2) ((Some 8) 3) (_ -1))
+            (if (or (< exponent 0) (> exponent (get op natural)))
+              (raise (signature/problem file value "invalid memory alignment"))
+              (options file items op (+ at 2) end exponent base has-offset))))
+        (_ (raise (signature/problem file key "unknown or duplicate memory option")))))))
+
+; Checks static options between the memory name and the first operand.
+(fn instruction [(file source/Source) (items (array/T reader/Form)) (op Operation) (end i32/T)]
+  (result/T Access signature/Error)
+  (options file items op 2 end -1 0 false))
+
+; Emits the memory index and immediates after the operands and produces unit after a store.
+(fn access [(state T) (symbols symbol/T) (item symbol/Definition) (op Access) (out (vector/T i32/T))]
   (result/T unit/T signature/Error)
   (let/* [
     (index (try/result (register state symbols item 0)))
-    (opcode (match name
-      ("memory/load-i32" 40) ("memory/load-byte" 45) ("memory/load-u16" 47)
-      ("memory/store-i32" 54) ("memory/store-byte" 58) ("memory/store-i16" 59)
-      ("memory/size" 63) ("memory/grow" 64) (_ (trap))))
-    (alignment (match opcode ((:or 40 54) 2) ((:or 47 59) 1) (_ 0)))]
-    (do (vector/push out opcode)
-      (if (>= opcode 63) (binary/unsigned out index)
+    (code (get op code))
+    (alignment (get op alignment))]
+    (do (vector/push out code)
+      (if (>= code 63) (binary/unsigned out index)
         (do (if (= index 0) (vector/push out alignment)
           (do (vector/push out (+ 64 alignment)) (binary/unsigned out index)))
-          (vector/push out 0)
-          (if (>= opcode 54) (do (vector/push out 65) (vector/push out 0)) ())))
+          (binary/unsigned out (get op offset))
+          (if (>= code 54) (do (vector/push out 65) (vector/push out 0)) ())))
       (variant _ Ok ()))))
 
 ; Writes the memory section.
