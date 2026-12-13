@@ -1095,6 +1095,64 @@ function checkScalarOperators() {
 (fn f [] i32/T (+ (i64/mul) (i64/*)))`, [[]])
 }
 
+function checkVectorMath(add, literal) {
+  const names = {'+': 'add', '-': 'sub', '*': 'mul', '/': 'div'}
+  const low = '(i32x4/replace-lane (i32x4/splat n) 1 -123456)'
+  const high = '(i32x4/replace-lane (i32x4/splat 42) 3 n)'
+  const right = `(v128/^ ${low} ${high})`
+  for (const shape of ['i8x16', 'i16x8', 'i32x4', 'i64x2', 'f32x4', 'f64x2']) {
+    const unary = ['abs', 'neg']
+    const binary = ['+', '-']
+    const ternary = []
+    if (shape !== 'i8x16') binary.push('*')
+    if (shape !== 'i64x2') binary.push('min', 'max')
+    if (shape.startsWith('i')) {
+      ternary.push('relaxed-lane-select')
+      if (shape !== 'i64x2') binary.push('min-unsigned', 'max-unsigned')
+      if (shape !== 'i8x16') {
+        for (const suffix of ['low', 'high', 'low-unsigned', 'high-unsigned']) {
+          unary.push('widen-' + suffix)
+          binary.push('widen-mul-' + suffix)
+        }
+      }
+      if (shape === 'i8x16' || shape === 'i16x8') {
+        binary.push('add-saturating', 'add-saturating-unsigned', 'sub-saturating',
+          'sub-saturating-unsigned', 'average-unsigned', 'narrow', 'narrow-unsigned')
+      }
+      if (shape === 'i16x8' || shape === 'i32x4') unary.push('widen-add-pairwise', 'widen-add-pairwise-unsigned')
+      if (shape === 'i8x16') {
+        unary.push('count-ones')
+        binary.push('relaxed-swizzle')
+      }
+      if (shape === 'i16x8') binary.push('mul-q15-rounded-saturating', 'relaxed-mul-q15-rounded', 'relaxed-dot')
+      if (shape === 'i32x4') {
+        binary.push('dot')
+        ternary.push('relaxed-dot-add')
+        for (const source of ['f32x4', 'f32x4-unsigned', 'f64x2-zero', 'f64x2-unsigned-zero']) {
+          unary.push('truncate-saturating-' + source, 'relaxed-truncate-' + source)
+        }
+      }
+    } else {
+      unary.push('ceil', 'floor', 'nearest', 'sqrt', 'truncate')
+      if (shape === 'f32x4') unary.push('from-f64x2-zero', 'from-i32x4', 'from-i32x4-unsigned')
+      else unary.push('from-low-f32x4', 'from-low-i32x4', 'from-low-i32x4-unsigned')
+      binary.push('/', 'pseudo-min', 'pseudo-max', 'relaxed-min', 'relaxed-max')
+      ternary.push('relaxed-mul-add', 'relaxed-neg-mul-add')
+    }
+    // Return both halves separately so widening and narrowing cannot hide changes in high lanes.
+    for (const [arity, ops] of [unary, binary, ternary].entries()) {
+      const operands = [`(v128/^ ${literal} (i32x4/splat n))`, right, high].slice(0, arity + 1).join(' ')
+      for (const op of ops) {
+        for (const half of [0, 1]) {
+          const key = `${shape}-${names[op] ?? op}-${half}`
+          add(key, '(n i32/T)', 'i64', `(i64x2/extract-lane (${shape}/${op} ${operands}) ${half})`,
+            [[0], [0x40400000], [-1234567]])
+        }
+      }
+    }
+  }
+}
+
 function checkVectors() {
   // Vectors stay inside Wasm so the host only needs scalar parameters and results.
   const literal = '(v128/literal [255 1 128 3 4 0 6 7 8 11 10 9 12 13 14 254])'
@@ -1119,7 +1177,29 @@ function checkVectors() {
     ['i32x4', 3, 'i32', [-1, 2147483647]], ['i64x2', 1, 'i64', [-1n, 1n << 48n]],
     ['f32x4', 3, 'f32', [-0, 0.1, Infinity]], ['f64x2', 1, 'f64', [-0, -1.5, NaN]],
   ]) {
+    const integer = shape.startsWith('i')
+    const mask = shape.replace('f', 'i')
+    const params = `(x ${type}/T) (y ${type}/T)`
+    const pairs = type === 'i64' ? [[-1n, 1n], [2n, -3n], [0n, 0n]] :
+      integer ? [[-1, 1], [2, -3], [0, 0]] : [[NaN, 1], [2, NaN], [-0, 0], [1, -2], [-1, 1]]
+    const comparisons = ['equal', '=', 'not-equal', '!=', 'less', '<', 'greater', '>',
+      'less-equal', '<=', 'greater-equal', '>=']
+    if (integer && lane > 1) comparisons.push('less-unsigned', 'greater-unsigned',
+      'less-equal-unsigned', 'greater-equal-unsigned')
     const value = `(${shape}/replace-lane (${shape}/splat x) ${lane} y)`
+    for (const [i, op] of comparisons.entries()) {
+      add(shape + '-compare-' + i, params, 'i32',
+        `(${mask}/bitmask (${shape}/${op} ${value} (${shape}/splat y)))`, pairs)
+    }
+    if (integer) {
+      const reductions = type === 'i64' ? [[1n, 0n], [1n, -1n], [-1n, 1n]] : [[1, 0], [1, -1], [-1, 1]]
+      add(shape + '-all', params, 'bool', `(${shape}/all-true ${value})`, reductions)
+      add(shape + '-mask', params, 'i32', `(${shape}/bitmask ${value})`, reductions)
+      for (const [i, op] of ['shift-left', '<<', 'shift-right', '>>', 'shift-right-unsigned', '>>>'].entries()) {
+        add(shape + '-shift-' + i, '(n i32/T)', 'i64',
+          `(i64x2/extract-lane (${shape}/${op} ${literal} n) 0)`, [[1], [31], [65]])
+      }
+    }
     const args = inputs.map((n, i) => [n, inputs[(i + 1) % inputs.length]])
     for (const i of [0, lane]) {
       add(shape + '-' + i, `(x ${type}/T) (y ${type}/T)`, type, `(${shape}/extract-lane ${value} ${i})`, args)
@@ -1127,6 +1207,7 @@ function checkVectors() {
     if (lane > 4) add(shape + '-unsigned', `(x ${type}/T) (y ${type}/T)`, type,
       `(${shape}/extract-lane-unsigned ${value} ${lane})`, args)
   }
+  checkVectorMath(add, literal)
   const x = '(i8x16/splat n)'
   for (const [i, op] of ['not', '~', 'and', '&', 'and-not', 'or', '|', 'xor', '^', 'bit-select'].entries()) {
     const operands = ['not', '~'].includes(op) ? x : op === 'bit-select' ?
@@ -1461,7 +1542,48 @@ function checkHostImports() {
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(large), {env}).exports.f(), 128)
 }
 
+function checkVectorMemory() {
+  compareEmission(`(passive-data seed [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15])
+(fn f [] i32/T
+  (let a (array/from-data v128/T seed 0 1)
+    (i32x4/extract-lane (array/get a 0) 3)))`, [[]])
+  const operations = ['load-v128', 'load8x8-signed', 'load8x8-unsigned', 'load16x4-signed',
+    'load16x4-unsigned', 'load32x2-signed', 'load32x2-unsigned', 'load8-splat', 'load16-splat',
+    'load32-splat', 'load64-splat', 'load32-zero', 'load64-zero']
+  const functions = new Map()
+  for (const op of operations) {
+    for (const lane of [0, 1]) {
+      functions.set(`${op}-${lane}`, `(i64x2/extract-lane (memory/${op} b :align 1 :offset 130 1) ${lane})`)
+    }
+  }
+  for (const width of [8, 16, 32, 64]) {
+    const last = 128 / width - 1
+    functions.set('lane-' + width, `(let v (memory/load${width}-lane b :offset 130 1 (i32x4/splat 0) ${last})
+      (do
+        (memory/store${width}-lane a :align 1 0 v ${last})
+        (i64x2/extract-lane (memory/load-v128 a :align 16 0) 0)))`)
+  }
+  const source = `(memory a 1)
+(memory b 1)
+${[...functions].map(([name, body]) => `(fn ${name} [(x i32/T)] i64/T
+  (do
+    (memory/store-v128 a 0 (i32x4/splat 42))
+    (memory/store-v128 b :offset 130 :align 1 1 (i32x4/replace-lane (i32x4/splat x) 3 45))
+    ${body}))`).join('\n')}`
+  const expected = assemble(compiler.compile(source, '{}'))
+  const bytes = query(source, 0, {kind: 'emit', name: [...functions.keys()]})
+  const printed = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  assert.match(printed, /v128\.store 1 offset=130 align=1/)
+  assert.match(printed, /v128\.load32_lane 1 offset=130 3/)
+  assert.match(printed, /v128\.store64_lane align=1 1/)
+  const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  for (const name of functions.keys()) {
+    for (const value of [-1, 0x12345678, -2147483648]) assert.equal(actual[name](value), expected[name](value), name)
+  }
+}
+
 function checkMemory() {
+  checkVectorMemory()
   const packed = compareEmission(`(memory a 1)
 (memory b 1)
 (fn f [(v i64/T)] i64/T

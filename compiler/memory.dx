@@ -333,15 +333,18 @@
         (_ (variant _ Ok ()))))))
 
 ; Describes a checked instruction with its encoded alignment and unsigned offset bits.
-(struct Access [(code i32/T) (alignment i32/T) (offset i32/T)])
+(struct Access [(operation memory-op/T) (alignment i32/T) (offset i32/T) (lane i32/T)])
+
+(fn/private indexed [(op memory-op/T)] bool/T
+  (or (= (get op code) 63) (= (get op code) 64)))
 
 (fn/private options [(file source/Source) (items (array/T reader/Form)) (op memory-op/T) (at i32/T) (end i32/T)
-  (alignment i32/T) (base i32/T) (has-offset bool/T)] (result/T Access signature/Error)
+  (alignment i32/T) (base i32/T) (has-offset bool/T) (lane i32/T)] (result/T Access signature/Error)
   (if (>= at end)
-    (variant _ Ok (new Access (get op code) (if (< alignment 0) (get op natural) alignment) base))
+    (variant _ Ok (new Access op (if (< alignment 0) (get op natural) alignment) base lane))
     (let/* [
       (key (array/get items at))
-      (_ (if (or (>= (get op code) 63) (>= (+ at 1) end))
+      (_ (if (or (indexed op) (>= (+ at 1) end))
         (raise (signature/problem file key "unexpected memory option")) ()))
       (value (array/get items (+ at 1)))
       (n (match (get value value)
@@ -349,33 +352,37 @@
         (_ (raise (signature/problem file value "expected a numeric memory immediate")))))]
       (match (get key value)
         ((Keyword "offset") :when (! has-offset)
-          (options file items op (+ at 2) end alignment (try/result (address-bits file value n false)) true))
+          (options file items op (+ at 2) end alignment (try/result (address-bits file value n false)) true lane))
         ((Keyword "align") :when (< alignment 0)
           (let exponent (match (reader/maybe-i32 n)
-            ((Some 1) 0) ((Some 2) 1) ((Some 4) 2) ((Some 8) 3) (_ -1))
+            ((Some 1) 0) ((Some 2) 1) ((Some 4) 2) ((Some 8) 3) ((Some 16) 4) (_ -1))
             (if (or (< exponent 0) (> exponent (get op natural)))
               (raise (signature/problem file value "invalid memory alignment"))
-              (options file items op (+ at 2) end exponent base has-offset))))
+              (options file items op (+ at 2) end exponent base has-offset lane))))
         (_ (raise (signature/problem file key "unknown or duplicate memory option")))))))
 
 ; Checks static options between the memory name and the first operand.
-(fn instruction [(file source/Source) (items (array/T reader/Form)) (op memory-op/T) (end i32/T)]
+(fn instruction [(file source/Source) (items (array/T reader/Form)) (op memory-op/T) (end i32/T) (lane i32/T)]
   (result/T Access signature/Error)
-  (options file items op 2 end -1 0 false))
+  (options file items op 2 end -1 0 false lane))
 
 ; Emits the memory index and immediates after the operands and produces unit after a store.
 (fn access [(state T) (symbols symbol/T) (item symbol/Definition) (op Access) (out (vector/T i32/T))]
   (result/T unit/T signature/Error)
   (let/* [
     (index (try/result (register state symbols item 0)))
-    (code (get op code))
+    (instruction (get op operation))
+    (code (get instruction code))
     (alignment (get op alignment))]
-    (do (vector/push out code)
-      (if (>= code 63) (binary/unsigned out index)
+    (do (if (text/= (get instruction type) "v128/T")
+      (do (vector/push out 253) (binary/unsigned out code))
+      (vector/push out code))
+      (if (indexed instruction) (binary/unsigned out index)
         (do (if (= index 0) (vector/push out alignment)
           (do (vector/push out (+ 64 alignment)) (binary/unsigned out index)))
           (binary/unsigned out (get op offset))
-          (if (>= code 54) (do (vector/push out 65) (vector/push out 0)) ())))
+          (if (> (get instruction lanes) 0) (vector/push out (get op lane)) ())
+          (if (get instruction store) (do (vector/push out 65) (vector/push out 0)) ())))
       (variant _ Ok ()))))
 
 ; Writes the memory section.

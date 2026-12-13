@@ -265,7 +265,7 @@ Keep the identifier token from the generic header or mutable binder for diagnost
 When adding an instruction, check its reserved spelling in `compiler/name.dx` and test both a supported shape and a nearby unimplemented shape.
 Test symbolic operators through a public namespace as well as directly in the entry file.
 An invalid character in an entry name can hide a missing check on the qualified name of an operator.
-The scalar memory instruction table in `compiler/memory-op.dx` supplies both the validator and the body checker.
+The scalar and vector memory instruction table in `compiler/memory-op.dx` supplies both the validator and the body checker.
 
 Use `name/primitive` for built-in types without arguments.
 Check other built-in names at declaration time too.
@@ -368,6 +368,10 @@ Use `reader/lanes` with an exclusive bound of 256 for literal bytes and 32 for s
 Run `./dx test compiler/program.test.dx` for rejection cases.
 Use `checkVectors` in `node tests/signatures.mjs --numeric` to compare executed results across both compilers.
 Keep vectors inside Wasm and return scalar lanes to JavaScript.
+Inspect both 64-bit halves for operations that change lane width and use integer bitmasks for comparisons.
+Use `checkVectorMemory` for Wasm32 vector loads and stores.
+A lane load takes the same dynamic operands as a lane store and produces a new vector.
+Use the explicit store flag for the result type and emit the lane index after the memory immediates.
 
 ### Inspecting host imports and memory
 

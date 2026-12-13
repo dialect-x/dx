@@ -74,6 +74,16 @@
     (lambda [call]
       (! (result/is-ok (check (text/format "(fn f [(v v128/T) (n i32/T)] unit/T (do " call " ()))") ""))))))
 
+(test "vector operations enforce lane shape, arity and shift count type"
+  (array/all (array/literal text/T
+    "(i64x2/less-unsigned v v)" "(f32x4/greater-equal-unsigned v v)"
+    "(i32x4/= v)" "(i8x16/> v 1)" "(i16x8/all-true v v)" "(f64x2/bitmask v)"
+    "(i64x2/<< v v)" "(f32x4/>> v 1)" "(i8x16/* v v)" "(i32x4/add-saturating v v)"
+    "(i64x2/min v v)" "(i8x16/widen-low v)" "(i64x2/widen-add-pairwise v)"
+    "(i32x4/narrow v v)" "(f32x4/relaxed-mul-add v v)" "(i32x4/relaxed-dot-add v v)")
+    (lambda [call]
+      (! (result/is-ok (check (text/format "(fn f [(v v128/T)] unit/T (do " call " ()))") ""))))))
+
 (test "malformed numeric defaults point to the unused declaration in its own file"
   (array/all (array/literal text/T
     "(fn/private unused [(x i64/T :default (i64/literal \"9223372036854775808\"))] i64/T x)"
@@ -419,6 +429,18 @@
     "(:f32 nan:0x)" "(:f32 nan:0x0)" "(:f32 nan:0x800000)" "(:f32 nan:0xg)"
     "(:f64 -nan:0x10000000000000)" "(:f64 +nan:0x0)" "(:f64 infinity)")
     (lambda [run] (! (result/is-ok (check (text/format "(passive-data seed [" run "])") ""))))))
+
+(test "vector memory operations check alignment, lane bounds and operands"
+  (array/all (array/literal text/T
+    "(memory/load-v128 m :align 32 0)" "(memory/load8x8-signed m :align 16 0)"
+    "(memory/load32-zero m :align 8 0)" "(memory/store-v128 m 0 0)"
+    "(memory/load8-lane m 0 v 16)" "(memory/store16-lane m 0 v -1)"
+    "(memory/load32-lane m 0 v n)" "(memory/store64-lane m 0 v 0.5)"
+    "(memory/load8-lane m :align 2 0 v 1)" "(memory/load16-lane m 0 0 1)"
+    "(memory/store32-lane m 0 v)" "(memory/load64-lane m 0)")
+    (lambda [call]
+      (! (result/is-ok (check (text/format
+        "(memory m 1) (fn f [(v v128/T) (n i32/T)] unit/T (do " call " ()))") ""))))))
 
 (test "scalar memory options and operands are checked even in unused functions"
   (array/all (array/literal text/T

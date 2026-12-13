@@ -24,7 +24,10 @@ Native wide arithmetic returning a pair remains outside the standalone subset.
 The standalone compiler supports `v128/T` in function signatures, arrays, globals and literal defaults.
 Use `v128/literal` with sixteen bytes in memory order.
 The [SIMD instruction table](compiler/simd.dx) covers whole-vector bit operations, lane splats, extraction and replacement for all six shapes, byte shuffles and swizzles.
-Arithmetic, comparisons and SIMD memory instructions remain outside this subset.
+Both compilers support lane comparisons, integer reductions, shifts, arithmetic, widening, narrowing and vector conversions.
+Comparisons produce vector masks.
+Use an integer shape’s `bitmask` to read lane sign bits or `all-true` to check that every lane is nonzero.
+[Relaxed SIMD](.claude/skills/dx/references/numerics.md#simd-arithmetic-and-conversions) requires runtime support.
 Both compilers accept [wide numeric defaults](tests/numeric_default.test.dx) for parameters and record fields.
 The standalone compiler checks local records, enums and type aliases even if no executable code uses them.
 The standalone compiler checks function names and named Wasm bindings during symbol collection, including unused imports and private declarations.
@@ -66,14 +69,17 @@ Active data and element offsets accept immutable i32 globals and constant additi
 Both compilers support passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
 A drop empties the segment in that instance and preserves references already copied into tables or arrays.
 Use `import/memory` to share an unshared Wasm32 linear memory with the host.
-Both compilers support scalar Wasm32 loads and stores with optional `:offset` and `:align` immediates.
+Both compilers support scalar and vector Wasm32 loads and stores with optional `:offset` and `:align` immediates.
+Vector lane loads and stores take the address, vector and literal lane index in that order.
+A lane load returns the updated vector.
+A lane store returns `unit/T`.
 Active `data` segments apply in declaration order before startup.
 Active and passive data can mix bytes, UTF-8 text, packed integer and floating-point runs and fixed-width lane groups.
 Both compilers accept named `passive-data` segments and the bulk operations `memory/init`, `data/drop`, `memory/copy` and `memory/fill`.
 Both compilers can construct and update packed byte arrays and numeric arrays from those segments.
-The standalone compiler supports i32, i64, f32 and f64 elements.
+The standalone compiler supports i32, i64, f32, f64 and v128 elements.
 It supports all signed and unsigned integer conversions to and from f32 and f64, including trapping and saturating truncation.
-Use the default compiler for v128 array elements, shared memory and Memory64.
+Use the default compiler for shared memory and Memory64.
 
 A standalone module can declare one `(start initialize)` across the local import graph.
 Instantiation creates text literals and initializes local text globals before calling the start function.
@@ -860,11 +866,11 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Extend the standalone SIMD instruction table with comparisons and integer lane reductions.
-Check signed and unsigned ordering for the supported shapes and reject unavailable unsigned variants.
-Use bitmasks to inspect comparison results and test floating-point comparisons with NaNs.
-Verify multi-byte opcode encodings through execution.
-Follow with vector arithmetic, memory operations and native wide arithmetic.
+Port native wide integer arithmetic to the standalone compiler.
+Resolve the imported `std/pair` type and pack the low and high words in that order.
+Test signed and unsigned multiplication, addition with carry and subtraction with borrow.
+Reject missing imports, incorrect arity and non-i64 operands.
+Validate the emitted instructions with wide arithmetic enabled and execute them in a supporting runtime.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

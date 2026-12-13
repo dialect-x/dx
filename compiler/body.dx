@@ -714,8 +714,9 @@
   (require-type scope expected arg (text/format "argument " (+ i 1) " of '" name "'")))
 
 (fn/private arguments [(scope Scope) (items (array/T reader/Form)) (start i32/T) (name text/T)
-  (count i32/T) (expected (-> i32/T signature/Type)) (receiver bool/T :default false)] (result/T (array/T Expr) signature/Error)
-  (do (try/result (check-count scope items start name count))
+  (count i32/T) (expected (-> i32/T signature/Type)) (receiver bool/T :default false)
+  (trailing i32/T :default 0)] (result/T (array/T Expr) signature/Error)
+  (do (try/result (check-count scope items start name (+ count trailing)))
     (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
       (let/* [
         (type (apply expected i))
@@ -1721,18 +1722,31 @@
     (args (try/result (arguments scope items (+ 1 names) name count (lambda [_] (builtin scope form "i32/T")))))]
     (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op Bulk op args) args))))
 
+(fn/private lane-index [(scope Scope) (token reader/Form) (limit i32/T)] (result/T i32/T signature/Error)
+  (match (get token value)
+    ((Number _ n)
+      (match (reader/maybe-i32 n)
+        ((Some lane) :when (and (>= lane 0) (< lane limit)) (variant _ Ok lane))
+        (_ (raise (error scope token (text/format "expected a lane index from 0 to " (- limit 1)))))))
+    (_ (raise (error scope token "expected a literal lane index")))))
+
 (fn/private memory-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)
   (operation memory-op/T)] (result/T Expr signature/Error)
   (let/* [
     (count (get operation count))
-    (start (- (array/length items) count))
-    (_ (if (< start 2) (try/result (check-count scope items 1 name (+ 1 count))) ()))
+    (limit (get operation lanes))
+    (trailing (if (> limit 0) 1 0))
+    (arity (+ count trailing))
+    (start (- (array/length items) arity))
+    (_ (if (< start 2) (try/result (check-count scope items 1 name (+ 1 arity))) ()))
     (memory (try/result (memory-name scope (array/get items 1))))
-    (op (try/result (memory/instruction (get scope source) items operation start)))
+    (lane (if (> limit 0) (try/result (lane-index scope (array/get items (+ start count)) limit)) 0))
+    (op (try/result (memory/instruction (get scope source) items operation start lane)))
     (type (get operation type))
     (args (try/result (arguments scope items start name count (lambda [i]
-      (builtin scope form (if (= i 0) "i32/T" type))))))]
-    (variant _ Ok (strict-operation form (builtin scope form (if (= count 2) "unit/T" type)) (variant Op Memory memory op args) args))))
+      (builtin scope form (if (= i 0) "i32/T" type))) :trailing trailing)))
+    (output (builtin scope form (if (get operation store) "unit/T" type)))]
+    (variant _ Ok (strict-operation form output (variant Op Memory memory op args) args))))
 
 (fn/private numeric-element [(scope Scope) (token reader/Form) (element signature/Type)]
   (result/T unit/T signature/Error)
@@ -2468,13 +2482,7 @@
     (bytes (match immediate
       ((Plain) (array/literal i32/T))
       ((Lane limit)
-        (let token (array/get items 2)
-          (match (get token value)
-            ((Number _ n)
-              (match (reader/maybe-i32 n)
-                ((Some lane) :when (and (>= lane 0) (< lane limit)) (array/literal i32/T lane))
-                (_ (raise (error scope token (text/format "expected a lane index from 0 to " (- limit 1)))))))
-            (_ (raise (error scope token "expected a literal lane index"))))))
+        (array/literal i32/T (try/result (lane-index scope (array/get items 2) limit))))
       ((Shuffle)
         (let token (array/get items 3)
           (try/result (reader/lanes token 32) :map-error (lambda [message] (error scope token message)))))))
