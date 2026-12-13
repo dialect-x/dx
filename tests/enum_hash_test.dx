@@ -71,3 +71,12 @@
 (test "handwritten ordering can reverse declaration order"
   (match (order/compare (variant Mode A) (variant Mode B))
     ((Greater) true) (_ false)))
+
+(test "boolean map keys distinguish both values"
+  (let table ((map/create bool/T i32/T))
+    (do
+      (map/put table true 42)
+      (map/put table false 7)
+      (and (= (hash/of true) 1) (= (hash/of false) 0)
+        (= (option/value-or (map/get table true) 0) 42)
+        (= (option/value-or (map/get table false) 0) 7)))))

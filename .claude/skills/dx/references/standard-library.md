@@ -455,7 +455,7 @@ Only a missing key advances the search. A stored `None` shadows later defaults. 
 
 ## Maps, sets and ordering
 
-Use `(hash/of key)` for an i32 hash code. The `hash/Hash` trait extends `equal/Eq`. Equal keys must yield equal hashes, and their equality and hash must stay stable while stored. Distinct keys may share a hash. Text hashes its UTF-16 code units, and i32 uses its own bits. Pairs hash their fields in order when both field types implement `hash/Hash`. For example, `(pair/T text/T i32/T)` can be a map key or a set member. A custom key supplies equality and a `hash` method. [Hash trait](../../../../std/hash.dx)
+Use `(hash/of key)` for an i32 hash code. The `hash/Hash` trait extends `equal/Eq`. Equal keys must yield equal hashes, and their equality and hash must stay stable while stored. Distinct keys may share a hash. Booleans hash to zero for `false` and one for `true`. Text hashes its UTF-16 code units, and i32 uses its own bits. Pairs hash their fields in order when both field types implement `hash/Hash`. For example, `(pair/T text/T i32/T)` can be a map key or a set member. A custom key supplies equality and a `hash` method. [Hash trait](../../../../std/hash.dx)
 
 Import `std/map` for a mutable `(map/T K V)` keyed by any type implementing `hash/Hash`. `((map/create text/T i64/T))` makes an empty `(map/T text/T i64/T)`. `map/put` inserts or replaces, `map/get` returns an option, `map/contains` tests membership, `map/size` counts distinct keys, and `map/remove` returns true if it removed a key. Use `(map/take table key)` to remove a key and retrieve its value in one lookup. It returns `Some value` or `None` if the key was absent. Text keys compare by UTF-16 code units. The table grows automatically. [Map library](../../../../std/map.dx)
 

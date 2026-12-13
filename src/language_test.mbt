@@ -10837,8 +10837,8 @@ test "derived record hashes reject mutable fields and require Hash and parent eq
         @dx.MutableDerivedHashField("Key", "id"),
       ),
       (
-        "(struct Key [(id bool/T)] :derive [h/Hash e/Eq])",
-        @dx.DerivedFieldMissingImpl("Key", "id", "std/hash/Hash", "bool/T"),
+        "(struct Key [(id OnlyEq)] :derive [h/Hash e/Eq])",
+        @dx.DerivedFieldMissingImpl("Key", "id", "std/hash/Hash", "OnlyEq"),
       ),
       ("(struct Key [] :derive [h/Hash])", @dx.MissingImpl("equal/Eq", "Key")),
       (
@@ -10846,16 +10846,17 @@ test "derived record hashes reject mutable fields and require Hash and parent eq
         @dx.DuplicateImpl("std/hash/Hash", "Key"),
       ),
       (
-        "(enum Key (Only i32/T bool/T) :derive [e/Eq h/Hash])",
-        @dx.DerivedFieldMissingImpl("Key", "Only[2]", "std/hash/Hash", "bool/T"),
+        "(enum Key (Only i32/T OnlyEq) :derive [e/Eq h/Hash])",
+        @dx.DerivedFieldMissingImpl("Key", "Only[2]", "std/hash/Hash", "OnlyEq"),
       ),
       (
-        "(struct (Tagged Item Mark) [(value Item)] :derive [h/Hash e/Eq]) (fn bad [(x (Tagged bool/T i32/T))] i32/T (h/of x))",
-        @dx.MissingImpl("std/hash/Hash", "bool/T"),
+        "(struct (Tagged Item Mark) [(value Item)] :derive [h/Hash e/Eq]) (fn bad [(x (Tagged OnlyEq i32/T))] i32/T (h/of x))",
+        @dx.MissingImpl("std/hash/Hash", "OnlyEq"),
       ),
     ] {
     let forms = @dx.read(
-      "(import std/hash :as h) (import std/equal :as e) " + declaration,
+      "(import std/hash :as h) (import std/equal :as e) (struct OnlyEq [] :derive [e/Eq]) " +
+      declaration,
     )
     let actual = try {
       ignore(@dx.compile_wat(forms))
@@ -10889,12 +10890,13 @@ test "derived enum hash bounds follow payloads and leave phantom parameters unco
     #|(import std/equal :as e)
     #|(enum (Event Value Mark) (Empty) (Data Value) :derive [h/Hash e/Eq])
     #|(struct Marker [])
+    #|(struct OnlyEq [] :derive [e/Eq])
   let good = @dx.read(
     source + "(fn code [(x (Event text/T Marker))] i32/T (h/of x))",
   )
   ignore(@dx.compile_wat(good))
   let bad = @dx.read(
-    source + "(fn code [(x (Event bool/T Marker))] i32/T (h/of x))",
+    source + "(fn code [(x (Event OnlyEq Marker))] i32/T (h/of x))",
   )
   let err = try {
     ignore(@dx.compile_wat(bad))
@@ -10902,7 +10904,7 @@ test "derived enum hash bounds follow payloads and leave phantom parameters unco
   } catch {
     e => Some(e)
   }
-  assert_eq(err, Some(@dx.MissingImpl("std/hash/Hash", "bool/T")))
+  assert_eq(err, Some(@dx.MissingImpl("std/hash/Hash", "OnlyEq")))
 }
 
 ///|
