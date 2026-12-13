@@ -1326,8 +1326,12 @@ function checkMemory() {
   assert.match(query(source.replace('1 2', '2 1'), 1, {kind: 'emit'}), /memory maximum below minimum/)
   assert.match(query(source.replace('"left"', '"f"'), 1, {kind: 'emit'}), /duplicate export f/)
   assert.match(query('(fn f [] i32/T (memory/size absent))', 1, {kind: 'emit'}), /unknown memory absent/)
-  assert.match(query('(memory a 1) (data a 0 [1]) (fn f [] i32/T (memory/load-byte a 0))', 1,
-    {kind: 'emit'}), /unsupported memory initializer/)
+  const active = query('(memory a 1) (data a 0 [1]) (fn f [] i32/T (memory/load-byte a 0))', 0, {kind: 'emit'})
+  const initialized = new WebAssembly.Module(active)
+  assert.equal(new WebAssembly.Instance(initialized).exports.f(), 1)
+  assert.doesNotMatch(execFileSync('wasm-tools', ['print', '-'], {input: active, encoding: 'utf8'}), /\(start /)
+  assert.match(query('(memory a 1) (data a 0 [256]) (fn f [] i32/T 1)', 1,
+    {kind: 'emit'}), /expected a byte/)
 }
 
 function checkWasi() {

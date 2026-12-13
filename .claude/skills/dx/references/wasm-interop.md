@@ -1019,10 +1019,13 @@ Supply a JavaScript `WebAssembly.Memory` as `env.bytes` when instantiating.
 Its current size must meet the minimum.
 If the import specifies a maximum, the supplied memory needs a maximum no larger than that bound.
 Re-exporting `heap` returns the same object.
+Both compilers support unshared Wasm32 imports and re-exports through a namespace alias.
 
 Use `(data heap 16 [0 127 255])` for initial bytes.
 The declaration may precede `heap`.
-The offset is an unsigned Wasm32 byte address computed from literals and immutable i32 globals, and each vector element is a byte literal.
+The offset is an unsigned Wasm32 byte address computed from literals and immutable i32 globals.
+Both compilers accept byte values and UTF-8 text in active segments, including mixed lists such as `[0 "é" 255]`.
+Use the default compiler for packed runs and passive data.
 Use binary `+`, `-` or `*` for offsets such as `(+ (* (global/get index) 4) 8)`.
 Wasm wraps each operation to 32 bits before checking the final range.
 A bare literal offset must be nonnegative.

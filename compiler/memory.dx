@@ -1,13 +1,18 @@
 (import binary)
+(import global :as cell)
 (import reader)
 (import signature)
-(import symbol)
+(import source)
 (import std/array)
+(import std/byte-array)
+(import std/iter)
 (import std/option)
 (import std/result)
 (import std/set)
 (import std/text)
+(import std/utf8)
 (import std/vector)
+(import symbol)
 
 ; Assigns memory indices as functions become reachable.
 ; Retains each declaration once and reserves export names across all index spaces.
@@ -29,7 +34,7 @@
     (_ (raise (signature/problem (get item source) form "invalid memory page count")))))
 
 (fn/private exports [(state T) (symbols symbol/T) (item symbol/Definition) (name text/T)]
-  (result/T (array/T text/T) signature/Error)
+  (result/T (vector/T text/T) signature/Error)
   (let names ((vector/create text/T))
     (do
       (try/result (array/try-for-each (symbol/declarations symbols item)
@@ -40,28 +45,40 @@
               :when (text/= target name)
               (if (set/insert (get state names) label) (variant _ Ok (vector/push names label))
                 (raise (signature/problem (get item source) form (text/format "duplicate export " label)))))
-            ((Group 40 (:array {value (Symbol "data")} {value (Symbol target)} :rest))
-              :when (text/= target name)
-              (raise (signature/problem (get item source) form "unsupported memory initializer")))
             (_ (variant _ Ok ()))))))
-      (variant _ Ok (array/of-vector names)))))
+      (variant _ Ok names))))
+
+(fn/private limits [(item symbol/Definition) (minimum reader/Form) (maximum (option/T reader/Form))
+  (origin binary/MemoryOrigin)] (result/T binary/Memory signature/Error)
+  (let/* [
+    (low (try/result (pages item minimum)))
+    (high (match maximum
+      ((None) (variant option/T None))
+      ((Some limit)
+        (let n (try/result (pages item limit))
+          (if (< n low) (raise (signature/problem (get item source) limit "memory maximum below minimum"))
+            (variant option/T Some n))))))]
+    (variant _ Ok (new binary/Memory origin low high (vector/create)))))
+
+; Validates a memory declaration before assigning its index.
+(fn declaration [(item symbol/Definition)] (result/T binary/Memory signature/Error)
+  (match (get (get item form) value)
+    ((Group 40 (:array {value (Symbol "memory")} _ low))
+      (limits item low (variant _ None) (variant _ Local)))
+    ((Group 40 (:array {value (Symbol "memory")} _ low high))
+      (limits item low (variant _ Some high) (variant _ Local)))
+    ((Group 40 (:array {value (Symbol "import/memory")} _ {value (Text owner)} {value (Text field)} low))
+      (limits item low (variant _ None) (variant _ Host owner field)))
+    ((Group 40 (:array {value (Symbol "import/memory")} _ {value (Text owner)} {value (Text field)} low high))
+      (limits item low (variant _ Some high) (variant _ Host owner field)))
+    (_ (raise (signature/problem (get item source) (get item form) "unsupported memory declaration")))))
 
 (fn/private layout [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T binary/Memory signature/Error)
-  (let form (get item form)
-    (match (get form value)
-      ((Group 40 (:as (:array {value (Symbol "memory")} {value (Symbol name)} minimum :rest) parts))
-        (let/* [
-          (low (try/result (pages item minimum)))
-          (high (match parts
-            ((:array _ _ _) (variant (option/T i32/T) None))
-            ((:array _ _ _ limit)
-              (let n (try/result (pages item limit))
-                (if (< n low) (raise (signature/problem (get item source) limit "memory maximum below minimum"))
-                  (variant _ Some n))))
-            (_ (raise (signature/problem (get item source) form "unsupported memory declaration")))))
-          (names (try/result (exports state symbols item name)))]
-          (variant _ Ok (new binary/Memory low high names))))
-      (_ (raise (signature/problem (get item source) form "unsupported memory declaration"))))))
+  (let/* [
+    (memory (try/result (declaration item)))
+    (name (match (get (get item token) value) ((Symbol name) name) (_ (trap))))
+    (names (try/result (exports state symbols item name)))]
+    (variant _ Ok (with memory {names names}))))
 
 (fn/private register [(state T) (symbols symbol/T) (item symbol/Definition) (i i32/T)]
   (result/T i32/T signature/Error)
@@ -73,17 +90,87 @@
         (vector/push (get state definitions) item)
         (variant _ Ok i)))))
 
-; Retains memory exported by the entry file even when no live function reads it.
+; Represents a Wasm32 constant expression evaluated at instantiation.
+(enum Offset (Constant i32/T) (Read cell/T) (Binary i32/T Offset Offset))
+
+; Describes one active data segment in source order.
+(struct Segment [(memory symbol/Definition) (offset Offset) (bytes byte-array/T)])
+
+(fn/private offset [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form) (nested bool/T)]
+  (result/T Offset signature/Error)
+  (match (get form value)
+    ((Number _ n)
+      ; Encode the upper half of the Wasm32 address space as signed i32 bits.
+      (let bits (if (f64/>= n (f64/literal 2147483648.0)) (f64/- n (f64/literal 4294967296.0)) n)
+        (match (reader/maybe-i32 bits)
+          ((Some value) :when (and (or nested (f64/>= n (f64/literal 0.0))) (f64/< n (f64/literal 4294967296.0)))
+            (variant _ Ok (variant _ Constant value)))
+          (_ (raise (signature/problem file form "invalid memory offset"))))))
+    ((Group 40 (:array {value (Symbol "global/get")} token))
+      (let target (try/result (cell/lookup symbols owner file token))
+        (match (signature/underlying (get target type))
+          ({head (Builtin) name "i32/T"} :when (! (get target mutable)) (variant _ Ok (variant _ Read target)))
+          (_ (raise (signature/problem file token "expected an immutable i32/T offset"))))))
+    ((Group 40 (:array {value (Symbol (:as (:or "+" "-" "*") op))} left right))
+      (variant _ Ok (variant _ Binary (match op ("+" 106) ("-" 107) (_ 108))
+        (try/result (offset symbols owner file left true))
+        (try/result (offset symbols owner file right true)))))
+    (_ (raise (signature/problem file form "expected a constant memory offset")))))
+
+(fn/private append [(out (vector/T i32/T)) (file source/Source) (item reader/Form)] (result/T unit/T signature/Error)
+  (match (get item value)
+    ((Number _ n)
+      (match (reader/maybe-i32 n)
+        ((Some b) :when (and (>= b 0) (<= b 255)) (variant _ Ok (vector/push out b)))
+        (_ (raise (signature/problem file item "expected a byte in 0 through 255")))))
+    ((Text value)
+      (match (utf8/encode value)
+        ((Ok bytes) (variant _ Ok (iter/for-each (iter/of-byte-array bytes) (lambda [b] (vector/push out b)))))
+        (_ (raise (signature/problem file item "invalid UTF-8 data")))))
+    (_ (raise (signature/problem file item "expected a byte or text literal")))))
+
+; Validates the target, offset and initial bytes of an active segment.
+(fn segment [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form)] (result/T Segment signature/Error)
+  (match (get form value)
+    ((Group 40 (:array _ {value (Symbol name)} address {value (Group 91 items)}))
+      (let/* [
+        (item (try/result (symbol/lookup symbols owner (variant _ Memory) name)
+          :map-error (lambda [_] (signature/problem file form (text/format "unknown memory " name)))))
+        (base (try/result (offset symbols owner file address false)))
+        (bytes ((vector/create i32/T)))]
+        (do
+          (try/result (array/try-fold items 0 (lambda [(i i32/T) (token reader/Form)] (result/T i32/T signature/Error)
+            (do (if (= i 0) () (try/result (append bytes file token)))
+              (variant _ Ok (+ i 1))))))
+          (variant _ Ok (new Segment item base (byte-array/of-array (array/of-vector bytes)))))))
+    (_ (raise (signature/problem file form "expected (data memory offset [bytes ...])")))))
+
+; Retains the memory targeted by an active segment even when no function reads it.
+(fn segment-slot [(state T) (symbols symbol/T) (item Segment)] (result/T i32/T signature/Error)
+  (register state symbols (get item memory) 0))
+
+; Reserves an imported memory before assigning local indices.
+(fn retain-import [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T unit/T signature/Error)
+  (do (try/result (register state symbols item 0)) (variant _ Ok ())))
+
+; Retains a command export even when no live function reads the memory.
 (fn retain-exports [(state T) (symbols symbol/T) (main symbol/Definition)] (result/T unit/T signature/Error)
   (array/try-for-each (symbol/declarations symbols main)
     (lambda [(form reader/Form)] (result/T unit/T signature/Error)
       (match (get form value)
-        ((Group 40 (:array {value (Symbol "export")} {value (Text _)}
+        ((Group 40 (:array {value (Symbol "export")} {value (Text label)}
           {value (Group 40 (:array {value (Symbol "memory")} {value (Symbol target)}))}))
-          (match (symbol/lookup symbols (get main owner) (variant _ Memory) target)
-            ((Ok item) :when (text/= (get item owner) (get main owner))
-              (do (try/result (register state symbols item 0)) (variant _ Ok ())))
-            (_ (raise (signature/problem (get main source) form (text/format "expected a local memory " target))))))
+          (let/* [
+            (item (try/result (symbol/lookup symbols (get main owner) (variant _ Memory) target)
+              :map-error (lambda [_] (signature/problem (get main source) form (text/format "unknown memory " target)))))
+            (index (try/result (register state symbols item 0)))]
+            ; The defining namespace supplied its own labels when the memory was registered.
+            (if (text/= (get item owner) (get main owner)) (variant _ Ok ())
+              (if (set/insert (get state names) label)
+                (match (vector/maybe-get (get state items) index)
+                  ((Some memory) (variant _ Ok (vector/push (get memory names) label)))
+                  ((None) (trap)))
+                (raise (signature/problem (get main source) form (text/format "duplicate export " label)))))))
         (_ (variant _ Ok ()))))))
 
 ; Lowers a checked memory access after its operands.

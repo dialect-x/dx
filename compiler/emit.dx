@@ -1734,6 +1734,7 @@
 ; Each index space starts with its imports even when a declaration has no local uses.
 (fn/private retain-import [(plan Plan) (item program/Import)] (result/T unit/T signature/Error)
   (match item
+    ((Memory target) (memory/retain-import (get plan memories) (get plan symbols) target))
     ((Global target) (import-global plan target))
     ((Table target)
       (do (try/result (table-slot (module-state plan (get target item)) target 0))
@@ -1744,6 +1745,25 @@
           (storage/value (get plan types) (signature/underlying type))))))]
         (do (vector/push (get plan tags) (get (get target item) token))
           (variant _ Ok (binary/import-tag (get plan heap) owner name params)))))))
+
+(fn/private offset-code [(state State) (expr memory/Offset)] (result/T unit/T signature/Error)
+  (let out (get state out)
+    (match expr
+      ((Constant n) (variant _ Ok (constant out n)))
+      ((Read target)
+        (do (vector/push out 35)
+          (variant _ Ok (binary/unsigned out (try/result (global-slot state target 0))))))
+      ((Binary op left right)
+        (do (try/result (offset-code state left))
+          (try/result (offset-code state right))
+          (variant _ Ok (vector/push out op)))))))
+
+(fn/private active-data [(plan Plan) (item memory/Segment)] (result/T binary/Data signature/Error)
+  (let/* [
+    (slot (try/result (memory/segment-slot (get plan memories) (get plan symbols) item)))
+    (state (module-state plan (get item memory)))]
+    (do (try/result (offset-code state (get item offset)))
+      (variant _ Ok (new binary/Data slot (array/of-vector (get state out)) (get item bytes))))))
 
 ; Retain initializer dependencies before draining the function queue.
 (fn/private retain-externals [(plan Plan) (main symbol/Definition) (items (array/T External))]
@@ -1785,6 +1805,7 @@
           () (raise (signature/problem (get target source) (get target token) "expected (fn main [] unit/T ...)"))))
       ()))
     (_ (try/result (array/try-for-each (get checked-graph imports) (lambda [item] (retain-import plan item)))))
+    (active (try/result (array/try-map (get checked-graph segments) (lambda [item] (active-data plan item)))))
     (indices (try/result (array/try-map exports (lambda [item]
       (export-slot plan (get item target) (get item native))))))
     (slots (if (= (array/length externals) 0) (array/literal binary/External)
@@ -1798,4 +1819,4 @@
       (try/result (memory/retain-exports (get plan memories) index (get (array/get exports (- (array/length exports) 1)) target)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
-      (memory/layouts (get plan memories)) command indices startup slots))))
+      (memory/layouts (get plan memories)) command indices startup slots active))))

@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const [, , flag, seed] = process.argv
+const [, , flag, seed, ...groups] = process.argv
 if (flag !== '--compiler' || !seed) throw new Error('Expected --compiler FILE.wasm')
 delete process.env.DX_COMPILER
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
@@ -146,6 +146,57 @@ function build(args, output, resident = false) {
   return readFileSync(path)
 }
 
+function checkMemory() {
+  writeFileSync(join(cwd, 'storage.dx'), `(import/memory spare "host" "spare" 0)
+(import/memory heap "host" "共有" 1 3)`, {flag: 'wx'})
+  writeFileSync(entry, `(import storage :as s)
+(import/global base "host" "base" i32/T)
+(global index i32/T 4)
+(global (mut observed) i32/T -1)
+(data s/heap (* (global/get index) 4) [0 127 255])
+(data s/heap (+ (global/get base) -1) [42 "é"])
+(data scratch 16 [7])
+(memory scratch 1)
+(fn boot [] unit/T
+  (global/set observed (+ (memory/load-byte s/heap 17) (text/code-unit-length "A😀"))))
+(start boot)
+(fn grow [] i32/T (memory/grow s/heap 1))
+(fn main [] unit/T (memory/store-byte s/heap 21 (memory/load-byte scratch 16)))
+(export "observed" (global observed))
+(export "heap" (memory s/heap))
+(export "alias" (memory s/heap))
+(export "scratch" (memory scratch))
+(export "grow" grow)`)
+  for (const [i, args] of [[], selected].entries()) {
+    const bytes = build(args, `memory-${i}.wasm`)
+    const module = new WebAssembly.Module(bytes)
+    const host = {spare: new WebAssembly.Memory({initial: 0}), base: 18}
+    const link = memory => new WebAssembly.Instance(module, {host: {...host, 共有: memory}}).exports
+    for (const limits of [{initial: 0, maximum: 3}, {initial: 1, maximum: 4}, {initial: 1}]) {
+      assert.throws(() => link(new WebAssembly.Memory(limits)), WebAssembly.LinkError)
+    }
+    const memory = new WebAssembly.Memory({initial: 1, maximum: 2})
+    new Uint8Array(memory.buffer).fill(99)
+    const api = link(memory)
+    assert.equal(api.heap, memory)
+    assert.equal(api.alias, memory)
+    assert.equal(api.observed.value, 45)
+    assert.deepEqual([...new Uint8Array(memory.buffer, 15, 6)], [99, 0, 42, 195, 169, 99])
+    assert.equal(new Uint8Array(api.scratch.buffer)[16], 7)
+    assert.equal(api.grow(), 1)
+    api._start()
+    assert.equal(new Uint8Array(memory.buffer)[21], 7)
+    assert.equal(api.grow(), -1)
+    assert.ok(WebAssembly.Module.imports(module).some(item => item.name === 'spare' && item.kind === 'memory'))
+    if (args.length) assert.deepEqual(build(args, 'memory-session.wasm', true), bytes)
+  }
+  writeFileSync(entry, '(memory m 1) (data m 4294967295 []) (fn main [] unit/T ())')
+  for (const [i, args] of [[], selected].entries()) {
+    const module = new WebAssembly.Module(build(args, `overflow-${i}.wasm`))
+    assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
+  }
+}
+
 function shareBindings(provider, client) {
   const env = new WebAssembly.Instance(provider).exports
   const imports = WebAssembly.Module.imports(client).map(i => [i.name, i.kind]).sort()
@@ -265,25 +316,16 @@ function startup(bytes, expected) {
   }
 }
 
-try {
-  writeFileSync(join(cwd, 'helper.dx'), `(fn value [] i32/T 42)
-(global wide i64/T (i64/literal "9007199254740993"))
-(type/alias Code i32/T)
-(tag problem [Code])
-(tag other [Code])
-(fn/private next [(x i32/T)] i32/T (+ x 1))
-(fn/private twice [(x i32/T)] i32/T (+ x x))
-(table slots (FnRef i32/T i32/T) 2 :init (ref/func next))
-(elements slots 1 [twice])`, {flag: 'wx'})
-  writeFileSync(entry, source, {flag: 'wx'})
-  checkBindings()
+function checkExports() {
   writeFileSync(entry, source)
   const expected = exercise(build([], 'reference.wasm'))
   assert.deepEqual(exercise(build([], 'reference-session.wasm', true)), expected)
   const actual = build(selected, 'command.wasm')
   assert.deepEqual(exercise(actual), expected)
   assert.deepEqual(build(selected, 'session.wasm', true), actual)
+}
 
+function checkGlobals() {
   writeFileSync(entry, `(global title text/T "abc")
 (import/global (mut count) "外" "count" i32/T)
 (import/global unused "外" "unused" i64/T)
@@ -298,7 +340,9 @@ try {
   const client = build(selected, 'linked.wasm')
   linked(client)
   assert.deepEqual(build(selected, 'linked-session.wasm', true), client)
+}
 
+function checkText() {
   writeFileSync(entry, `(global title text/T "A😀")
 (global (mut current) text/T "x")
 (fn length [] i32/T (text/code-unit-length (global/get current)))
@@ -326,7 +370,9 @@ try {
     const client = new WebAssembly.Module(build(args, `client-${i}.wasm`))
     for (const provider of providers) shareText(provider, client)
   }
+}
 
+function checkErrors() {
   for (const [extra, problem] of [
     ['(fn bad [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/func read))', /non-null-funcref/],
     ['(fn bad [] Reply (apply (ref/func read) true 0))', /non-null-funcref/],
@@ -358,6 +404,9 @@ try {
       if (args.length) assert.match(result.stderr, problem)
     }
   }
+}
+
+function checkStartup() {
   const main = '(import/fn record "host" "record" [i32/T] unit/T) (fn main [] unit/T (record 42))'
   writeFileSync(join(cwd, 'boot.dx'), `(import/fn record "host" "record" [i32/T] unit/T)
 (global title text/T "abc")
@@ -384,6 +433,34 @@ try {
   writeFileSync(entry, main + ' (fn fail [] unit/T (trap)) (start fail)')
   const trap = new WebAssembly.Module(build(selected, 'trap.wasm'))
   assert.throws(() => new WebAssembly.Instance(trap, {host: {record() {}}}), WebAssembly.RuntimeError)
+}
+
+const checks = new Map([
+  ['memory', checkMemory],
+  ['bindings', checkBindings],
+  ['exports', checkExports],
+  ['globals', checkGlobals],
+  ['text', checkText],
+  ['errors', checkErrors],
+  ['startup', checkStartup],
+])
+
+try {
+  writeFileSync(join(cwd, 'helper.dx'), `(fn value [] i32/T 42)
+(global wide i64/T (i64/literal "9007199254740993"))
+(type/alias Code i32/T)
+(tag problem [Code])
+(tag other [Code])
+(fn/private next [(x i32/T)] i32/T (+ x 1))
+(fn/private twice [(x i32/T)] i32/T (+ x x))
+(table slots (FnRef i32/T i32/T) 2 :init (ref/func next))
+(elements slots 1 [twice])`, {flag: 'wx'})
+  writeFileSync(entry, '', {flag: 'wx'})
+  for (const name of groups.length ? new Set(groups) : checks.keys()) {
+    const check = checks.get(name)
+    if (!check) throw new Error(`Unknown group ${name}. Choose from ${[...checks.keys()].join(', ')}`)
+    check()
+  }
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

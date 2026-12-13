@@ -104,3 +104,27 @@
       "(import/table t \"host\" \"t\" funcref 3 2)"
       "(import/table t \"host\" \"t\" funcref 1 :init (ref/null-func))")
       (lambda [form] (! (result/is-ok (check form "")))))))
+
+(test "memory imports check page limits even when unused"
+  (array/all (array/literal text/T
+    "(import/memory m host \"bytes\" 1)"
+    "(import/memory m \"host\" \"bytes\" 65537)"
+    "(import/memory m \"host\" \"bytes\" 3 2)"
+    "(memory m -1)")
+    (lambda [form] (! (result/is-ok (check form ""))))))
+
+(test "active data accepts exact Wasm32 offsets and immutable i32 dependencies"
+  (and
+    (result/is-ok (check "(memory m 1) (data m 1e2 [0 255]) (data m 4294967295 [])" ""))
+    (result/is-ok (check "(import dep) (data dep/m (+ (global/get dep/base) -1) [2])"
+      "(import/memory m \"h\" \"bytes\" 1) (global base i32/T 2)"))
+    (array/all (array/literal text/T
+      "(data m -1 [])"
+      "(data m 0.5 [])"
+      "(data m 4294967296 [])"
+      "(data m 0 [256])"
+      "(data m 0 [-1])"
+      "(data missing 0 [])"
+      "(global (mut index) i32/T 0) (data m (global/get index) [])"
+      "(global index i64/T (i64/literal \"1\")) (data m (global/get index) [])")
+      (lambda [form] (! (result/is-ok (check (text/format "(memory m 1) " form) "")))))))

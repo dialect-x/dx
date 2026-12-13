@@ -580,9 +580,12 @@
       (vector/push body 11)
       (sized code body))))
 
-(fn/private data-section [(out (vector/T i32/T)) (literals (array/T Segment))] unit/T
+; Places bytes in a memory when the module is instantiated.
+(struct Data [(memory i32/T) (offset (array/T i32/T)) (bytes byte-array/T)])
+
+(fn/private data-section [(out (vector/T i32/T)) (literals (array/T Segment)) (active (array/T Data))] unit/T
   (let data ((vector/create i32/T))
-    (do (unsigned data (array/length literals))
+    (do (unsigned data (+ (array/length literals) (array/length active)))
       (array/for-each literals (lambda [literal]
         (let count (text/code-unit-length (get literal text))
           (do (vector/push data 1)
@@ -591,6 +594,14 @@
               (let unit (text/code-unit-at (get literal text) i)
                 (do (vector/push data (i32/& unit 255))
                   (vector/push data (i32/>>> unit 8))))))))))
+      ; Passive literal indices stay stable when the program adds active memory segments.
+      (array/for-each active (lambda [item]
+        (do (if (= (get item memory) 0) (vector/push data 0)
+          (do (vector/push data 2) (unsigned data (get item memory))))
+          (array/for-each (get item offset) (lambda [b] (vector/push data b)))
+          (vector/push data 11)
+          (unsigned data (byte-array/length (get item bytes)))
+          (append data (get item bytes)))))
       (section out 11 data))))
 
 (fn/private index-section [(out (vector/T i32/T)) (id i32/T) (index i32/T)] unit/T
@@ -603,16 +614,22 @@
 ; Associates a host label with a slot in the selected index space.
 (struct External [(label text/T) (kind ExternalKind) (slot i32/T)])
 
-; Stores page limits and export names for a reachable Wasm32 memory.
-(struct Memory [(minimum i32/T) (maximum (option/T i32/T)) (names (array/T text/T))])
+; Identifies the provider of a Wasm32 memory.
+(enum MemoryOrigin (Local) (Host text/T text/T))
 
-(fn/private memory-section [(out (vector/T i32/T)) (items (array/T Memory))] unit/T
+; Stores page limits and export names for a reachable Wasm32 memory.
+(struct Memory [(origin MemoryOrigin) (minimum i32/T) (maximum (option/T i32/T)) (names (vector/T text/T))])
+
+(fn/private memory-type [(out (vector/T i32/T)) (item Memory)] unit/T
+  (match (get item maximum)
+    ((None) (do (vector/push out 0) (unsigned out (get item minimum))))
+    ((Some limit) (do (vector/push out 1) (unsigned out (get item minimum)) (unsigned out limit)))))
+
+(fn/private memory-section [(out (vector/T i32/T)) (items (array/T Memory)) (first i32/T)] unit/T
   (let payload ((vector/create i32/T))
-    (do (unsigned payload (array/length items))
-      (array/for-each items (lambda [item]
-        (match (get item maximum)
-          ((None) (do (vector/push payload 0) (unsigned payload (get item minimum))))
-          ((Some limit) (do (vector/push payload 1) (unsigned payload (get item minimum)) (unsigned payload limit))))))
+    (do (unsigned payload (- (array/length items) first))
+      (iter/for-each (iter/range first (array/length items)) (lambda [i]
+        (memory-type payload (array/get items i))))
       (section out 5 payload))))
 
 ; Defined functions follow imports in the Wasm function index space.
@@ -626,7 +643,8 @@
   (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))
   (command bool/T :default false) (indices-by-name (array/T i32/T) :default (array/literal _))
-  (startup i32/T :default -1) (externals (array/T External) :default (array/literal _))] byte-array/T
+  (startup i32/T :default -1) (externals (array/T External) :default (array/literal _))
+  (active (array/T Data) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -638,7 +656,9 @@
       (match (get item origin) ((Host _ _) (+ n 1)) (_ n)))))
     (imported (array/fold slots 0 (lambda [count slot]
       (match slot ((Imported _ _ _ _) (+ count 1)) (_ count)))))
-    (import-count (+ (+ base imported) (+ table-imports (vector/length (get heap tag-imports)))))
+    (memory-imports (array/fold memories 0 (lambda [n item]
+      (match (get item origin) ((Host _ _) (+ n 1)) (_ n)))))
+    (import-count (+ (+ (+ base imported) memory-imports) (+ table-imports (vector/length (get heap tag-imports)))))
     (functions ((vector/create i32/T)))
     (declared ((vector/create i32/T)))
     (exports ((vector/create i32/T)))
@@ -647,9 +667,10 @@
     (first-reader (array/length items))
     (count (+ first-reader (vector/length snapshots)))
     (literals (segments slots))
-    (has-data (> (array/length literals) 0))
-    (initialize (or has-data (>= startup 0)))
-    (text-index (if has-data (text-type heap) -1))
+    (has-text (> (array/length literals) 0))
+    (data-count (+ (array/length literals) (array/length active)))
+    (initialize (or has-text (>= startup 0)))
+    (text-index (if has-text (text-type heap) -1))
     (last (- (array/length names) 1))
     (slot (lambda [(i i32/T)] i32/T
       (if (= (array/length indices-by-name) 0) i (array/get indices-by-name i))))
@@ -682,6 +703,13 @@
             (do (label imports owner) (label imports name) (vector/push imports 1)
               (table-type imports item)))
           ((Local _) ()))))
+      (iter/for-each (iter/range 0 memory-imports) (lambda [i]
+        (let item (array/get memories i)
+          (match (get item origin)
+            ((Host owner name)
+              (do (label imports owner) (label imports name) (vector/push imports 2)
+                (memory-type imports item)))
+            (_ (trap))))))
       (vector/fold (get heap tag-imports) () (lambda [_ item]
         (do (label imports (get item owner)) (label imports (get item name))
           (vector/push imports 4) (vector/push imports 0) (unsigned imports (get item index)))))
@@ -709,7 +737,7 @@
       (if (> import-count 0) (section out 2 imports) ())
       (section out 3 functions)
       (if (> (vector/length (get heap tables)) table-imports) (table-section out (get heap tables) base table-imports) ())
-      (if (> (array/length memories) 0) (memory-section out memories) ())
+      (if (> (array/length memories) memory-imports) (memory-section out memories memory-imports) ())
       (if (> (vector/length (get heap tags)) 0)
         (let data ((vector/create i32/T))
           (do (unsigned data (vector/length (get heap tags)))
@@ -719,13 +747,13 @@
       (if (> (array/length slots) imported) (globals out slots text-index base imported) ())
 
       (unsigned exports (array/fold memories (+ (+ (array/length names) (vector/length snapshots)) (array/length externals))
-        (lambda [count item] (+ count (array/length (get item names))))))
+        (lambda [count item] (+ count (vector/length (get item names))))))
       (iter/for-each (iter/range 0 (array/length names)) (lambda [i]
         (do (label exports (array/get names i))
           (vector/push exports 0)
           (unsigned exports (+ base (if (and command (= i last)) wrapper (apply slot i)))))))
       (iter/for-each (iter/range 0 (array/length memories)) (lambda [i]
-        (array/for-each (get (array/get memories i) names) (lambda [name]
+        (vector/fold (get (array/get memories i) names) () (lambda [_ name]
           (do (label exports name) (vector/push exports 2) (unsigned exports i))))))
       (array/for-each externals (lambda [item]
         (do (label exports (get item label))
@@ -740,7 +768,7 @@
 
       (if initialize (index-section out 8 (+ base count)) ())
       (element-section out (get heap tables) base declared)
-      (if has-data (index-section out 12 (array/length literals)) ())
+      (if has-text (index-section out 12 data-count) ())
       (unsigned code total)
       (array/for-each items (lambda [item] (function-body code item base)))
       (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item)))
@@ -753,5 +781,5 @@
             (vector/push body 26) (vector/push body 11)
             (sized code body))) ())
       (section out 10 code)
-      (if has-data (data-section out literals) ())
+      (if (> data-count 0) (data-section out literals active) ())
       (bytes out))))

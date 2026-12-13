@@ -34,6 +34,9 @@ The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binar
 Use `tests/commands.sh self-host` to exercise the command and the in-memory compiler together.
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the default compiler.
+Append one or more group names for a focused run.
+Choose from `memory`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
+Use `bindings` to link providers and consumers across both compilers.
 The command builder appends `main` as the final target and reserves the final label for `_start`.
 The emitter queues each target once and passes its local slot to the binary writer for each label.
 The wrapper calls the slot for `main` even when an earlier explicit export already selected that function.
@@ -107,7 +110,7 @@ Run that file alongside `tests/lookup.test.dx` and `tests/lazy_defaults.test.dx`
 Start in `compiler/global.dx` for name lookup, mutability and annotations in the defining namespace.
 Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
 Register host bindings in `program/Checked` and trace `emit/retain-import` before assigning local slots.
-Keep function, global, table and tag indices independent when writing a combined import section.
+Keep function, memory, global, table and tag indices independent when writing a combined import section.
 Check unused imports, active segments on imported tables and cross-instance tag identity with `tests/command-exports.mjs`.
 Test all four pairings of bootstrap and standalone providers and consumers so a shared encoding error cannot hide behind matching output.
 Trace `emit/retain-externals` for the global, table and tag indices used by explicit exports.
@@ -302,6 +305,11 @@ To inspect the scanner with just one callback, run the following command.
 ```sh
 ./dx run --read-dir . compiler/lookup.dx --std --entry tools/search.dx emit pattern scan | wasm-tools print -
 ```
+
+Trace `memory/segment` for active data and `emit/active-data` for offset dependencies.
+Keep passive text segments first in the data section because the literal initializer refers to their indices.
+Include active segments in the data count when text is present.
+Test the memory-only path without a synthetic start function as well.
 
 The module imports `search.hit` and exports the scratch memory.
 Replace `pattern scan` with `walk add-entry` to check that only the traversal imports remain.

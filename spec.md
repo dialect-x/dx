@@ -30,6 +30,9 @@ An exported table retains its initializer and active element segments even when 
 Use `import/tag` for a supplied exception tag and `import/table` for a supplied reference table.
 Both compilers retain these bindings even when no function uses them.
 An active element segment can populate a supplied table before the start function runs.
+Use `import/memory` to share an unshared Wasm32 linear memory with the host.
+Active `data` segments accept byte and UTF-8 text literals and apply in declaration order before startup.
+Use the default compiler for packed data runs, passive segments, shared memory and Memory64.
 
 A standalone module can declare one `(start initialize)` across the local import graph.
 Instantiation creates text literals and initializes local text globals before calling the start function.
@@ -813,9 +816,9 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support imported Wasm32 memories and re-exports from standalone commands.
-Keep unused imports, validate limits and number imported memories before locals.
-Test shared writes and growth across the host boundary alongside mixed imports.
+Support named passive byte segments, `memory/init` and `data/drop` in standalone commands.
+Share literal validation with active segments and keep passive text literal indices independent.
+Exercise repeated reads, dropping a segment and memory bounds traps against the default compiler.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1446,11 +1449,14 @@ For multiple results the standalone compiler packs the normalized slots into a d
 Native re-exports and references share an adapter that leaves the results on the Wasm stack.
 Local function indices follow the import section, including targets of `call`, `return_call` and `ref.func`.
 
-The [memory lowering stage](compiler/memory.dx) supports reachable local Wasm32 memories with minimum and optional maximum page counts.
+The [memory lowering stage](compiler/memory.dx) supports imported and reachable local Wasm32 memories with minimum and optional maximum page counts.
 It retains explicit memory exports in the declaring namespace.
 An exported local memory in the command entry survives even when no live function accesses it.
 The supported operations are `memory/size`, `memory/grow`, `memory/load-byte`, `memory/load-u16`, `memory/load-i32`, `memory/store-byte`, `memory/store-i16` and `memory/store-i32`.
-Imported memories, active data initializers, shared memory and Memory64 still require the bootstrap.
+Re-exporting a qualified memory preserves the provider’s memory and aliases observe growth.
+Active segments keep their target memory and offset dependencies live.
+An offset can reference immutable i32 globals and combine values with wrapping addition, subtraction and multiplication.
+Literal offsets span the unsigned Wasm32 address space.
 The WASI comparison runs a compiled `std/cli` byte echo in Wasmtime.
 
 The backend compiles the [namespace collector](compiler/module.dx) and the [source loader](compiler/source.dx).
