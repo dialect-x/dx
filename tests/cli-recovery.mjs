@@ -1100,7 +1100,7 @@ for (const module of recoveredModules(bulkNames)) {
   assert.equal(new WebAssembly.Instance(module).exports.run(), 0x4241 + 5)
 }
 const bulkSource = readFileSync(join(root, 'selected.dx'), 'utf8')
-for (const fragment of ['(memory/init src d0 ', '(memory/fill src ', '(memory/copy dest src ',
+for (const fragment of ['(memory/init src bytes ', '(memory/fill src ', '(memory/copy dest src ',
   '(memory/grow dest ', '(memory/store-byte m2 ', '(memory/size m3)']) {
   assert.ok(bulkSource.includes(fragment), bulkSource)
 }

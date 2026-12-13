@@ -229,7 +229,8 @@
 
 (type/alias/private NameEntry (pair/T i32/T text/T))
 (struct/private RecoveryNames [(mut locals (map/T i32/T (array/T NameEntry)))
-  (functions (map/T i32/T text/T)) (memories (map/T i32/T text/T)) (tables (map/T i32/T text/T)) (globals (map/T i32/T text/T)) (tags (map/T i32/T text/T)) (taken (set/T text/T))])
+  (functions (map/T i32/T text/T)) (memories (map/T i32/T text/T)) (tables (map/T i32/T text/T)) (globals (map/T i32/T text/T)) (tags (map/T i32/T text/T))
+  (data (map/T i32/T text/T)) (elements (map/T i32/T text/T)) (taken (set/T text/T))])
 (struct/private ModuleNameEntries [(mut entries (vector/T NameEntry))])
 (enum/private NameMapLookup (Index i32/T) (Within i32/T NameMapLookup)
   (SaveLocalMaps RecoveryNames) (SaveModuleNames ModuleNameEntries) (SaveLocals (vector/T NameEntry)))
@@ -1976,7 +1977,7 @@
 (enum/private BranchTarget (Function ResultLayout) (Block i32/T ResultLayout) (Loop i32/T InputLayout))
 (enum/private CallTarget (Direct text/T) (Suspend text/T) (Indirect Expression) (TableSlot text/T Expression CallSignature))
 (enum/private ReferenceValue (Dynamic RefType Expression) (Null HeapType) (Function i32/T RefType))
-(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression i32/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes bytes/T i32/T) (ShuffleMask bytes/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData i32/T) (DropElement i32/T) (Dispatch Expression (list/T BranchTarget) BranchTarget (list/T Expression)) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallSignature) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
+(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression i32/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes bytes/T i32/T) (ShuffleMask bytes/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T BranchTarget) BranchTarget (list/T Expression)) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallSignature) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
   (Binary Operator Expression Expression) (Choice Expression Expression Expression)
   (Keep Expression Expression) (Fragment text/T) (CallbackAnnotation RefType CallSignature))
 
@@ -2096,7 +2097,7 @@
         ((PageCount mem) (do (text/append out "(memory/size ") (text/append out mem)
           (text/append out ")") (write-expression rest out)))
         ((:or (DropData i) (DropElement i)) (do
-          (text/append out (match node ((DropElement _) "(elements/drop e") (_ "(data/drop d"))) (text/append out (text/of-i32 i))
+          (text/append out (match node ((DropElement _) "(elements/drop ") (_ "(data/drop "))) (text/append out i)
           (text/append out ")") (write-expression rest out)))
         ((Throw label args) (do (text/append out "(throw ") (text/append out label)
           (write-arguments args out) (write-expression rest out)))
@@ -3111,7 +3112,7 @@
       (match (get segment mode)
         ((Passive) (try-result (element-item-names bindings (get segment items) slot fail names)))
         (_ ()))
-      (text/append out "(passive-elements e") (text/append out (text/of-i32 index))
+      (text/append out "(passive-elements ") (text/append out (element-label ctx index))
       ; Empty lists and all-present values do not determine nullability.
       (text/append out " ") (write-slot-type out slot) (text/append out " [")
       (text/append out (text/join (array/of-vector names) " "))
@@ -3169,7 +3170,7 @@
       ((:or (TableInit _ _) (TableCopy _ _))
         (let/* [([table dest] (try-result (use-table ctx target)))
           ([head source] (match op
-            ((TableInit elem _) (pair/make (text/format "(table/init " table " e" elem)
+            ((TableInit elem _) (pair/make (text/format "(table/init " table " " (element-label ctx elem))
               (try-result (declare-element ctx elem))))
             ((TableCopy _ src) (let [name slot] (try-result (use-table ctx src))
               (pair/make (text/format "(table/copy " table " " name) slot)))
@@ -3182,7 +3183,7 @@
         (destination (try-result (declare-memory bindings target))) (mem (source-memory bindings target))]
         (variant result/T Ok (match op
           ((MemoryInit data _) (new BulkOperation
-            (text/join (array/literal text/T "(memory/init " mem " d" (text/of-i32 data)) "") destination narrow narrow))
+            (text/join (array/literal text/T "(memory/init " mem " " (source-data bindings data)) "") destination narrow narrow))
           ((MemoryFill _) (new BulkOperation (text/join (array/literal text/T "(memory/fill" mem) " ") destination narrow destination))
           ((MemoryCopy _ src)
             (let source (try-result (declare-memory bindings src))
@@ -4583,12 +4584,12 @@
       (_ (array/length params))))
     ([remaining args] (try-result (array-arguments ctx op position params count stack (list/empty))))
     (head (match op
-      ((ArrayInitElem _ segment) (text/format "(array/init-elements e" segment))
+      ((ArrayInitElem _ segment) (text/format "(array/init-elements " (element-label ctx segment)))
       ((ArrayNew _) (if packed "(bytes/repeat" "(array/repeat"))
-      ((ArrayInitData _ segment) (text/format (if packed "(bytes/init-data d" "(array/init-data d") segment))
+      ((ArrayInitData _ segment) (text/format (if packed "(bytes/init-data " "(array/init-data ") (data-label ctx segment)))
       ((ArrayNewDefault _) :when packed "(bytes/repeat 0")
       ((ArrayNewFixed _ _) :when packed "(bytes/literal")
-      ((ArrayNewData _ segment) :when packed (text/format "(bytes/from-data d" segment))
+      ((ArrayNewData _ segment) :when packed (text/format "(bytes/from-data " (data-label ctx segment)))
       ((:or (ArrayNewDefault _) (ArrayNewFixed _ _) (ArrayNewData _ _) (ArrayNewElem _ _))
         (let out (text/builder)
           (do (text/append out (match op
@@ -4598,8 +4599,8 @@
             (_ "(array/from-data ")))
             (write-slot-type out element)
             (match op
-              ((ArrayNewData _ segment) (text/append out (text/format " d" segment)))
-              ((ArrayNewElem _ segment) (text/append out (text/format " e" segment)))
+              ((ArrayNewData _ segment) (text/append out (text/format " " (data-label ctx segment))))
+              ((ArrayNewElem _ segment) (text/append out (text/format " " (element-label ctx segment))))
               (_ ()))
             (text/of-builder out))))
       ((ArrayGet _) "(array/get")
@@ -5131,9 +5132,9 @@
                 (reconstruct rest ctx (+ position 1) (list/prepend (slot-value ty value) remaining))))
             (_ (variant result/T Err (variant ExpressionError MissingOperand position)))))
         ((ElemDrop index) (do (try-result (declare-element ctx index))
-          (capture ctx position (variant Expression DropElement index))
+          (capture ctx position (variant Expression DropElement (element-label ctx index)))
           (reconstruct rest ctx (+ position 1) stack)))
-        ((DataDrop index) (do (capture ctx position (variant Expression DropData index))
+        ((DataDrop index) (do (capture ctx position (variant Expression DropData (data-label ctx index)))
           (reconstruct rest ctx (+ position 1) stack)))
         ((:or (TableGrow index) (TableFill index)) (let [name entry] (try-result (use-table ctx index))
           (match stack
@@ -5958,7 +5959,7 @@
       (_ ()))))
 
 (fn/private recovery-names [(bytes bytes/T) (directory (list/T Section))] RecoveryNames
-  (let names (new RecoveryNames (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (set/create))
+  (let names (new RecoveryNames (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (set/create))
     (do (match (find-debug-name bytes directory
       (variant NameQuery Indexed 2 (variant NameMapLookup SaveLocalMaps names)) (variant option/T None))
       ((Err _) (set names locals (map/create))) (_ ()))
@@ -5967,6 +5968,8 @@
       (reserve-module-names bytes directory 5 (get names tables) (get names taken))
       (reserve-module-names bytes directory 7 (get names globals) (get names taken))
       (reserve-module-names bytes directory 11 (get names tags) (get names taken))
+      (reserve-module-names bytes directory 9 (get names data) (get names taken))
+      (reserve-module-names bytes directory 8 (get names elements) (get names taken))
       names)))
 
 (fn/private indexed-name [(labels (map/T i32/T text/T)) (prefix text/T) (index i32/T)] text/T
@@ -5975,6 +5978,19 @@
     ((None)
       (let label (text/join (array/literal text/T prefix (text/of-i32 index)) "")
         (do (map/put labels index label) label)))))
+
+(fn/private source-data [(bindings DeclarationBindings) (index i32/T)] text/T
+  (indexed-name (get (get bindings names) data) "d" index))
+
+(fn/private data-label [(ctx Reconstructor) (index i32/T)] text/T
+  (match (get ctx bindings)
+    ((Some bindings) (source-data bindings index))
+    (_ (text/format "d" index))))
+
+(fn/private element-label [(ctx Reconstructor) (index i32/T)] text/T
+  (match (get ctx bindings)
+    ((Some bindings) (indexed-name (get (get bindings names) elements) "e" index))
+    (_ (text/format "e" index))))
 
 (fn/private source-function [(bindings DeclarationBindings) (index i32/T)] text/T
   (indexed-name (get (get bindings names) functions) "f" index))
@@ -6230,7 +6246,7 @@
       :map-error (lambda [e] failure)))
     (stop (get offset end)) (value (get offset value)) (out (get bindings source))]
     (if (and (< stop end) (= (bytes/get bytes stop) 11))
-      (do (text/append out "(data d") (text/append out (text/of-i32 index))
+      (do (text/append out "(data ") (text/append out (source-data bindings index))
         (text/append out " ") (text/append out (source-memory bindings memory)) (text/append out " ")
         (if wide (write-expression (list/prepend (variant Expression WideLiteral value) (list/empty)) out)
           (text/append out (text/of-i64 (i64/from-i32-unsigned (i64/low-bits value)))))
@@ -6243,7 +6259,7 @@
     (let/* [(mode (try-result (data-u32 bytes at end)))
       (out (get bindings source))
       (after (match (get mode value)
-        (1 (do (text/append out "(passive-data d") (text/append out (text/of-i32 index)) (get mode end)))
+        (1 (do (text/append out "(passive-data ") (text/append out (source-data bindings index)) (get mode end)))
         ((:or 0 2)
           (let memory (if (= (get mode value) 0) (new leb128/U32 0 (get mode end)) (try-result (data-u32 bytes (get mode end) end)))
             (try-result (active-data-header bytes (get memory end) end (get memory value) index bindings))))

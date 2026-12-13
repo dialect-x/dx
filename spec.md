@@ -190,9 +190,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Wasm debug names](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) now cover types, struct fields, control labels, element segments and data segments. The reader checks nested maps independently for each owner and reports malformed metadata at its byte offset.
 
+[Segment recovery](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) preserves eligible data and passive element names across declarations, bulk operations, array construction and initialization, and drops. Positional fallback labels retain the original segment indices.
+
 ## Next small milestone
 
-Preserve eligible passive data and element segment names in recovered dX declarations and all references to those segments. Keep positional names for missing, conflicting or malformed metadata. Round-trip modules with active segments before passive ones to check index alignment, then compare bulk memory and table behavior.
+Recover struct field names from Wasm metadata. Resolve names per record layout, use the same names for declarations, reads and writes, and keep positional fallbacks for conflicts and malformed maps. Check equivalent Wasm types with different field names so metadata cannot change type identity or break cross-type access.
 
 ## Design goals
 

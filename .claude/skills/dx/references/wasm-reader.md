@@ -64,6 +64,8 @@ Use `(wasm/table-name bytes index)` to read the table name map. Imported tables 
 
 Use `wasm/global-name` and `wasm/tag-name` with the binary and the index in the corresponding Wasm index space. Both return the same optional label and name-section errors as `wasm/memory-name`. After reserving table names, recovery reserves global names and then tag names. A conflicting or ineligible name uses `g` or `tag` followed by the index. Initializer dependencies retain their global indices during selection and use the chosen labels in emitted source. Exception tag aliases, throws, and both tagged catch forms use the same label.
 
+After tags, recovery reserves data names and then element names in segment order. Active and passive data declarations use the chosen label. Active table initializers use the table name. A passive element declaration uses its segment label. Bulk memory and table operations, GC array and byte operations, and drops use the same labels as their declarations. Missing, ineligible or conflicting labels fall back to `dN` for data and `eN` for elements, where `N` is the original segment index including preceding active segments. A malformed map resets only that kind of segment to positional names.
+
 Use `(wasm/function-name bytes index)` for an imported or defined function and `(wasm/local-name bytes function-index local-index)` for a parameter or a declared local. Both return `(result/T (option/T text/T) wasm/NameSectionError)`. The first defined function follows all imported functions. Local numbering starts at zero in each function, with parameters first. A missing entry or an empty name yields `Ok None`, even when the function has an export name.
 
 The following lookups return the same result type. All indices start at zero.

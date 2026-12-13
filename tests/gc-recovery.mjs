@@ -70,8 +70,52 @@ function checkGlobalExports(compile, recover, recoverAll) {
   }
 }
 
+function checkSegmentNames(compile, recover, recoverAll) {
+  const raw = assemble(`(module
+    (type $read (func (result i32)))
+    (memory $heap 1)
+    (table $slots 2 funcref)
+    (func $value (result i32) i32.const 2)
+    (data $prefix (i32.const 0) "A")
+    (data $payload "B")
+    (data $value "C")
+    (elem $initial (i32.const 0) func $value)
+    (elem $entries func $value)
+    (elem $payload func $value)
+    (func (export "run") (result i32)
+      i32.const 1 i32.const 0 i32.const 1 memory.init $payload
+      i32.const 1 i32.const 0 i32.const 1 table.init $entries
+      data.drop $payload elem.drop $entries data.drop $value elem.drop $payload
+      i32.const 0 i32.load16_u i32.const 1 call_indirect (type $read) i32.add)
+    (func (export "retry") i32.const 1 i32.const 0 i32.const 1 table.init $entries))`)
+  const source = recoverAll(raw)
+  for (const fragment of ['(data prefix heap ', '(passive-data payload ', '(passive-data d2 ',
+    '(passive-elements entries ', '(passive-elements e2 ', '(table/init slots entries ',
+    '(memory/init heap payload ', '(data/drop payload)', '(elements/drop entries)',
+    '(data/drop d2)', '(elements/drop e2)']) {
+    assert.ok(source.includes(fragment), source)
+  }
+  const selected = recover(raw, 'run')
+  assert.ok(selected.includes('(table/init slots entries '), selected)
+  assert.ok(selected.includes('(memory/init heap payload '), selected)
+  // An incomplete map invalidates that kind alone, including its earlier entries.
+  const broken = id => recoverAll(Buffer.concat([raw,
+    Buffer.from([0, 12, 4, 110, 97, 109, 101, id, 5, 2, 1, 1, 65, 2])]))
+  const badData = broken(9)
+  const badElements = broken(8)
+  assert.ok(badData.includes('(memory/init heap d1 ') && badData.includes('(elements/drop entries)'), badData)
+  assert.ok(badElements.includes('(table/init slots e1 ') && badElements.includes('(data/drop payload)'), badElements)
+  for (const bytes of [raw, compile(source), compile(selected), compile(badData), compile(badElements)]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(api.run(), 0x4241 + 2)
+    assert.throws(() => api.run(), WebAssembly.RuntimeError)
+    if (api.retry) assert.throws(() => api.retry(), WebAssembly.RuntimeError)
+  }
+}
+
 export function checkGcRecovery(compile, recover, recoverAll) {
   checkGlobalExports(compile, recover, recoverAll)
+  checkSegmentNames(compile, recover, recoverAll)
   const globals = compile(`(import-global seed "m" "seed" i32/T)
 (global packed i31/T (i31/from-i32 (+ (global/get seed) 1)))
 (global (mut current) (Nullable i31/T) (ref/nullable (global/get packed)))
@@ -1124,8 +1168,8 @@ export function checkNumericArrays(compile, {recover, recoverAll}) {
     (func (export "drop") data.drop $seed))`)
   assert.ok(WebAssembly.validate(data))
   const loaded = recoverAll(data)
-  assert.match(loaded, /array\/from-data v128\/T d1/)
-  assert.match(loaded, /array\/init-data d1/)
+  assert.match(loaded, /array\/from-data v128\/T seed/)
+  assert.match(loaded, /array\/init-data seed/)
   for (const bytes of [data, compile(loaded)]) {
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     assert.equal(api.word(13), 0x706f6e6d)
@@ -1260,8 +1304,8 @@ export function checkFunctionArrays(compile, {recover, recoverAll}) {
     (func (export "drop") elem.drop $mixed elem.drop $present))`)
   assert.ok(WebAssembly.validate(module))
   const source = recoverAll(module)
-  assert.match(source, /array\/from-elements funcref e0/)
-  assert.match(source, /passive-elements e2 funcref/)
+  assert.match(source, /array\/from-elements funcref fullList/)
+  assert.match(source, /passive-elements present funcref/)
   for (const bytes of [module, compile(source)]) {
     const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     assert.equal(api.get(0), null)
@@ -1331,7 +1375,7 @@ export function checkTypedArrays(compile, {recover, recoverAll}) {
     (func (export "drop") elem.drop $options))`)
   assert.ok(WebAssembly.validate(module))
   const source = recoverAll(module)
-  assert.match(source, /passive-elements e2 \(Nullable \(FnRef i32\/T i32\/T\)\) \[\]/)
+  assert.match(source, /passive-elements empty \(Nullable \(FnRef i32\/T i32\/T\)\) \[\]/)
   assert.match(source, /ref\/null \(FnRef i32\/T i32\/T\)/)
   const selected = compile(recover(module, 'apply'))
   for (const bytes of [module, compile(source), selected]) {
