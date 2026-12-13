@@ -398,3 +398,46 @@ test "local record lambdas respect opaque ownership even with a cached template"
   }
   assert_true(err is Some(@dx.OpaqueRecord("vault/T")))
 }
+
+///|
+test "nested constructor lambdas check shared and missing evidence per call" {
+  let shared =
+    #|(enum (Group A) (Chunk (array/T A) (array/T A)))
+    #|(fn run [] (Group bool/T)
+    #|  (let wrap (lambda [a b] (variant Group Chunk a b))
+    #|    (let _ (wrap (array/literal i32/T 0) (array/literal i32/T 1))
+    #|      (wrap (array/literal bool/T true) (array/literal i32/T 1)))))
+  let missing =
+    #|(struct (Batch A) [(items (array/T A))])
+    #|(fn run [] (Batch i32/T)
+    #|  (let wrap (lambda [xs] (new Batch xs))
+    #|    (let _ (wrap (array/literal _))
+    #|      (wrap (array/literal i32/T 42)))))
+  let phantom =
+    #|(type/alias (Ignore A B) (array/T A))
+    #|(type/alias (Fixed X) (Ignore i32/T X))
+    #|(struct (Hidden A) [(items (Fixed A))])
+    #|(fn run [] (Hidden bool/T)
+    #|  (let wrap (lambda [xs] (new Hidden xs))
+    #|    (let _ (as (Hidden i32/T) (wrap (array/literal i32/T 42)))
+    #|      (wrap (array/literal i32/T 1)))))
+  for
+    (source, expected) in [
+      (
+        shared,
+        @dx.ArgumentTypeAt(
+          "", 5, 41, "wrap", 2, "(array/T bool/T)", "(array/T i32/T)",
+        ),
+      ),
+      (missing, @dx.CannotInferArrayAt("", 4, 33)),
+      (phantom, @dx.CannotInferTypeArgumentAt("", 5, 31, "Hidden", "A")),
+    ] {
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(expected))
+  }
+}

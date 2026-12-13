@@ -256,9 +256,11 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls, `apply` sites and callback arguments to concrete or generic functions. The receiving parameter must declare a function type, possibly through a type alias. Plain aliases preserve the projection or receiver they name at binding time. A callback returned to the caller keeps its identity per binding and concrete signature, including through nested captures. A lambda that escapes as a value still receives a single contextual signature.
 
-[Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur exactly once as a payload. Each enum type parameter must occur directly as a payload type of the chosen case. Reordering inputs preserves caller evaluation order.
+[Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur exactly once as a payload. The chosen case’s payload types must determine all enum type parameters. Reordering inputs preserves caller evaluation order.
 
-[Local record constructor lambdas](.claude/skills/dx/references/types.md#function-values) specialize like enum constructors when the struct has no defaults or optional fields and each type parameter appears directly as a field type. Positional construction, named fields and shorthand all preserve caller evaluation order. Each call creates a fresh record.
+[Local record constructor lambdas](.claude/skills/dx/references/types.md#function-values) specialize like enum constructors when the struct has no defaults or optional fields and the fields determine all type parameters. Positional construction, named fields and shorthand all preserve caller evaluation order. Each call creates a fresh record.
+
+[Constructor lambdas](.claude/skills/dx/references/types.md#function-values) can infer type parameters through nested arrays, nominal applications, callback signatures and aliases. A discarded alias argument or an associated type projection alone provides no evidence. Each call must resolve its own type arguments.
 
 [Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged exactly once to a generic function, in any order. A direct call inside the lambda can use labels, omit default or optional arguments and wrap supplied optional payloads in `Some`. Omitted arguments use the target’s defaults at each invocation. An `apply` in the body requires every argument and takes complete options unchanged. Calls to the lambda remain positional and require all inputs. Arguments evaluate once in the caller’s written order. The lambda’s type reflects its own parameter order. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
 
@@ -278,7 +280,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend [local constructor lambda specialization](.claude/skills/dx/references/types.md#function-values) to type parameters inferred through nested fields and payloads. Start with a record whose only field has type `(array/T A)`. Test two array element types, an alias, an enum payload, a shared constraint and missing evidence. Expand aliases before counting type evidence so a discarded argument never fixes a type parameter.
+Extend [local record constructor lambdas](.claude/skills/dx/references/types.md#function-values) to structs with default and optional fields. Start with `(lambda [value] (new Entry {:value}))` where an omitted counter defaults to zero. Keep omitted array defaults fresh, wrap a supplied optional payload exactly once and check a positional option unchanged. Test missing required fields and a type parameter used only by an omitted field.
 
 ## Design goals
 

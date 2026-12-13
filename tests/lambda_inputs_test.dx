@@ -668,3 +668,34 @@
       (= (get two first) 42)
       (get two middle)
       (! (get two last)))))
+
+(struct/private (Batch A) [(items (array/T A))])
+
+(test "local record constructors infer nested array elements"
+  (let/* [(wrap (lambda [items] (new Batch {:items})))
+    (numbers (wrap (array/literal i32/T 42)))
+    (flags (apply wrap (array/literal bool/T true)))]
+    (and (= (array/get (get numbers items) 0) 42)
+      (array/get (get flags items) 0))))
+
+(type/alias (Flipped A B) (pair/T B A))
+(type/alias (Rows X Y) (array/T (Flipped X Y)))
+(enum/private (Page A B) (Loaded (Rows A B)))
+
+(test "local enum constructors follow reordered aliases through callbacks"
+  (let/* [(page (lambda [rows] (variant Page Loaded rows)))
+    (alias page)
+    (left (invoke page (array/literal _ (pair/make true 42))))
+    (right (alias (array/literal _ (pair/make 42 true))))]
+    (and (match left
+      ((Loaded rows) (let [flag n] (array/get rows 0) (and flag (= n 42)))))
+      (match right
+        ((Loaded rows) (let [n flag] (array/get rows 0) (and flag (= n 42))))))))
+
+(struct/private (Transform A B) [(run (-> A B))])
+
+(test "local record constructors infer callback inputs and results"
+  (let/* [(wrap (lambda [f] (new Transform f)))
+    (check (wrap (lambda [(n i32/T)] (= n 42))))
+    (number (wrap (lambda [(flag bool/T)] (if flag 42 0))))]
+    (apply (get check run) (apply (get number run) true))))

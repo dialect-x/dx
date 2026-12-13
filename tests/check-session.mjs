@@ -278,6 +278,26 @@ async function checkCallbacks() {
       assert.deepEqual(await request('type 4 25'), {ok: true, type: '(-> i32/T (Box i32/T))'})
     }
   }
+  // A change to one nested element type must not pin another specialization.
+  {
+    const source = ['(type/alias (Items A) (array/T A))',
+      '(struct (Group A) [(values (Items A))])',
+      '(fn run [] (Group i32/T)',
+      '  (let wrap (lambda [xs] (new Group xs))',
+      '    (let _ (wrap (array/literal INPUT))',
+      '      (wrap (array/literal i32/T 42)))))'].join('\n')
+    for (const [arg, type] of [['true', 'bool/T'], ['"ok"', 'text/T']]) {
+      writeFileSync(file, source.replace('INPUT', type + ' ' + arg))
+      await compare(true)
+      for (const [position, item] of [['4 8', 'A'], ['5 13', type], ['6 8', 'i32/T']]) {
+        assert.deepEqual(await request('type ' + position),
+          {ok: true, type: `(-> (array/T ${item}) (Group ${item}))`})
+      }
+    }
+    writeFileSync(file, source.replace('INPUT', 'bool/T true').replace('(array/T A)', '(array/T bool/T)'))
+    await compare(false)
+    assert.equal((await request()).diagnostic, `${file}:4:31: cannot infer type argument 'A' for 'Group'`)
+  }
   // Shorthand navigates to the field. Explicit values navigate to the lambda input.
   {
     const fields = ['(struct (Row B C A) [(last C) (first A) (middle B)])',

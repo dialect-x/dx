@@ -291,6 +291,78 @@ fn Scope::local_projection(
 }
 
 ///|
+/// Follow the positions that unify_argument can learn from. Alias bodies
+/// have their own parameters. Summarize each once instead of expanding
+/// repeated subtrees or counting an argument discarded by an alias.
+fn TypeEnv::constructor_sources(
+  self : TypeEnv,
+  params : Array[String],
+  payload : Array[Form],
+  inputs : ArrayView[Form],
+  order : Array[Int32],
+) -> Array[Form]? {
+  let by_type = Map([])
+  // Prefer a direct input for diagnostics when both shapes occur.
+  for slot, annotation in payload {
+    if annotation is Symbol(name) && !by_type.contains(name) {
+      by_type[name] = inputs[order[slot]]
+    }
+  }
+  if params.any(name => !by_type.contains(name)) {
+    let slots : Map[String, Array[Int32]] = Map([])
+    fn collect(pattern : Form, found : Set[String]) -> Unit {
+      match pattern {
+        Symbol(name) => found.insert(name)
+        // An associated type does not identify its receiver.
+        List([Symbol("type/of"), ..]) => ()
+        List([Symbol(owner), .. args]) if self.aliases.get(owner)
+          is Some(definition) => {
+          let used = slots
+            .get(owner)
+            .unwrap_or_else(() => {
+              let names = Set([])
+              collect(definition.target, names)
+              let indices = []
+              for i, param in definition.params {
+                if names.contains(param) {
+                  indices.push(i)
+                }
+              }
+              slots[owner] = indices
+              indices
+            })
+          for i in used {
+            collect(args[i], found)
+          }
+        }
+        List([_, .. parts]) =>
+          for part in parts {
+            collect(part, found)
+          }
+        _ => ()
+      }
+    }
+    for slot, annotation in payload {
+      if annotation is List(_) {
+        let found = Set([])
+        collect(annotation, found)
+        for name in found {
+          if !by_type.contains(name) {
+            by_type[name] = inputs[order[slot]]
+          }
+        }
+      }
+    }
+  }
+  let sources = []
+  for param in params {
+    guard by_type.get(param) is Some(input) else { return None }
+    sources.push(input)
+  }
+  Some(sources)
+}
+
+///|
 /// Construct a closed generic function from a nominal declaration. Each
 /// payload is a distinct parameter, so no evaluation moves out of the body.
 fn Scope::local_constructor(
@@ -340,18 +412,9 @@ fn Scope::local_constructor(
     Some(indices) => indices.map(i => order[i])
     None => order
   }
-  // A phantom parameter may need context from a different call. Keep
-  // ordinary lambda inference when any variable has no direct input.
-  let by_type = Map([])
-  for slot, annotation in payload {
-    if annotation is Symbol(name) && !by_type.contains(name) {
-      by_type[name] = inputs[order[slot]]
-    }
-  }
-  let sources = []
-  for param in nominal.params {
-    guard by_type.get(param) is Some(input) else { return None }
-    sources.push(input)
+  guard self.records.constructor_sources(nominal.params, payload, inputs, order)
+    is Some(sources) else {
+    return None
   }
   let names = Set([])
   for input in inputs {
