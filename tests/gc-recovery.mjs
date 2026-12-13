@@ -113,6 +113,76 @@ function checkSegmentNames(compile, recover, recoverAll) {
   }
 }
 
+function checkExternTables(compile, recover, recoverAll) {
+  const raw = assemble(`(module
+    (import "host" "seed" (global $seed (ref extern)))
+    (import "host" "slots" (table $slots 2 4 externref))
+    (export "shared" (table $slots))
+    (table $local (export "local") 3 externref (ref.null noextern))
+    (table $fixed 2 (ref extern) (global.get $seed))
+    (elem (table $slots) (i32.const 1) (ref extern) (global.get $seed))
+    (elem $reset externref (ref.null extern) (global.get $seed))
+    (func (export "read") (param i32) (result externref) local.get 0 table.get $slots)
+    (func (export "write") (param i32 externref) local.get 0 local.get 1 table.set $slots)
+    (func (export "size") (result i32) table.size $slots)
+    (func (export "grow") (param (ref extern)) (result i32)
+      local.get 0 i32.const 1 table.grow $slots)
+    (func (export "copy") i32.const 0 i32.const 0 i32.const 2 table.copy $local $fixed)
+    (func (export "fill") (param externref)
+      i32.const 1 local.get 0 i32.const 2 table.fill $local)
+    (func (export "reset") i32.const 0 i32.const 0 i32.const 2 table.init $local $reset)
+    (func (export "drop") elem.drop $reset))`)
+  const seed = {}
+  const token = {}
+  const load = bytes => {
+    const slots = new WebAssembly.Table({element: 'externref', initial: 2, maximum: 4}, null)
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host: {seed, slots}}).exports
+    return {slots, api}
+  }
+  for (const bytes of [raw, compile(recover(raw, 'read'))]) {
+    const {slots, api} = load(bytes)
+    assert.equal(api.read(1), seed)
+    slots.set(0, token)
+    assert.equal(api.read(0), token)
+    assert.throws(() => api.read(2), WebAssembly.RuntimeError)
+  }
+  const source = recoverAll(raw)
+  assert.match(source, /\(table \S+ extern\/T 2 :init \(global\/get /)
+  for (const bytes of [raw, compile(source)]) {
+    const {slots, api} = load(bytes)
+    assert.equal(api.shared, slots)
+    assert.equal(api.local.get(0), null)
+    api.write(0, token)
+    assert.equal(slots.get(0), token)
+    api.write(0, null)
+    assert.equal(slots.get(0), null)
+    assert.throws(() => api.write(2, token), WebAssembly.RuntimeError)
+    assert.equal(api.grow(token), 2)
+    assert.equal(api.read(2), token)
+    assert.equal(api.size(), 3)
+    api.copy()
+    assert.equal(api.local.get(0), seed)
+    api.fill(token)
+    assert.equal(api.local.get(1), token)
+    assert.equal(api.local.get(2), token)
+    api.reset()
+    assert.equal(api.local.get(0), null)
+    assert.equal(api.local.get(1), seed)
+    api.drop()
+    assert.throws(api.reset, WebAssembly.RuntimeError)
+  }
+  for (const [body, error] of [
+    ['i32.const 0 call_indirect (type 0)', 'unsupported call'],
+    ['i32.const 0 return_call_indirect (type 0)', 'unsupported call'],
+    ['i32.const 0 ref.null func table.set 0', 'invalid'],
+  ]) {
+    const bad = assemble(`(module (type (func)) (table 1 externref)
+      (func (export "bad") ${body}))`)
+    assert.equal(WebAssembly.validate(bad), false)
+    assert.equal(recover(bad, 'bad'), error, body)
+  }
+}
+
 function checkExternRecovery(compile, recover, recoverAll) {
   const load = (bytes, imports) => new WebAssembly.Instance(new WebAssembly.Module(bytes), imports).exports
   const token = Object.freeze({})
@@ -170,6 +240,7 @@ function checkExternRecovery(compile, recover, recoverAll) {
 }
 
 export function checkGcRecovery(compile, recover, recoverAll) {
+  checkExternTables(compile, recover, recoverAll)
   checkExternRecovery(compile, recover, recoverAll)
   checkGlobalExports(compile, recover, recoverAll)
   checkSegmentNames(compile, recover, recoverAll)

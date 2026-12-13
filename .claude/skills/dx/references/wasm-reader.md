@@ -310,6 +310,14 @@ The reader exposes `(Block block-type body)` and `(Loop block-type body)`. An `e
 
 The body reader represents a nested conditional as `(If opcode-offset block-type then-arm else-arm)`. The opcode offset is absolute within the original module. Expression and declaration recovery use this position to restore `if/likely` and `if/unlikely` from body-relative branch hints. An absent or malformed hint payload leaves ordinary conditionals. Its block type can be empty, a single value type, or a type index. The optional else arm distinguishes an absent else from an explicitly empty arm. Only the outer function terminator appears as `End`. An `if` with scalar numeric parameters and independently typed numeric or reference results reconstructs as a dX `if`. Its block signature may name a module type index. A zero-result arm must fall through with an empty stack or exit early. Both arms start with the same input values, evaluated before the condition. An omitted else passes its inputs through and requires matching input and result signatures. The condition runs once. Only the selected arm executes its calls, writes, returns or traps. A local assigned inside a conditional arm uses a per-invocation cell so its value survives the branch. Other block signatures currently report `UnsupportedControl`.
 
+## External reference tables
+
+The reader recovers Wasm32 `externref` tables as `(Nullable extern/T)` tables and `(ref extern)` tables as `extern/T` tables. Selecting an exported table preserves its limits, import binding, initialization and active segments. A local non-null external table needs a seed from an immutable imported global. Active and passive segments can also read immutable local external globals. Active offsets must be i32 constants.
+
+Recovered reads, writes, growth, fills and copies preserve handle identity. A non-null entry may flow into a nullable slot. The reader emits `ref/nullable` when a global read needs widening, including when an active segment has a narrower type than its destination. A nullable segment may contain `ref.null extern` or `ref.null noextern`. The reader rejects indirect calls through external tables and transfers between external and function tables.
+
+See [external reference tables](wasm-interop.md#external-reference-tables) for dX syntax. Run `tests/run-wasm.sh gc-recovery cli-recovery` for runtime checks and cross-module linking.
+
 ## Function tables
 
 When widening recovery, check both the source compiler and the recovered call. Reuse `signature-layout` for direct and indirect calls. Exercise the original and rebuilt consumers against the same independently assembled provider, including a runtime mismatch. A multi-type recursion group must remain unsupported until recovery can preserve its identity.

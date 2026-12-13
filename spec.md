@@ -228,9 +228,11 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers nullable
 
 [External reference tables](.claude/skills/dx/references/wasm-interop.md#external-reference-tables) share opaque handles with hosts. Local and imported Wasm32 tables support reads, writes, growth, bulk transfers and element segments. A local non-null table needs an initial handle from an immutable imported global.
 
+The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference-tables) recovers local and imported external tables, including immutable global seeds, active and passive segments, bulk operations and re-exports. It rejects indirect calls on external tables.
+
 ## Next small milestone
 
-Recover Wasm32 external reference tables into dX. Round-trip a local nullable table and a shared host table, including exports, size, get, set and bounds traps. Preserve element nullability and reject indirect calls. Follow with initializers, segments and bulk transfers.
+Explore sound local polymorphism for capture-free lambda values. Today a bare generic function alias can be called at several types, while a local identity lambda takes the type of its first use. Start with `(let keep (lambda [x] x) (and (keep true) (= (keep 1) 1)))`. Infer a single checked generic signature for the binding and specialize it at independent uses. Keep annotations authoritative. Check both call orders, shadowing, diagnostics and type queries. Keep computed initializers and mutable captures monomorphic. Measure generated code and checker cost before broadening inference.
 
 ## Design goals
 

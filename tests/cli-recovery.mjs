@@ -342,8 +342,29 @@ for (const module of recoveredModules(`(module
   assert.throws(() => pair(null), TypeError)
 }
 
+{
+  const providers = recoveredModules(`(module
+    (import "host" "seed" (global $seed (ref extern)))
+    (table (export "slots") 2 3 externref (global.get $seed))
+    (global $empty externref (ref.null extern))
+    (elem (i32.const 1) externref (global.get $empty)))`, ['slots'])
+  const clients = recoveredModules(`(module
+    (import "m" "slots" (table 2 3 externref))
+    (func (export "read") (param i32) (result externref) local.get 0 table.get 0)
+    (func (export "write") (param externref) i32.const 1 local.get 0 table.set 0))`)
+  for (const [provider, client] of [[providers[0], clients[1]], [providers[1], clients[0]]]) {
+    const seed = {}
+    const m = new WebAssembly.Instance(provider, {host: {seed}}).exports
+    const {read, write} = new WebAssembly.Instance(client, {m}).exports
+    assert.equal(read(0), seed)
+    assert.equal(read(1), null)
+    write(seed)
+    assert.equal(m.slots.get(1), seed)
+  }
+}
+
 for (const body of [
-  '(table 1 externref)',
+  '(table 1 anyref)',
   '(func (param anyref) (result anyref) local.get 0)',
   '(type $base (sub (func))) (func (type $base))',
 ]) {
@@ -1165,7 +1186,7 @@ for (const module of recoveredModules(tableWat, ['local'])) {
 }
 for (const [field, message] of [
   ['(global (export "field") anyref (ref.null any))', /unsupported global type at index 0/],
-  ['(table (export "field") 1 externref)', /unsupported table at index 0/],
+  ['(table (export "field") 1 anyref)', /unsupported table at index 0/],
   ['(export "field" (global 7))', /unknown global index/],
   ['(export "field" (memory 7))', /unsupported memory index/],
   ['(export "field" (tag 7))', /unsupported Wasm tag at index 7/],

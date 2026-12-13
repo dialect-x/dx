@@ -4837,7 +4837,7 @@ export function checkFunctionInterface(compile, work) {
     }
   }
   for (const [declaration, index] of [
-    ['(table 1 funcref)', 1], ['(table 1 externref)', 0],
+    ['(table 1 funcref)', 1], ['(table 1 anyref)', 0],
     ['(import "h" "g" (global (mut funcref))) (table 1 funcref (global.get 0))', 0], ['(table i64 1 funcref)', 0],
   ]) {
     assert.equal(recover(assemble(`(module ${declaration}
