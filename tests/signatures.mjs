@@ -8,6 +8,11 @@ import {isModuleFile, readFile} from '../tools/check-source.mjs'
 import {prepare} from './seed.mjs'
 import {rebuild} from './rebuild.mjs'
 
+const quick = process.argv.includes('--quick')
+if (quick && (process.argv.length !== 4 || !['--numeric', '--tables', '--implementations'].includes(process.argv[2]))) {
+  throw new Error('Use --numeric, --tables or --implementations before --quick')
+}
+
 const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
 const dir = join(work, 'fixtures')
 const wasm = join(work, 'lookup.wasm')
@@ -31,6 +36,8 @@ let emitted = 0
 function query(input, status = 0, options = {}) {
   const reference = bootstrapQuery(input, status, options)
   if (options.kind !== 'emit') return reference
+  emitted++
+  if (quick) return reference
   const {root, file, name = 'f', standard = false} = options
   let result
   if (!file) {
@@ -42,7 +49,6 @@ function query(input, status = 0, options = {}) {
       .filter(path => path.endsWith('.dx')).map(path => [path, readFile(join(root, path))]))
     result = rebuilt.compile(sources, file, name, standard)
   }
-  emitted++
   if (status) {
     const diagnostic = file ? result.error : result.error?.replace(/^main\.dx:/, '<stdin>:')
     assert.equal(diagnostic, reference, input)
@@ -2890,10 +2896,13 @@ try {
   execFileSync('./dx', ['build', 'compiler/lookup.dx', '-o', wasm])
   // Precompile only this freshly built checker, outside the fixture grant.
   // Each query still starts a fresh guest with its own input and permissions.
-  execFileSync('wasmtime', ['compile', ...features, wasm, '-o', compiled])
+  const tuning = quick ? ['-O', 'opt-level=0'] : []
+  execFileSync('wasmtime', ['compile', ...features, ...tuning, wasm, '-o', compiled])
   if (process.argv[2] !== '--types') {
-    rebuilt = rebuild(prepare((file, name) =>
-      bootstrapQuery('', 0, {root: '.', file, standard: true, kind: 'emit', name})))
+    if (!quick) {
+      rebuilt = rebuild(prepare((file, name) =>
+        bootstrapQuery('', 0, {root: '.', file, standard: true, kind: 'emit', name})))
+    }
     if (process.argv[2] === '--implementations') {
       checkUnusedImplementations()
     } else if (process.argv[2] === '--numeric') {
@@ -2905,7 +2914,9 @@ try {
       if (process.argv[2] !== '--exports') checkAssociated()
       if (process.argv[2] !== '--items') checkEmission()
     }
-    console.log(`dX self-built compiler matched ${emitted} emission requests`)
+    console.log(quick
+      ? `dX command checked ${emitted} emission requests (skipped self-build comparison)`
+      : `dX self-built compiler matched ${emitted} emission requests`)
   }
   if (!['--emit', '--exports', '--items', '--numeric', '--tables', '--implementations'].includes(process.argv[2])) checkSignatures()
 } finally {

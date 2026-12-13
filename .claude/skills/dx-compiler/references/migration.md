@@ -17,6 +17,7 @@ Start with the relevant stage.
 | Written types, alias expansion and equality | `signature.dx` | `./dx test compiler/signature.test.dx` |
 | Function headers, defaults and labeled calls | `function.dx`, `default.dx`, `call.dx`, `body.dx` | `./dx test compiler/signature.test.dx compiler/body.test.dx` |
 | Linear memory and host calls | `memory.dx`, `emit.dx`, `binary.dx` | `node tests/signatures.mjs --exports` |
+| Scalar and SIMD instructions | `body.dx`, `simd.dx`, `emit.dx` | `node tests/signatures.mjs --numeric --quick` |
 | Local function graph and host imports | `program.dx`, `lookup.dx`, `function.dx` | `./dx test compiler/program.test.dx` |
 | Generic bounds, inherited and derived traits | `signature.dx`, `symbol.dx`, `trait.dx`, `derive.dx` | `./dx test compiler/signature.test.dx compiler/body.test.dx` |
 | Associated type constraints and dispatch | `signature.dx`, `trait.dx`, `inference.dx`, `body.dx`, `emit.dx` | `node tests/signatures.mjs --items` |
@@ -81,6 +82,9 @@ Resolve the alias body in the defining scope and display its expansion in the fu
 Compare declaration identity separately from rendered text.
 
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body.test.dx` to verify the typed tree.
+For focused execution checks, add `--quick` after `--numeric`, `--tables` or `--implementations`.
+This builds the dX command from the current checkout and runs the same fixtures, including their output and diagnostic assertions.
+Omit `--quick` to rebuild the in-memory compiler and compare each emitted binary or diagnostic across both implementations.
 Run `node tests/signatures.mjs --types` for exact diagnostic comparisons and signature and body queries.
 This skips rebuilding the compiler in dX, emission comparisons and the independent scan of every compiler function.
 Run `tests/commands.sh signatures` for all of those checks before integration.
