@@ -1,6 +1,7 @@
 import {cliGroups, runCliFiles} from './cli-files.mjs'
 import {checkBase64} from './base64.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
+import {checkExternReferences} from './extern-references.mjs'
 import {checkByteFields} from './byte-fields.mjs'
 import {checkProjectedArrays} from './projected-arrays.mjs'
 import {checkReferenceArrays} from './reference-arrays.mjs'
@@ -29,6 +30,7 @@ let recoveryFixture
 // Keep tools/test-groups.dx in sync. Check with tests/commands.sh test-report.
 const groups = {
   'packed-refs': (work, compile) => checkPackedReferences(compile),
+  'extern-refs': (work, compile) => checkExternReferences(compile),
   bytes: (work, compile) => checkByteFields(compile),
   arrays: (work, compile) => {
     checkProjectedArrays(compile)

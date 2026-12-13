@@ -25,6 +25,7 @@
       (new Row "jsonrpc" (variant Area Protocols) "JSON-RPC messages and batches")
       (new Row "websocket" (variant Area Protocols) "WebSocket frames and message streams")
       (new Row "packed-refs" (variant Area Wasm) "Packed text and bytes across casts and module boundaries")
+      (new Row "extern-refs" (variant Area Wasm) "Opaque host references and nullability")
       (new Row "float-recovery" (variant Area Wasm) "Float round trips")
       (new Row "gc-recovery" (variant Area Wasm) "GC references, records, arrays and function tables")
       (new Row "atomic-recovery" (variant Area Wasm) "Atomic memory round trips")

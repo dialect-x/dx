@@ -26,6 +26,7 @@ fn TypeEnv::has_runtime_identity(self : TypeEnv, ty : ValueType) -> Bool {
       | AbstractStructRef
       | AbstractArrayRef
       | ExceptionRef
+      | ExternRef
       | FuncRef
       | NonNullFuncRef => break true
       other => break other.is_scalar()
@@ -67,6 +68,7 @@ fn ValueType::heap_name(self : ValueType) -> String? {
     AbstractStructRef => Some("struct")
     AbstractArrayRef => Some("array")
     ExceptionRef => Some("exn")
+    ExternRef => Some("extern")
     EqRef => Some("eq")
     I31Ref => Some("i31")
     TextType => Some("$text")

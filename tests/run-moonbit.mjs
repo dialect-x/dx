@@ -19,6 +19,7 @@ import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWa
 import {checkStreamingUtf8, checkUtf8} from './utf8.mjs'
 import {checkWide, checkNativeWide, checkModuleOperators} from './wide.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
+import {checkExternReferences} from './extern-references.mjs'
 import {checkByteFields} from './byte-fields.mjs'
 import {checkElementSegments} from './wasm-elements.mjs'
 import {checkCsv} from './csv.mjs'
@@ -5374,6 +5375,7 @@ checkFunctionSections(compile)
 checkElementSegments(compile)
 checkTypeSection(compile)
 checkPackedReferences(compile)
+checkExternReferences(compile)
 checkByteFields(compile)
 checkFunctionInterface(compile, work)
 checkWide(compile)

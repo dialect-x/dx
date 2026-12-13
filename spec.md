@@ -222,9 +222,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Callback argument diagnostics](.claude/skills/dx/references/types.md#function-values) preserve the location of a branch mismatch when one arm is a computed expression. The checker follows early exits through strict operands and eager `select` candidates. A conditional arm that does return a value can still supply the input type.
 
+[Opaque host references](.claude/skills/dx/references/wasm-interop.md#opaque-host-references) preserve object identity across function imports, exports, globals and arrays. Use `extern/T` for a non-null value and `(Nullable extern/T)` when the host can supply null. Access to host operations requires explicit imports.
+
 ## Next small milestone
 
-Support opaque host references at WasmGC function boundaries. Use `extern/T` for `(ref extern)` and `(Nullable extern/T)` for `externref`. Start with an identity function and a host import that returns the same object. Verify object identity, null handling and rejection of implicit conversions to or from `eq/T` and other GC references. Keep host access explicit. Follow with binary recovery and storage in globals, arrays and tables.
+Recover Wasm functions with `(ref extern)` and `externref` parameters and results into dX. Round-trip an identity export and a host import, preserving nullability. Link the original and rebuilt modules in both directions and verify object identity. Follow with recovery of globals and arrays, then evaluate support for external reference tables.
 
 ## Design goals
 

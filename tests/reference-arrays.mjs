@@ -5,7 +5,7 @@ export function checkReferenceArrays(compile) {
   // Empty arrays force the check to use the declared element type alone.
   const types = [
     'eq/T', '(Nullable eq/T)', 'i31/T', '(Nullable i31/T)', 'arrayref', 'structref',
-    'exception', '(Nullable exception)', 'funcref', 'non-null-funcref',
+    'extern/T', '(Nullable extern/T)', 'exception', '(Nullable exception)', 'funcref', 'non-null-funcref',
     '(FnRef i32/T i32/T)', '(Nullable (FnRef i32/T i32/T))',
     '(FnRef bool/T i32/T)', '(FnRef i32/T bool/T)',
     '(FnRef (FnRef i32/T i32/T) i32/T)', '(FnRef (FnRef bool/T i32/T) i32/T)',

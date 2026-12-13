@@ -264,6 +264,7 @@ fn TypeEnv::application_identity(
             FuncRef => 13
             NonNullFuncRef => 14
             ExceptionRef => 15
+            ExternRef => 16
             _ => return None
           },
         )

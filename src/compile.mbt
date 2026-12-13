@@ -237,6 +237,7 @@ priv enum ValueType {
   AbstractArrayRef
   AbstractStructRef
   ExceptionRef
+  ExternRef
   V128
   UnitType
   // Native signature results and internal multi-result blocks.
@@ -270,6 +271,7 @@ fn ValueType::name(self : ValueType) -> String {
     FuncRef => "funcref"
     V128 => "v128/T"
     ExceptionRef => "exception"
+    ExternRef => "extern/T"
     AbstractArrayRef => "arrayref"
     AbstractStructRef => "structref"
     EqRef => "eq/T"

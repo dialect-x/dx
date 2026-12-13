@@ -694,11 +694,13 @@ fn TypeEnv::is_abi_value(
   | AbstractArrayRef
   | AbstractStructRef
   | ExceptionRef
+  | ExternRef
   | Nullable(
     EqRef
     | I31Ref
     | AbstractArrayRef
     | AbstractStructRef
+    | ExternRef
     | ExceptionRef,
   )
   | FuncRef

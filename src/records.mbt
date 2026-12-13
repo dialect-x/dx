@@ -369,6 +369,7 @@ fn TypeEnv::resolve_type(
     Symbol("bool/T") => BoolType
     Symbol("v128/T") => V128
     Symbol("exception") => ExceptionRef
+    Symbol("extern/T") => ExternRef
     Symbol("structref") => AbstractStructRef
     Symbol("arrayref") => AbstractArrayRef
     Symbol("eq/T") => EqRef

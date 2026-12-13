@@ -220,6 +220,22 @@ Use `bool/T` in any parameter or result field of `import-values`. Each boolean m
 ```
 
 
+### Opaque host references
+
+Use `extern/T` for a non-null host value, such as a handle supplied by JavaScript. It lowers to `(ref extern)`. Use `(Nullable extern/T)` for `externref`, also spelled `(ref null extern)` in Wasm.
+
+```dx
+(import-fn echo "host" "echo" [extern/T] extern/T)
+(fn relay [(handle extern/T)] extern/T
+  (echo handle))
+```
+
+If the host implements `echo` as `value => value`, calling `relay(object)` returns the same object. Passing null to `relay` or returning null from `echo` raises a JavaScript `TypeError`.
+
+A nullable global can start with `(global (mut saved) (Nullable extern/T) (ref/null extern/T))`. Use `ref/nullable` to widen a handle, `ref/is-null` to test for null and `ref/require-non-null` to unwrap it. Unwrapping null traps. Arrays can store either type.
+
+A handle grants no built-in operations on the underlying object. Import a host function to inspect or compare handles. The compiler rejects `ref/same`, `eq/of-ref` and GC casts on them. Run `tests/run-wasm.sh extern-refs arrays` to check the host boundary and array type identity.
+
 ### Packed references across modules
 
 dX emits `text/T` as a reference to `(array (mut i16))` and `bytes/T` as a reference to `(array (mut i8))`. Each has its own singleton type. Width and mutability both affect matching, even for empty arrays. A host can mutate shared bytes. It must preserve shared text.

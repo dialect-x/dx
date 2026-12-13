@@ -147,8 +147,8 @@ fn NominalScope::function_header(
 fn builtin_type_name(name : String) -> Bool {
   [
     "i32/T", "i64/T", "f32/T", "f64/T", "v128/T", "bool/T", "text/T", "bytes/T",
-    "funcref", "non-null-funcref", "i31/T", "eq/T", "arrayref", "structref", "exception",
-    "unit/T", "->", "FnRef", "cont/T", "array/T", "Nullable",
+    "funcref", "non-null-funcref", "i31/T", "extern/T", "eq/T", "arrayref", "structref",
+    "exception", "unit/T", "->", "FnRef", "cont/T", "array/T", "Nullable",
   ].contains(name)
 }
 

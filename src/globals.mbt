@@ -143,8 +143,11 @@ fn collect_globals(
           guard args is [inner] else { raise WrongArity(op, 1) }
           expected = match expected {
             Nullable(inner) if inner.is_eq_reference() ||
-              inner is (NativeRef(_, _) | Continuation(_, _) | ExceptionRef) =>
               inner
+              is (NativeRef(_, _)
+              | Continuation(_, _)
+              | ExternRef
+              | ExceptionRef) => inner
             FuncRef => NonNullFuncRef
             _ => raise InvalidGlobal
           }
@@ -401,7 +404,7 @@ fn global_initializer(
   let width = expected.wat()
   match expected {
     Nullable(inner) if inner.is_eq_reference() ||
-      inner is (ExceptionRef | Continuation(_, _)) => {
+      inner is (ExternRef | ExceptionRef | Continuation(_, _)) => {
       guard initializer is List([Symbol("ref/null"), annotation]) &&
         records.parse_type(annotation) == inner else {
         raise InvalidGlobal
