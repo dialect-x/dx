@@ -226,9 +226,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers nullable and non-null external references in function signatures, locals, globals, struct fields and array elements. The original and recovered modules can exchange handles through imports and exports.
 
+[External reference tables](.claude/skills/dx/references/wasm-interop.md#external-reference-tables) share opaque handles with hosts. Local and imported Wasm32 tables support reads, writes, growth, bulk transfers and element segments. A local non-null table needs an initial handle from an immutable imported global.
+
 ## Next small milestone
 
-Support Wasm32 tables of `(Nullable extern/T)`. Start with local and imported tables, export, size, get and set. Link a JavaScript `externref` table and check null initialization, shared writes, object identity and out-of-bounds traps. Reject indirect calls through these tables and incompatible function elements. Follow with bulk operations and binary recovery.
+Recover Wasm32 external reference tables into dX. Round-trip a local nullable table and a shared host table, including exports, size, get, set and bounds traps. Preserve element nullability and reject indirect calls. Follow with initializers, segments and bulk transfers.
 
 ## Design goals
 

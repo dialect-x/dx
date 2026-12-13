@@ -259,7 +259,7 @@ fn Scope::array_elements_operation(
     let element = match annotation {
       Some(form) => {
         let target = self.records.resolve_type(form, self.decl.bindings)
-        if !element.widens_to(target) {
+        if !element.can_copy_entry_to(target) {
           require_type(element, target)
         }
         target
@@ -282,7 +282,7 @@ fn Scope::array_elements_operation(
   let index = array.ty.array_heap_or_exit()
   if index is Some(heap) {
     let destination = self.records.array_elements[heap]
-    if !element.widens_to(destination) {
+    if !element.can_copy_entry_to(destination) {
       require_type(element, destination)
     }
   }

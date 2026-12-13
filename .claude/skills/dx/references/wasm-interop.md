@@ -339,6 +339,25 @@ A mutable global can hold an optional typed callback. With `F` defined as `(FnRe
 
 Declare a callback global with `(global seed (FnRef i32/T i32/T) (ref/func inc))`. A mutable callback cell uses `(global (mut selected) (FnRef i32/T i32/T) (global/get seed))`. Reads preserve the callback signature for `apply`, and writes check both parameter and result types. An immutable imported callback global can initialize a typed table. Re-exporting an imported global shares the original cell across instances.
 
+## External reference tables
+
+Use a Wasm32 table to share indexed [opaque handles](#opaque-host-references) with a host. A local `(table slots (Nullable extern/T) 2 4)` starts with two null entries and grows to at most four. Import a table to share its existing contents.
+
+```dx
+(import-table slots "host" "slots" (Nullable extern/T) 2 4)
+(export "view" (table slots))
+(fn read [(i i32/T)] (Nullable extern/T)
+  (table/get slots i))
+(fn clear [(i i32/T)] unit/T
+  (table/set slots i (ref/null extern/T)))
+```
+
+JavaScript can supply `new WebAssembly.Table({element: 'externref', initial: 2, maximum: 4}, null)`. The exported view shares the same table. Reads and writes outside its current size trap. Use `table/size`, `table/grow`, `table/fill` and `table/copy` as for function tables. A failed grow returns −1. Neither indirect calls nor function entries are valid on an external table.
+
+A local non-null table needs an initial handle. For example, given `(import-global seed "host" "seed" extern/T)`, declare `(table fixed extern/T 2 :init (global/get seed))`. Use `(ref/nullable (global/get seed))` to initialize a nullable slot from that handle.
+
+Active segments take their entry type from the table. Give passive segments an explicit type, as in `(passive-elements reset (Nullable extern/T) [(ref/null extern/T)])`. Use `(table/init slots reset 0 0 1)` to reset the first slot. Bulk transfers can copy non-null handles into nullable slots. Copying nullable entries into a non-null destination fails type checking. See the [host table tests](../../../../tests/extern-references.mjs).
+
 ## Function tables and element segments
 
 Declare a local Wasm32 function table with `(table callbacks funcref 2 8)` and read its size with `(table/size callbacks)`. The minimum and optional maximum count entries. Each entry initially contains a null function reference unless the declaration ends with `:init (ref/func name)`. A named initializer fills the initial entries before active element segments run. Use `:init (global/get seed)` for a host-supplied default from an immutable imported `funcref` global. Each instance can supply null or a Wasm function. Assemble it with `wasm-tools parse`. Multiple tables can be declared in one module. Use `(export "handlers" (table callbacks))` to expose a table under a host-facing name. The host can grow the exported table up to its declared maximum, and dX observes its new size. To share a table across Wasm instances, use `(import-table callbacks "env" "handlers" funcref 2 8)`. The import accepts a matching function table with at least two current entries and a maximum of at most eight. Omitting the maximum accepts unbounded tables as well. An imported table can be exported under another label.
