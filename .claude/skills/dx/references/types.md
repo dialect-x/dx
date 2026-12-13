@@ -249,7 +249,7 @@ Use `(:range 48 57)` for the inclusive signed i32 interval from 48 through 57. A
 
 For a boolean subject use `(match flag (true a) (false b))`, in either arm order. A final wildcard covers the remaining value. A wildcard-only match still evaluates the subject. The compiler reports the missing boolean literal for an incomplete match.
 
-Match nullable constructor fields with `null` or `(non-null name)`. In `((Entry (non-null box)) body)` the body and any guard can use `box` at its underlying non-null type. Use `(non-null _)` to discard the reference. Several nullable fields form independent pattern positions.
+Match nullable constructor fields with `null` or [`(non-null pattern)`](#nullable-values-and-reference-patterns). In `((Entry (non-null box)) body)` the body and any guard can use `box` at its underlying non-null type. Use `(non-null _)` to discard the reference. Several nullable fields form independent pattern positions.
 
 A quoted string in an enum payload pattern matches by UTF-16 contents, as in `((Some "run") body)`. A guarded literal can fall through to another arm matching the same string. Cover the remaining strings with a binder or wildcard. A wildcard on the enclosing constructor or match also covers them.
 
@@ -421,6 +421,25 @@ The alias may reorder, nest or repeat its parameters. For example, `(type/alias 
 For unguarded i32 match lowering, start at `Scope::check_i32_match` in [enums.mbt](../../../../src/enums.mbt). Dense cases index a Wasm `br_table` after subtracting the lowest label. Sparse cases share one saved scrutinee across equality tests. In the same file, `Scope::check_match` uses the stored enum tag for flat constructor matches with at least three named arms. Nested patterns retain ordered checks so a payload cast follows a successful tag check.
 
 ## Nullable values and reference patterns
+
+Use `(non-null pattern)` to match the contents of a typed nullable reference. dX checks for null before reading fields, testing a tag or accessing an element. The inner pattern follows the rules of the underlying type, including field visibility.
+
+```dx
+(struct Reading [(valid bool/T) (value i32/T)])
+
+(fn score [(reading (Nullable Reading))] i32/T
+  (match reading
+    (null 0)
+    ((non-null {valid true value n}) n)
+    ((non-null {valid false}) -1)))
+
+(test "a missing reading differs from an invalid reading"
+  (and (= (score (ref/null Reading)) 0)
+    (= (score (ref/nullable (new Reading false 42))) -1)
+    (= (score (ref/nullable (new Reading true 42))) 42)))
+```
+
+Omitting the last arm leaves `(non-null {valid false})` uncovered. Omitting the first leaves `null` uncovered. Use `(non-null (:as {valid true} row))` to keep the whole non-null record. For erased references such as `(Nullable eq/T)`, `(non-null x)` establishes presence alone. Use a [reference pattern](#reference-patterns-and-checked-casts) to test a specific heap type.
 
 Guards also work on nullable-reference patterns. In `((non-null x) :when (> (get x n) 0) x)`, both the guard and the body see the non-null type of `x`. A false guard continues with the original reference. Cover null and non-null with unguarded arms or a final wildcard.
 

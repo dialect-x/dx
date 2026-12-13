@@ -394,7 +394,9 @@ fn Scope::allocate_slot(self : Scope, ty : ValueType) -> Int32 {
 priv enum PatternSpace {
   Alternatives(Array[PatternSpace], Form?)
   AnyValue
-  BinaryCase(ValueType, Bool)
+  BooleanCase(Bool)
+  NullCase(ValueType)
+  Present(ValueType, PatternSpace)
   ReferenceCases(ValueType, Int32)
   ConcreteHeap(ValueType, Int32, ValueType)
   OtherHeapTypes(ValueType, Int32, @hashset.HashSet[ValueType])
@@ -563,12 +565,36 @@ fn TypeEnv::split_pattern(
       },
     )
   }
-  if pattern is BinaryCase(ty, selected) {
+  if pattern is BooleanCase(selected) {
     return match region {
-      AnyValue => (Some(pattern), [BinaryCase(ty, !selected)])
-      BinaryCase(_, v) if v == selected => (Some(region), [])
+      AnyValue => (Some(pattern), [BooleanCase(!selected)])
+      BooleanCase(v) if v == selected => (Some(region), [])
       _ => (None, [region])
     }
+  }
+  if pattern is NullCase(ty) {
+    return match region {
+      AnyValue => (Some(pattern), [Present(ty, AnyValue)])
+      NullCase(_) => (Some(region), [])
+      _ => (None, [region])
+    }
+  }
+  if pattern is Present(ty, child) {
+    let inner = match region {
+      AnyValue => AnyValue
+      Present(_, inner) => inner
+      _ => return (None, [region])
+    }
+    let (both, rest) = self.split_pattern(inner, child)
+    guard both is Some(overlap) else { return (None, [region]) }
+    let outside = []
+    if region is AnyValue {
+      outside.push(NullCase(ty))
+    }
+    for part in rest {
+      outside.push(Present(ty, part))
+    }
+    return (Some(Present(ty, overlap)), outside)
   }
   if pattern is TextValue(literal) {
     let excluded = match region {
@@ -696,6 +722,9 @@ fn TypeEnv::after_pattern_guard(
     })
     return if changed { Some(Alternatives(updated, None)) } else { None }
   }
+  if region is Present(ty, inner) {
+    return self.after_pattern_guard(inner).map(next => Present(ty, next))
+  }
   let fields = match region {
     // A guard can replace any element through an alias, but length is fixed.
     ArrayItems(ty, fields) if fields.length() > 1 =>
@@ -781,6 +810,12 @@ fn TypeEnv::check_nested_choices(
       }
       return
     }
+    Present(ty, child) => {
+      self.check_nested_choices(registry, regions, child, part => {
+        enclosing(Present(ty, part))
+      })
+      return
+    }
     Constructor(index, name, tag, fields) =>
       (fields, parts => Constructor(index, name, tag, parts))
     ArrayItems(ty, fields) => (fields, parts => ArrayItems(ty, parts))
@@ -814,14 +849,10 @@ fn TypeEnv::missing_pattern(
     TextValue(text) =>
       MissingCase("text/T", @json.Json::string(text).stringify())
     TextExcept(_) => MissingCase("text/T", "_")
-    BinaryCase(ty, selected) =>
-      MissingCase(
-        ty.name(),
-        match ty {
-          Nullable(_) | FuncRef => if selected { "non-null" } else { "null" }
-          _ => selected.to_string()
-        },
-      )
+    BooleanCase(selected) => MissingCase("bool/T", selected.to_string())
+    NullCase(ty) => MissingCase(ty.name(), "null")
+    Present(ty, AnyValue) => MissingCase(ty.name(), "non-null")
+    Present(ty, _) => MissingCase(ty.name(), self.record_witness(region))
     AnyValue => MissingCase(owner, label)
     ArrayItems(ty, _) => MissingCase(ty.name(), self.record_witness(region))
     RecordFields(_, name, _) => MissingCase(name, self.record_witness(region))
@@ -851,7 +882,9 @@ fn TypeEnv::record_witness(self : TypeEnv, space : PatternSpace) -> String {
     IntegerRange(I64, low, _) => "(i64/literal \"" + low.to_string() + "\")"
     IntegerRange(_, low, _) => low.to_string()
     TextValue(literal) => @json.Json::string(literal).stringify()
-    BinaryCase(_, value) => value.to_string()
+    BooleanCase(value) => value.to_string()
+    NullCase(_) => "null"
+    Present(_, inner) => "(non-null " + self.record_witness(inner) + ")"
     ArrayItems(ty, [IntegerRange(_, low, _), .. items]) => {
       // The shortest missing length is at most one beyond a written pattern.
       let parts = [if ty is BytesType { ":bytes" } else { ":array" }]
@@ -1226,6 +1259,7 @@ fn Scope::check_pattern(
   projections : Map[String, PatternBinding],
   tests : Array[CheckedExpr]?,
   packed_max~ : Int32? = None,
+  presence_known~ : Bool = false,
 ) -> PatternSpace raise CompileError {
   let form = self.bind_pattern_aliases(form, value, projections)
   if form is List([Keyword("or") as marker, .. choices]) {
@@ -1337,17 +1371,19 @@ fn Scope::check_pattern(
     }
     match form {
       Null => {
-        if tests is Some(conditions) {
+        if !presence_known && tests is Some(conditions) {
           conditions.push(is_null)
         }
         return if element is (EqRef | NonNullFuncRef) {
           ReferenceCases(value.ty, ReferenceNull)
         } else {
-          BinaryCase(value.ty, false)
+          NullCase(value.ty)
         }
       }
-      List([Symbol("non-null"), Symbol(binder) as token]) => {
-        if tests is Some(conditions) {
+      List([Symbol("non-null"), child]) => {
+        // The null test dominates every nested projection and binding.
+        // A known presence applies only to this subject, never its fields.
+        if !presence_known && tests is Some(conditions) {
           conditions.push({
             ty: BoolType,
             op: Plain("i32.eqz"),
@@ -1359,16 +1395,19 @@ fn Scope::check_pattern(
           op: Plain("ref.as_non_null"),
           operands: [value],
         }
-        self.record_pattern_binding(
-          binder,
-          { token, value: narrowed, },
-          projections,
-        )
-        return if element is (EqRef | NonNullFuncRef) {
-          ReferenceCases(value.ty, reference_cases(element))
-        } else {
-          BinaryCase(value.ty, true)
+        if element is (EqRef | NonNullFuncRef) {
+          guard child is Symbol(binder) else { raise InvalidPattern }
+          self.record_pattern_binding(
+            binder,
+            { token: child, value: narrowed, },
+            projections,
+          )
+          return ReferenceCases(value.ty, reference_cases(element))
         }
+        return Present(
+          value.ty,
+          self.check_pattern(child, narrowed, projections, tests),
+        )
       }
       _ => raise InvalidPattern
     }
@@ -1384,7 +1423,7 @@ fn Scope::check_pattern(
         },
       )
     }
-    return BinaryCase(BoolType, b)
+    return BooleanCase(b)
   }
   if form is List([Keyword("range"), .. bounds]) {
     guard bounds is [first, last] else { raise InvalidPattern }
@@ -2027,26 +2066,17 @@ fn Scope::check_match(
   }
   let slot = self.allocate_slot(value.ty)
   let saved : CheckedExpr = { ty: value.ty, op: LocalGet(slot), operands: [], }
-  if value.ty.non_null_type() is Some(element) {
+  let element = value.ty.non_null_type().unwrap_or(value.ty)
+  if element is (EqRef | NonNullFuncRef) {
     return self.check_reference_match(
       head, value, element, saved, slot, arms, bodies,
-    )
-  }
-  if value.ty is (EqRef | NonNullFuncRef) {
-    return self.check_reference_match(
-      head,
-      value,
-      value.ty,
-      saved,
-      slot,
-      arms,
-      bodies,
     )
   }
   let (enum_index, name, cases) = match value.ty {
     EnumType(index, name) =>
       (Some(index), name, self.records.enums[index].cases)
-    Record(_, _) | ArrayType(_, _) | BytesType => (None, value.ty.name(), [])
+    Record(_, _) | ArrayType(_, _) | BytesType | Nullable(_) =>
+      (None, value.ty.name(), [])
     _ => {
       let fallback = ExpectedEnum(value.ty.name())
       if arms is [List([pattern, ..]), ..] {
@@ -2073,7 +2103,9 @@ fn Scope::check_match(
     })
   let seen : Map[String, Int32] = Map([])
   // Only enums can start with the tag-only fast path.
-  let mut remaining : Array[PatternSpace]? = if enum_index is None {
+  let mut remaining : Array[PatternSpace]? = if value.ty is Nullable(_) {
+    Some([NullCase(value.ty), Present(value.ty, AnyValue)])
+  } else if enum_index is None {
     Some([AnyValue])
   } else {
     None
@@ -2121,6 +2153,7 @@ fn Scope::check_match(
             has_default = true
           }
         }
+        Null | List([Symbol("non-null"), _]) if value.ty is Nullable(_) => ()
         List([Keyword("array" | "bytes"), ..]) => ()
         _ if enum_index is None && !pattern.is_binding_pattern() =>
           raise InvalidPattern
@@ -2135,6 +2168,14 @@ fn Scope::check_match(
           }
         _ => raise InvalidPattern
       }
+      // Once earlier arms exclude null (or every present value), the
+      // remaining arm can inspect the saved subject without a second test.
+      let presence_known = value.ty is Nullable(_) &&
+        arm_remaining is Some(regions) &&
+        (
+          regions is [NullCase(_)] ||
+          regions.iter().all(r => r is Present(_, _))
+        )
       let space = inner.check_pattern(
         pattern,
         saved,
@@ -2144,6 +2185,7 @@ fn Scope::check_match(
         } else {
           Some(choice_tests)
         },
+        presence_known~,
       ) catch {
         UnreachablePattern =>
           raise self.registry.unreachable_choice(

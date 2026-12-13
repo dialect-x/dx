@@ -6430,6 +6430,46 @@ test "nullable matches narrow bindings and pass the result context to both arms"
 }
 
 ///|
+test "nullable record coverage distinguishes absence from uncovered fields" {
+  let prefix = "(struct Row [(ok bool/T)]) (fn read [(x (Nullable Row))] i32/T (match x "
+  for
+    (arms, expected) in [
+      (
+        "(null 0) ((non-null {ok true}) 1)",
+        @dx.MissingCase("(Nullable Row)", "(non-null {ok false})"),
+      ),
+      (
+        "((non-null {ok true}) 1) ((non-null {ok false}) 2)",
+        @dx.MissingCase("(Nullable Row)", "null"),
+      ),
+      (
+        "(null 0) ((non-null {}) 1) ((non-null {ok false}) 2)",
+        @dx.UnreachablePattern,
+      ),
+      (
+        "((non-null {ok true}) 1) ((non-null {ok (:or true false)}) 2) (null 0)",
+        @dx.UnreachablePattern,
+      ),
+      ("((non-null {ok n}) n) (_ 0)", @dx.TypeMismatch("bool/T", "i32/T")),
+    ] {
+    let forms = @dx.read(prefix + arms + "))")
+    let err = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(expected), msg=arms)
+  }
+  let wat = @dx.compile_wat(
+    @dx.read(
+      prefix + "(null 0) ((non-null {ok true}) 1) ((non-null {ok false}) 2)))",
+    ),
+  )
+  assert_eq(wat.split("ref.is_null").count(), 2)
+}
+
+///|
 test "unguarded nullable matching uses one null test in either arm order" {
   for arms in ["(null 0) ((non-null _) 1)", "((non-null _) 1) (null 0)"] {
     let wat = @dx.compile_wat(

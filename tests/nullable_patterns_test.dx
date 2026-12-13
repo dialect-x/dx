@@ -1,0 +1,56 @@
+(struct/private Row [(mut active bool/T) (value i32/T)])
+(enum/private Envelope (Held (Nullable Row)))
+
+(fn/private read [(x (Nullable Row))] i32/T
+  (match x
+    ((non-null {active true value n}) n)
+    ((non-null {active false}) -1)
+    (null 0)))
+
+(test "null skips all projections in earlier arms"
+  (and (= (read (ref/null Row)) 0)
+    (= (read (ref/nullable (new Row true 42))) 42)
+    (= (read (ref/nullable (new Row false 42))) -1)))
+
+(test "a failed guard can change the contents of a present record"
+  (match (ref/nullable (new Row false 42))
+    ((non-null {active true}) false)
+    ((non-null (:as {active false} row)) :when (do (set row active true) false) false)
+    ((non-null {active true value n}) (= n 42))
+    ((non-null {active false}) false)
+    (null false)))
+
+(fn/private payload [(x Envelope)] i32/T
+  (match x
+    ((Held null) 0)
+    ((Held (non-null {active (:or true false) value n})) n)))
+
+(test "constructor fields narrow independently"
+  (and (= (payload (variant Envelope Held (ref/null Row))) 0)
+    (= (payload (variant Envelope Held (ref/nullable (new Row true 42)))) 42)))
+
+(fn/private first [(xs (Nullable (array/T (Nullable Row))))] i32/T
+  (match xs
+    (null -1)
+    ((non-null (:array (non-null {value n}) :rest)) n)
+    (_ 0)))
+
+(test "excluding null on an array still checks its nullable element"
+  (and (= (first (ref/null (array/T (Nullable Row)))) -1)
+    (= (first (ref/nullable (array/literal (Nullable Row)))) 0)
+    (= (first (ref/nullable (array/literal _ (ref/null Row)))) 0)
+    (= (first (ref/nullable (array/literal _ (ref/nullable (new Row false 42))))) 42)))
+
+(test "present enums can contain another nullable pattern"
+  (match (ref/nullable (variant Envelope Held (ref/null Row)))
+    ((non-null (Held (non-null {}))) false)
+    ((non-null (Held null)) true)
+    (null false)))
+
+(test "present byte and text values support literal patterns"
+  (and (match (ref/nullable (bytes/literal 255))
+    ((non-null (:bytes 255)) true)
+    (_ false))
+    (match (ref/nullable "ready")
+      ((non-null "ready") true)
+      (_ false))))
