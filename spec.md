@@ -262,6 +262,8 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local field setters](.claude/skills/dx/references/types.md#function-values) such as `(lambda [(item (Cell _)) x] (set item value x))` infer the value type from the mutable field and return `unit/T`. The value can precede the receiver. Direct calls, `apply` and typed callback arguments specialize independently and preserve caller evaluation order.
 
+[Local array operations](.claude/skills/dx/references/types.md#function-values) can specialize `array/length`, `array/get`, `array/set` and `array/fill` at multiple element types. Annotate the array parameter with `(array/T _)` or a partial array alias. Each parameter supplies one operand. Calls and callbacks follow the lambda’s parameter order and preserve Wasm bounds traps.
+
 [Local constructor references](.claude/skills/dx/references/types.md#constructor-functions) such as `(let wrap (variant/fn o/T Some) ...)` can specialize independently at direct calls, `apply` sites and callback arguments. A partial owner such as `(variant/fn (r/T _ text/T) Ok)` fixes the error type and infers the success type at each use. An expected result can supply missing type arguments for a case with no payload. Direct calls avoid closure allocation. Callback identity is shared across aliases of one binding at the same concrete signature.
 
 [Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur at least once as a payload. Repeated positions share the same type and value. Each call can use its expected result to supply type arguments absent from the payloads, such as the error type of `Ok`. For example, `(lambda [x] (variant (result/T _ text/T) Ok x))` fixes the error type and infers the success type. Reordering inputs preserves caller evaluation order.
@@ -288,7 +290,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Specialize local array operations with partially annotated inputs. Start with `(lambda [(xs (array/T _))] (array/length xs))`, then cover `array/get` and `array/set` with the same approach. Infer the element type independently for numbers and flags. Check direct calls, `apply`, callbacks, reordered inputs, mutation and bounds traps. Keep nested annotations and fixed types intact.
+Extend local array specialization to `array/copy`. Start with `(lambda [(dst (array/T _)) i src j count] (array/copy dst i src j count))`. Check direct calls and callbacks at multiple element types, including reordered operands, overlapping ranges, zero-length copies and bounds traps. Preserve the ordinary operation’s rules for copying references into a wider destination without allowing writes through a widened array alias.
 
 ## Design goals
 

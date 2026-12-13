@@ -1000,6 +1000,25 @@ A **field setter** takes the same partially annotated receiver and one unannotat
 
 Here `put` has type `(-> T0 (Cell T0) unit/T)`. Passing it as a callback preserves that parameter order.
 
+A local lambda can also wrap **array operations**. Annotate the array parameter with `(array/T _)`, a nested pattern such as `(array/T (array/T _))`, or a partial alias for an array. Use each input once in a single `array/length`, `array/get`, `array/set` or `array/fill` expression. Indices and counts have type `i32/T` and can be annotated explicitly. Leave the value parameter unannotated so it takes the element type at each call.
+
+```dx
+(test "one set of array helpers handles numbers and flags"
+  (let/* [(size (lambda [(xs (array/T _))] (array/length xs)))
+    (at (lambda [i (xs (array/T _))] (array/get xs i)))
+    (put (lambda [x (xs (array/T _)) i] (array/set xs i x)))
+    (n (array/literal _ 0 1))
+    (b (array/literal _ false))]
+    (do (put 42 n 1)
+      (apply put true b 0)
+      (and (= (size n) 2)
+        (= (size b) 1)
+        (= (at 1 n) 42)
+        (apply at 0 b)))))
+```
+
+The lambda’s argument order also determines its callback type. Here `put` has type `(-> T0 (array/T T0) i32/T unit/T)`. The caller evaluates the value before the array and index. Out-of-bounds accesses still trap, including reads whose result is discarded.
+
 A local **enum constructor lambda** can specialize under the same use rules as a projection. Name the generic enum or a generic alias for it. Pass each unannotated input at least once as a payload, in any order. The arguments and expected result together must determine every open type parameter. For example, `Some` determines the entire option type from its input. For `Ok`, a result annotation at the call can supply the error type. Fixing the error type in `(lambda [x] (variant (result/T _ text/T) Ok x))` lets the success type vary at each call.
 
 ```dx

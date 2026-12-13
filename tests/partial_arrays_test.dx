@@ -72,3 +72,61 @@
 (test "an empty partially annotated literal can wait for a later argument"
   (let items (prior (array/literal (p/T _ bool/T)) (p/make 42 true))
     (= (array/length items) 0)))
+
+(fn/private (measure A) [(f (-> (array/T A) i32/T)) (xs (array/T A))] i32/T
+  (f xs))
+
+(fn/private (read-at A) [(f (-> i32/T (array/T A) A)) (xs (array/T A))] A
+  (f 0 xs))
+
+(fn/private (write-at A) [(f (-> A (array/T A) i32/T unit/T)) (x A) (xs (array/T A))] unit/T
+  (f x xs 0))
+
+(test "local array operations specialize at direct calls and callbacks"
+  (let/* [(size (lambda [(xs (array/T _))] (array/length xs)))
+    (at (lambda [i (xs (array/T _))] (array/get xs i)))
+    (put (lambda [x (xs (array/T _)) i] (array/set xs i x)))
+    (numbers (array/literal _ 0 1))
+    (flags (array/literal _ false))]
+    (do (write-at put 42 numbers)
+      (apply write-at put true flags)
+      (and (= (size numbers) 2)
+        (= (apply size flags) 1)
+        (= (measure size numbers) 2)
+        (= (measure size flags) 1)
+        (= (read-at at numbers) 42)
+        (read-at at flags)
+        (do (apply put false flags 0)
+          (put 7 numbers 1)
+          (and (! (at 0 flags))
+            (= (apply at 1 numbers) 7)))))))
+
+(fn/private (log-argument A) [(log (array/T i32/T)) (digit i32/T) (value A)] A
+  (do (array/set log 0 (+ (* 10 (array/get log 0)) digit)) value))
+
+(test "local array operations evaluate rotated arguments once in caller order"
+  (let/* [(put (lambda [i x (xs (array/T _))] (array/set xs i x)))
+    (fill (lambda [(n i32/T) x (xs (array/T _)) (i i32/T)] (array/fill xs i x n)))
+    (log (array/literal _ 0))
+    (xs (array/literal _ 0 0 0))
+    (ys (array/literal _ false false))]
+    (do (put (log-argument log 1 0) (log-argument log 2 42) (log-argument log 3 xs))
+      (apply put 1 true ys)
+      (fill 2 7 xs 1)
+      (apply fill 1 true ys 0)
+      (and (= (array/get log 0) 123)
+        (= (array/get xs 0) 42)
+        (= (array/get xs 1) 7)
+        (= (array/get xs 2) 7)
+        (array/get ys 0)
+        (array/get ys 1)))))
+
+(fn/private (nested-reads E) [(error E)] bool/T
+  (let/* [(at (lambda [(xs (Rows E _)) i] (array/get xs i)))
+    (xs (array/literal (r/T i32/T E) (variant _ Ok 42)))
+    (ys (array/literal (r/T bool/T E) (variant _ Err error)))]
+    (and (= (r/value-or (at xs 0) 0) 42)
+      (r/value-or (apply at ys 0) true))))
+
+(test "local array operations preserve fixed types under a nested alias"
+  (and (nested-reads "error") (nested-reads false)))

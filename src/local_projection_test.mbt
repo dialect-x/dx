@@ -1176,3 +1176,75 @@ test "local field setters enforce opaque ownership before reusing a specializati
   }
   assert_eq(err, Some(@dx.OpaqueRecord("vault/T")))
 }
+
+///|
+test "local array operations preserve rotated signatures and definitions" {
+  let source =
+    #|(fn run [(n (array/T i32/T)) (b (array/T bool/T))] unit/T
+    #|  (let put (lambda [x (xs (array/T _)) i] (array/set xs i x))
+    #|    (do (put 42 n 0) (apply put true b 0))))
+    #|(export "probe" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    assert_false(plain.contains("ref.func"), msg=plain)
+    for
+      (line, column, expected) in [
+        (2, 8, "(-> T0 (array/T T0) i32/T unit/T)"),
+        (2, 21, "T0"),
+        (2, 24, "(array/T T0)"),
+        (2, 36, "T0"),
+        (2, 40, "i32/T"),
+        (2, 54, "(array/T T0)"),
+        (2, 57, "i32/T"),
+        (2, 59, "T0"),
+        (3, 10, "(-> i32/T (array/T i32/T) i32/T unit/T)"),
+        (3, 29, "(-> bool/T (array/T bool/T) i32/T unit/T)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+    for (column, col) in [(54, 24), (57, 40), (59, 21)] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        definition_at=(2, column, fn(_, l, c) { answers.push((l, c)) }),
+      )
+      assert_eq(answers, [(2, col)])
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "local array operations enforce index and element types" {
+  for
+    (args, slot, expected, actual) in [
+      ("42 n false", 3, "i32/T", "bool/T"),
+      ("true n 0", 2, "(array/T bool/T)", "(array/T i32/T)"),
+    ] {
+    let source =
+      $|(fn run [(n (array/T i32/T)) (b (array/T bool/T))] unit/T
+      $|  (let put (lambda [x (xs (array/T _)) i] (array/set xs i x))
+      $|    (do (put \{args}) (apply put true b 0))))
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      err,
+      Some(@dx.ArgumentTypeAt("", 3, 19, "put", slot, expected, actual)),
+    )
+  }
+}

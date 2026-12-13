@@ -17,6 +17,32 @@ export function checkProjectedArrays(compile) {
     assert.equal(check(41), 1)
     assert.equal(check(42), 0)
   }
+  // A discarded result still performs the bounds check. The second
+  // specialization uses a different element type in each function.
+  const accesses = compile(`
+(fn read [(i i32/T)] i32/T
+  (let at (lambda [index (xs (array/T _))] (array/get xs index))
+    (do (at i (array/literal _ true)) (apply at 0 (array/literal _ 42)))))
+(fn write [(i i32/T)] i32/T
+  (let/* [(put (lambda [x (xs (array/T _)) index] (array/set xs index x)))
+    (xs (array/literal _ 0))]
+    (do (put true (array/literal _ false) 0)
+      (apply put 42 xs i)
+      (array/get xs 0))))
+(fn fill [(count i32/T)] i32/T
+  (let/* [(replace (lambda [n (xs (array/T _)) i x] (array/fill xs i x n)))
+    (xs (array/literal _ 0))]
+    (do (replace 1 (array/literal _ false) 0 true)
+      (replace count xs 0 42)
+      (array/get xs 0))))`)
+  const access = new WebAssembly.Instance(new WebAssembly.Module(accesses)).exports
+  for (const run of [access.read, access.write]) {
+    assert.equal(run(0), 42)
+    for (const i of [-1, 1]) assert.throws(() => run(i), WebAssembly.RuntimeError)
+  }
+  assert.equal(access.fill(0), 0)
+  assert.equal(access.fill(1), 42)
+  assert.throws(() => access.fill(2), WebAssembly.RuntimeError)
   const binary = compile(`
 (import std/array :as a)
 (import std/bytes)

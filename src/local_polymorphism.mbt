@@ -16,6 +16,7 @@ priv struct SetterValue {
 ///|
 priv enum LocalLambdaBody {
   Projection(Int32)
+  ArrayAccess(String, ArrayView[Form], Array[Form], Form, Array[Int32])
   FieldAccess(Form, Form, Form, Form, SetterValue?)
   ConstructorLambda(Form, LambdaConstructor, ArrayView[Form], Array[Int32])
   Forward(Form, ArrayView[Form], Bool)
@@ -35,6 +36,32 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
   guard init
     is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), body]) else {
     return None
+  }
+  if body is List([Symbol(op), .. args]) &&
+    op is ("array/length" | "array/get" | "array/set" | "array/fill") &&
+    array_arity(op) == Some(args.length()) &&
+    inputs.length() == args.length() {
+    let names = []
+    let mut receiver = None
+    for param in inputs {
+      match param {
+        List([Symbol(_) as name, annotation]) if name == args[0] &&
+          annotation.first_type_hole() is Some(_) => {
+          receiver = Some(annotation)
+          names.push(name)
+        }
+        List([Symbol(_) as name, Symbol("i32/T")]) if (
+            args.length() >= 2 && args[1] == name
+          ) ||
+          (op == "array/fill" && args[3] == name) => names.push(name)
+        Symbol(_) => names.push(param)
+        _ => return None
+      }
+    }
+    if receiver is Some(annotation) &&
+      lambda_sources(names[:], args) is Some(order) {
+      return Some(ArrayAccess(op, args, names, annotation, order))
+    }
   }
   match (inputs, body) {
     (
@@ -419,7 +446,7 @@ priv struct PartialOwner {
 }
 
 ///|
-/// Bind the written types in the enclosing scope before lifting a getter or constructor.
+/// Bind the written types in the enclosing scope before lifting a local lambda.
 /// A nested annotation can contribute several independently inferred slots.
 fn Scope::partial_owner(
   self : Scope,
@@ -477,9 +504,9 @@ fn Scope::partial_owner(
 ///|
 /// The caller checks visibility before looking up the shared template.
 /// Its generated body needs the same access when specialized later.
-fn Scope::register_nominal_lambda(
+fn Scope::register_local_lambda(
   self : Scope,
-  owner : String,
+  owner : String?,
   key : String,
   type_params : Array[String],
   params : Array[(Form, Form)],
@@ -499,11 +526,127 @@ fn Scope::register_nominal_lambda(
     result,
     body,
   }
-  if self.registry.privacy.opaque_owners.get(owner) is Some(module_name) {
+  if owner is Some(name) &&
+    self.registry.privacy.opaque_owners.get(name) is Some(module_name) {
     self.registry.privacy.function_owners[key] = module_name
   }
   self.registry.templates[key] = template
   template
+}
+
+///|
+/// Reuse the generated code while keeping holes and callback identity
+/// specific to the source binding.
+fn Scope::bind_partial_lambda(
+  self : Scope,
+  template : FunctionTemplate,
+  view : PartialOwner,
+  ops : Array[CheckedExpr],
+) -> FunctionTemplate {
+  if self.registry.probe is Some(_) && view.site.written is Some(holes) {
+    for i, hole in holes {
+      self.registry.observe_type(hole, Rigid(view.params[i]))
+    }
+  }
+  {
+    ..template,
+    lambda_binding: Some({
+      source: NominalOwner(view.site),
+      frame: self.extra_locals,
+      ops,
+      slots: Map([]),
+    }),
+  }
+}
+
+///|
+/// Derive the public signature in lambda order, then emit the ordinary
+/// array operation in operand order. The call evaluates each input once.
+fn Scope::local_array_access(
+  self : Scope,
+  binder : Form,
+  head : Form,
+  op : String,
+  args : ArrayView[Form],
+  inputs : Array[Form],
+  annotation : Form,
+  order : Array[Int32],
+  ops : Array[CheckedExpr],
+) -> FunctionTemplate? raise CompileError {
+  guard annotation is List([Symbol(name), .. written]) else { return None }
+  let labels = if name == "array/T" {
+    ["Element"]
+  } else if self.records.aliases.get(name) is Some(definition) {
+    definition.params
+  } else {
+    return None
+  }
+  guard labels.length() == written.length() else {
+    raise WrongArity(name, labels.length())
+  }
+  let names = Set([])
+  for input in inputs {
+    check_parameter_binder(input, names, self.registry.documents)
+  }
+  let view = self.partial_owner(
+    {
+      head: inputs[order[0]],
+      params: labels,
+      written: Some(written),
+      projection: None,
+    },
+    written,
+  )
+  let receiver : Form = List([Symbol(name), ..view.args])
+  guard self.records.expand_outer_aliases(receiver, view.params)
+    is List([Symbol("array/T"), element]) else {
+    return None
+  }
+  let slots = order.map(i => i.to_string()).join(" ")
+  let key = "[" + op + " " + item_pattern(receiver) + " " + slots + "]"
+  let template = match self.registry.templates.get(key) {
+    Some(t) => t
+    None => {
+      let params = Array::make(inputs.length(), (Null, Null))
+      let body : Array[Form] = [Symbol(op)]
+      for slot, i in order {
+        let param : Form = Symbol("p\{i}")
+        let ty = match slot {
+          0 => receiver
+          2 => element
+          _ => Symbol("i32/T")
+        }
+        params[i] = (param, ty)
+        body.push(param)
+      }
+      let result = match op {
+        "array/length" => Symbol("i32/T")
+        "array/get" => element
+        _ => Symbol("unit/T")
+      }
+      self.register_local_lambda(
+        None,
+        key,
+        view.params,
+        params,
+        result,
+        List(body),
+      )
+    }
+  }
+  if self.registry.probe is Some(probe) {
+    if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
+      probe.local_signature(self, template)
+    }
+    for slot, i in order {
+      probe.observe_binder(args[slot], inputs[i])
+      if physical_equal(probe.token, inputs[i]) ||
+        physical_equal(probe.token, args[slot]) {
+        probe.local_signature(self, template, input=i)
+      }
+    }
+  }
+  Some(self.bind_partial_lambda(template, view, ops))
 }
 
 ///|
@@ -590,8 +733,8 @@ fn Scope::local_field_access(
           )
         }
       }
-      self.register_nominal_lambda(
-        owner,
+      self.register_local_lambda(
+        Some(owner),
         key,
         view.params,
         params,
@@ -625,21 +768,8 @@ fn Scope::local_field_access(
         input=0,
       )
     }
-    if view.site.written is Some(holes) {
-      for i, hole in holes {
-        self.registry.observe_type(hole, Rigid(view.params[i]))
-      }
-    }
   }
-  Some({
-    ..template,
-    lambda_binding: Some({
-      source: NominalOwner(view.site),
-      frame: self.extra_locals,
-      ops,
-      slots: Map([]),
-    }),
-  })
+  Some(self.bind_partial_lambda(template, view, ops))
 }
 
 ///|
@@ -930,8 +1060,8 @@ fn Scope::local_constructor(
         // An empty field list still asks for defaults at each invocation.
         body.push(List([Keyword("fields"), ..fields]))
       }
-      self.register_nominal_lambda(
-        owner,
+      self.register_local_lambda(
+        Some(owner),
         key,
         remaining,
         params,
