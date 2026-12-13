@@ -22,7 +22,7 @@
 (struct Associated [(name text/T) (type Type)])
 ;; Use to track a generic constraint.
 ;; Associate a parameter slot and binder with the required trait declaration.
-(struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbol/Definition) (items (array/T Associated))])
+(struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbol/Definition) (mut items (array/T Associated))])
 ; A constructor can learn its type from another branch.
 ; A generic call needs an enclosing expectation or another argument of its caller.
 ;; Use to decide whether inference may retry an expression.
@@ -262,25 +262,30 @@
         (_ (variant _ Ok ()))))
     (_ (variant _ Ok ()))))
 
-(fn/private constraints [(ctx Context) (trait symbol/Definition) (form reader/Form)]
-  (result/T (array/T Associated) Error)
+; Attach each equality to the trait that declares the item.
+; A diamond shares a single bound for the common ancestor.
+(fn/private constrain [(ctx Context) (trait symbol/Definition) (slot i32/T)
+  (bounds (vector/T Bound)) (form reader/Form)] (result/T unit/T Error)
   (match (get form value)
-    ((Group 40 parts)
-      (let seen ((map/create text/T bool/T))
-        (array/try-init (- (array/length parts) 1) (lambda [(i i32/T)] (result/T Associated Error)
-          (let part (array/get parts (+ i 1))
-            (match (get part value)
-              ((Group 40 (:array (:as {value (Symbol name)} token) written))
-                (do
-                  (if (declares trait name) ()
-                    (raise (error ctx token (text/format "unknown associated type '" name "'"))))
-                  (if (map/contains seen name)
-                    (raise (error ctx token (text/format "duplicate constraint on associated type '" name "'"))) ())
-                  (try/result (check-order ctx written))
-                  (map/put seen name true)
-                  (variant _ Ok (new Associated name (try/result (annotation ctx written))))))
-              (_ (raise (error ctx part "expected an associated type constraint")))))))))
-    (_ (variant _ Ok (array/literal Associated)))))
+    ((Group 40 (:array (:as {value (Symbol name)} token) written))
+      (let/* [
+        (owner (if (declares trait name) trait
+          (match (array/filter (try/result (parents (get ctx index) trait)) (lambda [item] (declares item name)))
+            ((:array item) item)
+            ((:array) (raise (error ctx token (text/format "unknown associated type '" name "'"))))
+            (_ (raise (error ctx token (text/format "ambiguous associated type '" name "'")))))))
+        (bound (match (array/find (array/of-vector bounds) (lambda [b]
+          (and (= slot (get b slot)) (ref/same (get b trait) owner))))
+          ((Some b) b)
+          (_ (raise (error ctx token "missing declaring trait")))))
+        (items (get bound items))
+        (n (array/length items))
+        (_ (if (array/any items (lambda [item] (text/= name (get item name))))
+          (raise (error ctx token (text/format "duplicate constraint on associated type '" name "'"))) ()))
+        (_ (try/result (check-order ctx written)))
+        (value (new Associated name (try/result (annotation ctx written))))]
+        (variant _ Ok (set bound items (array/init (+ 1 n) (lambda [i] (if (= i n) value (array/get items i))))))))
+    (_ (raise (error ctx form "expected an associated type constraint")))))
 
 ;; Use to resolve a method signature in its trait namespace.
 ;; Bind the receiver and its associated types for parameter and result annotations.
@@ -318,11 +323,16 @@
               (or found (and (= slot (get bound slot)) (ref/same item (get bound trait)))))))]
             (do
               (if seen ()
-                (do (vector/push out (new Bound slot binder token item (try/result (constraints ctx item part))))
+                (do (vector/push out (new Bound slot binder token item (array/literal Associated)))
                   (match (get (get item form) value)
                     ((Group _ (:as (:array _ _ {value (Keyword "extends")} _ :rest) parents))
                       (try/result (requirements (with ctx {item item}) slot binder parents 3 (list/prepend item stack) (list/empty) out)))
                     (_ ()))))
+              (match (get part value)
+                ((Group 40 parts)
+                  (try/result (array/try-for-each parts (lambda [arg]
+                    (if (ref/same token arg) (variant _ Ok ()) (constrain ctx item slot out arg))))))
+                (_ ()))
               (requirements ctx slot binder items (+ at 1) stack (list/prepend item direct) out))))
         ((Group _ _) :when (match stack ((Link _ _) true) (_ false)) (variant _ Ok ()))
         (_ (raise (error ctx token "expected a trait name")))))))

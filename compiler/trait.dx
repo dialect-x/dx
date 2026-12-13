@@ -12,19 +12,82 @@
 (import std/text)
 (import std/vector)
 
-; Match the constructor before checking bounds on its arguments.
-(fn/private candidates [(index symbol/T) (trait symbol/Definition) (type signature/Type)] (array/T symbol/Implementation)
-  (symbol/implementations index trait (lambda [owner receiver]
-    (match (get receiver value)
+(struct/private Candidate [(impl symbol/Implementation) (args (array/T signature/Type))])
+
+(fn/private declaration [(impl symbol/Implementation)] symbol/Definition
+  (with (get impl trait) {owner (get impl owner) source (get impl source)
+    form (get impl form)}))
+
+(fn/private header [(impl symbol/Implementation)] reader/Form
+  (let site (get impl receiver)
+    (match (get (get impl form) value)
+      ((Group 40 (:array _ _ _ {value (Keyword "params")} {value (Group 91 params)} :rest))
+        (with site {value (variant _ Group 40 params)}))
+      (_ (with site {value (variant _ Group 40 (array/literal reader/Form site))})))))
+
+(fn/private parameter-order [(type signature/Type) (tokens (array/T reader/Form))
+  (next i32/T) (seen (set/T text/T))] (result/T i32/T signature/Error)
+  (let base (signature/underlying type)
+    (match (get base head)
+      ((Variable token)
+        (let name (match (get token value) ((Symbol name) name) (_ (trap)))
+          (if (! (set/insert seen name)) (variant _ Ok next)
+            (if (and (< next (array/length tokens)) (ref/same token (array/get tokens next)))
+              (variant _ Ok (+ next 1))
+              (raise (signature/problem (get type source) (get type token)
+                "receiver parameters must first appear in :params order"))))))
+      (_ (array/try-fold (get base args) next (lambda [(n i32/T) (child signature/Type)] (result/T i32/T signature/Error)
+        (parameter-order child tokens n seen)))))))
+
+(fn/private receiver-template [(index symbol/T) (impl symbol/Implementation)]
+  (result/T signature/Constructor signature/Error)
+  (let/* [
+    (item (declaration impl))
+    (head (header impl))
+    (params (match (get head value) ((Group _ params) params) (_ (trap))))
+    (tokens (array/init (- (array/length params) 1) (lambda [i] (array/get params (+ i 1)))))
+    (variables (array/map tokens (lambda [token]
+      (new signature/Type (get impl source) token "_" (variant _ Variable token) (array/literal signature/Type)))))
+    (ctx (try/result (signature/member-context (signature/context index item (get impl owner)) item head variables false)))
+    (pattern (try/result (signature/annotation ctx (get impl receiver))))
+    (count (try/result (parameter-order pattern tokens 0 ((set/create text/T)))))]
+    (match (get (signature/underlying pattern) head)
+      ((Variable _) (raise (signature/problem (get impl source) (get impl receiver) "expected a receiver constructor")))
+      (_ :when (< count (array/length tokens))
+        (raise (signature/problem (get impl source) (array/get tokens count) "unused receiver parameter")))
+      (_ (variant _ Ok (new signature/Constructor pattern tokens))))))
+
+; Match the whole receiver before checking bounds or exposing associated types.
+; Substitution checks repeated variables and fixed components against the same instance.
+(fn/private structured [(index symbol/T) (impl symbol/Implementation) (type signature/Type)]
+  (option/T Candidate)
+  (let/* [
+    (template (match (receiver-template index impl)
+      ((Ok template) template)
+      (_ (return (variant _ None)))))
+    (pattern (get template type))
+    (tokens (get template variables))
+    (state (inference/of-binders tokens))
+    (_ (inference/collect state pattern type))]
+    (match (inference/finish state)
+      ((Ok args) :when (signature/same (inference/substitute state pattern) type)
+        (variant _ Some (new Candidate impl args)))
+      (_ (variant _ None)))))
+
+(fn/private candidates [(index symbol/T) (trait symbol/Definition) (type signature/Type)] (array/T Candidate)
+  (symbol/implementations index trait (lambda [impl]
+    (match (get (get impl receiver) value)
       ((Symbol name)
-        (match (get type head)
+        (let matches (match (get type head)
           ((Builtin) (text/= name (get type name)))
           ((Named item)
-            (match (symbol/lookup index owner (variant _ Type) name)
+            (match (symbol/lookup index (get impl owner) (variant _ Type) name)
               ((Ok target) (ref/same target item))
               (_ false)))
-          (_ false)))
-      (_ false)))))
+          (_ false))
+          (if matches (variant _ Some (new Candidate impl (get type args))) (variant _ None))))
+      ((Group 40 _) (structured index impl type))
+      (_ (variant _ None))))))
 
 (fn/private satisfies [(index symbol/T) (available (array/T signature/Bound))
   (trait symbol/Definition) (type signature/Type) (check-bound (-> symbol/Definition signature/Type bool/T))] bool/T
@@ -33,34 +96,72 @@
       (array/any available (lambda [bound]
         (and (ref/same binder (get bound binder)) (ref/same trait (get bound trait))))))
     (_ (match (candidates index trait type)
-      ((:array impl)
-        (or (= (array/length (get type args)) 0)
+      ((:array {impl impl args args})
+        (or (= (array/length args) 0)
           (match (get type head)
-            ((:or (Named _) (Builtin)) (constructor-bounds index check-bound impl type))
+            ((:or (Named _) (Builtin)) (constructor-bounds index check-bound impl args))
             (_ false))))
       (_ false)))))
 
-; Each implementation function binds its type variables in receiver argument order.
+(fn/private method-header [(trait symbol/Definition) (name text/T)] (option/T reader/Form)
+  (match (member (get trait form) name)
+    ((Some {value (Group 40 (:array head {value (Group 91 _)} :rest))}) (variant _ Some head))
+    (_ (variant _ None))))
+
+; A method can require a stronger bound than its implementation, including inherited bounds.
+; Map the target’s own method parameters back to declaration binders before comparing constraints.
+(fn/private method-bounds [(index symbol/T) (trait symbol/Definition) (head reader/Form)
+  (sig function/T) (offset i32/T)] bool/T
+  (let/* [
+    (_ (match (get head value)
+      ((Symbol _) (return (= (array/length (get sig variables)) offset)))
+      (_ ())))
+    (declared ((vector/create signature/Bound)))
+    (ctx (signature/context index trait (get trait owner)))
+    (tokens (match (signature/variables ctx head (variant _ Some declared))
+      ((Ok tokens) tokens)
+      (_ (return false))))
+    (variables (get sig variables))
+    (_ (if (= (array/length variables) (+ offset (array/length tokens))) () (return false)))
+    (types (array/map tokens (lambda [token]
+      (new signature/Type (get trait source) token "_" (variant _ Variable token) (array/literal signature/Type)))))
+    (bindings (inference/of-arguments (array/init (array/length tokens) (lambda [i]
+      (array/get variables (+ offset i)))) types))
+    (available (array/of-vector declared))]
+    (array/all (get sig bounds) (lambda [need]
+      (let position (- (get need slot) offset)
+        (or (< position 0) (array/any available (lambda [bound]
+          (and (= position (get bound slot)) (ref/same (get need trait) (get bound trait))
+            (array/all (get need items) (lambda [item]
+              (match (find-item (get bound items) (get item name))
+                ((Some actual) (signature/same actual (inference/substitute bindings (get item type))))
+                (_ false)))))))))))))
+
+; Each implementation function binds its type variables in implementation parameter order.
 ; Recurse only on those arguments so checking a bound always decreases the input.
 (fn/private constructor-bounds [(index symbol/T) (check-bound (-> symbol/Definition signature/Type bool/T))
-  (impl symbol/Implementation) (type signature/Type)] bool/T
+  (impl symbol/Implementation) (args (array/T signature/Type))] bool/T
   (match (get (get impl form) value)
     ((Group 40 parts)
       (array/all parts (lambda [part]
         (match (get part value)
-          ((Group 40 (:array _ {value (Symbol target)}))
+          (_ :when (ref/same part (get impl receiver)) true)
+          ((Group 40 (:array {value (Symbol name)} {value (Symbol target)}))
             (match (symbol/lookup index (get impl owner) (variant _ Function) target)
               ((Ok definition)
                 (match (function/check index definition)
                   ((Ok sig)
-                    (and (= (array/length (get sig variables)) (array/length (get type args)))
+                    (and (match (method-header (get impl trait) name)
+                      ((Some head) (method-bounds index (get impl trait) head sig (array/length args)))
+                      (_ false))
                       (array/all (get sig bounds) (lambda [bound]
-                        (check-bound (get bound trait) (array/get (get type args) (get bound slot)))))))
+                        (or (>= (get bound slot) (array/length args))
+                          (check-bound (get bound trait) (array/get args (get bound slot))))))))
                   (_ false)))
               (_ false)))
           ((Group 40 (:array {value (Symbol "type")} _ _)) true)
           ((Keyword "params") true)
-          ((Group 91 params) (= (array/length params) (+ 1 (array/length (get type args)))))
+          ((Group 91 params) (= (array/length params) (+ 1 (array/length args))))
           ((Symbol _) true)
           (_ false)))))
     (_ false)))
@@ -116,7 +217,8 @@
     ((Group 40 parts)
       (array/try-for-each parts (lambda [(part reader/Form)] (result/T unit/T signature/Error)
         (match (get part value)
-          ((Group 40 (:as (:array (:as {value (Symbol name)} site) {value (Group 91 _)} _ :rest) method))
+          ((Group 40 (:as (:array (:as (:or {value (Symbol name)}
+            {value (Group 40 (:array {value (Symbol name)} :rest))}) site) {value (Group 91 _)} _ :rest) method))
             (match (member impl name)
               ((Some _) (variant _ Ok ()))
               (_ (match (get (try/result (modifiers (get trait source) site method)) fallback)
@@ -135,28 +237,26 @@
         (let trait (try/result (symbol/lookup index owner (variant _ Trait) name)
           :map-error (lambda [_] (signature/problem source form "unknown trait")))
           (array/try-for-each parts (lambda [part] (check-default index trait part))))))
-    ((Group 40 (:as (:array {value (Symbol "impl")} {value (Symbol name)} _ :rest) parts))
+    ((Group 40 (:as (:array {value (Symbol "impl")} {value (Symbol name)} receiver :rest) parts))
       (match (symbol/lookup index owner (variant _ Trait) name)
         ((Ok trait) (do (try/result (validate source parts (variant _ Some trait)))
+          (match (get receiver value)
+            ((Group 40 _) (do (try/result (receiver-template index (new symbol/Implementation source owner trait receiver form))) ()))
+            (_ ()))
           (check-required trait source form)))
         (_ (variant _ Ok ()))))
     (_ (variant _ Ok ()))))
 
 ; The trait and its implementation may import the same type under different names.
 ; Resolve the implementation in its own namespace with the receiver arguments in parameter order.
-(fn/private definitions [(index symbol/T) (impl symbol/Implementation) (type signature/Type)] (result/T (array/T signature/Associated) signature/Error)
+(fn/private definitions [(index symbol/T) (impl symbol/Implementation) (args (array/T signature/Type))] (result/T (array/T signature/Associated) signature/Error)
   (let/* [
     (form (get impl form))
-    (site (get impl receiver))
     (source (get impl source))
-    (item (with (get impl trait) {owner (get impl owner) source source form form token site}))
+    (item (declaration impl))
     (parts (match (get form value) ((Group 40 parts) parts) (_ (trap))))
-    (header (match parts
-      ((:array _ _ _ {value (Keyword "params")} {value (Group 91 params)} :rest)
-        (with site {value (variant _ Group 40 params)}))
-      (_ site)))
     (ctx (try/result (signature/member-context (signature/context index item (get impl owner))
-      item header (get type args) false)))
+      item (header impl) args false)))
     (_ (try/result (validate source parts (variant _ Some (get impl trait)))))
     (out ((vector/create signature/Associated)))]
     (do
@@ -182,7 +282,7 @@
           (_ (variant _ Ok (array/literal signature/Associated)))))
       (_
         (match (candidates index trait self)
-          ((:array impl) (definitions index impl self))
+          ((:array {impl impl args args}) (definitions index impl args))
           (_ (raise (signature/problem (get owner source) site
             (text/format "expected one implementation of " (symbol/spelling index (get owner owner) trait)
               " for " (signature/render-type self))))))))))
@@ -239,7 +339,14 @@
 ;; Check the required implementations and inherited bounds in the caller’s scope.
 (fn check [(index symbol/T) (caller function/T) (site reader/Form) (name text/T)
   (callee function/T) (instances (array/T signature/Type))] (result/T unit/T signature/Error)
-  (array/try-for-each (get callee bounds) (lambda [(bound signature/Bound)] (result/T unit/T signature/Error)
+  (check-bounds index caller site name (get callee variables) (get callee bounds) instances))
+
+;; Use to verify inferred method arguments in the calling scope.
+;; Check each required trait and its associated type constraints.
+(fn check-bounds [(index symbol/T) (caller function/T) (site reader/Form) (name text/T)
+  (variables (array/T reader/Form)) (bounds (array/T signature/Bound)) (instances (array/T signature/Type))]
+  (result/T unit/T signature/Error)
+  (array/try-for-each bounds (lambda [(bound signature/Bound)] (result/T unit/T signature/Error)
     (let/* [
       (type (signature/underlying (array/get instances (get bound slot))))
       (trait (get bound trait))
@@ -247,7 +354,7 @@
       (let gap (try/result (derive/check index (get item owner) trait type
         (lambda [required receiver check] (satisfies index (get caller bounds) required receiver check))))
         (match gap
-          ((None) (check-items index caller site bound type (inference/of-arguments (get callee variables) instances)))
+          ((None) (check-items index caller site bound type (inference/of-arguments variables instances)))
           ((Some why) (raise (signature/problem (get item source) site
             (text/format "'" name "' requires " why))))))))))
 
@@ -256,7 +363,11 @@
     ((Group 40 parts)
       (array/find parts (lambda [part]
         (match (get part value)
-          ((Group 40 (:array {value (Symbol label)} :rest)) (text/= label name))
+          (_ :when (match parts
+            ((:array {value (Symbol "impl")} _ receiver :rest) (ref/same part receiver))
+            (_ false)) false)
+          ((Group 40 (:array (:or {value (Symbol label)} {value (Group 40 (:array {value (Symbol label)} :rest))}) :rest))
+            (text/= label name))
           (_ false)))))
     (_ (variant _ None))))
 
@@ -294,9 +405,23 @@
           ((Some parent) (variant _ Ok parent))
           (_ (raise (signature/problem source site "ambiguous inherited method"))))))))))
 
+(fn/private method-items [(index symbol/T) (caller function/T) (site reader/Form)
+  (trait symbol/Definition) (receiver signature/Type)] (result/T (array/T signature/Associated) signature/Error)
+  (let/* [
+    (direct (try/result (associated index caller site trait receiver)))
+    (parents (try/result (signature/parents index trait)))
+    (_ (if (= (array/length parents) 0) (return (variant _ Ok direct)) ()))
+    (items ((vector/create signature/Associated)))]
+    (do (array/for-each direct (lambda [item] (vector/push items item)))
+      (try/result (array/try-for-each parents (lambda [(parent symbol/Definition)] (result/T unit/T signature/Error)
+        (let inherited (try/result (associated index caller site parent receiver))
+          (variant _ Ok (array/for-each inherited (lambda [item] (vector/push items item))))))))
+      (variant _ Ok (array/of-vector items)))))
+
 ;; Use to check the inputs and output of a method call.
 ;; Preserve the specialized parameter types for implementation validation.
-(struct Method [(trait symbol/Definition) (parameters (array/T signature/Type)) (result signature/Type)])
+(struct Method [(trait symbol/Definition) (variables (array/T reader/Form)) (bounds (array/T signature/Bound))
+  (parameters (array/T signature/Type)) (result signature/Type)])
 
 ;; Use to check a method on a constrained receiver.
 ;; Resolve parameters and the result in the trait namespace.
@@ -315,7 +440,7 @@
           ((None) (variant _ Ok ()))
           ((Some why) (raise (signature/problem source site (text/format "method " name " requires " why))))))))))]
     (match (member (get trait form) name)
-      ((Some {value (Group 40 (:as (:array _ {value (Group 91 params)} result :rest) parts))})
+      ((Some {value (Group 40 (:as (:array head {value (Group 91 params)} result :rest) parts))})
         (let/* [
           (options (try/result (modifiers source site parts)))
           (_ (if (get options static)
@@ -327,10 +452,20 @@
           (_ (if (= (array/length params) (+ arity 1)) ()
             (raise (signature/problem source site (text/format "method " name " expects "
               (- (array/length params) 1) " arguments, got " arity)))))
-          (ctx (signature/method-context index trait receiver (try/result (associated index caller site trait self))))
+          (ctx (signature/method-context index trait receiver (try/result (method-items index caller site trait self))))
+          (bounds ((vector/create signature/Bound)))
+          (variables (try/result (signature/variables ctx head (variant _ Some bounds))))
           (inputs (try/result (array/try-init arity (lambda [i] (signature/annotation ctx (array/get params (+ i 1)))))))]
-          (variant _ Ok (new Method trait inputs (try/result (signature/annotation ctx result))))))
+          (variant _ Ok (new Method trait variables (array/of-vector bounds) inputs (try/result (signature/annotation ctx result))))))
       (_ (raise (signature/problem source site "unknown or unsupported trait method"))))))
+
+; Receiver arguments precede the method’s independently inferred arguments.
+(fn/private combined [(prefix (array/T signature/Type)) (suffix (array/T signature/Type))]
+  (array/T signature/Type)
+  (let n (array/length prefix)
+    (if (= (array/length suffix) 0) prefix
+      (array/init (+ n (array/length suffix)) (lambda [i]
+        (if (< i n) (array/get prefix i) (array/get suffix (- i n))))))))
 
 ;; Use to choose how to emit a concrete method.
 ;; Distinguish an explicit function from a generated implementation.
@@ -348,7 +483,7 @@
         (signature/same output (inference/substitute bindings (get sig result)))))))
 
 ; Even an overridden default must work for every receiver of the declaring trait.
-(fn/private default-function [(index symbol/T) (trait symbol/Definition) (target reader/Form)]
+(fn/private default-function [(index symbol/T) (trait symbol/Definition) (target reader/Form) (head reader/Form)]
   (result/T function/T signature/Error)
   (let/* [
     (failure (signature/problem (get trait source) target "invalid default method function"))
@@ -357,17 +492,18 @@
       :map-error (lambda [_] failure)))
     (sig (try/result (function/check index definition)))
     (parents (try/result (signature/parents index trait)))]
-    (if (and (= (array/length (get sig variables)) 1)
+    (if (and (method-bounds index trait head sig 1)
       (array/all (get sig bounds) (lambda [bound]
-        (and (= (array/length (get bound items)) 0)
-          (or (ref/same (get bound trait) trait)
-            (array/any parents (lambda [parent] (ref/same (get bound trait) parent))))))))
+        (or (> (get bound slot) 0)
+          (and (= (array/length (get bound items)) 0)
+            (or (ref/same (get bound trait) trait)
+              (array/any parents (lambda [parent] (ref/same (get bound trait) parent)))))))))
       (variant _ Ok sig) (raise failure))))
 
 (fn/private check-default [(index symbol/T) (trait symbol/Definition) (part reader/Form)]
   (result/T unit/T signature/Error)
   (match (get part value)
-    ((Group 40 (:as (:array (:as {value (Symbol _)} site) {value (Group 91 params)} result _ :rest) parts))
+    ((Group 40 (:as (:array site {value (Group 91 params)} result _ :rest) parts))
       (let options (try/result (modifiers (get trait source) site parts))
         (match (get options fallback)
           ((None) (variant _ Ok ()))
@@ -377,28 +513,31 @@
                 (match params
                   ((:array _ {value (Symbol "Self")} :rest) ())
                   (_ (raise (signature/problem (get trait source) site "expected a Self receiver"))))))
-              (sig (try/result (default-function index trait target)))
+              (sig (try/result (default-function index trait target site)))
               (binder (array/get (get sig variables) 0))
               (self (new signature/Type (get trait source) binder "Self" (variant _ Variable binder) (array/literal signature/Type)))
               (ctx (signature/method-context index trait self (array/literal signature/Associated)))
+              (variables (try/result (signature/variables ctx site (variant _ Some (vector/create)))))
+              (extra (array/map variables (lambda [token]
+                (new signature/Type (get trait source) token "_" (variant _ Variable token) (array/literal signature/Type)))))
               (inputs (try/result (array/try-init (- (array/length params) 1) (lambda [i]
                 (signature/annotation ctx (array/get params (+ i 1)))))))
               (output (try/result (signature/annotation ctx result)))]
-              (if (matches sig (array/literal signature/Type self) inputs output)
+              (if (matches sig (combined (array/literal signature/Type self) extra) inputs output)
                 (variant _ Ok ())
                 (raise (signature/problem (get trait source) target "incompatible default method signature"))))))))
     (_ (variant _ Ok ()))))
 
 (fn/private fallback [(index symbol/T) (trait symbol/Definition) (name text/T) (receiver signature/Type)
-  (inputs (array/T signature/Type)) (output signature/Type) (failure signature/Error)]
+  (inputs (array/T signature/Type)) (output signature/Type) (failure signature/Error) (extra (array/T signature/Type))]
   (result/T Dispatch signature/Error)
   (match (member (get trait form) name)
     ((Some {value (Group 40 parts)})
       (match (get (try/result (modifiers (get trait source) (get trait token) parts)) fallback)
         ((Some target)
           (let/* [
-            (sig (try/result (default-function index trait target)))
-            (args (array/literal signature/Type receiver))]
+            (sig (try/result (default-function index trait target (array/get parts 0))))
+            (args (combined (array/literal signature/Type receiver) extra))]
             (if (matches sig args inputs output)
               (variant _ Ok (variant _ Direct (get sig definition) args)) (raise failure))))
         (_ (raise failure))))
@@ -407,21 +546,24 @@
 ;; Use to specialize a method call after substituting the receiver type.
 ;; Verify the explicit signature or confirm the receiver’s derivation requirements.
 (fn resolve-method [(index symbol/T) (trait symbol/Definition) (name text/T) (receiver signature/Type)
-  (inputs (array/T signature/Type)) (output signature/Type)] (result/T Dispatch signature/Error)
+  (inputs (array/T signature/Type)) (output signature/Type) (extra (array/T signature/Type))]
+  (result/T Dispatch signature/Error)
   (let failure (signature/problem (get receiver source) (get receiver token)
     (text/format "expected one matching implementation of method " name))
     (match (candidates index trait receiver)
-      ((:array item)
+      ((:array {impl item args prefix})
         (match (member (get item form) name)
           ((Some {value (Group 40 (:array _ {value (Symbol target)}))})
             (let/* [
               (definition (try/result (symbol/lookup index (get item owner) (variant _ Function) target)
                 :map-error (lambda [_] failure)))
               (sig (try/result (function/check index definition)))
-              (args (get receiver args))]
+              (head (match (method-header trait name) ((Some head) head) (_ (raise failure))))
+              (_ (if (method-bounds index trait head sig (array/length prefix)) () (raise failure)))
+              (args (combined prefix extra))]
               (if (matches sig args inputs output)
                 (variant _ Ok (variant Dispatch Direct definition args)) (raise failure))))
-          ((None) (fallback index trait name receiver inputs output failure))
+          ((None) (fallback index trait name receiver inputs output failure extra))
           (_ (raise failure))))
       ((:array)
         (match (get receiver head)
@@ -443,7 +585,7 @@
                       (variant _ Ok (variant _ Json false)))
                     ({owner "std/json" token {value (Symbol "Encode")}} :when (text/= name "encode")
                       (variant _ Ok (variant _ Json true)))
-                    (_ (fallback index trait name receiver inputs output failure))))
+                    (_ (fallback index trait name receiver inputs output failure extra))))
                 (_ (raise failure)))))
           (_ (raise failure))))
       (_ (raise failure)))))

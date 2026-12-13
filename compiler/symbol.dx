@@ -103,12 +103,14 @@
       (variant _ Ok index))))
 
 ;; Use to resolve a trait for a concrete receiver.
-;; Collect matching implementations in declaration order.
-(fn implementations [(index T) (trait Definition) (accept (-> text/T reader/Form bool/T))] (array/T Implementation)
-  (let out ((vector/create Implementation))
+;; Collect successful matches and their inferred arguments in declaration order.
+(fn (implementations A) [(index T) (trait Definition) (resolve (-> Implementation (option/T A)))] (array/T A)
+  (let out ((vector/create A))
     (do (vector/fold (get index instances) () (lambda [_ entry]
-      (if (and (ref/same trait (get entry trait)) (apply accept (get entry owner) (get entry receiver)))
-        (vector/push out entry) ())))
+      (if (ref/same trait (get entry trait))
+        (match (apply resolve entry)
+          ((Some value) (vector/push out value))
+          (_ ())) ())))
       (array/of-vector out))))
 
 (fn/private find [(scope Scope) (kind Kind) (name text/T) (external bool/T)] (result/T Definition Error)

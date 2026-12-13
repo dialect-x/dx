@@ -753,12 +753,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Resolve structured trait receivers in the dX compiler.
-Start with the `Rows` implementation for `(array/T (array/T A))` in [the nested implementation tests](tests/nested_impl_test.dx).
-Infer `A` from the inner array and use the same substitution for the associated type, the static constructor and the instance method.
-Keep the type arguments in the implementation’s declared parameter order when checking bounds and emitting calls.
-Then check [repeated variables](tests/repeated_impl_test.dx), [nominal applications](tests/nominal_impl_test.dx), [nullable receivers](tests/nullable_impl_test.dx) and [callbacks](tests/callback_impl_test.dx).
-Reject conflicting bindings and ambiguous implementations before selecting code to emit.
+Support associated type projections such as `(type/of Read Item A)` in the dX compiler.
+Start with [fixed components](tests/fixed_impl_test.dx) and [repeated parameters](tests/repeated_impl_test.dx).
+Keep the declaring trait, item and receiver together until specialization selects the implementation.
+Then infer callback inputs from abstract associated types in [item inference](tests/item_inference_test.dx) and [associated type tests](tests/associated_types_test.dx).
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1192,9 +1190,10 @@ The suite compares all eleven [module collector](compiler/module.dx) bodies and 
 
 The [trait checker](compiler/trait.dx) checks explicit and inferred function arguments and generic function references against declared bounds.
 Each bound retains the type parameter and trait declaration identities.
-The checker follows `:extends` in the declaring namespace and accepts evidence from the caller’s bounds or direct implementations on primitive and non-generic named types.
+The checker follows `:extends` in the declaring namespace and accepts evidence from the caller’s bounds or matching implementations.
 
-A generic bound such as `(C (Cursor (Item A)))` can constrain a directly declared associated type.
+A generic bound such as `(C (Cursor (Item A)))` can constrain a direct or inherited associated type.
+The checker attaches the equality to the trait that declares the item.
 A known receiver supplies evidence for earlier type variables and holes in written arguments.
 The checker also uses the expected result to guide callback inputs and compares the final specialization with the receiver’s definition.
 A generic caller can forward evidence from a constraint on its own receiver.
@@ -1206,14 +1205,18 @@ The type selects the implementation without occupying an argument slot.
 The checker distinguishes the two call forms even when a static method takes no arguments.
 For [inherited methods](tests/default_method_test.dx), the most specific declaration determines which implementation supplies the method.
 Unrelated declarations of the same name are ambiguous.
-The checker validates a non-generic method’s default function against an abstract receiver even if the implementation overrides it.
+The checker validates a method’s default function against an abstract receiver even if the implementation overrides it.
 An omitted receiver or [static method](tests/static_methods_test.dx) specializes the declaring trait’s helper at the entire concrete receiver type.
-Defaults whose signatures depend on associated types and methods with their own type parameters still require the bootstrap.
+[Generic methods](tests/generic_methods_test.dx) infer their own type arguments after the receiver and check their bounds independently.
+Defaults whose signatures depend on associated types still require the bootstrap.
 The [UTF-8 stream](std/utf8.dx) supplies the result of `iter/Cursor.next`.
 The [map implementation of Lookup](std/lookup.dx) uses separate key and value types.
 The emitter selects a unique explicit implementation and checks its specialized signature before calling it.
-Generic implementations bind their variables in receiver argument order and must satisfy the bounds on their implementation functions.
-This handles equality and hashing of text keys in the namespace collector.
+A structured receiver such as `(array/T (array/T A))` binds variables in first occurrence order as declared by `:params`.
+Fixed components and repeated variables must agree with the entire receiver after substitution.
+The implementation function takes receiver variables before method variables and cannot strengthen the method’s bounds.
+The dX compiler rejects ambiguous matches at use sites.
+Checking unused implementations for overlap still requires the bootstrap.
 
 The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord`, `enum/Values`, `json/Encode` and `json/Decode` in the declaring namespace on demand.
 It propagates field and payload requirements across recursive types until the required type parameters stabilize.

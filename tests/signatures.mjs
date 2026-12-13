@@ -1677,6 +1677,60 @@ function checkLocalProjections() {
   }
 }
 
+function checkReceiverPatterns() {
+  compareEmission(`
+(struct (Box A B) [(x A) (y B)])
+(trait Pick ((pick V) [Self V] V))
+(fn (take A V) [(box (Box A A)) (value V)] V value)
+(impl Pick (Box A A) :params [A] (pick take))
+(fn f [(flag bool/T)] i32/T
+  (let box (new Box 1 2)
+    (if (method Pick pick box flag) (method Pick pick box 42) 0)))`, [[true], [false]])
+  for (const [input, diagnostic] of [
+    [`(struct (Box A B) [(x A) (y B)])
+(trait First (first [Self] i32/T))
+(fn (get-first A) [(v (Box A A))] i32/T 1)
+(impl First (Box A A) :params [A] (first get-first))
+(fn f [] i32/T (method First first (new Box 0 true)))`,
+      /requires .*implement First/],
+    [`(trait Mark (check [Self] bool/T))
+(trait Use ((use (A Mark)) [Self A] A))
+(fn (take B) [(x bool/T) (v B)] B v)
+(impl Use bool/T (use take))
+(fn f [] i32/T (method Use use true 1))`,
+      /requires i32\/T to implement Mark/],
+    [`(trait Mark (check [Self] bool/T))
+(fn positive [(x i32/T)] bool/T (> x 0))
+(impl Mark i32/T (check positive))
+(trait Use ((use A) [Self A] A))
+(fn (take (A Mark)) [(x bool/T) (v A)] A v)
+(impl Use bool/T (use take))
+(fn f [] i32/T (method Use use true 1))`,
+      /expected one matching implementation of method use/],
+    [`(trait Select (get-value [Self] i32/T))
+(fn (one A) [(xs (array/T A))] i32/T 1)
+(fn two [(xs (array/T i32/T))] i32/T 2)
+(impl Select array/T (get-value one))
+(impl Select (array/T i32/T) (get-value two))
+(fn f [] i32/T (method Select get-value (array/literal _ 1)))`,
+      /requires .*implement Select/],
+    [`(trait Keep ((keep A) [Self A] A :default bad))
+(fn (bad T A) [(xs T) (a A)] bool/T false)
+(impl Keep bool/T)
+(fn f [] i32/T 2)`,
+      /incompatible default method signature/],
+    [`(trait Pick (type Item) (pick [Self] Item))
+(struct (Box K V) [(key K) (value V)])
+(fn (read V K) [(b (Box K V))] V (get b value))
+(impl Pick (Box K V) :params [V K] (type Item V) (pick read))
+(fn f [] i32/T (method Pick pick (new Box true 42)))`,
+      /receiver parameters must first appear in :params order/],
+  ]) {
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+}
+
 function checkReferenceCasts() {
   const model = `
 (namespace model
@@ -2025,6 +2079,7 @@ function checkAssociated() {
   checkDefaultMethods()
   checkAppliedLambdas()
   checkLocalProjections()
+  checkReceiverPatterns()
   checkReferenceCasts()
   checkNullableValues()
   checkNamedBlocks()

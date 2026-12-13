@@ -221,11 +221,16 @@ Both forms store the receiver type separately in the typed call.
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/json.dx body decode` to check a generic static call.
 Parameters and the result can refer to associated types.
 The typed call retains the declared parameter types so an argument that always exits cannot hide a mismatched implementation.
-A generic implementation takes its type arguments from the receiver in declaration order.
+Follow `trait/receiver-template` for parameter order and `trait/structured` for matching a nested or repeated receiver pattern.
+Keep a symbol token on synthetic definitions because `symbol/spelling` expects a symbol even when the receiver is a group.
+Use the receiver form separately for type annotations and diagnostics.
+Check `trait/method-bounds` when a method adds its own parameters after the receiver variables.
+Exercise both paths with `tests/nested_impl_test.dx` and `tests/generic_methods_test.dx`.
 Derived equality and hashing use the same work queue as named functions so recursive payloads can refer to a method being emitted.
 
 Run `node tests/signatures.mjs --items` for associated type inference and method dispatch.
 Inspect `signature/Bound.items` for a constraint like `(C (Cursor (Item A)))`.
+For inherited items inspect the bound of the declaring trait in `signature/constrain`.
 Follow `trait/learn` to see which known receiver supplies evidence and `trait/check` to verify the resulting specialization.
 Resolve an implementation’s member definitions in its own namespace and the method signature in the trait’s namespace.
 Check `iter/of-cursor` for an associated result and `lookup/get` on a map for an associated parameter and result.

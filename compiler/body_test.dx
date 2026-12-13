@@ -385,7 +385,7 @@
   (let index (index-of "(trait Key (value [Self] i32/T)) (fn (f (T Key)) [(x T)] i32/T (method Key value x))")
     (let sig (signature index "f")
       (match (body/check index sig)
-        ((Ok {op (Method decl "value" receiver _ (:array {type input}))})
+        ((Ok {op (Method decl "value" receiver (:array) _ (:array {type input}))})
           (and (signature/same input receiver) (ref/same decl (get (array/get (get sig bounds) 0) trait))
             (signature/same receiver (get (array/get (get sig parameters) 0) type))))
         (_ false)))))
@@ -394,7 +394,7 @@
   (let index (index-of "(trait Make (zero [] Self :static)) (fn (f (A Make)) [] A (method/static Make zero A))")
     (let sig (signature index "f")
       (match (body/check index sig)
-        ((Ok {op (Method _ "zero" receiver (:array) (:array))})
+        ((Ok {op (Method _ "zero" receiver (:array) (:array) (:array))})
           (signature/same receiver (get sig result)))
         (_ false)))))
 
