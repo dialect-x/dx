@@ -249,7 +249,9 @@ Export names must be nonempty, unique and distinct from `_start`.
 Use [`export/values`](wasm-interop.md#native-results) for zero or multiple Wasm results with either compiler.
 Both compilers accept `import/values` for host functions that return multiple values.
 Use `(export "count" (global count))` to expose a local or imported global to the host.
-Use the default compiler for exports of tables and tags.
+Use `(export "handlers" (table callbacks))` and `(export "problem" (tag problem))` for local tables and exception tags.
+The standalone builder accepts qualified names for both.
+Use the default compiler for host table and tag imports.
 The default source checker recognizes a local zero-argument `main` returning `unit/T` as a script when checking export labels.
 
 Import `std/cli` for `cli/args` (an array of text excluding the executable name), the four output functions and `cli/exit`.

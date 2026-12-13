@@ -1372,6 +1372,27 @@
           (_ (literal scope form output (variant Op Primitive name args)))))
       (_ (strict form (builtin scope form output) name args))))))
 
+(fn/private named-reference [(scope Scope) (form reader/Form) (token reader/Form) (id text/T)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor)) (values bool/T)]
+  (result/T Expr signature/Error)
+  (match (try/result (target scope token id :declared-only true))
+    ((Declared sig) :when (and (! values) (function/imports-values (get sig definition)))
+      (variant _ Ok (literal scope form "non-null-funcref"
+        (variant Op Native (get sig definition) (array/literal signature/Type)))))
+    ((Declared sig) (reference scope form id sig expected guide true values))
+    (_ (raise (unbound scope token id)))))
+
+(fn/private table-entry [(scope Scope) (form reader/Form) (type signature/Type)]
+  (result/T Expr signature/Error)
+  (match (get form value)
+    ((Symbol id)
+      (let expr (try/result (named-reference scope form form id (variant _ Some type) (variant _ None) false))
+        (do (try/result (require-type scope type expr "table initializer"))
+          (variant _ Ok expr))))
+    ((Group 40 (:array {value (Symbol "ref/func")} _))
+      (raise (error scope form "use a function name in an element segment")))
+    (_ (table-constant scope form type))))
+
 (fn/private table-constant [(scope Scope) (form reader/Form) (type signature/Type)]
   (result/T Expr signature/Error)
   (let/* [
@@ -1404,7 +1425,7 @@
                 (start (try/result (bit-word scope offset)))
                 (_ (if (< start 0) (raise (error scope offset "negative table offset")) ()))
                 (entries (try/result (array/try-init (- (array/length items) 1) (lambda [i]
-                  (table-constant scope (array/get items (+ i 1)) type)))))]
+                  (table-entry scope (array/get items (+ i 1)) type)))))]
                 (variant _ Ok (vector/push out (new Elements start entries)))))
             (_ (variant _ Ok ()))))))
       (variant _ Ok (array/of-vector out)))))
@@ -2167,7 +2188,7 @@
       (_ (raise (signature/problem source token "expected a tag name")))))
     (item (try/result (symbol/lookup index owner (variant _ Tag) name)
       :map-error (lambda [_] (signature/problem source token (text/format "unknown tag " name)))))
-    (ctx (signature/context index item owner))]
+    (ctx (signature/context index item (get item owner)))]
     (match (get (get item form) value)
       ((Group 40 (:array _ _ {value (Group 91 parts)}))
         (let payload (try/result (array/try-init (- (array/length parts) 1) (lambda [i]
@@ -2351,12 +2372,7 @@
       ((:or "ref/func" "ref/values")
         (match items
           ((:array _ (:as {value (Symbol id)} token))
-            (match (try/result (target scope token id :declared-only true))
-              ((Declared sig) :when (and (text/= name "ref/func") (function/imports-values (get sig definition)))
-                (variant _ Ok (literal scope form "non-null-funcref"
-                  (variant Op Native (get sig definition) (array/literal signature/Type)))))
-              ((Declared sig) (reference scope form id sig expected guide true (text/= name "ref/values")))
-              (_ (raise (unbound scope token id)))))
+            (named-reference scope form token id expected guide (text/= name "ref/values")))
           (_ (raise (error scope form "expected a function name")))))
       ("apply" :when (> (array/length items) 1)
         (let callee (array/get items 1)

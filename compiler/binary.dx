@@ -582,11 +582,13 @@
   (let payload ((vector/create i32/T))
     (do (unsigned payload index) (section out id payload))))
 
-; Describes a local Wasm32 memory.
-; Associates a host label with a Wasm global index.
-(struct GlobalExport [(label text/T) (slot i32/T)])
+; Selects a Wasm index space for a command export.
+(enum ExternalKind (Table) (Global) (Tag))
 
-; Stores page limits and export names for a reachable memory.
+; Associates a host label with a slot in the selected index space.
+(struct External [(label text/T) (kind ExternalKind) (slot i32/T)])
+
+; Stores page limits and export names for a reachable Wasm32 memory.
 (struct Memory [(minimum i32/T) (maximum (option/T i32/T)) (names (array/T text/T))])
 
 (fn/private memory-section [(out (vector/T i32/T)) (items (array/T Memory))] unit/T
@@ -609,7 +611,7 @@
   (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))
   (command bool/T :default false) (indices-by-name (array/T i32/T) :default (array/literal _))
-  (startup i32/T :default -1) (global-exports (array/T GlobalExport) :default (array/literal _))] byte-array/T
+  (startup i32/T :default -1) (externals (array/T External) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -689,7 +691,7 @@
             (section out 13 data))) ())
       (if (> (array/length slots) imported) (globals out slots text-index base imported) ())
 
-      (unsigned exports (array/fold memories (+ (+ (array/length names) (vector/length snapshots)) (array/length global-exports))
+      (unsigned exports (array/fold memories (+ (+ (array/length names) (vector/length snapshots)) (array/length externals))
         (lambda [count item] (+ count (array/length (get item names))))))
       (iter/for-each (iter/range 0 (array/length names)) (lambda [i]
         (do (label exports (array/get names i))
@@ -698,8 +700,10 @@
       (iter/for-each (iter/range 0 (array/length memories)) (lambda [i]
         (array/for-each (get (array/get memories i) names) (lambda [name]
           (do (label exports name) (vector/push exports 2) (unsigned exports i))))))
-      (array/for-each global-exports (lambda [item]
-        (do (label exports (get item label)) (vector/push exports 3) (unsigned exports (get item slot)))))
+      (array/for-each externals (lambda [item]
+        (do (label exports (get item label))
+          (vector/push exports (match (get item kind) ((Table) 1) ((Global) 3) ((Tag) 4)))
+          (unsigned exports (get item slot)))))
       (vector/fold snapshots (+ base first-reader) (lambda [index item]
         (do (label exports (text/format "dx.failure:" (get item name)))
           (vector/push exports 0)

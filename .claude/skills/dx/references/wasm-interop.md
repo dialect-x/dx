@@ -854,6 +854,8 @@ In `(table/init dst/slots src/initial 0 0 1)` the second name refers to a passiv
 Populate a table before the start function with `(elements callbacks 1 [first second])`.
 For the offset, use a literal slot, an immutable i32 global, or arithmetic such as `(+ (global/get base) 4)`.
 List named functions in slot order.
+Write `(elements callbacks 1 [first])` for a named entry and `:init (ref/func first)` for a table initializer.
+Both compilers keep the initial entries of a table exported only to the host.
 A typed table or typed passive segment supplies the signature for generic entries.
 Imports and private functions visible in the declaring module can be used.
 An empty list at the table’s end is valid.

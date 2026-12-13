@@ -107,7 +107,10 @@ Run that file alongside `tests/lookup.test.dx` and `tests/lazy_defaults.test.dx`
 Start in `compiler/global.dx` for name lookup, mutability and annotations in the defining namespace.
 Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
 Reserve every imported cell before assigning local slots and keep function import indices independent.
-Queue exported globals before draining reachable functions because an initializer can be the only reference to a function.
+Trace `emit/retain-externals` for the global, table and tag indices used by explicit exports.
+Queue exported globals and tables before draining reachable functions because an initializer or segment can be the only reference to a function.
+Test a table alias by setting an entry through one label and invoking it through another.
+Check a thrown exception against both an alias and a distinct tag with an identical payload type.
 Verify aliasing by writing through one label and reading through the other because JavaScript can wrap a cell in distinct objects.
 Trace `emit/global-slot` for dependency order and `binary.dx` for the shared index space of scalars and text literals.
 Resolve aliases with `signature/underlying` before choosing a Wasm storage type.
@@ -407,6 +410,8 @@ Trace `export-slot` to see how `export/values` shares a native entry with `ref/v
 Compare the actual function references in the host and call the ordinary export separately to verify the boxed result.
 Keep a bare result variable distinct from an entire result vector when collecting evidence.
 Check the right spine again after specialization because a generic final field may become a pair and change the native arity.
+For named elements, trace `table-entry` and `named-reference` in `compiler/body.dx`.
+Exercise both a named element and a `ref/func` initializer because the two positions use different syntax.
 When testing indirect calls, mutate the table while evaluating the arguments to catch an early lookup.
 Run `./dx test --compiler FILE.wasm tests/native_impl.test.dx tests/native_results.test.dx` and `node tests/signatures.mjs --items`.
 

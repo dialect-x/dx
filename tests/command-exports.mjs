@@ -65,6 +65,13 @@ const source = `(import helper :as h)
 (export "wide" (global h/wide))
 (export "callback" (global callback))
 (export "bump" bump)
+(fn fail [] unit/T (throw h/problem 42))
+(export "fail" fail)
+(export "problem" (tag h/problem))
+(export "issue" (tag h/problem))
+(export "other" (tag h/other))
+(export "slots" (table h/slots))
+(export "dispatch" (table h/slots))
 (memory heap 1)
 (export "buffer" (memory heap))`
 
@@ -79,6 +86,14 @@ function exercise(bytes) {
     },
     flag(x) { events.push(x); return x ? -5 : 0 },
   }}).exports
+  assert.equal(api.slots.length, 2)
+  assert.equal(api.slots.get(0)(3), 4)
+  assert.equal(api.slots.get(1)(3), 6)
+  api.dispatch.set(0, api.dispatch.get(1))
+  assert.equal(api.slots.get(0)(3), 6)
+  assert.throws(() => api.fail(), error =>
+    error instanceof WebAssembly.Exception && error.is(api.problem) &&
+    error.is(api.issue) && !error.is(api.other) && error.getArg(api.issue, 0) === 42)
   assert.equal(api.answer.value, 42)
   assert.throws(() => { api.answer.value = 1 }, TypeError)
   assert.equal(api.callback.value(), 37)
@@ -179,7 +194,15 @@ function startup(bytes, expected) {
 }
 
 try {
-  writeFileSync(join(cwd, 'helper.dx'), '(fn value [] i32/T 42) (global wide i64/T (i64/literal "9007199254740993"))', {flag: 'wx'})
+  writeFileSync(join(cwd, 'helper.dx'), `(fn value [] i32/T 42)
+(global wide i64/T (i64/literal "9007199254740993"))
+(type/alias Code i32/T)
+(tag problem [Code])
+(tag other [Code])
+(fn/private next [(x i32/T)] i32/T (+ x 1))
+(fn/private twice [(x i32/T)] i32/T (+ x x))
+(table slots (FnRef i32/T i32/T) 2 :init (ref/func next))
+(elements slots 1 [twice])`, {flag: 'wx'})
   writeFileSync(entry, source, {flag: 'wx'})
   const expected = exercise(build([], 'reference.wasm'))
   assert.deepEqual(exercise(build([], 'reference-session.wasm', true)), expected)
@@ -247,6 +270,10 @@ try {
     ['(export "_start" (global count))', /duplicate export _start/],
     ['(export "new" (global missing))', /unknown global missing/],
     ['(export/values "new" (global count))', /invalid export/],
+    ['(export "problem" (table h/slots))', /duplicate export problem/],
+    ['(export "count" (tag h/other))', /duplicate export count/],
+    ['(export "new" (tag absent))', /unknown tag absent/],
+    ['(export "new" (table absent))', /unknown table absent/],
     ['(export "new" missing)', /unknown function missing/],
     ['(export "new" (fn twice))', /invalid export/],
   ]) {

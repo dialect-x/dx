@@ -1586,6 +1586,14 @@ function checkPackedFields() {
 
 function checkReferenceTables() {
   compareEmission(`
+(fn (identity A) [(value A)] A value)
+(fn/private step [(n i32/T)] i32/T (+ n 1))
+(table slots (FnRef i32/T i32/T) 2 :init (ref/func step))
+(elements slots 1 [identity])
+(fn f [(n i32/T)] i32/T
+  (+ (apply (table/get slots 0) n) (apply (table/get slots 1) n)))`, [[0], [20]])
+
+  compareEmission(`
 (tag first [i32/T i64/T])
 (tag second [i32/T i64/T])
 (fn f [(n i32/T)] i32/T

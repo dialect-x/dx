@@ -76,3 +76,10 @@
     "(import/global (mut bad) \"h\" \"x\" i32/T) (global result i32/T (global/get bad))"
     "(import/global bad \"h\" \"x\" i32/T) (fn f [] unit/T (global/set bad 1))")
     (lambda [form] (! (result/is-ok (check form ""))))))
+
+(test "named table entries must match the element signature"
+  (let header "(fn id [(x i32/T)] i32/T x) (table t (FnRef i32/T i32/T) 1 :init (ref/func id)) "
+    (and (result/is-ok (check (text/format header "(elements t 0 [id])") ""))
+      (! (result/is-ok (check (text/format header "(elements t 0 [missing])") "")))
+      (! (result/is-ok (check (text/format header "(fn bad [] i32/T 0) (elements t 0 [bad])") "")))
+      (! (result/is-ok (check (text/format header "(elements t 0 [(ref/func id)])") ""))))))

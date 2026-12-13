@@ -1,7 +1,6 @@
 (import body)
 (import emit)
 (import function)
-(import global :as cell)
 (import library)
 (import manifest)
 (import position)
@@ -159,7 +158,7 @@
       ((Group _ (:array {value (Symbol "fn")} :rest)) ())
       (_ (raise "expected a local (fn main [] unit/T ...)"))))
     (exports ((vector/create emit/Export)))
-    (globals ((vector/create emit/GlobalExport)))
+    (externals ((vector/create emit/External)))
     (_ (set/insert seen "_start"))
     (_ (try/result (array/try-for-each (symbol/declarations index main)
       (lambda [(form reader/Form)] (result/T unit/T text/T)
@@ -173,9 +172,9 @@
                   (let item (try/result (symbol/lookup index start (variant _ Function) name)
                     :map-error (lambda [error] (explain (variant Query Build) name error)))
                     (variant _ Ok (vector/push exports (new emit/Export label item (text/= op "export/values"))))))
-                ((Group 40 (:array {value (Symbol "global")} token)) :when (text/= op "export")
-                  (let item (try/result (cell/lookup index start (get main source) token) :map-error signature/format-error)
-                    (variant _ Ok (vector/push globals (new emit/GlobalExport label item)))))
+                ((Group 40 (:array {value (Symbol (:as (:or "table" "global" "tag") kind))} token)) :when (text/= op "export")
+                  (variant _ Ok (vector/push externals (new emit/External label
+                    (match kind ("table" (variant _ Table)) ("global" (variant _ Global)) (_ (variant _ Tag))) token))))
                 ((Group 40 (:array {value (Symbol "memory")} {value (Symbol _)})) :when (text/= op "export") (variant _ Ok ()))
                 (_ (raise "invalid export")))))
           ((Group 40 (:array {value (Symbol (:or "export" "export/values"))} :rest)) (raise "invalid export"))
@@ -183,7 +182,7 @@
     (items (try/result (graph/check input index) :map-error signature/format-error))]
     (do
       (vector/push exports (new emit/Export "_start" main false))
-      (result/map-error (emit/module start index items (array/of-vector exports) true (array/of-vector globals))
+      (result/map-error (emit/module start index items (array/of-vector exports) true (array/of-vector externals))
         signature/format-error))))
 
 (struct/private Prepared [(graph source/Program) (index symbol/T)])

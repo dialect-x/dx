@@ -18,14 +18,16 @@ The host reopens the compiler when the entry gains or loses a manifest or a gran
 
 Standalone commands export a generated `_start` wrapper and honor explicit function exports such as `(export "answer" answer)`.
 Multiple host names for one function share its Wasm index.
-The builder reserves `_start` and checks duplicate names across function, memory and global exports.
+The builder reserves `_start` and checks duplicate names across function, memory, global, table and tag exports.
 Use `export/values` to expose a unit result as zero Wasm results or a right-nested pair as multiple results.
 Native export labels and `ref/values` share a function while ordinary dX calls preserve their original result.
 Use `import/values` for a host function with at least two results.
 Ordinary dX calls receive a right-nested pair and re-exports preserve the native result order.
 Both compilers accept `import/global` and `(export "count" (global count))` for numeric cells, text and supported function references.
 An exported global and its initializer dependencies stay live even when no function reads the cell.
-Use the default compiler for explicit table and tag exports.
+Both compilers support local table and exception tag exports, including declarations reached through a namespace alias.
+An exported table retains its initializer and active element segments even when no function reads it.
+Use the default compiler for host table and tag imports.
 
 A standalone module can declare one `(start initialize)` across the local import graph.
 Instantiation creates text literals and initializes local text globals before calling the start function.
@@ -809,10 +811,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support explicit Wasm exports of local tables and exception tags from standalone commands.
-Retain exported tables, their initializers and active segments even when no function reads the table.
-Exercise host mutation through aliases, typed function entries and exported exception identity.
-Check duplicate labels across all export kinds.
+Support imported exception tags in standalone commands.
+Resolve payload types in the declaring namespace and assign imported tag indices before local ones.
+Verify that a provider and consumer catch the same exception through a re-export and reject an unrelated tag with an identical payload signature.
+Exercise mixed function, global and tag imports with both compilers.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

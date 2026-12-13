@@ -1722,30 +1722,38 @@
           (binary/declare-function (get plan heap) index base)
           (variant _ Ok index))))))
 
-; Compiles checked entries together.
-; Identifies a global selected by a command export.
-(struct GlobalExport [(label text/T) (target cell/T)])
+; Selects a declaration for export in the entry namespace.
+(struct External [(label text/T) (kind binary/ExternalKind) (token reader/Form)])
 
 ; Retain initializer dependencies before draining the function queue.
-(fn/private retain-globals [(plan Plan) (main symbol/Definition) (items (array/T GlobalExport))]
-  (result/T (array/T binary/GlobalExport) signature/Error)
+(fn/private retain-externals [(plan Plan) (main symbol/Definition) (items (array/T External))]
+  (result/T (array/T binary/External) signature/Error)
   (let/* [
     (origin (new Instance main (array/literal signature/Type) (variant _ None)))
-    (state (initial-state plan origin (get main source) (inference/of-binders (array/literal reader/Form)) (vector/create) 0))]
-    (array/try-map items (lambda [(item GlobalExport)] (result/T binary/GlobalExport signature/Error)
-      (variant _ Ok (new binary/GlobalExport (get item label)
-        (try/result (global-slot state (get item target) 0))))))))
+    (symbols (get plan symbols))
+    (owner (get main owner))
+    (file (get main source))
+    (state (initial-state plan origin file (inference/of-binders (array/literal reader/Form)) (vector/create) 0))]
+    (array/try-map items (lambda [(item External)] (result/T binary/External signature/Error)
+      (let/* [
+        (token (get item token))
+        (kind (get item kind))
+        (index (try/result (match kind
+          ((Global) (global-slot state (try/result (cell/lookup symbols owner file token)) 0))
+          ((Table) (table-slot state (try/result (body/resolve-table symbols owner file token)) 0))
+          ((Tag) (tag-slot state (try/result (body/resolve-tag symbols owner file token)) 0)))))]
+        (variant _ Ok (new binary/External (get item label) kind index)))))))
 
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 (fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
   (exports (array/T Export)) (command bool/T :default false)
-  (globals (array/T GlobalExport) :default (array/literal _))]
+  (externals (array/T External) :default (array/literal _))]
   (result/T byte-array/T signature/Error)
   (let/* [
     (heap (binary/heap))
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
-      (iter/map (iter/of-array globals) (lambda [item] (get item label))))))
+      (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
     (plan (new Plan (memory/create reserved) (storage/create entry index heap) heap index
       (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (if command
@@ -1760,8 +1768,8 @@
     (_ (try/result (array/try-for-each (get checked-graph imports) (lambda [item] (import-global plan item)))))
     (indices (try/result (array/try-map exports (lambda [item]
       (export-slot plan (get item target) (get item native))))))
-    (cells (if (= (array/length globals) 0) (array/literal binary/GlobalExport)
-      (try/result (retain-globals plan (get (array/get exports (- (array/length exports) 1)) target) globals))))
+    (slots (if (= (array/length externals) 0) (array/literal binary/External)
+      (try/result (retain-externals plan (get (array/get exports (- (array/length exports) 1)) target) externals))))
     (startup (match (get checked-graph startup)
       ((Some target) (enqueue (get plan queue)
         (variant _ User (new Instance target (array/literal signature/Type) (variant _ None))) 0))
@@ -1771,4 +1779,4 @@
       (try/result (memory/retain-exports (get plan memories) index (get (array/get exports (- (array/length exports) 1)) target)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
-      (memory/layouts (get plan memories)) command indices startup cells))))
+      (memory/layouts (get plan memories)) command indices startup slots))))
