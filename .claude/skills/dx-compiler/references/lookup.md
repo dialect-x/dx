@@ -42,6 +42,8 @@ Rerun the original file to verify the fix.
 Run `./dx test --compiler FILE.wasm tests/enum_values.test.dx tests/random.test.dx` from the repository root with a freshly rebuilt compiler.
 Compare against the same command without `--compiler FILE.wasm`.
 For a full migration sweep, omit the file names and count passed tests separately from files that fail to compile.
+The self-hosting check uses default discovery for both compilers.
+Keep future source suites in that comparison automatically by naming them `*.test.dx`.
 A file error prevents all its tests from running.
 
 Use the standalone query `--std --entry tests/random.test.dx tests` to inspect the Wasm directly.
@@ -303,6 +305,12 @@ For native references, trace `native-reference` and the `Native` arm in `compile
 Match both the target and its concrete type arguments before reusing an entry.
 Test different specializations of one generic function in the same module with raw host arguments so identical Wasm representations cannot hide a normalization error.
 Run `node tests/signatures.mjs --exports` for `checkGenericAliases` and `checkNativeReferences`.
+
+For native result vectors, trace `signature/native-parts`, `signature/packed` and the `Unpack` work item in `compiler/emit.dx`.
+Keep a bare result variable distinct from an entire result vector when collecting evidence.
+Check the right spine again after specialization because a generic final field may become a pair and change the native arity.
+When testing indirect calls, mutate the table while evaluating the arguments to catch an early lookup.
+Run `./dx test --compiler FILE.wasm tests/native_impl.test.dx tests/native_results.test.dx` and `node tests/signatures.mjs --items`.
 
 Follow `body/resolve` for private signature inference and `body/check` for the final typed body.
 Track recursion only across open results and stop at a complete declaration.

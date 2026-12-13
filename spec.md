@@ -760,11 +760,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Support native result vectors in the dX compiler.
-Start with the empty result in [native implementations](tests/native_impl.test.dx) and the two-result callbacks in [native results](tests/native_results.test.dx).
-Keep the native Wasm signature distinct from the dX value returned by an ordinary call.
-Check both direct application and indirect calls through a table.
-Run the standalone test sweep after each migration step to prioritize the next gap.
+Run named Markdown tests with the standalone compiler.
+Preserve document locations, resolve sibling imports relative to the document and keep fenced examples independent.
+Exercise the ordinary `./dx test --compiler FILE.wasm FILE.md` path without a MoonBit executable or cached compiler.
+Track the remaining gaps separately from the discovered source suites.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1012,6 +1011,8 @@ The `dx.tests` custom section stores a pair of little-endian 32-bit UTF-16 offse
 The first offset includes the beginning of the body and the second points just past its end.
 The runner recovers the expression and Unicode scalar location from the source.
 Imported tests stay out of the suite.
+The [self-hosting check](tests/self-host.mjs) compares listing and execution with the production runner across all recursively discovered `*.test.dx` files.
+This covers the source suites in the repository, while Markdown examples, host behavior and negative compiler tests have separate checks.
 The standalone compiler checks explicit local annotations in `let` and `let/*` and passes the expected type into generic initializers.
 
 The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
@@ -1080,7 +1081,7 @@ See [lookup commands](.claude/skills/dx-compiler/references/lookup.md#looking-up
 The [function checker](compiler/function.dx) uses [type resolution](compiler/signature.dx) to check written signatures, including generic parameters, callbacks, arrays, named types and aliases.
 It keeps the original use and declaration tokens and expands aliases in their defining scope.
 It checks the requested header only.
-Destructuring, wider numeric defaults, native multiple results and specialized Wasm annotations remain outside this subset.
+Wider numeric defaults and specialized Wasm annotations such as continuations remain outside this subset.
 Run `./dx test compiler` and `tests/commands.sh signatures tree-tools type-query source-ranges` to compare with the bootstrap compiler.
 
 The [body checker](compiler/body.dx) builds a typed expression tree for one explicitly annotated function.
@@ -1407,13 +1408,20 @@ An inline error mapper has its own return boundary and can capture locals.
 Named mapper functions are direct calls.
 Other mapper values use an indirect call on the failure path.
 
-The dX backend supports single-result `FnRef` signatures and `ref/func` for named functions.
+The dX backend supports `FnRef` signatures with zero, one or multiple Wasm results.
 A known native signature or the arguments and result of an immediate `apply` can specialize a generic declaration.
 Each native entry uses the concrete parameter types to normalize boolean and unit inputs from the host.
 The name resolves to a function declaration even when a local binding has the same spelling.
 A native reference needs only the code signature and takes no environment argument.
 The backend can compile the integer option in [std/argument.dx](std/argument.dx) with its native conversion callback.
-Native result vectors still require the bootstrap compiler.
+
+A [native reference](tests/native_results.test.dx) made with `ref/values` exposes a zero-result entry for unit or a multi-result entry for a right-nested pair.
+The same function can supply a single pair reference through `ref/func`.
+[Receiver matching](tests/native_impl.test.dx) distinguishes these shapes even behind aliases or in arrays.
+The checker infers type parameters from individual result slots and verifies the result count again after specialization.
+A local typed function table with a named initializer supports `table/get`, `table/set`, `table/size`, `table/call` and `table/call-values`.
+The slot expression runs before the arguments and the indirect call reads the entry after they run.
+Imported tables, element segments and native multi-result imports and exports remain migration work.
 
 A `variant/fn` constructor lowers to a lambda with one parameter per payload field.
 A callback signature can supply generic arguments or the enum owner for `_`.

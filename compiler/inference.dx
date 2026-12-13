@@ -69,6 +69,8 @@
     (match (get p head)
       ; Equal item types do not imply equal receivers.
       ((Projection _ _ _) ())
+      ; A native result vector never fills a single value variable.
+      ((Variable _ _) :when (text/= (get a name) "[values]") ())
       ((Variable token _)
         (let i (slot state token 0)
           ; A partially known result must never introduce one of its unresolved variables into this call.

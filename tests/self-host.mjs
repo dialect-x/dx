@@ -47,36 +47,9 @@ function checkSuites(command, cwd) {
     assert.equal(actual.stdout, reference.stdout)
     assert.equal(actual.stderr, reference.stderr)
   }
-  const files = ['tests/enum_values.test.dx', 'tests/random.test.dx', 'compiler/body.test.dx',
-    'tests/discards.test.dx', 'tests/directory_walk.test.dx', 'compiler/binary.test.dx',
-    'tests/array_patterns.test.dx', 'tests/byte-array.test.dx', 'tests/array_literals.test.dx',
-    'tests/contextual_variants.test.dx', 'tests/alias_constructors.test.dx',
-    'tests/partial_constructors.test.dx', 'tests/partial_calls.test.dx', 'tests/immediate_apply.test.dx',
-    'tests/partial_locals.test.dx', 'tests/partial_arrays.test.dx', 'tests/lambda_results.test.dx',
-    'tests/callback_results.test.dx', 'tests/propagation.test.dx', 'tests/lambda_inputs.test.dx',
-    'tests/checked_patterns.test.dx', 'tests/closure_casts.test.dx',
-    'tests/reference_cast.test.dx', 'tests/reference_arrays.test.dx',
-    'tests/fixed_impl.test.dx', 'tests/repeated_impl.test.dx',
-    'tests/projections.test.dx', 'tests/item_inference.test.dx',
-    'tests/associated_types.test.dx', 'tests/cursor.test.dx',
-    'tests/transfer.test.dx', 'compiler/signature.test.dx',
-    'tests/nominal_impl.test.dx', 'tests/nullable_impl.test.dx',
-    'tests/callback_impl.test.dx', 'tests/nested_impl.test.dx',
-    'tests/trait_views.test.dx', 'tests/lookup.test.dx', 'tests/lazy_defaults.test.dx',
-    'tests/generic_methods.test.dx', 'tests/item_equalities.test.dx',
-    'tests/fields.test.dx', 'tests/base64.test.dx', 'compiler/coverage.test.dx',
-    'tests/derived_display.test.dx', 'tests/json_encode.test.dx',
-    'tests/fold.test.dx', 'tests/json_map.test.dx',
-    'tests/nullable_patterns.test.dx', 'tests/nullable_value.test.dx',
-    'tests/array_traversal.test.dx', 'tests/private_results.test.dx',
-    'tests/array_defaults.test.dx', 'tests/optional_fields.test.dx',
-    'tests/default_method.test.dx', 'tests/static_methods.test.dx', 'tests/bool_order.test.dx',
-    'tests/duration.test.dx', 'tests/enum_hash.test.dx',
-    'tests/vector.test.dx', 'tests/generic_apply.test.dx', 'tests/parameters.test.dx',
-    'tests/enum_defaults.test.dx', 'tests/variant_functions.test.dx',
-    'tests/partial_ascriptions.test.dx', 'tests/namespace.test.dx']
-  compare(['--list', ...files], 0)
-  compare(['--jobs', '2', '--seed', '-2', '--cases', '5', ...files], 0)
+  // Exercise the same recursive discovery as a regular checkout, including newly added suites.
+  compare(['--list'], 0)
+  compare(['--jobs', '2', '--seed', '-2', '--cases', '5'], 0)
   writeFileSync(join(cwd, 'helper.dx'), '(fn ok [] bool/T true) (test "imported" false)', {flag: 'wx'})
   writeFileSync(join(cwd, 'suite.dx'), `(import helper)
 (memory scratch 1)

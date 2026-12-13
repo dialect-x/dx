@@ -32,11 +32,11 @@
 (struct/private Order [(group binary/Enum) (less i32/T) (equal i32/T) (greater i32/T)])
 (enum/private Operation (Hash) (Equality) (Ordering Order))
 (struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
-(enum/private Work (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Generate Instance signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
+(enum/private Work (Unpack Instance signature/Type) (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Generate Instance signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private Plan [(memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function))
   (queue (vector/T Work)) (globals (vector/T binary/Global))
-  (indices (map/T text/T i32/T)) (variables (vector/T Binding))])
+  (indices (map/T text/T i32/T)) (variables (vector/T Binding)) (tables (vector/T reader/Form))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 (struct/private State [(origin Instance) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
@@ -220,6 +220,12 @@
     ((Equal) (match right ((Equal) true) (_ false)))
     ; A direct call may reuse a normalized entry even if the caller already normalized its arguments.
     ; A native reference must never reuse an internal body that trusts raw host values.
+    ((Unpack item output)
+      (match right
+        ((Unpack known result)
+          (and (signature/same output result) (ref/same (get item target) (get known target))
+            (signature/same-types (get item types) (get known types))))
+        (_ false)))
     ((Entry item)
       (match right
         ((Entry known)
@@ -932,6 +938,55 @@
           (_ (read-slot state (get item outer))))))
       (variant _ Ok (gc out 0 env)))))
 
+(fn/private vector-result [(parts (array/T signature/Type))] bool/T
+  (text/= (get (array/get parts (- (array/length parts) 1)) name) "[values]"))
+
+; Rebuild the pair from the last two operands first.
+(fn/private pack-results [(state State) (type signature/Type) (count i32/T)] (result/T unit/T signature/Error)
+  (if (= count 0) (variant _ Ok (constant (get state out) 0))
+    (let/* [
+      (pair (signature/underlying type))
+      (entry (try/result (storage/record-layout (get (get state plan) types) pair)))]
+      (do (if (> count 2) (try/result (pack-results state (array/get (get pair args) 1) (- count 1))) ())
+        (variant _ Ok (gc (get state out) 0 (get entry index)))))))
+
+(fn/private table-slot [(state State) (target body/Table) (i i32/T)] (result/T i32/T signature/Error)
+  (let/* [
+    (plan (get state plan))
+    (tables (get plan tables))
+    (token (get (get target item) token))]
+    (match (vector/maybe-get tables i)
+      ((Some known) (if (ref/same token known) (variant _ Ok i) (table-slot state target (+ i 1))))
+      ((None)
+        (let/* [
+          (type (try/result (layout state (get target type))))
+          (out ((vector/create i32/T)))
+          (_ (try/result (expression (with state {out out}) (get target init) false)))]
+          (do (vector/push tables token)
+            (binary/add-table (get plan heap) type (get target minimum) (get target maximum) (array/of-vector out))
+            (variant _ Ok i)))))))
+
+; Evaluate the slot first but let call_indirect read the entry after evaluating the arguments.
+(fn/private indirect [(state State) (target body/Table) (position body/Expr) (args (array/T body/Expr))
+  (result signature/Type) (tail bool/T)] (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (index (try/result (table-slot state target 0)))
+    (base (try/result (callback-index state (get target type))))
+    (parts (get (signature/underlying (get target type)) args))
+    (multiple (vector-result parts))
+    (_ (try/result (expression state position false)))
+    (slot (save state (variant _ I32)))]
+    (do
+      (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+      (load out slot)
+      (vector/push out (if (and tail (! multiple)) 19 17))
+      (binary/unsigned out base)
+      (binary/unsigned out index)
+      (if multiple
+        (pack-results state (concrete state result) (array/length (get (array/get parts (array/length args)) args)))
+        (variant _ Ok ())))))
+
 ; Save the callee once before evaluating arguments.
 ; A dynamic error mapper takes its argument from the saved failure payload.
 (fn/private invoke [(state State) (callee body/Expr) (args (array/T body/Argument)) (tail bool/T)
@@ -941,6 +996,7 @@
     (out (get state out))
     (type (concrete state (get callee type)))
     (native (text/= (get (signature/underlying type) name) "FnRef"))
+    (multiple (and native (vector-result (get type args))))
     (base (try/result (callback-index state type)))
     (_ (try/result (expression state callee false)))
     (local (save state (variant _ Ref base)))]
@@ -950,8 +1006,14 @@
         ((None) (try/result (arguments state (get type args) args))))
       (load out local)
       (if native () (do (gc out 2 base) (binary/unsigned out 0)))
-      (vector/push out (if tail 21 20))
-      (variant _ Ok (binary/unsigned out (if native base (- base 1)))))))
+      (vector/push out (if (and tail (! multiple)) 21 20))
+      (binary/unsigned out (if native base (- base 1)))
+      (if multiple
+        (let/* [
+          (output (array/get (get type args) (array/length args)))
+          (packed (try/result (signature/packed (get (get state plan) symbols) output)))]
+          (pack-results state packed (array/length (get output args))))
+        (variant _ Ok ())))))
 
 ; The inner block receives the caught exception and the outer block receives the final result.
 ; Keep calls inside the protected expression on the stack until the handler is out of scope.
@@ -1061,6 +1123,16 @@
       ((Local token) (read-binding state token (get expr type)))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((:or (Do steps) (Interrupted _ steps)) (sequence state steps 0 tail))
+      ((Indirect target slot args) (indirect state target slot args (get expr type) tail))
+      ((TableAccess target name args)
+        (let index (try/result (table-slot state target 0))
+          (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+            (match name
+              ("table/get" (vector/push out 37))
+              ("table/set" (vector/push out 38))
+              (_ (do (vector/push out 252) (vector/push out 16))))
+            (binary/unsigned out index)
+            (variant _ Ok (if (text/= name "table/set") (constant out 0) ())))))
       ((GlobalGet target)
         (do (vector/push out 35)
           (variant _ Ok (binary/unsigned out (try/result (global-slot state target 0))))))
@@ -1138,7 +1210,10 @@
             (match (signature/underlying (array/get parts i))
               ({name (:or "bool/T" "unit/T")} true)
               (_ false)))))
-          (work (try/result (instance state (get expr form) target types boundary)))
+          (ordinary (try/result (instance state (get expr form) target types boundary)))
+          (work (if (vector-result parts)
+            (match ordinary ((:or (Entry item) (User item)) (variant Work Unpack item (array/get parts (- (array/length parts) 1)))) (_ (trap)))
+            ordinary))
           (index (enqueue (get plan queue) work 0))]
           (do (binary/declare-function (get plan heap) index base)
             (vector/push out 210)
@@ -1228,8 +1303,22 @@
             (_ ())))))
     (_ (trap))))
 
+; Invoke the ordinary body once before exposing its right-nested fields as Wasm results.
+(fn/private unpack-results [(state State) (type signature/Type)] (result/T unit/T signature/Error)
+  (let out (get state out)
+    (match (signature/underlying type)
+      ((:as {head (Named {owner "std/pair" token {value (Symbol "T")}}) args (:array _ rest)} pair)
+        (let/* [
+          (group (try/result (storage/record-layout (get (get state plan) types) pair)))
+          (index (get group index))
+          (slot (save state (variant _ Ref index)))]
+          (do (read-field out slot index 0 false)
+            (read-field out slot index 1 false)
+            (unpack-results state rest))))
+      (_ (variant _ Ok ())))))
+
 (fn/private lower [(plan Plan)
-  (instance Instance) (exported bool/T)]
+  (instance Instance) (exported bool/T) (unpack (option/T signature/Type) :default (variant _ None))]
   (result/T binary/Function signature/Error)
   (let/* [
     (target (get instance target))
@@ -1256,9 +1345,22 @@
                   (vector/push (get state out) 33)
                   (binary/unsigned (get state out) index)))
               (_ ()))))))
-      (match (get item body)
-        ((Some body) (try/result (expression state body true)))
-        ((None) (host-call state target parameters output (get sig result))))
+      (match unpack
+        ((Some expected)
+          ; Specialization can reveal another pair in the final result slot.
+          (let/* [
+            (result (concrete state (get sig result)))
+            (parts (try/result (signature/native-parts (array/literal signature/Type result))))
+            (_ (if (signature/same expected (array/get parts 0)) ()
+              (raise (signature/problem source token "specialization changed the native result slots"))))]
+            (do (iter/for-each (iter/range 0 (array/length parameters)) (lambda [i] (load (get state out) i)))
+              (call state (variant _ User instance) false)
+              (if (text/= (get result name) "unit/T") (vector/push (get state out) 26)
+                (try/result (unpack-results state result))))))
+        ((None)
+          (match (get item body)
+            ((Some body) (try/result (expression state body true)))
+            ((None) (host-call state target parameters output (get sig result))))))
       (variant _ Ok (new binary/Function parameters output (array/of-vector (get state locals))
         (array/of-vector (get state out)))))))
 
@@ -1440,6 +1542,7 @@
         ((Values origin receiver output) (try/result (enum-values plan origin receiver output)))
         ((Generate origin receiver input output kind) (try/result (derive-method plan origin receiver input output kind)))
         ((Callback code) code)
+        ((Unpack target result) (try/result (lower plan target true (variant _ Some result))))
         ((Entry target) (try/result (lower plan target true)))
         ((User target) (try/result (lower plan target false)))
         ((Equal) (text-op/equal (get plan heap)))
@@ -1460,7 +1563,7 @@
     (heap (binary/heap))
     (exports (if command (array/literal text/T "_start") names))
     (plan (new Plan (memory/create exports) (storage/create entry index heap) heap index
-      (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create) (vector/create)))
+      (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create) (vector/create) (vector/create)))
     (_ (if command
       (let/* [
         (target (array/get targets 0))

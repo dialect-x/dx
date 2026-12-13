@@ -1575,6 +1575,56 @@ function checkPackedFields() {
   }
 }
 
+function checkNativeResults() {
+  compareEmission(`
+(fn/private identity [(n i32/T)] i32/T n)
+(fn/private next [(n i32/T)] i32/T (+ n 1))
+(table functions (FnRef i32/T i32/T) 1 3 :init (ref/func identity))
+(fn f [(slot i32/T)] i32/T
+  (table/call functions
+    (do (table/set functions 0 (ref/func identity)) slot)
+    [i32/T] i32/T
+    (do (table/set functions 0 (ref/func next)) (table/size functions))))`,
+    [[0]], {traps: [[1], [-1]]})
+  compareEmission(`
+(global (mut calls) i32/T 0)
+(fn/private visit [(n i32/T)] unit/T (global/set calls (+ n (global/get calls))))
+(table actions (FnRef i32/T []) 1 :init (ref/values visit))
+(fn f [(n i32/T)] i32/T
+  (do (table/call actions 0 [i32/T] unit/T n)
+    (apply (table/get actions 0) n)
+    (global/get calls)))`, [[1], [-2], [42]])
+  compareEmission(`
+(import std/pair)
+(fn/private split [(n i32/T)] (pair/T i32/T i32/T) (pair/make n 1))
+(fn f [(n i32/T)] i32/T
+  (let/* [
+    ([a b] (apply (ref/func split) n))
+    ([c d] (apply (ref/values split) n))]
+    (+ (+ a b) (+ c d))))`, [[0], [20]], {standard: true})
+  const changing = `
+(import std/pair)
+(fn (dup A) [(x A)] (pair/T A A) (pair/make x x))
+(fn (factory A) [(x A)] (FnRef A [A A]) (ref/values dup))
+(fn f [] i32/T
+  (let p (pair/make 1 2)
+    (let [a b] (apply (factory p) p) (get b first))))`
+  assert.throws(() => compiler.compile(changing, '{}'), /function result expects/)
+  writeFileSync(entry, changing)
+  assert.match(query('', 1, {root: dir, file: 'main.dx', standard: true, kind: 'emit'}),
+    /specialization changed the native result slots/)
+  for (const [input, error] of [
+    ['(fn f [(x (FnRef [i32/T]))] i32/T 0)', /without brackets/],
+    ['(fn f [] i32/T (apply (ref/values f)))', /unit\/T or a result pair/],
+    [`(fn id [(n i32/T)] i32/T n)
+(table slots (FnRef i32/T i32/T) 1 :init (ref/func id))
+(fn f [] i32/T (table/call slots 0 [bool/T] i32/T true))`, /signature mismatch/]
+  ]) {
+    assert.throws(() => compiler.compile(input, '{}'))
+    assert.match(query(input, 1, {kind: 'emit'}), error)
+  }
+}
+
 function checkViews() {
   compareEmission(`
 (import std/display)
@@ -2234,6 +2284,7 @@ function checkAssociated() {
   checkEnumValues()
   checkWidePatterns()
   checkPackedFields()
+  checkNativeResults()
   checkViews()
   checkDerivedDisplay()
   checkJsonDerivation()

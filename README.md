@@ -446,7 +446,7 @@ Run these commands from the repository root with Node.js and Wasmtime available.
 ```sh
 work=$(mktemp -d)
 node tools/bootstrap.mjs "$work/dx.wasm" /path/to/seed.wasm
-./dx test --compiler "$work/dx.wasm" compiler
+./dx test --compiler "$work/dx.wasm"
 ```
 
 If you need a seed, use MoonBit to create one and try the rebuilt compiler on an example.
@@ -462,7 +462,8 @@ wasmtime "$work/measure.wasm" --unit bytes '🙂'
 The example prints `4`.
 To try the experimental test compiler, run `./dx test --compiler "$work/dx.wasm" tests/enum_values.test.dx tests/random.test.dx` from the same shell.
 Use a trusted compiler because the runner grants it access to the working directory.
-Some test files still require language features available only in the production compiler.
+The standalone compiler runs all discovered `*.test.dx` suites in this checkout.
+Use the production compiler for Markdown examples and the full command interface.
 
 Keep `dx.wasm` as the seed for the next build.
 The bootstrap helper uses Node.js and Wasmtime to compile the checkout once and requires a new output path.

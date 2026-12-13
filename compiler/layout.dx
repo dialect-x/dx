@@ -56,7 +56,13 @@
 
 (fn/private describe [(state T) (type signature/Type)] (result/T Shape signature/Error)
   (match type
-    ({head (Builtin) name "FnRef" args parts} (variant _ Ok (variant _ Native parts)))
+    ({head (Builtin) name "FnRef" args parts}
+      (let count (- (array/length parts) 1)
+        (match (array/get parts count)
+          ({head (Builtin) name "[values]" args slots}
+            (variant _ Ok (variant _ Native (array/init (+ count (array/length slots)) (lambda [i]
+              (if (< i count) (array/get parts i) (array/get slots (- i count))))))))
+          (_ (variant _ Ok (variant _ Native parts))))))
     ({head (Builtin) name "->" args parts} (variant _ Ok (variant _ Closure parts)))
     ({head (Builtin) name "array/T" args (:array item)} (variant _ Ok (variant _ Array (signature/underlying item))))
     ({head (Named item)}
@@ -116,7 +122,7 @@
 
 (fn/private member [(state T) (node Node)] binary/Member
   (let shape (match (get node shape)
-    ((Native parts) (variant binary/Shape Native (array/map parts (lambda [part] (assigned state part)))))
+    ((Native parts) (variant binary/Shape Native (- (array/length (get (get node type) args)) 1) (array/map parts (lambda [part] (assigned state part)))))
     ((Closure parts) (variant binary/Shape Closure (array/map parts (lambda [part] (assigned state part)))))
     ((Array element) (variant binary/Shape Array (assigned state element)))
     ((Fields fields) (variant binary/Shape Record (array/map fields (lambda [field]
@@ -140,7 +146,7 @@
     (if (and (= (array/length nodes) 1) (! (get root cycle)))
       (let item (member state root)
         (set root index (match (get item shape)
-          ((:or (Closure _) (Native _)) (trap))
+          ((:or (Closure _) (Native _ _)) (trap))
           ((Record fields) (binary/struct-type heap fields (get item marker)))
           ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))
           ((Array element) (match (get root shape)
