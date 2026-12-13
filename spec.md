@@ -753,12 +753,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Improve array element inference in the dX compiler.
-Start with [the early exit in an array literal](tests/array_literals_test.dx).
-An expression that always exits cannot supply the element type of the array.
-Use later evidence for earlier elements that need context while preserving evaluation order and early exits.
-Check deferred generic calls, anonymous records, callback references and enum constructors against the production compiler.
-Allow different result constructors to supply complementary type arguments even when neither determines the full element type alone.
+Infer input types for immediately applied lambdas in the dX compiler.
+Start with [the immediate application tests](tests/immediate_apply_test.dx).
+Check the arguments in the caller’s scope and expose their types to the lambda’s parameters and destructuring patterns.
+Keep explicit parameter types available to arguments and use the surrounding result type to guide the lambda body.
+Verify that arguments run once in order and that a return inside an argument exits the caller.
+Extend the same inference to [partially ascribed callbacks](tests/partial_ascriptions_test.dx) and then to local callbacks whose uses supply missing inputs.
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1088,9 +1088,18 @@ The bootstrap compiler still checks complete programs.
 A nested call can use its enclosing result type or a later argument to resolve missing type arguments.
 A callback may know a record or enum declaration before its type arguments are known.
 The checker uses the fields or payloads to infer the remaining arguments.
-An unhinted `if` or `match` can defer a constructor, callback or empty array until a sibling supplies a type.
-A generic call in the same position still needs independent evidence.
-Early exits supply none.
+An unhinted `if`, `match` or `catch/all` can defer a constructor, callback, empty array or explicitly partial call until a sibling supplies a type.
+Enum cases can supply complementary type arguments even when no single case determines the full result.
+A generic call without explicit type arguments in a branch still needs independent evidence.
+
+An [array literal](tests/array_literals_test.dx) can delay a generic factory, anonymous record, callback or nested literal while looking for an element type.
+An early exit supplies no type evidence.
+The checker retains the written order of the elements so an exit prevents later side effects.
+
+Local annotations and `as` expressions can infer independent holes from the value and provide known parts of a callback, record or enum type to it.
+The checker follows reordered aliases and checks the resolved type before erasing the ascription.
+Global initializers require complete ascriptions.
+Inferring a local lambda’s unknown inputs from its later calls still requires the production compiler.
 
 The [argument planner](compiler/call.dx) resolves direct calls with positional and labeled arguments.
 Inference and diagnostics follow parameter order.

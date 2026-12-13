@@ -40,22 +40,3 @@
             ((None) (raise (signature/problem source head
               (text/format "expected " (signature/render-type type) ", got an array literal"))))))))
     (_ (variant _ Ok (variant _ Some (try/result (signature/annotation ctx annotation)))))))
-
-(fn/private untyped [(params (array/T reader/Form)) (i i32/T)] bool/T
-  (and (< i (array/length params))
-    (match (get (array/get params i) value)
-      ((Symbol _) true)
-      (_ (untyped params (+ i 1))))))
-
-; Without a contextual type, an empty nested literal or an unannotated callback may need the type of a later item.
-; Fall back to the first item for its diagnostic when every item needs context.
-;; Use to begin inference for a literal.
-;; Find an element that can supply its own type or fall back to the first item.
-(fn seed [(items (array/T reader/Form)) (i i32/T)] i32/T
-  (if (= i (array/length items)) 2
-    (match (get (array/get items i) value)
-      ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
-        (seed items (+ i 1)))
-      ((Group 40 (:array {value (Symbol "lambda")} {value (Group _ params)} :rest))
-        :when (untyped params 1) (seed items (+ i 1)))
-      (_ i))))

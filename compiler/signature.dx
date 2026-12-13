@@ -27,7 +27,7 @@
 ; A generic call needs an enclosing expectation or another argument of its caller.
 ;; Use to decide whether inference may retry an expression.
 ;; Distinguish invalid syntax from missing argument or sibling evidence.
-(enum Demand (Invalid) (Argument) (Sibling))
+(enum Demand (Invalid) (Argument) (Sibling) (Partial reader/Form Constructor))
 ;; Use to report an unsuccessful type check.
 ;; Keep the source and offending token with a message and inference demand.
 (struct Error [(source source/Source) (token reader/Form) (message text/T) (demand Demand)])
@@ -347,6 +347,14 @@
 (fn/private hole [(form reader/Form)] bool/T
   (match (get form value) ((Symbol "_") true) (_ false)))
 
+;; Use to infer a local annotation with independent holes.
+;; Return the resolved pattern and the source token for each open slot.
+(fn open-type [(ctx Context) (form reader/Form)] (result/T Constructor Error)
+  (let/* [
+    (slots ((vector/create Type)))
+    (type (try/result (type-form ctx form (variant _ Some (new Holes "_" slots)))))]
+    (variant _ Ok (new Constructor type (array/map (array/of-vector slots) (lambda [slot] (get slot token)))))))
+
 ; Only omitted arguments introduce inference slots.
 ; Keep the written hole as the occurrence and the declaration parameter as the binder.
 (fn/private template [(ctx Context) (token reader/Form) (name text/T) (written (array/T reader/Form))]
@@ -371,7 +379,9 @@
                       (variant _ Ok (new Type (get (get ctx item) source) site param
                         (variant Head Variable binder) (array/literal Type)))))
                   (_ (trap)))
-                (annotation ctx site)))))))
+                (let nested (try/result (open-type ctx site))
+                  (do (array/for-each (get nested variables) (lambda [slot] (vector/push open slot)))
+                    (variant _ Ok (get nested type))))))))))
           (resolved (try/result (named ctx token name args)))
           (type (new Type (get (get ctx item) source) token
             (symbol/spelling (get ctx index) (get ctx display-owner) item) resolved args))]
@@ -386,7 +396,7 @@
       (template ctx form name (array/literal reader/Form)))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items)) :when (array/any items hole)
       (template ctx token name items))
-    (_ (variant _ Ok (new Constructor (try/result (annotation ctx form)) (array/literal reader/Form))))))
+    (_ (open-type ctx form))))
 
 ;; Use to inspect the effective type.
 ;; Follow outer aliases and substitutions until the head is concrete or a variable.

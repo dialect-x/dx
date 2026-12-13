@@ -1496,6 +1496,50 @@ ${definition}
   }
 }
 
+function checkSiblingInference() {
+  const identity = '(fn f [(x i32/T)] i32/T x)'
+  const erased = compareEmission('(fn f [(x i32/T)] i32/T (as i32/T (as _ x)))', [[42]])
+  assert.deepEqual(erased, query(identity, 0, {kind: 'emit'}))
+  compareEmission(`
+(fn f [(x i32/T)] i32/T
+  (let step (as (-> i32/T _) (lambda [y] (+ x y)))
+    (step 1)))`, [[0], [41]])
+  const choice = '(enum (Choice A B) (Left A) (Right B)) '
+  const read = '(match value ((Left x) x) ((Right flag) (if flag 1 0)))'
+  for (const expr of [
+    '(if b (variant Choice Left 42) (variant Choice Right true))',
+    '(match b (true (variant Choice Right true)) (false (variant Choice Left 42)))',
+    '(array/get (array/literal _ (variant Choice Right true) (variant Choice Left 42)) (if b 0 1))',
+  ]) {
+    compareEmission(choice + '(fn f [(b bool/T)] i32/T (let value ' + expr + ' ' + read + '))',
+      [[true], [false]])
+  }
+  compareEmission(`
+(struct (Entry A B) [(a A) (b B)])
+(type/alias (Reverse A B) (Entry B A))
+(fn f [(x i32/T)] i32/T
+  (let/* [
+    ((entry (Reverse bool/T _)) (new {a x b true}))
+    ((step (-> i32/T _)) (lambda [n] (+ n 1)))]
+    (step (get entry a))))`, [[0], [41], [2147483647]])
+  for (const [input, diagnostic] of [
+    ['(fn f [] i32/T (as bool/T 1))', /ascription expects bool/],
+    ['(fn f [] i32/T (as i32/T))', /expects 2 arguments/],
+    ['(fn f [] i32/T (let x (as i64/T (return 42)) (+ x 1)))', /expects i32/],
+    ['(global g i32/T (as _ 1)) (fn f [] i32/T 0)', /complete type/],
+    ['(fn f [] i32/T (array/length (array/literal _ (return 1) (trap))))', /cannot infer array element/],
+    [choice + '(fn f [] i32/T (array/length (array/literal _ (variant Choice Left 1) ' +
+      '(variant Choice Right true) (variant Choice Left false))))', /expects i32/],
+    ['(fn f [] i32/T (let (xs (array/T _)) (array/literal _) 0))', /cannot infer/],
+    ['(fn f [] i32/T (let (xs (array/T _)) 42 0))', /cannot infer|expected/],
+    ['(type/alias (Lost A B) (array/T A)) (fn f [] i32/T ' +
+      '(let (xs (Lost _ _)) (array/literal _ 42) 0))', /cannot infer binding annotation/],
+  ]) {
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+}
+
 function checkBytePatterns() {
   const bytes = compareEmission(`
 (type/alias Data byte-array/T)
@@ -1615,6 +1659,7 @@ function checkFloatingPoint() {
 }
 
 function checkAssociated() {
+  checkSiblingInference()
   checkBytePatterns()
   checkGlobals()
   checkFloatingPoint()

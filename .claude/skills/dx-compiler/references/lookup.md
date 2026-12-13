@@ -247,7 +247,11 @@ The numeric subset includes `i64/literal` with signed decimal text, `f64/reinter
 For nested calls, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body expand strings product`.
 In `expand`, the result of the outer fold guides the inner empty list.
 In `strings` and `product`, the callback signature supplies the option declaration while the payload determines its element type.
-Use `body branch collect-arms finish-inputs` on `compiler/body.dx` to check how the checker handles deferred expressions.
+Use `body branch sibling-hint collect-arms finish-inputs` on `compiler/body.dx` to trace deferred expressions.
+Only use a partial constructor as evidence for the expression that produced it.
+Check the form identity in `partial-result` so an unresolved nested argument cannot supply the outer result type.
+Follow `signature/open-type` and `annotated` for holes in local annotations and `as` expressions.
+Each written hole has its own token even when an alias reorders or discards arguments.
 
 Direct calls and `apply` infer type arguments through arrays, named types, aliases and callback signatures.
 An earlier argument can supply the expected type of a later one.
@@ -273,8 +277,9 @@ Try `./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body ma
 For array operations, check `body clone` and `body init-rest` in the same file.
 The checker handles `array/literal`, `array/repeat`, `array/length`, `array/get`, `array/set`, `array/fill` and `array/copy` with matching element types.
 The element can be explicit, as in `(array/literal T)`, or inferred with `_` from the surrounding type or a sibling value.
-A later element can supply a type for an empty nested literal or a lambda with untyped parameters.
-Nested type holes and copies that widen reference types still require the bootstrap.
+Trace `literal-prefix` for delayed elements and `literal-items` for the final expressions in source order.
+Use `./dx test --compiler FILE.wasm tests/array_literals_test.dx tests/contextual_variants_test.dx tests/partial_calls_test.dx` for complementary constructors, early exits and delayed calls.
+Nested holes in an array literal’s own element annotation and copies that widen reference types still require the bootstrap.
 
 Field reads such as `(get box value)` resolve through record aliases and generic applications.
 An opaque record allows field access only inside its defining namespace.

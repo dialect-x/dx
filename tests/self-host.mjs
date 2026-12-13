@@ -49,7 +49,9 @@ function checkSuites(command, cwd) {
   }
   const files = ['tests/enum_values_test.dx', 'tests/random_test.dx', 'compiler/body_test.dx',
     'tests/discards_test.dx', 'tests/directory_walk_test.dx', 'compiler/binary_test.dx',
-    'tests/array_patterns_test.dx', 'tests/byte-array_test.dx']
+    'tests/array_patterns_test.dx', 'tests/byte-array_test.dx', 'tests/array_literals_test.dx',
+    'tests/contextual_variants_test.dx', 'tests/alias_constructors_test.dx',
+    'tests/partial_constructors_test.dx', 'tests/partial_calls_test.dx']
   compare(['--list', ...files], 0)
   compare(['--jobs', '2', '--seed', '-2', '--cases', '5', ...files], 0)
   writeFileSync(join(cwd, 'helper.dx'), '(fn ok [] bool/T true) (test "imported" false)', {flag: 'wx'})
