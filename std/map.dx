@@ -27,11 +27,15 @@
     ((Link entry) (if (and (= code (get entry code)) (equal/same key (get entry key))) chain (find-entry (get entry next) key code)))))
 
 (fn (contains (K hash/Hash) V) [(table (T K V)) (key K)] bool/T
-  (let/* [(code (hash/of key)) (buckets (get table buckets))]
+  (let/* [
+    (code (hash/of key))
+    (buckets (get table buckets))]
     (match (find-entry (array/get buckets (slot buckets code)) key code) ((End) false) ((Link _) true))))
 
 (fn (get (K hash/Hash) V) [(table (T K V)) (key K)] (option/T V)
-  (let/* [(code (hash/of key)) (buckets (get table buckets))]
+  (let/* [
+    (code (hash/of key))
+    (buckets (get table buckets))]
     (match (find-entry (array/get buckets (slot buckets code)) key code)
       ((End) (variant (option/T V) None))
       ((Link entry) (variant (option/T V) Some (get entry value))))))
@@ -39,7 +43,9 @@
 (fn/private (move-chain K V) [(chain (Chain K V)) (buckets (array/T (Chain K V)))] unit/T
   (match chain ((End) ())
     ((Link entry)
-      (let/* [(i (slot buckets (get entry code))) (next (get entry next))]
+      (let/* [
+        (i (slot buckets (get entry code)))
+        (next (get entry next))]
         (do (set entry next (array/get buckets i))
           (array/set buckets i chain)
           (move-chain next buckets))))))
@@ -49,7 +55,9 @@
     (do (move-chain (array/get old i) fresh) (move-buckets old fresh (+ i 1)))))
 
 (fn/private (insert K V) [(table (T K V)) (key K) (code i32/T) (value V)] unit/T
-  (let/* [(old (get table buckets)) (capacity (array/length old))
+  (let/* [
+    (old (get table buckets))
+    (capacity (array/length old))
     (buckets (if (and (= (get table size) capacity) (< capacity 1073741824))
       (let fresh (array/repeat (variant (Chain K V) End) (* 2 capacity))
         (do (move-buckets old fresh 0) (set table buckets fresh) fresh))
@@ -59,7 +67,9 @@
       (set table size (+ 1 (get table size))))))
 
 (fn (put (K hash/Hash) V) [(table (T K V)) (key K) (value V)] unit/T
-  (let/* [(code (hash/of key)) (buckets (get table buckets))]
+  (let/* [
+    (code (hash/of key))
+    (buckets (get table buckets))]
     (match (find-entry (array/get buckets (slot buckets code)) key code)
       ((End) (insert table key code value))
       ((Link entry) (set entry value value)))))
@@ -75,7 +85,10 @@
         (unlink table i key code chain (get entry next))))))
 
 (fn/private (detach (K hash/Hash) V) [(table (T K V)) (key K)] (Chain K V)
-  (let/* [(code (hash/of key)) (buckets (get table buckets)) (i (slot buckets code))]
+  (let/* [
+    (code (hash/of key))
+    (buckets (get table buckets))
+    (i (slot buckets code))]
     (unlink table i key code (variant (Chain K V) End) (array/get buckets i))))
 
 (fn (remove (K hash/Hash) V) [(table (T K V)) (key K)] bool/T
@@ -106,7 +119,8 @@
       (match (array/get buckets bucket)
         ((End) (snapshot table (+ bucket 1) project))
         ((Link first)
-          (let/* [(out (array/repeat (project first) (size table)))
+          (let/* [
+            (out (array/repeat (project first) (size table)))
             (next (copy-chain (get first next) out 1 project))]
             (copy-buckets buckets (+ bucket 1) out next project)))))))
 

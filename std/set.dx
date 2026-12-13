@@ -18,7 +18,9 @@
 (fn (contains (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T (map/contains (get items members) item))
 
 (fn (insert (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T
-  (let/* [(members (get items members)) (before (map/size members))]
+  (let/* [
+    (members (get items members))
+    (before (map/size members))]
     (do
       (map/put members item ())
       (!= before (map/size members)))))

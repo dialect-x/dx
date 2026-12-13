@@ -57,8 +57,8 @@ SH
       cmp expected out
       [[ ! -e assembled && -f validated ]]
     fi
-    # The pinned SDK uses a directory per engine build. Stats are updated
-    # asynchronously, so check the module files themselves.
+    # The pinned SDK uses a directory per engine build.
+    # Stats are updated asynchronously, so check the module files themselves.
     sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
     if grep -q '^#define WASMTIME_FEATURE_CACHE' "$sdk/include/wasmtime/conf.h"; then
       shopt -s nullglob

@@ -14,7 +14,8 @@
   (method Source read x))
 
 (test "packed sources share an item type and retain their receivers"
-  (let/* [(xs (array/literal _ 0))
+  (let/* [
+    (xs (array/literal _ 0))
     (sources (array/literal _ (pack 40) (pack xs)))]
     (do (array/set xs 0 2)
       (= (+ (value (array/get sources 0)) (value (array/get sources 1))) 42))))
@@ -76,7 +77,8 @@
   (source x))
 
 (test "generic views infer each item and preserve the underlying receiver"
-  (let/* [(xs (array/literal _ 0))
+  (let/* [
+    (xs (array/literal _ 0))
     (ref (cell xs))
     (sources (array/literal _ (forward 40) (forward ref)))
     (flag (source (array/literal _ true)))]

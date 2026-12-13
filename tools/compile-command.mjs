@@ -1,4 +1,5 @@
-// Plain Wasm builds can cache direct bytes or fallback WAT. Other modes share mapped WAT.
+// Plain Wasm builds can cache direct bytes or fallback WAT.
+// Other modes share mapped WAT.
 import {execFileSync} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
@@ -41,8 +42,7 @@ function compile() {
   const compiler = hash(binary)
   const record = loadRecord(compiler)
   if (record && current(record)) return record
-  // Run the exact compiler whose bytes identify the cached checks, even if
-  // another process rebuilds the checkout after the lookup.
+  // Run the exact compiler whose bytes identify the cached checks, even if another process rebuilds the checkout after the lookup.
   const executable = join(work, 'compiler.wasm')
   writeFileSync(executable, binary)
   const args = [executable, '--', preferBinary ? '--command-binary-inputs' : '--command-inputs', entry]
@@ -85,7 +85,8 @@ function compile() {
       renameSync(temp, cacheFile)
     }
   } catch {
-    // Cache storage is optional. The compiler output is already available.
+    // Cache storage is optional.
+    // The compiler output is already available.
     try { rmSync(temp, {force: true}) } catch { /* The directory may be read-only. */ }
   }
   return {...artifactOutput, mapping, compiler}

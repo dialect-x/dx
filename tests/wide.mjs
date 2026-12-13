@@ -44,8 +44,8 @@ export function checkWide(compile) {
   for (let i = 0; i < 1000; i++) check(next(), next(), next(), next())
 }
 
-// Node cannot instantiate the wide-arithmetic proposal. Generate the expected
-// words with BigInt, then run the native and portable functions in Wasmtime.
+// Node cannot instantiate the wide-arithmetic proposal.
+// Generate the expected words with BigInt, then run the native and portable functions in Wasmtime.
 export function checkNativeWide(compile, work) {
   const word = n => BigInt.asIntN(64, n)
   const unsigned = n => BigInt.asUintN(64, n)

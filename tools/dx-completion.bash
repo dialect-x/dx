@@ -7,8 +7,8 @@ _dx_complete() {
   COMPREPLY=()
   for ((i = 1; i <= COMP_CWORD; i++)); do
     word=${COMP_WORDS[i]-}
-    # Bash normally treats '=' as a word break. Rejoin option assignments
-    # for the parser and only replace the part after '=' in Readline.
+    # Bash normally treats '=' as a word break.
+    # Rejoin option assignments for the parser and only replace the part after '=' in Readline.
     if [[ $word == -* && ${COMP_WORDS[i+1]-} == = && i -lt COMP_CWORD ]]; then
       ((i += 1))
       word+="="

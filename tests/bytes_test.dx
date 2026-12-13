@@ -1,7 +1,9 @@
 (import std/bytes)
 
 (test "bytes of array snapshots the low byte of each value"
-  (let/* [(items (array/literal i32/T -1 256 513)) (data (bytes/of-array items))]
+  (let/* [
+    (items (array/literal i32/T -1 256 513))
+    (data (bytes/of-array items))]
     (do (array/set items 0 0) (bytes/set data 1 3)
       (and (= (bytes/length data) 3) (= (bytes/get data 0) 255) (= (bytes/get data 2) 1)
         (= (array/get items 1) 256) (= (bytes/length (bytes/of-array (array/literal _))) 0)))))

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 
-// Positive binary32 values in integer units of 2^-149. Use the next
-// power of two beyond the finite range to locate the overflow midpoint.
+// Positive binary32 values in integer units of 2^-149.
+// Use the next power of two beyond the finite range to locate the overflow midpoint.
 function units32(bits) {
   const field = bits >>> 23
   return field === 0 ? BigInt(bits) : BigInt(0x800000 + (bits & 0x7fffff)) << BigInt(field - 1)
 }
 
-// Locate a decimal among the exact rounding boundaries. Going through
-// Number and Math.fround here would double-round near a midpoint.
+// Locate a decimal among the exact rounding boundaries.
+// Going through Number and Math.fround here would double-round near a midpoint.
 function expected32(source) {
   const [, sign, whole, fraction = '', exponent = '0'] =
     /^([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?$/.exec(source)
@@ -58,8 +58,8 @@ function shortest32(raw) {
   assert.fail('No binary32 spelling for ' + bits.toString(16))
 }
 
-// Pass code units across the Wasm boundary so long inputs never become
-// compiler literals. Compare every bit, including the sign of zero.
+// Pass code units across the Wasm boundary so long inputs never become compiler literals.
+// Compare every bit, including the sign of zero.
 export function checkDecimal(compile) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/text)
@@ -168,8 +168,8 @@ export function checkDecimal(compile) {
     if (Number.isFinite(value)) assert.equal(api.parse(text), raw, spelling)
   }
 
-  // The lower rounding margin changes at normal powers of two. Exercise
-  // both neighbors of each transition, including zero and infinity.
+  // The lower rounding margin changes at normal powers of two.
+  // Exercise both neighbors of each transition, including zero and infinity.
   for (let field = 0n; field <= 2047n; field++) {
     const bits = field << 52n
     for (const delta of [-1n, 0n, 1n]) checkFormat(bits + delta)
@@ -179,8 +179,7 @@ export function checkDecimal(compile) {
     const bits = view.getBigUint64(0)
     for (const delta of [-1n, 0n, 1n]) checkFormat(bits + delta)
   }
-  // Terminating fractions exercise the small-coefficient path, including
-  // the first precision where multiplying by five exceeds its budget.
+  // Terminating fractions exercise the small-coefficient path, including the first precision where multiplying by five exceeds its budget.
   for (let places = 0; places <= 24; places++) {
     for (const numerator of [1, 3, 25, 9999, 199999999999999, 200000000000001]) {
       view.setFloat64(0, -numerator / 2 ** places)

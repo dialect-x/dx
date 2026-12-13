@@ -10,13 +10,14 @@
 (import std/text)
 (import std/vector)
 
-; Keep the typed body together with the exact header that supplied its
-; binders. Host declarations have a signature but no executable body.
+; Keep the typed body together with the exact header that supplied its binders.
+; Host declarations have a signature but no executable body.
 (struct Function [(signature functions/T) (body (option/T bodies/Expr))])
 
 (fn/private check-one [(index symbols/T) (unit sources/Unit) (form reader/Form)]
   (result/T Function signatures/Error)
-  (let/* [(owner (get (get unit body) owner))
+  (let/* [
+    (owner (get (get unit body) owner))
     (name (match (get form value)
       ((Group 40 (:array _ {value (Symbol name)} :rest)) name)
       ((Group 40 (:array _ {value (Group 40 (:array {value (Symbol name)} :rest))} :rest)) name)
@@ -29,13 +30,15 @@
       ((Some _) (variant _ Some (try-result (bodies/check index sig))))))]
     (variant _ Ok (new Function sig body))))
 
-; Standard imports supply declarations. Check their bodies only when
-; that module itself is the requested entry.
+; Standard imports supply declarations.
+; Check their bodies only when that module itself is the requested entry.
 (fn check [(input sources/Program) (index symbols/T)] (result/T (array/T Function) signatures/Error)
   (let out ((vector/create Function))
     (do
       (try-result (array/try-for-each (get input units) (lambda [(unit sources/Unit)] (result/T unit/T signatures/Error)
-        (let/* [(module (get unit body)) (owner (get module owner))]
+        (let/* [
+          (module (get unit body))
+          (owner (get module owner))]
           (if (and (text/starts-with owner "std/") (! (text/= owner (get input entry)))) (variant _ Ok ())
             (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signatures/Error)
               (match (get form value)

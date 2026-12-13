@@ -52,8 +52,8 @@ try {
   const wasm = assembled && build('wasm')
   unlinkSync(join(work, 'jq'))
   if (assembled) {
-    // Source maps select the compiler from Node. The next ordinary run
-    // must still hit the same record with Node disabled.
+    // Source maps select the compiler from Node.
+    // The next ordinary run must still hit the same record with Node disabled.
     const compiler = JSON.parse(readFileSync(record)).compiler
     execFileSync(join(root, 'dx'), ['build', entry, '--source-map', '-o', join(work, 'mapped.wasm')],
       {env, cwd: work, stdio: 'pipe', timeout: 30000})
@@ -65,8 +65,8 @@ try {
   if (supportsFastPath) {
     assert.deepEqual(build('wat'), wat)
     if (assembled) assert.deepEqual(build('wasm'), wasm)
-    // A standard Moon reply needs only the record parser. A different
-    // JSON layout must still work without restarting the Node launcher.
+    // A standard Moon reply needs only the record parser.
+    // A different JSON layout must still work without restarting the Node launcher.
     const result = execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc', '--release',
       '--build-only', '--quiet'], {cwd: root, encoding: 'utf8'})
     const artifact = JSON.parse(result).artifacts_path[0]
@@ -100,8 +100,8 @@ try {
     shim('moon', 'printf "%s" "$DX_TEST_REPLY"; exit 72')
     assert.throws(() => build('wat'), error => error.status === 72)
     if (assembled) {
-      // Hold Moon until assembly starts. Only a matching compiler may
-      // expose assembler diagnostics, and neither failure may replace output.
+      // Hold Moon until assembly starts.
+      // Only a matching compiler may expose assembler diagnostics, and neither failure may replace output.
       env.DX_TEST_STARTED = join(work, 'started')
       const target = join(work, 'output.wasm')
       writeFileSync(target, 'previous')
@@ -138,7 +138,8 @@ exit "$DX_TEST_STATUS"`)
     const bytes = cached.subarray(split + 1)
     assert.equal(bytes.readUInt32LE(), 0x6d736100)
     assert.equal(cached.toString('utf8', 0, split), JSON.parse(readFileSync(record)).digest + ' ' + hash(bytes))
-    // No assembler invocation on a hit. A damaged copy falls back to WAT.
+    // No assembler invocation on a hit.
+    // A damaged copy falls back to WAT.
     const engine = execFileSync('sh', ['-c', 'command -v wasmtime'], {encoding: 'utf8'}).trim()
     env.DX_TEST_ENGINE = engine
     shim('wasmtime', 'printf "%s" "$4" > module-path; exec "$DX_TEST_ENGINE" "$@"')
@@ -165,8 +166,8 @@ exit "$DX_TEST_STATUS"`)
   update('other')
   utimesSync(leaf, timestamp, timestamp)
   assert.equal(invoke(), expected('other'))
-  // The first edited launch replaces the WAT record. The following hit
-  // must reject the still-valid assembly for the previous revision.
+  // The first edited launch replaces the WAT record.
+  // The following hit must reject the still-valid assembly for the previous revision.
   assert.equal(invoke(), expected('other'))
   // A same-size edit with a restored timestamp must also invalidate the entry.
   const source = readFileSync(entry, 'utf8')
@@ -195,8 +196,8 @@ exit "$DX_TEST_STATUS"`)
   assert.throws(invoke, error => error.status === 1 && error.stderr.includes('function result expects text/T'))
   unlinkSync(leaf)
   assert.throws(invoke, error => error.status !== 0)
-  // The assembled output ignores trap annotations, while the text output
-  // removes them. The literal marker in the export name must survive.
+  // The assembled output ignores trap annotations, while the text output removes them.
+  // The literal marker in the export name must survive.
   writeFileSync(entry, '(fn bad [] unit/T (trap)) (export "unreachable (;dx.trap 7 1;)" bad) (fn main [] unit/T ())')
   const traps = build('wat')
   assert.match(traps.toString(), /"unreachable \(;dx\.trap 7 1;\)"/)

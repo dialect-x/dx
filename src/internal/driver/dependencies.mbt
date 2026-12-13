@@ -29,8 +29,8 @@ fn relative_path(
 }
 
 ///|
-/// Resolve manifests exactly as a build would. Project paths are relative to
-/// the entry directory so output can be compared across different checkouts.
+/// Resolve manifests exactly as a build would.
+/// Project paths are relative to the entry directory so output can be compared across different checkouts.
 pub fn dependencies(
   dir : @path.Path,
   read : (String) -> String raise @language.CompileError,
@@ -82,8 +82,8 @@ pub fn dependencies(
     }
     return result.stringify()
   }
-  // dX uses JSON string literals. Quote all data, including names that
-  // might otherwise be interpreted as numbers or delimited forms.
+  // dX uses JSON string literals.
+  // Quote all data, including names that might otherwise be interpreted as numbers or delimited forms.
   fn quote(s : String) -> String {
     Json::string(s).stringify()
   }

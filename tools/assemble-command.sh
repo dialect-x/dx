@@ -1,5 +1,5 @@
-# Shared by one-shot and resident builds. The caller supplies a private
-# working directory and a nonempty second argument for source maps.
+# Shared by one-shot and resident builds.
+# The caller supplies a private working directory and a nonempty second argument for source maps.
 work=$1
 # Older assemblers accept switch but encode it as today's resume_throw_ref.
 # Ignore quoted import, export and debug names when inspecting generated WAT.

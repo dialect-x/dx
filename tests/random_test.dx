@@ -4,7 +4,8 @@
 (import std/random)
 
 (test "zero seed has stable words and immutable state"
-  (let/* [(initial (random/seed 0))
+  (let/* [
+    (initial (random/seed 0))
     ([a rest] (random/next initial))
     ([b _] (random/next rest))
     ([again _] (random/next initial))]
@@ -18,12 +19,14 @@
       (match (random/below source -2147483648) ((None) true) (_ false)))))
 
 (test "signed seeds agree with their full width representation" [seed]
-  (let/* [([a _] (random/next (random/seed seed)))
+  (let/* [
+    ([a _] (random/next (random/seed seed)))
     ([b _] (random/next (random/of-i64 (i64/from-i32 seed))))]
     (i64/= a b)))
 
 (test "equal-range agrees with linear counts on generated arrays" [seed]
-  (let/* [(arrays (gen/array (gen/below 11) 64))
+  (let/* [
+    (arrays (gen/array (gen/below 11) 64))
     (keys (gen/integer -1 11))
     ([items key] (gen/sample (gen/both arrays keys) seed))
     ([low high] (array/equal-range (array/sorted items) key))

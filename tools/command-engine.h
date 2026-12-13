@@ -15,8 +15,8 @@ static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
     return;
   }
 #ifdef DX_TRACE
-  // The script runner has a private channel for offsets. Guest stderr
-  // can contain arbitrary bytes and is never parsed by this host.
+  // The script runner has a private channel for offsets.
+  // Guest stderr can contain arbitrary bytes and is never parsed by this host.
   wasm_frame_vec_t frames;
   if (trap) wasm_trap_trace(trap, &frames);
   else wasmtime_error_wasm_trace(error, &frames);
@@ -38,8 +38,9 @@ static wasm_engine_t *command_engine(void) {
   wasmtime_config_wasm_function_references_set(config, true);
   wasmtime_config_wasm_tail_call_set(config, true);
 #if defined(DX_SCRIPT) && defined(WASMTIME_FEATURE_CACHE)
-  // Cache compiled guest code only. Host imports and grants are set up
-  // on a fresh store. A bad cache configuration must not block execution.
+  // Cache compiled guest code only.
+  // Host imports and grants are set up on a fresh store.
+  // A bad cache configuration must not block execution.
   wasmtime_error_t *error = wasmtime_config_cache_config_load(config, NULL);
   if (error) wasmtime_error_delete(error);
 #endif

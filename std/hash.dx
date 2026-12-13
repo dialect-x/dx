@@ -10,8 +10,7 @@
 
 (fn/private integer [(value i32/T)] i32/T value)
 
-; Multiply by the odd 64-bit golden-ratio constant, then fold the top
-; bits into the low bits used by power-of-two bucket counts.
+; Multiply by the odd 64-bit golden-ratio constant, then fold the top bits into the low bits used by power-of-two bucket counts.
 (fn/private hash-i64 [(value i64/T)] i32/T
   (let high (i64/high-bits (i64/* value (i64/literal "-7046029254386353131")))
     (i32/^ high (i32/>>> high 16))))

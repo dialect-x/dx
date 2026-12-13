@@ -27,8 +27,8 @@ fn NominalScope::method_signature(
 
 ///|
 /// A child may precede its parents, including across a cycle of imports.
-/// Collect candidate names after qualification. Only names actually used
-/// in signatures need an unambiguous owner and a method type argument.
+/// Collect candidate names after qualification.
+/// Only names actually used in signatures need an unambiguous owner and a method type argument.
 fn PrivateFunctions::resolve_child_signatures(
   self : PrivateFunctions,
   groups : Array[Array[Form]],

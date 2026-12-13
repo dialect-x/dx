@@ -203,7 +203,8 @@
         (_ false)))))
 
 (test "JSON index decoding rejects missing elements before calling the decoder"
-  (let/* [(items (variant j/T Array (array/literal j/T (j/of 7))))
+  (let/* [
+    (items (variant j/T Array (array/literal j/T (j/of 7))))
     (unreachable (lambda [(_ j/T)] (result/T i32/T j/DecodeError) (trap)))]
     (and
       (match (j/decode-index items -1 unreachable) ((Err (AtIndex i _)) (= i -1)) (_ false))

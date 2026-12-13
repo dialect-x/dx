@@ -4,12 +4,17 @@
 (type/alias T (pair/T i64/T i64/T))
 
 (fn + [(a T) (b T)] T
-  (let/* [([al ah] a) ([bl bh] b) (low (i64/+ al bl))
+  (let/* [
+    ([al ah] a)
+    ([bl bh] b)
+    (low (i64/+ al bl))
     (carry (if (i64/less-unsigned low al) 1 0))]
     (pair/make low (i64/+ (i64/+ ah bh) (i64/from-i32 carry)))))
 
 (fn - [(a T) (b T)] T
-  (let/* [([al ah] a) ([bl bh] b)
+  (let/* [
+    ([al ah] a)
+    ([bl bh] b)
     (borrow (if (i64/less-unsigned al bl) 1 0))]
     (pair/make (i64/- al bl) (i64/- (i64/- ah bh) (i64/from-i32 borrow)))))
 
@@ -30,11 +35,16 @@
     (pair/make low (i64/+ high (i64/>>> middle shift)))))
 
 (fn mul-signed [(a i64/T) (b i64/T)] T
-  (let/* [([low high] (mul-unsigned a b)) (zero (i64/from-i32 0))
+  (let/* [
+    ([low high] (mul-unsigned a b))
+    (zero (i64/from-i32 0))
     (adjust-a (if (i64/< a zero) b zero))
     (adjust-b (if (i64/< b zero) a zero))]
     (pair/make low (i64/- (i64/- high adjust-a) adjust-b))))
 
 (fn * [(a T) (b T)] T
-  (let/* [([al ah] a) ([bl bh] b) ([low high] (mul-unsigned al bl))]
+  (let/* [
+    ([al ah] a)
+    ([bl bh] b)
+    ([low high] (mul-unsigned al bl))]
     (pair/make low (i64/+ high (i64/+ (i64/* al bh) (i64/* ah bl))))))

@@ -10,8 +10,9 @@
     (cli/println (text/format (get entry name) suffix))))
 
 (fn main [] unit/T
-  (let/* [(opts (cli/parse "list-directory" "List a granted directory in name order."
-    (array/literal _ (args/optional "path" "Relative directory (default .)."))))
+  (let/* [
+    (opts (cli/parse "list-directory" "List a granted directory in name order."
+      (array/literal _ (args/optional "path" "Relative directory (default .)."))))
     (path (option/value-or (args/value opts "path") "."))]
     (match (cli/read-directory path)
       ((Ok entries)

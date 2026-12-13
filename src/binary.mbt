@@ -12,8 +12,8 @@ fn scalar_module_candidate(
 }
 
 ///|
-/// Boolean and unit parameters need host adapters. Results and locals
-/// use the ordinary i32 storage representation.
+/// Boolean and unit parameters need host adapters.
+/// Results and locals use the ordinary i32 storage representation.
 fn scalar_body_candidate(
   decl : Function,
   body : CheckedExpr,
@@ -53,8 +53,8 @@ priv enum ScalarStep {
 }
 
 ///|
-/// Write checked operands left to right before their operator. A failed
-/// visit discards the whole binary, including any previously written bodies.
+/// Write checked operands left to right before their operator.
+/// A failed visit discards the whole binary, including any previously written bodies.
 fn encode_i32_expr(
   out : @buffer.Buffer,
   root : CheckedExpr,
@@ -173,8 +173,8 @@ fn encode_i32_expr(
               no.operands is [else_expr] else {
               return false
             }
-            // Both arms inherit tail position. The condition must resume
-            // here to select an arm, even in a tail-recursive function.
+            // Both arms inherit tail position.
+            // The condition must resume here to select an arm, even in a tail-recursive function.
             pending.push(Emit(0x0b)) // end
             pending.push(Visit(else_expr, tail~))
             pending.push(Emit(0x05)) // else
@@ -241,8 +241,8 @@ fn scalar_signature(out : @buffer.Buffer, arity : Int32) -> Unit {
 }
 
 ///|
-/// Named recursive groups precede inline function types. A group counts
-/// once in the type section but each marker consumes its own type index.
+/// Named recursive groups precede inline function types.
+/// A group counts once in the type section but each marker consumes its own type index.
 /// Return the type name map for the trailing custom section.
 fn scalar_types(
   out : @buffer.Buffer,

@@ -14,7 +14,8 @@
     (match (positive (variant r/T Err "stop")) ((Err s) (text/= s "stop")) (_ false))))
 
 (test "or-else supplies the success type while the callback changes the error type"
-  (let/* [(input (variant (r/T i32/T text/T) Err "bad"))
+  (let/* [
+    (input (variant (r/T i32/T text/T) Err "bad"))
     (changed (r/or-else input (lambda [s] (variant _ Err (text/= s "bad")))))]
     (match changed ((Err true) true) (_ false))))
 
@@ -43,7 +44,8 @@
   (r/and-then v step))
 
 (test "a later argument supplies the error type for a callback with known inputs"
-  (let/* [(input (variant (r/T i32/T text/T) Ok 42))
+  (let/* [
+    (input (variant (r/T i32/T text/T) Ok 42))
     (changed (chain (lambda [n] (variant r/T Ok (> n 0))) input))]
     (match changed ((Ok true) true) (_ false))))
 
@@ -51,8 +53,9 @@
   (if first (left 40) (right 41)))
 
 (test "callbacks complete each other's result slots in either order"
-  (let/* [(a (choose (lambda [n] (variant r/T Ok (+ n 2)))
-    (lambda [n] (variant r/T Err "bad")) true))
+  (let/* [
+    (a (choose (lambda [n] (variant r/T Ok (+ n 2)))
+      (lambda [n] (variant r/T Err "bad")) true))
     (b (choose (lambda [n] (variant _ Err "stop"))
       (lambda [n] (variant _ Ok (+ n 1))) true))]
     (and
@@ -66,7 +69,8 @@
   (let first (try-result (left 1)) (right 2)))
 
 (test "deferred callbacks preserve distinct captures and execute each body once"
-  (let/* [(calls (array/literal i32/T 0))
+  (let/* [
+    (calls (array/literal i32/T 0))
     (offset 40)
     (message "failed")
     (answer (both
@@ -94,8 +98,9 @@
     (match x ((Ok 42) true) (_ false))))
 
 (test "an all-raise callback obtains its missing success type from its sibling"
-  (let/* [(left (choose (lambda [n] (raise "first"))
-    (lambda [n] (variant r/T Ok n)) true))
+  (let/* [
+    (left (choose (lambda [n] (raise "first"))
+      (lambda [n] (variant r/T Ok n)) true))
     (right (choose (lambda [n] (variant r/T Ok n))
       (lambda [n] (raise "second")) false))]
     (and
@@ -106,7 +111,8 @@
 (type/alias (ReverseCases E A) (Cases A E))
 
 (test "positional callback fields share results and keep their own captures"
-  (let/* [(offset 2)
+  (let/* [
+    (offset 2)
     (suffix "!")
     (cases (new Cases
       (lambda [n] (variant r/T Ok (+ n offset)))
@@ -116,7 +122,8 @@
       (match (apply (get cases bad) "stop") ((Err s) (text/= s "stop!")) (_ false)))))
 
 (test "named callback fields keep declaration types through a reversed alias"
-  (let/* [(reason "stop")
+  (let/* [
+    (reason "stop")
     (minimum 40)
     (cases (new ReverseCases {
       bad (lambda [s] (variant _ Err (text/= s reason)))
@@ -149,7 +156,8 @@
           (match (ok 41) ((Ok 42) true) (_ false)))))))
 
 (test "array callbacks fill independent holes in either order and keep their captures"
-  (let/* [(offset 40)
+  (let/* [
+    (offset 40)
     (reason "bad")
     (left (array/literal (-> i32/T (r/T _ _))
       (lambda [n] (variant r/T Ok (+ offset n)))
@@ -213,8 +221,9 @@
   (step value))
 
 (fn/private choose-step [(flag bool/T) (left i32/T) (right i32/T)] bool/T
-  (let/* [(a (invoke
-    (if flag (lambda [x] (+ x left)) (lambda [x] (- x right))) 41))
+  (let/* [
+    (a (invoke
+      (if flag (lambda [x] (+ x left)) (lambda [x] (- x right))) 41))
     (b (feed 41
       (if/likely flag
         (let offset left (lambda [x] (+ x offset)))
@@ -225,7 +234,8 @@
   (and (choose-step true 1 2) (choose-step false 1 2)))
 
 (test "select and match pass input types into callbacks with inferred results"
-  (let/* [(a (invoke (select (lambda [x] (> x 0)) (lambda [x] (< x 0)) true) 42))
+  (let/* [
+    (a (invoke (select (lambda [x] (> x 0)) (lambda [x] (< x 0)) true) 42))
     (b (feed (variant (r/T i32/T text/T) Ok 1)
       (match (variant (r/T bool/T text/T) Ok true)
         ((Ok flag) (lambda [x] (match x ((Ok _) flag) (_ false))))
@@ -236,7 +246,8 @@
   (step 41))
 
 (test "conditional callbacks can complete a shared result from opposite arms"
-  (let/* [(delta 1)
+  (let/* [
+    (delta 1)
     (message "stop")
     (ok (decide
       (if true
@@ -279,9 +290,10 @@
     (match value ((Ok 42) true) (_ false))))
 
 (fn/private sibling-steps [(flag bool/T) (left i32/T) (right i32/T)] bool/T
-  (let/* [(forward (if flag
-    (lambda [x] (+ x left))
-    (lambda [(x i32/T)] (- x right))))
+  (let/* [
+    (forward (if flag
+      (lambda [x] (+ x left))
+      (lambda [(x i32/T)] (- x right))))
     (reverse (if/likely flag
       (lambda [(x i32/T)] i32/T (+ x left))
       (lambda [x] (- x right))))
@@ -292,7 +304,8 @@
   (and (sibling-steps true 1 2) (sibling-steps false 1 2)))
 
 (test "sibling callbacks share inputs across nested choices and sequence tails"
-  (let/* [(seed (variant (r/T i32/T text/T) Ok 2))
+  (let/* [
+    (seed (variant (r/T i32/T text/T) Ok 2))
     (step (match seed
       ((Ok offset)
         (if true
@@ -323,7 +336,8 @@
 (fn/private increment [(x i32/T)] i32/T (+ x 1))
 
 (fn/private named-choice [(flag bool/T)] bool/T
-  (let/* [(left (if flag increment (lambda [x] (- x 1))))
+  (let/* [
+    (left (if flag increment (lambda [x] (- x 1))))
     (right (if flag (lambda [x] (- x 1)) increment))]
     (and (= (left 41) (if flag 42 40)) (= (right 41) (if flag 40 42)))))
 
@@ -331,7 +345,8 @@
   (and (named-choice true) (named-choice false)))
 
 (fn/private captured-choice [(flag bool/T)] bool/T
-  (let/* [(offset 2)
+  (let/* [
+    (offset 2)
     (increment (lambda [(x bool/T)] (if x offset 0)))
     (outer (lambda [(add bool/T)]
       (let step (if add (lambda [b] (if b 40 1)) increment)
@@ -351,7 +366,8 @@
 (fn/private (identity A) [(x A)] A x)
 
 (test "generic siblings specialize against a known function or lambda"
-  (let/* [(left (if true identity increment))
+  (let/* [
+    (left (if true identity increment))
     (right (if false (lambda [(x i32/T)] (+ x 1)) identity))]
     (and (= (left 42) 42) (= (right 41) 41))))
 
@@ -359,7 +375,8 @@
   (lambda [y] (+ x y)))
 
 (test "the result of a named sibling types a returned lambda"
-  (let/* [(left (if true (lambda [x] (lambda [y] (- x y))) adder))
+  (let/* [
+    (left (if true (lambda [x] (lambda [y] (- x y))) adder))
     (right (if false adder (lambda [x] (lambda [y] (- y x)))))]
     (and (= (apply (left 43) 1) 42) (= (apply (right 1) 43) 42))))
 
@@ -367,7 +384,8 @@
   (lambda [x] (step (step x))))
 
 (fn/private choose-twice [(flag bool/T)] bool/T
-  (let/* [(add (twice (if flag increment (lambda [x] (- x 1)))))
+  (let/* [
+    (add (twice (if flag increment (lambda [x] (- x 1)))))
     (sub (twice (if flag (lambda [x] (- x 1)) increment)))
     (same (twice (if flag identity increment)))]
     (and (= (add 40) (if flag 42 38))
@@ -381,7 +399,8 @@
 (struct (Picker A B) [(step (-> A bool/T B))])
 
 (test "generic sibling callbacks combine an enclosing input with an arm annotation"
-  (let/* [(offset 1)
+  (let/* [
+    (offset 1)
     (step (pick (if true
       (lambda [x flag] (if flag (+ x offset) x))
       (lambda [(x i32/T) flag] (if flag x 0)))))
@@ -394,14 +413,16 @@
   (lambda [x] (g (f x))))
 
 (test "a later callback choice supplies an earlier lambda input"
-  (let/* [(f (compose-steps (lambda [x] (* 2 x))
-    (if true increment (lambda [n] n))))
+  (let/* [
+    (f (compose-steps (lambda [x] (* 2 x))
+      (if true increment (lambda [n] n))))
     (g (compose-steps (lambda [x] (> x 0))
       (if false (lambda [n] n) (lambda [(x i32/T)] (- x 1)))))]
     (and (= (f 20) 42) (g 2))))
 
 (test "callback choice conditions run once in argument order"
-  (let/* [(calls (array/literal i32/T 0))
+  (let/* [
+    (calls (array/literal i32/T 0))
     (f (compose-steps
       (if (do (array/set calls 0 (+ (* 10 (array/get calls 0)) 1)) true)
         (lambda [x] (* 2 x))
@@ -417,16 +438,20 @@
 (struct (Pipeline A B C) [(last (-> B C)) (first (-> A B))])
 
 (test "a local callback choice supplies a dependent lambda in either argument order"
-  (let/* [(f (compose-steps (lambda [x] (* 2 x))
-    (let base increment (if true base (lambda [n] n)))))
+  (let/* [
+    (f (compose-steps (lambda [x] (* 2 x))
+      (let base increment (if true base (lambda [n] n)))))
     (g (pipe-steps
-      (let/* [(delta 2) (base (lambda [(n i32/T)] (+ n delta)))]
+      (let/* [
+        (delta 2)
+        (base (lambda [(n i32/T)] (+ n delta)))]
         (if false (lambda [n] n) base))
       (lambda [x] (* 2 x))))]
     (and (= (f 20) 42) (= (g 19) 42))))
 
 (test "pattern-bound callbacks shadow globals and preserve captures in deferred fields"
-  (let/* [(delta 2)
+  (let/* [
+    (delta 2)
     (input (variant (r/T (-> bool/T i32/T) text/T) Ok
       (lambda [b] (if b delta 0))))
     (p (new Pipeline (lambda [x] (+ x 40))
@@ -436,7 +461,8 @@
     (= (apply (get p last) (apply (get p first) true)) 42)))
 
 (test "deferred match and let evaluate once in argument order"
-  (let/* [(calls (array/literal i32/T 0))
+  (let/* [
+    (calls (array/literal i32/T 0))
     (f (compose-steps
       (let delta (do (array/set calls 0 (+ (* 10 (array/get calls 0)) 1)) 1)
         (lambda [x] (+ x delta)))
@@ -457,9 +483,10 @@
   (read false))
 
 (test "a fallback types empty callback exits in either argument order"
-  (let/* [(early (with-fallback
-    (lambda [flag] (if flag (return (array/literal _)) (array/literal _)))
-    (array/literal _ 42)))
+  (let/* [
+    (early (with-fallback
+      (lambda [flag] (if flag (return (array/literal _)) (array/literal _)))
+      (array/literal _ 42)))
     (late (fallback-first (array/literal _ true)
       (lambda [flag] (if flag (return (array/literal _)) (array/literal _)))))
     (items (with-item (lambda [flag] (array/T _) (array/literal _)) true))]
@@ -490,7 +517,8 @@
     (array/get log 0)))
 
 (test "a deferred callback captures its input before evaluating the fallback"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (xs (with-fallback
       (let first (digit log 1)
         (lambda [flag]
@@ -507,7 +535,8 @@
     result))
 
 (test "array map infers a local callback from the previously bound array"
-  (let values (let/* [(items (array/literal i32/T 0 2))
+  (let values (let/* [
+    (items (array/literal i32/T 0 2))
     (positive (lambda [n] (> n 0)))]
     (array/map items positive))
     (and (! (array/get values 0)) (array/get values 1))))
@@ -522,7 +551,8 @@
 
 (test "a later argument and a captured name resolve in different scopes"
   (let n 40
-    (let result (let/* [(add (lambda [flag] (if flag (+ n 2) 0)))
+    (let result (let/* [
+      (add (lambda [flag] (if flag (+ n 2) 0)))
       (n true)
       (arg n)
       (n 0)]
@@ -531,12 +561,14 @@
 
 (test "an alias in a later initializer sees the previous binding of its name"
   (let n 41
-    (= (let/* [(add (lambda [x] (+ x 1)))
+    (= (let/* [
+      (add (lambda [x] (+ x 1)))
       (n n)]
       (through n add)) 42)))
 
 (test "callback aliases keep the original lambda across shadowing"
-  (= (let/* [(keep (lambda [x] (+ x 1)))
+  (= (let/* [
+    (keep (lambda [x] (+ x 1)))
     (forward keep)
     (alias forward)
     (keep true)
@@ -544,7 +576,8 @@
     (through seed alias)) 42))
 
 (fn/private (typed-relay A) [(value A)] A
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     ((seed A) (if true value value))
     (arg seed)]
     (through arg keep)))
@@ -554,10 +587,12 @@
     (text/= (typed-relay "ok") "ok")))
 
 (test "typed sibling computations run once in source order before the callback"
-  (let/* [(seen (array/literal i32/T 0))
+  (let/* [
+    (seen (array/literal i32/T 0))
     (record (lambda [(n i32/T)]
       (array/set seen 0 (+ (* 10 (array/get seen 0)) n))))
-    (answer (let/* [(step (lambda [x] (do (record 3) (+ x 1))))
+    (answer (let/* [
+      (step (lambda [x] (do (record 3) (+ x 1))))
       (_ (record 1))
       ((value i32/T) (do (record 2) 41))]
       (through value step)))]
@@ -598,7 +633,8 @@
 (fn/private (invoke-local A) [(action (-> A A)) (n A)] A (action n))
 
 (fn/private with-computation [(n i32/T)] i32/T
-  (let/* [(f (lambda [x] x))
+  (let/* [
+    (f (lambda [x] x))
     (n (+ n 1))]
     (invoke-local f n)))
 
@@ -611,7 +647,8 @@
     (= (array/length result) 0)))
 
 (test "array elements run once in order before the local callback"
-  (let/* [(log (array/literal i32/T 0))
+  (let/* [
+    (log (array/literal i32/T 0))
     (output (let step (lambda [n] (do (digit log 3) (+ n 1)))
       (array/map :transform step :items (array/literal i32/T (digit log 1) (digit log 2)))))]
     (and (= (array/get log 0) 1233)
@@ -619,7 +656,8 @@
       (= (array/get output 1) 13))))
 
 (test "a later array alias keeps its element type across shadowing"
-  (let output (let/* [(step (lambda [flag] (if flag 42 0)))
+  (let output (let/* [
+    (step (lambda [flag] (if flag 42 0)))
     (items (array/literal bool/T true))
     (saved items)
     (items (array/literal i32/T 0))]
@@ -627,8 +665,9 @@
     (= (array/get output 0) 42)))
 
 (test "a scalar literal supplies the element type through an array hole or repeat"
-  (let/* [(a (let step (lambda [n] (+ n 1))
-    (array/map (array/literal _ 41) step)))
+  (let/* [
+    (a (let step (lambda [n] (+ n 1))
+      (array/map (array/literal _ 41) step)))
     (b (let step (lambda [flag] (if flag 42 0))
       (array/map (array/repeat true 2) step)))]
     (= (array/get a 0) (array/get b 1))))
@@ -637,20 +676,24 @@
   (array/literal _ (digit log 1) (digit log 2)))
 
 (test "a sibling function supplies its result type and runs once before mapping"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (values (let step (lambda [n] (+ n 30))
       (array/map (samples log) step)))]
     (and (= (array/get values 1) 42) (= (array/get log 0) 12))))
 
 (test "a local factory signature hides the named function when inferring callback inputs"
-  (let/* [(samples (lambda [] (array/literal _ true)))
+  (let/* [
+    (samples (lambda [] (array/literal _ true)))
     (values (let step (lambda [flag] (if flag 42 0))
       (array/map (samples) step)))]
     (= (array/get values 0) 42)))
 
 (test "a later function call keeps its declaration when its name is subsequently hidden"
-  (let/* [(log (array/literal _ 0))
-    (values (let/* [(step (lambda [n] (+ n 30)))
+  (let/* [
+    (log (array/literal _ 0))
+    (values (let/* [
+      (step (lambda [n] (+ n 30)))
       (items (samples log))
       (samples false)]
       (array/map items step)))]
@@ -660,14 +703,16 @@
   (do (digit log 1) (array/literal _ value value)))
 
 (test "a generic sibling supplies the array element without running early"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (items (let step (lambda [flag] (do (digit log 2) (if flag 42 0)))
       (array/map (logged-pair log true) step)))]
     (and (= (array/get log 0) 122) (= (array/get items 1) 42))))
 
 (test "generic siblings use the captured argument before later shadowing"
   (let seed 20
-    (let answer (let/* [(step (lambda [x] (if x (+ seed 22) 0)))
+    (let answer (let/* [
+      (step (lambda [x] (if x (+ seed 22) 0)))
       (seed true)
       (first (identity-through seed))
       (second (identity-through first))
@@ -676,7 +721,8 @@
       (= answer 42))))
 
 (test "an enum payload runs once before its inferred callback"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (value (let step (lambda [n] (do (digit log 2) (+ n 41)))
       (o/map (variant _ Some (digit log 1)) step)))]
     (and (= (o/value-or value 0) 42) (= (array/get log 0) 12))))
@@ -687,7 +733,8 @@
     (match value ((None) true) (_ false))))
 
 (test "a later result constructor contributes the success type through an alias"
-  (let value (let/* [(step (lambda [n] (+ n 1)))
+  (let value (let/* [
+    (step (lambda [n] (+ n 1)))
     (input (variant (r/T _ text/T) Ok (identity-through 41)))
     (saved input)
     (input true)]
@@ -700,13 +747,15 @@
   (step (get sample item)))
 
 (test "reordered record fields run once in written order before the callback"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (out (let step (lambda [n] (do (digit log 3) (+ n 41)))
       (read-sample (new Sample {item (digit log 1) stamp (digit log 2)}) step)))]
     (and (= out 42) (= (array/get log 0) 123))))
 
 (test "a later record keeps its payload type after the source name is hidden"
-  (= (let/* [(step (lambda [flag] (if flag 42 0)))
+  (= (let/* [
+    (step (lambda [flag] (if flag 42 0)))
     (item true)
     (sample (new Sample {:item}))
     (item 0)]
@@ -727,7 +776,8 @@
     (through (if (do (digit log 1) flag) (digit log 2) (digit log 3)) step)))
 
 (test "a conditional input runs the condition and chosen arm once before its callback"
-  (let/* [(left (array/literal _ 0))
+  (let/* [
+    (left (array/literal _ 0))
     (right (array/literal _ 0))]
     (and
       (= (logged-branch left true) 13)
@@ -736,7 +786,8 @@
       (= (array/get right 0) 134))))
 
 (test "select evaluates both candidates then its condition before the callback"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (out (let step (lambda [n] (do (digit log 4) (+ n 1)))
       (through (select (digit log 1) (digit log 2) (do (digit log 3) false)) step)))]
     (and (= out 13) (= (array/get log 0) 1234))))
@@ -764,7 +815,8 @@
       (_ (digit log 4))) step)))
 
 (test "match evaluates its subject, eligible guards, selected body and callback in order"
-  (let/* [(left (array/literal _ 0))
+  (let/* [
+    (left (array/literal _ 0))
     (right (array/literal _ 0))]
     (and
       (= (logged-match left true) 124)
@@ -796,14 +848,16 @@
     (= (o/value-or (matched-option false) 0) 0)))
 
 (test "a later constructor supplies a pattern binding through an alias"
-  (= (let/* [(step (lambda [n] (+ n 1)))
+  (= (let/* [
+    (step (lambda [n] (+ n 1)))
     (item (variant o/T Some 41))
     (saved item)
     (item false)]
     (through (match saved ((Some n) n) (_ (trap))) step)) 42))
 
 (test "an inline subject supplies a pattern type without evaluating twice"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (out (let step (lambda [n] (+ n 41))
       (through (match (variant o/T Some (digit log 1))
         ((Some n) n)
@@ -811,10 +865,12 @@
     (and (= out 42) (= (array/get log 0) 1))))
 
 (test "sequence initializers run before shadowing and the callback keeps its capture"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (n 30)
     (out (let step (lambda [x] (do (digit log 4) (+ n x)))
-      (through (let/* [(n (digit log 1))
+      (through (let/* [
+        (n (digit log 1))
         (step (digit log 2))
         (saved step)
         (step false)]
@@ -828,7 +884,8 @@
       (let n (digit log 2) n)) step)))
 
 (test "a prefix return skips the remaining sequence and callback"
-  (let/* [(early (array/literal _ 0))
+  (let/* [
+    (early (array/literal _ 0))
     (normal (array/literal _ 0))]
     (and
       (= (sequence-exit true early) 7)
@@ -842,14 +899,16 @@
     (= (o/value-or out 0) 42)))
 
 (test "repeated result aliases supply the error while the body determines success"
-  (let/* [(check (lambda [n] (variant _ Ok (> n 0))))
+  (let/* [
+    (check (lambda [n] (variant _ Ok (> n 0))))
     (other check)
     (a (run check))
     (b (run :step other))]
     (and (r/value-or a false) (r/value-or b false))))
 
 (test "a later receiver fills the error of an open result"
-  (let/* [(wrap (lambda [(n i32/T)] (variant _ Ok n)))
+  (let/* [
+    (wrap (lambda [(n i32/T)] (variant _ Ok n)))
     (a (decide wrap))
     (b (run wrap))]
     (= (+ (r/value-or a 0) (r/value-or b 0)) 83)))
@@ -858,7 +917,8 @@
   (step 0))
 
 (test "complementary receivers combine slots in either order"
-  (let/* [(left (lambda [_] (variant _ Ok (array/literal _))))
+  (let/* [
+    (left (lambda [_] (variant _ Ok (array/literal _))))
     (a (run left))
     (b (read-items left))
     (right (lambda [_] (variant _ Ok (array/literal _))))
@@ -871,7 +931,8 @@
       (match d ((Ok items) (= (array/length items) 0)) (_ false)))))
 
 (test "repeated record callbacks infer the field while a sibling fixes the phantom tag"
-  (let/* [(positive (lambda [n] (new {value (> n 0)})))
+  (let/* [
+    (positive (lambda [n] (new {value (> n 0)})))
     (a (build 42 positive))
     (b (build :step positive :tag 0))]
     (and (get a value) (! (get b value)))))

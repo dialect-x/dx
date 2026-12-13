@@ -1,7 +1,7 @@
 # A single read keeps the module and all its checksums on the same revision.
-# Write WAT or base64 Wasm to stdout and a header with both hashes and host needs followed
-# by GNU sha256sum input to stderr. The caller discards
-# both files on a jq error. Unsupported path spellings use the Node launcher.
+# Write WAT or base64 Wasm to stdout and a header with both hashes and host needs followed by GNU sha256sum input to stderr.
+# The caller discards both files on a jq error.
+# Unsupported path spellings use the Node launcher.
 def valid_digest: type == "string" and length == 64 and test("^[a-f0-9]+$");
 
 def check($file; $digest):

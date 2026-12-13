@@ -119,7 +119,7 @@ fn valid_wasm_name(label : String) -> Bool {
 }
 
 ///|
-// WAT byte escapes preserve embedded NUL, quotes, and every UTF-8 spelling.
+// WAT byte escapes preserve embedded NUL, quotes and every UTF-8 spelling.
 fn write_wasm_name(
   out : StringBuilder,
   label : String,
@@ -144,15 +144,15 @@ fn Function::needs_host_entry(self : Function) -> Bool {
 }
 
 ///|
-// Direct dX calls retain their numeric target. All escaping references to the
-// same function must agree on a single Wasm identity, even across export aliases.
+// Direct dX calls retain their numeric target.
+// All escaping references to the same function must agree on a single Wasm identity, even across export aliases.
 fn FunctionRegistry::host_target(
   self : FunctionRegistry,
   index : Int32,
   live~ : CommandReachability? = None,
 ) -> String {
-  // Global and table initializers are emitted before we know the final
-  // function indices. Use symbolic references for their targets.
+  // Global and table initializers are emitted before we know the final function indices.
+  // Use symbolic references for their targets.
   let wrapped = self.functions[index].needs_host_entry() ||
     self.normalizes_import(index)
   if self.command_globals is Some(graph) && graph.owner is Some(owner) {

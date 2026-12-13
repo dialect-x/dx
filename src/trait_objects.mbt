@@ -1,6 +1,6 @@
 ///|
-/// An object stores its bound methods in an opaque record. The concrete receiver
-/// is evaluated at the pack call and captured by each specialized closure.
+/// An object stores its bound methods in an opaque record.
+/// The concrete receiver is evaluated at the pack call and captured by each specialized closure.
 fn expand_trait_objects(
   forms : Array[Form],
   documents : Array[SourceDocument]?,
@@ -128,8 +128,7 @@ fn expand_trait_objects(
         (expanded.length(), if is_view { Some(trait_name) } else { None }),
       )
     }
-    // Brackets cannot occur in source identifiers, including types inherited
-    // from a different module after the pack signature has been qualified.
+    // Brackets cannot occur in source identifiers, including types inherited from a different module after the pack signature has been qualified.
     let receiver = Symbol("[Receiver]")
     expanded.push(List([record_head, object_type, List(fields)]))
     expanded.push(
@@ -147,8 +146,8 @@ fn expand_trait_objects(
 }
 
 ///|
-/// A generic view uses the applied type for values and the bare constructor
-/// for implementations. Both are derived from the same record header.
+/// A generic view uses the applied type for values and the bare constructor for implementations.
+/// Both are derived from the same record header.
 fn object_header(ty : Form) -> (Form, Array[Form]) raise CompileError {
   match ty {
     Symbol(_) => (ty, [])
@@ -218,8 +217,8 @@ fn bound_object_method(
       _ => ()
     }
   }
-  // Only replace type variables. Constructor names and the concrete
-  // types supplied by the view belong to their own declaration scopes.
+  // Only replace type variables.
+  // Constructor names and the concrete types supplied by the view belong to their own declaration scopes.
   fn specialize(ty : Form) -> Form {
     guard substitute is Some(lookup) else { return ty }
     match ty {
@@ -299,8 +298,8 @@ priv struct InheritedObject {
 }
 
 ///|
-/// Bind inherited signatures after names have been resolved in the module
-/// that declared each method. Each declaring trait has its own dispatch slots.
+/// Bind inherited signatures after names have been resolved in the module that declared each method.
+/// Each declaring trait has its own dispatch slots.
 fn PrivateFunctions::bind_inherited_methods(
   self : PrivateFunctions,
   forms : Array[Form],
@@ -350,8 +349,8 @@ fn PrivateFunctions::bind_inherited_methods(
         implementation.push(Keyword("params"))
         implementation.push(List([Symbol("list"), ..params]))
       }
-      // An ancestor can use a nominal type whose name matches an item
-      // introduced only by a child. Substitute in the declaring scope.
+      // An ancestor can use a nominal type whose name matches an item introduced only by a child.
+      // Substitute in the declaring scope.
       let fixed = Map([])
       if !obj.fixed.is_empty() {
         for name in associated_names(methods, self.documents) {
@@ -386,9 +385,8 @@ fn PrivateFunctions::bind_inherited_methods(
         if fixed.get(name) is Some(ty) {
           return Some(ty)
         }
-        // A closed type in a method must not become a view parameter
-        // merely because both have the same spelling. Resolve the alias
-        // outside the parameter scope, once per shadowed type.
+        // A closed type in a method must not become a view parameter merely because both have the same spelling.
+        // Resolve the alias outside the parameter scope, once per shadowed type.
         guard params.contains(Symbol(name)) else { return None }
         let key = "[view-type]" + name
         if !self.alias_sources.contains(key) {

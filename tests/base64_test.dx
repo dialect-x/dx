@@ -39,7 +39,9 @@
     (match (b64/decode "Zm9vZm9=") ((Err (NonzeroBits (i64/literal "6"))) true) (_ false))))
 
 (test "chunk encoding copies the pending bytes and resets after finishing"
-  (let/* [(e (b64/encoder)) (part (bytes/literal 102 111))]
+  (let/* [
+    (e (b64/encoder))
+    (part (bytes/literal 102 111))]
     (do
       (b64/encode-chunk e part)
       (bytes/set part 0 0)

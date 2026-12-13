@@ -70,8 +70,8 @@ try {
   assert.equal(instance.exports['test-model'](null), 0)
   assert.equal(instance.exports.helpers(), 1)
 
-  // Interleave dead imports with live imports and boolean adapters. Each
-  // surviving host function is reachable through a different kind of edge.
+  // Interleave dead imports with live imports and boolean adapters.
+  // Each surviving host function is reachable through a different kind of edge.
   writeFileSync(source, `(import std/pair)
 (import-fn lost "missing" "lost" [] bool/T)
 (import-fn initialize "host" "init" [] unit/T)
@@ -143,8 +143,8 @@ try {
   assert.equal(new Uint8Array(heap.buffer)[7], 42)
   assert.equal(slots.get(1)(), 3)
 
-  // The exported alias closes a callback cycle. A different callback
-  // survives only through a table, despite also having a dead global.
+  // The exported alias closes a callback cycle.
+  // A different callback survives only through a table, despite also having a dead global.
   writeFileSync(source, `(import-fn unused "absent" "unused" [bool/T] i32/T)
 (import-fn shared "host" "shared" [] i32/T)
 (import-fn notify "host" "notify" [i32/T] unit/T)
@@ -178,8 +178,9 @@ try {
 
   const direct = `(fn live [(x bool/T)] i32/T (if x 42 0))
 (fn main [] unit/T (do (live true) ()))`
-  // These fixtures change one command repeatedly. Keep the compiler warm
-  // and compare against the launcher on demand. Source maps use the CLI above.
+  // These fixtures change one command repeatedly.
+  // Keep the compiler warm and compare against the launcher on demand.
+  // Source maps use the CLI above.
   const compiler = createCompilerSession(readFile)
   const verifyCLI = process.argv.includes('--verify-cli')
   function build(program) {
@@ -298,8 +299,8 @@ try {
     await check('(r/value-or-else (variant (r/T i32/T i32/T) Err (observe 1)) observe)', [1, 1, 1])
   }
   {
-    // A runtime input must be evaluated once. A return inside the fallback
-    // exits the callback, and the caller continues after it.
+    // A runtime input must be evaluated once.
+    // A return inside the fallback exits the callback, and the caller continues after it.
     const program = expr => `(import std/option :as o)
 (import std/result :as r)
 (import-fn log "host" "log" [i32/T] i32/T)
@@ -432,8 +433,8 @@ try {
     }
   }
   {
-    // Both the boolean adapter and a call with no live result locals must
-    // survive import compaction. An ignored result cannot suppress a trap.
+    // Both the boolean adapter and a call with no live result locals must survive import compaction.
+    // An ignored result cannot suppress a trap.
     const resultModule = new WebAssembly.Module(build(`(import std/pair)
 (import-values unused "missing" "dead" [] (pair/T i32/T i32/T))
 (import-values read "host" "read" [] (pair/T bool/T i32/T))
@@ -905,8 +906,8 @@ try {
 
   {
 
-    // The lambda body has a local return target. Its arguments still exit
-    // their caller, even when that caller is itself an immediate lambda.
+    // The lambda body has a local return target.
+    // Its arguments still exit their caller, even when that caller is itself an immediate lambda.
     const inlined = build(`(import std/option :as o)
 (import std/result :as r)
 (import-fn trace "host" "trace" [i32/T] i32/T)
@@ -1162,8 +1163,7 @@ try {
   assert.equal(splitExports.keep(), 1)
   assert.equal(splitExports.inline(40), 42)
 
-  // Branches must still target the named block and the protected call must
-  // stay inside its handler, even though it occurs in a return expression.
+  // Branches must still target the named block and the protected call must stay inside its handler, even though it occurs in a return expression.
   const sequences = build(`(import-fn trace "host" "trace" [i32/T] unit/T)
 (table calls funcref 1)
 (elements calls 0 [trace])
@@ -1208,13 +1208,13 @@ try {
   conditional.instance.exports._start()
   assert.deepEqual(branches, [1, 3, 1, 2])
 
-  // Compare complete binaries so an orphaned local type cannot hide
-  // behind correct results. Each function has its own parameter prefix.
+  // Compare complete binaries so an orphaned local type cannot hide behind correct results.
+  // Each function has its own parameter prefix.
   assert.deepEqual(build('(fn main [] unit/T (if false (let x "never" ()) ()))'),
     build('(fn main [] unit/T ())'))
   {
-    // Native fields stay in written order. The first reference observes
-    // the later mutation, even when the caller ignores the middle result.
+    // Native fields stay in written order.
+    // The first reference observes the later mutation, even when the caller ignores the middle result.
     const fields = build(`(import std/pair)
 (import-fn mark "host" "mark" [i32/T] i32/T)
 (type/alias Reply (pair/T bytes/T (pair/T i32/T bytes/T)))
@@ -1643,7 +1643,8 @@ try {
     }
   }
   {
-    // The first element seeds the destination. Index 10001 starts a second copy.
+    // The first element seeds the destination.
+    // Index 10001 starts a second copy.
     const seen = []
     const host = {observe: n => { seen.push(n); return n }}
     const program = build('(import std/text)\n' + observe + `
@@ -1943,8 +1944,7 @@ try {
     }
   }
   {
-    // Compare every pair across independent allocations, including tags
-    // large enough to need more than one byte as signed i32 constants.
+    // Compare every pair across independent allocations, including tags large enough to need more than one byte as signed i32 constants.
     const count = 128
     const cases = Array.from({length: count}, (_, i) => `(Case${i})`).join(' ')
     const program = build(`(import std/equal)
@@ -2012,7 +2012,8 @@ try {
     (do (if (> v 2) (if (< v 9) (* v 2) 1) (+ 1 v)) ())))`)
   assert.deepEqual(pureNested, build('(fn main [] unit/T ())'))
 
-  // The inner arms disappear. Their condition still belongs to the outer arm.
+  // The inner arms disappear.
+  // Their condition still belongs to the outer arm.
   const gated = expr => build(observe + `(global dead i32/T 10)
 (fn gated [(n i32/T)] i32/T
   (do

@@ -10,7 +10,8 @@
   (fold/left xs 0 (lambda [n x] (+ (* 10 n) x))))
 
 (test "left folds preserve collection order and consume iterators"
-  (let/* [(xs (array/literal _ 4 2))
+  (let/* [
+    (xs (array/literal _ 4 2))
     (stream (iter/of-array xs))
     (items (list/prepend 4 (list/prepend 2 (list/empty))))
     (v (vector/of-iter (iter/of-array xs)))]
@@ -37,7 +38,8 @@
 (impl fold/Foldable Pair (type Item bool/T) (fold fold-pair))
 
 (test "custom folds infer an item type distinct from the accumulator"
-  (let/* [(xs (new Pair true false))
+  (let/* [
+    (xs (new Pair true false))
     (trace (array/literal _ 0))]
     (do (fold/for-each xs (lambda [b]
       (array/set trace 0 (+ (* 10 (array/get trace 0)) (if b 1 2)))))
@@ -54,7 +56,8 @@
     ((Ok _) false)))
 
 (test "the first error stops traversal before a trapping item"
-  (let/* [(xs (array/literal _ 2 0 -1))
+  (let/* [
+    (xs (array/literal _ 2 0 -1))
     (stream (iter/of-array xs))]
     (and (stops xs)
       (stops (list/of-iter (iter/of-array xs)))
@@ -68,7 +71,8 @@
     (= (result/value-or (fold/try-left (array/literal _ 20 22) 0 checked) 0) 42)))
 
 (test "try-for-each infers the error type and returns the original object"
-  (let/* [(xs (iter/of-array (array/literal _ 1 2 3)))
+  (let/* [
+    (xs (iter/of-array (array/literal _ 1 2 3)))
     (error (array/literal _ 42))
     (outcome (fold/try-for-each xs (lambda [n]
       (if (= n 2) (variant result/T Err error) (variant result/T Ok ())))))]
@@ -82,7 +86,8 @@
 (fn failed [(error bytes/T)] Reading (variant Reading Err error))
 
 (test "try-values skips the step for an input error and leaves the tail unread"
-  (let/* [(error (bytes/repeat 42 1))
+  (let/* [
+    (error (bytes/repeat 42 1))
     (stream (iter/of-array (array/literal _ (reading 1) (failed error) (reading 3))))
     (seen (array/literal _ 0))
     (outcome (fold/try-values stream 0 (lambda [n x]
@@ -93,7 +98,8 @@
       ((Ok _) false))))
 
 (test "try-values stops before a later input error when the step fails"
-  (let/* [(first (bytes/repeat 1 1))
+  (let/* [
+    (first (bytes/repeat 1 1))
     (later (bytes/repeat 2 1))
     (stream (iter/of-array (array/literal _ (reading 1) (failed later))))
     (outcome (fold/try-values stream true (lambda [_ _] (raise first))))]
@@ -125,7 +131,8 @@
     (= (total (list/prepend (reading 42) (list/empty))) 42)))
 
 (test "pair folds propagate the first failure and skip the second callback"
-  (let/* [(error (bytes/repeat 42 1))
+  (let/* [
+    (error (bytes/repeat 42 1))
     (outcome (fold/try-left (pair/make 1 2) 0
       (lambda [_ x] Reading
         (if (= x 1) (failed error) (trap)))))]

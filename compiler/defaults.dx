@@ -18,7 +18,9 @@
 (fn presence [(ctx signatures/Context) (source sources/Source) (name text/T) (type signatures/Type)
   (parts (array/T reader/Form)) (start i32/T) (field bool/T)] (result/T Presence signatures/Error)
   (if (= start (array/length parts)) (variant _ Ok (variant _ Required))
-    (let/* [(marker (array/get parts start)) (remaining (- (array/length parts) start))]
+    (let/* [
+      (marker (array/get parts start))
+      (remaining (- (array/length parts) start))]
       (match (get marker value)
         ((Keyword "packed") :when (and field (>= remaining 2) (<= start 3))
           (presence ctx source name type parts (+ start 2) field))
@@ -48,7 +50,8 @@
   (marker reader/Form) (label text/T)] (result/T variants/Case signatures/Error)
   (if (! (variants/is-enum type))
     (raise (signatures/problem source marker (text/format "variant default for '" name "' needs an enum type")))
-    (let/* [(all (try-result (variants/cases ctx type source marker)))
+    (let/* [
+      (all (try-result (variants/cases ctx type source marker)))
       (context (text/format "in default for '" name "'"))
       (item (try-result (variants/lookup all source marker label context)))]
       (if (= (array/length (get item payload)) 0) (variant _ Ok item)
@@ -56,7 +59,8 @@
 
 (fn/private check [(source sources/Source) (name text/T) (type signatures/Type)
   (marker reader/Form) (value reader/Form)] (result/T unit/T signatures/Error)
-  (let/* [(expected (signatures/underlying type))
+  (let/* [
+    (expected (signatures/underlying type))
     (label (text/format "default for '" name "'"))]
     (match (get value value)
       ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))

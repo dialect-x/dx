@@ -15,14 +15,16 @@
 (struct Event [(done bool/T) (offset i64/T)] :derive [equal/Eq order/Ord])
 
 (test "derived ordering uses the boolean first and signed offsets to break ties"
-  (let/* [(first (new Event false (i64/from-i32 -1)))
+  (let/* [
+    (first (new Event false (i64/from-i32 -1)))
     (second (new Event false (i64/literal "9223372036854775807")))
     (last (new Event true (i64/literal "-9223372036854775808")))
     (items (array/literal Event last second first))]
     (equal/same (array/sorted items) (array/literal Event first second last))))
 
 (test "a boolean projection groups stably and locates the exact true range"
-  (let/* [(items (array/literal i32/T 3 -1 4 0 -2 1))
+  (let/* [
+    (items (array/literal i32/T 3 -1 4 0 -2 1))
     (positive (lambda [(x i32/T)] (> x 0)))
     (sorted (array/sorted-by items positive))
     ([start end] (array/equal-range-by sorted true positive))]

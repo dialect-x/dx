@@ -37,8 +37,8 @@ try {
       }
     }
   }
-  // Walk unqueried columns in two identifiers so the position cache
-  // cannot satisfy these requests. Keep the same source and dependencies.
+  // Walk unqueried columns in two identifiers so the position cache cannot satisfy these requests.
+  // Keep the same source and dependencies.
   const fresh = []
   for (const [line, start, name, type] of [
     [9, 11, 'problem', 'directory/WalkError'],

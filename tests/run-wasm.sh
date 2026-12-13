@@ -101,8 +101,8 @@ wasm-tools validate --features all "$work/suspend.wasm"
 [[ $("${resume[@]}" run "$work/suspend.wasm" 0) == 11 ]]
 [[ $("${resume[@]}" abandon "$work/suspend.wasm") == 1 ]]
 [[ $("${resume[@]}" nested "$work/suspend.wasm") == 42 ]]
-# The peer gets the outgoing stack as its final parameter. Returning from
-# the peer directly and resuming that stack take different paths.
+# The peer gets the outgoing stack as its final parameter.
+# Returning from the peer directly and resuming that stack take different paths.
 moon run src/cmd/dx -- '
 (import std/pair)
 (tag handoff [] i32/T)
@@ -144,8 +144,8 @@ wasm-tools validate --features all "$work/switch.wasm"
 [[ $("${resume[@]}" no-reply "$work/switch.wasm") == 9 ]]
 [[ $("${resume[@]}" multiple "$work/switch.wasm") == 42 ]]
 [[ $("${resume[@]}" escaping "$work/switch.wasm") == 42 ]]
-# Check definite initialization of a non-null reply. Wasmtime 48.0.11
-# panics even on a minimal handwritten switch returning a typed function.
+# Check definite initialization of a non-null reply.
+# Wasmtime 48.0.11 panics even on a minimal handwritten switch returning a typed function.
 moon run src/cmd/dx -- '
 (import std/pair)
 (tag move [] i32/T)
@@ -170,8 +170,8 @@ moon run src/cmd/dx -- '
     (:on ask [n rest] (cont/resume rest (i64/from-i32 (+ n 4)) 2))))' > "$work/replies.wat"
 wasm-tools parse "$work/replies.wat" -o "$work/replies.wasm"
 [[ $(wasmtime run -W stack-switching=y --invoke run "$work/replies.wasm") == 42 ]]
-# Both instances use the same tag. The payload, reply and final return
-# are checked at their respective boundaries.
+# Both instances use the same tag.
+# The payload, reply and final return are checked at their respective boundaries.
 moon run src/cmd/dx -- '
 (tag ask [i32/T] i64/T)
 (export "ask" (tag ask))
@@ -509,8 +509,8 @@ assert.equal(choose(0, 13, 4), 4)
 assert.equal(difference(7, 2), 5)
 assert.equal(difference(-2147483648, 1), 2147483647)
 JS
-# File-based CLI fixtures and the runtime compiler use independent scratch
-# files. Wait for both before cleanup, including when either process fails.
+# File-based CLI fixtures and the runtime compiler use independent scratch files.
+# Wait for both before cleanup, including when either process fails.
 mkdir "$work/cli" "$work/runtime"
 node tests/cli-files.mjs "$work/cli" &
 cli_pid=$!

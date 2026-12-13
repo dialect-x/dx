@@ -3,8 +3,7 @@ import {execFileSync} from 'node:child_process'
 
 export function checkPackedReferences(compile) {
   const instantiate = (binary, imports) => new WebAssembly.Instance(new WebAssembly.Module(binary), imports).exports
-  // An independently assembled provider fixes the packed widths and mutability
-  // even if dX's producer and consumer would otherwise agree on a wrong ABI.
+  // An independently assembled provider fixes the packed widths and mutability even if dX's producer and consumer would otherwise agree on a wrong ABI.
   {
     const host = instantiate(execFileSync('wasm-tools', ['parse', '-'], {input: `(module
       (type $text (array (mut i16)))

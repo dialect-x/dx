@@ -26,7 +26,8 @@
     (34 "\\\"") (92 "\\\\") (8 "\\b") (9 "\\t") (10 "\\n") (12 "\\f") (13 "\\r")
     (_ (unicode-escape unit))))
 
-; Keep ordinary runs together. Only a matched surrogate pair can occur in a raw run.
+; Keep ordinary runs together.
+; Only a matched surrogate pair can occur in a raw run.
 (fn/private append-run [(out text/Builder) (value text/T) (start i32/T) (end i32/T)] unit/T
   (if (= start end) ()
     (text/append out (if (and (= start 0) (= end (text/code-unit-length value)))
@@ -65,7 +66,8 @@
 (fn/private read-hex [(s text/T) (at i32/T) (left i32/T) (value i32/T)] (result/T i32/T i32/T)
   (if (= left 0) (variant result/T Ok value)
     (if (= at (text/code-unit-length s)) (variant result/T Err at)
-      (let/* [(c (text/code-unit-at s at))
+      (let/* [
+        (c (text/code-unit-at s at))
         (digit (match c
           ((:range 48 57) (- c 48))
           ((:range 65 70) (- c 55))
@@ -99,7 +101,8 @@
             (variant result/T Ok (+ at 1))))
         ((:range 0 31) (variant result/T Err (error-offset pending-high at)))
         (_
-          (let/* [(escaped (= c 92))
+          (let/* [
+            (escaped (= c 92))
             (unit (if escaped
               (match (read-escape s (+ at 1))
                 ((Ok n) n)
@@ -118,10 +121,12 @@
   (text/from-code-units (array/of-vector units) 0 (vector/length units)))
 
 (fn read-string [(s text/T)] (result/T text/T i32/T)
-  (let/* [(at (skip-space s 0))
+  (let/* [
+    (at (skip-space s 0))
     (units ((vector/create i32/T)))]
     (if (!= (peek-unit s at) 34) (raise at)
-      (let/* [(end (try-result (read-body s (+ at 1) units -1)))
+      (let/* [
+        (end (try-result (read-body s (+ at 1) units -1)))
         (next (skip-space s end))]
         (if (= next (text/code-unit-length s)) (variant result/T Ok (decoded units)) (raise next))))))
 
@@ -134,25 +139,30 @@
     (_ at)))
 
 (fn/private number-end [(s text/T) (start i32/T)] (result/T i32/T i32/T)
-  (let/* [(integer (if (= (peek-unit s start) 45) (+ start 1) start))
+  (let/* [
+    (integer (if (= (peek-unit s start) 45) (+ start 1) start))
     (after-integer (match (peek-unit s integer)
       (48 (+ integer 1))
       ((:range 49 57) (skip-digits s (+ integer 1)))
       (_ (return (variant result/T Err integer)))))
     (after-fraction (if (= (peek-unit s after-integer) 46)
-      (let/* [(first (+ after-integer 1)) (end (skip-digits s first))]
+      (let/* [
+        (first (+ after-integer 1))
+        (end (skip-digits s first))]
         (if (= end first) (return (variant result/T Err first)) end))
       after-integer))]
     (match (peek-unit s after-fraction)
       ((:or 69 101)
-        (let/* [(sign (+ after-fraction 1))
+        (let/* [
+          (sign (+ after-fraction 1))
           (first (match (peek-unit s sign) ((:or 43 45) (+ sign 1)) (_ sign)))
           (end (skip-digits s first))]
           (if (= first end) (variant result/T Err first) (variant result/T Ok end))))
       (_ (variant result/T Ok after-fraction)))))
 
 (fn read-number [(s text/T)] (result/T text/T i32/T)
-  (let/* [(start (skip-space s 0))
+  (let/* [
+    (start (skip-space s 0))
     (end (try-result (number-end s start)))
     (next (skip-space s end))]
     (if (!= next (text/code-unit-length s)) (variant result/T Err next)
@@ -226,7 +236,8 @@
 
 (fn/private read-member [(s text/T) (at i32/T) (items (vector/T Member)) (parent Frames)] (result/T T i32/T)
   (if (!= (peek-unit s at) 34) (raise at)
-    (let/* [(units ((vector/create i32/T)))
+    (let/* [
+      (units ((vector/create i32/T)))
       (end (try-result (read-body s (+ at 1) units -1)))
       (colon (skip-space s end))]
       (if (!= (peek-unit s colon) 58) (raise colon)
@@ -261,7 +272,9 @@
     (116 (accept s (try-result (word-end s at "true" 0)) (variant T Bool true) frames))
     (102 (accept s (try-result (word-end s at "false" 0)) (variant T Bool false) frames))
     (34
-      (let/* [(units ((vector/create i32/T))) (end (try-result (read-body s (+ at 1) units -1)))]
+      (let/* [
+        (units ((vector/create i32/T)))
+        (end (try-result (read-body s (+ at 1) units -1)))]
         (accept s end (variant T String (decoded units)) frames)))
     ((:or 45 (:range 48 57))
       (let end (try-result (number-end s at))
@@ -316,8 +329,8 @@
             (write-value out (get member value) (variant OutputFrames ObjectTail items (+ index 1) parent) depth)))))))
 
 (fn/private write-value [(out text/Builder) (value T) (frames OutputFrames) (depth i32/T)] (result/T text/T WriteError)
-  ; A cycle revisits an active container. Inspect the path at increasing depths
-  ; so a deep acyclic tree takes linear total path comparisons along a branch.
+  ; A cycle revisits an active container.
+  ; Inspect the path at increasing depths so a deep acyclic tree takes linear total path comparisons along a branch.
   (do
     (if (and (> depth 0) (= (i32/& depth (- depth 1)) 0)
       (match value ((Array xs) (> (array/length xs) 0)) ((Object xs) (> (array/length xs) 0)) (_ false))
@@ -381,7 +394,8 @@
 (fn/private (decode-integer Item) [(value T) (target IntegerType) (parse (-> text/T (option/T Item)))] (result/T Item DecodeError)
   (match value
     ((Number token)
-      ; Decimal parsers accept leading zeros. Public Number constructors can bypass read.
+      ; Decimal parsers accept leading zeros.
+      ; Public Number constructors can bypass read.
       (let start (if (= (peek-unit token 0) 45) 1 0)
         (if (and (= (peek-unit token start) 48) (< (+ start 1) (text/code-unit-length token)))
           (variant result/T Err (variant DecodeError InvalidInteger target token))
@@ -400,7 +414,8 @@
   (parse (-> text/T (option/T Item)))] (result/T Item DecodeError)
   (match value
     ((Number token)
-      ; Number is public. Check the entire token before decimal conversion.
+      ; Number is public.
+      ; Check the entire token before decimal conversion.
       (let end (try-result (number-end token 0)
         :map-error (lambda [_] (variant DecodeError InvalidFloat width token)))
         (if (!= end (text/code-unit-length token)) (raise (variant DecodeError InvalidFloat width token))
@@ -565,7 +580,8 @@
 (impl Decode vector/T (decode decode-vector))
 
 (fn/private (decode-map (V Decode)) [(value T)] (result/T (map/T text/T V) DecodeError)
-  (let/* [(members (try-result (decode-object value)))
+  (let/* [
+    (members (try-result (decode-object value)))
     (table ((map/create text/T V)))]
     (do
       (try-result (array/try-for-each members

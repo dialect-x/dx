@@ -1,7 +1,8 @@
 // Probe instructions have the same encoded width as the original opcodes.
 // Addition and opposite-signed truncation preserve the operand and result types.
 const probes = new Map([
-  // Only assemble the probe. Switching tail mode preserves all index bytes.
+  // Only assemble the probe.
+  // Switching tail mode preserves all index bytes.
   // The last field counts unsigned LEB128 immediates after the opcode.
   ['call', [0x10, 'return_call', 0x12, 1]],
   ['call_indirect', [0x11, 'return_call_indirect', 0x13, 2]],
@@ -27,8 +28,8 @@ for (const [op, signed] of [
   probes.set(op + '_u', [signed + 1, op + '_s', signed])
 }
 
-// Skip WAT strings, including quoted identifiers. A source string can contain
-// the literal spelling of a compiler marker.
+// Skip WAT strings, including quoted identifiers.
+// A source string can contain the literal spelling of a compiler marker.
 export function stripTrapMarkers(wat) {
   if (!wat.includes('(;dx.trap ')) return wat
   return wat.replace(/"(?:\\[\s\S]|[^"\\])*"| \(;dx\.trap \d+ \d+;\)/g,
@@ -38,8 +39,8 @@ export function stripTrapMarkers(wat) {
 export function trapProbe(wat) {
   const traps = []
   if (!wat.includes('(;dx.trap ')) return {wat, traps}
-  // The compiler emits folded WAT. An operator follows its operands in
-  // the binary, so record its location when the enclosing form closes.
+  // The compiler emits folded WAT.
+  // An operator follows its operands in the binary, so record its location when the enclosing form closes.
   const pending = []
   const tokens = /"(?:\\[\s\S]|[^"\\])*"|\(([\w.]+) \(;dx\.trap (\d+) (\d+);\)|[()]/g
   const probe = wat.replace(tokens, (token, op, line, column) => {

@@ -120,8 +120,7 @@ export function checkStdinLines(compile) {
     chunks([head, 29], [[-29, '', 2]])
   }
   chunks([Buffer.from([65, 0xff])], [[1, 'A'], [-101, '', 0]])
-  // A pending decoding error belongs to its cursor, even when another
-  // reader consumes the next bytes from the same descriptor.
+  // A pending decoding error belongs to its cursor, even when another reader consumes the next bytes from the same descriptor.
   const damagedReader = api.chunks(), otherReader = api.chunks()
   input.push(Buffer.from([65, 0xff]), Buffer.from('B'))
   assert.equal(api.pull(damagedReader), 1n)

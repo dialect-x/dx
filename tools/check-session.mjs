@@ -7,8 +7,8 @@ import {createInterface} from 'node:readline'
 
 const entry = process.argv[2]
 
-// Map insertion order follows the compiler's reads. Stop at the first edit:
-// the new import graph may no longer reach the remaining paths.
+// Map insertion order follows the compiler's reads.
+// Stop at the first edit: the new import graph may no longer reach the remaining paths.
 let snapshot
 let reads
 const compiler = createCompilerSession(path => {
@@ -19,8 +19,8 @@ const compiler = createCompilerSession(path => {
   if (!reads.has(path)) reads.set(path, present)
 })
 
-// Keep recent hits and misses for one verified snapshot. Cursor positions
-// are unbounded even in a tiny file, so evict older entries.
+// Keep recent hits and misses for one verified snapshot.
+// Cursor positions are unbounded even in a tiny file, so evict older entries.
 const answers = new Map()
 const capacity = 64
 function check(position) {
@@ -30,8 +30,8 @@ function check(position) {
     if (snapshot) {
       let unchanged = true
       for (const [path, previous] of snapshot.inputs) {
-        // A probe may never have led to a read. Optional inputs that
-        // disappeared need resolution again before attempting to read them.
+        // A probe may never have led to a read.
+        // Optional inputs that disappeared need resolution again before attempting to read them.
         const probe = typeof previous === 'boolean'
         if (!probe && (path.endsWith('/dx.lib') || path.endsWith('/dx.lock')) && !existsSync(path)) {
           unchanged = false
@@ -64,8 +64,8 @@ function check(position) {
       return reply
     }
     const diagnostic = compiler.check(entry)
-    // Only completed checks reach here. Filesystem and UTF-8 exceptions
-    // leave no reusable result, so repairs are always observed.
+    // Only completed checks reach here.
+    // Filesystem and UTF-8 exceptions leave no reusable result, so repairs are always observed.
     const reply = diagnostic ? {ok: false, diagnostic} : {ok: true}
     snapshot = {inputs: reads, reply}
     return reply

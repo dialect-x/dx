@@ -121,8 +121,8 @@ export function checkTypedTables(compile, {assemble, recover, recoverAll}) {
     }
   }
 
-  // A different call_indirect signature is valid Wasm. The instruction traps
-  // after its inputs have run, even when the table has a known non-null type.
+  // A different call_indirect signature is valid Wasm.
+  // The instruction traps after its inputs have run, even when the table has a known non-null type.
   const mismatch = assemble(`(module
     (type $a (func (param i32) (result i32)))
     (type $b (func (param i32) (result i64)))

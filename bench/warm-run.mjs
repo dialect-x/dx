@@ -1,5 +1,5 @@
-// Alternate cached launches with their individual stages. These timings overlap
-// (e.g. validation includes Node startup), so do not add the medians together.
+// Alternate cached launches with their individual stages.
+// These timings overlap (e.g. validation includes Node startup), so do not add the medians together.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {execFileSync} from 'node:child_process'
@@ -32,8 +32,8 @@ try {
   const lookup = () => run('moon', 'run', 'src/cmd/dx', '--target', 'wasm-gc', '--release', '--build-only', '--quiet')
   const build = lookup()
   const artifact = JSON.parse(build).artifacts_path[0]
-  // Build history can affect a no-op lookup. This file is optional and
-  // toolchain-specific, so use it only as context for the measurements.
+  // Build history can affect a no-op lookup.
+  // This file is optional and toolchain-specific, so use it only as context for the measurements.
   const database = statSync(join(cwd, '_build', '.moon_db'), {throwIfNoEntry: false})
   console.log({moonDatabaseBytes: database?.size, compilerBytes: statSync(artifact).size})
   const hash = createHash('sha256').update(readFileSync(artifact)).digest('hex')
@@ -79,8 +79,8 @@ try {
       if (baseline) tasks.push([name + ' baseline', () => run(baseline, 'run', ...args), 'hello\n'])
     }
   }
-  // Explicit Node measurements use process.execPath. A measured shell launch
-  // that falls back to Node would otherwise silently time a different path.
+  // Explicit Node measurements use process.execPath.
+  // A measured shell launch that falls back to Node would otherwise silently time a different path.
   writeFileSync(join(work, 'node'), '#!/bin/sh\necho "Unexpected Node fallback in warm launch" >&2\nexit 71\n',
     {mode: 0o755, flag: 'wx'})
   const times = Object.fromEntries(tasks.map(([key]) => [key, []]))

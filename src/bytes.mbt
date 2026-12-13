@@ -103,8 +103,8 @@ fn Scope::byte_literal(
 }
 
 ///|
-/// Keep operands available for constant projections. Signed byte values
-/// use the shortest i32.const encoding for the low eight bits.
+/// Keep operands available for constant projections.
+/// Signed byte values use the shortest i32.const encoding for the low eight bits.
 fn constant_byte_storage(items : Array[CheckedExpr]) -> LiteralStorage? {
   guard items is [first, ..] && first.op is I32Const(initial) else {
     return None
@@ -121,8 +121,7 @@ fn constant_byte_storage(items : Array[CheckedExpr]) -> LiteralStorage? {
     let value = n << 24 >> 24
     savings += if value >= -64 && value <= 63 { 1 } else { 2 }
   }
-  // A standalone data section, data count and array.new_data add 12
-  // bytes over array.new_fixed before counting the individual values.
+  // A standalone data section, data count and array.new_data add 12 bytes over array.new_fixed before counting the individual values.
   if uniform && items.length() >= 2 {
     Some(RepeatedByte(initial << 24 >> 24))
   } else if savings > 12 {
@@ -147,8 +146,8 @@ fn TypeEnv::byte_segment(self : TypeEnv, bytes : Bytes) -> Int32 {
 }
 
 ///|
-/// Each evaluation reads the segment into a new mutable array. The segment
-/// must stay available after initialization and across repeated calls.
+/// Each evaluation reads the segment into a new mutable array.
+/// The segment must stay available after initialization and across repeated calls.
 fn TypeEnv::emit_byte_segments(self : TypeEnv, out : StringBuilder) -> Unit {
   for bytes, index in self.byte_segments {
     out.write_string(" (data $byteData\{index} \"")

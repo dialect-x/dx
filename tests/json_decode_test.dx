@@ -6,7 +6,8 @@
 (struct User [(name text/T) (active bool/T) (score (option/T i32/T))] :derive [json/Encode])
 
 (fn user [(value json/T)] (result/T User json/DecodeError)
-  (let/* [(name (try-result (json/decode-field value "name" json/decode-text)))
+  (let/* [
+    (name (try-result (json/decode-field value "name" json/decode-text)))
     (active (try-result (json/decode-field value "active" json/decode-bool)))
     (score (try-result (json/decode-field value "score" (json/decode-nullable json/decode-i32))))]
     (variant result/T Ok (new User name active score))))

@@ -48,8 +48,9 @@
 
 (struct Word64 [(value i64/T) (end i32/T)])
 
-; The last group has fewer than seven usable bits. Signed fields must
-; repeat the sign bit in every unused position. An unsigned field fills with zero.
+; The last group has fewer than seven usable bits.
+; Signed fields must repeat the sign bit in every unused position.
+; An unsigned field fills with zero.
 (fn/private overflows [(byte i32/T) (sign-bit i32/T)] bool/T
   (if (= sign-bit 0) (> byte 1)
     (and (>= byte sign-bit) (< byte (- 128 sign-bit)))))
@@ -61,7 +62,8 @@
       (do
         (if (and (= shift last-shift) (>= byte 128)) (raise (variant Error TooLong at)) ())
         (if (and (= shift last-shift) (overflows byte sign-bit)) (raise (variant Error Overflow at)) ())
-        (let/* [(low (i32/& byte 127))
+        (let/* [
+          (low (i32/& byte 127))
           (chunk (if (and (!= sign-bit 0) (< byte 128) (>= low 64)) (- low 128) low))
           (value (i64/| bits (i64/<< (i64/from-i32 chunk) (i64/from-i32 shift))))]
           (if (< byte 128) (variant result/T Ok (new Word64 value (+ at 1)))
@@ -85,13 +87,15 @@
   (bounded-wide data at limit 63 1))
 
 (fn size-u64 [(value i64/T)] i32/T
-  ; Set bit zero so even zero has one significant bit. Round up to groups of seven.
+  ; Set bit zero so even zero has one significant bit.
+  ; Round up to groups of seven.
   (let zeros (i64/low-bits (i64/count-leading-zeros (i64/| value (i64/from-i32 1))))
     (i32// (- 70 zeros) 7)))
 
 (fn size-s64 [(value i64/T)] i32/T
   ; Invert negative values to count redundant sign bits, then keep one sign bit.
-  (let/* [(magnitude (i64/^ value (i64/>> value (i64/from-i32 63))))
+  (let/* [
+    (magnitude (i64/^ value (i64/>> value (i64/from-i32 63))))
     (zeros (i64/low-bits (i64/count-leading-zeros magnitude)))]
     (i32// (- 71 zeros) 7)))
 

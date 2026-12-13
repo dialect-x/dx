@@ -11,8 +11,8 @@ export const boundContinuationWat = `(module
     (func (export "run") (type $bound)
       i32.const 42 ref.func $identity cont.new $source cont.bind $source $target resume $target))`
 
-// Use Wasmtime for stack switching. The Node engine hosting the reader
-// need not implement the instructions in the input or recovered module.
+// Use Wasmtime for stack switching.
+// The Node engine hosting the reader need not implement the instructions in the input or recovered module.
 export function checkContinuations(path, reverse, compile) {
   const assemble = input => execFileSync('wasm-tools', ['parse', '-', '-o', path], {input})
   const validate = () => execFileSync('wasm-tools', ['validate', '--features', 'stack-switching', path])
@@ -91,8 +91,8 @@ export function checkContinuations(path, reverse, compile) {
       (global/set total (+ (global/get total) n)))
     (fn/private parts [(n i32/T)] (pair/T i32/T i64/T)
       (pair/make n (i64/from-i32 (+ n (global/get total)))))`
-  // Direct receivers need no GC container. Use the same trait for both
-  // result shapes and observe the effect before reading the second result.
+  // Direct receivers need no GC container.
+  // Use the same trait for both result shapes and observe the effect before reading the second result.
   assemble(compile(`(import std/pair)
     (trait Resume (type Input) (type Output) (run [Self Input] Output))
     (type/alias (Job A B) (cont/T A [A B]))
@@ -112,8 +112,8 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   assert.equal(run('run'), '42')
 
-  // Project the result through a continuation alias. The two implementations
-  // consume the same input but resume with different result counts.
+  // Project the result through a continuation alias.
+  // The two implementations consume the same input but resume with different result counts.
   assemble(compile(`(import std/pair)
     (trait Resume (type Input) (type Output) (run [Self Input] Output))
     (type/alias (Job A B) (cont/T A [A B]))
@@ -149,8 +149,7 @@ export function checkContinuations(path, reverse, compile) {
   assemble(compile(nullable.stdout))
   checkTrap('null', /wasm trap: null reference/)
 
-  // The expected continuation signature specializes the callback before
-  // the caller provides any arguments, including through nullable coercion.
+  // The expected continuation signature specializes the callback before the caller provides any arguments, including through nullable coercion.
   assemble(compile(`(import std/pair)
     (fn/private (duplicate A) [(x A)] (pair/T A A) (pair/make x x))
     (fn/private (identity A) [(x A)] A x)
@@ -164,8 +163,8 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   assert.equal(run('run'), '42')
 
-  // The first slot fixes A before resumption. The caller learns B from
-  // the other slot without an annotation on the local result.
+  // The first slot fixes A before resumption.
+  // The caller learns B from the other slot without an annotation on the local result.
   assemble(compile(`(import std/pair)
     (import std/option)
     (type/alias (Job B) (cont/T [(option/T i32/T) B]))
@@ -187,8 +186,8 @@ export function checkContinuations(path, reverse, compile) {
   assert.equal(run('run'), '42')
   assert.equal(run('later'), '42')
 
-  // Immediate resumption uses the callback's positional arguments for
-  // inference. The tag observes both argument effects in written order.
+  // Immediate resumption uses the callback's positional arguments for inference.
+  // The tag observes both argument effects in written order.
   const immediate = compile(`(import std/pair)
     (import std/option)
     (import std/cont :as c)
@@ -222,8 +221,9 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   for (const name of ['run', 'scalar', 'result-only', 'empty']) assert.equal(run(name), '42')
 
-  // The prefix runs at bind time. The remaining input runs before the
-  // callback body. An empty prefix still produces a one-shot continuation.
+  // The prefix runs at bind time.
+  // The remaining input runs before the callback body.
+  // An empty prefix still produces a one-shot continuation.
   const genericBound = compile(`(import std/pair)
     (import std/cont :as c)
     (global (mut trace) i32/T 0)
@@ -282,8 +282,8 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   assert.equal(run('run'), '42')
 
-  // A suspension reply supplies the first result. The second has a
-  // different width, and only resuming the saved reference increments count.
+  // A suspension reply supplies the first result.
+  // The second has a different width, and only resuming the saved reference increments count.
   const capture = `(local $saved (ref $rest))
     block $caught (result i32 (ref $rest))
       ref.func $work cont.new $k resume $k (on $pause $caught)
@@ -353,8 +353,8 @@ export function checkContinuations(path, reverse, compile) {
   validate()
   for (const name of ['replace', 'resume', 'exit']) assert.equal(run(name), '42')
 
-  // A zero-result resume leaves the previous stack intact. The side
-  // effect must happen exactly once, including through a bound argument.
+  // A zero-result resume leaves the previous stack intact.
+  // The side effect must happen exactly once, including through a bound argument.
   assemble(`(module
     (type $set (func (param i32))) (type $work (func))
     (type $source (cont $set)) (type $k (cont $work))
@@ -450,8 +450,7 @@ export function checkContinuations(path, reverse, compile) {
     checkHelpers()
   }
 
-  // Cross-link in both directions so matching mistakes in the recovered
-  // import and export signatures cannot cancel each other out.
+  // Cross-link in both directions so matching mistakes in the recovered import and export signatures cannot cancel each other out.
   const signature = `(type $fn (func (param i32) (result i32))) (type $k (cont $fn))`
   const pass = '(param (ref $k)) (result (ref null $k))'
   const provider = `(module ${signature} (func (export "pass") ${pass} local.get 0))`
@@ -520,8 +519,8 @@ export function checkContinuations(path, reverse, compile) {
     checkTrap('reuse', /continuation already consumed/, '--preload', 'host=' + file)
   })
 
-  // An imported callback global can use an equivalent continuation at
-  // another index. The target of call_ref names the original signature.
+  // An imported callback global can use an equivalent continuation at another index.
+  // The target of call_ref names the original signature.
   crossLink(`(module ${callbackTypes}
     (func $keep (type $cb) local.get 0)
     (global $seed (ref $cb) (ref.func $keep))
@@ -534,8 +533,8 @@ export function checkContinuations(path, reverse, compile) {
     (func (export "run") (result i32)
       i32.const 42 ref.func $id cont.new $k global.get $callback call_ref $cb resume $k))`)
 
-  // Matching outer arity is insufficient. The continuation signature
-  // and its nullability have to agree independently in both positions.
+  // Matching outer arity is insufficient.
+  // The continuation signature and its nullability have to agree independently in both positions.
   for (const shape of [
     '(param (ref null $wideK)) (result (ref null $k))',
     '(param (ref null $k)) (result (ref null $wideK))',
@@ -553,8 +552,8 @@ export function checkContinuations(path, reverse, compile) {
     assert.deepEqual(reverse(), {status: 1, stdout: '', stderr: 'unsupported operand type at instruction 2\n'}, shape)
   }
 
-  // A callback containing a continuation of another indexed signature
-  // goes beyond the reader's expansion limit. The module itself is valid.
+  // A callback containing a continuation of another indexed signature goes beyond the reader's expansion limit.
+  // The module itself is valid.
   assemble(`(module ${callbackTypes}
     (type $deep (cont $cb))
     (type $nested (func (param (ref $deep))))
@@ -630,8 +629,8 @@ export function checkContinuations(path, reverse, compile) {
   assemble(compile(nested.stdout))
   checkWithGC('nested', '42')
 
-  // Keep the handler independent of the reader. It consumes payloads in
-  // stack order and supplies a reply to the captured continuation.
+  // Keep the handler independent of the reader.
+  // It consumes payloads in stack order and supplies a reply to the captured continuation.
   const protocol = path + '.protocol.wasm'
   assemble('(module (tag (export "pause")))')
   validate()
@@ -730,7 +729,8 @@ export function checkContinuations(path, reverse, compile) {
     }
   }
 
-  // Recover each side independently. The middle reply is discarded.
+  // Recover each side independently.
+  // The middle reply is discarded.
   const multiWorker = `(module
     (tag $ask (export "ask") (param i32) (result i64 f32 i32))
     (func (export "work") (result i32) (local $last i32)
@@ -773,8 +773,8 @@ export function checkContinuations(path, reverse, compile) {
     status: 1, stdout: '', stderr: 'branch values do not match the label at depth 0\n',
   })
 
-  // The suspension normally expects an i64 reply. An injected exception
-  // replaces that reply and is caught inside the suspended computation.
+  // The suspension normally expects an i64 reply.
+  // An injected exception replaces that reply and is caught inside the suspended computation.
   const suspended = `(local $saved (ref $rest))
     block $paused (result (ref $rest))
       ref.func $work cont.new $k resume $k (on $pause $paused) return
@@ -970,8 +970,8 @@ export function checkContinuations(path, reverse, compile) {
     }
   }
 
-  // The reply to switch is one i32 even when the enclosing computation
-  // finishes with zero or two values. Observe the outgoing stack's write.
+  // The reply to switch is one i32 even when the enclosing computation finishes with zero or two values.
+  // Observe the outgoing stack's write.
   for (const [results, finish, consume] of [
     ['', 'global.set $seen', 'global.get $seen'],
     ['(result i32 i64)', 'i64.const 2', 'i32.wrap_i64 i32.sub'],

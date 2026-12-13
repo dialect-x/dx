@@ -140,8 +140,8 @@ try {
   assert.deepEqual(await query(), {ok: true})
   assert.equal(run(), 'changed\n')
 
-  // The two providers are already loaded when bridge is resolved. Only
-  // the binding in bridge/dx.lib changes, never the ordered source list.
+  // The two providers are already loaded when bridge is resolved.
+  // Only the binding in bridge/dx.lib changes, never the ordered source list.
   mkdirSync(join(work, 'bridge'))
   put('left/api.dx', '(fn value [] i32/T 42)')
   put('right/api.dx', '(fn value [] bool/T true)')

@@ -172,7 +172,8 @@
   (args/choices spec (array/literal _ 1 2) level-name))
 
 (test "typed positional distinguishes omission and the selected value"
-  (let/* [(level (levels (args/optional "level")))
+  (let/* [
+    (level (levels (args/optional "level")))
     (specs (array/literal _ (args/choice-spec level)))]
     (and
       (match (args/parse "demo" "" specs (array/literal _))
@@ -183,7 +184,8 @@
         (_ false)))))
 
 (test "typed choices use the text fallback and the last explicit occurrence"
-  (let/* [(level (levels (args/option "level" "l" :fallback "low")))
+  (let/* [
+    (level (levels (args/option "level" "l" :fallback "low")))
     (specs (array/literal _ (args/choice-spec level)))]
     (and
       (match (args/parse "demo" "" specs (array/literal _))
@@ -194,7 +196,8 @@
         (_ false)))))
 
 (test "typed choices share declaration order with help errors and completion"
-  (let/* [(level (levels (args/option "level")))
+  (let/* [
+    (level (levels (args/option "level")))
     (specs (array/literal _ (args/choice-spec level)))]
     (and
       (text/contains (args/help "demo" "" specs) "(choices: low, high)")
@@ -221,7 +224,8 @@
       (invalid-choices (args/choice-spec (levels (args/option "level" :fallback "other")))))))
 
 (test "mutating input and error arrays cannot desynchronize indexed choices"
-  (let/* [(items (array/literal _ 1 2))
+  (let/* [
+    (items (array/literal _ 1 2))
     (level (args/choices (args/required "level") items level-name))
     (specs (array/literal _ (args/choice-spec level)))]
     (do
@@ -235,7 +239,8 @@
           (_ false))))))
 
 (test "typed selections preserve explicit occurrences and exclude defaults"
-  (let/* [(level (levels (args/option "level" "l" :fallback "low")))
+  (let/* [
+    (level (levels (args/option "level" "l" :fallback "low")))
     (specs (array/literal _ (args/choice-spec level)))]
     (and
       (match (args/parse "demo" "" specs (array/literal _))
@@ -246,7 +251,8 @@
         (_ false)))))
 
 (test "typed rest validates every positional and completes after a selection"
-  (let/* [(level (levels (args/rest "level")))
+  (let/* [
+    (level (levels (args/rest "level")))
     (specs (array/literal _ (args/choice-spec level)))]
     (and
       (match (args/parse "demo" "" specs (array/literal _ "high" "low"))
@@ -293,7 +299,8 @@
       (_ false))))
 
 (test "required option validates shared and local declarations after dispatch"
-  (let/* [(shared (array/literal _ (destination)))
+  (let/* [
+    (shared (array/literal _ (destination)))
     (local (array/literal _ (args/option "mode" "m" :required true)))
     (commands (array/literal _ (args/command 1 "run" "" local)))]
     (and
@@ -347,7 +354,8 @@
       (_ false))))
 
 (test "choice-or snapshots alternatives and spells each value once including the default"
-  (let/* [(calls (array/literal _ 0))
+  (let/* [
+    (calls (array/literal _ 0))
     (items (array/literal _ 2))
     (level (args/choice-or "level" 1 items
       (lambda [n]
@@ -384,7 +392,8 @@
           (_ false))))))
 
 (test "repeatable choices complete again after an earlier occurrence"
-  (let/* [(level (levels (args/options "level" "l")))
+  (let/* [
+    (level (levels (args/options "level" "l")))
     (specs (array/literal _ (args/choice-spec level)))]
     (and
       (text/contains (args/help "demo" "" specs) "--level <TEXT> (repeatable)")
@@ -444,7 +453,8 @@
         (_ false)))))
 
 (test "positional fallback respects choices and completion"
-  (let/* [(level (levels (args/optional "level" :fallback "low")))
+  (let/* [
+    (level (levels (args/optional "level" :fallback "low")))
     (specs (array/literal _ (args/choice-spec level)))
     (invalid (levels (args/optional "level" :fallback "unknown")))]
     (and
@@ -457,7 +467,8 @@
         (_ false)))))
 
 (test "optional-choice-or uses one spelling for parsing, help and completion"
-  (let/* [(level (args/optional-choice-or "level" 1 (array/literal _ 2) level-name))
+  (let/* [
+    (level (args/optional-choice-or "level" 1 (array/literal _ 2) level-name))
     (specs (array/literal _ (args/choice-spec level)))]
     (and
       (text/contains (args/help "demo" "" specs) "(default: low) (choices: low, high)")
@@ -524,7 +535,8 @@
       (_ false))))
 
 (test "shared integers retain order across a command and remain available for completion"
-  (let/* [(shared (array/literal _ (args/integers "offset" "o" :required true)))
+  (let/* [
+    (shared (array/literal _ (args/integers "offset" "o" :required true)))
     (commands (array/literal _ (args/command 1 "run" "")))]
     (and
       (match (args/dispatch "demo" "" shared commands (array/literal _ "-o1" "run" "-o" "-2" "-o1"))
@@ -598,7 +610,8 @@
       ((Err (BadSpec _)) true) (_ false))))
 
 (test "required rest choices validate in subcommands and complete after earlier values"
-  (let/* [(level (levels (args/rest "level" :required true)))
+  (let/* [
+    (level (levels (args/rest "level" :required true)))
     (commands (array/literal _ (args/command 1 "run" "" (array/literal _ (args/choice-spec level)))))
     (shared (array/literal args/Spec))]
     (and
@@ -647,7 +660,8 @@
       (equal/same (args/complete specs (array/literal _ "-l" "-1.5" "--li")) (array/literal _ "--limit")))))
 
 (test "decimal declarations reject empty labels and text choices"
-  (let/* [(empty (args/decimal "x" :label ""))
+  (let/* [
+    (empty (args/decimal "x" :label ""))
     (choice (args/one-of (args/decimal "x") (array/literal _ "1")))]
     (and
       (match (args/parse "demo" "" (array/literal _ empty) (array/literal _))
@@ -656,7 +670,8 @@
         ((Err (BadSpec "x")) true) (_ false)))))
 
 (test "shared decimal options on both sides of a command use the same store"
-  (let/* [(shared (array/literal _ (args/decimals "scale" "s" :required true)))
+  (let/* [
+    (shared (array/literal _ (args/decimals "scale" "s" :required true)))
     (commands (array/literal _ (args/command 1 "run" "")))]
     (match (args/dispatch "demo" "" shared commands (array/literal _ "-s1" "run" "--scale" "-.5"))
       ((Ok (Selected 1 opts))
@@ -665,7 +680,8 @@
       (_ false))))
 
 (test "decimal defaults preserve negative zero without recording an occurrence"
-  (let/* [(zero (f64/reinterpret-i64 (i64/literal "-9223372036854775808")))
+  (let/* [
+    (zero (f64/reinterpret-i64 (i64/literal "-9223372036854775808")))
     (specs (array/literal _ (args/decimal-or "offset" zero "o")))]
     (and
       (match (args/parse "demo" "" specs (array/literal _))
@@ -682,7 +698,8 @@
         (_ false)))))
 
 (test "decimal default help uses shortest digits and explicit arguments replace the fallback"
-  (let/* [(tiny (f64/reinterpret-i64 (i64/from-i32 1)))
+  (let/* [
+    (tiny (f64/reinterpret-i64 (i64/from-i32 1)))
     (specs (array/literal _ (args/decimal-or "step" tiny "s" "SIZE")))]
     (and
       (match (args/parse "demo" "" specs (array/literal _ "-h"))
@@ -706,7 +723,8 @@
     (invalid-default (i64/literal "9221120237041090560"))))
 
 (test "decimal defaults follow the selected subcommand scope"
-  (let/* [(shared (array/literal _ (args/decimal-or "factor" (f64/literal 0.5))))
+  (let/* [
+    (shared (array/literal _ (args/decimal-or "factor" (f64/literal 0.5))))
     (local (array/literal _ (args/decimal-or "offset" (f64/literal 1.5))))
     (commands (array/literal _ (args/command 1 "run" "" local) (args/command 2 "list" "")))]
     (and
@@ -723,7 +741,8 @@
 (enum Level (Low) (Medium) (High) :derive [enum/Values equal/Eq])
 
 (test "enum choices spell the default and each alternative once"
-  (let/* [(calls (array/literal _ 0))
+  (let/* [
+    (calls (array/literal _ 0))
     (fallback (variant Level Medium))
     (level (args/choice-or "level" fallback (enum/alternatives fallback)
       (lambda [item]
@@ -779,7 +798,8 @@
       (equal/same (args/complete specs (array/literal _ "-w" "-1s" "--wa")) (array/literal _ "--wait")))))
 
 (test "shared duration occurrences preserve order and return independent snapshots"
-  (let/* [(shared (array/literal _ (args/durations "wait" "w" :required true)))
+  (let/* [
+    (shared (array/literal _ (args/durations "wait" "w" :required true)))
     (commands (array/literal _ (args/command 1 "run" "")))]
     (match (args/dispatch "demo" "" shared commands (array/literal _ "-w1ms" "run" "--wait" "-1s"))
       ((Ok (Selected 1 opts))
@@ -791,7 +811,8 @@
       (_ false))))
 
 (test "duration declarations reject empty labels and text choices"
-  (let/* [(empty (args/duration "x" :label ""))
+  (let/* [
+    (empty (args/duration "x" :label ""))
     (choice (args/one-of (args/duration "x") (array/literal _ "1s")))]
     (and
       (match (args/parse "demo" "" (array/literal _ empty) (array/literal _))
@@ -842,7 +863,8 @@
         (_ false)))))
 
 (test "positional decimals enforce declaration order and finite defaults"
-  (let/* [(optional (args/optional-decimal "x"))
+  (let/* [
+    (optional (args/optional-decimal "x"))
     (tail (args/rest-decimals "tail" :required true))
     (invalid (args/optional-decimal-or "y" (f64/reinterpret-i64 (i64/literal "9218868437227405312"))))]
     (and

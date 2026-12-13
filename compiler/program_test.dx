@@ -8,12 +8,13 @@
 
 (fn/private check [(input text/T) (dependency text/T)]
   (result/T (array/T program/Function) signatures/Error)
-  (let/* [(loaded (sources/load "app.dx" (lambda [path]
-    (match path
-      ("app.dx" (variant _ Ok input))
-      ("dep.dx" (variant _ Ok dependency))
-      ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T)) (fn (same (A Eq)) [(x A) (y A)] bool/T true) (impl Eq bool/T (equal same-bool)) (fn same-bool [(x bool/T) (y bool/T)] bool/T true)"))
-      (_ (variant _ Err path)))) :standard true))
+  (let/* [
+    (loaded (sources/load "app.dx" (lambda [path]
+      (match path
+        ("app.dx" (variant _ Ok input))
+        ("dep.dx" (variant _ Ok dependency))
+        ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T)) (fn (same (A Eq)) [(x A) (y A)] bool/T true) (impl Eq bool/T (equal same-bool)) (fn same-bool [(x bool/T) (y bool/T)] bool/T true)"))
+        (_ (variant _ Err path)))) :standard true))
     (graph (match loaded ((Ok tree) tree) (_ (trap))))
     (index (match (symbols/collect graph) ((Ok table) table) (_ (trap))))]
     (program/check graph index)))

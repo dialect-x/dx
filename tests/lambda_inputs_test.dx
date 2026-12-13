@@ -27,7 +27,8 @@
     (= (keep (if false 41 42)) 42)))
 
 (test "a sequence argument hides its local names and executes once"
-  (let/* [(state (array/literal _ 0))
+  (let/* [
+    (state (array/literal _ 0))
     (step (lambda [n] (+ n 1)))
     (run (lambda [(flag bool/T)]
       (apply step (let step 41
@@ -37,7 +38,8 @@
     (and (= (run true) 42) (= (array/get state 0) 1))))
 
 (test "a returning arm skips the callback and the other arm supplies its input"
-  (let/* [(state (array/literal _ 0))
+  (let/* [
+    (state (array/literal _ 0))
     (step (lambda [n]
       (do
         (array/set state 0 (+ (array/get state 0) 1))
@@ -47,7 +49,8 @@
     (and (= (run true) 7) (= (run false) 42) (= (array/get state 0) 1))))
 
 (test "a strict operand exit skips the callback and preserves earlier effects"
-  (let/* [(state (array/literal _ 0))
+  (let/* [
+    (state (array/literal _ 0))
     (pick (lambda [flag]
       (do
         (array/set state 0 (+ 1 (array/get state 0)))
@@ -67,7 +70,8 @@
 
 (test "a later operation reads the previous binding before shadowing"
   (let n 41
-    (let/* [(keep (lambda [x] x))
+    (let/* [
+      (keep (lambda [x] x))
       (n (+ n 1))]
       (= (invoke keep n) 42))))
 
@@ -77,7 +81,8 @@
     (f32/= (choose (< 1 2)) (f32/literal "42"))))
 
 (test "operator operands execute once in source order"
-  (let/* [(state (array/literal _ 0))
+  (let/* [
+    (state (array/literal _ 0))
     (keep (lambda [x] x))
     (result (invoke :x (+
       (do (array/set state 0 (+ (array/get state 0) 1)) 40)
@@ -98,20 +103,24 @@
     (variant (option/T i32/T) Some 42)) 42))
 
 (test "sibling callbacks share inputs in either order"
-  (let/* [(f (if true
-    (lambda [(x (option/T _))] (option/value-or x 0))
-    (lambda [(_ (option/T i32/T))] 0)))
+  (let/* [
+    (f (if true
+      (lambda [(x (option/T _))] (option/value-or x 0))
+      (lambda [(_ (option/T i32/T))] 0)))
     (g (if false
       (lambda [(_ (option/T i32/T))] 0)
       (lambda [(x (option/T _))] (option/value-or x 0))))]
     (= (+ (f (variant _ Some 40)) (g (variant _ Some 2))) 42)))
 
 (test "an immediate local call uses the outer bindings for the lambda and the arguments"
-  (let/* [(add 2) (x 40)]
+  (let/* [
+    (add 2)
+    (x 40)]
     (= (let add (lambda [x] (+ add x)) (add x)) 42)))
 
 (test "local apply infers patterns and nested type arguments"
-  (= (let/* [(offset 1)
+  (= (let/* [
+    (offset 1)
     (read (lambda [[ok n] (fallback (option/T _))]
       (if ok (+ n offset) (option/value-or fallback 0))))]
     (apply read (pair/make true 41) (variant _ Some 0))) 42))
@@ -145,41 +154,47 @@
   (= (exit-before-body) 42))
 
 (test "a delayed call captures the old value and receives the new type"
-  (= (let/* [(value 42)
+  (= (let/* [
+    (value 42)
     (pick (lambda [flag] (if flag value 0)))
     (value true)]
     (pick value)) 42))
 
 (test "a delayed call can return a closure over both scopes"
   (let read
-    (let/* [(value 40)
+    (let/* [
+      (value 40)
       ((make (-> _ _)) (lambda [n] (lambda [] (+ value n))))
       (value 2)]
       (apply make value))
     (= (read) 42)))
 
 (test "an inferred alias can outlive the original name"
-  (= (let/* [(f (lambda [x] (+ x 1)))
+  (= (let/* [
+    (f (lambda [x] (+ x 1)))
     (step f)
     (f 41)
     (run step)]
     (run f)) 42))
 
 (test "an alias can shadow itself and still use the original capture"
-  (= (let/* [(base 40)
+  (= (let/* [
+    (base 40)
     (f (lambda [x] (+ base x)))
     (f f)
     (base 2)]
     (apply f base)) 42))
 
 (test "aliases supply complementary input and output constraints"
-  (= (let/* [(pick (lambda [x] (option/value-or x 42)))
+  (= (let/* [
+    (pick (lambda [x] (option/value-or x 42)))
     ((step (-> (option/T _) _)) pick)
     ((run (-> _ i32/T)) step)]
     (run (variant _ Some 41))) 41))
 
 (test "an alias can supply the missing element type of an empty array"
-  (= (let/* [(size (lambda [xs] (array/length xs)))
+  (= (let/* [
+    (size (lambda [xs] (array/length xs)))
     ((run (-> (array/T i32/T) _)) size)]
     (apply run (array/literal _))) 0))
 
@@ -187,13 +202,15 @@
   (+ extra (f n)))
 
 (test "a named callback uses the definition scope and labeled arguments"
-  (= (let/* [(base 39)
+  (= (let/* [
+    (base 39)
     (add (lambda [x] (+ base x)))
     (base 2)]
     (invoke-offset :extra 1 :f add :n base)) 42))
 
 (test "indexed callback arguments run in written order"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (first (lambda [v] v))
     (step (lambda [n]
       (do
@@ -206,7 +223,8 @@
     (and (= (first total) 42) (= (array/get log 0) 123))))
 
 (test "repeated lambda calls share captured state and evaluate each argument once"
-  (let/* [(state (array/literal _ 0))
+  (let/* [
+    (state (array/literal _ 0))
     (record (lambda [n]
       (do
         (array/set state 0 (+ (* 10 (array/get state 0)) n))
@@ -222,7 +240,8 @@
       (= (run) 42))))
 
 (test "one apply through a captured alias uses the original binding"
-  (let/* [(state (array/literal _ 40))
+  (let/* [
+    (state (array/literal _ 40))
     (step (lambda [n] (+ n (array/get state 0))))
     (next step)
     (run (lambda [(step i32/T)]
@@ -237,7 +256,8 @@
       (= (run) 42))))
 
 (test "captured aliases preserve argument order and shared state"
-  (let/* [(state (array/literal _ 0))
+  (let/* [
+    (state (array/literal _ 0))
     (record (lambda [n]
       (do
         (array/set state 0 (+ (* 10 (array/get state 0)) n))
@@ -249,13 +269,15 @@
     (and (= (run) 5) (= (array/get state 0) 123))))
 
 (test "nested calls and later bindings infer a shared local lambda input"
-  (let/* [(add (lambda [x] (+ x 1)))
+  (let/* [
+    (add (lambda [x] (+ x 1)))
     (n 39)
     (first (add n))]
     (= (add (add first)) 42)))
 
 (test "later locals supply arguments without changing the captured binding"
-  (let/* [(x 21)
+  (let/* [
+    (x 21)
     (pick (lambda [yes] (if yes x 0)))
     (x true)]
     (= (+ (pick x) (apply pick x)) 42)))
@@ -268,7 +290,8 @@
       (f 21)) 42)))
 
 (test "successive aliases share calls after the original name is shadowed"
-  (let/* [(base 1)
+  (let/* [
+    (base 1)
     (step (lambda [x] (+ x base)))
     (next step)
     (advance next)
@@ -278,20 +301,23 @@
     (= (+ (next n) (apply advance 1)) 42)))
 
 (test "a shadowed alias is restored for the next operand"
-  (let/* [(step (lambda [x] (+ x 1)))
+  (let/* [
+    (step (lambda [x] (+ x 1)))
     (next step)]
     (= (+ (let next (lambda [(ok bool/T)] (if ok 19 0))
       (do (next false) (step (next true))))
       (next 21)) 42)))
 
 (test "a rebound alias reads its previous value before shadowing"
-  (let/* [(step (lambda [x] (+ x 1)))
+  (let/* [
+    (step (lambda [x] (+ x 1)))
     (next step)
     (next (next 40))]
     (= (step next) 42)))
 
 (test "nested calls through a chain of aliases infer from the inner argument"
-  (let/* [(step (lambda [x] (+ x 1)))
+  (let/* [
+    (step (lambda [x] (+ x 1)))
     (next step)
     (advance next)]
     (= (advance (apply next 40)) 42)))
@@ -300,7 +326,8 @@
   (+ (step x) offset))
 
 (test "repeated callback calls preserve written argument order and capture effects"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (add (lambda [x]
       (do
         (array/set log 0 (+ (* 10 (array/get log 0)) x))
@@ -325,7 +352,8 @@
   (action seed))
 
 (test "explicit generic callback arguments work with aliases and later locals"
-  (let/* [(pick (lambda [flag] (if flag 21 0)))
+  (let/* [
+    (pick (lambda [flag] (if flag 21 0)))
     (other pick)
     (flag true)]
     (= (+ ((from-flag bool/T) pick flag) (from-flag other flag)) 42)))
@@ -341,7 +369,8 @@
       (= (run step) 42))))
 
 (test "an earlier local receiver supplies the second argument through apply"
-  (let/* [(run (lambda [(x i32/T) (f (-> bool/T i32/T))] (+ x (f true))))
+  (let/* [
+    (run (lambda [(x i32/T) (f (-> bool/T i32/T))] (+ x (f true))))
     (step (lambda [ok] (if ok 2 0)))]
     (= (apply run 40 step) 42)))
 
@@ -350,7 +379,8 @@
     (= (apply (lambda [(step (-> i32/T i32/T))] (step 41)) step) 42)))
 
 (test "a nested receiver supplies a result without running the callback early"
-  (let/* [(state (array/literal _ 0))
+  (let/* [
+    (state (array/literal _ 0))
     (wrap (lambda [(x i32/T)]
       (do
         (array/set state 0 (+ (array/get state 0) x))
@@ -366,7 +396,8 @@
       (= (run) 42))))
 
 (test "a callback in the unselected candidate still runs before the condition"
-  (let/* [(state (array/literal _ 0))
+  (let/* [
+    (state (array/literal _ 0))
     (step (lambda [n]
       (do
         (array/set state 0 (+ (array/get state 0) n))
@@ -375,7 +406,8 @@
     (and (= answer 42) (= (array/get state 0) 41))))
 
 (test "one generic receiver uses a nested parameter through an alias"
-  (let/* [(step (lambda [n] (+ n 1)))
+  (let/* [
+    (step (lambda [n] (+ n 1)))
     (next step)
     (run (lambda [(n i32/T)] (invoke next n)))]
     (= (run 41) 42)))
@@ -386,13 +418,15 @@
       (= (run) 42))))
 
 (test "a later receiver supplies the result after two direct calls"
-  (let/* [(wrap (lambda [x] (variant _ Some x)))
+  (let/* [
+    (wrap (lambda [x] (variant _ Some x)))
     (first (wrap 10))
     (second (apply wrap 11))]
     (= (+ (option/value-or first 0) (+ (option/value-or second 0) (unwrap wrap 21))) 42)))
 
 (test "a typed input leaves the callback result open through an alias"
-  (let/* [(wrap (lambda [(x i32/T)] (if (> x 0) (variant _ Some x) (variant _ None))))
+  (let/* [
+    (wrap (lambda [(x i32/T)] (if (> x 0) (variant _ Some x) (variant _ None))))
     (next wrap)]
     (= (+ (unwrap wrap 42) (unwrap next 0)) 42)))
 
@@ -402,7 +436,8 @@
       (= (run) 42))))
 
 (test "a second receiver can complete a generic callback through an alias"
-  (let/* [(first (lambda [x] x))
+  (let/* [
+    (first (lambda [x] x))
     (wrap (lambda [n] (variant _ Some n)))
     (left (invoke :x 20 :f wrap))
     (next wrap)
@@ -410,7 +445,8 @@
     (= (+ (option/value-or left 0) right) (first 42))))
 
 (test "generic callbacks retain separate inputs and inferred results"
-  (let/* [(base (lambda [n] (+ n 1)))
+  (let/* [
+    (base (lambda [n] (+ n 1)))
     (pick (lambda [flag] (if flag 21 0)))
     (positive (lambda [n] (> n 0)))
     (left (invoke base 20))
@@ -419,7 +455,8 @@
     (and ok (= (+ left right) 42))))
 
 (test "a later fixed result fills the hole left by a generic receiver"
-  (let/* [(wrap (lambda [x] (option/T _) (variant _ Some x)))
+  (let/* [
+    (wrap (lambda [x] (option/T _) (variant _ Some x)))
     (first (invoke wrap 20))]
     (= (+ (option/value-or first 0) (unwrap wrap 22)) 42)))
 
@@ -442,7 +479,8 @@
       (and (= (apply keep 42) 42) (apply keep true)))))
 
 (test "local projection aliases retain the chosen parameter across shadowing"
-  (let/* [(pick (lambda [x y] y))
+  (let/* [
+    (pick (lambda [x y] y))
     (last pick)
     (pick (lambda [x y] x))]
     (and
@@ -461,18 +499,21 @@
 (struct/private ProjectionPair [(ok bool/T) (n i32/T)])
 
 (test "local projection calls inside a constructor preserve argument order"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (p (new ProjectionPair (keep true) (apply keep 42)))]
     (and (get p ok) (= (get p n) 42))))
 
 (test "local projection calls in a nested lambda respect parameter shadowing"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (read (lambda [(n i32/T)] (keep n)))
     (other (lambda [(keep i32/T)] keep))]
     (and (keep true) (= (read (other 42)) 42))))
 
 (test "local projection calls evaluate unused arguments once in order"
-  (let/* [(state (array/literal _ 0))
+  (let/* [
+    (state (array/literal _ 0))
     (first (lambda [x y] x))]
     (and
       (first true (array/set state 0 41))
@@ -482,7 +523,8 @@
 (fn/private (apply-after A) [(x A) (f (-> A A))] A (f x))
 
 (test "local projection callbacks specialize before or after their input"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (alias keep)]
     (and (invoke keep true)
       (= (invoke :x 42 :f alias) 42)
@@ -492,7 +534,8 @@
       (= (apply alias 42) 42))))
 
 (test "local projection callbacks share the type of their selected input"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (left (invoke keep true))
     (right (invoke keep 42))]
     (and left (= right 42))))
@@ -512,7 +555,8 @@
       (= (project-last last false 42) 42))))
 
 (test "a nested callback parameter hides the outer projection"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (run (lambda [(keep (-> i32/T i32/T))] (invoke keep 41)))]
     (and (invoke keep true)
       (= (invoke keep 42) 42)
@@ -526,7 +570,8 @@
     (and (read-flag keep) (= (read-number keep) 42))))
 
 (test "receiver aliases keep their targets after shadowing"
-  (let/* [(flag read-flag)
+  (let/* [
+    (flag read-flag)
     (keep (lambda [x] x))
     (read-flag read-number)
     (number read-flag)
@@ -538,7 +583,8 @@
       (= (apply call keep 42) 42))))
 
 (test "receiver aliases after the projection preserve positional calls"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (flag read-flag)
     (again flag)
     (flag read-number)]
@@ -553,7 +599,8 @@
   (run-both read-flag read-number))
 
 (test "storing a projection used with a fixed receiver preserves identity"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (stored (array/literal (-> bool/T bool/T) keep))]
     (and (read-flag keep)
       (read-flag keep)
@@ -562,7 +609,8 @@
 (fn/private receive [(f (-> bool/T bool/T))] (-> bool/T bool/T) f)
 
 (test "returning a projection preserves identity per binding and signature"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (alias keep)
     (other (lambda [x] x))]
     (and (ref/same (receive keep) (receive alias))
@@ -571,7 +619,8 @@
       (= (read-number keep) 42))))
 
 (test "nested callbacks capture the projection from its defining frame"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (make (lambda [] (lambda [] (receive keep))))
     (read (make))]
     (and (ref/same (read) (receive keep))
@@ -579,7 +628,8 @@
       (= (read-number keep) 42))))
 
 (test "projection initializers dominate uses in both branches"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (pick (lambda [(flag bool/T)]
       (if flag (receive keep) (apply receive keep))))]
     (and (ref/same (pick false) (pick true))
@@ -592,7 +642,8 @@
   f)
 
 (test "local enum constructors specialize in either call order"
-  (let/* [(wrap (lambda [x] (variant option/T Some x)))
+  (let/* [
+    (wrap (lambda [x] (variant option/T Some x)))
     (other (lambda [x] (variant option/T Some x)))
     (n (wrap 42))
     (flag (apply wrap true))
@@ -604,7 +655,8 @@
       (= (option/value-or m 0) 42))))
 
 (test "local enum callbacks keep binding identity and concrete signatures"
-  (let/* [(wrap (lambda [x] (variant option/T Some x)))
+  (let/* [
+    (wrap (lambda [x] (variant option/T Some x)))
     (alias wrap)
     (other (lambda [x] (variant option/T Some x)))]
     (and (= (wrap-number wrap) 42)
@@ -616,7 +668,8 @@
 (enum/private (Entry K V W) (Item K V W))
 
 (test "local enum constructors preserve payload order"
-  (let/* [(entry (lambda [v w k] (variant Entry Item k v w)))
+  (let/* [
+    (entry (lambda [v w k] (variant Entry Item k v w)))
     (first (entry true (i64/from-i32 9) 42))
     (second (entry 42 (i64/from-i32 7) true))]
     (and (match first
@@ -630,7 +683,8 @@
   make)
 
 (test "local record constructors allocate fresh cells through an alias"
-  (let/* [(wrap (lambda [x] (new Cell x)))
+  (let/* [
+    (wrap (lambda [x] (new Cell x)))
     (alias wrap)
     (number (keep-maker alias 0))
     (first (number 41))
@@ -645,7 +699,8 @@
 (struct/private (Row B C A) [(last C) (first A) (middle B)])
 
 (test "local record constructors distinguish field, argument and type order"
-  (let/* [(row (lambda [first middle last] (new Row last first middle)))
+  (let/* [
+    (row (lambda [first middle last] (new Row last first middle)))
     (one (row true 42 (i64/from-i32 9)))
     (two (apply row 42 (i64/from-i32 7) true))]
     (and (get one first)
@@ -656,7 +711,8 @@
       (get two last))))
 
 (test "local record constructors preserve caller order with named fields"
-  (let/* [(state (array/literal i32/T 0))
+  (let/* [
+    (state (array/literal i32/T 0))
     (row (lambda [x middle z] (new Row {:middle last z first x})))
     (one (row (do (array/set state 0 41) true)
       (array/get state 0)
@@ -672,7 +728,8 @@
 (struct/private (Batch A) [(items (array/T A))])
 
 (test "local record constructors infer nested array elements"
-  (let/* [(wrap (lambda [items] (new Batch {:items})))
+  (let/* [
+    (wrap (lambda [items] (new Batch {:items})))
     (numbers (wrap (array/literal i32/T 42)))
     (flags (apply wrap (array/literal bool/T true)))]
     (and (= (array/get (get numbers items) 0) 42)
@@ -683,7 +740,8 @@
 (enum/private (Page A B) (Loaded (Rows A B)))
 
 (test "local enum constructors follow reordered aliases through callbacks"
-  (let/* [(page (lambda [rows] (variant Page Loaded rows)))
+  (let/* [
+    (page (lambda [rows] (variant Page Loaded rows)))
     (alias page)
     (left (invoke page (array/literal _ (pair/make true 42))))
     (right (alias (array/literal _ (pair/make 42 true))))]
@@ -695,7 +753,8 @@
 (struct/private (Transform A B) [(run (-> A B))])
 
 (test "local record constructors infer callback inputs and results"
-  (let/* [(wrap (lambda [f] (new Transform f)))
+  (let/* [
+    (wrap (lambda [f] (new Transform f)))
     (check (wrap (lambda [(n i32/T)] (= n 42))))
     (number (wrap (lambda [(flag bool/T)] (if flag 42 0))))]
     (apply (get check run) (apply (get number run) true))))
@@ -703,7 +762,8 @@
 (type/alias/private (Wrapper Item) (Cell Item))
 
 (test "record alias constructors specialize at direct and callback uses"
-  (let/* [(wrap (lambda [x] (new Wrapper x)))
+  (let/* [
+    (wrap (lambda [x] (new Wrapper x)))
     (make (keep-maker wrap 0))
     (flag (wrap true))
     (n (make 42))]
@@ -713,7 +773,8 @@
 (type/alias/private (Columns A B C) (Rotated A B C))
 
 (test "local constructors respect alias and field order independently"
-  (let/* [(row (lambda [x y z] (new Columns {middle y last z first x})))
+  (let/* [
+    (row (lambda [x y z] (new Columns {middle y last z first x})))
     (left (row 42 true (i64/from-i32 7)))
     (right (apply row false (i64/from-i32 8) 41))]
     (and (= (get left first) 42)
@@ -727,7 +788,8 @@
 (type/alias (Numbered Value) (result/T Value i32/T))
 
 (test "local enum aliases keep different fixed arguments at equal input types"
-  (let/* [(reply (lambda [x] (variant Reply Ok x)))
+  (let/* [
+    (reply (lambda [x] (variant Reply Ok x)))
     (numbered (lambda [x] (variant Numbered Ok x)))
     (a (invoke reply 42))
     (b (numbered 42))]
@@ -737,7 +799,8 @@
       (match (apply numbered true) ((Ok flag) flag) ((Err n) (= n 0))))))
 
 (fn/private (partial-row E) [(seed E)] bool/T
-  (let/* [(row (lambda [x y z] (new (Row E _ _) {middle y last z first x})))
+  (let/* [
+    (row (lambda [x y z] (new (Row E _ _) {middle y last z first x})))
     (a (row 42 seed false))
     (b (apply row true seed 42))]
     (and (get b first) (! (get a last)) (= (get a first) (get b last)))))
@@ -758,7 +821,8 @@
 (type/alias/private (Outcome Error Item) (result/T Item Error))
 
 (test "an expected result supplies the missing error type through an alias"
-  (let/* [(ok (lambda [x] (variant Outcome Ok x)))
+  (let/* [
+    (ok (lambda [x] (variant Outcome Ok x)))
     ((n (result/T i32/T text/T)) (ok 42))
     ((flag (result/T bool/T i32/T)) (apply ok true))
     ((other (result/T i32/T bool/T)) (invoke ok 7))]
@@ -769,7 +833,8 @@
 (struct/private (Noted A B) [(value A) (note (option/T B) :optional)])
 
 (test "a record result fixes the omitted optional field type per call"
-  (let/* [(wrap (lambda [value] (new Noted {:value})))
+  (let/* [
+    (wrap (lambda [value] (new Noted {:value})))
     ((a (Noted i32/T text/T)) (wrap 42))
     ((b (Noted bool/T i32/T)) (apply wrap true))]
     (and (= (get a value) 42) (get b value)
@@ -781,14 +846,16 @@
 (struct/private (Hidden A) [(items (Fixed A))])
 
 (test "a record result can supply a type discarded by a field alias"
-  (let/* [(wrap (lambda [xs] (new Hidden xs)))
+  (let/* [
+    (wrap (lambda [xs] (new Hidden xs)))
     ((a (Hidden i32/T)) (wrap (array/literal _ 41)))
     ((b (Hidden bool/T)) (wrap (array/literal _ 42)))]
     (and (= (array/get (get a items) 0) 41)
       (= (array/get (get b items) 0) 42))))
 
 (test "a zero argument constructor uses each call’s expected option type"
-  (let/* [(empty (lambda [] (variant option/T None)))
+  (let/* [
+    (empty (lambda [] (variant option/T None)))
     ((n (option/T i32/T)) (empty))
     ((flag (option/T bool/T)) (apply empty))]
     (and (= (option/value-or n 42) 42)
@@ -797,7 +864,8 @@
 (struct/private (Twice A) [(left A) (right A)])
 
 (test "repeated constructor parameters evaluate each argument once"
-  (let/* [(count (array/literal _ 0))
+  (let/* [
+    (count (array/literal _ 0))
     (dup (lambda [x] (new Twice x x)))
     (n (dup (do (array/set count 0 (+ (array/get count 0) 1)) 42)))
     (b (apply dup true))
@@ -809,7 +877,8 @@
       (ref/same (get xs left) (get xs right)))))
 
 (test "repeated constructor parameters preserve caller order across named fields"
-  (let/* [(state (array/literal _ 0))
+  (let/* [
+    (state (array/literal _ 0))
     (make (lambda [x y] (new Row {middle y first x last y})))
     (a (make (do (array/set state 0 42) true) (array/get state 0)))
     (b (apply make 7 true))]
@@ -823,7 +892,8 @@
 (enum/private (Copies A B C) (Triple B A C))
 
 (test "repeated constructor parameters constrain nested enum payloads"
-  (let/* [(wrap (lambda [x y] (variant (Copies _ (array/T _) _) Triple x y x)))
+  (let/* [
+    (wrap (lambda [x y] (variant (Copies _ (array/T _) _) Triple x y x)))
     (a (wrap (array/literal _ true) 42))
     (b (apply wrap (array/literal _ 7) true))]
     (and (match a
@@ -834,7 +904,8 @@
 (fn/private (keep-getter A) [(f (-> (Cell A) A)) (item (Cell A))] (-> (Cell A) A) f)
 
 (test "local field getters read current values at each specialization"
-  (let/* [(read (lambda [(item (Cell _))] (get item value)))
+  (let/* [
+    (read (lambda [(item (Cell _))] (get item value)))
     (number (new (Cell i32/T) 41))
     (flag (new (Cell bool/T) true))
     (get-number (keep-getter read number))
@@ -849,7 +920,8 @@
 (type/alias/private (Swapped X Y) (Row bool/T Y X))
 
 (test "local field getters follow aliases and distinguish fields"
-  (let/* [(first (lambda [(row (Swapped _ _))] (get row first)))
+  (let/* [
+    (first (lambda [(row (Swapped _ _))] (get row first)))
     (last (lambda [(row (Swapped _ _))] (get row last)))
     (a (new (Swapped i32/T bool/T) true 42 false))
     (b (new (Swapped bool/T i32/T) 42 true false))]
@@ -859,7 +931,8 @@
       (= (apply last b) 42))))
 
 (fn/private (get-fixed T) [(sample T)] bool/T
-  (let/* [(read (lambda [(row (Row T _ _))] (get row first)))
+  (let/* [
+    (read (lambda [(row (Row T _ _))] (get row first)))
     (a (new (Row T bool/T i32/T) false 42 sample))
     (b (new (Row T i32/T bool/T) 0 true sample))]
     (and (= (read a) 42) (invoke read b))))
@@ -868,7 +941,8 @@
   (and (get-fixed true) (get-fixed 0)))
 
 (test "local field getters infer nested element types"
-  (let/* [(read (lambda [(cell (Cell (array/T _)))] (get cell value)))
+  (let/* [
+    (read (lambda [(cell (Cell (array/T _)))] (get cell value)))
     (numbers (new (Cell (array/T i32/T)) (array/literal _ 42)))
     (flags (new (Cell (array/T bool/T)) (array/literal _ true)))]
     (and (= (array/get (read numbers) 0) 42)
@@ -884,7 +958,8 @@
   (do (set log value (+ (* 10 (get log value)) digit)) x))
 
 (test "local field setters preserve caller order and evaluate each argument once"
-  (let/* [(write (lambda [(item (Cell _)) x] (set item value x)))
+  (let/* [
+    (write (lambda [(item (Cell _)) x] (set item value x)))
     (put (lambda [x (item (Cell _))] (set item value x)))
     (log (new (Cell i32/T) 0))
     (n (new (Cell i32/T) 0))
@@ -900,7 +975,8 @@
             (= (get log value) 1234)))))))
 
 (test "local field setters specialize in both callback orders"
-  (let/* [(write (lambda [(item (Cell _)) x] (set item value x)))
+  (let/* [
+    (write (lambda [(item (Cell _)) x] (set item value x)))
     (put (lambda [x (item (Cell _))] (set item value x)))
     (n (new (Cell i32/T) 0))
     (b (new (Cell bool/T) false))]
@@ -913,7 +989,8 @@
           (and (= (get n value) 42) (! (get b value))))))))
 
 (test "local field setters follow aliases into nested mutable fields"
-  (let/* [(replace (lambda [(cell (Wrapper (array/T _))) xs] (set cell value xs)))
+  (let/* [
+    (replace (lambda [(cell (Wrapper (array/T _))) xs] (set cell value xs)))
     (n (new (Cell (array/T i32/T)) (array/literal _)))
     (b (new (Cell (array/T bool/T)) (array/literal _)))
     (xs (array/literal _ 42))]
@@ -930,7 +1007,8 @@
     (= (call score (apply call positive 1)) 42)))
 
 (test "local invocation uses a captured callback and infers inline lambda inputs"
-  (let/* [(offset 40)
+  (let/* [
+    (offset 40)
     (add (lambda [(x i32/T)] (+ x offset)))
     (call (lambda [x f] (f x)))]
     (and (= (call 2 add) 42)
@@ -940,7 +1018,8 @@
 (fn/private when-set [(b bool/T) (n i32/T)] i32/T (if b n 0))
 
 (test "local invocation reorders operands after evaluating arguments left to right"
-  (let/* [(flip (lambda [x f y] (apply f y x)))
+  (let/* [
+    (flip (lambda [x f y] (apply f y x)))
     (log (new (Cell i32/T) 0))
     (n (flip (note log 1 8) (note log 2 subtract) (note log 3 50)))]
     (and (= (get log value) 123)
@@ -948,7 +1027,8 @@
       (= (flip 42 when-set true) 42))))
 
 (test "local invocation evaluates a repeated argument once"
-  (let/* [(twice (lambda [f x] (f x x)))
+  (let/* [
+    (twice (lambda [f x] (f x x)))
     (log (new (Cell i32/T) 0))]
     (and (= (twice subtract (note log 1 42)) 0)
       (= (get log value) 1)
@@ -967,7 +1047,8 @@
     (= (via relay score (via relay positive 1)) 42)))
 
 (test "local invocation aliases retain the callback slot after shadowing"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (relay (lambda [x f] (apply f x)))
     (saved relay)
     (relay (lambda [f x] (f x)))]
@@ -977,7 +1058,8 @@
       (= (relay keep 42) 42))))
 
 (test "local invocation distinguishes same-arity callback permutations"
-  (let/* [(straight (lambda [f a b] (apply f a b)))
+  (let/* [
+    (straight (lambda [f a b] (apply f a b)))
     (reverse (lambda [f a b] (apply f b a)))]
     (and (= (straight subtract 50 8) 42)
       (= (reverse subtract 50 8) -42)
@@ -989,7 +1071,8 @@
     (= (relay (lambda [n] (+ n 1)) 41) 42)))
 
 (test "forwarding a local invocation remaps the generic callback slot"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (relay (lambda [f x] (f x)))
     (call (lambda [x f] (relay f x)))]
     (and (call true keep) (= (call 42 keep) 42))))
@@ -1000,7 +1083,8 @@
       (apply pipe true score positive))))
 
 (test "local composition keeps argument order separate from stage order"
-  (let/* [(log (new (Cell i32/T) 0))
+  (let/* [
+    (log (new (Cell i32/T) 0))
     (pipe (lambda [g x f] (apply g (f x))))
     (inner (lambda [(n i32/T)] (note log 4 (> n 0))))
     (outer (lambda [(flag bool/T)] (note log 5 (score flag))))
@@ -1010,14 +1094,16 @@
       (pipe positive true score))))
 
 (test "local composition tracks multiple callback slots through a forwarder"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (pipe (lambda [x f g] (g (f x))))
     (compose (lambda [g f x] (pipe x f g)))]
     (and (= (compose keep score true) 42)
       (compose positive keep 42))))
 
 (test "local composition evaluates sibling calls left to right"
-  (let/* [(log (new (Cell i32/T) 0))
+  (let/* [
+    (log (new (Cell i32/T) 0))
     (combine (lambda [join f g x] (join (f x) (g x))))
     (left (lambda [(n i32/T)] (note log 1 (+ n 42))))
     (right (lambda [(n i32/T)] (note log 2 n)))]
@@ -1046,14 +1132,16 @@
       (apply twice flip true))))
 
 (test "repeated callback calls evaluate the seed once and the body twice"
-  (let/* [(log (new (Cell i32/T) 0))
+  (let/* [
+    (log (new (Cell i32/T) 0))
     (twice (lambda [x f] (apply f (f x))))
     (step (lambda [(n i32/T)] (note log n (+ n 1))))
     (value (twice (note log 1 2) step))]
     (and (= value 4) (= (get log value) 123))))
 
 (test "repeated callback siblings preserve distinct results and effect order"
-  (let/* [(log (new (Cell i32/T) 0))
+  (let/* [
+    (log (new (Cell i32/T) 0))
     (combine (lambda [join f x y] (join (f x) (f y))))
     (step (lambda [(n i32/T)] (note log n n)))]
     (and (= (combine subtract step 5 2) 3)
@@ -1061,32 +1149,37 @@
       (= (combine subtract score true false) 42))))
 
 (test "repeated callback calls with no inputs run separately"
-  (let/* [(counter (new (Cell i32/T) 0))
+  (let/* [
+    (counter (new (Cell i32/T) 0))
     (next (lambda [] (do (set counter value (+ 1 (get counter value))) (get counter value))))
     (sample (lambda [f join] (join (f) (apply f))))]
     (and (= (sample next subtract) -1)
       (= (get counter value) 2))))
 
 (test "repeated callback calls constrain corresponding positions only"
-  (let/* [(fold (lambda [f x b c] (f (f x b) c)))
+  (let/* [
+    (fold (lambda [f x b c] (f (f x b) c)))
     (add-if (lambda [(n i32/T) (flag bool/T)] (if flag (+ n 1) n)))]
     (and (= (fold add-if 41 true false) 42)
       (= (fold subtract 50 3 5) 42))))
 
 (test "repeated callback calls support an inline callback through a forwarder"
-  (let/* [(twice (lambda [f x] (f (f x))))
+  (let/* [
+    (twice (lambda [f x] (f (f x))))
     (forward (lambda [x f] (twice f x)))]
     (and (= (forward 40 (lambda [n] (+ n 1))) 42)
       (forward true (lambda [flag] (! flag))))))
 
 (test "returned composition specializes the captured callbacks independently"
-  (let/* [(compose (lambda [g f] (lambda [x] (g (apply f x)))))
+  (let/* [
+    (compose (lambda [g f] (lambda [x] (g (apply f x)))))
     (number (compose score positive))
     (flag (apply compose positive score))]
     (and (= (number 7) 42) (flag true))))
 
 (test "returned composition keeps separate captures at the same signature"
-  (let/* [(offset 40)
+  (let/* [
+    (offset 40)
     (add (lambda [(x i32/T)] (+ x offset)))
     (compose (lambda [g f] (lambda [x] (g (f x)))))
     (first (compose inc add))
@@ -1098,7 +1191,8 @@
       (! (ref/same first third)))))
 
 (test "returned composition captures once and delays both stages"
-  (let/* [(log (new (Cell i32/T) 0))
+  (let/* [
+    (log (new (Cell i32/T) 0))
     (inner (lambda [(n i32/T)] (note log 3 (> n 0))))
     (outer (lambda [(b bool/T)] (note log 4 (score b))))
     (compose (lambda [g f] (lambda [x] (apply g (f x)))))
@@ -1110,7 +1204,8 @@
       (= (get log value) 123434))))
 
 (test "returned composition preserves each capture boundary"
-  (let/* [(pair (lambda [f] (lambda [x] (lambda [y] (f x y)))))
+  (let/* [
+    (pair (lambda [f] (lambda [x] (lambda [y] (f x y)))))
     (minus (pair subtract))
     (choose (pair when-set))
     (from-50 (minus 50))
@@ -1121,7 +1216,8 @@
       (= (yes 42) 42))))
 
 (test "returned composition supports repeated callbacks and deferred zero-argument calls"
-  (let/* [(twice (lambda [f] (lambda [x] (f (f x)))))
+  (let/* [
+    (twice (lambda [f] (lambda [x] (f (f x)))))
     (later (lambda [f x] (lambda [] (f (f x)))))
     (step (twice inc))
     (same (twice flip))
@@ -1138,7 +1234,8 @@
       (use-factory twice flip true))))
 
 (test "returned composition distinguishes immediate and delayed versions of the same call"
-  (let/* [(now (lambda [f x] (f x)))
+  (let/* [
+    (now (lambda [f x] (f x)))
     (delay (lambda [f x] (lambda [] (f x))))
     (partial (lambda [f] (lambda [x] (f x))))
     (step (partial inc))
@@ -1149,7 +1246,8 @@
       (= (step 41) 42) (invert false) (= (value) 42) (flag))))
 
 (test "returned composition uses a result signature for a delayed callback"
-  (let/* [(later (lambda [x] (lambda [f] (f x))))
+  (let/* [
+    (later (lambda [x] (lambda [f] (f x))))
     ((pending (-> (-> i32/T i32/T) i32/T)) (later 41))
     ((other (-> (-> bool/T bool/T) bool/T)) (later false))]
     (and (= (pending inc) 42) (other flip))))

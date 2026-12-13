@@ -108,8 +108,8 @@ fn Scope::check_leave(
 }
 
 ///|
-// Flatten only the pair nodes the pattern actually opens. A pair bound to
-// a name stays a single reference, even when it is itself a constructor.
+// Flatten only the pair nodes the pattern actually opens.
+// A pair bound to a name stays a single reference, even when it is itself a constructor.
 fn Scope::block_fields(
   self : Scope,
   pattern : Form,

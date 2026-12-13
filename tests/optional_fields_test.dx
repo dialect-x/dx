@@ -41,7 +41,8 @@
     (match (get t callback) ((None) true) (_ false))))
 
 (test "a missing JSON-RPC id is distinct from an explicit null id"
-  (let/* [(note (new rpc/Request {method "ping"}))
+  (let/* [
+    (note (new rpc/Request {method "ping"}))
     (request (new rpc/Request {id (variant rpc/Id Null) method "ping"}))]
     (and (rpc/is-notification note) (! (rpc/is-notification request))
       (match (rpc/write-request request)
@@ -81,7 +82,8 @@
   (note (Maybe A) :optional)])
 
 (test "local record constructors omit defaults and optional fields"
-  (let/* [(wrap (lambda [value] (new Entry {:value})))
+  (let/* [
+    (wrap (lambda [value] (new Entry {:value})))
     (a (wrap 42))
     (b (apply wrap true))]
     (do (set a visits 1)
@@ -90,7 +92,8 @@
         (match (get a note) ((None) true) (_ false))))))
 
 (test "local record constructors distinguish payloads from positional options"
-  (let/* [(named (lambda [x] (new Box {item x})))
+  (let/* [
+    (named (lambda [x] (new Box {item x})))
     (positional (lambda [x] (new Box x)))
     (some (named 42))
     (absent (positional (variant (o/T i32/T) None)))
@@ -104,7 +107,8 @@
 (struct/private (Choice A) [(first (Maybe A) :optional) (second (Maybe A) :optional)])
 
 (test "local record constructors distinguish omissions at the same signature"
-  (let/* [(left (lambda [x] (new Choice {first x})))
+  (let/* [
+    (left (lambda [x] (new Choice {first x})))
     (right (lambda [x] (new Choice {second x})))
     (a (left 42))
     (b (right 42))]
@@ -118,7 +122,8 @@
 (type/alias (Nested X) (Box (Maybe X)))
 
 (test "local alias constructors wrap only the outer optional field"
-  (let/* [(pack (lambda [x] (new Nested {item x})))
+  (let/* [
+    (pack (lambda [x] (new Nested {item x})))
     (absent (pack (variant (o/T i32/T) None)))
     (present (apply pack (variant o/T Some true)))]
     (and (match (get absent item) ((Some (None)) true) (_ false))

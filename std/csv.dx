@@ -72,7 +72,9 @@
   (fail c (apply (get c syntax) (i64/+ (get c base) (i64/from-i32 at)))))
 
 (fn/private (parse E) [(c (Cursor E)) (fields (vector/T text/T)) (field text/Builder) (mode Mode)] (Step E)
-  (let/* [(s (get c chunk)) (at (get c at))]
+  (let/* [
+    (s (get c chunk))
+    (at (get c at))]
     (if (= at (text/code-unit-length s))
       (match (iter/next (get c chunks))
         ((Some (Err error)) (fail c error))

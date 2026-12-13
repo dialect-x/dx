@@ -105,7 +105,8 @@ fn TypeEnv::emit_initializer(
 }
 
 ///|
-/// Emit the text operations requested by the checker. Constructors validate UTF-16.
+/// Emit the text operations requested by the checker.
+/// Constructors validate UTF-16.
 fn TypeEnv::emit_text_helpers(self : TypeEnv, out : StringBuilder) -> Unit {
   fn emit(name : String, heap : String, load : String) -> Unit {
     out.write_string(
@@ -184,8 +185,8 @@ fn write_wat_byte(out : StringBuilder, byte : Int32) -> Unit {
 }
 
 ///|
-// Lower the variadic form to text/join over the rendered arguments. Each
-// text/of executes before the next argument, including for mutable values.
+// Lower the variadic form to text/join over the rendered arguments.
+// Each text/of executes before the next argument, including for mutable values.
 fn Scope::format_text(
   self : Scope,
   callee : Form,

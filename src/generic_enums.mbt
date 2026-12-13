@@ -181,8 +181,8 @@ fn TypeEnv::validate_annotation(
 }
 
 ///|
-/// These byte values are part of the cross-module ABI. Include phantom
-/// arguments too: two distinct applications may have identical Wasm fields.
+/// These byte values are part of the cross-module ABI.
+/// Include phantom arguments too: two distinct applications may have identical Wasm fields.
 fn TypeEnv::application_identity(
   self : TypeEnv,
   template : NominalTemplate,
@@ -228,13 +228,13 @@ fn TypeEnv::application_identity(
         }
         argument_bytes.push(255)
         argument_bytes.append(named.argument_bytes)
-        // 0xfe closes this application's argument list. Neither delimiter
-        // occurs in UTF-8, and no primitive tag uses either byte.
+        // 0xfe closes this application's argument list.
+        // Neither delimiter occurs in UTF-8, and no primitive tag uses either byte.
         argument_bytes.push(254)
       }
       NativeRef(index, _) | Continuation(index, _) | ClosureType(index, _) => {
-        // A signature is a sequence of parameter types followed by its
-        // result. End the sequence explicitly so nested arities are distinct.
+        // A signature is a sequence of parameter types followed by its result.
+        // End the sequence explicitly so nested arities are distinct.
         pending.push(None)
         match part {
           ClosureType(_, _) => {
@@ -350,8 +350,8 @@ fn TypeEnv::instantiate_nominal(
 type ParamSlot = (String, Int32)
 
 ///|
-/// A parameter may pass around a recursive cycle unchanged. Wrapping it in
-/// another type on the same cycle would generate infinitely many GC layouts.
+/// A parameter may pass around a recursive cycle unchanged.
+/// Wrapping it in another type on the same cycle would generate infinitely many GC layouts.
 fn TypeEnv::check_type_growth(self : TypeEnv) -> Unit raise CompileError {
   let edges : Map[ParamSlot, Array[ParamSlot]] = Map([])
   let growing : Array[(ParamSlot, ParamSlot)] = []
@@ -499,8 +499,8 @@ fn Scope::constructor_head(
 }
 
 ///|
-/// Resolution rewrites imported names. Read the spelling from the source
-/// constructor and point at the alias itself when there was no written hole.
+/// Resolution rewrites imported names.
+/// Read the spelling from the source constructor and point at the alias itself when there was no written hole.
 fn FunctionRegistry::unresolved_constructor(
   self : FunctionRegistry,
   site : ConstructorSlots,
@@ -534,8 +534,8 @@ fn FunctionRegistry::unresolved_constructor(
 }
 
 ///|
-/// A closed nominal slot constrains the alias arguments. Project them back
-/// into every slot, including repeated parameters and phantom fields.
+/// A closed nominal slot constrains the alias arguments.
+/// Project them back into every slot, including repeated parameters and phantom fields.
 fn TypeEnv::project_constructor(
   self : TypeEnv,
   slots : ConstructorSlots,
@@ -604,8 +604,7 @@ fn Scope::constructor_bindings(
 ///|
 priv enum ConstructorTarget {
   RecordTarget(Form)
-  // Written labels and their declaration indices, including gaps for
-  // defaults even when the supplied values need no reordering.
+  // Written labels and their declaration indices, including gaps for defaults even when the supplied values need no reordering.
   NamedRecordTarget(ArrayView[Form], Array[Int32])
   EnumCaseTarget(Int32, Form, Form?)
 }
@@ -703,8 +702,7 @@ fn PendingConstructor::operand_slots(
 }
 
 ///|
-/// All field patterns and operands use source order, including projected
-/// alias fields and named constructions with reordered arguments.
+/// All field patterns and operands use source order, including projected alias fields and named constructions with reordered arguments.
 fn PendingConstructor::inference_fields(
   self : PendingConstructor,
 ) -> (Array[Form], Array[String], Map[String, ValueType])? {
@@ -718,8 +716,8 @@ fn PendingConstructor::inference_fields(
     (patterns, template.params, bindings)
   }
   if self.hints is Some(hints) {
-    // Actual field types take priority over earlier predictions. Never
-    // use a prediction as proof that a constructor parameter is bound.
+    // Actual field types take priority over earlier predictions.
+    // Never use a prediction as proof that a constructor parameter is bound.
     for name, ty in bindings {
       hints.contextual[name] = ty
     }
@@ -1186,8 +1184,8 @@ fn Scope::finish_constructor(
       if self.registry.probe is Some(query) &&
         query.answer is None &&
         physical_equal(query.token, token) &&
-        // A lowered raise uses its keyword to locate the payload. Only
-        // a written case name denotes the constructor for type queries.
+        // A lowered raise uses its keyword to locate the payload.
+        // Only a written case name denotes the constructor for type queries.
         token is Symbol(label) &&
         label == self.records.enums[index].cases[tag].label {
         query.variant_signature(self.records, ty, tag)
@@ -1305,8 +1303,8 @@ fn Scope::check_nominal_candidate(
     is Construct(
       { types: Infer(owner, template, patterns, initial), .. } as ctor,
     ) {
-    // Candidates with the same nominal owner share type arguments. Each
-    // constructor retains its operands for evaluation in its own branch.
+    // Candidates with the same nominal owner share type arguments.
+    // Each constructor retains its operands for evaluation in its own branch.
     let bindings = evidence.get_or_init(owner, () => Map([]))
     for param, ty in initial {
       if bindings.get(param) is Some(previous) {

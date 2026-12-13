@@ -39,8 +39,9 @@
   (= (option/value-or (nested 42) 0) 42))
 
 (test "lambda exits infer arrays in either order"
-  (let/* [(f (lambda [(flag bool/T)]
-    (if flag (return (array/literal _)) (array/literal _ 42))))
+  (let/* [
+    (f (lambda [(flag bool/T)]
+      (if flag (return (array/literal _)) (array/literal _ 42))))
     ((g (-> bool/T (array/T _))) (lambda [flag]
       (if flag (return (array/literal _ true)) (array/literal _))))]
     (and (= (array/length (f true)) 0)

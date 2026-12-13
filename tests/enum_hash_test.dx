@@ -13,7 +13,8 @@
     (if ready (variant _ Ready) (variant _ Done))))
 
 (test "opaque generic keys hash by case across allocations"
-  (let/* [(table ((map/create (status/T i32/T) i32/T)))
+  (let/* [
+    (table ((map/create (status/T i32/T) i32/T)))
     (first (status/make true))
     (second (status/make true))]
     (do

@@ -47,7 +47,8 @@
       (match (coverage/missing rows "Tree" (names)) ((None) true) (_ false)))))
 
 (test "coverage follows nested alternatives through defaults and sibling fields"
-  (let/* [(partial (either (end) (pair (any) (bit 0))))
+  (let/* [
+    (partial (either (end) (pair (any) (bit 0))))
     (all (either partial (pair (any) (bit 1))))
     (rows (array/literal coverage/Pattern partial))
     (complete (array/literal coverage/Pattern all))]
@@ -85,7 +86,8 @@
     (new Example (pair (either (bit 0) (bit 1)) (either (bit 0) (bit 1))) 15))
     (array/all cases (lambda [a]
       (array/all cases (lambda [b]
-        (let/* [(rows (array/literal coverage/Pattern (get a pattern) (get b pattern) (end)))
+        (let/* [
+          (rows (array/literal coverage/Pattern (get a pattern) (get b pattern) (end)))
           (covered (i32/| (get a mask) (get b mask)))]
           (and
             (match (coverage/missing rows "Tree" (names)) ((None) (= covered 15)) (_ (!= covered 15)))
@@ -98,7 +100,9 @@
   (variant _ Interval low high))
 
 (test "interval coverage keeps both signed endpoints and an interior gap"
-  (let/* [(left (span -2147483648 -1)) (right (span 1 2147483647))
+  (let/* [
+    (left (span -2147483648 -1))
+    (right (span 1 2147483647))
     (rows (array/literal coverage/Pattern (either left right)))
     (full (array/literal coverage/Pattern left (span 0 0) right))
     (labels (array/literal text/T "_"))]
@@ -122,7 +126,8 @@
   (match pattern ((Interval a b) (and (<= a n) (<= n b))) (_ false)))
 
 (test "interval usefulness agrees with enumeration over all triples of five-point intervals"
-  (let/* [(points (array/literal i32/T -2 -1 0 1 2))
+  (let/* [
+    (points (array/literal i32/T -2 -1 0 1 2))
     (cases (array/literal coverage/Pattern
       (span -2 -2) (span -2 -1) (span -2 0) (span -2 1) (span -2 2)
       (span -1 -1) (span -1 0) (span -1 1) (span -1 2)
@@ -136,7 +141,9 @@
               (if uncovered (coverage/useful rows c) (! (coverage/useful rows c)))))))))))))
 
 (test "text alternatives and defaults constrain only their own suffix"
-  (let/* [(x (variant coverage/Pattern Text "x")) (y (variant coverage/Pattern Text "y"))
+  (let/* [
+    (x (variant coverage/Pattern Text "x"))
+    (y (variant coverage/Pattern Text "y"))
     (rows (array/literal coverage/Pattern (end)
       (pair (either x y) (bit 0)) (pair x (bit 1))))
     (complete (array/literal coverage/Pattern (end)
@@ -148,8 +155,8 @@
         ((Some {type "text/T" name "_"}) true) (_ false))
       (match (coverage/missing complete "Tree" (names)) ((None) true) (_ false)))))
 
-; Bits enumerate [], [false], [true], [false false], ... through length
-; three. The last length represents every length beyond the longest row.
+; Bits enumerate [], [false], [true], [false false], ... through length three.
+; The last length represents every length beyond the longest row.
 (fn/private sequence [(items (array/T coverage/Pattern)) (more bool/T) (mask i32/T)] Example
   (new Example (variant _ Array "A" items more) mask))
 
@@ -166,7 +173,8 @@
     (sequence (array/literal coverage/Pattern (any) (bit 0)) true 6568))
     (array/all cases (lambda [a]
       (array/all cases (lambda [b]
-        (let/* [(rows (array/literal coverage/Pattern (get a pattern) (get b pattern)))
+        (let/* [
+          (rows (array/literal coverage/Pattern (get a pattern) (get b pattern)))
           (covered (i32/| (get a mask) (get b mask)))]
           (and
             (match (coverage/missing rows "A" (array/literal text/T "_"))

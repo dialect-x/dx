@@ -19,7 +19,8 @@ try {
     (fn check [(v eq/T)] bool/T (ref/test (array/T ${type}) v))
     (fn cast [(v eq/T)] (array/T ${type}) (ref/cast (array/T ${type}) v))`))
   const producers = modules.map(bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
-  // Use Wasm functions for argument checks too. A JS import would accept any reference.
+  // Use Wasm functions for argument checks too.
+  // A JS import would accept any reference.
   const adapters = samples.map(([type]) => new WebAssembly.Instance(new WebAssembly.Module(
     build(`(fn echo [(xs (Nullable (array/T ${type})))] (Nullable (array/T ${type})) xs)`))).exports)
   for (const [i, [type, value]] of samples.entries()) {

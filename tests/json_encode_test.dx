@@ -49,7 +49,8 @@
     (_ false)))
 
 (test "passing a JSON subtree to an encoder preserves cycle detection"
-  (let/* [(items (array/literal j/T (variant j/T Null)))
+  (let/* [
+    (items (array/literal j/T (variant j/T Null)))
     (value (variant j/T Array items))]
     (do
       (array/set items 0 value)

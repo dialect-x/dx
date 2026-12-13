@@ -5,7 +5,8 @@
 (enum Pair (Both i32/T bool/T) (Empty))
 
 (test "constructor functions build nullary and multiple payload cases"
-  (let/* [(both (variant/fn Pair Both))
+  (let/* [
+    (both (variant/fn Pair Both))
     (empty (variant/fn Pair Empty))]
     (and (match (both 42 true) ((Both 42 true) true) (_ false))
       (match (empty) ((Empty) true) (_ false)))))
@@ -34,7 +35,8 @@
 (type/alias (Reply A) (r/T A text/T))
 
 (test "a constructor function infers its payload type from the input array"
-  (let/* [(some (array/map (array/literal _ 42) (variant/fn o/T Some)))
+  (let/* [
+    (some (array/map (array/literal _ 42) (variant/fn o/T Some)))
     (ok (array/map (array/literal _ 42) (variant/fn Reply Ok)))
     (err (array/map (array/literal _ true) (variant/fn (r/T i32/T _) Err)))]
     (and (= (o/value-or (array/get some 0) 0) 42)
@@ -48,7 +50,8 @@
     (match value ((Some 42) true) (_ false))))
 
 (test "two constructors with the same signature use distinct adapters"
-  (let/* [(ok (variant/fn (r/T i32/T i32/T) Ok))
+  (let/* [
+    (ok (variant/fn (r/T i32/T i32/T) Ok))
     (err (variant/fn (r/T i32/T i32/T) Err))]
     (and (match (ok 42) ((Ok 42) true) (_ false))
       (match (err 42) ((Err 42) true) (_ false)))))
@@ -57,7 +60,8 @@
   (apply (variant/fn _ Some) 42))
 
 (test "immediate constructor calls infer owners, aliases and partial types"
-  (let/* [(some (apply (variant/fn o/T Some) 42))
+  (let/* [
+    (some (apply (variant/fn o/T Some) 42))
     (ok (apply (variant/fn Reply Ok) true))
     (err (apply (variant/fn (r/T i32/T _) Err) false))]
     (and (= (o/value-or some 0) (o/value-or (inferred) 1))
@@ -65,7 +69,8 @@
       (match err ((Err false) true) (_ false)))))
 
 (test "an empty case and a payload case share type information in either order"
-  (let/* [(a (if true (apply (variant/fn _ Some) 42) (apply (variant/fn o/T None))))
+  (let/* [
+    (a (if true (apply (variant/fn _ Some) 42) (apply (variant/fn o/T None))))
     (b (if false (apply (variant/fn o/T None)) (apply (variant/fn _ Some) 42)))
     (items (array/literal _ (apply (variant/fn _ None)) (apply (variant/fn o/T Some) 42)))]
     (and (= (o/value-or a 0) 42)
@@ -96,7 +101,8 @@
     (= (o/value-or (wrap 42) 0) 42)))
 
 (test "local case references specialize through aliases and callbacks"
-  (let/* [(wrap (variant/fn o/T Some))
+  (let/* [
+    (wrap (variant/fn o/T Some))
     (alias wrap)
     (number (wrap 42))
     (flag (apply alias true))
@@ -114,7 +120,8 @@
 (fn/private keep [(f (-> i32/T (o/T i32/T)))] (-> i32/T (o/T i32/T)) f)
 
 (test "inferred and explicit case references share identity only through a binding"
-  (let/* [(wrap (variant/fn o/T Some))
+  (let/* [
+    (wrap (variant/fn o/T Some))
     (alias wrap)
     (other (variant/fn o/T Some))
     (fixed (variant/fn (o/T i32/T) Some))
@@ -130,7 +137,8 @@
   (let empty (variant/fn o/T None) (empty)))
 
 (test "a local case can infer its missing types from a result"
-  (let/* [(empty (variant/fn o/T None))
+  (let/* [
+    (empty (variant/fn o/T None))
     (flag (as (o/T bool/T) (apply empty)))
     (n (as (o/T i32/T) (empty)))]
     (and (! (o/value-or flag false))
@@ -140,7 +148,8 @@
 (type/alias (Reverse Error Value) (r/T Value Error))
 
 (test "partial case references retain fixed slots across direct calls and callbacks"
-  (let/* [(ok (variant/fn (r/T _ text/T) Ok))
+  (let/* [
+    (ok (variant/fn (r/T _ text/T) Ok))
     (alias ok)
     (other (variant/fn (r/T _ bool/T) Ok))
     (reversed (variant/fn (Reverse i32/T _) Ok))
@@ -156,7 +165,8 @@
 (struct/private (Duo A B) [(first A) (second B)])
 
 (test "two holes inside one constructor slot specialize independently"
-  (let/* [(pack (variant/fn (Envelope (Duo _ _)) Packed))
+  (let/* [
+    (pack (variant/fn (Envelope (Duo _ _)) Packed))
     (left (pack (new Duo true 42)))
     (right (pack (new Duo 42 false)))]
     (and (match left ((Packed p) (and (get p first) (= (get p second) 42))))

@@ -244,8 +244,8 @@ export function checkNestedArrays(compile, {assemble, recover, recoverAll}) {
     assert.notEqual(api.row(matrix), old)
   }
 
-  // Only the outermost index is used directly. Emit short aliases in
-  // dependency order even when the chain crosses a LEB128 boundary.
+  // Only the outermost index is used directly.
+  // Emit short aliases in dependency order even when the chain crosses a LEB128 boundary.
   const rows = Array.from({length: 160}, (_, i) =>
     `(type (array (mut (ref null ${i}))))`).join(' ')
   const deep = assemble(`(module (type (array (mut i32))) ${rows}

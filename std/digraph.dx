@@ -50,7 +50,8 @@
     ((Some links) (array/of-vector (get links in)))))
 
 (fn/private (walk (Key hash/Hash)) [(graph (T Key)) (start Key) (backward bool/T)] (iter/T Key)
-  (let/* [(seen ((set/create Key)))
+  (let/* [
+    (seen ((set/create Key)))
     (empty ((queue/empty Key)))
     (initial (if (contains graph start)
       (do (set/insert seen start) (queue/push empty start))
@@ -61,7 +62,8 @@
           ((None) (variant option/T None))
           ((Some entry)
             (let [key rest] entry
-              (let/* [(adjacent (if backward (predecessors graph key) (neighbors graph key)))
+              (let/* [
+                (adjacent (if backward (predecessors graph key) (neighbors graph key)))
                 (more (array/fold adjacent rest
                   (lambda [q node] (if (set/insert seen node) (queue/push q node) q))))]
                 (variant option/T Some (pair/make key more))))))))))

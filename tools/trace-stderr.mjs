@@ -1,5 +1,5 @@
-// Mirror guest stderr immediately. Retain only a bounded suffix for the
-// Wasmtime CLI diagnostic, including the launcher's private module path.
+// Mirror guest stderr immediately.
+// Retain only a bounded suffix for the Wasmtime CLI diagnostic, including the launcher's private module path.
 import {writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 

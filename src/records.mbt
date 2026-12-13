@@ -235,8 +235,8 @@ fn TypeEnv::collect(
       }
     }
   }
-  // A field may refer to a later enum. Keep the original order of type
-  // allocation and resolve its tag after all case tables are populated.
+  // A field may refer to a later enum.
+  // Keep the original order of type allocation and resolve its tag after all case tables are populated.
   for check in pending_defaults {
     check()
   }
@@ -407,8 +407,7 @@ fn TypeEnv::emit(
   out : StringBuilder,
   symbols : Set[String]?,
 ) -> Unit {
-  // Walking the retained groups also discovers text and byte dependencies
-  // hidden in fields or callback parameters.
+  // Walking the retained groups also discovers text and byte dependencies hidden in fields or callback parameters.
   let groups = symbols.map(ids => {
     let groups = StringBuilder()
     self.emit_heap_groups(groups, Some(ids))
@@ -450,8 +449,7 @@ fn RecordDef::packed_max(self : RecordDef, index : Int32) -> Int32? {
 }
 
 ///|
-// Reading a fresh field must reproduce the storage conversion even when
-// no Wasm struct is allocated.
+// Reading a fresh field must reproduce the storage conversion even when no Wasm struct is allocated.
 fn RecordDef::stored_value(
   self : RecordDef,
   index : Int32,
@@ -702,8 +700,8 @@ fn Form::annotated_pattern(self : Form) -> (Form, Form)? {
 }
 
 ///|
-// Interpret keywords only in field position. Keep the original token for
-// diagnostics on unknown fields and incompatible alternative bindings.
+// Interpret keywords only in field position.
+// Keep the original token for diagnostics on unknown fields and incompatible alternative bindings.
 fn pattern_field(
   entries : ArrayView[Form],
   i : Int32,
@@ -761,16 +759,16 @@ priv enum BinderStep {
 }
 
 ///|
-// Resume a record after its current child so nested names and field labels
-// are checked in written order. Keep the original keyword for shorthand.
+// Resume a record after its current child so nested names and field labels are checked in written order.
+// Keep the original keyword for shorthand.
 fn check_destructuring_binder(
   binder : Form,
   names : Set[String],
   documents : Array[SourceDocument]?,
   match_scope? : PrivateFunctions,
 ) -> Unit raise CompileError {
-  // Look up a child only on failure. Literals and synthetic list heads
-  // may be shared, but every written group has its own source anchor.
+  // Look up a child only on failure.
+  // Literals and synthetic list heads may be shared, but every written group has its own source anchor.
   fn invalid(group : Form, message : String, child : Int32?) -> CompileError {
     let original = match match_scope {
       Some(scope) => scope.source_form(group)
@@ -1089,8 +1087,8 @@ fn Scope::project_binding_fields(
 }
 
 ///|
-// A direct constructor wrapper is transparent only when it forwards both
-// parameters unchanged and in order. The callee is still checked normally.
+// A direct constructor wrapper is transparent only when it forwards both parameters unchanged and in order.
+// The callee is still checked normally.
 fn FunctionRegistry::fresh_pair_fields(
   self : FunctionRegistry,
   records : TypeEnv,
@@ -1128,14 +1126,14 @@ fn Scope::bind_pattern_value(
   value : CheckedExpr,
   ops : Array[CheckedExpr],
 ) -> Unit raise CompileError {
-  // Save each initializer in order, then project fields. A later initializer
-  // can mutate a record that an earlier initializer returned.
+  // Save each initializer in order, then project fields.
+  // A later initializer can mutate a record that an earlier initializer returned.
   let projections = []
   let fields = [(binder, value, ops)]
   while fields.pop() is Some((pattern, value, target)) {
     if pattern.is_binding_pattern() || pattern is Symbol("_") {
-      // Named arguments and copies may already have saved the initializers
-      // in written order. Keep those stores before traversing storage slots.
+      // Named arguments and copies may already have saved the initializers in written order.
+      // Keep those stores before traversing storage slots.
       let tail = match value {
         { op: ResultBlock, operands: [.., last], .. } => last
         _ => value
@@ -1200,7 +1198,8 @@ fn Scope::bind_pattern_value(
       }
       _ =>
         for (_, child, read) in self.project_binding_fields(pattern, saved) {
-          // Only fresh initializers can have effects. Skip unused projections.
+          // Only fresh initializers can have effects.
+          // Skip unused projections.
           if !(child is Symbol("_")) {
             fields.push((child, read, projections))
           }
@@ -1453,8 +1452,8 @@ fn Scope::begin_record_constructor(
   let (order, indices, reordered) = self.record_field_order(
     name, labels, entries,
   )
-  // Check supplied values as payloads. Wrapping too early hides record
-  // and callback hints from partially inferred nested constructors.
+  // Check supplied values as payloads.
+  // Wrapping too early hides record and callback hints from partially inferred nested constructors.
   let mut optional_slots : Array[Int32]? = None
   if !defaults.is_empty() {
     for written, field in order {
@@ -1496,8 +1495,8 @@ fn Scope::begin_record_constructor(
     if indices[label] >= 0 {
       let value = match defaults.get(label) {
         Some(fallback) => {
-          // Track contextual defaults in operand order. Missing type evidence
-          // belongs to the constructor, not the declaration's placeholder.
+          // Track contextual defaults in operand order.
+          // Missing type evidence belongs to the constructor, not the declaration's placeholder.
           if fallback is (Variant(_, _) | Optional(_)) ||
             fallback is Literal(_, List([Symbol("array/literal"), Symbol("_")])) {
             let slots = default_slots.unwrap_or_else(() => Map([]))

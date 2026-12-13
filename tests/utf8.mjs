@@ -43,8 +43,8 @@ function toBytes(api, bytes) {
   return b
 }
 
-// Native dX constructors validate UTF-16. A Wasm embedding can supply arbitrary
-// packed i16 elements through the same text ABI.
+// Native dX constructors validate UTF-16.
+// A Wasm embedding can supply arbitrary packed i16 elements through the same text ABI.
 export function foreignText(work) {
   const wat = join(work, 'foreign-text.wat'), wasm = join(work, 'foreign-text.wasm')
   writeFileSync(wat, `(module (type $s (array (mut i16)))

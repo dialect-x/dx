@@ -20,7 +20,9 @@
   (do (transfer x y) (method Read get y)))
 
 (test "transfer works across receivers in both directions"
-  (let/* [(box (new Box {value 0})) (xs (array/literal _ false))]
+  (let/* [
+    (box (new Box {value 0}))
+    (xs (array/literal _ false))]
     (and (= (send (array/literal _ 42) box) 42)
       (= (get box value) 42)
       (send (new Box {value true}) xs)
@@ -50,7 +52,8 @@
 (impl Inspect i32/T (inspect inspect-box))
 
 (test "associated arrays infer elements through a generic method"
-  (let/* [(xs (array/literal _ (array/literal _ 42)))
+  (let/* [
+    (xs (array/literal _ (array/literal _ 42)))
     (box (new Box {value (array/literal _ true)}))
     (answer (method Inspect inspect 0 xs))]
     (and (= answer 42) (head box))))
@@ -92,7 +95,9 @@
   (method Sink copy dst src))
 
 (test "a method relates the source item to each destination's item"
-  (let/* [(n (new Box 0)) (b (new Box false))]
+  (let/* [
+    (n (new Box 0))
+    (b (new Box false))]
     (do
       (copy-from n (array/literal _ 42))
       (method Sink copy b (new Box true))

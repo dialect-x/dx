@@ -18,7 +18,8 @@
       (ref/same xs (for-item :values xs :seed 0)))))
 
 (test "forwarding lambdas preserve supplied arrays at independent element types"
-  (let/* [(keep (lambda [xs] (items xs)))
+  (let/* [
+    (keep (lambda [xs] (items xs)))
     (numbers (array/literal _ 42))
     (flags (array/literal _ true))]
     (and (ref/same numbers (keep numbers))
@@ -27,13 +28,18 @@
 (struct (Batch A) [(mut values (Items A) :default (array/literal _)) (seed A)])
 
 (test "default array fields are fresh and copies retain their references"
-  (let/* [(a (new Batch {seed 1})) (b (new Batch {seed 2})) (copy (with a {seed 3}))]
+  (let/* [
+    (a (new Batch {seed 1}))
+    (b (new Batch {seed 2}))
+    (copy (with a {seed 3}))]
     (and (! (ref/same (get a values) (get b values)))
       (ref/same (get a values) (get copy values))
       (= (array/length (get b values)) 0))))
 
 (test "explicit array fields override the default and guide generic inference"
-  (let/* [(xs (array/literal _ true)) (batch (new Batch {seed false values xs}))]
+  (let/* [
+    (xs (array/literal _ true))
+    (batch (new Batch {seed false values xs}))]
     (ref/same xs (get batch values))))
 
 (struct Pair [(left (Items i32/T) :default (array/literal _))
@@ -59,7 +65,8 @@
   make)
 
 (test "local record constructors allocate omitted arrays for each callback call"
-  (let/* [(wrap (lambda [seed] (new Batch {:seed})))
+  (let/* [
+    (wrap (lambda [seed] (new Batch {:seed})))
     (make (maker wrap 1))
     (a (make 1))
     (b (make 1))
@@ -71,7 +78,8 @@
 (struct/private (Buffer A) [(items (array/T A) :default (array/literal _))])
 
 (test "a zero argument constructor creates fresh arrays at each result type"
-  (let/* [(make (lambda [] (new Buffer {})))
+  (let/* [
+    (make (lambda [] (new Buffer {})))
     ((a (Buffer i32/T)) (make))
     ((b (Buffer i32/T)) (apply make))
     ((c (Buffer bool/T)) (make))]

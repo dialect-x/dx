@@ -161,8 +161,8 @@ fn collect_globals(
 }
 
 ///|
-/// Global, table and element initializers can explicitly widen the same
-/// constant. Check every intermediate type before emitting the inner value.
+/// Global, table and element initializers can explicitly widen the same constant.
+/// Check every intermediate type before emitting the inner value.
 fn constant_operand_type(
   initializer : Form,
   value_type : ValueType,

@@ -16,7 +16,8 @@
       (_ false))))
 
 (test "each input runs once before its selected fallback"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (n (o/value-or-else (record log 1 (variant (o/T i32/T) None))
       (lambda [] (record log 2 40))))
     (out (r/value-or-else (record log 3 (variant (r/T i32/T bool/T) Err true))
@@ -36,7 +37,8 @@
     (or-default (variant (o/T bool/T) None) true)))
 
 (test "layered settings distinguish absent, invalid and successful values"
-  (let/* [(overrides ((map/create text/T (r/T i32/T bool/T))))
+  (let/* [
+    (overrides ((map/create text/T (r/T i32/T bool/T))))
     (defaults (array/literal _ (pair/make "port" (variant (r/T i32/T bool/T) Ok 9000))))
     (settings (array/literal _ (lookup/of overrides) (lookup/of defaults)))
     (read (lambda [(key text/T)] i32/T
@@ -59,7 +61,8 @@
       (= (with-handler (variant (r/T i32/T i32/T) Ok 42) (lambda [_] (trap))) 42))))
 
 (test "settings stop at the first present value and preserve a final miss"
-  (let/* [(flags ((map/create text/T i32/T)))
+  (let/* [
+    (flags ((map/create text/T i32/T)))
     (config ((map/create text/T i32/T)))
     (defaults (array/literal _ (pair/make "port" 8080)))
     (log (array/literal _ 0))
@@ -85,7 +88,8 @@
     (ref/same value (o/or-else value (lambda [] (trap))))))
 
 (test "result recovery rebuilds Ok but preserves the payload and handler result"
-  (let/* [(items (array/literal _ 42))
+  (let/* [
+    (items (array/literal _ 42))
     (input (variant (r/T (array/T i32/T) i32/T) Ok items))
     (ok (r/or-else input (lambda [code] (variant (r/T (array/T i32/T) i32/T) Err code))))
     (failure (variant (r/T i32/T bool/T) Err true))

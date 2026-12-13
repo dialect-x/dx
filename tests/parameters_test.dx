@@ -96,7 +96,8 @@
   (= (read true (new {n 42})) 42))
 
 (test "optional alias gives a local callback its payload type"
-  (= (let/* [(add (lambda [n] (+ n 1)))
+  (= (let/* [
+    (add (lambda [n] (+ n 1)))
     (step add)]
     (visit :f step :x 41)) 42))
 
@@ -120,7 +121,8 @@
       (and (= result 24) (= (global/get counter) 3)))))
 
 (test "explicit type supplies an omitted optional input through a generic alias"
-  (= (let/* [(run process)
+  (= (let/* [
+    (run process)
     (score (lambda [flag] (if flag 42 0)))]
     ((run bool/T) score)) 1))
 

@@ -5,7 +5,8 @@
   (cli/fold-stdin () (lambda [_ chunk] (cli/write-chunk writer chunk))))
 
 (fn main [] unit/T
-  (let/* [(args (cli/args))
+  (let/* [
+    (args (cli/args))
     (copied (match args
       ((:array) (cli/fold-stdin () (lambda [acc chunk]
         (do (cli/write-bytes chunk) (variant result/T Ok acc)))))

@@ -76,7 +76,9 @@
               (variant option/T Some (array/get items index)))))))))
 
 (fn (of-vector Item) [(items (vector/T Item))] (T Item)
-  (let/* [(cursor (new IndexCursor 0)) (end (vector/length items))]
+  (let/* [
+    (cursor (new IndexCursor 0))
+    (end (vector/length items))]
     (new T
       (lambda []
         (let index (get cursor index)
@@ -121,7 +123,8 @@
 (fn (zip-with A B C) [(left (T A)) (right (T B)) (combine (-> A B C))] (T C)
   (unfold ()
     (lambda [_]
-      (let/* [(a (try-option (next left)))
+      (let/* [
+        (a (try-option (next left)))
         (b (try-option (next right)))]
         (variant option/T Some (pair/make (combine a b) ()))))))
 

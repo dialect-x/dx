@@ -19,7 +19,8 @@
       (variant option/T Some (text/slice path (component-start path end) end)))))
 
 (fn parent [(path text/T)] text/T
-  (let/* [(end (trim-slashes path (text/code-unit-length path)))
+  (let/* [
+    (end (trim-slashes path (text/code-unit-length path)))
     (start (component-start path end))
     (prefix (trim-slashes path start))]
     (if (> prefix 0) (text/slice path 0 prefix)
@@ -32,7 +33,8 @@
         (if (text/ends-with base "/") "" "/")))))
 
 (fn normalize [(path text/T)] text/T
-  (let/* [(absolute (text/starts-with path "/"))
+  (let/* [
+    (absolute (text/starts-with path "/"))
     (parts (array/fold (text/split path "/") ((list/empty text/T)) (lambda [stack part]
       (match part
         ((:or "" ".") stack)

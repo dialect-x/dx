@@ -1,6 +1,6 @@
 ///|
-/// The reader keeps the original identifier objects. Select one before
-/// checking so two identical names in nested scopes stay distinguishable.
+/// The reader keeps the original identifier objects.
+/// Select one before checking so two identical names in nested scopes stay distinguishable.
 priv struct TypeProbe {
   token : Form
   owner : String
@@ -66,8 +66,8 @@ priv enum Definition {
 }
 
 ///|
-/// The referenced trait can be loaded later. Keep its qualified key apart
-/// from type names, which belong to a different namespace.
+/// The referenced trait can be loaded later.
+/// Keep its qualified key apart from type names, which belong to a different namespace.
 fn TypeProbe::observe_trait(
   self : TypeProbe,
   token : Form,
@@ -79,8 +79,8 @@ fn TypeProbe::observe_trait(
 }
 
 ///|
-/// The checked owner can be an ancestor of the written trait. Only search
-/// its original member tokens when the selected use is a member label.
+/// The checked owner can be an ancestor of the written trait.
+/// Only search its original member tokens when the selected use is a member label.
 fn TypeProbe::observe_contract(
   self : TypeProbe,
   owner : String,
@@ -108,8 +108,7 @@ fn TypeProbe::observe_contract(
 }
 
 ///|
-/// Qualification rewrites the target name, but the implementation label
-/// or default marker survives until the checker resolves the function.
+/// Qualification rewrites the target name, but the implementation label or default marker survives until the checker resolves the function.
 fn NominalScope::method_target(
   self : NominalScope,
   marker : Form,
@@ -135,8 +134,8 @@ fn TypeProbe::index_type(self : TypeProbe, header : Form, key : String) -> Unit 
 }
 
 ///|
-/// Standalone files skip qualification. Find just the declaration to
-/// observe, using the original token identity even in a deeply nested body.
+/// Standalone files skip qualification.
+/// Find just the declaration to observe, using the original token identity even in a deeply nested body.
 fn TypeProbe::containing_form(self : TypeProbe, forms : Array[Form]) -> Form? {
   guard self.definition_token is Some(selected) else { return None }
   let pending = []
@@ -203,8 +202,8 @@ fn NominalScope::observe_parameter(
 }
 
 ///|
-/// Consult the lexical environment only at the selected use. Looking up
-/// metadata through capture parents never allocates another capture.
+/// Consult the lexical environment only at the selected use.
+/// Looking up metadata through capture parents never allocates another capture.
 fn Scope::observe_reference(
   self : Scope,
   token : Form,
@@ -274,8 +273,8 @@ fn TypeProbe::report_definition(
     Some(MethodTarget(_) | AssociatedUse(_)) => return
     Some(FunctionKeyword(keyword)) => keyword
   }
-  // Resolution can rewrite the binder. The original fn keyword survives,
-  // and the next anchored identifier names both plain and generic functions.
+  // Resolution can rewrite the binder.
+  // The original fn keyword survives, and the next anchored identifier names both plain and generic functions.
   for doc in documents {
     for i, (token, _) in doc.anchors {
       if physical_equal(token, keyword) {
@@ -298,8 +297,8 @@ fn Form::field_label(self : Form) -> Form? {
 
 ///|
 /// Use the resolved storage index, even when construction order differs.
-/// A shorthand label shares its token with the lexical value. Prefer the
-/// field for navigation regardless of which expression was checked first.
+/// A shorthand label shares its token with the lexical value.
+/// Prefer the field for navigation regardless of which expression was checked first.
 fn FunctionRegistry::observe_field(
   self : FunctionRegistry,
   token : Form,
@@ -330,8 +329,8 @@ fn FunctionRegistry::observe_type(
   token : Form,
   ty : ValueType,
 ) -> Unit {
-  // Symbolic bodies run first. A concrete instantiation must not overwrite
-  // the type written in terms of the enclosing function's parameters.
+  // Symbolic bodies run first.
+  // A concrete instantiation must not overwrite the type written in terms of the enclosing function's parameters.
   if self.probe is Some(probe) &&
     probe.answer is None &&
     physical_equal(probe.token, token) {
@@ -340,8 +339,9 @@ fn FunctionRegistry::observe_type(
 }
 
 ///|
-/// Declaration names may be replaced during module resolution. Record the
-/// original name's key before rewriting. References use lexical lookup instead.
+/// Declaration names may be replaced during module resolution.
+/// Record the original name's key before rewriting.
+/// References use lexical lookup instead.
 fn queried_declaration(
   forms : Array[Form],
   token : Form,
@@ -428,8 +428,8 @@ fn FunctionRegistry::observe_declaration(
 }
 
 ///|
-/// A lowered raise uses its keyword as the payload anchor. Only an
-/// explicit case name should lead back to an enum declaration.
+/// A lowered raise uses its keyword as the payload anchor.
+/// Only an explicit case name should lead back to an enum declaration.
 fn TypeProbe::observe_case(
   self : TypeProbe,
   token : Form,
@@ -460,8 +460,7 @@ fn TypeProbe::variant_signature(
 }
 
 ///|
-/// Resolve the contract at the selected declaration, independently of
-/// which specializations happened to be reachable in this compilation.
+/// Resolve the contract at the selected declaration, independently of which specializations happened to be reachable in this compilation.
 fn TypeProbe::trait_member(
   self : TypeProbe,
   records : TypeEnv,
@@ -509,8 +508,8 @@ fn TypeProbe::trait_member(
 }
 
 ///|
-/// Defaults belong to the declaration. An omission at a concrete call site
-/// must not specialize the signature shown here.
+/// Defaults belong to the declaration.
+/// An omission at a concrete call site must not specialize the signature shown here.
 fn TypeProbe::observe_variant_default(
   self : TypeProbe,
   records : TypeEnv,
@@ -556,16 +555,14 @@ fn TypeProbe::observe_variant_default(
 }
 
 ///|
-/// Resolve generic members with symbolic parameters only after emission, so
-/// additional abstract layouts cannot affect the executable module.
+/// Resolve generic members with symbolic parameters only after emission, so additional abstract layouts cannot affect the executable module.
 fn TypeProbe::observe_member_declaration(
   self : TypeProbe,
   forms : Array[Form],
   records : TypeEnv,
   registry : FunctionRegistry,
 ) -> Unit {
-  // Inherited items cannot be resolved during qualification because the
-  // parent may be declared later or in another namespace.
+  // Inherited items cannot be resolved during qualification because the parent may be declared later or in another namespace.
   if self.definition is Some(AssociatedUse(owner)) &&
     self.definition_token is Some(token) {
     ignore(records.item_owner(owner, token)) catch {

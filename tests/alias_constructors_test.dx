@@ -83,7 +83,8 @@
     (and (get item second) (= (get item first) 42))))
 
 (test "bare aliases infer from fields and variant payloads"
-  (let/* [(entry (new Entry {second 42 first "count"}))
+  (let/* [
+    (entry (new Entry {second 42 first "count"}))
     (answer (variant Reply Ok (get entry second)))]
     (= (r/value-or answer 0) 42)))
 

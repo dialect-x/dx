@@ -21,7 +21,9 @@
       (if (< size 2147483647) 2147483647 (trap)))))
 
 (fn (push Item) [(xs (T Item)) (item Item)] unit/T
-  (let/* [(items (get xs items)) (size (get xs size))]
+  (let/* [
+    (items (get xs items))
+    (size (get xs size))]
     (do
       (if (= size (array/length items))
         (let grown (array/repeat item (next-capacity size))

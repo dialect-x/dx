@@ -11,7 +11,8 @@
       ((Some max) :when (i64/< (duration/nanoseconds max) (i64/from-i32 0))
         (do (cli/eprintln "time: --max must be nonnegative") (cli/exit 2)))
       (_ ()))
-    (let/* [(start (clock/now))
+    (let/* [
+      (start (clock/now))
       (outcome (process/run program arguments))
       (elapsed (clock/since start))]
       (match outcome

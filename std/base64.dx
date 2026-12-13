@@ -14,7 +14,8 @@
 (fn/private encode-groups [(data bytes/T) (at i32/T) (end i32/T) (out (array/T i32/T)) (pos i32/T)] text/T
   (let remaining (- end at)
     (if (<= remaining 0) (text/from-code-units out 0 pos)
-      (let/* [(a (bytes/get data at))
+      (let/* [
+        (a (bytes/get data at))
         (b (if (> remaining 1) (bytes/get data (+ at 1)) 0))
         (c (if (> remaining 2) (bytes/get data (+ at 2)) 0))
         (word (i32/| (i32/<< a 16) (i32/| (i32/<< b 8) c)))]
@@ -38,7 +39,8 @@
 
 ; Input buffers may be reused as soon as this call returns.
 (fn encode-chunk [(state Encoder) (chunk bytes/T)] text/T
-  (let/* [(prefix (get state pending))
+  (let/* [
+    (prefix (get state pending))
     (n (bytes/length prefix))
     (size (+ n (bytes/length chunk)))
     (data (if (= n 0) chunk
@@ -139,16 +141,19 @@
                   (bytes/set out (+ pos 2) bits)
                   (unpack d s (+ at 1) out (+ pos 3) 0 0))))))))))
 
-; When the chunk ends at a group boundary, account for trailing padding
-; before allocating. A partial group stays in the decoder until complete.
+; When the chunk ends at a group boundary, account for trailing padding before allocating.
+; A partial group stays in the decoder until complete.
 (fn/private output-size [(count i32/T) (chunk text/T) (n i32/T)] i32/T
-  (let/* [(total (+ count n)) (size (* 3 (i32/>>> total 2)))]
+  (let/* [
+    (total (+ count n))
+    (size (* 3 (i32/>>> total 2)))]
     (if (and (= (i32/& total 3) 0) (= (text/code-unit-at chunk (- n 1)) 61))
       (- size (if (and (> n 1) (= (text/code-unit-at chunk (- n 2)) 61)) 2 1))
       size)))
 
 (fn decode-chunk [(d Decoder) (chunk text/T)] (result/T bytes/T ChunkError)
-  (let/* [(n (text/code-unit-length chunk))
+  (let/* [
+    (n (text/code-unit-length chunk))
     (part (match (get d phase)
       ((Failed error) (variant (result/T bytes/T ChunkError) Err (new ChunkError error (bytes/literal))))
       (_ :when (= n 0) (variant _ Ok (bytes/literal)))

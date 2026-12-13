@@ -1,7 +1,8 @@
 (struct/private Box [(mut value i32/T)])
 
 (test "copying references preserves identity but leaves the arrays independent"
-  (let/* [(box (new Box 1))
+  (let/* [
+    (box (new Box 1))
     (src (array/literal Box box))
     (dst (array/new-default (Nullable structref) 2))]
     (do
@@ -13,7 +14,8 @@
         (= (get (array/get src 0) value) 9)))))
 
 (test "copying nullable elements keeps nulls and widens present values"
-  (let/* [(data (bytes/literal 1 2 3))
+  (let/* [
+    (data (bytes/literal 1 2 3))
     (src (array/literal (Nullable bytes/T) (ref/null bytes/T) (ref/nullable data)))
     (dst (array/new-default (Nullable arrayref) 2))
     (refs (array/new-default (Nullable eq/T) 2))]
@@ -25,7 +27,8 @@
         (ref/same (ref/require-non-null (array/get refs 1)) (eq/of-ref data))))))
 
 (test "closure arrays copy into abstract struct slots"
-  (let/* [(inc (lambda [(x i32/T)] i32/T (+ x 1)))
+  (let/* [
+    (inc (lambda [(x i32/T)] i32/T (+ x 1)))
     (src (array/literal _ inc))
     (dst (array/new-default (Nullable structref) 1))]
     (do
@@ -42,7 +45,8 @@
     (_ false)))
 
 (test "narrowed arrays retain captured closures and element nullability"
-  (let/* [(slots (array/new-default (Nullable Step) 1))
+  (let/* [
+    (slots (array/new-default (Nullable Step) 1))
     (view (eq/of-ref slots))
     (plain (eq/of-ref (array/literal Step)))]
     (and (ref/test Slots view)
@@ -56,8 +60,9 @@
   (copy dst 0 src 0 1))
 
 (test "local array copy widens references without widening the source array"
-  (let/* [(copy (lambda [(dst (array/T _)) i (src (array/T _)) j n]
-    (array/copy dst i src j n)))
+  (let/* [
+    (copy (lambda [(dst (array/T _)) i (src (array/T _)) j n]
+      (array/copy dst i src j n)))
     (box (new Box 42))
     (src (array/literal _ box))
     (dst (array/new-default (Nullable structref) 1))

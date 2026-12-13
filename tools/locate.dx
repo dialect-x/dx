@@ -10,7 +10,8 @@
 (fn/private hex [(s text/T) (at i32/T) (n i32/T)] (result/T i32/T text/T)
   (if (= at (text/code-unit-length s))
     (if (= at 2) (variant _ Err s) (variant _ Ok n))
-    (let/* [(c (text/code-unit-at s at))
+    (let/* [
+      (c (text/code-unit-at s at))
       (digit (match c
         ((:range 48 57) (- c 48))
         ((:range 65 70) (- c 55))

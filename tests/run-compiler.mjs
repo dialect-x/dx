@@ -1,5 +1,5 @@
-// Force a rebuild between taking the speculative copy and selecting the real
-// compiler. Keep both the compiler and the command cache in a private checkout.
+// Force a rebuild between taking the speculative copy and selecting the real compiler.
+// Keep both the compiler and the command cache in a private checkout.
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -37,8 +37,8 @@ try {
   const artifact = selected()
   const original = readFileSync(artifact)
   const extra = file('src/cmd/dx/added.mbt')
-  // Hold Moon until cp has finished. Add a compiler source file while the
-  // launcher still has a matching old command and a matching private copy.
+  // Hold Moon until cp has finished.
+  // Add a compiler source file while the launcher still has a matching old command and a matching private copy.
   env.REAL_MOON = execFileSync('sh', ['-c', 'command -v moon'], options).trim()
   env.REAL_CP = execFileSync('sh', ['-c', 'command -v cp'], options).trim()
   env.PATH = cwd + ':' + env.PATH
@@ -64,8 +64,8 @@ exec "$REAL_MOON" "$@"`)
   rmSync(extra)
   ok()
   assert.deepEqual(readFileSync(selected()), original)
-  // A different toolchain can select another path without touching the
-  // predicted file. Its selection must still win.
+  // A different toolchain can select another path without touching the predicted file.
+  // Its selection must still win.
   env.SELECTION = JSON.stringify({artifacts_path: [alternate]})
   shim('moon', 'printf "%s" "$SELECTION"')
   const output = file('built.wat')

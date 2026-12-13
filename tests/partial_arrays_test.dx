@@ -83,7 +83,8 @@
   (f x xs 0))
 
 (test "local array operations specialize at direct calls and callbacks"
-  (let/* [(size (lambda [(xs (array/T _))] (array/length xs)))
+  (let/* [
+    (size (lambda [(xs (array/T _))] (array/length xs)))
     (at (lambda [i (xs (array/T _))] (array/get xs i)))
     (put (lambda [x (xs (array/T _)) i] (array/set xs i x)))
     (numbers (array/literal _ 0 1))
@@ -105,7 +106,8 @@
   (do (array/set log 0 (+ (* 10 (array/get log 0)) digit)) value))
 
 (test "local array operations evaluate rotated arguments once in caller order"
-  (let/* [(put (lambda [i x (xs (array/T _))] (array/set xs i x)))
+  (let/* [
+    (put (lambda [i x (xs (array/T _))] (array/set xs i x)))
     (fill (lambda [(n i32/T) x (xs (array/T _)) (i i32/T)] (array/fill xs i x n)))
     (log (array/literal _ 0))
     (xs (array/literal _ 0 0 0))
@@ -122,7 +124,8 @@
         (array/get ys 1)))))
 
 (fn/private (nested-reads E) [(error E)] bool/T
-  (let/* [(at (lambda [(xs (Rows E _)) i] (array/get xs i)))
+  (let/* [
+    (at (lambda [(xs (Rows E _)) i] (array/get xs i)))
     (xs (array/literal (r/T i32/T E) (variant _ Ok 42)))
     (ys (array/literal (r/T bool/T E) (variant _ Err error)))]
     (and (= (r/value-or (at xs 0) 0) 42)
@@ -137,7 +140,8 @@
   (copy dst 0 src 0 1))
 
 (test "local array copy specializes at direct calls and callbacks"
-  (let/* [(copy (lambda [(dst (array/T _)) i src j n] (array/copy dst i src j n)))
+  (let/* [
+    (copy (lambda [(dst (array/T _)) i src j n] (array/copy dst i src j n)))
     (xs (array/literal _ 1 2 3 4))
     (ys (array/literal _ false true))]
     (do (copy xs 1 xs 0 3)
@@ -149,7 +153,8 @@
           (and (= (array/get xs 0) 42) (! (array/get ys 0))))))))
 
 (test "local array copy preserves reordered effects and overlapping ranges"
-  (let/* [(copy (lambda [n src j (dst (array/T _)) i] (array/copy dst i src j n)))
+  (let/* [
+    (copy (lambda [n src j (dst (array/T _)) i] (array/copy dst i src j n)))
     (shift (lambda [j (xs (array/T _)) n i] (array/copy xs i xs j n)))
     (log (array/literal _ 0))
     (xs (array/literal _ 1 2 3 4))
@@ -167,7 +172,8 @@
         (array/get ys 1)))))
 
 (test "local array copy infers an empty source from each destination"
-  (let/* [(copy (lambda [src j (dst (array/T _)) i n] (array/copy dst i src j n)))
+  (let/* [
+    (copy (lambda [src j (dst (array/T _)) i n] (array/copy dst i src j n)))
     (xs (array/literal _ 42))
     (flags (array/literal _ true))]
     (do (copy (array/literal _) 0 xs 1 0)
@@ -178,7 +184,8 @@
   (make value))
 
 (test "local array literals allocate fresh arrays through direct calls and callbacks"
-  (let/* [(wrap (lambda [x] (array/literal _ x)))
+  (let/* [
+    (wrap (lambda [x] (array/literal _ x)))
     (first (wrap 42))
     (second (construct wrap 42))
     (flags (apply construct wrap true))
@@ -188,7 +195,8 @@
       (and (= (array/get second 0) 42) (array/get other 0)))))
 
 (test "forwarded array literals evaluate arguments once in call order"
-  (let/* [(pack (lambda [a b] (array/literal _ b a b)))
+  (let/* [
+    (pack (lambda [a b] (array/literal _ b a b)))
     (flip (lambda [x y] (pack y x)))
     (log (array/literal _ 0))
     (xs (flip (log-argument log 1 42) (log-argument log 2 7)))
@@ -202,7 +210,8 @@
       (array/get ys 2))))
 
 (test "local literals keep nested array references and infer each inner element"
-  (let/* [(rows (lambda [xs] (array/literal (array/T _) xs xs)))
+  (let/* [
+    (rows (lambda [xs] (array/literal (array/T _) xs xs)))
     (a (rows (array/literal _ 0)))
     (b (rows (array/literal _ true)))]
     (do (array/set (array/get a 0) 0 42)
@@ -213,7 +222,8 @@
   (make 2 x))
 
 (test "local repeat uses the declared argument order for calls and callbacks"
-  (let/* [(copies (lambda [(n i32/T) x] (array/repeat x n)))
+  (let/* [
+    (copies (lambda [(n i32/T) x] (array/repeat x n)))
     (log (array/literal _ 0))
     (xs (copies (log-argument log 1 3) (log-argument log 2 42)))
     (flags (repeat-twice copies true))
@@ -226,7 +236,8 @@
       (= (array/length empty) 0))))
 
 (test "local repeat shares its seed across slots and allocates fresh outer arrays"
-  (let/* [(copies (lambda [(seed (array/T _)) count] (array/repeat seed count)))
+  (let/* [
+    (copies (lambda [(seed (array/T _)) count] (array/repeat seed count)))
     (seed (array/literal _ 0))
     (a (copies seed 2))
     (b (copies seed 2))
@@ -239,7 +250,8 @@
         (array/get (array/get flags 0) 0)))))
 
 (test "fixed lengths and indices distinguish otherwise identical local helpers"
-  (let/* [(two (lambda [x] (array/repeat x 2)))
+  (let/* [
+    (two (lambda [x] (array/repeat x 2)))
     (three (lambda [x] (array/repeat x 3)))
     (head (lambda [xs] (array/get xs 0)))
     (second (lambda [xs] (array/get xs 1)))
@@ -256,7 +268,8 @@
         (second ys)))))
 
 (test "fixed copy offsets and fill counts preserve overlapping mutations"
-  (let/* [(fill (lambda [x xs] (array/fill xs 0 x 2)))
+  (let/* [
+    (fill (lambda [x xs] (array/fill xs 0 x 2)))
     (move (lambda [xs] (array/copy xs 1 xs 0 2)))
     (copy (lambda [src dst] (array/copy dst 0 src 2 1)))
     (xs (array/repeat 0 3))

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 
-// A row names the Wasm mnemonic, dX spelling and subopcode for each applicable
-// shape. The body tests exercise padded encodings. The runtime tests assemble
-// the mnemonics independently and compare every output byte.
+// A row names the Wasm mnemonic, dX spelling and subopcode for each applicable shape.
+// The body tests exercise padded encodings.
+// The runtime tests assemble the mnemonics independently and compare every output byte.
 const shapes = ['i8x16', 'i16x8', 'i32x4', 'i64x2', 'f32x4', 'f64x2']
 const families = {
   unary: [
@@ -288,8 +288,8 @@ export function checkSimdRecovery(compile, {assemble, recover, recoverAll}) {
       assert.equal(recover(splat(''), 'splat'), 'missing operand')
     }
 
-    // Keep extracted floating-point bits in Wasm. For short lanes, widen to
-    // i32 before splatting so sign extension affects the observed bytes.
+    // Keep extracted floating-point bits in Wasm.
+    // For short lanes, widen to i32 before splatting so sign extension affects the observed bytes.
     const laneSource = 'v128.const i32x4 0xffc543f1 0xfff81234 0x80000000 0xffc123ab'
     const laneCases = []
     for (const [shape, scalar, replacement, count] of [

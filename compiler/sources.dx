@@ -41,8 +41,9 @@
 
 ; Publish every namespace in a file before following its first import.
 (fn/private register [(state State) (source Source) (owner text/T)] (result/T Unit Error)
-  (let/* [(doc (try-result (reader/read (get source text))
-    :map-error (lambda [e] (variant Error Read source e))))
+  (let/* [
+    (doc (try-result (reader/read (get source text))
+      :map-error (lambda [e] (variant Error Read source e))))
     (file (try-result (modules/collect owner doc)
       :map-error (lambda [e] (variant Error Module source e))))
     (entry (add state source (get file entry)))]
@@ -70,22 +71,28 @@
     (match (map/get (get state by-name) target)
       ((Some item) (variant _ Ok item))
       ((None)
-        (let/* [(base (if (text/starts-with target "std/") "" root))
+        (let/* [
+          (base (if (text/starts-with target "std/") "" root))
           (file (path/join base (text/format target ".dx")))
           (content (try-result (apply load file)
             :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why))))]
           (register state (new Source file content) target))))))
 
-; Registration and traversal are separate. Forward inline references are
-; already registered, but their own imports still need a first visit.
+; Registration and traversal are separate.
+; Forward inline references are already registered, but their own imports still need a first visit.
 (fn/private walk [(state State) (root text/T) (load Loader) (seen (set/T text/T))
   (pending (list/T Frame))] (result/T unit/T Error)
   (match pending
     ((Empty) (variant _ Ok ()))
     ((Link frame rest)
-      (let/* [(unit (get frame unit)) (imports (get (get unit body) imports)) (i (get frame next))]
+      (let/* [
+        (unit (get frame unit))
+        (imports (get (get unit body) imports))
+        (i (get frame next))]
         (if (= i (array/length imports)) (walk state root load seen rest)
-          (let/* [(binding (array/get imports i)) (target (get binding target))
+          (let/* [
+            (binding (array/get imports i))
+            (target (get binding target))
             (more (list/prepend (new Frame unit (+ i 1)) rest))]
             (if (or (and (! (get state standard)) (text/starts-with target "std/")) (! (set/insert seen target)))
               (walk state root load seen more)
@@ -95,11 +102,14 @@
 (fn load [(entry text/T) (read Loader) (standard bool/T :default false)] (result/T Program Error)
   (if (! (and (modules/valid-path entry) (text/ends-with entry ".dx")))
     (raise (variant Error InvalidEntry entry))
-    (let/* [(leaf (option/value-or (path/file-name entry) ""))
+    (let/* [
+      (leaf (option/value-or (path/file-name entry) ""))
       (id (if (and standard (text/starts-with entry "std/")) entry leaf))
       (owner (text/slice id 0 (- (text/code-unit-length id) 3)))
-      (parent (path/parent entry)) (root (if (text/= parent ".") "" parent))
-      (state (create standard)) (seen ((set/create text/T)))
+      (parent (path/parent entry))
+      (root (if (text/= parent ".") "" parent))
+      (state (create standard))
+      (seen ((set/create text/T)))
       (content (try-result (apply read entry) :map-error (lambda [why] (variant Error Unavailable entry why))))
       (first (try-result (register state (new Source entry content) owner)))]
       (do

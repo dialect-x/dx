@@ -262,8 +262,8 @@ fn f32_literal_bits(s : String) -> Int32 raise CompileError {
         if !fraction {
           point += 1L
         }
-        // The smallest midpoint is 2^-150. With at most 39 whole digits,
-        // 190 significant digits retain every possible binary32 midpoint.
+        // The smallest midpoint is 2^-150.
+        // With at most 39 whole digits, 190 significant digits retain every possible binary32 midpoint.
         if kept < 190 {
           coefficient = coefficient * 10N + BigInt::from_int(digit)
           kept += 1

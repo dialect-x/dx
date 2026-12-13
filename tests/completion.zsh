@@ -28,8 +28,8 @@ compdef _greet_complete greet
   if _dx_complete incomplete || _dx_complete failed; then exit 1; fi
 )
 
-# Exercise Zsh's quoting and insertion in a real editor. vared returns the
-# buffer as a string without executing the completed command.
+# Exercise Zsh's quoting and insertion in a real editor.
+# vared returns the buffer as a string without executing the completed command.
 check_line() {
   local line=$1 expected=$2 suffix=${3-}
   local offset=$(( ${#line} - ${#suffix} ))

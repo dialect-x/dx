@@ -452,8 +452,8 @@ fn PrivateFunctions::derived_json_decoder(
 }
 
 ///|
-/// Keep the object as ordinary JSON data. The library writer owns string
-/// escaping, number validation and cycle detection.
+/// Keep the object as ordinary JSON data.
+/// The library writer owns string escaping, number validation and cycle detection.
 fn PrivateFunctions::derived_record_json(
   self : PrivateFunctions,
   fields : ArrayView[Form],
@@ -483,8 +483,8 @@ fn PrivateFunctions::derived_record_json(
 }
 
 ///|
-/// Render values through the same variadic formatter as a handwritten
-/// method. Each field is read just before its display method runs.
+/// Render values through the same variadic formatter as a handwritten method.
+/// Each field is read just before its display method runs.
 fn PrivateFunctions::derived_record_display(
   self : PrivateFunctions,
   format : Form,
@@ -645,8 +645,9 @@ fn derived_comparison(left : Form, right : Form) -> Form {
 }
 
 ///|
-/// These compiler-owned bodies are recognized by identity. No source
-/// spelling selects a tag read. Specialization supplies the enum layout.
+/// These compiler-owned bodies are recognized by identity.
+/// No source spelling selects a tag read.
+/// Specialization supplies the enum layout.
 let derived_tag_equality : Form = Symbol("[derived enum equality]")
 
 ///|
@@ -659,8 +660,8 @@ let derived_tag_order : Form = Symbol("[derived enum order]")
 let derived_tag_values : Form = Symbol("[derived enum values]")
 
 ///|
-/// Seed the array with case zero. Fill slots count-1 through 1 with
-/// distinct objects, leaving the seed only at index zero.
+/// Seed the array with case zero.
+/// Fill slots count-1 through 1 with distinct objects, leaving the seed only at index zero.
 fn Scope::enum_values_loop(self : Scope) -> CheckedExpr raise CompileError {
   guard self.returns.ty is Some(ArrayType(array, _) as ty) &&
     self.records.array_elements[array] is (EnumType(index, _) as element) else {
@@ -914,8 +915,8 @@ fn TypeEnv::check_derived_fields(
 }
 
 ///|
-/// Derived families may depend on each other. Start with no bounds and propagate
-/// obligations until every field can use its required implementation.
+/// Derived families may depend on each other.
+/// Start with no bounds and propagate obligations until every field can use its required implementation.
 fn TypeEnv::infer_derived_bounds(
   self : TypeEnv,
   registry : FunctionRegistry,

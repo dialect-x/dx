@@ -1,17 +1,30 @@
 ---
 name: dx-compiler
-description: Develop the dX compiler, migrate compiler stages to dX, and test the MoonBit bootstrap, WasmGC backend, compiler sessions and developer tools. Use for compiler changes or self-hosting work in this repository.
+description: Develop the dX compiler, migrate compiler stages to dX and test the MoonBit bootstrap, WasmGC backend, compiler sessions and developer tools. Use for compiler changes or self-hosting work in this repository.
 ---
 
 # Developing the dX compiler
 
-Read the [current bootstrap](../../../spec.md#current-bootstrap) and [next milestone](../../../spec.md#next-small-milestone). Use [dx](../dx/SKILL.md) for source syntax and library APIs. Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
+Read the [current bootstrap](../../../spec.md#current-bootstrap) and [next milestone](../../../spec.md#next-small-milestone).
+Use [dx](../dx/SKILL.md) for source syntax and library APIs.
+Follow the repository’s [test and retrospective guidance](../../../AGENTS.md).
 
 ## Choose the implementation
 
-- **Self-hosting.** Work in `compiler/*.dx`. Port one existing behavior and compare it with the bootstrap. The current dX checker handles a subset. [Migration](references/migration.md) maps each stage to its files, query commands and tests.
-- **New language behavior.** Implement it once in `src/*.mbt`. MoonBit remains the production compiler. Start with `src/compile.mbt` for the pipeline. For a syntax change migrate the library, examples, tests and docs together.
-- **Library and tooling.** Keep library logic in `std/*.dx`. For a new embedded module check [registration and resolution](references/frontend.md#libraries-and-resolution). Keep compiler queries and command tests in sync.
+- **Self-hosting.**
+  Work in `compiler/*.dx`.
+  Port one existing behavior and compare it with the bootstrap.
+  The current dX checker handles a subset.
+  [Migration](references/migration.md) maps each stage to its files, query commands and tests.
+- **New language behavior.**
+  Implement it once in `src/*.mbt`.
+  MoonBit remains the production compiler.
+  Start with `src/compile.mbt` for the pipeline.
+  For a syntax change migrate the library, examples, tests and docs together.
+- **Library and tooling.**
+  Keep library logic in `std/*.dx`.
+  For a new embedded module check [registration and resolution](references/frontend.md#libraries-and-resolution).
+  Keep compiler queries and command tests in sync.
 
 ## Pick a focused check
 
@@ -24,8 +37,17 @@ Read the [current bootstrap](../../../spec.md#current-bootstrap) and [next miles
 | WasmGC lowering, layout, reachability, binary recovery | [Backend](references/backend.md) |
 | Sessions, caches, source maps, runner and codecs | [Tooling](references/tooling.md) |
 
-Start with the smallest affected test and exercise the usual entry point. Run broader checks at integration boundaries. Use `tests/commands.sh --list` for command groups. Keep compiler sources stable during the full Wasm suite.
+Start with the smallest affected test and exercise the usual entry point.
+Run broader checks at integration boundaries.
+Use `tests/commands.sh --list` for command groups.
+Keep compiler sources stable during the full Wasm suite.
 
-For a new language construct in the MoonBit bootstrap, implement typing, lowering and target validation. Add a successful lowering and a rejected input to the [language tests](../../../src/language_test.mbt). For a port of existing behavior, test the migrated stage against the bootstrap. Keep the relevant reference and the milestone in the live spec current.
+For a new language construct in the MoonBit bootstrap, implement typing, lowering and target validation.
+Add a successful lowering and a rejected input to the [language tests](../../../src/language_test.mbt).
+For a port of existing behavior, test the migrated stage against the bootstrap.
+Keep the relevant reference and the milestone in the live spec current.
 
-For parallel work, give each agent a bounded task, owned paths and a shared interface. Use separate worktrees when builds or edits could interfere. Compare the combined changes and rerun affected tests after integration. Record durable lessons in the closest reference so the entry pages stay short.
+For parallel work, give each agent a bounded task, owned paths and a shared interface.
+Use separate worktrees when builds or edits could interfere.
+Compare the combined changes and rerun affected tests after integration.
+Record durable lessons in the closest reference so the entry pages stay short.

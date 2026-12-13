@@ -12,7 +12,8 @@
 ; Append canonical LEB128 directly to the instruction or section buffer.
 ; A signed terminal group has six magnitude bits and one sign bit.
 (fn/private leb [(out (vector/T i32/T)) (value i32/T) (signed bool/T)] unit/T
-  (let/* [(low (i32/& value 127))
+  (let/* [
+    (low (i32/& value 127))
     (last (if signed (and (>= value -64) (< value 64)) (= (i32/>>> value 7) 0)))]
     (if last (vector/push out low)
       (do (vector/push out (i32/| low 128))
@@ -38,8 +39,8 @@
 (struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
   (instructions bytes/T)])
 
-; Lowering requests heap types in first-use order. Their indices remain
-; stable when function signatures are added after lowering.
+; Lowering requests heap types in first-use order.
+; Their indices remain stable when function signatures are added after lowering.
 (struct/opaque Heap [(indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
 
 (fn heap [] Heap
@@ -57,7 +58,9 @@
     ((Ref index) (do (vector/push out 100) (signed out index)))))
 
 (fn/private function-type [(item Function)] (array/T i32/T)
-  (let/* [(out ((vector/create i32/T))) (params (get item parameters))]
+  (let/* [
+    (out ((vector/create i32/T)))
+    (params (get item parameters))]
     (do (vector/push out 96)
       (unsigned out (array/length params))
       (array/for-each params (lambda [param] (value out param)))
@@ -65,8 +68,8 @@
       (value out (get item result))
       (array/of-vector out))))
 
-; Intern the exact wire layout, one byte per key code unit. The vector
-; keeps first-use order independent of hash table iteration.
+; Intern the exact wire layout, one byte per key code unit.
+; The vector keeps first-use order independent of hash table iteration.
 (fn/private type-index [(indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))
   (layout (array/T i32/T))] i32/T
   (let key (text/from-code-units layout 0 (array/length layout))
@@ -91,7 +94,9 @@
           (local-groups out locals end (+ end 1) (+ count 1)))))))
 
 (fn/private function-body [(out (vector/T i32/T)) (item Function)] unit/T
-  (let/* [(body ((vector/create i32/T))) (groups ((vector/create i32/T)))]
+  (let/* [
+    (body ((vector/create i32/T)))
+    (groups ((vector/create i32/T)))]
     (do
       (unsigned body (local-groups groups (get item locals) 0 1 0))
       (vector/fold groups () (lambda [_ b] (vector/push body b)))
@@ -153,11 +158,13 @@
   (let payload ((vector/create i32/T))
     (do (unsigned payload index) (section out id payload))))
 
-; Function indices are positions in the reachable array. The entry at
-; index zero is the sole export. Calls in each body use those same indices.
+; Function indices are positions in the reachable array.
+; The entry at index zero is the sole export.
+; Calls in each body use those same indices.
 (fn module [(name text/T) (items (array/T Function)) (heap Heap)
   (literals (array/T text/T) :default (array/literal _))] bytes/T
-  (let/* [(out ((vector/create i32/T)))
+  (let/* [
+    (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
     (entries ((vector/create (array/T i32/T))))
     (types ((vector/create i32/T)))

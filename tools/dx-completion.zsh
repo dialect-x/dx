@@ -5,7 +5,8 @@ _dx_complete() {
   emulate -L zsh
   local -a args candidates
   local reply
-  # Zsh keeps --name=value together. Only send words through the cursor.
+  # Zsh keeps --name=value together.
+  # Only send words through the cursor.
   args=("${(@Q)words[2,CURRENT-1]}" "${(Q)PREFIX}")
   reply=$("$@" --dx-complete "${args[@]}" 2>/dev/null) || return 1
   [[ $reply == *$'\0' ]] || return 1

@@ -58,8 +58,8 @@
     ("ref/same" (variant _ Some 211))
     (_ (variant _ None))))
 
-; Assign an index on discovery, before lowering the callee. A recursive
-; edge reuses its existing index even when its body is still in progress.
+; Assign an index on discovery, before lowering the callee.
+; A recursive edge reuses its existing index even when its body is still in progress.
 (fn/private same-work [(left Work) (right Work)] bool/T
   (match left
     ((FromUnits) (match right ((FromUnits) true) (_ false)))
@@ -84,7 +84,10 @@
 
 ; Equal literals share the same global across all reachable functions.
 (fn/private literal [(state State) (value text/T)] unit/T
-  (let/* [(plan (get state plan)) (out (get state out)) (indices (get plan indices))
+  (let/* [
+    (plan (get state plan))
+    (out (get state out))
+    (indices (get plan indices))
     (index (match (map/get indices value)
       ((Some previous) previous)
       ((None)
@@ -97,7 +100,9 @@
       (vector/push out 212))))
 
 (fn/private store [(state State) (type signatures/Type)] (result/T i32/T signatures/Error)
-  (let/* [(out (get state out)) (locals (get state locals))
+  (let/* [
+    (out (get state out))
+    (locals (get state locals))
     (index (+ (get state parameters) (vector/length locals)))
     (value (try-result (layout state type)))]
     (do (vector/push out 33)
@@ -105,16 +110,19 @@
       (vector/push locals value)
       (variant _ Ok index))))
 
-; Labeled arguments evaluate in written order. Spill only when that
-; differs from the order the callee expects on the operand stack.
-; A trapping argument has no value type. Allocate the spill from its
-; destination parameter so even unreachable reloads validate.
+; Labeled arguments evaluate in written order.
+; Spill only when that differs from the order the callee expects on the operand stack.
+; A trapping argument has no value type.
+; Allocate the spill from its destination parameter so even unreachable reloads validate.
 (fn/private arguments [(state State) (types (array/T signatures/Type)) (args (array/T bodies/Argument))] (result/T unit/T signatures/Error)
-  (let/* [(size (array/length args))
+  (let/* [
+    (size (array/length args))
     (ordered (array/fold args 0 (lambda [i arg] (if (= i (get arg slot)) (+ i 1) -1))))]
     (if (= ordered size)
       (array/try-for-each args (lambda [arg] (expression state (get arg value) false)))
-      (let/* [(temps (array/repeat 0 size)) (out (get state out))]
+      (let/* [
+        (temps (array/repeat 0 size))
+        (out (get state out))]
         (do (try-result (array/try-for-each args (lambda [(arg bodies/Argument)] (result/T unit/T signatures/Error)
           (let value (get arg value)
             (do (try-result (expression state value false))
@@ -122,8 +130,8 @@
           (variant _ Ok (array/for-each temps (lambda [index]
             (do (vector/push out 32) (binary/unsigned out index))))))))))
 
-; The skipped path produces its own boolean. Only the final operand
-; can pass a tail call through the surrounding conditionals.
+; The skipped path produces its own boolean.
+; Only the final operand can pass a tail call through the surrounding conditionals.
 (fn/private logical [(state State) (args (array/T bodies/Expr)) (i i32/T) (both bool/T) (tail bool/T)]
   (result/T unit/T signatures/Error)
   (let out (get state out)
@@ -157,11 +165,13 @@
 (fn/private load [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (vector/push out 32) (binary/unsigned out index)))
 
-; Test the length before loading any elements. All element predicates
-; are pure and each binding captures its value before the guard runs.
+; Test the length before loading any elements.
+; All element predicates are pure and each binding captures its value before the guard runs.
 (fn/private array-pattern [(state State) (index i32/T) (parts (array/T patterns/T)) (prefix bool/T)]
   (result/T unit/T signatures/Error)
-  (let/* [(out (get state out)) (type (binary/int-array-type (get (get state plan) heap)))]
+  (let/* [
+    (out (get state out))
+    (type (binary/int-array-type (get (get state plan) heap)))]
     (do (load out index)
       (vector/push out 251)
       (vector/push out 15)
@@ -182,14 +192,17 @@
       (constant out 0)
       (variant _ Ok (vector/push out 11)))))
 
-; Alternatives may bind the same name to different positions. Copy
-; the first successful choice's values into shared locals. Array aliases
-; always denote the subject and need no additional reference local.
+; Alternatives may bind the same name to different positions.
+; Copy the first successful choice's values into shared locals.
+; Array aliases always denote the subject and need no additional reference local.
 (fn/private alternatives [(state State) (index i32/T) (choices (array/T patterns/Alternative))]
   (result/T unit/T signatures/Error)
-  (let/* [(out (get state out)) (params (get (array/get choices 0) parameters))
+  (let/* [
+    (out (get state out))
+    (params (get (array/get choices 0) parameters))
     (targets (array/map params (lambda [param]
-      (let/* [(locals (get state locals))
+      (let/* [
+        (locals (get state locals))
         (slot (if (int-array (inference/substitute (get state bindings) (get param type))) index
           (let next (+ (get state parameters) (vector/length locals))
             (do (vector/push locals (variant _ I32)) next))))]
@@ -253,8 +266,8 @@
           (variant _ Ok ())))
       (_ (raise (signatures/problem (get state source) (get pattern form) "unsupported Wasm pattern"))))))
 
-; Branch to the outer result block after a successful arm. A failed
-; guard resumes at the next arm, never the next alternative.
+; Branch to the outer result block after a successful arm.
+; A failed guard resumes at the next arm, never the next alternative.
 (fn/private arm [(state State) (index i32/T) (item bodies/Arm) (tail bool/T)]
   (result/T unit/T signatures/Error)
   (let out (get state out)
@@ -277,7 +290,8 @@
 
 (fn/private branches [(state State) (type signatures/Type) (subject bodies/Expr) (arms (array/T bodies/Arm)) (tail bool/T)]
   (result/T unit/T signatures/Error)
-  (let/* [(out (get state out))
+  (let/* [
+    (out (get state out))
     (_ (try-result (expression state subject false)))
     (index (try-result (store state (get subject type))))]
     (do (vector/push out 2)
@@ -295,15 +309,15 @@
         (_ false)))
     (_ false)))
 
-; GC instructions take unsigned type indices. Reference types in
-; signatures and block results use signed heap indices instead.
+; GC instructions take unsigned type indices.
+; Reference types in signatures and block results use signed heap indices instead.
 (fn/private gc [(out (vector/T i32/T)) (opcode i32/T) (type i32/T)] unit/T
   (do (vector/push out 251)
     (binary/unsigned out opcode)
     (binary/unsigned out type)))
 
-; Keep the operand stack bounded above the engine's array.new_fixed
-; limit. The new array is private until every element has run in order.
+; Keep the operand stack bounded above the engine's array.new_fixed limit.
+; The new array is private until every element has run in order.
 (fn/private large-array [(state State) (type signatures/Type) (index i32/T) (args (array/T bodies/Expr))]
   (result/T unit/T signatures/Error)
   (let out (get state out)
@@ -321,7 +335,8 @@
 
 (fn/private array-operation [(state State) (expr bodies/Expr) (name text/T) (args (array/T bodies/Expr))]
   (result/T unit/T signatures/Error)
-  (let/* [(out (get state out))
+  (let/* [
+    (out (get state out))
     (type (match name
       ((:or "array/literal" "array/repeat") (get expr type))
       (_ (get (array/get args 0) type))))
@@ -354,8 +369,8 @@
           (_ (gc out 13 (binary/text-type (get (get state plan) heap)))))))))
 
 (fn/private expression [(state State) (expr bodies/Expr) (tail bool/T)] (result/T unit/T signatures/Error)
-  ; Wasm resumes validation after the end of a nested block. Reassert
-  ; that an expression with no normal continuation leaves no typed value.
+  ; Wasm resumes validation after the end of a nested block.
+  ; Reassert that an expression with no normal continuation leaves no typed value.
   (do (try-result (emit state expr tail))
     (variant _ Ok (if (signatures/exits (get expr type)) (vector/push (get state out) 0) ()))))
 
@@ -387,8 +402,7 @@
       ((Call {op (Function target types) type signature} args)
         (let concrete (array/map types (lambda [type] (inference/substitute (get state bindings) type)))
           (do
-            ; Reject unsupported instantiations before adding a recursive
-            ; edge that could otherwise grow a type without bound.
+            ; Reject unsupported instantiations before adding a recursive edge that could otherwise grow a type without bound.
             (if (array/all concrete supported) ()
               (raise (signatures/problem (get state source) (get expr form) "unsupported generic argument")))
             (try-result (arguments state (get signature args) args))
@@ -438,8 +452,8 @@
     ({head (Exit)} (variant _ Ok (variant _ I32)))
     (_ (raise (signatures/problem (get state source) (get type token) "unsupported Wasm value type")))))
 
-; Host callers pass raw i32 values. Normalize boolean parameters at
-; the exported boundary so internal code can rely on zero or one.
+; Host callers pass raw i32 values.
+; Normalize boolean parameters at the exported boundary so internal code can rely on zero or one.
 (fn/private normalize [(out (vector/T i32/T)) (index i32/T)] unit/T
   (do (load out index)
     (vector/push out 69)
@@ -450,7 +464,10 @@
 (fn/private lower [(items (array/T program/Function)) (plan Plan)
   (instance Instance) (exported bool/T)]
   (result/T binary/Function signatures/Error)
-  (let/* [(target (get instance target)) (source (get target source)) (token (get target token))
+  (let/* [
+    (target (get instance target))
+    (source (get target source))
+    (token (get target token))
     (item (match (array/find items (lambda [item] (ref/same target (get (get item signature) definition))))
       ((Some item) item)
       ((None) (raise (signatures/problem source token "unsupported external function")))))

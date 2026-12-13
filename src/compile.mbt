@@ -807,8 +807,8 @@ priv enum CommandLiteral {
 }
 
 ///|
-/// Follow only pure reads. Keep the original slot for any use that cannot
-/// fold, especially repeated reads of a large integer.
+/// Follow only pure reads.
+/// Keep the original slot for any use that cannot fold, especially repeated reads of a large integer.
 fn Scope::command_literal(self : Scope, value : CheckedExpr) -> CommandLiteral? {
   guard self.registry.command_targets is Some(_) else { return None }
   guard value.ty is (I32 | TextType) else { return None }
@@ -867,10 +867,11 @@ priv enum Instruction {
   DirectCall(Int32, (Int32, Int32)?)
   FunctionReference(Int32, String)
   GlobalAccess(String, Bool)
-  // One checked operand per field. Native multi-value packing instead
-  // consumes stack results and must keep its struct.new instruction.
+  // One checked operand per field.
+  // Native multi-value packing instead consumes stack results and must keep its struct.new instruction.
   RecordNew(Int32)
-  // A checked non-null record receiver. Its evaluation can still trap.
+  // A checked non-null record receiver.
+  // Its evaluation can still trap.
   RecordRead(String)
   VariantNew(Int32, Int32)
   ArrayLiteral(String, LiteralStorage)
@@ -921,8 +922,8 @@ priv enum NativeResultStep {
 }
 
 ///|
-// Plan both arms before writing any WAT. A single existing pair or early
-// return needs the original pair-valued exit for the whole function.
+// Plan both arms before writing any WAT.
+// A single existing pair or early return needs the original pair-valued exit for the whole function.
 fn FunctionRegistry::native_result_steps(
   self : FunctionRegistry,
   records : TypeEnv,
@@ -1027,10 +1028,9 @@ fn branch_hint(likely : Bool) -> String {
 }
 
 ///|
-/// A discarded strict expression emits its operands up to the exit in
-/// the current block. A return there already leaves a polymorphic stack.
-/// Other exits can be nested inside a typed Wasm block and need the
-/// synthetic unreachable that follows the block.
+/// A discarded strict expression emits its operands up to the exit in the current block.
+/// A return there already leaves a polymorphic stack.
+/// Other exits can be nested inside a typed Wasm block and need the synthetic unreachable that follows the block.
 fn ends_in_return(prefix : ArrayView[CheckedExpr]) -> Bool {
   guard prefix is [.., statement] &&
     statement.op is Plain("drop") &&
@@ -1131,8 +1131,8 @@ fn CheckedExpr::emit(
               continue
             }
             Branch(condition, yes, no, hint) => {
-              // Leave neither arm's value on the stack. Emit the condition
-              // first so the metadata stays adjacent to its if opcode.
+              // Leave neither arm's value on the stack.
+              // Emit the condition first so the metadata stays adjacent to its if opcode.
               pending.push(Write("))"))
               pending.push(DiscardValue(no))
               pending.push(Write(") (else "))
@@ -1166,9 +1166,9 @@ fn CheckedExpr::emit(
       pending.push(Expression(expanded, tail))
       continue
     }
-    // Folded WAT accepts a sequence of instructions even inside an
-    // operand. ResultBlock has no branch target. Its prefix leaves the
-    // stack unchanged and only the final expression inherits tail position.
+    // Folded WAT accepts a sequence of instructions even inside an operand.
+    // ResultBlock has no branch target.
+    // Its prefix leaves the stack unchanged and only the final expression inherits tail position.
     if live is Some(_) {
       if expr.op is LocalTee(slot) && local_index(layout, slot) < 0 {
         pending.push(Expression(expr.operands[0], false))
@@ -1204,8 +1204,7 @@ fn CheckedExpr::emit(
       pending.push(Expression(expr.operands[0], false))
       continue
     }
-    // Result stores must run in the enclosing frame so a non-null local
-    // stays definitely initialized after the multi-result block.
+    // Result stores must run in the enclosing frame so a non-null local stays definitely initialized after the multi-result block.
     if !(expr.op is (BindBlockResults(_, _) | BindNativeResults(_))) {
       out.write_char('(')
       pending.push(Write(")"))
@@ -1441,7 +1440,8 @@ fn CheckedExpr::emit(
         out.write_string(" " + sig)
       }
       BranchTable(targets) => {
-        // One exit block per arm. A table entry is the depth of its arm.
+        // One exit block per arm.
+        // A table entry is the depth of its arm.
         let count = expr.operands.length() - 2
         out.write_string("block (result \{expr.ty.wat()}) ")
         for _ in 0..<(count + 1) {
@@ -1488,8 +1488,7 @@ fn CheckedExpr::emit(
         continue
       }
       NamedBlock(0) => {
-        // An explicit return can forward a tail call only when its
-        // enclosing immediate application also returns from the function.
+        // An explicit return can forward a tail call only when its enclosing immediate application also returns from the function.
         pending.push(RestoreInlineTail(inline_tail))
         inline_tail = tail
         out.write_string("block $block0 (result \{expr.ty.wat()})")
@@ -1544,8 +1543,8 @@ fn join_results(
   if first != next &&
     first.is_function_reference() &&
     next.is_function_reference() {
-    // Comparable reference types were handled above. Distinct signatures
-    // share the abstract function heap type and keep the union of nullability.
+    // Comparable reference types were handled above.
+    // Distinct signatures share the abstract function heap type and keep the union of nullability.
     return if first is NativeRef(_, _) && next is NativeRef(_, _) {
       NonNullFuncRef
     } else {
@@ -1658,8 +1657,8 @@ fn expand_let_sequence(
     if !(error is Arity) {
       at = argument_offset(source, start, 0, false).unwrap_or(start)
       if error is (Entry(i) | Binder(i)) {
-        // Only (list ...) has a written list head. An entry itself may
-        // be a literal, so locate it from the surrounding sequence.
+        // Only (list ...) has a written list head.
+        // An entry itself may be a literal, so locate it from the surrounding sequence.
         let skip = if source[at] == '(' { 1 } else { 0 }
         at = argument_offset(source, at, i + skip, false).unwrap_or(at)
         if error is Binder(_) {
@@ -1733,8 +1732,8 @@ fn Scope::check_initializer(
   init : Form,
   hint~ : ValueType? = None,
 ) -> CheckedExpr raise CompileError {
-  // A binder is invisible in its own initializer. Descend in the current
-  // scope, carrying result hints, then resume each chain with its first value.
+  // A binder is invisible in its own initializer.
+  // Descend in the current scope, carrying result hints, then resume each chain with its first value.
   guard init is List([Symbol("let" | "let/*" | "do"), ..]) else {
     return self.check_flow(init, hint~)
   }
@@ -1747,7 +1746,8 @@ fn Scope::check_initializer(
       continue
     }
     if leaf is List([Symbol("do"), .. prefix, last]) {
-      // Prefixes run on descent. Only the tail inherits the result hint.
+      // Prefixes run on descent.
+      // Only the tail inherits the result hint.
       let (operands, exit_at) = self.check_do_prefix(prefix)
       parents.push(Sequence(operands, exit_at))
       leaf = last
@@ -1840,8 +1840,8 @@ fn Scope::check_let_chain(
     let chain = next
     position += 1
     next = body
-    // A deferred lambda has no runtime value to copy. Only skip aliases
-    // proven to feed the single call, before resolving generic names.
+    // A deferred lambda has no runtime value to copy.
+    // Only skip aliases proven to feed the single call, before resolving generic names.
     if aliases.last() is Some((binding, _)) && physical_equal(binding, binder) {
       ignore(aliases.pop())
       continue
@@ -1896,8 +1896,8 @@ fn Scope::check_let_chain(
     if init is List([Symbol("lambda"), ..]) &&
       final_call(binder) is Some(call) &&
       inner.local_lambda_call(binder, init, call, hint) is Some(step) {
-      // Freeze lexical names at the definition. Later bindings and the
-      // arguments share the frame, but only the call sees their new names.
+      // Freeze lexical names at the definition.
+      // Later bindings and the arguments share the frame, but only the call sees their new names.
       deferred = Some(step)
       aliases = call.aliases
       if body is List([Symbol("let"), ..]) {
@@ -1937,8 +1937,7 @@ fn Scope::check_let_chain(
             if lambda_uses is None {
               lambda_uses = Some(inner.local_lambda_uses(form))
             }
-            // An invocation can solve an inline callback's input from
-            // another argument even when there is only one call.
+            // An invocation can solve an inline callback's input from another argument even when there is only one call.
             if lambda_uses is Some(uses) &&
               uses.get(position) is Some(usage) &&
               (
@@ -2038,8 +2037,7 @@ fn Scope::check_let_chain(
     } else if annotation is Some(ty) {
       operand.as_result(ty) catch {
         TypeMismatch(expected, actual) as err => {
-          // Skip the enclosing (name type) to reach the initializer, even
-          // when let/* has been expanded into synthetic let forms.
+          // Skip the enclosing (name type) to reach the initializer, even when let/* has been expanded into synthetic let forms.
           guard binder is List([token, _]) &&
             inner.registry.token_location(token, target=Argument(0, true))
             is Some((doc, line, column, binding_name)) else {
@@ -2414,8 +2412,8 @@ fn Scope::check_steps(
           }
           Some(CallableArgument(call)) => {
             let i = call.operands.length()
-            // Like throw_ref, resume_throw_ref accepts null and traps at
-            // execution. Ordinary exception parameters stay non-null.
+            // Like throw_ref, resume_throw_ref accepts null and traps at execution.
+            // Ordinary exception parameters stay non-null.
             if !(call.accepts_null_exception &&
               value.ty is Nullable(ExceptionRef)) {
               self.check_apply_argument(
@@ -3362,7 +3360,8 @@ fn strict_operation(
   op : Instruction,
   operands : Array[CheckedExpr],
 ) -> CheckedExpr {
-  // The source checker has visited every operand. Emit effects only through the first exit.
+  // The source checker has visited every operand.
+  // Emit effects only through the first exit.
   for i, operand in operands {
     if operand.ty is Never(_) {
       if i == 0 {
@@ -3463,8 +3462,8 @@ fn Scope::check_select(
     context.pending_array &&
     context.array_hint is None &&
     shared is Some(outer) {
-    // Only borrow evidence after both operands have been checked. An eager
-    // operand can exit before the select produces a value.
+    // Only borrow evidence after both operands have been checked.
+    // An eager operand can exit before the select produces a value.
     outer.pending_array = true
     return Branch(
       outer,
@@ -3624,8 +3623,8 @@ fn Scope::has_module_operator(self : Scope, name : String) -> Bool {
 }
 
 ///|
-// Nested expressions still use source spellings. A namespace can replace
-// an unqualified operator or redirect a qualified built-in name.
+// Nested expressions still use source spellings.
+// A namespace can replace an unqualified operator or redirect a qualified built-in name.
 fn Scope::visible_binary_opcode(
   self : Scope,
   name : String,
@@ -3962,7 +3961,8 @@ pub fn compile_wat_with_modules(
 }
 
 ///|
-/// Load each reachable user module on demand. Embedded standard modules take precedence.
+/// Load each reachable user module on demand.
+/// Embedded standard modules take precedence.
 pub fn compile_wat_with_loader(
   forms : Array[Form],
   load : (String) -> String raise CompileError,
@@ -3972,16 +3972,16 @@ pub fn compile_wat_with_loader(
 }
 
 ///|
-/// Compile source text with locations for name and call arity errors. The entry module uses
-/// the empty name. Imported modules use their logical import path. Set emit_wat=false
-/// to validate every body and declaration and return an empty string.
-/// With prefer_binary, a supported library or unmapped command delivers its complete
-/// bytes to the callback and returns an empty string. Other modules return
-/// the normal WAT. Checks without emission never call the callback.
-/// A test_case callback includes entry-file tests. It receives the name,
-/// Wasm export, one-based line and column, and original expression.
-/// When emitting a command, command_body receives each emitted user function's defined-body
-/// ordinal, logical module name and UTF-16 body offset within that module.
+/// Compile source text with locations for name and call arity errors.
+/// The entry module uses the empty name.
+/// Imported modules use their logical import path.
+/// Set emit_wat=false to validate every body and declaration and return an empty string.
+/// With prefer_binary, a supported library or unmapped command delivers its complete bytes to the callback and returns an empty string.
+/// Other modules return the normal WAT.
+/// Checks without emission never call the callback.
+/// A test_case callback includes entry-file tests.
+/// It receives the name, Wasm export, one-based line and column and original expression.
+/// When emitting a command, command_body receives each emitted user function's defined-body ordinal, logical module name and UTF-16 body offset within that module.
 pub fn compile_source_with_loader(
   source : String,
   load : (String) -> String raise CompileError,
@@ -3998,8 +3998,8 @@ pub fn compile_source_with_loader(
 ) -> String raise CompileError {
   let documents = []
   let pass = session.map(CompileSession::begin_parse)
-  // Only a check on a registered, source-backed namespace uses member
-  // names. Read the live entry buffer even when its source is embedded.
+  // Only a check on a registered, source-backed namespace uses member names.
+  // Read the live entry buffer even when its source is embedded.
   let owner = if !emit_wat &&
     standard_source(check_namespace) is Some(text) &&
     text != "" {
@@ -4125,9 +4125,8 @@ fn compile_with_sources(
     pass?,
     resolve_import?,
   )
-  // A manifest can rebind an import to an already loaded module without
-  // changing any source text or the order of documents. Include resolved
-  // edges in the entry snapshot, leaving parsed documents and labels intact.
+  // A manifest can rebind an import to an already loaded module without changing any source text or the order of documents.
+  // Include resolved edges in the entry snapshot, leaving parsed documents and labels intact.
   if session is Some(_) && resolve_import is Some(_) && documents is Some(docs) {
     docs[0] = {
       ..docs[0],
@@ -4168,8 +4167,8 @@ fn compile_with_sources(
   } else {
     None
   }
-  // A source check has no build mode. Use the command export policy for
-  // a script so explicitly exporting a public helper also passes dx check.
+  // A source check has no build mode.
+  // Use the command export policy for a script so explicitly exporting a public helper also passes dx check.
   let explicit_exports = explicit_exports ||
     command ||
     (!emit_wat && main is Some(_))
@@ -4196,8 +4195,8 @@ fn compile_with_sources(
   } else {
     None
   }
-  // Body checking shares specialization and type state. Address-taking
-  // requests are provisional until the command walk sees a live use.
+  // Body checking shares specialization and type state.
+  // Address-taking requests are provisional until the command walk sees a live use.
   let body_registry = if command {
     {
       ..registry,
@@ -4209,18 +4208,18 @@ fn compile_with_sources(
   } else {
     registry
   }
-  // Rigid variables check each generic body once. Keep symbolic layouts out of the module.
+  // Rigid variables check each generic body once.
+  // Keep symbolic layouts out of the module.
   if symbolic_types is Some(abstract_types) {
     // Trait collection also populates inferred bounds on shared templates.
-    // Reuse the body pass and its cycle check together: their dependency
-    // edges have no consumers after reject_growing_cycles.
+    // Reuse the body pass and its cycle check together: their dependency edges have no consumers after reject_growing_cycles.
     let reusable = match (session, documents) {
       (Some(cache), Some(docs)) => generic_checks_cover(cache, docs)
       _ => false
     }
     // Only the entry document can contain the selected source token.
-    // Replay its symbolic bodies for queries even on a cache hit. The
-    // cached whole-graph check already covers imported bodies and cycles.
+    // Replay its symbolic bodies for queries even on a cache hit.
+    // The cached whole-graph check already covers imported bodies and cycles.
     if !reusable || probe is Some(_) {
       // Checking a body may intern a local lambda template.
       for template in registry.templates.values().to_array() {
@@ -4275,9 +4274,8 @@ fn compile_with_sources(
       template.keyword,
     )
   }
-  // No body results or indices cross checks. Rebuild the declarations and
-  // initializers, then revisit only edited bodies if each one
-  // preserves its contribution to the specialization queue.
+  // No body results or indices cross checks.
+  // Rebuild the declarations and initializers, then revisit only edited bodies if each one preserves its contribution to the specialization queue.
   let checking = !emit_wat &&
     !command &&
     probe is None &&
@@ -4377,7 +4375,8 @@ fn compile_with_sources(
     } else if binary && scalar_body_candidate(decl, emitted, scope.extra_locals) {
       deferred.push((emitted, scope.extra_locals))
     } else {
-      // Reject unsupported roots early. The encoder checks nested operands.
+      // Reject unsupported roots early.
+      // The encoder checks nested operands.
       if binary {
         binary = false
         for index, previous in deferred {
@@ -4468,8 +4467,8 @@ fn compile_with_sources(
     body.write_string(" call \{emitted_index(live, index)} i32.eqz i32.eqz)")
     bodies[offset] = body.to_string()
   }
-  // A single-result import may return an actual pair object. Its native
-  // two-result entry must call the provider once and project both fields.
+  // A single-result import may return an actual pair object.
+  // Its native two-result entry must call the provider once and project both fields.
   for i in 0..<imports.length() {
     let decl = registry.functions[i]
     if live is Some(layout) && !layout.slots.contains(i) {
@@ -4631,8 +4630,8 @@ fn compile_with_sources(
       records, locals, live, index,
     )
   }
-  // An exported function can escape as a callback even when its own source
-  // never takes ref/func. Give its definition the same type as a typed use.
+  // An exported function can escape as a callback even when its own source never takes ref/func.
+  // Give its definition the same type as a typed use.
   for index, decl in registry.functions {
     // Void and multi-result imports have a different Wasm result vector.
     if index < imports.length() &&
@@ -4793,8 +4792,7 @@ fn compile_with_sources(
     }
     module_text.write_char(')')
   }
-  // Keep all source bodies before the synthetic lambda adapters, text
-  // helpers and command wrapper so their ordinals need no helper counts.
+  // Keep all source bodies before the synthetic lambda adapters, text helpers and command wrapper so their ordinals need no helper counts.
   if command_entry is Some(_) {
     module_text.write_string(native_entries.to_string())
   }
@@ -4868,8 +4866,8 @@ fn compile_with_sources(
 }
 
 ///|
-// cont.new and nullability conversions preserve the signature. Pass only
-// this evidence into the operand, keeping its branch inference independent.
+// cont.new and nullability conversions preserve the signature.
+// Pass only this evidence into the operand, keeping its branch inference independent.
 fn Scope::check_native_operand(
   self : Scope,
   form : Form,
@@ -5106,8 +5104,8 @@ fn collect_functions(
       })
     _ => raise ExpectedOneExpression
   }
-  // A concrete projection needs its implementation before the first
-  // signature is instantiated. Collect all target templates first.
+  // A concrete projection needs its implementation before the first signature is instantiated.
+  // Collect all target templates first.
   // The symbolic pass also infers bounds on derived implementations.
   // Populate those before the concrete environment copies the bounds.
   // A parameterized impl can have only associated types and no functions.

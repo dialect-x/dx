@@ -49,12 +49,16 @@
 (fn/private compare-text-units [(left text/T) (right text/T) (index i32/T) (end i32/T)] T
   (if (= index end)
     (compare-i32 (text/code-unit-length left) (text/code-unit-length right))
-    (let/* [(a (text/code-unit-at left index)) (b (text/code-unit-at right index))]
+    (let/* [
+      (a (text/code-unit-at left index))
+      (b (text/code-unit-at right index))]
       (if (= a b) (compare-text-units left right (+ index 1) end)
         (compare-i32 a b)))))
 
 (fn/private compare-text [(left text/T) (right text/T)] T
-  (let/* [(a (text/code-unit-length left)) (b (text/code-unit-length right))]
+  (let/* [
+    (a (text/code-unit-length left))
+    (b (text/code-unit-length right))]
     (compare-text-units left right 0 (if (< a b) a b))))
 
 (impl Ord text/T (compare compare-text))
@@ -67,7 +71,9 @@
         (_ ordering)))))
 
 (fn/private (compare-array (Item Ord)) [(left (array/T Item)) (right (array/T Item))] T
-  (let/* [(a (array/length left)) (b (array/length right))]
+  (let/* [
+    (a (array/length left))
+    (b (array/length right))]
     (compare-array-items left right 0 (if (< a b) a b))))
 
 (impl Ord array/T (compare compare-array))

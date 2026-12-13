@@ -187,8 +187,8 @@ export function checkBinaryEmission(compile) {
   assert.equal(results.alias, results.discard)
   assert.throws(() => results.again(0), WebAssembly.RuntimeError)
 
-  // The result is the final marker position. At 128 parameters it starts
-  // another marker type and shifts the following native and inline indices.
+  // The result is the final marker position.
+  // At 128 parameters it starts another marker type and shifts the following native and inline indices.
   check([
     '(fn before [' + params.slice(0, 127).join(' ') + '] unit/T ())',
     '(fn after [' + params.slice(0, 128).join(' ') + '] unit/T ())',
@@ -196,8 +196,7 @@ export function checkBinaryEmission(compile) {
     '(fn number [] i32/T 7)',
   ].join('\n'), {before: 0, after: 0, flag: 1, number: 7}, args)
 
-  // Each distinct unit signature adds two types, so the last named
-  // function type has index 128 even though there are only 65 functions.
+  // Each distinct unit signature adds two types, so the last named function type has index 128 even though there are only 65 functions.
   const units = args.slice(0, 65).map((_, i) =>
     '(fn u' + i + ' [' + params.slice(0, i).join(' ') + '] unit/T ())')
   check(units.join('\n'), Object.fromEntries(units.map((_, i) => ['u' + i, 0])), args)

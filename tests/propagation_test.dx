@@ -20,7 +20,8 @@
       (_ false))))
 
 (test "inferred raises run only the selected branch once in either order"
-  (let/* [(calls (array/literal i32/T 0))
+  (let/* [
+    (calls (array/literal i32/T 0))
     (mark (lambda [(n i32/T)]
       (do (array/set calls 0 (+ (* 10 (array/get calls 0)) n)) n)))
     (left (lambda [(bad bool/T)]
@@ -36,10 +37,12 @@
 
 (test "nested inferred lambdas raise to the nearest result and retain shadowed bindings"
   (let outer (lambda [(code i32/T)]
-    (let/* [(inner (lambda [(bad bool/T)]
-      (let/* [(n (if bad (raise code) 42))
-        (code "shadow")]
-        (variant (r/T i32/T i32/T) Ok n))))
+    (let/* [
+      (inner (lambda [(bad bool/T)]
+        (let/* [
+          (n (if bad (raise code) 42))
+          (code "shadow")]
+          (variant (r/T i32/T i32/T) Ok n))))
       (v (inner true))]
       (match v
         ((Err value) (variant (r/T i32/T text/T) Ok value))
@@ -53,9 +56,10 @@
     (match (f true) ((Err (Some 9)) true) (_ false))))
 
 (test "inferred propagation allows the success payload to change"
-  (let/* [(positive (lambda [(v (r/T i32/T text/T))]
-    (let n (try-result v)
-      (variant r/T Ok (> n 0)))))
+  (let/* [
+    (positive (lambda [(v (r/T i32/T text/T))]
+      (let n (try-result v)
+        (variant r/T Ok (> n 0)))))
     (present (lambda [(v (o/T i32/T))]
       (let n (try-option v)
         (variant (o/T bool/T) Some (> n 0)))))]
@@ -97,7 +101,8 @@
 
 (test "nested lambdas infer independent propagated error types"
   (let outer (lambda [(v (r/T i32/T text/T))]
-    (let/* [(n (try-result v))
+    (let/* [
+      (n (try-result v))
       (inner (lambda [(x (r/T i32/T bool/T))]
         (variant r/T Ok (try-result x))))]
       (match (inner (variant r/T Err true))
@@ -108,7 +113,8 @@
       (match (outer (variant r/T Err "stop")) ((Err s) (text/= s "stop")) (_ false)))))
 
 (test "raised variants share item types in either order and execute only once"
-  (let/* [(calls (array/literal i32/T 0))
+  (let/* [
+    (calls (array/literal i32/T 0))
     (mark (lambda [(n i32/T)]
       (do (array/set calls 0 (+ (* 10 (array/get calls 0)) n)) n)))
     (left (lambda [(n i32/T)]
@@ -164,7 +170,8 @@
       (= (array/get log 0) 14123))))
 
 (test "mapped propagation exits only the inferred lambda"
-  (let/* [(context 40)
+  (let/* [
+    (context 40)
     (read (lambda [(v (r/T bool/T i32/T))]
       (let b (try-result v :map-error (lambda [e] (+ e context)))
         (variant r/T Ok (! b)))))]
@@ -196,9 +203,11 @@
         (_ false)))))
 
 (test "a captured fallback supplies the error of the nearest inferred lambda"
-  (let/* [(reason "missing")
+  (let/* [
+    (reason "missing")
     (read (lambda [(v (o/T i32/T))]
-      (let/* [(n (try-option v :error reason))
+      (let/* [
+        (n (try-option v :error reason))
         (reason false)]
         (variant r/T Ok (+ 2 n)))))]
     (and (match (read (variant o/T None))
@@ -207,7 +216,8 @@
       (= (r/value-or (read (variant o/T Some 40)) 0) 42))))
 
 (fn/private deferred-error [(v (o/T i32/T))] _
-  (let/* [(reason 42)
+  (let/* [
+    (reason 42)
     (n (try-option v :error (variant _ Some reason)))
     (reason true)]
     (variant (r/T i32/T (o/T i32/T)) Ok n)))

@@ -18,8 +18,8 @@ fn Form::first_type_hole(self : Form) -> Form? {
 
 ///|
 /// Match a partial annotation against the type inferred for its entire slot.
-/// Separate names let two underscores match different types. Alias projection
-/// can leave a hole unconstrained when its parameter is unused.
+/// Separate names let two underscores match different types.
+/// Alias projection can leave a hole unconstrained when its parameter is unused.
 fn Scope::unresolved_slot(
   self : Scope,
   slot : Form,
@@ -103,8 +103,8 @@ fn Scope::check_written_slot(
 
 ///|
 /// A direct parameter can carry a partial callback signature or record owner.
-/// Only query hints here. Independent holes are unified after the operand
-/// supplies a complete type, in unresolved_slot.
+/// Only query hints here.
+/// Independent holes are unified after the operand supplies a complete type, in unresolved_slot.
 fn nested_operand_hint(
   pattern : Form,
   params : Array[String],
@@ -123,8 +123,8 @@ fn nested_operand_hint(
 }
 
 ///|
-/// Track only the written side of unification. Expanding the declaration
-/// behind an alias must not move the diagnostic into its defining module.
+/// Track only the written side of unification.
+/// Expanding the declaration behind an alias must not move the diagnostic into its defining module.
 priv enum SlotTrace {
   Written(SlotCursor)
   Field(Form, String)
@@ -166,8 +166,8 @@ fn PrivateFunctions::slot_error(
 
 ///|
 /// Branch evidence can reject a field before a complete application exists.
-/// Follow reordered aliases only on the error path. Keep tokens written in
-/// the caller and blame the alias use for a type fixed by its definition.
+/// Follow reordered aliases only on the error path.
+/// Keep tokens written in the caller and blame the alias use for a type fixed by its definition.
 fn TypeEnv::require_slot_type(
   self : TypeEnv,
   actual : ValueType,
@@ -200,8 +200,8 @@ fn TypeEnv::require_slot_type(
       _ => physical_equal(form, site.token)
     }
   }
-  // The nominal argument can itself be composite. Locate the leaf mismatch
-  // without mutating the inference bindings shared by the branches.
+  // The nominal argument can itself be composite.
+  // Locate the leaf mismatch without mutating the inference bindings shared by the branches.
   self.unify_argument(
     parts[index],
     actual,
@@ -268,8 +268,9 @@ fn Scope::partial_operand_step(
       )
     }
   }
-  // Seed the normal branch checker before payload inference. Neither Ok
-  // arm can supply an error type on its own. Aliases can reorder the slots.
+  // Seed the normal branch checker before payload inference.
+  // Neither Ok arm can supply an error type on its own.
+  // Aliases can reorder the slots.
   if arg.accepts_record_hint() || arg.variant_call() is Some(_) {
     let context = self.partial_context(slot)
     if !context.nominal_arguments.is_empty() {
@@ -280,9 +281,8 @@ fn Scope::partial_operand_step(
 }
 
 ///|
-/// Project an incomplete operand type into the caller's scope. A bound
-/// parameter contributes its actual type, a partially written argument
-/// keeps its holes, and an unconstrained parameter contributes only a hole.
+/// Project an incomplete operand type into the caller's scope.
+/// A bound parameter contributes its actual type, a partially written argument keeps its holes and an unconstrained parameter contributes only a hole.
 fn Scope::operand_annotation(
   self : Scope,
   pattern : Form,
@@ -315,8 +315,8 @@ fn Scope::operand_annotation(
 }
 
 ///|
-/// Merge hints only. The original annotations are checked independently
-/// against the completed type, with their original source positions.
+/// Merge hints only.
+/// The original annotations are checked independently against the completed type, with their original source positions.
 fn Scope::combine_type_hints(
   self : Scope,
   written : Form,
@@ -381,8 +381,8 @@ fn Scope::predict_partial_call(
 
 ///|
 /// Align the target and the supplied type in their own alias scopes.
-/// Predictions guide sibling operands. The completed values are still
-/// checked against the original signature or field declarations.
+/// Predictions guide sibling operands.
+/// The completed values are still checked against the original signature or field declarations.
 fn Scope::predict_components(
   self : Scope,
   target : Form,
@@ -415,8 +415,8 @@ fn Scope::predict_components(
     if expanded is Symbol(param) &&
       type_params.search(param) is Some(i) &&
       !known.contains(param) {
-      // A parameter can occur in several result positions. Keep the holes
-      // in their caller scope until the operand supplies the remaining types.
+      // A parameter can occur in several result positions.
+      // Keep the holes in their caller scope until the operand supplies the remaining types.
       let hints = match forwarded {
         Some(slots) => slots
         None => {

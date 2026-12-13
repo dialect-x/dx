@@ -48,7 +48,8 @@
           (_ (variant _ Some high)))))))
 
 (fn of-iter [(items (iter/T i32/T))] (result/T text/T i32/T)
-  (let/* [(units ((vector/create i32/T)))
+  (let/* [
+    (units ((vector/create i32/T)))
     (_ (try-result (iter/try-fold items 0 (lambda [index scalar]
       (if (or (i32/greater-unsigned scalar 1114111) (and (>= scalar 55296) (<= scalar 57343)))
         (variant result/T Err index)
@@ -64,11 +65,16 @@
 (struct/private WordCursor [(source text/T) (mut unit-offset i32/T) (mut scalar-offset i32/T)])
 
 (fn/private next-word [(c WordCursor)] (option/T Word)
-  (let/* [(s (get c source)) (length (text/code-unit-length s)) (before (get c unit-offset))]
+  (let/* [
+    (s (get c source))
+    (length (text/code-unit-length s))
+    (before (get c unit-offset))]
     (do
       (while (and (< (get c unit-offset) length) (ascii/is-whitespace (text/code-unit-at s (get c unit-offset))))
         (set c unit-offset (+ (get c unit-offset) 1)))
-      (let/* [(first (get c unit-offset)) (start (+ (get c scalar-offset) (- first before)))]
+      (let/* [
+        (first (get c unit-offset))
+        (start (+ (get c scalar-offset) (- first before)))]
         (if (= first length) (variant option/T None)
           (do
             (set c scalar-offset start)
@@ -139,12 +145,15 @@
 
 (fn/private split-scalars [(source text/T) (start i32/T) (out (vector/T text/T))] unit/T
   (if (= start (text/code-unit-length source)) ()
-    (let/* [(code-unit (text/code-unit-at source start))
+    (let/* [
+      (code-unit (text/code-unit-at source start))
       (end (+ start (if (and (>= code-unit 55296) (<= code-unit 56319)) 2 1)))]
       (do (vector/push out (text/slice source start end)) (split-scalars source end out)))))
 
 (fn split [(source text/T) (separator text/T)] (array/T text/T)
-  (let/* [(n (text/code-unit-length separator)) (out ((vector/create text/T)))]
+  (let/* [
+    (n (text/code-unit-length separator))
+    (out ((vector/create text/T)))]
     (do
       (if (= n 0) (split-scalars source 0 out)
         (if (> n (text/code-unit-length source)) (vector/push out source)
@@ -183,9 +192,13 @@
       (do (append prefix last) (set c prefix (builder)) (of-builder prefix)))
       (variant option/T Some (variant (result/T text/T E) Ok line)))))
 
-; Deliver CR immediately. Swallow a following LF only when the next line is requested.
+; Deliver CR immediately.
+; Swallow a following LF only when the next line is requested.
 (fn/private (pull-line E) [(c (LineCursor E))] (LineStep E)
-  (let/* [(s (get c chunk)) (at (get c at)) (length (text/code-unit-length s))]
+  (let/* [
+    (s (get c chunk))
+    (at (get c at))
+    (length (text/code-unit-length s))]
     (if (get c done) (variant option/T None)
       (if (= at length)
         (match (iter/next (get c chunks))
@@ -198,7 +211,8 @@
               (variant option/T Some (variant (result/T text/T E) Err error))))
           ((Some (Ok chunk))
             (do (set c chunk chunk) (set c at 0) (pull-line c))))
-        (let/* [(skip (and (get c after-cr) (= (text/code-unit-at s at) 10)))
+        (let/* [
+          (skip (and (get c after-cr) (= (text/code-unit-at s at) 10)))
           (start (if skip (+ at 1) at))
           (end (line-end s start))
           (part (if (and (= start 0) (= end length)) s (text/slice s start end)))]
@@ -217,7 +231,8 @@
 
 (fn/private joined-length [(fields (array/T text/T)) (separator-size i32/T) (index i32/T) (total i32/T)] i32/T
   (if (= index (array/length fields)) total
-    (let/* [(gap (if (= index 0) 0 separator-size))
+    (let/* [
+      (gap (if (= index 0) 0 separator-size))
       (n (text/code-unit-length (array/get fields index)))]
       (if (> gap (- (- 2147483647 total) n)) (trap)
         (joined-length fields separator-size (+ index 1) (+ (+ total gap) n))))))
@@ -229,7 +244,8 @@
 
 (fn/private join-fields [(fields (array/T text/T)) (separator text/T) (out (array/T i32/T)) (index i32/T) (at i32/T)] unit/T
   (if (= index (array/length fields)) ()
-    (let/* [(start (if (= index 0) at (copy-units separator out at 0)))
+    (let/* [
+      (start (if (= index 0) at (copy-units separator out at 0)))
       (end (copy-units (array/get fields index) out start 0))]
       (join-fields fields separator out (+ index 1) end))))
 
@@ -237,7 +253,8 @@
   (match (array/length fields)
     (0 "")
     (1 (array/get fields 0))
-    (_ (let/* [(n (joined-length fields (text/code-unit-length separator) 0 0))
+    (_ (let/* [
+      (n (joined-length fields (text/code-unit-length separator) 0 0))
       (units (array/new-default i32/T n))]
       (do (join-fields fields separator units 0 0) (text/from-code-units units 0 n))))))
 
@@ -272,8 +289,11 @@
           (finish-decimal units first negative))))))
 
 (fn/private decimal-text [(negative bool/T) (coefficient i64/T) (power i32/T)] text/T
-  (let/* [(sign (if negative "-" "")) (digits (of-i64 coefficient))
-    (size (text/code-unit-length digits)) (point (+ size power))
+  (let/* [
+    (sign (if negative "-" ""))
+    (digits (of-i64 coefficient))
+    (size (text/code-unit-length digits))
+    (point (+ size power))
     (zeros "00000000000000000000")]
     (if (or (<= point -6) (> point 21))
       (join (array/literal _ sign (text/slice digits 0 1) (if (= size 1) "" ".")
@@ -298,7 +318,9 @@
 (fn/private parse-decimal-digits [(source text/T) (at i32/T) (negative bool/T) (value i32/T)] (option/T i32/T)
   (if (= at (text/code-unit-length source))
     (variant (option/T i32/T) Some (if negative value (- 0 value)))
-    (let/* [(code (text/code-unit-at source at)) (digit (- code 48))]
+    (let/* [
+      (code (text/code-unit-at source at))
+      (digit (- code 48))]
       (if (! (ascii/is-digit code))
         (variant (option/T i32/T) None)
         (if (or (< value -214748364)
@@ -316,7 +338,9 @@
 (fn/private parse-i64-digits [(source text/T) (at i32/T) (negative bool/T) (value i64/T)] (option/T i64/T)
   (if (= at (text/code-unit-length source))
     (variant (option/T i64/T) Some (if negative value (i64/- (i64/literal "0") value)))
-    (let/* [(code (text/code-unit-at source at)) (digit (- code 48))]
+    (let/* [
+      (code (text/code-unit-at source at))
+      (digit (- code 48))]
       (let limit (i64/literal "-922337203685477580")
         (if (or (! (ascii/is-digit code)) (i64/< value limit)
           (and (i64/= value limit) (< (if negative 8 7) digit)))

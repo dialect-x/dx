@@ -5,8 +5,8 @@
 (import std/result)
 (import std/text)
 
-; Only the standard declaration has the propagation contract. The caller
-; can spell its name through an import alias or a local type alias.
+; Only the standard declaration has the propagation contract.
+; The caller can spell its name through an import alias or a local type alias.
 (struct Parts [(type signatures/Type) (success signatures/Type) (failure signatures/Type)])
 
 (fn parts [(type signatures/Type)] (option/T Parts)
@@ -40,15 +40,16 @@
         (_ (variant _ None))))
     (_ (variant _ None))))
 
-; An unannotated Ok in a let initializer has no success hint. Keep the
-; declaration's first binder open and fix only the destination error.
+; An unannotated Ok in a let initializer has no success hint.
+; Keep the declaration's first binder open and fix only the destination error.
 (fn open-success [(target Parts) (site reader/Form)] (result/T signatures/Constructor signatures/Error)
   (let base (get target type)
     (match (get base head)
       ((Named {form {value (Group _ (:array _ {value (Group _ (:array _
         (:as {value (Symbol name)} binder) _))} :rest))}})
-        (let/* [(slot (new signatures/Type (get base source) site name (variant _ Variable binder)
-          (array/literal signatures/Type)))
+        (let/* [
+          (slot (new signatures/Type (get base source) site name (variant _ Variable binder)
+            (array/literal signatures/Type)))
           (type (with base {args (array/literal signatures/Type slot (get target failure))}))]
           (variant _ Ok (new signatures/Constructor type (array/literal reader/Form binder)))))
       (_ (raise (signatures/problem (get base source) (get base token) "invalid result declaration"))))))

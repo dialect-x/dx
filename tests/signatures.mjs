@@ -63,8 +63,8 @@ function checkScalarMatches(min, max) {
   compareEmission('(fn f [(x i32/T)] i32/T (match x ' +
     '(-2147483648 1) ((:range -2147483647 1) 2) ((:range 1 3) 3) (2147483647 4) (_ 5)))',
     boundaries)
-  // Bind the same name through either alternative. A failing guard falls through
-  // to the next arm, and a nonmatching pattern must skip the division entirely.
+  // Bind the same name through either alternative.
+  // A failing guard falls through to the next arm, and a nonmatching pattern must skip the division entirely.
   compareEmission('(fn f [(x i32/T)] i32/T (match x ' +
     '((:or (:as (:range -2 -1) n) (:as (:range 1 3) n)) :when (!= (i32// 20 n) 6) (+ n 100)) ' +
     '((:as _ n) :when (< n 0) (- n 1)) (_ 0)))', boundaries)
@@ -123,8 +123,8 @@ function checkReader(min, max, pack, read) {
 }
 
 function checkIntArrays(min, max, readText) {
-  // Read and write the unpacked array with a third module. Both compilers
-  // must agree on its element width, mutability and reference identity.
+  // Read and write the unpacked array with a third module.
+  // Both compilers must agree on its element width, mutability and reference identity.
   const ints = assemble(`(module
     (type $a (array (mut i32)))
     (func (export "make") (param i32) (result (ref $a)) (array.new_default $a (local.get 0)))
@@ -212,8 +212,8 @@ function checkTextEmission(min, max) {
   const b = pack('A🙂B')
   const c = pack('A🙂C')
   const empty = pack('')
-  // Reordered labels need typed spills. The two id specializations and
-  // length have the same arity but distinct parameter or result layouts.
+  // Reordered labels need typed spills.
+  // The two id specializations and length have the same arity but distinct parameter or result layouts.
   compareEmission([
     '(fn/private (id A) [(v A)] A v)',
     '(fn/private size [(s text/T)] i32/T (text/code-unit-length s))',
@@ -275,7 +275,8 @@ function checkEmission() {
   for (const op of ['/', '%', 'div-unsigned', 'rem-unsigned']) {
     const cases = pairs.slice(1)
     const traps = [[1, 0]]
-    // Only signed division traps on this overflow. Signed remainder returns zero.
+    // Only signed division traps on this overflow.
+    // Signed remainder returns zero.
     if (op === '/') traps.push([min, -1])
     else cases.push([min, -1])
     compareEmission(`(fn f [(x i32/T) (y i32/T)] i32/T (i32/${op} x y))`, cases, {traps})
@@ -615,7 +616,8 @@ function checkSignatures() {
   const empty = '(fn (empty A) [(xs (array/T A) :default (array/literal _))] (array/T A) xs) '
   const nested = expr => '(fn (empty A) [] (array/T A) (array/literal _)) ' +
     '(fn (id A) [(x A)] A x) (fn (pick A) [(x A) (y A)] A x) (fn f [] (array/T i32/T) ' + expr + ')'
-  // A let initializer has no expected result. Only sibling branches can supply the type.
+  // A let initializer has no expected result.
+  // Only sibling branches can supply the type.
   const branch = expr => '(enum (E A) (Some A) (None)) (fn f [(v (E i32/T))] (E i32/T) (let x ' + expr + ' x))'
   const pick = args => '(fn pick [(x i32/T) (flag bool/T) (y i32/T :default 1)] i32/T (if flag x y)) ' +
     '(fn f [] i32/T (pick ' + args + '))'

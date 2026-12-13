@@ -35,7 +35,8 @@
   (method callbacks/Invoke run handlers value))
 
 (test "callback receiver projects independent inputs and outputs across a namespace"
-  (let/* [(limit 41)
+  (let/* [
+    (limit 41)
     (predicates (array/literal (-> i32/T bool/T) (lambda [n] (> n limit))))
     (scores (array/literal (callbacks/Handler bool/T i32/T) (lambda [yes] (if yes 42 0))))]
     (and (method callbacks/Invoke run predicates 42)
@@ -58,7 +59,8 @@
 (fn/private positive [(n i32/T)] bool/T (> n 0))
 
 (test "direct receivers project a capturing closure and a native function separately"
-  (let/* [(limit 41)
+  (let/* [
+    (limit 41)
     (above (lambda [(n i32/T)] bool/T (> n limit)))
     (native (ref/func positive))]
     (and (through above 42)

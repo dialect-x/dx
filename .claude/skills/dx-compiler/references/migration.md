@@ -1,6 +1,8 @@
 # Migrating the compiler to dX
 
-The bootstrap compiles the dX components into WasmGC commands. Run these commands on real inputs and compare their answers with the bootstrap on the same source. Start with the relevant stage.
+The bootstrap compiles the dX components into WasmGC commands.
+Run these commands on real inputs and compare their answers with the bootstrap on the same source.
+Start with the relevant stage.
 
 | Stage | Files under `compiler/` | First check |
 | --- | --- | --- |
@@ -18,77 +20,179 @@ The bootstrap compiles the dX components into WasmGC commands. Run these command
 | Early exits and result propagation | `propagation.dx`, `bodies.dx` | `./dx test --filter propagation compiler/bodies_test.dx` |
 | Expressions, scope and generic calls | `bodies.dx`, `inference.dx`, `arrays.dx` | `./dx test compiler/bodies_test.dx` |
 
-Run `./dx test compiler` across stages. [tests/signatures.mjs](../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files. Keep header queries independent of the body. A body query checks one function against its declared result and only inspects callees’ signatures. Compare both success and failure, including source positions when available. For example, check a generic function whose callback captures two outer parameters.
+Run `./dx test compiler` across stages.
+[tests/signatures.mjs](../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files.
+Keep header queries independent of the body.
+A body query checks one function against its declared result and only inspects callees’ signatures.
+Compare both success and failure, including source positions when available.
+For example, check a generic function whose callback captures two outer parameters.
 
 ```sh
 ./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map
 tests/commands.sh signatures
 ```
 
-Group live comparisons by entry file and query kind. Pass the names together to `lookup.dx` and compare each answer in order. Keep an independent check that a failing batch emits no partial output.
+Group live comparisons by entry file and query kind.
+Pass the names together to `lookup.dx` and compare each answer in order.
+Keep an independent check that a failing batch emits no partial output.
 
-For [graph checks](lookup.md#checking-a-local-import-graph), compare the union of qualified names from the compiler commands against an independent scan of compiler sources. A passing command can silently miss a disconnected module. When adding an independent command, include its entry in `tests/signatures.mjs` and rerun `tests/commands.sh signatures`. For derived bounds, pair a stored parameter that requires a trait through recursion with a phantom parameter that must remain unconstrained.
+For [graph checks](lookup.md#checking-a-local-import-graph), compare the union of qualified names from the compiler commands against an independent scan of compiler sources.
+A passing command can silently miss a disconnected module.
+When adding an independent command, include its entry in `tests/signatures.mjs` and rerun `tests/commands.sh signatures`.
+For derived bounds, pair a stored parameter that requires a trait through recursion with a phantom parameter that must remain unconstrained.
 
 ## Reading forms
 
-During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes. Compare both views of the [dX reader](../../../../compiler/reader.dx). Use `form_ranges` for child-first written spans and the bootstrap CLI’s `--read` on **whole top-level forms** for expanded trees. Testing atoms separately misses context-dependent field shorthand. Compare numeric bits including signed zero. Keep synthetic heads out of the range stream. For malformed input, put a non-BMP character before a bad delimiter to distinguish UTF-16 offsets from scalar diagnostic columns. Check the failure status and empty stdout as well as the error.
+During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes.
+Compare both views of the [dX reader](../../../../compiler/reader.dx).
+Use `form_ranges` for child-first written spans and the bootstrap CLI’s `--read` on **whole top-level forms** for expanded trees.
+Testing atoms separately misses context-dependent field shorthand.
+Compare numeric bits including signed zero.
+Keep synthetic heads out of the range stream.
+For malformed input, put a non-BMP character before a bad delimiter to distinguish UTF-16 offsets from scalar diagnostic columns.
+Check the failure status and empty stdout as well as the error.
 
 ## Imports, dependency graphs and declarations
 
-For a declaration by name, use [dX lookup](lookup.md#looking-up-declarations) on stdin or with a local entry and read grant. Test the source loader with a counting callback, a diamond that closes a cycle and an inline namespace whose imports need a first visit after registration. Compare the original name token with the bootstrap compiler’s `definition_at` on a use site. Include generic heads and a forward import in a sibling namespace.
+For a declaration by name, use [dX lookup](lookup.md#looking-up-declarations) on stdin or with a local entry and read grant.
+Test the source loader with a counting callback, a diamond that closes a cycle and an inline namespace whose imports need a first visit after registration.
+Compare the original name token with the bootstrap compiler’s `definition_at` on a use site.
+Include generic heads and a forward import in a sibling namespace.
 
-For dependency impact, use `./dx run --read-dir std compiler/deps.dx --prefix std --reverse std/MODULE`. For a known file, pass it directly or scope a directory query with `(inside (file "NAME.dx") SELECTOR)` to skip parsing unrelated files. See [directory and data queries](../../dx/references/commands.md#directory-and-data-queries).
+For dependency impact, use `./dx run --read-dir std compiler/deps.dx --prefix std --reverse std/MODULE`.
+For a known file, pass it directly or scope a directory query with `(inside (file "NAME.dx") SELECTOR)` to skip parsing unrelated files.
+See [directory and data queries](../../dx/references/commands.md#directory-and-data-queries).
 
 ## Checking signatures and bodies
 
-For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signatures_test.dx` and `tests/commands.sh signatures`. Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling. Resolve the alias body in the defining scope and display its expansion in the function’s scope. Compare declaration identity separately from rendered text.
+For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signatures_test.dx` and `tests/commands.sh signatures`.
+Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling.
+Resolve the alias body in the defining scope and display its expansion in the function’s scope.
+Compare declaration identity separately from rendered text.
 
-For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/bodies_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap. Include shadowed names and a call through an import alias. Check binder identity directly because a wrong reference can still produce the expected result type. For generic calls, compare resolved types with `signatures/same` and inspect the ordered type arguments on the `Function` node. The result token may still name the original type parameter after substitution.
+For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/bodies_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap.
+Include shadowed names and a call through an import alias.
+Check binder identity directly because a wrong reference can still produce the expected result type.
+For generic calls, compare resolved types with `signatures/same` and inspect the ordered type arguments on the `Function` node.
+The result token may still name the original type parameter after substitution.
 
-For delayed inference, put the expression in a `let` initializer to remove the enclosing result hint. Compare a constructor with a generic call in the same branch. Only the former can take its type from a sibling branch. Check a shadowed binder after resolving a pending match arm. Keep an unresolved nested call chain in the comparison suite to catch repeated work when no new type variable has been bound.
+For delayed inference, put the expression in a `let` initializer to remove the enclosing result hint.
+Compare a constructor with a generic call in the same branch.
+Only the former can take its type from a sibling branch.
+Check a shadowed binder after resolving a pending match arm.
+Keep an unresolved nested call chain in the comparison suite to catch repeated work when no new type variable has been bound.
 
-For labeled calls, reverse two arguments with conflicting types to verify which parameter determines inference. Inspect the typed arguments separately to confirm they keep source evaluation order. Check that defaults use declaration tokens, omitted values provide no inference evidence and optional payloads wrap once. Compare a direct call with `apply` and a stored function.
+For labeled calls, reverse two arguments with conflicting types to verify which parameter determines inference.
+Inspect the typed arguments separately to confirm they keep source evaluation order.
+Check that defaults use declaration tokens, omitted values provide no inference evidence and optional payloads wrap once.
+Compare a direct call with `apply` and a stored function.
 
-After changing compiler imports, check each affected module as an entry file as well as through `compiler/lookup.dx`. A cycle back to the entry can give one declaration two identities. Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.
+After changing compiler imports, check each affected module as an entry file as well as through `compiler/lookup.dx`.
+A cycle back to the entry can give one declaration two identities.
+Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.
 
-For explicit calls, compare the caller’s written type token separately from the callee’s declaration. Test two holes in one annotation with distinct inferred types. When both value and type arguments are wrong, check value arity first, then type arity, then resolve the written types.
+For explicit calls, compare the caller’s written type token separately from the callee’s declaration.
+Test two holes in one annotation with distinct inferred types.
+When both value and type arguments are wrong, check value arity first, then type arity, then resolve the written types.
 
-When deferring an argument or literal element, preserve its original position in the typed operands. Check both the result type and the operand order in `bodies_test.dx`. Use distinct caller and callee binders with the same spelling to catch accidental capture. For array literals, compare the one-based element number and the source position on a mismatch.
+When deferring an argument or literal element, preserve its original position in the typed operands.
+Check both the result type and the operand order in `bodies_test.dx`.
+Use distinct caller and callee binders with the same spelling to catch accidental capture.
+For array literals, compare the one-based element number and the source position on a mismatch.
 
-For propagation, compare a successful operand with a different enclosing success type. Check the return target on the typed node inside a lambda and verify that a mismatched error names the lambda. Check an early exit in the first arm with no contextual type. The first arm that can produce a value should determine the type.
+For propagation, compare a successful operand with a different enclosing success type.
+Check the return target on the typed node inside a lambda and verify that a mismatched error names the lambda.
+Check an early exit in the first arm with no contextual type.
+The first arm that can produce a value should determine the type.
 
-For lambda annotations, reuse the enclosing signature’s `body-context`. Test a type parameter that shadows a named type and a private type inside a public function. Both should resolve locally. Keep the separate negative test for exposing a private type in a public signature.
+For lambda annotations, reuse the enclosing signature’s `body-context`.
+Test a type parameter that shadows a named type and a private type inside a public function.
+Both should resolve locally.
+Keep the separate negative test for exposing a private type in a public signature.
 
-For record fields, check opacity before examining field names. For writes, check for an exact immutable field before filtering suggestions to mutable fields. Compare declaration tokens across reads and writes and use different type arguments on the same record. Exercise a field whose type mentions both a local declaration in the defining file and a caller type parameter of the same name. Check the checker itself with `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/bodies.dx body arrow`.
+For record fields, check opacity before examining field names.
+For writes, check for an exact immutable field before filtering suggestions to mutable fields.
+Compare declaration tokens across reads and writes and use different type arguments on the same record.
+Exercise a field whose type mentions both a local declaration in the defining file and a caller type parameter of the same name.
+Check the checker itself with `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/bodies.dx body arrow`.
 
-For bare record constructors, resolve the declaration by name before collecting type arguments. A caller’s type parameter can have the same spelling as the record. Compare two different instantiations in one body and check the field declaration token across `new` and `get`.
+For bare record constructors, resolve the declaration by name before collecting type arguments.
+A caller’s type parameter can have the same spelling as the record.
+Compare two different instantiations in one body and check the field declaration token across `new` and `get`.
 
-For named construction, test three orders separately. Declarations determine field indices, source order determines evaluation, and inference may need a later argument first. Check defaults using the declaration’s type parameters before specialization. A concrete call can otherwise hide an invalid generic default. Inspect the typed tree for optional fields because the stored result type alone cannot detect a second wrapper.
+For named construction, test three orders separately.
+Declarations determine field indices.
+Source order determines evaluation.
+Inference may need a later argument first.
+Check defaults using the declaration’s type parameters before specialization.
+A concrete call can otherwise hide an invalid generic default.
+Inspect the typed tree for optional fields because the stored result type alone cannot detect a second wrapper.
 
-For enum cases, check that a nullary default can construct a case opaque to the caller when the record and enum share a namespace. A direct call outside that namespace must fail without exposing candidate names. Compare the position of the `:default` marker separately from the case token of an explicit constructor.
+For enum cases, check that a nullary default can construct a case opaque to the caller when the record and enum share a namespace.
+A direct call outside that namespace must fail without exposing candidate names.
+Compare the position of the `:default` marker separately from the case token of an explicit constructor.
 
-For match changes, compare usefulness and missing cases with the independent boolean truth tables and integer enumeration in `compiler/coverage_test.dx`. Include an overlapping pair of patterns that covers each column separately but leaves a particular combination unmatched. Guarded arms must be reachable but add no coverage. Within one `:or`, earlier alternatives still cover later ones. Check a redundant choice with different bindings to verify that reachability wins over binding compatibility. Test choices in two sibling fields against a previously covered combination. Check binder identity in guards, bodies and fallbacks, including a shadowed outer parameter of the same type.
+For match changes, compare usefulness and missing cases with the independent boolean truth tables and integer enumeration in `compiler/coverage_test.dx`.
+Include an overlapping pair of patterns that covers each column separately but leaves a particular combination unmatched.
+Guarded arms must be reachable but add no coverage.
+Within one `:or`, earlier alternatives still cover later ones.
+Check a redundant choice with different bindings to verify that reachability wins over binding compatibility.
+Test choices in two sibling fields against a previously covered combination.
+Check binder identity in guards, bodies and fallbacks, including a shadowed outer parameter of the same type.
 
-For text coverage, test equal literals with different source escapes. Use an enum payload with a second field to check that a literal and a wildcard can cover different parts of the same row.
+For text coverage, test equal literals with different source escapes.
+Use an enum payload with a second field to check that a literal and a wildcard can cover different parts of the same row.
 
-For integer coverage, exercise both signed endpoints and a gap of one value. Compare missing cases at the top level and inside a payload. The bootstrap reports `_` for the former and a concrete uncovered integer for the latter. Keep a test where overlapping ranges cover different values of a sibling field.
+For integer coverage, exercise both signed endpoints and a gap of one value.
+Compare missing cases at the top level and inside a payload.
+The bootstrap reports `_` for the former and a concrete uncovered integer for the latter.
+Keep a test where overlapping ranges cover different values of a sibling field.
 
-For record and array patterns, distinguish binding order from coverage order. Reverse the labels in a duplicate arm and check the original binder identities separately. Compare exact lengths and prefixes through one element beyond the longest pattern. Include an unconstrained product before a constrained sibling, such as `(P (:array :rest) true)`. The missing case should identify the sibling’s `false` value.
+For record and array patterns, distinguish binding order from coverage order.
+Reverse the labels in a duplicate arm and check the original binder identities separately.
+Compare exact lengths and prefixes through one element beyond the longest pattern.
+Include an unconstrained product before a constrained sibling, such as `(P (:array :rest) true)`.
+The missing case should identify the sibling’s `false` value.
 
-For generic calls, check the same bound on an inferred call, an explicit call and a function reference. Resolve the bound in the callee’s namespace, each parent in its declaring namespace and diagnostic names in the caller’s namespace. Use two unrelated traits with the same name and a caller with two distinct type parameters to catch accidental matches. A diamond must share the common parent within each parameter while keeping the parameters separate.
+For generic calls, check the same bound on an inferred call, an explicit call and a function reference.
+Resolve the bound in the callee’s namespace, each parent in its declaring namespace and diagnostic names in the caller’s namespace.
+Use two unrelated traits with the same name and a caller with two distinct type parameters to catch accidental matches.
+A diamond must share the common parent within each parameter while keeping the parameters separate.
 
 ## Executable output
 
-Use [emit](lookup.md#emitting-an-executable-function) to exercise the migrated backend. Run `node tests/signatures.mjs --emit` during lowering edits. It compares execution and traps with independently assembled bootstrap WAT. Run `tests/commands.sh signatures` at integration to check the emitter’s own source as well.
+Use [emit](lookup.md#emitting-an-executable-function) to exercise the migrated backend.
+Run `node tests/signatures.mjs --emit` during lowering edits.
+It compares execution and traps with independently assembled bootstrap WAT.
+Run `tests/commands.sh signatures` at integration to check the emitter’s own source as well.
 
-Reserve function indices on discovery so recursive calls see a stable target. Test both a deep tail cycle and a non-tail recursive call with pending arithmetic. Add an unreachable helper with a type outside the lowering subset and require identical bytes. For reordered labels, preserve evaluation order before loading arguments by parameter slot. Compare a shadowed local by binder identity and exercise both sides of index 127.
+Reserve function indices on discovery so recursive calls see a stable target.
+Test both a deep tail cycle and a non-tail recursive call with pending arithmetic.
+Add an unreachable helper with a type outside the lowering subset and require identical bytes.
+For reordered labels, preserve evaluation order before loading arguments by parameter slot.
+Compare a shadowed local by binder identity and exercise both sides of index 127.
 
-For specialization, compare declaration identity and resolved type arguments before reusing a function index. Equal Wasm storage types alone cannot establish dX type identity. Test two instantiations, a repeated one through another generic and a recursive call. Probe exported booleans with raw host values such as `-1` and `2`.
+For specialization, compare declaration identity and resolved type arguments before reusing a function index.
+Equal Wasm storage types alone cannot establish dX type identity.
+Test two instantiations, a repeated one through another generic and a recursive call.
+Probe exported booleans with raw host values such as `-1` and `2`.
 
-For match lowering, check both the number of subject calls in the emitted code and a trap in a skipped guard. Test ranges spanning the signed boundary and the full integer domain. For a private compiler helper, append a public wrapper to the bootstrap input in memory and emit the original helper directly from its source file.
+For match lowering, check both the number of subject calls in the emitted code and a trap in a skipped guard.
+Test ranges spanning the signed boundary and the full integer domain.
+For a private compiler helper, append a public wrapper to the bootstrap input in memory and emit the original helper directly from its source file.
 
-When adding a Wasm value type, exercise a conditional, match result, local and reordered labeled argument of that type. Use the destination parameter layout for argument spills. A trapping expression has no normal value but Wasm still checks the types of local reloads. Preserve unreachable control flow after a nested block whose arms all exit. Check validation as well as the runtime trap.
+When adding a Wasm value type, exercise a conditional, match result, local and reordered labeled argument of that type.
+Use the destination parameter layout for argument spills.
+A trapping expression has no normal value but Wasm still checks the types of local reloads.
+Preserve unreachable control flow after a nested block whose arms all exit.
+Check validation as well as the runtime trap.
 
-Pass the same foreign GC reference to the bootstrap and migrated functions to check interoperability and identity. Compare freshly allocated text results by reading code units. Include malformed input from a foreign array when testing UTF-16 validation.
+Pass the same foreign GC reference to the bootstrap and migrated functions to check interoperability and identity.
+Compare freshly allocated text results by reading code units.
+Include malformed input from a foreign array when testing UTF-16 validation.
 
-When adding a GC type, request its index through `binary/Heap`. Use signed LEB128 for heap types in reference encodings and unsigned indices for GC instructions. Test both discovery orders with text and require that a program using only the new type omits the packed text array. Check literal initialization when the text index is nonzero. For mutable arrays, compare contents and identity separately and give each execution fresh input when mutations could mask a mismatch.
+When adding a GC type, request its index through `binary/Heap`.
+Use signed LEB128 for heap types in reference encodings and unsigned indices for GC instructions.
+Test both discovery orders with text and require that a program using only the new type omits the packed text array.
+Check literal initialization when the text index is nonzero.
+For mutable arrays, compare contents and identity separately and give each execution fresh input when mutations could mask a mismatch.

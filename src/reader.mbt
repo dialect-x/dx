@@ -74,8 +74,8 @@ priv struct HeadPositions {
 
 ///|
 /// Adjacent calls usually finish in source order, nested calls in reverse.
-/// Search outward from the last match. The cursor is only a hint, since
-/// labels can reorder checks and specializations revisit the same tokens.
+/// Search outward from the last match.
+/// The cursor is only a hint, since labels can reorder checks and specializations revisit the same tokens.
 fn HeadPositions::lookup(self : HeadPositions, head : Form) -> (Int32, Int32)? {
   let mut right = self.next
   let mut left = right - 1
@@ -137,8 +137,8 @@ fn source_token_position(
 #warnings("-alert_visibility")
 fn string_error_offset(start : Int32, err : @json.ParseError) -> Int32 {
   match err {
-    // A raw newline already ends a valid JSON string prefix. The first-line
-    // column counts UTF-16 units from the opening quote.
+    // A raw newline already ends a valid JSON string prefix.
+    // The first-line column counts UTF-16 units from the opening quote.
     InvalidChar({ line: 1, column, }, _) => start + column
     _ => start
   }
@@ -261,8 +261,8 @@ fn read_forms(
             }
             last_child_start = opener
             let group = List(forms)
-            // Brackets and braces may share their synthetic heads. Anchor
-            // the group itself, including empty and repeated patterns.
+            // Brackets and braces may share their synthetic heads.
+            // Anchor the group itself, including empty and repeated patterns.
             if document is Some(doc) &&
               forms is [Keyword("fields") | Symbol("list" | "map"), ..] {
               doc.group_anchors.push((group, opener))
@@ -290,8 +290,8 @@ fn read_forms(
       Atom => {
         last_child_start = token.start
         let token_form = atom(source[token.start:i], token.start)
-        // A field pun occupies one written range. Both the label and the
-        // ordinary lexical reference share the keyword's diagnostic anchor.
+        // A field pun occupies one written range.
+        // Both the label and the ordinary lexical reference share the keyword's diagnostic anchor.
         let form = if token_form is Keyword(_) &&
           forms.length() % 2 == 1 &&
           forms is [Keyword("fields"), ..] &&
@@ -398,7 +398,8 @@ fn argument_offset(
 }
 
 ///|
-/// An arm is an operand of the source match. Its first form is the pattern.
+/// An arm is an operand of the source match.
+/// Its first form is the pattern.
 /// For an :or choice, skip the pattern opener and index from the :or token.
 fn pattern_offset(
   source : String,

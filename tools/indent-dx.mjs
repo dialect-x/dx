@@ -1,4 +1,4 @@
-// Normalize indentation and the order of modifiers on declaration heads.
+// Normalize indentation, sequential bindings and the order of declaration modifiers.
 import {codeBlocks} from './markdown.mjs'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -18,6 +18,7 @@ function indent(source, strict = true, repairs = null) {
   }
   const pairs = {'(': ')', '[': ']', '{': '}'}
   const openers = []
+  const breaks = []
   let declarationHead = false
   let lastCode = 0
   function closePending() {
@@ -51,8 +52,15 @@ function indent(source, strict = true, repairs = null) {
     let quote = -1
     for (let i = 0; i < content.length; i++) {
       const c = content[i]
-      // Count direct children only when a repair may need to distinguish
-      // a complete binding pair from a partial expression.
+      // Record breaks against original offsets so repair and syntax diagnostics stay source accurate.
+      const parent = openers.at(-1)
+      if (!repairs && quote < 0 && parent && !/[\s,;)]/u.test(c)) {
+        if ((parent.bindings && c === '(') || parent.body) {
+          if (i > 0) breaks.push(offset + i)
+          parent.body = false
+        }
+      }
+      // Count direct children only when a repair may need to distinguish a complete binding pair from a partial expression.
       if (code && quote < 0 && openers.length && !/[\s,;)\]}]/u.test(c) &&
           ('([{"'.includes(c) || !i || /[\s,()[\]{}"]/u.test(content[i - 1]))) {
         openers.at(-1).children++
@@ -71,9 +79,12 @@ function indent(source, strict = true, repairs = null) {
       else if (quote < 0 && c === ';') break
       else if (quote < 0 && '([{'.includes(c)) {
         declarationHead = c === '(' && openers.length === 0
-        openers.push({spaces, char: c, offset: offset + i, children: 0})
+        const bindings = c === '[' && parent?.char === '(' &&
+          /^\([\s,]*let\/\*(?:[\s,]|;[^\r\n]*)*$/u.test(source.slice(parent.offset, offset + i))
+        openers.push({spaces, char: c, offset: offset + i, children: 0, bindings})
       } else if (quote < 0 && ')]}'.includes(c)) {
         const opener = openers.pop()
+        if (opener?.bindings && c === ']') openers.at(-1).body = true
         if (strict && !opener) fail(offset + i, `unexpected '${c}'`)
         if (strict && pairs[opener.char] !== c) {
           const bindings = openers.at(-1)
@@ -95,6 +106,15 @@ function indent(source, strict = true, repairs = null) {
   if (repairs && openers.length) closePending()
   const last = openers.at(-1)
   if (strict && last) fail(last.offset, `unclosed '${last.char}'`)
+  if (breaks.length) {
+    const newline = source.match(/\r\n|\r|\n/)?.[0] ?? '\n'
+    let from = 0, split = ''
+    for (const at of breaks) {
+      split += source.slice(from, at).replace(/[ \t]+$/, '') + newline
+      from = at
+    }
+    return indent(split + source.slice(from), strict)
+  }
   return formatted
 }
 

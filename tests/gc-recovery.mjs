@@ -86,8 +86,8 @@ function checkGlobalExports(compile, recover, recoverAll) {
       }
     }
   }
-  // Mutable imports require the exact heap type. Test even exception
-  // references entirely inside Wasm so no value crosses the JS boundary.
+  // Mutable imports require the exact heap type.
+  // Test even exception references entirely inside Wasm so no value crosses the JS boundary.
   for (const heap of ['eq', 'i31', 'struct', 'array', 'exn']) {
     const type = `(mut (ref null ${heap}))`
     const raw = assemble(`(module (global (export "slot") ${type} (ref.null ${heap})))`)
@@ -209,8 +209,8 @@ function checkExceptionTables(compile, recover, recoverAll) {
   const tag = () => new WebAssembly.Tag({parameters: ['i32']})
   const event = tag()
   const clients = [consumer, compile(recoverAll(consumer))]
-  // Only the tag and table cross the module boundary. Both the saved
-  // exception and the throw_ref operand stay inside Wasm.
+  // Only the tag and table cross the module boundary.
+  // Both the saved exception and the throw_ref operand stay inside Wasm.
   for (const bytes of [provider, compile(recoverAll(provider))]) {
     for (const client of clients) {
       const {save, slots} = load(bytes, {event})
@@ -715,8 +715,8 @@ export function checkGcRecovery(compile, recover, recoverAll) {
       assert.equal(value(), initial.startsWith('(ref.i31') ? -5 : null)
     }
   }
-  // The initializer carries a concrete heap index, while the global exposes
-  // the abstract nullable type. The alias must retain that declared type.
+  // The initializer carries a concrete heap index, while the global exposes the abstract nullable type.
+  // The alias must retain that declared type.
   for (const [shape, heap] of [['(struct)', 'struct'], ['(array i32)', 'array']]) {
     const indexedNull = assemble(`(module (type $concrete ${shape})
       (global $seed (ref null ${heap}) (ref.null $concrete))
@@ -1200,7 +1200,8 @@ function checkRecursiveCallbacks(compile, recover, recoverAll) {
 }
 
 function checkCallbackResults(compile, recover, recoverAll) {
-  // Every record has the same field list. Only its callback result changes.
+  // Every record has the same field list.
+  // Only its callback result changes.
   const cases = [
     ['i32', '', 42],
     ['i64', 'i64.extend_i32_s i64.const 9007199254740993 i64.add', 9007199254741035n],
@@ -1233,8 +1234,8 @@ function checkCallbackResults(compile, recover, recoverAll) {
       (func (export "run") (result ${t === 'v128' ? 'i32' : t})
         i32.const 42 ref.func $read struct.new $node_${t} call $apply
         ${t === 'v128' ? 'i32x4.extract_lane 3' : ''}))`))
-    // The import's outer signature is fixed. Only the result inside
-    // the record field distinguishes the two providers.
+    // The import's outer signature is fixed.
+    // Only the result inside the record field distinguishes the two providers.
     const check = new WebAssembly.Module(assemble(`(module ${group(t)}
       (import "lib" "check" (func (param (ref $node_${t}) i32) (result i32))))`))
     for (const lib of instances) {
@@ -1437,8 +1438,8 @@ function checkPackedRecords(compile, recover, recoverAll) {
 
 function checkArrayGroups(compile, recover, recoverAll) {
   const instance = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  // The two outer arrays have equal expanded name lengths. Their nullable
-  // links occur at different depths and therefore sort by spelling.
+  // The two outer arrays have equal expanded name lengths.
+  // Their nullable links occur at different depths and therefore sort by spelling.
   const types = (prefix, order = [0, 1, 2, 3]) => {
     const members = [
       '(type $a (array (mut (ref $node))))',
@@ -1498,8 +1499,7 @@ function checkArrayGroups(compile, recover, recoverAll) {
     assert.throws(() => use.put(full, null), TypeError)
     assert.throws(() => use.attach(node, rows, outer), TypeError)
   }
-  // Equal-width arrays with identical nullability follow their element
-  // positions, including when record numbers cross a decimal boundary.
+  // Equal-width arrays with identical nullability follow their element positions, including when record numbers cross a decimal boundary.
   const byRecord = order => `(rec
     (type $left (struct (field (ref null $rightArray))))
     (type $right (struct (field (ref null $leftArray))))
@@ -1775,8 +1775,8 @@ function checkRecursiveRecords(compile, recover, recoverAll) {
       assert.throws(() => consumer.next(head), TypeError)
     }
   }
-  // Required self links cannot be defaulted. Their type is still usable
-  // through a nullable parameter, including in records with several links.
+  // Required self links cannot be defaulted.
+  // Their type is still usable through a nullable parameter, including in records with several links.
   const links = assemble(`(module
     (type $required (struct (field (ref $required)) (field (ref null $required))))
     (type $optional (struct (field (ref null $optional)) (field (ref null $optional))))
@@ -2257,7 +2257,8 @@ export function checkArrayBoundary(compile, {recover, recoverAll}) {
       assert.equal(api.checked(words), -7)
     }
   }
-  // Isolate each result mismatch. Parameter types must agree at link time.
+  // Isolate each result mismatch.
+  // Parameter types must agree at link time.
   for (const [first, second] of [['i16', 'i32'], ['i8', 'i64']]) {
     const bad = assemble(`(module
       (type $a (array (mut ${first}))) (type $b (array (mut ${second})))

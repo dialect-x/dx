@@ -12,8 +12,8 @@ const assembler = fileURLToPath(new URL('./assemble-command.sh', import.meta.url
 let selected, compiler
 
 function build() {
-  // Recheck the compiler on every edit. Never run a previously selected
-  // compiler when the current build fails.
+  // Recheck the compiler on every edit.
+  // Never run a previously selected compiler when the current build fails.
   const bytes = compilerBinary({recover: true})
   if (!selected?.equals(bytes)) {
     compiler = createCompilerSession(readFile, bytes)

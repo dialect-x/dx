@@ -21,7 +21,8 @@
 (impl Sized array/T)
 
 (test "a bounded fold uses independent element and accumulator types"
-  (let/* [(xs (array/literal _ 20 22))
+  (let/* [
+    (xs (array/literal _ 20 22))
     (ys (list/prepend true (list/prepend false (list/empty))))]
     (and (= (count xs) 2)
       (= (method Fold size ys) 2)

@@ -1,4 +1,5 @@
-// Compare complete builds after a dependency edit. Each pair sees the same sources.
+// Compare complete builds after a dependency edit.
+// Each pair sees the same sources.
 import assert from 'node:assert/strict'
 import {execFileSync, spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'

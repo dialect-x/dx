@@ -5,14 +5,20 @@ description: Write, test, run and debug dX programs, scripts and standard-librar
 
 # Writing dX
 
-Start with the source being changed and one similar use in `std/`, `examples/` or `tests/`. Choose one reference below and search its headings for the relevant operation. For compiler implementation work, switch to [dx-compiler](../dx-compiler/SKILL.md).
+Start with the source being changed and one similar use in `std/`, `examples/` or `tests/`.
+Choose one reference below and search its headings for the relevant operation.
+For compiler implementation work, switch to [dx-compiler](../dx-compiler/SKILL.md).
 
 ## Short feedback loop
 
-- Run `./dx check FILE` for a complete program check and `./dx run FILE` for a script with a `main` function. See [hello.dx](../../../examples/hello.dx).
-- Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier. Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.
-- Format with `node tools/indent-dx.mjs FILE`. Write named boolean tests in `*_test.dx` and run `./dx test --filter TEXT FILE`.
-- For repository work follow [AGENTS.md](../../../AGENTS.md). See [adding a library module](../dx-compiler/references/frontend.md#libraries-and-resolution) when embedding a new module.
+- Run `./dx check FILE` for a complete program check and `./dx run FILE` for a script with a `main` function.
+  See [hello.dx](../../../examples/hello.dx).
+- Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.
+  Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.
+- Format with `node tools/indent-dx.mjs FILE`.
+  Write named boolean tests in `*_test.dx` and run `./dx test --filter TEXT FILE`.
+- For repository work follow [AGENTS.md](../../../AGENTS.md).
+  See [adding a library module](../dx-compiler/references/frontend.md#libraries-and-resolution) when embedding a new module.
 
 For example, save this as `map_test.dx` and run `./dx test map_test.dx`.
 
@@ -20,16 +26,34 @@ For example, save this as `map_test.dx` and run `./dx test map_test.dx`.
 (import std/array)
 
 (test "map doubles integers"
-  (let/* [(xs (array/literal i32/T 1 2 3))
+  (let/* [
+    (xs (array/literal i32/T 1 2 3))
     (doubled (array/map xs (lambda [x] (* x 2))))]
     (= (array/get doubled 1) 4)))
 ```
 
 ## Conventions
 
-Indent dX by two spaces per level. Write combined trait modifiers as `trait/object&private` and `trait/private&view`. The compiler also accepts them in the reverse order. Define names locally and qualify them at the use site through an import. Prefer symbolic arithmetic operators, familiar collection names such as `head` and `tail`, and `T` for a module’s principal type. Put conversions on the destination module. Use `of-source` with the source module name, as in `list/of-iter`. The `to-*` prefix is forbidden in standard-library function names. Use `maybe-get` for optional indexed lookup and `try-` for variants with fallible callbacks or streams. Keep plain names for naturally optional or fallible operations.
+Indent dX by two spaces per level.
+Start the first binding on the line after `(let/* [`, two spaces deeper.
+Write one complete sentence per line in prose, including comments and Markdown.
+Separate paragraphs with a blank line.
+Omit the comma before the final “and” in a list.
 
-Keep protocol and data-processing logic in pure dX modules. Pass external events in explicitly and use thin adapters for I/O and asynchronous execution. See [protocols and host access](../../../spec.md#protocols-and-host-access).
+Write combined trait modifiers as `trait/object&private` and `trait/private&view`.
+The compiler also accepts them in the reverse order.
+Define names locally and qualify them at the use site through an import.
+Prefer symbolic arithmetic operators and familiar collection names such as `head` and `tail`.
+Use `T` for a module’s principal type.
+Put conversions on the destination module.
+Use `of-source` with the source module name, as in `list/of-iter`.
+The `to-*` prefix is forbidden in standard-library function names.
+Use `maybe-get` for optional indexed lookup and `try-` for variants with fallible callbacks or streams.
+Keep plain names for naturally optional or fallible operations.
+
+Keep protocol and data-processing logic in pure dX modules.
+Pass external events in explicitly and use thin adapters for I/O and asynchronous execution.
+See [protocols and host access](../../../spec.md#protocols-and-host-access).
 
 ## Find the relevant detail
 

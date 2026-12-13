@@ -114,8 +114,8 @@ fn import_bindings(
 }
 
 ///|
-/// A location anchor refers to a specific parsed token by identity. Reuse the
-/// document and its forms together, before package names are resolved.
+/// A location anchor refers to a specific parsed token by identity.
+/// Reuse the document and its forms together, before package names are resolved.
 fn read_module_source(
   name : String,
   source : String,
@@ -193,9 +193,9 @@ fn extract_module_options(
 }
 
 ///|
-/// Register a file's inline namespaces before visiting any imports. Keep
-/// the original tokens for source queries and the same owner as an extracted
-/// file. Only the surrounding import is synthetic.
+/// Register a file's inline namespaces before visiting any imports.
+/// Keep the original tokens for source queries and the same owner as an extracted file.
+/// Only the surrounding import is synthetic.
 fn register_namespaces(
   forms : Array[Form],
   namespaces : Map[String, Array[Form]],
@@ -601,8 +601,8 @@ fn collect_host_functions(
 }
 
 ///|
-// Wasm hosts may return any i32. Bind the dX name to a single adapter so
-// calls, table entries, references and explicit exports all see 0 or 1.
+// Wasm hosts may return any i32.
+// Bind the dX name to a single adapter so calls, table entries, references and explicit exports all see 0 or 1.
 // Allocate these definitions only after all raw import indices are fixed.
 fn FunctionRegistry::boolean_import_adapters(
   self : FunctionRegistry,
@@ -736,8 +736,8 @@ fn TypeEnv::abi_value(
 }
 
 ///|
-// Only the right spine describes additional native results. A pair in a
-// left field is an ordinary reference and keeps its identity.
+// Only the right spine describes additional native results.
+// A pair in a left field is an ordinary reference and keeps its identity.
 fn TypeEnv::abi_results(
   self : TypeEnv,
   privacy : PrivateFunctions,
@@ -776,8 +776,8 @@ fn FunctionRegistry::normalizes_import(
 }
 
 ///|
-// A call produces all values on the stack. A helper can read them in
-// field order without repeating the call or spilling a non-null reference.
+// A call produces all values on the stack.
+// A helper can read them in field order without repeating the call or spilling a non-null reference.
 fn FunctionRegistry::pair_normalizer(
   self : FunctionRegistry,
   pair : NativeResults,

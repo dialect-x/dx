@@ -55,7 +55,8 @@
   (read read-pair))
 
 (test "disjoint enum and struct patterns select different implementations"
-  (let/* [(options (array/literal (o/T i32/T) (variant _ None) (variant _ Some 42)))
+  (let/* [
+    (options (array/literal (o/T i32/T) (variant _ None) (variant _ Some 42)))
     (pairs (array/literal _ (p/make false true)))]
     (and (= (method Values read options 0 21) 21)
       (= (method Values read options 1 0) 42)

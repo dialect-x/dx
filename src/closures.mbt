@@ -41,8 +41,8 @@ priv struct CaptureContext {
 }
 
 ///|
-/// The callback occupies field zero. Assign the remaining field numbers
-/// only after branch checking, in lexical discovery order.
+/// The callback occupies field zero.
+/// Assign the remaining field numbers only after branch checking, in lexical discovery order.
 priv struct CaptureSlot {
   initializer : CheckedExpr
   target : AdapterTarget?
@@ -157,9 +157,8 @@ fn Scope::lookup(
     self.registry.observe_type(form, ty)
     return { ty, op: Plain(""), operands: [], }
   }
-  // A forwarder may have a different arity or argument order from its
-  // target. Specialize the original declaration and cache the adapter on
-  // this binding so distinct permutations cannot share a call body.
+  // A forwarder may have a different arity or argument order from its target.
+  // Specialize the original declaration and cache the adapter on this binding so distinct permutations cannot share a call body.
   if template.forwarding is Some(forwarding) &&
     template.lambda_binding is Some({ source: Forwarder(cache), .. } as binding) {
     let original = self.registry.templates[template.name]
@@ -199,8 +198,8 @@ fn Scope::lookup(
 }
 
 ///|
-/// A returned callback can be compared by reference. Allocate the adapter
-/// in the defining frame even if its first use occurs in a branch or lambda.
+/// A returned callback can be compared by reference.
+/// Allocate the adapter in the defining frame even if its first use occurs in a branch or lambda.
 fn Scope::local_lambda_value(
   self : Scope,
   binding : LocalLambdaBinding,
@@ -250,8 +249,8 @@ fn Scope::local_lambda_value(
 }
 
 ///|
-/// Wrap a statically known target with the hidden environment parameter
-/// used by function values. The caller caches one adapter per target.
+/// Wrap a statically known target with the hidden environment parameter used by function values.
+/// The caller caches one adapter per target.
 fn Scope::closure_adapter(
   self : Scope,
   parts : Array[ValueType],
@@ -303,8 +302,8 @@ fn Scope::install_adapter(
 }
 
 ///|
-/// A lifted call can reuse lexical reads only in the frame that owns
-/// those slots. A different frame must capture the function value.
+/// A lifted call can reuse lexical reads only in the frame that owns those slots.
+/// A different frame must capture the function value.
 priv enum KnownCallee {
   Portable(AdapterTarget)
   Lifted(Int32, ArrayView[CheckedExpr])
@@ -322,8 +321,8 @@ fn Scope::bind_callee(self : Scope, slot : Int32, value : CheckedExpr) -> Unit {
         self.known_callees[slot] = target
       }
     ClosureNew(index) if value.operands.length() > 1 =>
-      // Operand zero is the code reference. Use the actual initialization
-      // operands because inlining can relocate them to this frame.
+      // Operand zero is the code reference.
+      // Use the actual initialization operands because inlining can relocate them to this frame.
       self.known_callees[slot] = Lifted(index, value.operands[1:])
     _ =>
       if self.known_target(value) is Some(target) {
@@ -334,8 +333,8 @@ fn Scope::bind_callee(self : Scope, slot : Int32, value : CheckedExpr) -> Unit {
 
 ///|
 /// Determine a call target, never permission to skip evaluating the source.
-/// A sequence contributes its last value. A runtime choice must agree on
-/// one specialization across all paths, including both enum type and tag.
+/// A sequence contributes its last value.
+/// A runtime choice must agree on one specialization across all paths, including both enum type and tag.
 fn Scope::known_target(self : Scope, value : CheckedExpr) -> AdapterTarget? {
   guard self.registry.command_targets is Some(_) &&
     value.ty is ClosureType(_, _) else {
@@ -458,8 +457,9 @@ fn CaptureSlot::read_capture(slot : CaptureSlot, index : Int32) -> CheckedExpr {
 }
 
 ///|
-/// User blocks start at depth one. Reserve block zero for the innermost
-/// immediate lambda. Its arguments run outside this block.
+/// User blocks start at depth one.
+/// Reserve block zero for the innermost immediate lambda.
+/// Its arguments run outside this block.
 fn Scope::exit_instruction(self : Scope, normal : Instruction) -> Instruction {
   if self.capture is Some(ctx) && ctx.lambda_index is None {
     ctx.local_exit = true
@@ -496,9 +496,8 @@ fn inline_lambda_body(
 }
 
 ///|
-/// Inner lambdas finish first. Only their retained initializers appear in
-/// the outer body's operands, so an unused capture also disappears from
-/// every enclosing environment that merely forwarded it.
+/// Inner lambdas finish first.
+/// Only their retained initializers appear in the outer body's operands, so an unused capture also disappears from every enclosing environment that merely forwarded it.
 fn CaptureContext::finish(
   self : CaptureContext,
   code : CheckedExpr,
@@ -573,8 +572,8 @@ fn Scope::missing_lambda_input(self : Scope, hole : Form) -> CompileError {
 }
 
 ///|
-/// A partially annotated lambda can supply a different position from
-/// each sibling. The ordinary branch join still checks explicit types.
+/// A partially annotated lambda can supply a different position from each sibling.
+/// The ordinary branch join still checks explicit types.
 fn SiblingCallbacks::needs_inputs(
   self : SiblingCallbacks,
   scope : Scope,
@@ -671,7 +670,8 @@ fn ArmContext::callback_group(
   if self.siblings is Some(group) {
     return group
   }
-  // Copy the enclosing input slots. Each choice owns its inference state.
+  // Copy the enclosing input slots.
+  // Each choice owns its inference state.
   let group = match self.callback {
     Some(([.. inputs, _], result_hint)) => {
       let known = if inputs.all(t => t is Some(_)) {
@@ -692,8 +692,8 @@ fn ArmContext::callback_group(
 }
 
 ///|
-/// Only checked values supply a signature. Looking up a spelling in the
-/// function registry here would bypass lexical bindings and captures.
+/// Only checked values supply a signature.
+/// Looking up a spelling in the function registry here would bypass lexical bindings and captures.
 fn ArmContext::observe_callback(
   self : ArmContext,
   scope : Scope,
@@ -1041,8 +1041,8 @@ fn Scope::begin_lambda(
   let raises = []
   let context = match siblings {
     Some(group) =>
-      // Sibling callbacks have one signature. Share nominal slots, but keep
-      // deferred fields, raises, and local bindings with their own body.
+      // Sibling callbacks have one signature.
+      // Share nominal slots, but keep deferred fields, raises and local bindings with their own body.
       {
         ..group.results,
         raises: Some(raises),
@@ -1051,8 +1051,7 @@ fn Scope::begin_lambda(
       }
     None => inner.records.callable_result_context(result_hint, raises)
   }
-  // The local signature can fix part of a result constructor even when
-  // its complete type is unknown until the body has been checked.
+  // The local signature can fix part of a result constructor even when its complete type is unknown until the body has been checked.
   let result_slot = match immediate {
     Some({ slots: [.., output], .. }) if output.first_type_hole() is Some(_) =>
       match partial {
@@ -1064,8 +1063,8 @@ fn Scope::begin_lambda(
   let inner = match result_slot {
     Some(slot) if !(slot is Symbol("_")) =>
       inner.with_partial_result(slot, context)
-    // Even without a written result, an early return can constrain a
-    // later arm or need its type. Keep callback hints on the same context.
+    // Even without a written result, an early return can constrain a later arm or need its type.
+    // Keep callback hints on the same context.
     _ => {
       let context = { ..context, slot: result_slot, }
       { ..inner, partial_returns: Some({ context, exits: [], }), }
@@ -1110,8 +1109,8 @@ fn Scope::begin_lambda(
       context.observe_array(group.results.array_hint)
     }
     let checked = inner.resolve_partial_result(arm)
-    // An all-exit body has no fallthrough type. Only a callback contract
-    // can complete its return type from the now known nominal arguments.
+    // An all-exit body has no fallthrough type.
+    // Only a callback contract can complete its return type from the now known nominal arguments.
     if checked.ty is Never(_) &&
       inner.returns.ty is None &&
       (result_hint is Some(_) || siblings is Some(_)) {
@@ -1131,8 +1130,8 @@ priv enum Invocation {
 }
 
 ///|
-/// Check arguments on the ordinary expression stack. Their types complete
-/// the lambda signature before checking its body in a fresh lexical scope.
+/// Check arguments on the ordinary expression stack.
+/// Their types complete the lambda signature before checking its body in a fresh lexical scope.
 priv struct ImmediateApply {
   definition : Scope
   leading : Int32
@@ -1282,8 +1281,8 @@ priv struct PendingApply {
 }
 
 ///|
-// Handler bodies are checked in the caller's scope once the resumed
-// signature is concrete. They never participate in argument inference.
+// Handler bodies are checked in the caller's scope once the resumed signature is concrete.
+// They never participate in argument inference.
 fn resume_operand_count(args : ArrayView[Form]) -> Int32 {
   let mut end = args.length()
   while end > 0 && args[end - 1] is List([Keyword("on"), ..]) {
@@ -1293,8 +1292,8 @@ fn resume_operand_count(args : ArrayView[Form]) -> Int32 {
 }
 
 ///|
-// The unbound parameters keep their original type variables. For a values
-// entry only the right spine of a pair contributes additional result slots.
+// The unbound parameters keep their original type variables.
+// For a values entry only the right spine of a pair contributes additional result slots.
 fn TypeEnv::bound_result(
   self : TypeEnv,
   template : FunctionTemplate,
@@ -1646,8 +1645,8 @@ fn TypeEnv::emit_lambda_functions(
     body.emit(out, self, tail=true, live~, layout~)
     out.write_char(')')
   }
-  // Keep source-map ordinals stable by placing synthetic entries after
-  // every user body. Only mixed use needs an environment-taking adapter.
+  // Keep source-map ordinals stable by placing synthetic entries after every user body.
+  // Only mixed use needs an environment-taking adapter.
   if live is Some(kept) {
     for i, def in self.lambdas {
       if !kept.lambda_refs.contains(i) ||

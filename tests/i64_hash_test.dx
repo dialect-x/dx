@@ -7,7 +7,8 @@
 (import std/set)
 
 (test "i64 hashes include both halves and spread aligned keys over low bits"
-  (let/* [(zero (hash/of (i64/from-i32 0)))
+  (let/* [
+    (zero (hash/of (i64/from-i32 0)))
     (slots ((set/create i32/T)))]
     (do
       (iter/for-each (iter/range 0 64) (lambda [n]
@@ -17,10 +18,11 @@
         (= (set/size slots) 64)))))
 
 (test "i64 map keeps signed limits and values beyond exact floating point precision distinct"
-  (let/* [(keys (array/literal i64/T
-    (i64/literal "-9223372036854775808") (i64/literal "9223372036854775807")
-    (i64/from-i32 -1) (i64/from-i32 0)
-    (i64/literal "9007199254740992") (i64/literal "9007199254740993")))
+  (let/* [
+    (keys (array/literal i64/T
+      (i64/literal "-9223372036854775808") (i64/literal "9223372036854775807")
+      (i64/from-i32 -1) (i64/from-i32 0)
+      (i64/literal "9007199254740992") (i64/literal "9007199254740993")))
     (table ((map/create i64/T i32/T)))]
     (do
       (iter/for-each (iter/range 0 6) (lambda [i] (map/put table (array/get keys i) i)))
@@ -51,7 +53,8 @@
 (struct Offset [(end bool/T) (position i64/T)] :derive [equal/Eq hash/Hash])
 
 (test "derived keys compare boolean and i64 fields across allocations"
-  (let/* [(table ((map/create Offset i32/T)))
+  (let/* [
+    (table ((map/create Offset i32/T)))
     (position (i64/literal "4294967303"))]
     (do
       (map/put table (new Offset true position) 1)

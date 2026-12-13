@@ -155,8 +155,8 @@ export function checkTraitObjects(compile) {
     assert.equal(api.run(-1), 0)
   }
 
-  // Both sides inherit Read. The redeclaration on Left and the original
-  // method remain independently callable on the same erased receiver.
+  // Both sides inherit Read.
+  // The redeclaration on Left and the original method remain independently callable on the same erased receiver.
   const modules = new Map([
     ['model/reading', '(struct T [(n i32/T)])'],
     ['api/base', `

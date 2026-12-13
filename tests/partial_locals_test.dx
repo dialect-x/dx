@@ -6,7 +6,8 @@
     (= (array/get items 0) 42)))
 
 (test "sequential partial locals guide callbacks and shadow after initialization"
-  (let/* [(x 41)
+  (let/* [
+    (x 41)
     ((step (-> i32/T _)) (lambda [n] (+ n 1)))
     ((x (p/T _ bool/T)) (new {first (step x) second true}))]
     (and (= (get x first) 42) (get x second))))
@@ -52,8 +53,9 @@
     (= (r/value-or value 0) 42)))
 
 (test "binding and lambda annotations supply complementary constructor arguments"
-  (= (let/* [((unwrap (-> (r/T _ bool/T) i32/T))
-    (lambda [(v (r/T i32/T _))] (r/value-or v 0)))]
+  (= (let/* [
+    ((unwrap (-> (r/T _ bool/T) i32/T))
+      (lambda [(v (r/T i32/T _))] (r/value-or v 0)))]
     (unwrap (variant _ Ok 42))) 42))
 
 (test "fixed binding inputs still supply the element type of an empty argument"
@@ -73,7 +75,8 @@
     (= (+ n (array/length items)) 42)))
 
 (test "a typed record pattern shadows after one evaluation"
-  (let/* [(count (array/literal _ 0))
+  (let/* [
+    (count (array/literal _ 0))
     (n 41)
     (({first n :second} (p/T _ bool/T))
       (do
@@ -84,8 +87,9 @@
 (type/alias (Reversed B A) (p/T A B))
 
 (fn/private (collect A) [(x A)] i32/T
-  (let/* [(([n items] (Reversed (array/T A) _))
-    (p/make 42 (array/literal _)))
+  (let/* [
+    (([n items] (Reversed (array/T A) _))
+      (p/make 42 (array/literal _)))
     (more (as (p/T _ (array/T A)) (p/make x (array/literal _))))]
     (+ n (+ (array/length items) (array/length (get more second))))))
 
@@ -124,7 +128,8 @@
     (array/get counter 0)))
 
 (test "nested call hints preserve written argument order and single evaluation"
-  (let/* [(counter (array/literal _ 0))
+  (let/* [
+    (counter (array/literal _ 0))
     (([[xs n] start] (p/T (p/T (array/T i32/T) _) _))
       (p/make :second (mark counter 1)
         :first (p/make :second (mark counter 2)
@@ -159,7 +164,8 @@
   (get row first))
 
 (test "compound argument hints preserve labeled evaluation order"
-  (let/* [(counter (array/literal _ 0))
+  (let/* [
+    (counter (array/literal _ 0))
     ((xs (array/T bool/T))
       (pick :stamp (mark counter 1)
         :row (p/make :second (mark counter 2)
@@ -181,9 +187,10 @@
   (p/make (get left first) (get right second)))
 
 (test "two unfinished calls supply complementary argument types"
-  (let/* [([xs ys] (cross
-    (p/make (array/literal _) (array/literal _ true))
-    (p/make (array/literal _ 42) (array/literal _))))
+  (let/* [
+    ([xs ys] (cross
+      (p/make (array/literal _) (array/literal _ true))
+      (p/make (array/literal _ 42) (array/literal _))))
     ([left right] (cross
       (p/make (array/literal i32/T) (array/literal bool/T true))
       (p/make (array/literal i32/T 42) (array/literal bool/T))))]
@@ -192,7 +199,8 @@
       (= (array/length ys) (array/length right)))))
 
 (test "later evidence preserves order and single evaluation"
-  (let/* [(count (array/literal _ 0))
+  (let/* [
+    (count (array/literal _ 0))
     (xs (choose (p/make (array/literal _) (mark count 1))
       (array/literal _ (mark count 2))))
     (ys (choose :fallback (array/literal _ (mark count 3))
@@ -220,7 +228,8 @@
         (= (array/get ns 0) 42) (= (array/length ys) 0)))))
 
 (test "named fields in a reordered alias evaluate once in written order"
-  (let/* [(count (array/literal _ 0))
+  (let/* [
+    (count (array/literal _ 0))
     (rows (new (Flipped _ _)
       {right (p/make (do (mark count 1) (array/literal _))
         (array/literal _ (= (mark count 2) 12)))
@@ -231,7 +240,8 @@
       (array/get (get (get rows right) second) 0))))
 
 (test "nested do tails receive a later argument type"
-  (let/* [(count (array/literal _ 0))
+  (let/* [
+    (count (array/literal _ 0))
     (xs (choose (p/make (do (mark count 1) (do (mark count 2) (array/literal _)))
       (mark count 3)) (array/literal _ (mark count 4))))]
     (and (= (array/length xs) 0) (= (array/get count 0) 1234))))
@@ -247,18 +257,21 @@
     (and (= (stop-in-prefix count) 1) (= (array/get count 0) 1))))
 
 (test "later evidence reaches nested local tails without capturing shadowed names"
-  (let/* [(count (array/literal _ 0))
+  (let/* [
+    (count (array/literal _ 0))
     (n 4)
     (xs (choose
       (p/make (let n (mark count 1)
-        (let/* [(n (mark count (+ n 1)))]
+        (let/* [
+          (n (mark count (+ n 1)))]
           (if (= n 12) (array/literal _) (array/literal _))))
         (mark count 3))
       (array/literal _ (mark count n))))]
     (and (= (array/length xs) 0) (= (array/get count 0) 1234))))
 
 (test "a guarded match keeps its own bindings and checks its input once"
-  (let/* [(count (array/literal _ 0))
+  (let/* [
+    (count (array/literal _ 0))
     (xs (choose
       (p/make (match (mark count 1)
         ((:as _ n) :when (= (mark count (+ n 1)) 12) (do (mark count 3) (array/literal _)))
@@ -268,7 +281,8 @@
     (and (= (array/length xs) 0) (= (array/get count 0) 1234))))
 
 (test "a concrete array arm guides empty arms in either order"
-  (let/* [(xs (if false (array/literal _) (array/literal _ 42)))
+  (let/* [
+    (xs (if false (array/literal _) (array/literal _ 42)))
     (ys (match true
       (true (array/literal _ true))
       (false (array/literal _))))]
@@ -314,7 +328,8 @@
     (= (array/get (selected-values false) 0) 42)))
 
 (test "a later argument types both eager select operands without reordering effects"
-  (let/* [(count (array/literal _ 0))
+  (let/* [
+    (count (array/literal _ 0))
     (xs (choose
       (p/make
         (select

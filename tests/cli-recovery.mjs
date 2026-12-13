@@ -203,7 +203,8 @@ for (const module of [hostStart, new WebAssembly.Module(readFileSync(binaryPath)
   assert.throws(() => new WebAssembly.Instance(module, {env}), e => e === error)
   assert.equal(calls, 2)
 }
-// Both functions are local. Function 0 traps and function 1 exports read.
+// Both functions are local.
+// Function 0 traps and function 1 exports read.
 const section = (id, payload) => [id, payload.length, ...payload]
 const startModule = payload => Buffer.from([
   0, 97, 115, 109, 1, 0, 0, 0,
@@ -364,8 +365,7 @@ for (const module of recoveredModules(`(module
 }
 
 {
-  // Selecting only the table still needs the integer import in its initializer
-  // and the local global used by the active segment.
+  // Selecting only the table still needs the integer import in its initializer and the local global used by the active segment.
   const providers = recoveredModules(`(module
     (import "host" "seed" (global $seed i32))
     (table (export "cells") 3 i31ref (ref.i31 (i32.mul (global.get $seed) (i32.const 2))))

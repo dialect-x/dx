@@ -53,7 +53,9 @@
 (fn/private key-offset [(tag i32/T)] i32/T (match tag (126 4) (127 10) (_ 2)))
 
 (fn/private finish-header [(data bytes/T) (final bool/T) (opcode Opcode) (masked bool/T) (tag i32/T) (limit i64/T)] (result/T Header HeaderError)
-  (let/* [(length (try-result (read-length data tag))) (offset (key-offset tag))]
+  (let/* [
+    (length (try-result (read-length data tag)))
+    (offset (key-offset tag))]
     (if (i64/< limit length)
       (raise (variant HeaderError TooLarge length))
       (if masked
@@ -72,7 +74,9 @@
 (fn/private read-second [(role Role) (data bytes/T) (limit i64/T) (final bool/T) (code i32/T) (opcode Opcode)] (result/T Header HeaderError)
   (match data
     ((:bytes _ second :rest)
-      (let/* [(masked (>= second 128)) (tag (i32/& second 127))]
+      (let/* [
+        (masked (>= second 128))
+        (tag (i32/& second 127))]
         (if (match role ((Client) masked) ((Server) (! masked)))
           (raise (variant HeaderError WrongMask))
           (do (try-result (check-control-length code tag))
@@ -87,7 +91,10 @@
       ((:bytes first :rest)
         (if (! (= (i32/& first 112) 0))
           (raise (variant HeaderError ReservedBits))
-          (let/* [(final (>= first 128)) (code (i32/& first 15)) (opcode (try-result (decode-opcode code)))]
+          (let/* [
+            (final (>= first 128))
+            (code (i32/& first 15))
+            (opcode (try-result (decode-opcode code)))]
             (if (and (>= code 8) (! final))
               (raise (variant HeaderError FragmentedControl))
               (read-second role data limit final code opcode))))))))
@@ -108,7 +115,8 @@
     (if (i64/< length (i64/from-i32 65536)) 126 127)))
 
 (fn/private encode-header [(sender Sender) (final bool/T) (code i32/T) (tag i32/T) (length i64/T)] bytes/T
-  (let/* [(offset (key-offset tag))
+  (let/* [
+    (offset (key-offset tag))
     (size (match sender ((FromClient _) (+ offset 4)) ((FromServer) offset)))
     (data (bytes/create size))]
     (do
@@ -126,7 +134,9 @@
 (fn write-header [(sender Sender) (final bool/T) (opcode Opcode) (length i64/T)] (result/T bytes/T HeaderError)
   (if (i64/< length (i64/from-i32 0))
     (raise (variant HeaderError InvalidLength))
-    (let/* [(code (encode-opcode opcode)) (tag (length-tag length))]
+    (let/* [
+      (code (encode-opcode opcode))
+      (tag (length-tag length))]
       (if (and (>= code 8) (! final))
         (raise (variant HeaderError FragmentedControl))
         (do (try-result (check-control-length code tag))
@@ -166,7 +176,9 @@
   (let length (get header length)
     (if (i64/< (i64/- limit used) length)
       (raise (variant MessageError MessageTooLarge used length))
-      (let/* [(total (i64/+ used length)) (final (get header final))
+      (let/* [
+        (total (i64/+ used length))
+        (final (get header final))
         (pending (if final (variant Pending Idle) (variant Pending Open kind total)))]
         (variant result/T Ok (new Step (variant Part Data kind total final) (new Messages limit pending)))))))
 
@@ -276,7 +288,8 @@
       (match (advance (get state messages) header)
         ((Err error) (raise (variant ReceiveError Order error)))
         ((Ok step)
-          (let/* [(length (get header length))
+          (let/* [
+            (length (get header length))
             (target
               (match (get step part)
                 ((Data kind _ final) (variant Target Stream kind final))
@@ -312,17 +325,25 @@
     (_ (trap))))
 
 (fn/private collect [(prefix bytes/T) (chunk bytes/T)] bytes/T
-  (let/* [(n (bytes/length prefix)) (m (bytes/length chunk)) (data (bytes/create (+ n m)))]
+  (let/* [
+    (n (bytes/length prefix))
+    (m (bytes/length chunk))
+    (data (bytes/create (+ n m)))]
     (do (bytes/copy data 0 prefix 0 n)
       (bytes/copy data n chunk 0 m)
       data)))
 
 (fn/private deliver [(state Receiver) (target Target) (mask (option/T i32/T)) (decoded Masked) (left i64/T)] (result/T Chunk ReceiveError)
-  (let/* [(done (i64/= left (i64/from-i32 0))) (data (get decoded data))
-    (position (get decoded next)) (messages (get state messages)) (decoder (get state decoder))]
+  (let/* [
+    (done (i64/= left (i64/from-i32 0)))
+    (data (get decoded data))
+    (position (get decoded next))
+    (messages (get state messages))
+    (decoder (get state decoder))]
     (match target
       ((Stream kind final)
-        (let/* [(reading (if done (variant Reading Ready) (variant Reading Body target mask position left)))
+        (let/* [
+          (reading (if done (variant Reading Ready) (variant Reading Body target mask position left)))
           (end (and done final))]
           (match kind
             ((TextMessage) (text-chunk state reading data left end))
@@ -395,7 +416,8 @@
     (variant result/T Ok
       (new CloseStep (variant Closing Sending role peer) true (variant CloseAction SendClose bytes)))))
 
-; Echo the code without reflecting peer text. 1010 is a client-only code.
+; Echo the code without reflecting peer text.
+; 1010 is a client-only code.
 (fn/private reply [(payload ClosePayload)] ClosePayload
   (match payload
     ((NoStatus) (variant ClosePayload NoStatus))

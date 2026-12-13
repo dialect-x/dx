@@ -95,7 +95,8 @@ export function checkScopedFile(compile) {
     },
     fd_close(fd) { assert.equal(fd, 4); events.push('close'); return closeError },
   }
-  // std/cli imports its WASI functions as a group. Fail on any unexpected call.
+  // std/cli imports its WASI functions as a group.
+  // Fail on any unexpected call.
   for (const {module: owner, name} of WebAssembly.Module.imports(module)) {
     if (owner === 'wasi_snapshot_preview1' && !(name in wasi)) wasi[name] = () => assert.fail(name)
   }

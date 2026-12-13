@@ -42,10 +42,14 @@
             (pair/make (transform value) rest)))))))
 
 (fn/private (combine A B) [(left (T A)) (right (T B))] (result/T (Draw (pair/T A B)) Error)
-  (let/* [(first (try-result (get left plan))) (second (try-result (get right plan)))]
+  (let/* [
+    (first (try-result (get left plan)))
+    (second (try-result (get right plan)))]
     (variant result/T Ok
       (lambda [source]
-        (let/* [([a rest] (first source)) ([b final] (second rest))]
+        (let/* [
+          ([a rest] (first source))
+          ([b final] (second rest))]
           (pair/make (pair/make a b) final))))))
 
 (fn (both A B) [(left (T A)) (right (T B))] (T (pair/T A B))
@@ -59,7 +63,9 @@
 
 (fn/private (generate A) [(draw (Draw A)) (length i32/T) (source random/T)] (pair/T (array/T A) random/T)
   (if (= length 0) (pair/make (array/literal _) source)
-    (let/* [([first rest] (draw source)) (items (array/repeat first length))]
+    (let/* [
+      ([first rest] (draw source))
+      (items (array/repeat first length))]
       (pair/make items (fill draw items 1 rest)))))
 
 (fn (repeat A) [(item (T A)) (length i32/T)] (T (array/T A))

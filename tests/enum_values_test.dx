@@ -7,7 +7,9 @@
   (array/length ((enum/values A))))
 
 (test "values follow declaration order and each call owns its array"
-  (let/* [(first ((enum/values Color))) (second ((enum/values Color)))]
+  (let/* [
+    (first ((enum/values Color)))
+    (second ((enum/values Color)))]
     (do
       (array/set first 0 (variant Color Green))
       (and (= ((count Color)) 3)
@@ -54,7 +56,8 @@
     (match v ((A4) true) (_ false))))
 
 (test "enumerating opaque phantom types keeps arrays and elements fresh"
-  (let/* [(first ((enum/values (grade/T Token))))
+  (let/* [
+    (first ((enum/values (grade/T Token))))
     (second ((enum/values (grade/T Token))))
     (other ((enum/values (grade/T bool/T))))]
     (and (= (array/length first) 9)

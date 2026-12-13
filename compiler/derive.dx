@@ -10,8 +10,8 @@
 (import std/text)
 (import std/vector)
 
-; Infer requirements on declaration parameters, without expanding recursive
-; applications. Each pass can discover another declaration or mark a slot.
+; Infer requirements on declaration parameters, without expanding recursive applications.
+; Each pass can discover another declaration or mark a slot.
 (struct/private Member [(name text/T) (type signatures/Type) (mutable bool/T)])
 (struct/private Rule [(trait symbols/Definition) (needed (array/T bool/T))])
 (struct/private Schema [(item symbols/Definition) (variables (array/T reader/Form))
@@ -21,9 +21,12 @@
 
 (fn/private members [(ctx signatures/Context) (item symbols/Definition) (type signatures/Type)]
   (result/T (array/T Member) signatures/Error)
-  (let/* [(source (get item source)) (site (get item token))]
+  (let/* [
+    (source (get item source))
+    (site (get item token))]
     (if (variants/is-enum type)
-      (let/* [(cases (try-result (variants/cases ctx type source site)))
+      (let/* [
+        (cases (try-result (variants/cases ctx type source site)))
         (out ((vector/create Member)))]
         (do (array/for-each cases (lambda [case]
           (do (array/fold (get case payload) 1 (lambda [i payload]
@@ -58,10 +61,13 @@
     (match found
       ((Some entry) (variant _ Ok entry))
       ((None)
-        (let/* [(index (get state index)) (owner (get item owner))
+        (let/* [
+          (index (get state index))
+          (owner (get item owner))
           (ctx (signatures/context index item owner))
           (ctor (try-result (signatures/constructor ctx (get item token))))
-          (vars (get ctor variables)) (names (requested item))
+          (vars (get ctor variables))
+          (names (requested item))
           (seen ((set/create text/T)))
           (rules (try-result (array/try-map names (lambda [(token reader/Form)] (result/T Rule signatures/Error)
             (match (get token value)
@@ -80,8 +86,8 @@
             (set state changed true)
             (variant _ Ok entry)))))))
 
-; When checking a field, variable occurrences refer to that declaration's
-; binders. At the call site the caller's own bounds supply the evidence.
+; When checking a field, variable occurrences refer to that declaration's binders.
+; At the call site the caller's own bounds supply the evidence.
 (struct/private Target [(entry Schema) (rule Rule)])
 
 (fn/private mark [(state State) (target Target) (binder reader/Form)] unit/T
@@ -93,8 +99,11 @@
 
 (fn/private require [(state State) (owner text/T) (target (option/T Target))
   (trait symbols/Definition) (raw signatures/Type)] (result/T (option/T text/T) signatures/Error)
-  (let/* [(type (signatures/underlying raw)) (index (get state index))
-    (name (symbols/spelling index owner trait)) (args (get type args))]
+  (let/* [
+    (type (signatures/underlying raw))
+    (index (get state index))
+    (name (symbols/spelling index owner trait))
+    (args (get type args))]
     (match (get type head)
       ((Variable binder) :when (match target ((Some _) true) (_ false))
         (do (match target ((Some value) (mark state value binder)) (_ ()))
@@ -113,7 +122,8 @@
           (match needed
             ((None) (variant _ Ok (variant _ Some (text/format (signatures/render-type type) " to implement " name))))
             ((Some slots)
-              (let/* [(indices (array/init (array/length slots) (lambda [i] i)))
+              (let/* [
+                (indices (array/init (array/length slots) (lambda [i] i)))
                 (gap (try-result (array/try-fold indices (variant (option/T text/T) None)
                   (lambda [(previous (option/T text/T)) (i i32/T)] (result/T (option/T text/T) signatures/Error)
                     (match previous
@@ -125,12 +135,17 @@
                   (_ (variant _ Ok (variant _ None))))))))))))
 
 (fn/private inspect [(state State) (entry Schema)] (result/T unit/T signatures/Error)
-  (let/* [(item (get entry item)) (owner (get item owner))
+  (let/* [
+    (item (get entry item))
+    (owner (get item owner))
     (name (symbols/spelling (get state index) owner item))]
     (array/try-for-each (get entry rules) (lambda [(rule Rule)] (result/T unit/T signatures/Error)
       (let target (new Target entry rule)
         (array/try-for-each (get entry members) (lambda [(field Member)] (result/T unit/T signatures/Error)
-          (let/* [(type (get field type)) (label (get field name)) (trait (get rule trait))
+          (let/* [
+            (type (get field type))
+            (label (get field name))
+            (trait (get rule trait))
             (_ (if (and (get field mutable) (! (text/= (get trait owner) "std/equal")))
               (raise (signatures/problem (get item source) (get type token)
                 (text/format "cannot derive " (if (text/= (get trait owner) "std/hash") "hashing" "ordering")

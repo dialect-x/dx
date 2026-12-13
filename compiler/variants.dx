@@ -37,8 +37,10 @@
         {value (Symbol (:as (:or "enum" "enum/private" "enum/opaque") tag))} head :rest) forms))}} item))
         (if (and (text/= tag "enum/opaque") (! (text/= (signatures/owner ctx) (get item owner))))
           (raise (signatures/problem source use (text/format "opaque enum '" (signatures/render-type base) "'")))
-          (let/* [(child (try-result (signatures/member-context ctx item head (get base args) (text/= tag "enum"))))
-            (seen ((set/create text/T))) (size (array/length forms))
+          (let/* [
+            (child (try-result (signatures/member-context ctx item head (get base args) (text/= tag "enum"))))
+            (seen ((set/create text/T)))
+            (size (array/length forms))
             (count (if (match (get (array/get forms (- size 2)) value) ((Keyword "derive") true) (_ false))
               (- size 4) (- size 2)))]
             (if (<= count 0) (raise (signatures/problem (get item source) head "expected enum cases"))

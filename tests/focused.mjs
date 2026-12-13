@@ -28,7 +28,8 @@ import {checkBinaryEmission} from './binary-emission.mjs'
 
 let sourceRecovery
 let recoveryFixture
-// Keep tools/test-groups.dx in sync. Check with tests/commands.sh test-report.
+// Keep tools/test-groups.dx in sync.
+// Check with tests/commands.sh test-report.
 const groups = {
   'packed-refs': (work, compile) => checkPackedReferences(compile),
   'extern-refs': (work, compile) => checkExternReferences(compile),

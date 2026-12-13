@@ -14,7 +14,8 @@
     (_ -3)))
 
 (test "a narrowed closure keeps its identity and shared state"
-  (let/* [(state (array/literal _ 39))
+  (let/* [
+    (state (array/literal _ 39))
     (step (make state))
     (erased (eq/of-ref step))
     (view (ref/nullable erased))]

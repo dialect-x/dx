@@ -42,10 +42,13 @@
 
 (fn/private constructor [(scope Scope) (type signatures/Type) (form reader/Form)
   (parts (array/T reader/Form)) (token reader/Form) (name text/T)] (result/T T signatures/Error)
-  (let/* [(cases (try-result (variants/cases (get scope ctx) type (get scope source) token)))
+  (let/* [
+    (cases (try-result (variants/cases (get scope ctx) type (get scope source) token)))
     (item (try-result (variants/lookup cases (get scope source) token name
       (text/format "for " (signatures/render-type type)))))
-    (types (get item payload)) (count (array/length types)) (given (- (array/length parts) 1))
+    (types (get item payload))
+    (count (array/length types))
+    (given (- (array/length parts) 1))
     (_ (if (= count given) ()
       (raise (error scope token (text/format "'" name "' expects " count
         (if (= count 1) " argument, got " " arguments, got ") given)))))
@@ -58,14 +61,15 @@
 
 (fn/private choice [(scope Scope) (type signatures/Type) (form reader/Form)]
   (result/T Alternative signatures/Error)
-  (let/* [(local (new Scope (get scope ctx) (get scope source) (set/create) (vector/create)))
+  (let/* [
+    (local (new Scope (get scope ctx) (get scope source) (set/create) (vector/create)))
     (pattern (try-result (check local type form false)))]
     (match (get pattern op)
       ((:or (Wildcard) (Or _)) (raise (error scope form "unsupported match pattern")))
       (_ (variant _ Ok (new Alternative pattern (array/of-vector (get local parameters))))))))
 
-; Keep each occurrence for lowering. The guard and body use the first
-; alternative's tokens, even when later cases bind in a different order.
+; Keep each occurrence for lowering.
+; The guard and body use the first alternative's tokens, even when later cases bind in a different order.
 (fn/private alternatives [(scope Scope) (type signatures/Type) (form reader/Form)
   (parts (array/T reader/Form))] (result/T T signatures/Error)
   (if (< (array/length parts) 3) (raise (error scope form "expected at least two alternatives"))
@@ -83,8 +87,8 @@
         ((None) (raise (error scope form "expected an i32/T literal")))))
     (_ (raise (error scope form "expected an i32/T literal")))))
 
-; Brace patterns have a synthetic map head. Expand shorthand only in
-; label position and keep separate occurrences for the label and binder.
+; Brace patterns have a synthetic map head.
+; Expand shorthand only in label position and keep separate occurrences for the label and binder.
 (fn/private entries [(scope Scope) (items (array/T reader/Form)) (i i32/T) (out (vector/T reader/Form))]
   (result/T (array/T reader/Form) signatures/Error)
   (if (= i (array/length items)) (variant _ Ok (array/of-vector out))
@@ -104,21 +108,27 @@
 
 (fn/private record [(scope Scope) (type signatures/Type) (form reader/Form) (items (array/T reader/Form))]
   (result/T T signatures/Error)
-  (let/* [(ctx (get scope ctx)) (base (signatures/underlying type))
+  (let/* [
+    (ctx (get scope ctx))
+    (base (signatures/underlying type))
     (fields (try-result (records/fields ctx (signatures/owner ctx) base (get scope source) form)))
-    (out ((vector/create reader/Form))) (_ (vector/push out (array/get items 0)))
+    (out ((vector/create reader/Form)))
+    (_ (vector/push out (array/get items 0)))
     (parts (try-result (entries scope items 1 out)))
     (plan (try-result (records/named fields (signatures/render-type type) (get scope source) form parts (variant _ Pattern))))
     (members (try-result (array/try-map (get plan supplied)
       (lambda [(input records/Input)] (result/T Projection signatures/Error)
-        (let/* [(field (get input field)) (label (match (get input label) ((Some token) token) (_ (trap))))
+        (let/* [
+          (field (get input field))
+          (label (match (get input label) ((Some token) token) (_ (trap))))
           (child (try-result (check scope (get field type) (get input value) true)))]
           (variant _ Ok (new Projection label field child)))))))]
     (variant _ Ok (new T form type (variant Op Record (array/map fields (lambda [field] (get field name))) members)))))
 
 (fn/private sequence [(scope Scope) (type signatures/Type) (form reader/Form) (items (array/T reader/Form))]
   (result/T T signatures/Error)
-  (let/* [(element (try-result (arrays/require-element type (get scope source) form)))
+  (let/* [
+    (element (try-result (arrays/require-element type (get scope source) form)))
     (last (- (array/length items) 1))
     (prefix (match (get (array/get items last) value) ((Keyword "rest") true) (_ false)))
     (count (if prefix (- last 1) last))
@@ -144,7 +154,9 @@
         (variant _ Ok (new T form type (variant Op Interval value value)))))
     ((Group 40 (:array {value (Keyword "range")} start end))
       :when (text/= (get (signatures/underlying type) name) "i32/T")
-      (let/* [(low (try-result (bound scope start))) (high (try-result (bound scope end)))]
+      (let/* [
+        (low (try-result (bound scope start)))
+        (high (try-result (bound scope end)))]
         (if (> low high) (raise (error scope form "range lower bound exceeds upper bound"))
           (variant _ Ok (new T form type (variant Op Interval low high))))))
     ((Boolean b) :when (text/= (get (signatures/underlying type) name) "bool/T")
@@ -174,8 +186,8 @@
           (variant _ Ok (new Arm checked (array/of-vector (get scope parameters)) (variant _ Some guard) body))))
       (_ (raise (error scope form "invalid match arm"))))))
 
-; Bindings follow source order. Coverage uses declaration order and
-; treats omitted fields as wildcards.
+; Bindings follow source order.
+; Coverage uses declaration order and treats omitted fields as wildcards.
 (fn/private product [(pattern T) (parts (array/T coverage/Pattern))] coverage/Pattern
   (let type (signatures/render-type (get pattern type))
     (match (get pattern op)
@@ -212,8 +224,8 @@
 (fn/private lookup [(params (array/T functions/Parameter)) (name text/T)] (option/T functions/Parameter)
   (array/find params (lambda [p] (text/= (binding-name p) name))))
 
-; The checker validates the same names in every alternative. Lowering
-; uses the matching token even when a later pattern changes their order.
+; The checker validates the same names in every alternative.
+; Lowering uses the matching token even when a later pattern changes their order.
 (fn corresponding [(choice Alternative) (token reader/Form)] reader/Form
   (match (get token value)
     ((Symbol name)
@@ -224,7 +236,10 @@
 
 (fn/private compatible [(source sources/Source) (first Alternative) (item Alternative)]
   (result/T unit/T signatures/Error)
-  (let/* [(site (get (get item pattern) form)) (expected (get first parameters)) (actual (get item parameters))]
+  (let/* [
+    (site (get (get item pattern) form))
+    (expected (get first parameters))
+    (actual (get item parameters))]
     (do (try-result (array/try-for-each expected
       (lambda [(param functions/Parameter)] (result/T unit/T signatures/Error)
         (let name (binding-name param)
@@ -240,8 +255,8 @@
         ((Some extra) (raise (signatures/problem source site
           (text/format "alternative introduces extra binding '" (binding-name extra) "'"))))))))
 
-; Replace one choice at a time in its enclosing pattern. Other fields
-; retain their unions, so a covered combination need not hide a whole choice.
+; Replace one choice at a time in its enclosing pattern.
+; Other fields retain their unions, so a covered combination need not hide a whole choice.
 (fn/private inspect [(source sources/Source) (pattern T) (previous (array/T coverage/Pattern))
   (rebuild (-> coverage/Pattern coverage/Pattern)) (root bool/T)] (result/T unit/T signatures/Error)
   (match (get pattern op)
@@ -259,7 +274,9 @@
       (raise (signatures/problem source (get pattern form) "unreachable match pattern")))
     ((Alias child _) (inspect source child previous rebuild false))
     ((:as (:or (Case _ _ _ _) (Record _ _) (Array _ _)) op)
-      (let/* [(items (children op)) (fields (array/map items shape))]
+      (let/* [
+        (items (children op))
+        (fields (array/map items shape))]
         (do (try-result (array/try-fold items 0
           (lambda [(i i32/T) (child T)] (result/T i32/T signatures/Error)
             (do (try-result (inspect source child previous
@@ -279,7 +296,8 @@
   (token reader/Form) (previous (array/T coverage/Pattern))] (result/T unit/T signatures/Error)
   ; A plain wildcard can consume an opaque value without inspecting its cases.
   (if (array/any previous (lambda [p] (match p ((Any) true) (_ false)))) (variant _ Ok ())
-    (let/* [(label (signatures/render-type type))
+    (let/* [
+      (label (signatures/render-type type))
       (labels (match previous
         ((:array (Case _ labels _ _) :rest) labels)
         (_ (if (variants/is-enum type) (names (try-result (variants/cases ctx type source token)))

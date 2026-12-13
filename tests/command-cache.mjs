@@ -140,7 +140,8 @@ try {
     assert.deepEqual(JSON.parse(readFileSync(buildRecord)).wasm, direct.wasm)
   }
   assert.equal(existsSync(join(work, 'attempted')), false)
-  // Change only a dependency. A boolean parameter needs a host adapter.
+  // Change only a dependency.
+  // A boolean parameter needs a host adapter.
   writeFileSync(leaf, '(fn/private choose [(b bool/T)] unit/T (if b () (let _ (i32// 1 0) ()))) ' +
     '(fn go [] unit/T (choose false))')
   const fallback = reference()

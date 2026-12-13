@@ -61,7 +61,8 @@
 
 (fn/private script-args [(script text/T) (args (array/T text/T))] (result/T i32/T Error)
   (if (> (array/length args) 4092) (raise (variant Error TooLarge))
-    (let/* [(a (try-result (push 0 "/bin/sh")))
+    (let/* [
+      (a (try-result (push 0 "/bin/sh")))
       (b (try-result (push a "-c")))
       (c (try-result (push b script)))
       (d (try-result (push c "dx")))]
@@ -82,7 +83,9 @@
   (if (or (< limit 0) (> limit 2147483643)) (raise (variant Error InvalidArgument))
     (do
       (try-result (reserve (+ limit 4)))
-      (let/* [(status (try-result (execute size limit))) (n (memory/load-i32 arguments 0))]
+      (let/* [
+        (status (try-result (execute size limit)))
+        (n (memory/load-i32 arguments 0))]
         (if (i32/greater-unsigned n limit) (raise (variant Error OutputLimit))
           (variant result/T Ok (new Output status (read-output (bytes/repeat 0 n) 0))))))))
 

@@ -2,8 +2,8 @@
 (import std/array)
 (import std/vector)
 
-; The module writer appends the final end instruction. Each helper is
-; shared by all its call sites, with type indices assigned on first use.
+; The module writer appends the final end instruction.
+; Each helper is shared by all its call sites, with type indices assigned on first use.
 (fn/private append [(out (vector/T i32/T)) (bytes (array/T i32/T))] unit/T
   (array/for-each bytes (lambda [b] (vector/push out b))))
 
@@ -12,10 +12,12 @@
     (vector/push out opcode)
     (binary/unsigned out type)))
 
-; Parameters 0..2 hold source, start, end. Locals 3..6 hold the result,
-; the source index, the current code unit and the pending high surrogate flag.
+; Parameters 0..2 hold source, start, end.
+; Locals 3..6 hold the result, the source index, the current code unit and the pending high surrogate flag.
 (fn/private copy [(source i32/T) (target i32/T) (packed bool/T)] binary/Function
-  (let/* [(text (variant binary/Value Ref target)) (int (variant binary/Value I32))
+  (let/* [
+    (text (variant binary/Value Ref target))
+    (int (variant binary/Value I32))
     (out ((vector/create i32/T)))]
     (do
       (append out (array/literal i32/T
@@ -57,10 +59,14 @@
 (fn from-code-units [(heap binary/Heap)] binary/Function
   (copy (binary/int-array-type heap) (binary/text-type heap) false))
 
-; Parameters 0 and 1 hold the two arrays. Locals 2 and 3 hold length and index.
+; Parameters 0 and 1 hold the two arrays.
+; Locals 2 and 3 hold length and index.
 (fn equal [(heap binary/Heap)] binary/Function
-  (let/* [(type (binary/text-type heap)) (text (variant binary/Value Ref type))
-    (int (variant binary/Value I32)) (out ((vector/create i32/T)))]
+  (let/* [
+    (type (binary/text-type heap))
+    (text (variant binary/Value Ref type))
+    (int (variant binary/Value I32))
+    (out ((vector/create i32/T)))]
     (do
       (append out (array/literal i32/T
         32 0 32 1 211 4 64 65 1 15 11     ; return true on ref.eq

@@ -24,7 +24,8 @@
   (first read-dense))
 
 (test "nullable receiver projects the element type before and after filling a row"
-  (let/* [(rows (array/new-default (Row i32/T) 1))
+  (let/* [
+    (rows (array/new-default (Row i32/T) 1))
     (missing (method Lookup first rows 7))
     (row (array/literal i32/T 42))]
     (do
@@ -55,7 +56,8 @@
   (method Head head xs fallback))
 
 (test "a nullable array can be the receiver itself"
-  (let/* [(xs (array/literal i32/T 42))
+  (let/* [
+    (xs (array/literal i32/T 42))
     (missing (ref/null (array/T bool/T)))]
     (and (first-or missing true)
       (= (first-or (ref/nullable xs) 0) 42)

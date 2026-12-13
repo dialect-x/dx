@@ -15,8 +15,8 @@ function run(input, ...args) {
   return result
 }
 
-// Keep complete top-level forms together when batching the bootstrap CLI's
-// source argument. Walk child-first ranges backwards to skip descendants.
+// Keep complete top-level forms together when batching the bootstrap CLI's source argument.
+// Walk child-first ranges backwards to skip descendants.
 function* events(source, ranges) {
   const roots = []
   let boundary = source.length

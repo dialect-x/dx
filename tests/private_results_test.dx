@@ -54,7 +54,8 @@
   (new Entry y x))
 
 (test "a generic forward call preserves reordered record parameters"
-  (let/* [(one (package 42 true))
+  (let/* [
+    (one (package 42 true))
     (two (package false 42))]
     (and (get one key) (= (get one value) 42)
       (= (get two key) 42) (bool/! (get two value)))))

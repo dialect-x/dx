@@ -60,7 +60,8 @@
     (t/= (t/of ((vector/create text/T))) "(vector)")))
 
 (test "nested collection display formats each element once in order"
-  (let/* [(rows ((vector/create (list/T Label))))
+  (let/* [
+    (rows ((vector/create (list/T Label))))
     (first (list/prepend (new Label "a") (list/prepend (new Label "b") (list/empty))))]
     (do (global/set renders 0)
       (vector/push rows first)

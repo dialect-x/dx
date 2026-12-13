@@ -9,7 +9,8 @@
       (= (bytes/get data 2) 38))))
 
 (fn/private consecutive [] (result/T bool/T leb128/Error)
-  (let/* [(data (bytes/repeat 0 7))
+  (let/* [
+    (data (bytes/repeat 0 7))
     (next (try-result (leb128/write-u32 data 0 7 -1)))
     (end (try-result (leb128/write-u32 data next 7 128)))
     (first (try-result (leb128/read-u32 data 0 end)))
@@ -21,7 +22,8 @@
   (match (consecutive) ((Ok passed) passed) (_ false)))
 
 (test "LEB128 unsigned high bit needs a tenth byte"
-  (let/* [(high (i64/from-bits -2147483648 0))
+  (let/* [
+    (high (i64/from-bits -2147483648 0))
     (data (leb128/encode-u64 high))]
     (match (leb128/read-u64 data 0 (bytes/length data))
       ((Ok n) (and (= (get n end) 10) (= (bytes/get data 9) 1) (i64/= (get n value) high)))

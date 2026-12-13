@@ -16,8 +16,9 @@
         (do (digraph/connect g owner (get binding target)) ()))))))
 
 (fn/private file [(g (digraph/T text/T)) (prefix text/T) (file text/T)] (result/T unit/T text/T)
-  (let/* [(source (try-result (cli/read-file-text file)
-    :map-error (lambda [_] (text/format "cannot read " file))))
+  (let/* [
+    (source (try-result (cli/read-file-text file)
+      :map-error (lambda [_] (text/format "cannot read " file))))
     (doc (try-result (reader/read source)
       :map-error (lambda [error] (reader/format-error file source error))))
     (owner (path/join prefix (text/slice file 0 (- (text/code-unit-length file) 3))))
@@ -33,7 +34,9 @@
     (_ (! (text/starts-with (get item name) ".")))))
 
 (fn/private graph [(prefix text/T)] (result/T (digraph/T text/T) text/T)
-  (let/* [(g ((digraph/create text/T))) (steps (directory/walk "." cli/read-directory :descend visible))]
+  (let/* [
+    (g ((digraph/create text/T)))
+    (steps (directory/walk "." cli/read-directory :descend visible))]
     (do
       (try-result (iter/try-for-each steps
         (lambda [(step directory/Step)] (result/T unit/T text/T)

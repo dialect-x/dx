@@ -30,10 +30,12 @@
     (do (collect state (array/get params i) (array/get args i))
       (collect-args state params args (+ i 1)))))
 
-; Keep the first binding. The caller checks every argument against the
-; specialized signature, so conflicts use the ordinary argument diagnostic.
+; Keep the first binding.
+; The caller checks every argument against the specialized signature, so conflicts use the ordinary argument diagnostic.
 (fn collect [(state T) (pattern signatures/Type) (actual signatures/Type)] unit/T
-  (let/* [(p (signatures/underlying pattern)) (a (signatures/underlying actual))]
+  (let/* [
+    (p (signatures/underlying pattern))
+    (a (signatures/underlying actual))]
     (match (get p head)
       ((Variable token)
         (let i (slot state token 0)
@@ -45,7 +47,8 @@
         (collect-args state (get p args) (get a args) 0)
         ())))))
 
-; Slots are filled once. The count changes only when an operand adds evidence.
+; Slots are filled once.
+; The count changes only when an operand adds evidence.
 (fn bound-count [(state T)] i32/T
   (array/fold (get state values) 0 (lambda [n value]
     (match value ((Some _) (+ n 1)) (_ n)))))
@@ -59,7 +62,8 @@
           ((Symbol name) (raise name))
           (_ (trap))))))))
 
-; Substitute once. A recursive call can bind A to a caller type containing A.
+; Substitute once.
+; A recursive call can bind A to a caller type containing A.
 (fn substitute [(state T) (type signatures/Type)] signatures/Type
   (match (get type head)
     ((Variable token)
@@ -67,10 +71,11 @@
         (if (< i 0) type
           (option/value-or (array/get (get state values) i) type))))
     (_
-      (let/* [(head (match (get type head)
-        ((Alias item value) (variant signatures/Head Alias item (substitute state value)))
-        ((Substitution value) (variant signatures/Head Substitution (substitute state value)))
-        (_ (get type head))))
+      (let/* [
+        (head (match (get type head)
+          ((Alias item value) (variant signatures/Head Alias item (substitute state value)))
+          ((Substitution value) (variant signatures/Head Substitution (substitute state value)))
+          (_ (get type head))))
         (args (array/map (get type args) (lambda [arg] (substitute state arg))))]
         (new signatures/Type (get type source) (get type token) (get type name) head args)))))
 
@@ -92,8 +97,8 @@
       ((Variable token) (ref/same token binder))
       (_ (array/any (get base args) (lambda [arg] (uses arg binder)))))))
 
-; A known nominal head can guide a constructor before all its slots
-; have a type. Only the still-open binders in this result may be solved.
+; A known nominal head can guide a constructor before all its slots have a type.
+; Only the still-open binders in this result may be solved.
 (fn partial [(state T) (pattern signatures/Type)] (option/T signatures/Constructor)
   (match (get (signatures/underlying pattern) head)
     ((Named _)
@@ -104,8 +109,7 @@
           (variant _ Some (new signatures/Constructor (substitute state pattern) open)))))
     (_ (variant _ None))))
 
-; The expected result can guide a callback without committing any new
-; bindings before the remaining positional arguments have been checked.
+; The expected result can guide a callback without committing any new bindings before the remaining positional arguments have been checked.
 (fn with-result [(state T) (result signatures/Type) (expected (option/T signatures/Type))] T
   (match expected
     ((None) state)
@@ -121,7 +125,9 @@
 
 (fn explicit [(ctx signatures/Context) (signature functions/T) (types (array/T signatures/Type))
   (written (array/T reader/Form))] (result/T Application signatures/Error)
-  (let/* [(slots ((vector/create signatures/Type))) (variables (get signature variables))
+  (let/* [
+    (slots ((vector/create signatures/Type)))
+    (variables (get signature variables))
     (args (try-result (array/try-init (array/length variables)
       (lambda [i]
         (match (get (array/get variables i) value)
@@ -140,11 +146,12 @@
       ((Some hole) (raise hole))
       ((None) (variant _ Ok (array/map (get application arguments) (lambda [arg] (substitute state arg))))))))
 
-; If an operand cannot supply a nested hole, report the first incompatible
-; written constructor before falling back to a missing argument diagnostic.
+; If an operand cannot supply a nested hole, report the first incompatible written constructor before falling back to a missing argument diagnostic.
 (fn/private check-shape [(state T) (pattern signatures/Type) (actual signatures/Type)]
   (result/T unit/T signatures/Error)
-  (let/* [(p (signatures/underlying pattern)) (a (signatures/underlying actual))]
+  (let/* [
+    (p (signatures/underlying pattern))
+    (a (signatures/underlying actual))]
     (if (or (known state pattern) (signatures/exits a)) (variant _ Ok ())
       (match (get p head)
         ((Variable _) (variant _ Ok ()))

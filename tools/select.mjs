@@ -23,8 +23,8 @@ export function replaceFile(path, before, after) {
   }
 }
 
-// The compiler emits children before parents. Keep only written forms so
-// queries never see synthetic list/map heads introduced by reader sugar.
+// The compiler emits children before parents.
+// Keep only written forms so queries never see synthetic list/map heads introduced by reader sugar.
 function tree(session, path, source) {
   const roots = []
   for (const [start, end] of JSON.parse(session.form_ranges(path, source))) {
@@ -94,8 +94,8 @@ function fileName(expr) {
   return expr.children[1].literal
 }
 
-// Directory searches enter source files by default. Only run an adapter
-// for a directly requested file or an explicit filename filter.
+// Directory searches enter source files by default.
+// Only run an adapter for a directly requested file or an explicit filename filter.
 export function* files(paths, file, metadata) {
   function* visit(path, directory, nested) {
     if (directory) {
@@ -122,8 +122,8 @@ function jsonTree(path, input) {
   return output.stdout
 }
 
-// Resolve columns from a written struct. Never evaluate a constructor,
-// initializer or predicate while inspecting a data module.
+// Resolve columns from a written struct.
+// Never evaluate a constructor, initializer or predicate while inspecting a data module.
 function parseTable(expr, query) {
   const filters = []
   let column

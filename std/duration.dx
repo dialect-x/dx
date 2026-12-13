@@ -4,7 +4,8 @@
 (import std/order)
 (import std/text)
 
-; Signed nanoseconds. Whole-unit conversions truncate toward zero.
+; Signed nanoseconds.
+; Whole-unit conversions truncate toward zero.
 (struct/opaque T [(ticks i64/T)] :derive [equal/Eq hash/Hash order/Ord])
 
 (fn of-nanoseconds [(n i64/T)] T (new T n))
@@ -36,7 +37,8 @@
     end))
 
 (fn/private scaled [(digits text/T) (places i32/T) (unit text/T)] text/T
-  (let/* [(size (text/code-unit-length digits))
+  (let/* [
+    (size (text/code-unit-length digits))
     (point (i32/- size places))
     (end (fraction-end digits point size))
     (whole (text/slice digits 0 point))]
@@ -46,7 +48,8 @@
 
 (fn/private display [(d T)] text/T
   ; Count magnitude digits without negating the minimum signed integer.
-  (let/* [(ticks (nanoseconds d))
+  (let/* [
+    (ticks (nanoseconds d))
     (digits (text/of-i64 ticks))
     (width (i32/- (text/code-unit-length digits) (if (i64/< ticks (i64/from-i32 0)) 1 0)))]
     (match width
@@ -57,18 +60,19 @@
 
 (impl text/Display T (display display))
 
-; Move the decimal point in text so parse-i64 checks the signed limit
-; after scaling, including the extra unit available at the negative limit.
+; Move the decimal point in text so parse-i64 checks the signed limit after scaling, including the extra unit available at the negative limit.
 (fn/private parse-parts [(whole text/T) (fraction text/T) (places i32/T)] (option/T T)
   (let width (text/code-unit-length fraction)
     (if (or (text/= whole "") (text/= whole "-") (> width places))
       (variant option/T None)
-      (let/* [(zeros (text/slice "000000000" width places))
+      (let/* [
+        (zeros (text/slice "000000000" width places))
         (ticks (try-option (text/parse-i64 (text/format whole fraction zeros))))]
         (variant option/T Some (of-nanoseconds ticks))))))
 
 (fn/private parse-unit [(source text/T) (unit-size i32/T) (places i32/T)] (option/T T)
-  (let/* [(end (i32/- (text/code-unit-length source) unit-size))
+  (let/* [
+    (end (i32/- (text/code-unit-length source) unit-size))
     (space (and (> end 0) (= (text/code-unit-at source (i32/- end 1)) 32)))
     (number (text/slice source 0 (if space (i32/- end 1) end)))]
     (match (text/split-once number ".")

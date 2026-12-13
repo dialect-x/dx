@@ -1,6 +1,5 @@
 ///|
-/// Retain the expanded payload for direct calls and the original annotation
-/// for function values, specialization and omitted arguments.
+/// Retain the expanded payload for direct calls and the original annotation for function values, specialization and omitted arguments.
 priv enum ParameterDefault {
   Literal(Form)
   Variant(Form, Int32)
@@ -9,7 +8,8 @@ priv enum ParameterDefault {
 
 ///|
 priv struct Forwarding {
-  // One entry per declaration slot. A negative index selects its default.
+  // One entry per declaration slot.
+  // A negative index selects its default.
   sources : Array[Int32]
   links : Map[String, Form]
   wrap_payloads : Bool
@@ -314,8 +314,8 @@ fn TypeEnv::unify_argument(
   if pattern is List([Symbol("list"), ..]) {
     raise TypeMismatch("native results", actual.name())
   }
-  // Propagation constrains only the error component of Result. An arbitrary
-  // type variable could denote the whole result, whose success type is unknown.
+  // Propagation constrains only the error component of Result.
+  // An arbitrary type variable could denote the whole result, whose success type is unknown.
   if error_only {
     guard pattern is List([Symbol(owner), ..]) &&
       (owner == "result/T" || self.aliases.contains(owner)) else {
@@ -454,8 +454,8 @@ fn TypeEnv::argument_hint(
 }
 
 ///|
-/// Follow a callback alias in its defining scope. Carry only the known
-/// argument types so a lambda can still infer its own result.
+/// Follow a callback alias in its defining scope.
+/// Carry only the known argument types so a lambda can still infer its own result.
 fn TypeEnv::callback_hints(
   self : TypeEnv,
   pattern : Form,
@@ -557,8 +557,8 @@ fn Scope::generic_operand_step(
     if arg is List([Symbol("lambda") as head, .. forms]) {
       return Done(self.check_lambda(head, forms, Some(signature), result_hint~))
     }
-    // Supply partial signatures only to the result arms. Conditions and
-    // initializers have their own contexts and each lambda owns its captures.
+    // Supply partial signatures only to the result arms.
+    // Conditions and initializers have their own contexts and each lambda owns its captures.
     if signature.any(part => part is None) {
       let context = ArmContext::new(
         None,
@@ -604,8 +604,8 @@ fn Scope::generic_operand_step(
     )
   }
   if hint is None && arg.carries_arm_hint() {
-    // The parameter can identify an enum before its payload type is
-    // known. Share that owner with result arms, never with conditions.
+    // The parameter can identify an enum before its payload type is known.
+    // Share that owner with result arms, never with conditions.
     let context = ArmContext::new(None, None)
     self.records.collect_nominal_result(
       pattern,
@@ -789,7 +789,8 @@ fn FunctionRegistry::token_location(
       guard argument_offset(doc.source, offset, 0, false) is Some(open) else {
         return None
       }
-      // Brackets synthesize the list head. In (list ...) it is written.
+      // Brackets synthesize the list head.
+      // In (list ...) it is written.
       let skip = if doc.source[open] == '(' { 1 } else { 0 }
       let binder = argument_offset(doc.source, open, index + skip, false)
       if annotation {
@@ -947,9 +948,8 @@ fn Scope::predict_call_result(
 ) -> Map[String, ValueType] raise CompileError {
   let predicted : Map[String, ValueType] = Map([])
   try {
-    // A type parameter can stand for an entire result vector, including
-    // unit or a pair suffix. Match the original callback against the
-    // residual signature with the supplied inputs left open.
+    // A type parameter can stand for an entire result vector, including unit or a pair suffix.
+    // Match the original callback against the residual signature with the supplied inputs left open.
     if !error_only &&
       native is Some({ operation: "cont/bind", args, values, .. }) &&
       expected is (Continuation(i, _) | Nullable(Continuation(i, _))) {
@@ -1037,8 +1037,8 @@ fn Form::may_infer_callback_result(self : Form) -> Bool {
 }
 
 ///|
-/// A later argument can supply an open slot. Keep earlier callbacks in
-/// the same group when their result slots overlap with this callback.
+/// A later argument can supply an open slot.
+/// Keep earlier callbacks in the same group when their result slots overlap with this callback.
 fn TypeEnv::shares_callback_result(
   self : TypeEnv,
   args : ArrayView[Form],
@@ -1050,8 +1050,8 @@ fn TypeEnv::shares_callback_result(
   let current = pattern(i)
   let shared = match self.callback_result_hint(current, params, bindings) {
     Some(hint) => hint.pattern
-    // A choice of native references may need either an input or a result
-    // from a later operand. Keep its condition and arms together.
+    // A choice of native references may need either an input or a result from a later operand.
+    // Keep its condition and arms together.
     None if (
         args[i].carries_arm_hint() || args[i] is List([Symbol("cont/new"), _])
       ) &&
@@ -1091,8 +1091,8 @@ fn Scope::shares_callback_result(
 }
 
 ///|
-/// Collect partial outputs only after ordinary arguments have supplied
-/// callback inputs. Each body keeps its own inference and capture context.
+/// Collect partial outputs only after ordinary arguments have supplied callback inputs.
+/// Each body keeps its own inference and capture context.
 fn Scope::prepare_callback(
   self : Scope,
   arg : Form,
@@ -1131,8 +1131,8 @@ fn Scope::prepare_callback(
 }
 
 ///|
-/// Refresh an already checked choice when another argument supplies a
-/// missing input. Keep the scopes, captures and checked prefixes intact.
+/// Refresh an already checked choice when another argument supplies a missing input.
+/// Keep the scopes, captures and checked prefixes intact.
 fn ArmContext::callback_ready(
   self : ArmContext,
   scope : Scope,
@@ -1266,8 +1266,8 @@ fn Scope::operand_needs_context(
     !pattern.parameters_bound(params, bindings) {
     return true
   }
-  // Inspect only the tail for context. The sequence checker owns the
-  // prefix, including any exits, when the whole operand is checked.
+  // Inspect only the tail for context.
+  // The sequence checker owns the prefix, including any exits, when the whole operand is checked.
   let mut tail = arg
   while tail is List([Symbol("do"), .., last]) {
     tail = last
@@ -1275,8 +1275,8 @@ fn Scope::operand_needs_context(
   let arg = tail
   if arg is List([Symbol("array/repeat"), seed, _]) &&
     !pattern.parameters_bound(params, bindings) {
-    // Only defer when the seed itself needs evidence. A concrete seed
-    // can supply the missing type for a different argument.
+    // Only defer when the seed itself needs evidence.
+    // A concrete seed can supply the missing type for a different argument.
     return self.operand_needs_context(seed, Symbol("_"), ["_"], Map([]))
   }
   if arg is List([Symbol("variant/fn"), owner, _]) &&
@@ -1384,8 +1384,8 @@ fn Scope::call_operand(
     )
     return Done(default_variant(ty, tag))
   }
-  // An empty copy source has no element evidence. As with array/copy,
-  // borrow the destination only when the source still has no type.
+  // An empty copy source has no element evidence.
+  // As with array/copy, borrow the destination only when the source still has no type.
   if call.args[i] is List([Symbol("array/literal"), Symbol("_")]) &&
     call.template.lambda_binding
     is Some({ copy_elements: Some((source, dest)), .. }) &&
@@ -1505,8 +1505,8 @@ fn TypeEnv::check_literal_default(
   marker : Form,
   value : Form,
 ) -> Unit raise CompileError {
-  // An empty literal needs only the array shape. The caller supplies the
-  // element type when checking the inserted expression at each omission.
+  // An empty literal needs only the array shape.
+  // The caller supplies the element type when checking the inserted expression at each omission.
   if value is List([Symbol("array/literal"), Symbol("_")]) {
     self.validate_annotation(ty, type_params)
     guard self.expand_outer_aliases(ty, type_params)
@@ -1601,8 +1601,8 @@ fn FunctionRegistry::label_error(
 }
 
 ///|
-/// Check in parameter order. Retain source indices for diagnostics and a
-/// permutation only when the written expressions actually change order.
+/// Check in parameter order.
+/// Retain source indices for diagnostics and a permutation only when the written expressions actually change order.
 fn FunctionRegistry::call_operands(
   self : FunctionRegistry,
   template : FunctionTemplate,
@@ -1703,8 +1703,8 @@ fn FunctionRegistry::call_operands(
       }
       None => {
         if labeled {
-          // A later parameter can skip this slot. If the caller stopped
-          // early, there is no offending keyword, so point to the callee.
+          // A later parameter can skip this slot.
+          // If the caller stopped early, there is no offending keyword, so point to the callee.
           let target : SourceTarget = for index in order {
             if index > i && positions[index] is Some((token, Some(_))) {
               break Argument(token - 1, explicit)
@@ -1809,8 +1809,8 @@ fn Scope::begin_call(
 }
 
 ///|
-// Resolve the explicit reference as a declaration even when shadowed by
-// a local. The normal path still handles non-generic and computed callees.
+// Resolve the explicit reference as a declaration even when shadowed by a local.
+// The normal path still handles non-generic and computed callees.
 fn Scope::immediate_native_call(
   self : Scope,
   head : Form,
@@ -1820,8 +1820,9 @@ fn Scope::immediate_native_call(
   propagated_result : ValueType?,
   operation~ : String,
 ) -> CheckStep? raise CompileError {
-  // Widening a named reference cannot introduce null. Only cont.new
-  // accepts this wrapper. A computed reference takes the ordinary path.
+  // Widening a named reference cannot introduce null.
+  // Only cont.new accepts this wrapper.
+  // A computed reference takes the ordinary path.
   let source = match source {
     List([Symbol(wrapper), inner]) if operation != "apply" &&
       self.visible_call_name(wrapper) is Some("ref/nullable") => inner
@@ -1860,8 +1861,8 @@ fn Scope::immediate_native_call(
 }
 
 ///|
-/// Callbacks use the positional signature, including declared option
-/// types. Explicit references invoke the selected native entry.
+/// Callbacks use the positional signature, including declared option types.
+/// Explicit references invoke the selected native entry.
 fn Scope::apply_template(
   self : Scope,
   head : Form,
@@ -1882,8 +1883,9 @@ fn Scope::apply_template(
       args.length(),
     )
   }
-  // Infer a bind as a call returning the residual continuation. Only this
-  // temporary pattern changes. Specialization uses the original declaration.
+  // Infer a bind as a call returning the residual continuation.
+  // Only this temporary pattern changes.
+  // Specialization uses the original declaration.
   let result = match native {
     Some({ operation: "cont/bind", values, .. }) =>
       self.records.bound_result(template, args.length(), values)
@@ -1969,8 +1971,8 @@ fn Scope::call_result_context(
 }
 
 ///|
-/// Named calls have already expanded defaults and ordered labels. A named
-/// function value in apply has the same inference rules but positional inputs.
+/// Named calls have already expanded defaults and ordered labels.
+/// A named function value in apply has the same inference rules but positional inputs.
 fn Scope::prepare_call(
   self : Scope,
   template : FunctionTemplate,
@@ -2016,8 +2018,8 @@ fn Scope::prepare_call(
 }
 
 ///|
-/// An earlier slot in a compound operand may have constrained a type even
-/// when a later slot fails. Prefer that evidence to a predicted result.
+/// An earlier slot in a compound operand may have constrained a type even when a later slot fails.
+/// Prefer that evidence to a predicted result.
 fn PendingCall::refresh_context(self : PendingCall) -> Unit {
   if self.predicted {
     for param, ty in self.bindings {
@@ -2028,8 +2030,7 @@ fn PendingCall::refresh_context(self : PendingCall) -> Unit {
 
 ///|
 /// A callback input may conflict before its result has been inferred.
-/// Complete only the diagnostic signature from the supplied callback,
-/// preserving every constraint already established by the call.
+/// Complete only the diagnostic signature from the supplied callback, preserving every constraint already established by the call.
 fn TypeEnv::diagnostic_argument_hint(
   self : TypeEnv,
   call : PendingCall,
@@ -2093,9 +2094,8 @@ fn Scope::constrain_argument(
             },
           )
         }
-        // A different component may still be unknown. Check the written
-        // constraints against this operand without inventing a complete
-        // expected type or changing the call's inferred bindings.
+        // A different component may still be unknown.
+        // Check the written constraints against this operand without inventing a complete expected type or changing the call's inferred bindings.
         if self.registry.documents is Some(_) && call.explicit is Some(types) {
           let inferred = Map([])
           self.records.unify_argument(
@@ -2267,9 +2267,8 @@ fn Scope::finish_arguments(
         return None
       }
     }
-    // If a checked receiver cannot supply its item, report the failed
-    // obligation before blaming an unannotated callback. Contextual hints
-    // may still be speculative, so only use the actual bindings here.
+    // If a checked receiver cannot supply its item, report the failed obligation before blaming an unannotated callback.
+    // Contextual hints may still be speculative, so only use the actual bindings here.
     if force && expected is None && !call.template.equalities.is_empty() {
       self.records.infer_item_parameters(
         call.template,
@@ -2277,8 +2276,8 @@ fn Scope::finish_arguments(
         checking=(self, call.callee),
       )
     }
-    // The inserted marker belongs to a valid declaration. When inference
-    // stalls, diagnose the missing type at the use site instead.
+    // The inserted marker belongs to a valid declaration.
+    // When inference stalls, diagnose the missing type at the use site instead.
     if force &&
       expected is None &&
       call.positions is Some(positions) &&
@@ -2325,8 +2324,8 @@ fn[T] finish_deferred_operands(
     let waiting = []
     for j, entry in pending {
       let (i, arg) = entry
-      // An operand may supply another callback's input. If none can advance
-      // inference, check the earliest unresolved operand for its diagnostic.
+      // An operand may supply another callback's input.
+      // If none can advance inference, check the earliest unresolved operand for its diagnostic.
       match check(i, arg, stalled && j == 0) {
         Some(value) => slots[i] = Some(value)
         None => waiting.push(entry)
@@ -2436,8 +2435,8 @@ fn Scope::finish_call(
     let written = call.evaluation_order.unwrap_or(
       Array::makei(operands.length(), i => i),
     )
-    // A strict call can exit while evaluating an input. Only the prefix
-    // through that exit runs, even when that input fills several slots.
+    // A strict call can exit while evaluating an input.
+    // Only the prefix through that exit runs, even when that input fills several slots.
     if operands.any(value => value.ty is Never(_)) {
       return self.registry.direct_call(
         idx,
@@ -2456,7 +2455,8 @@ fn Scope::finish_call(
       }
     }
     let stores = []
-    // Reordering pure leaves is safe. Repeating a closure allocation is not.
+    // Reordering pure leaves is safe.
+    // Repeating a closure allocation is not.
     if !ordered &&
       (
         cursor != operands.length() ||
@@ -2627,8 +2627,8 @@ fn Scope::function_type_arguments(
     }
     types.push(ty)
   }
-  // Check at use sites too. A symbolic body can be checked without ever
-  // emitting the specialized array.copy instruction.
+  // Check at use sites too.
+  // A symbolic body can be checked without ever emitting the specialized array.copy instruction.
   if template.lambda_binding
     is Some({ copy_elements: Some((source, dest)), .. }) {
     let from = self.records.resolve_type(source, bindings)

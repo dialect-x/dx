@@ -8,8 +8,8 @@ export const cliGroups = ['cli-imports', 'cli-diagnostics', 'cli-recovery']
 
 export async function runCliFiles(work, groups = cliGroups) {
   mkdirSync(work, {recursive: true})
-  // Snapshot one build for this suite. Each invocation still runs the CLI in
-  // a fresh process and reads the current fixture files from disk.
+  // Snapshot one build for this suite.
+  // Each invocation still runs the CLI in a fresh process and reads the current fixture files from disk.
   const {artifacts_path: [artifact]} = JSON.parse(execFileSync('moon',
     ['run', 'src/cmd/dx', '--build-only', '--quiet'], {encoding: 'utf8'}))
   const driver = join(work, 'cli-driver.wasm')

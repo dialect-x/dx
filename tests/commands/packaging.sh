@@ -35,7 +35,7 @@ cat > 'source dir/script.dx' <<'DX'
       (cli/eprint (array/get args 1))
       (cli/exit 23))))
 DX
-# Cross the scratch page, carry a flag-like argument, and compare both streams.
+# Cross the scratch page, carry a flag-like argument and compare both streams.
 arg=$(printf 'λ%.0s' {1..35000})
 printf '%s🙂\n' "$arg" > expected
 printf '%s' '--message' > expected-err

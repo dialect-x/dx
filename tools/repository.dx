@@ -12,8 +12,8 @@
     (if (text/ends-with name (array/get items i)) true
       (matches name items (+ i 1)))))
 
-; Keep listing errors in the stream. An explicitly requested generated file
-; is eligible even when encountered while scanning another argument.
+; Keep listing errors in the stream.
+; An explicitly requested generated file is eligible even when encountered while scanning another argument.
 (fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))
   (explicit (option/T (-> text/T bool/T)) :optional)] (iter/T directory/Step)
   (let steps (directory/walk root read :descend visible)

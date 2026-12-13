@@ -4,7 +4,8 @@
 (import std/text)
 
 (test "array visitors read each slot once in order, including later mutations"
-  (let/* [(items (array/literal _ 1 2 3))
+  (let/* [
+    (items (array/literal _ 1 2 3))
     (seen (array/literal _ 0))]
     (do
       (array/for-each items (lambda [n]
@@ -34,7 +35,8 @@
       (! (array/any items (lambda [n] (< n 0)))))))
 
 (test "fallible traversal returns the first error and skips later effects"
-  (let/* [(seen (array/literal _ 0))
+  (let/* [
+    (seen (array/literal _ 0))
     (items (array/literal _ 1 2 3))
     (outcome (array/try-for-each items (lambda [n]
       (do
@@ -52,7 +54,8 @@
       (match (sum (array/literal _ 1 -2 -3)) ((Err -2) true) (_ false)))))
 
 (test "try-init visits each index once through the first error"
-  (let/* [(count (array/literal _ 0))
+  (let/* [
+    (count (array/literal _ 0))
     (make (lambda [(index i32/T)] (r/T i32/T text/T)
       (do
         (if (!= index (array/get count 0)) (trap) ())
@@ -65,7 +68,8 @@
       (= (array/get count 0) 3))))
 
 (test "find-map returns the first transformed hit and visits each earlier slot once"
-  (let/* [(seen (array/literal _ 0))
+  (let/* [
+    (seen (array/literal _ 0))
     (hit (array/find-map (array/literal _ 1 2 3) (lambda [n] (option/T bool/T)
       (do
         (array/set seen 0 (+ (* 10 (array/get seen 0)) n))
@@ -76,7 +80,8 @@
         ((None) true) (_ false)))))
 
 (test "filter reads once in order and preserves duplicates and later mutations"
-  (let/* [(items (array/literal _ 1 2 3 4))
+  (let/* [
+    (items (array/literal _ 1 2 3 4))
     (trace (array/literal _ 0))
     (out (array/filter items (lambda [item]
       (do
@@ -94,7 +99,8 @@
       (= (array/length (array/filter (array/repeat 42 100000) (lambda [_] false))) 0))))
 
 (test "filter gives retained references fresh array slots"
-  (let/* [(item (array/literal _ 42))
+  (let/* [
+    (item (array/literal _ 42))
     (items (array/literal _ item))
     (out (array/filter items (lambda [_] true)))]
     (do (array/set items 0 (array/literal _ 0))

@@ -64,8 +64,8 @@ test "repeated receiver overlap agrees with concrete instantiations" {
 
 ///|
 /// Compare two-slot unification against independent ground substitutions.
-/// Each slot has at most one array layer. Two equations can therefore force
-/// at most two layers on a free variable before reaching a closed type.
+/// Each slot has at most one array layer.
+/// Two equations can therefore force at most two layers on a free variable before reaching a closed type.
 test "nested receiver overlap agrees with finite array witnesses" {
   let patterns = []
   for code in 0..<64 {
@@ -93,7 +93,8 @@ test "nested receiver overlap agrees with finite array witnesses" {
     let witnesses = Set([])
     for x in 0..<6 {
       for y in 0..<6 {
-        // Parity gives the scalar type. Each array layer adds two.
+        // Parity gives the scalar type.
+        // Each array layer adds two.
         fn concrete(slot : Int32) -> Int32 {
           [0, 1, x, y][slot & 3] + (if slot < 4 { 0 } else { 2 })
         }
@@ -113,8 +114,8 @@ test "nested receiver overlap agrees with finite array witnesses" {
 }
 
 ///|
-/// Instantiate both arguments independently, including a repeated variable,
-/// a fixed enum and an array. The record name is part of every witness.
+/// Instantiate both arguments independently, including a repeated variable, a fixed enum and an array.
+/// The record name is part of every witness.
 test "nominal receiver overlap agrees with finite record witnesses" {
   let patterns = []
   for name in ["Left", "Right"] {
@@ -162,12 +163,12 @@ test "nominal receiver overlap agrees with finite record witnesses" {
 }
 
 ///|
-/// Each step refers to the previous variable twice. The written terms are
-/// linear in depth even though expanding their substitutions would not be.
+/// Each step refers to the previous variable twice.
+/// The written terms are linear in depth even though expanding their substitutions would not be.
 test "nominal receiver overlap shares repeated subterms" {
   fn chain(depth : Int32, cycle : Bool) -> (ReceiverPattern, ReceiverPattern) {
-    // Tie the two roots explicitly. Equal parameter indices in separate
-    // declarations otherwise denote independent variables.
+    // Tie the two roots explicitly.
+    // Equal parameter indices in separate declarations otherwise denote independent variables.
     let xs : Array[ReceiverTerm] = [Param(0)]
     let ys : Array[ReceiverTerm] = [Param(0)]
     for i in 0..<depth {
@@ -189,8 +190,9 @@ test "nominal receiver overlap shares repeated subterms" {
 }
 
 ///|
-/// Enumerate signatures with up to three slots. A negative result count
-/// denotes a closure. All native input/result splits have separate witnesses.
+/// Enumerate signatures with up to three slots.
+/// A negative result count denotes a closure.
+/// All native input/result splits have separate witnesses.
 test "callback receiver matches and overlap agree with finite signatures" {
   let patterns = []
   for length in 0..<=3 {

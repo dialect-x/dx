@@ -16,7 +16,8 @@
   (read-value (read-value xs)))
 
 (test "receiver supplies the result without an expected type"
-  (let/* [(xs (array/literal _ 42))
+  (let/* [
+    (xs (array/literal _ 42))
     (x (read-value xs))
     (b (forward (array/literal _ true)))
     (nested (deep (array/literal _ xs)))]

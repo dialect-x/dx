@@ -9,8 +9,8 @@ priv struct LocalCall {
 }
 
 ///|
-// Pattern names hide outer bindings in both the guard and body, even
-// when the subject type is not yet known. Labels are not binders.
+// Pattern names hide outer bindings in both the guard and body, even when the subject type is not yet known.
+// Labels are not binders.
 fn pattern_names(pattern : Form, bind : (String) -> Unit) -> Unit {
   let pending = [pattern]
   while pending.pop() is Some(part) {
@@ -156,9 +156,9 @@ fn visit_mentions(
 }
 
 ///|
-/// Work back from the final call. Each direct alias consumes exactly one
-/// use of its source. Other mentions, including field shorthand, rule out
-/// inference until a shadowing binder separates the two scopes.
+/// Work back from the final call.
+/// Each direct alias consumes exactly one use of its source.
+/// Other mentions, including field shorthand, rule out inference until a shadowing binder separates the two scopes.
 fn single_chain_call(chain : Form) -> (Form, LocalCall)? {
   let bindings = []
   let mut tail = chain
@@ -225,8 +225,7 @@ fn Form::needs_lambda_input(self : Form) -> Bool {
 
 ///|
 /// Borrow input evidence only for a lambda whose signature is incomplete.
-/// Retain the original annotation for final unification, including alias
-/// parameters which disappear when expanding the function signature.
+/// Retain the original annotation for final unification, including alias parameters which disappear when expanding the function signature.
 fn Scope::immediate_context(
   self : Scope,
   forms : ArrayView[Form],
@@ -252,8 +251,8 @@ fn Scope::immediate_context(
       _ => return None
     }
   }
-  // Merge evidence in definition order. The written slots remain separate
-  // for checking every constraint and answering queries at original tokens.
+  // Merge evidence in definition order.
+  // The written slots remain separate for checking every constraint and answering queries at original tokens.
   for i = aliases.length() - 1; i >= 0; i = i - 1 {
     guard aliases[i].0 is List([Symbol(name) as token, slot]) else { continue }
     let params = self.partial_params()
@@ -294,8 +293,8 @@ fn Scope::local_lambda_call(
   hint : ValueType?,
 ) -> CheckStep? raise CompileError {
   guard init is List([Symbol("lambda") as token, .. forms]) else { return None }
-  // Inferring each argument in isolation loses the connection between
-  // callback slots. Let the invocation template supply these constraints.
+  // Inferring each argument in isolation loses the connection between callback slots.
+  // Let the invocation template supply these constraints.
   if binder is Symbol(_) &&
     call.aliases.all(pair => pair.0 is Symbol(_)) &&
     init.local_lambda_body() is Some(Invocation(_)) {
@@ -343,8 +342,8 @@ fn Scope::local_lambda_call(
       _ => return None
     }
   }
-  // This optimization skips the normal binding and lookup steps. Trace
-  // each use to its immediate binder in the same backwards order as the call.
+  // This optimization skips the normal binding and lookup steps.
+  // Trace each use to its immediate binder in the same backwards order as the call.
   if self.registry.probe is Some(probe) {
     let mut reference = call.callee
     for (binding, init) in call.aliases {
@@ -371,8 +370,8 @@ fn Scope::local_lambda_call(
 }
 
 ///|
-/// A merged slot may originate on either side of the binding. Blame the
-/// original underscore, including when an alias reorders its parameters.
+/// A merged slot may originate on either side of the binding.
+/// Blame the original underscore, including when an alias reorders its parameters.
 fn Scope::missing_call_input(
   self : Scope,
   call : ImmediateApply,
@@ -395,9 +394,10 @@ fn Scope::missing_call_input(
 }
 
 ///|
-/// Move the checked body to the caller's frame. The environment occupied
-/// slot zero. Each capture already has an initializer in the caller's
-/// index space. Never remap that initializer a second time.
+/// Move the checked body to the caller's frame.
+/// The environment occupied slot zero.
+/// Each capture already has an initializer in the caller's index space.
+/// Never remap that initializer a second time.
 fn Scope::inline_local_call(
   self : Scope,
   index : Int32,
@@ -484,8 +484,8 @@ priv struct LocalCallbackHint {
 priv enum SiblingEvidence {
   // The lambda under inference and its aliases have no known type yet.
   LambdaTarget
-  // A later lambda may declare a callback parameter before its own
-  // result is known. Do not check its body or allocate captures here.
+  // A later lambda may declare a callback parameter before its own result is known.
+  // Do not check its body or allocate captures here.
   LambdaInputs(ArrayView[Form])
   Known(ValueType)
   Annotation(Form)
@@ -508,8 +508,8 @@ priv enum SiblingTarget {
 }
 
 ///|
-// Inputs only refer to earlier bindings. Cache misses too, since multiple
-// arguments may point to the same chain of initializers.
+// Inputs only refer to earlier bindings.
+// Cache misses too, since multiple arguments may point to the same chain of initializers.
 priv struct SiblingCall {
   target : SiblingTarget
   inputs : Array[(Int32, SiblingEvidence)]
@@ -568,8 +568,8 @@ fn Scope::predict_sibling(
           None => Some(ty)
           Some(previous) =>
             Some(join_results(previous, ty)) catch {
-              // The real match checks coverage and guards before joining
-              // bodies. Retain a hint so those diagnostics are not masked.
+              // The real match checks coverage and guards before joining bodies.
+              // Retain a hint so those diagnostics are not masked.
               TypeMismatch(_, _) => return Some(previous)
               err => raise err
             }
@@ -588,9 +588,8 @@ fn Scope::predict_sibling(
           continue
         }
         if result is Some(first) {
-          // With computed operands the condition or an earlier expression
-          // may fail first. Keep a hint and let normal checking report the
-          // first error in source order, just as for match arms.
+          // With computed operands the condition or an earlier expression may fail first.
+          // Keep a hint and let normal checking report the first error in source order, just as for match arms.
           if definite {
             let index = if eager { 1 } else { 2 }
             return Some(self.registry.join_operands(head, index, first, ty))
@@ -614,8 +613,8 @@ fn Scope::predict_sibling(
       self.records.argument_hint(template.result, template.type_params, known)
     }
     ConstructorResult(site, partial) => {
-      // Prepare only the signature. The ordinary checker still evaluates
-      // the operands and owns diagnostics and type queries.
+      // Prepare only the signature.
+      // The ordinary checker still evaluates the operands and owns diagnostics and type queries.
       let step = match site {
         CaseSite(call) => self.make_variant(call, hint=None)
         RecordSite(head, annotation, args) =>
@@ -626,8 +625,8 @@ fn Scope::predict_sibling(
         Known(ty, _) => Some(ty)
         Infer(owner, template, fields, bindings) => {
           let known = infer(template.params, bindings, i => {
-            // Reordered patterns already follow source order. Otherwise
-            // use the declaration index to skip omitted defaults.
+            // Reordered patterns already follow source order.
+            // Otherwise use the declaration index to skip omitted defaults.
             if ctor.field_order is None &&
               ctor.target is NamedRecordTarget(_, order) {
               fields[order[i]]
@@ -638,8 +637,7 @@ fn Scope::predict_sibling(
           if ctor.slots is Some(slots) {
             self.records.project_constructor(slots, template, known)
           }
-          // Ok can determine the input of result/map even when its
-          // error type will only come from the surrounding result.
+          // Ok can determine the input of result/map even when its error type will only come from the surrounding result.
           if known.length() < template.params.length() {
             partial[owner] = known
             return None
@@ -657,8 +655,8 @@ fn Scope::predict_sibling(
 }
 
 ///|
-// Delay type registration until a callback needs this sibling. Walk the
-// dependencies iteratively so long let/* chains do not consume the stack.
+// Delay type registration until a callback needs this sibling.
+// Walk the dependencies iteratively so long let/* chains do not consume the stack.
 fn Scope::evidence_type(
   self : Scope,
   evidence : SiblingEvidence,
@@ -671,8 +669,7 @@ fn Scope::evidence_type(
       }
       if ready {
         let ty = self.predict_sibling(call) catch {
-          // Preserve definitive diagnostics instead of reporting a missing
-          // callback input for an invalid condition, branch or field list.
+          // Preserve definitive diagnostics instead of reporting a missing callback input for an invalid condition, branch or field list.
           ArgumentTypeAt(_, _, _, _, _, _, _) as err if call.target
             is BranchResult(_, _, _, _) => raise err
           MissingFieldAt(_, _, _, _, _)
@@ -695,8 +692,8 @@ fn Scope::evidence_type(
 }
 
 ///|
-// Keep pattern bindings local to their arm. Prediction must not reserve
-// slots in the emitted function or answer a query ahead of the real match.
+// Keep pattern bindings local to their arm.
+// Prediction must not reserve slots in the emitted function or answer a query ahead of the real match.
 fn Scope::arm_evidence(
   self : Scope,
   pattern : Form,
@@ -734,8 +731,8 @@ fn Scope::arm_evidence(
       return inner
     }
   }
-  // Even without a known subject type, never borrow a shadowed outer
-  // binding. Leave validation of the pattern to the ordinary checker.
+  // Even without a known subject type, never borrow a shadowed outer binding.
+  // Leave validation of the pattern to the ordinary checker.
   pattern_names(pattern, name => inner[name] = None)
   inner
 }
@@ -762,8 +759,8 @@ fn Scope::strict_callee(self : Scope, name : String, count : Int32) -> Bool {
 }
 
 ///|
-// Only descend through unconditional sequence positions. An exit inside
-// a lambda, loop or conditional arm need not exit the surrounding argument.
+// Only descend through unconditional sequence positions.
+// An exit inside a lambda, loop or conditional arm need not exit the surrounding argument.
 fn Scope::sequence_exits(self : Scope, form : Form) -> Bool {
   let pending = [form]
   while pending.pop() is Some(item) {
@@ -805,8 +802,8 @@ fn Scope::sequence_exits(self : Scope, form : Form) -> Bool {
           name,
           args.length(),
         ) =>
-        // Strict calls cannot produce their declared result if an operand
-        // exits. Do not enter conditional arms or nested lambda bodies.
+        // Strict calls cannot produce their declared result if an operand exits.
+        // Do not enter conditional arms or nested lambda bodies.
         for arg in args {
           if arg is List(_) {
             pending.push(arg)
@@ -848,9 +845,8 @@ fn schedule_local(
 }
 
 ///|
-/// Collect one call signature without visiting bodies or scheduling a
-/// specialization. Keep the bindings visible at the initializer, including
-/// aliases and later locals that hide declarations.
+/// Collect one call signature without visiting bodies or scheduling a specialization.
+/// Keep the bindings visible at the initializer, including aliases and later locals that hide declarations.
 fn Scope::generic_sibling(
   self : Scope,
   arg : Form,
@@ -873,8 +869,8 @@ fn Scope::generic_sibling(
       inputs: [],
       result: None,
     }
-    // Resolve the subject before the arms. Its temporary input has no
-    // result context and is removed before joining the arm types.
+    // Resolve the subject before the arms.
+    // Its temporary input has no result context and is removed before joining the arm types.
     pending.push(MatchArms(call, arms, later))
     pending.push(Operand(call, -1, subject, later))
     return Some(GenericResult(call))
@@ -1017,8 +1013,9 @@ fn Scope::sibling_evidence(
     context : (Form, Array[String])?,
     checked_exits : Bool,
   ) -> SiblingEvidence? {
-    // Scan an eager sequence once before stripping its prefixes. For
-    // if and match only the test is unconditional. Arms start new walks.
+    // Scan an eager sequence once before stripping its prefixes.
+    // For if and match only the test is unconditional.
+    // Arms start new walks.
     if !checked_exits && form is List(_) && self.sequence_exits(form) {
       return None
     }
@@ -1100,8 +1097,8 @@ fn Scope::sibling_evidence(
 }
 
 ///|
-// Read only the declared result. The normal operand checks still own
-// effects, captures and diagnostics, including failures in nested calls.
+// Read only the declared result.
+// The normal operand checks still own effects, captures and diagnostics, including failures in nested calls.
 fn Scope::operation_result(
   self : Scope,
   name : String,
@@ -1119,8 +1116,8 @@ fn Scope::operation_result(
 }
 
 ///|
-// Never look up a captured value through lexical_value here. Doing so
-// would allocate a capture before the argument is actually checked.
+// Never look up a captured value through lexical_value here.
+// Doing so would allocate a capture before the argument is actually checked.
 fn Scope::simple_sibling(
   self : Scope,
   arg : Form,
@@ -1135,8 +1132,8 @@ fn Scope::simple_sibling(
         Some(LiteralLocal(_, InternedText(_), _)) => Some(Known(TextType))
         _ => None
       }
-    // Keep array registration lazy. Only the ordinary checker visits
-    // element expressions, validates them and records their source types.
+    // Keep array registration lazy.
+    // Only the ordinary checker visits element expressions, validates them and records their source types.
     List([Symbol("array/literal"), element, ..])
     | List([Symbol("array/new-default"), element, _])
     | List(
@@ -1157,8 +1154,8 @@ fn Scope::simple_sibling(
 }
 
 ///|
-/// Only read an existing signature. Do not specialize a generic function,
-/// allocate a capture or check a call ahead of its turn.
+/// Only read an existing signature.
+/// Do not specialize a generic function, allocate a capture or check a call ahead of its turn.
 fn Scope::declared_call_result(self : Scope, name : String) -> ValueType? {
   match self.local_binding(name) {
     Some(RuntimeLocal(_, ClosureType(index, _), _)) =>
@@ -1177,8 +1174,8 @@ fn Scope::declared_call_result(self : Scope, name : String) -> ValueType? {
 }
 
 ///|
-// Infer from siblings in declaration order, then return only supplied
-// operands in written order. Defaults cannot name a caller's lambda.
+// Infer from siblings in declaration order, then return only supplied operands in written order.
+// Defaults cannot name a caller's lambda.
 fn Scope::callback_arguments(
   self : Scope,
   template : FunctionTemplate,
@@ -1234,8 +1231,7 @@ fn Scope::callback_arguments(
   }
   if !params.is_empty() {
     self.records.infer_item_parameters(template, known)
-    // Preserve explicit types and supplied arguments before using the
-    // surrounding result to fill any remaining callback inputs.
+    // Preserve explicit types and supplied arguments before using the surrounding result to fill any remaining callback inputs.
     known = self
       .call_result_context(template, known, hint, propagated_result)
       .unwrap_or(known)
@@ -1255,9 +1251,9 @@ fn Scope::callback_arguments(
 }
 
 ///|
-/// Collect evidence only. The ordinary call checker still evaluates the
-/// operands and validates the call in source order. Never resolve a name
-/// against a declaration if a later local could replace it.
+/// Collect evidence only.
+/// The ordinary call checker still evaluates the operands and validates the call in source order.
+/// Never resolve a name against a declaration if a later local could replace it.
 fn Scope::single_callback_hints(
   self : Scope,
   chain : Form,
@@ -1287,8 +1283,8 @@ fn Scope::single_callback_hints(
   guard self.call_template(name, resolved) is Some(template) else {
     return Map([])
   }
-  // Read each initializer before shadowing its name. Even an unknown
-  // initializer must hide the outer binding from subsequent arguments.
+  // Read each initializer before shadowing its name.
+  // Even an unknown initializer must hide the outer binding from subsequent arguments.
   let later : Map[String, SiblingEvidence?] = Map([])
   for (binder, init) in bindings {
     guard binder is (Symbol(id) | List([Symbol(id), _])) &&
@@ -1322,8 +1318,8 @@ fn Scope::single_callback_hints(
       pending.push(arg)
     }
   }
-  // An alias can expose a new candidate as we walk backwards. Remember
-  // uses seen before we knew its name, up to the binding that shadows it.
+  // An alias can expose a new candidate as we walk backwards.
+  // Remember uses seen before we knew its name, up to the binding that shadows it.
   let other : Set[String] = Set([])
   let hints = Map([])
   while !wanted.is_empty() && bindings.pop() is Some((binder, init)) {
@@ -1356,9 +1352,9 @@ fn Scope::single_callback_hints(
 }
 
 ///|
-// A typed lambda can only gain a result hint if its name occurs as a
-// value (including the initializer of an alias). Index candidates once
-// per chain. The actual lookup below still checks scope and shadowing.
+// A typed lambda can only gain a result hint if its name occurs as a value (including the initializer of an alias).
+// Index candidates once per chain.
+// The actual lookup below still checks scope and shadowing.
 fn callback_candidates(chain : Form) -> Set[String] {
   let names = Set([])
   let pending = [chain]
@@ -1398,8 +1394,8 @@ priv enum IndexedCallback {
 
 ///|
 // Index the first use of each independent lambda once per binding chain.
-// Fixed parameters settle all slots. A generic call can leave the result
-// open, so use it alone only if no other mention can supply more evidence.
+// Fixed parameters settle all slots.
+// A generic call can leave the result open, so use it alone only if no other mention can supply more evidence.
 fn Scope::local_callback_inputs(
   self : Scope,
   chain : Form,
@@ -1461,8 +1457,8 @@ fn Scope::local_callback_inputs(
       is Some(template) &&
       self.valid_local_callee(id) {
       if !template.type_params.is_empty() {
-        // Keep the call syntax, never a shared substitution. Literal
-        // siblings have the same meaning at the binder and at the call.
+        // Keep the call syntax, never a shared substitution.
+        // Literal siblings have the same meaning at the binder and at the call.
         let mut target = None
         for arg in args {
           match arg {
@@ -1481,8 +1477,8 @@ fn Scope::local_callback_inputs(
         }
         return
       }
-      // Reuse the call checker's written order, including labels and
-      // omitted defaults. Invalid calls retain their normal diagnostics.
+      // Reuse the call checker's written order, including labels and omitted defaults.
+      // Invalid calls retain their normal diagnostics.
       let supplied = self.callback_arguments(
         template,
         head,
@@ -1538,8 +1534,8 @@ priv enum LambdaUseTask {
 }
 
 ///|
-// Each receiving call has independent type parameters. Share evidence
-// through the result constructor's slots, never by matching parameter names.
+// Each receiving call has independent type parameters.
+// Share evidence through the result constructor's slots, never by matching parameter names.
 fn TypeEnv::merge_callback_result(
   self : TypeEnv,
   earlier : CallbackResultHint,
@@ -1563,8 +1559,8 @@ fn TypeEnv::merge_callback_result(
 }
 
 ///|
-// Gather a shared signature without lowering arguments. The ordinary call
-// checks own source locations, effects and conflicts.
+// Gather a shared signature without lowering arguments.
+// The ordinary call checks own source locations, effects and conflicts.
 fn Scope::local_lambda_signature(
   self : Scope,
   name : String,
@@ -1573,8 +1569,8 @@ fn Scope::local_lambda_signature(
   infer_result~ : Bool,
   first_input~ : IndexedCallback?,
 ) -> (Array[ValueType?], CallbackResultHint?)? raise CompileError {
-  // simple_sibling copies this marker for plain aliases. The normal
-  // binding stack then hides and restores each alias independently.
+  // simple_sibling copies this marker for plain aliases.
+  // The normal binding stack then hides and restores each alias independently.
   let later : Map[String, SiblingEvidence?] = Map([])
   later[name] = Some(LambdaTarget)
   fn targets_lambda(id : String) -> Bool {
@@ -1588,8 +1584,8 @@ fn Scope::local_lambda_signature(
       missing += 1
     }
   }
-  // Direct calls can fix the inputs before a later callback supplies
-  // the result. With no such use the body still infers its own result.
+  // Direct calls can fix the inputs before a later callback supplies the result.
+  // With no such use the body still infers its own result.
   let output = params.length()
   let mut partial = None
   fn complete() -> Bool {
@@ -1604,8 +1600,8 @@ fn Scope::local_lambda_signature(
       }
     }
   }
-  // Resolve only at the original binder so type registration and errors
-  // retain their source order. An unusable hint leaves the scan intact.
+  // Resolve only at the original binder so type registration and errors retain their source order.
+  // An unusable hint leaves the scan intact.
   match first_input {
     Some(LocalParameter(annotation)) =>
       schedule_callback(
@@ -1676,8 +1672,8 @@ fn Scope::local_lambda_signature(
       }
       schedule_callback(parameter)
     }
-    // Visit an inline receiver before its arguments. Its parameters
-    // shadow outer bindings only inside the receiver body.
+    // Visit an inline receiver before its arguments.
+    // Its parameters shadow outer bindings only inside the receiver body.
     if callee is List(_) {
       pending.push(Inspect(callee))
     }
@@ -1816,8 +1812,8 @@ fn Scope::local_lambda_signature(
           [body] | [_, body] => body
           _ => continue
         }
-        // This body is next on the work stack. Hide every parameter,
-        // including those without evidence, until its last use is visited.
+        // This body is next on the work stack.
+        // Hide every parameter, including those without evidence, until its last use is visited.
         for input in inputs {
           let (pattern, annotation) = input.binding_target()
           let evidence = match annotation {

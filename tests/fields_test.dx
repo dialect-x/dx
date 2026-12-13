@@ -7,7 +7,9 @@
 (fn/private config [] Config (new {}))
 
 (test "each defaulted record owns its mutable fields"
-  (let/* [(first (config)) (second (config))]
+  (let/* [
+    (first (config))
+    (second (config))]
     (do (set first retries 7)
       (and (= (get first retries) 7)
         (= (get second retries) 3)
@@ -39,7 +41,11 @@
   (lambda [last] (new {:last :first})))
 
 (test "field shorthand captures the lexical binding and uses defaults"
-  (let/* [(first 7) (make (capture first)) (first 42) (job (apply make first))]
+  (let/* [
+    (first 7)
+    (make (capture first))
+    (first 42)
+    (job (apply make first))]
     (and (= (get job first) 7) (= (get job last) 42) (= (get job priority) 10))))
 
 (fn/private shadow [(id i32/T)] Label
@@ -50,7 +56,9 @@
   (equal/same (shadow 41) (new Label 42 false)))
 
 (test "copy shorthand preserves the original and unchanged fields"
-  (let/* [(base (new Config {active false retries 9})) (name "other")
+  (let/* [
+    (base (new Config {active false retries 9}))
+    (name "other")
     (copy (with base {:name retries 2}))]
     (and (text/= (get base name) "demo") (= (get base retries) 9)
       (text/= (get copy name) "other") (= (get copy retries) 2) (! (get copy active)))))
@@ -62,13 +70,16 @@
   (= (total (new Job {first 12 last 20})) 42))
 
 (test "nested shorthand snapshots mutable fields across sequential bindings"
-  (let/* [(base (config)) (job (new Job {first base last base}))
+  (let/* [
+    (base (config))
+    (job (new Job {first base last base}))
     ({first {:retries} :last} job)]
     (do (set last retries 5)
       (and (= retries 3) (= (get base retries) 5)))))
 
 (test "lambda shorthand captures fields and shadows outer names"
-  (let/* [(id 0)
+  (let/* [
+    (id 0)
     ((f (-> Label (-> i32/T))) (lambda [{:id}] (lambda [] id)))
     (read (apply f (new Label {id 42})))]
     (and (= (apply read) 42) (= id 0))))
@@ -91,7 +102,8 @@
 (struct (Packet A) [(mut tag Code :packed 8 :default 511) (size i32/T :packed 16) (item A)])
 
 (test "packed fields truncate on construction and mutation and copy by value"
-  (let/* [(packet (new Packet {size -2 item true}))
+  (let/* [
+    (packet (new Packet {size -2 item true}))
     (copy (with packet {item false}))
     ({:tag :size} copy)]
     (do (set packet tag 257)

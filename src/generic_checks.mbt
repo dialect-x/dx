@@ -55,8 +55,8 @@ fn generic_checks_cover(
 }
 
 ///|
-/// Inferred bodies are part of the signature. Only explicitly typed
-/// monomorphic bodies may change without affecting these checks.
+/// Inferred bodies are part of the signature.
+/// Only explicitly typed monomorphic bodies may change without affecting these checks.
 fn signature_inputs_match(
   previous : Array[(String, String)],
   docs : Array[SourceDocument],
@@ -78,8 +78,8 @@ fn signature_inputs_match(
 }
 
 ///|
-/// Compare the exact source between bodies. Separate slices preserve every
-/// declaration boundary even if both edits change their lengths.
+/// Compare the exact source between bodies.
+/// Separate slices preserve every declaration boundary even if both edits change their lengths.
 fn same_generic_input(
   before : String,
   after : String,
@@ -112,8 +112,8 @@ fn same_generic_input(
 }
 
 ///|
-/// Only a successful concrete check can certify bodies. The generic store
-/// can advance even when a later monomorphic body fails.
+/// Only a successful concrete check can certify bodies.
+/// The generic store can advance even when a later monomorphic body fails.
 priv struct CheckedBodies {
   sources : Array[(String, String)]
   additions : Map[String, Array[(String, Array[Form])]]
@@ -137,9 +137,9 @@ fn CheckedBodies::edits(
 }
 
 ///|
-/// A check that skips earlier bodies may enqueue an already checked target
-/// again. Only trust an exact match with the original additions for this
-/// parent. Extra, missing or reordered targets require a fresh body pass.
+/// A check that skips earlier bodies may enqueue an already checked target again.
+/// Only trust an exact match with the original additions for this parent.
+/// Extra, missing or reordered targets require a fresh body pass.
 /// Compare structural type arguments because heap indices are session-local.
 fn FunctionRegistry::specializations_since(
   self : FunctionRegistry,

@@ -4,8 +4,8 @@ fn TypeEnv::impl_application(
   ty : ValueType,
 ) -> (String, Array[ValueType])? {
   match ty {
-    // Keep a variable-arity signature in one slot. Its pattern checks
-    // the kind, input arity and result count together.
+    // Keep a variable-arity signature in one slot.
+    // Its pattern checks the kind, input arity and result count together.
     ClosureType(_, _) => Some(("->", [ty]))
     NativeRef(_, _) => Some(("FnRef", [ty]))
     Continuation(_, _) => Some(("cont/T", [ty]))
@@ -264,8 +264,7 @@ fn TypeEnv::collect_traits(
       }
     }
   }
-  // Parent implementations may follow the child, and derived bounds need
-  // the complete set of implementations before checking the parent rules.
+  // Parent implementations may follow the child, and derived bounds need the complete set of implementations before checking the parent rules.
   let concrete_parents = []
   let family_parents = []
   for form in forms {
@@ -346,8 +345,8 @@ fn TypeEnv::collect_traits(
             }
           }
         }
-        // The preliminary result pass needs the trait contract. Validate
-        // the implementation once its signature has been inferred.
+        // The preliminary result pass needs the trait contract.
+        // Validate the implementation once its signature has been inferred.
         if receiver is Some(ty) &&
           (symbolic || sig.params.is_empty()) &&
           template.result.first_type_hole() is None {
@@ -477,7 +476,8 @@ fn MethodSig::method_types(
     used.insert(id)
     id
   })
-  // Receiver items and Self are already bound. Extend that scope in order.
+  // Receiver items and Self are already bound.
+  // Extend that scope in order.
   ignore(env.symbolic_bindings(self.params, self.equalities, names~, bindings~))
   self.params.map(name => bindings[name])
 }
@@ -768,8 +768,7 @@ fn TypeEnv::method_owner(
   if candidates.length() == 1 {
     return candidates[0]
   }
-  // A redeclaration on a more specific parent shadows its ancestor,
-  // even when the ancestor is also reachable along another path.
+  // A redeclaration on a more specific parent shadows its ancestor, even when the ancestor is also reachable along another path.
   for candidate in candidates {
     if candidates.all(other => self.implies_trait(candidate, other)) {
       return candidate
@@ -829,8 +828,8 @@ fn Scope::method_call(
   }
   self.require_impl(owner, receiver, callee)
   if !sig.params.is_empty() || !sig.items.is_empty() {
-    // Use the trait contract while checking operands. The selected target
-    // can have different parameter names and additional receiver arguments.
+    // Use the trait contract while checking operands.
+    // The selected target can have different parameter names and additional receiver arguments.
     let template = FunctionTemplate::{
       keyword: head,
       name: label,

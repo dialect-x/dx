@@ -5,7 +5,8 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 arg=$(printf 'λ%.0s' {1..35000})
-# The first 4096-byte read ends inside the emoji. Include binary bytes as well.
+# The first 4096-byte read ends inside the emoji.
+# Include binary bytes as well.
 { printf 'a%.0s' {1..4095}; printf '🙂%s\0\377' "$arg"; } > pipeline-input
 check_pipeline() {
   cat pipeline-input | "$@" > out
@@ -23,7 +24,8 @@ if [[ ${1-} == --native ]]; then
   "$repo/dx" build "$repo/examples/copy.dx" --format native -o copy-command
   check_pipeline env -i PATH=/nonexistent ./copy-command
 fi
-# File-backed stdin gives a full first chunk. An error leaves the second chunk unread.
+# File-backed stdin gives a full first chunk.
+# An error leaves the second chunk unread.
 cat > stop.dx <<'DX'
 (import std/cli)
 (import std/result)

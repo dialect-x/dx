@@ -9,8 +9,9 @@
 (fn seed [(value i32/T)] T (of-i64 (i64/from-i32 value)))
 
 (fn/private mix [(word i64/T)] i64/T
-  (let/* [(a (i64/* (i64/^ word (i64/>>> word (i64/from-i32 30)))
-    (i64/literal "-4658895280553007687")))
+  (let/* [
+    (a (i64/* (i64/^ word (i64/>>> word (i64/from-i32 30)))
+      (i64/literal "-4658895280553007687")))
     (b (i64/* (i64/^ a (i64/>>> a (i64/from-i32 27)))
       (i64/literal "-7723592293110705685")))]
     (i64/^ b (i64/>>> b (i64/from-i32 31)))))
@@ -20,18 +21,22 @@
     (pair/make (mix state) (of-i64 state))))
 
 (fn/private draw [(source T) (min i32/T) (width i32/T) (threshold i32/T)] (pair/T i32/T T)
-  (let/* [([word rest] (next source)) (bits (i64/low-bits word))]
+  (let/* [
+    ([word rest] (next source))
+    (bits (i64/low-bits word))]
     (if (i32/less-unsigned bits threshold)
       (draw rest min width threshold)
       (let offset (if (= width 0) bits (i32/rem-unsigned bits width))
         (pair/make (+ min offset) rest)))))
 
-; Width is unsigned. Zero represents the full 2^32 range.
+; Width is unsigned.
+; Zero represents the full 2^32 range.
 ; Rejecting the first 2^32 mod width words gives every offset equal weight.
 (fn integer [(source T) (min i32/T :default -2147483648) (max i32/T :default 2147483647)]
   (option/T (pair/T i32/T T))
   (if (> min max) (variant option/T None)
-    (let/* [(width (+ 1 (- max min)))
+    (let/* [
+      (width (+ 1 (- max min)))
       (threshold (if (= width 0) 0 (i32/rem-unsigned (- 0 width) width)))]
       (variant option/T Some (draw source min width threshold)))))
 

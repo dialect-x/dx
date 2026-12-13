@@ -66,8 +66,8 @@ try {
   const pair = join(repo, 'std/pair.dx')
   const pairLine = readFileSync(pair, 'utf8').split('\n').findIndex(line => line.startsWith('(fn (make ')) + 1
   assert.equal(run(0, 'definition', file, '4', '13').stdout, pair + ':' + pairLine + ':6\n')
-  // Anchor queries in live sources to the token under test. Keep literal
-  // positions in the fixture above to check the coordinate convention.
+  // Anchor queries in live sources to the token under test.
+  // Keep literal positions in the fixture above to check the coordinate convention.
   function checkMember(path, fragment, token, expected, cli = true) {
     const target = join(repo, path)
     const lines = readFileSync(target, 'utf8').split('\n')
@@ -222,8 +222,8 @@ try {
     [7, 36, 'i32/T'], [9, 23, 'bool/T'],
     [11, 9, '(o/T bool/T)'], [11, 14, '(o/T bool/T)'], [11, 20, 'i32/T'],
   ]) assert.equal(typeAt(line, column), type, line + ':' + column)
-  // The label in a shorthand denotes the field. Its local binding still
-  // owns subsequent references, including a fresh record projected in place.
+  // The label in a shorthand denotes the field.
+  // Its local binding still owns subsequent references, including a fresh record projected in place.
   for (const [line, column, row, col] of [
     [4, 26, 2, 39], [4, 36, 2, 25], [5, 17, 2, 25], [6, 16, 2, 25],
     [7, 13, 2, 25], [7, 36, 2, 25], [9, 23, 2, 39], [11, 20, 2, 25],
@@ -248,8 +248,8 @@ try {
     '(fn unpack [(a Box)] i32/T (let {:value} a value))',
   ]
   writeFileSync(join(cwd, file), uses.join('\n'))
-  // A type alias is a navigation step. Following its right-hand side
-  // reaches the original declaration, including across renamed imports.
+  // A type alias is a navigation step.
+  // Following its right-hand side reaches the original declaration, including across renamed imports.
   const atName = (line, name) => uses[line - 1].indexOf(name) + 1
   assert.equal(run(0, 'definition', file, '4', String(atName(4, 'Box'))).stdout,
     join(cwd, file) + ':3:' + atName(3, 'Box') + '\n')
@@ -317,8 +317,8 @@ try {
     assert.equal(follow(8, name), path + ':' + row + ':8')
     assert.equal(definitionAt(8, column(8, name) + name.length + 1), path + ':' + row + ':14')
   }
-  // Compare declaration tokens, including a generic head and a sibling alias
-  // used before its target. The dX lookup command has no filesystem grant.
+  // Compare declaration tokens, including a generic head and a sibling alias used before its target.
+  // The dX lookup command has no filesystem grant.
   const lookupWasm = join(cwd, 'lookup.wasm')
   run(0, 'build', join(repo, 'compiler/lookup.dx'), '-o', lookupWasm)
   function runLookup(status, input, grants, args) {
@@ -357,8 +357,8 @@ try {
   const duplicate = '(fn f [] i32/T 0)\n(fn/private f [] i32/T 1)'
   assert.throws(() => compiler.compile(duplicate, '{}'), /DuplicateName/)
   assert.equal(lookup(1, duplicate, 'fn', 'f'), '<stdin>:2:13: duplicate name f')
-  // Grant only the fixture directory. Nested imports still resolve from
-  // the entry's directory, not the importing file's directory.
+  // Grant only the fixture directory.
+  // Nested imports still resolve from the entry's directory, not the importing file's directory.
   const project = join(cwd, 'project')
   mkdirSync(join(project, 'src', 'pkg'), {recursive: true})
   const app = join(project, 'src', 'app.dx')
@@ -397,8 +397,8 @@ try {
   assert.match(projectLookup(1, 'fn', 'x/id'), /src\/pkg\/branch.dx:2:1: unclosed delimiter/)
   writeFileSync(branch, Buffer.from([255]))
   assert.match(projectLookup(1, 'fn', 'x/id'), /src\/pkg\/branch.dx: invalid UTF-8 at byte 0/)
-  // Standalone checks normally skip qualification. A query on a valid
-  // type must still report a later source error exactly as dx check does.
+  // Standalone checks normally skip qualification.
+  // A query on a valid type must still report a later source error exactly as dx check does.
   writeFileSync(join(cwd, file), '(struct T [])\n(fn bad [(x T)] bool/T 42)')
   assert.equal(run(1, 'definition', file, '2', '13').stderr, run(1, 'check', file).stderr)
   writeFileSync(join(cwd, file), source + '\n(fn broken [] bool/T 1)')

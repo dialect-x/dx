@@ -3,7 +3,8 @@ import {join} from 'node:path'
 import {root, file, run, rejected, project} from './cli-fixture.mjs'
 
 const {entry} = project()
-// Earlier occurrences include a valid local and a string. The final symbol is unbound.
+// Earlier occurrences include a valid local and a string.
+// The final symbol is unbound.
 const visitor = '(import std/iter)\n(fn visit [] unit/T (iter/for-each (iter/range 0 1) (lambda [n]\n  n)))'
 const visitorDiagnostic = ':3:3: lambda result expects unit/T, got i32/T'
 const visitorPath = file('visitor.dx', visitor)

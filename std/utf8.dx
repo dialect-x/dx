@@ -45,8 +45,7 @@
         (read-tail data (+ at 1) (- remaining 1) (+ (* value 64) (i32/& b 63)))
         -1))))
 
-; For an incomplete scalar, check every available byte, including the bounds
-; on the second byte that rule out overlong, surrogate and out-of-range values.
+; For an incomplete scalar, check every available byte, including the bounds on the second byte that rule out overlong, surrogate and out-of-range values.
 (fn/private partial-prefix [(data bytes/T) (at i32/T) (end i32/T) (lead i32/T)] bool/T
   (if (= (+ at 1) end) true
     (let second (bytes/get data (+ at 1))
@@ -105,7 +104,9 @@
 (struct ChunkError [(offset i64/T) (prefix text/T)])
 
 (fn/private stream-prefix [(d Decoder) (data bytes/T) (at i32/T) (units i32/T)] (result/T text/T ChunkError)
-  (let/* [(end (bytes/length data)) (scalar (if (= at end) -2 (byte-scalar data at end)))]
+  (let/* [
+    (end (bytes/length data))
+    (scalar (if (= at end) -2 (byte-scalar data at end)))]
     (if (i32/>= scalar 0)
       (stream-prefix d data (+ at (width scalar)) (+ units (unit-count scalar)))
       (do
@@ -123,7 +124,9 @@
 
 (fn decode-chunk [(d Decoder) (chunk bytes/T)] (result/T text/T ChunkError)
   (if (get d failed) (variant result/T Err (new ChunkError (get d base) ""))
-    (let/* [(pending (get d pending)) (n (bytes/length pending))]
+    (let/* [
+      (pending (get d pending))
+      (n (bytes/length pending))]
       (if (= n 0) (stream-prefix d chunk 0 0)
         (let combined (bytes/repeat 0 (+ n (bytes/length chunk)))
           (do (bytes/copy combined 0 pending 0 n)

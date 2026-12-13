@@ -91,7 +91,9 @@
 
 (fn/private reserve [(end i32/T)] bool/T
   (if (< end 0) false
-    (let/* [(pages (+ 1 (i32/>>> (- end 1) 16))) (extra (- pages (memory/size scratch)))]
+    (let/* [
+      (pages (+ 1 (i32/>>> (- end 1) 16)))
+      (extra (- pages (memory/size scratch)))]
       (or (i32/<= extra 0) (!= (memory/grow scratch extra) -1)))))
 
 ; The dX host installs its single directory at descriptor 3.
@@ -254,9 +256,13 @@
 
 (fn/private strings [(environment bool/T)] (array/T text/T)
   (if (!= (if environment (env-sizes 0 4) (args-sizes 0 4)) 0) (trap)
-    (let/* [(count (memory/load-i32 scratch 0)) (size (memory/load-i32 scratch 4))]
+    (let/* [
+      (count (memory/load-i32 scratch 0))
+      (size (memory/load-i32 scratch 4))]
       (if (or (i32/greater-unsigned count 536870907) (< size 0)) (trap)
-        (let/* [(base (+ 16 (* count 4))) (end (+ base size))]
+        (let/* [
+          (base (+ 16 (* count 4)))
+          (end (+ base size))]
           (if (or (< end base) (! (reserve end))) (trap)
             (if (!= (if environment (get-env 16 base) (get-args 16 base)) 0) (trap)
               (let skip (if (or environment (= count 0)) 0 1)
@@ -267,7 +273,9 @@
 
 (fn/private find-env [(entries (array/T text/T)) (name text/T) (i i32/T)] (option/T text/T)
   (if (= i (array/length entries)) (variant option/T None)
-    (let/* [(entry (array/get entries i)) (n (text/code-unit-length name))
+    (let/* [
+      (entry (array/get entries i))
+      (n (text/code-unit-length name))
       (length (text/code-unit-length entry))]
       (if (and (< n length) (= (text/code-unit-at entry n) 61) (text/starts-with entry name))
         (variant option/T Some (text/slice entry (+ n 1) length))
@@ -477,20 +485,28 @@
   (iter/of-array (get parser specs)))
 
 (fn (combine A B C) [(left (Parser A)) (right (Parser B)) (make (-> A B C))] (Parser C)
-  (let/* [(first (get left decode)) (second (get right decode))
+  (let/* [
+    (first (get left decode))
+    (second (get right decode))
     (specs (array/of-iter (iter/chain (fields left) (fields right))))]
     (new Parser specs (lambda [opts] (make (first opts) (second opts))))))
 
 (fn (combine3 A B C D) [(left (Parser A)) (middle (Parser B)) (right (Parser C))
   (make (-> A B C D))] (Parser D)
-  (let/* [(first (get left decode)) (second (get middle decode)) (third (get right decode))
+  (let/* [
+    (first (get left decode))
+    (second (get middle decode))
+    (third (get right decode))
     (specs (array/of-iter (iter/chain (fields left) (iter/chain (fields middle) (fields right)))))]
     (new Parser specs (lambda [opts] (make (first opts) (second opts) (third opts))))))
 
 (fn (combine4 A B C D E) [(a (Parser A)) (b (Parser B)) (c (Parser C)) (d (Parser D))
   (make (-> A B C D E))] (Parser E)
-  (let/* [(first (get a decode)) (second (get b decode))
-    (third (get c decode)) (fourth (get d decode))
+  (let/* [
+    (first (get a decode))
+    (second (get b decode))
+    (third (get c decode))
+    (fourth (get d decode))
     (specs (array/of-iter (iter/chain
       (iter/chain (fields a) (fields b))
       (iter/chain (fields c) (fields d)))))]
@@ -555,7 +571,8 @@
 
 (fn (run-with S) [(name text/T) (summary text/T) (shared (Parser S)) (commands (array/T (Route S)))
   (version (option/T text/T) :optional) (version-short text/T :default "")] unit/T
-  (let/* [(selected (dispatch name summary (declarations shared version version-short) commands))
+  (let/* [
+    (selected (dispatch name summary (declarations shared version version-short) commands))
     (handle (get selected first))
     (opts (get selected second))
     (decode (get shared decode))]

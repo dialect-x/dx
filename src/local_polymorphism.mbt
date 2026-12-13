@@ -110,8 +110,8 @@ fn array_lambda_body(
 }
 
 ///|
-/// Each candidate has a signature independent of its uses. A forwarding
-/// call must use every input.
+/// Each candidate has a signature independent of its uses.
+/// A forwarding call must use every input.
 fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
   if init is List([Symbol("variant/fn"), annotation, Symbol(_) as token]) {
     guard (annotation is Symbol(name) && name != "_") ||
@@ -209,8 +209,8 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
       constructor_lambda(inputs, body, PositionalRecord, args)
     List([Symbol("apply"), Symbol(_) as target, .. args])
     | List([Symbol(_) as target, .. args]) => {
-      // Only named calls accept labels. Check their arity after resolving
-      // the target so a missing or duplicate argument keeps its diagnostic.
+      // Only named calls accept labels.
+      // Check their arity after resolving the target so a missing or duplicate argument keeps its diagnostic.
       guard !inputs.is_empty() else { return None }
       let direct = !(body is List([Symbol("apply"), ..]))
       if inputs.contains(target) {
@@ -234,7 +234,8 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
 }
 
 ///|
-/// Every input must occur. Multiple slots can read the same bound value.
+/// Every input must occur.
+/// Multiple slots can read the same bound value.
 fn constructor_lambda(
   inputs : ArrayView[Form],
   body : Form,
@@ -269,9 +270,8 @@ fn lambda_sources(
 }
 
 ///|
-/// Compose the target's slot map with this lambda's inputs. Keep original
-/// type parameter names for bounds and specialization, even when several
-/// have to resolve to the same type.
+/// Compose the target's slot map with this lambda's inputs.
+/// Keep original type parameter names for bounds and specialization, even when several have to resolve to the same type.
 fn FunctionTemplate::forwarded(
   self : FunctionTemplate,
   env : TypeEnv,
@@ -337,8 +337,8 @@ fn FunctionTemplate::forwarded(
 }
 
 ///|
-/// Resolve before binding the lambda. A runtime local with the same name
-/// must be captured, even when a generic declaration is also visible.
+/// Resolve before binding the lambda.
+/// A runtime local with the same name must be captured, even when a generic declaration is also visible.
 fn Scope::local_forwarder(
   self : Scope,
   binder : Form,
@@ -366,13 +366,13 @@ fn Scope::local_forwarder(
   for input in inputs {
     check_parameter_binder(input, names, self.registry.documents)
   }
-  // The operands are just local names. Resolve labels to declaration
-  // slots here, leaving evaluation of the caller's expressions to finish_call.
+  // The operands are just local names.
+  // Resolve labels to declaration slots here, leaving evaluation of the caller's expressions to finish_call.
   let (args, positions, _) = self.registry.call_operands(
     template, target, false, args,
   )
-  // call_operands expands defaults. Only written slots belong to the
-  // lambda signature, even if a later label skips a default in the middle.
+  // call_operands expands defaults.
+  // Only written slots belong to the lambda signature, even if a later label skips a default in the middle.
   guard args.length() == template.params.length() else { return None }
   let (fixed, args) = if template.defaults.is_empty() {
     (template, args)
@@ -457,11 +457,10 @@ priv enum LocalTypeSource {
 }
 
 ///|
-/// The generic template shares code. Function values belong to the
-/// individual let binding and are initialized once per concrete signature.
+/// The generic template shares code.
+/// Function values belong to the individual let binding and are initialized once per concrete signature.
 priv struct LocalLambdaBinding {
-  // Source and destination element patterns retain the original type
-  // parameters through forwarding, even when the inputs are reordered.
+  // Source and destination element patterns retain the original type parameters through forwarding, even when the inputs are reordered.
   copy_elements : (Form, Form)?
   source : LocalTypeSource
   frame : Array[ValueType]
@@ -483,8 +482,8 @@ fn Scope::local_projection(
   for input in inputs {
     check_parameter_binder(input, names, self.registry.documents)
   }
-  // Alpha-equivalent projections share code, including across specializations
-  // of the enclosing function. Brackets cannot occur in source identifiers.
+  // Alpha-equivalent projections share code, including across specializations of the enclosing function.
+  // Brackets cannot occur in source identifiers.
   let key = "[projection \{inputs.length()} \{result}]"
   let template = match self.registry.templates.get(key) {
     Some(t) => t
@@ -517,9 +516,9 @@ fn Scope::local_projection(
 }
 
 ///|
-/// Calls are recorded from the leaves to the root. Operand indices name
-/// the inputs first, then each call result in evaluation order. Repeated
-/// calls share a signature but always have distinct result expressions.
+/// Calls are recorded from the leaves to the root.
+/// Operand indices name the inputs first, then each call result in evaluation order.
+/// Repeated calls share a signature but always have distinct result expressions.
 priv struct LocalInvocation {
   inputs : ArrayView[Form]
   // The head and first parameter index of every returned lambda.
@@ -571,8 +570,8 @@ fn local_invocation_plan(
   let direct = Set([])
   let calls : Array[(Int32, Array[Int32])] = []
   let signatures : Array[Array[Int32]?] = Array::make(inputs.length(), None)
-  // An input slot stands for its value type or its callback result type,
-  // never both. Repeated calls equate corresponding argument types.
+  // An input slot stands for its value type or its callback result type, never both.
+  // Repeated calls equate corresponding argument types.
   let classes = Array::makei(inputs.length(), i => i)
   fn root(slot : Int32) -> Int32 {
     let mut i = slot
@@ -602,8 +601,8 @@ fn local_invocation_plan(
     calls.push((i, slots))
     Some(index)
   }
-  // A repeated callback can form an arbitrarily deep chain. Keep pending
-  // calls on the work stack and finish each after its last argument.
+  // A repeated callback can form an arbitrarily deep chain.
+  // Keep pending calls on the work stack and finish each after its last argument.
   let pending : Array[(Int32, ArrayView[Form], Array[Int32])] = []
   let mut expr = body
   while true {
@@ -659,8 +658,8 @@ fn local_invocation_plan(
 }
 
 ///|
-/// Assign variables to value inputs, then to callback results in evaluation
-/// order. An inner result and its use in the enclosing call share a variable.
+/// Assign variables to value inputs, then to callback results in evaluation order.
+/// An inner result and its use in the enclosing call share a variable.
 fn Scope::local_invocation(
   self : Scope,
   binder : Form,
@@ -723,8 +722,7 @@ fn Scope::local_invocation(
           List([Symbol("apply"), param, ..args.map(i => expressions[i])]),
         )
       }
-      // Restore the lexical boundaries so the ordinary closure lowering
-      // captures outer values and executes calls only at the final layer.
+      // Restore the lexical boundaries so the ordinary closure lowering captures outer values and executes calls only at the final layer.
       let mut body = expressions.last().unwrap()
       let mut result = types.last().unwrap()
       let mut end = inputs.length()
@@ -908,8 +906,7 @@ fn Scope::register_local_lambda(
 }
 
 ///|
-/// Reuse the generated code while keeping holes and callback identity
-/// specific to the source binding.
+/// Reuse the generated code while keeping holes and callback identity specific to the source binding.
 fn Scope::bind_partial_lambda(
   self : Scope,
   template : FunctionTemplate,
@@ -935,8 +932,8 @@ fn Scope::bind_partial_lambda(
 }
 
 ///|
-/// Derive the public signature in lambda order, then emit the ordinary
-/// array operation in operand order. The call evaluates each input once.
+/// Derive the public signature in lambda order, then emit the ordinary array operation in operand order.
+/// The call evaluates each input once.
 fn Scope::local_array_operation(
   self : Scope,
   binder : Form,
@@ -964,8 +961,8 @@ fn Scope::local_array_operation(
   for input in inputs {
     check_parameter_binder(input, names, self.registry.documents)
   }
-  // An independent source can be narrower than the destination. Give
-  // its element a fresh parameter without widening the mutable array.
+  // An independent source can be narrower than the destination.
+  // Give its element a fresh parameter without widening the mutable array.
   guard order[0] is Input(first) else { return None }
   let separate = op == "array/copy" && args[0] != args[2]
   let patterns = if separate {
@@ -1014,8 +1011,8 @@ fn Scope::local_array_operation(
     None => {
       let params = Array::make(inputs.length(), (Null, Null))
       let body : Array[Form] = [Symbol(op)]
-      // A literal writes the element annotation before its values. All
-      // inputs share that type, even when repeated or reordered.
+      // A literal writes the element annotation before its values.
+      // All inputs share that type, even when repeated or reordered.
       if op == "array/literal" {
         body.push(element)
       }
@@ -1194,8 +1191,8 @@ fn Scope::local_field_access(
 }
 
 ///|
-/// Solve equalities imposed by repeated uses before inferring individual
-/// calls. For example, duplicating x into (Pair A B) gives (Pair A A).
+/// Solve equalities imposed by repeated uses before inferring individual calls.
+/// For example, duplicating x into (Pair A B) gives (Pair A A).
 /// Fall back to ordinary lambda checking for incompatible annotations.
 fn TypeEnv::input_substitutions(
   self : TypeEnv,
@@ -1265,8 +1262,8 @@ fn Scope::local_constructor(
   order : Array[Int32],
   ops : Array[CheckedExpr],
 ) -> FunctionTemplate? raise CompileError {
-  // Access checks use the underlying declaration. Inference and the
-  // specialization key must retain the alias's own parameter order.
+  // Access checks use the underlying declaration.
+  // Inference and the specialization key must retain the alias's own parameter order.
   guard construction is List([keyword, annotation, ..]) else { return None }
   let spelling = match annotation {
     Symbol(name) if name != "_" && !self.decl.bindings.contains(name) => name
@@ -1327,8 +1324,8 @@ fn Scope::local_constructor(
       self.check_record_owner(owner)
       let labels = nominal.members.map(field => field.label)
       let (fields, _, _) = self.record_field_order(owner, labels, entries)
-      // Canonicalize by declaration position. The body reads only bound
-      // parameters, so caller expressions still run in their written order.
+      // Canonicalize by declaration position.
+      // The body reads only bound parameters, so caller expressions still run in their written order.
       let inverse = Array::make(labels.length(), -1)
       for source, field in fields {
         inverse[field] = source
@@ -1366,9 +1363,8 @@ fn Scope::local_constructor(
     _ => return None
   }
   let payload = if site is Some(_) { payload.map(project) } else { payload }
-  // The expected result can supply parameters missing from the payloads,
-  // including omitted optional fields. Keep diagnostics at this constructor
-  // even if a different binding has already created the same template.
+  // The expected result can supply parameters missing from the payloads, including omitted optional fields.
+  // Keep diagnostics at this constructor even if a different binding has already created the same template.
   let anchor : ConstructorSlots = match partial {
     Some(view) => view.site
     None =>
@@ -1464,8 +1460,8 @@ fn Scope::local_constructor(
           [Symbol("variant"), result, Symbol(label)]
         _ => [Symbol("new"), result]
       }
-      // Keep named construction when defaults are present. The ordinary
-      // checker then inserts defaults and wraps optional payloads per call.
+      // Keep named construction when defaults are present.
+      // The ordinary checker then inserts defaults and wraps optional payloads per call.
       let fields : Array[Form] = []
       for slot, i in order {
         let name = params[i].0
@@ -1514,8 +1510,8 @@ fn Scope::local_constructor(
       if target is NamedRecord(entries) {
         let field = entries[2 * source]
         if physical_equal(probe.token, field) {
-          // An explicit label describes storage. Its value token describes
-          // the input, which is the unwrapped payload for optional fields.
+          // An explicit label describes storage.
+          // Its value token describes the input, which is the unwrapped payload for optional fields.
           let stored = specialize(
             project(nominal.members[field_index].annotations[0]),
           )
@@ -1581,9 +1577,9 @@ fn Scope::callback_receiver(
 }
 
 ///|
-/// Only a known function parameter supplies a callback context. A bare
-/// generic parameter may store or compare the value instead. Leave invalid
-/// calls to the ordinary checker so this scan never changes error order.
+/// Only a known function parameter supplies a callback context.
+/// A bare generic parameter may store or compare the value instead.
+/// Leave invalid calls to the ordinary checker so this scan never changes error order.
 fn Scope::local_lambda_callback(
   self : Scope,
   receiver : CallbackReceiver,
@@ -1630,7 +1626,8 @@ fn Scope::local_lambda_callback(
 }
 
 ///|
-/// Count calls and callback arguments once per let chain. Aliases share the original entry.
+/// Count calls and callback arguments once per let chain.
+/// Aliases share the original entry.
 /// A value use still needs one concrete closure and the usual contextual hints.
 fn Scope::local_lambda_uses(
   self : Scope,
@@ -1699,8 +1696,7 @@ fn Scope::local_lambda_uses(
           init is List([_, List([Symbol("list"), .. params]), _]) &&
           lambda_sources(params, args) is Some(order) {
           forwards.push((usage, previous))
-          // Follow the callback through a permutation, provided the same
-          // input isn't also passed to an unconstrained value slot.
+          // Follow the callback through a permutation, provided the same input isn't also passed to an unconstrained value slot.
           if (!direct || self.valid_local_callee(id)) &&
             bound.get(id) is Some(Some(LocalInvoker(slots))) &&
             args.length() == slots.length() {
@@ -1725,8 +1721,8 @@ fn Scope::local_lambda_uses(
       inspect(init)
       pattern_names(binder.binding_target().0, name => active.remove(name))
     }
-    // Snapshot the target before installing the binder, including for
-    // self-shadowing aliases. Later rebindings must not redirect an alias.
+    // Snapshot the target before installing the binder, including for self-shadowing aliases.
+    // Later rebindings must not redirect an alias.
     if binder is Symbol(name) && name != "_" && init is Symbol(source) {
       bound[name] = self.callback_receiver(source, bound)
     } else {

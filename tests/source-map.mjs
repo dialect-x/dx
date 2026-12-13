@@ -18,8 +18,8 @@ try {
     '(fn (identity A) [(x A)] A', '  x)', '(fn greeting [] text/T', '  (identity (message)))']
   writeFileSync(helper, declarations.join('\n'))
   const line = '(fn label [] text/T "🙂") (fn main [] unit/T  '
-  // The dead import and its local boolean adapter shift different index
-  // spaces. Neither should occupy an ordinal in the emitted source map.
+  // The dead import and its local boolean adapter shift different index spaces.
+  // Neither should occupy an ordinal in the emitted source map.
   const source = ['(import-fn dormant "unused" "flag" [] bool/T)', '(import std/cli)', '(import support :as u)', line,
     '  (let s (label) (cli/println (u/greeting))))', '(export "probe" main)',
     '(export "label" label)', '(export "greeting" u/greeting)']
@@ -79,8 +79,8 @@ try {
   }
   writeFileSync(file, source.join('\r\n'))
   const first = verify(4, 2)
-  // Ten supplementary characters, four ASCII characters and ".map" give
-  // a 128-byte percent-encoded URL. Both nested lengths now need two bytes.
+  // Ten supplementary characters, four ASCII characters and ".map" give a 128-byte percent-encoded URL.
+  // Both nested lengths now need two bytes.
   const longName = '🙂'.repeat(10) + '.bin'
   const longPath = join(work, 'bin', longName)
   execFileSync(dx, ['build', file, '--source-map', '-o', longPath])
@@ -105,8 +105,7 @@ try {
   execFileSync(dx, ['build', file, '-o', wasm])
   assert.equal(WebAssembly.Module.customSections(new WebAssembly.Module(readFileSync(wasm)), 'sourceMappingURL').length, 0)
 
-  // Follow each factory’s ref.func to the real binary body, including both
-  // specializations of the same capturing lambda and a named-function adapter.
+  // Follow each factory’s ref.func to the real binary body, including both specializations of the same capturing lambda and a named-function adapter.
   const captureSource = ['(fn (capture A) [(value A)] (-> A A)', '  (lambda [unused]', '    value))',
     '(fn plus [(x i32/T)] i32/T (+ x 1))', '(fn adapter [] (-> i32/T i32/T) plus)']
   writeFileSync(helper, captureSource.join('\n'))

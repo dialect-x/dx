@@ -15,7 +15,8 @@ priv struct TypeAlias {
 priv struct SignatureTypeUse {
   resolved : Form
   token : Form
-  // None is a bare name. Some(0) is a parenthesized name.
+  // None is a bare name.
+  // Some(0) is a parenthesized name.
   arguments : Int32?
 }
 
@@ -43,8 +44,8 @@ fn alias_arity_error(
 }
 
 ///|
-/// Follow alias edges before instantiating nominal types. A nominal record or
-/// enum can recursively refer to an alias for itself.
+/// Follow alias edges before instantiating nominal types.
+/// A nominal record or enum can recursively refer to an alias for itself.
 fn collect_type_aliases(
   forms : Array[Form],
   privacy : PrivateFunctions,
@@ -153,8 +154,7 @@ fn collect_type_aliases(
       }
     }
   }
-  // Imports may form cycles, so validate written signatures after collecting
-  // aliases from all reachable modules, including forward declarations.
+  // Imports may form cycles, so validate written signatures after collecting aliases from all reachable modules, including forward declarations.
   for occurrence in privacy.signature_types {
     if occurrence.resolved is Symbol(name) &&
       targets.get(name) is Some(alias_def) {
@@ -236,8 +236,9 @@ fn TypeEnv::substitute_type(
   args : ArrayView[Form],
   params : Array[String],
 ) -> Form raise CompileError {
-  // Annotations have already passed arity checking. Substitute only in the
-  // alias body. Arguments belong to the caller and retain their bindings.
+  // Annotations have already passed arity checking.
+  // Substitute only in the alias body.
+  // Arguments belong to the caller and retain their bindings.
   fn substitute(form : Form, bound : Array[String]) -> Form raise CompileError {
     match form {
       Symbol(id) if bound.search(id) is Some(i) => args[i]

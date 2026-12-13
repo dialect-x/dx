@@ -25,7 +25,8 @@
   (head xs))
 
 (test "explicit and inferred item types specialize independently"
-  (let/* [(xs (array/literal _ 42))
+  (let/* [
+    (xs (array/literal _ 42))
     (ys (array/literal _ true))]
     (and (= (head xs) 42)
       (concrete ys)
@@ -47,7 +48,8 @@
   (do (array/set log 0 (+ (* (array/get log 0) 10) n)) n))
 
 (test "a projected input is evaluated once before its receiver"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (value (choose (mark log 1) (array/literal _ (mark log 2))))]
     (and (= value 1) (= (array/get log 0) 12))))
 
@@ -80,7 +82,8 @@
   (= (method Inspect map 0 (lambda [b] (if b 42 0)) (array/literal _ true)) 42))
 
 (test "static methods evaluate projected inputs before their receivers"
-  (let/* [(log (array/literal _ 0))
+  (let/* [
+    (log (array/literal _ 0))
     (value (method/static Inspect choose i32/T (mark log 1) (array/literal _ (mark log 2))))]
     (and (= value 1) (= (array/get log 0) 12))))
 

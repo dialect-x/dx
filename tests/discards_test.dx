@@ -22,7 +22,8 @@
     (and (= (stop) 42) (= (global/get seen) 1))))
 
 (test "typed discards preserve later lambda parameters and a captured value"
-  (let/* [(offset 40)
+  (let/* [
+    (offset 40)
     (add (lambda [(_ bool/T) (_ i32/T) (n i32/T)] (+ n offset)))]
     (= (add false 99 2) 42)))
 
@@ -33,7 +34,8 @@
 
 (test "discarded bindings run their initializers once"
   (do (global/set seen 0)
-    (let/* [(_ (mark 1))
+    (let/* [
+      (_ (mark 1))
       ((_ i32/T) (mark 2))]
       (= (global/get seen) 12))))
 
@@ -45,6 +47,7 @@
     (and (= (early) 42) (= (global/get seen) 0))))
 
 (test "separate patterns may shadow names and repeat discards"
-  (let/* [([n [_ _]] (pair/make 40 (pair/make 1 true)))
+  (let/* [
+    ([n [_ _]] (pair/make 40 (pair/make 1 true)))
     ([_ n] (pair/make false (+ n 2)))]
     (= n 42)))

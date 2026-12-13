@@ -100,8 +100,8 @@ export function checkBase64(compile) {
   for (const n of [0, 2, 3, 4, 255, 256, 257, 65537]) {
     check(Buffer.from(Array.from({length: n}, (_, i) => (73 * i + 19) & 255)))
   }
-  // Node accepts noncanonical forms. Only a spelling that survives
-  // decoding and re-encoding unchanged is valid for the strict codec.
+  // Node accepts noncanonical forms.
+  // Only a spelling that survives decoding and re-encoding unchanged is valid for the strict codec.
   for (const digit of 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=?!') {
     for (const s of [`A${digit}==`, `AB${digit}=`, `ABC${digit}`, `AA=${digit}`, `AA==${digit}`]) {
       assert.equal(decode(s) !== null, Buffer.from(s, 'base64').toString('base64') === s, s)

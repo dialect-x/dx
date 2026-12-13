@@ -60,7 +60,8 @@
     (match (get job mode) ((Quick) true) ((Full) false))))
 
 (test "copying a record retains an explicit override"
-  (let/* [(job (new jobs/Job {id 1 mode (variant _ Full)}))
+  (let/* [
+    (job (new jobs/Job {id 1 mode (variant _ Full)}))
     (copy (with job {id 2}))]
     (and (= (get copy id) 2)
       (match (get copy mode) ((Full) true) ((Quick) false)))))
@@ -81,7 +82,8 @@
       (= (pick (variant _ Empty) 42) 42))))
 
 (test "local record constructors preserve imported defaults between supplied fields"
-  (let/* [(make (lambda [x y] (new jobs/Task {last y first x})))
+  (let/* [
+    (make (lambda [x y] (new jobs/Task {last y first x})))
     (numbers (make 1 42))
     (flags (apply make true false))]
     (and (= (get numbers last) 42)

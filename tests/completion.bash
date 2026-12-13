@@ -35,8 +35,7 @@ COMP_CWORD=4
 _dx_report_complete test-report pr 'a b'
 [[ ${COMPREPLY[*]} == protocols ]]
 
-# A single-command program must also stop before its handler and preserve
-# whitespace in one candidate through the NUL-delimited protocol.
+# A single-command program must also stop before its handler and preserve whitespace in one candidate through the NUL-delimited protocol.
 COMP_WORDS=(greet -s ve)
 COMP_CWORD=2
 _dx_complete "$repo/dx" run "$repo/tests/fixtures/completion.dx"

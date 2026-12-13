@@ -434,8 +434,8 @@ fn ContinuationReply::pack(
 }
 
 ///|
-// Join on native results when every handler exits, resumes, or builds a
-// fresh pair. Keep existing pairs intact if any handler returns one.
+// Join on native results when every handler exits, resumes, or builds a fresh pair.
+// Keep existing pairs intact if any handler returns one.
 fn Scope::native_handlers(
   self : Scope,
   handlers : Array[ResumeHandler],

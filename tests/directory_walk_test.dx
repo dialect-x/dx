@@ -75,8 +75,9 @@
     (array/literal _ "a/sub" "a/β")))
 
 (test "sorting a directory leaves the reader's array in its original order"
-  (let/* [(entries (array/literal dir/Entry
-    (new dir/Entry "z" (variant dir/Kind File)) (new dir/Entry "a" (variant dir/Kind File))))
+  (let/* [
+    (entries (array/literal dir/Entry
+      (new dir/Entry "z" (variant dir/Kind File)) (new dir/Entry "a" (variant dir/Kind File))))
     (items (dir/walk "." (lambda [_] (variant result/T Ok entries))))]
     (and (equal/same (array/of-iter (iter/map items name)) (array/literal _ "a" "z"))
       (text/= (get (array/get entries 0) name) "z"))))

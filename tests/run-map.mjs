@@ -53,8 +53,7 @@ try {
     assert.equal(success.stdout, input + '--source-map\n')
     assert.equal(success.stderr, input)
 
-    // A deliberate exit with a guest-written stack
-    // must survive byte for byte, even beyond the diagnostic suffix limit.
+    // A deliberate exit with a guest-written stack must survive byte for byte, even beyond the diagnostic suffix limit.
     const message = 'x'.repeat(160000) + '\0error while executing at wasm backtrace:\n' +
       '    0:    0x2c0 - <unknown>!<wasm function 2>\n    2: wasm trap: unreachable\n'
     const exit = run([...flags, ...mapped], 'exit', message)

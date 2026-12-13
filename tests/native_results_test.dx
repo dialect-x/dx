@@ -10,7 +10,8 @@
 (table slots (FnRef i32/T [i32/T i64/T bool/T]) 1 :init (ref/values split))
 
 (test "a typed callback returns three native results once"
-  (let/* [(before (global/get calls))
+  (let/* [
+    (before (global/get calls))
     ([a [b ok]] (apply (table/get slots 0) 40))]
     (and ok (= (+ a (i64/low-bits b)) 42) (= (global/get calls) (+ before 1)))))
 
@@ -82,7 +83,8 @@
       ((Some _) false))))
 
 (test "a trailing result supplies the type of a preceding hole"
-  (let/* [(f (as (FnRef [_ (option/T bool/T)]) (ref/values empty-two)))
+  (let/* [
+    (f (as (FnRef [_ (option/T bool/T)]) (ref/values empty-two)))
     ([x _] (apply f))]
     (match x
       ((None) true)
@@ -98,7 +100,8 @@
       ((Some _) false))))
 
 (test "a later input constrains a callback choice without reordering effects"
-  (let/* [(_ (global/set calls 0))
+  (let/* [
+    (_ (global/set calls 0))
     ([x y] (with-input
       (if (do (global/set calls 21) true)
         (ref/values duplicate)

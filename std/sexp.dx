@@ -4,7 +4,8 @@
 (import std/result)
 (import std/text)
 
-; Tags are syntax. External names and values belong in quoted leaves.
+; Tags are syntax.
+; External names and values belong in quoted leaves.
 (enum T (String text/T) (Node text/T (array/T T)))
 (enum Error (TooDeep) (InvalidTag text/T))
 

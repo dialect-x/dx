@@ -69,8 +69,7 @@ fn Scope::array_operation(
 }
 
 ///|
-/// Keep the checked literal in discard position so the command pass visits
-/// its elements once, including any host calls and potentially trapping work.
+/// Keep the checked literal in discard position so the command pass visits its elements once, including any host calls and potentially trapping work.
 fn Scope::array_length(self : Scope, receiver : CheckedExpr) -> CheckedExpr {
   if self.registry.command_targets is Some(_) &&
     receiver.op is ArrayLiteral(_, _) {
@@ -85,8 +84,8 @@ fn Scope::array_length(self : Scope, receiver : CheckedExpr) -> CheckedExpr {
 }
 
 ///|
-/// Select only an in-bounds literal index. Dynamic and invalid indices
-/// still go through Wasm bounds checking after the elements are evaluated.
+/// Select only an in-bounds literal index.
+/// Dynamic and invalid indices still go through Wasm bounds checking after the elements are evaluated.
 fn Scope::fixed_item(
   self : Scope,
   receiver : CheckedExpr,
@@ -113,8 +112,8 @@ fn ValueType::array_heap_or_exit(self : ValueType) -> Int32? raise CompileError 
 }
 
 ///|
-/// Tables, arrays and segments can copy entries into wider slots. This
-/// does not change the type of either container or allow mutable aliasing.
+/// Tables, arrays and segments can copy entries into wider slots.
+/// This does not change the type of either container or allow mutable aliasing.
 fn ValueType::can_copy_into(self : ValueType, target : ValueType) -> Bool {
   if self == target || self.widens_to(target) {
     return true
@@ -310,7 +309,8 @@ fn Scope::array_item_error(
   index : Int32,
   error : CompileError,
 ) -> CompileError {
-  // Keep more precise diagnostics. Element zero follows the annotation.
+  // Keep more precise diagnostics.
+  // Element zero follows the annotation.
   guard error is TypeMismatch(expected, actual) &&
     self.registry.token_location(head, target=Argument(index + 1, false))
     is Some((file, line, column, _)) else {
@@ -461,9 +461,9 @@ fn Scope::array_literal(
 }
 
 ///|
-/// Gather a prefix until an element type is known. Each arm retains its own
-/// operands, so resolving an earlier factory after a later value never changes
-/// runtime order. Remaining items take the ordinary contextual checking path.
+/// Gather a prefix until an element type is known.
+/// Each arm retains its own operands, so resolving an earlier factory after a later value never changes runtime order.
+/// Remaining items take the ordinary contextual checking path.
 fn Scope::infer_array_prefix(
   self : Scope,
   head : Form,
@@ -544,8 +544,8 @@ fn Scope::infer_array_prefix(
       break
     }
   }
-  // A typed lambda can supply the parameters while an earlier untyped
-  // one supplies the missing output. Collect both before finishing either.
+  // A typed lambda can supply the parameters while an earlier untyped one supplies the missing output.
+  // Collect both before finishing either.
   if context.hint is None && callbacks is Some(group) && group.inputs is Some(_) {
     for i in waiting {
       prefix[i] = self.sibling_callback_arm(group, items[i], pattern) catch {

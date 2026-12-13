@@ -4,8 +4,9 @@
 (import std/result)
 (import std/vector)
 
-; A Wasm source map has one generated line. Offsets count bytes from
-; the start of the module. Original lines and UTF-16 columns start at zero.
+; A Wasm source map has one generated line.
+; Offsets count bytes from the start of the module.
+; Original lines and UTF-16 columns start at zero.
 (struct/opaque T
   [(digits (vector/T i32/T))
     (mut offset i32/T)
@@ -21,14 +22,15 @@
   (new T (vector/create) 0 0 0 0))
 
 (fn/private emit [(out (vector/T i32/T)) (bits i32/T)] unit/T
-  (let/* [(rest (i32/>>> bits 5))
+  (let/* [
+    (rest (i32/>>> bits 5))
     (digit (i32/| (i32/& bits 31) (if (= rest 0) 0 32)))]
     (do
       (vector/push out (text/code-unit-at "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" digit))
       (if (= rest 0) () (emit out rest)))))
 
-; Each delta is a difference of two nonnegative i32 values. Its
-; magnitude fits in 31 bits, with the sign in the low bit.
+; Each delta is a difference of two nonnegative i32 values.
+; Its magnitude fits in 31 bits, with the sign in the low bit.
 (fn/private delta [(out (vector/T i32/T)) (value i32/T)] unit/T
   (emit out (if (< value 0)
     (i32/| (i32/<< (- 0 value) 1) 1)
@@ -64,7 +66,8 @@
     (do (begin map offset) (variant _ Ok ()))))
 
 (fn mappings [(map T)] text/T
-  (let/* [(digits (get map digits))
+  (let/* [
+    (digits (get map digits))
     (n (vector/length digits))
     (out (array/new-default i32/T n))]
     (do
@@ -105,7 +108,8 @@
                     (read-bits r (+ shift 5) next)))))))))))
 
 (fn/private read-coordinate [(r Reader) (previous i32/T) (generated bool/T)] (result/T i32/T DecodeError)
-  (let/* [(at (get r at))
+  (let/* [
+    (at (get r at))
     (bits (try-result (read-bits r 0 0)))
     (negative (!= (i32/& bits 1) 0))
     (magnitude (i32/>>> bits 1))
@@ -116,14 +120,16 @@
           (variant _ Ok value))))))
 
 (fn/private read-location [(r Reader) (previous Location)] (result/T Location DecodeError)
-  (let/* [(source (try-result (read-coordinate r (get previous source) false)))
+  (let/* [
+    (source (try-result (read-coordinate r (get previous source) false)))
     (line (try-result (read-coordinate r (get previous line) false)))
     (column (try-result (read-coordinate r (get previous column) false)))]
     (if (boundary r) (variant _ Ok (new Location source line column))
       (variant _ Err (variant DecodeError ExtraField (get r at))))))
 
 (fn/private read-segments [(r Reader) (out (vector/T Segment)) (last i32/T) (previous Location)] (result/T Index DecodeError)
-  (let/* [(offset (try-result (read-coordinate r last true)))
+  (let/* [
+    (offset (try-result (read-coordinate r last true)))
     (gap (boundary r))
     (current (if gap previous (try-result (read-location r previous))))
     (at (get r at))]
@@ -142,7 +148,8 @@
 
 ; The last segment at or before the byte wins, including an explicit gap.
 (fn maybe-lookup [(index Index) (offset i32/T)] (option/T Location)
-  (let/* [(segments (get index segments))
+  (let/* [
+    (segments (get index segments))
     (end (array/upper-bound-by segments offset (lambda [s] (get s offset))))]
     (if (= end 0) (variant _ None)
       (get (array/get segments (- end 1)) location))))

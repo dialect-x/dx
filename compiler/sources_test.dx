@@ -6,7 +6,8 @@
 (import std/vector)
 
 (test "shared dependencies and cycles read each path once in depth-first order"
-  (let/* [(reads ((vector/create text/T)))
+  (let/* [
+    (reads ((vector/create text/T)))
     (load (lambda [(path text/T)] (result/T text/T text/T)
       (do (vector/push reads path)
         (match path

@@ -123,7 +123,8 @@
 
 (fn/private (bound-range Item (Key order/Ord)) [(items (array/T Item)) (key Key) (project (-> Item Key)) (low i32/T) (high i32/T) (after-equal bool/T)] i32/T
   (if (= low high) low
-    (let/* [(mid (+ low (i32/shift-right-unsigned (- high low) 1)))
+    (let/* [
+      (mid (+ low (i32/shift-right-unsigned (- high low) 1)))
       (advance (match (order/compare (project (array/get items mid)) key)
         ((Less) true) ((Equal) after-equal) ((Greater) false)))]
       (if advance (bound-range items key project (+ mid 1) high after-equal)
@@ -151,7 +152,9 @@
 (fn/private (merge (T order/Ord)) [(source (array/T T)) (dest (array/T T)) (left i32/T) (middle i32/T) (right i32/T) (end i32/T) (out i32/T)] unit/T
   (if (= left middle) (array/copy dest out source right (- end right))
     (if (= right end) (array/copy dest out source left (- middle left))
-      (let/* [(a (array/get source left)) (b (array/get source right))]
+      (let/* [
+        (a (array/get source left))
+        (b (array/get source right))]
         (match (order/compare a b)
           ((Greater)
             (do (array/set dest out b)
@@ -160,8 +163,8 @@
             (do (array/set dest out a)
               (merge source dest (+ left 1) middle right end (+ out 1)))))))))
 
-; Both arrays start with the same values. Each level writes its result
-; into dest, so its two child ranges are sorted into source.
+; Both arrays start with the same values.
+; Each level writes its result into dest, so its two child ranges are sorted into source.
 (fn/private (sort-range (T order/Ord)) [(source (array/T T)) (dest (array/T T)) (start i32/T) (end i32/T)] unit/T
   (let length (- end start)
     (if (< length 2) ()
@@ -210,7 +213,8 @@
   (match items
     ((Empty) (array/literal Item))
     ((Link first rest)
-      (let/* [(size (list/fold rest 1 (lambda [n _] (+ n 1))))
+      (let/* [
+        (size (list/fold rest 1 (lambda [n _] (+ n 1))))
         (out (array/repeat first size))]
         (do
           (list/fold rest 1 (lambda [i item]

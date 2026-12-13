@@ -55,8 +55,8 @@
       (lambda [rest item]
         (prepend (transform item) rest)))))
 
-; The accumulator shares the tail-call discipline of list/fold. Reverse once
-; at the end so the result and predicate evaluation both follow source order.
+; The accumulator shares the tail-call discipline of list/fold.
+; Reverse once at the end so the result and predicate evaluation both follow source order.
 (fn/private (filter-into Item) [(items (T Item)) (keep (-> Item bool/T)) (acc (T Item))] (T Item)
   (match items ((Empty) (reverse acc))
     ((Link first rest)

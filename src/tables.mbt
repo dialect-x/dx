@@ -405,8 +405,8 @@ fn emit_elements(
       }
       _ => continue
     }
-    // Global reads need expression encoding even when every entry is
-    // non-null. Without an explicit passive type, allow a nullable seed.
+    // Global reads need expression encoding even when every entry is non-null.
+    // Without an explicit passive type, allow a nullable seed.
     let expression_entries = items.any(item => {
       item is List([Symbol("ref/null-func" | "ref/null" | "global/get"), ..])
     })
@@ -576,8 +576,8 @@ fn Scope::table_call(
     return { ..index, ty: Never(result), }
   }
   operands.push({ ty: I32, op: LocalGet(slot), operands: [], })
-  // Even a tail call can trap during dispatch, before replacing the
-  // caller. Keep the marker with the immediates for both opcode choices.
+  // Even a tail call can trap during dispatch, before replacing the caller.
+  // Keep the marker with the immediates for both opcode choices.
   let call_signature = if self.instruction_position(head)
     is Some((line, column)) {
     "(;dx.trap \{line} \{column};) " + call_signature
@@ -666,8 +666,8 @@ fn FunctionTemplate::initializer_arguments(
 }
 
 ///|
-// Only incomplete result vectors need per-slot hints. Keep them out of
-// ValueType so no unresolved slot can enter a concrete Wasm signature.
+// Only incomplete result vectors need per-slot hints.
+// Keep them out of ValueType so no unresolved slot can enter a concrete Wasm signature.
 priv struct NativeHints {
   parts : Array[ValueType?]
   slots : Array[ValueType?]
@@ -700,8 +700,9 @@ fn TypeEnv::native_hints(
 }
 
 ///|
-// Scheduling and specialization must see the same constraints. Walk the
-// right spine only. A pair in a left field is one native reference.
+// Scheduling and specialization must see the same constraints.
+// Walk the right spine only.
+// A pair in a left field is one native reference.
 fn Scope::reference_bindings(
   self : Scope,
   template : FunctionTemplate,
@@ -734,8 +735,8 @@ fn Scope::reference_bindings(
     }
     guard self.records.expand_outer_aliases(rest, params)
       is List([Symbol("pair/T"), left, right]) else {
-      // A parameter may stand for a whole pair suffix. Only a complete
-      // suffix can determine that parameter.
+      // A parameter may stand for a whole pair suffix.
+      // Only a complete suffix can determine that parameter.
       let suffix = hints.slots[i:]
       if suffix.iter().all(t => t is Some(_)) {
         let types = suffix.map(t => t.unwrap())

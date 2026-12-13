@@ -174,8 +174,8 @@ try {
   assert.match(generated.stderr, /case 1 of 100, replay with --seed 0 --cases 1/)
   assert.equal(run(1, '--seed', '0', '--cases', '1', 'a_test.dx').stderr,
     generated.stderr.replace('case 1 of 100', 'case 1 of 1'))
-  // Force cold misses on both runs, including a second batch. A bad
-  // file, a failing case and later successful files must keep their order.
+  // Force cold misses on both runs, including a second batch.
+  // A bad file, a failing case and later successful files must keep their order.
   mkdirSync(join(cwd, 'batch'))
   const batch = Array.from({length: 35}, (_, i) => 'batch/' + String(i).padStart(2, '0') + '_test.dx')
   try {

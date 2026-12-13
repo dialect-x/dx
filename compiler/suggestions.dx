@@ -10,7 +10,9 @@
 
 ; At the first mismatch, skip one extra scalar, a substitution or an adjacent swap.
 (fn/private one-name-edit [(left (array/T i32/T)) (right (array/T i32/T))] bool/T
-  (let/* [(size (array/length left)) (gap (- (array/length right) size))]
+  (let/* [
+    (size (array/length left))
+    (gap (- (array/length right) size))]
     (if (< gap 0) (one-name-edit right left)
       (and (<= gap 1)
         (let i (first-difference left right 0 0)
@@ -25,7 +27,9 @@
 (fn/private search [(written (array/T i32/T)) (units i32/T) (candidates (array/T text/T))
   (i i32/T) (found (option/T text/T))] (option/T text/T)
   (if (= i (array/length candidates)) found
-    (let/* [(candidate (array/get candidates i)) (delta (- (text/code-unit-length candidate) units))]
+    (let/* [
+      (candidate (array/get candidates i))
+      (delta (- (text/code-unit-length candidate) units))]
       (if (and (>= delta -2) (<= delta 2)
         (! (text/= candidate "_")) (! (text/contains candidate "/"))
         (one-name-edit written (array/of-iter (iter/of-text candidate))))

@@ -11,7 +11,8 @@
     (match (l/get source "absent") ((None) true) (_ false))))
 
 (test "one generic caller reads maps, arrays and lists without changing them"
-  (let/* [(entries (array/literal _ (pair/make "key" 1) (pair/make "answer" 42) (pair/make "answer" 0)))
+  (let/* [
+    (entries (array/literal _ (pair/make "key" 1) (pair/make "answer" 42) (pair/make "answer" 0)))
     (items (list/of-array entries))
     (table ((map/create text/T i32/T)))]
     (do
@@ -27,9 +28,10 @@
     (match (l/get store 2) ((None) true) (_ false))))
 
 (test "a stored None is distinct from a miss"
-  (let/* [(entries (array/literal (pair/T i32/T (option/T bool/T))
-    (pair/make 1 (variant _ None))
-    (pair/make 1 (variant _ Some true))))
+  (let/* [
+    (entries (array/literal (pair/T i32/T (option/T bool/T))
+      (pair/make 1 (variant _ None))
+      (pair/make 1 (variant _ Some true))))
     (table ((map/create i32/T (option/T bool/T))))]
     (do
       (map/put table 1 (variant _ Some true))
@@ -46,7 +48,8 @@
 (impl equal/Eq Key (equal same))
 
 (test "sequential lookup needs only equality and stops at the first matching key"
-  (let/* [(key (new Key 3 false))
+  (let/* [
+    (key (new Key 3 false))
     (entries (array/literal _
       (pair/make (new Key 3 false) "first")
       (pair/make (new Key 3 true) "second")))
@@ -61,7 +64,8 @@
       (match (l/get (list/of-array entries) 0) ((None) true) (_ false)))))
 
 (test "layered lookup keeps live overrides and searches defaults in order"
-  (let/* [(table ((map/create text/T i32/T)))
+  (let/* [
+    (table ((map/create text/T i32/T)))
     (defaults (list/of-array (array/literal _ (pair/make "answer" 0))))
     (layers (array/literal _ (l/of table) (l/of defaults)
       (l/of (array/literal _ (pair/make "answer" 1)))))
@@ -83,7 +87,8 @@
   (get unexpected))
 
 (test "a stored None stops the search before the next source"
-  (let/* [(table ((map/create i32/T (option/T bool/T))))
+  (let/* [
+    (table ((map/create i32/T (option/T bool/T))))
     (entries (array/literal (pair/T i32/T (option/T bool/T)) (pair/make 1 (variant _ None))))
     (layers (array/literal _ (l/of table) (l/of entries) (l/of (new Unreachable))))]
     (and
@@ -91,7 +96,8 @@
       (match (l/get (list/of-array layers) 1) ((Some (None)) true) (_ false)))))
 
 (test "empty and nested groups preserve equality-only keys"
-  (let/* [(key (new Key 17 false))
+  (let/* [
+    (key (new Key 17 false))
     (empty (array/literal (l/T Key text/T)))
     (entries (array/literal _ (pair/make key "value")))
     (sources (array/literal _ (l/of empty) (l/of entries)))

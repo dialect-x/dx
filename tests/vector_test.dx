@@ -6,8 +6,11 @@
 (struct/private (Row A) [(xs (v/T A))] :derive [equal/Eq order/Ord])
 
 (test "derived comparison uses vector contents and shorter prefixes sort first"
-  (let/* [(a ((v/create i32/T))) (b ((v/create i32/T)))
-    (x (new Row a)) (y (new Row b))]
+  (let/* [
+    (a ((v/create i32/T)))
+    (b ((v/create i32/T)))
+    (x (new Row a))
+    (y (new Row b))]
     (and (equal/same x y)
       (match (order/compare x y) ((Equal) true) (_ false))
       (do (v/push a 2) (v/push b 2) (v/push b 0)
@@ -35,7 +38,10 @@
       xs)))
 
 (test "comparison skips spare capacity and stops at the first difference"
-  (let/* [(a (triple 2)) (b (triple 2)) (c (triple 4))]
+  (let/* [
+    (a (triple 2))
+    (b (triple 2))
+    (c (triple 4))]
     (do (global/set visits 0)
       (and (equal/same a b) (= (global/get visits) 3)
         (match (order/compare a b) ((Equal) true) (_ false))
@@ -49,7 +55,8 @@
 (struct/private Cell [(mut value i32/T)])
 
 (test "vector cursors keep their own positions and initial length across growth"
-  (let/* [(xs ((v/create Cell)))
+  (let/* [
+    (xs ((v/create Cell)))
     (empty (cursor/of-vector xs))
     (a (new Cell 1))
     (b (new Cell 2))
@@ -73,13 +80,16 @@
           (match (v/maybe-get copy 1) ((Some item) (ref/same item b)) (_ false)))))))
 
 (test "vector cursor round trip preserves order and creates independent storage"
-  (let/* [(xs (v/of-iter (cursor/range 1 9)))
+  (let/* [
+    (xs (v/of-iter (cursor/range 1 9)))
     (copy (v/of-iter (cursor/of-vector xs)))]
     (and (equal/same xs copy)
       (do (v/push copy 9) (= (v/length xs) 8)))))
 
 (test "one generic cursor alias handles both levels of a vector of vectors"
-  (let/* [(rows ((v/create (v/T i32/T)))) (walk cursor/of-vector)]
+  (let/* [
+    (rows ((v/create (v/T i32/T))))
+    (walk cursor/of-vector)]
     (do (v/push rows (v/of-iter (cursor/range 1 3)))
       (v/push rows (v/of-iter (cursor/range 3 5)))
       (equal/same (v/of-iter (cursor/flat-map (walk rows) walk))

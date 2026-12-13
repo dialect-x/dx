@@ -25,8 +25,8 @@ check_candidates 'greet -s ve' 'very formal' 'very casual'
 check_candidates 'greet -s very\ f' 'very formal'
 check_candidates 'greet --style=lit' '--style=literal $(echo surprise)'
 
-# A failed command must never offer its partial output. Tabs and newlines
-# would turn a single choice into extra completions or a description.
+# A failed command must never offer its partial output.
+# Tabs and newlines would turn a single choice into extra completions or a description.
 function _failed
     printf 'partial\0'
     return 1

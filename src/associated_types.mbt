@@ -147,8 +147,8 @@ fn AssociatedTypes::resolve(
 }
 
 ///|
-/// A bounded receiver's item is abstract during symbolic checking. Different
-/// receivers and unrelated traits must never share the same projection.
+/// A bounded receiver's item is abstract during symbolic checking.
+/// Different receivers and unrelated traits must never share the same projection.
 fn TypeEnv::method_bindings(
   self : TypeEnv,
   owner : String,
@@ -317,8 +317,7 @@ fn Form::contains_projection(self : Form) -> Bool {
 
 ///|
 /// A projection can precede its receiver even within the same argument.
-/// Once all parameters are known, check the entire shape against the
-/// original operand without evaluating it again.
+/// Once all parameters are known, check the entire shape against the original operand without evaluating it again.
 fn Scope::check_projected_inputs(
   self : Scope,
   call : PendingCall,

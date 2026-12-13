@@ -22,8 +22,8 @@ fn FunctionRegistry::result_annotation_error(
 }
 
 ///|
-/// Rebuild the type structurally. Private names are internal symbols, and
-/// concrete heap indices cannot cross into another type environment.
+/// Rebuild the type structurally.
+/// Private names are internal symbols, and concrete heap indices cannot cross into another type environment.
 fn TypeEnv::result_annotation(
   self : TypeEnv,
   ty : ValueType,
@@ -52,8 +52,7 @@ fn TypeEnv::result_annotation(
       List([Symbol("type/of"), Symbol(owner), Symbol(item), Symbol(param)])
     Rigid(name) | Constrained(name, _) => Symbol(name)
     other if shadowed is Some(names) && names.contains(other.name()) => {
-      // A closed type passed through a parameter stays closed even if a
-      // caller type variable has the same spelling.
+      // A closed type passed through a parameter stays closed even if a caller type variable has the same spelling.
       let key = "{closed-type}" + other.name()
       self.resolved_aliases[key] = other
       Symbol(key)
@@ -63,16 +62,16 @@ fn TypeEnv::result_annotation(
 }
 
 ///|
-/// Use the callback checker for the same branch, return and propagation
-/// rules as a lambda without an expected result. This scope is never emitted.
+/// Use the callback checker for the same branch, return and propagation rules as a lambda without an expected result.
+/// This scope is never emitted.
 fn FunctionRegistry::infer_helper(
   self : FunctionRegistry,
   template : FunctionTemplate,
   records : TypeEnv,
   probe : TypeProbe?,
 ) -> (ValueType, Form) raise CompileError {
-  // Only the parameters are fixed. The temporary declaration never
-  // enters the registry, and a recursive call needs a written signature.
+  // Only the parameters are fixed.
+  // The temporary declaration never enters the registry, and a recursive call needs a written signature.
   let parameters = template.symbolic_parameters(records)
   let owner = { ..template, result: Symbol("unit/T"), }.instantiate(
     parameters, records,
@@ -82,8 +81,8 @@ fn FunctionRegistry::infer_helper(
   let prefix = scope.bind_callable_params(owner.params, 0)
   let result = scope.infer_partial_result(template, prefix, probe)
   let annotation = records.result_annotation(result)
-  // A type parameter can shadow a concrete name. Never turn a concrete
-  // result into a parameter when rebuilding a generic signature.
+  // A type parameter can shadow a concrete name.
+  // Never turn a concrete result into a parameter when rebuilding a generic signature.
   if annotation.first_type_hole() is Some(_) ||
     (
       !parameters.is_empty() &&
@@ -95,9 +94,9 @@ fn FunctionRegistry::infer_helper(
 }
 
 ///|
-/// Resolve only dependencies encountered by normal lexical lookup. Retry
-/// a caller after its missing signature is available, without recursing on
-/// the host stack. Discard temporary bodies, specialization and heap indices.
+/// Resolve only dependencies encountered by normal lexical lookup.
+/// Retry a caller after its missing signature is available, without recursing on the host stack.
+/// Discard temporary bodies, specialization and heap indices.
 fn resolve_private_results(
   forms : Array[Form],
   privacy : PrivateFunctions,
@@ -180,8 +179,8 @@ fn resolve_private_results(
 }
 
 ///|
-/// Only structural annotations cross checks. Never keep a temporary type
-/// index, checked expression, or token from the previous input.
+/// Only structural annotations cross checks.
+/// Never keep a temporary type index, checked expression, or token from the previous input.
 priv struct InferredResults {
   sources : Array[(String, String)]
   annotations : Map[String, Form]
@@ -235,8 +234,8 @@ fn infer_private_results(
 }
 
 ///|
-/// Each exit owns an operand buffer. Fill it after the other exits and
-/// fallthrough have contributed their type arguments, before code generation.
+/// Each exit owns an operand buffer.
+/// Fill it after the other exits and fallthrough have contributed their type arguments, before code generation.
 priv struct PartialReturns {
   context : ArmContext
   exits : Array[(Scope, Form, InferredArm, Array[CheckedExpr])]

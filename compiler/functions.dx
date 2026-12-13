@@ -18,7 +18,8 @@
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) written :rest) parts))
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
         (raise (signatures/error ctx token (text/format "duplicate binding '" name "'")))
-        (let/* [(type (try-result (signatures/annotation ctx written)))
+        (let/* [
+          (type (try-result (signatures/annotation ctx written)))
           (mode (try-result (defaults/presence ctx (signatures/source ctx) name type parts 2 false)))]
           (variant _ Ok (new Parameter token type mode)))))
     (_ (raise (signatures/error ctx form "unsupported parameter declaration")))))
@@ -26,8 +27,9 @@
 (fn check [(index symbols/T) (item symbols/Definition)] (result/T T signatures/Error)
   (check-in index item (get item owner)))
 
-; Nested closures can cross the host boundary inside arrays. A bare
-; closure cannot. Nominal values need a stable namespace identity.
+; Nested closures can cross the host boundary inside arrays.
+; A bare closure cannot.
+; Nominal values need a stable namespace identity.
 (fn/private stable [(type signatures/Type)] bool/T
   (match (signatures/underlying type)
     ({head (Named item)} (! (text/= (get item owner) "")))
@@ -36,7 +38,8 @@
 
 (fn/private host-type [(ctx signatures/Context) (written reader/Form) (output bool/T)]
   (result/T signatures/Type signatures/Error)
-  (let/* [(type (try-result (signatures/annotation ctx written)))
+  (let/* [
+    (type (try-result (signatures/annotation ctx written)))
     (valid (match (signatures/underlying type)
       ({head (Builtin) name "unit/T"} output)
       ({head (Builtin) name "->"} false)
@@ -50,10 +53,12 @@
     (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol "import-fn")} {value (Symbol _)} {value (Text _)} {value (Text _)}
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result))
-        (let/* [(output (try-result (host-type ctx result true)))
+        (let/* [
+          (output (try-result (host-type ctx result true)))
           (inputs (try-result (array/try-init (- (array/length params) 1)
             (lambda [(i i32/T)] (result/T Parameter signatures/Error)
-              (let/* [(written (array/get params (+ i 1)))
+              (let/* [
+                (written (array/get params (+ i 1)))
                 (type (try-result (host-type ctx written false)))
                 (token (with written {value (variant _ Symbol "_")}))]
                 (variant _ Ok (new Parameter token type (variant _ Required))))))))]
@@ -63,8 +68,10 @@
         (raise (signatures/error ctx (get item token) "invalid host function import")))
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result body))
-        (let/* [(bounds ((vector/create signatures/Bound)))
-          (vars (try-result (signatures/variables ctx header (variant _ Some bounds)))) (seen ((set/create text/T)))
+        (let/* [
+          (bounds ((vector/create signatures/Bound)))
+          (vars (try-result (signatures/variables ctx header (variant _ Some bounds))))
+          (seen ((set/create text/T)))
           (inputs (try-result (array/try-init (- (array/length params) 1)
             (lambda [i] (parameter ctx seen (array/get params (+ i 1)))))))
           (_ (try-result (array/try-fold inputs false

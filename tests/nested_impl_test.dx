@@ -21,7 +21,8 @@
   (array/fold (method Rows row rows i) 0 (lambda [n x] (+ n (weight x)))))
 
 (test "a nested receiver supplies the callback input and static result"
-  (let/* [(rows (array/literal _ (array/literal _ 5) (array/literal _ 20 22)))
+  (let/* [
+    (rows (array/literal _ (array/literal _ 5) (array/literal _ 20 22)))
     (flags (method/static Rows single (array/T (array/T bool/T)) true))]
     (and (= (sum-row rows 1 (lambda [n] n)) 42)
       (= (sum-row flags 0 (lambda [flag] (if flag 1 0))) 1))))

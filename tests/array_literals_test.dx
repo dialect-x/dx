@@ -8,7 +8,8 @@
       (= (o/value-or (array/get items 2) 0) 42))))
 
 (test "different result constructors supply complementary type arguments"
-  (let/* [(left (array/literal _ (variant r/T Err "oops") (variant r/T Ok 42)))
+  (let/* [
+    (left (array/literal _ (variant r/T Err "oops") (variant r/T Ok 42)))
     (right (array/literal _ (variant r/T Ok 7) (variant r/T Err "error")))]
     (and (= (r/value-or (array/get left 1) 0) 42)
       (= (r/value-or (array/get right 0) 0) 7))))
@@ -69,7 +70,9 @@
   (array/repeat (array/literal _ (variant _ Some 42)) 2))
 
 (test "repeat uses the element context through nested literals and shares the row"
-  (let/* [(table (rows)) (empty ((missing i32/T) 1))]
+  (let/* [
+    (table (rows))
+    (empty ((missing i32/T) 1))]
     (do
       (array/set (array/get table 0) 0 (array/get empty 0))
       (= (o/value-or (array/get (array/get table 1) 0) 7) 7))))

@@ -1,6 +1,6 @@
 // Resolve file-local nominal names while declarations still have a source owner.
-// Only type positions are rewritten. Labels, value names and patterns have
-// separate namespaces, and generic parameters shadow bare type names.
+// Only type positions are rewritten.
+// Labels, value names and patterns have separate namespaces, and generic parameters shadow bare type names.
 
 ///|
 priv struct NominalScope {
@@ -401,8 +401,8 @@ fn NominalScope::expression(
   form : Form,
   constant~ : Bool = false,
 ) -> Form raise CompileError {
-  // Each entry identifies a child in a fresh output list. The input tree
-  // may belong to another compilation, so never rewrite its arrays in place.
+  // Each entry identifies a child in a fresh output list.
+  // The input tree may belong to another compilation, so never rewrite its arrays in place.
   let root = [form]
   let pending = [(root, 0)]
   while pending.pop() is Some((parent, index)) {
@@ -445,8 +445,8 @@ fn NominalScope::expression(
       }
       (Symbol("let"), [binder, _, _]) => {
         if binder.annotated_pattern() is Some((pattern, annotation)) {
-          // Keep the original pattern and hole tokens. The ordinary ascription
-          // path resolves the type and checks the initializer exactly once.
+          // Keep the original pattern and hole tokens.
+          // The ordinary ascription path resolves the type and checks the initializer exactly once.
           out[1] = pattern
           out[2] = List([Symbol("as"), annotation, out[2]])
         } else if binder is List([Symbol(_) as token, annotation]) &&
@@ -610,8 +610,8 @@ fn NominalScope::expression(
         if head is Symbol("throw" | "cont/suspend") && !args.is_empty() {
           out[1] = self.resource_name(args[0], "tag")
         }
-        // Keep expression targets attached to their source token. Constants
-        // have no function scope and must resolve imports here.
+        // Keep expression targets attached to their source token.
+        // Constants have no function scope and must resolve imports here.
         if constant &&
           head is Symbol("ref/func" | "ref/values") &&
           args.length() == 1 {

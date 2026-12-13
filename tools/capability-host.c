@@ -1,4 +1,5 @@
-// Strict core Wasm host. No WASI context or ambient linker definitions.
+// Strict core Wasm host.
+// No WASI context or ambient linker definitions.
 #include <dlfcn.h>
 #include <errno.h>
 #include <string.h>
@@ -72,8 +73,7 @@ static bool equals(const wasm_name_t *name, const char *s) {
   return name->size == strlen(s) && !memcmp(name->data, s, name->size);
 }
 
-// Print guest names without allowing control characters or embedded NULs
-// to obscure the next decision.
+// Print guest names without allowing control characters or embedded NULs to obscure the next decision.
 static void print_name(FILE *stream, const wasm_name_t *name) {
   for (size_t i = 0; i < name->size; i++) {
     unsigned char c = name->data[i];

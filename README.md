@@ -1,12 +1,19 @@
 # dX
 
-dX is a statically typed language with S-expressions and a single compilation target, WebAssembly GC (WasmGC). The goal is to make a short script easy to write and let it grow into a tested library, a command-line tool or eventually a compiler. We aim for fast feedback after edits, small binaries and explicit control over host access.
+dX is a statically typed language with S-expressions and a single compilation target, WebAssembly GC (WasmGC).
+The goal is to make a short script easy to write and let it grow into a tested library, a command-line tool or eventually a compiler.
+We aim for fast feedback after edits, small binaries and explicit control over host access.
 
-The [compiler](src) is written in MoonBit and the [standard library](std) in dX. The language is under active development. Syntax and APIs can change. See the [language reference and roadmap](spec.md) for current behavior and planned work.
+The [compiler](src) is written in MoonBit and the [standard library](std) in dX.
+The language is under active development.
+Syntax and APIs can change.
+See the [language reference and roadmap](spec.md) for current behavior and planned work.
 
 ## Quick start
 
-From the repository root, use Bash with MoonBit, Node.js and Wasmtime on your path. Add wasm-tools to build a standalone Wasm file. Tested on Linux with MoonBit 0.1.20261207, Node.js 26, Wasmtime 48 and wasm-tools 1.264.0.
+From the repository root, use Bash with MoonBit, Node.js and Wasmtime on your path.
+Add wasm-tools to build a standalone Wasm file.
+Tested on Linux with MoonBit 0.1.20261207, Node.js 26, Wasmtime 48 and wasm-tools 1.264.0.
 
 ```sh
 moon check
@@ -14,7 +21,8 @@ moon check
 ./dx test README.md
 ```
 
-The [hello script](examples/hello.dx) prints its first argument. Try [building a command](#running-scripts), [writing tests](#writing-tests) or [exploring the compiler](#compiler-usage).
+The [hello script](examples/hello.dx) prints its first argument.
+Try [building a command](#running-scripts), [writing tests](#writing-tests) or [exploring the compiler](#compiler-usage).
 
 To see how a single expression compiles, run the compiler directly.
 
@@ -37,15 +45,24 @@ Start with a small [inline namespace](.claude/skills/dx/references/language.md#n
 (test "double a number" (= (math/twice 21) 42))
 ```
 
-To split the code into files, move the function into `math.dx` and replace the namespace declaration with `(import math)`. The test stays unchanged. To share a namespace across checkouts, declare a [local library](.claude/skills/dx/references/language.md#local-libraries) in `dx.lib`. The provider chooses which namespaces to expose. The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
+To split the code into files, move the function into `math.dx` and replace the namespace declaration with `(import math)`.
+The test stays unchanged.
+To share a namespace across checkouts, declare a [local library](.claude/skills/dx/references/language.md#local-libraries) in `dx.lib`.
+The provider chooses which namespaces to expose.
+The caller chooses a dependency name and can then write `(import numbers/math :as m)`.
 
-Run `./dx deps DIR` to see the [resolved dependency graph](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) for a directory containing `dx.lib`. Use `--json` before the directory to pipe it into another tool.
+Run `./dx deps DIR` to see the [resolved dependency graph](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) for a directory containing `dx.lib`.
+Use `--json` before the directory to pipe it into another tool.
 
-Use a [pinned Git dependency](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) to share an exact revision. Run `./dx fetch DIR` explicitly and commit `dx.lock` alongside `dx.lib`. On a fresh checkout use `./dx fetch --locked DIR` to reproduce the complete graph. With the snapshots installed, dX can check, build and run the program offline.
+Use a [pinned Git dependency](.claude/skills/dx/references/commands.md#fetching-pinned-git-libraries) to share an exact revision.
+Run `./dx fetch DIR` explicitly and commit `dx.lock` alongside `dx.lib`.
+On a fresh checkout use `./dx fetch --locked DIR` to reproduce the complete graph.
+With the snapshots installed, dX can check, build and run the program offline.
 
 ## Writing tests
 
-A named test contains a boolean expression. Save this as `math_test.dx`.
+A named test contains a boolean expression.
+Save this as `math_test.dx`.
 
 ```dx
 (fn/private next [(n i32/T)] i32/T (+ n 1))
@@ -61,17 +78,33 @@ A named test contains a boolean expression. Save this as `math_test.dx`.
 ./dx test --filter integer tests/args_test.dx
 ```
 
-By default, `./dx test` compiles uncached suites with up to four workers. Tests still run in discovery order. Use `./dx test --jobs 1` to limit compilation to one thread.
+By default, `./dx test` compiles uncached suites with up to four workers.
+Tests still run in discovery order.
+Use `./dx test --jobs 1` to limit compilation to one thread.
 
-Add a seed binder to run a property over 100 cases with fresh Wasm state. For example, `(test "double negation" [n] (= (- 0 (- 0 n)) n))`. Use `--seed` and `--cases` to replay or expand a run. The [generated array test](tests/random_test.dx) uses [std/gen](.claude/skills/dx/references/standard-library.md#typed-generators) to check binary search against a linear count.
+Add a seed binder to run a property over 100 cases with fresh Wasm state.
+For example, `(test "double negation" [n] (= (- 0 (- 0 n)) n))`.
+Use `--seed` and `--cases` to replay or expand a run.
+The [generated array test](tests/random_test.dx) uses [std/gen](.claude/skills/dx/references/standard-library.md#typed-generators) to check binary search against a linear count.
 
-Pass a Markdown file explicitly to run [documentation tests](.claude/skills/dx/references/commands.md#testing-markdown). Each fenced `dx` example with a named test runs independently. Directory runs discover `*_test.dx` recursively. Pass a file explicitly to run tests alongside library code. A failed test reports the file, line, column and original expression. Write the actual value first and the expected value second. Numeric and text equality report both. Use `equal/same` for collections and custom types with `text/Display` to see their values on failure. See the [test reference](.claude/skills/dx/references/commands.md#running-tests) and the [CLI parser tests](tests/args_test.dx).
+Pass a Markdown file explicitly to run [documentation tests](.claude/skills/dx/references/commands.md#testing-markdown).
+Each fenced `dx` example with a named test runs independently.
+Directory runs discover `*_test.dx` recursively.
+Pass a file explicitly to run tests alongside library code.
+A failed test reports the file, line, column and original expression.
+Write the actual value first and the expected value second.
+Numeric and text equality report both.
+Use `equal/same` for collections and custom types with `text/Display` to see their values on failure.
+See the [test reference](.claude/skills/dx/references/commands.md#running-tests) and the [CLI parser tests](tests/args_test.dx).
 
 ## Finding and editing code
 
-Run `./dx definition tools/find-files.dx 14 20` to find the declaration of `repository/files` in `tools/repository.dx`. Try `10 69` to trace `problem` back to the match pattern on line 9. Compare `10 78` and `11 39` to see which record declares each `path` field.
+Run `./dx definition tools/find-files.dx 14 20` to find the declaration of `repository/files` in `tools/repository.dx`.
+Try `10 69` to trace `problem` back to the match pattern on line 9.
+Compare `10 78` and `11 39` to see which record declares each `path` field.
 
-Run `./dx type tools/find-files.dx 7 14` for the signature of `show`, `9 13` for the type of the pattern variable `problem` or `11 39` for the field `path`. For repeated [type queries](.claude/skills/dx/references/commands.md#querying-types), send `type LINE COLUMN` to `./dx check --stdio FILE`.
+Run `./dx type tools/find-files.dx 7 14` for the signature of `show`, `9 13` for the type of the pattern variable `problem` or `11 39` for the field `path`.
+For repeated [type queries](.claude/skills/dx/references/commands.md#querying-types), send `type LINE COLUMN` to `./dx check --stdio FILE`.
 
 Use `./dx search -l 'std/digraph'` for a repository-wide literal search or `./dx search 'digraph/connect' tools` for lines under one directory.
 
@@ -82,11 +115,14 @@ Use [structural editing](.claude/skills/dx/references/commands.md#structural-edi
 ./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' examples/hello.dx
 ```
 
-Add `--write` before the patch to edit one file. For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix --write FILE`.
+Add `--write` before the patch to edit one file.
+For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix --write FILE`.
 
 ## Exploring dependencies and data
 
-Find the modules affected by a change to `std/json` or inspect just one file in a directory. The [import report](compiler/deps.dx) reads dX files under the granted directory and visits each module once, including in cycles. Use `--prefix std` to give those files their `std/` names and `--direct` to limit the report to immediate neighbors.
+Find the modules affected by a change to `std/json` or inspect just one file in a directory.
+The [import report](compiler/deps.dx) reads dX files under the granted directory and visits each module once, including in cycles.
+Use `--prefix std` to give those files their `std/` names and `--direct` to limit the report to immediate neighbors.
 
 ```sh
 ./dx run --read-dir std compiler/deps.dx --prefix std --reverse std/json
@@ -98,7 +134,10 @@ See [directory and data queries](.claude/skills/dx/references/commands.md#direct
 
 ## Typed tables and reports
 
-The [test catalog](tools/test-groups.dx) stores rows as dX values. Its `Row` struct defines the columns. The [report command](tools/test-report.dx) imports a filtered view and prints CSV. The selector can inspect the same data without running the module.
+The [test catalog](tools/test-groups.dx) stores rows as dX values.
+Its `Row` struct defines the columns.
+The [report command](tools/test-report.dx) imports a filtered view and prints CSV.
+The selector can inspect the same data without running the module.
 
 ```sh
 ./dx run tools/test-report.dx list --help
@@ -117,13 +156,20 @@ To try completion, run the command for your shell from the repository root.
 | Zsh (after `compinit`) | `source tools/test-report.zsh` |
 | Fish | `source tools/test-report.fish` |
 
-Type `test-report show arg` and press Tab to complete the group name. Try `test-report --format=` followed by two Tabs for the available formats. This only configures the current shell. See [adding completion to your own command](.claude/skills/dx/references/commands.md#shell-completion).
+Type `test-report show arg` and press Tab to complete the group name.
+Try `test-report --format=` followed by two Tabs for the available formats.
+This only configures the current shell.
+See [adding completion to your own command](.claude/skills/dx/references/commands.md#shell-completion).
 
 See [typed tables](.claude/skills/dx/references/commands.md#typed-tables) for filtering and patching individual cells.
 
 ## Running scripts
 
-The [hello script](examples/hello.dx) prints its first argument and has a greeting for the no-argument case. Commands automatically omit unreachable functions, types and text literals. Public dX helpers stay available to other dX modules. Use `export` or `export-values` to expose additional Wasm entry points. See the [command size measurements](bench/README.md#command-size).
+The [hello script](examples/hello.dx) prints its first argument and has a greeting for the no-argument case.
+Commands automatically omit unreachable functions, types and text literals.
+Public dX helpers stay available to other dX modules.
+Use `export` or `export-values` to expose additional Wasm entry points.
+See the [command size measurements](bench/README.md#command-size).
 
 ```sh
 ./dx fmt --check examples/hello.dx
@@ -133,34 +179,66 @@ The [hello script](examples/hello.dx) prints its first argument and has a greeti
 wasmtime run -W gc=y,function-references=y,tail-call=y hello.wasm "hello 🙂"
 ```
 
-On Linux x86-64, [inspect and run a built Wasm command](.claude/skills/dx/references/commands.md#restricted-wasm-commands) with explicit WASI and native grants. The restricted linker currently accepts a monotonic clock read, a random-number operation and a SQLite version probe. Use the source runner above for Preview 1 scripts such as Hello World.
+On Linux x86-64, [inspect and run a built Wasm command](.claude/skills/dx/references/commands.md#restricted-wasm-commands) with explicit WASI and native grants.
+The restricted linker currently accepts a monotonic clock read, a random-number operation and a SQLite version probe.
+Use the source runner above for Preview 1 scripts such as Hello World.
 
-For small integer programs, `./dx build` can [emit Wasm directly](bench/README.md#direct-command-builds). An empty `(fn main [] unit/T ())` compiles to 55 bytes. Programs with host imports such as the hello script above still need the Wasm assembler.
+For small integer programs, `./dx build` can [emit Wasm directly](bench/README.md#direct-command-builds).
+An empty `(fn main [] unit/T ())` compiles to 55 bytes.
+Programs with host imports such as the hello script above still need the Wasm assembler.
 
-For repeated edits, keep `./dx build --stdio examples/hello.dx -o hello.wasm` running. Type `build` and press Enter after each save. The [build session](.claude/skills/dx/references/commands.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.
+For repeated edits, keep `./dx build --stdio examples/hello.dx -o hello.wasm` running.
+Type `build` and press Enter after each save.
+The [build session](.claude/skills/dx/references/commands.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.
 
-With jq and GNU sha256sum available, `./dx run` and `./dx build` can verify an unchanged command without starting Node. Node handles cache misses, source maps, WAT output that needs trap markers removed and systems without those tools. See [warm command measurements](bench/README.md#warm-command-launches).
+With jq and GNU sha256sum available, `./dx run` and `./dx build` can verify an unchanged command without starting Node.
+Node handles cache misses, source maps, WAT output that needs trap markers removed and systems without those tools.
+See [warm command measurements](bench/README.md#warm-command-launches).
 
-Use `./dx run --source-map script.dx` to see dX source locations after a Wasmtime trap. The original backtrace stays on stderr. A mapped run leaves no sidecar on disk. Put the flag before the script name so it goes to the launcher.
+Use `./dx run --source-map script.dx` to see dX source locations after a Wasmtime trap.
+The original backtrace stays on stderr.
+A mapped run leaves no sidecar on disk.
+Put the flag before the script name so it goes to the launcher.
 
-Add `--source-map` to a portable build to map Wasm byte offsets back to dX. Copy the offsets from a runtime backtrace into [`dx locate`](.claude/skills/dx/references/commands.md#source-maps). For example, if the first two frames report `0x2c0` and `0x7ab`, run `./dx locate 0x2c0 0x7ab < hello.wasm.map`. Use the map from the same build. Each output line gives a source path, line and column or `unmapped` for a frame without dX source.
+Add `--source-map` to a portable build to map Wasm byte offsets back to dX.
+Copy the offsets from a runtime backtrace into [`dx locate`](.claude/skills/dx/references/commands.md#source-maps).
+For example, if the first two frames report `0x2c0` and `0x7ab`, run `./dx locate 0x2c0 0x7ab < hello.wasm.map`.
+Use the map from the same build.
+Each output line gives a source path, line and column or `unmapped` for a frame without dX source.
 
-For repeated checks from an editor, start `./dx check --stdio FILE`, send a line containing `check` after each save, and read one JSON reply. The process exits on EOF. [Command reference](.claude/skills/dx/references/commands.md)
+For repeated checks from an editor, start `./dx check --stdio FILE`, send a line containing `check` after each save and read one JSON reply.
+The process exits on EOF.
+[Command reference](.claude/skills/dx/references/commands.md)
 
 | What to distribute | Build command | What the recipient needs |
 | --- | --- | --- |
 | One module across CPU architectures | `./dx build examples/hello.dx -o hello.wasm` | A WasmGC runtime with WASI Preview 1 and tail calls |
 | One executable for Linux x86-64 | `./dx build examples/hello.dx --format native -o hello` | A compatible Linux x86-64 system with glibc |
 
-Build and run use MoonBit and Node.js. Both reuse generated WAT from `_build/dx-commands-v1/` when the compiler, entry file and transitive file imports match by content. After an edit confined to a monomorphic function body, the WasmGC-hosted compiler can reuse successful generic-body checks. It checks the edited function before producing WAT. Run also uses Wasmtime. When wasm-tools is available, repeated runs can cache assembled Wasm alongside the WAT. Building a portable binary also uses wasm-tools. Use version 1.264.0 for the runtime suite and for portable builds using `cont/switch` or `cont/resume-throw-ref`. Use `--format wat` to inspect the generated command. Without a library manifest, file imports resolve relative to the entry file. The command forwards arguments, standard streams and the guest exit status.
+Build and run use MoonBit and Node.js.
+Both reuse generated WAT from `_build/dx-commands-v1/` when the compiler, entry file and transitive file imports match by content.
+After an edit confined to a monomorphic function body, the WasmGC-hosted compiler can reuse successful generic-body checks.
+It checks the edited function before producing WAT.
+Run also uses Wasmtime.
+When wasm-tools is available, repeated runs can cache assembled Wasm alongside the WAT.
+Building a portable binary also uses wasm-tools.
+Use version 1.264.0 for the runtime suite and for portable builds using `cont/switch` or `cont/resume-throw-ref`.
+Use `--format wat` to inspect the generated command.
+Without a library manifest, file imports resolve relative to the entry file.
+The command forwards arguments, standard streams and the guest exit status.
 
-Scripts start with an empty guest environment. Use `./dx run --env LANG script.dx` to make `(cli/env "LANG")` available. When packaging, `./dx build --env LANG script.dx --format native` records the name and reads its value at launch.
+Scripts start with an empty guest environment.
+Use `./dx run --env LANG script.dx` to make `(cli/env "LANG")` available.
+When packaging, `./dx build --env LANG script.dx --format native` records the name and reads its value at launch.
 
 ### Writing a CLI
 
-Use [typed argument declarations](.claude/skills/dx/references/commands.md#declaring-a-cli) to generate `-h` and `--help`, validate input and pass values directly to a handler. Use `cli/combine`, `cli/combine3` or `cli/combine4` for two, three or four inputs.
+Use [typed argument declarations](.claude/skills/dx/references/commands.md#declaring-a-cli) to generate `-h` and `--help`, validate input and pass values directly to a handler.
+Use `cli/combine`, `cli/combine3` or `cli/combine4` for two, three or four inputs.
 
-Save this as `hello.dx`. The handler receives a boolean and a string. The default name appears in help automatically.
+Save this as `hello.dx`.
+The handler receives a boolean and a string.
+The default name appears in help automatically.
 
 ```dx
 (import std/cli)
@@ -184,11 +262,17 @@ Save this as `hello.dx`. The handler receives a boolean and a string. The defaul
 ./dx build hello.dx -o hello.wasm
 ```
 
-Pass flags directly after the filename. Use `--` to treat subsequent words as positional arguments. For example, `./dx run hello.dx -- -h` greets someone named `-h`.
+Pass flags directly after the filename.
+Use `--` to treat subsequent words as positional arguments.
+For example, `./dx run hello.dx -- -h` greets someone named `-h`.
 
-For a list of positional integers, use `(cli/rest-integers "byte" :min 0 :max 255 :required true)`. The [UTF-8 decoder](examples/utf8-decode.dx) receives the checked values as an array. Try `./dx run examples/utf8-decode.dx 72 105 33` to print `Hi!`.
+For a list of positional integers, use `(cli/rest-integers "byte" :min 0 :max 255 :required true)`.
+The [UTF-8 decoder](examples/utf8-decode.dx) receives the checked values as an array.
+Try `./dx run examples/utf8-decode.dx 72 105 33` to print `Hi!`.
 
-The [repeat command](examples/repeat.dx) declares a required named integer with `(cli/required-integer-option "count" "n" :min 1 :max 100)`. The handler gets an `i32/T`. Try the script, then package the same source with its generated help.
+The [repeat command](examples/repeat.dx) declares a required named integer with `(cli/required-integer-option "count" "n" :min 1 :max 100)`.
+The handler gets an `i32/T`.
+Try the script, then package the same source with its generated help.
 
 ```sh
 ./dx run examples/repeat.dx -n2 hello
@@ -196,33 +280,77 @@ The [repeat command](examples/repeat.dx) declares a required named integer with 
 wasmtime run repeat.wasm --help
 ```
 
-The [measure command](examples/measure.dx) requires a choice of units. Run `./dx run examples/measure.dx -h` to see the available spellings. Try `./dx run examples/measure.dx -ubytes '🍐'` for 4 or `./dx run examples/measure.dx --unit=utf16 '🍐'` for 2.
+The [measure command](examples/measure.dx) requires a choice of units.
+Run `./dx run examples/measure.dx -h` to see the available spellings.
+Try `./dx run examples/measure.dx -ubytes '🍐'` for 4 or `./dx run examples/measure.dx --unit=utf16 '🍐'` for 2.
 
-A single declaration can collect several values. The [CSV column filter](examples/csv-columns.dx) passes `(cli/integers "column" "c" "INDEX" :min 0 :required true)` to `cli/parse-as`. The handler receives an `(array/T i32/T)` with the column indices in command-line order.
+A single declaration can collect several values.
+The [CSV column filter](examples/csv-columns.dx) passes `(cli/integers "column" "c" "INDEX" :min 0 :required true)` to `cli/parse-as`.
+The handler receives an `(array/T i32/T)` with the column indices in command-line order.
 
-The [multilingual greeting](examples/greet.dx) accepts typed language choices. Try `./dx run examples/greet.dx -l -Lfr`.
+The [multilingual greeting](examples/greet.dx) accepts typed language choices.
+Try `./dx run examples/greet.dx -l -Lfr`.
 
-Try `./dx run examples/greet.dx --version` to print `greet 1.0` and exit. For [subcommands](.claude/skills/dx/references/commands.md#subcommands), use `cli/run` with a handler per command. Try `./dx run tools/test-report.dx -h` and `./dx run tools/test-report.dx list -h`. See [declaring a CLI](.claude/skills/dx/references/commands.md#declaring-a-cli).
+Try `./dx run examples/greet.dx --version` to print `greet 1.0` and exit.
+For [subcommands](.claude/skills/dx/references/commands.md#subcommands), use `cli/run` with a handler per command.
+Try `./dx run tools/test-report.dx -h` and `./dx run tools/test-report.dx list -h`.
+See [declaring a CLI](.claude/skills/dx/references/commands.md#declaring-a-cli).
 
-Use [argument labels and defaults](.claude/skills/dx/references/language.md#parameter-defaults) to leave out routine settings. For example, `(args/integer "jobs" :min 1 :max 32 :fallback 4)` defines a long option with a checked range. Add `:help "Worker count."` to describe it. Read the validated integer with `(args/expect-number opts "jobs")`. See [capture](examples/capture.dx) for a complete command. For text, `(args/option "format" "f" :fallback "csv")` includes the default in generated help. Read it with `(args/expect-value opts "format")` and check `(args/has opts "format")` for an explicit override.
+Use [argument labels and defaults](.claude/skills/dx/references/language.md#parameter-defaults) to leave out routine settings.
+For example, `(args/integer "jobs" :min 1 :max 32 :fallback 4)` defines a long option with a checked range.
+Add `:help "Worker count."` to describe it.
+Read the validated integer with `(args/expect-number opts "jobs")`.
+See [capture](examples/capture.dx) for a complete command.
+For text, `(args/option "format" "f" :fallback "csv")` includes the default in generated help.
+Read it with `(args/expect-value opts "format")` and check `(args/has opts "format")` for an explicit override.
 
-To require a named option, declare `(args/option "output" "o" "FILE" :required true)`. Generated usage includes `--output <FILE>`. After parsing, `(args/expect-value opts "output")` reads the supplied value.
+To require a named option, declare `(args/option "output" "o" "FILE" :required true)`.
+Generated usage includes `--output <FILE>`.
+After parsing, `(args/expect-value opts "output")` reads the supplied value.
 
-The [timing example](examples/time.dx) measures a child process and writes the elapsed duration to stderr. On the Linux x86-64 embedded host run `./dx run --allow-clock --allow-run /bin/echo examples/time.dx --max 250ms /bin/echo hello`. The optional limit checks elapsed time after the child exits and preserves child failures. See [clock permissions](.claude/skills/dx/references/commands.md#monotonic-clock).
+The [timing example](examples/time.dx) measures a child process and writes the elapsed duration to stderr.
+On the Linux x86-64 embedded host run `./dx run --allow-clock --allow-run /bin/echo examples/time.dx --max 250ms /bin/echo hello`.
+The optional limit checks elapsed time after the child exits and preserves child failures.
+See [clock permissions](.claude/skills/dx/references/commands.md#monotonic-clock).
 
-The [capture example](examples/capture.dx) combines a checked integer option with a child command. On the Linux x86-64 embedded host try `./dx run --allow-run /usr/bin/printf examples/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
+The [capture example](examples/capture.dx) combines a checked integer option with a child command.
+On the Linux x86-64 embedded host try `./dx run --allow-run /usr/bin/printf examples/capture.dx -l5 -- /usr/bin/printf '%s' hello`.
 
-The [shell example](examples/shell.dx) uses a fixed command with positional arguments. Try `./dx run --allow-run /bin/sh examples/shell.dx 'hello world'` with the Linux x86-64 embedding SDK. Prefer `process/run` with an exact executable and argument array for ordinary tools. **Granting a shell permits arbitrary commands as the host user.** Child processes have host access beyond the script's directory grants. See [process grants](.claude/skills/dx/references/commands.md#child-processes).
+The [shell example](examples/shell.dx) uses a fixed command with positional arguments.
+Try `./dx run --allow-run /bin/sh examples/shell.dx 'hello world'` with the Linux x86-64 embedding SDK.
+Prefer `process/run` with an exact executable and argument array for ordinary tools.
+**Granting a shell permits arbitrary commands as the host user.**
+Child processes have host access beyond the script's directory grants.
+See [process grants](.claude/skills/dx/references/commands.md#child-processes).
 
-On Linux x86-64, `./dx run --read-dir ./inputs script.dx` gives the script read-only access to one directory. The [cat script](examples/cat.dx) uses `cli/fold-file` to stream chunks to stdout and close the file automatically. Try `./dx run --read-dir . examples/cat.dx README.md`. Source execution with this grant uses the same embedded Wasmtime host and build prerequisites as native packaging. For a packaged command, `./dx build --read-dir ./inputs script.dx --format native` records the directory path. A relative grant resolves from the working directory at launch. Use `--write-dir ./outputs` to grant read and write access there. A script can then call `(cli/write-file "report.bin" bytes)` to create or truncate that file in the granted directory.
+On Linux x86-64, `./dx run --read-dir ./inputs script.dx` gives the script read-only access to one directory.
+The [cat script](examples/cat.dx) uses `cli/fold-file` to stream chunks to stdout and close the file automatically.
+Try `./dx run --read-dir . examples/cat.dx README.md`.
+Source execution with this grant uses the same embedded Wasmtime host and build prerequisites as native packaging.
+For a packaged command, `./dx build --read-dir ./inputs script.dx --format native` records the directory path.
+A relative grant resolves from the working directory at launch.
+Use `--write-dir ./outputs` to grant read and write access there.
+A script can then call `(cli/write-file "report.bin" bytes)` to create or truncate that file in the granted directory.
 
-Try `./dx run --read-dir . examples/list-directory.dx std` to list the standard library. The [listing command](examples/list-directory.dx) sorts names and appends `/` to directories and `@` to symlinks. See [directory listing](.claude/skills/dx/references/commands.md#listing-a-directory).
+Try `./dx run --read-dir . examples/list-directory.dx std` to list the standard library.
+The [listing command](examples/list-directory.dx) sorts names and appends `/` to directories and `@` to symlinks.
+See [directory listing](.claude/skills/dx/references/commands.md#listing-a-directory).
 
-For a recursive search by filename, run `./dx run --read-dir . tools/find-files.dx --suffix .dx std`. Add `--first` to stop after the first matching file. The [finder](tools/find-files.dx) uses [directory traversal](.claude/skills/dx/references/commands.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, `_build` and generated `*_source.mbt` files.
+For a recursive search by filename, run `./dx run --read-dir . tools/find-files.dx --suffix .dx std`.
+Add `--first` to stop after the first matching file.
+The [finder](tools/find-files.dx) uses [directory traversal](.claude/skills/dx/references/commands.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, `_build` and generated `*_source.mbt` files.
 
-The [copy script](examples/copy.dx) uses `cli/fold-stdin` to write each binary input chunk to stdout. Try `printf 'Hello 🙂\n' | ./dx run examples/copy.dx`. Pass a destination to stream binary input to a file, for example `./dx run --write-dir ./output examples/copy.dx saved.bin < input.bin`. The [UTF-8 length script](examples/utf8-length.dx) decodes successive chunks, counts UTF-16 code units, and reports the byte offset of invalid input.
+The [copy script](examples/copy.dx) uses `cli/fold-stdin` to write each binary input chunk to stdout.
+Try `printf 'Hello 🙂\n' | ./dx run examples/copy.dx`.
+Pass a destination to stream binary input to a file, for example `./dx run --write-dir ./output examples/copy.dx saved.bin < input.bin`.
+The [UTF-8 length script](examples/utf8-length.dx) decodes successive chunks, counts UTF-16 code units and reports the byte offset of invalid input.
 
-The [Base64 command](examples/base64.dx) encodes binary stdin without line breaks. Use `-d` to decode canonical padded Base64. Decoding rejects whitespace, including a trailing newline. By default, `-d` checks all input before writing bytes. For bounded memory, use `-d --stream`. This writes each complete group as it becomes available, so a later error can leave partial output.
+The [Base64 command](examples/base64.dx) encodes binary stdin without line breaks.
+Use `-d` to decode canonical padded Base64.
+Decoding rejects whitespace, including a trailing newline.
+By default, `-d` checks all input before writing bytes.
+For bounded memory, use `-d --stream`.
+This writes each complete group as it becomes available, so a later error can leave partial output.
 
 ```sh
 printf 'hello' | ./dx run examples/base64.dx
@@ -231,20 +359,29 @@ printf 'aGVsbG8=' | ./dx run examples/base64.dx -d
 # hello
 ```
 
-The [CSV writer](examples/csv-row.dx) turns its arguments into one row. The [column filter](examples/csv-columns.dx) reads CSV from stdin and prints one JSON array per row. Indices start at zero. Repeat a column to include it twice. A missing field becomes `null` and an empty field stays `""`.
+The [CSV writer](examples/csv-row.dx) turns its arguments into one row.
+The [column filter](examples/csv-columns.dx) reads CSV from stdin and prints one JSON array per row.
+Indices start at zero.
+Repeat a column to include it twice.
+A missing field becomes `null` and an empty field stays `""`.
 
 ```sh
 ./dx run examples/csv-row.dx apple "red, green" | ./dx run examples/csv-columns.dx -c1 -c0 -c1 -c3
 # ["red, green","apple","red, green",null]
 ```
 
-The [JSON-RPC echo command](examples/jsonrpc.dx) reads one message per line. The [protocol library](.claude/skills/dx/references/standard-library.md#json-rpc) can also handle complete messages from other transports.
+The [JSON-RPC echo command](examples/jsonrpc.dx) reads one message per line.
+The [protocol library](.claude/skills/dx/references/standard-library.md#json-rpc) can also handle complete messages from other transports.
 
 ```sh
 printf '%s\n' '{"jsonrpc":"2.0","method":"echo","params":["hello"],"id":1}' | ./dx run examples/jsonrpc.dx
 ```
 
-For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`. A custom encoder can rename or omit fields. For [typed JSON input](.claude/skills/dx/references/standard-library.md#typed-json-decoding), derive `json/Decode` and call `((json/read-as Type) source)`. Syntax errors carry an offset. Decoding errors preserve the field and array path.
+For [typed JSON output](.claude/skills/dx/references/standard-library.md#typed-json-encoding), add `:derive [json/Encode]` to a record and call `(json/write value)`.
+A custom encoder can rename or omit fields.
+For [typed JSON input](.claude/skills/dx/references/standard-library.md#typed-json-decoding), derive `json/Decode` and call `((json/read-as Type) source)`.
+Syntax errors carry an offset.
+Decoding errors preserve the field and array path.
 
 The [JSON Lines totals command](examples/json-total.dx) checks each payment and adds up the paid amounts in cents.
 
@@ -252,35 +389,67 @@ The [JSON Lines totals command](examples/json-total.dx) checks each payment and 
 printf '%s\n' '{"payments":[{"paid":true,"cents":125}]}' '{"payments":[{"paid":true,"cents":null}]}' | ./dx run examples/json-total.dx
 ```
 
-The first line prints `125`. The second reports `line 2, $["payments"][0]["cents"]: expected number, got null` on stderr and exits with status 1.
+The first line prints `125`.
+The second reports `line 2, $["payments"][0]["cents"]: expected number, got null` on stderr and exits with status 1.
 
-Select a field from a stream of JSON objects with the [JSON Lines filter](examples/json-field.dx). Use `./dx run examples/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`. Its handler uses [contextual variants](.claude/skills/dx/references/types.md#inferring-the-enum-name) to construct nested errors.
+Select a field from a stream of JSON objects with the [JSON Lines filter](examples/json-field.dx).
+Use `./dx run examples/json-field.dx --help` for usage or `-- -h` after the filename to select a key named `-h`.
+Its handler uses [contextual variants](.claude/skills/dx/references/types.md#inferring-the-enum-name) to construct nested errors.
 
 ```sh
 printf '%s\n' '{"id":42}' '{}' '{"id":null}' | ./dx run examples/json-field.dx id
 ```
 
-This prints `42` and `null` on separate lines. Missing fields are skipped. For duplicate keys the first match wins.
+This prints `42` and `null` on separate lines.
+Missing fields are skipped.
+For duplicate keys the first match wins.
 
-For line-oriented input, the [number-lines script](examples/number-lines.dx) uses `cli/fold-stdin-lines`. Try `printf 'first\r\nsecond' | ./dx run examples/number-lines.dx`. It numbers both lines, including the unterminated final line. To read a file, run `./dx run --read-dir . examples/number-lines.dx README.md`.
+For line-oriented input, the [number-lines script](examples/number-lines.dx) uses `cli/fold-stdin-lines`.
+Try `printf 'first\r\nsecond' | ./dx run examples/number-lines.dx`.
+It numbers both lines, including the unterminated final line.
+To read a file, run `./dx run --read-dir . examples/number-lines.dx README.md`.
 
-To read whitespace-separated decimal integers, try `printf '0012 -7' | ./dx run examples/read-integers.dx`. The script prints each value on its own line and reports the first invalid or overflowing token with its one-based line and column. A column counts Unicode scalar values.
+To read whitespace-separated decimal integers, try `printf '0012 -7' | ./dx run examples/read-integers.dx`.
+The script prints each value on its own line and reports the first invalid or overflowing token with its one-based line and column.
+A column counts Unicode scalar values.
 
-On Linux x86-64, `./dx build examples/hello.dx --format native -o hello` produces an executable with Wasmtime embedded. Run `./hello "hello 🙂"` on a compatible Linux system. Building requires a C compiler, xxd and the Wasmtime v48.0.11 x86-64 Linux C API SDK. Set `WASMTIME_C_API` to the unpacked SDK or place it in `~/.local/share/dx/wasmtime-v48.0.11`. The recipient can run this executable without installing dX, MoonBit or Wasmtime. It uses system libraries such as glibc. To distribute the same build across CPU architectures, ship the `.wasm` file and run it with a compatible WasmGC/WASI runtime on each machine. Run `tests/commands.sh` to check the source and portable commands, or `tests/commands.sh --native` to exercise packaging too. [Wasmtime releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11)
+On Linux x86-64, `./dx build examples/hello.dx --format native -o hello` produces an executable with Wasmtime embedded.
+Run `./hello "hello 🙂"` on a compatible Linux system.
+Building requires a C compiler, xxd and the Wasmtime v48.0.11 x86-64 Linux C API SDK.
+Set `WASMTIME_C_API` to the unpacked SDK or place it in `~/.local/share/dx/wasmtime-v48.0.11`.
+The recipient can run this executable without installing dX, MoonBit or Wasmtime.
+It uses system libraries such as glibc.
+To distribute the same build across CPU architectures, ship the `.wasm` file and run it with a compatible WasmGC/WASI runtime on each machine.
+Run `tests/commands.sh` to check the source and portable commands, or `tests/commands.sh --native` to exercise packaging too.
+[Wasmtime releases](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.11)
 
 ## Compiler usage
 
-For an exact 64-bit integer, write `(i64/literal "9007199254740993")`. An exported function returning i64 delivers a BigInt to a JavaScript caller. For binary32, `(f32/literal "0.1")` rounds the decimal directly to f32.
+For an exact 64-bit integer, write `(i64/literal "9007199254740993")`.
+An exported function returning i64 delivers a BigInt to a JavaScript caller.
+For binary32, `(f32/literal "0.1")` rounds the decimal directly to f32.
 
-To inspect the reader's output, run `moon run src/cmd/dx -- --read '[a {:b 1}]'`. It prints each form in source order and shows the expansion of brackets and braces.
+To inspect the reader's output, run `moon run src/cmd/dx -- --read '[a {:b 1}]'`.
+It prints each form in source order and shows the expansion of brackets and braces.
 
-The [standard library](std) is written in dX. For example, `(import std/list) (import std/option) (option/value-or (list/head (list/prepend 42 (list/empty))) 0)` compiles a program that returns 42.
+The [standard library](std) is written in dX.
+For example, `(import std/list) (import std/option) (option/value-or (list/head (list/prepend 42 (list/empty))) 0)` compiles a program that returns 42.
 
-For a short feedback loop, run `moon test --filter 'test name'` and a focused WasmGC group. For example, `tests/run-wasm.sh iterators float-recovery` runs the same iterator and floating-point round-trip assertions used by the full suite. Use `gc-recovery` for GC references, records, arrays and function tables, `atomic-recovery` for atomic memory, `continuation-recovery` for continuations and suspension handlers, `simd-recovery` for vector arithmetic and memory round trips, `wasm-bodies` for instruction decoding and expression recovery, or `wasm-interface` for module declarations and interop.
+For a short feedback loop, run `moon test --filter 'test name'` and a focused WasmGC group.
+For example, `tests/run-wasm.sh iterators float-recovery` runs the same iterator and floating-point round-trip assertions used by the full suite.
+Use `gc-recovery` for GC references, records, arrays and function tables, `atomic-recovery` for atomic memory, `continuation-recovery` for continuations and suspension handlers, `simd-recovery` for vector arithmetic and memory round trips, `wasm-bodies` for instruction decoding and expression recovery, or `wasm-interface` for module declarations and interop.
 
-Run `tests/commands.sh --list` to find command checks. Pass one or more groups to focus on a change, for example `tests/commands.sh check-session command-cache`. Use `tests/commands.sh --native --timings` for the full suite with native packaging and per-group timings. Use `--jobs 1` to run serially. [Command test guide](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests)
+Run `tests/commands.sh --list` to find command checks.
+Pass one or more groups to focus on a change, for example `tests/commands.sh check-session command-cache`.
+Use `tests/commands.sh --native --timings` for the full suite with native packaging and per-group timings.
+Use `--jobs 1` to run serially.
+[Command test guide](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests)
 
-Run `moon test` for reader and compiler tests and `tests/run-wasm.sh` for runtime checks with Node, Wasmtime, wasm-tools and MoonBit’s bundled moon-wasm-opt. The `csv` test group uses Python 3’s standard CSV reader as an independent check. The runtime suite uses wasm-tools to assemble native table initializers and moon-wasm-opt for its Binaryen byte fixtures. The CLI reads files with `moonbitlang/x/fs`. The project was tested with MoonBit CLI 0.1.20261207.
+Run `moon test` for reader and compiler tests and `tests/run-wasm.sh` for runtime checks with Node, Wasmtime, wasm-tools and MoonBit’s bundled moon-wasm-opt.
+The `csv` test group uses Python 3’s standard CSV reader as an independent check.
+The runtime suite uses wasm-tools to assemble native table initializers and moon-wasm-opt for its Binaryen byte fixtures.
+The CLI reads files with `moonbitlang/x/fs`.
+The project was tested with MoonBit CLI 0.1.20261207.
 
 Compile a module and run its exported function with Node:
 
@@ -297,9 +466,16 @@ node tools/wasm-to-dx.mjs /tmp/answer.wasm answer > /tmp/recovered.dx
 moon run src/cmd/dx -- --file /tmp/recovered.dx
 ```
 
-Pass just the filename to recover every supported local function, including unreferenced private bodies, and all exports in binary order. Supply export names after the file to select a subset in the given order. For example, `node tools/wasm-to-dx.mjs counter.wasm increment read` preserves the counter shared by both functions. The selection can also include i32 and i64 globals, linear memories, nullable function tables, and exception tags. For example, selecting both a function and its exported memory lets the host inspect bytes written by the function. It writes a diagnostic to stderr and exits with a nonzero status when recovery fails. See the [Wasm reader reference](.claude/skills/dx/references/wasm-reader.md) for supported signatures and instructions.
+Pass just the filename to recover every supported local function, including unreferenced private bodies, and all exports in binary order.
+Supply export names after the file to select a subset in the given order.
+For example, `node tools/wasm-to-dx.mjs counter.wasm increment read` preserves the counter shared by both functions.
+The selection can also include i32 and i64 globals, linear memories, nullable function tables and exception tags.
+For example, selecting both a function and its exported memory lets the host inspect bytes written by the function.
+It writes a diagnostic to stderr and exits with a nonzero status when recovery fails.
+See the [Wasm reader reference](.claude/skills/dx/references/wasm-reader.md) for supported signatures and instructions.
 
-Compile a file and its imports with `--file`. This example creates a project whose exported `answer` returns 42.
+Compile a file and its imports with `--file`.
+This example creates a project whose exported `answer` returns 42.
 
 ```sh
 project=$(mktemp -d)
@@ -309,12 +485,19 @@ echo '(import app/math) (fn answer [] i32/T (math/twice 21))' > "$project/main.d
 moon run src/cmd/dx -- --file "$project/main.dx" > "$project/main.wat"
 ```
 
-Imports resolve from the entry file’s directory. Pass `--root DIR` after the entry path to choose a different project root. With [local libraries](.claude/skills/dx/references/language.md#local-libraries), each library resolves its own imports. Two libraries can use different nicknames for one dependency and exchange values of its types. A reader error points to the failing file, line and column. Bundled standard-library modules are available automatically when imported.
+Imports resolve from the entry file’s directory.
+Pass `--root DIR` after the entry path to choose a different project root.
+With [local libraries](.claude/skills/dx/references/language.md#local-libraries), each library resolves its own imports.
+Two libraries can use different nicknames for one dependency and exchange values of its types.
+A reader error points to the failing file, line and column.
+Bundled standard-library modules are available automatically when imported.
 
-Supply source dependencies with `--module-source`. A module declares functions under local names, and its clients choose the import qualifier.
+Supply source dependencies with `--module-source`.
+A module declares functions under local names, and its clients choose the import qualifier.
 
 ```sh
 moon run src/cmd/dx -- --module-source app/math '(fn twice [(x i32/T)] i32/T (+ x x))' '(import app/math) (math/twice 21)'
 ```
 
-The [live spec](spec.md) tracks implemented behavior, [design goals](spec.md#design-goals) and the next milestone. The [benchmark guide](bench/README.md) describes the MoonBit CLI workloads.
+The [live spec](spec.md) tracks implemented behavior, [design goals](spec.md#design-goals) and the next milestone.
+The [benchmark guide](bench/README.md) describes the MoonBit CLI workloads.

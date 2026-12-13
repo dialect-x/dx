@@ -30,8 +30,8 @@ fn library_name(name : String) -> Bool {
 }
 
 ///|
-// Path normalization preserves a trailing slash. A directory names the
-// same library with or without one, including the entry directory itself.
+// Path normalization preserves a trailing slash.
+// A directory names the same library with or without one, including the entry directory itself.
 fn library_directory(dir : @path.Path) -> @path.Path {
   dir.join(@path.Path("."))
 }
@@ -147,8 +147,8 @@ fn read_library(
 }
 
 ///|
-/// Rebuild the graph for each compilation. Source and manifest reads go through
-/// the same host callback, so both participate in cache validation.
+/// Rebuild the graph for each compilation.
+/// Source and manifest reads go through the same host callback, so both participate in cache validation.
 priv struct Libraries {
   root : Library
   by_name : Map[String, Library]
@@ -199,8 +199,9 @@ fn libraries(
   let by_dir = Map([(dir.to_string(), root)])
   let parents = Map([])
   let active = Set([root.name])
-  // Each frame resumes after its child. A second edge to a completed
-  // directory shares its declarations. An edge to an active ancestor cycles.
+  // Each frame resumes after its child.
+  // A second edge to a completed directory shares its declarations.
+  // An edge to an active ancestor cycles.
   let stack = [(root, root.dependencies.values(), Set([]))]
   while stack.last() is Some((owner, edges, seen)) {
     guard edges.next() is Some(path) else {
@@ -269,8 +270,8 @@ fn libraries(
 }
 
 ///|
-/// Qualify *all* file and inline namespaces, including the entry library's
-/// locals. A local path cannot accidentally capture a transitive dependency.
+/// Qualify *all* file and inline namespaces, including the entry library's locals.
+/// A local path cannot accidentally capture a transitive dependency.
 fn Libraries::resolve(
   self : Libraries,
   owner : String,

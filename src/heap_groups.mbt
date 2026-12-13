@@ -86,8 +86,8 @@ fn TypeEnv::heap_visit(
 
 ///|
 /// Mark the recursion group without adding fields to record instances.
-/// 0xff separates the two UTF-8 components. Each 32 bytes fills one
-/// sibling signature with at most 128 scalar parameters.
+/// 0xff separates the two UTF-8 components.
+/// Each 32 bytes fills one sibling signature with at most 128 scalar parameters.
 fn emit_nominal_identity(
   out : StringBuilder,
   identity : NominalIdentity,
@@ -137,8 +137,7 @@ fn needs_callback_marker(ty : ValueType) -> Bool {
 }
 
 ///|
-/// Reuse a callback's explicit type when an inline signature would lose
-/// the identity of its recursive group.
+/// Reuse a callback's explicit type when an inline signature would lose the identity of its recursive group.
 fn Function::callback_type(self : Function, records : TypeEnv) -> Int32? {
   if !self.bindings.is_empty() {
     return None
@@ -162,8 +161,8 @@ fn Function::callback_type(self : Function, records : TypeEnv) -> Int32? {
 }
 
 ///|
-/// Encode each source position, including the result. Chunk long signatures
-/// so the extra types stay within Wasm parameter limits.
+/// Encode each source position, including the result.
+/// Chunk long signatures so the extra types stay within Wasm parameter limits.
 fn callback_markers(parts : Array[ValueType]) -> Array[Array[ValueType]] {
   let chunks = []
   for i, part in parts {
@@ -276,8 +275,8 @@ fn TypeEnv::emit_heap_group(
   }
   if marked {
     for node in group {
-      // In a mixed group, delimit one identity per source node. An empty
-      // marker also distinguishes adjacent full 32-byte chunks from a new name.
+      // In a mixed group, delimit one identity per source node.
+      // An empty marker also distinguishes adjacent full 32-byte chunks from a new name.
       if group.length() > 1 {
         out.write_string(" (type (func))")
       }
@@ -294,8 +293,8 @@ fn TypeEnv::emit_heap_group(
 }
 
 ///|
-/// Test only traversal roots. Once a type is reachable, visit all of its
-/// dependencies even if their names never occur in the command itself.
+/// Test only traversal roots.
+/// Once a type is reachable, visit all of its dependencies even if their names never occur in the command itself.
 fn TypeEnv::uses_heap_node(
   self : TypeEnv,
   node : HeapNode,
@@ -327,8 +326,7 @@ fn TypeEnv::emit_heap_groups(
   out : StringBuilder,
   symbols : Set[String]?,
 ) -> Unit {
-  // Iterative Tarjan traversal emits dependencies first and keeps long chains
-  // off the compiler's Wasm call stack.
+  // Iterative Tarjan traversal emits dependencies first and keeps long chains off the compiler's Wasm call stack.
   let indices : Map[HeapNode, Int32] = Map([])
   let names : Map[HeapNode, String] = Map([])
   let active : Set[HeapNode] = Set([])
@@ -383,9 +381,8 @@ fn TypeEnv::emit_heap_groups(
     }
   }
   // Wasmtime 48 looks up a switch's captured stack by canonical type index.
-  // Emit each distinct outgoing signature before unrelated layouts or a second
-  // dX signature with the same Wasm representation. Boolean and unit positions
-  // now contribute to the canonical function type as well.
+  // Emit each distinct outgoing signature before unrelated layouts or a second dX signature with the same Wasm representation.
+  // Boolean and unit positions now contribute to the canonical function type as well.
   if !self.switch_outgoing.is_empty() {
     let emitted : Set[String] = Set([])
     for i, signature in self.native_signatures {
@@ -433,8 +430,8 @@ fn TypeEnv::emit_heap_groups(
 }
 
 ///|
-// Native entry markers describe the Wasm parameter and result vectors. They
-// reference existing heap types without introducing any new heap cycles.
+// Native entry markers describe the Wasm parameter and result vectors.
+// They reference existing heap types without introducing any new heap cycles.
 fn FunctionRegistry::values_signature(
   self : FunctionRegistry,
   params : Array[ValueType],

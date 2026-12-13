@@ -34,8 +34,8 @@ fn sha256(s : String) -> String {
 }
 
 ///|
-/// Resolve a Git location relative to the declaring repository, independent
-/// of the snapshot directory. HTTPS parents keep their authority and scheme.
+/// Resolve a Git location relative to the declaring repository, independent of the snapshot directory.
+/// HTTPS parents keep their authority and scheme.
 fn git_repository(
   origin : String,
   raw : String,
@@ -186,8 +186,8 @@ fn locked_providers(
   guard lock.version == 2 else {
     raise @language.SourceFileError(path, "unsupported dx.lock version")
   }
-  // Walk from the manifest, checking every edge before consulting a new
-  // snapshot. The ordinary library traversal checks cycles and visibility.
+  // Walk from the manifest, checking every edge before consulting a new snapshot.
+  // The ordinary library traversal checks cycles and visibility.
   let permitted = root.permitted()
   let pending = [(root, lock.roots)]
   let visited = Set([])

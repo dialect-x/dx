@@ -7,8 +7,8 @@
 (import std/result)
 (import std/text)
 
-; Only a closed receiver can use a monomorphic implementation. Constructor
-; implementations require separate checks on the receiver's arguments.
+; Only a closed receiver can use a monomorphic implementation.
+; Constructor implementations require separate checks on the receiver's arguments.
 (fn/private concrete [(index symbols/T) (trait symbols/Definition) (type signatures/Type)] bool/T
   (and (= (array/length (get type args)) 0)
     (symbols/implements index trait (lambda [owner receiver]
@@ -35,8 +35,10 @@
 (fn check [(index symbols/T) (caller functions/T) (site reader/Form) (name text/T)
   (callee functions/T) (instances (array/T signatures/Type))] (result/T unit/T signatures/Error)
   (array/try-for-each (get callee bounds) (lambda [(bound signatures/Bound)] (result/T unit/T signatures/Error)
-    (let/* [(type (signatures/underlying (array/get instances (get bound slot))))
-      (trait (get bound trait)) (item (get caller definition))]
+    (let/* [
+      (type (signatures/underlying (array/get instances (get bound slot))))
+      (trait (get bound trait))
+      (item (get caller definition))]
       (let gap (try-result (derive/check index (get item owner) trait type
         (lambda [required receiver] (satisfies index (get caller bounds) required receiver))))
         (match gap

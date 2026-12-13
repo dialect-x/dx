@@ -1,6 +1,6 @@
 ///|
-// Compare Unicode scalars. At the first difference there is only one
-// possible alignment for an insertion, deletion or adjacent swap.
+// Compare Unicode scalars.
+// At the first difference there is only one possible alignment for an insertion, deletion or adjacent swap.
 fn one_name_edit(left : Array[Char], right : Array[Char]) -> Bool {
   if left.length() > right.length() {
     return one_name_edit(right, left)
@@ -50,8 +50,8 @@ fn NameUse::accepts(self : NameUse, binding : LocalBinding) -> Bool {
 }
 
 ///|
-// Read binding metadata directly. Looking up values here could allocate
-// captures, and filtering by callability before shadowing leaks outer names.
+// Read binding metadata directly.
+// Looking up values here could allocate captures, and filtering by callability before shadowing leaks outer names.
 fn Scope::local_suggestion(
   self : Scope,
   name : String,
@@ -101,8 +101,9 @@ fn unique_suggestion(name : String, candidates : Iter[String]) -> String? {
 }
 
 ///|
-// Only collect exclusions on a failed lookup. Named constructors and copies
-// have normalized pairs. A shorthand pattern still occupies a single token.
+// Only collect exclusions on a failed lookup.
+// Named constructors and copies have normalized pairs.
+// A shorthand pattern still occupies a single token.
 fn field_suggestion(
   label : String,
   indices : Map[String, Int32],

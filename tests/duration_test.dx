@@ -4,7 +4,8 @@
 (import std/text)
 
 (test "duration preserves sub-millisecond precision until conversion"
-  (let/* [(whole (d/of-milliseconds 1500))
+  (let/* [
+    (whole (d/of-milliseconds 1500))
     (part (d/of-nanoseconds (i64/literal "999999")))
     (sum (d/+ whole part))]
     (and (i64/= (d/seconds sum) (i64/from-i32 1))
@@ -68,7 +69,8 @@
     (invalid "9223372036.854775808 s") (invalid "-9223372036854775809ns")))
 
 (test "duration display round trips at every scale" [seed]
-  (let/* [([word _] (random/next (random/seed seed)))
+  (let/* [
+    ([word _] (random/next (random/seed seed)))
     (n (i64/from-i32 seed))]
     (and (round-trip word)
       (round-trip n)

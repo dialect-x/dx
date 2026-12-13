@@ -39,8 +39,8 @@ try {
       }
     }
   }
-  // Both sites emit the same opcode. The inner operation runs first and
-  // its next byte is the outer operation, with no intervening instruction.
+  // Both sites emit the same opcode.
+  // The inner operation runs first and its next byte is the outer operation, with no intervening instruction.
   const nested = ['(fn nested [(x i32/T) (y i32/T) (z i32/T)] i32/T',
     '  (do "🙂" (i32/div x', '    (i32// y z))))', '(export "nested" nested)']
   const outer = source.length + 1
@@ -48,8 +48,8 @@ try {
   const mixed = source.length + 1
   source.push('(fn mixed [(x f64/T)] i32/T', '  (i32// 42', '    (i32/truncate-f64 x)))',
     '(export "mixed" mixed)')
-  // The body of the returned closure comes from another file. Its
-  // captured divisor and the caller have different source positions.
+  // The body of the returned closure comes from another file.
+  // Its captured divisor and the caller have different source positions.
   const closure = ['(fn make [(y i32/T)] (-> i32/T i32/T)',
     '  (lambda [x]', '    (+ 1 (i32/rem x y))))']
   writeFileSync(join(work, 'math.dx'), closure.join('\r\n'))
@@ -106,8 +106,8 @@ try {
   trap('apply-rem', [0], 2, closure[2].indexOf('(i32/rem'), 'math.dx')
   assert.equal(api['apply-rem'](3), 3)
   // Compare every byte, including gaps and bytes after the last body.
-  // Terminate the line only for Node, whose reader can misinterpret a
-  // final one-field segment at EOF. dX receives the original mappings.
+  // Terminate the line only for Node, whose reader can misinterpret a final one-field segment at EOF.
+  // dX receives the original mappings.
   const reader = new SourceMap({...sidecar, mappings: sidecar.mappings + ';'})
   assert.match(execFileSync(dx, ['locate', '--help'], {encoding: 'utf8'}), /0x-prefixed byte offset/)
   function query(input, offsets, status = 0) {
@@ -141,8 +141,7 @@ try {
   const stripped = execFileSync('wasm-tools', ['strip', '-d', '^(name|sourceMappingURL)$', wasm])
   assert.deepEqual(readFileSync(plain), stripped)
 
-  // Keep enough exported functions and record types live to force two-byte
-  // function and signature indexes after tree shaking.
+  // Keep enough exported functions and record types live to force two-byte function and signature indexes after tree shaking.
   const wide = ['(import std/pair)', '(fn unused [] i32/T 0)']
   for (let i = 0; i < 128; i++) {
     wide.push(`(table pad${i} funcref 0)`, `(struct R${i} [(n i32/T)])`,

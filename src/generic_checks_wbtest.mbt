@@ -240,8 +240,8 @@ test "concrete body reuse compares ordered specializations and their type argume
   assert_eq(check("(+ (size false) (use 2))", "1"), None)
   let reordered = session.checked.unwrap()
   assert_false(physical_equal(first, reordered))
-  // The same target now dispatches to a growing default. A later entry
-  // body error must still precede that queued specialization error.
+  // The same target now dispatches to a growing default.
+  // A later entry body error must still precede that queued specialization error.
   assert_true(
     check("(+ (size false) (use true))", "false")
     is Some(FunctionResultTypeAt(_, _, _, _, _)),

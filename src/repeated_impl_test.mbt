@@ -7,8 +7,8 @@ test "repeated receiver overlap follows equalities across both patterns" {
     #|(struct Right [])
   let first = "(impl Read (Row Left A A B B) :params [A B] (type Item A))"
   for (end, overlaps) in [("Left", true), ("Right", false)] {
-    // Neither fixed argument lines up with the other one. Only the combined
-    // equalities connect positions one and five.
+    // Neither fixed argument lines up with the other one.
+    // Only the combined equalities connect positions one and five.
     let second = "(impl Read (Row A A B B " +
       end +
       ") :params [A B] (type Item B))"

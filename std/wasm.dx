@@ -48,7 +48,8 @@
 
 ; Wasm names use the UTF-8 byte count, including for a source map URL.
 (fn encode-name [(name text/T)] (result/T bytes/T WriteError)
-  (let/* [(data (try-result (utf8/encode name) :map-error (lambda [at] (variant WriteError InvalidText at))))
+  (let/* [
+    (data (try-result (utf8/encode name) :map-error (lambda [at] (variant WriteError InvalidText at))))
     (n (bytes/length data))
     (prefix (leb128/size-u32 n))]
     (if (> n (- 2147483647 prefix)) (variant result/T Err (variant WriteError SectionTooLarge))
@@ -57,12 +58,15 @@
           (variant result/T Ok out))))))
 
 (fn encode-custom-section [(name text/T) (payload bytes/T)] (result/T bytes/T WriteError)
-  (let/* [(label (try-result (encode-name name)))
+  (let/* [
+    (label (try-result (encode-name name)))
     (n (bytes/length label))
     (m (bytes/length payload))]
     (do
       (if (> n (- 2147483647 m)) (raise (variant WriteError SectionTooLarge)) ())
-      (let/* [(size (+ n m)) (header (+ 1 (leb128/size-u32 size)))]
+      (let/* [
+        (size (+ n m))
+        (header (+ 1 (leb128/size-u32 size)))]
         (if (> size (- 2147483647 header)) (variant result/T Err (variant WriteError SectionTooLarge))
           (let out (bytes/create (+ header size))
             (do (bytes/set out 0 0)
@@ -70,7 +74,8 @@
               (bytes/copy out (+ header n) payload 0 m)
               (variant result/T Ok out))))))))
 
-; Tag precedes global. Data count precedes code and data.
+; Tag precedes global.
+; Data count precedes code and data.
 (fn/private section-order [(id i32/T)] i32/T
   (if (< id 6) id (if (= id 13) 6 (if (< id 10) (+ id 1)
     (if (= id 12) 11 (+ id 2))))))
@@ -127,7 +132,9 @@
   (match (list/find directory (lambda [s] (= (get s id) id)))
     ((None) (variant result/T Ok (new FunctionEntries 0 0 0)))
     ((Some section)
-      (let/* [(start (get section payload-offset)) (end (+ start (get section length)))]
+      (let/* [
+        (start (get section payload-offset))
+        (end (+ start (get section length)))]
         (match (read-u32 bytes start end)
           ((Err e) (variant result/T Err (variant FunctionSectionError Read e)))
           ((Ok count)
@@ -238,7 +245,9 @@
   (ReadStep (option/T text/T) NameSectionError)
   (if (= remaining 0)
     (variant result/T Ok (pair/make found at))
-    (let/* [(entry (try-result (name-u32 bytes at end))) (index (get entry value))
+    (let/* [
+      (entry (try-result (name-u32 bytes at end)))
+      (index (get entry value))
       (_ (match previous
         ((Some last) :when (bool/! (i32/greater-unsigned index last))
           (return (variant result/T Err (variant NameSectionError UnsortedIndex at))))
@@ -250,12 +259,15 @@
             (lookup-name-entries bytes next end (- remaining 1) lookup (variant option/T Some index)
               (if (= index wanted) name found))))
         ((SaveNestedMaps owners)
-          (let/* [(names ((vector/create NameEntry)))
+          (let/* [
+            (names ((vector/create NameEntry)))
             ([_ next] (try-result (read-name-map bytes (get entry end) end (variant NameMapLookup SaveEntries names))))]
             (do (if (= (vector/length names) 0) () (map/put (get owners entries) index (array/of-vector names)))
               (lookup-name-entries bytes next end (- remaining 1) lookup (variant option/T Some index) found))))
         (_
-          (let/* [(n (try-result (name-section-string bytes (get entry end) end))) (label (get n value))
+          (let/* [
+            (n (try-result (name-section-string bytes (get entry end) end)))
+            (label (get n value))
             (updated (match lookup
               ((Index wanted) :when (and (= index wanted) (!= (text/code-unit-length label) 0))
                 (variant option/T Some label))
@@ -283,8 +295,11 @@
 (fn/private read-name-subsections [(bytes bytes/T) (at i32/T) (end i32/T) (query NameQuery) (found (option/T text/T))]
   (result/T (option/T text/T) NameSectionError)
   (if (= at end) (variant result/T Ok found)
-    (let/* [(id (bytes/get bytes at))
-      (size (try-result (name-u32 bytes (+ at 1) end))) (start (get size end)) (length (get size value))
+    (let/* [
+      (id (bytes/get bytes at))
+      (size (try-result (name-u32 bytes (+ at 1) end)))
+      (start (get size end))
+      (length (get size value))
       (_ (if (i32/greater-unsigned length (- end start))
         (return (variant result/T Err (variant NameSectionError Read (variant ReadError PayloadOutOfBounds start)))) ()))
       (next (+ start length))
@@ -311,7 +326,9 @@
     ((Empty) (variant result/T Ok (variant option/T None)))
     ((Link s rest)
       (if (!= (get s id) 0) (next-custom bytes rest name)
-        (let/* [(start (get s payload-offset)) (end (+ start (get s length)))
+        (let/* [
+          (start (get s payload-offset))
+          (end (+ start (get s length)))
           (label (try-result (name-section-string bytes start end)))]
           (if (text/= (get label value) name)
             (variant result/T Ok (variant option/T Some (new CustomPayload (get label end) end rest)))
@@ -322,7 +339,10 @@
   (match (try-result (next-custom bytes directory name))
     ((None) (variant result/T Ok (array/of-vector out)))
     ((Some payload)
-      (let/* [(start (get payload start)) (size (- (get payload end) start)) (data (bytes/create size))]
+      (let/* [
+        (start (get payload start))
+        (size (- (get payload end) start))
+        (data (bytes/create size))]
         (do (bytes/copy data 0 bytes start size)
           (vector/push out data)
           (collect-custom bytes (get payload rest) name out))))))
@@ -635,8 +655,8 @@
 (enum ImportGroup (Single Import) (Fields text/T (list/T ImportField))
   (Shared text/T ImportDescriptor (list/T text/T)))
 
-; Each item reader advances within the same section. Decode one item before
-; allocating its list cell, including when an untrusted count has its high bit set.
+; Each item reader advances within the same section.
+; Decode one item before allocating its list cell, including when an untrusted count has its high bit set.
 (fn/private (vector-items T E) [(at i32/T) (remaining i32/T) (items (list/T T))
   (read (-> i32/T (ReadStep T E)))]
   (ReadStep (list/T T) E)
@@ -747,10 +767,15 @@
             (local-groups bytes next end (- remaining 1) sum (list/prepend (new LocalGroup (get count value) ty) groups))))))))
 
 (fn body-locals [(bytes bytes/T) (body CodeBody)] (result/T Locals LocalsError)
-  (let/* [(at (get body offset)) (length (get body length)) (size (bytes/length bytes))]
+  (let/* [
+    (at (get body offset))
+    (length (get body length))
+    (size (bytes/length bytes))]
     (if (or (i32/greater-unsigned at size) (i32/greater-unsigned length (- size at)))
       (variant result/T Err (locals-read-error (variant ReadError PayloadOutOfBounds at)))
-      (let/* [(end (+ at length)) (count (try-result (read-u32 bytes at end) :map-error locals-read-error))]
+      (let/* [
+        (end (+ at length))
+        (count (try-result (read-u32 bytes at end) :map-error locals-read-error))]
         (local-groups bytes (get count end) end (get count value) 0 ((list/empty LocalGroup)))))))
 
 (struct MemoryArgument [(memory i32/T) (alignment-log2 i32/T) (offset i64/T)])
@@ -852,7 +877,8 @@
   (if (= at end) (variant result/T Err (instruction-read-error (variant ReadError UnexpectedEnd at)))
     (match (bytes/get bytes at)
       ((:or 0 1)
-        (let/* [(tag (try-result (instruction-index bytes (+ at 1) end)))
+        (let/* [
+          (tag (try-result (instruction-index bytes (+ at 1) end)))
           (label (try-result (instruction-index bytes (get tag end) end)))]
           (variant result/T Ok (pair/make (if (= (bytes/get bytes at) 0)
             (variant CatchClause Catch (get tag value) (get label value))
@@ -879,11 +905,13 @@
       (lambda [pos] (resume-handler bytes pos end)))))
 
 (fn/private memory-argument [(bytes bytes/T) (at i32/T) (end i32/T)] (ReadStep MemoryArgument InstructionError)
-  (let/* [(flags (try-result (read-u32 bytes at end) :map-error instruction-read-error))
+  (let/* [
+    (flags (try-result (read-u32 bytes at end) :map-error instruction-read-error))
     (bits (get flags value))]
     (if (i32/greater-unsigned bits 127) (variant result/T Err (variant InstructionError InvalidMemoryFlags at))
-      (let/* [(memory (if (= (i32/& bits 64) 0) (new leb128/U32 0 (get flags end))
-        (try-result (read-u32 bytes (get flags end) end) :map-error instruction-read-error)))
+      (let/* [
+        (memory (if (= (i32/& bits 64) 0) (new leb128/U32 0 (get flags end))
+          (try-result (read-u32 bytes (get flags end) end) :map-error instruction-read-error)))
         (offset (try-result (read-u64 bytes (get memory end) end) :map-error instruction-read-error))]
         (variant result/T Ok (pair/make (new MemoryArgument (get memory value) (i32/& bits 63) (get offset value)) (get offset end)))))))
 
@@ -896,7 +924,8 @@
   (if (= at end) (variant result/T Err (instruction-read-error (variant ReadError UnexpectedEnd at)))
     (let flags (bytes/get bytes at)
       (if (> flags 3) (variant result/T Err (variant InstructionError InvalidCastFlags at))
-        (let/* [(label (try-result (instruction-index bytes (+ at 1) end)))
+        (let/* [
+          (label (try-result (instruction-index bytes (+ at 1) end)))
           (source (try-result (explicit-heap bytes (get label end) end) :map-error instruction-type-error))
           (target (try-result (explicit-heap bytes (get source end) end) :map-error instruction-type-error))
           (from (new RefType (!= (i32/& flags 1) 0) (get source value)))
@@ -957,7 +986,8 @@
 (fn/private aggregate-instruction [(bytes bytes/T) (start i32/T) (end i32/T) (code i32/T)]
   (ReadStep Instruction InstructionError)
   (if (= code 15) (variant _ Ok (pair/make (variant Instruction ArrayLen) start))
-    (let/* [(index (try-result (instruction-index bytes start end)))
+    (let/* [
+      (index (try-result (instruction-index bytes start end)))
       (ty (get index value))
       (next (get index end))]
       (match code
@@ -971,7 +1001,8 @@
         (14 (variant _ Ok (pair/make (variant Instruction ArraySet ty) next)))
         (16 (variant _ Ok (pair/make (variant Instruction ArrayFill ty) next)))
         (_
-          (let/* [(second (try-result (instruction-index bytes next end)))
+          (let/* [
+            (second (try-result (instruction-index bytes next end)))
             (value (get second value))
             (op (match code
               (2 (variant Instruction StructGet ty value))
@@ -988,7 +1019,8 @@
             (variant _ Ok (pair/make op (get second end)))))))))
 
 (fn/private atomic-instruction [(bytes bytes/T) (at i32/T) (end i32/T)] (ReadStep Instruction InstructionError)
-  (let/* [(sub (try-result (instruction-index bytes (+ at 1) end)))
+  (let/* [
+    (sub (try-result (instruction-index bytes (+ at 1) end)))
     (start (get sub end))
     (code (get sub value))]
     (match code
@@ -997,7 +1029,8 @@
           (if (!= (bytes/get bytes start) 0) (variant _ Err (variant _ InvalidFenceFlags start))
             (variant _ Ok (pair/make (variant Instruction AtomicFence) (+ start 1))))))
       ((:or (:range 0 2) (:range 16 78))
-        (let/* [([arg after] (try-result (memory-argument bytes start end)))
+        (let/* [
+          ([arg after] (try-result (memory-argument bytes start end)))
           (op (match code
             (0 (variant AtomicOp Notify))
             ((:or 1 2) (variant AtomicOp Wait))
@@ -1026,7 +1059,8 @@
       ((:range 84 91)
         (if (= after end)
           (variant _ Err (instruction-read-error (variant _ UnexpectedEnd after)))
-          (let/* [(lane (bytes/get bytes after))
+          (let/* [
+            (lane (bytes/get bytes after))
             (count (i32/>>> 16 (i32/& code 3)))]
             (if (>= lane count)
               (variant _ Err (variant _ InvalidLaneIndex after))
@@ -1061,7 +1095,8 @@
           (variant _ Ok (pair/make op after)))))))
 
 (fn/private simd-instruction [(bytes bytes/T) (at i32/T) (end i32/T)] (ReadStep Instruction InstructionError)
-  (let/* [(sub (try-result (instruction-index bytes (+ at 1) end)))
+  (let/* [
+    (sub (try-result (instruction-index bytes (+ at 1) end)))
     (start (get sub end))
     (code (get sub value))]
     (match code
@@ -1077,7 +1112,8 @@
       ((:range 21 34)
         (if (= start end)
           (variant _ Err (instruction-read-error (variant _ UnexpectedEnd start)))
-          (let/* [(lane (bytes/get bytes start))
+          (let/* [
+            (lane (bytes/get bytes start))
             (width (match code
               ((:range 21 23) 16)
               ((:range 24 26) 8)
@@ -1296,7 +1332,8 @@
         (2 (open-control bytes next end frames acc (variant FrameKind Block)))
         (3 (open-control bytes next end frames acc (variant FrameKind Loop)))
         (4 (open-control bytes next end frames acc (variant FrameKind Then)))
-        (31 (let/* [([ty pos] (try-result (block-type bytes next end)))
+        (31 (let/* [
+          ([ty pos] (try-result (block-type bytes next end)))
           (count (try-result (instruction-index bytes pos end)))
           ([clauses after] (try-result (vector-items (get count end) (get count value) ((list/empty CatchClause))
             (lambda [p] (catch-clause bytes p end)))))]
@@ -1309,7 +1346,8 @@
         (11 (match frames
           ((Empty) (variant result/T Ok (pair/make (list/reverse (list/prepend (variant Instruction End) acc)) next)))
           ((Link frame rest)
-            (let/* [(arm (list/reverse acc))
+            (let/* [
+              (arm (list/reverse acc))
               (op (match (get frame kind)
                 ((Try clauses) (variant Instruction TryTable (get frame type) clauses arm))
                 ((Block) (variant Instruction Block (get frame type) arm))
@@ -1332,14 +1370,16 @@
         (12 (let depth (try-result (read-u32 bytes next end) :map-error instruction-read-error)
           (read-instructions bytes (get depth end) end frames (list/prepend (variant Instruction Br (get depth value)) acc))))
         ((:or 13 213 214)
-          (let/* [(depth (try-result (read-u32 bytes next end) :map-error instruction-read-error))
+          (let/* [
+            (depth (try-result (read-u32 bytes next end) :map-error instruction-read-error))
             (label (get depth value))
             (op (match (bytes/get bytes at)
               (13 (variant Instruction BrIf at label))
               (213 (variant Instruction BrOnNull at label))
               (_ (variant Instruction BrOnNonNull at label))))]
             (read-instructions bytes (get depth end) end frames (list/prepend op acc))))
-        (14 (let/* [(count (try-result (read-u32 bytes next end) :map-error instruction-read-error))
+        (14 (let/* [
+          (count (try-result (read-u32 bytes next end) :map-error instruction-read-error))
           ([labels after] (try-result (vector-items (get count end) (get count value) ((list/empty i32/T))
             (lambda [(pos i32/T)] (ReadStep i32/T InstructionError)
               (let depth (try-result (read-u32 bytes pos end) :map-error instruction-read-error)
@@ -1348,33 +1388,40 @@
           (read-instructions bytes (get fallback end) end frames
             (list/prepend (variant Instruction BrTable labels (get fallback value)) acc))))
         ((:or 17 19 225 230)
-          (let/* [(first (try-result (instruction-index bytes next end)))
+          (let/* [
+            (first (try-result (instruction-index bytes next end)))
             (second (try-result (instruction-index bytes (get first end) end)))
-            (i (get first value)) (j (get second value))
+            (i (get first value))
+            (j (get second value))
             (op (match (bytes/get bytes at)
               (17 (variant Instruction CallIndirect i j)) (19 (variant Instruction ReturnCallIndirect i j))
               (225 (variant Instruction ContBind i j)) (_ (variant Instruction Switch i j))))]
             (read-instructions bytes (get second end) end frames (list/prepend op acc))))
         ((:or 8 16 18 20 21 224 226)
-          (let/* [(index (try-result (instruction-index bytes next end))) (i (get index value))
+          (let/* [
+            (index (try-result (instruction-index bytes next end)))
+            (i (get index value))
             (op (match (bytes/get bytes at) (8 (variant Instruction Throw i)) (16 (variant Instruction Call i)) (18 (variant Instruction ReturnCall i))
               (20 (variant Instruction CallRef i)) (21 (variant Instruction ReturnCallRef i))
               (224 (variant Instruction ContNew i)) (_ (variant Instruction Suspend i))))]
             (read-instructions bytes (get index end) end frames (list/prepend op acc))))
         ((:or 227 229)
-          (let/* [(ty (try-result (instruction-index bytes next end)))
+          (let/* [
+            (ty (try-result (instruction-index bytes next end)))
             ([handlers after] (try-result (resume-table bytes (get ty end) end)))
             (op (if (= (bytes/get bytes at) 227) (variant Instruction Resume (get ty value) handlers)
               (variant Instruction ResumeThrowRef (get ty value) handlers)))]
             (read-instructions bytes after end frames (list/prepend op acc))))
         (228
-          (let/* [(ty (try-result (instruction-index bytes next end)))
+          (let/* [
+            (ty (try-result (instruction-index bytes next end)))
             (tag (try-result (instruction-index bytes (get ty end) end)))
             ([handlers after] (try-result (resume-table bytes (get tag end) end)))]
             (read-instructions bytes after end frames
               (list/prepend (variant Instruction ResumeThrow (get ty value) (get tag value) handlers) acc))))
         ((:or 35 36 37 38)
-          (let/* [(index (try-result (read-u32 bytes next end) :map-error instruction-read-error))
+          (let/* [
+            (index (try-result (read-u32 bytes next end) :map-error instruction-read-error))
             (i (get index value))
             (op (match (bytes/get bytes at)
               (35 (variant Instruction GlobalGet i)) (36 (variant Instruction GlobalSet i))
@@ -1393,7 +1440,8 @@
               (let [op after] (try-result (aggregate-instruction bytes (get sub end) end (get sub value)))
                 (read-instructions bytes after end frames (list/prepend op acc))))
             ((:range 20 23)
-              (let/* [(code (get sub value))
+              (let/* [
+                (code (get sub value))
                 (heap (try-result (explicit-heap bytes (get sub end) end) :map-error instruction-type-error))
                 (target (new RefType (!= (i32/& code 1) 0) (get heap value)))
                 (op (if (< code 22) (variant Instruction RefTest target) (variant Instruction RefCast target)))]
@@ -1430,16 +1478,19 @@
                 (19 (variant Instruction I64Add128 at)) (20 (variant Instruction I64Sub128 at))
                 (21 (variant Instruction I64MulWideS at)) (_ (variant Instruction I64MulWideU at)))
                 (read-instructions bytes (get sub end) end frames (list/prepend op acc))))
-            ((:or 8 12) (let/* [(segment (try-result (read-u32 bytes (get sub end) end) :map-error instruction-read-error))
+            ((:or 8 12) (let/* [
+              (segment (try-result (read-u32 bytes (get sub end) end) :map-error instruction-read-error))
               (target (try-result (read-u32 bytes (get segment end) end) :map-error instruction-read-error))
               (op (if (= (get sub value) 8) (variant Instruction MemoryInit (get segment value) (get target value))
                 (variant Instruction TableInit (get segment value) (get target value))))]
               (read-instructions bytes (get target end) end frames (list/prepend op acc))))
-            ((:or 9 13) (let/* [(segment (try-result (read-u32 bytes (get sub end) end) :map-error instruction-read-error))
+            ((:or 9 13) (let/* [
+              (segment (try-result (read-u32 bytes (get sub end) end) :map-error instruction-read-error))
               (op (if (= (get sub value) 9) (variant Instruction DataDrop (get segment value))
                 (variant Instruction ElemDrop (get segment value))))]
               (read-instructions bytes (get segment end) end frames (list/prepend op acc))))
-            ((:or 10 14) (let/* [(dest (try-result (read-u32 bytes (get sub end) end) :map-error instruction-read-error))
+            ((:or 10 14) (let/* [
+              (dest (try-result (read-u32 bytes (get sub end) end) :map-error instruction-read-error))
               (src (try-result (read-u32 bytes (get dest end) end) :map-error instruction-read-error))]
               (read-instructions bytes (get src end) end frames (list/prepend
                 (if (= (get sub value) 14) (variant Instruction TableCopy (get dest value) (get src value))
@@ -1454,7 +1505,8 @@
                   (_ (variant Instruction TableFill (get table value)))) acc))))
             (_ (variant result/T Err (variant InstructionError UnsupportedOpcode at))))))
         ((:range 40 62)
-          (let/* [([arg after] (try-result (memory-argument bytes next end)))
+          (let/* [
+            ([arg after] (try-result (memory-argument bytes next end)))
             (op (match (bytes/get bytes at)
               (40 (variant Instruction I32Load arg))
               (41 (variant Instruction I64Load arg))
@@ -1489,7 +1541,8 @@
         (66 (let n (try-result (read-integer bytes next end true) :map-error instruction-read-error)
           (read-instructions bytes (get n end) end frames (list/prepend (variant Instruction I64Const (get n value)) acc))))
         ((:or 67 68)
-          (let/* [(wide (= (bytes/get bytes at) 68))
+          (let/* [
+            (wide (= (bytes/get bytes at) 68))
             (width (if wide 8 4))]
             (if (< (- end next) width)
               (variant result/T Err (instruction-read-error (variant ReadError UnexpectedEnd end)))
@@ -1654,7 +1707,8 @@
   (match (i32/& flags 3)
     (1 (variant result/T Ok (pair/make (variant ElementMode Passive) at)))
     (3 (variant result/T Ok (pair/make (variant ElementMode Declarative) at)))
-    (_ (let/* [(table (if (= (i32/& flags 3) 0) (new leb128/U32 0 at) (try-result (element-u32 bytes at end))))
+    (_ (let/* [
+      (table (if (= (i32/& flags 3) 0) (new leb128/U32 0 at) (try-result (element-u32 bytes at end))))
       ([offset after] (try-result (element-expression bytes (get table end) end)))]
       (variant result/T Ok (pair/make (variant ElementMode Active (get table value) offset) after))))))
 
@@ -1672,7 +1726,8 @@
 (fn/private element-segment [(bytes bytes/T) (at i32/T) (end i32/T)] (ReadStep ElementSegment ElementError)
   (let flags (try-result (element-u32 bytes at end))
     (if (i32/greater-unsigned (get flags value) 7) (variant result/T Err (variant ElementError InvalidFlags at))
-      (let/* [([mode after-mode] (try-result (element-mode bytes (get flags value) (get flags end) end)))
+      (let/* [
+        ([mode after-mode] (try-result (element-mode bytes (get flags value) (get flags end) end)))
         ([ty after-type] (try-result (element-type bytes (get flags value) after-mode end)))
         (count (try-result (element-u32 bytes after-type end)))]
         (if (< (get flags value) 4)
@@ -1689,7 +1744,8 @@
     (element-segments-in bytes directory)))
 
 (fn/private element-segments-in [(bytes bytes/T) (directory (list/T Section))] (result/T (list/T ElementSegment) ElementError)
-  (let/* [(entries (try-result (function-entries bytes directory 9) :map-error (lambda [e] (variant ElementError Section e))))
+  (let/* [
+    (entries (try-result (function-entries bytes directory 9) :map-error (lambda [e] (variant ElementError Section e))))
     ([items stop] (try-result (vector-items (get entries start) (get entries count) ((list/empty ElementSegment))
       (lambda [pos] (element-segment bytes pos (get entries end))))))]
     (if (= stop (get entries end)) (variant result/T Ok items) (variant result/T Err (variant ElementError TrailingBytes stop)))))
@@ -1731,7 +1787,9 @@
       (match (list/find directory (lambda [s] (= (get s id) 6)))
         ((None) (variant result/T Ok (new GlobalReader names values (vector/length values) (variant option/T None) 0 0 0)))
         ((Some section)
-          (let/* [(at (get section payload-offset)) (end (+ at (get section length)))
+          (let/* [
+            (at (get section payload-offset))
+            (end (+ at (get section length)))
             (count (try-result (read-u32 bytes at end) :map-error global-read-error))]
             (if (and (= (get count value) 0) (!= (get count end) end))
               (variant result/T Err (variant GlobalError InvalidDeclaration (get count end)))
@@ -1748,7 +1806,9 @@
 ; Return the position of the terminating end and collect each ref.func operand.
 (fn/private scan-constant-from [(bytes bytes/T) (at i32/T) (end i32/T) (refs (list/T i32/T)) (previous i32/T)] (ReadStep (pair/T (list/T i32/T) i32/T) GlobalError)
   (if (= at end) (variant result/T Err (global-read-error (variant ReadError UnexpectedEnd at)))
-    (let/* [(code (bytes/get bytes at)) (imm (+ at 1))
+    (let/* [
+      (code (bytes/get bytes at))
+      (imm (+ at 1))
       (after (match code
         (11 (return (variant result/T Ok (pair/make (pair/make refs previous) at))))
         (210 (let n (try-result (constant-u32 bytes imm end))
@@ -1834,7 +1894,8 @@
           (_ :when (= opcode (if wide 66 65))
             (let n (try-result (read-integer bytes (+ at 1) end wide) :map-error global-read-error)
               (integer-initializer bytes reader (get n end) wide (list/prepend (variant IntegerInitializer Literal (get n value)) stack) limit)))
-          (35 (let/* [(source (try-result (constant-u32 bytes (+ at 1) end)))
+          (35 (let/* [
+            (source (try-result (constant-u32 bytes (+ at 1) end)))
             (value (try-result (initializer-source reader (get source value) wide)))]
             (integer-initializer bytes reader (get source end) wide (list/prepend value stack) limit)))
           (_ :when (if wide (and (<= 124 opcode) (<= opcode 126)) (and (<= 106 opcode) (<= opcode 108)))
@@ -1879,7 +1940,8 @@
 (fn/private initializer-heap [(bytes bytes/T) (reader GlobalReader) (heap HeapType) (start i32/T)] (result/T HeapType GlobalError)
   (match heap
     ((:or (TypeIndex index) (Exact index))
-      (let/* [(failure (variant GlobalError UnsupportedInitializer start))
+      (let/* [
+        (failure (variant GlobalError UnsupportedInitializer start))
         (types (match (get reader types)
           ((Some section) section)
           ((None) (let section (try-result (type-section bytes) :map-error (lambda [_] failure))
@@ -1889,64 +1951,71 @@
 
 (fn/private read-global-entry [(bytes bytes/T) (reader GlobalReader)] (result/T unit/T GlobalError)
   (let/* [
-    (at (get reader cursor)) (end (get reader end))
+    (at (get reader cursor))
+    (end (get reader end))
     (desc (try-result (global-descriptor bytes at end)
       :map-error (lambda [e] (match e ((Read cause) (global-read-error cause)) (_ (variant GlobalError InvalidDeclaration at))))))
     (start (get desc end))]
     (do
       (if (= start end) (return (variant result/T Err (global-read-error (variant ReadError UnexpectedEnd end)))) ())
-      (let/* [([value stop] (match (get desc value)
-        ((:or (Global (I32) mutable) (Global (I64) mutable))
-          (let/* [(wide (match (get desc value) ((Global (I64) _) true) (_ false)))
-            ([init stop] (try-result (integer-initializer bytes reader start wide (list/empty) -1)))
-            (value (if wide (variant GlobalValue WideGlobal mutable init)
-              (if mutable (variant GlobalValue Variable (initializer-expression init false))
-                (match init
-                  ((Literal n) (variant GlobalValue Constant (i64/low-bits n)))
-                  ((Derived origin expr) (variant GlobalValue Formula origin expr))))))]
-            (pair/make value stop)))
-        ((:or (Global (F32) mutable) (Global (F64) mutable))
-          (let/* [(wide (match (get desc value) ((Global (F64) _) true) (_ false)))
-            (imm (+ start 1))]
-            (if (= (bytes/get bytes start) (if wide 68 67))
-              (let/* [(stop (try-result (fixed-immediate-end imm end (if wide 8 4))))
-                (low (option/value-or (bytes/read-i32-le bytes imm) 0))
-                (high (if wide (option/value-or (bytes/read-i32-le bytes (+ imm 4)) 0) 0))]
-                (pair/make (variant GlobalValue FloatGlobal wide mutable (variant FloatInitializer Bits high low)) stop))
-              (if (= (bytes/get bytes start) 35)
-                (let/* [(index (try-result (constant-u32 bytes imm end)))
-                  (init (try-result (float-source reader (get index value) wide)))]
-                  (pair/make (variant GlobalValue FloatGlobal wide mutable init) (get index end)))
-                (return (variant result/T Err (variant GlobalError UnsupportedInitializer start)))))))
-        ((ReferenceGlobal ty mutable) :when (match (bytes/get bytes start) ((:or 35 208 210) true) (_ false))
-          (let/* [([init next] (match (bytes/get bytes start)
-            (208 (let heap (try-result (explicit-heap bytes (+ start 1) end)
-              :map-error (lambda [e] (match e ((Read cause) (global-read-error cause)) (_ (variant GlobalError UnsupportedInitializer start)))))
-              (pair/make (variant CallbackInitializer Null (get heap value)) (get heap end))))
-            (_ (let n (try-result (constant-u32 bytes (+ start 1) end))
-              (pair/make (if (= (bytes/get bytes start) 35) (variant CallbackInitializer Seed (get n value))
-                (variant CallbackInitializer Named (get n value))) (get n end))))))]
-            (if (and (< next end) (= (bytes/get bytes next) 11))
-              (pair/make (match init
-                ((Seed index) :when (gc-slot-type ty) (try-result (gc-alias reader ty mutable index)))
-                ((Null h) :when (gc-slot-type ty)
-                  (let heap (try-result (initializer-heap bytes reader h start))
-                    (if (and (get ty nullable) (abstract-heap-subtype heap (get ty heap)))
-                      (variant GlobalValue GcNull ty mutable)
-                      (return (variant result/T Err (variant GlobalError UnsupportedType (vector/length (get reader values))))))))
-                (_ (variant GlobalValue Callback ty mutable init))) next)
-              (try-result (aggregate-global bytes reader start ty mutable)))))
-        ((ReferenceGlobal ty mutable) (try-result (aggregate-global bytes reader start ty mutable)))
-        ((VectorGlobal mutable) :when (= (bytes/get bytes start) 253)
-          (let sub (try-result (constant-u32 bytes (+ start 1) end))
-            (if (= (get sub value) 12)
-              (pair/make (variant GlobalValue VectorLiteral mutable (get sub end))
-                (try-result (fixed-immediate-end (get sub end) end 16)))
-              (return (variant result/T Err (variant GlobalError UnsupportedInitializer start))))))
-        ((VectorGlobal _)
-          (let [_ stop] (try-result (scan-constant bytes start end ((list/empty i32/T))))
-            (pair/make (variant GlobalValue OtherType) stop)))
-        (_ (return (variant result/T Err (variant GlobalError UnsupportedInitializer start))))))]
+      (let/* [
+        ([value stop] (match (get desc value)
+          ((:or (Global (I32) mutable) (Global (I64) mutable))
+            (let/* [
+              (wide (match (get desc value) ((Global (I64) _) true) (_ false)))
+              ([init stop] (try-result (integer-initializer bytes reader start wide (list/empty) -1)))
+              (value (if wide (variant GlobalValue WideGlobal mutable init)
+                (if mutable (variant GlobalValue Variable (initializer-expression init false))
+                  (match init
+                    ((Literal n) (variant GlobalValue Constant (i64/low-bits n)))
+                    ((Derived origin expr) (variant GlobalValue Formula origin expr))))))]
+              (pair/make value stop)))
+          ((:or (Global (F32) mutable) (Global (F64) mutable))
+            (let/* [
+              (wide (match (get desc value) ((Global (F64) _) true) (_ false)))
+              (imm (+ start 1))]
+              (if (= (bytes/get bytes start) (if wide 68 67))
+                (let/* [
+                  (stop (try-result (fixed-immediate-end imm end (if wide 8 4))))
+                  (low (option/value-or (bytes/read-i32-le bytes imm) 0))
+                  (high (if wide (option/value-or (bytes/read-i32-le bytes (+ imm 4)) 0) 0))]
+                  (pair/make (variant GlobalValue FloatGlobal wide mutable (variant FloatInitializer Bits high low)) stop))
+                (if (= (bytes/get bytes start) 35)
+                  (let/* [
+                    (index (try-result (constant-u32 bytes imm end)))
+                    (init (try-result (float-source reader (get index value) wide)))]
+                    (pair/make (variant GlobalValue FloatGlobal wide mutable init) (get index end)))
+                  (return (variant result/T Err (variant GlobalError UnsupportedInitializer start)))))))
+          ((ReferenceGlobal ty mutable) :when (match (bytes/get bytes start) ((:or 35 208 210) true) (_ false))
+            (let/* [
+              ([init next] (match (bytes/get bytes start)
+                (208 (let heap (try-result (explicit-heap bytes (+ start 1) end)
+                  :map-error (lambda [e] (match e ((Read cause) (global-read-error cause)) (_ (variant GlobalError UnsupportedInitializer start)))))
+                  (pair/make (variant CallbackInitializer Null (get heap value)) (get heap end))))
+                (_ (let n (try-result (constant-u32 bytes (+ start 1) end))
+                  (pair/make (if (= (bytes/get bytes start) 35) (variant CallbackInitializer Seed (get n value))
+                    (variant CallbackInitializer Named (get n value))) (get n end))))))]
+              (if (and (< next end) (= (bytes/get bytes next) 11))
+                (pair/make (match init
+                  ((Seed index) :when (gc-slot-type ty) (try-result (gc-alias reader ty mutable index)))
+                  ((Null h) :when (gc-slot-type ty)
+                    (let heap (try-result (initializer-heap bytes reader h start))
+                      (if (and (get ty nullable) (abstract-heap-subtype heap (get ty heap)))
+                        (variant GlobalValue GcNull ty mutable)
+                        (return (variant result/T Err (variant GlobalError UnsupportedType (vector/length (get reader values))))))))
+                  (_ (variant GlobalValue Callback ty mutable init))) next)
+                (try-result (aggregate-global bytes reader start ty mutable)))))
+          ((ReferenceGlobal ty mutable) (try-result (aggregate-global bytes reader start ty mutable)))
+          ((VectorGlobal mutable) :when (= (bytes/get bytes start) 253)
+            (let sub (try-result (constant-u32 bytes (+ start 1) end))
+              (if (= (get sub value) 12)
+                (pair/make (variant GlobalValue VectorLiteral mutable (get sub end))
+                  (try-result (fixed-immediate-end (get sub end) end 16)))
+                (return (variant result/T Err (variant GlobalError UnsupportedInitializer start))))))
+          ((VectorGlobal _)
+            (let [_ stop] (try-result (scan-constant bytes start end ((list/empty i32/T))))
+              (pair/make (variant GlobalValue OtherType) stop)))
+          (_ (return (variant result/T Err (variant GlobalError UnsupportedInitializer start))))))]
         (do
           (if (i32/greater-equal-unsigned stop end)
             (return (variant result/T Err (global-read-error (variant ReadError UnexpectedEnd end)))) ())
@@ -2022,7 +2091,8 @@
           (do (text/append out "(new ") (text/append out name)
             (write-arguments args out) (write-expression rest out)))
         ((Field record label update)
-          (let/* [(tail (list/prepend (variant Expression Fragment ")") rest))
+          (let/* [
+            (tail (list/prepend (variant Expression Fragment ")") rest))
             (args (match update
               ((None) (do (text/append out "(get ") tail))
               ((Some value) (do (text/append out "(set ")
@@ -2205,8 +2275,8 @@
         (Br _) (BrIf _ _) (BrOnNull _ _) (BrOnNonNull _ _) (BrOnCast _ _ _ _) (BrOnCastFail _ _ _ _) (BrTable _ _)) (do (set info present true) (scan-branches rest pending info)))
       ((:or (LocalSet i) (LocalTee i))
         (do (set/insert (get info assigned) i)
-          ; A nested write can outlive its lexical binding. Top-level writes
-          ; alone can share immutable values with every child frame.
+          ; A nested write can outlive its lexical binding.
+          ; Top-level writes alone can share immutable values with every child frame.
           (match pending ((Empty) ()) (_ (do (set/insert (get info nested-writes) i) ())))
           (scan-branches rest pending info)))
       ((TryTable _ clauses body) (do (match clauses ((Empty) ()) (_ (set info present true)))
@@ -2250,8 +2320,8 @@
     ((:or (Link (Return) _) (Link (ReturnCall _) _) (Link (ReturnCallRef _) _) (Link (Throw _) _) (Link (ThrowRef) _) (Link (Unreachable) _) (Empty)) false)
     ((Link _ rest) (has-control rest))))
 
-; A non-defaultable local becomes readable in this control frame and
-; its children. A sibling arm or the parent inherits no new writes.
+; A non-defaultable local becomes readable in this control frame and its children.
+; A sibling arm or the parent inherits no new writes.
 (fn/private needs-initializer [(ty SlotType)] bool/T
   (match ty
     ((Erased nullable) (! nullable))
@@ -2270,7 +2340,8 @@
   (and (needs-initializer ty) (i32/>= index (get (get ctx parameters) count))))
 
 (fn/private bind-cell [(ctx Reconstructor) (cells text/Builder) (index i32/T) (ty SlotType) (initial Expression)] text/T
-  (let/* [(layout (get ctx parameters))
+  (let/* [
+    (layout (get ctx parameters))
     (label (match (slot-debug-name layout index)
       ((Some name) :when (i32/>= index (get layout count)) name)
       (_ (text/join (array/literal text/T "l" (text/of-i32 index)) ""))))
@@ -2304,7 +2375,8 @@
     (get ctx cells) (variant option/T None)))
 
 (fn/private local-value [(ctx Reconstructor) (index i32/T)] (result/T (pair/T SlotType Expression) ExpressionError)
-  (let/* [(params (get ctx parameters))
+  (let/* [
+    (params (get ctx parameters))
     (parameter (i32/less-unsigned index (get params count)))
     (ty (if parameter (parameter-type params index)
       (try-result (local-group-type ctx (get ctx locals) (- index (get params count)) index))))
@@ -2318,8 +2390,8 @@
         (_ initial)))))]
     (variant result/T Ok (pair/make ty value))))
 
-; With writes, host calls or null-reference operands, bind computations in instruction order. Stack entries and local
-; versions then refer to immutable values, so a later write cannot change either.
+; With writes, host calls or null-reference operands, bind computations in instruction order.
+; Stack entries and local versions then refer to immutable values, so a later write cannot change either.
 (fn/private open-binding [(ctx Reconstructor) (position i32/T)] unit/T
   (let out (get ctx output)
     (do (begin-binding out (get ctx start))
@@ -2330,7 +2402,9 @@
 
 (fn/private capture [(ctx Reconstructor) (position i32/T) (value Expression)] Expression
   (if (get ctx writes)
-    (let/* [(out (get ctx output)) (name (variant Expression Temporary position))]
+    (let/* [
+      (out (get ctx output))
+      (name (variant Expression Temporary position))]
       (do (open-binding ctx position)
         (write-expression (list/prepend value ((list/empty Expression))) out)
         (text/append out ")")
@@ -2350,7 +2424,8 @@
                 (text/append (get ctx output) ")") (variant Expression Fragment name)))
             (_ value)))))
     ((Some cells)
-      (let/* [(label (match initial ((ReadCell name) name) (_ (bind-cell ctx cells index ty initial))))
+      (let/* [
+        (label (match initial ((ReadCell name) name) (_ (bind-cell ctx cells index ty initial))))
         (stored (if (nondefault-local ctx index ty)
           (variant Expression Unary (variant Operator Numeric "(ref/nullable ") value) value))]
         (do (capture ctx position (variant Expression WriteCell label stored)) ())))))
@@ -2364,7 +2439,9 @@
         (write-discarded rest out)))))
 
 (fn/private finish-expression [(ctx Reconstructor) (value Expression) (earlier (list/T Expression))] (result/T text/T ExpressionError)
-  (let/* [(out (get ctx output)) (sequence (!= (text/builder-length out) (get ctx start)))
+  (let/* [
+    (out (get ctx output))
+    (sequence (!= (text/builder-length out) (get ctx start)))
     (discard (and (! (get ctx writes)) (match earlier ((Empty) false) (_ true))))]
     (do
       (if (and sequence (get ctx writes)) (text/append out "] ") ())
@@ -2407,7 +2484,10 @@
     (text/append out "_") (text/append out (text/of-i32 slot))))
 
 (fn/private open-loop-storage [(join ControlJoin) (out text/Builder)] unit/T
-  (let/* [(label (text/of-i32 (get join position))) (layout (get join layout)) (uniform (get layout uniform))]
+  (let/* [
+    (label (text/of-i32 (get join position)))
+    (layout (get join layout))
+    (uniform (get layout uniform))]
     (do (text/append out "(let/* [")
       (list/fold (get join inputs) 0 (lambda [slot arg]
         (do (if (or (= slot 0) (! uniform))
@@ -2445,7 +2525,10 @@
       (open-binding ctx position))))
 
 (fn/private open-scope [(join ControlJoin)] unit/T
-  (let/* [(ctx (get join parent)) (out (get ctx output)) (position (get join position))]
+  (let/* [
+    (ctx (get join parent))
+    (out (get ctx output))
+    (position (get join position))]
     (do (open-values ctx position (get (get join results) count))
       (if (get (get ctx branches) present)
         (let label (text/of-i32 position)
@@ -2475,8 +2558,8 @@
 (fn/private final-root-type [(types TypeSection) (index i32/T)] bool/T
   (and (singleton-group types index) (root-type (array/get (get types types) index))))
 
-; The compiler sorts members of a recursive component by name. Preserve
-; Wasm's positional identity even across decimal boundaries like 9 and 10.
+; The compiler sorts members of a recursive component by name.
+; Preserve Wasm's positional identity even across decimal boundaries like 9 and 10.
 (fn/private aggregate-name [(index i32/T)] text/T
   (let digits (text/of-i32 index)
     (text/format "R" (text/slice "0000000000" (text/code-unit-length digits) 10) digits)))
@@ -2490,8 +2573,8 @@
     ((Some b) (declare-aggregate b index is-array fail))
     (_ (variant _ Err fail))))
 
-; Resolve earlier groups first. References inside a group use relative
-; positions until the entire ordered group has been compared.
+; Resolve earlier groups first.
+; References inside a group use relative positions until the entire ordered group has been compared.
 (enum/private AggregateTask (Visit i32/T bool/T) (Emit RecGroup i32/T i32/T))
 
 (fn/private in-group [(group RecGroup) (index i32/T)] bool/T
@@ -2538,14 +2621,16 @@
       ((Struct _) (first-array types (+ index 1) end))
       (_ index))))
 
-; Heap names sort by length, then spelling. Generated record names have
-; equal width. Store just the extra width of each expanded array name.
-; At equal width "(Nullable " sorts before "(array/T ". Within one
-; spelling the already checked element positions give the remaining order.
+; Heap names sort by length, then spelling.
+; Generated record names have equal width.
+; Store just the extra width of each expanded array name.
+; At equal width "(Nullable " sorts before "(array/T ".
+; Within one spelling the already checked element positions give the remaining order.
 (fn/private ordered-arrays [(types TypeSection) (group RecGroup) (start i32/T)
   (widths (array/T i32/T)) (at i32/T) (previous i32/T) (was-nullable bool/T)] bool/T
   (if (= at (array/length widths)) true
-    (let/* [(index (+ start at))
+    (let/* [
+      (index (+ start at))
       (ref (match (get (array/get (get types types) index) composite)
         ((Array field) (match (get field storage)
           ((Value (Reference ref)) ref)
@@ -2566,10 +2651,12 @@
 
 (fn/private visit-group [(types TypeSection) (index i32/T) (is-array bool/T)
   (rest (list/T AggregateTask)) (fail ExpressionError)] (result/T (list/T AggregateTask) ExpressionError)
-  (let/* [(group (try-result (result/of-option (type-group types index) fail)))
-    (first (get group first)) (count (get group count))
-    ; Only aggregate members get declarations. The record field emits the
-    ; callback type, but both members participate in the connectivity check.
+  (let/* [
+    (group (try-result (result/of-option (type-group types index) fail)))
+    (first (get group first))
+    (count (get group count))
+    ; Only aggregate members get declarations.
+    ; The record field emits the callback type, but both members participate in the connectivity check.
     (has-callback (record-callback-group types group))
     (members (if has-callback 1 count))
     (end (+ first members))
@@ -2588,16 +2675,17 @@
       (list/prepend (variant AggregateTask Emit group array-start members) rest)
       (lambda [(tasks (list/T AggregateTask)) (i i32/T)] (result/T (list/T AggregateTask) ExpressionError)
         (aggregate-dependencies types group i graph (try-result (member-fields types i (>= i array-start) fail)) tasks fail)))))]
-    ; A group that would split into multiple compiler components would
-    ; silently change its Wasm identity. Check both directions from one root.
+    ; A group that would split into multiple compiler components would silently change its Wasm identity.
+    ; Check both directions from one root.
     (match graph
       ((Some edges)
         (if (and (= count (digraph/size edges)) (digraph/is-strongly-connected edges))
           (variant _ Ok pending) (variant _ Err fail)))
       ((None) (variant _ Ok pending)))))
 
-; dX emits the record first and its native callback second. Both edges
-; must point inside this group. A matching signature outside it is distinct.
+; dX emits the record first and its native callback second.
+; Both edges must point inside this group.
+; A matching signature outside it is distinct.
 (fn/private callback-record [(value ValueType) (index i32/T)] bool/T
   (match value
     ((Reference ref)
@@ -2612,7 +2700,8 @@
 
 (fn/private record-callback-type [(types TypeSection) (group RecGroup)] (option/T FunctionType)
   (if (!= (get group count) 2) (variant _ None)
-    (let/* [(first (get group first))
+    (let/* [
+      (first (get group first))
       (node (array/get (get types types) first))
       (callback (array/get (get types types) (+ first 1)))]
       (if (and (root-type node) (root-type callback)
@@ -2637,10 +2726,11 @@
     ((Some group) (record-callback-group types group))
     (_ false)))
 
-; A separate function with the same canonical slots would become the
-; record's callback, changing which consumers can link to it.
+; A separate function with the same canonical slots would become the record's callback, changing which consumers can link to it.
 (fn/private conflicts-with-record-callback [(types TypeSection) (index i32/T) (shape CallSignature)] bool/T
-  (let/* [(params (get shape parameters)) (result (get shape result))]
+  (let/* [
+    (params (get shape parameters))
+    (result (get shape result))]
     (and (> (get params count) 0) (= (get result count) 1)
       (let record (parameter-type params 0)
         (match record
@@ -2663,7 +2753,8 @@
       (_ (variant _ Err (variant ExpressionError UnsupportedSignature))))))
 
 (fn/private record-callback-slot [(bindings DeclarationBindings) (group RecGroup) (ref RefType)] (result/T SlotType ExpressionError)
-  (let/* [(index (get group first))
+  (let/* [
+    (index (get group first))
     (record (variant SlotType Gc (new RefType false (variant HeapType TypeIndex index)) (source-aggregate bindings index)))
     (shape (try-result (record-callback-signature (get (get bindings interface) types) group record)))]
     (variant _ Ok (variant SlotType Callback (new CallbackType ref shape)))))
@@ -2693,7 +2784,8 @@
 
 (fn/private resolve-group [(bindings DeclarationBindings) (group RecGroup) (array-start i32/T)
   (count i32/T) (fail ExpressionError)] (result/T unit/T ExpressionError)
-  (let/* [(types (get (get bindings interface) types))
+  (let/* [
+    (types (get (get bindings interface) types))
     (visibility (new Visibility false))
     (indices (array/init count (lambda [i] (+ (get group first) i))))
     (members (try-result (array/try-map indices
@@ -2717,7 +2809,8 @@
 (fn/private resolve-aggregate [(bindings DeclarationBindings) (group RecGroup) (visibility Visibility)
   (index i32/T) (is-array bool/T)
   (fields (list/T FieldType)) (fail ExpressionError)] (result/T AggregateLayout ExpressionError)
-  (let/* [(layouts (get bindings aggregates))
+  (let/* [
+    (layouts (get bindings aggregates))
     ; Packed bytes have i32 operands but a distinct heap and read instructions.
     (packed (and is-array (match fields
       ((Link field _) (match (get field storage) ((I8) true) (_ false)))
@@ -2738,8 +2831,8 @@
       (match (parameter-type params 0)
         ((Gc ref _) (match (get ref heap)
           ((TypeIndex child)
-            ; dX interns arrays by element. A separate singleton array of the
-            ; same element would collapse into the recursive member.
+            ; dX interns arrays by element.
+            ; A separate singleton array of the same element would collapse into the recursive member.
             (if (in-group group child)
               (do (set/insert (get bindings recursive-elements) ref) false)
               (if (set/contains (get bindings recursive-elements) ref)
@@ -2749,8 +2842,8 @@
         (_ true))))]
     (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array packed shape abi-stable visibility slots writable widths))))
 
-; A later signature can expose a layout seen earlier in a body. Propagate
-; visibility from parents to children before writing declarations in reverse.
+; A later signature can expose a layout seen earlier in a body.
+; Propagate visibility from parents to children before writing declarations in reverse.
 (fn/private expose-fields [(bindings DeclarationBindings) (fields ParameterLayout) (i i32/T)] unit/T
   (if (= i (get fields count)) ()
     (do (match (parameter-type fields i)
@@ -2763,7 +2856,9 @@
       (expose-fields bindings fields (+ i 1)))))
 
 (fn/private write-aggregates [(bindings DeclarationBindings)] unit/T
-  (let/* [(layouts (get bindings layouts)) (out (get bindings source))]
+  (let/* [
+    (layouts (get bindings layouts))
+    (out (get bindings source))]
     (do
       (iter/for-each (iter/of-list layouts)
         (lambda [layout] (if (get (get layout visibility) exposed) (expose-fields bindings (get layout fields) 0) ())))
@@ -2816,7 +2911,8 @@
     ((Some group) (match slot
       ((Callback cb) :when (match (get (get cb type) heap)
         ((TypeIndex i) (in-group group i)) (_ false))
-        (let/* [(nullable (get (get cb type) nullable))
+        (let/* [
+          (nullable (get (get cb type) nullable))
           (params (get (get cb shape) parameters))]
           (do (text/append out (if nullable "(Nullable (FnRef " "(FnRef "))
             (write-aggregate-slot out (parameter-type params 0) key)
@@ -2842,7 +2938,9 @@
   (match (map/get (get (get names fields) entries) index)
     ((None) layout)
     ((Some entries)
-      (let/* [(used ((set/create text/T))) (labels ((map/create i32/T text/T)))]
+      (let/* [
+        (used ((set/create text/T)))
+        (labels ((map/create i32/T text/T)))]
         (do (array/fold entries () (lambda [_ [i label]]
           (if (and (i32/less-unsigned i (get layout count)) (identifier-units label 0)
             (match label ((:or "mut" "true" "false" "null") false) (_ true))
@@ -2878,7 +2976,8 @@
 
 (fn/private aggregate-operand [(ctx Reconstructor) (ref RefType) (label text/T) (operand Expression) (position i32/T)]
   (result/T Expression ExpressionError)
-  (let/* [(nullable (match operand ((Reference (Dynamic ty _)) (get ty nullable)) (_ true)))
+  (let/* [
+    (nullable (match operand ((Reference (Dynamic ty _)) (get ty nullable)) (_ true)))
     (record (try-result (slot-operand ctx (variant SlotType Gc (with ref {:nullable}) label) operand position)))]
     (variant _ Ok (if nullable
       (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") record)
@@ -2899,8 +2998,8 @@
     (variant result/T Err failure)))
 
 ; A callback can refer to an earlier singleton function or continuation type.
-; At the inner signature, stop resolving indexed types. This bounds expansion
-; and rejects recursive references before following them.
+; At the inner signature, stop resolving indexed types.
+; This bounds expansion and rejects recursive references before following them.
 (enum/private SignatureScope (Recursive HeapType text/T) (Direct DeclarationBindings bool/T) (Leaves) (Module TypeSection) (Inside TypeSection i32/T))
 
 (fn/private callback-layout [(types TypeSection) (index i32/T) (sig FunctionType)] (result/T CallSignature ExpressionError)
@@ -2910,7 +3009,8 @@
   (resolve-signature (variant SignatureScope Module types) ref failure))
 
 (fn/private resolve-signature [(scope SignatureScope) (ref RefType) (failure ExpressionError)] (result/T CallSignature ExpressionError)
-  (let/* [(i (match (get ref heap) ((TypeIndex i) i) (_ (return (variant result/T Err failure)))))
+  (let/* [
+    (i (match (get ref heap) ((TypeIndex i) i) (_ (return (variant result/T Err failure)))))
     (types (match scope
       ((Module types) types)
       ((Inside types parent) :when (i32/less-unsigned i parent) types)
@@ -2923,7 +3023,8 @@
     (variant result/T Ok shape)))
 
 (fn/private packed-value [(ty RefType) (init IntegerInitializer)] Expression
-  (let/* [(packed (variant Expression Unary (variant Operator Numeric "(i31/from-i32 ") (initializer-expression init false)))
+  (let/* [
+    (packed (variant Expression Unary (variant Operator Numeric "(i31/from-i32 ") (initializer-expression init false)))
     (value (match (get ty heap) ((Eq) (variant Expression Unary (variant Operator Numeric "(eq/of-ref ") packed)) (_ packed)))]
     (if (get ty nullable) (variant Expression Unary (variant Operator Numeric "(ref/nullable ") value) value)))
 
@@ -3003,7 +3104,8 @@
               ((:or (ImportedCallback _ ty) (Callback ty _ _))
                 (do (if (continuation-ref (get (get bindings interface) types) ty) ()
                   (do (try-result (resolve-callback ctx reader i position value ty)) ()))
-                  (let/* [(mutable (match value ((Callback _ flag _) flag) ((ImportedCallback entry _) (mutable-import entry)) (_ (trap))))
+                  (let/* [
+                    (mutable (match value ((Callback _ flag _) flag) ((ImportedCallback entry _) (mutable-import entry)) (_ (trap))))
                     (expr (if (and (! store) mutable) (capture ctx position read) read))]
                     (variant result/T Ok (variant Expression Reference (variant ReferenceValue Dynamic ty expr))))))
               (_ (variant result/T Ok read)))))))))
@@ -3027,13 +3129,17 @@
     (same-parameters (get a parameters) (get b parameters) 0)))
 
 (fn/private local-table [(bytes bytes/T) (tables TableDirectory) (index i32/T) (fail ExpressionError)] (result/T TableDefinition ExpressionError)
-  (let/* [(entries (get tables entries)) (types (get tables types))
-    (at (get tables offset)) (end (get entries end))]
+  (let/* [
+    (entries (get tables entries))
+    (types (get tables types))
+    (at (get tables offset))
+    (end (get entries end))]
     (if (i32/greater-equal-unsigned index (get entries count)) (variant result/T Err fail)
       (match (vector/maybe-get types index)
         ((Some definition) (variant result/T Ok definition))
         ((None)
-          (let/* [(explicit (and (< at end) (= (bytes/get bytes at) 64)))
+          (let/* [
+            (explicit (and (< at end) (= (bytes/get bytes at) 64)))
             (start (if explicit
               (if (and (< (+ at 1) end) (= (bytes/get bytes (+ at 1)) 0)) (+ at 2)
                 (return (variant result/T Err fail))) at))
@@ -3065,10 +3171,12 @@
     (do (write-expression (list/prepend value (list/empty)) out)
       (text/of-builder out))))
 
-; Tables precede local globals. Element segments can also read immutable locals.
+; Tables precede local globals.
+; Element segments can also read immutable locals.
 (fn/private table-global [(bytes bytes/T) (bindings DeclarationBindings) (index i32/T) (slot SlotType)
   (dest SlotType) (element bool/T) (fail ExpressionError)] (result/T text/T ExpressionError)
-  (let/* [(reader (try-result (declaration-globals bytes bindings) :map-error (lambda [_] fail)))
+  (let/* [
+    (reader (try-result (declaration-globals bytes bindings) :map-error (lambda [_] fail)))
     (_ (if (or element (i32/less-unsigned index (get reader first-local))) () (return (variant _ Err fail))))
     (value (try-result (global-at bytes reader index) :map-error (lambda [_] fail)))
     (ref (match value
@@ -3088,17 +3196,22 @@
       (variant _ Err fail))))
 
 (fn/private write-table [(bytes bytes/T) (bindings DeclarationBindings) (index i32/T)] (result/T unit/T ExpressionError)
-  (let/* [(fail (variant ExpressionError UnsupportedTable index))
-    (tables (get bindings tables)) (imports (get (get bindings interface) tables))]
+  (let/* [
+    (fail (variant ExpressionError UnsupportedTable index))
+    (tables (get bindings tables))
+    (imports (get (get bindings interface) tables))]
     (if (map/contains (get tables slots) index) (variant result/T Ok ())
-      (let/* [(entry (vector/maybe-get imports index))
+      (let/* [
+        (entry (vector/maybe-get imports index))
         (definition (match entry ((Some item) (new TableDefinition (get item descriptor) (variant option/T None)))
           ((None) (try-result (local-table bytes tables (- index (vector/length imports)) fail)))))
         ([ref limits] (match (get definition descriptor)
           ((Table ref limits) (pair/make ref limits))
           (_ (return (variant result/T Err fail)))))
         (slot (try-result (entry-slot (get (get bindings interface) types) ref fail)))
-        (low (get limits minimum)) (high (get limits maximum)) (bound (i64/literal "4294967295"))
+        (low (get limits minimum))
+        (high (get limits maximum))
+        (bound (i64/literal "4294967295"))
         (initializer (match (get definition initializer)
           ((None) :when (and (needs-initializer slot) (match entry ((None) true) (_ false)))
             (return (variant _ Err fail)))
@@ -3127,8 +3240,10 @@
           (variant result/T Ok ()))))))
 
 (fn/private table-needs-values-entry [(bindings DeclarationBindings) (index i32/T)] (result/T bool/T ExpressionError)
-  (let/* [(sig (try-result (call-signature bindings index)))
-    (interface (get bindings interface)) (imports (get interface imports))
+  (let/* [
+    (sig (try-result (call-signature bindings index)))
+    (interface (get bindings interface))
+    (imports (get interface imports))
     (imported (vector/maybe-get imports index))
     (type-index (match imported ((Some entry) (get entry type-index))
       (_ (array/get (get interface local-types) (- index (vector/length imports))))))
@@ -3152,7 +3267,8 @@
     (_ (let shape (try-result (callback-signature types ref fail))
       (variant _ Ok (variant _ Callback (new CallbackType ref shape)))))))
 
-; Entry widening is safe on a transfer. The arrays themselves remain invariant.
+; Entry widening is safe on a transfer.
+; The arrays themselves remain invariant.
 (fn/private accepts-entry [(target SlotType) (source SlotType)] bool/T
   (and (or (! (needs-initializer target)) (needs-initializer source))
     (match target
@@ -3174,7 +3290,8 @@
   (let wide (match use ((Offset64) true) (_ false))
     (match ops
       ((:or (Link (RefI31) (Link (End) (Empty))) (Link (End) (Empty)))
-        (let/* [(packed (match use ((:or (PackedElement) (PackedDefault)) true) (_ false)))
+        (let/* [
+          (packed (match use ((:or (PackedElement) (PackedDefault)) true) (_ false)))
           (has-pack (match ops ((Link (RefI31) _) true) (_ false)))]
           (match stack
             ((Link value (Empty)) :when (bool/= packed has-pack)
@@ -3186,7 +3303,8 @@
       ((Link (I64Const n) rest) :when wide
         (segment-integer bytes bindings rest (list/prepend (variant IntegerInitializer Literal n) stack) use fail))
       ((Link (GlobalGet i) rest)
-        (let/* [(reader (try-result (declaration-globals bytes bindings) :map-error (lambda [_] fail)))
+        (let/* [
+          (reader (try-result (declaration-globals bytes bindings) :map-error (lambda [_] fail)))
           (_ (if (or (match use ((PackedDefault) false) (_ true)) (i32/less-unsigned i (get reader first-local))) () (return (variant _ Err fail))))
           (_ (try-result (global-at bytes reader i) :map-error (lambda [_] fail)))
           (value (try-result (initializer-source reader i wide) :map-error (lambda [_] fail)))]
@@ -3208,7 +3326,8 @@
 
 (fn/private (segment-offset E) [(bytes bytes/T) (bindings DeclarationBindings) (ops (list/T Instruction))
   (wide bool/T) (fail E)] (result/T text/T E)
-  (let/* [(use (if wide (variant IntegerUse Offset64) (variant IntegerUse Offset32)))
+  (let/* [
+    (use (if wide (variant IntegerUse Offset64) (variant IntegerUse Offset32)))
     (value (try-result (segment-integer bytes bindings ops (list/empty) use fail)))]
     (variant _ Ok (match value
       ((Literal n) :when (! wide) (text/of-i64 (i64/from-i32-unsigned (i64/low-bits n))))
@@ -3216,7 +3335,8 @@
 
 (fn/private table-constant [(bytes bytes/T) (bindings DeclarationBindings) (ops (list/T Instruction))
   (slot SlotType) (dest SlotType) (element bool/T) (fail ExpressionError)] (result/T text/T ExpressionError)
-  (let/* [(interface (get bindings interface))
+  (let/* [
+    (interface (get bindings interface))
     (target (match slot
       ((Gc ref _) (get ref heap))
       ((Callback cb) (get (get cb type) heap))
@@ -3236,7 +3356,8 @@
         ; Active entries are emitted at the destination table's type.
         (variant _ Ok (entry-text (local-default (if (data-table-slot slot) dest slot)))))
       (_ :when (match target ((:or (I31) (Eq)) true) (_ false))
-        (let/* [(ref (match dest ((Gc ref _) ref) (_ (return (variant _ Err fail)))))
+        (let/* [
+          (ref (match dest ((Gc ref _) ref) (_ (return (variant _ Err fail)))))
           (use (if element (variant IntegerUse PackedElement) (variant IntegerUse PackedDefault)))
           (init (try-result (segment-integer bytes bindings ops (list/empty) use fail)))]
           (variant _ Ok (entry-text (packed-value ref init)))))
@@ -3271,10 +3392,12 @@
         (vector/push (get (get bindings tables) segments) segment)
         (match (get segment mode)
           ((Active index offset)
-            (let/* [(fail (variant ExpressionError UnsupportedTable index))
+            (let/* [
+              (fail (variant ExpressionError UnsupportedTable index))
               (start (try-result (segment-offset bytes bindings offset false fail)))
               (slot (try-result (entry-slot (get (get bindings interface) types) (get segment type) fail)))
-              (names ((vector/create text/T))) (out (get bindings source))]
+              (names ((vector/create text/T)))
+              (out (get bindings source))]
               (do (try-result (write-table bytes bindings index))
                 (if (accepts-entry (table-slot bindings index) slot) () (return (variant _ Err fail)))
                 (try-result (element-item-names bytes bindings (get segment items) slot (table-slot bindings index) fail names))
@@ -3303,7 +3426,8 @@
     ((None) (variant result/T Err (variant ExpressionError UnsupportedTable index)))))
 
 (fn/private declare-element [(ctx Reconstructor) (index i32/T)] (result/T SlotType ExpressionError)
-  (let/* [(fail (variant ExpressionError UnsupportedElement index))
+  (let/* [
+    (fail (variant ExpressionError UnsupportedElement index))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err fail)))))
     (tables (get bindings tables))
     (_ (try-result (scan-elements (get ctx bytes) bindings)))
@@ -3311,7 +3435,8 @@
       ((Some s) s) (_ (return (variant result/T Err fail)))))
     (slot (try-result (entry-slot (get (get bindings interface) types) (get segment type) fail)))
     (_ (if (set/contains (get tables named-segments) index) (return (variant _ Ok slot)) ()))
-    (names ((vector/create text/T))) (out (get bindings source))]
+    (names ((vector/create text/T)))
+    (out (get bindings source))]
     (do
       (match (get segment mode)
         ((Passive) (try-result (element-item-names (get ctx bytes) bindings (get segment items) slot slot fail names)))
@@ -3329,17 +3454,22 @@
     (text/append out (text/of-i64 count))))
 
 (fn/private declare-memory [(bindings DeclarationBindings) (index i32/T)] (result/T AddressType ExpressionError)
-  (let/* [(key (text/of-i32 index)) (fail (variant ExpressionError UnsupportedMemory index))
+  (let/* [
+    (key (text/of-i32 index))
+    (fail (variant ExpressionError UnsupportedMemory index))
     (imports (get (get bindings interface) memories))]
     (match (map/get (get bindings memory-addresses) key)
       ((Some address) (variant result/T Ok address))
       ((None)
-        (let/* [(entry (vector/maybe-get imports index))
+        (let/* [
+          (entry (vector/maybe-get imports index))
           (ty (match entry
             ((Some item) (match (get item descriptor) ((Memory ty) ty) (_ (trap))))
             ((None) (match (vector/maybe-get (get bindings local-memories) (- index (vector/length imports)))
               ((Some ty) ty) (_ (return (variant result/T Err fail)))))))
-          (limits (get ty limits)) (low (get limits minimum)) (out (get bindings source))
+          (limits (get ty limits))
+          (low (get limits minimum))
+          (out (get bindings source))
           (address (get limits address))
           (page (get ty page-size-log2))
           (bound (match page
@@ -3372,7 +3502,8 @@
   (let narrow (variant AddressType Address32)
     (match op
       ((:or (TableInit _ _) (TableCopy _ _))
-        (let/* [([table dest] (try-result (use-table ctx target)))
+        (let/* [
+          ([table dest] (try-result (use-table ctx target)))
           ([head source] (match op
             ((TableInit elem _) (pair/make (text/format "(table/init " table " " (element-label ctx elem))
               (try-result (declare-element ctx elem))))
@@ -3382,9 +3513,11 @@
           (if (accepts-entry dest source)
             (variant result/T Ok (new BulkOperation head narrow narrow narrow))
             (variant _ Err (variant _ UnsupportedTable target)))))
-      (_ (let/* [(bindings (match (get ctx bindings) ((Some b) b)
-        (_ (return (variant result/T Err (variant ExpressionError UnsupportedMemory target))))))
-        (destination (try-result (declare-memory bindings target))) (mem (source-memory bindings target))]
+      (_ (let/* [
+        (bindings (match (get ctx bindings) ((Some b) b)
+          (_ (return (variant result/T Err (variant ExpressionError UnsupportedMemory target))))))
+        (destination (try-result (declare-memory bindings target)))
+        (mem (source-memory bindings target))]
         (variant result/T Ok (match op
           ((MemoryInit data _) (new BulkOperation
             (text/join (array/literal text/T "(memory/init " mem " " (source-data bindings data)) "") destination narrow narrow))
@@ -3396,10 +3529,11 @@
           (_ (trap)))))))))
 
 (fn/private atomic-name [(op AtomicOp) (field AtomicField)] text/T
-  (let/* [(name (match op
-    ((Load) "load") ((Store) "store") ((Add) "add") ((Sub) "sub")
-    ((And) "and") ((Or) "or") ((Xor) "xor") ((Exchange) "exchange")
-    ((CompareExchange) "compare-exchange") ((Wait) "wait") ((Notify) (return "notify"))))
+  (let/* [
+    (name (match op
+      ((Load) "load") ((Store) "store") ((Add) "add") ((Sub) "sub")
+      ((And) "and") ((Or) "or") ((Xor) "xor") ((Exchange) "exchange")
+      ((CompareExchange) "compare-exchange") ((Wait) "wait") ((Notify) (return "notify"))))
     (suffix (match field
       ((I32) "i32") ((I64) "i64")
       ((I32Byte) (match op ((:or (Load) (Store)) "byte") (_ "u8-as-i32")))
@@ -3412,9 +3546,10 @@
 (fn/private reconstruct-atomic [(op AtomicOp) (field AtomicField) (arg MemoryArgument)
   (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T) (stack (list/T Expression))]
   (result/T text/T ExpressionError)
-  (let/* [(alignment (match field
-    ((:or (I32Byte) (I64Byte)) 0) ((:or (I32Half) (I64Half)) 1)
-    ((:or (I32) (I64Word)) 2) ((I64) 3)))
+  (let/* [
+    (alignment (match field
+      ((:or (I32Byte) (I64Byte)) 0) ((:or (I32Half) (I64Half)) 1)
+      ((:or (I32) (I64Word)) 2) ((I64) 3)))
     (_ (if (!= (get arg alignment-log2) alignment)
       (return (variant _ Err (variant _ UnsupportedMemory (get arg memory)))) ()))
     ([mem address] (try-result (memory-target ctx arg)))
@@ -3440,7 +3575,8 @@
     (reconstruct rest ctx (+ position 1) next)))
 
 (fn/private memory-operation [(ctx Reconstructor) (arg MemoryArgument) (op Instruction)] (result/T (pair/T Operator AddressType) ExpressionError)
-  (let/* [(index (get arg memory))
+  (let/* [
+    (index (get arg memory))
     (lane (match op
       ((:or (V128Load8Lane _ index) (V128Load16Lane _ index) (V128Load32Lane _ index)
         (V128Load64Lane _ index) (V128Store8Lane _ index) (V128Store16Lane _ index)
@@ -3538,8 +3674,8 @@
     (do (text/append (get bindings source) "(module/exports explicit)\n(import std/pair)\n")
       (set bindings uses-pair true))))
 
-; Keep the common zero, one and two-result layouts inline. Wider signatures
-; need every intermediate slot for calls, branches and handlers.
+; Keep the common zero, one and two-result layouts inline.
+; Wider signatures need every intermediate slot for calls, branches and handlers.
 (struct/private ResultLayout [(count i32/T) (first SlotType) (last SlotType) (slots (option/T (array/T SlotType)))])
 
 (fn/private result-slot [(layout ResultLayout) (index i32/T)] SlotType
@@ -3559,7 +3695,8 @@
     ((Reference ref) :when (match (get ref heap) ((Func) true) (_ false))
       (variant result/T Ok (variant SlotType Erased (get ref nullable))))
     ((Reference ref)
-      (let/* [(fail (variant ExpressionError UnsupportedSignature))
+      (let/* [
+        (fail (variant ExpressionError UnsupportedSignature))
         (inner (match scope
           ((Recursive heap label)
             (return (variant _ Ok (variant SlotType Gc (new RefType (get ref nullable) heap) label))))
@@ -3569,7 +3706,8 @@
                 ((TypeIndex i) :when (continuation-ref types ref)
                   (return (continuation-slot types i ref fail)))
                 ((TypeIndex i) :when (match (indexed-heap-kind types i) ((Some (:or (Struct) (Array))) true) (_ false))
-                  (let/* [(is-array (match (indexed-heap-kind types i) ((Some (Array)) true) (_ false)))
+                  (let/* [
+                    (is-array (match (indexed-heap-kind types i) ((Some (Array)) true) (_ false)))
                     (layout (try-result (declare-aggregate bindings i is-array fail)))]
                     (do (if (and require-identity (! (get layout abi-stable))) (return (variant _ Err fail)) ())
                       (set (get layout visibility) exposed true)
@@ -3588,7 +3726,8 @@
     ((Vector) (variant _ Ok (variant _ Vector)))))
 
 (fn/private signature-layout [(sig FunctionType) (scope SignatureScope)] (result/T CallSignature ExpressionError)
-  (let/* [(params (try-result (parameter-layout (get sig parameters) scope 0 (map/create))))
+  (let/* [
+    (params (try-result (parameter-layout (get sig parameters) scope 0 (map/create))))
     (results (get sig results))
     (layout (match results
       ((Empty) (uniform-results 0 (variant SlotType Word)))
@@ -3599,8 +3738,9 @@
         (match results
           ((Link first (Link last (Empty)))
             (new ResultLayout 2 (try-result (signature-slot first pair-scope)) (try-result (signature-slot last pair-scope)) (variant _ None)))
-          (_ (let/* [(slots (try-result (array/try-map (array/of-list results)
-            (lambda [ty] (signature-slot ty pair-scope)))))
+          (_ (let/* [
+            (slots (try-result (array/try-map (array/of-list results)
+              (lambda [ty] (signature-slot ty pair-scope)))))
             (count (array/length slots))]
             (new ResultLayout count (array/get slots 0) (array/get slots (- count 1)) (variant _ Some slots)))))))))]
     (variant result/T Ok (new CallSignature params layout))))
@@ -3631,7 +3771,10 @@
 
 (fn/private declare-host-function [(bindings DeclarationBindings) (index i32/T) (item FunctionImport) (sig FunctionType)] (result/T unit/T ExpressionError)
   (if (! (set/insert (get bindings declared-imports) index)) (variant result/T Ok ())
-    (let/* [(entry (get item entry)) (out (get bindings source)) (types (get (get bindings interface) types))
+    (let/* [
+      (entry (get item entry))
+      (out (get bindings source))
+      (types (get (get bindings interface) types))
       ; Resolve every alias before opening the import in the shared output.
       (shape (try-result (signature-layout sig (variant SignatureScope Direct bindings true))))
       (pair-result (> (get (get shape result) count) 1))]
@@ -3653,7 +3796,9 @@
     (text/append out label) (text/append out (if mutable ") " " "))))
 
 (fn/private write-global-import [(bindings DeclarationBindings) (index i32/T) (entry Import)] (result/T unit/T ExpressionError)
-  (let/* [(out (get bindings source)) (mutable (mutable-import entry))
+  (let/* [
+    (out (get bindings source))
+    (mutable (mutable-import entry))
     (ty (match (get entry descriptor)
       ((Global n _) (variant ValueType Numeric n))
       ((VectorGlobal _) (variant ValueType Vector))
@@ -3674,13 +3819,16 @@
 (struct/private ImportIndices [(mut function i32/T) (mut global i32/T) (mut memory i32/T) (mut table i32/T) (mut tag i32/T)])
 
 (fn/private preserve-imports [(bytes bytes/T) (bindings DeclarationBindings)] (result/T unit/T DeclarationError)
-  (let/* [(interface (get bindings interface)) (indices (new ImportIndices 0 0 0 0 0))]
+  (let/* [
+    (interface (get bindings interface))
+    (indices (new ImportIndices 0 0 0 0 0))]
     (iter/try-fold (iter/of-list (get interface import-entries)) ()
       (lambda [_ entry]
         (do
           (match (get entry descriptor)
             ((:or (Function ty) (ExactFunction ty))
-              (let/* [(i (get indices function))
+              (let/* [
+                (i (get indices function))
                 (item (new FunctionImport entry ty))
                 (sig (try-result (function-type-at (get interface types) ty)
                   :map-error (lambda [_] (variant DeclarationError Expression (variant ExpressionError UnsupportedCall i)))))]
@@ -3704,7 +3852,9 @@
           (variant result/T Ok ()))))))
 
 (fn/private call-signature [(bindings DeclarationBindings) (index i32/T)] (result/T CallSignature ExpressionError)
-  (let/* [(key (text/of-i32 index)) (interface (get bindings interface))]
+  (let/* [
+    (key (text/of-i32 index))
+    (interface (get bindings interface))]
     (match (map/get (get bindings calls) key)
       ((Some n) (variant result/T Ok n))
       ((None)
@@ -3732,7 +3882,8 @@
   (match (get layout count)
     (0 stack)
     (1 (list/prepend (slot-value (get layout first) value) stack))
-    (_ (let/* [(field (variant Operator Numeric "(get "))
+    (_ (let/* [
+      (field (variant Operator Numeric "(get "))
       (first (variant Expression Binary field value (variant Expression Fragment "first")))
       (second (variant Expression Binary field value (variant Expression Fragment "second")))]
       (list/prepend (slot-value (get layout last) second) (list/prepend (slot-value (get layout first) first) stack))))))
@@ -3770,8 +3921,7 @@
       (if (and (get target nullable) (! (get ref nullable)))
         (variant Expression Unary (variant Operator Numeric "(ref/nullable ") widened) widened))))
 
-; A typed null retains its binary index even when an equivalent aggregate
-; has already supplied the canonical index for this slot.
+; A typed null retains its binary index even when an equivalent aggregate has already supplied the canonical index for this slot.
 (fn/private gc-slot-fits [(ctx Reconstructor) (source HeapType) (target HeapType) (position i32/T)]
   (result/T bool/T ExpressionError)
   (if (try-result (heap-subtype ctx source target position)) (variant _ Ok true)
@@ -3803,8 +3953,7 @@
         ((Reference (Dynamic ref _)) (! (get ref nullable)))
         (_ false)))
         (let operand (try-result (function-operand ctx value position))
-          ; Fix the declared type even in a let binding or a select with
-          ; different concrete function types on the two sides.
+          ; Fix the declared type even in a let binding or a select with different concrete function types on the two sides.
           (variant result/T Ok (variant Expression Unary
             (variant Operator Numeric (if nullable "(as funcref " "(as non-null-funcref ")) operand)))
         (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))
@@ -3822,7 +3971,9 @@
     ((Word) (integer-operand (variant AddressType Address32) value position))))
 
 (fn/private tail-result [(ctx Reconstructor) (actual ResultLayout) (value Expression) (position i32/T)] (result/T Expression ExpressionError)
-  (let/* [(expected (get ctx result)) (failure (variant ExpressionError UnsupportedSignature))]
+  (let/* [
+    (expected (get ctx result))
+    (failure (variant ExpressionError UnsupportedSignature))]
     (if (!= (get expected count) (get actual count)) (variant result/T Err failure)
       (if (> (get actual count) 1)
         (if (same-results actual expected)
@@ -3836,7 +3987,8 @@
   (if (= count 0) (variant result/T Ok (pair/make stack args))
     (match stack
       ((Link arg remaining)
-        (let/* [(ty (match params ((Some layout) (parameter-type layout (- count 1))) (_ (variant SlotType Word))))
+        (let/* [
+          (ty (match params ((Some layout) (parameter-type layout (- count 1))) (_ (variant SlotType Word))))
           (operand (try-result (slot-operand ctx ty arg position)))]
           (take-arguments ctx position remaining (- count 1) params (list/prepend operand args))))
       ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position))))))
@@ -3850,7 +4002,8 @@
 
 (fn/private reconstruct-call [(target CallTarget) (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T)
   (stack (list/T Expression)) (count i32/T) (results ResultLayout) (tail bool/T) (params (option/T ParameterLayout))] (result/T text/T ExpressionError)
-  (let/* [([remaining args] (try-result (take-arguments ctx position stack count params (list/empty))))
+  (let/* [
+    ([remaining args] (try-result (take-arguments ctx position stack count params (list/empty))))
     (raw (variant Expression Invoke target args))]
     (if tail
       (let invoke (try-result (tail-result ctx results raw position))
@@ -3859,11 +4012,12 @@
           (_ (variant Expression Unary (variant Operator Numeric "(return ") invoke))) remaining))
       (reconstruct rest ctx (+ position 1) (capture-results ctx position raw results remaining)))))
 
-; A suspension consumes the tag payload and produces its reply at the
-; resumption point. Even a tag without a reply must execute in sequence.
+; A suspension consumes the tag payload and produces its reply at the resumption point.
+; Even a tag without a reply must execute in sequence.
 (fn/private reconstruct-suspend [(index i32/T) (rest (list/T Instruction)) (ctx Reconstructor)
   (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
-  (let/* [(failure (variant ExpressionError UnsupportedSuspend index))
+  (let/* [
+    (failure (variant ExpressionError UnsupportedSuspend index))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise failure)))))
     (sig (try-result (declare-tag bindings index) :map-error (lambda [_] failure)))
     (scope (variant SignatureScope Module (get (get bindings interface) types)))
@@ -3875,7 +4029,8 @@
 
 (fn/private exception-payload [(ctx Reconstructor) (index i32/T)]
   (result/T (pair/T text/T ParameterLayout) ExpressionError)
-  (let/* [(failure (variant ExpressionError UnsupportedThrow index))
+  (let/* [
+    (failure (variant ExpressionError UnsupportedThrow index))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
     (sig (try-result (declare-tag bindings index) :map-error (lambda [_] failure)))
     (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
@@ -3884,14 +4039,17 @@
 
 (fn/private reconstruct-throw [(ctx Reconstructor) (index i32/T) (position i32/T) (stack (list/T Expression))]
   (result/T text/T ExpressionError)
-  (let/* [([name layout] (try-result (exception-payload ctx index)))
+  (let/* [
+    ([name layout] (try-result (exception-payload ctx index)))
     ([remaining args] (try-result (take-arguments ctx position stack (get layout count) (variant option/T Some layout) (list/empty))))]
     (finish-expression ctx (variant Expression Throw name args) remaining)))
 
 (struct/private DeclaredFunctions [(interface FunctionInterface) (indices (set/T i32/T)) (directory (list/T Section)) (mut scanned-declarations bool/T)])
 
 (fn/private function-declarations [(ctx Reconstructor) (failure ExpressionError)] (result/T DeclaredFunctions ExpressionError)
-  (let/* [(bytes (get ctx bytes)) (indices ((set/create i32/T)))
+  (let/* [
+    (bytes (get ctx bytes))
+    (indices ((set/create i32/T)))
     (directory (try-result (sections bytes) :map-error (lambda [e] failure)))
     (interface (match (get ctx bindings)
       ((Some bindings) (get bindings interface))
@@ -3906,7 +4064,8 @@
   (result/T (list/T i32/T) GlobalError)
   (if (= remaining 0)
     (if (= at end) (variant result/T Ok refs) (variant result/T Err (variant GlobalError InvalidDeclaration at)))
-    (let/* [(explicit (and table (< at end) (= (bytes/get bytes at) 64)))
+    (let/* [
+      (explicit (and table (< at end) (= (bytes/get bytes at) 64)))
       (start (if explicit
         (if (and (< (+ at 1) end) (= (bytes/get bytes (+ at 1)) 0)) (+ at 2)
           (return (variant result/T Err (variant GlobalError InvalidDeclaration at)))) at))
@@ -3918,7 +4077,8 @@
           (initializer-refs bytes (+ stop 1) end (- remaining 1) table found))))))
 
 (fn/private function-declared [(bytes bytes/T) (refs DeclaredFunctions) (index i32/T)] bool/T
-  (let/* [(indices (get refs indices))
+  (let/* [
+    (indices (get refs indices))
     (declare (lambda [(i i32/T)] unit/T (do (set/insert indices i) ())))]
     (or (set/contains indices index)
       (and (! (get refs scanned-declarations)) (do
@@ -3932,7 +4092,9 @@
         (list/fold (get refs directory) () (lambda [acc section]
           (let id (get section id)
             (if (or (= id 4) (= id 6))
-              (let/* [(at (get section payload-offset)) (end (+ at (get section length)))]
+              (let/* [
+                (at (get section payload-offset))
+                (end (+ at (get section length)))]
                 (match (constant-u32 bytes at end)
                   ((Ok n) (match (initializer-refs bytes (get n end) end (get n value) (= id 4) ((list/empty i32/T)))
                     ((Ok xs) (list/fold xs () (lambda [acc i] (declare i)))) ((Err _) ())))
@@ -3942,7 +4104,9 @@
         (set/contains indices index))))))
 
 (fn/private check-function-reference [(ctx Reconstructor) (index i32/T) (position i32/T)] (result/T HeapType ExpressionError)
-  (let/* [(failure (variant ExpressionError UnsupportedOperandType position)) (info (get ctx branches))
+  (let/* [
+    (failure (variant ExpressionError UnsupportedOperandType position))
+    (info (get ctx branches))
     (refs (match (get info references) ((Some refs) refs)
       ((None) (let refs (try-result (function-declarations ctx failure))
         (do (set info references (variant option/T Some refs)) refs)))))
@@ -3970,8 +4134,11 @@
 
 (fn/private type-group-at [(groups (array/T RecGroup)) (index i32/T) (low i32/T) (high i32/T)] (option/T RecGroup)
   (if (= low high) (variant _ None)
-    (let/* [(mid (+ low (i32/>>> (- high low) 1))) (group (array/get groups mid))
-      (first (get group first)) (end (+ first (get group count)))]
+    (let/* [
+      (mid (+ low (i32/>>> (- high low) 1)))
+      (group (array/get groups mid))
+      (first (get group first))
+      (end (+ first (get group count)))]
       (if (< index first) (type-group-at groups index low mid)
         (if (>= index end) (type-group-at groups index (+ mid 1) high)
           (variant _ Some group))))))
@@ -3986,7 +4153,8 @@
 ; Parameter and result types, including nullability, must match throughout.
 ; Independent roots also need equal finality and singleton recursion groups.
 (fn/private function-subtype [(types TypeSection) (source i32/T) (target i32/T) (shape CallSignature)] bool/T
-  (let/* [(entries (get types types))
+  (let/* [
+    (entries (get types types))
     (ty (match (array/maybe-get entries source) ((Some ty) ty) (_ (return false))))
     (sig (match (get ty composite) ((Function sig) sig) (_ (return false))))]
     (if (= source target) true
@@ -4008,7 +4176,8 @@
 
 (fn/private callback-argument [(ctx Reconstructor) (cb CallbackType) (value Expression) (position i32/T)]
   (result/T Expression ExpressionError)
-  (let/* [(failure (variant ExpressionError UnsupportedOperandType position))
+  (let/* [
+    (failure (variant ExpressionError UnsupportedOperandType position))
     (bindings (match (get ctx bindings) ((Some bindings) bindings) (_ (return (variant result/T Err failure)))))
     (types (get (get bindings interface) types))
     (shape (get cb shape))
@@ -4025,11 +4194,12 @@
       (_ false)))
       (match value
         ((Reference (Null _)) (variant result/T Ok (variant Expression NullCallback shape)))
-        (_ (let/* [([expr widen] (match value
-          ((Reference (Dynamic ty expr)) (pair/make expr (! (get ty nullable))))
-          ((Reference (Function i _)) (do (try-result (call-signature bindings i))
-            (pair/make (named-callback shape (source-function bindings i)) true)))
-          (_ (trap))))]
+        (_ (let/* [
+          ([expr widen] (match value
+            ((Reference (Dynamic ty expr)) (pair/make expr (! (get ty nullable))))
+            ((Reference (Function i _)) (do (try-result (call-signature bindings i))
+              (pair/make (named-callback shape (source-function bindings i)) true)))
+            (_ (trap))))]
           (variant result/T Ok (if (and (get dest nullable) widen)
             (variant Expression Unary (variant Operator Numeric "(ref/nullable ") expr) expr)))))
       (variant result/T Err failure))))
@@ -4058,7 +4228,8 @@
     (match destination
       ((Reference (Dynamic dest _)) :when (gc-slot-type dest) (slot-operand ctx (gc-slot dest) value position))
       ((Reference (Dynamic dest _))
-        (let/* [(types (try-result (recovery-types ctx failure)))
+        (let/* [
+          (types (try-result (recovery-types ctx failure)))
           (bad (variant ExpressionError Globals (variant GlobalError UnsupportedType global)))
           (slot (match (get dest heap)
             ((TypeIndex i) :when (continuation-ref types dest) (try-result (continuation-slot types i dest bad)))
@@ -4071,9 +4242,10 @@
 
 (fn/private callback-seed [(reader GlobalReader) (i i32/T) (seed i32/T) (types TypeSection) (ty RefType) (slot SlotType) (failure ExpressionError)]
   (result/T (pair/T GlobalValue RefType) ExpressionError)
-  (let/* [(entry (match (vector/maybe-get (get reader values) seed)
-    ((Some entry) :when (i32/less-unsigned seed i) entry)
-    (_ (return (variant result/T Err failure)))))
+  (let/* [
+    (entry (match (vector/maybe-get (get reader values) seed)
+      ((Some entry) :when (i32/less-unsigned seed i) entry)
+      (_ (return (variant result/T Err failure)))))
     (ref (match entry
       ((ImportedCallback imported ref) :when (! (mutable-import imported)) ref)
       ((Callback ref false _) ref)
@@ -4091,7 +4263,8 @@
 
 (fn/private resolve-callback [(ctx Reconstructor) (reader GlobalReader)
   (i i32/T) (position i32/T) (value GlobalValue) (ty RefType)] (result/T CallbackInitializer ExpressionError)
-  (let/* [(failure (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))
+  (let/* [
+    (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))
     (types (try-result (recovery-types ctx failure)))
     (slot (try-result (function-slot types ty failure)))]
     (match value
@@ -4112,7 +4285,8 @@
 
 (fn/private global-callback [(ctx Reconstructor) (global i32/T) (position i32/T) (declared RefType) (init CallbackInitializer)]
   (result/T Expression ExpressionError)
-  (let/* [(failure (variant ExpressionError Globals (variant GlobalError UnsupportedType global)))
+  (let/* [
+    (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType global)))
     (types (try-result (recovery-types ctx failure)))
     (target (get declared heap))
     ([source value] (match init
@@ -4175,7 +4349,8 @@
 
 (fn/private continuation-assignment [(types TypeSection) (cb CallbackType) (value Expression) (bad ExpressionError)]
   (result/T Expression ExpressionError)
-  (let/* [(ref (get cb type))
+  (let/* [
+    (ref (get cb type))
     (index (match (get ref heap) ((TypeIndex i) i) (_ (return (raise bad)))))
     (operand (try-result (continuation-operand types index (get cb shape) value bad)))]
     (match value
@@ -4198,7 +4373,8 @@
 
 (fn/private bound-count [(source CallSignature) (target CallSignature) (position i32/T)]
   (result/T i32/T ExpressionError)
-  (let/* [(params (get source parameters))
+  (let/* [
+    (params (get source parameters))
     (suffix (get target parameters))
     (skip (- (get params count) (get suffix count)))]
     (if (and (>= skip 0) (same-results (get source result) (get target result))
@@ -4214,7 +4390,8 @@
 ; Its inputs are the tag replies and its result is the resumed result.
 (fn/private resume-clause [(ctx Reconstructor) (handler ResumeHandler) (results ResultLayout) (position i32/T)]
   (result/T Expression ExpressionError)
-  (let/* [(failure (variant ExpressionError UnsupportedControl position))
+  (let/* [
+    (failure (variant ExpressionError UnsupportedControl position))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise failure)))))
     (tag (match handler ((:or (OnLabel i _) (OnSwitch i)) i)))
     (sig (try-result (declare-tag bindings tag) :map-error (lambda [_] failure)))
@@ -4228,7 +4405,8 @@
             (variant _ Ok (variant Expression Fragment (text/format "(:on " name " :switch)")))
             (raise failure))))
       ((OnLabel _ depth)
-        (let/* [(payload (try-result (parameter-layout (get sig parameters) scope 0 (map/create))))
+        (let/* [
+          (payload (try-result (parameter-layout (get sig parameters) scope 0 (map/create))))
           (reply (try-result (parameter-layout (get sig results) scope 0 (map/create))))
           (target (try-result (branch-target ctx depth depth)))
           (bad (variant ExpressionError BranchTypeMismatch depth))
@@ -4262,7 +4440,8 @@
 
 (fn/private recover-switch [(ctx Reconstructor) (position i32/T) (rest (list/T Instruction))
   (tag i32/T) (k Expression) (shape CallSignature) (inputs (list/T Expression))] (result/T text/T ExpressionError)
-  (let/* [(bad (variant ExpressionError UnsupportedControl position))
+  (let/* [
+    (bad (variant ExpressionError UnsupportedControl position))
     (bindings (match (get ctx bindings) ((Some b) b) (_ (return (raise bad)))))
     (params (get shape parameters))
     (prefix (- (get params count) 1))
@@ -4292,7 +4471,8 @@
 (fn/private capture-replies [(ctx Reconstructor) (position i32/T) (rest (list/T Instruction))
   (bindings DeclarationBindings) (call Expression) (reply ParameterLayout) (remaining (list/T Expression))]
   (result/T text/T ExpressionError)
-  (let/* [(count (get reply count))
+  (let/* [
+    (count (get reply count))
     (after (if (> count 1)
       (do (require-pair bindings)
         (capture-values ctx position call count (lambda [i] (parameter-type reply i)) remaining))
@@ -4300,11 +4480,12 @@
         (if (= count 0) remaining (list/prepend (slot-value (parameter-type reply 0) value) remaining)))))]
     (reconstruct rest ctx (+ position 1) after)))
 
-; Wasm pushes the continuation last. Materialize each producing instruction
-; before writing a dX call with the continuation in the first position.
+; Wasm pushes the continuation last.
+; Materialize each producing instruction before writing a dX call with the continuation in the first position.
 (fn/private recover-continuation [(op Instruction) (index i32/T) (rest (list/T Instruction))
   (ctx Reconstructor) (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
-  (let/* [(failure (variant ExpressionError UnsupportedControl position))
+  (let/* [
+    (failure (variant ExpressionError UnsupportedControl position))
     (types (try-result (recovery-types ctx failure)))
     (cb (try-result (continuation-callback types index failure)))
     (shape (get cb shape))
@@ -4312,11 +4493,13 @@
     (match stack
       ((Empty) (raise (variant ExpressionError MissingOperand position)))
       ((Link operand inputs) :when (match op ((ContNew _) true) (_ false))
-        (let/* [(fn-ref (try-result (callback-argument ctx cb operand position)))
+        (let/* [
+          (fn-ref (try-result (callback-argument ctx cb operand position)))
           (value (capture ctx position (variant Expression Unary (variant Operator Numeric "(cont/new ") fn-ref)))]
           (reconstruct rest ctx (+ position 1) (list/prepend (continuation-value index value) inputs))))
       ((Link operand inputs)
-        (let/* [(k (try-result (continuation-operand types index shape operand (variant ExpressionError UnsupportedOperandType position))))
+        (let/* [
+          (k (try-result (continuation-operand types index shape operand (variant ExpressionError UnsupportedOperandType position))))
           (_ (match op
             ((Switch _ tag) (return (recover-switch ctx position rest tag k shape inputs)))
             (_ ())))
@@ -4327,7 +4510,8 @@
           ; Exceptional resumption replaces the ordinary reply arguments.
           ([remaining args] (match op
             ((ResumeThrow _ tag _)
-              (let/* [([name payload] (try-result (exception-payload ctx tag)))
+              (let/* [
+                ([name payload] (try-result (exception-payload ctx tag)))
                 ([tail values] (try-result (take-arguments ctx position inputs (get payload count) (variant option/T Some payload) clauses)))]
                 (pair/make tail (list/prepend (variant Expression Fragment name) values))))
             ((ResumeThrowRef _ _)
@@ -4355,22 +4539,26 @@
 
 (fn/private resolved-record-callback [(ctx Reconstructor) (types TypeSection) (group RecGroup)
   (failure ExpressionError)] (result/T (pair/T i32/T CallSignature) ExpressionError)
-  ; Resolve the full group first. Field reads, local slots and call targets
-  ; must all use the same type index when two groups share a layout.
-  (let/* [(layout (try-result (aggregate-layout ctx (get group first) false failure)))
+  ; Resolve the full group first.
+  ; Field reads, local slots and call targets must all use the same type index when two groups share a layout.
+  (let/* [
+    (layout (try-result (aggregate-layout ctx (get group first) false failure)))
     (shape (try-result (record-callback-signature types group (aggregate-slot layout false))))]
     (variant _ Ok (pair/make (+ (get layout index) 1) shape))))
 
 (fn/private recover-ref-call [(target i32/T) (tail bool/T) (rest (list/T Instruction)) (ctx Reconstructor)
   (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
-  (let/* [(failure (variant ExpressionError UnsupportedCall target))
+  (let/* [
+    (failure (variant ExpressionError UnsupportedCall target))
     (types (try-result (recovery-types ctx failure)))
     (sig (try-result (function-type-at types target) :map-error (lambda [e] failure)))
     ([field-target shape] (match (type-group types target)
       ((Some group) :when (record-callback-group types group)
         (try-result (resolved-record-callback ctx types group failure)))
       (_ (pair/make target (try-result (callback-layout types target sig))))))
-    (params (get shape parameters)) (arity (get params count)) (results (get shape result))]
+    (params (get shape parameters))
+    (arity (get params count))
+    (results (get shape result))]
     (if (and tail (! (same-results results (get ctx result)))) (variant result/T Err (variant ExpressionError UnsupportedSignature))
       (match stack
         ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
@@ -4434,7 +4622,8 @@
           (_ (if (eq-slot-type target) target (return (variant _ Err failure)))))
           (variant _ Ok (pair/make dest (variant Expression Fragment (gc-type-name dest))))))
       ((Func)
-        (let/* [(types (try-result (recovery-types ctx failure)))
+        (let/* [
+          (types (try-result (recovery-types ctx failure)))
           (shape (try-result (callback-signature types target failure)))]
           (variant _ Ok (pair/make target (variant Expression CallbackAnnotation target shape)))))
       (_ (variant _ Err failure)))))
@@ -4492,7 +4681,8 @@
     (_ false)))
 
 (fn/private heap-subtype [(ctx Reconstructor) (child HeapType) (parent HeapType) (position i32/T)] (result/T bool/T ExpressionError)
-  (let/* [(c (try-result (resolve-heap ctx child position)))
+  (let/* [
+    (c (try-result (resolve-heap ctx child position)))
     (p (try-result (resolve-heap ctx parent position)))
     (fits (match parent
       ((:or (TypeIndex j) (Exact j))
@@ -4522,7 +4712,8 @@
                 ((Some (Func))
                   (match (type-group types index)
                     ((Some group) :when (record-callback-group types group)
-                      (let/* [([target shape] (try-result (resolved-record-callback ctx types group fail)))
+                      (let/* [
+                        ([target shape] (try-result (resolved-record-callback ctx types group fail)))
                         (canonical (new RefType (get ref nullable) (variant HeapType TypeIndex target)))]
                         (return (variant _ Ok (variant SlotType Callback (new CallbackType canonical shape))))))
                     (_ (variant SignatureScope Module types))))
@@ -4536,7 +4727,8 @@
     (result/map-error (signature-slot ty scope) (lambda [_] fail))))
 
 (fn/private block-signature [(ctx Reconstructor) (ty BlockType) (position i32/T)] (result/T ControlSignature ExpressionError)
-  (let/* [(fail (variant ExpressionError UnsupportedControl position))
+  (let/* [
+    (fail (variant ExpressionError UnsupportedControl position))
     (sig (match ty
       ((Empty) (new FunctionType (list/empty) (list/empty)))
       ((Value value) (new FunctionType (list/empty) (list/prepend value (list/empty))))
@@ -4548,8 +4740,9 @@
         (match (get sig results)
           ((Link first (Link last (Empty)))
             (new ResultLayout 2 (try-result (block-slot ctx first fail)) (try-result (block-slot ctx last fail)) (variant _ None)))
-          (_ (let/* [(slots (try-result (array/try-map (array/of-list (get sig results))
-            (lambda [ty] (block-slot ctx ty fail)))))
+          (_ (let/* [
+            (slots (try-result (array/try-map (array/of-list (get sig results))
+              (lambda [ty] (block-slot ctx ty fail)))))
             (count (array/length slots))]
             (new ResultLayout count (array/get slots 0) (array/get slots (- count 1)) (variant _ Some slots)))))))))]
     (variant result/T Ok (new ControlSignature
@@ -4583,7 +4776,9 @@
             (enter-control ctx loop-target sig position rest tail (+ index 1) (list/prepend value inputs))))))))
 
 (fn/private recover-body [(ops (list/T Instruction)) (join ControlJoin) (resume Resume)] (result/T text/T ExpressionError)
-  (let/* [(ctx (get join parent)) (out (get ctx output))
+  (let/* [
+    (ctx (get join parent))
+    (out (get ctx output))
     (inputs (if (and (get (get ctx branches) present) (and (get join loop-target) (!= (input-count (get join layout)) 0)))
       (do (text/append out "(let/* [") (iteration-inputs out (get join position) (get join layout) (- (input-count (get join layout)) 1) ((list/empty Expression))))
       (get join inputs)))
@@ -4609,11 +4804,13 @@
 
 (fn/private scope-fallthrough [(ctx Reconstructor) (stack (list/T Expression)) (layout ResultLayout) (position i32/T)]
   (result/T text/T ExpressionError)
-  (let/* [(count (get layout count)) (valid (match stack
-    ((Empty) (= count 0))
-    ((Link _ (Empty)) (= count 1))
-    ((Link _ (Link _ (Empty))) (= count 2))
-    (_ (= count (list/fold stack 0 (lambda [n _] (+ n 1)))))))]
+  (let/* [
+    (count (get layout count))
+    (valid (match stack
+      ((Empty) (= count 0))
+      ((Link _ (Empty)) (= count 1))
+      ((Link _ (Link _ (Empty))) (= count 2))
+      (_ (= count (list/fold stack 0 (lambda [n _] (+ n 1)))))))]
     (if valid
       (let values (try-result (stack-arguments ctx (variant BranchTarget Function layout) count stack position (list/empty)))
         (finish-expression ctx (result-expression values false) (list/empty)))
@@ -4634,7 +4831,8 @@
     ((:or (Block _ layout) (Function layout)) (get layout count))
     ((Loop _ layout) (input-count layout))))
 
-; Count remaining includes this operand. A zero-arity target has no reference payload.
+; Count remaining includes this operand.
+; A zero-arity target has no reference payload.
 (fn/private branch-slot [(target BranchTarget) (remaining i32/T)] SlotType
   (match target
     ((:or (Block _ layout) (Function layout)) (result-slot layout (- remaining 1)))
@@ -4659,12 +4857,15 @@
   (match clauses
     ((Empty) (variant result/T Ok ()))
     ((Link clause rest)
-      (let/* [(out (get ctx output)) (failure (variant ExpressionError UnsupportedControl position))
+      (let/* [
+        (out (get ctx output))
+        (failure (variant ExpressionError UnsupportedControl position))
         (depth (match clause ((:or (Catch _ d) (CatchRef _ d) (CatchAll d) (CatchAllRef d)) d)))
         (target (try-result (branch-target ctx depth depth)))
         (args (match clause
           ((:or (Catch tag _) (CatchRef tag _))
-            (let/* [(bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
+            (let/* [
+              (bindings (match (get ctx bindings) ((Some b) b) (_ (return (variant result/T Err failure)))))
               (sig (try-result (declare-tag bindings tag) :map-error (lambda [_] failure)))
               (_ (match (get sig results) ((Empty) ()) (_ (return (variant result/T Err failure)))))
               (layout (try-result (parameter-layout (get sig parameters) (variant SignatureScope Module (get (get bindings interface) types)) 0 (map/create))))]
@@ -4691,7 +4892,8 @@
 
 (fn/private check-cast-label [(ctx Reconstructor) (label BranchTarget) (depth i32/T) (ref RefType) (prefix (list/T Expression)) (position i32/T)]
   (result/T unit/T ExpressionError)
-  (let/* [(arity (branch-arity label))
+  (let/* [
+    (arity (branch-arity label))
     (expected (match (branch-slot label arity)
       ((Gc ref _) ref)
       ((Erased nullable) (new RefType nullable (variant HeapType Func)))
@@ -4730,7 +4932,8 @@
   (match depths
     ((Empty) (variant result/T Ok (list/reverse targets)))
     ((Link depth rest)
-      (let/* [(target (try-result (branch-target ctx depth depth)))
+      (let/* [
+        (target (try-result (branch-target ctx depth depth)))
         (count (branch-arity target))]
         (if (and (= count (branch-arity fallback)) (same-branch-slots target fallback count))
           (table-targets ctx rest fallback (list/prepend target targets))
@@ -4742,8 +4945,8 @@
     ((Some false) "(if/unlikely ")
     ((None) "(if ")))
 
-; A null receiver traps. A null stored element is a value whose validity
-; depends on its declared slot type, including in a fixed literal.
+; A null receiver traps.
+; A null stored element is a value whose validity depends on its declared slot type, including in a fixed literal.
 (fn/private array-receiver [(op Instruction) (index i32/T)] bool/T
   (match op
     ((ArrayCopy _ _) (or (= index 0) (= index 2)))
@@ -4751,8 +4954,8 @@
       (ArrayInitData _ _) (ArrayInitElem _ _)) (= index 0))
     (_ false)))
 
-; A fixed literal repeats one operand type. Never allocate a signature
-; proportional to the untrusted immediate count.
+; A fixed literal repeats one operand type.
+; Never allocate a signature proportional to the untrusted immediate count.
 (fn/private array-arguments [(ctx Reconstructor) (op Instruction) (position i32/T)
   (params (array/T SlotType)) (count i32/T) (stack (list/T Expression)) (args (list/T Expression))]
   (result/T (pair/T (list/T Expression) (list/T Expression)) ExpressionError)
@@ -4760,7 +4963,8 @@
     (match stack
       ((Empty) (variant _ Err (variant _ MissingOperand position)))
       ((Link arg more)
-        (let/* [(ty (array/get params (if (= (array/length params) 1) 0 (- count 1))))
+        (let/* [
+          (ty (array/get params (if (= (array/length params) 1) 0 (- count 1))))
           (value (try-result (match ty
             ((Gc ref label) :when (array-receiver op (- count 1)) (aggregate-operand ctx ref label arg position))
             (_ (slot-operand ctx ty arg position)))))]
@@ -4778,7 +4982,8 @@
 (fn/private reconstruct-array [(op Instruction) (index i32/T) (name text/T)
   (rest (list/T Instruction)) (ctx Reconstructor) (position i32/T) (stack (list/T Expression))]
   (result/T text/T ExpressionError)
-  (let/* [(fail (variant ExpressionError UnsupportedAggregate position name))
+  (let/* [
+    (fail (variant ExpressionError UnsupportedAggregate position name))
     (layout (try-result (aggregate-layout ctx index true fail)))
     (packed (get layout packed))
     (element (parameter-type (get layout fields) 0))
@@ -4866,7 +5071,8 @@
             ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
             ((:or (Link (Vector _) _) (Link (Wide _) _) (Link (Float _ _) _) (Link (Reference _) _)) (variant result/T Err (variant ExpressionError UnsupportedOperandType position)))
             ((Link selector remaining)
-              (let/* [(fallback (try-result (branch-target ctx default-depth default-depth)))
+              (let/* [
+                (fallback (try-result (branch-target ctx default-depth default-depth)))
                 (targets (try-result (table-targets ctx depths fallback ((list/empty BranchTarget)))))
                 (arg (try-result (transfer-arguments ctx fallback remaining position)))]
                 (finish-expression ctx (variant Expression Dispatch selector targets fallback arg) ((list/empty Expression)))))))
@@ -4878,7 +5084,8 @@
                   (match (try-result (resolve-heap ctx (get source heap) position)) ((:or (Cont) (NoCont)) false) (_ true))
                   (try-result (heap-subtype ctx heap (get source heap) position))
                   (try-result (heap-subtype ctx (get dest heap) (get source heap) position)))
-                  (let/* [(success (get dest nullable))
+                  (let/* [
+                    (success (get dest nullable))
                     (on-success (match op ((BrOnCast _ _ _ _) true) (_ false)))
                     (residual (new RefType (! success) (get source heap)))
                     (branch-type (if on-success dest residual))
@@ -4896,7 +5103,8 @@
                   ((Func) (match (get actual heap) ((Func) true) (_ false)))
                   (_ false))
                 (or (get source nullable) (and (! (get actual nullable)) (! (get dest nullable)))))
-                (let/* [([dest annotation] (try-result (cast-annotation ctx actual dest position)))
+                (let/* [
+                  ([dest annotation] (try-result (cast-annotation ctx actual dest position)))
                   (on-success (match op ((BrOnCast _ _ _ _) true) (_ false)))
                   (residual (new RefType (and (get source nullable) (! (get dest nullable))) (get source heap)))
                   (_ (try-result (check-cast-label ctx label depth (if on-success dest residual) remaining position)))
@@ -4928,7 +5136,8 @@
                         (variant ReferenceValue Function index (new RefType false (get ty heap)))) remaining)))
                     ((Dynamic ty value)
                       (if (get ty nullable)
-                        (let/* [(test (variant Expression Unary (variant Operator Numeric "(ref/is-null ") value))
+                        (let/* [
+                          (test (variant Expression Unary (variant Operator Numeric "(ref/is-null ") value))
                           (present (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value))]
                           (do (capture ctx position (variant Expression BranchWhen (conditional-opening ctx offset) test jump))
                             (reconstruct rest ctx (+ position 1) (list/prepend (variant Expression Reference
@@ -4936,7 +5145,8 @@
                         (reconstruct rest ctx (+ position 1) stack))))))
               (_ (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))))
         ((BrOnNonNull offset depth)
-          (let/* [(target (try-result (branch-target ctx depth depth)))
+          (let/* [
+            (target (try-result (branch-target ctx depth depth)))
             (slot (branch-slot target (branch-arity target)))]
             (match slot
               ((:or (Callback _) (Erased _)) (match stack
@@ -4949,7 +5159,8 @@
                       (variant Expression Reference (variant ReferenceValue Null heap)) position))
                       (reconstruct rest ctx (+ position 1) remaining))))
                 ((Link (Reference (Dynamic ty value)) remaining) :when (get ty nullable)
-                  (let/* [(present (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value))
+                  (let/* [
+                    (present (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value))
                     (ref (variant Expression Reference (variant ReferenceValue Dynamic (new RefType false (get ty heap)) present)))
                     (args (try-result (transfer-arguments ctx target (list/prepend ref remaining) position)))
                     (absent (variant Expression Unary (variant Operator Numeric "(ref/is-null ") value))
@@ -4974,7 +5185,8 @@
                     (variant Expression Binary (variant Operator Numeric "(!= ") condition (variant Expression Constant 0)) jump))
                     (reconstruct rest ctx (+ position 1) remaining)))))))
         ((:or (Block ty body) (Loop ty body) (TryTable ty _ body))
-          (let/* [(sig (try-result (block-signature ctx ty position)))
+          (let/* [
+            (sig (try-result (block-signature ctx ty position)))
             (loop-target (match op ((Loop _ _) true) (_ false)))
             (join (try-result (enter-control ctx loop-target sig position rest stack 0 ((list/empty Expression)))))]
             (do (open-scope join)
@@ -4987,7 +5199,8 @@
             ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
             ((:or (Link (Vector _) _) (Link (Wide _) _) (Link (Float _ _) _) (Link (Reference _) _)) (variant result/T Err (variant ExpressionError UnsupportedOperandType position)))
             ((Link condition remaining)
-              (let/* [(sig (try-result (block-signature ctx ty position)))
+              (let/* [
+                (sig (try-result (block-signature ctx ty position)))
                 (join (try-result (enter-control ctx false sig position rest remaining 0 ((list/empty Expression)))))
                 (out (get ctx output))]
                 (do (open-scope join) (text/append out (conditional-opening ctx offset)) (text/append out "(!= ")
@@ -5004,12 +5217,14 @@
         ((Unreachable) (finish-expression ctx (variant Expression Fragment "(trap)") stack))
         ((Nop) (reconstruct rest ctx (+ position 1) stack))
         ((Return)
-          (let/* [(count (get (get ctx result) count))
+          (let/* [
+            (count (get (get ctx result) count))
             (target (variant BranchTarget Function (get ctx result)))
             (args (try-result (transfer-arguments ctx target stack position)))]
             (finish-expression ctx (variant Expression Transfer target args) (list/drop stack count))))
         ((:or (CallIndirect target table) (ReturnCallIndirect target table))
-          (let/* [([name entry] (try-result (use-table ctx table)))
+          (let/* [
+            ([name entry] (try-result (use-table ctx table)))
             (failure (variant ExpressionError UnsupportedCall target))
             (_ (if (data-table-slot entry) (return (variant _ Err failure)) ()))
             (types (try-result (recovery-types ctx failure)))
@@ -5023,8 +5238,8 @@
             (match stack
               ((Link slot args)
                 (match entry
-                  ; Wasm permits a different call signature. Distinct final root
-                  ; signatures cannot match, but the index must still be read.
+                  ; Wasm permits a different call signature.
+                  ; Distinct final root signatures cannot match, but the index must still be read.
                   ((Callback cb) :when (! (same-signature shape (get cb shape)))
                     (do (try-result (take-arguments ctx position args (get params count) (variant option/T Some params) (list/empty)))
                       (capture ctx position (variant Expression Unary (variant Operator ReadTable name) slot))
@@ -5037,7 +5252,8 @@
           (recover-ref-call target (match op ((ReturnCallRef _) true) (_ false)) rest ctx position stack))
         ((:or (Call index) (ReturnCall index))
           (match (get ctx bindings)
-            ((Some bindings) (let/* [(sig (try-result (call-signature bindings index)))
+            ((Some bindings) (let/* [
+              (sig (try-result (call-signature bindings index)))
               (tail (match op ((ReturnCall _) true) (_ false)))]
               (if (and tail (!= (get (get ctx result) count) (get (get sig result) count)))
                 (variant result/T Err (variant ExpressionError UnsupportedSignature))
@@ -5061,7 +5277,8 @@
                     (reconstruct rest ctx (+ position 1) remaining)))))))
         ((LocalGet i)
           (let [ty operand] (try-result (local-value ctx i))
-            (let/* [(required (nondefault-local ctx i ty))
+            (let/* [
+              (required (nondefault-local ctx i ty))
               (_ (if (and required (! (initialized ctx i)))
                 (return (variant result/T Err (variant ExpressionError UninitializedLocal i))) ()))
               (value (match operand
@@ -5086,7 +5303,8 @@
         ((RefI31)
           (match stack
             ((Link operand remaining)
-              (let/* [(word (try-result (integer-operand (variant AddressType Address32) operand position)))
+              (let/* [
+                (word (try-result (integer-operand (variant AddressType Address32) operand position)))
                 (value (capture ctx position (variant Expression Unary (variant Operator Numeric "(i31/from-i32 ") word)))
                 (ref (variant ReferenceValue Dynamic (new RefType false (variant HeapType I31)) value))]
                 (reconstruct rest ctx (+ position 1) (list/prepend (variant Expression Reference ref) remaining))))
@@ -5094,7 +5312,8 @@
         ((:or (ArrayLen) (I31GetS) (I31GetU))
           (match stack
             ((Link operand remaining)
-              (let/* [(nullable (match operand ((Reference (Dynamic ref _)) (get ref nullable)) (_ true)))
+              (let/* [
+                (nullable (match operand ((Reference (Dynamic ref _)) (get ref nullable)) (_ true)))
                 (heap (match op ((ArrayLen) (variant HeapType Array)) (_ (variant HeapType I31))))
                 (ty (gc-slot (new RefType nullable heap)))
                 (concrete (match op
@@ -5118,7 +5337,8 @@
         ((:or (RefTest target) (RefCast target))
           (match stack
             ((Link (Reference (Null heap)) remaining)
-              (let/* [(source (try-result (resolve-heap ctx heap position)))
+              (let/* [
+                (source (try-result (resolve-heap ctx heap position)))
                 (destination (try-result (resolve-heap ctx (get target heap) position)))]
                 (if (cast-compatible source destination)
                   (match op
@@ -5129,9 +5349,10 @@
                       (finish-expression ctx (variant Expression Fragment "(do (ref/cast i31/T (ref/null eq/T)) (trap))") remaining))))
                   (variant result/T Err (variant ExpressionError UnsupportedOperandType position)))))
             ((Link item remaining)
-              (let/* [(source (match item
-                ((Reference (:or (Dynamic ty _) (Function _ ty))) ty)
-                (_ (return (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))))
+              (let/* [
+                (source (match item
+                  ((Reference (:or (Dynamic ty _) (Function _ ty))) ty)
+                  (_ (return (variant result/T Err (variant ExpressionError UnsupportedOperandType position))))))
                 ([target annotation] (try-result (cast-annotation ctx source target position)))
                 (value (match item
                   ((Reference (Dynamic _ value)) value)
@@ -5149,14 +5370,15 @@
                 (try-result (check-eq-heap ctx left position))
                 (reconstruct rest ctx (+ position 1) (list/prepend (variant Expression Constant 1) remaining))))
             ((Link right (Link left remaining))
-              (let/* [(slot (gc-slot (new RefType true (variant HeapType Eq))))
+              (let/* [
+                (slot (gc-slot (new RefType true (variant HeapType Eq))))
                 (a (try-result (slot-operand ctx slot left position)))
                 (b (try-result (slot-operand ctx slot right position)))
                 (same (variant Expression Binary (variant Operator Predicate "(ref/same ") a b))]
                 (reconstruct rest ctx (+ position 1) (list/prepend same remaining))))
             (_ (variant result/T Err (variant ExpressionError MissingOperand position)))))
-        ; The assertion raises the Wasm null trap. The trailing trap gives
-        ; this terminator a dX type that fits every enclosing result shape.
+        ; The assertion raises the Wasm null trap.
+        ; The trailing trap gives this terminator a dX type that fits every enclosing result shape.
         ((RefAsNonNull)
           (match stack
             ((Link (Reference (Dynamic ty value)) remaining)
@@ -5228,7 +5450,8 @@
         ((I8x16Shuffle mask)
           (match stack
             ((Link right (Link left remaining))
-              (let/* [(ty (variant SlotType Vector))
+              (let/* [
+                (ty (variant SlotType Vector))
                 (a (try-result (slot-operand ctx ty left position)))
                 (b (try-result (slot-operand ctx ty right position)))
                 (args (list/prepend a (list/prepend b (list/prepend (variant Expression ShuffleMask mask) (list/empty)))))
@@ -5352,12 +5575,13 @@
         ((:or (Select) (TypedSelect _))
           (match stack
             ((Link condition (Link no (Link yes remaining)))
-              (let/* [(ty (match op
-                ((TypedSelect (Vector)) (variant SlotType Vector))
-                ((TypedSelect (Numeric ty)) (numeric-slot ty))
-                ((TypedSelect (Reference ref))
-                  (try-result (block-slot ctx (variant ValueType Reference ref) (variant ExpressionError UnsupportedOperandType position))))
-                (_ (match yes ((Vector _) (variant SlotType Vector)) ((Float wide _) (variant SlotType Float wide)) ((Wide _) (variant SlotType Wide)) (_ (variant SlotType Word))))))
+              (let/* [
+                (ty (match op
+                  ((TypedSelect (Vector)) (variant SlotType Vector))
+                  ((TypedSelect (Numeric ty)) (numeric-slot ty))
+                  ((TypedSelect (Reference ref))
+                    (try-result (block-slot ctx (variant ValueType Reference ref) (variant ExpressionError UnsupportedOperandType position))))
+                  (_ (match yes ((Vector _) (variant SlotType Vector)) ((Float wide _) (variant SlotType Float wide)) ((Wide _) (variant SlotType Wide)) (_ (variant SlotType Word))))))
                 (_ (try-result (i32-operands stack 1 position)))
                 (first (try-result (slot-operand ctx ty yes position)))
                 (second (try-result (slot-operand ctx ty no position)))
@@ -5372,7 +5596,8 @@
         ((:or (TableGrow index) (TableFill index)) (let [name entry] (try-result (use-table ctx index))
           (match stack
             ((Link count (Link value tail))
-              (let/* [(_ (try-result (i32-operands stack 1 position)))
+              (let/* [
+                (_ (try-result (i32-operands stack 1 position)))
                 (init (try-result (slot-operand ctx entry value position)))]
                 (match op
                   ((TableGrow _)
@@ -5389,14 +5614,16 @@
         ((TableGet index) (let [name entry] (try-result (use-table ctx index))
           (match stack
             ((Link slot remaining)
-              (let/* [(_ (try-result (i32-operands stack 1 position)))
+              (let/* [
+                (_ (try-result (i32-operands stack 1 position)))
                 (value (capture ctx position (variant Expression Unary (variant Operator ReadTable name) slot)))]
                 (reconstruct rest ctx (+ position 1) (list/prepend (slot-value entry value) remaining))))
             (_ (variant result/T Err (variant ExpressionError MissingOperand position))))))
         ((TableSet index) (let [name entry] (try-result (use-table ctx index))
           (match stack
             ((Link ref (Link slot remaining))
-              (let/* [(_ (try-result (i32-operands (list/tail stack) 1 position)))
+              (let/* [
+                (_ (try-result (i32-operands (list/tail stack) 1 position)))
                 (value (try-result (slot-operand ctx entry ref position)))]
                 (do (capture ctx position (variant Expression Binary (variant Operator WriteTable name) slot value))
                   (reconstruct rest ctx (+ position 1) remaining))))
@@ -5408,7 +5635,8 @@
           (match (get ctx bindings)
             ((None) (variant result/T Err (variant ExpressionError UnsupportedMemory mem)))
             ((Some bindings)
-              (let/* [(address (try-result (declare-memory bindings mem)))
+              (let/* [
+                (address (try-result (declare-memory bindings mem)))
                 ([value remaining] (match op
                   ((MemorySize _) (pair/make (variant Expression PageCount (source-memory bindings mem)) stack))
                   (_ (match stack
@@ -5423,7 +5651,8 @@
           (let operation (try-result (bulk-operation ctx op target))
             (match stack
               ((Link count (Link source (Link dest remaining)))
-                (let/* [(n (try-result (integer-operand (get operation count) count position)))
+                (let/* [
+                  (n (try-result (integer-operand (get operation count) count position)))
                   (s (try-result (integer-operand (get operation source) source position)))
                   (d (try-result (integer-operand (get operation destination) dest position)))
                   (args (list/prepend d (list/prepend s (list/prepend n ((list/empty Expression))))))]
@@ -5445,7 +5674,8 @@
           (let [operator width] (try-result (memory-operation ctx arg op))
             (match stack
               ((Link address remaining)
-                (let/* [(operand (try-result (integer-operand width address position)))
+                (let/* [
+                  (operand (try-result (integer-operand width address position)))
                   (loaded (capture ctx position (variant Expression Unary operator operand)))
                   (value (slot-value (memory-value-type op) loaded))]
                   (reconstruct rest ctx (+ position 1) (list/prepend value remaining))))
@@ -5459,7 +5689,8 @@
           (let [operator width] (try-result (memory-operation ctx arg op))
             (match stack
               ((Link value (Link address remaining))
-                (let/* [(stored (try-result (slot-operand ctx (memory-value-type op) value position)))
+                (let/* [
+                  (stored (try-result (slot-operand ctx (memory-value-type op) value position)))
                   (at (try-result (integer-operand width address position)))
                   (result (capture ctx position (variant Expression Binary operator at stored)))]
                   (match op
@@ -5477,7 +5708,8 @@
             ((I64MulWideS _) (pair/make "i64/mul-wide" 2)) (_ (pair/make "i64/mul-wide-unsigned" 2)))
             (reconstruct-wide-arithmetic name rest ctx position stack count (list/empty))))
         ((:or (StructNew index) (StructNewDefault index))
-          (let/* [(default (match op ((StructNewDefault _) true) (_ false)))
+          (let/* [
+            (default (match op ((StructNewDefault _) true) (_ false)))
             (record (try-result (aggregate-layout ctx index false
               (variant ExpressionError UnsupportedAggregate position (if default "struct.new_default" "struct.new")))))
             (layout (get record fields))
@@ -5489,7 +5721,8 @@
             (ty (aggregate-slot record false))]
             (reconstruct rest ctx (+ position 1) (list/prepend (slot-value ty value) remaining))))
         ((:or (StructGet index field) (StructGetS index field) (StructGetU index field) (StructSet index field))
-          (let/* [(store (match op ((StructSet _ _) true) (_ false)))
+          (let/* [
+            (store (match op ((StructSet _ _) true) (_ false)))
             (name (match op ((StructGetS _ _) "struct.get_s") ((StructGetU _ _) "struct.get_u")
               ((StructSet _ _) "struct.set") (_ "struct.get")))
             (layout (try-result (aggregate-layout ctx index false
@@ -5511,7 +5744,8 @@
             (match operands
               ((Empty) (variant _ Err (variant _ MissingOperand position)))
               ((Link operand remaining)
-                (let/* [(record (try-result (aggregate-operand ctx (aggregate-ref layout false) (get layout label) operand position)))
+                (let/* [
+                  (record (try-result (aggregate-operand ctx (aggregate-ref layout false) (get layout label) operand position)))
                   (read (variant Expression Field record (field-label params field) update))
                   (value (capture ctx position (match op
                     ((StructGetS _ _)
@@ -5693,7 +5927,8 @@
   (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
   (match stack
     ((Link third (Link second (Link first remaining)))
-      (let/* [(ty (variant SlotType Vector))
+      (let/* [
+        (ty (variant SlotType Vector))
         (a (try-result (slot-operand ctx ty first position)))
         (b (try-result (slot-operand ctx ty second position)))
         (c (try-result (slot-operand ctx ty third position)))
@@ -5707,7 +5942,8 @@
   (result/T text/T ExpressionError)
   (match stack
     ((Link vector remaining)
-      (let/* [(data (try-result (slot-operand ctx (variant SlotType Vector) vector position)))
+      (let/* [
+        (data (try-result (slot-operand ctx (variant SlotType Vector) vector position)))
         (args (list/prepend data (list/prepend (variant Expression Constant lane) (list/empty))))
         (value (capture ctx position (variant Expression Invoke (variant CallTarget Direct name) args)))]
         (reconstruct rest ctx (+ position 1) (list/prepend (slot-value scalar value) remaining))))
@@ -5718,7 +5954,8 @@
   (result/T text/T ExpressionError)
   (match stack
     ((Link operand (Link vector remaining))
-      (let/* [(ty (variant SlotType Vector))
+      (let/* [
+        (ty (variant SlotType Vector))
         (data (try-result (slot-operand ctx ty vector position)))
         (arg (try-result (slot-operand ctx scalar operand position)))
         (args (list/prepend data (list/prepend (variant Expression Constant lane) (list/prepend arg (list/empty)))))
@@ -5731,7 +5968,8 @@
   (result/T text/T ExpressionError)
   (match stack
     ((Link operand remaining)
-      (let/* [(arg (try-result (slot-operand ctx source operand position)))
+      (let/* [
+        (arg (try-result (slot-operand ctx source operand position)))
         (value (capture ctx position (variant Expression Unary (variant Operator Numeric prefix) arg)))]
         (reconstruct rest ctx (+ position 1) (list/prepend (slot-value destination value) remaining))))
     ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))))
@@ -5740,7 +5978,8 @@
   (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
   (match stack
     ((Link operand remaining)
-      (let/* [(arg (try-result (slot-operand ctx ty operand position)))
+      (let/* [
+        (arg (try-result (slot-operand ctx ty operand position)))
         (value (capture ctx position (variant Expression Unary op arg)))]
         (reconstruct rest ctx (+ position 1) (list/prepend (numeric-operation-result ty op value) remaining))))
     ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))))
@@ -5753,7 +5992,8 @@
   (ctx Reconstructor) (position i32/T) (stack (list/T Expression))] (result/T text/T ExpressionError)
   (match stack
     ((Link right (Link left remaining))
-      (let/* [(a (try-result (slot-operand ctx ty left position)))
+      (let/* [
+        (a (try-result (slot-operand ctx ty left position)))
         (b (try-result (slot-operand ctx right-type right position)))
         (value (capture ctx position (variant Expression Binary op a b)))]
         (reconstruct rest ctx (+ position 1) (list/prepend (numeric-operation-result ty op value) remaining))))
@@ -5800,7 +6040,9 @@
   (match directory
     ((Empty) (variant option/T None))
     ((Link s rest)
-      (let/* [(start (get s payload-offset)) (end (+ start (get s length)))]
+      (let/* [
+        (start (get s payload-offset))
+        (end (+ start (get s length)))]
         (if (= (get s id) 0)
           (match (read-name bytes start end)
             ((Ok name) :when (text/= (get name value) "metadata.code.branch_hint")
@@ -5811,9 +6053,12 @@
 (fn/private read-branch-hints [(bytes bytes/T) (at i32/T) (end i32/T) (count i32/T) (body CodeBody)
   (previous i32/T) (hints (map/T text/T bool/T))] (result/T i32/T ReadError)
   (if (= count 0) (variant result/T Ok at)
-    (let/* [(offset (try-result (read-u32 bytes at end)))
+    (let/* [
+      (offset (try-result (read-u32 bytes at end)))
       (size (try-result (read-u32 bytes (get offset end) end)))
-      (relative (get offset value)) (length (get size value)) (start (get size end))]
+      (relative (get offset value))
+      (length (get size value))
+      (start (get size end))]
       (if (or (i32/<= relative previous) (i32/greater-equal-unsigned relative (get body length))
         (= length 0) (i32/greater-unsigned length (- end start)))
         (variant result/T Err (variant ReadError PayloadOutOfBounds at))
@@ -5823,9 +6068,11 @@
 (fn/private read-hinted-functions [(bytes bytes/T) (at i32/T) (end i32/T) (count i32/T)
   (imports i32/T) (bodies (array/T CodeBody)) (previous i32/T) (hints (map/T text/T bool/T))] (result/T i32/T ReadError)
   (if (= count 0) (variant result/T Ok at)
-    (let/* [(index (try-result (read-u32 bytes at end)))
+    (let/* [
+      (index (try-result (read-u32 bytes at end)))
       (entries (try-result (read-u32 bytes (get index end) end)))
-      (function (get index value)) (local (- function imports))]
+      (function (get index value))
+      (local (- function imports))]
       (if (or (i32/<= function previous) (i32/greater-equal-unsigned local (array/length bodies)))
         (variant result/T Err (variant ReadError PayloadOutOfBounds at))
         (let next (try-result (read-branch-hints bytes (get entries end) end (get entries value)
@@ -5847,8 +6094,9 @@
             (_ hints)))))))
 
 (fn/private expression-hints [(bytes bytes/T)] (map/T text/T bool/T)
-  (let/* [(directory (match (sections bytes)
-    ((Ok items) items) (_ (return ((map/create text/T bool/T))))))
+  (let/* [
+    (directory (match (sections bytes)
+      ((Ok items) items) (_ (return ((map/create text/T bool/T))))))
     (payload (match (branch-hint-payload bytes directory)
       ((Some bounds) bounds) (_ (return ((map/create text/T bool/T))))))
     (groups (match (import-groups-in bytes directory)
@@ -5906,7 +6154,8 @@
       :map-error (lambda [e] (variant ExpressionError Instructions (variant InstructionError Locals e)))))
     (ops (try-result (body-sequence bytes (get locals instructions-offset) (+ (get body offset) (get body length)))
       :map-error (lambda [e] (variant ExpressionError Instructions e))))]
-    (let/* [(cells (text/builder))
+    (let/* [
+      (cells (text/builder))
       (branches (new BodyInfo (match bindings ((Some b) (get b hints)) ((None) (expression-hints bytes)))
         (variant option/T None) (variant option/T None) (variant option/T None) false ((set/create i32/T)) ((set/create i32/T))))
       (ctx (new Reconstructor branches (variant Resume Function) 0 (if (has-control ops) (variant option/T Some cells) (variant option/T None))
@@ -6086,7 +6335,9 @@
   (result/T ExportSignature InterfaceError)
   (match (get entry kind)
     ((Function)
-      (let/* [(index (get entry index)) (position (- index (vector/length imported)))]
+      (let/* [
+        (index (get entry index))
+        (position (- index (vector/length imported)))]
         (let type-index (match (vector/maybe-get imported index)
           ((Some entry) (get entry type-index))
           ((None) (if (i32/less-unsigned position (array/length local)) (array/get local position)
@@ -6102,7 +6353,9 @@
   (match entries
     ((Empty) (variant result/T Ok interface))
     ((Link entry rest)
-      (let/* [(name (get entry name)) (names (get interface names))]
+      (let/* [
+        (name (get entry name))
+        (names (get interface names))]
         (if (map/contains names name) (variant result/T Err (variant InterfaceError DuplicateExport name))
           (let sig (try-result (export-signature entry (get interface types) (get interface imports) (get interface local-types)))
             (do (map/put names name sig) (index-export-names rest interface))))))))
@@ -6119,7 +6372,9 @@
     (local (try-result (read-indices bytes decls) :map-error (lambda [e] (variant InterfaceError Functions e))))
     (entries (try-result (exports-in bytes directory) :map-error (lambda [e] (variant InterfaceError Exports e))))
     (imports (flatten-imports groups))
-    (memories ((vector/create Import))) (tables ((vector/create Import))) (tags ((vector/create Import)))]
+    (memories ((vector/create Import)))
+    (tables ((vector/create Import)))
+    (tags ((vector/create Import)))]
     (do (list/fold imports () (lambda [acc entry] (match (get entry descriptor)
       ((Memory _) (vector/push memories entry)) ((Table _ _) (vector/push tables entry)) ((Tag _) (vector/push tags entry)) (_ ()))))
       (index-export-names entries (new FunctionInterface imports entries (map/create) local (function-imports imports) memories tables tags types)))))
@@ -6150,8 +6405,11 @@
     (match (text/code-unit-at s i) ((:range 48 57) (digits-end s (+ i 1))) (_ i))))
 
 (fn/private generated-parameter-conflict [(s text/T)] bool/T
-  (let/* [(length (text/code-unit-length s)) (first (text/code-unit-at s 0))
-    (start (if (text/starts-with s "args") 4 1)) (end (digits-end s start))]
+  (let/* [
+    (length (text/code-unit-length s))
+    (first (text/code-unit-at s 0))
+    (start (if (text/starts-with s "args") 4 1))
+    (end (digits-end s start))]
     (and (> end start)
       (if (and (or (= first 97) (= first 118)) (< end length))
         (and (< (+ end 1) length) (= (text/code-unit-at s end) 95) (= (digits-end s (+ end 1)) length))
@@ -6267,7 +6525,9 @@
   (match (map/get (get (get functions locals) entries) index)
     ((None) layout)
     ((Some locals)
-      (let/* [(used ((set/create text/T))) (names ((map/create i32/T text/T)))]
+      (let/* [
+        (used ((set/create text/T)))
+        (names ((map/create i32/T text/T)))]
         ; The binary reader supplies entries in unsigned index order, parameters first.
         (do (array/fold locals () (lambda [_ [i label]]
           (if (and (parameter-identifier label) (! (set/contains (get functions taken) label)) (set/insert used label))
@@ -6291,7 +6551,10 @@
   (if (= i (text/code-unit-length label)) (write-label-run out label start i)
     (let c (text/code-unit-at label i)
       (if (or (< c 32) (= c 34) (= c 92) (= c 127))
-        (let/* [(hex "0123456789abcdef") (hi (i32/>>> c 4)) (lo (i32/& c 15))]
+        (let/* [
+          (hex "0123456789abcdef")
+          (hi (i32/>>> c 4))
+          (lo (i32/& c 15))]
           (do (write-label-run out label start i)
             (text/append out "\\u00")
             (text/append out (text/slice hex hi (+ hi 1)))
@@ -6318,8 +6581,8 @@
       ((Binary _ left right) (mark-global-inputs (list/prepend left (list/prepend right rest)) needed))
       (_ (mark-global-inputs rest needed))))))
 
-; Every initializer references earlier globals. Scan backwards to mark dependencies,
-; then write declarations in their original order, once per index.
+; Every initializer references earlier globals.
+; Scan backwards to mark dependencies, then write declarations in their original order, once per index.
 (fn/private required-globals [(values (array/T GlobalValue)) (i i32/T) (needed (map/T text/T bool/T)) (acc (list/T i32/T))]
   (list/T i32/T)
   (if (< i 0) acc
@@ -6332,7 +6595,9 @@
       (required-globals values (- i 1) needed acc))))
 
 (fn/private write-native-signature [(out text/Builder) (head text/T) (shape CallSignature)] unit/T
-  (let/* [(params (get shape parameters)) (results (get shape result))]
+  (let/* [
+    (params (get shape parameters))
+    (results (get shape result))]
     (do (text/append out head)
       (write-parameter-types out params 0)
       (if (> (get params count) 0) (text/append out " ") ())
@@ -6354,7 +6619,8 @@
 ; Only an earlier immutable global can seed another continuation global.
 (fn/private write-continuation-global [(bindings DeclarationBindings) (reader GlobalReader)
   (i i32/T) (ref RefType) (mutable bool/T) (init CallbackInitializer)] (result/T unit/T ExpressionError)
-  (let/* [(types (get (get bindings interface) types))
+  (let/* [
+    (types (get (get bindings interface) types))
     (bad (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))
     (index (match (get ref heap) ((TypeIndex n) n) (_ (return (raise bad)))))
     (callback (try-result (continuation-callback types index bad)))
@@ -6381,7 +6647,9 @@
   (match (get bindings reader)
     ((None) (variant result/T Ok ()))
     ((Some reader)
-      (let/* [(out (get bindings source)) (values (array/of-vector (get reader values)))
+      (let/* [
+        (out (get bindings source))
+        (values (array/of-vector (get reader values)))
         (indices (if all (iter/range (get reader first-local) (array/length values))
           (iter/of-list (required-globals values (- (array/length values) 1) (get bindings needed) ((list/empty i32/T))))))]
         (iter/try-fold indices () (lambda [_ i]
@@ -6392,8 +6660,9 @@
               ((Callback ty mutable init) :when (continuation-ref (get (get bindings interface) types) ty)
                 (try-result (write-continuation-global bindings reader i ty mutable init)))
               ((Callback ty mutable init)
-                (let/* [(slot (try-result (function-slot (get (get bindings interface) types) ty
-                  (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))))
+                (let/* [
+                  (slot (try-result (function-slot (get (get bindings interface) types) ty
+                    (variant ExpressionError Globals (variant GlobalError UnsupportedType i)))))
                   (expr (match init
                     ((Seed index) (global-reference reader index))
                     ((Null _) (local-default slot))
@@ -6453,16 +6722,19 @@
   (match (get bindings pending)
     ((Empty) (variant result/T Ok ()))
     ((Link target rest)
-      (let/* [([index sig] target)
+      (let/* [
+        ([index sig] target)
         (interface (get bindings interface))
         (position (- index (vector/length (get interface imports))))
         (ty (array/get (get interface local-types) position))
         (out (get bindings source))]
         (do (set bindings pending rest)
-          (let/* [(shape (try-result (signature-layout sig (variant SignatureScope Direct bindings false))))
+          (let/* [
+            (shape (try-result (signature-layout sig (variant SignatureScope Direct bindings false))))
             (_ (if (conflicts-with-record-callback (get interface types) ty shape)
               (return (variant _ Err (variant ExpressionError UnsupportedSignature))) ()))
-            (layout (named-layout (get bindings names) index (get shape parameters))) (result-type (get shape result))
+            (layout (named-layout (get bindings names) index (get shape parameters)))
+            (result-type (get shape result))
             (expression (try-result (recover-expression bytes (array/get bodies position) result-type layout (variant option/T Some bindings))))]
             (do (text/append out "(fn/private ") (text/append out (source-function bindings index))
               (text/append out " [") (write-parameters out layout 0)
@@ -6496,13 +6768,17 @@
   (match (list/find directory (lambda [s] (= (get s id) 12)))
     ((None) (variant result/T Ok 0))
     ((Some section)
-      (let/* [(at (get section payload-offset)) (end (+ at (get section length))) (count (try-result (data-u32 bytes at end)))]
+      (let/* [
+        (at (get section payload-offset))
+        (end (+ at (get section length)))
+        (count (try-result (data-u32 bytes at end)))]
         (if (and (= (get count end) end) (= (get count value) actual)) (variant result/T Ok actual)
           (variant result/T Err (variant DeclarationError DataSection at)))))))
 
 (fn/private active-data-header [(bytes bytes/T) (pos i32/T) (end i32/T) (memory i32/T) (index i32/T) (bindings DeclarationBindings)]
   (result/T i32/T DeclarationError)
-  (let/* [(address (try-result (declare-memory bindings memory) :map-error (lambda [e] (variant DeclarationError Expression e))))
+  (let/* [
+    (address (try-result (declare-memory bindings memory) :map-error (lambda [e] (variant DeclarationError Expression e))))
     (wide (match address ((Address64) true) ((Address32) false)))
     (failure (variant DeclarationError DataSection pos))
     ([ops after] (try-result (instruction-sequence bytes pos end) :map-error (lambda [_] failure)))
@@ -6516,7 +6792,8 @@
 (fn/private recover-data [(bytes bytes/T) (at i32/T) (end i32/T) (count i32/T) (index i32/T) (bindings DeclarationBindings)] (result/T unit/T DeclarationError)
   (if (= count 0)
     (if (= at end) (variant result/T Ok ()) (variant result/T Err (variant DeclarationError DataSection at)))
-    (let/* [(mode (try-result (data-u32 bytes at end)))
+    (let/* [
+      (mode (try-result (data-u32 bytes at end)))
       (out (get bindings source))
       (after (match (get mode value)
         (1 (do (text/append out "(passive-data ") (text/append out (source-data bindings index)) (get mode end)))
@@ -6524,7 +6801,9 @@
           (let memory (if (= (get mode value) 0) (new leb128/U32 0 (get mode end)) (try-result (data-u32 bytes (get mode end) end)))
             (try-result (active-data-header bytes (get memory end) end (get memory value) index bindings))))
         (_ (return (variant result/T Err (variant DeclarationError DataSection at))))))
-      (length (try-result (data-u32 bytes after end))) (start (get length end)) (size (get length value))]
+      (length (try-result (data-u32 bytes after end)))
+      (start (get length end))
+      (size (get length value))]
       (if (i32/greater-unsigned size (- end start)) (variant result/T Err (variant DeclarationError DataSection start))
         (do (text/append out " [") (write-source-bytes bytes start (+ start size) out) (text/append out "])\n")
           (recover-data bytes (+ start size) end (- count 1) (+ index 1) bindings))))))
@@ -6534,7 +6813,9 @@
 
 (fn/private check-callback-global [(reader GlobalReader) (bindings DeclarationBindings) (index i32/T)
   (ty RefType) (init CallbackInitializer) (selected bool/T)] (result/T unit/T ExpressionError)
-  (let/* [(interface (get bindings interface)) (types (get interface types))
+  (let/* [
+    (interface (get bindings interface))
+    (types (get interface types))
     (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))
     (slot (try-result (function-slot types ty failure)))]
     (do
@@ -6555,13 +6836,16 @@
       (variant result/T Ok ()))))
 
 (fn/private preserve-local-globals [(bytes bytes/T) (directory (list/T Section)) (bindings DeclarationBindings)] (result/T unit/T ExpressionError)
-  (let/* [(interface (get bindings interface)) (types (get interface types))
+  (let/* [
+    (interface (get bindings interface))
+    (types (get interface types))
     (reader (try-result (open-globals-in bytes directory (get interface import-entries) (get (get bindings names) globals)) :map-error (lambda [e] (variant ExpressionError Globals e))))]
     (do
       (set bindings reader (variant option/T Some reader))
       (set reader types (variant option/T Some types))
       (while (!= (get reader remaining) 0)
-        (let/* [(index (vector/length (get reader values)))
+        (let/* [
+          (index (vector/length (get reader values)))
           (value (try-result (global-at bytes reader index) :map-error (lambda [e] (variant ExpressionError Globals e))))
           (failure (variant ExpressionError Globals (variant GlobalError UnsupportedType index)))]
           (match value
@@ -6572,7 +6856,8 @@
       (variant result/T Ok ()))))
 
 (fn/private select-global [(bytes bytes/T) (bindings DeclarationBindings) (index i32/T)] (result/T unit/T ExpressionError)
-  (let/* [(reader (try-result (declaration-globals bytes bindings) :map-error (lambda [e] (variant ExpressionError Globals e))))
+  (let/* [
+    (reader (try-result (declaration-globals bytes bindings) :map-error (lambda [e] (variant ExpressionError Globals e))))
     (value (try-result (global-at bytes reader index) :map-error (lambda [e] (variant ExpressionError Globals e))))
     (types (get (get bindings interface) types))]
     (do
@@ -6600,8 +6885,11 @@
   (match (map/get (get bindings declared-tags) index)
     ((Some sig) (variant result/T Ok sig))
     ((None)
-      (let/* [(interface (get bindings interface)) (types (get interface types))
-        (imports (get interface tags)) (entry (vector/maybe-get imports index))
+      (let/* [
+        (interface (get bindings interface))
+        (types (get interface types))
+        (imports (get interface tags))
+        (entry (vector/maybe-get imports index))
         (failure (variant DeclarationError UnsupportedTag index))
         (type-index (match entry
           ((Some item) (match (get item descriptor) ((Tag ty) ty) (_ (trap))))
@@ -6665,18 +6953,23 @@
 (fn/private schedule-local-functions [(bindings DeclarationBindings) (locals (array/T i32/T)) (base i32/T) (count i32/T)]
   (result/T unit/T DeclarationError)
   (if (= count 0) (variant result/T Ok ())
-    (let/* [(local (- count 1)) (index (+ base local)) (ty (array/get locals local))
+    (let/* [
+      (local (- count 1))
+      (index (+ base local))
+      (ty (array/get locals local))
       (types (get (get bindings interface) types))
       (sig (try-result (function-type-at types ty) :map-error (lambda [e] (variant DeclarationError Interface (variant InterfaceError Signature e)))))]
-      ; Whole-module recovery must retain every function's type. A selected
-      ; body can instead lower a private subtype target to a direct call.
+      ; Whole-module recovery must retain every function's type.
+      ; A selected body can instead lower a private subtype target to a direct call.
       (if (or (final-root-type types ty) (record-callback-member types ty))
         (do (schedule-definition bindings index sig) (schedule-local-functions bindings locals base local))
         (variant result/T Err (variant DeclarationError Expression (variant ExpressionError UnsupportedSignature)))))))
 
 (fn/private preserve-local-storage [(bytes bytes/T) (bindings DeclarationBindings)] (result/T unit/T DeclarationError)
-  (let/* [(interface (get bindings interface))
-    (tables (get bindings tables)) (entries (get tables entries))
+  (let/* [
+    (interface (get bindings interface))
+    (tables (get bindings tables))
+    (entries (get tables entries))
     (first-table (vector/length (get interface tables)))
     (first-memory (vector/length (get interface memories)))
     (first-tag (vector/length (get interface tags)))]
@@ -6697,7 +6990,9 @@
   (match (list/find directory (lambda [entry] (= (get entry id) 8)))
     ((None) (variant result/T Ok ()))
     ((Some section)
-      (let/* [(at (get section payload-offset)) (end (+ at (get section length)))
+      (let/* [
+        (at (get section payload-offset))
+        (end (+ at (get section length)))
         (failure (variant DeclarationError StartSection at))
         (index (try-result (read-u32 bytes at end) :map-error (lambda [_] failure)))
         (_ (if (!= (get index end) end) (return (variant result/T Err failure)) ()))
@@ -6709,7 +7004,9 @@
           (variant result/T Err failure))))))
 
 (fn/private write-selected-exports [(bindings DeclarationBindings) (selected (array/T SelectedExport))] unit/T
-  (let/* [(written ((set/create text/T))) (out (get bindings source))]
+  (let/* [
+    (written ((set/create text/T)))
+    (out (get bindings source))]
     (array/fold selected () (lambda [_ item]
       (if (set/insert written (get item name))
         (do (if (= (set/size written) 1) () (text/append out "\n"))

@@ -25,8 +25,8 @@ DX
       *integer*) echo "$kind lost the integer parser" >&2; exit 1 ;;
     esac
   fi
-  # The decimal parser uses division for rounding. Reading a number
-  # alone should never pull in the default formatter's trailing-zero count.
+  # The decimal parser uses division for rounding.
+  # Reading a number alone should never pull in the default formatter's trailing-zero count.
   if [[ $kind == *decimal* ]]; then
     grep -Fq f64.div "$kind.wat"
     if grep -Fq i64.ctz "$kind.wat"; then exit 1; fi

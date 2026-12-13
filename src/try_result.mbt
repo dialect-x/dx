@@ -357,8 +357,7 @@ fn Scope::check_sequence_tail(
       ),
     )
   }
-  // A tail after an unconditional exit is still checked, but its type
-  // cannot determine the result of a reachable sibling.
+  // A tail after an unconditional exit is still checked, but its type cannot determine the result of a reachable sibling.
   let tail = if exit_at is Some(_) {
     ArmContext::new(
       None,
@@ -529,8 +528,8 @@ fn Scope::check_try_option(
     raise self.propagation_error(head, ExpectedOption(value.ty.name()))
   }
   if fallback is Some(args) {
-    // A binding initializer has no arm context of its own. Its fallback
-    // still participates in the enclosing callable's error inference.
+    // A binding initializer has no arm context of its own.
+    // Its fallback still participates in the enclosing callable's error inference.
     let exit = self.check_raise(
       head,
       args,
@@ -566,7 +565,8 @@ fn Scope::known_variant(
 }
 
 ///|
-/// Result places Err at tag 1 with a payload. Option places None at tag 0.
+/// Result places Err at tag 1 with a payload.
+/// Option places None at tag 0.
 /// Return the original failure when the enclosing specialization matches.
 fn Scope::propagate_variant(
   self : Scope,
@@ -607,8 +607,8 @@ fn Scope::propagate_variant(
     operands: [propagated],
   }
   if known && mapped is Some(_) {
-    // The mapper reads a payload slot. Evaluate it before the callback,
-    // including when the callback ignores its argument.
+    // The mapper reads a payload slot.
+    // Evaluate it before the callback, including when the callback ignores its argument.
     self.registry.has_known_failure = true
     return [
       { ty: UnitType, op: LocalSet(slot), operands: [value.operands[1]], },
@@ -619,8 +619,8 @@ fn Scope::propagate_variant(
 }
 
 ///|
-/// Save the scrutinee once. Only the failing arm may evaluate the exit
-/// expression, including a user-supplied fallback or mapper.
+/// Save the scrutinee once.
+/// Only the failing arm may evaluate the exit expression, including a user-supplied fallback or mapper.
 fn Scope::propagation_body(
   self : Scope,
   value : CheckedExpr,
@@ -630,8 +630,8 @@ fn Scope::propagation_body(
   failure_tag : Int32,
   exit : CheckedExpr,
 ) -> Array[CheckedExpr] {
-  // Both paths have been checked. A fresh success constructor cannot be
-  // observed here, and its only payload must still run exactly once.
+  // Both paths have been checked.
+  // A fresh success constructor cannot be observed here, and its only payload must still run exactly once.
   if self.known_variant(value, src, failure_tag) {
     self.registry.has_known_failure = true
     return [exit]
@@ -682,9 +682,8 @@ fn sequence_result(
 }
 
 ///|
-/// The expression type is already known (Never for raise, the payload
-/// type for propagation). Fill in the operands at the original use site
-/// once the callable has a result type, before laying out any captures.
+/// The expression type is already known (Never for raise, the payload type for propagation).
+/// Fill in the operands at the original use site once the callable has a result type, before laying out any captures.
 fn Scope::with_return_target(
   self : Scope,
   ty : ValueType,
@@ -709,8 +708,7 @@ fn Scope::with_return_target(
 
 ///|
 /// Collect error constructors separately from the successful return arms.
-/// Keep each checked operand at its original exit, even when a later arm
-/// supplies an earlier constructor's missing type argument.
+/// Keep each checked operand at its original exit, even when a later arm supplies an earlier constructor's missing type argument.
 fn Scope::infer_return_error(
   self : Scope,
   context : ArmContext,
@@ -821,15 +819,16 @@ fn Scope::check_raise(
     } else {
       scope.run_check(scope.make_typed_variant(target, "Err", args, token=head))
     }
-    // A payload can itself leave, return or trap. Its unreachable Wasm
-    // fallthrough must still satisfy the outer return instruction.
+    // A payload can itself leave, return or trap.
+    // Its unreachable Wasm fallthrough must still satisfy the outer return instruction.
     [result.as_result(target)]
   })
 }
 
 ///|
-/// Both arguments have already been checked in source order. Only the
-/// callback body is lazy. A computed callback may itself call or trap.
+/// Both arguments have already been checked in source order.
+/// Only the callback body is lazy.
+/// A computed callback may itself call or trap.
 fn Scope::lower_lazy_default(
   self : Scope,
   name : String,
@@ -853,8 +852,7 @@ fn Scope::lower_lazy_default(
     }
     _ => return None
   }
-  // The library preserves Some by identity but constructs a fresh Ok,
-  // even if recovery leaves the error type unchanged.
+  // The library preserves Some by identity but constructs a fresh Ok, even if recovery leaves the error type unchanged.
   fn on_success(input : CheckedExpr, known : Bool) -> CheckedExpr? {
     if name == "option/or-else" {
       return Some(input)
@@ -898,8 +896,9 @@ fn Scope::lower_lazy_default(
       value.operands[1:].to_owned(),
     )
   }
-  // The input is dynamic. Save it once before testing the tag. A literal
-  // closure only copies lexical values, so its captures can wait for a miss.
+  // The input is dynamic.
+  // Save it once before testing the tag.
+  // A literal closure only copies lexical values, so its captures can wait for a miss.
   let slot = self.allocate_slot(value.ty)
   let saved : CheckedExpr = { ty: value.ty, op: LocalGet(slot), operands: [], }
   let tag : CheckedExpr = {
@@ -940,8 +939,8 @@ fn Scope::invoke_default(
   if self.known_target(fallback) is Some(target) {
     return Some(target.invoke(self.registry, item, args))
   }
-  // A lifted lambda takes its captured values before the error. Evaluate
-  // the error first, just as the unspecialized call would.
+  // A lifted lambda takes its captured values before the error.
+  // Evaluate the error first, just as the unspecialized call would.
   let captures = fallback.operands[1:]
   guard !captures.is_empty() else { return None }
   if args.is_empty() {

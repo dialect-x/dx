@@ -39,9 +39,8 @@
       ((Symbol _) true)
       (_ (untyped params (+ i 1))))))
 
-; Without a contextual type, an empty nested literal or an unannotated
-; callback may need the type of a later item. Fall back to the first
-; item for its diagnostic when every item needs context.
+; Without a contextual type, an empty nested literal or an unannotated callback may need the type of a later item.
+; Fall back to the first item for its diagnostic when every item needs context.
 (fn seed [(items (array/T reader/Form)) (i i32/T)] i32/T
   (if (= i (array/length items)) 2
     (match (get (array/get items i) value)

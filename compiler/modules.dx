@@ -38,7 +38,9 @@
 
 (fn/private bind [(state State) (scope Scope) (item reader/Form) (inline bool/T)
   (name text/T) (alias text/T)] (result/T unit/T Error)
-  (let/* [(at (get item start)) (aliases (get scope aliases))]
+  (let/* [
+    (at (get item start))
+    (aliases (get scope aliases))]
     (do
       (if (or (! (valid name inline)) (text/= alias "") (text/contains alias "/"))
         (raise (variant Error Invalid at)) ())
@@ -64,7 +66,10 @@
 
 (fn/private declaration [(state State) (scope Scope) (form reader/Form)
   (items (array/T reader/Form)) (inline bool/T)] (result/T unit/T Error)
-  (let/* [(at (get form start)) (h (try-result (header items at))) (target (get h target))]
+  (let/* [
+    (at (get form start))
+    (h (try-result (header items at)))
+    (target (get h target))]
     (do
       (if (and (! inline) (!= (array/length items) (get h body)))
         (raise (variant Error Invalid at)) ())
@@ -83,7 +88,8 @@
         ((None) (variant _ Ok (set body name (variant _ Some label))))))
     (_ (raise (variant Error InvalidModuleName at)))))
 
-; Only file and namespace bodies introduce imports. Do not descend into expressions.
+; Only file and namespace bodies introduce imports.
+; Do not descend into expressions.
 (fn/private visit [(state State) (scope Scope) (forms (array/T reader/Form))
   (at i32/T) (root bool/T)] (result/T unit/T Error)
   (if (= at (array/length forms)) (variant _ Ok ())
@@ -106,7 +112,9 @@
         (visit state scope forms (+ at 1) root)))))
 
 (fn collect [(owner text/T) (doc reader/Document)] (result/T File Error)
-  (let/* [(state (new State (set/create) (vector/create))) (entry (begin-scope))]
+  (let/* [
+    (state (new State (set/create) (vector/create)))
+    (entry (begin-scope))]
     (do (set/insert (get state names) owner)
       (try-result (visit state entry (get doc roots) 0 true))
       (variant _ Ok (new File (finish owner entry) (array/of-vector (get state namespaces)))))))

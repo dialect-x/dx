@@ -1,6 +1,8 @@
 # Collections, text and errors
 
-Use full, familiar names such as `head` and `tail`. Keep portable operations in pure dX where the language can express them. Edit the source in [std](../../../../std), which MoonBit embeds at build time.
+Use full, familiar names such as `head` and `tail`.
+Keep portable operations in pure dX where the language can express them.
+Edit the source in [std](../../../../std), which MoonBit embeds at build time.
 
 ```lisp
 (import std/list)
@@ -8,25 +10,68 @@ Use full, familiar names such as `head` and `tail`. Keep portable operations in 
 (option/value-or (list/head (list/prepend 42 (list/empty))) 0)
 ```
 
-Use `maybe-` for optional variants of indexed access. `array/maybe-get`, `bytes/maybe-get` and `vector/maybe-get` return `None` for negative or out-of-range indices. Use `try-` when a variant accepts a fallible callback or input stream, as in `iter/try-fold` and `csv/try-rows`. Keep ordinary names where absence or failure is inherent, including `list/head`, `map/get`, `iter/find` and `json/read`.
+Use `maybe-` for optional variants of indexed access.
+`array/maybe-get`, `bytes/maybe-get` and `vector/maybe-get` return `None` for negative or out-of-range indices.
+Use `try-` when a variant accepts a fallible callback or input stream, as in `iter/try-fold` and `csv/try-rows`.
+Keep ordinary names where absence or failure is inherent, including `list/head`, `map/get`, `iter/find` and `json/read`.
 
-`std/list` imports `std/option`. `head` returns an option and `tail` of an empty list is empty. Importing a bundled module loads its definitions and dependencies once. Calls use qualified symbols such as `list/head`. Generic library functions are specialized on demand. Use `(list/take items count)` to copy the first items in order and `(list/drop items count)` to share the rest of the list. A negative count behaves like zero. Counts larger than the length stop at the end. `(list/map items transform)` returns the transformed list in source order and infers both element types from its arguments.
+`std/list` imports `std/option`.
+`head` returns an option and `tail` of an empty list is empty.
+Importing a bundled module loads its definitions and dependencies once.
+Calls use qualified symbols such as `list/head`.
+Generic library functions are specialized on demand.
+Use `(list/take items count)` to copy the first items in order and `(list/drop items count)` to share the rest of the list.
+A negative count behaves like zero.
+Counts larger than the length stop at the end.
+`(list/map items transform)` returns the transformed list in source order and infers both element types from its arguments.
 
-Use `(list/filter-map items transform)` when the callback returns `(option/T B)`. The result is a list of the values inside `Some`, in input order. The callback runs once per input, including those yielding `None`. Use `(list/find-map items transform)` to return the first `Some` and stop visiting elements. It returns `None` when all inputs are skipped. Both functions accept an empty list and can change the element type.
+Use `(list/filter-map items transform)` when the callback returns `(option/T B)`.
+The result is a list of the values inside `Some`, in input order.
+The callback runs once per input, including those yielding `None`.
+Use `(list/find-map items transform)` to return the first `Some` and stop visiting elements.
+It returns `None` when all inputs are skipped.
+Both functions accept an empty list and can change the element type.
 
-Use `(list/partition items keep)` to get a pair of lists. The first contains the elements for which `keep` returned true and the second contains the remaining elements. Both preserve input order. The predicate runs once per element from head to tail. Empty input produces two empty lists. Destructure the result with `(let [matched remaining] (list/partition items keep) body)`.
+Use `(list/partition items keep)` to get a pair of lists.
+The first contains the elements for which `keep` returned true and the second contains the remaining elements.
+Both preserve input order.
+The predicate runs once per element from head to tail.
+Empty input produces two empty lists.
+Destructure the result with `(let [matched remaining] (list/partition items keep) body)`.
 
-`(list/fold items initial step)` visits elements from head to tail and calls `(step accumulator item)`. Empty input returns the initial value. `(list/filter items keep)` preserves order. `(list/find items keep)` stops at the first match and returns an option. Both call their predicate from head to tail. These operations, `list/fold`, `list/reverse` and `list/map` use bounded Wasm call-stack space for traversal. Map visits elements in source order and allocates a reversed intermediate list before restoring the result order.
+`(list/fold items initial step)` visits elements from head to tail and calls `(step accumulator item)`.
+Empty input returns the initial value.
+`(list/filter items keep)` preserves order.
+`(list/find items keep)` stops at the first match and returns an option.
+Both call their predicate from head to tail.
+These operations, `list/fold`, `list/reverse` and `list/map` use bounded Wasm call-stack space for traversal.
+Map visits elements in source order and allocates a reversed intermediate list before restoring the result order.
 
-Prepending preserves both the item and the original tail by identity. The [symbolic list laws](../../../../verify/README.md#list-constructor-laws) cover `head` and `tail` after `prepend`.
+Prepending preserves both the item and the original tail by identity.
+The [symbolic list laws](../../../../verify/README.md#list-constructor-laws) cover `head` and `tail` after `prepend`.
 
-Use `iter/of-map` to visit `(pair/T K V)` entries and `iter/of-set` to visit members. Each call takes a shallow snapshot in unspecified order, with O(n) space for n entries. It requires no ordering bound. Subsequent changes to the collection leave the cursor intact, and mutations to a referenced object remain visible through that reference.
+Use `iter/of-map` to visit `(pair/T K V)` entries and `iter/of-set` to visit members.
+Each call takes a shallow snapshot in unspecified order, with O(n) space for n entries.
+It requires no ordering bound.
+Subsequent changes to the collection leave the cursor intact, and mutations to a referenced object remain visible through that reference.
 
-For conversions, import the destination package. `array/of-list` and `list/of-array` copy the elements in order. Replacing an entry in an array leaves the list intact, and shared elements retain their identity. `list/of-iter`, `array/of-iter`, `vector/of-iter`, `map/of-iter` and `set/of-iter` consume the cursor from its current position. A vector preserves pull order and supports appending further items with `vector/push`. A map collects `pair/T` entries, with the key first. Later entries replace earlier values for equal keys. A set collects each distinct item once. Both hash collections require `hash/Hash` on the key or item. `vector/copy-into` copies the occupied vector elements into an existing array at the supplied offset.
+For conversions, import the destination package.
+`array/of-list` and `list/of-array` copy the elements in order.
+Replacing an entry in an array leaves the list intact, and shared elements retain their identity.
+`list/of-iter`, `array/of-iter`, `vector/of-iter`, `map/of-iter` and `set/of-iter` consume the cursor from its current position.
+A vector preserves pull order and supports appending further items with `vector/push`.
+A map collects `pair/T` entries, with the key first.
+Later entries replace earlier values for equal keys.
+A set collects each distinct item once.
+Both hash collections require `hash/Hash` on the key or item.
+`vector/copy-into` copies the occupied vector elements into an existing array at the supplied offset.
 
 ## Enumerating cases
 
-Import `std/enum` and derive `enum/Values` on an enum whose cases carry no payload. `((enum/values Color))` returns a fresh array in declaration order. Each call also creates fresh case objects. When the result type determines the enum, write `(enum/values)`.
+Import `std/enum` and derive `enum/Values` on an enum whose cases carry no payload.
+`((enum/values Color))` returns a fresh array in declaration order.
+Each call also creates fresh case objects.
+When the result type determines the enum, write `(enum/values)`.
 
 ```dx
 (import std/enum)
@@ -43,7 +88,9 @@ Import `std/enum` and derive `enum/Values` on an enum whose cases carry no paylo
       (_ false))))
 ```
 
-Use `(enum/alternatives fallback)` to get a fresh array of the values unequal to the fallback, in declaration order. This requires both `enum/Values` and `equal/Eq`. A single-case enum gives an empty array.
+Use `(enum/alternatives fallback)` to get a fresh array of the values unequal to the fallback, in declaration order.
+This requires both `enum/Values` and `equal/Eq`.
+A single-case enum gives an empty array.
 
 ```dx
 (import std/enum)
@@ -58,40 +105,91 @@ Use `(enum/alternatives fallback)` to get a fresh array of the values unequal to
       (equal/same (array/get others 1) (variant Size Large)))))
 ```
 
-The trait has one static method, `values`. A generic enum can derive it without a bound on unused type parameters. Deriving it on an opaque enum lets callers obtain every case even when the constructors are hidden. Use a handwritten list when only some cases should be public. See the [executable tests](../../../../tests/enum_values_test.dx) and [typed CLI choices](commands.md#typed-choices).
+The trait has one static method, `values`.
+A generic enum can derive it without a bound on unused type parameters.
+Deriving it on an opaque enum lets callers obtain every case even when the constructors are hidden.
+Use a handwritten list when only some cases should be public.
+See the [executable tests](../../../../tests/enum_values_test.dx) and [typed CLI choices](commands.md#typed-choices).
 
 ## Booleans
 
-With `(import std/bool :as b)`, `b/=` and `b/!=` are functions over two `b/T` values. `b/!` negates one value. `(b/&& x y ...)` stops at the first false operand and `(b/|| x y ...)` stops at the first true operand. Empty conjunction returns true and empty disjunction returns false. The compiler checks the type of each operand, including skipped expressions.
+With `(import std/bool :as b)`, `b/=` and `b/!=` are functions over two `b/T` values.
+`b/!` negates one value.
+`(b/&& x y ...)` stops at the first false operand and `(b/|| x y ...)` stops at the first true operand.
+Empty conjunction returns true and empty disjunction returns false.
+The compiler checks the type of each operand, including skipped expressions.
 
 ## Pairs, vectors and queues
 
-Use `(pair/make key value)` for a `(pair/T K V)` with immutable `first` and `second` fields. `(list/zip-with left right combine)` accepts lists of types `(list/T A)` and `(list/T B)` and a callback of type `(-> A B C)`. It returns a `(list/T C)`, calling the callback once per pair from head to tail and stopping when either list ends. The traversal uses bounded call-stack space. `(list/zip left right)` uses the same traversal to produce pairs. `(list/unzip entries)` splits a list of heterogeneous pairs into two lists in input order. Use `(let [keys values] (list/unzip entries) body)` to bind the lists. [Pair library](../../../../std/pair.dx) · [List library](../../../../std/list.dx)
+Use `(pair/make key value)` for a `(pair/T K V)` with immutable `first` and `second` fields.
+`(list/zip-with left right combine)` accepts lists of types `(list/T A)` and `(list/T B)` and a callback of type `(-> A B C)`.
+It returns a `(list/T C)`, calling the callback once per pair from head to tail and stopping when either list ends.
+The traversal uses bounded call-stack space.
+`(list/zip left right)` uses the same traversal to produce pairs.
+`(list/unzip entries)` splits a list of heterogeneous pairs into two lists in input order.
+Use `(let [keys values] (list/unzip entries) body)` to bind the lists.
+[Pair library](../../../../std/pair.dx) · [List library](../../../../std/list.dx)
 
-Import `std/vector` for an opaque growable `(vector/T Item)`. Start with `(vector/create)` and append in place with `(vector/push xs item)`. Capacity grows geometrically. `vector/length` counts appended items, and `vector/maybe-get` returns `None` for a negative index or one beyond the last item. Import `std/array` to collect a snapshot. `array/of-vector` copies the occupied slots into a fresh fixed-length array. The snapshot shares its elements with the vector and can be edited independently.
+Import `std/vector` for an opaque growable `(vector/T Item)`.
+Start with `(vector/create)` and append in place with `(vector/push xs item)`.
+Capacity grows geometrically.
+`vector/length` counts appended items, and `vector/maybe-get` returns `None` for a negative index or one beyond the last item.
+Import `std/array` to collect a snapshot.
+`array/of-vector` copies the occupied slots into a fresh fixed-length array.
+The snapshot shares its elements with the vector and can be edited independently.
 
-Vectors support `equal/same` and `order/compare` when the element type implements the corresponding trait. Equality checks lengths first. Ordering compares elements from index zero and sorts a proper prefix first. Both stop at the first difference and use the lengths at entry. Spare capacity and elements appended during comparison are ignored.
+Vectors support `equal/same` and `order/compare` when the element type implements the corresponding trait.
+Equality checks lengths first.
+Ordering compares elements from index zero and sorts a proper prefix first.
+Both stop at the first difference and use the lengths at entry.
+Spare capacity and elements appended during comparison are ignored.
 
-Import `std/queue` for a persistent FIFO queue. Use `(queue/of-iter cursor)` to collect the remaining items in pull order. It exhausts the cursor and retains each element’s identity. Start with `(queue/empty)` and keep the new queue returned by `(queue/push q value)`. The oldest element is available through `(queue/peek q)`. Calling `(queue/pop q)` returns an option containing a pair of the oldest element and the remaining queue. Both operations return `None` on an empty queue. Push and peek take constant time. Along one sequence of updates, pop takes amortized constant time. Branching from an older queue preserves its contents and can repeat a rear-list reversal.
+Import `std/queue` for a persistent FIFO queue.
+Use `(queue/of-iter cursor)` to collect the remaining items in pull order.
+It exhausts the cursor and retains each element’s identity.
+Start with `(queue/empty)` and keep the new queue returned by `(queue/push q value)`.
+The oldest element is available through `(queue/peek q)`.
+Calling `(queue/pop q)` returns an option containing a pair of the oldest element and the remaining queue.
+Both operations return `None` on an empty queue.
+Push and peek take constant time.
+Along one sequence of updates, pop takes amortized constant time.
+Branching from an older queue preserves its contents and can repeat a rear-list reversal.
 
-Use `(equal/same a b)` on queues when the element type implements `equal/Eq`, and `(order/compare a b)` when it implements `order/Ord`. Both visit elements in FIFO order, regardless of how the queues were built. They call the element method once per compared pair and stop at the first difference. For ordering, a proper prefix sorts first.
+Use `(equal/same a b)` on queues when the element type implements `equal/Eq` and `(order/compare a b)` when it implements `order/Ord`.
+Both visit elements in FIFO order, regardless of how the queues were built.
+They call the element method once per compared pair and stop at the first difference.
+For ordering, a proper prefix sorts first.
 
 ## Durations and monotonic time
 
-`std/duration` is pure. A `duration/T` stores signed 64-bit nanoseconds and supports equality, hashing and ordering. Duration keys compare at nanosecond precision, so `1ms` and `1000000ns` address the same entry. Construct it with `duration/of-nanoseconds` from `i64/T` or `duration/of-milliseconds` from `i32/T`. Use `duration/+` and `duration/-` to combine durations. Arithmetic wraps like `i64/T`. The accessors `nanoseconds`, `microseconds`, `milliseconds` and `seconds` return `i64/T` and truncate toward zero.
+`std/duration` is pure.
+A `duration/T` stores signed 64-bit nanoseconds and supports equality, hashing and ordering.
+Duration keys compare at nanosecond precision, so `1ms` and `1000000ns` address the same entry.
+Construct it with `duration/of-nanoseconds` from `i64/T` or `duration/of-milliseconds` from `i32/T`.
+Use `duration/+` and `duration/-` to combine durations.
+Arithmetic wraps like `i64/T`.
+The accessors `nanoseconds`, `microseconds`, `milliseconds` and `seconds` return `i64/T` and truncate toward zero.
 
 ```dx
 (import std/duration :as d)
 
 (test "subtract before rounding"
-  (let/* [(budget (d/of-milliseconds 10))
+  (let/* [
+    (budget (d/of-milliseconds 10))
     (used (d/of-nanoseconds (i64/literal "1500500")))]
     (i64/= (d/microseconds (d/- budget used)) (i64/from-i32 8499))))
 ```
 
-The `text/Display` implementation chooses the largest of `ns`, `us`, `ms` and `s` with at least one whole unit. Zero prints as `0 ns`. Fractions keep every significant nanosecond and omit trailing zeros. Pass a duration directly to `cli/println` or use `text/of`.
+The `text/Display` implementation chooses the largest of `ns`, `us`, `ms` and `s` with at least one whole unit.
+Zero prints as `0 ns`.
+Fractions keep every significant nanosecond and omit trailing zeros.
+Pass a duration directly to `cli/println` or use `text/of`.
 
-`duration/parse` returns `(option/T duration/T)`. Write an optional minus sign, decimal digits, an optional fraction and one of those four units. A single space before the unit is optional. Fractional digits are limited to 0, 3, 6 and 9 respectively. Inputs with extra precision, missing units or values outside signed 64-bit nanoseconds return `None`.
+`duration/parse` returns `(option/T duration/T)`.
+Write an optional minus sign, decimal digits, an optional fraction and one of those four units.
+A single space before the unit is optional.
+Fractional digits are limited to 0, 3, 6 and 9 respectively.
+Inputs with extra precision, missing units or values outside signed 64-bit nanoseconds return `None`.
 
 ```dx
 (import std/duration)
@@ -103,11 +201,20 @@ The `text/Display` implementation chooses the largest of `ns`, `us`, `ms` and `s
     ((None) false)))
 ```
 
-`(clock/now)` reads an opaque `clock/T` instant. Use `(clock/between start end)` for the signed difference between two readings from the same clock. `(clock/since start)` reads once and subtracts the start. Equal readings are valid. The origin has no calendar meaning. Pass a duration to pure logic so tests can supply it without a host clock. See [clock grants](commands.md#monotonic-clock) and the [timing command](../../../../examples/time.dx).
+`(clock/now)` reads an opaque `clock/T` instant.
+Use `(clock/between start end)` for the signed difference between two readings from the same clock.
+`(clock/since start)` reads once and subtracts the start.
+Equal readings are valid.
+The origin has no calendar meaning.
+Pass a duration to pure logic so tests can supply it without a host clock.
+See [clock grants](commands.md#monotonic-clock) and the [timing command](../../../../examples/time.dx).
 
 ## Reproducible random values
 
-Import [std/random](../../../../std/random.dx) for deterministic SplitMix64 streams in tests and simulations. Keep the state returned with each draw. Reusing the input state repeats that draw. Use a cryptographic source elsewhere for secrets.
+Import [std/random](../../../../std/random.dx) for deterministic SplitMix64 streams in tests and simulations.
+Keep the state returned with each draw.
+Reusing the input state repeats that draw.
+Use a cryptographic source elsewhere for secrets.
 
 | Expression | Result |
 | --- | --- |
@@ -117,13 +224,20 @@ Import [std/random](../../../../std/random.dx) for deterministic SplitMix64 stre
 | `(random/integer source min max)` | `Some` of a pair containing an i32 in the inclusive range and the next state, or `None` if `min > max`. Omitted endpoints default to the signed i32 limits. |
 | `(random/below source bound)` | `Some` of a pair containing an i32 in `[0, bound)` and the next state, or `None` for a nonpositive bound |
 
-A step adds `0x9e3779b97f4a7c15` modulo 2⁶⁴ before mixing. A bounded draw uses the low 32 bits as an unsigned integer and rejects values below 2³² modulo the range width, then adds the minimum to the sampled offset. A full-width draw accepts every word. The remaining range has exactly the same number of representatives for each result. A bounded draw can therefore consume several words. Always use the returned state.
+A step adds `0x9e3779b97f4a7c15` modulo 2⁶⁴ before mixing.
+A bounded draw uses the low 32 bits as an unsigned integer and rejects values below 2³² modulo the range width, then adds the minimum to the sampled offset.
+A full-width draw accepts every word.
+The remaining range has exactly the same number of representatives for each result.
+A bounded draw can therefore consume several words.
+Always use the returned state.
 
 See [seeded tests](commands.md#seeded-tests) for the runner and [reference checks](../../../../tests/random.mjs) for independent word and retry comparisons.
 
 ## Typed generators
 
-Import [std/gen](../../../../std/gen.dx) to build a reusable `(gen/T A)` that samples values of type `A`. Give `gen/sample` a generator and an i32 seed. The same seed replays the sample when the callbacks are deterministic.
+Import [std/gen](../../../../std/gen.dx) to build a reusable `(gen/T A)` that samples values of type `A`.
+Give `gen/sample` a generator and an i32 seed.
+The same seed replays the sample when the callbacks are deterministic.
 
 ```dx
 (import std/gen)
@@ -144,13 +258,22 @@ Import [std/gen](../../../../std/gen.dx) to build a reusable `(gen/T A)` that sa
 | `(gen/array g 64)` | A fresh array of 0 through 63 elements. Draw the length first, then each item in order. |
 | `(gen/repeat g 4)` | A fresh array of exactly four draws. A count of zero consumes no words. |
 
-With bounds supplied at runtime, use `(gen/try-draw generator source)` with a `random/T`. The result is `Ok [item rest]` or `Err error`. Pass `rest` to the next draw. Nonpositive exclusive bounds produce `InvalidBound`, reversed inclusive endpoints produce `InvalidRange` and negative repeat counts produce `NegativeLength`. Composition preserves errors even inside a zero-length repeat. Invalid generators run no callbacks. `gen/sample` traps for invalid configurations, so reserve it for known valid bounds. Array lengths must fit in available memory.
+With bounds supplied at runtime, use `(gen/try-draw generator source)` with a `random/T`.
+The result is `Ok [item rest]` or `Err error`.
+Pass `rest` to the next draw.
+Nonpositive exclusive bounds produce `InvalidBound`, reversed inclusive endpoints produce `InvalidRange` and negative repeat counts produce `NegativeLength`.
+Composition preserves errors even inside a zero-length repeat.
+Invalid generators run no callbacks.
+`gen/sample` traps for invalid configurations, so reserve it for known valid bounds.
+Array lengths must fit in available memory.
 
 See the [state and replay tests](../../../../tests/gen_test.dx) and the [binary search property](../../../../tests/random_test.dx).
 
 ## Arrays
 
-`(array/T T)` is a mutable fixed-length WasmGC array. Element types are invariant, including i32 and bool. The array primitives are available directly:
+`(array/T T)` is a mutable fixed-length WasmGC array.
+Element types are invariant, including i32 and bool.
+The array primitives are available directly:
 
 | Expression | Result |
 |---|---|
@@ -168,15 +291,28 @@ See the [state and replay tests](../../../../tests/gen_test.dx) and the [binary 
 | `(array/fill items start value count)` | Fills a range with a value assignable to the element type and returns unit. |
 | `(array/copy dest dest-start source source-start count)` | Copies a range when the source element type is assignable to the destination element type. Supports overlap in either direction and returns unit. |
 
-Command builds can skip allocating a discarded `array/literal` or `bytes/literal`. They can also use a literal’s length directly or select an element at a known in-bounds index. For example, `(array/get (array/literal i32/T (read) (change)) 0)` saves the value of `read` before calling `change`. A trap in `change` still prevents the expression from returning. Packed byte reads keep their signed or unsigned interpretation. Dynamic and out-of-bounds reads retain Wasm bounds checks.
+Command builds can skip allocating a discarded `array/literal` or `bytes/literal`.
+They can also use a literal’s length directly or select an element at a known in-bounds index.
+For example, `(array/get (array/literal i32/T (read) (change)) 0)` saves the value of `read` before calling `change`.
+A trap in `change` still prevents the expression from returning.
+Packed byte reads keep their signed or unsigned interpretation.
+Dynamic and out-of-bounds reads retain Wasm bounds checks.
 
-An expected `(array/T E)` supplies `E` to the initializer of `array/repeat`. For example, a field of type `(array/T (option/T i32/T))` accepts `(array/repeat (variant _ None) 8)`. Without context, name the enum explicitly as `(variant (option/T i32/T) None)`. The initializer runs once before the length, even for an empty array.
+An expected `(array/T E)` supplies `E` to the initializer of `array/repeat`.
+For example, a field of type `(array/T (option/T i32/T))` accepts `(array/repeat (variant _ None) 8)`.
+Without context, name the enum explicitly as `(variant (option/T i32/T) None)`.
+The initializer runs once before the length, even for an empty array.
 
-A range copy can widen each reference. For example, copy `bytes/T` entries into `arrayref` slots or `i31/T` entries into nullable `eq/T` slots. A nullable source requires a nullable destination. Mutable arrays keep their original types, including when an entry is itself an array. The [reference copy tests](../../../../tests/reference_arrays_test.dx) check object identity after replacing a source entry.
+A range copy can widen each reference.
+For example, copy `bytes/T` entries into `arrayref` slots or `i31/T` entries into nullable `eq/T` slots.
+A nullable source requires a nullable destination.
+Mutable arrays keep their original types, including when an entry is itself an array.
+The [reference copy tests](../../../../tests/reference_arrays_test.dx) check object identity after replacing a source entry.
 
 ```dx
 (test "copying an i31 into nullable equality slots"
-  (let/* [(src (array/literal i31/T (i31/from-i32 42)))
+  (let/* [
+    (src (array/literal i31/T (i31/from-i32 42)))
     (dst (array/new-default (Nullable eq/T) 2))]
     (do
       (array/copy dst 1 src 0 1)
@@ -184,21 +320,51 @@ A range copy can widen each reference. For example, copy `bytes/T` entries into 
         (= (i32/from-i31 (ref/cast i31/T (array/get dst 1))) 42)))))
 ```
 
-Use `equal/same` on arrays whose elements implement `equal/Eq`. Arrays of different lengths compare unequal without visiting their elements. Otherwise comparison uses the current elements in index order, stopping at the first mismatch. Use `ref/same` to check array identity.
+Use `equal/same` on arrays whose elements implement `equal/Eq`.
+Arrays of different lengths compare unequal without visiting their elements.
+Otherwise comparison uses the current elements in index order, stopping at the first mismatch.
+Use `ref/same` to check array identity.
 
-Arrays implement `order/Ord` when their elements do. `order/compare` compares corresponding elements from index zero and returns the first unequal ordering. When the shared prefix compares equal, the shorter array sorts first. For example, sorting rows places `[1]` before `[1 2]` and both before `[2]`.
+Arrays implement `order/Ord` when their elements do.
+`order/compare` compares corresponding elements from index zero and returns the first unequal ordering.
+When the shared prefix compares equal, the shorter array sorts first.
+For example, sorting rows places `[1]` before `[1 2]` and both before `[2]`.
 
-Use `(array/sort items)` to sort the supplied array in place and return unit. Use `(array/sorted items)` to return a fresh array ordered by the elements’ `order/Ord` implementation. The input keeps its original order. Elements that compare `Equal` retain their relative order and, for records, their original identities. Empty and singleton inputs also return a fresh array. The merge sort uses O(n) auxiliary storage and O(n log n) comparisons. Its output can be passed directly to `array/lower-bound`.
+Use `(array/sort items)` to sort the supplied array in place and return unit.
+Use `(array/sorted items)` to return a fresh array ordered by the elements’ `order/Ord` implementation.
+The input keeps its original order.
+Elements that compare `Equal` retain their relative order and, for records, their original identities.
+Empty and singleton inputs also return a fresh array.
+The merge sort uses O(n) auxiliary storage and O(n log n) comparisons.
+Its output can be passed directly to `array/lower-bound`.
 
-Use `(array/sorted-by items key)` to sort by a derived key. Only the key type needs `order/Ord`. For example, `(array/sorted-by people (lambda [p] (get p name)))` orders records by their text names. The function calls `key` exactly once per element, from left to right, before comparing keys. Equal keys keep their input order. The result is a fresh array containing the original elements.
+Use `(array/sorted-by items key)` to sort by a derived key.
+Only the key type needs `order/Ord`.
+For example, `(array/sorted-by people (lambda [p] (get p name)))` orders records by their text names.
+The function calls `key` exactly once per element, from left to right, before comparing keys.
+Equal keys keep their input order.
+The result is a fresh array containing the original elements.
 
-Search those records with the same projection. For example, `(array/equal-range-by people "Ada" (lambda [p] (get p name)))` returns a half-open index range containing everyone named Ada. For an absent key both indices give its insertion point. Use `array/lower-bound-by` or `array/upper-bound-by` with the same arguments for either endpoint. The input must already be sorted by that projection. Only the key type requires `order/Ord`. Each endpoint search calls the projection once per probe, at most ⌈log₂(n + 1)⌉ times.
+Search those records with the same projection.
+For example, `(array/equal-range-by people "Ada" (lambda [p] (get p name)))` returns a half-open index range containing everyone named Ada.
+For an absent key both indices give its insertion point.
+Use `array/lower-bound-by` or `array/upper-bound-by` with the same arguments for either endpoint.
+The input must already be sorted by that projection.
+Only the key type requires `order/Ord`.
+Each endpoint search calls the projection once per probe, at most ⌈log₂(n + 1)⌉ times.
 
-Booleans implement `order/Ord` with `false` before `true`. For example, `(array/sorted-by jobs (lambda [job] (get job done)))` puts unfinished jobs first and preserves input order within each group. A derived record comparison instead uses the next field to break a tie. See the [boolean ordering tests](../../../../tests/bool_order_test.dx).
+Booleans implement `order/Ord` with `false` before `true`.
+For example, `(array/sorted-by jobs (lambda [job] (get job done)))` puts unfinished jobs first and preserves input order within each group.
+A derived record comparison instead uses the next field to break a tie.
+See the [boolean ordering tests](../../../../tests/bool_order_test.dx).
 
-Text implements `order/Ord` by comparing unsigned UTF-16 code units from left to right. The first differing unit determines the order, and a proper prefix comes first. Strings compare equal exactly when `text/=` returns true.
+Text implements `order/Ord` by comparing unsigned UTF-16 code units from left to right.
+The first differing unit determines the order, and a proper prefix comes first.
+Strings compare equal exactly when `text/=` returns true.
 
-Use a partial element type when an item needs some information from its context. Each `_` stands for an independent missing type. Here the literal supplies the error type and the first success supplies the payload type.
+Use a partial element type when an item needs some information from its context.
+Each `_` stands for an independent missing type.
+Here the literal supplies the error type and the first success supplies the payload type.
 
 ```dx
 (import std/result :as r)
@@ -208,31 +374,67 @@ Use a partial element type when an item needs some information from its context.
     (= (r/value-or (array/get items 0) 0) 42)))
 ```
 
-The same rule applies to an inferred literal in `(let (items (array/T (r/T _ text/T))) (array/literal _ (variant r/T Ok 42)) ...)`. It also works with `as` and explicit generic arguments. A complete expected array type can supply the missing parts of an empty literal. Written components must agree. When an item conflicts with the inferred element type, the diagnostic counts items from one. See the [partial array tests](../../../../tests/partial_arrays_test.dx).
+The same rule applies to an inferred literal in `(let (items (array/T (r/T _ text/T))) (array/literal _ (variant r/T Ok 42)) ...)`.
+It also works with `as` and explicit generic arguments.
+A complete expected array type can supply the missing parts of an empty literal.
+Written components must agree.
+When an item conflicts with the inferred element type, the diagnostic counts items from one.
+See the [partial array tests](../../../../tests/partial_arrays_test.dx).
 
-An earlier item can depend on a later one. These examples infer the array types without a result annotation.
+An earlier item can depend on a later one.
+These examples infer the array types without a result annotation.
 
 ```dx
 (import std/option :as o)
 
 (test "a later item supplies the missing element type"
-  (let/* [(items (array/literal _ (variant o/T None) (variant o/T Some 42)))
+  (let/* [
+    (items (array/literal _ (variant o/T None) (variant o/T Some 42)))
     (rows (array/literal _ (array/literal _) (array/literal _ 42)))]
     (and (= (o/value-or (array/get items 1) 0) 42)
       (= (array/length (array/get rows 0)) 0))))
 ```
 
-The same rule handles complementary `Ok` and `Err` payloads, anonymous records, generic function values and unannotated lambdas. The expected type still takes precedence. Evaluation stays left to right, including when an earlier item returns or traps. See the [executable examples](../../../../tests/array_literals_test.dx). An empty literal can use the type of another argument in a generic call or another field of a record. Supply an explicit element type if no item or enclosing expression determines it.
+The same rule handles complementary `Ok` and `Err` payloads, anonymous records, generic function values and unannotated lambdas.
+The expected type still takes precedence.
+Evaluation stays left to right, including when an earlier item returns or traps.
+See the [executable examples](../../../../tests/array_literals_test.dx).
+An empty literal can use the type of another argument in a generic call or another field of a record.
+Supply an explicit element type if no item or enclosing expression determines it.
 
-Indices and counts use i32. Out-of-bounds reads, writes and bulk ranges trap at runtime. Import `std/array` for `array/maybe-get`, `array/clone`, `array/init` and `array/map`. Use `(array/init n (lambda [i] ...))` for per-index construction, including fresh mutable objects. Use `(array/map xs transform)` to produce a fresh array in source order. `(array/fold xs initial step)` passes the accumulator first. `(array/find xs predicate)` returns an option and stops at the first successful predicate. Use `(array/find-map xs transform)` when the callback returns an option. It runs once per visited element in order and stops at the first `Some`, returning that option unchanged. For a sorted array, `(array/lower-bound xs key)` finds the first insertion position under the element type’s `order/Ord` implementation. `array/upper-bound` finds the insertion position after equal elements. `(array/equal-range xs key)` returns a `(pair/T i32/T i32/T)` containing both indices. For example, in `[1, 3, 3, 7]` the range for 3 is [1, 3) and the range for 4 is [3, 3). All three searches use O(log n) comparisons. A clone has independent element slots and retains the original element references.
+Indices and counts use i32.
+Out-of-bounds reads, writes and bulk ranges trap at runtime.
+Import `std/array` for `array/maybe-get`, `array/clone`, `array/init` and `array/map`.
+Use `(array/init n (lambda [i] ...))` for per-index construction, including fresh mutable objects.
+Use `(array/map xs transform)` to produce a fresh array in source order.
+`(array/fold xs initial step)` passes the accumulator first.
+`(array/find xs predicate)` returns an option and stops at the first successful predicate.
+Use `(array/find-map xs transform)` when the callback returns an option.
+It runs once per visited element in order and stops at the first `Some`, returning that option unchanged.
+For a sorted array, `(array/lower-bound xs key)` finds the first insertion position under the element type’s `order/Ord` implementation.
+`array/upper-bound` finds the insertion position after equal elements.
+`(array/equal-range xs key)` returns a `(pair/T i32/T i32/T)` containing both indices.
+For example, in `[1, 3, 3, 7]` the range for 3 is [1, 3) and the range for 4 is [3, 3).
+All three searches use O(log n) comparisons.
+A clone has independent element slots and retains the original element references.
 
 ### Array traversal
 
-`(array/filter items keep)` returns a fresh array of the elements for which `keep` returns true. It preserves order, duplicate elements and reference identity. The predicate runs once per slot from left to right. It sees changes to later slots. Use `iter/filter` when consumption should be lazy.
+`(array/filter items keep)` returns a fresh array of the elements for which `keep` returns true.
+It preserves order, duplicate elements and reference identity.
+The predicate runs once per slot from left to right.
+It sees changes to later slots.
+Use `iter/filter` when consumption should be lazy.
 
-Use `array/for-each` for a unit-returning callback and `array/try-for-each` for a callback returning `(result/T unit/T E)`. Both read slots in ascending order, so a change to a later slot is visible when the traversal reaches it. `array/try-fold` takes the accumulator first in its callback. Both fallible operations stop at the first error and return it unchanged.
+Use `array/for-each` for a unit-returning callback and `array/try-for-each` for a callback returning `(result/T unit/T E)`.
+Both read slots in ascending order, so a change to a later slot is visible when the traversal reaches it.
+`array/try-fold` takes the accumulator first in its callback.
+Both fallible operations stop at the first error and return it unchanged.
 
-`array/any` stops on the first true predicate. `array/all` stops on the first false predicate. For empty input they return false and true respectively, without calling the predicate. See the [traversal tests](../../../../tests/array_traversal_test.dx) and [array callback inference](types.md#partially-known-callback-results).
+`array/any` stops on the first true predicate.
+`array/all` stops on the first false predicate.
+For empty input they return false and true respectively, without calling the predicate.
+See the [traversal tests](../../../../tests/array_traversal_test.dx) and [array callback inference](types.md#partially-known-callback-results).
 
 ```dx
 (import std/array)
@@ -247,7 +449,11 @@ Use `array/for-each` for a unit-returning callback and `array/try-for-each` for 
 
 ## Shared folds
 
-Import `std/fold` to write one traversal for arrays, lists, vectors, iterators and pairs whose two elements have the same type. `fold/left` passes the accumulator first and returns the initial value for empty input. `fold/count-if` counts matching items as an `i32/T`. `fold/for-each` calls a visitor returning `unit/T`. Each operation consumes the remaining items of an iterator.
+Import `std/fold` to write one traversal for arrays, lists, vectors, iterators and pairs whose two elements have the same type.
+`fold/left` passes the accumulator first and returns the initial value for empty input.
+`fold/count-if` counts matching items as an `i32/T`.
+`fold/for-each` calls a visitor returning `unit/T`.
+Each operation consumes the remaining items of an iterator.
 
 ```dx
 (import std/fold)
@@ -264,11 +470,18 @@ Import `std/fold` to write one traversal for arrays, lists, vectors, iterators a
     (= (fold/count-if (array/literal _ true false true) (lambda [b] b)) 2)))
 ```
 
-A pair visits `first` and then `second` directly. The [repeated receiver argument](types.md#repeated-receiver-arguments) in `(pair/T E E)` supplies a single item type for both visits. A fallible fold skips the second visit if the first fails.
+A pair visits `first` and then `second` directly.
+The [repeated receiver argument](types.md#repeated-receiver-arguments) in `(pair/T E E)` supplies a single item type for both visits.
+A fallible fold skips the second visit if the first fails.
 
-To support your own collection, implement `fold/Foldable` with an associated `Item` and a generic `fold` method. Visit each item once in order, threading the accumulator through the callback. The [custom pair example](../../../../tests/fold_test.dx) uses boolean items with an integer accumulator.
+To support your own collection, implement `fold/Foldable` with an associated `Item` and a generic `fold` method.
+Visit each item once in order, threading the accumulator through the callback.
+The [custom pair example](../../../../tests/fold_test.dx) uses boolean items with an integer accumulator.
 
-For early termination, use `fold/try-left` or `fold/try-for-each`. Both require `fold/TryFold`, which extends `fold/Foldable` and uses its `Item`. The first `Err` stops traversal and preserves the error payload. On an iterator the failing item has been consumed and the next one is still available.
+For early termination, use `fold/try-left` or `fold/try-for-each`.
+Both require `fold/TryFold`, which extends `fold/Foldable` and uses its `Item`.
+The first `Err` stops traversal and preserves the error payload.
+On an iterator the failing item has been consumed and the next one is still available.
 
 ```dx
 (import std/fold)
@@ -286,9 +499,15 @@ For early termination, use `fold/try-left` or `fold/try-for-each`. Both require 
       ((Ok _) false))))
 ```
 
-The callback for `fold/try-for-each` returns `(result/T unit/T E)`. If the collection type is already known, `array/try-fold`, `list/try-fold`, `vector/try-fold` and `iter/try-fold` also work directly.
+The callback for `fold/try-for-each` returns `(result/T unit/T E)`.
+If the collection type is already known, `array/try-fold`, `list/try-fold`, `vector/try-fold` and `iter/try-fold` also work directly.
 
-Use `fold/try-values` when the collection itself contains results. The step receives each unwrapped value and returns a result with the same error type as the input. The first input error skips the step. A step error stops the traversal before the next pull. Both paths preserve the error payload. Map different error types into a shared enum before folding.
+Use `fold/try-values` when the collection itself contains results.
+The step receives each unwrapped value and returns a result with the same error type as the input.
+The first input error skips the step.
+A step error stops the traversal before the next pull.
+Both paths preserve the error payload.
+Map different error types into a shared enum before folding.
 
 ```dx
 (import std/csv)
@@ -309,23 +528,55 @@ Use `fold/try-values` when the collection itself contains results. The step rece
 
 ## Iterators
 
-`(iter/take-while items accept)` yields the matching prefix and consumes the first rejected item. It stays exhausted after that. Use `lookahead/take-while` when the next parser needs the rejected item. `(iter/skip-while items accept)` skips the matching prefix, yields the first rejected item and forwards the rest without testing them. Both begin on the first pull.
+`(iter/take-while items accept)` yields the matching prefix and consumes the first rejected item.
+It stays exhausted after that.
+Use `lookahead/take-while` when the next parser needs the rejected item.
+`(iter/skip-while items accept)` skips the matching prefix, yields the first rejected item and forwards the rest without testing them.
+Both begin on the first pull.
 
-Use `(iter/skip items count)` to skip a prefix on the first pull. The count starts at the cursor’s position at that pull. A nonpositive count forwards every remaining item. Skipping past the end gives an empty cursor. For example, `(array/of-iter (iter/skip (iter/range 10 15) 2))` collects 12, 13 and 14.
+Use `(iter/skip items count)` to skip a prefix on the first pull.
+The count starts at the cursor’s position at that pull.
+A nonpositive count forwards every remaining item.
+Skipping past the end gives an empty cursor.
+For example, `(array/of-iter (iter/skip (iter/range 10 15) 2))` collects 12, 13 and 14.
 
-Use `(iter/chain first second)` to visit what remains of two cursors in order. Construction pulls from neither cursor. A direct pull from either input advances the position shared with the chain.
+Use `(iter/chain first second)` to visit what remains of two cursors in order.
+Construction pulls from neither cursor.
+A direct pull from either input advances the position shared with the chain.
 
-Use `(iter/flat-map rows iter/of-array)` to visit the elements of successive arrays in order. Construction leaves `rows` untouched. Each pull reads from the current inner cursor until it yields a value or ends, advancing the outer cursor only when another inner cursor is needed. Pulling a shared cursor directly advances the same position. Consecutive empty inner cursors use bounded call-stack space.
+Use `(iter/flat-map rows iter/of-array)` to visit the elements of successive arrays in order.
+Construction leaves `rows` untouched.
+Each pull reads from the current inner cursor until it yields a value or ends, advancing the outer cursor only when another inner cursor is needed.
+Pulling a shared cursor directly advances the same position.
+Consecutive empty inner cursors use bounded call-stack space.
 
-Use `iter/find-map` to consume items until the transform returns `Some`. It returns that option and leaves the remaining input in the cursor. Use `iter/filter-map` for a lazy cursor over all successful results. Each pull transforms only as many items as needed. Both operations accept a result element type different from the input element type.
+Use `iter/find-map` to consume items until the transform returns `Some`.
+It returns that option and leaves the remaining input in the cursor.
+Use `iter/filter-map` for a lazy cursor over all successful results.
+Each pull transforms only as many items as needed.
+Both operations accept a result element type different from the input element type.
 
-Import `std/iter` for pull iterators. `(iter/of-list items)` creates an `(iter/T A)` positioned at the head of a `(list/T A)`. Each `(iter/next cursor)` returns `Some` with the next element and advances the cursor. At the end it returns `None` on every call. Two cursors created from the same list advance independently. Passing an existing cursor to another function shares its position.
+Import `std/iter` for pull iterators.
+`(iter/of-list items)` creates an `(iter/T A)` positioned at the head of a `(list/T A)`.
+Each `(iter/next cursor)` returns `Some` with the next element and advances the cursor.
+At the end it returns `None` on every call.
+Two cursors created from the same list advance independently.
+Passing an existing cursor to another function shares its position.
 
-Use `(iter/of-queue q)` for an independent cursor over a persistent queue in FIFO order. To build a pull iterator from state, use `(iter/unfold initial step)`. Each pull invokes `step` with the current state. Returning `Some (pair/make item next-state)` yields one item and saves the next state. Returning `None` exhausts the cursor. Construction and subsequent pulls on an exhausted cursor make no calls to `step`.
+Use `(iter/of-queue q)` for an independent cursor over a persistent queue in FIFO order.
+To build a pull iterator from state, use `(iter/unfold initial step)`.
+Each pull invokes `step` with the current state.
+Returning `Some (pair/make item next-state)` yields one item and saves the next state.
+Returning `None` exhausts the cursor.
+Construction and subsequent pulls on an exhausted cursor make no calls to `step`.
 
 ### Adapting a mutable cursor
 
-When a type already holds its current position, implement `iter/Cursor` and call `iter/of-cursor`. The implementation defines `Item` and a `next` method returning `(option/T Item)`. Each pull calls the method once. Once it reaches the end, the method must keep returning `None`. The cursor stays responsible for avoiding further reads after exhaustion.
+When a type already holds its current position, implement `iter/Cursor` and call `iter/of-cursor`.
+The implementation defines `Item` and a `next` method returning `(option/T Item)`.
+Each pull calls the method once.
+Once it reaches the end, the method must keep returning `None`.
+The cursor stays responsible for avoiding further reads after exhaustion.
 
 ```dx
 (import std/iter)
@@ -341,7 +592,8 @@ When a type already holds its current position, implement `iter/Cursor` and call
 (impl iter/Cursor Countdown (type Item i32/T) (next pull))
 
 (test "the adapter shares the cursor position"
-  (let/* [(counter (new Countdown 3))
+  (let/* [
+    (counter (new Countdown 3))
     (items (iter/of-cursor counter))]
     (and (= (get counter remaining) 3)
       (= (option/value-or (iter/next items) 0) 3)
@@ -349,27 +601,66 @@ When a type already holds its current position, implement `iter/Cursor` and call
       (= (get counter remaining) 0))))
 ```
 
-Both `iter/T` and `lookahead/T` implement `iter/Cursor`. Adapting a lookahead cursor preserves a previously peeked item. CSV rows, text lines and words use this interface to avoid returning the same mutable cursor in a pair on every pull. Use `iter/unfold` when each step computes a new state. See the [cursor tests](../../../../tests/cursor_test.dx).
+Both `iter/T` and `lookahead/T` implement `iter/Cursor`.
+Adapting a lookahead cursor preserves a previously peeked item.
+CSV rows, text lines and words use this interface to avoid returning the same mutable cursor in a pair on every pull.
+Use `iter/unfold` when each step computes a new state.
+See the [cursor tests](../../../../tests/cursor_test.dx).
 
 ### Lookahead
 
-Import `std/lookahead` for single-item lookahead. `(lookahead/of-iter items)` creates a `(lookahead/T Item)` at the source’s current position. Its first `peek` pulls from the source and caches the option. Subsequent peeks return that same option. `lookahead/next` returns the buffered item once, or pulls one item if needed. Both operations return `None` after exhaustion. If the source yields A, B, C, peeking A and then pulling directly from the source yields B to the direct caller. The next two wrapper reads yield A and C.
+Import `std/lookahead` for single-item lookahead.
+`(lookahead/of-iter items)` creates a `(lookahead/T Item)` at the source’s current position.
+Its first `peek` pulls from the source and caches the option.
+Subsequent peeks return that same option.
+`lookahead/next` returns the buffered item once, or pulls one item if needed.
+Both operations return `None` after exhaustion.
+If the source yields A, B, C, peeking A and then pulling directly from the source yields B to the direct caller.
+The next two wrapper reads yield A and C.
 
-Use `(lookahead/take-while cursor accept)` for a lazy iterator over the matching prefix. Creating it leaves the cursor untouched. Each pull starts at the shared cursor’s current position. After the first rejection or end of input, the iterator stays exhausted even if another caller advances the cursor.
+Use `(lookahead/take-while cursor accept)` for a lazy iterator over the matching prefix.
+Creating it leaves the cursor untouched.
+Each pull starts at the shared cursor’s current position.
+After the first rejection or end of input, the iterator stays exhausted even if another caller advances the cursor.
 
-Use `(lookahead/skip-while cursor accept)` to consume a matching prefix and return unit. The predicate runs once per inspected item until it rejects one or the cursor ends. The first rejected item remains buffered. For example, `(lookahead/skip-while tokens (lambda [ch] (or (= ch 32) (= ch 9))))` skips spaces and tabs.
+Use `(lookahead/skip-while cursor accept)` to consume a matching prefix and return unit.
+The predicate runs once per inspected item until it rejects one or the cursor ends.
+The first rejected item remains buffered.
+For example, `(lookahead/skip-while tokens (lambda [ch] (or (= ch 32) (= ch 9))))` skips spaces and tabs.
 
-Use `(lookahead/next-if cursor predicate)` to consume a matching token. For example, `(lookahead/next-if tokens (lambda [ch] (and (<= 48 ch) (<= ch 57))))` yields `Some ch` for an ASCII decimal digit. A comma yields `None` and stays buffered, so the caller can match it with a second predicate. The predicate runs once per attempt on a present item and never on exhaustion. If the predicate itself advances the cursor, the outer call preserves the new cursor position.
+Use `(lookahead/next-if cursor predicate)` to consume a matching token.
+For example, `(lookahead/next-if tokens (lambda [ch] (and (<= 48 ch) (<= ch 57))))` yields `Some ch` for an ASCII decimal digit.
+A comma yields `None` and stays buffered, so the caller can match it with a second predicate.
+The predicate runs once per attempt on a present item and never on exhaustion.
+If the predicate itself advances the cursor, the outer call preserves the new cursor position.
 
-Use `(iter/range start end)` for a lazy sequence of signed i32 values. For example, `(array/of-iter (iter/range -2 2))` collects `-2, -1, 0, 1`. Equal or reversed bounds yield no items. A cursor stores its current index and exclusive upper bound, so taking a prefix needs constant cursor storage regardless of the interval’s length.
+Use `(iter/range start end)` for a lazy sequence of signed i32 values.
+For example, `(array/of-iter (iter/range -2 2))` collects `-2, -1, 0, 1`.
+Equal or reversed bounds yield no items.
+A cursor stores its current index and exclusive upper bound, so taking a prefix needs constant cursor storage regardless of the interval’s length.
 
-Use `(iter/of-text value)` to visit Unicode scalar values in order. For example, `"A🙂"` yields 65 and 128578. A cursor reads one scalar per pull and traps if it reaches an unpaired surrogate in host-supplied text. For indexed access, `(text/scalar-at value offset)` takes a UTF-16 code-unit offset and returns an option. A negative or past-end offset, the second half of a surrogate pair, or an unpaired surrogate yields `None`.
+Use `(iter/of-text value)` to visit Unicode scalar values in order.
+For example, `"A🙂"` yields 65 and 128578.
+A cursor reads one scalar per pull and traps if it reaches an unpaired surrogate in host-supplied text.
+For indexed access, `(text/scalar-at value offset)` takes a UTF-16 code-unit offset and returns an option.
+A negative or past-end offset, the second half of a surrogate pair, or an unpaired surrogate yields `None`.
 
-`(text/of-iter items)` returns `(result/T text/T i32/T)`. It accepts scalars from U+0000 through U+10FFFF excluding surrogate values. A failure consumes the invalid item and returns its zero-based position since collection began. One supplementary scalar counts as one item.
+`(text/of-iter items)` returns `(result/T text/T i32/T)`.
+It accepts scalars from U+0000 through U+10FFFF excluding surrogate values.
+A failure consumes the invalid item and returns its zero-based position since collection began.
+One supplementary scalar counts as one item.
 
-Use `(iter/of-bytes data)` to visit packed bytes in index order. It returns an `(iter/T i32/T)` and reads each byte as an unsigned value from 0 through 255. Each cursor starts at index zero and shares the underlying storage. For a byte parser, `(lookahead/of-iter (iter/of-bytes data))` buffers one byte at a time. Writing to a slot after a peek leaves the buffered byte intact.
+Use `(iter/of-bytes data)` to visit packed bytes in index order.
+It returns an `(iter/T i32/T)` and reads each byte as an unsigned value from 0 through 255.
+Each cursor starts at index zero and shares the underlying storage.
+For a byte parser, `(lookahead/of-iter (iter/of-bytes data))` buffers one byte at a time.
+Writing to a slot after a peek leaves the buffered byte intact.
 
-Use `iter/of-vector` to traverse a vector in insertion order. Each cursor records its own position and the length at creation in constant time and space. Pulling reads the next item from the vector. Appends never extend an existing cursor, even if the backing array grows. Mutations to a shared element are visible through either reference.
+Use `iter/of-vector` to traverse a vector in insertion order.
+Each cursor records its own position and the length at creation in constant time and space.
+Pulling reads the next item from the vector.
+Appends never extend an existing cursor, even if the backing array grows.
+Mutations to a shared element are visible through either reference.
 
 ```dx
 (import std/iter)
@@ -377,38 +668,86 @@ Use `iter/of-vector` to traverse a vector in insertion order. Each cursor record
 (import std/equal)
 
 (test "a vector cursor stops at the original length"
-  (let/* [(xs (vector/of-iter (iter/range 1 4)))
+  (let/* [
+    (xs (vector/of-iter (iter/range 1 4)))
     (items (iter/of-vector xs))]
     (do (vector/push xs 4)
       (equal/same (vector/of-iter items)
         (vector/of-iter (iter/range 1 4))))))
 ```
 
-Use `(iter/of-array items)` to visit an array in increasing index order. Each cursor has its own position and reads the current array slot at pull time. A write to an unread slot is visible on a later pull.
+Use `(iter/of-array items)` to visit an array in increasing index order.
+Each cursor has its own position and reads the current array slot at pull time.
+A write to an unread slot is visible on a later pull.
 
-Use `(iter/for-each items visit)` to run a callback of type `(-> Item unit/T)` on each remaining item. For a callback returning `(result/T unit/T E)`, use `iter/try-for-each`. It returns `Ok ()` on exhaustion (including an empty cursor) or the first callback error. The failing item is consumed. Later items remain available from the cursor. See the [integer-reading script](../../../../examples/read-integers.dx) for an example using a record as the error type.
+Use `(iter/for-each items visit)` to run a callback of type `(-> Item unit/T)` on each remaining item.
+For a callback returning `(result/T unit/T E)`, use `iter/try-for-each`.
+It returns `Ok ()` on exhaustion (including an empty cursor) or the first callback error.
+The failing item is consumed.
+Later items remain available from the cursor.
+See the [integer-reading script](../../../../examples/read-integers.dx) for an example using a record as the error type.
 
-Use `(iter/enumerate source)` for an iterator of `(pair/T i32/T Item)`. The first item pulled through this iterator gets index zero, even if the source has already yielded items. Each subsequent item advances the index using ordinary i32 addition. It assigns one index per Unicode scalar when used with `iter/of-text`. Taking a prefix leaves the rest of the source available.
+Use `(iter/enumerate source)` for an iterator of `(pair/T i32/T Item)`.
+The first item pulled through this iterator gets index zero, even if the source has already yielded items.
+Each subsequent item advances the index using ordinary i32 addition.
+It assigns one index per Unicode scalar when used with `iter/of-text`.
+Taking a prefix leaves the rest of the source available.
 
-Use `(iter/zip left right)` for a lazy cursor of pairs or `(iter/zip-with left right combine)` for a cursor of combined values. Construction leaves both inputs untouched. Each pull reads left first, then right, and calls `combine` once if both yielded. If left ends, right stays in place. If right ends, the last unpaired left value has already been consumed. Either event exhausts the zipped cursor, so repeated pulls leave the inputs in place.
+Use `(iter/zip left right)` for a lazy cursor of pairs or `(iter/zip-with left right combine)` for a cursor of combined values.
+Construction leaves both inputs untouched.
+Each pull reads left first, then right, and calls `combine` once if both yielded.
+If left ends, right stays in place.
+If right ends, the last unpaired left value has already been consumed.
+Either event exhausts the zipped cursor, so repeated pulls leave the inputs in place.
 
-`(iter/scan items initial step)` yields the accumulator after each input. For example, `(iter/scan (iter/range 1 4) 10 (lambda [sum n] (+ sum n)))` yields 11, 13 and 16. An empty source yields nothing. Each scan keeps its own accumulator and pulls from the source’s current position. The callback takes the accumulator first and the input item second. Their types can differ.
+`(iter/scan items initial step)` yields the accumulator after each input.
+For example, `(iter/scan (iter/range 1 4) 10 (lambda [sum n] (+ sum n)))` yields 11, 13 and 16.
+An empty source yields nothing.
+Each scan keeps its own accumulator and pulls from the source’s current position.
+The callback takes the accumulator first and the input item second.
+Their types can differ.
 
-`(iter/fold cursor initial step)` consumes the remaining items from the current position. The step receives the accumulator followed by the item. An exhausted cursor returns the initial value. `(iter/find cursor keep)` returns the first matching item as `Some` and leaves the cursor immediately after it. An unsuccessful search exhausts the cursor and returns `None`.
+`(iter/fold cursor initial step)` consumes the remaining items from the current position.
+The step receives the accumulator followed by the item.
+An exhausted cursor returns the initial value.
+`(iter/find cursor keep)` returns the first matching item as `Some` and leaves the cursor immediately after it.
+An unsuccessful search exhausts the cursor and returns `None`.
 
-Use `(iter/any cursor predicate)` to ask whether any remaining item matches and `(iter/all cursor predicate)` to ask whether every remaining item matches. The predicate runs once per item visited. For example, on a cursor over `2, 5, 8`, `(iter/any cursor (lambda [x] (> x 3)))` returns `true` after visiting 5. The next pull yields 8. An empty cursor gives `false` for `any` and `true` for `all` without calling the predicate.
+Use `(iter/any cursor predicate)` to ask whether any remaining item matches and `(iter/all cursor predicate)` to ask whether every remaining item matches.
+The predicate runs once per item visited.
+For example, on a cursor over `2, 5, 8`, `(iter/any cursor (lambda [x] (> x 3)))` returns `true` after visiting 5.
+The next pull yields 8.
+An empty cursor gives `false` for `any` and `true` for `all` without calling the predicate.
 
-Use `(iter/try-fold cursor initial step)` when a fold can fail. The step takes the accumulator and the next item and returns `(result/T Acc E)`. An empty cursor yields `Ok initial`. On the first `Err`, the fold returns the error and leaves the cursor immediately after the item that caused it. A later `iter/next` resumes there.
+Use `(iter/try-fold cursor initial step)` when a fold can fail.
+The step takes the accumulator and the next item and returns `(result/T Acc E)`.
+An empty cursor yields `Ok initial`.
+On the first `Err`, the fold returns the error and leaves the cursor immediately after the item that caused it.
+A later `iter/next` resumes there.
 
-`(iter/take cursor count)` creates a lazy cursor that yields at most `count` items. A zero or negative count leaves the source untouched. `(list/of-iter cursor)` collects the remaining items in pull order. For example, `(list/of-iter (iter/take cursor 3))` collects up to three items and leaves the next item available from `cursor`.
+`(iter/take cursor count)` creates a lazy cursor that yields at most `count` items.
+A zero or negative count leaves the source untouched.
+`(list/of-iter cursor)` collects the remaining items in pull order.
+For example, `(list/of-iter (iter/take cursor 3))` collects up to three items and leaves the next item available from `cursor`.
 
-Both `(iter/map cursor transform)` and `(iter/filter cursor keep)` are lazy. Constructing either adapter leaves the source untouched. A pull through a map transforms one available item. A pull through a filter tests successive items until it finds a match or reaches the end. The adapters consume the supplied cursor, so direct pulls from it affect what the adapter sees next.
+Both `(iter/map cursor transform)` and `(iter/filter cursor keep)` are lazy.
+Constructing either adapter leaves the source untouched.
+A pull through a map transforms one available item.
+A pull through a filter tests successive items until it finds a match or reaches the end.
+The adapters consume the supplied cursor, so direct pulls from it affect what the adapter sees next.
 
-Use `(array/of-iter cursor)` to collect the remaining items into a fresh fixed-length array in pull order. It consumes the cursor once, including any lazy map or filter, and an exhausted cursor yields an empty array. For example, `(array/of-iter (iter/take cursor 3))` leaves the fourth item available from the original cursor.
+Use `(array/of-iter cursor)` to collect the remaining items into a fresh fixed-length array in pull order.
+It consumes the cursor once, including any lazy map or filter, and an exhausted cursor yields an empty array.
+For example, `(array/of-iter (iter/take cursor 3))` leaves the fourth item available from the original cursor.
 
 ## Shared key lookup
 
-Use `(lookup/get source key)` when a caller can accept several kinds of key-value collection. The source determines both the key type and the value type through [lookup/Lookup](../../../../std/lookup.dx). A map uses its existing hash table and requires `hash/Hash`. An array or list of pairs needs only `equal/Eq` on the key. It scans in order and stops at the first match. All three leave the collection intact.
+Use `(lookup/get source key)` when a caller can accept several kinds of key-value collection.
+The source determines both the key type and the value type through [lookup/Lookup](../../../../std/lookup.dx).
+A map uses its existing hash table and requires `hash/Hash`.
+An array or list of pairs needs only `equal/Eq` on the key.
+It scans in order and stops at the first match.
+All three leave the collection intact.
 
 ```dx
 (import std/list)
@@ -422,18 +761,24 @@ Use `(lookup/get source key)` when a caller can accept several kinds of key-valu
     ((None) 8080)))
 
 (test "read settings from ordered entries or a map"
-  (let/* [(entries (array/literal _ (pair/make "port" 9000) (pair/make "port" 9001)))
+  (let/* [
+    (entries (array/literal _ (pair/make "port" 9000) (pair/make "port" 9001)))
     (defaults ((map/create text/T i32/T)))]
     (and (= (port entries) 9000)
       (= (port (list/of-array entries)) 9000)
       (= (port defaults) 8080))))
 ```
 
-The outer option records whether the key exists. With optional values, `(Some (None))` means the key exists and stores `None`. See the [lookup tests](../../../../tests/lookup_test.dx) for custom keys and nested options.
+The outer option records whether the key exists.
+With optional values, `(Some (None))` means the key exists and stores `None`.
+See the [lookup tests](../../../../tests/lookup_test.dx) for custom keys and nested options.
 
 ### Layered lookup
 
-Use `lookup/of` to give different sources the same read-only [trait view](types.md#generic-trait-views). It infers both parameters of `(lookup/T K V)`. Put the views in an array or list, highest priority first. The collection itself supports `lookup/get`, so a group can also be a layer.
+Use `lookup/of` to give different sources the same read-only [trait view](types.md#generic-trait-views).
+It infers both parameters of `(lookup/T K V)`.
+Put the views in an array or list, highest priority first.
+The collection itself supports `lookup/get`, so a group can also be a layer.
 
 ```dx
 (import std/lookup)
@@ -442,7 +787,8 @@ Use `lookup/of` to give different sources the same read-only [trait view](types.
 (import std/pair)
 
 (test "overrides stay live after the layers are assembled"
-  (let/* [(overrides ((map/create text/T i32/T)))
+  (let/* [
+    (overrides ((map/create text/T i32/T)))
     (defaults (array/literal _ (pair/make "port" 8080)))
     (settings (array/literal _ (lookup/of overrides) (lookup/of defaults)))]
     (and
@@ -452,15 +798,39 @@ Use `lookup/of` to give different sources the same read-only [trait view](types.
         (= (option/value-or (lookup/get settings "port") 0) 9000)))))
 ```
 
-Only a missing key advances the search. A stored `None` shadows later defaults. An empty group returns `None` for every key. All layers must agree on key and value types. For a single source, call `lookup/get` directly.
+Only a missing key advances the search.
+A stored `None` shadows later defaults.
+An empty group returns `None` for every key.
+All layers must agree on key and value types.
+For a single source, call `lookup/get` directly.
 
 ## Maps, sets and ordering
 
-Use `(hash/of key)` for an i32 hash code. The `hash/Hash` trait extends `equal/Eq`. Equal keys must yield equal hashes, and their equality and hash must stay stable while stored. Distinct keys may share a hash. Booleans hash to zero for `false` and one for `true`. Text hashes its UTF-16 code units, and i32 uses its own bits. The i64 hash mixes both halves of the integer and folds high bits into the bucket index. Use `i64/T` keys directly for file offsets or timestamps, including values beyond the exact integer range of f64. See the [collision and growth tests](../../../../tests/i64_hash_test.dx). Pairs hash their fields in order when both field types implement `hash/Hash`. For example, `(pair/T text/T i32/T)` can be a map key or a set member. A custom key supplies equality and a `hash` method. [Hash trait](../../../../std/hash.dx)
+Use `(hash/of key)` for an i32 hash code.
+The `hash/Hash` trait extends `equal/Eq`.
+Equal keys must yield equal hashes, and their equality and hash must stay stable while stored.
+Distinct keys may share a hash.
+Booleans hash to zero for `false` and one for `true`.
+Text hashes its UTF-16 code units, and i32 uses its own bits.
+The i64 hash mixes both halves of the integer and folds high bits into the bucket index.
+Use `i64/T` keys directly for file offsets or timestamps, including values beyond the exact integer range of f64.
+See the [collision and growth tests](../../../../tests/i64_hash_test.dx).
+Pairs hash their fields in order when both field types implement `hash/Hash`.
+For example, `(pair/T text/T i32/T)` can be a map key or a set member.
+A custom key supplies equality and a `hash` method.
+[Hash trait](../../../../std/hash.dx)
 
-Import `std/map` for a mutable `(map/T K V)` keyed by any type implementing `hash/Hash`. `((map/create text/T i64/T))` makes an empty `(map/T text/T i64/T)`. `map/put` inserts or replaces, `map/get` returns an option, `map/contains` tests membership, `map/size` counts distinct keys, and `map/remove` returns true if it removed a key. Use `(map/take table key)` to remove a key and retrieve its value in one lookup. It returns `Some value` or `None` if the key was absent. Text keys compare by UTF-16 code units. The table grows automatically. [Map library](../../../../std/map.dx)
+Import `std/map` for a mutable `(map/T K V)` keyed by any type implementing `hash/Hash`.
+`((map/create text/T i64/T))` makes an empty `(map/T text/T i64/T)`.
+`map/put` inserts or replaces, `map/get` returns an option, `map/contains` tests membership, `map/size` counts distinct keys and `map/remove` returns true if it removed a key.
+Use `(map/take table key)` to remove a key and retrieve its value in one lookup.
+It returns `Some value` or `None` if the key was absent.
+Text keys compare by UTF-16 code units.
+The table grows automatically.
+[Map library](../../../../std/map.dx)
 
-For a record key, base both operations on the same identifying fields. This example lets separately constructed user IDs address the same entry.
+For a record key, base both operations on the same identifying fields.
+This example lets separately constructed user IDs address the same entry.
 
 ```lisp
 (import std/equal)
@@ -478,41 +848,108 @@ For a record key, base both operations on the same identifying fields. This exam
     (do (map/put table (new UserId 42) "Ada") table)))
 ```
 
-Use `(map/keys table)` for a fresh `(array/T K)` of the live keys sorted using `order/Ord`. Overwriting a value keeps one key. Removing a key excludes it from later snapshots. Editing the returned array or mutating the table after the call leaves the other independent.
+Use `(map/keys table)` for a fresh `(array/T K)` of the live keys sorted using `order/Ord`.
+Overwriting a value keeps one key.
+Removing a key excludes it from later snapshots.
+Editing the returned array or mutating the table after the call leaves the other independent.
 
-Use `(map/entries-unsorted table)` for a fresh `(array/T (pair/T K V))` containing each key and its current value. Enumeration visits each entry once and requires no ordering. A later insert, replacement, or removal leaves the returned array and pairs intact. When a stored value is a mutable object, the pair holds the same object.
+Use `(map/entries-unsorted table)` for a fresh `(array/T (pair/T K V))` containing each key and its current value.
+Enumeration visits each entry once and requires no ordering.
+A later insert, replacement, or removal leaves the returned array and pairs intact.
+When a stored value is a mutable object, the pair holds the same object.
 
-Import `std/set` for a mutable `(set/T Item)`. For example, `((set/create i32/T))` makes an empty integer set. Members use `hash/Hash` for lookup and its inherited `equal/Eq` for equality. Both `set/insert` and `set/remove` return true exactly when membership changes. Use `set/contains` for membership and `set/size` for the number of distinct values. `(set/values items)` returns a fresh array sorted using `order/Ord`. Use `set/values-unsorted` to enumerate any element type. Editing that array leaves the set intact.
+Import `std/set` for a mutable `(set/T Item)`.
+For example, `((set/create i32/T))` makes an empty integer set.
+Members use `hash/Hash` for lookup and its inherited `equal/Eq` for equality.
+Both `set/insert` and `set/remove` return true exactly when membership changes.
+Use `set/contains` for membership and `set/size` for the number of distinct values.
+`(set/values items)` returns a fresh array sorted using `order/Ord`.
+Use `set/values-unsorted` to enumerate any element type.
+Editing that array leaves the set intact.
 
-Use `(equal/same xs ys)` on two lists when their element type implements `equal/Eq`. Matching heads call element equality once before the tails are compared. A mismatched head or an unmatched trailing element ends the comparison. For elements implementing `order/Ord`, `(order/compare xs ys)` gives lexicographic order. The first unequal heads determine the result, and a proper prefix sorts first. Both traversals use bounded call-stack space for list length.
+Use `(equal/same xs ys)` on two lists when their element type implements `equal/Eq`.
+Matching heads call element equality once before the tails are compared.
+A mismatched head or an unmatched trailing element ends the comparison.
+For elements implementing `order/Ord`, `(order/compare xs ys)` gives lexicographic order.
+The first unequal heads determine the result, and a proper prefix sorts first.
+Both traversals use bounded call-stack space for list length.
 
-`(set/union left right)` keeps members present in either input. `set/intersection` keeps members present in both. `(set/difference left right)` keeps members of the left input that are absent from the right. Each returns a fresh set, even when both inputs refer to the same set.
+`(set/union left right)` keeps members present in either input.
+`set/intersection` keeps members present in both.
+`(set/difference left right)` keeps members of the left input that are absent from the right.
+Each returns a fresh set, even when both inputs refer to the same set.
 
-`(set/is-subset left right)` returns true when every member of `left` occurs in `right`, including when the sets are equal. `(set/T Item)` implements `equal/Eq` when `Item` implements `hash/Hash`. Import `std/equal` and call `(equal/same left right)` to compare current membership across distinct set instances, regardless of insertion order.
+`(set/is-subset left right)` returns true when every member of `left` occurs in `right`, including when the sets are equal.
+`(set/T Item)` implements `equal/Eq` when `Item` implements `hash/Hash`.
+Import `std/equal` and call `(equal/same left right)` to compare current membership across distinct set instances, regardless of insertion order.
 
-Use `map/keys-unsorted` when any enumeration order suffices. It returns a fresh array even for keys with no ordering implementation.
+Use `map/keys-unsorted` when any enumeration order suffices.
+It returns a fresh array even for keys with no ordering implementation.
 
-Pairs and options implement `order/Ord` when their components do. Pairs compare their first fields, then their second fields on a tie. Options order `None` before `Some` and compare payloads when both are present. Use `(pair/make priority optional-name)` as a composite key for `array/sorted-by`.
+Pairs and options implement `order/Ord` when their components do.
+Pairs compare their first fields, then their second fields on a tie.
+Options order `None` before `Some` and compare payloads when both are present.
+Use `(pair/make priority optional-name)` as a composite key for `array/sorted-by`.
 
-Import `std/order` to compare signed integers, text or other types implementing `order/Ord`. Ord extends `equal/Eq`, so a custom ordered type also supplies equality. Match the result of `(order/compare x y)` with `((Less) ...)`, `((Equal) ...)` and `((Greater) ...)`. See [order.dx](../../../../std/order.dx) for the trait signature and two implementations.
+Import `std/order` to compare signed integers, text or other types implementing `order/Ord`.
+Ord extends `equal/Eq`, so a custom ordered type also supplies equality.
+Match the result of `(order/compare x y)` with `((Less) ...)`, `((Equal) ...)` and `((Greater) ...)`.
+See [order.dx](../../../../std/order.dx) for the trait signature and two implementations.
 
 ### Bit sets and equality
 
-Import `std/bitset` for a fixed-capacity mutable set of nonnegative i32 indices. `(bitset/create capacity)` returns `Some` of an empty set or `None` for a negative capacity. `bitset/capacity` returns the exclusive upper bound. `bitset/contains` tests membership. `bitset/insert` and `bitset/remove` return true when membership changes. All three operations return false for out-of-range indices. `bitset/count` returns the current number of members as i32. It scans one word per 32 capacity slots. Values sharing the same set see its updates. [dX implementation](../../../../std/bitset.dx)
+Import `std/bitset` for a fixed-capacity mutable set of nonnegative i32 indices.
+`(bitset/create capacity)` returns `Some` of an empty set or `None` for a negative capacity.
+`bitset/capacity` returns the exclusive upper bound.
+`bitset/contains` tests membership.
+`bitset/insert` and `bitset/remove` return true when membership changes.
+All three operations return false for out-of-range indices.
+`bitset/count` returns the current number of members as i32.
+It scans one word per 32 capacity slots.
+Values sharing the same set see its updates.
+[dX implementation](../../../../std/bitset.dx)
 
-Import `std/equal` to compare values with `(equal/same left right)`. Implement `equal/Eq` for a custom type by supplying an `equal` method of type `[Self Self] -> bool/T`. Built-in implementations cover i31, i32, i64, bool and text. An i31 key compares by its 31 payload bits. Its hash, ordering and decimal display use the signed value, so keys in a map sort from −1073741824 through 1073741823. Pairs, options and results implement structural equality when every payload type implements `equal/Eq`. Option and result compare payloads only for matching constructors. Text comparison checks UTF-16 code units in order.
+Import `std/equal` to compare values with `(equal/same left right)`.
+Implement `equal/Eq` for a custom type by supplying an `equal` method of type `[Self Self] -> bool/T`.
+Built-in implementations cover i31, i32, i64, bool and text.
+An i31 key compares by its 31 payload bits.
+Its hash, ordering and decimal display use the signed value, so keys in a map sort from −1073741824 through 1073741823.
+Pairs, options and results implement structural equality when every payload type implements `equal/Eq`.
+Option and result compare payloads only for matching constructors.
+Text comparison checks UTF-16 code units in order.
 
 ## Text
 
-Import `std/text` for `text/Builder`. Create one with `(text/builder)`, append fragments with `(text/append out fragment)`, and call `(text/of-builder out)` for the accumulated immutable text. Use `(text/builder-length out)` for the UTF-16 code-unit count without taking a snapshot. An append that would exceed 2,147,483,647 code units traps before modifying the builder. Appending empty text has no effect. Snapshots preserve UTF-16 code units in insertion order and remain valid after further appends.
+Import `std/text` for `text/Builder`.
+Create one with `(text/builder)`, append fragments with `(text/append out fragment)` and call `(text/of-builder out)` for the accumulated immutable text.
+Use `(text/builder-length out)` for the UTF-16 code-unit count without taking a snapshot.
+An append that would exceed 2,147,483,647 code units traps before modifying the builder.
+Appending empty text has no effect.
+Snapshots preserve UTF-16 code units in insertion order and remain valid after further appends.
 
-JSON-style string literals have source type `text/T`. Text is immutable. The compiler stores each distinct live decoded literal once per module instance as a non-null WasmGC reference to a packed i16 array.
+JSON-style string literals have source type `text/T`.
+Text is immutable.
+The compiler stores each distinct live decoded literal once per module instance as a non-null WasmGC reference to a packed i16 array.
 
-`(text/code-unit-length "A🙂")` returns 3. `(text/code-unit-at "A🙂" 1)` returns 55357, the unsigned value of the leading surrogate. Indices and results use i32. Negative and past-end indices trap. Reader offsets use these same UTF-16 units.
+`(text/code-unit-length "A🙂")` returns 3.
+`(text/code-unit-at "A🙂" 1)` returns 55357, the unsigned value of the leading surrogate.
+Indices and results use i32.
+Negative and past-end indices trap.
+Reader offsets use these same UTF-16 units.
 
-`(text/slice value start end)` copies a half-open range of UTF-16 units. `(text/from-code-units units start end)` copies the same range from an `(array/T i32/T)` into independent text. Both trap on invalid bounds or an unpaired surrogate within the selected range. Construction also traps on a selected unit outside 0 through 65535. An empty range yields empty text. Later writes to the input array leave the text intact.
+`(text/slice value start end)` copies a half-open range of UTF-16 units.
+`(text/from-code-units units start end)` copies the same range from an `(array/T i32/T)` into independent text.
+Both trap on invalid bounds or an unpaired surrogate within the selected range.
+Construction also traps on a selected unit outside 0 through 65535.
+An empty range yields empty text.
+Later writes to the input array leave the text intact.
 
-Commands can compute a literal's length, an in-bounds read with a literal index, and equality between two literals during compilation. This also works through immutable local aliases and captures. A dynamic index still reads the actual text. Invalid indices still trap at runtime. A [literal text match](types.md#enums-and-matching) can also omit comparisons. When no remaining code needs the text, the command omits its data and initialization.
+Commands can compute a literal's length, an in-bounds read with a literal index and equality between two literals during compilation.
+This also works through immutable local aliases and captures.
+A dynamic index still reads the actual text.
+Invalid indices still trap at runtime.
+A [literal text match](types.md#enums-and-matching) can also omit comparisons.
+When no remaining code needs the text, the command omits its data and initialization.
 
 ```dx
 (test "text operations use UTF-16 code units"
@@ -523,27 +960,74 @@ Commands can compute a literal's length, an in-bounds read with a literal index,
       (text/= s "A\ud83d\ude42"))))
 ```
 
-`(text/try-lines chunks)` transforms an `(iter/T (result/T text/T E))` into a lazy cursor of lines with the same error type. Empty chunks are ignored. LF, CR and CRLF terminate lines, including when an empty chunk separates CR from LF. Input errors discard any partial line and terminate the cursor after yielding the original error once. For stdin, `(cli/stdin-lines)` composes this operation with `cli/stdin-chunks`.
+`(text/try-lines chunks)` transforms an `(iter/T (result/T text/T E))` into a lazy cursor of lines with the same error type.
+Empty chunks are ignored.
+LF, CR and CRLF terminate lines, including when an empty chunk separates CR from LF.
+Input errors discard any partial line and terminate the cursor after yielding the original error once.
+For stdin, `(cli/stdin-lines)` composes this operation with `cli/stdin-chunks`.
 
-Use `(text/lines source)` to split text at LF, CRLF or CR. Each terminator ends one line, including an empty one. Empty input yields an empty array. A final unterminated line is included.
+Use `(text/lines source)` to split text at LF, CRLF or CR.
+Each terminator ends one line, including an empty one.
+Empty input yields an empty array.
+A final unterminated line is included.
 
-Use `(text/split-once source separator)` to obtain an `(option/T (pair/T text/T text/T))`. A match keeps everything before and after the first separator, including empty fields. An empty separator matches the start and gives `Some` containing `""` and the whole source. An absent separator gives `None`.
+Use `(text/split-once source separator)` to obtain an `(option/T (pair/T text/T text/T))`.
+A match keeps everything before and after the first separator, including empty fields.
+An empty separator matches the start and gives `Some` containing `""` and the whole source.
+An absent separator gives `None`.
 
-Use `(text/split source separator)` for a fresh `(array/T text/T)` of fields. Nonempty separators preserve empty fields and match without overlap. An empty separator splits by Unicode scalar value. For example, splitting `"A🙂"` on `""` gives two fields. Use `(text/join fields separator)` to put a separator between successive fields. Joining the split fields with the original separator reconstructs the input.
+Use `(text/split source separator)` for a fresh `(array/T text/T)` of fields.
+Nonempty separators preserve empty fields and match without overlap.
+An empty separator splits by Unicode scalar value.
+For example, splitting `"A🙂"` on `""` gives two fields.
+Use `(text/join fields separator)` to put a separator between successive fields.
+Joining the split fields with the original separator reconstructs the input.
 
-Import `std/text` for `text/starts-with`, `text/ends-with`, `text/contains` and `text/index-of`. Each takes the source followed by the search text. `index-of` returns the first UTF-16 code-unit offset as `Some`, or `None` for a miss. An empty search matches at zero. Comparisons are exact and case-sensitive. Substring search uses a prefix table and takes linear time in the combined input length.
+Import `std/text` for `text/starts-with`, `text/ends-with`, `text/contains` and `text/index-of`.
+Each takes the source followed by the search text.
+`index-of` returns the first UTF-16 code-unit offset as `Some`, or `None` for a miss.
+An empty search matches at zero.
+Comparisons are exact and case-sensitive.
+Substring search uses a prefix table and takes linear time in the combined input length.
 
-Import `std/text` and use `(text/format "line " line ", column " column)` to assemble one text value. The form evaluates each argument once, left to right, and renders it before evaluating the next one. Text passes through directly. Other values must implement `text/Display`. A missing implementation points at the offending argument. There is no implicit separator or newline. `(text/format)` returns empty text. This is a variadic call form. Use `text/of` as a unary callback. The [integer reader](../../../../examples/read-integers.dx) uses formatting for its error messages.
+Import `std/text` and use `(text/format "line " line ", column " column)` to assemble one text value.
+The form evaluates each argument once, left to right, and renders it before evaluating the next one.
+Text passes through directly.
+Other values must implement `text/Display`.
+A missing implementation points at the offending argument.
+There is no implicit separator or newline.
+`(text/format)` returns empty text.
+This is a variadic call form.
+Use `text/of` as a unary callback.
+The [integer reader](../../../../examples/read-integers.dx) uses formatting for its error messages.
 
-Use `(text/of value)` for display text. Both integer widths use signed decimal, bool uses `"true"` and `"false"`, and a text value passes through directly. A type can supply its own representation. For example, after `(struct Count [(value i32/T)])`, define `(fn/private describe [(n Count)] text/T (text/of (get n value)))` and `(impl text/Display Count (display describe))`. Then `(text/of (new Count 42))` returns `"42"`.
+Use `(text/of value)` for display text.
+Both integer widths use signed decimal.
+Booleans use `"true"` and `"false"`.
+A text value passes through directly.
+A type can supply its own representation.
+For example, after `(struct Count [(value i32/T)])`, define `(fn/private describe [(n Count)] text/T (text/of (get n value)))` and `(impl text/Display Count (display describe))`.
+Then `(text/of (new Count 42))` returns `"42"`.
 
-Unit displays as `()`. A pair displays as `(Pair 42 true)` when its components are 42 and true. Both component types must implement `text/Display`.
+Unit displays as `()`.
+A pair displays as `(Pair 42 true)` when its components are 42 and true.
+Both component types must implement `text/Display`.
 
-Import `std/display` to keep different displayable types in one collection. For example, `(cli/println (array/literal display/T (display/of true) (display/of 42) (display/of "λ")))` prints `[true 42 λ]`. Packing evaluates the argument once and captures the value. Each call to `text/of` or `cli/println` renders it again. A packed mutable record reflects its current fields. [dX implementation](../../../../std/display.dx)
+Import `std/display` to keep different displayable types in one collection.
+For example, `(cli/println (array/literal display/T (display/of true) (display/of 42) (display/of "λ")))` prints `[true 42 λ]`.
+Packing evaluates the argument once and captures the value.
+Each call to `text/of` or `cli/println` renders it again.
+A packed mutable record reflects its current fields.
+[dX implementation](../../../../std/display.dx)
 
-Arrays display their elements once each in index order. For example, `(text/of (array/literal i32/T 3 7))` produces `"[3 7]"`. Empty arrays display as `[]`, and nested arrays retain each level of brackets.
+Arrays display their elements once each in index order.
+For example, `(text/of (array/literal i32/T 3 7))` produces `"[3 7]"`.
+Empty arrays display as `[]`, and nested arrays retain each level of brackets.
 
-Lists and vectors display as `(list 1 2)` and `(vector 1 2)`. Empty values display as `(list)` and `(vector)`. Each element needs `text/Display` and renders once in order. If a formatter pushes another element onto the vector, it appears on the next display.
+Lists and vectors display as `(list 1 2)` and `(vector 1 2)`.
+Empty values display as `(list)` and `(vector)`.
+Each element needs `text/Display` and renders once in order.
+If a formatter pushes another element onto the vector, it appears on the next display.
 
 ```dx
 (import std/list)
@@ -557,19 +1041,42 @@ Lists and vectors display as `(list 1 2)` and `(vector 1 2)`. Empty values displ
       (text/= (text/of rows) "(vector (list 42) (list))"))))
 ```
 
-Optional values display as `None` or `(Some value)`. Results display as `(Ok value)` or `(Err error)`. Each payload type must implement `text/Display`. Display calls the formatter only for the payload present at runtime. Text payloads appear verbatim, including spaces and newlines.
+Optional values display as `None` or `(Some value)`.
+Results display as `(Ok value)` or `(Err error)`.
+Each payload type must implement `text/Display`.
+Display calls the formatter only for the payload present at runtime.
+Text payloads appear verbatim, including spaces and newlines.
 
-Use `(text/words source)` to pull whitespace-separated tokens as an `(iter/T text/Word)`. Each word has a `value` field containing its text and zero-based `start` and exclusive `end` fields measured in Unicode scalar values from the start of the input. Each tab counts as one scalar. Adjacent ASCII whitespace produces no empty tokens. For example, `"🙂  x"` yields spans [0, 1) and [3, 4). `text/slice` takes UTF-16 offsets, so use the word’s `value` field for its spelling.
+Use `(text/words source)` to pull whitespace-separated tokens as an `(iter/T text/Word)`.
+Each word has a `value` field containing its text and zero-based `start` and exclusive `end` fields measured in Unicode scalar values from the start of the input.
+Each tab counts as one scalar.
+Adjacent ASCII whitespace produces no empty tokens.
+For example, `"🙂  x"` yields spans [0, 1) and [3, 4).
+`text/slice` takes UTF-16 offsets, so use the word’s `value` field for its spelling.
 
-`std/ascii` accepts i32 character codes. `ascii/is-whitespace` recognizes space and codes 9 through 13. `ascii/is-digit` recognizes the ten ASCII decimal digits. Both return false for values outside ASCII. [Implementation](../../../../std/ascii.dx)
+`std/ascii` accepts i32 character codes.
+`ascii/is-whitespace` recognizes space and codes 9 through 13.
+`ascii/is-digit` recognizes the ten ASCII decimal digits.
+Both return false for values outside ASCII.
+[Implementation](../../../../std/ascii.dx)
 
-Import `std/text` to format a signed integer. For example, `(text/of-i32 -42)` returns `"-42"`. Use `text/parse-i32` or `text/parse-i64` to read signed decimal text into an option of that width. Both accept an optional minus followed by ASCII digits. For example, `"-0042"` yields `Some -42`, while `"+42"` and `"2147483648"` yield `None`. `text/of-i64` formats the full signed i64 range using the same spelling. For example, `(text/of-i64 (i64/literal "9007199254740993"))` returns `"9007199254740993"`. [Implementation](../../../../std/text.dx)
+Import `std/text` to format a signed integer.
+For example, `(text/of-i32 -42)` returns `"-42"`.
+Use `text/parse-i32` or `text/parse-i64` to read signed decimal text into an option of that width.
+Both accept an optional minus followed by ASCII digits.
+For example, `"-0042"` yields `Some -42`, while `"+42"` and `"2147483648"` yield `None`.
+`text/of-i64` formats the full signed i64 range using the same spelling.
+For example, `(text/of-i64 (i64/literal "9007199254740993"))` returns `"9007199254740993"`.
+[Implementation](../../../../std/text.dx)
 
-Use [`text/of-f32` and `text/of-f64`](numerics.md#floating-point-values) for shortest round-trip decimal output. Both widths implement `text/Display`. Read finite values with `f32/of-text` or `f64/of-text` from the corresponding namespace.
+Use [`text/of-f32` and `text/of-f64`](numerics.md#floating-point-values) for shortest round-trip decimal output.
+Both widths implement `text/Display`.
+Read finite values with `f32/of-text` or `f64/of-text` from the corresponding namespace.
 
 ### Derived display
 
-Import `std/text` in the declaring module and add `:derive [text/Display]`. An alias such as `(import std/text :as t)` changes the spelling to `:derive [t/Display]`.
+Import `std/text` in the declaring module and add `:derive [text/Display]`.
+An alias such as `(import std/text :as t)` changes the spelling to `:derive [t/Display]`.
 
 ```dx
 (import std/text)
@@ -582,13 +1089,20 @@ Import `std/text` in the declaring module and add `:derive [text/Display]`. An a
     "(Move (Point {x 40 y 2}))"))
 ```
 
-Records use the source name even for private types. A case with no payload displays as its name alone, such as `Stop`. Each field or payload uses its own formatter once in declaration order. The compiler infers the bounds those formatters need. Unused type parameters need no display implementation.
+Records use the source name even for private types.
+A case with no payload displays as its name alone, such as `Stop`.
+Each field or payload uses its own formatter once in declaration order.
+The compiler infers the bounds those formatters need.
+Unused type parameters need no display implementation.
 
-Deriving display exposes every field, including on opaque types. Write a custom implementation to redact values or handle cycles. Text appears verbatim, so use a dedicated encoder for data that must round-trip.
+Deriving display exposes every field, including on opaque types.
+Write a custom implementation to redact values or handle cycles.
+Text appears verbatim, so use a dedicated encoder for data that must round-trip.
 
 ### Packed bytes
 
-Use `bytes/literal` to allocate a fresh byte buffer from any number of i32 expressions. Each expression runs once, left to right.
+Use `bytes/literal` to allocate a fresh byte buffer from any number of i32 expressions.
+Each expression runs once, left to right.
 
 ```dx
 (test "byte literals keep the low eight bits"
@@ -600,7 +1114,14 @@ Use `bytes/literal` to allocate a fresh byte buffer from any number of i32 expre
       (= (bytes/length (bytes/literal)) 0))))
 ```
 
-`bytes/T` is a mutable WasmGC array with one i8 storage element per byte. `(bytes/repeat value length)` initializes all elements. `(bytes/set data index value)` and `(bytes/fill data start value count)` store the low eight bits of the i32 value. `bytes/get` returns an i32 from 0 to 255 and `bytes/get-signed` returns an i32 from −128 to 127. `bytes/length` counts bytes. `(bytes/copy dest to src from count)` permits overlapping ranges. Invalid primitive accesses trap. Ordinary `(array/T i32/T)` and `bytes/T` have separate source and heap types.
+`bytes/T` is a mutable WasmGC array with one i8 storage element per byte.
+`(bytes/repeat value length)` initializes all elements.
+`(bytes/set data index value)` and `(bytes/fill data start value count)` store the low eight bits of the i32 value.
+`bytes/get` returns an i32 from 0 to 255 and `bytes/get-signed` returns an i32 from −128 to 127.
+`bytes/length` counts bytes.
+`(bytes/copy dest to src from count)` permits overlapping ranges.
+Invalid primitive accesses trap.
+Ordinary `(array/T i32/T)` and `bytes/T` have separate source and heap types.
 
 ```lisp
 (import std/bytes)
@@ -609,19 +1130,39 @@ Use `bytes/literal` to allocate a fresh byte buffer from any number of i32 expre
     (option/value-or (bytes/maybe-get data 0) 0)))
 ```
 
-`(bytes/of-array items)` copies the low eight bits of each i32 into a fresh buffer. Later mutations of either input or output are independent. For checked input, the [UTF-8 decoder](../../../../examples/utf8-decode.dx) uses `cli/rest-integers` to reject values outside 0 through 255 before packing.
+`(bytes/of-array items)` copies the low eight bits of each i32 into a fresh buffer.
+Later mutations of either input or output are independent.
+For checked input, the [UTF-8 decoder](../../../../examples/utf8-decode.dx) uses `cli/rest-integers` to reject values outside 0 through 255 before packing.
 
-`bytes/create` zero-fills the buffer. `bytes/maybe-get` returns `None` for an invalid index. `(bytes/slice data start end)` copies the half-open range and returns `None` for an invalid range. `bytes/clone` copies the whole buffer. [dX library](../../../../std/bytes.dx) · [MoonBit lowering](../../../../src/bytes.mbt)
+`bytes/create` zero-fills the buffer.
+`bytes/maybe-get` returns `None` for an invalid index.
+`(bytes/slice data start end)` copies the half-open range and returns `None` for an invalid range.
+`bytes/clone` copies the whole buffer.
+[dX library](../../../../std/bytes.dx) · [MoonBit lowering](../../../../src/bytes.mbt)
 
-Use the `-le` suffix for little-endian fields or `-be` for big-endian fields in network byte order. All the following field operations support both suffixes with the same types and bounds checks.
+Use the `-le` suffix for little-endian fields or `-be` for big-endian fields in network byte order.
+All the following field operations support both suffixes with the same types and bounds checks.
 
-For a GC-backed `bytes/T` buffer, import `std/bytes` and call `bytes/read-u16-le`, `bytes/read-i16-le`, or `bytes/read-i32-le` with the buffer and a byte offset. Each returns `(option/T i32/T)`. Offsets can be unaligned. A negative offset or an incomplete field returns `None`. Write a field with `(bytes/write-i16-le data offset value)` or `(bytes/write-i32-le data offset value)`. Both take an i32 value and return a bool. The 16-bit write stores the low 16 bits, which either 16-bit reader can interpret. For an eight-byte field, `bytes/read-i64-le` returns `(option/T i64/T)` and `bytes/write-i64-le` accepts an i64. Both preserve all 64 bits. A write returns `true` when the whole field fits. On an invalid range it returns `false` and leaves every byte untouched.
+For a GC-backed `bytes/T` buffer, import `std/bytes` and call `bytes/read-u16-le`, `bytes/read-i16-le`, or `bytes/read-i32-le` with the buffer and a byte offset.
+Each returns `(option/T i32/T)`.
+Offsets can be unaligned.
+A negative offset or an incomplete field returns `None`.
+Write a field with `(bytes/write-i16-le data offset value)` or `(bytes/write-i32-le data offset value)`.
+Both take an i32 value and return a bool.
+The 16-bit write stores the low 16 bits, which either 16-bit reader can interpret.
+For an eight-byte field, `bytes/read-i64-le` returns `(option/T i64/T)` and `bytes/write-i64-le` accepts an i64.
+Both preserve all 64 bits.
+A write returns `true` when the whole field fits.
+On an invalid range it returns `false` and leaves every byte untouched.
 
 ### Base64
 
 `base64/maybe-digit` takes one UTF-16 code unit and returns its value from 0 through 63 in `Some`, or `None` for padding or any other character outside the alphabet.
 
-`base64/encode` converts `bytes/T` to text using the standard alphabet with `+` and `/`. It pads the final group with `=` as needed and adds no line breaks. `base64/decode` returns `(result/T bytes/T base64/Error)`. It requires canonical padding and rejects whitespace, the URL-safe alphabet and nonzero unused bits.
+`base64/encode` converts `bytes/T` to text using the standard alphabet with `+` and `/`.
+It pads the final group with `=` as needed and adds no line breaks.
+`base64/decode` returns `(result/T bytes/T base64/Error)`.
+It requires canonical padding and rejects whitespace, the URL-safe alphabet and nonzero unused bits.
 
 ```dx
 (import std/base64)
@@ -634,9 +1175,15 @@ For a GC-backed `bytes/T` buffer, import `std/bytes` and call `bytes/read-u16-le
         ((Err _) false)))))
 ```
 
-Errors carry a zero-based `i64/T` offset in UTF-16 code units from the start of the input. `InvalidCharacter` points to an unknown digit. `InvalidPadding` points to a misplaced `=`, a missing second `=` replaced by another character, or the first character after padding. `UnexpectedEnd` gives the input length when another character was required. `NonzeroBits` points to the digit containing bits that padding would discard.
+Errors carry a zero-based `i64/T` offset in UTF-16 code units from the start of the input.
+`InvalidCharacter` points to an unknown digit.
+`InvalidPadding` points to a misplaced `=`, a missing second `=` replaced by another character, or the first character after padding.
+`UnexpectedEnd` gives the input length when another character was required.
+`NonzeroBits` points to the digit containing bits that padding would discard.
 
-To encode a stream, create a `base64/encoder`, concatenate the text returned by each `base64/encode-chunk` call and append `base64/finish-encode`. The encoder copies up to two pending bytes so callers can reuse the input buffer. Finishing pads the final group and resets the encoder.
+To encode a stream, create a `base64/encoder`, concatenate the text returned by each `base64/encode-chunk` call and append `base64/finish-encode`.
+The encoder copies up to two pending bytes so callers can reuse the input buffer.
+Finishing pads the final group and resets the encoder.
 
 ```dx
 (import std/base64)
@@ -648,9 +1195,17 @@ To encode a stream, create a `base64/encoder`, concatenate the text returned by 
       (text/= (base64/finish-encode state) "Yg=="))))
 ```
 
-For incremental decoding, pass each piece of text to `base64/decode-chunk` with the same `base64/decoder`. The decoder holds at most one incomplete group, even when the two padding characters arrive separately. Empty chunks are allowed. Call `base64/finish-decode` at end of input to check for an incomplete group. Success resets the state and offset for another stream.
+For incremental decoding, pass each piece of text to `base64/decode-chunk` with the same `base64/decoder`.
+The decoder holds at most one incomplete group, even when the two padding characters arrive separately.
+Empty chunks are allowed.
+Call `base64/finish-decode` at end of input to check for an incomplete group.
+Success resets the state and offset for another stream.
 
-Each successful chunk returns the bytes from complete groups. On failure, `base64/ChunkError` contains the `error` and a `prefix` of complete groups from that call. Earlier chunks are never repeated. Further calls return the original error with an empty prefix. Create a new decoder after a failure.
+Each successful chunk returns the bytes from complete groups.
+On failure, `base64/ChunkError` contains the `error` and a `prefix` of complete groups from that call.
+Earlier chunks are never repeated.
+Further calls return the original error with an empty prefix.
+Create a new decoder after a failure.
 
 ```dx
 (import std/base64)
@@ -667,11 +1222,16 @@ Each successful chunk returns the bytes from complete groups. On failure, `base6
       (match (base64/finish-decode d) ((Ok _) true) (_ false)))))
 ```
 
-See the [stdin command](../../../../examples/base64.dx). Run `tests/run-wasm.sh base64` to compare against an independent implementation and `tests/commands.sh formats` for the script and compiled command.
+See the [stdin command](../../../../examples/base64.dx).
+Run `tests/run-wasm.sh base64` to compare against an independent implementation and `tests/commands.sh formats` for the script and compiled command.
 
 ### Wasm source map segments
 
-Import [std/source-map](../../../../std/source-map.dx) to build the `mappings` field of a Wasm source map. Start with `source-map/create`. Pass absolute positions to `try-map` in nondecreasing order of byte offset from the start of the module. The other three numbers are the index in the map’s `sources` array, the line and the UTF-16 column. All start at zero.
+Import [std/source-map](../../../../std/source-map.dx) to build the `mappings` field of a Wasm source map.
+Start with `source-map/create`.
+Pass absolute positions to `try-map` in nondecreasing order of byte offset from the start of the module.
+The other three numbers are the index in the map’s `sources` array, the line and the UTF-16 column.
+All start at zero.
 
 ```dx
 (import std/source-map :as sm)
@@ -685,11 +1245,21 @@ Import [std/source-map](../../../../std/source-map.dx) to build the `mappings` f
       (text/= (sm/mappings m) "gBACA,I"))))
 ```
 
-`try-unmap` begins a gap. The next mapped segment still encodes its original position relative to the preceding mapped segment. Both operations return `(result/T unit/T sm/Error)`. A negative or decreasing byte offset gives `InvalidOffset` with the previous and requested offsets. Negative source coordinates give `InvalidLocation` with the requested source index, line and column. Both failures leave the encoder unchanged.
+`try-unmap` begins a gap.
+The next mapped segment still encodes its original position relative to the preceding mapped segment.
+Both operations return `(result/T unit/T sm/Error)`.
+A negative or decreasing byte offset gives `InvalidOffset` with the previous and requested offsets.
+Negative source coordinates give `InvalidLocation` with the requested source index, line and column.
+Both failures leave the encoder unchanged.
 
-`mappings` returns a text snapshot. The [build tool](../../../../tools/source-map.dx) uses this encoder for [source maps](commands.md#source-maps). The host supplies the source paths and writes the JSON sidecar.
+`mappings` returns a text snapshot.
+The [build tool](../../../../tools/source-map.dx) uses this encoder for [source maps](commands.md#source-maps).
+The host supplies the source paths and writes the JSON sidecar.
 
-Use `sm/try-decode` to build a reusable `sm/Index` from the mappings string. `sm/maybe-lookup` uses binary search and returns the last segment at or before the requested byte. An unmapped segment ends the previous mapping. Before the first segment, in a gap or on an empty map the result is `None`.
+Use `sm/try-decode` to build a reusable `sm/Index` from the mappings string.
+`sm/maybe-lookup` uses binary search and returns the last segment at or before the requested byte.
+An unmapped segment ends the previous mapping.
+Before the first segment, in a gap or on an empty map the result is `None`.
 
 ```dx
 (import std/source-map :as sm)
@@ -705,11 +1275,18 @@ Use `sm/try-decode` to build a reusable `sm/Index` from the mappings string. `sm
     ((Err _) false)))
 ```
 
-The decoder accepts the single generated line and one-field or four-field segments that dX emits. Coordinates range from 0 through 2147483647. `sm/DecodeError` gives the zero-based UTF-16 offset in the mappings string for a bad digit, incomplete or redundant encoding, overflow, decreasing byte offset or extra field. Resolve the source index against the sidecar’s `sources` array. See [the lookup command](commands.md#looking-up-a-backtrace).
+The decoder accepts the single generated line and one-field or four-field segments that dX emits.
+Coordinates range from 0 through 2147483647.
+`sm/DecodeError` gives the zero-based UTF-16 offset in the mappings string for a bad digit, incomplete or redundant encoding, overflow, decreasing byte offset or extra field.
+Resolve the source index against the sidecar’s `sources` array.
+See [the lookup command](commands.md#looking-up-a-backtrace).
 
 ### LEB128
 
-Import [std/leb128](../../../../std/leb128.dx). Each reader takes `data at limit` and returns a result with either a record containing `value` and the next offset `end`, or a `leb128/Error`. Unsigned values use all bits of the carrier, so `-1` represents the largest unsigned value. Signed reads extend the sign to 64 bits.
+Import [std/leb128](../../../../std/leb128.dx).
+Each reader takes `data at limit` and returns a result with either a record containing `value` and the next offset `end`, or a `leb128/Error`.
+Unsigned values use all bits of the carrier, so `-1` represents the largest unsigned value.
+Signed reads extend the sign to 64 bits.
 
 | Reader | Success record | Value | Maximum bytes | Allowed final byte at maximum length |
 | --- | --- | --- | --- | --- |
@@ -719,7 +1296,10 @@ Import [std/leb128](../../../../std/leb128.dx). Each reader takes `data at limit
 | `read-s33` | `leb128/Word64` | `i64/T` | 5 | 0–15 or 112–127 |
 | `read-s64` | `leb128/Word64` | `i64/T` | 10 | 0 or 127 |
 
-Reads accept padding within the width. A continuation bit in the last permitted byte yields `TooLong`. An invalid terminating byte yields `Overflow`. Both carry the offending byte's absolute offset.
+Reads accept padding within the width.
+A continuation bit in the last permitted byte yields `TooLong`.
+An invalid terminating byte yields `Overflow`.
+Both carry the offending byte's absolute offset.
 
 For each of `u32`, `u64` and `s64`, use the corresponding suffix in these calls.
 
@@ -729,7 +1309,12 @@ For each of `u32`, `u64` and `s64`, use the corresponding suffix in these calls.
 | `(leb128/encode-u32 value)` | Fresh `bytes/T` containing that encoding. |
 | `(leb128/write-u32 data at limit value)` | `(result/T i32/T leb128/Error)` containing the next byte offset. A failed write leaves the buffer unchanged. |
 
-Use the signed 64-bit writer for sign-extended s32 and s33 values. Check the narrower range before writing. Offsets are absolute and `limit` is exclusive. Supply `0 <= at <= limit <= (bytes/length data)`. A bad range returns `InvalidRange at limit`. Missing input or output space returns `UnexpectedEnd limit`.
+Use the signed 64-bit writer for sign-extended s32 and s33 values.
+Check the narrower range before writing.
+Offsets are absolute and `limit` is exclusive.
+Supply `0 <= at <= limit <= (bytes/length data)`.
+A bad range returns `InvalidRange at limit`.
+Missing input or output space returns `UnexpectedEnd limit`.
 
 ```dx
 (import std/leb128)
@@ -745,7 +1330,14 @@ See the [consecutive fields example](../../../../tests/leb128_test.dx) and [inde
 
 ### UTF-8
 
-Import `std/utf8` to convert between UTF-16 text and packed `bytes/T`. `(utf8/encode value)` returns `(result/T bytes/T i32/T)`. `(utf8/decode data)` returns `(result/T text/T i32/T)`. The error is a zero-based offset. For encoding it counts UTF-16 units up to the first unpaired surrogate. dX text constructors already enforce surrogate pairing, but a Wasm host can supply malformed text. For decoding the offset counts bytes up to the start of the first malformed sequence, including a truncated final sequence. The codec preserves a leading U+FEFF and embedded NULs.
+Import `std/utf8` to convert between UTF-16 text and packed `bytes/T`.
+`(utf8/encode value)` returns `(result/T bytes/T i32/T)`.
+`(utf8/decode data)` returns `(result/T text/T i32/T)`.
+The error is a zero-based offset.
+For encoding it counts UTF-16 units up to the first unpaired surrogate.
+dX text constructors already enforce surrogate pairing, but a Wasm host can supply malformed text.
+For decoding the offset counts bytes up to the start of the first malformed sequence, including a truncated final sequence.
+The codec preserves a leading U+FEFF and embedded NULs.
 
 ```lisp
 (import std/utf8)
@@ -754,17 +1346,36 @@ Import `std/utf8` to convert between UTF-16 text and packed `bytes/T`. `(utf8/en
   ((Err at) at))
 ```
 
-This expression returns 4. Both directions validate and size the result before allocating its storage. [dX implementation](../../../../std/utf8.dx)
+This expression returns 4.
+Both directions validate and size the result before allocating its storage.
+[dX implementation](../../../../std/utf8.dx)
 
 ### Streaming UTF-8
 
-Use `(utf8/try-chunks source)` to decode an `(iter/T (result/T bytes/T E))`. Empty buffers may appear anywhere, even inside a scalar. Only iterator exhaustion signals EOF. For a synchronous reader, `(utf8/read-chunks read)` takes a callback of type `(-> (result/T bytes/T E))`. Here an empty successful read signals EOF. The caller owns and closes the input.
+Use `(utf8/try-chunks source)` to decode an `(iter/T (result/T bytes/T E))`.
+Empty buffers may appear anywhere, even inside a scalar.
+Only iterator exhaustion signals EOF.
+For a synchronous reader, `(utf8/read-chunks read)` takes a callback of type `(-> (result/T bytes/T E))`.
+Here an empty successful read signals EOF.
+The caller owns and closes the input.
 
-Both return `(iter/T (result/T text/T (utf8/ReadError E)))`. Construction is lazy. A pull reads until it has nonempty text, an error or EOF. A malformed sequence yields any valid prefix first, then one `InvalidUtf8` with the absolute i64 byte offset of the first invalid sequence. A truncated final scalar reports its starting offset. A source failure yields `Io` with the original error, even during a split scalar. After an error or EOF, further pulls return `None` without reading. See the [stream tests](../../../../tests/utf8_stream_test.dx).
+Both return `(iter/T (result/T text/T (utf8/ReadError E)))`.
+Construction is lazy.
+A pull reads until it has nonempty text, an error or EOF.
+A malformed sequence yields any valid prefix first, then one `InvalidUtf8` with the absolute i64 byte offset of the first invalid sequence.
+A truncated final scalar reports its starting offset.
+A source failure yields `Io` with the original error, even during a split scalar.
+After an error or EOF, further pulls return `None` without reading.
+See the [stream tests](../../../../tests/utf8_stream_test.dx).
 
 ## Option and result
 
-Use `option/value-or` and `result/value-or` for a default you already have. Both arguments are evaluated on every call. Use `value-or-else` when computing the default takes work or has effects. The option callback takes no arguments. The result callback receives the error and returns a plain success value. Use `result/or-else` when recovery can itself fail.
+Use `option/value-or` and `result/value-or` for a default you already have.
+Both arguments are evaluated on every call.
+Use `value-or-else` when computing the default takes work or has effects.
+The option callback takes no arguments.
+The result callback receives the error and returns a plain success value.
+Use `result/or-else` when recovery can itself fail.
 
 ```dx
 (import std/option)
@@ -782,9 +1393,16 @@ Use `option/value-or` and `result/value-or` for a default you already have. Both
     (= (port (variant _ Some (variant _ Ok 9000))) 9000)))
 ```
 
-Only the callback body is lazy. Put the work inside the lambda. In `(option/value-or-else input (make-fallback))`, the call to `make-fallback` always runs after evaluating `input`. The returned function runs once for `None` and never for `Some`.
+Only the callback body is lazy.
+Put the work inside the lambda.
+In `(option/value-or-else input (make-fallback))`, the call to `make-fallback` always runs after evaluating `input`.
+The returned function runs once for `None` and never for `Some`.
 
-Use `option/or-else` when the next lookup can also miss. Its fallback has type `(-> (option/T Item))`. A present value keeps the original option, including when the payload is false, zero or itself absent. A miss calls the fallback once and returns its option. Use `option/value-or` at the end to choose a plain default.
+Use `option/or-else` when the next lookup can also miss.
+Its fallback has type `(-> (option/T Item))`.
+A present value keeps the original option, including when the payload is false, zero or itself absent.
+A miss calls the fallback once and returns its option.
+Use `option/value-or` at the end to choose a plain default.
 
 ```dx
 (import std/map)
@@ -804,21 +1422,50 @@ Use `option/or-else` when the next lookup can also miss. Its fallback has type `
       (= (port (variant _ Some 0) settings) 0))))
 ```
 
-Use `option/map` for a callback returning a plain value and `option/and-then` for one returning an option. Both propagate `None` without calling the callback.
+Use `option/map` for a callback returning a plain value and `option/and-then` for one returning an option.
+Both propagate `None` without calling the callback.
 
-Use `result/map` to change the success type and preserve the error payload. The callback can infer its parameter from the input result, as in `(result/map value (lambda [x] (> x 0)))`.
+Use `result/map` to change the success type and preserve the error payload.
+The callback can infer its parameter from the input result, as in `(result/map value (lambda [x] (> x 0)))`.
 
-Import `std/result` for `(result/T T E)`. Construct an `Ok T` or an `Err E` with `variant`. Use `result/is-ok` to test for success when you do not need the payload. `result/value-or` returns the success payload or the supplied fallback. `option/of-result` converts success to `Some` and an error to `None`. Import `std/option` to call `option/of-result`. In the other direction, `(result/of-option value error)` returns `Ok` for `Some` and `Err error` for `None`. Both arguments are evaluated on every call. For a lazy error and early return, use [`(try-option value :error expression)`](types.md#returning-an-error-for-a-missing-option).
+Import `std/result` for `(result/T T E)`.
+Construct an `Ok T` or an `Err E` with `variant`.
+Use `result/is-ok` to test for success when you do not need the payload.
+`result/value-or` returns the success payload or the supplied fallback.
+`option/of-result` converts success to `Some` and an error to `None`.
+Import `std/option` to call `option/of-result`.
+In the other direction, `(result/of-option value error)` returns `Ok` for `Some` and `Err error` for `None`.
+Both arguments are evaluated on every call.
+For a lazy error and early return, use [`(try-option value :error expression)`](types.md#returning-an-error-for-a-missing-option).
 
-Use `(array/try-init length make)` to build an array from a fallible function of the zero-based index. Like `array/init`, it traps on a negative length. It visits each index once in ascending order and stops at the first error.
+Use `(array/try-init length make)` to build an array from a fallible function of the zero-based index.
+Like `array/init`, it traps on a negative length.
+It visits each index once in ascending order and stops at the first error.
 
-Use `(array/try-map items transform)` when each transformation can return an error. It calls `transform` once per visited element, from left to right, and returns the first `Err` immediately. If all calls succeed, the result is `Ok` with a fresh array of their values in order. Empty input succeeds without invoking the callback. For example, `(array/try-map paths cli/read-file-text)` stops opening files as soon as a read or UTF-8 decode fails.
+Use `(array/try-map items transform)` when each transformation can return an error.
+It calls `transform` once per visited element, from left to right, and returns the first `Err` immediately.
+If all calls succeed, the result is `Ok` with a fresh array of their values in order.
+Empty input succeeds without invoking the callback.
+For example, `(array/try-map paths cli/read-file-text)` stops opening files as soon as a read or UTF-8 decode fails.
 
-Use `(result/collect items)` to convert an `(array/T (result/T Item E))` to a `(result/T (array/T Item) E)`. Success preserves input order and includes duplicates. An empty input succeeds with an empty array. The first error in index order is returned. For example, `(result/collect (array/map args parse))` collects the results of parsing command-line arguments. The map evaluates every argument before collection starts.
+Use `(result/collect items)` to convert an `(array/T (result/T Item E))` to a `(result/T (array/T Item) E)`.
+Success preserves input order and includes duplicates.
+An empty input succeeds with an empty array.
+The first error in index order is returned.
+For example, `(result/collect (array/map args parse))` collects the results of parsing command-line arguments.
+The map evaluates every argument before collection starts.
 
-Use `(result/map-error value transform)` to convert a `(result/T T E)` into a `(result/T T F)`. The callback has type `(-> E F)` and runs only on `Err`. Use `(result/and-then value next)` to continue on `Ok` with a callback of type `(-> T (result/T U E))`. It returns the callback’s result directly and forwards an existing error. Use `(result/or-else value recover)` for a handler of type `(-> E (result/T T F))`. An `Ok` keeps its payload in a fresh result, even if the error type stays the same. An `Err` calls the handler once and returns its result, including any error raised by the handler. All three functions infer their type parameters from the value and callback.
+Use `(result/map-error value transform)` to convert a `(result/T T E)` into a `(result/T T F)`.
+The callback has type `(-> E F)` and runs only on `Err`.
+Use `(result/and-then value next)` to continue on `Ok` with a callback of type `(-> T (result/T U E))`.
+It returns the callback’s result directly and forwards an existing error.
+Use `(result/or-else value recover)` for a handler of type `(-> E (result/T T F))`.
+An `Ok` keeps its payload in a fresh result, even if the error type stays the same.
+An `Err` calls the handler once and returns its result, including any error raised by the handler.
+All three functions infer their type parameters from the value and callback.
 
-A handler can recover a value or report a different kind of error. Here the caller receives a text error even though the input carries a numeric code.
+A handler can recover a value or report a different kind of error.
+Here the caller receives a text error even though the input carries a numeric code.
 
 ```dx
 (import std/result)
@@ -838,9 +1485,16 @@ A handler can recover a value or report a different kind of error. Here the call
 ```
 
 
-Use `(raise error)` to exit the nearest function or lambda with an `Err`. The declared return type supplies the success and error types. For example, `(fn fail [] (result/T i32/T text/T) (raise "missing"))` returns an error that a caller can match.
+Use `(raise error)` to exit the nearest function or lambda with an `Err`.
+The declared return type supplies the success and error types.
+For example, `(fn fail [] (result/T i32/T text/T) (raise "missing"))` returns an error that a caller can match.
 
-Use `(try-result value)` inside a function or lambda returning the standard `result/T`. It evaluates the operand once and unwraps `Ok`. On `Err`, the nearest function or lambda returns immediately with the same error payload. Its error type must match exactly. To translate the error, use [`(try-result value :map-error mapper)`](types.md#translating-errors-during-propagation). The success types can differ, as in this function that decodes bytes and returns a length.
+Use `(try-result value)` inside a function or lambda returning the standard `result/T`.
+It evaluates the operand once and unwraps `Ok`.
+On `Err`, the nearest function or lambda returns immediately with the same error payload.
+Its error type must match exactly.
+To translate the error, use [`(try-result value :map-error mapper)`](types.md#translating-errors-during-propagation).
+The success types can differ, as in this function that decodes bytes and returns a length.
 
 ```lisp
 (import std/utf8)
@@ -849,11 +1503,15 @@ Use `(try-result value)` inside a function or lambda returning the standard `res
     (variant (result/T i32/T i32/T) Ok (text/code-unit-length text-value))))
 ```
 
-The compiler lowers propagation to an ordinary Wasm return on the error branch. [MoonBit lowering](../../../../src/try_result.mbt)
+The compiler lowers propagation to an ordinary Wasm return on the error branch.
+[MoonBit lowering](../../../../src/try_result.mbt)
 
 ## POSIX paths
 
-Import `std/path` for pure operations on text. Only `/` separates components. Backslashes and Unicode names are ordinary component text. Only `normalize` interprets `.` and `..`.
+Import `std/path` for pure operations on text.
+Only `/` separates components.
+Backslashes and Unicode names are ordinary component text.
+Only `normalize` interprets `.` and `..`.
 
 | Operation | Result |
 | --- | --- |
@@ -864,29 +1522,69 @@ Import `std/path` for pure operations on text. Only `/` separates components. Ba
 
 For example, `(path/parent "src//lib/λ.dx/")` yields `"src//lib"` and `(path/join "src" "../lib")` yields `"src/../lib"`.
 
-`(vector/fold xs initial step)` visits the elements present at entry in insertion order. A callback can append to the vector. Those additions are visible to the next fold.
+`(vector/fold xs initial step)` visits the elements present at entry in insertion order.
+A callback can append to the vector.
+Those additions are visible to the next fold.
 
 ## CSV
 
-Import `std/csv`. A `csv/Row` is an alias for `(array/T text/T)`. Use `(csv/write-row fields)` to produce text without a record terminator. The writer quotes fields containing comma, double quote, CR or LF and doubles each embedded quote. A zero-field row produces empty text. A single empty field produces two quote characters. Append LF or CRLF to delimit each record, including a zero-field row. See [csv-row.dx](../../../../examples/csv-row.dx).
+Import `std/csv`.
+A `csv/Row` is an alias for `(array/T text/T)`.
+Use `(csv/write-row fields)` to produce text without a record terminator.
+The writer quotes fields containing comma, double quote, CR or LF and doubles each embedded quote.
+A zero-field row produces empty text.
+A single empty field produces two quote characters.
+Append LF or CRLF to delimit each record, including a zero-field row.
+See [csv-row.dx](../../../../examples/csv-row.dx).
 
-`(csv/rows chunks)` consumes an `(iter/T text/T)` and returns an `(iter/T (result/T csv/Row i64/T))`. Each input chunk must be valid Unicode text. For a complete document use `(csv/rows (iter/of-array (array/literal text/T document)))`.
+`(csv/rows chunks)` consumes an `(iter/T text/T)` and returns an `(iter/T (result/T csv/Row i64/T))`.
+Each input chunk must be valid Unicode text.
+For a complete document use `(csv/rows (iter/of-array (array/literal text/T document)))`.
 
-Use `(csv/try-rows (cli/stdin-chunks))` to stream CSV from stdin. Given a cursor of `(result/T text/T E)`, `csv/try-rows` yields `(result/T csv/Row (csv/ReadError E))`. Match `(Syntax at)` for an invalid record at a UTF-16 offset or `(Input error)` for the original source failure. A source error discards the unfinished row and stops the cursor. A clean EOF completes a final unquoted field. See [csv-columns.dx](../../../../examples/csv-columns.dx).
+Use `(csv/try-rows (cli/stdin-chunks))` to stream CSV from stdin.
+Given a cursor of `(result/T text/T E)`, `csv/try-rows` yields `(result/T csv/Row (csv/ReadError E))`.
+Match `(Syntax at)` for an invalid record at a UTF-16 offset or `(Input error)` for the original source failure.
+A source error discards the unfinished row and stops the cursor.
+A clean EOF completes a final unquoted field.
+See [csv-columns.dx](../../../../examples/csv-columns.dx).
 
-The first pull starts reading. The cursor retains unused text from the current chunk and accepts empty chunks. CR, LF and CRLF separate records outside quoted fields, including CRLF split across chunks. Quoted fields preserve these characters. A blank record has zero fields. A trailing comma adds an empty field. Empty input has no records. A final nonempty record needs no terminator.
+The first pull starts reading.
+The cursor retains unused text from the current chunk and accepts empty chunks.
+CR, LF and CRLF separate records outside quoted fields, including CRLF split across chunks.
+Quoted fields preserve these characters.
+A blank record has zero fields.
+A trailing comma adds an empty field.
+Empty input has no records.
+A final nonempty record needs no terminator.
 
-A quote must open at the beginning of a field. After a closing quote the reader accepts a doubled quote, comma, record terminator or end of input. The first malformed record yields one `Err` with the zero-based UTF-16 offset across all chunks. An unterminated quote reports the end offset. Previously yielded rows remain available and later pulls return `None`.
+A quote must open at the beginning of a field.
+After a closing quote the reader accepts a doubled quote, comma, record terminator or end of input.
+The first malformed record yields one `Err` with the zero-based UTF-16 offset across all chunks.
+An unterminated quote reports the end offset.
+Previously yielded rows remain available and later pulls return `None`.
 
 ## JSON
 
-Use `(json/quote value)` from `std/json` to encode text as a complete JSON string literal, including the surrounding quotes. Ordinary Unicode text stays readable. Quotes, backslashes and U+0000 through U+001F are escaped. An isolated surrogate from a Wasm host becomes a lowercase four-digit Unicode escape. [Example script](../../../../examples/quote-args.dx)
+Use `(json/quote value)` from `std/json` to encode text as a complete JSON string literal, including the surrounding quotes.
+Ordinary Unicode text stays readable.
+Quotes, backslashes and U+0000 through U+001F are escaped.
+An isolated surrogate from a Wasm host becomes a lowercase four-digit Unicode escape.
+[Example script](../../../../examples/quote-args.dx)
 
-`(json/read-string source)` returns `(result/T text/T i32/T)`. Surrounding space, tab, CR and LF are allowed. The reader decodes escaped punctuation, controls and four-digit Unicode escapes, and requires decoded surrogates to pair. Errors identify the zero-based UTF-16 offset. A truncated escape points to the end of the input, and an unmatched high surrogate points to its start.
+`(json/read-string source)` returns `(result/T text/T i32/T)`.
+Surrounding space, tab, CR and LF are allowed.
+The reader decodes escaped punctuation, controls and four-digit Unicode escapes.
+It requires decoded surrogates to pair.
+Errors identify the zero-based UTF-16 offset.
+A truncated escape points to the end of the input, and an unmatched high surrogate points to its start.
 
-`(json/read-number source)` returns `(result/T text/T i32/T)`. For example, reading `" -0.0500E+03 "` yields `Ok` with `"-0.0500E+03"`. Numbers can exceed machine precision and range. A leading zero followed by another integer digit, a missing fraction or exponent digit, or trailing content yields the offset where the grammar first fails.
+`(json/read-number source)` returns `(result/T text/T i32/T)`.
+For example, reading `" -0.0500E+03 "` yields `Ok` with `"-0.0500E+03"`.
+Numbers can exceed machine precision and range.
+A leading zero followed by another integer digit, a missing fraction or exponent digit, or trailing content yields the offset where the grammar first fails.
 
-`(json/read source)` returns `(result/T json/T i32/T)`. Match the payload using these variants.
+`(json/read source)` returns `(result/T json/T i32/T)`.
+Match the payload using these variants.
 
 | Variant | Payload |
 | --- | --- |
@@ -897,15 +1595,30 @@ Use `(json/quote value)` from `std/json` to encode text as a complete JSON strin
 | `Array` | `(array/T json/T)` in source order |
 | `Object` | `(array/T json/Member)` in source order, including duplicate keys |
 
-Use `(json/field value key)` for a single lookup. It returns `(option/T json/T)` and scans members in source order. The first matching decoded key wins. Matching is case-sensitive. A member with JSON null yields `Some` containing `Null`. A missing key or a non-object yields `None`. The [JSON Lines example](../../../../examples/json-field.dx) writes matching values one per line and stops at the first malformed input record.
+Use `(json/field value key)` for a single lookup.
+It returns `(option/T json/T)` and scans members in source order.
+The first matching decoded key wins.
+Matching is case-sensitive.
+A member with JSON null yields `Some` containing `Null`.
+A missing key or a non-object yields `None`.
+The [JSON Lines example](../../../../examples/json-field.dx) writes matching values one per line and stops at the first malformed input record.
 
-Read a member with `(get member key)` and `(get member value)`. Keys follow the same escape and surrogate rules as string values. Trailing commas, missing separators and extra content produce UTF-16 error offsets.
+Read a member with `(get member key)` and `(get member value)`.
+Keys follow the same escape and surrogate rules as string values.
+Trailing commas, missing separators and extra content produce UTF-16 error offsets.
 
-`(json/write value)` returns `(result/T text/T json/WriteError)`. The output uses compact separators and the same string escaping as `json/quote` for both keys and values. Every `Number` payload must be a single number token with no surrounding whitespace. `(InvalidNumber at)` identifies the zero-based UTF-16 offset within that payload. `(Cycle)` reports a container that refers back to itself through its children. Reusing the same container in separate branches writes its contents at each occurrence.
+`(json/write value)` returns `(result/T text/T json/WriteError)`.
+The output uses compact separators and the same string escaping as `json/quote` for both keys and values.
+Every `Number` payload must be a single number token with no surrounding whitespace.
+`(InvalidNumber at)` identifies the zero-based UTF-16 offset within that payload.
+`(Cycle)` reports a container that refers back to itself through its children.
+Reusing the same container in separate branches writes its contents at each occurrence.
 
 ### Typed JSON encoding
 
-Use `(json/write value)` for any value implementing `json/Encode`, including an existing `json/T` tree. Use `(json/of value)` when you need the tree itself, for example to embed a typed value inside another JSON object. A text argument to `json/write` becomes a quoted JSON string.
+Use `(json/write value)` for any value implementing `json/Encode`, including an existing `json/T` tree.
+Use `(json/of value)` when you need the tree itself, for example to embed a typed value inside another JSON object.
+A text argument to `json/write` becomes a quoted JSON string.
 
 ```dx
 (import std/json)
@@ -933,11 +1646,17 @@ Use `(json/write value)` for any value implementing `json/Encode`, including an 
 | Enum with `:derive [json/Encode]` | Constructor name as a string, or an array of the name followed by its fields |
 | Record with `:derive [json/Encode]` | Object with one member per field in declaration order |
 
-For NaN or infinity, `json/of` creates a `Number` with the display spelling. The JSON writer rejects that token with `InvalidNumber`, including inside a record or collection.
+For NaN or infinity, `json/of` creates a `Number` with the display spelling.
+The JSON writer rejects that token with `InvalidNumber`, including inside a record or collection.
 
-Derived records include every field, including defaults and absent optional fields. A field holding `None` becomes a key with value `null`. The compiler infers bounds from the field encoders. In the example `Item` needs `json/Encode`. A type parameter used only as a marker needs no encoder.
+Derived records include every field, including defaults and absent optional fields.
+A field holding `None` becomes a key with value `null`.
+The compiler infers bounds from the field encoders.
+In the example `Item` needs `json/Encode`.
+A type parameter used only as a marker needs no encoder.
 
-Write an implementation to rename or omit keys, select the representation of an enum, or hide part of a record. Deriving on an opaque record intentionally exposes its fields in the JSON output.
+Write an implementation to rename or omit keys, select the representation of an enum, or hide part of a record.
+Deriving on an opaque record intentionally exposes its fields in the JSON output.
 
 ```dx
 (import std/json :as j)
@@ -958,18 +1677,25 @@ Write an implementation to rename or omit keys, select the representation of an 
     (_ false)))
 ```
 
-Use structural encoding on finite values. The writer detects cycles in an existing JSON tree. A cyclic source graph needs a custom encoder that stops traversal, for example by emitting identifiers for repeated references. The writer validates number tokens even when an encoder supplies them directly.
+Use structural encoding on finite values.
+The writer detects cycles in an existing JSON tree.
+A cyclic source graph needs a custom encoder that stops traversal, for example by emitting identifiers for repeated references.
+The writer validates number tokens even when an encoder supplies them directly.
 
 ### Typed JSON decoding
 
-Use `((json/read-as Type) source)` to parse a complete document and decode it into a type implementing `json/Decode`. When the expected type is known, write `(json/read-as source)`. The result is `(result/T Type json/ReadError)`.
+Use `((json/read-as Type) source)` to parse a complete document and decode it into a type implementing `json/Decode`.
+When the expected type is known, write `(json/read-as source)`.
+The result is `(result/T Type json/ReadError)`.
 
-- `(Syntax offset)` gives the zero-based UTF-16 offset of a syntax error. The reader checks the entire document before running the decoder.
+- `(Syntax offset)` gives the zero-based UTF-16 offset of a syntax error.
+  The reader checks the entire document before running the decoder.
 - `(Decode cause)` carries the original `json/DecodeError` including nested fields and indices.
 
 Use `text/of` to display either error or match them separately as in [the payments command](../../../../examples/json-total.dx).
 
-If you already have a `json/T` tree, call `((json/decode Type) value)` or let the expected result type select the decoder with `(json/decode value)`. The [static trait method](types.md#static-trait-methods) behind this call is `(method/static json/Decode decode Type value)`.
+If you already have a `json/T` tree, call `((json/decode Type) value)` or let the expected result type select the decoder with `(json/decode value)`.
+The [static trait method](types.md#static-trait-methods) behind this call is `(method/static json/Decode decode Type value)`.
 
 ```dx
 (import std/json)
@@ -985,13 +1711,26 @@ If you already have a `json/T` tree, call `((json/decode Type) value)` or let th
     (_ false)))
 ```
 
-Built-in decoders cover text, booleans, signed i32 and i64 integers, finite f32 and f64 values, unit (JSON null) and raw `json/T` values. Arrays, lists and vectors require a JSON array and decode items in order. An option maps null to `None`. A nested option or an option of unit cannot distinguish multiple representations of null.
+Built-in decoders cover text, booleans, signed i32 and i64 integers, finite f32 and f64 values, unit (JSON null) and raw `json/T` values.
+Arrays, lists and vectors require a JSON array and decode items in order.
+An option maps null to `None`.
+A nested option or an option of unit cannot distinguish multiple representations of null.
 
-A record deriving `json/Decode` requires an object even when it has no fields. It reads the first occurrence of each key in declaration order, ignores extra keys and stops at the first error. Every declared key is required, including fields with constructor defaults or `:optional`. Use an explicit decoder to supply missing values, check invariants or choose a different enum representation. Packed fields require an explicit decoder to avoid truncating unchecked input. Deriving on an opaque type lets clients construct it from matching JSON. Derive only when that is appropriate.
+A record deriving `json/Decode` requires an object even when it has no fields.
+It reads the first occurrence of each key in declaration order, ignores extra keys and stops at the first error.
+Every declared key is required, including fields with constructor defaults or `:optional`.
+Use an explicit decoder to supply missing values, check invariants or choose a different enum representation.
+Packed fields require an explicit decoder to avoid truncating unchecked input.
+Deriving on an opaque type lets clients construct it from matching JSON.
+Derive only when that is appropriate.
 
 ### JSON objects as maps
 
-Use `(map/T text/T V)` for objects whose keys are data. Each value needs the requested JSON trait. Writing snapshots the entries and sorts them by their keys in UTF-16 code unit order. The values need no ordering. A map with another key type requires an explicit representation.
+Use `(map/T text/T V)` for objects whose keys are data.
+Each value needs the requested JSON trait.
+Writing snapshots the entries and sorts them by their keys in UTF-16 code unit order.
+The values need no ordering.
+A map with another key type requires an explicit representation.
 
 ```dx
 (import std/json)
@@ -1007,11 +1746,18 @@ Use `(map/T text/T V)` for objects whose keys are data. Each value needs the req
     (_ false)))
 ```
 
-Decoding visits members in source order. A repeated decoded key fails at that field with `(Validation "duplicate key")`. Value errors also carry the field name. Use `json/read` to preserve repeated members and the original order. See [map codec tests](../../../../tests/json_map_test.dx).
+Decoding visits members in source order.
+A repeated decoded key fails at that field with `(Validation "duplicate key")`.
+Value errors also carry the field name.
+Use `json/read` to preserve repeated members and the original order.
+See [map codec tests](../../../../tests/json_map_test.dx).
 
 ### JSON for enums
 
-An enum can derive either JSON trait or both. The spelling is case-sensitive and excludes the namespace. Renaming a constructor changes its wire format. For a different spelling, write the implementations explicitly.
+An enum can derive either JSON trait or both.
+The spelling is case-sensitive and excludes the namespace.
+Renaming a constructor changes its wire format.
+For a different spelling, write the implementations explicitly.
 
 ```dx
 (import std/json)
@@ -1028,7 +1774,11 @@ An enum can derive either JSON trait or both. The spelling is case-sensitive and
     (_ false)))
 ```
 
-For a constructor with fields, the first array element is the constructor name. The remaining elements are the fields in declaration order. A constructor without fields stays a string even in a mixed enum. The compiler infers bounds from the payload types, including recursive ones. Unused type parameters need no codec.
+For a constructor with fields, the first array element is the constructor name.
+The remaining elements are the fields in declaration order.
+A constructor without fields stays a string even in a mixed enum.
+The compiler infers bounds from the payload types, including recursive ones.
+Unused type parameters need no codec.
 
 ```dx
 (import std/json)
@@ -1046,13 +1796,24 @@ For a constructor with fields, the first array element is the constructor name. 
       (_ false))))
 ```
 
-An unknown name produces `(UnknownConstructor name)`. Enums without payloads require a string. For mixed enums, `json/decode-tag` reads a string or the string at index zero of an array. After selecting a constructor, `json/check-tag-arity` checks its representation and exact payload count before any field decoder runs. For example, `"Ready"` is valid and `["Ready"]` is rejected. A wrong array length produces a `Validation` error.
+An unknown name produces `(UnknownConstructor name)`.
+Enums without payloads require a string.
+For mixed enums, `json/decode-tag` reads a string or the string at index zero of an array.
+After selecting a constructor, `json/check-tag-arity` checks its representation and exact payload count before any field decoder runs.
+For example, `"Ready"` is valid and `["Ready"]` is rejected.
+A wrong array length produces a `Validation` error.
 
-Use `(json/decode-index value index decoder)` to decode one element. Missing elements and decoder failures carry `AtIndex` with the original zero-based index. In the example above the flag is at `$[2]`. See the [executable codec tests](../../../../tests/json_derive_test.dx) for nested errors and independent encoding and decoding.
+Use `(json/decode-index value index decoder)` to decode one element.
+Missing elements and decoder failures carry `AtIndex` with the original zero-based index.
+In the example above the flag is at `$[2]`.
+See the [executable codec tests](../../../../tests/json_derive_test.dx) for nested errors and independent encoding and decoding.
 
 ### Custom JSON decoders
 
-Parse source with `json/read` first. A syntax error reports a position in the input. After parsing, a `(json/Decoder Item)` is an ordinary function from `json/T` to `(result/T Item json/DecodeError)`. Use `try-result` to combine fields in a record constructor.
+Parse source with `json/read` first.
+A syntax error reports a position in the input.
+After parsing, a `(json/Decoder Item)` is an ordinary function from `json/T` to `(result/T Item json/DecodeError)`.
+Use `try-result` to combine fields in a record constructor.
 
 ```dx
 (import std/json)
@@ -1062,7 +1823,8 @@ Parse source with `json/read` first. A syntax error reports a position in the in
 (struct Task [(name text/T) (done bool/T)])
 
 (fn task [(value json/T)] (result/T Task json/DecodeError)
-  (let/* [(name (try-result (json/decode-field value "name" json/decode-text)))
+  (let/* [
+    (name (try-result (json/decode-field value "name" json/decode-text)))
     (done (try-result (json/decode-field value "done" json/decode-bool)))]
     (variant result/T Ok (new Task name done))))
 
@@ -1078,15 +1840,32 @@ Parse source with `json/read` first. A syntax error reports a position in the in
     (_ false)))
 ```
 
-- `decode-text` and `decode-bool` require a JSON string and boolean respectively. `UnexpectedKind` carries the expected and actual `json/Kind` in that order. Use `json/kind` to inspect a value.
-- `decode-f32` and `decode-f64` accept complete JSON number tokens, including fractions and exponents. They round directly to the requested width with ties to even and preserve negative zero. Overflow or malformed tokens produce `(InvalidFloat width token)` with `Binary32` or `Binary64` and the original spelling, including when callers construct `Number` directly. Strings remain strings. Records with either width can derive both JSON traits.
-- `decode-i32` and `decode-i64` accept decimal integer tokens within the signed range, including `-0`. Fractions, exponents, overflow and malformed tokens produce `(InvalidInteger target token)` with the target width (`I32` or `I64`) and original spelling. A quoted number is a string and yields `UnexpectedKind`.
+- `decode-text` and `decode-bool` require a JSON string and boolean respectively.
+  `UnexpectedKind` carries the expected and actual `json/Kind` in that order.
+  Use `json/kind` to inspect a value.
+- `decode-f32` and `decode-f64` accept complete JSON number tokens, including fractions and exponents.
+  They round directly to the requested width with ties to even and preserve negative zero.
+  Overflow or malformed tokens produce `(InvalidFloat width token)` with `Binary32` or `Binary64` and the original spelling, including when callers construct `Number` directly.
+  Strings remain strings.
+  Records with either width can derive both JSON traits.
+- `decode-i32` and `decode-i64` accept decimal integer tokens within the signed range, including `-0`.
+  Fractions, exponents, overflow and malformed tokens produce `(InvalidInteger target token)` with the target width (`I32` or `I64`) and original spelling.
+  A quoted number is a string and yields `UnexpectedKind`.
 - `(json/decode-object value)` returns the original member array, including duplicates, or an unexpected-kind error.
-- `(json/decode-field value key decode)` requires an object and selects the first matching decoded key, like `json/field`. An absent key returns `MissingField key`. A present key passes its value to the decoder and wraps any error in `AtField key error`. Other keys are ignored.
-- `(json/decode-nullable decode)` maps explicit null to `None` and successful non-null values to `Some`. A missing field still fails.
-- `(json/decode-array decode)` builds a decoder for an array. It stops at the first error and wraps it in `AtIndex index error` with a zero-based index. Read nested errors from the root toward the failing value.
+- `(json/decode-field value key decode)` requires an object and selects the first matching decoded key, like `json/field`.
+  An absent key returns `MissingField key`.
+  A present key passes its value to the decoder and wraps any error in `AtField key error`.
+  Other keys are ignored.
+- `(json/decode-nullable decode)` maps explicit null to `None` and successful non-null values to `Some`.
+  A missing field still fails.
+- `(json/decode-array decode)` builds a decoder for an array.
+  It stops at the first error and wraps it in `AtIndex index error` with a zero-based index.
+  Read nested errors from the root toward the failing value.
 
-Use `(variant json/DecodeError Validation reason)` when the JSON representation is valid but the value violates a domain rule. Decode the underlying type first so kind and integer errors remain distinct. The reason stays available as text for pattern matching. Display quotes it as a JSON string and retains the enclosing field and index path.
+Use `(variant json/DecodeError Validation reason)` when the JSON representation is valid but the value violates a domain rule.
+Decode the underlying type first so kind and integer errors remain distinct.
+The reason stays available as text for pattern matching.
+Display quotes it as a JSON string and retains the enclosing field and index path.
 
 ```dx
 (import std/json)
@@ -1113,7 +1892,13 @@ Use `(variant json/DecodeError Validation reason)` when the JSON representation 
     (_ false)))
 ```
 
-`json/DecodeError` implements `text/Display`. Pass it directly to `text/format`, `text/of` or `cli/eprintln`. Paths start at `$`. Each field, including a missing one, uses a JSON-quoted key in brackets. Array indices use bare numbers. For example, `$["0"][2]` points to the third item under the key `"0"`. Integer diagnostics quote the original token so an invalid spelling remains visible.
+`json/DecodeError` implements `text/Display`.
+Pass it directly to `text/format`, `text/of` or `cli/eprintln`.
+Paths start at `$`.
+Each field, including a missing one, uses a JSON-quoted key in brackets.
+Array indices use bare numbers.
+For example, `$["0"][2]` points to the third item under the key `"0"`.
+Integer diagnostics quote the original token so an invalid spelling remains visible.
 
 ```dx
 (import std/json)
@@ -1129,13 +1914,20 @@ Use `(variant json/DecodeError Validation reason)` when the JSON representation 
     (_ false)))
 ```
 
-The [JSON Lines totals command](../../../../examples/json-total.dx) adds the one-based line number. Syntax errors carry a one-based UTF-16 column instead of a path. The command stops on the first failure and preserves output from earlier lines.
+The [JSON Lines totals command](../../../../examples/json-total.dx) adds the one-based line number.
+Syntax errors carry a one-based UTF-16 column instead of a path.
+The command stops on the first failure and preserves output from earlier lines.
 
 ## JSON-RPC
 
-Request, response, ID, parameter and error types implement [typed JSON encoding](#typed-json-encoding). Their encoders preserve the protocol distinction between an omitted field and explicit null. For example, `json/of` can encode an array of requests for a batch.
+Request, response, ID, parameter and error types implement [typed JSON encoding](#typed-json-encoding).
+Their encoders preserve the protocol distinction between an omitted field and explicit null.
+For example, `json/of` can encode an array of requests for a batch.
 
-Import `std/jsonrpc` as `rpc` for the [JSON-RPC 2.0](https://www.jsonrpc.org/specification) client and server library. The [implementation](../../../../std/jsonrpc.dx) has no host dependencies. Give `rpc/handle` one complete message as text and a handler. The [echo command](../../../../examples/jsonrpc.dx) handles the transport separately using one message per line.
+Import `std/jsonrpc` as `rpc` for the [JSON-RPC 2.0](https://www.jsonrpc.org/specification) client and server library.
+The [implementation](../../../../std/jsonrpc.dx) has no host dependencies.
+Give `rpc/handle` one complete message as text and a handler.
+The [echo command](../../../../examples/jsonrpc.dx) handles the transport separately using one message per line.
 
 ```lisp
 (import std/json)
@@ -1150,13 +1942,25 @@ Import `std/jsonrpc` as `rpc` for the [JSON-RPC 2.0](https://www.jsonrpc.org/spe
   (rpc/handle message describe))
 ```
 
-`rpc/Handler` accepts one `rpc/Request` and returns `(result/T json/T rpc/Error)`. An `rpc/Error` has an i32 code, text message and optional JSON data. Keep the `rpc.` method prefix for protocol extensions. The reader preserves method spelling and the handler decides which methods are available.
+`rpc/Handler` accepts one `rpc/Request` and returns `(result/T json/T rpc/Error)`.
+An `rpc/Error` has an i32 code, text message and optional JSON data.
+Keep the `rpc.` method prefix for protocol extensions.
+The reader preserves method spelling and the handler decides which methods are available.
 
-A valid notification reaches the handler but produces no response, even on a handler error. For batches, the handler runs in input order. Replies omit notifications. A batch with no replies yields `Ok None`. An empty batch yields a single invalid-request response. Malformed JSON and invalid requests produce wire errors with codes −32700 and −32600 respectively and a null ID. Only serialization failures such as a cyclic handler result produce `Err` from `rpc/handle`.
+A valid notification reaches the handler but produces no response, even on a handler error.
+For batches, the handler runs in input order.
+Replies omit notifications.
+A batch with no replies yields `Ok None`.
+An empty batch yields a single invalid-request response.
+Malformed JSON and invalid requests produce wire errors with codes −32700 and −32600 respectively and a null ID.
+Only serialization failures such as a cyclic handler result produce `Err` from `rpc/handle`.
 
 ### Reading and writing individual messages
 
-`(rpc/read-request value)` takes a `json/T` and returns `(result/T rpc/Request rpc/RequestError)`. It accepts an object with `"jsonrpc":"2.0"` and a string method. A repeated protocol field is rejected, including a duplicate spelled with JSON escapes. Other top-level fields are ignored.
+`(rpc/read-request value)` takes a `json/T` and returns `(result/T rpc/Request rpc/RequestError)`.
+It accepts an object with `"jsonrpc":"2.0"` and a string method.
+A repeated protocol field is rejected, including a duplicate spelled with JSON escapes.
+Other top-level fields are ignored.
 
 | Request field | Type | Meaning |
 |---|---|---|
@@ -1164,119 +1968,288 @@ A valid notification reaches the handler but produces no response, even on a han
 | `params` | `(option/T rpc/Params)` | Omitted, `Positional` JSON array or `Named` array of JSON members |
 | `id` | `(option/T rpc/Id)` | Omitted, `Null`, `String` or `Number` with the original numeric token |
 
-Match `ExpectedObject`, `InvalidVersion`, `InvalidMethod`, `InvalidParams`, `InvalidId` or `(Duplicate key)` on rejection. Only an omitted ID makes `(rpc/is-notification request)` true. An explicit null ID requires a reply.
+Match `ExpectedObject`, `InvalidVersion`, `InvalidMethod`, `InvalidParams`, `InvalidId` or `(Duplicate key)` on rejection.
+Only an omitted ID makes `(rpc/is-notification request)` true.
+An explicit null ID requires a reply.
 
-Construct a notification with `(new rpc/Request {method "ping"})`. To request a reply with a null ID, use `(new rpc/Request {method "ping" id (variant rpc/Id Null)})`. The `params`, `id` and error `data` fields use [optional field syntax](types.md#optional-fields). For example, `(new rpc/Error {code -32601 message "Method not found"})` omits the data member.
+Construct a notification with `(new rpc/Request {method "ping"})`.
+To request a reply with a null ID, use `(new rpc/Request {method "ping" id (variant rpc/Id Null)})`.
+The `params`, `id` and error `data` fields use [optional field syntax](types.md#optional-fields).
+For example, `(new rpc/Error {code -32601 message "Method not found"})` omits the data member.
 
-Use `rpc/write-request` to serialize a request. `(rpc/reply request outcome)` returns an optional `rpc/Response` with the original ID and a typed outcome. `rpc/write-response` serializes exactly one of `result` or `error`. Both writers return `(result/T text/T json/WriteError)`. Numeric IDs never pass through a floating-point conversion.
+Use `rpc/write-request` to serialize a request.
+`(rpc/reply request outcome)` returns an optional `rpc/Response` with the original ID and a typed outcome.
+`rpc/write-response` serializes exactly one of `result` or `error`.
+Both writers return `(result/T text/T json/WriteError)`.
+Numeric IDs never pass through a floating-point conversion.
 
 ### Reading responses
 
-`(rpc/read-response value)` takes a `json/T` and returns `(result/T rpc/Response rpc/ResponseError)`. An outer `Err` describes a malformed response. For a valid response inspect `(get response outcome)`. It contains `Ok` with a JSON value, including JSON null, or `Err` with a remote `rpc/Error`. The response ID is required, including when it is null.
+`(rpc/read-response value)` takes a `json/T` and returns `(result/T rpc/Response rpc/ResponseError)`.
+An outer `Err` describes a malformed response.
+For a valid response inspect `(get response outcome)`.
+It contains `Ok` with a JSON value, including JSON null, or `Err` with a remote `rpc/Error`.
+The response ID is required, including when it is null.
 
-The reader checks for exactly one of `result` and `error`, rejects duplicate protocol fields and ignores extensions. A remote error requires a signed i32 integer token and a string message. Decimal points, exponents and out-of-range codes produce `InvalidCode`. Omitted `data` becomes `None` and explicit null becomes `Some` containing JSON null.
+The reader checks for exactly one of `result` and `error`, rejects duplicate protocol fields and ignores extensions.
+A remote error requires a signed i32 integer token and a string message.
+Decimal points, exponents and out-of-range codes produce `InvalidCode`.
+Omitted `data` becomes `None` and explicit null becomes `Some` containing JSON null.
 
-`(rpc/read-batch value)` requires a nonempty JSON array. It returns the decoded responses in wire order, or a `rpc/BatchError` of `ExpectedArray`, `EmptyBatch` or `(InvalidItem index error)`. The zero-based index identifies the first malformed response. Neither reader changes pending requests.
+`(rpc/read-batch value)` requires a nonempty JSON array.
+It returns the decoded responses in wire order, or a `rpc/BatchError` of `ExpectedArray`, `EmptyBatch` or `(InvalidItem index error)`.
+The zero-based index identifies the first malformed response.
+Neither reader changes pending requests.
 
 ### Matching replies to requests
 
-Create one `((rpc/pending Context))` per connection. `Context` is any caller-chosen type, such as a record holding the original operation. `rpc/pending-count` reports the number outstanding. The tracker performs no I/O.
+Create one `((rpc/pending Context))` per connection.
+`Context` is any caller-chosen type, such as a record holding the original operation.
+`rpc/pending-count` reports the number outstanding.
+The tracker performs no I/O.
 
-- `(rpc/track pending request context)` registers the context for the request ID. A notification, invalid numeric token or duplicate outstanding ID returns `Err` with `Notification`, `InvalidId` or `DuplicateId` and leaves the tracker unchanged.
-- `(rpc/complete pending response)` returns `Some context` for a matching success or remote error and removes that entry. Unknown and already completed IDs return `None`.
-- `(rpc/cancel pending id)` removes a registration and returns the same optional context. Use it when sending fails or a call times out. Cancellation is local to the tracker.
+- `(rpc/track pending request context)` registers the context for the request ID.
+  A notification, invalid numeric token or duplicate outstanding ID returns `Err` with `Notification`, `InvalidId` or `DuplicateId` and leaves the tracker unchanged.
+- `(rpc/complete pending response)` returns `Some context` for a matching success or remote error and removes that entry.
+  Unknown and already completed IDs return `None`.
+- `(rpc/cancel pending id)` removes a registration and returns the same optional context.
+  Use it when sending fails or a call times out.
+  Cancellation is local to the tracker.
 
-IDs compare by variant and exact payload. The string `"1"` and numeric tokens `1`, `1.0` and `1e0` are distinct. Prefer unique string IDs for interoperability. A null ID can also occur on a protocol error with no identifiable request. Avoid reusing an ID while a delayed reply could still arrive.
+IDs compare by variant and exact payload.
+The string `"1"` and numeric tokens `1`, `1.0` and `1e0` are distinct.
+Prefer unique string IDs for interoperability.
+A null ID can also occur on a protocol error with no identifiable request.
+Avoid reusing an ID while a delayed reply could still arrive.
 
 ## WebSocket frame headers
 
-Import `std/websocket :as ws`. Call `(ws/read-header (variant ws/Role Server) data (i64/from-i32 65536))` to inspect the start of a `bytes/T` buffer at a server accepting frames up to 64 KiB. The role names the receiver. A server requires a masked frame and a client requires an unmasked frame.
+Import `std/websocket :as ws`.
+Call `(ws/read-header (variant ws/Role Server) data (i64/from-i32 65536))` to inspect the start of a `bytes/T` buffer at a server accepting frames up to 64 KiB.
+The role names the receiver.
+A server requires a masked frame and a client requires an unmasked frame.
 
 Match the returned `(result/T ws/Header ws/HeaderError)` as follows.
 
-- `(Ok h)` gives `size` in bytes (i32), `length` in payload bytes (i64), `final` (bool), `opcode` and `mask`. The payload starts at `size`. It can be absent, partial or followed by more frames. A present mask holds the four key bytes as an i32 in network order, including when all four bytes are zero.
-- `(Err (Incomplete n))` means the next parsing step needs n bytes total from the frame start. Retain the prefix and retry. A header occupies at most 14 bytes.
-- `(Err (InvalidLimit))` means the caller supplied a negative limit. `(Err (TooLarge length))` reports a declared length above the limit, even before a masking key arrives. Check this limit before reserving space for a payload.
+- `(Ok h)` gives `size` in bytes (i32), `length` in payload bytes (i64), `final` (bool), `opcode` and `mask`.
+  The payload starts at `size`.
+  It can be absent, partial or followed by more frames.
+  A present mask holds the four key bytes as an i32 in network order, including when all four bytes are zero.
+- `(Err (Incomplete n))` means the next parsing step needs n bytes total from the frame start.
+  Retain the prefix and retry.
+  A header occupies at most 14 bytes.
+- `(Err (InvalidLimit))` means the caller supplied a negative limit.
+  `(Err (TooLarge length))` reports a declared length above the limit, even before a masking key arrives.
+  Check this limit before reserving space for a payload.
 
-The reader follows [RFC 6455 §5](https://www.rfc-editor.org/rfc/rfc6455.html#section-5) with no extensions. Opcodes are `Continuation`, `Text`, `Binary`, `Close`, `Ping` and `Pong`. Wire errors are `ReservedBits`, `UnknownOpcode code`, `WrongMask`, `FragmentedControl`, `OversizedControl`, `InvalidCloseLength` (one byte), `InvalidLength` (high bit set) and `NonMinimalLength`. The reader leaves the input untouched. It checks one header only. Use `ws/advance` to check continuation ordering. Text validity and the close handshake require further processing.
+The reader follows [RFC 6455 §5](https://www.rfc-editor.org/rfc/rfc6455.html#section-5) with no extensions.
+Opcodes are `Continuation`, `Text`, `Binary`, `Close`, `Ping` and `Pong`.
+Wire errors are `ReservedBits`, `UnknownOpcode code`, `WrongMask`, `FragmentedControl`, `OversizedControl`, `InvalidCloseLength` (one byte), `InvalidLength` (high bit set) and `NonMinimalLength`.
+The reader leaves the input untouched.
+It checks one header only.
+Use `ws/advance` to check continuation ordering.
+Text validity and the close handshake require further processing.
 
 ### Writing and masking frames
 
-`(ws/write-header sender final opcode length)` returns `(result/T bytes/T ws/HeaderError)`. Supply `(variant ws/Sender FromServer)` for unmasked output or `(variant ws/Sender FromClient key)` for masked output. The client adapter supplies a fresh unpredictable i32 key for each frame as required by [RFC 6455 §5.3](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.3). The codec has no randomness or I/O imports.
+`(ws/write-header sender final opcode length)` returns `(result/T bytes/T ws/HeaderError)`.
+Supply `(variant ws/Sender FromServer)` for unmasked output or `(variant ws/Sender FromClient key)` for masked output.
+The client adapter supplies a fresh unpredictable i32 key for each frame as required by [RFC 6455 §5.3](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.3).
+The codec has no randomness or I/O imports.
 
-The writer returns just the header, using the shortest length encoding. The i64 length counts payload bytes. Negative lengths yield `InvalidLength`. Both directions reject fragmented or oversized control frames and a one-byte Close payload.
+The writer returns just the header, using the shortest length encoding.
+The i64 length counts payload bytes.
+Negative lengths yield `InvalidLength`.
+Both directions reject fragmented or oversized control frames and a one-byte Close payload.
 
-For masked frames, start at position zero. `(ws/mask-chunk key position chunk)` returns a `ws/Masked` value. Its `data` field contains fresh bytes and `next` is the next key index modulo four. Keep the same key and pass `next` to the next chunk of this frame. Empty chunks preserve the position. Reset at every frame, including continuations. The same operation unmasks incoming bytes. Unmasked payloads pass through unchanged.
+For masked frames, start at position zero.
+`(ws/mask-chunk key position chunk)` returns a `ws/Masked` value.
+Its `data` field contains fresh bytes and `next` is the next key index modulo four.
+Keep the same key and pass `next` to the next chunk of this frame.
+Empty chunks preserve the position.
+Reset at every frame, including continuations.
+The same operation unmasks incoming bytes.
+Unmasked payloads pass through unchanged.
 
 ### Tracking fragmented messages
 
-Use `(ws/messages limit)` once per receiving direction. It returns `(result/T ws/Messages ws/MessageError)`. The inclusive i64 limit counts payload bytes across one data message, independently of the per-frame limit passed to `ws/read-header`. Zero allows empty messages. A negative limit yields `InvalidMessageLimit`.
+Use `(ws/messages limit)` once per receiving direction.
+It returns `(result/T ws/Messages ws/MessageError)`.
+The inclusive i64 limit counts payload bytes across one data message, independently of the per-frame limit passed to `ws/read-header`.
+Zero allows empty messages.
+A negative limit yields `InvalidMessageLimit`.
 
-Pass each validated header to `(ws/advance state header)`. On `Ok step`, process `(get step part)` and use `(get step next)` for the next frame. This operation reads no payload and leaves the previous state intact.
+Pass each validated header to `(ws/advance state header)`.
+On `Ok step`, process `(get step part)` and use `(get step next)` for the next frame.
+This operation reads no payload and leaves the previous state intact.
 
-- `(Data kind total final)` preserves `TextMessage` or `BinaryMessage` across continuations. The i64 total includes the current frame. A final part completes the message and resets the count for the next one.
+- `(Data kind total final)` preserves `TextMessage` or `BinaryMessage` across continuations.
+  The i64 total includes the current frame.
+  A final part completes the message and resets the count for the next one.
 - `(Control (Ping))` and `(Control (Pong))` preserve the current message and consume none of its allowance.
-- `(Control (Close))` discards any pending message and ends this direction. Further frames yield `AfterClose`.
+- `(Control (Close))` discards any pending message and ends this direction.
+  Further frames yield `AfterClose`.
 
-For example, a nonfinal text frame of three bytes, a Ping and a final continuation of two bytes produce `(Data (TextMessage) 3 false)`, `(Control (Ping))` and `(Data (TextMessage) 5 true)`. See [RFC 6455 §5.4](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.4).
+For example, a nonfinal text frame of three bytes, a Ping and a final continuation of two bytes produce `(Data (TextMessage) 3 false)`, `(Control (Ping))` and `(Data (TextMessage) 5 true)`.
+See [RFC 6455 §5.4](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.4).
 
-`UnexpectedContinuation` means no message was open. `ExpectedContinuation` rejects a second data message while one is open. `(MessageTooLarge used length)` reports the prior count and incoming size separately so even a sum beyond signed i64 is representable. A manually constructed header with a negative length yields `NegativeLength`. A protocol error should end processing of the offending stream.
+`UnexpectedContinuation` means no message was open.
+`ExpectedContinuation` rejects a second data message while one is open.
+`(MessageTooLarge used length)` reports the prior count and incoming size separately so even a sum beyond signed i64 is representable.
+A manually constructed header with a negative length yields `NegativeLength`.
+A protocol error should end processing of the offending stream.
 
 ### Receiving payload chunks
 
-1. Create a receiver with `(ws/receiver message-limit)`. It returns `(result/T ws/Receiver ws/MessageError)`. Keep one receiver per direction.
-2. Pass each header from `ws/read-header` to `(ws/begin-frame state header)`. This checks ordering and cumulative size with `ws/advance`. It returns the receiver for the payload or a `ReceiveError`.
-3. Call `(ws/receive state bytes)` with at most the remaining bytes in the frame. For an empty frame, pass an empty buffer once. On `Ok chunk`, carry `(get chunk next)` forward. A zero i64 `remaining` means the frame is complete. Only then begin another header.
-4. At EOF, `(ws/finish state)` checks for an unfinished frame or message. This checks framing only. A complete close handshake has separate requirements.
+1. Create a receiver with `(ws/receiver message-limit)`.
+   It returns `(result/T ws/Receiver ws/MessageError)`.
+   Keep one receiver per direction.
+2. Pass each header from `ws/read-header` to `(ws/begin-frame state header)`.
+   This checks ordering and cumulative size with `ws/advance`.
+   It returns the receiver for the payload or a `ReceiveError`.
+3. Call `(ws/receive state bytes)` with at most the remaining bytes in the frame.
+   For an empty frame, pass an empty buffer once.
+   On `Ok chunk`, carry `(get chunk next)` forward.
+   A zero i64 `remaining` means the frame is complete.
+   Only then begin another header.
+4. At EOF, `(ws/finish state)` checks for an unfinished frame or message.
+   This checks framing only.
+   A complete close handshake has separate requirements.
 
-For data frames, match `(get chunk payload)` on `(TextChunk text end)` or `(BinaryChunk bytes end)`. The flag marks the last chunk of the whole message. A text chunk can be empty while a UTF-8 scalar is pending. The receiver unmasks before decoding. Mask position resets for each frame. Unmasked binary chunks reuse the input buffer. Clone those bytes before reusing that storage.
+For data frames, match `(get chunk payload)` on `(TextChunk text end)` or `(BinaryChunk bytes end)`.
+The flag marks the last chunk of the whole message.
+A text chunk can be empty while a UTF-8 scalar is pending.
+The receiver unmasks before decoding.
+Mask position resets for each frame.
+Unmasked binary chunks reuse the input buffer.
+Clone those bytes before reusing that storage.
 
-For control frames, `PendingControl` means more bytes are needed. The receiver buffers up to 125 bytes, then delivers exactly one `(PingData bytes)`, `(PongData bytes)` or `(CloseData payload)`. Ping and Pong leave a partial text scalar intact. A new header with an oversized control length is rejected by `read-header`. The receiver also checks this bound for manually constructed headers and reports `OversizedControlPayload`.
+For control frames, `PendingControl` means more bytes are needed.
+The receiver buffers up to 125 bytes, then delivers exactly one `(PingData bytes)`, `(PongData bytes)` or `(CloseData payload)`.
+Ping and Pong leave a partial text scalar intact.
+A new header with an oversized control length is rejected by `read-header`.
+The receiver also checks this bound for manually constructed headers and reports `OversizedControlPayload`.
 
-The receiver preserves its previous state. `utf8/clone` makes an independent decoder snapshot so even a failed decode cannot change an earlier receiver. Errors include `(Order error)`, `ExpectedHeader`, `(IncompleteFrame remaining)`, `IncompleteMessage`, `(ExcessPayload remaining supplied)` and `(InvalidText offset)`. The text offset is the zero-based i64 byte index of the invalid or truncated scalar in the message. Discard the message on error, including previously emitted text.
+The receiver preserves its previous state.
+`utf8/clone` makes an independent decoder snapshot so even a failed decode cannot change an earlier receiver.
+Errors include `(Order error)`, `ExpectedHeader`, `(IncompleteFrame remaining)`, `IncompleteMessage`, `(ExcessPayload remaining supplied)` and `(InvalidText offset)`.
+The text offset is the zero-based i64 byte index of the invalid or truncated scalar in the message.
+Discard the message on error, including previously emitted text.
 
 ### Close payloads
 
-Call `(ws/read-close data)` with a complete unmasked Close body, excluding the header. It returns `(result/T ws/ClosePayload ws/CloseError)`. Match `NoStatus` for an empty body or `(Status code reason)` for a two-byte big-endian code and a possibly empty UTF-8 reason. For example, bytes `03 e8` mean `(Status 1000 "")`. An empty body has a different meaning. When using `ws/receive`, the receiver does this decoding and wraps any error in `(InvalidClose error)`.
+Call `(ws/read-close data)` with a complete unmasked Close body, excluding the header.
+It returns `(result/T ws/ClosePayload ws/CloseError)`.
+Match `NoStatus` for an empty body or `(Status code reason)` for a two-byte big-endian code and a possibly empty UTF-8 reason.
+For example, bytes `03 e8` mean `(Status 1000 "")`.
+An empty body has a different meaning.
+When using `ws/receive`, the receiver does this decoding and wraps any error in `(InvalidClose error)`.
 
-`(ws/write-close (variant ws/ClosePayload Status 1000 "done"))` returns the unmasked bytes in `Ok`. Use the resulting byte count with `ws/write-header` and apply the client mask if needed. `(variant ws/ClosePayload NoStatus)` encodes as zero bytes. A reason may occupy at most 123 UTF-8 bytes. The writer rejects oversized reasons without truncation.
+`(ws/write-close (variant ws/ClosePayload Status 1000 "done"))` returns the unmasked bytes in `Ok`.
+Use the resulting byte count with `ws/write-header` and apply the client mask if needed.
+`(variant ws/ClosePayload NoStatus)` encodes as zero bytes.
+A reason may occupy at most 123 UTF-8 bytes.
+The writer rejects oversized reasons without truncation.
 
-The base codec accepts 1000–1003, 1007–1014 and 3000–4999. The last range includes application and private codes. The codec does not check ownership of individual registrations or endpoint-specific policy. It excludes reserved local indicators such as 1005, 1006 and 1015. See [RFC 6455 §5.5.1](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.1), [§7.4](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4) and the [IANA registry](https://www.iana.org/assignments/websocket/websocket.xhtml#close-code-number).
+The base codec accepts 1000–1003, 1007–1014 and 3000–4999.
+The last range includes application and private codes.
+The codec does not check ownership of individual registrations or endpoint-specific policy.
+It excludes reserved local indicators such as 1005, 1006 and 1015.
+See [RFC 6455 §5.5.1](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.1), [§7.4](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4) and the [IANA registry](https://www.iana.org/assignments/websocket/websocket.xhtml#close-code-number).
 
-Errors are `(BadSize bytes)` for one byte or over 125, `(BadCode code)`, `(BadUtf8 byte-offset)` measured from the start of the Close body including the code, `(BadText unit-offset)` measured in UTF-16 units of a malformed host-supplied reason, and `ReasonTooLong`. Use the closing handshake below to coordinate replies and transport shutdown.
+Errors are `(BadSize bytes)` for one byte or over 125, `(BadCode code)`, `(BadUtf8 byte-offset)` measured from the start of the Close body including the code, `(BadText unit-offset)` measured in UTF-16 units of a malformed host-supplied reason and `ReasonTooLong`.
+Use the closing handshake below to coordinate replies and transport shutdown.
 
 ### Closing handshake
 
-Use `(ws/closing role)` once per open connection. Call `(ws/close-step state event)` for each event and carry the returned step's `next` state forward. The result is `(result/T ws/CloseStep ws/CloseError)`. A rejected local payload leaves the current state usable. The transition performs no I/O.
+Use `(ws/closing role)` once per open connection.
+Call `(ws/close-step state event)` for each event and carry the returned step's `next` state forward.
+The result is `(result/T ws/CloseStep ws/CloseError)`.
+A rejected local payload leaves the current state usable.
+The transition performs no I/O.
 
-- Send `RequestClose payload` to initiate shutdown. Supply `PeerClose payload` only after receiving a validated `CloseData`. A peer-first reply echoes the status code without its reason. For no status or client-only code 1010 the reply is empty. A server cannot request code 1010.
-- When `stop-writes` is true, stop accepting application data. A `SendClose bytes` action supplies the unmasked body. Build the header, mask for a client and report `CloseSent` only after writing the whole frame. Report `SendFailed` on failure. Repeated requests and simultaneous peer shutdown cannot produce a second send.
-- The adapter supplies `Eof` and `Timeout`. Once both Close frames are confirmed the server releases immediately. The client waits for EOF or its shutdown deadline and then releases. Both cases yield `Release (Complete peer)`. Before both frames are confirmed, transport loss, failed send and deadline expiry produce `Release (Aborted failure peer-option)`. The failure is `UnexpectedEof`, `WriteFailed` or `TimedOut`. The first received status is preserved, including an explicit `NoStatus`.
-- On `Release`, dispose of transport resources once. Later events yield `NoAction`. Adapters own deadlines and cancellation. See [RFC 6455 §5.5.1](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.1).
+- Send `RequestClose payload` to initiate shutdown.
+  Supply `PeerClose payload` only after receiving a validated `CloseData`.
+  A peer-first reply echoes the status code without its reason.
+  For no status or client-only code 1010 the reply is empty.
+  A server cannot request code 1010.
+- When `stop-writes` is true, stop accepting application data.
+  A `SendClose bytes` action supplies the unmasked body.
+  Build the header, mask for a client and report `CloseSent` only after writing the whole frame.
+  Report `SendFailed` on failure.
+  Repeated requests and simultaneous peer shutdown cannot produce a second send.
+- The adapter supplies `Eof` and `Timeout`.
+  Once both Close frames are confirmed the server releases immediately.
+  The client waits for EOF or its shutdown deadline and then releases.
+  Both cases yield `Release (Complete peer)`.
+  Before both frames are confirmed, transport loss, failed send and deadline expiry produce `Release (Aborted failure peer-option)`.
+  The failure is `UnexpectedEof`, `WriteFailed` or `TimedOut`.
+  The first received status is preserved, including an explicit `NoStatus`.
+- On `Release`, dispose of transport resources once.
+  Later events yield `NoAction`.
+  Adapters own deadlines and cancellation.
+  See [RFC 6455 §5.5.1](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5.1).
 
 ## Trees and graphs
 
 For a [directory walk](commands.md#walking-a-directory), use `directory/walk` with a listing function and optional descent predicate.
 
-`(iter/of-tree root children)` returns a lazy preorder traversal. The callback takes one item and returns a fresh `(iter/T Item)` of its children. Pulling the root does no expansion. Each later pull expands the previously yielded node, then takes the next item from the stack of sibling cursors. Sibling order follows the child iterator. The traversal keeps one cursor per active level. Shared nodes are revisited. Use a graph for cyclic data.
+`(iter/of-tree root children)` returns a lazy preorder traversal.
+The callback takes one item and returns a fresh `(iter/T Item)` of its children.
+Pulling the root does no expansion.
+Each later pull expands the previously yielded node, then takes the next item from the stack of sibling cursors.
+Sibling order follows the child iterator.
+The traversal keeps one cursor per active level.
+Shared nodes are revisited.
+Use a graph for cyclic data.
 
 ### S-expression adapters
 
-Import `std/sexp`. A `sexp/T` is a quoted `(String text)` or a tagged `(Node tag items)` with an array of children. This data representation deliberately covers a subset of dX syntax. Use `sexp/children` for immediate children and `sexp/walk` for preorder. `sexp/write` returns `(result/T text/T sexp/Error)`. A tag starts with an ASCII letter or underscore and continues with those characters, digits, hyphens or slashes. The names true, false and null are reserved. An invalid tag yields `InvalidTag tag`. Put external keys and values in string leaves to preserve quoting.
+Import `std/sexp`.
+A `sexp/T` is a quoted `(String text)` or a tagged `(Node tag items)` with an array of children.
+This data representation deliberately covers a subset of dX syntax.
+Use `sexp/children` for immediate children and `sexp/walk` for preorder.
+`sexp/write` returns `(result/T text/T sexp/Error)`.
+A tag starts with an ASCII letter or underscore and continues with those characters, digits, hyphens or slashes.
+The names true, false and null are reserved.
+An invalid tag yields `InvalidTag tag`.
+Put external keys and values in string leaves to preserve quoting.
 
-`sexp/of-json` maps a `json/T` to `(result/T sexp/T sexp/Error)`. Objects preserve member order and duplicates. Numbers keep their exact token spelling as a quoted leaf. For example, `{"x":1.0,"x":[null,true]}` becomes `(object (field "x" (number "1.0")) (field "x" (array (nil) (bool "true"))))`. Both conversion and writing return `TooDeep` if the output tree exceeds depth 128, counting the root at zero and including field nodes and leaves. The lazy walker itself has no depth limit or cycle detection.
+`sexp/of-json` maps a `json/T` to `(result/T sexp/T sexp/Error)`.
+Objects preserve member order and duplicates.
+Numbers keep their exact token spelling as a quoted leaf.
+For example, `{"x":1.0,"x":[null,true]}` becomes `(object (field "x" (number "1.0")) (field "x" (array (nil) (bool "true"))))`.
+Both conversion and writing return `TooDeep` if the output tree exceeds depth 128, counting the root at zero and including field nodes and leaves.
+The lazy walker itself has no depth limit or cycle detection.
 
 ### Directed graphs
 
-Import `std/digraph`. Use `((digraph/create text/T))` to create a mutable `(digraph/T text/T)`. Keys must implement `hash/Hash` and remain stable while stored. Keep node records separately when they carry mutable data.
+Import `std/digraph`.
+Use `((digraph/create text/T))` to create a mutable `(digraph/T text/T)`.
+Keys must implement `hash/Hash` and remain stable while stored.
+Keep node records separately when they carry mutable data.
 
-- `digraph/add-node` registers an isolated node. `digraph/connect` adds a directed edge and registers both endpoints. Both return true for a new insertion. Self-links are allowed.
-- `digraph/size` counts nodes. `digraph/contains` checks membership. `digraph/neighbors` and `digraph/predecessors` return fresh arrays of outgoing and incoming neighbors in insertion order. A missing key has no neighbors.
-- `digraph/breadth-first` and `digraph/reverse-breadth-first` return iterators starting at the supplied node. A missing start yields nothing. The cursor marks nodes when enqueued, visiting each reachable key once even with cycles or shared children. Each pull reads the current adjacency of the returned node. Finish a traversal before mutating the graph for a consistent view.
-- `digraph/is-strongly-connected` checks whether every node can reach every other node. It returns false for an empty graph and true for a single node. It traverses outgoing and incoming edges from the same start in linear time. Run `tests/run-wasm.sh trees` to compare all 512 three-node graphs against transitive closure.
+- `digraph/add-node` registers an isolated node.
+  `digraph/connect` adds a directed edge and registers both endpoints.
+  Both return true for a new insertion.
+  Self-links are allowed.
+- `digraph/size` counts nodes.
+  `digraph/contains` checks membership.
+  `digraph/neighbors` and `digraph/predecessors` return fresh arrays of outgoing and incoming neighbors in insertion order.
+  A missing key has no neighbors.
+- `digraph/breadth-first` and `digraph/reverse-breadth-first` return iterators starting at the supplied node.
+  A missing start yields nothing.
+  The cursor marks nodes when enqueued, visiting each reachable key once even with cycles or shared children.
+  Each pull reads the current adjacency of the returned node.
+  Finish a traversal before mutating the graph for a consistent view.
+- `digraph/is-strongly-connected` checks whether every node can reach every other node.
+  It returns false for an empty graph and true for a single node.
+  It traverses outgoing and incoming edges from the same start in linear time.
+  Run `tests/run-wasm.sh trees` to compare all 512 three-node graphs against transitive closure.
 
 The [import report](../../../../compiler/deps.dx) uses outgoing edges for dependencies and incoming edges for affected modules.
 
 ## Processes
 
-Use [process/run and process/shell](commands.md#child-processes) for synchronous host commands. A process grant gives the chosen executable access to the host as the current user.
+Use [process/run and process/shell](commands.md#child-processes) for synchronous host commands.
+A process grant gives the chosen executable access to the host as the current user.

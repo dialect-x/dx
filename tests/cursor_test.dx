@@ -19,7 +19,8 @@
   (method iter/Cursor next cursor))
 
 (test "a cursor and its iterators share position without pulling ahead"
-  (let/* [(c (new Countdown 4 0))
+  (let/* [
+    (c (new Countdown 4 0))
     (a (iter/of-cursor c))
     (b (iter/of-cursor c))]
     (and (= (get c pulls) 0)
@@ -31,7 +32,8 @@
       (match (iter/next b) ((None) true) (_ false)))))
 
 (test "converting lookahead consumes its buffered item first"
-  (let/* [(c (lookahead/of-iter (iter/range 40 43)))
+  (let/* [
+    (c (lookahead/of-iter (iter/range 40 43)))
     (first (lookahead/peek c))
     (items (iter/of-cursor c))]
     (and (= (option/value-or first 0) 40)
@@ -41,10 +43,11 @@
       (match (advance c) ((None) true) (_ false)))))
 
 (test "a line cursor stays exhausted after reporting an input error"
-  (let/* [(chunks (iter/of-array (array/literal (result/T text/T i32/T)
-    (variant result/T Ok "line\r")
-    (variant result/T Err 42)
-    (variant result/T Ok "tail"))))
+  (let/* [
+    (chunks (iter/of-array (array/literal (result/T text/T i32/T)
+      (variant result/T Ok "line\r")
+      (variant result/T Err 42)
+      (variant result/T Ok "tail"))))
     (lines (text/try-lines chunks))]
     (and
       (match (iter/next lines) ((Some (Ok s)) (text/= s "line")) (_ false))

@@ -52,9 +52,9 @@ fn EnumDef::add_case(
 fn emit_enum(out : StringBuilder, i : Int32, def : EnumDef) -> Unit {
   out.write_string(" (type $e\{i} (sub (struct (field i32))))")
   if !def.has_payload {
-    // The base struct stores the whole value. Imported enums previously
-    // encoded their case count in the recursion group via one subtype per
-    // case. Preserve that distinction with a base-four result signature.
+    // The base struct stores the whole value.
+    // Imported enums previously encoded their case count in the recursion group via one subtype per case.
+    // Preserve that distinction with a base-four result signature.
     if def.identity is Some(_) {
       out.write_string(" (type (func (result")
       for n = def.cases.length(); n > 0; n = n >> 2 {
@@ -175,8 +175,8 @@ fn Scope::variant_function(
 }
 
 ///|
-/// Keep the case token for type queries and the outer apply token for
-/// payload locations. Only immediately invoked constructor values qualify.
+/// Keep the case token for type queries and the outer apply token for payload locations.
+/// Only immediately invoked constructor values qualify.
 priv struct VariantCall {
   head : Form
   annotation : Form
@@ -403,7 +403,8 @@ priv enum PatternSpace {
   TextValue(String)
   TextExcept(@hashset.HashSet[String])
   IntegerRange(ValueType, Int64, Int64)
-  // Slot zero is the length interval. Remaining slots constrain the prefix.
+  // Slot zero is the length interval.
+  // Remaining slots constrain the prefix.
   ArrayItems(ValueType, Array[PatternSpace])
   RecordFields(Int32, String, Array[PatternSpace])
   Constructor(Int32, String, Int32, Array[PatternSpace])
@@ -682,8 +683,8 @@ fn TypeEnv::split_pattern(
       (fields, product, args => Constructor(index, name, tag, args))
     }
     ArrayItems(ty, fields) => {
-      // Compare lengths first. A shorter prefix leaves any constraints
-      // on later elements intact, including when an exact length is split off.
+      // Compare lengths first.
+      // A shorter prefix leaves any constraints on later elements intact, including when an exact length is split off.
       let product = match region {
         ArrayItems(_, args) => args.copy()
         AnyValue => [IntegerRange(I32, 0L, MaxArrayLength)]
@@ -714,8 +715,8 @@ fn TypeEnv::split_pattern(
     } else if product[i] is AnyValue &&
       !(field is AnyValue) &&
       pattern is RecordFields(index, _, _) {
-      // A guard may have cleared the previous constraint on a mutable
-      // field. Its storage width still applies when we test it again.
+      // A guard may have cleared the previous constraint on a mutable field.
+      // Its storage width still applies when we test it again.
       product[i] = packed_pattern_domain(self.types[index].packed_max(i))
     }
     let (both, outside) = self.split_pattern(product[i], field)
@@ -1158,7 +1159,8 @@ fn choice_selector(
   choice_conditions : Array[CheckedExpr],
   slot : Int32,
 ) -> CheckedExpr {
-  // Zero falls through. Positive indices select the projections of the first match.
+  // Zero falls through.
+  // Positive indices select the projections of the first match.
   let mut selected : CheckedExpr = {
     ty: I32,
     op: Plain("i32.const 0"),
@@ -1875,8 +1877,7 @@ fn Form::has_scalar_alias(self : Form) -> Bool {
 }
 
 ///|
-/// All bindings in a scalar pattern refer to the saved subject, including
-/// bindings contributed by separate alternatives of the same group.
+/// All bindings in a scalar pattern refer to the saved subject, including bindings contributed by separate alternatives of the same group.
 fn Scope::scalar_pattern_aliases(
   self : Scope,
   pattern : Form,
@@ -2011,8 +2012,8 @@ fn Scope::check_ordered_scalar_match(
       if guard_form is None {
         remaining = arm_remaining
       }
-      // Keep checking every pattern, guard and body. For a known text
-      // subject the coverage set already tells us whether to run the guard.
+      // Keep checking every pattern, guard and body.
+      // For a known text subject the coverage set already tells us whether to run the guard.
       if literal is Some(index) {
         if !seen.contains(self.records.texts[index]) {
           tests.push(bool_constant(false))
@@ -2211,8 +2212,7 @@ fn Scope::check_match(
           }
         _ => raise InvalidPattern
       }
-      // Once earlier arms exclude null (or every present value), the
-      // remaining arm can inspect the saved subject without a second test.
+      // Once earlier arms exclude null (or every present value), the remaining arm can inspect the saved subject without a second test.
       let presence_known = if !(pattern
         is (Null | List([Symbol("non-null"), _]))) {
         false
@@ -2492,9 +2492,8 @@ fn Scope::check_pattern_arm(
           }
         err => raise err
       }
-      // A guard may mutate a record supplying a reference binding. Save that
-      // reference in a defaultable local so the body can restore the same value
-      // with a dominating assignment, without evaluating the projection again.
+      // A guard may mutate a record supplying a reference binding.
+      // Save that reference in a defaultable local so the body can restore the same value with a dominating assignment, without evaluating the projection again.
       let refs = []
       for i, binding in bindings {
         let projection = binding.operands[0]

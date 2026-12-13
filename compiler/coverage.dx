@@ -11,8 +11,8 @@
   (Interval i32/T i32/T)
   (Case text/T (array/T text/T) i32/T (array/T Pattern))
   (Or (array/T Pattern)))
-; The path records a witness for each expanded column. An empty
-; component means this column did not constrain the missing case.
+; The path records a witness for each expanded column.
+; An empty component means this column did not constrain the missing case.
 (struct Missing [(type text/T) (name text/T) (path (list/T text/T))])
 
 (fn/private gap [(type text/T) (name text/T)] Missing
@@ -24,8 +24,8 @@
     ((Some found) (variant _ Some (with found
       {path (list/prepend value (list/drop (get found path) skip))})))))
 
-; Each row is a stack of patterns still to check. Specializing the head
-; pushes its payload ahead of the siblings, sharing the rest of the row.
+; Each row is a stack of patterns still to check.
+; Specializing the head pushes its payload ahead of the siblings, sharing the rest of the row.
 (fn/private row [(pattern Pattern)] (list/T Pattern)
   (list/prepend pattern (list/empty)))
 
@@ -33,8 +33,8 @@
   (if (= count 0) rest
     (push fields (- count 1) (list/prepend (array/get fields (- count 1)) rest))))
 
-; Expand just the current column. Alternatives share the same suffix,
-; including any choices in later fields.
+; Expand just the current column.
+; Alternatives share the same suffix, including any choices in later fields.
 (fn/private add-row [(rows (list/T (list/T Pattern))) (items (list/T Pattern))]
   (list/T (list/T Pattern))
   (match items
@@ -61,14 +61,15 @@
 (fn/private split [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (arities (array/T i32/T)) (names (array/T text/T)) (i i32/T)] (option/T Missing)
   (if (= i (array/length arities)) (variant _ None)
-    (let/* [(fields (array/repeat (variant Pattern Any) (array/get arities i)))
+    (let/* [
+      (fields (array/repeat (variant Pattern Any) (array/get arities i)))
       (branch (specialize rows i fields))]
       (match (search branch (push fields (array/length fields) rest))
         ((None) (split rows rest arities names (+ i 1)))
         ((:as _ answer) (prefix (array/get names i) (array/length fields) answer))))))
 
-; If any constructor is absent, only wildcard rows can cover it. Their
-; suffixes suffice to decide all constructors, including those present.
+; If any constructor is absent, only wildcard rows can cover it.
+; Their suffixes suffice to decide all constructors, including those present.
 (fn/private wildcard [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (type text/T) (names (array/T text/T))] (option/T Missing)
   (let arities (array/repeat -1 (array/length names))
@@ -121,8 +122,8 @@
             (if (= end limit) (variant _ None) (interval rows rest (+ end 1) limit))))
         ((:as _ answer) (prefix (text/of-i32 point) 0 answer))))))
 
-; A literal can match an equal decoded string or a wildcard. For an
-; arbitrary string only wildcard rows can cover the unseen values.
+; A literal can match an equal decoded string or a wildcard.
+; For an arbitrary string only wildcard rows can cover the unseen values.
 (fn/private strings [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (candidate (option/T text/T))] (option/T Missing)
   (let active (list/filter-map rows (lambda [items]
@@ -154,8 +155,8 @@
             (array/get values i) "_")))
           (if (= count 0) "(:array)" (text/format "(:array " (text/join fields " ") ")")))))))
 
-; Pad a prefix to the length being examined. All remaining columns
-; (including constraints on sibling payloads) stay attached to the row.
+; Pad a prefix to the length being examined.
+; All remaining columns (including constraints on sibling payloads) stay attached to the row.
 (fn/private pad [(items (array/T Pattern)) (count i32/T) (rest (list/T Pattern))] (list/T Pattern)
   (if (= count (array/length items)) (push items count rest)
     (pad items (- count 1) (list/prepend (variant Pattern Any) rest))))
@@ -176,12 +177,14 @@
       (_ (match (search active (pad parts count rest))
         ((None) (variant _ None))
         ((Some found)
-          (let/* [(path (get found path)) (name (render-product labels count path))
+          (let/* [
+            (path (get found path))
+            (name (render-product labels count path))
             (tail (list/drop path count))]
             (variant _ Some (new Missing type name (list/prepend name tail))))))))))
 
-; Lengths past the longest prefix have identical constraints. Prefer
-; reporting a completely absent length before a missing element pattern.
+; Lengths past the longest prefix have identical constraints.
+; Prefer reporting a completely absent length before a missing element pattern.
 (fn/private lengths [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (type text/T) (parts (array/T Pattern)) (size i32/T) (limit i32/T) (first (option/T Missing))]
   (option/T Missing)
@@ -199,14 +202,16 @@
 
 (fn/private sequence [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (type text/T) (parts (array/T Pattern)) (more bool/T)] (option/T Missing)
-  (let/* [(size (array/length parts))
+  (let/* [
+    (size (array/length parts))
     (limit (if more (list/fold rows size (lambda [n items]
       (match items
         ((Link (Array _ fields _) _) :when (>= (array/length fields) n) (+ (array/length fields) 1))
         (_ n)))) size))]
     (lengths rows rest type parts size limit (variant _ None))))
 
-; The matrix is nonempty here. An empty candidate is therefore covered.
+; The matrix is nonempty here.
+; An empty candidate is therefore covered.
 (fn/private search-column [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
   (match candidate
     ((Empty) (variant _ None))

@@ -14,8 +14,8 @@
   (Alias symbols/Definition Type) (Substitution Type))
 (struct Type [(source sources/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
 (struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbols/Definition)])
-; A constructor can learn its type from another branch. A generic
-; call needs an enclosing expectation or another argument of its caller.
+; A constructor can learn its type from another branch.
+; A generic call needs an enclosing expectation or another argument of its caller.
 (enum Demand (Invalid) (Argument) (Sibling))
 (struct Error [(source sources/Source) (token reader/Form) (message text/T) (demand Demand)])
 
@@ -75,7 +75,8 @@
 (fn/private expand [(ctx Context) (token reader/Form) (item symbols/Definition)
   (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)] (result/T Head Error)
   (if (contains-definition (get ctx aliases) item) (raise (error ctx token "cyclic type alias"))
-    (let/* [(child (try-result (instantiate ctx item params args (list/prepend item (get ctx aliases)) (! (get item private)))))
+    (let/* [
+      (child (try-result (instantiate ctx item params args (list/prepend item (get ctx aliases)) (! (get item private)))))
       (value (try-result (annotation child body)))]
       (variant _ Ok (variant Head Alias item value)))))
 
@@ -94,7 +95,8 @@
       (instantiate ctx item params args (list/empty) public-interface))))
 
 (fn/private lookup-type [(ctx Context) (token reader/Form) (name text/T)] (result/T symbols/Definition Error)
-  (let/* [(owner (get (get ctx item) owner))
+  (let/* [
+    (owner (get (get ctx item) owner))
     (item (try-result (symbols/lookup (get ctx index) owner (variant _ Type) name)
       :map-error (lambda [problem]
         (error ctx token (match problem
@@ -140,7 +142,8 @@
 
 (fn/private make-type [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))]
   (result/T Type Error)
-  (let/* [(head (try-result (resolve ctx token name args)))
+  (let/* [
+    (head (try-result (resolve ctx token name args)))
     (display (match head
       ((Named item) (symbols/spelling (get ctx index) (get ctx display-owner) item))
       (_ name)))]
@@ -149,8 +152,8 @@
 (fn annotation [(ctx Context) (form reader/Form)] (result/T Type Error)
   (type-form ctx form (variant _ None)))
 
-; Each written hole is its own binder, including repeated holes inside
-; a single argument. Ordinary annotations still reject holes.
+; Each written hole is its own binder, including repeated holes inside a single argument.
+; Ordinary annotations still reject holes.
 (struct Holes [(parameter text/T) (slots (vector/T Type))])
 
 (fn type-form [(ctx Context) (form reader/Form) (holes (option/T Holes))] (result/T Type Error)
@@ -171,8 +174,8 @@
         (make-type ctx token name args)))
     (_ (raise (error ctx form "unsupported type annotation")))))
 
-; Keep the resolved parent closure with each binder. Inherited names
-; belong to the trait's namespace, even when its caller uses an alias.
+; Keep the resolved parent closure with each binder.
+; Inherited names belong to the trait's namespace, even when its caller uses an alias.
 (fn/private requirements [(ctx Context) (slot i32/T) (binder reader/Form)
   (items (array/T reader/Form)) (at i32/T) (stack (list/T symbols/Definition))
   (direct (list/T symbols/Definition)) (out (vector/T Bound))] (result/T unit/T Error)
@@ -180,10 +183,11 @@
     (let token (array/get items at)
       (match (get token value)
         ((Symbol name)
-          (let/* [(item (try-result (symbols/lookup (get ctx index) (owner ctx) (variant _ Trait) name)
-            :map-error (lambda [issue] (error ctx token (match issue
-              ((MissingScope path) (text/format "namespace unavailable in input: " path))
-              (_ (text/format "unknown trait '" name "'")))))))
+          (let/* [
+            (item (try-result (symbols/lookup (get ctx index) (owner ctx) (variant _ Trait) name)
+              :map-error (lambda [issue] (error ctx token (match issue
+                ((MissingScope path) (text/format "namespace unavailable in input: " path))
+                (_ (text/format "unknown trait '" name "'")))))))
             (_ (if (contains-definition direct item)
               (raise (error ctx token (text/format "duplicate trait bound '" name "'"))) ()))
             (_ (if (and (get ctx public-interface) (get item private))
@@ -243,20 +247,23 @@
 (fn/private hole [(form reader/Form)] bool/T
   (match (get form value) ((Symbol "_") true) (_ false)))
 
-; Only omitted arguments introduce inference slots. Keep the written hole
-; as the occurrence and the declaration parameter as the binder.
+; Only omitted arguments introduce inference slots.
+; Keep the written hole as the occurrence and the declaration parameter as the binder.
 (fn/private template [(ctx Context) (token reader/Form) (name text/T) (written (array/T reader/Form))]
   (result/T Constructor Error)
   (let item (try-result (lookup-type ctx token name))
     (match (get (get item form) value)
       ((Group 40 (:array _ head :rest))
-        (let/* [(child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false))
+        (let/* [
+          (child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false))
           (vars (try-result (variables child head (variant _ None))))
           (bare (= (array/length written) 0))
           (_ (if bare () (try-result (check-arity ctx token name (array/length vars) (- (array/length written) 1)))))
           (open ((vector/create reader/Form)))
           (args (try-result (array/try-init (array/length vars) (lambda [(i i32/T)] (result/T Type Error)
-            (let/* [(binder (array/get vars i)) (site (if bare token (array/get written (+ 1 i))))]
+            (let/* [
+              (binder (array/get vars i))
+              (site (if bare token (array/get written (+ 1 i))))]
               (if (or bare (hole site))
                 (match (get binder value)
                   ((Symbol param)
@@ -284,8 +291,8 @@
     ((:or (Alias _ value) (Substitution value)) (underlying value))
     (_ type)))
 
-; An early exit supplies no value. It can appear where a value is
-; expected but must never bind a type variable or determine a sibling.
+; An early exit supplies no value.
+; It can appear where a value is expected but must never bind a type variable or determine a sibling.
 (fn exits [(type Type)] bool/T
   (match (get type head) ((Exit) true) (_ false)))
 
@@ -308,7 +315,9 @@
   (and (= (array/length a) (array/length b)) (same-args a b 0)))
 
 (fn same [(left Type) (right Type)] bool/T
-  (let/* [(a (underlying left)) (b (underlying right))]
+  (let/* [
+    (a (underlying left))
+    (b (underlying right))]
     (or (ref/same a b)
       (and (same-head a b) (same-types (get a args) (get b args))))))
 

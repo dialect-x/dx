@@ -1,12 +1,12 @@
 ///|
-/// Keep patterns independent of Wasm layouts. Only symbolic signature checks
-/// and type queries need to turn open types into actual type indices.
+/// Keep patterns independent of Wasm layouts.
+/// Only symbolic signature checks and type queries need to turn open types into actual type indices.
 #derive(Eq)
 priv enum ReceiverHead {
   Named(String)
   Callback
-  // Results follow inputs in the child list. Keep their count in the
-  // head so a value parameter can never bind an entire result vector.
+  // Results follow inputs in the child list.
+  // Keep their count in the head so a value parameter can never bind an entire result vector.
   Native(NativeReceiver, Int32)
 }
 
@@ -163,8 +163,8 @@ fn ReceiverPattern::arguments(
 }
 
 ///|
-/// Overlap is symmetric. Give the two declarations independent variables
-/// and look for one finite substitution satisfying all positions at once.
+/// Overlap is symmetric.
+/// Give the two declarations independent variables and look for one finite substitution satisfying all positions at once.
 fn ReceiverPattern::overlaps(
   self : ReceiverPattern,
   other : ReceiverPattern,
@@ -189,8 +189,8 @@ fn ReceiverPattern::overlaps(
       term
     }
   }
-  // Each variable is bound at most once. Mark visited variables with that
-  // binding's index so shared subterms are checked once per occurs check.
+  // Each variable is bound at most once.
+  // Mark visited variables with that binding's index so shared subterms are checked once per occurs check.
   let visited = Array::make(links.length(), -1)
   fn occurs(i : Int32, term : ReceiverTerm) -> Bool {
     if term is Param(j) {
@@ -205,8 +205,8 @@ fn ReceiverPattern::overlaps(
       Apply(_, args) => args.any(arg => occurs(i, arg))
     }
   }
-  // Links only gain constraints. Once two variables unify, all later
-  // comparisons of that pair can reuse the result.
+  // Links only gain constraints.
+  // Once two variables unify, all later comparisons of that pair can reuse the result.
   let compared = Set([])
   fn unify(left : ReceiverTerm, right : ReceiverTerm) -> Bool {
     if left is Param(i) && right is Param(j) {
@@ -254,8 +254,8 @@ fn Form::mentions_receiver_param(self : Form, names : Array[String]) -> Bool {
 }
 
 ///|
-/// First occurrences bind parameters in declaration order. Later occurrences
-/// constrain the receiver without adding method or associated type arguments.
+/// First occurrences bind parameters in declaration order.
+/// Later occurrences constrain the receiver without adding method or associated type arguments.
 fn TypeEnv::impl_pattern(
   self : TypeEnv,
   head : Form,

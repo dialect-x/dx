@@ -23,6 +23,27 @@ function query(...args) {
   return rows
 }
 try {
+  const compact = [
+    '(fn demo [] i32/T',
+    '  ; (let/* [(old 0)] old)',
+    '  (let/* [(s "(let/* [(x 1)] x)") (y (let/* [(x 2)] x))] y))',
+    '',
+  ]
+  const expanded = [
+    ...compact.slice(0, 2),
+    '  (let/* [',
+    '    (s "(let/* [(x 1)] x)")',
+    '    (y (let/* [',
+    '      (x 2)]',
+    '      x))]',
+    '    y))',
+    '',
+  ]
+  writeFileSync(path, compact.join('\r\n'))
+  assert.equal(command('fmt', '--check', 'code.dx').status, 1)
+  assert.equal(command('fmt', 'code.dx').status, 0)
+  assert.equal(read(), expanded.join('\r\n'))
+  assert.equal(command('fmt', '--check', 'code.dx').status, 0)
   const src = [
     '; (fn f (g x))',
     '(fn (f T) [(x T)] T',

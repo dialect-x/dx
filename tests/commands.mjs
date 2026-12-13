@@ -52,8 +52,8 @@ const work = mkdtempSync(join(tmpdir(), 'dx-command-suite-'))
 const env = {...process.env}
 const start = performance.now()
 const elapsed = since => ((performance.now() - since) / 1000).toFixed(2)
-// Start the longest native builds early. Report in requested order even
-// when a later group finishes first.
+// Start the longest native builds early.
+// Report in requested order even when a later group finishes first.
 const queue = names.map((_, i) => i)
 if (jobs > 1 && values.native) {
   const heavy = new Set(['files', 'proposals', 'process-host', 'lines'])
@@ -61,8 +61,8 @@ if (jobs > 1 && values.native) {
 }
 const libraryGroups = new Set(['git-graph', 'git-libraries', 'libraries'])
 let libraryEnv
-// These groups edit consumer repositories only. Build the CLI and resident checker once,
-// then run each CLI request with its real inputs, caches and Wasm host.
+// These groups edit consumer repositories only.
+// Build the CLI and resident checker once, then run each CLI request with its real inputs, caches and Wasm host.
 function libraryEnvironment() {
   if (libraryEnv) return libraryEnv
   const build = (...args) => execFileSync('moon', args, {cwd: repo, env, encoding: 'utf8'})
@@ -93,9 +93,8 @@ async function worker() {
 
 try {
   if (jobs > 1 && names.length > 1) {
-    // Concurrent Moon invocations print lock notices into stderr that CLI
-    // tests compare byte for byte. Serialize builds, leaving the actual
-    // compiler (moonrun), Wasm engines and packaged commands concurrent.
+    // Concurrent Moon invocations print lock notices into stderr that CLI tests compare byte for byte.
+    // Serialize builds, leaving the actual compiler (moonrun), Wasm engines and packaged commands concurrent.
     const moon = spawnSync('bash', ['-c', 'command -v moon'], {encoding: 'utf8'})
     if (moon.status !== 0) throw new Error('moon not found')
     env.DX_TEST_MOON = moon.stdout.trimEnd()

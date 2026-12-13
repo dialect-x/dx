@@ -458,7 +458,7 @@ function checkDefinedMemories(moduleBinaries) {
       const parts = new Map(knownSections(bytes).map(([id, , start, length]) =>
         [id, Array.from(bytes.subarray(start, start + length))]))
       assert.deepEqual(parts.get(5), [1, ...descriptor])
-      // A single body with zero locals, memory.size 0, and end.
+      // A single body with zero locals, memory.size 0 and end.
       assert.deepEqual(parts.get(10), [1, 4, 0, 0x3f, 0, 0x0b])
       if (initial < 65536) {
         const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
@@ -928,8 +928,8 @@ export function checkWasmSections(moduleBinaries, compilers) {
       assert.deepEqual(api.tagName(buffer(debugTags), index), [0, expected ? 1 : 0])
       assert.equal(name, expected)
     }
-    // A recursion group contributes one type index per member. Fields
-    // restart at zero in each struct, labels in each defined function.
+    // A recursion group contributes one type index per member.
+    // Fields restart at zero in each struct, labels in each defined function.
     const debugTypes = execFileSync('wasm-tools', ['parse'], {input: `(module
       (rec
         (type $"Point🙂" (struct (field $"λ" i32) (field i32)))
@@ -1116,8 +1116,8 @@ export function checkWasmSections(moduleBinaries, compilers) {
     ]) assert.deepEqual(inspect(framed(payload), [code, offset]), [])
     check(header, [0, 0])
     for (let i = 0; i < 8; i++) check(header.slice(0, i), [1, i < 4 ? 0 : 4])
-    // Mutate each header byte, including on short input. A complete
-    // invalid magic takes precedence over a truncated or invalid version.
+    // Mutate each header byte, including on short input.
+    // A complete invalid magic takes precedence over a truncated or invalid version.
     for (let length = 1; length <= 8; length++) {
       for (let i = 0; i < length; i++) {
         const bytes = header.slice(0, length)
@@ -1863,8 +1863,8 @@ export function checkFunctionSections(compile) {
       [[0, 0, 108, 128, 128, 128, 128, 16], [3, 11]],
     ]) instructions([0, 251, op, ...tail], [], status)
   }
-  // Both paths of this multi-value cast branch carry the first
-  // operand alongside the tested reference. Dropping the latter exposes it.
+  // Both paths of this multi-value cast branch carry the first operand alongside the tested reference.
+  // Dropping the latter exposes it.
   for (const [mnemonic, op] of [['br_on_cast', 24], ['br_on_cast_fail', 25]]) {
     const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
       (func (export "first") (param anyref anyref) (result anyref)
@@ -1941,8 +1941,8 @@ export function checkFunctionSections(compile) {
       ['array.get_s', 2], ['array.get_u', 2], ['array.set', 1], ['array.len'],
       ['array.fill', 1], ['array.copy', 1, 4], ['array.init_data', 1, 0], ['array.init_elem', 3, 0],
     ]
-    // Unreachable supplies polymorphic operands without introducing extra
-    // type or field immediates. Validate each instruction in its own body.
+    // Unreachable supplies polymorphic operands without introducing extra type or field immediates.
+    // Validate each instruction in its own body.
     const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
       (type (struct (field (mut i32)) (field i8)))
       (type (array (mut i32))) (type (array (mut i8)))
@@ -2248,8 +2248,8 @@ export function checkFunctionSections(compile) {
     assert.equal(expressionStatus([0, 65, 0, 251, opcode, 109, 209, 11]), 7)
   }
   checkRoundTrip(rawFunction([0, 210, 0, 212, 209, 11]), '0', () => 0)
-  // An exported function already has declaration evidence. Its recovery can
-  // proceed even when an unrelated element contains an unsupported GC opcode.
+  // An exported function already has declaration evidence.
+  // Its recovery can proceed even when an unrelated element contains an unsupported GC opcode.
   const exportedRef = execFileSync('wasm-tools', ['parse'], {input: `(module
     (type $record (struct))
     (elem (ref $record) (item (struct.new $record)))
@@ -2342,8 +2342,8 @@ export function checkFunctionSections(compile) {
     [65, 1, 65, 0, 27, 11],
   ]) assert.equal(expressionStatus([0, 208, 109, ...suffix]), 7)
   assert.equal(expressionStatus([0, 65, 0, 209, 11]), 7)
-  // Start with actual comparison opcodes so a compiler's bool-to-i32 lowering
-  // cannot obscure the instruction being tested. Add 7 to consume the result.
+  // Start with actual comparison opcodes so a compiler's bool-to-i32 lowering cannot obscure the instruction being tested.
+  // Add 7 to consume the result.
   for (const [opcode, predicate, compare] of [
     [69, '(i32/is-zero p0)', x => x === 0],
     [70, '(= p0 p1)', (x, y) => x === y],
@@ -2374,7 +2374,8 @@ export function checkFunctionSections(compile) {
   assert.equal(expressionStatus([0, 65, 0, 26, 11]), 5)
   instructions([0, 1, 15, 1, 11], [[1, 0], [15, 0], [1, 0], [11, 0]])
   checkRoundTrip(rawFunction([0, 1, 32, 0, 1, 11]), 'p0', x => x)
-  // Division below the returned value still executes. The second division is dead.
+  // Division below the returned value still executes.
+  // The second division is dead.
   checkRoundTrip(rawFunction([0, 65, 1, 32, 0, 109, 65, 4, 32, 1, 15,
     65, 1, 65, 0, 109, 11]), '(do (i32// 1 p0) 4 (return p1))',
     (x, y) => x === 0 ? trap : y)
@@ -2432,8 +2433,8 @@ export function checkFunctionSections(compile) {
     assert.equal(expr([208, 109], 1, 109, 108, 0, 64), 12)
     assert.equal(expr([208, 109], 3, 109, 108, 0, 127), 12)
   }
-  // Indexed sources follow their declared chain. Two sibling structs have
-  // distinct types here, even though both lie in the same abstract hierarchy.
+  // Indexed sources follow their declared chain.
+  // Two sibling structs have distinct types here, even though both lie in the same abstract hierarchy.
   for (const [dest, expected] of [['$leaf', 0], ['$other', 7]]) {
     const binary = execFileSync('wasm-tools', ['parse'], {input: `(module
       (type $root (sub (struct)))
@@ -2512,7 +2513,8 @@ export function checkFunctionSections(compile) {
   assert.equal(emittedText(), '(pair/make 10 20)')
   assert.equal(expressionStatus([0, 2, 0, 65, 10, 65, 20, 12, 0, 11, 11], [], [127, 127]), 0)
   assert.ok(emittedText().includes('(leave :b0 (new pair/T 10 20))'))
-  // Each nested void if consumes its own condition. The final constant is the function result.
+  // Each nested void if consumes its own condition.
+  // The final constant is the function result.
   const depth = 12_000
   const nested = Array.from({length: depth}, () => [65, 1, 4, 64]).flat()
   assert.equal(expressionStatus([0, ...nested, ...Array(depth).fill(11), 65, 7, 11]), 0)
@@ -2604,8 +2606,9 @@ export function checkFunctionSections(compile) {
   }
   assert.equal(expressionStatus([1, 1, 126, 32, 1, 167, 11]), 0)
   assert.equal(emittedText(), '(i64/low-bits (i64/literal "0"))')
-  // Parameters occupy indices 0 and 1. Two i32 groups surround a valid,
-  // unused i64 group. A zero-length group contributes no indices.
+  // Parameters occupy indices 0 and 1.
+  // Two i32 groups surround a valid, unused i64 group.
+  // A zero-length group contributes no indices.
   checkRoundTrip(rawFunction([4, 1, 127, 2, 126, 0, 125, 2, 127,
     32, 1, 32, 2, 106, 32, 6, 106, 11]), '(i32/+ (i32/+ p1 0) 0)', (x, y) => y)
   assert.equal(expressionStatus([1, 1, 126, 32, 1, 11]), 7)
@@ -3345,8 +3348,9 @@ export function checkFunctionInterface(compile, work) {
   ])
   assert.equal(new WebAssembly.Instance(differenceModule, {a: {seed: 3}, b: {seed: 5}}).exports.read(), -2)
   const mutableImport = section(2, [2, ...name('m'), ...name('g'), 3, 127, 1, ...name('m'), ...name('f'), 0, 1])
-  // Global 1 starts at the supplied immutable seed plus 1. Return its old
-  // value and advance it by 2. Interleave two instances to check ownership.
+  // Global 1 starts at the supplied immutable seed plus 1.
+  // Return its old value and advance it by 2.
+  // Interleave two instances to check ownership.
   const counter = readGlobal(1, [1, 127, 1, 35, 0, 65, 1, 106, 11], mixedImports,
     [0, 35, 1, 35, 1, 65, 2, 106, 36, 1, 11])
   for (const binary of [counter, compile(recover(counter, 'read'))]) {
@@ -3383,7 +3387,8 @@ export function checkFunctionInterface(compile, work) {
     return Uint8Array.from([...header, ...types, ...callbacks, ...section(3, [1, 1]),
       ...exports([['run', 0, 2]]), ...section(10, [1, ...unsignedLeb(code.length), ...code])])
   }
-  // Type 1 is both the procedure export and the seed import. Type 0 returns i32.
+  // Type 1 is both the procedure export and the seed import.
+  // Type 0 returns i32.
   const procTypes = section(1, [2, 96, 0, 1, 127, 96, 1, 127, 0])
   for (const [ops, expected, traps] of [
     [[], [], false],
@@ -3528,7 +3533,8 @@ export function checkFunctionInterface(compile, work) {
       assert.equal(new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.wrap(), Number(BigInt.asIntN(32, n)))
     }
   }
-  // Hint offsets count the locals vector. Only function imports occupy a function index.
+  // Hint offsets count the locals vector.
+  // Only function imports occupy a function index.
   const conditionalBody = [0, 32, 0, 4, 127, 65, 0, 5, 65, 1, 11,
     4, 127, 65, 22, 5, 65, 33, 11, 11]
   const hintModule = (metadata = []) => Uint8Array.from([...header,
@@ -3704,8 +3710,7 @@ export function checkFunctionInterface(compile, work) {
       {env: {split: x => [x, x + 1]}}).exports
     assert.deepEqual(run(41), [41, 42])
   }
-  // A structurally different recursion group gives the same-looking function
-  // signature a distinct identity.
+  // A structurally different recursion group gives the same-looking function signature a distinct identity.
   const distinctGroup = assemble(`(module
     (rec (type $a (func (result i32))) (type (struct)))
     (type $b (func (result i32)))
@@ -3713,8 +3718,8 @@ export function checkFunctionInterface(compile, work) {
     (func (export "run") (type $b) ref.func $one call_ref $b))`)
   assert.equal(WebAssembly.validate(distinctGroup), false)
   assert.equal(recover(distinctGroup, 'run'), 'invalid')
-  // Equal arity does not imply equal widths. Use independent imports so that
-  // a mistaken signature in recovered source cannot agree with its provider.
+  // Equal arity does not imply equal widths.
+  // Use independent imports so that a mistaken signature in recovered source cannot agree with its provider.
   {
     const types = `
       (type $wide (func (param i64 i32) (result i64)))
@@ -3893,7 +3898,8 @@ export function checkFunctionInterface(compile, work) {
         local.get 1 local.get 0 return_call_ref $echo))`)
     const dx = recover(exn, 'run')
     assert.match(dx, /FnRef \(Nullable exception\) \(Nullable exception\)/)
-    // Keep exnref on the Wasm side. Rethrowing must preserve both tag and payload.
+    // Keep exnref on the Wasm side.
+    // Rethrowing must preserve both tag and payload.
     const probe = new WebAssembly.Module(assemble(`(module
         (type $echo (func (param exnref) (result exnref)))
         (import "m" "run" (func $run (param (ref $echo) exnref) (result exnref)))
@@ -4087,8 +4093,7 @@ export function checkFunctionInterface(compile, work) {
   }
 
   {
-    // Use an independent module so a mistaken cast target cannot be
-    // accidentally shared by both the recovered provider and consumer.
+    // Use an independent module so a mistaken cast target cannot be accidentally shared by both the recovered provider and consumer.
     const types = `
       (type $step (func (param i64) (result i64)))
       (type $relay (func (param (ref $step)) (result (ref $step))))
@@ -4307,8 +4312,8 @@ export function checkFunctionInterface(compile, work) {
     assert.equal(WebAssembly.validate(invalid), false)
     assert.equal(recover(invalid, 'run'), 'unsupported global type')
   }
-  // The exact heap marker precedes the type index. Module-defined functions
-  // have exact types, while an ordinary function import only promises a subtype.
+  // The exact heap marker precedes the type index.
+  // Module-defined functions have exact types, while an ordinary function import only promises a subtype.
   const exactCell = section(6, [1, 100, 98, 0, 0, 210, 0, 11])
   const signature = section(1, [1, 96, 1, 127, 1, 127])
   const invokeCell = [0, 32, 0, 35, 0, 20, 0, 11]
@@ -4619,8 +4624,8 @@ export function checkFunctionInterface(compile, work) {
       assert.deepEqual(seen, nullResult === 'trap' ? [42] : [])
     }
   }
-  // A zero-result callback is callable through an imported global. Its
-  // result must leave the previous stack value available to the caller.
+  // A zero-result callback is callable through an imported global.
+  // Its result must leave the previous stack value available to the caller.
   {
     const provider = assemble(`(module (type $t (func))
       (global $count (export "count") (mut i32) (i32.const 0))
@@ -5264,7 +5269,8 @@ export function checkFunctionInterface(compile, work) {
   }
 
   {
-    // Keep exnref on the Wasm side. The final rethrow must reach JS unchanged.
+    // Keep exnref on the Wasm side.
+    // The final rethrow must reach JS unchanged.
     const provider = new WebAssembly.Instance(new WebAssembly.Module(compile(`
       (import std/pair)
       (global (mut saved) (Nullable exception) (ref/null exception))
@@ -5605,7 +5611,8 @@ export function checkFunctionInterface(compile, work) {
   // A later valid map replaces the original and releases its name for the parameter.
   const renamedMemory = recover(replaceMemoryNames([1, 0, ...name('fresh')]), 'read')
   assert.ok(renamedMemory.includes('(memory fresh 1)') && renamedMemory.includes('[(input i32/T)]'), renamedMemory)
-  // A malformed entry invalidates the entire memory name map. Function and local names survive.
+  // A malformed entry invalidates the entire memory name map.
+  // Function and local names survive.
   const malformedMemory = recover(replaceMemoryNames([2, 0, ...name('partial'), 1, 1, 255]), 'read')
   assert.ok(malformedMemory.includes('(memory m0 1)') && malformedMemory.includes('(fn/private read [(input i32/T)]'), malformedMemory)
   for (const source of [renamedMemory, malformedMemory]) {
@@ -6807,7 +6814,8 @@ export function checkFunctionInterface(compile, work) {
       assert.deepEqual(trace, fail ? ['seed', [1, 3]] : ['seed', [1, 3], 'seed', [3, 7]])
     }
   }
-  // The first seed is below the arguments. The call after return_call is unreachable.
+  // The first seed is below the arguments.
+  // The call after return_call is unreachable.
   const tail = callModule([16, 0, 16, 0, 65, 7, 18, 1, 16, 0])
   const rebuiltTail = compile(recover(tail, 'run'))
   assert.match(execFileSync('wasm-tools', ['print'], {input: rebuiltTail, encoding: 'utf8'}), /\breturn_call 1\b/)
@@ -6852,7 +6860,8 @@ export function checkFunctionInterface(compile, work) {
     const types = section(1, [2, ...unsupported, 96, 0, 1, 127])
     assert.equal(recover(callModule([16, 1], types), 'run'), 'unsupported call')
   }
-  // The host can write the cell during the call. Preserve the earlier read.
+  // The host can write the cell during the call.
+  // Preserve the earlier read.
   const observed = readGlobal(0, [0], mutableImport, [0, 35, 0, 16, 0, 26, 35, 0, 107, 11])
   for (const binary of [observed, compile(recover(observed, 'read'))]) {
     const g = new WebAssembly.Global({value: 'i32', mutable: true}, 3)

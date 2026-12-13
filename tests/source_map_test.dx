@@ -96,7 +96,8 @@
     (match (sm/try-decode "AAA+/////D,AAAC") ((Err (Overflow 14)) true) (_ false))))
 
 (test "coordinates survive increasing and decreasing deltas across gaps" [seed]
-  (let/* [(m (sm/create))
+  (let/* [
+    (m (sm/create))
     (a (i32/& seed 2147483647))
     (b (- 2147483647 a))]
     (and

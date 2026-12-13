@@ -107,7 +107,8 @@ export function checkReferenceArrays(compile) {
   const [returned, xs] = pair.update(flags)
   assert.equal(returned, flags)
   assert.equal(service.read(xs), pair.inc)
-  // Only the result changes. A mismatch in either field must prevent linking.
+  // Only the result changes.
+  // A mismatch in either field must prevent linking.
   for (const result of [
     '(pair/T (array/T (Nullable (FnRef bool/T i32/T))) (Nullable Flags))',
     '(pair/T Slots (Nullable (array/T i32/T)))',
@@ -119,7 +120,8 @@ export function checkReferenceArrays(compile) {
     assert.throws(() => load(caller, {p: {...service, fetch}}), WebAssembly.LinkError, result)
   }
 
-  // Only the outer pair is unpacked. Its package record and enum fields stay intact.
+  // Only the outer pair is unpacked.
+  // Its package record and enum fields stay intact.
   const nested = `
     (import std/option)
     (import std/pair)

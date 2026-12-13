@@ -55,13 +55,15 @@
   (method handlers/Invoke run fs x))
 
 (test "a native receiver projects its input and middle result through an alias"
-  (let/* [(before (global/get calls))
+  (let/* [
+    (before (global/get calls))
     (fs (array/literal (handlers/Split i32/T i64/T) (ref/values parts)))
     (x (invoke fs 40))]
     (and (= (i64/low-bits x) 42) (= (global/get calls) (+ before 1)))))
 
 (test "native receiver calls distinguish zero results from one value"
-  (let/* [(before (global/get calls))
+  (let/* [
+    (before (global/get calls))
     (actions (array/literal (FnRef i32/T []) (ref/values record)))
     (predicates (array/literal (FnRef i32/T bool/T) (ref/func positive)))]
     (do
@@ -71,6 +73,7 @@
         (! (invoke predicates 0))))))
 
 (test "a native signature directly projects a middle result and invokes once"
-  (let/* [(before (global/get calls))
+  (let/* [
+    (before (global/get calls))
     (x (invoke (ref/values parts) 40))]
     (and (= (i64/low-bits x) 42) (= (global/get calls) (+ before 1)))))

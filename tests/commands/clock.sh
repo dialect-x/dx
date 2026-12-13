@@ -78,8 +78,8 @@ if "$dx" run --allow-wasi "$clock" --deny-wasi "$clock" clock.wasm 2>err; then e
 grep -Fq 'explicit deny' err
 cp "$repo/examples/time.dx" time.dx
 "$dx" build --allow-clock --allow-run /bin/sh time.dx --format native -o timed
-# Reuse both host imports from one verified cache hit. Grants belong to
-# the current invocation, including when the previous build allowed both.
+# Reuse both host imports from one verified cache hit.
+# Grants belong to the current invocation, including when the previous build allowed both.
 if jq -n 'empty | stderr' 2>/dev/null && sha256sum time.dx | sha256sum --check --strict --status 2>/dev/null; then
   (
     mkdir warm

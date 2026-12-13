@@ -1,5 +1,6 @@
 ///|
-/// Tests have no source-visible binding. A property takes one signed i32 seed.
+/// Tests have no source-visible binding.
+/// A property takes one signed i32 seed.
 fn test_key(name : String) -> String {
   "[]test:" + name
 }
@@ -91,8 +92,9 @@ priv struct TestComparison {
 }
 
 ///|
-/// Preserve the test's bool result and any early returns. Only replace the
-/// final comparison. Wasm evaluates its two arguments once in order.
+/// Preserve the test's bool result and any early returns.
+/// Only replace the final comparison.
+/// Wasm evaluates its two arguments once in order.
 fn Scope::capture_test_equality(
   self : Scope,
   body : CheckedExpr,
@@ -146,8 +148,8 @@ fn Scope::capture_test_equality(
 }
 
 ///|
-/// A fresh instance runs one test. Each used comparison kind gets one
-/// snapshot, with a flag distinguishing an unexecuted comparison from zeroes.
+/// A fresh instance runs one test.
+/// Each used comparison kind gets one snapshot, with a flag distinguishing an unexecuted comparison from zeroes.
 fn emit_test_helpers(
   out : StringBuilder,
   helpers : Map[String, TestComparison],
@@ -206,8 +208,8 @@ fn emit_test_helpers(
 }
 
 ///|
-/// Detect a top-level test before checking a documentation example. Other
-/// snippets may be intentionally incomplete or need imports that are not shown.
+/// Detect a top-level test before checking a documentation example.
+/// Other snippets may be intentionally incomplete or need imports that are not shown.
 pub fn has_test_declaration(source : String) -> Bool {
   let mut depth = 0
   let mut head = false

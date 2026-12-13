@@ -1,4 +1,5 @@
-// Cache the compiled suite and source locations together. Never cache results.
+// Cache the compiled suite and source locations together.
+// Never cache results.
 import {execFileSync} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
@@ -22,7 +23,8 @@ function cached(path, entry, compiler, list, block) {
     const module = list ? null : new WebAssembly.Module(Buffer.from(suite.wasm, 'base64'))
     return {tests: suite.tests, module}
   } catch {
-    // Missing inputs need a fresh diagnostic. An unreadable record is a miss.
+    // Missing inputs need a fresh diagnostic.
+    // An unreadable record is a miss.
   }
 }
 
@@ -81,8 +83,8 @@ function* batches(entries, size) {
   if (batch.length) yield batch
 }
 
-// A worker claims the next miss as soon as it is free. Resolve each
-// position separately so an early test need not wait for a later file.
+// A worker claims the next miss as soon as it is free.
+// Resolve each position separately so an early test need not wait for a later file.
 function startWorker(data) {
   const worker = new Worker(new URL('./test-worker.mjs', import.meta.url), {workerData: data})
   let active, failure, queue

@@ -1,6 +1,6 @@
 ///|
-/// A global initializer can depend on earlier immutable globals or take
-/// one function reference. Segment offsets are unconditional roots.
+/// A global initializer can depend on earlier immutable globals or take one function reference.
+/// Segment offsets are unconditional roots.
 priv struct CommandGlobals {
   mut owner : String?
   roots : Array[String]
@@ -15,9 +15,9 @@ priv enum GlobalCallback {
 }
 
 ///|
-/// Reachability is computed after checking, before emitting any body that
-/// refers to a literal. Original indices identify checked bodies. Only
-/// Wasm call sites and source maps use the compacted layout.
+/// Reachability is computed after checking, before emitting any body that refers to a literal.
+/// Original indices identify checked bodies.
+/// Only Wasm call sites and source maps use the compacted layout.
 priv struct CommandReachability {
   totals : CommandTotals
   mut import_count : Int32
@@ -51,15 +51,15 @@ fn FunctionRegistry::command_reachability(
     locals: Map([]),
     lambda_locals: Map([]),
   }
-  // Finish one body before starting another. Every expression in the
-  // current stack shares a local index space, including its handlers.
+  // Finish one body before starting another.
+  // Every expression in the current stack shares a local index space, including its handlers.
   let work : Array[(CheckedExpr, CommandLocals?)] = []
   let pending = []
-  // Unread bindings need no pure initializer. If a later part of the walk
-  // finds a read, put its deferred dependencies back on this body's stack.
+  // Unread bindings need no pure initializer.
+  // If a later part of the walk finds a read, put its deferred dependencies back on this body's stack.
   let waiting : Map[Int32, Array[CheckedExpr]] = Map([])
-  // Only skipped values need revisiting if a read of this slot
-  // appears later. Required effects go straight on the ordinary worklist.
+  // Only skipped values need revisiting if a read of this slot appears later.
+  // Required effects go straight on the ordinary worklist.
   let discarded = []
   fn discard(value : CheckedExpr, slot : Int32?) -> Unit {
     discarded.push(value)
@@ -71,8 +71,8 @@ fn FunctionRegistry::command_reachability(
             waiting.get_or_init(index, () => []).push(item)
           }
         VisitOperands => {
-          // A later read restores the callee. The operand walk already
-          // tracks any deferred dependencies of the arguments themselves.
+          // A later read restores the callee.
+          // The operand walk already tracks any deferred dependencies of the arguments themselves.
           if slot is Some(index) &&
             item.op is (DirectCall(_, _) | LambdaCall(_, _)) {
             waiting.get_or_init(index, () => []).push({ ..item, operands: [], })
@@ -162,13 +162,13 @@ fn FunctionRegistry::command_reachability(
   for index in self.values_references {
     visit(index)
   }
-  // Checking dead bodies can request helpers. Recompute those requests
-  // from the same reachable instructions as the literal pool.
+  // Checking dead bodies can request helpers.
+  // Recompute those requests from the same reachable instructions as the literal pool.
   records.uses_text_equal = false
   records.uses_text_slice = false
   records.uses_text_from_units = false
-  // Globals and functions may form cycles. Visit each dependency once,
-  // even if several exports and tables point to the same callback.
+  // Globals and functions may form cycles.
+  // Visit each dependency once, even if several exports and tables point to the same callback.
   while !globals.is_empty() || !pending.is_empty() || !work.is_empty() {
     if globals.pop() is Some(name) {
       if live.globals.contains(name) {
@@ -246,8 +246,7 @@ fn FunctionRegistry::command_reachability(
           pending.push(arm.body)
         }
       LambdaReference(index) | LambdaCall(index, _) => {
-        // Unlike named functions, even a lambda with no extra locals
-        // needs a layout to account for the hidden parameter.
+        // Unlike named functions, even a lambda with no extra locals needs a layout to account for the hidden parameter.
         if !live.lambda_locals.contains(index) {
           let def = records.lambdas[index]
           let (signature, body) = def.code.unwrap()
@@ -309,11 +308,10 @@ fn emitted_index(live : CommandReachability?, index : Int32) -> Int32 {
 }
 
 ///|
-/// Collect symbolic references from the compiler's own WAT before adding
-/// heap declarations. Instructions can carry heap names independently of
-/// their result types (casts, array operations, typed calls and switches).
-/// Identifiers generated here are ASCII letters and digits. Source names
-/// and data are quoted, and the only generated comments are numeric traps.
+/// Collect symbolic references from the compiler's own WAT before adding heap declarations.
+/// Instructions can carry heap names independently of their result types (casts, array operations, typed calls and switches).
+/// Identifiers generated here are ASCII letters and digits.
+/// Source names and data are quoted, and the only generated comments are numeric traps.
 fn command_symbols(wat : String) -> Set[String] {
   let symbols = Set([])
   let mut i = 0
@@ -350,9 +348,9 @@ fn command_symbols(wat : String) -> Set[String] {
 }
 
 ///|
-/// Reachability and emission must choose the same arm. Inspect only a
-/// completed, side-effect-free boolean literal after both arms have been
-/// checked and coerced to the common type. Hints never decide the arm.
+/// Reachability and emission must choose the same arm.
+/// Inspect only a completed, side-effect-free boolean literal after both arms have been checked and coerced to the common type.
+/// Hints never decide the arm.
 fn CheckedExpr::command_branch(self : CheckedExpr) -> CheckedExpr {
   let mut expr = self
   while expr.op is Conditional(_, ..) &&
@@ -369,10 +367,9 @@ fn CheckedExpr::command_branch(self : CheckedExpr) -> CheckedExpr {
 }
 
 ///|
-/// Direct entries replace the hidden first parameter with the individual
-/// captured values in field order. Keep checked indices until all calls
-/// and escapes are known. Extra locals start at -1 and only slots read by
-/// live instructions get a Wasm index.
+/// Direct entries replace the hidden first parameter with the individual captured values in field order.
+/// Keep checked indices until all calls and escapes are known.
+/// Extra locals start at -1 and only slots read by live instructions get a Wasm index.
 priv struct CommandLocals {
   mut direct_captures : Int32?
   params : Int32
@@ -427,8 +424,8 @@ fn emit_locals(
 }
 
 ///|
-/// Only total scalar instructions are eligible. Integer division and
-/// remainder can trap, as can non-saturating float-to-integer conversions.
+/// Only total scalar instructions are eligible.
+/// Integer division and remainder can trap, as can non-saturating float-to-integer conversions.
 fn total_scalar(op : String) -> Bool {
   match op[:] {
     ['i', '3', '2', '.', .. suffix] | ['i', '6', '4', '.', .. suffix] =>
@@ -509,8 +506,8 @@ fn total_scalar(op : String) -> Bool {
 }
 
 ///|
-/// Prove termination and absence of observable effects only for helpers
-/// reached from a discarded call. Indices before first are imports or adapters.
+/// Prove termination and absence of observable effects only for helpers reached from a discarded call.
+/// Indices before first are imports or adapters.
 priv struct CommandTotals {
   first : Int32
   bodies : Array[(CheckedExpr, Array[ValueType])]
@@ -534,8 +531,8 @@ fn CommandTotals::can_skip(self : CommandTotals, root : Int32) -> Bool {
   if self.known.get(root) is Some(answer) {
     return answer
   }
-  // An unfinished proof is false. A back edge therefore rejects the
-  // entire active path, as does a trap, host call or unknown instruction.
+  // An unfinished proof is false.
+  // A back edge therefore rejects the entire active path, as does a trap, host call or unknown instruction.
   let stack : Array[(Int32, Array[CheckedExpr])] = []
   fn begin(index : Int32) -> Unit {
     self.known[index] = false
@@ -555,8 +552,8 @@ fn CommandTotals::can_skip(self : CommandTotals, root : Int32) -> Bool {
     }
     let value = expr.command_branch()
     match value.op {
-      // The entire frame disappears. Its stores cannot escape, but their
-      // initializers and every statement before the result must be checked.
+      // The entire frame disappears.
+      // Its stores cannot escape, but their initializers and every statement before the result must be checked.
       LocalSet(_)
       | LocalTee(_)
       | ResultBlock
@@ -590,8 +587,8 @@ fn CommandTotals::can_skip(self : CommandTotals, root : Int32) -> Bool {
 
 ///|
 /// These operations can be removed once all operands are accounted for.
-/// Restrict array.len to checked non-null receivers. A narrowing operation
-/// on the receiver is still evaluated, as are allocations with dynamic sizes.
+/// Restrict array.len to checked non-null receivers.
+/// A narrowing operation on the receiver is still evaluated, as are allocations with dynamic sizes.
 fn CheckedExpr::total_operation(self : CheckedExpr) -> Bool {
   match self.op {
     RecordNew(_) | RecordRead(_) | VariantNew(_, _) | ArrayLiteral(_, _) => true
@@ -604,9 +601,8 @@ fn CheckedExpr::total_operation(self : CheckedExpr) -> Bool {
 }
 
 ///|
-/// Both reachability and emission use this decision only when the
-/// expression's value is unused. An opaque operation still needs all of
-/// its operands, even if a surrounding arithmetic result is redundant.
+/// Both reachability and emission use this decision only when the expression's value is unused.
+/// An opaque operation still needs all of its operands, even if a surrounding arithmetic result is redundant.
 priv enum DiscardAction {
   Omit
   VisitOperands
@@ -650,9 +646,9 @@ priv enum ArmStep {
 }
 
 ///|
-/// Cache only the arms. The condition itself may still call or trap, in
-/// which case an enclosing branch has to guard it. Literal branches are
-/// already resolved by command_branch before inspecting their children.
+/// Cache only the arms.
+/// The condition itself may still call or trap, in which case an enclosing branch has to guard it.
+/// Literal branches are already resolved by command_branch before inspecting their children.
 fn CheckedExpr::skippable_arms(
   self : CheckedExpr,
   totals : CommandTotals,
@@ -737,8 +733,8 @@ fn CheckedExpr::discardable_leaf(self : CheckedExpr) -> Bool {
 }
 
 ///|
-/// Catch and suspension payloads arrive on the stack even for ignored
-/// binders. Consume them in the same order as explicit local assignments.
+/// Catch and suspension payloads arrive on the stack even for ignored binders.
+/// Consume them in the same order as explicit local assignments.
 fn local_store(layout : CommandLocals?, slot : Int32) -> String {
   let index = local_index(layout, slot)
   if index < 0 {
@@ -749,9 +745,9 @@ fn local_store(layout : CommandLocals?, slot : Int32) -> String {
 }
 
 ///|
-/// Run after deferred return types are resolved and before capture layout
-/// or reachability. The source type of a propagated failure is still its
-/// success type. Only the checked command body can discard the continuation.
+/// Run after deferred return types are resolved and before capture layout or reachability.
+/// The source type of a propagated failure is still its success type.
+/// Only the checked command body can discard the continuation.
 fn FunctionRegistry::trim_command_exits(
   self : FunctionRegistry,
   root : CheckedExpr,
@@ -759,9 +755,8 @@ fn FunctionRegistry::trim_command_exits(
   if !self.has_known_failure {
     return root
   }
-  // Walk strict operands in evaluation order without recursing on long
-  // expressions. A branch arm or named block (including an immediate
-  // lambda) can consume or bypass an exit, so stop propagation there.
+  // Walk strict operands in evaluation order without recursing on long expressions.
+  // A branch arm or named block (including an immediate lambda) can consume or bypass an exit, so stop propagation there.
   let path : Array[(CheckedExpr, Int32)] = []
   let mut node = root
   let mut index = 0
@@ -778,8 +773,8 @@ fn FunctionRegistry::trim_command_exits(
     }
     guard path.pop() is Some((parent, i)) else { break }
     if exits && parent.strict_command_operand(i) {
-      // A sequence prefix already consists of statements. For a call
-      // or constructor the earlier values must instead be discarded.
+      // A sequence prefix already consists of statements.
+      // For a call or constructor the earlier values must instead be discarded.
       if i > 0 {
         let prefix = parent.operands[:i].to_owned()
         if !(parent.op is ResultBlock) {

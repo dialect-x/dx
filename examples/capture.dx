@@ -7,13 +7,14 @@
   (do (cli/eprintln message) (cli/exit 2)))
 
 (fn main [] unit/T
-  (let/* [(opts
-    (cli/parse "capture" "Run a granted executable and forward its output only if it fits."
-      (array/literal _
-        (args/integer "limit" "l" "BYTES"
-          :min 0 :max 2147483643 :fallback 65536 :help "Maximum stdout size.")
-        (args/required "program" "Absolute executable path.")
-        (args/rest "arguments" "Child arguments. Use -- before the program to pass options."))))
+  (let/* [
+    (opts
+      (cli/parse "capture" "Run a granted executable and forward its output only if it fits."
+        (array/literal _
+          (args/integer "limit" "l" "BYTES"
+            :min 0 :max 2147483643 :fallback 65536 :help "Maximum stdout size.")
+          (args/required "program" "Absolute executable path.")
+          (args/rest "arguments" "Child arguments. Use -- before the program to pass options."))))
     (program (args/expect-value opts "program"))
     (limit (args/expect-number opts "limit"))]
     (match (process/capture program (args/values opts "arguments") limit)

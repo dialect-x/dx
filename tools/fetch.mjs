@@ -1,5 +1,5 @@
-// Git and filesystem adapter. The compiler owns both manifest parsing and
-// validation of the complete proposed lock before it replaces dx.lock.
+// Git and filesystem adapter.
+// The compiler owns both manifest parsing and validation of the complete proposed lock before it replaces dx.lock.
 import {execFileSync} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
@@ -35,8 +35,8 @@ function compiler() {
 
 function readGit(pin, work) {
   const {repository, commit} = pin
-  // Use a fresh bare repository. No worktree, checkout filters, submodules,
-  // Git aliases or credential helpers are needed to read committed blobs.
+  // Use a fresh bare repository.
+  // No worktree, checkout filters, submodules, Git aliases or credential helpers are needed to read committed blobs.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
   Object.assign(env, {GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_TERMINAL_PROMPT: '0', GIT_ALLOW_PROTOCOL: 'file:https'})

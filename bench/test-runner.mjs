@@ -36,8 +36,8 @@ try {
   const source = readFileSync(checker, 'utf8')
   const marker = 'invalid dependencies'
   assert.ok(source.includes(marker))
-  // Build once before timing. Vary a diagnostic outside the tests' path
-  // to change the checker binary without changing the expected output.
+  // Build once before timing.
+  // Vary a diagnostic outside the tests' path to change the checker binary without changing the expected output.
   measure(4)
   for (let i = 0; i < samples; i++) {
     for (const jobs of configurations) {

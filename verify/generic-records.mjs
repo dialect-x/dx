@@ -10,8 +10,8 @@ const work = mkdtempSync(join(tmpdir(), 'dx-generic-records-'))
 try {
   const build = fixtureCompiler(work)
   const compile = source => new WebAssembly.Module(build('(import std/pair :as p) ' + source))
-  // The result vector and raw Wasm parameter widths match in all three
-  // signatures. Only the dX marker distinguishes the boolean positions.
+  // The result vector and raw Wasm parameter widths match in all three signatures.
+  // Only the dX marker distinguishes the boolean positions.
   const splitTypes = `(type/alias Flag bool/T) (type/alias P (p/T i32/T i64/T))`
   const splitProvider = new WebAssembly.Instance(compile(`
     ${splitTypes}
@@ -98,7 +98,8 @@ try {
   assert.throws(() => instantiate({make: provider.values, values: provider.values}), WebAssembly.LinkError)
   assert.throws(() => instantiate({make: provider.make, values: provider.make}), WebAssembly.LinkError)
 
-  // Both sides of a single entry need conversion. Preserve the wide neighbor.
+  // Both sides of a single entry need conversion.
+  // Preserve the wide neighbor.
   const flagProvider = new WebAssembly.Instance(compile(`
     (fn pick [(b bool/T)] (p/T i64/T bool/T)
       (p/make (i64/literal "9007199254740993") b))
@@ -203,8 +204,8 @@ try {
   assert.equal(flags.bump(id), -1)
   assert.equal(ints.bump(id), 6)
   assert.equal(ints.bump(id), 7)
-  // Every outer type below is a one-field record. Its argument never appears
-  // in storage, so a successful link cannot rely on the field layout.
+  // Every outer type below is a one-field record.
+  // Its argument never appears in storage, so a successful link cannot rely on the field layout.
   const libs = new Map([
     ['app/a', '(struct Node [(tail (Nullable Node))])'],
     ['app/b', '(struct Node [(tail (Nullable Node))])'],

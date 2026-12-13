@@ -24,8 +24,9 @@
 (fn/private page [(entries (vector/T Entry)) (next Next)] (result/T Page Error)
   (variant result/T Ok (new Page (array/of-vector entries) next)))
 
-; A full buffer may end inside the last header or filename. Retry that entry
-; from the preceding cookie. Grow only if even the first entry did not fit.
+; A full buffer may end inside the last header or filename.
+; Retry that entry from the preceding cookie.
+; Grow only if even the first entry did not fit.
 (fn/private incomplete [(entries (vector/T Entry)) (at i32/T) (cookie i64/T)
   (full bool/T) (needed i32/T)] (result/T Page Error)
   (if (! full) (variant result/T Err (variant Error Malformed at))
@@ -45,7 +46,8 @@
       (if (= remaining 0)
         (return (page entries (if full (variant Next More cookie) (variant Next Done)))) ())
       (if (< remaining 24) (return (incomplete entries at cookie full 24)) ())
-      (let/* [(size (option/value-or (bytes/read-i32-le data (+ at 16)) 0))
+      (let/* [
+        (size (option/value-or (bytes/read-i32-le data (+ at 16)) 0))
         (next (option/value-or (bytes/read-i64-le data at) cookie))]
         (do
           (if (or (= size 0) (i64/= next cookie))
@@ -55,7 +57,9 @@
             (return (variant result/T Err (variant Error TooLarge))) ())
           (if (> size (- remaining 24))
             (return (incomplete entries at cookie full (+ 24 size))) ())
-          (let/* [(start (+ at 24)) (end (+ start size))
+          (let/* [
+            (start (+ at 24))
+            (end (+ start size))
             (name (try-result (utf8/decode-range data start end)
               :map-error (variant/fn Error InvalidUtf8)))]
             (do
@@ -84,12 +88,13 @@
       (let sorted (array/sorted-by entries (lambda [entry] (get entry name)))
         (iter/map (iter/of-array sorted)
           (lambda [entry]
-            (let/* [(name (get entry name))
+            (let/* [
+              (name (get entry name))
               (child (if (text/= parent ".") name (path/join parent name)))]
               (variant result/T Ok (new Visit child name (get entry kind))))))))))
 
-; Skip the synthetic root. Its first expansion happens on demand, and every
-; directory after that is yielded before the decision to read its children.
+; Skip the synthetic root.
+; Its first expansion happens on demand, and every directory after that is yielded before the decision to read its children.
 (fn walk [(root text/T) (read Reader) (descend (option/T Descend) :optional)] (iter/T Step)
   (let start (variant Step Ok (new Visit root "" (variant Kind Directory)))
     (iter/skip

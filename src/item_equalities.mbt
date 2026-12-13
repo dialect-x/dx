@@ -1,6 +1,6 @@
 ///|
-/// Keep source forms on templates. Heap indices in an equality belong to
-/// the environment checking the body or specializing the caller.
+/// Keep source forms on templates.
+/// Heap indices in an equality belong to the environment checking the body or specializing the caller.
 priv struct ItemEquality {
   param : String
   owner : String
@@ -35,8 +35,8 @@ fn TypeEnv::validate_equalities(
       ignore(self.parse_type(eq.ty))
       continue
     }
-    // Resolve compound types in the symbolic environment. First reject
-    // forward references even in an unused argument of a type alias.
+    // Resolve compound types in the symbolic environment.
+    // First reject forward references even in an unused argument of a type alias.
     let before = params.search(eq.param).unwrap()
     let pending = [eq.ty]
     while pending.pop() is Some(part) {
@@ -164,8 +164,8 @@ fn ValueType::fixed_item(
 }
 
 ///|
-/// Only a known receiver can supply a missing parameter. Each equality
-/// points to an earlier binder, so one reverse pass also resolves chains.
+/// Only a known receiver can supply a missing parameter.
+/// Each equality points to an earlier binder, so one reverse pass also resolves chains.
 /// Preserve explicit and independent evidence for the final equality check.
 fn TypeEnv::infer_item_parameters(
   self : TypeEnv,
@@ -187,8 +187,8 @@ fn TypeEnv::infer_item_parameters(
       scope.require_impl(eq.owner, receiver, callee)
     }
     let actual = self.project(eq.owner, eq.token, receiver) catch {
-      // A callback hint can be speculative. Diagnose missing evidence at
-      // the actual use, where the callee and caller bounds are available.
+      // A callback hint can be speculative.
+      // Diagnose missing evidence at the actual use, where the callee and caller bounds are available.
       MissingImpl(_, _) if checking is None => continue
       err => raise err
     }
@@ -232,9 +232,8 @@ fn TypeEnv::require_equalities(
 }
 
 ///|
-/// Render the declared shape if inference failed before a complete
-/// expected type existed. Resolving rigid placeholders here would create
-/// symbolic heap entries in the caller's concrete type environment.
+/// Render the declared shape if inference failed before a complete expected type existed.
+/// Resolving rigid placeholders here would create symbolic heap entries in the caller's concrete type environment.
 fn item_pattern(form : Form) -> String {
   match form {
     Symbol(name) => name

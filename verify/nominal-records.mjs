@@ -21,7 +21,8 @@ function observer(type) {
       (ref.test (ref $record) (local.get 0))))`)).exports.matches
 }
 
-// 0xff cannot occur in UTF-8. Each byte maps to four base-4 digits.
+// 0xff cannot occur in UTF-8.
+// Each byte maps to four base-4 digits.
 // Splitting every 32 bytes bounds each marker at 128 parameters.
 function nominalLayout(packagePath, typeName) {
   assert.ok(packagePath.isWellFormed() && typeName.isWellFormed())
@@ -184,8 +185,8 @@ try {
     assert.throws(() => checks.narrow(wrong), WebAssembly.RuntimeError)
   }
   assert.throws(() => new WebAssembly.Instance(client, {tree: different}), WebAssembly.LinkError)
-  // Node and its children array share a recursive Wasm type group. Empty
-  // arrays still carry the element identity, independent of their contents.
+  // Node and its children array share a recursive Wasm type group.
+  // Empty arrays still carry the element identity, independent of their contents.
   const tree = '(struct Node [(value i32/T) (children (array/T Node))])'
   const treeCases = []
   for (const path of ['app/tree', 'app/forest']) {
@@ -240,8 +241,7 @@ try {
     assert.equal(m.replace(xs, child), child)
     assert.equal(get(xs), child)
   }
-  // Identical program with an entry-local declaration provides the
-  // unmarked baseline, including the same compiler-generated debug names.
+  // Identical program with an entry-local declaration provides the unmarked baseline, including the same compiler-generated debug names.
   const plain = build(declaration + ' (fn make [] Point (new Point 42)) (fn factory [] (FnRef Point) (ref/func make))')
   function typeSectionSize(bytes) {
     const dump = execFileSync('wasm-tools', ['objdump', '-'], {input: bytes, encoding: 'utf8'})

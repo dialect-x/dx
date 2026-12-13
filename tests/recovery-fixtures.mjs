@@ -279,7 +279,8 @@ export function checkFloatRecovery(root, recoveredModules) {
         assert.equal(api.i64s(value), round(Number(value)))
         assert.equal(api.i64u(value), round(Number(BigInt.asUintN(64, value))))
       }
-      // One past the f32 midpoint. An intermediate f64 would lose the final bit.
+      // One past the f32 midpoint.
+      // An intermediate f64 would lose the final bit.
       const above = (1n << 62n) + (1n << 38n) + 1n
       const expected = width === 32 ? 2 ** 62 + 2 ** 39 : Number(above)
       assert.equal(api.i64s(above), expected)

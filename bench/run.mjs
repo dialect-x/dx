@@ -1,4 +1,5 @@
-// Run with Node from any directory. Write the JSON report only after verification.
+// Run with Node from any directory.
+// Write the JSON report only after verification.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'

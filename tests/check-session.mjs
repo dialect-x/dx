@@ -26,8 +26,8 @@ async function request(command = 'check') {
   assert.equal(done, false, 'checker exited before replying')
   return JSON.parse(value)
 }
-// Share only the loaded Wasm code. The reference bypasses CompileSession
-// and reads the whole dependency graph again, even for unchanged revisions.
+// Share only the loaded Wasm code.
+// The reference bypasses CompileSession and reads the whole dependency graph again, even for unchanged revisions.
 async function compare(ok, launcher = false) {
   let diagnostic
   try {
@@ -62,7 +62,8 @@ async function checkNameSuggestions() {
     await compare(expected === null, true)
     if (expected) assert.equal((await request()).diagnostic, `${dep}:3:5: ${expected}`)
   }
-  // Only the dependency changes. The spelling and the receiver type stay fixed.
+  // Only the dependency changes.
+  // The spelling and the receiver type stay fixed.
   writeFileSync(file, '(import dep :as d)\n(fn change [(box (d/Box i32/T))] unit/T\n  (set box coust 1))')
   const missing = `${file}:3:12: record '(d/Box i32/T)' has no field 'coust'`
   for (const [fields, expected] of [
@@ -139,8 +140,8 @@ async function checkCallbacks() {
     await compare(type !== null)
     if (type) assert.deepEqual(await request('type 3 8'), {ok: true, type})
   }
-  // Force a second lookup in the same chain. The indexed receiver must
-  // follow annotation edits and hide the unchanged top-level declaration.
+  // Force a second lookup in the same chain.
+  // The indexed receiver must follow annotation edits and hide the unchanged top-level declaration.
   for (const input of ['bool/T', 'text/T', null, 'i32/T']) {
     writeFileSync(file, `(fn invoke [(f (-> i32/T i32/T))] i32/T (f 41))
 (fn answer [] i32/T
@@ -155,8 +156,8 @@ async function checkCallbacks() {
       assert.match((await request()).diagnostic, /cannot infer the type of lambda parameter 'n'/)
     }
   }
-  // Only the imported receiver changes. Removing its callback parameter
-  // must not leave the previous callback input in the resident session.
+  // Only the imported receiver changes.
+  // Removing its callback parameter must not leave the previous callback input in the resident session.
   {
     writeFileSync(file, `(import dep :as d)
 (fn answer [] i32/T
@@ -261,7 +262,8 @@ async function checkCallbacks() {
     await compare(true)
     assert.deepEqual(await request('type 2 16'), {ok: true, type: 'i32/T'})
   }
-  // One constructor binding, two specializations. Edit only the first call.
+  // One constructor binding, two specializations.
+  // Edit only the first call.
   for (const [declaration, body, param = 'A'] of [
     ['(enum (Box A) (Put A))', '(lambda [x] (variant Box Put x))'],
     ['(enum (Box A) (Put A))', '(variant/fn Box Put)'],
@@ -380,7 +382,8 @@ async function checkCallbacks() {
       assert.deepEqual(await request('type 5 13'), {ok: true, type: `(-> ${type} (Entry ${type}))`})
     }
   }
-  // Shorthand navigates to the field. Explicit values navigate to the lambda input.
+  // Shorthand navigates to the field.
+  // Explicit values navigate to the lambda input.
   {
     const fields = ['(struct (Row B C A) [(last C) (first A) (middle B)])',
       '(fn run [] (Row bool/T bool/T bool/T)',
@@ -420,8 +423,8 @@ async function checkCallbacks() {
     await compare(false)
     assert.equal((await request()).diagnostic, `${file}:3:34: lambda result expects bool/T, got i32/T`)
   }
-  // An omitted argument has no payload to infer from. An explicit type
-  // can replace it, and removing that type must invalidate the callback.
+  // An omitted argument has no payload to infer from.
+  // An explicit type can replace it, and removing that type must invalidate the callback.
   {
     const source = ['(import std/option :as o)',
       '(fn (invoke A) [(action (-> A i32/T)) (value (o/T A) :optional)] i32/T',
@@ -442,8 +445,8 @@ async function checkCallbacks() {
       }
     }
   }
-  // Only the result annotation changes. The missing optional argument
-  // leaves the enclosing result as the sole source of the input type.
+  // Only the result annotation changes.
+  // The missing optional argument leaves the enclosing result as the sole source of the input type.
   {
     const source = ['(import std/option :as o)',
       '(fn (map A) [(step (-> A A)) (value (o/T A) :optional)] (o/T A)',
@@ -458,8 +461,8 @@ async function checkCallbacks() {
       assert.deepEqual(await request('type 6 10'), {ok: true, type: `(-> ${type} ${type})`})
     }
   }
-  // Change only the array expression. An empty typed array supplies a
-  // callback input, while an empty hole must forget the previous type.
+  // Change only the array expression.
+  // An empty typed array supplies a callback input, while an empty hole must forget the previous type.
   {
     const source = ['(import std/array)',
       '(fn run [] (array/T bool/T)',
@@ -519,8 +522,9 @@ async function checkCallbacks() {
       }
     }
   }
-  // The callback captures the outer seed. Its input follows the alias
-  // after rebinding. A direct call can supply the missing input in an initializer.
+  // The callback captures the outer seed.
+  // Its input follows the alias after rebinding.
+  // A direct call can supply the missing input in an initializer.
   {
     const source = ['(fn (invoke A B) [(action (-> A B)) (n A)] B (action n))',
       '(fn run [(seed i32/T)] i32/T',
@@ -561,8 +565,8 @@ async function checkCallbacks() {
       }
     }
   }
-  // Only the result changes. Recheck the inferred enum owner and
-  // invalidate the cached alias when one receiver expects a raw integer.
+  // Only the result changes.
+  // Recheck the inferred enum owner and invalidate the cached alias when one receiver expects a raw integer.
   {
     const source = ['(import std/option)',
       '(fn use [(f (-> i32/T (option/T i32/T)))] i32/T (option/value-or (f 21) 0))',
@@ -581,8 +585,8 @@ async function checkCallbacks() {
       }
     }
   }
-  // The callback body supplies success. Only the imported receiver
-  // fixes the error, which must not survive an edit that reopens it.
+  // The callback body supplies success.
+  // Only the imported receiver fixes the error, which must not survive an edit that reopens it.
   {
     writeFileSync(file, ['(import std/result :as r)', '(import dep :as d)',
       '(fn run [] i32/T',
@@ -682,8 +686,7 @@ async function checkCallbacks() {
       }
     }
   }
-  // Changing a payload changes the inferred result even though the
-  // written owner, the caller, and the function header are unchanged.
+  // Changing a payload changes the inferred result even though the written owner, the caller and the function header are unchanged.
   {
     const header = '(fn/private item [] (o/T _) '
     const column = header.indexOf('_') + 1
@@ -1193,8 +1196,8 @@ ${binding}
       {ok: true, type: '(array/T (-> i32/T (r/T i32/T bool/T)))'})
   }
 }
-// These patterns inspect at most two elements. Length three represents
-// every longer array, so enumeration covers every distinguishable input.
+// These patterns inspect at most two elements.
+// Length three represents every longer array, so enumeration covers every distinguishable input.
 async function checkArrayCoverage() {
   const inputs = [[]]
   for (let n = 0; n < 3; n++) {
@@ -1422,8 +1425,8 @@ async function checkPatterns() {
         `${dep}:4:${line.lastIndexOf(token) + 1}: ${reason}`})
     }
   }
-  // Identical bracket groups have distinct source positions. Recheck after
-  // moving the second occurrence and after repairing its input type.
+  // Identical bracket groups have distinct source positions.
+  // Recheck after moving the second occurrence and after repairing its input type.
   {
     const prefix = '(import std/pair)\n(fn f [] i32/T (let [a b] (pair/make 1 2)\n'
     for (const [indent, value] of [[2, '42'], [6, 'true'], [6, '(pair/make a b)'], [2, '42']]) {
@@ -1603,8 +1606,7 @@ async function checkItems() {
       await compare(item === 'i32/T')
     }
   }
-  // A method label in an implementation uses the local receiver and the
-  // imported contract, even when the target has never been called.
+  // A method label in an implementation uses the local receiver and the imported contract, even when the target has never been called.
   {
     for (const [item, value] of [['i32/T', '42'], ['bool/T', 'true'], ['i32/T', '42']]) {
       writeFileSync(dep, '(trait Source (type Item) (read [Self] Item))')
@@ -1643,8 +1645,8 @@ async function checkItems() {
         {ok: true, type: `(-> i32/T bool/T ${item})`})
     }
   }
-  // Only the imported source changes. The method must use each concrete
-  // destination's item, including after an invalid implementation is fixed.
+  // Only the imported source changes.
+  // The method must use each concrete destination's item, including after an invalid implementation is fixed.
   {
     const use = '(fn run [] unit/T (method Sink copy (new Box 0) true))'
     const main = requirement => [
@@ -1913,8 +1915,8 @@ async function checkAll() {
   assert.deepEqual(await signature(), await request())
   writeFileSync(dep, '(fn make [] i32/T 42)')
   assert.deepEqual(await signature(), {ok: true, type: '(-> i32/T)'})
-  // A warm query still needs the entry's symbolic body. A changed
-  // dependency must also recheck its unused generic declarations.
+  // A warm query still needs the entry's symbolic body.
+  // A changed dependency must also recheck its unused generic declarations.
   const forwarded = '(fn (forward B) [(x B)] B (d/id x))'
   writeFileSync(file, '(import dep :as d)\n' + forwarded)
   const genericSource = '(fn (id A) [(x A)] A x) (fn (unused A) [(v A)] A v)'
@@ -2109,8 +2111,8 @@ async function checkAll() {
     if (!valid) assert.equal((await request()).diagnostic,
       `${file}:2:${line.indexOf(value) + 1}: field 'n' of record 'd/Box' expects i32/T, got bool/T`)
   }
-  // A missing field has no label to anchor. Keep each brace distinct through
-  // module rewriting, including an earlier valid initializer on the same line.
+  // A missing field has no label to anchor.
+  // Keep each brace distinct through module rewriting, including an earlier valid initializer on the same line.
   writeFileSync(dep, '(import std/option) (struct (Box A) [(n i32/T :default 3) (note (option/T A) :optional) (item A)])')
   const recordHeader = '(import dep :as d)\n(fn (edit A) [(item A)] (d/Box A)\n  (let b (new d/Box {:item}) '
   const recordType = '(d/Box A)'
@@ -2132,7 +2134,8 @@ async function checkAll() {
       assert.deepEqual(await request(), {ok: false, diagnostic: `${file}:3:${col}: ${message}`})
     }
   }
-  // Constructors accept optional payloads. Copies require the stored option.
+  // Constructors accept optional payloads.
+  // Copies require the stored option.
   const typedHeader = '(import dep :as d) (import std/option :as o)\n(fn change [(b (d/Box i32/T)) (item bool/T)] (d/Box i32/T)\n  '
   for (const [expr, message] of [
     ['(new {item 1})'],
@@ -2358,7 +2361,8 @@ async function checkAll() {
   assert.match((await request()).diagnostic, /main.dx:3:5: cannot infer type argument 'Item' for 'd\/Reply'/)
   writeFileSync(dep, choice)
   await compare(true)
-  // Bare constructors have no underscore. Point at the written owner.
+  // Bare constructors have no underscore.
+  // Point at the written owner.
   const bareAlias = '(import dep :as model)\n(fn run [] i32/T (let item (variant ; unresolved\n    model/Reply Left 1) 0))'
   writeFileSync(file, bareAlias)
   await compare(true)
@@ -2459,8 +2463,7 @@ async function checkAll() {
     `${file}:3:3: 'd/value' cannot implement 'read' of trait 'Read': expected result i32/T, got bool/T`})
   writeFileSync(dep, '(fn (value T) [(x T)] i32/T 42)')
   await compare(true)
-  // Exercise the concrete body cache across multiple edits, a newly
-  // specialized dependency, a broken import and its repair.
+  // Exercise the concrete body cache across multiple edits, a newly specialized dependency, a broken import and its repair.
   const library = '(fn (id A) [(v A)] A v) (fn value [] i32/T 7)'
   writeFileSync(dep, library)
   for (const [left, right, ok] of [
@@ -2476,9 +2479,8 @@ async function checkAll() {
   await compare(false)
   writeFileSync(dep, library)
   await compare(true)
-  // Keep the caller unchanged while an imported private body selects
-  // different instances of the same generic. The boolean instance triggers
-  // a growing default that cannot be detected by a symbolic check alone.
+  // Keep the caller unchanged while an imported private body selects different instances of the same generic.
+  // The boolean instance triggers a growing default that cannot be detected by a symbolic check alone.
   writeFileSync(file, source)
   const dispatch = [
     '(trait Measure (read [Self] i32/T :default fallback))',

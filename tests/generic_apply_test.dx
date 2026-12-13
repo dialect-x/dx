@@ -70,7 +70,10 @@
     (and (= (apply (ref/func first) (next) (next)) 1) (= (global/get count) 2))))
 
 (test "local generic aliases specialize each call and callback independently"
-  (let/* [(same identity) (again same) (same (lambda [(x i32/T)] (+ x 1)))]
+  (let/* [
+    (same identity)
+    (again same)
+    (same (lambda [(x i32/T)] (+ x 1)))]
     (and (again true)
       (= (apply again 42) 42)
       (= ((again i32/T) 42) 42)
@@ -78,7 +81,8 @@
       (= (same 41) 42))))
 
 (test "generic aliases survive nested scopes without capturing shadowed names"
-  (let/* [(keep identity)
+  (let/* [
+    (keep identity)
     (identity (lambda [(n i32/T)] (+ n 1)))
     (run (lambda [(n i32/T)] (and (keep true) (= (keep n) (identity 41)))))]
     (and (run 42)
@@ -97,7 +101,8 @@
       (o/value-or (apply box (variant o/T Some true)) false))))
 
 (test "forwarding lambdas specialize through aliases after shadowing"
-  (let/* [(source identity)
+  (let/* [
+    (source identity)
     (forward (lambda [x] (source x)))
     (again forward)
     (source (lambda [(n i32/T)] (+ n 1)))]
@@ -127,14 +132,16 @@
     (forward-generic true)))
 
 (test "forwarding lambdas can apply an earlier local projection"
-  (let/* [(keep (lambda [x] x))
+  (let/* [
+    (keep (lambda [x] x))
     (forward (lambda [x] (apply keep x)))]
     (and (keep true) (= (forward 42) 42) (forward true))))
 
 (fn/private (choose A B) [(x A) (_ B)] A x)
 
 (test "a swapped forwarder evaluates operands once in caller order"
-  (let/* [(last (lambda [a b] (choose b a)))
+  (let/* [
+    (last (lambda [a b] (choose b a)))
     (again last)]
     (do (global/set count 0)
       (and (= (last (next) (next)) 2)
@@ -145,7 +152,8 @@
 (fn/private (select-first A B C) [(x A) (_ B) (_ C)] A x)
 
 (test "a three-way rotation composes with another forwarding lambda"
-  (let/* [(rotate (lambda [a b c] (apply select-first c a b)))
+  (let/* [
+    (rotate (lambda [a b c] (apply select-first c a b)))
     (middle (lambda [x y z] (rotate z x y)))]
     (and (rotate 0 "dx" true)
       (= (rotate false true 42) 42)
@@ -158,7 +166,8 @@
       (apply run true identity))))
 
 (test "labeled forwarding lambdas specialize and preserve caller order"
-  (let/* [(last (lambda [a b] (first :y a :x b)))
+  (let/* [
+    (last (lambda [a b] (first :y a :x b)))
     (again last)]
     (do (global/set count 0)
       (and (= (last (next) (next)) 2)
@@ -166,7 +175,8 @@
         (= (global/get count) 2)))))
 
 (test "labeled forwarding lambdas retain imported signatures through shadowing"
-  (let/* [(source o/value-or)
+  (let/* [
+    (source o/value-or)
     (pick (lambda [fallback item] (source :fallback fallback :value item)))
     (source (lambda [(x i32/T)] (+ x 1)))]
     (and (= (pick 42 (variant o/T None)) 42)
@@ -181,7 +191,8 @@
 (fn/private (middle A B C) [(left A) (center B) (right C)] B center)
 
 (test "mixed forwarding labels compose with a second permutation"
-  (let/* [(rotate (lambda [x y z] (middle z :right y :center x)))
+  (let/* [
+    (rotate (lambda [x y z] (middle z :right y :center x)))
     (pick-last (lambda [a b c] (rotate c a b)))]
     (and (rotate true 0 "dx")
       (= (rotate 42 true 0) 42)
@@ -203,7 +214,8 @@
     (if first x y)))
 
 (test "forwarding lambdas pass explicit defaults while an alias still accepts omission"
-  (let/* [(source selection/pick)
+  (let/* [
+    (source selection/pick)
     (pick (lambda [flag a b] (source :first flag :y b :x a)))]
     (do (global/set count 0)
       (and (= (pick false (next) (next)) 2)
@@ -227,7 +239,8 @@
       (= (o/value-or (apply box 7) 0) 7))))
 
 (test "direct optional forwarding lambdas wrap exactly once at each type"
-  (let/* [(pack (lambda [x] (wrap x)))
+  (let/* [
+    (pack (lambda [x] (wrap x)))
     (again pack)]
     (and (o/value-or (pack true) false)
       (= (o/value-or (apply again 42) 0) 42)
@@ -236,7 +249,8 @@
         (_ false)))))
 
 (test "forwarding lambdas using apply preserve None and the original option"
-  (let/* [(pass (lambda [x] (apply wrap x)))
+  (let/* [
+    (pass (lambda [x] (apply wrap x)))
     (item (variant o/T Some 42))]
     (and (match (pass (variant (o/T bool/T) None)) ((None) true) (_ false))
       (ref/same item (apply pass item))
@@ -249,7 +263,8 @@
   (if use (o/value-or item fallback) fallback))
 
 (test "labeled optional forwarding lambdas compose with a second permutation"
-  (let/* [(source choose-optional)
+  (let/* [
+    (source choose-optional)
     (pick (lambda [x flag y] (source :item x :use flag :fallback y)))
     (again (lambda [a b flag] (apply pick b flag a)))]
     (do (global/set count 0)
@@ -271,7 +286,8 @@
     (and (= (exit-optional) 42) (= (global/get count) 0))))
 
 (test "forwarding lambdas omit trailing defaults through a chain of aliases"
-  (let/* [(source selection/pick)
+  (let/* [
+    (source selection/pick)
     (pick (lambda [a b] (source :y a :x b)))
     (again (lambda [a b] (apply pick b a)))]
     (do (global/set count 0)
@@ -282,7 +298,8 @@
         (= (global/get count) 4)))))
 
 (test "forwarding lambdas can skip a flag before an optional payload"
-  (let/* [(pick (lambda [x y] (choose-optional :item y :fallback x)))
+  (let/* [
+    (pick (lambda [x y] (choose-optional :item y :fallback x)))
     (fallback (lambda [x] (choose-optional x)))]
     (and (pick false true)
       (= (apply pick 0 42) 42)
@@ -300,7 +317,8 @@
       (= (apply pick 0 42) (policy/pick 42 0)))))
 
 (test "repeated forwarding inputs evaluate once at independent types"
-  (let/* [(dup (lambda [x] (first x x)))
+  (let/* [
+    (dup (lambda [x] (first x x)))
     (copy (lambda [x] (apply choose x x)))]
     (do (global/set count 0)
       (and (= (dup (next)) 1)
@@ -319,7 +337,8 @@
 (fn/private (third A B C) [(left A) (middle B) (right C)] C right)
 
 (test "repeated forwarding inputs compose through reordered labels"
-  (let/* [(rotate (lambda [x y] (third :right x :left y :middle x)))
+  (let/* [
+    (rotate (lambda [x y] (third :right x :left y :middle x)))
     (dup (lambda [a] (rotate a a)))]
     (do (global/set count 0)
       (and (= (rotate (next) (next)) 1)
@@ -348,7 +367,8 @@
 (fn/private (array-copy A B) [(xs (array/T A)) (value B)] B value)
 
 (test "repeated forwarding inputs unify nested types in the result"
-  (let/* [(twice (lambda [xs] (array-copy xs xs)))
+  (let/* [
+    (twice (lambda [xs] (array-copy xs xs)))
     (flags (twice (array/literal _ true)))
     (numbers (apply twice (array/literal _ 42)))]
     (and (array/get flags 0)
@@ -357,7 +377,8 @@
 (fn/private (keep-callback A) [(f (-> A A)) (sample A)] (-> A A) f)
 
 (test "forwarding callbacks specialize independently through aliases"
-  (let/* [(twice (lambda [x] (choose x x)))
+  (let/* [
+    (twice (lambda [x] (choose x x)))
     (alias twice)
     (number (keep-callback twice 0))
     (flag (keep-callback alias false))]
@@ -371,7 +392,8 @@
         (ref/same flag (keep-callback twice true))))))
 
 (test "forwarding callbacks preserve identity across captures and distinct bindings"
-  (let/* [(one (lambda [x] (first x x)))
+  (let/* [
+    (one (lambda [x] (first x x)))
     (two (lambda [x] (first x x)))
     (make (lambda [] (lambda [] (keep-callback one 1))))
     (read (make))]
@@ -384,7 +406,8 @@
   (f left right))
 
 (test "forwarding callbacks keep different mappings to the same target"
-  (let/* [(left (lambda [a b] (first a b)))
+  (let/* [
+    (left (lambda [a b] (first a b)))
     (right (lambda [a b] (first :y a :x b)))]
     (and (= (run-two left 42 0) 42)
       (= (run-two right 0 42) 42)

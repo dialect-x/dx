@@ -61,8 +61,8 @@ cat > repeated.dx <<'DX'
 DX
 [[ $("$repo/dx" run repeated.dx -l.5 --limit=-2) == true ]]
 
-# The decimal parser's rounding path uses f64.div. Integer-only commands
-# should not retain that path through the shared argument scanner.
+# The decimal parser's rounding path uses f64.div.
+# Integer-only commands should not retain that path through the shared argument scanner.
 "$repo/dx" build repeated.dx --format wat -o decimal.wat
 "$repo/dx" build "$repo/examples/repeat.dx" --format wat -o integer.wat
 grep -Fq f64.div decimal.wat

@@ -12,8 +12,8 @@
 ; Keep rendering lazy and reachable only from defaulted options.
 (struct/private (Default A) [(value A) (render (-> A text/T))])
 
-; The scanner cares where a value occurs. Conversion is independent of
-; that position, so named and positional integers share a single rule.
+; The scanner cares where a value occurs.
+; Conversion is independent of that position, so named and positional integers share a single rule.
 (enum/private Kind (Flag) (VersionOption text/T) (Option text/T) (Required) (Optional) (Rest))
 
 (enum/private Conversion
@@ -122,7 +122,8 @@
     ((None) (array/literal _))))
 
 (fn/private (last-typed A) [(store (option/T (Occurrences A))) (name text/T)] (option/T A)
-  (let/* [(entries (try-option store))
+  (let/* [
+    (entries (try-option store))
     (items (try-option (map/get entries name)))]
     (vector/maybe-get items (- (vector/length items) 1))))
 
@@ -277,8 +278,9 @@
 
 (fn/private (default-choices A) [(fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
   (declare (-> text/T Spec))] (Choices A)
-  (let/* [(items (array/init (+ 1 (array/length alternatives))
-    (lambda [i] (if (= i 0) fallback (array/get alternatives (- i 1))))))
+  (let/* [
+    (items (array/init (+ 1 (array/length alternatives))
+      (lambda [i] (if (= i 0) fallback (array/get alternatives (- i 1))))))
     (words (array/map items spelling))
     (spec (declare (array/get words 0)))]
     (new Choices (indexed spec words) items)))
@@ -297,7 +299,8 @@
   (option/and-then (value args (get (choice-spec choices) name))
     (lambda [word] (resolve-choice choices word))))
 
-; Like values, include only explicit arguments. Parsing already checked each spelling.
+; Like values, include only explicit arguments.
+; Parsing already checked each spelling.
 (fn (selections A) [(args T) (choices (Choices A))] (array/T A)
   (array/map (values args (get (choice-spec choices) name))
     (lambda [word]
@@ -410,15 +413,18 @@
           (array/for-each shared (lambda [spec] (describe out spec)))))
       (text/of-builder out))))
 
-; After the first mismatch only one edit is allowed. Compare the remaining
-; suffix directly so long arguments never need a distance matrix.
+; After the first mismatch only one edit is allowed.
+; Compare the remaining suffix directly so long arguments never need a distance matrix.
 (fn/private same-tail [(a text/T) (i i32/T) (b text/T) (j i32/T)] bool/T
   (or (= i (text/code-unit-length a))
     (and (= (text/code-unit-at a i) (text/code-unit-at b j))
       (same-tail a (+ i 1) b (+ j 1)))))
 
 (fn/private one-edit [(a text/T) (b text/T) (i i32/T)] bool/T
-  (let/* [(n (text/code-unit-length a)) (m (text/code-unit-length b)) (next (+ i 1))]
+  (let/* [
+    (n (text/code-unit-length a))
+    (m (text/code-unit-length b))
+    (next (+ i 1))]
     (if (or (= i n) (= i m)) (!= n m)
       (if (= (text/code-unit-at a i) (text/code-unit-at b i)) (one-edit a b next)
         (if (> n m) (same-tail a next b i)
@@ -430,7 +436,8 @@
                 (same-tail a (+ i 2) b (+ i 2))))))))))
 
 (fn/private correction [(key text/T) (names (array/T text/T)) (prefix i32/T)] (option/T text/T)
-  (let/* [(n (text/code-unit-length key))
+  (let/* [
+    (n (text/code-unit-length key))
     (matches (iter/filter (iter/of-array names)
       (lambda [name]
         (let m (text/code-unit-length name)
@@ -496,8 +503,12 @@
     ((None) true)))
 
 (fn/private register [(p Parser) (names (map/T text/T unit/T)) (spec Spec)] (result/T unit/T Error)
-  (let/* [(name (get spec name)) (kind (get spec kind)) (short (get spec short))
-    (opts (get p options)) (pos (get p positional))
+  (let/* [
+    (name (get spec name))
+    (kind (get spec kind))
+    (short (get spec short))
+    (opts (get p options))
+    (pos (get p positional))
     (alias (text/format "-" short))]
     (if (or (! (valid-name name 0)) (map/contains names name)
       (match (get spec index)
@@ -550,7 +561,10 @@
         (variant result/T Ok ())))))
 
 (fn/private record [(p Parser) (spec Spec) (arg text/T)] (result/T unit/T Error)
-  (let/* [(choices (get spec choices)) (name (get spec name)) (entries (get (get p output) entries))]
+  (let/* [
+    (choices (get spec choices))
+    (name (get spec name))
+    (entries (get (get p output) entries))]
     (do
       (match (get spec conversion)
         ((Duration store _)
@@ -594,7 +608,8 @@
         (_ (raise (variant Error MissingValue (label spec))))))))
 
 (fn/private long-option [(p Parser) (arg text/T) (next i32/T) (pos i32/T)] (result/T Stop Error)
-  (let/* [(parts (text/split-once arg "="))
+  (let/* [
+    (parts (text/split-once arg "="))
     (key (match parts ((Some [k _]) k) (_ arg)))]
     (if (text/= key "--help")
       (match parts
@@ -619,7 +634,9 @@
   (let n (text/code-unit-length arg)
     (if (= at n) (scan p next pos true)
       (if (> (text/code-unit-at arg at) 127) (raise (variant Error UnknownOption arg (variant option/T None)))
-        (let/* [(end (+ at 1)) (key (text/format "-" (text/slice arg at end)))]
+        (let/* [
+          (end (+ at 1))
+          (key (text/format "-" (text/slice arg at end)))]
           (if (text/= key "-h") (variant result/T Ok (variant Stop ShowHelp))
             (let spec (try-result (lookup p key))
               (match (get spec kind)
@@ -666,7 +683,9 @@
           (_ (variant result/T Ok (variant Stop Suggestions (array/literal _))))))))))
 
 (fn/private scan [(p Parser) (at i32/T) (pos i32/T) (options bool/T)] (result/T Stop Error)
-  (let/* [(argv (get p argv)) (spec (vector/maybe-get (get p positional) pos))]
+  (let/* [
+    (argv (get p argv))
+    (spec (vector/maybe-get (get p positional) pos))]
     (if (= at (get p cursor)) (at-cursor p at pos options)
       (if (= at (array/length argv))
         (match spec
@@ -675,7 +694,9 @@
               ((Required) (raise (variant Error MissingArgument (get item name))))
               (_ (variant result/T Ok (variant Stop Complete)))))
           (_ (variant result/T Ok (variant Stop Complete))))
-        (let/* [(arg (array/get argv at)) (next (+ at 1))]
+        (let/* [
+          (arg (array/get argv at))
+          (next (+ at 1))]
           (if (and options (text/= arg "--")) (scan p next pos false)
             (if (and options (text/starts-with arg "--")) (long-option p arg next pos)
               (if (and options (text/starts-with arg "-") (! (text/= arg "-"))) (short-options p arg 1 next pos)
@@ -696,7 +717,8 @@
         (_ ())))))
 
 (fn/private prepare [(cursor i32/T) (scope Scope) (output T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Parser Error)
-  (let/* [(p (new Parser cursor scope output (map/create) (vector/create) argv))
+  (let/* [
+    (p (new Parser cursor scope output (map/create) (vector/create) argv))
     (names ((map/create text/T unit/T)))]
     (do
       (try-result (array/try-for-each specs
@@ -714,7 +736,8 @@
     ((None) (variant result/T Ok ()))))
 
 (fn parse [(name text/T) (summary text/T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Action Error)
-  (let/* [(output (empty))
+  (let/* [
+    (output (empty))
     (p (try-result (prepare -1 (variant Scope Single) output specs argv)))]
     (do (defaults output specs)
       (match (try-result (scan p 0 0 true))
@@ -765,7 +788,8 @@
 
 (fn (dispatch A) [(name text/T) (summary text/T) (shared (array/T Spec)) (commands (array/T (Command A))) (argv (array/T text/T))]
   (result/T (Dispatch A) Error)
-  (let/* [(output (empty))
+  (let/* [
+    (output (empty))
     (root (try-result (prepare -1 (variant Scope Root (array/literal _)) output shared argv)))
     (table (try-result (prepare-commands name root commands)))]
     (do
@@ -777,7 +801,8 @@
         ((ShowHelp)
           (variant result/T Ok (variant Dispatch Usage (commands-help name summary shared commands))))
         ((CommandAt at options)
-          (let/* [(key (array/get argv at))
+          (let/* [
+            (key (array/get argv at))
             ([cmd p] (try-option (map/get table key)
               :error (variant Error UnknownCommand key (correction key (map/keys table) 0))))]
             (do (defaults output (get cmd specs))
@@ -803,14 +828,18 @@
     (_ (array/literal _))))
 
 (fn complete [(specs (array/T Spec)) (words (array/T text/T))] (array/T text/T)
-  (let/* [(argv (words-at-cursor words)) (output (empty))]
+  (let/* [
+    (argv (words-at-cursor words))
+    (output (empty))]
     (match (prepare (- (array/length argv) 1) (variant Scope Single) output specs argv)
       ((Ok p) (suggestions (scan p 0 0 true)))
       (_ (array/literal _)))))
 
 (fn (complete-commands A) [(shared (array/T Spec)) (commands (array/T (Command A))) (words (array/T text/T))]
   (array/T text/T)
-  (let/* [(argv (words-at-cursor words)) (output (empty))
+  (let/* [
+    (argv (words-at-cursor words))
+    (output (empty))
     (scope (variant Scope Root (array/map commands (lambda [cmd] (get cmd name)))))]
     (match (prepare (- (array/length argv) 1) scope output shared argv)
       ((Ok root)

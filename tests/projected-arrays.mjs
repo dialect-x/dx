@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 
 export function checkProjectedArrays(compile) {
-  // Only the last forwarder has multiple written calls. Each call must
-  // allocate its own array even when the specialization is shared.
+  // Only the last forwarder has multiple written calls.
+  // Each call must allocate its own array even when the specialization is shared.
   {
     const bytes = compile(`
 (fn wrap [(n i32/T)] (array/T i32/T)
@@ -29,8 +29,8 @@ export function checkProjectedArrays(compile) {
     assert.equal(check(41), 1)
     assert.equal(check(42), 0)
   }
-  // A discarded result still performs the bounds check. The second
-  // specialization uses a different element type in each function.
+  // A discarded result still performs the bounds check.
+  // The second specialization uses a different element type in each function.
   const accesses = compile(`
 (fn second [(n i32/T)] i32/T
   (let/* [(copies (lambda [seed count] (array/repeat seed count)))

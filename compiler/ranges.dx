@@ -30,7 +30,8 @@
       (match (reader/read source)
         ((Err error) (do (cli/eprintln (reader/format-error "<stdin>" source error)) (cli/exit 1)))
         ((Ok doc)
-          (let/* [(items (if values (forms doc) (iter/of-array (get doc written))))
+          (let/* [
+            (items (if values (forms doc) (iter/of-array (get doc written))))
             (rows (array/of-iter (iter/map items (lambda [item]
               (text/format "[" (get item start) "," (get item end)
                 (if values (describe (get item value)) "") "]")))))]

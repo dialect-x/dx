@@ -24,8 +24,8 @@ if (process.argv[4]) assert.ok(Object.hasOwn(shapes, process.argv[4]), 'unknown 
 
 function program(shape, size, annotated, edit) {
   if (shape === 'results') {
-    // Typed parameters need no input hints. Looking for a possible result
-    // at every binding used to scan the remaining chain over and over.
+    // Typed parameters need no input hints.
+    // Looking for a possible result at every binding used to scan the remaining chain over and over.
     const result = annotated ? 'i32/T ' : ''
     const bindings = Array.from({length: size}, (_, i) =>
       `(step${i} (lambda [(n i32/T)] ${result}(+ n 1)))`)
@@ -109,8 +109,7 @@ for (const [shape, sizes] of Object.entries(shapes)) {
       }
       order.reverse()
     }
-    // Verify the same edit outside the timed loop, including the query
-    // position in each spelling and an error after a successful check.
+    // Verify the same edit outside the timed loop, including the query position in each spelling and an error after a successful check.
     let wat
     const errors = new Map()
     for (const {compiler, annotated} of runs) {

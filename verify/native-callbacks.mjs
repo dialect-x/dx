@@ -10,8 +10,7 @@ const work = mkdtempSync(join(tmpdir(), 'dx-native-callbacks-'))
 try {
   const compile = fixtureCompiler(work)
   const instantiate = (binary, imports) => new WebAssembly.Instance(new WebAssembly.Module(binary), imports).exports
-  // Initializers and expressions for the same specialization must agree
-  // on the function reference itself, including its boolean adapter.
+  // Initializers and expressions for the same specialization must agree on the function reference itself, including its boolean adapter.
   const copies = instantiate(compile(`
     (import std/pair)
     (fn/private (duplicate A) [(x A)] (pair/T A A) (pair/make x x))
@@ -80,8 +79,8 @@ try {
     assert.equal(flags.check(), 10 + expected)
     assert.deepEqual(calls.splice(0), [[7, 0]])
   }
-  // Keep the callback non-null across both native result stores. A raw
-  // nonzero boolean must already be canonical when used in an expression.
+  // Keep the callback non-null across both native result stores.
+  // A raw nonzero boolean must already be canonical when used in an expression.
   {
     const order = []
     const pair = instantiate(compile(`
@@ -468,8 +467,8 @@ try {
       }
     }
   }
-  // Each identity has the same arity. Compile the consumers separately and
-  // in reverse order so module-local type indices cannot stand in for identity.
+  // Each identity has the same arity.
+  // Compile the consumers separately and in reverse order so module-local type indices cannot stand in for identity.
   {
     const shapes = `
       (struct Point [(x i32/T)])
@@ -551,8 +550,8 @@ try {
     }
   }
 
-  // The closure captures a value in a concrete environment subtype. Its
-  // public base and call signature must agree across compilations.
+  // The closure captures a value in a concrete environment subtype.
+  // Its public base and call signature must agree across compilations.
   const closures = signatures.map(([param, result, body, expected]) => {
     const ty = `(-> ${param} ${result})`
     const arg = param === 'unit/T' ? '()' : param === 'bool/T' ? 'true' : '3'
@@ -626,8 +625,8 @@ try {
     }
   }
   {
-    // Isolate each result position. The outer arrays have identical storage,
-    // and the inner closures differ only in a scalar parameter.
+    // Isolate each result position.
+    // The outer arrays have identical storage, and the inner closures differ only in a scalar parameter.
     const types = `(import std/pair)
       (type/alias Ints (array/T (-> i32/T i32/T)))
       (type/alias Flags (array/T (-> bool/T i32/T)))`
