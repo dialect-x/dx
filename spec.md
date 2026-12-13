@@ -176,9 +176,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Monotonic timing](.claude/skills/dx/references/standard-library.md#durations-and-monotonic-time) separates pure signed durations from clock reads. `text/Display` and `duration/parse` round-trip signed nanoseconds exactly using `ns`, `us`, `ms` and `s`. The [timing command](examples/time.dx) measures a child process and checks an optional `--max` threshold after it exits. [Typed duration options](.claude/skills/dx/references/commands.md#declaring-a-cli) support required, optional, defaulted and repeated values without importing a clock. Scripts and native builds use an explicit [clock grant](.claude/skills/dx/references/commands.md#monotonic-clock).
 
+[CLI argument conversion](bench/README.md#cli-argument-conversion) is independent of argument position. Named and positional integers share bounds checking and conversion. Each explicit occurrence is validated as it arrives. Typed storage is allocated on the first successful conversion, and defaults stay separate from explicit values. Commands without integer declarations can omit the signed integer parser.
+
 ## Next small milestone
 
-Measure the size of a flag-only command and a command with integer arguments. Move integer conversion and storage behind integer declarations where that reduces unused code. Preserve validation of every occurrence, help, bounds and diagnostics for named and positional values. Compare generated Wasm before and after with identical inputs.
+Add required and optional positional decimals to `std/args` and `std/cli`. Reuse the finite decimal converter and positional ordering checks. Exercise missing values, negative arguments after `--`, overflow, help and typed handler inputs. Check that flag-only commands still omit numeric parsers.
 
 ## Design goals
 

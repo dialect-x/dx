@@ -22,7 +22,7 @@ groups.set('completion', ['bash', 'tests/completion.bash'])
 for (const name of ['tree-tools', 'search']) groups.set(name, [process.execPath, `tests/${name}.mjs`])
 if (values.native) groups.set('process-host', ['bash', 'tests/process-host.sh'])
 if (values.native) groups.set('capabilities', ['bash', 'tests/capabilities.sh'])
-for (const name of ['packaging', 'clock', 'paths', 'proposals', 'display', 'files', 'directory', 'arguments', 'integer-options', 'decimal-options', 'duration-options', 'text-options', 'choice-options', 'subcommands', 'repeated', 'formats', 'lines', 'environment']) {
+for (const name of ['packaging', 'clock', 'paths', 'proposals', 'display', 'files', 'directory', 'arguments', 'option-reachability', 'integer-options', 'decimal-options', 'duration-options', 'text-options', 'choice-options', 'subcommands', 'repeated', 'formats', 'lines', 'environment']) {
   groups.set(name, ['bash', `tests/commands/${name}.sh`, ...(values.native ? ['--native'] : [])])
 }
 

@@ -798,3 +798,21 @@
         ((Err (BadSpec "x")) true) (_ false))
       (match (args/parse "demo" "" (array/literal _ choice) (array/literal _))
         ((Err (BadSpec "x")) true) (_ false)))))
+
+(test "mixed conversions keep raw occurrences and typed defaults separate"
+  (let specs (array/literal _
+    (args/integer "jobs" :fallback 3)
+    (args/decimal "scale")
+    (args/duration "wait")
+    (args/rest-integers "ids"))
+    (match (args/parse "demo" "" specs (array/literal _ "01" "--scale=1.5" "--wait=2ms" "2"))
+      ((Ok (Run opts))
+        (and
+          (= (args/expect-number opts "jobs") 3)
+          (match (args/value opts "jobs") ((None) true) (_ false))
+          (= (array/length (args/numbers opts "jobs")) 0)
+          (equal/same (args/numbers opts "ids") (array/literal _ 1 2))
+          (equal/same (args/values opts "ids") (array/literal _ "01" "2"))
+          (f64/= (args/expect-decimal opts "scale") (f64/literal 1.5))
+          (equal/same (args/expect-duration opts "wait") (duration/of-milliseconds 2))))
+      (_ false))))

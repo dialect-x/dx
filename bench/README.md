@@ -126,6 +126,24 @@ On an Intel Core i9-9980HK with Node 26.15.0 and MoonBit CLI 0.1.20261207, the s
 
 On the same machine, the 64-module benchmark measured 721 ms to the first session reply with built artifacts. Median resident times were 12.7 ms for valid edits, 30.7 ms for invalid edits and 1.04 ms for unchanged successful requests. The corresponding one-shot edit medians were 493 ms and 492 ms. Treat these as local observations. The two paths produced identical diagnostics.
 
+### CLI argument conversion
+
+These are uncompressed Wasm bytes from the same command builds at `70dbc04` and after separating argument position from conversion. Each small command parses a single field and discards the result. This keeps validation reachable without adding a handler or output formatting.
+
+| Declaration or example | Before | After | Bytes saved |
+|---|---:|---:|---:|
+| `flag` | 37,048 | 34,548 | 2,500 |
+| `integer` | 37,886 | 37,068 | 818 |
+| `required-integer` | 37,802 | 36,955 | 847 |
+| `optional-integer` | 37,804 | 36,952 | 852 |
+| `rest-integers` | 37,465 | 36,657 | 808 |
+| `duration` | 40,675 | 38,211 | 2,464 |
+| `decimal` | 42,410 | 39,973 | 2,437 |
+| `examples/repeat.dx` | 41,597 | 40,696 | 901 |
+| `examples/utf8-decode.dx` | 37,895 | 37,086 | 809 |
+
+Run `tests/commands.sh option-reachability` to check which commands include the signed integer and duration parsers. To remeasure, use the [same fixtures](../tests/commands/option-reachability.sh) with `./dx build FILE.dx -o FILE.wasm` and count bytes with `wc -c FILE.wasm`. Compare both commands that use a converter and those that omit it. Moving conversion behind a callback alone increased integer command size in an intermediate build. Sharing the same conversion rule across positions reduced both sizes.
+
 ### CLI file fixtures
 
 Run `node tests/cli-files.mjs WORKDIR` with a fresh scratch directory. The runner snapshots one build of the MoonBit CLI and launches it with `moonrun` for each fixture. Each case sees current file contents and fresh process state. The separate `./dx check` assertions still exercise the launcher and compare stderr exactly.

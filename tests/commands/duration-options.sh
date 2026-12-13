@@ -30,18 +30,3 @@ status=0
 wasmtime run options.wasm -l0.5ns -l1s >out 2>err || status=$?
 [[ $status == 2 && ! -s out ]]
 grep -Fxq "demo: invalid --limit '0.5ns', expected a duration in ns, us, ms or s" err
-
-# Isolate parser reachability from default rendering and output formatting.
-for kind in flag duration; do
-  cat > "$kind.dx" <<DX
-(import std/cli)
-(fn main [] unit/T
-  (let _ (cli/parse-as "demo" "" (cli/$kind "value")) ()))
-DX
-  "$dx" build "$kind.dx" --format wat -o "$kind.wat"
-  if grep -Fq 'monotonic-clock' "$kind.wat"; then exit 1; fi
-done
-# Only duration parsing needs the signed i64 overflow threshold.
-grep -Fq -- '-922337203685477580' duration.wat
-if grep -Fq -- '-922337203685477580' flag.wat; then exit 1; fi
-if grep -Fq 'i64.div_s' duration.wat; then exit 1; fi

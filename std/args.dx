@@ -12,29 +12,25 @@
 ; Keep rendering lazy and reachable only from defaulted options.
 (struct/private (Default A) [(value A) (render (-> A text/T))])
 
-(enum/private Kind
-  (Flag)
-  (VersionOption text/T)
-  (Option text/T (option/T text/T))
-  (Integer text/T i32/T i32/T (option/T i32/T))
-  ; Keep each converter reachable only from declarations that use it.
-  (Decimal text/T (-> T text/T text/T bool/T) (option/T (Default f64/T)))
-  (Duration text/T (-> T text/T text/T bool/T) (option/T (Default duration/T)))
-  (Required)
-  (RequiredInteger i32/T i32/T)
-  (OptionalInteger i32/T i32/T (option/T i32/T))
-  (Optional (option/T text/T))
-  (Rest)
-  (RestIntegers i32/T i32/T))
+; The scanner cares where a value occurs. Conversion is independent of
+; that position, so named and positional integers share a single rule.
+(enum/private Kind (Flag) (VersionOption text/T) (Option text/T) (Required) (Optional) (Rest))
 
-(struct/opaque Spec [(kind Kind) (name text/T) (short text/T :default "") (help text/T)
+(enum/private Conversion
+  (Text (option/T text/T))
+  (Integer i32/T i32/T (option/T i32/T) (FnRef T text/T text/T i32/T i32/T bool/T))
+  (Decimal (FnRef T text/T text/T bool/T) (option/T (Default f64/T)))
+  (Duration (FnRef T text/T text/T bool/T) (option/T (Default duration/T))))
+
+(struct/opaque Spec [(kind Kind) (conversion Conversion)
+  (name text/T) (short text/T :default "") (help text/T)
   (choices (array/T text/T) :default (array/literal _)) (required bool/T :default false) (repeatable bool/T :default false) (index (option/T (map/T text/T i32/T)) :optional)])
 (struct/opaque (Choices A) [(spec Spec) (items (array/T A))])
 (type/alias/private (Occurrences A) (map/T text/T (vector/T A)))
-(struct/opaque T [(entries (Occurrences text/T)) (numbers (Occurrences i32/T))
+(struct/opaque T [(entries (Occurrences text/T)) (mut numbers (option/T (Occurrences i32/T)))
   (mut decimals (option/T (Occurrences f64/T)))
   (mut durations (option/T (Occurrences duration/T)))
-  (fallbacks (map/T text/T Kind))])
+  (fallbacks (map/T text/T Conversion))])
 (enum Action (Run T) (Help text/T) (Version text/T))
 (struct/opaque (Command A) [(tag A) (name text/T) (summary text/T) (specs (array/T Spec))])
 (enum (Dispatch A) (Selected A T) (Usage text/T) (Version text/T))
@@ -54,29 +50,32 @@
   (InvalidChoice text/T text/T (array/T text/T)))
 
 (fn/private empty [] T
-  (new T (map/create) (map/create) (variant _ None) (variant _ None) (map/create)))
+  (new T (map/create) (variant _ None) (variant _ None) (variant _ None) (map/create)))
 
 (fn flag [(name text/T) (short text/T :default "") (help text/T :default "")] Spec
-  (new Spec {kind (variant Kind Flag) :name :short :help}))
+  (new Spec {kind (variant Kind Flag) conversion (variant Conversion Text (variant _ None)) :name :short :help}))
 
 (fn counted-flag [(name text/T) (short text/T :default "") (help text/T :default "")] Spec
   (with (flag name short help) {repeatable true}))
 
 (fn version [(value text/T) (short text/T :default "") (help text/T :default "Show version and exit.")] Spec
-  (new Spec {kind (variant Kind VersionOption value) name "version" :short :help}))
+  (new Spec {kind (variant Kind VersionOption value) conversion (variant Conversion Text (variant _ None)) name "version" :short :help}))
 
 (fn option [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "") (fallback (option/T text/T) :optional) (required bool/T :default false)] Spec
-  (new Spec {kind (variant Kind Option label fallback) :required :name :short :help}))
+  (new Spec {kind (variant Kind Option label) conversion (variant Conversion Text fallback) :required :name :short :help}))
 
 (fn options [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "")] Spec
   (with (option name short label help) {repeatable true}))
 
+(fn/private integer-rule [(min i32/T) (max i32/T) (fallback (option/T i32/T))] Conversion
+  (variant Conversion Integer min max fallback (ref/func record-integer)))
+
 (fn integer [(name text/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (fallback (option/T i32/T) :optional) (help text/T :default "") (required bool/T :default false)] Spec
-  (new Spec {kind (variant Kind Integer label min max fallback) :required :name :short :help}))
+  (new Spec {kind (variant Kind Option label) conversion (integer-rule min max fallback) :required :name :short :help}))
 
 (fn integers [(name text/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
@@ -96,13 +95,13 @@
     ((Some items) (array/of-vector items))))
 
 (fn numbers [(args T) (name text/T)] (array/T i32/T)
-  (snapshot (get args numbers) name))
+  (typed-values (get args numbers) name))
 
 (fn number [(args T) (name text/T)] (option/T i32/T)
-  (match (map/get (get args numbers) name)
-    ((Some items) (vector/maybe-get items (- (vector/length items) 1)))
+  (match (last-typed (get args numbers) name)
+    ((Some item) (variant _ Some item))
     ((None) (match (map/get (get args fallbacks) name)
-      ((Some (:or (Integer _ _ _ fallback) (OptionalInteger _ _ fallback))) fallback)
+      ((Some (Integer _ _ fallback _)) fallback)
       (_ (variant _ None))))))
 
 (fn expect-number [(args T) (name text/T)] i32/T
@@ -127,6 +126,12 @@
     (items (try-option (map/get entries name)))]
     (vector/maybe-get items (- (vector/length items) 1))))
 
+(fn/private record-integer [(output T) (name text/T) (arg text/T) (min i32/T) (max i32/T)] bool/T
+  (match (text/parse-i32 arg)
+    ((Some n) :when (and (<= min n) (<= n max))
+      (do (set output numbers (record-typed (get output numbers) name n)) true))
+    (_ false)))
+
 (fn/private record-decimal [(output T) (name text/T) (arg text/T)] bool/T
   (match (f64/of-text arg)
     ((Some n) (do (set output decimals (record-typed (get output decimals) name n)) true))
@@ -134,12 +139,12 @@
 
 (fn decimal [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] Spec
-  (new Spec {kind (variant Kind Decimal label record-decimal (variant _ None)) :required :name :short :help}))
+  (new Spec {kind (variant Kind Option label) conversion (variant Conversion Decimal (ref/func record-decimal) (variant _ None)) :required :name :short :help}))
 
 (fn decimal-or [(name text/T) (fallback f64/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "")] Spec
   (let item (new Default fallback text/of-f64)
-    (new Spec {kind (variant Kind Decimal label record-decimal (variant _ Some item)) :name :short :help})))
+    (new Spec {kind (variant Kind Option label) conversion (variant Conversion Decimal (ref/func record-decimal) (variant _ Some item)) :name :short :help})))
 
 (fn decimals [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] Spec
@@ -152,7 +157,7 @@
   (match (last-typed (get args decimals) name)
     ((Some item) (variant _ Some item))
     ((None) (match (map/get (get args fallbacks) name)
-      ((Some (Decimal _ _ (Some item))) (variant _ Some (get item value)))
+      ((Some (Decimal _ (Some item))) (variant _ Some (get item value)))
       (_ (variant _ None))))))
 
 (fn expect-decimal [(args T) (name text/T)] f64/T
@@ -165,12 +170,12 @@
 
 (fn duration [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "") (required bool/T :default false)] Spec
-  (new Spec {kind (variant Kind Duration label record-duration (variant _ None)) :required :name :short :help}))
+  (new Spec {kind (variant Kind Option label) conversion (variant Conversion Duration (ref/func record-duration) (variant _ None)) :required :name :short :help}))
 
 (fn duration-or [(name text/T) (fallback duration/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "")] Spec
   (let item (new Default fallback (lambda [value] (text/of value)))
-    (new Spec {kind (variant Kind Duration label record-duration (variant _ Some item)) :name :short :help})))
+    (new Spec {kind (variant Kind Option label) conversion (variant Conversion Duration (ref/func record-duration) (variant _ Some item)) :name :short :help})))
 
 (fn durations [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "") (required bool/T :default false)] Spec
@@ -183,37 +188,34 @@
   (match (last-typed (get args durations) name)
     ((Some item) (variant _ Some item))
     ((None) (match (map/get (get args fallbacks) name)
-      ((Some (Duration _ _ (Some item))) (variant _ Some (get item value)))
+      ((Some (Duration _ (Some item))) (variant _ Some (get item value)))
       (_ (variant _ None))))))
 
 (fn expect-duration [(args T) (name text/T)] duration/T
   (match (duration-value args name) ((Some item) item) ((None) (trap))))
 
-(fn/private positional-spec [(kind Kind) (name text/T) (help text/T)] Spec
-  (new Spec {:kind :name :help}))
-
 (fn required [(name text/T) (help text/T :default "")] Spec
-  (positional-spec (variant Kind Required) name help))
+  (new Spec {kind (variant Kind Required) conversion (variant Conversion Text (variant _ None)) :name :help}))
 
 (fn required-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)] Spec
-  (positional-spec (variant Kind RequiredInteger min max) name help))
+  (new Spec {kind (variant Kind Required) conversion (integer-rule min max (variant _ None)) :name :help}))
 
 (fn optional-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (fallback (option/T i32/T) :optional)] Spec
-  (positional-spec (variant Kind OptionalInteger min max fallback) name help))
+  (new Spec {kind (variant Kind Optional) conversion (integer-rule min max fallback) :name :help}))
 
 (fn optional [(name text/T) (help text/T :default "") (fallback (option/T text/T) :optional)] Spec
-  (positional-spec (variant Kind Optional fallback) name help))
+  (new Spec {kind (variant Kind Optional) conversion (variant Conversion Text fallback) :name :help}))
 
 (fn rest [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
-  (new Spec {kind (variant Kind Rest) :name :help :required}))
+  (new Spec {kind (variant Kind Rest) conversion (variant Conversion Text (variant _ None)) :name :help :required}))
 
 (fn rest-integers [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (required bool/T :default false)] Spec
-  (new Spec {kind (variant Kind RestIntegers min max) :name :help :required}))
+  (new Spec {kind (variant Kind Rest) conversion (integer-rule min max (variant _ None)) :name :help :required}))
 
 (fn/private indexed [(spec Spec) (choices (array/T text/T))] Spec
   (let index ((map/create text/T i32/T))
@@ -283,7 +285,7 @@
 (fn value [(args T) (name text/T)] (option/T text/T)
   (match (map/get (get args entries) name)
     ((None) (match (map/get (get args fallbacks) name)
-      ((Some (:or (Option _ fallback) (Optional fallback))) fallback)
+      ((Some (Text fallback)) fallback)
       (_ (variant _ None))))
     ((Some items) (vector/maybe-get items (- (vector/length items) 1)))))
 
@@ -292,7 +294,7 @@
 
 (fn/private named [(kind Kind)] bool/T
   (match kind
-    ((:or (Flag) (VersionOption _) (Option _ _) (Integer _ _ _ _) (Decimal _ _ _) (Duration _ _ _)) true)
+    ((:or (Flag) (VersionOption _) (Option _)) true)
     (_ false)))
 
 (fn/private label [(spec Spec)] text/T
@@ -307,26 +309,26 @@
       (if (named (get spec kind)) (text/append out (short-label spec)) ())
       (text/append out (label spec))
       (match (get spec kind)
-        ((:or (Option name _) (Integer name _ _ _) (Decimal name _ _) (Duration name _ _)) (text/append out (text/format " <" name ">")))
+        ((Option name) (text/append out (text/format " <" name ">")))
         (_ ()))
       (if (get spec repeatable) (text/append out " (repeatable)") ())
       (if (get spec required) (text/append out " (required)") ())
       (if (text/= (get spec help) "") ()
         (text/append out (text/format "\n      " (get spec help))))
-      (match (get spec kind)
-        ((Duration _ _ fallback)
+      (match (get spec conversion)
+        ((Duration _ fallback)
           (do (text/append out " (units: ns, us, ms, s)")
             (match fallback
               ((Some item) (text/append out (text/format " (default: " (apply (get item render) (get item value)) ")")))
               ((None) ()))))
-        ((Decimal _ _ (Some item))
+        ((Decimal _ (Some item))
           (text/append out (text/format " (default: " (apply (get item render) (get item value)) ")")))
-        ((:or (Option _ (Some fallback)) (Optional (Some fallback)))
+        ((Text (Some fallback))
           (text/append out (text/format " (default: " (if (text/= fallback "") "\"\"" fallback) ")")))
-        ((:or (RequiredInteger min max) (RestIntegers min max) (OptionalInteger min max (None)) (Integer _ min max (None)))
-          (text/append out (text/format " (range: " min ".." max ")")))
-        ((:or (Integer _ min max (Some fallback)) (OptionalInteger min max (Some fallback)))
-          (text/append out (text/format " (range: " min ".." max ", default: " fallback ")")))
+        ((Integer min max fallback _)
+          (match fallback
+            ((None) (text/append out (text/format " (range: " min ".." max ")")))
+            ((Some value) (text/append out (text/format " (range: " min ".." max ", default: " value ")")))))
         (_ ()))
       (if (> (array/length choices) 0)
         (text/append out (text/format " (choices: " (text/join choices ", ") ")"))
@@ -337,7 +339,7 @@
   (array/for-each specs
     (lambda [spec]
       (match (get spec kind)
-        ((:or (Option display _) (Integer display _ _ _) (Decimal display _ _) (Duration display _ _)) :when (get spec required)
+        ((Option display) :when (get spec required)
           (text/append out (text/format " " (label spec) " <" display ">")))
         (_ ())))))
 
@@ -353,9 +355,9 @@
         (lambda [spec]
           (let key (get spec name)
             (match (get spec kind)
-              ((:or (Required) (RequiredInteger _ _)) (text/append out (text/format " <" key ">")))
-              ((:or (Optional _) (OptionalInteger _ _ _)) (text/append out (text/format " [" key "]")))
-              ((:or (Rest) (RestIntegers _ _))
+              ((Required) (text/append out (text/format " <" key ">")))
+              ((Optional) (text/append out (text/format " [" key "]")))
+              ((Rest)
                 (text/append out (if (get spec required)
                   (text/format " <" key "...>") (text/format " [" key "...]"))))
               (_ ())))))
@@ -459,12 +461,6 @@
     ((Some index) (map/contains index value))
     ((None) true)))
 
-(fn/private invalid-integer [(spec Spec) (min i32/T) (max i32/T) (fallback (option/T i32/T))] bool/T
-  (or (> min max) (> (array/length (get spec choices)) 0)
-    (match fallback
-      ((Some n) (or (get spec required) (< n min) (> n max)))
-      ((None) false))))
-
 (fn/private register [(p Parser) (names (map/T text/T unit/T)) (spec Spec)] (result/T unit/T Error)
   (let/* [(name (get spec name)) (kind (get spec kind)) (short (get spec short))
     (opts (get p options)) (pos (get p positional))
@@ -485,30 +481,29 @@
       (match kind
         ((VersionOption value) (or (text/= value "") (> (array/length (get spec choices)) 0)))
         ((Flag) (> (array/length (get spec choices)) 0))
-        ((Optional (Some value)) (! (accepts spec value)))
-        ((Option display fallback)
-          (or (text/= display "")
+        ((Option display) (text/= display ""))
+        (_ false))
+      (match (get spec conversion)
+        ((Text (Some value)) (or (get spec required) (! (accepts spec value))))
+        ((Text (None)) false)
+        ((Integer min max fallback _)
+          (or (> min max) (> (array/length (get spec choices)) 0)
             (match fallback
-              ((Some value) (or (get spec required) (! (accepts spec value))))
+              ((Some n) (or (get spec required) (< n min) (> n max)))
               ((None) false))))
-        ((:or (RequiredInteger min max) (RestIntegers min max)) (invalid-integer spec min max (variant _ None)))
-        ((OptionalInteger min max fallback) (invalid-integer spec min max fallback))
-        ((Duration display _ _) (or (text/= display "") (> (array/length (get spec choices)) 0)))
-        ((Decimal display _ fallback)
-          (or (text/= display "") (> (array/length (get spec choices)) 0)
+        ((Duration _ _) (> (array/length (get spec choices)) 0))
+        ((Decimal _ fallback)
+          (or (> (array/length (get spec choices)) 0)
             (match fallback
               ((Some item) (! (f64/is-finite (get item value))))
-              ((None) false))))
-        ((Integer display min max fallback)
-          (or (text/= display "") (invalid-integer spec min max fallback)))
-        (_ false))
+              ((None) false)))))
       (and (! (named kind))
         (match (vector/maybe-get pos (- (vector/length pos) 1))
           ((Some previous)
             (match (get previous kind)
-              ((:or (Rest) (RestIntegers _ _)) true)
-              ((:or (Optional _) (OptionalInteger _ _ _))
-                (or (get spec required) (match kind ((:or (Required) (RequiredInteger _ _)) true) (_ false))))
+              ((Rest) true)
+              ((Optional)
+                (or (get spec required) (match kind ((Required) true) (_ false))))
               (_ false)))
           (_ false))))
       (raise (variant Error BadSpec name))
@@ -523,18 +518,17 @@
 (fn/private record [(p Parser) (spec Spec) (arg text/T)] (result/T unit/T Error)
   (let/* [(choices (get spec choices)) (name (get spec name)) (entries (get (get p output) entries))]
     (do
-      (match (get spec kind)
-        ((Duration _ store _)
-          (if (store (get p output) name arg) ()
+      (match (get spec conversion)
+        ((Duration store _)
+          (if (apply store (get p output) name arg) ()
             (raise (variant Error InvalidDuration (label spec) arg))))
-        ((Decimal _ store _)
-          (if (store (get p output) name arg) ()
+        ((Decimal store _)
+          (if (apply store (get p output) name arg) ()
             (raise (variant Error InvalidDecimal (label spec) arg))))
-        ((:or (Integer _ min max _) (OptionalInteger min max _) (RequiredInteger min max) (RestIntegers min max))
-          (match (text/parse-i32 arg)
-            ((Some n) :when (and (<= min n) (<= n max)) (append (get (get p output) numbers) name n))
-            (_ (raise (variant Error InvalidInteger (label spec) arg min max)))))
-        (_ ()))
+        ((Integer min max _ store)
+          (if (apply store (get p output) name arg min max) ()
+            (raise (variant Error InvalidInteger (label spec) arg min max))))
+        ((Text _) ()))
       (if (! (accepts spec arg))
         (raise (variant Error InvalidChoice (label spec) arg (array/clone choices)))
         (do (append entries name arg) (variant result/T Ok ()))))))
@@ -644,7 +638,7 @@
         (match spec
           ((Some item)
             (match (get item kind)
-              ((:or (Required) (RequiredInteger _ _)) (raise (variant Error MissingArgument (get item name))))
+              ((Required) (raise (variant Error MissingArgument (get item name))))
               (_ (variant result/T Ok (variant Stop Complete)))))
           (_ (variant result/T Ok (variant Stop Complete))))
         (let/* [(arg (array/get argv at)) (next (+ at 1))]
@@ -657,15 +651,14 @@
                     ((None) (raise (variant Error UnexpectedArgument arg)))
                     ((Some item)
                       (do (try-result (record p item arg))
-                        (scan p next (match (get item kind) ((:or (Rest) (RestIntegers _ _)) pos) (_ (+ pos 1))) options))))))))))))))
+                        (scan p next (match (get item kind) ((Rest) pos) (_ (+ pos 1))) options))))))))))))))
 
 (fn/private defaults [(output T) (specs (array/T Spec))] unit/T
   (array/for-each specs
     (lambda [spec]
-      (match (get spec kind)
-        ((:or (Option _ (Some _)) (Optional (Some _)) (Integer _ _ _ (Some _)) (OptionalInteger _ _ (Some _))
-          (Decimal _ _ (Some _)) (Duration _ _ (Some _)))
-          (map/put (get output fallbacks) (get spec name) (get spec kind)))
+      (match (get spec conversion)
+        ((:or (Text (Some _)) (Integer _ _ (Some _) _) (Decimal _ (Some _)) (Duration _ (Some _)))
+          (map/put (get output fallbacks) (get spec name) (get spec conversion)))
         (_ ())))))
 
 (fn/private prepare [(cursor i32/T) (scope Scope) (output T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Parser Error)
