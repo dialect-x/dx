@@ -112,7 +112,7 @@
                         (vector/push imports (variant _ Memory item)) ())))))
                 ((Group 40 (:array {value (Symbol (:or "memory" "import/memory"))} :rest))
                   (raise (signature/problem (get unit source) form "invalid memory declaration")))
-                ((Group 40 (:array {value (Symbol "data")} :rest))
+                ((Group 40 (:array {value (Symbol (:or "passive-data" "data"))} :rest))
                   (variant _ Ok (vector/push segments (try/result (memory/segment index owner (get unit source) form)))))
                 ((Group 40 (:array {value (Symbol "import/global")} :rest))
                   (variant _ Ok (vector/push imports (variant _ Global (try/result (cell/declaration index owner (get unit source) form))))))

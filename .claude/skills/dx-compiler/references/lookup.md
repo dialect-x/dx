@@ -35,7 +35,7 @@ Use `tests/commands.sh self-host` to exercise the command and the in-memory comp
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the default compiler.
 Append one or more group names for a focused run.
-Choose from `memory`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
+Choose from `memory`, `data`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
 Use `bindings` to link providers and consumers across both compilers.
 The command builder appends `main` as the final target and reserves the final label for `_start`.
 The emitter queues each target once and passes its local slot to the binary writer for each label.
@@ -306,9 +306,11 @@ To inspect the scanner with just one callback, run the following command.
 ./dx run --read-dir . compiler/lookup.dx --std --entry tools/search.dx emit pattern scan | wasm-tools print -
 ```
 
-Trace `memory/segment` for active data and `emit/active-data` for offset dependencies.
-Keep passive text segments first in the data section because the literal initializer refers to their indices.
-Include active segments in the data count when text is present.
+Trace `memory/segment` for active and passive declarations and `emit/data-segment` for offset dependencies.
+Keep declared segments in source order before pooled text so that lowering knows every named index.
+Count both groups in the data count section and start literal initialization at the number of declared segments.
+Run `node tests/command-exports.mjs --compiler FILE.wasm data` for bulk operations, multibyte indices and early returns.
+The shared fixture also runs under `tests/run-wasm.sh wasm-sections`.
 Test the memory-only path without a synthetic start function as well.
 
 The module imports `search.hit` and exports the scratch memory.

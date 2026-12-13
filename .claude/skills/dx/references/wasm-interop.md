@@ -1024,8 +1024,8 @@ Both compilers support unshared Wasm32 imports and re-exports through a namespac
 Use `(data heap 16 [0 127 255])` for initial bytes.
 The declaration may precede `heap`.
 The offset is an unsigned Wasm32 byte address computed from literals and immutable i32 globals.
-Both compilers accept byte values and UTF-8 text in active segments, including mixed lists such as `[0 "é" 255]`.
-Use the default compiler for packed runs and passive data.
+Both compilers accept byte values and UTF-8 text in active and passive segments, including mixed lists such as `[0 "é" 255]`.
+Use the default compiler for packed runs.
 Use binary `+`, `-` or `*` for offsets such as `(+ (* (global/get index) 4) 8)`.
 Wasm wraps each operation to 32 bits before checking the final range.
 A bare literal offset must be nonnegative.
@@ -1064,6 +1064,9 @@ Use `(passive-data seed [1 2 3])` to keep bytes for later copying.
 `(memory/init heap seed destination source count)` copies from the segment into memory.
 Use `(data/drop seed)` when the instance no longer needs the bytes.
 The segment starts out available in each new instance and has length zero after a drop.
+Dropping it again is harmless.
+A named active segment such as `(data used heap 0 [70])` has already been dropped when the start function runs.
+Both compilers accept namespace aliases for memory and segment operands.
 
 `(memory/grow heap delta)` returns the previous page count or −1 if the memory cannot grow.
 The delta counts pages as unsigned and matches the declared address width.

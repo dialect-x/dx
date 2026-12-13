@@ -13,6 +13,7 @@
 (import reference)
 (import function)
 (import global :as cell)
+(import memory)
 (import signature)
 (import source)
 (import symbol)
@@ -53,7 +54,7 @@
   (Native symbol/Definition (array/T signature/Type)) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (TableCopy Table Table (array/T Expr)) (TableAccess Table text/T (array/T Expr)) (Indirect Table Expr (array/T Expr))
   (GlobalGet cell/T) (GlobalSet cell/T Expr)
-  (Memory symbol/Definition text/T (array/T Expr))
+  (Memory symbol/Definition text/T (array/T Expr)) (Bulk memory/Bulk (array/T Expr))
   (Method symbol/Definition text/T signature/Type (array/T signature/Type) (array/T signature/Type) (array/T Expr))
   (Lambda (array/T function/Parameter) Expr) (Get Expr reader/Form record/Field)
   (Set Expr reader/Form record/Field Expr)
@@ -242,9 +243,13 @@
         ((Some _) (infer scope form hint))))))
 
 (fn/private strict [(form reader/Form) (type signature/Type) (name text/T) (args (array/T Expr))] Expr
+  (strict-operation form type (variant Op Primitive name args) args))
+
+; An exiting operand skips later arguments and the instruction itself.
+(fn/private strict-operation [(form reader/Form) (type signature/Type) (op Op) (args (array/T Expr))] Expr
   (match (array/find args (lambda [arg] (signature/exits (get arg type))))
     ((Some exit) (new Expr form (get exit type) (variant Op Do args)))
-    (_ (new Expr form type (variant Op Primitive name args)))))
+    (_ (new Expr form type op))))
 
 (fn/private conditional [(scope Scope) (form reader/Form) (condition reader/Form)
   (yes reader/Form) (no reader/Form) (expected (option/T signature/Type))
@@ -1596,6 +1601,34 @@
       (try/result (constant scope (get (get item token) start) expr (text/= (get (signature/underlying type) name) "text/T")))
       (variant _ Ok expr))))
 
+(fn/private memory-name [(scope Scope) (token reader/Form) (data bool/T :default false)]
+  (result/T symbol/Definition signature/Error)
+  (let kind (if data "data segment" "memory")
+    (match (get token value)
+      ((Symbol name)
+        (let item (try/result (symbol/lookup (get scope index) (get scope owner)
+          (if data (variant _ Data) (variant _ Memory)) name)
+          :map-error (lambda [_] (error scope token (text/format "unknown " kind " " name))))
+          (do (symbol/refer (get scope index) (get scope source) token (get item source) (get item token))
+            (variant _ Ok item))))
+      (_ (raise (error scope token (text/format "expected a " kind " name")))))))
+
+(fn/private bulk-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+  (result/T Expr signature/Error)
+  (let/* [
+    (drop (text/= name "data/drop"))
+    (names (if (or drop (text/= name "memory/fill")) 1 2))
+    (count (if drop 0 3))
+    (_ (try/result (check-count scope items 1 name (+ names count))))
+    (target (try/result (memory-name scope (array/get items 1) drop)))
+    (op (match name
+      ("data/drop" (variant memory/Bulk Drop target))
+      ("memory/init" (variant memory/Bulk Init target (try/result (memory-name scope (array/get items 2) true))))
+      ("memory/copy" (variant memory/Bulk Copy target (try/result (memory-name scope (array/get items 2)))))
+      (_ (variant memory/Bulk Fill target))))
+    (args (try/result (arguments scope items (+ 1 names) name count (lambda [_] (builtin scope form "i32/T")))))]
+    (variant _ Ok (strict-operation form (builtin scope form "unit/T") (variant Op Bulk op args) args))))
+
 (fn/private memory-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
   (let/* [
@@ -1604,14 +1637,9 @@
       ((:or "memory/store-byte" "memory/store-i16" "memory/store-i32") 2)
       (_ 1)))
     (_ (try/result (check-count scope items 1 name (+ 1 count))))
-    (token (array/get items 1))
-    (memory (match (get token value)
-      ((Symbol label)
-        (try/result (symbol/lookup (get scope index) (get scope owner) (variant _ Memory) label)
-          :map-error (lambda [_] (error scope token (text/format "unknown memory " label)))))
-      (_ (raise (error scope token "expected a memory name")))))
+    (memory (try/result (memory-name scope (array/get items 1))))
     (args (try/result (arguments scope items 2 name count (lambda [_] (builtin scope form "i32/T")))))]
-    (variant _ Ok (literal scope form (if (= count 2) "unit/T" "i32/T") (variant Op Memory memory name args)))))
+    (variant _ Ok (strict-operation form (builtin scope form (if (= count 2) "unit/T" "i32/T")) (variant Op Memory memory name args) args))))
 
 (fn/private byte-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)
@@ -2482,6 +2510,8 @@
         (format-text scope form items))
       ((:or "table/get" "table/set" "table/size" "table/copy" "table/grow" "table/fill" "table/call" "table/call-values") (table-access scope form items name))
       ((:or "global/get" "global/set") (global-access scope form items name))
+      ((:or "memory/init" "data/drop" "memory/copy" "memory/fill")
+        (bulk-operation scope form items name))
       ((:or "memory/size" "memory/grow" "memory/load-byte" "memory/load-u16" "memory/load-i32"
         "memory/store-byte" "memory/store-i16" "memory/store-i32")
         (memory-operation scope form items name))

@@ -32,7 +32,8 @@ Both compilers retain these bindings even when no function uses them.
 An active element segment can populate a supplied table before the start function runs.
 Use `import/memory` to share an unshared Wasm32 linear memory with the host.
 Active `data` segments accept byte and UTF-8 text literals and apply in declaration order before startup.
-Use the default compiler for packed data runs, passive segments, shared memory and Memory64.
+Both compilers accept named `passive-data` segments and the bulk operations `memory/init`, `data/drop`, `memory/copy` and `memory/fill`.
+Use the default compiler for packed data runs, shared memory and Memory64.
 
 A standalone module can declare one `(start initialize)` across the local import graph.
 Instantiation creates text literals and initializes local text globals before calling the start function.
@@ -816,9 +817,8 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support named passive byte segments, `memory/init` and `data/drop` in standalone commands.
-Share literal validation with active segments and keep passive text literal indices independent.
-Exercise repeated reads, dropping a segment and memory bounds traps against the default compiler.
+Support constructing and initializing packed byte arrays and numeric arrays from data segments.
+Check byte offsets, element counts, type aliases, instance isolation and failure after dropping a segment.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1452,9 +1452,12 @@ Local function indices follow the import section, including targets of `call`, `
 The [memory lowering stage](compiler/memory.dx) supports imported and reachable local Wasm32 memories with minimum and optional maximum page counts.
 It retains explicit memory exports in the declaring namespace.
 An exported local memory in the command entry survives even when no live function accesses it.
-The supported operations are `memory/size`, `memory/grow`, `memory/load-byte`, `memory/load-u16`, `memory/load-i32`, `memory/store-byte`, `memory/store-i16` and `memory/store-i32`.
+The supported scalar operations are `memory/size`, `memory/grow`, `memory/load-byte`, `memory/load-u16`, `memory/load-i32`, `memory/store-byte`, `memory/store-i16` and `memory/store-i32`.
 Re-exporting a qualified memory preserves the provider’s memory and aliases observe growth.
 Active segments keep their target memory and offset dependencies live.
+Named active segments have length zero after instantiation.
+A passive segment retains its bytes until the instance runs `data/drop`.
+Bulk operations evaluate their operands in order and validate both ranges before changing memory.
 An offset can reference immutable i32 globals and combine values with wrapping addition, subtraction and multiplication.
 Literal offsets span the unsigned Wasm32 address space.
 The WASI comparison runs a compiled `std/cli` byte echo in Wasmtime.

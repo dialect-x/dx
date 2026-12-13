@@ -1,3 +1,4 @@
+import {checkBulkMemory} from './bulk-memory.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -144,6 +145,51 @@ function build(args, output, resident = false) {
     {cwd, input: resident ? 'build\n' : '', encoding: 'utf8'})
   if (resident) assert.deepEqual(JSON.parse(reply), {ok: true})
   return readFileSync(path)
+}
+
+function checkData() {
+  let index = 0
+  checkBulkMemory((input, names) => {
+    const exports = names.map(name => `(export "${name}" ${name})`).join('\n')
+    writeFileSync(entry, `${input}\n(fn main [] unit/T ())\n${exports}`)
+    index++
+    return [build([], `reference-data-${index}.wasm`), build(selected, `data-${index}.wasm`)]
+  })
+  writeFileSync(join(cwd, 'payload.dx'), `(memory heap 1)
+(passive-data seed [10 "é" 20])
+(data used heap 0 [70])`, {flag: 'wx'})
+  writeFileSync(entry, `(import payload :as p)
+(memory target 1)
+(passive-data seed [9])
+(fn main [] unit/T
+  (do
+    (memory/init p/heap p/seed 1 0 4)
+    (memory/copy target p/heap 0 0 5)
+    (memory/copy target target 1 0 5)
+    (memory/fill target 6 511 2)
+    (memory/init target seed 8 0 1)
+    (data/drop p/seed)))
+(fn used [(n i32/T)] unit/T (memory/init target p/used 0 0 n))
+(fn copy [(n i32/T)] unit/T (memory/copy target p/heap 65535 0 n))
+(fn fill [(n i32/T)] unit/T (memory/fill target 65535 7 n))
+(export "used" used)
+(export "copy" copy)
+(export "fill" fill)
+(export "bytes" (memory target))`)
+  for (const [i, args] of [[], selected].entries()) {
+    const bytes = build(args, `bulk-${i}.wasm`)
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    api._start()
+    const view = new Uint8Array(api.bytes.buffer)
+    assert.deepEqual([...view.slice(0, 9)], [70, 70, 10, 195, 169, 20, 255, 255, 9])
+    assert.equal(api.used(0), 0)
+    assert.throws(() => api.used(1), WebAssembly.RuntimeError)
+    assert.throws(() => api.copy(2), WebAssembly.RuntimeError)
+    assert.throws(() => api.fill(2), WebAssembly.RuntimeError)
+    assert.equal(view[65535], 0)
+    assert.throws(() => api._start(), WebAssembly.RuntimeError)
+    if (args.length) assert.deepEqual(build(args, 'bulk-session.wasm', true), bytes)
+  }
 }
 
 function checkMemory() {
@@ -437,6 +483,7 @@ function checkStartup() {
 
 const checks = new Map([
   ['memory', checkMemory],
+  ['data', checkData],
   ['bindings', checkBindings],
   ['exports', checkExports],
   ['globals', checkGlobals],

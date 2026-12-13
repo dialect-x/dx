@@ -1251,6 +1251,9 @@
           (vector/push out 36)
           (binary/unsigned out (try/result (global-slot state target 0)))
           (variant _ Ok (constant out 0))))
+      ((Bulk op args)
+        (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+          (memory/bulk (get (get state plan) memories) (get (get state plan) symbols) op out)))
       ((Memory item name args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
           (memory/access (get (get state plan) memories) (get (get state plan) symbols) item name out)))
@@ -1758,12 +1761,15 @@
           (try/result (offset-code state right))
           (variant _ Ok (vector/push out op)))))))
 
-(fn/private active-data [(plan Plan) (item memory/Segment)] (result/T binary/Data signature/Error)
-  (let/* [
-    (slot (try/result (memory/segment-slot (get plan memories) (get plan symbols) item)))
-    (state (module-state plan (get item memory)))]
-    (do (try/result (offset-code state (get item offset)))
-      (variant _ Ok (new binary/Data slot (array/of-vector (get state out)) (get item bytes))))))
+(fn/private data-segment [(plan Plan) (item memory/Segment)] (result/T binary/Data signature/Error)
+  (match item
+    ((Passive _ bytes) (variant _ Ok (variant _ Passive bytes)))
+    ((Active _ target offset bytes)
+      (let/* [
+        (slot (try/result (memory/segment-slot (get plan memories) (get plan symbols) target)))
+        (state (module-state plan target))]
+        (do (try/result (offset-code state offset))
+          (variant _ Ok (variant _ Active slot (array/of-vector (get state out)) bytes)))))))
 
 ; Retain initializer dependencies before draining the function queue.
 (fn/private retain-externals [(plan Plan) (main symbol/Definition) (items (array/T External))]
@@ -1793,7 +1799,7 @@
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
-    (plan (new Plan (memory/create reserved) (storage/create entry index heap) heap index
+    (plan (new Plan (memory/create reserved (get checked-graph segments)) (storage/create entry index heap) heap index
       (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (if command
       (let/* [
@@ -1805,7 +1811,7 @@
           () (raise (signature/problem (get target source) (get target token) "expected (fn main [] unit/T ...)"))))
       ()))
     (_ (try/result (array/try-for-each (get checked-graph imports) (lambda [item] (retain-import plan item)))))
-    (active (try/result (array/try-map (get checked-graph segments) (lambda [item] (active-data plan item)))))
+    (data (try/result (array/try-map (get checked-graph segments) (lambda [item] (data-segment plan item)))))
     (indices (try/result (array/try-map exports (lambda [item]
       (export-slot plan (get item target) (get item native))))))
     (slots (if (= (array/length externals) 0) (array/literal binary/External)
@@ -1819,4 +1825,4 @@
       (try/result (memory/retain-exports (get plan memories) index (get (array/get exports (- (array/length exports) 1)) target)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
-      (memory/layouts (get plan memories)) command indices startup slots active))))
+      (memory/layouts (get plan memories)) command indices startup slots data))))

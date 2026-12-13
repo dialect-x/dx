@@ -553,10 +553,10 @@
       (section out 6 fields))))
 
 (fn/private initializer [(code (vector/T i32/T)) (literals (array/T Segment))
-  (text-index i32/T) (startup i32/T)] unit/T
+  (text-index i32/T) (startup i32/T) (first i32/T)] unit/T
   (let body ((vector/create i32/T))
     (do (vector/push body 0)
-      (array/fold literals 0 (lambda [index literal]
+      (array/fold literals first (lambda [index literal]
         (do
           ; Fill the allocated array before user startup so every alias sees its contents.
           (vector/push body 35)
@@ -580,12 +580,25 @@
       (vector/push body 11)
       (sized code body))))
 
-; Places bytes in a memory when the module is instantiated.
-(struct Data [(memory i32/T) (offset (array/T i32/T)) (bytes byte-array/T)])
+; Encodes a user data segment before the compiler’s pooled text segments.
+(enum Data (Active i32/T (array/T i32/T) byte-array/T) (Passive byte-array/T))
 
-(fn/private data-section [(out (vector/T i32/T)) (literals (array/T Segment)) (active (array/T Data))] unit/T
+(fn/private data-bytes [(out (vector/T i32/T)) (bytes byte-array/T)] unit/T
+  (do (unsigned out (byte-array/length bytes)) (append out bytes)))
+
+(fn/private data-section [(out (vector/T i32/T)) (count i32/T) (items (array/T Data))
+  (literals (array/T Segment))] unit/T
   (let data ((vector/create i32/T))
-    (do (unsigned data (+ (array/length literals) (array/length active)))
+    (do (unsigned data count)
+      (array/for-each items (lambda [item]
+        (match item
+          ((Passive bytes) (do (vector/push data 1) (data-bytes data bytes)))
+          ((Active memory offset bytes)
+            (do (if (= memory 0) (vector/push data 0)
+              (do (vector/push data 2) (unsigned data memory)))
+              (array/for-each offset (lambda [b] (vector/push data b)))
+              (vector/push data 11)
+              (data-bytes data bytes))))))
       (array/for-each literals (lambda [literal]
         (let count (text/code-unit-length (get literal text))
           (do (vector/push data 1)
@@ -594,14 +607,6 @@
               (let unit (text/code-unit-at (get literal text) i)
                 (do (vector/push data (i32/& unit 255))
                   (vector/push data (i32/>>> unit 8))))))))))
-      ; Passive literal indices stay stable when the program adds active memory segments.
-      (array/for-each active (lambda [item]
-        (do (if (= (get item memory) 0) (vector/push data 0)
-          (do (vector/push data 2) (unsigned data (get item memory))))
-          (array/for-each (get item offset) (lambda [b] (vector/push data b)))
-          (vector/push data 11)
-          (unsigned data (byte-array/length (get item bytes)))
-          (append data (get item bytes)))))
       (section out 11 data))))
 
 (fn/private index-section [(out (vector/T i32/T)) (id i32/T) (index i32/T)] unit/T
@@ -644,7 +649,7 @@
   (memories (array/T Memory) :default (array/literal _))
   (command bool/T :default false) (indices-by-name (array/T i32/T) :default (array/literal _))
   (startup i32/T :default -1) (externals (array/T External) :default (array/literal _))
-  (active (array/T Data) :default (array/literal _))] byte-array/T
+  (data (array/T Data) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -668,7 +673,7 @@
     (count (+ first-reader (vector/length snapshots)))
     (literals (segments slots))
     (has-text (> (array/length literals) 0))
-    (data-count (+ (array/length literals) (array/length active)))
+    (data-count (+ (array/length data) (array/length literals)))
     (initialize (or has-text (>= startup 0)))
     (text-index (if has-text (text-type heap) -1))
     (last (- (array/length names) 1))
@@ -768,11 +773,11 @@
 
       (if initialize (index-section out 8 (+ base count)) ())
       (element-section out (get heap tables) base declared)
-      (if has-text (index-section out 12 data-count) ())
+      (if (> data-count 0) (index-section out 12 data-count) ())
       (unsigned code total)
       (array/for-each items (lambda [item] (function-body code item base)))
       (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item)))
-      (if initialize (initializer code literals text-index (if (< startup 0) -1 (+ base startup))) ())
+      (if initialize (initializer code literals text-index (if (< startup 0) -1 (+ base startup)) (array/length data)) ())
       ; WASI calls a nullary function with no result.
       ; Drop the dX unit value without changing the signature of internal calls to main.
       (if command
@@ -781,5 +786,5 @@
             (vector/push body 26) (vector/push body 11)
             (sized code body))) ())
       (section out 10 code)
-      (if (> data-count 0) (data-section out literals active) ())
+      (if (> data-count 0) (data-section out data-count data literals) ())
       (bytes out))))

@@ -128,3 +128,27 @@
       "(global (mut index) i32/T 0) (data m (global/get index) [])"
       "(global index i64/T (i64/literal \"1\")) (data m (global/get index) [])")
       (lambda [form] (! (result/is-ok (check (text/format "(memory m 1) " form) "")))))))
+
+(test "memory and data names resolve independently through namespace aliases"
+  (result/is-ok (check
+    "(import dep :as d) (fn f [] unit/T (do (memory/init d/x d/x 0 0 1) (data/drop d/x)))"
+    "(memory x 1) (passive-data x [1])")))
+
+(test "unused data declarations and bulk memory operands are checked"
+  (array/all (array/literal text/T
+    "(passive-data bad [256])"
+    "(passive-data bad [-1])"
+    "(passive-data bad 0)"
+    "(data named m 0 [false])"
+    "(fn f [] unit/T (memory/init m absent 0 0 0))"
+    "(fn f [] unit/T (memory/init m seed 0 0))"
+    "(fn f [] unit/T (data/drop m))"
+    "(fn f [] unit/T (memory/copy m absent 0 0 1))"
+    "(fn f [] unit/T (memory/fill m 0 false 1))"
+    "(fn f [] unit/T (memory/init m seed 0 true 1))")
+    (lambda [form] (! (result/is-ok (check (text/format "(memory m 1) (passive-data seed []) " form) ""))))))
+
+(test "strict memory operations inherit an exiting operand"
+  (result/is-ok (check
+    "(memory m 1) (fn f [] i32/T (memory/store-byte m (return 42) (trap))) (fn g [] bool/T (memory/grow m (return true)))"
+    "")))

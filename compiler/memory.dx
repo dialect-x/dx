@@ -16,14 +16,14 @@
 
 ; Assigns memory indices as functions become reachable.
 ; Retains each declaration once and reserves export names across all index spaces.
-(struct/opaque T [(definitions (vector/T symbol/Definition)) (items (vector/T binary/Memory)) (names (set/T text/T))])
+(struct/opaque T [(segments (array/T Segment)) (definitions (vector/T symbol/Definition)) (items (vector/T binary/Memory)) (names (set/T text/T))])
 
 ; Starts lowering a module with the names reserved by other export kinds.
 ; Reserves their names before assigning memory exports.
-(fn create [(names (array/T text/T))] T
+(fn create [(names (array/T text/T)) (segments (array/T Segment))] T
   (let seen ((set/create text/T))
     (do (array/for-each names (lambda [name] (do (set/insert seen name) ())))
-      (new T (vector/create) (vector/create) seen))))
+      (new T segments (vector/create) (vector/create) seen))))
 
 (fn/private pages [(item symbol/Definition) (form reader/Form)] (result/T i32/T signature/Error)
   (match (get form value)
@@ -93,8 +93,8 @@
 ; Represents a Wasm32 constant expression evaluated at instantiation.
 (enum Offset (Constant i32/T) (Read cell/T) (Binary i32/T Offset Offset))
 
-; Describes one active data segment in source order.
-(struct Segment [(memory symbol/Definition) (offset Offset) (bytes byte-array/T)])
+; Describes a declared data segment in source order.
+(enum Segment (Active (option/T reader/Form) symbol/Definition Offset byte-array/T) (Passive reader/Form byte-array/T))
 
 (fn/private offset [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form) (nested bool/T)]
   (result/T Offset signature/Error)
@@ -129,25 +129,72 @@
         (_ (raise (signature/problem file item "invalid UTF-8 data")))))
     (_ (raise (signature/problem file item "expected a byte or text literal")))))
 
-; Validates the target, offset and initial bytes of an active segment.
+(fn/private contents [(file source/Source) (items (array/T reader/Form))] (result/T byte-array/T signature/Error)
+  (let bytes ((vector/create i32/T))
+    (do
+      (try/result (array/try-fold items 0 (lambda [(i i32/T) (token reader/Form)] (result/T i32/T signature/Error)
+        (do (if (= i 0) () (try/result (append bytes file token)))
+          (variant _ Ok (+ i 1))))))
+      (variant _ Ok (byte-array/of-array (array/of-vector bytes))))))
+
+(fn/private active [(symbols symbol/T) (owner text/T) (file source/Source) (token (option/T reader/Form))
+  (target reader/Form) (address reader/Form) (items (array/T reader/Form))] (result/T Segment signature/Error)
+  (let/* [
+    (name (match (get target value)
+      ((Symbol name) name)
+      (_ (raise (signature/problem file target "expected a memory name")))))
+    (item (try/result (symbol/lookup symbols owner (variant _ Memory) name)
+      :map-error (lambda [_] (signature/problem file target (text/format "unknown memory " name)))))
+    (base (try/result (offset symbols owner file address false)))]
+    (do (symbol/refer symbols file target (get item source) (get item token))
+      (variant _ Ok (variant _ Active token item base (try/result (contents file items)))))))
+
+; Checks the bytes of every segment and the target and offset of active segments.
 (fn segment [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form)] (result/T Segment signature/Error)
   (match (get form value)
-    ((Group 40 (:array _ {value (Symbol name)} address {value (Group 91 items)}))
-      (let/* [
-        (item (try/result (symbol/lookup symbols owner (variant _ Memory) name)
-          :map-error (lambda [_] (signature/problem file form (text/format "unknown memory " name)))))
-        (base (try/result (offset symbols owner file address false)))
-        (bytes ((vector/create i32/T)))]
-        (do
-          (try/result (array/try-fold items 0 (lambda [(i i32/T) (token reader/Form)] (result/T i32/T signature/Error)
-            (do (if (= i 0) () (try/result (append bytes file token)))
-              (variant _ Ok (+ i 1))))))
-          (variant _ Ok (new Segment item base (byte-array/of-array (array/of-vector bytes)))))))
-    (_ (raise (signature/problem file form "expected (data memory offset [bytes ...])")))))
+    ((Group 40 (:array {value (Symbol "passive-data")} (:as {value (Symbol _)} token) {value (Group 91 items)}))
+      (variant _ Ok (variant _ Passive token (try/result (contents file items)))))
+    ((Group 40 (:array {value (Symbol "data")} target address {value (Group 91 items)}))
+      (active symbols owner file (variant _ None) target address items))
+    ((Group 40 (:array {value (Symbol "data")} (:as {value (Symbol _)} token) target address {value (Group 91 items)}))
+      (active symbols owner file (variant _ Some token) target address items))
+    (_ (raise (signature/problem file form "invalid data segment")))))
+
+; Distinguishes memory and segment operands before emitting bulk operations.
+(enum Bulk (Init symbol/Definition symbol/Definition) (Drop symbol/Definition)
+  (Copy symbol/Definition symbol/Definition) (Fill symbol/Definition))
+
+(fn/private data-slot [(state T) (item symbol/Definition) (i i32/T)] (result/T i32/T signature/Error)
+  (match (array/maybe-get (get state segments) i)
+    ((Some (:or (Passive token _) (Active (Some token) _ _ _))) :when (ref/same token (get item token))
+      (variant _ Ok i))
+    ((Some _) (data-slot state item (+ i 1)))
+    ((None) (raise (signature/problem (get item source) (get item token) "missing data segment")))))
+
+; Emits the bulk instruction after its operands and leaves unit on the stack.
+(fn bulk [(state T) (symbols symbol/T) (op Bulk) (out (vector/T i32/T))] (result/T unit/T signature/Error)
+  (do (vector/push out 252)
+    (match op
+      ((Init target data)
+        (do (vector/push out 8)
+          (binary/unsigned out (try/result (data-slot state data 0)))
+          (binary/unsigned out (try/result (register state symbols target 0)))))
+      ((Drop data)
+        (do (vector/push out 9)
+          (binary/unsigned out (try/result (data-slot state data 0)))))
+      ((Copy target source)
+        (do (vector/push out 10)
+          (binary/unsigned out (try/result (register state symbols target 0)))
+          (binary/unsigned out (try/result (register state symbols source 0)))))
+      ((Fill target)
+        (do (vector/push out 11)
+          (binary/unsigned out (try/result (register state symbols target 0))))))
+    (vector/push out 65)
+    (variant _ Ok (vector/push out 0))))
 
 ; Retains the memory targeted by an active segment even when no function reads it.
-(fn segment-slot [(state T) (symbols symbol/T) (item Segment)] (result/T i32/T signature/Error)
-  (register state symbols (get item memory) 0))
+(fn segment-slot [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T i32/T signature/Error)
+  (register state symbols item 0))
 
 ; Reserves an imported memory before assigning local indices.
 (fn retain-import [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T unit/T signature/Error)
