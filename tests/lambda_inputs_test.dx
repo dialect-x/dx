@@ -120,3 +120,33 @@
     (add (lambda [x] (+ base x)))
     (base 2)]
     (invoke-offset :extra 1 :f add :n base)) 42))
+
+(test "repeated lambda calls share captured state and evaluate each argument once"
+  (let/* [(state (array/literal _ 0))
+    (record (lambda [n]
+      (do
+        (array/set state 0 (+ (* 10 (array/get state 0)) n))
+        n)))]
+    (and
+      (= (+ (record (do (array/set state 0 (+ 1 (array/get state 0))) 2))
+        (apply record 3)) 5)
+      (= (array/get state 0) 123))))
+
+(test "nested calls and later bindings infer a shared local lambda input"
+  (let/* [(add (lambda [x] (+ x 1)))
+    (n 39)
+    (first (add n))]
+    (= (add (add first)) 42)))
+
+(test "later locals supply arguments without changing the captured binding"
+  (let/* [(x 21)
+    (pick (lambda [yes] (if yes x 0)))
+    (x true)]
+    (= (+ (pick x) (apply pick x)) 42)))
+
+(test "match arms hide same-named call targets and restore outer evidence"
+  (let f (lambda [x] (+ x 1))
+    (= (+ (match (variant (option/T (-> bool/T i32/T)) None)
+      ((Some f) (+ (f true) (f false)))
+      ((None) (f 19)))
+      (f 21)) 42)))

@@ -757,9 +757,19 @@ In command builds, a directly applied lambda uses the caller’s local slots and
 
 A lambda bound by `let` or `let/*` can infer its inputs from a single final call such as `(add 41)` or `(apply add 41)`. The call may use a chain of plain immutable aliases. Each name in the chain must be used only by the next alias or by the final call. Other mentions, including field shorthand, can prevent inference. Bare parameters, destructuring patterns and holes in parameter types all work. The lambda gets the same command optimization as a direct application.
 
+When you call the same unannotated local lambda at least twice, the checker can infer one shared input type per parameter. Direct calls and `apply` count together. Arguments such as literals, typed locals and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
+
+```dx
+(test "two local calls share an inferred input"
+  (let add (lambda [x] (+ x 1))
+    (= (+ (add 19) (apply add 21)) 42)))
+```
+
+The checker looks through ordinary arithmetic, conditions, sequences, local bindings and match arms. It skips calls hidden by a new binding of the same name. A nested call such as `(add (add 40))` can use the inner argument. When calls are made through different aliases or inside another lambda, annotate the parameter if the checker lacks enough direct calls. Repeated calls use the ordinary closure rules, including for captured values and argument evaluation order.
+
 A local lambda passed once to a named function, directly or through plain aliases, can infer its inputs from the callback parameter. Positional and labeled arguments work. For a generic function, the checker uses literal arguments and already typed locals to resolve the parameter types. The lambda body can supply an independent result type. The call still evaluates its arguments in written order.
 
-This inference applies to an unannotated binding and a final call to a named function or a previously bound generic function alias. A repeated use or a local value that shadows the receiving function needs an explicit type. For a computation whose type the checker cannot see at the call site, bind it before the lambda or give the later binding a complete type. The annotation can refer to the enclosing function’s type parameters. The initializer runs once in written order.
+This inference applies to an unannotated binding and a final call to a named function or a previously bound generic function alias. Passing the lambda as a callback more than once or shadowing the receiving function can require an explicit type. For a computation whose type the checker cannot see at the call site, bind it before the lambda or give the later binding a complete type. The annotation can refer to the enclosing function’s type parameters. The initializer runs once in written order.
 
 ```dx
 (fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))

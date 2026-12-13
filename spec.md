@@ -180,9 +180,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Positional decimals](.claude/skills/dx/references/commands.md#declaring-a-cli) support required, optional, defaulted and trailing values. Use `--` before negative positionals. Every value must be finite, including a default with an explicit override.
 
+[Repeated local calls](.claude/skills/dx/references/types.md#function-values) can infer a shared lambda signature from direct calls and `apply`. For example, `(let add (lambda [x] (+ x 1)) (+ (add 19) (add 21)))` evaluates to 42. Calls under a shadowing binding do not contribute. The checker validates each argument against the shared signature and keeps ordinary closure evaluation.
+
 ## Next small milestone
 
-Infer a single concrete input type for a local lambda called more than once with consistent arguments. Start with `(let add (lambda [x] (+ x 1)) (+ (add 19) (add 21)))`. Reject incompatible calls, respect shadowing and preserve evaluation order. Keep the single-call optimization restricted to cases where it is valid.
+Follow plain immutable aliases when inferring repeated local lambda inputs. Combine calls through the original name and its aliases, including a chain of aliases. Check shadowing independently for each name, report conflicting arguments at their uses and compare emitted code with explicitly annotated versions.
 
 ## Design goals
 

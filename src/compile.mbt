@@ -1876,29 +1876,31 @@ fn Scope::check_let_chain(
           (name, Some(ty), value)
         }
       Symbol(name) => {
-        let input = if name != "_" &&
-          init
-          is List([Symbol("lambda"), List([Symbol("list"), .. params]), ..]) &&
+        let value = if name != "_" &&
+          init is List([Symbol("lambda") as head, .. forms]) &&
+          forms is [List([Symbol("list"), .. params]), ..] &&
           params.any(p => p.needs_lambda_input()) {
           if callbacks is None {
             callbacks = Some(
               inner.single_callback_hints(chain, hint, propagated_result),
             )
           }
-          callbacks.bind(hints => hints.get(name))
-        } else {
-          None
-        }
-        let value = if input is Some(slot) &&
-          physical_equal(slot.binder, binder) {
-          inner.run_check(
-            inner.generic_operand_step(
-              init,
-              slot.pattern,
-              slot.params,
-              slot.known,
-            ),
-          )
+          if callbacks.bind(hints => hints.get(name)) is Some(slot) &&
+            physical_equal(slot.binder, binder) {
+            inner.run_check(
+              inner.generic_operand_step(
+                init,
+                slot.pattern,
+                slot.params,
+                slot.known,
+              ),
+            )
+          } else if inner.repeated_lambda_inputs(name, params, body)
+            is Some(signature) {
+            inner.check_lambda(head, forms, Some(signature))
+          } else {
+            inner.check_initializer(init)
+          }
         } else {
           inner.check_initializer(init)
         }

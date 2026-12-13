@@ -768,12 +768,12 @@ test "command local lambda calls keep binder and call queries without an adapter
 }
 
 ///|
-test "command local lambda calls reject nested inference and preserve argument diagnostics" {
+test "command local lambda calls preserve argument diagnostics" {
   for
     (expr, expected) in [
       (
-        "(let f (lambda [x] x) (f (f 42)))",
-        @dx.CannotInferLambdaParameterAt("", 2, 17, "x"),
+        "(let f (lambda [x] x) (do (f 42) (f false)))",
+        @dx.ArgumentTypeAt("", 2, 37, "f", 1, "i32/T", "bool/T"),
       ),
       (
         "(let f (lambda [(x i32/T)] x) (f false))",

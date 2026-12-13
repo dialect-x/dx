@@ -1205,3 +1205,150 @@ fn Scope::single_callback_hints(
   }
   hints
 }
+
+///|
+priv enum LambdaUseTask {
+  Inspect(Form)
+  Bind(String, SiblingEvidence?)
+  Restore(String, SiblingEvidence??)
+}
+
+///|
+// Repeated calls supply one monomorphic signature. Never lower an argument
+// here. The ordinary call checks own source locations, effects and conflicts.
+fn Scope::repeated_lambda_inputs(
+  self : Scope,
+  name : String,
+  params : ArrayView[Form],
+  body : Form,
+) -> Array[ValueType?]? {
+  let direct = try {
+    validate_function_name(self.visible_call_name(name).unwrap_or(name))
+    true
+  } catch {
+    _ => false
+  }
+  let later : Map[String, SiblingEvidence?] = Map([])
+  // The new local masks a same-named function in the declaration scope.
+  later[name] = None
+  let slots : Array[ValueType?] = Array::make(params.length() + 1, None)
+  let mut calls = 0
+  let mut missing = 0
+  for param in params {
+    if param.needs_lambda_input() {
+      missing += 1
+    }
+  }
+  let pending : Array[LambdaUseTask] = [Inspect(body)]
+  fn scoped(
+    pattern : Form,
+    value : SiblingEvidence?,
+    guard_form : Form?,
+    tail : Form,
+  ) -> Unit {
+    let names = []
+    pattern_names(pattern, id => names.push(id))
+    if names.contains(name) {
+      return
+    }
+    // Undo each binding on exit without copying the whole scope.
+    for id in names {
+      pending.push(Restore(id, later.get(id)))
+    }
+    pending.push(Inspect(tail))
+    if guard_form is Some(condition) {
+      pending.push(Inspect(condition))
+    }
+    for id in names {
+      pending.push(Bind(id, if pattern is Symbol(_) { value } else { None }))
+    }
+  }
+  while pending.pop() is Some(task) {
+    match task {
+      Bind(id, value) => later[id] = value
+      Restore(id, Some(value)) => later[id] = value
+      Restore(id, None) => later.remove(id)
+      Inspect(List([Symbol("let/*") as head, .. args])) => {
+        let nested = expand_let_sequence(head, args, None) catch {
+          _ => continue
+        }
+        pending.push(Inspect(nested))
+      }
+      Inspect(List([Symbol("let"), binder, init, tail])) => {
+        let (pattern, annotation) = binder.binding_target()
+        let evidence = match annotation {
+          Some(ty) if ty.first_type_hole() is None => Some(Annotation(ty))
+          _ => self.simple_sibling(init, later)
+        }
+        scoped(pattern, evidence, None, tail)
+        pending.push(Inspect(init))
+      }
+      Inspect(List([Symbol("match"), subject, .. cases])) => {
+        for i = cases.length() - 1; i >= 0; i = i - 1 {
+          let (pattern, condition, tail) = match_arm_parts(cases[i]) catch {
+            _ => continue
+          }
+          scoped(pattern, None, condition.map(pair => pair.1), tail)
+        }
+        pending.push(Inspect(subject))
+      }
+      Inspect(List([Symbol(head), .. args])) => {
+        let operands = match (head, args) {
+          ("apply", [Symbol(id), .. rest]) if id == name => Some(rest)
+          _ if direct && head == name => Some(args)
+          _ => None
+        }
+        if operands is Some(items) {
+          if items.length() == params.length() {
+            calls += 1
+            for i, arg in items {
+              guard slots[i] is None &&
+                params[i].needs_lambda_input() &&
+                self.simple_sibling(arg, later) is Some(input) else {
+                continue
+              }
+              let ty = self.resolved_evidence(input) catch { _ => None }
+              if ty is Some(t) && !(t is Never(_)) {
+                slots[i] = Some(t)
+                missing -= 1
+              }
+            }
+            if calls >= 2 && missing == 0 {
+              return Some(slots)
+            }
+          }
+        } else {
+          // Descend only through expression operands. A pattern, a type
+          // annotation or a nested lambda may use the same spelling.
+          match head {
+            "do"
+            | "apply"
+            | "if"
+            | "if/likely"
+            | "if/unlikely"
+            | "and"
+            | "or"
+            | "!"
+            | "+"
+            | "-"
+            | "*"
+            | "="
+            | "!="
+            | "<"
+            | "<="
+            | ">"
+            | ">="
+            | "return" => ()
+            _ if self.declared_call_result(head) is Some(_) => ()
+            _ => continue
+          }
+        }
+        for i = args.length() - 1; i >= 0; i = i - 1 {
+          pending.push(Inspect(args[i]))
+        }
+      }
+      _ => ()
+    }
+  }
+  None
+}

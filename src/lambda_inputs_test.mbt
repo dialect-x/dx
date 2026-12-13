@@ -120,13 +120,13 @@ test "immediate local lambda conflicts point at the supplied argument" {
 }
 
 ///|
-test "immediate local lambda requires one independent call" {
+test "local lambda needs independent input evidence" {
   for
     body in [
-      "(f (f 1))", "(apply f f)", "(f (new Box {:f}))", "(do (f 1) (f 2))", "(let f 1 f)",
-      "(f (trap))", "(f (lambda [] f))", "(let n (f 1) (f n))", "(let g f (apply f 1))",
-      "(let f (lambda [(n i32/T)] n) (f 1))", "(let n 1 (f (f n)))", "(let g f (g (f 1)))",
-      "(let g f (let n (g 1) (g n)))", "(let g f (let h (lambda [] f) (g 1)))", "(let g f (let g (lambda [(x i32/T)] x) (g 1)))",
+      "(let f (lambda [(x bool/T)] x) (do (f true) (f false)))", "(apply f f)", "(f (new Box {:f}))",
+      "(let f 1 f)", "(f (trap))", "(f (lambda [] f))", "(let g f (apply f 1))",
+      "(let f (lambda [(n i32/T)] n) (f 1))", "(let g f (g (f 1)))", "(let g f (let n (g 1) (g n)))",
+      "(let g f (let h (lambda [] f) (g 1)))", "(let g f (let g (lambda [(x i32/T)] x) (g 1)))",
       "(let g f (let h g (h (new Box {:f}))))", "(let if f (if true 1 0))",
     ] {
     let forms = @dx.read(
@@ -1364,5 +1364,30 @@ test "sequence siblings check nested initializers without recursive descent" {
       wat,
       @dx.compile_source_with_loader(explicit, _ => "", command=true),
     )
+  }
+}
+
+///|
+test "repeated local lambda calls infer the same signature and code as an annotation" {
+  let source =
+    #|(fn answer [] i32/T
+    #|  (let add (lambda [x] (+ x 1))
+    #|    (+ (add 19) (apply add 21))))
+    #|(export "run" answer)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let explicit = source.replace(old="[x]", new="[(x i32/T)]")
+    let wat = @dx.compile_source_with_loader(explicit, _ => "", command~)
+    for (line, column) in [(2, 8), (3, 9), (3, 24)] {
+      let answers = []
+      let got = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, ["(-> i32/T i32/T)"])
+      assert_eq(got, wat)
+    }
   }
 }
