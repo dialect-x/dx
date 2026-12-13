@@ -186,9 +186,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Partial callback results](.claude/skills/dx/references/types.md#function-values) combine information from multiple uses of the same lambda. A receiver can fix the error type of `result/T` while the callback determines the success type. Receivers may also constrain complementary slots of a shared enum or record. Each call retains its own generic bindings.
 
+[Test compilation](bench/README.md#test-runner-feedback) shares the checker module across workers. Each worker owns a separate compiler session. Only uncached suites need compilation. The runner executes the selected cases in discovery order with a fresh instance per case. Use `./dx test --jobs 1` for a serial comparison.
+
 ## Next small milestone
 
-Measure the feedback loop for `./dx test` on the full dX library after a compiler change, an unchanged rerun and a single test edit. Separate compiler startup, checking, Wasm assembly and execution costs. Improve the dominant recurring cost where the measurements support it. Preserve discovery order, diagnostics, test isolation and cache invalidation. Recheck the same workloads and record the results.
+Extend the Wasm debug name reader with `wasm/type-name` and `wasm/field-name`. Reuse the indexed and nested name maps. Check named and unnamed types, the same field index in different structs, Unicode, malformed subsections and out-of-order indices. Compare with names emitted by an independent assembler.
 
 ## Design goals
 

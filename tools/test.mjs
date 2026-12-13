@@ -2,20 +2,22 @@ import {readdirSync, statSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {readFile} from './check-source.mjs'
 import {codeBlocks} from './markdown.mjs'
-import {testCompiler} from './test-compiler.mjs'
+import {availableParallelism} from 'node:os'
+import {compileTests} from './test-compiler.mjs'
 
-const usage = 'Usage: dx test [--list] [--filter TEXT] [--seed N] [--cases N] [FILE | DIR ...]'
+const usage = 'Usage: dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]'
 let list = false
 let filter = ''
 let firstSeed = 0
 let cases = 100
+let jobs = Math.min(4, availableParallelism())
 const paths = []
 const args = process.argv.slice(2)
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]
   if (arg === '--list') list = true
   else if (arg === '--filter' && i + 1 < args.length) filter = args[++i]
-  else if (arg === '--seed' || arg === '--cases') {
+  else if (arg === '--seed' || arg === '--cases' || arg === '--jobs') {
     const raw = args[++i]
     const n = Number(raw)
     const min = arg === '--seed' ? -2147483648 : 1
@@ -24,6 +26,7 @@ for (let i = 0; i < args.length; i++) {
       process.exit(2)
     }
     if (arg === '--seed') firstSeed = n
+    else if (arg === '--jobs') jobs = n
     else cases = n
   } else if (arg === '--help' || arg === '-h') {
     console.log(usage)
@@ -128,8 +131,7 @@ function* entries(file) {
   }
 }
 
-async function run(compiler, file, block) {
-  const {module, tests} = compiler(file, list, block)
+async function run(file, {module, tests}) {
   const matches = tests.filter(([name]) => name.includes(filter))
   if (!matches.length) return
   if (list) {
@@ -171,24 +173,32 @@ async function run(compiler, file, block) {
   }
 }
 
+function* suites() {
+  for (const file of files.values()) {
+    try {
+      for (const block of entries(file)) yield {file, block}
+    } catch (error) {
+      yield {file, error: error.message}
+    }
+  }
+}
+
 try {
   for (const path of paths.length ? paths : ['.']) discover(path)
   if (files.size) {
-    const compiler = testCompiler()
-    for (const file of files.values()) {
-      let broken = false
-      function report(error) {
-        broken = true
-        console.error(error.message.includes(file) ? error.message : file + ": " + error.message)
+    const broken = new Set()
+    for await (const {file, result, error} of compileTests(suites(), list, jobs)) {
+      let message = error ?? result.error
+      if (message === undefined) {
+        try { await run(file, result) }
+        catch (err) { message = err.message }
       }
-      try {
-        for (const block of entries(file)) {
-          try { await run(compiler, file, block) }
-          catch (error) { report(error) }
-        }
-      } catch (error) { report(error) }
-      if (broken) errors++
+      if (message !== undefined) {
+        broken.add(file)
+        console.error(message.includes(file) ? message : file + ": " + message)
+      }
     }
+    errors = broken.size
   }
   if (!selected && !errors) {
     console.error(filter ? 'No tests match ' + JSON.stringify(filter) : 'No tests found')

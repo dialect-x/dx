@@ -4,7 +4,8 @@ import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {compilerBinary, createCompilerSession} from './compiler-session.mjs'
+import {Worker} from 'node:worker_threads'
+import {compilerBinary, compilerModule, createCompilerSession} from './compiler-session.mjs'
 
 const cacheDir = fileURLToPath(new URL('../_build/dx-tests-v1/', import.meta.url))
 const hash = data => createHash('sha256').update(data).digest('hex')
@@ -37,9 +38,7 @@ function save(path, suite) {
   }
 }
 
-export function testCompiler() {
-  const binary = compilerBinary()
-  const compiler = hash(binary)
+export function suiteCompiler({binary, compiler}) {
   let session, inputs
   function read(file) {
     const bytes = readFileSync(file)
@@ -47,12 +46,7 @@ export function testCompiler() {
     try { return decoder.decode(bytes) }
     catch { throw new Error(file + ': invalid UTF-8') }
   }
-  return (file, list, block) => {
-    const entry = resolve(file)
-    const key = block ? entry + '\0' + block.index : entry
-    const path = join(cacheDir, hash(key) + '.json')
-    const hit = cached(path, entry, compiler, list, block)
-    if (hit) return hit
+  function compile({entry, path, file, list, block}) {
     inputs = Object.create(null)
     session ??= createCompilerSession(read, binary, (path, present) => {
       if (!present) inputs[resolve(path)] = null
@@ -63,9 +57,103 @@ export function testCompiler() {
       : session.tests(file, list))
     if (block && !tests.length) return {tests, module: null}
     const bytes = list || !tests.length ? null :
-      execFileSync('wasm-tools', ['parse', '-'], {input: wat, maxBuffer: 256 * 1024 * 1024})
+      execFileSync('wasm-tools', ['parse', '-'], {input: wat, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
     const module = bytes ? new WebAssembly.Module(bytes) : null
     save(path, {compiler, inputs, tests, wasm: bytes?.toString('base64') ?? null})
     return {tests, module}
+  }
+  return job => {
+    try { return compile(job) }
+    catch (error) { return {error: error.message} }
+  }
+}
+
+// Bound the number of live test modules even in very large repositories.
+function* batches(entries, size) {
+  let batch = []
+  for (const item of entries) {
+    batch.push(item)
+    if (batch.length === size) {
+      yield batch
+      batch = []
+    }
+  }
+  if (batch.length) yield batch
+}
+
+// A worker claims the next miss as soon as it is free. Resolve each
+// position separately so an early test need not wait for a later file.
+function startWorker(data) {
+  const worker = new Worker(new URL('./test-worker.mjs', import.meta.url), {workerData: data})
+  let active, failure, queue
+  function next() {
+    if (!queue.length) return
+    if (failure) {
+      for (const task of queue.splice(0)) task.finish({failure})
+      return
+    }
+    active = queue.shift()
+    worker.postMessage(active.job)
+  }
+  function fail(error) {
+    failure = error
+    if (active) complete({failure})
+  }
+  function complete(result) {
+    const {finish} = active
+    active = undefined
+    finish(result)
+    next()
+  }
+  worker.on('error', fail)
+  worker.on('exit', code => fail(new Error('Test compiler worker exited with status ' + code)))
+  worker.on('message', complete)
+  return {
+    drain(tasks) { queue = tasks; next() },
+    stop: () => worker.terminate(),
+  }
+}
+
+export async function* compileTests(entries, list, jobs) {
+  const binary = compilerBinary()
+  const compiler = hash(binary)
+  const workers = []
+  let shared, serial
+  try {
+    for (const batch of batches(entries, jobs === 1 ? 1 : 32)) {
+      const queue = []
+      for (const item of batch) {
+        if (item.error !== undefined) continue
+        const {file, block} = item
+        const entry = resolve(file)
+        const key = block ? entry + '\0' + block.index : entry
+        const path = join(cacheDir, hash(key) + '.json')
+        item.result = cached(path, entry, compiler, list, block)
+        if (!item.result) {
+          Object.assign(item, {entry, path, list})
+          queue.push(item)
+        }
+      }
+      if (queue.length === 1 && !workers.length) {
+        serial ??= suiteCompiler({binary, compiler})
+        queue[0].result = serial(queue[0])
+      } else if (queue.length) {
+        shared ??= {binary: compilerModule(binary), compiler}
+        while (workers.length < Math.min(jobs, queue.length)) workers.push(startWorker(shared))
+        const tasks = []
+        for (const item of queue) {
+          const job = {...item}
+          item.result = new Promise(finish => tasks.push({job, finish}))
+        }
+        for (const worker of workers) worker.drain(tasks)
+      }
+      for (const item of batch) {
+        const result = await item.result
+        if (result?.failure) throw result.failure
+        yield {file: item.file, error: item.error, result}
+      }
+    }
+  } finally {
+    await Promise.all(workers.map(worker => worker.stop()))
   }
 }

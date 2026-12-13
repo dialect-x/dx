@@ -161,12 +161,14 @@ For repeated queries, send `type LINE COLUMN` lines to `./dx check --stdio FILE`
 
 ## Running tests
 
-Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [FILE | DIR ...]`. With no paths the runner searches the working directory. It walks directories in sorted order for `*_test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal. An explicit source file can have any name. A `.md` path selects [documentation tests](#testing-markdown). Use `--` before a path starting with a dash.
+Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]`. With no paths the runner searches the working directory. It walks directories in sorted order for `*_test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal. An explicit source file can have any name. A `.md` path selects [documentation tests](#testing-markdown). Use `--` before a path starting with a dash.
 
 ```dx
 (test "addition"
   (= (+ 20 22) 42))
 ```
+
+The runner compiles uncached files and Markdown blocks in parallel. The default limit is four workers or the available CPU count, whichever is lower. Use `--jobs 1` for serial compilation or `--jobs N` for a positive limit. The runner prepares at most 32 suites at a time. Test execution, output and diagnostics follow discovery order. The cache stores compiled suites and source locations. Every selected case runs again, including on a cache hit. See the [test runner benchmark](../../../../bench/README.md#test-runner-feedback).
 
 Test names must be nonblank strings, unique within a source file or a single documentation block. Each body is one expression of type `bool/T`. Use a `let` or a helper for setup. Tests can call private definitions and import modules. Only entry-file tests run. `./dx check FILE` checks those bodies, and regular builds omit them.
 

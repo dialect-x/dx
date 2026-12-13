@@ -161,7 +161,7 @@ try {
   assert.match(run(0, '--filter', 'outside', '--seed', '2147483647', '--cases', '1', 'a_test.dx').stdout, /outside \(1 case\)/)
   assert.match(run(1, '--filter', 'throws', 'a_test.dx').stderr, /case 4 of 100, replay with --seed 3 --cases 1/)
   assert.equal(run(0, '--list', '--filter', 'outside', 'a_test.dx').stdout, 'a_test.dx:4:3 outside\n')
-  for (const args of [['--seed', '2147483648'], ['--seed', '-2147483649'], ['--seed'], ['--cases', '0'], ['--cases', '1.5']]) {
+  for (const args of [['--seed', '2147483648'], ['--seed', '-2147483649'], ['--seed'], ['--cases', '0'], ['--cases', '1.5'], ['--jobs', '0'], ['--jobs', '1.5'], ['--jobs']]) {
     assert.match(run(2, ...args).stderr, /expects an integer/)
   }
   write('a_test.dx', `(import std/gen)
@@ -174,6 +174,28 @@ try {
   assert.match(generated.stderr, /case 1 of 100, replay with --seed 0 --cases 1/)
   assert.equal(run(1, '--seed', '0', '--cases', '1', 'a_test.dx').stderr,
     generated.stderr.replace('case 1 of 100', 'case 1 of 1'))
+  // Force cold misses on both runs, including a second batch. A bad
+  // file, a failing case and later successful files must keep their order.
+  mkdirSync(join(cwd, 'batch'))
+  const batch = Array.from({length: 35}, (_, i) => 'batch/' + String(i).padStart(2, '0') + '_test.dx')
+  try {
+    for (const [i, file] of batch.entries()) {
+      write(file, i === 1 || i === 32 ? '(test "error" 0)' :
+        `(test "case ${i}" ${i !== 2 && i !== 33})`)
+    }
+    const serial = run(1, '--jobs', '1', 'batch')
+    for (const file of batch) rmSync(cache(file), {force: true})
+    const parallel = run(1, '--jobs', '3', 'batch')
+    assert.equal(parallel.stdout, serial.stdout)
+    assert.equal(parallel.stderr, serial.stderr)
+    assert.match(parallel.stdout, /31 passed, 2 failed, 2 file errors/)
+    assert.match(parallel.stderr, /01_test.*02_test.*32_test.*33_test/s)
+    const mixed = run(1, '--jobs', '2', 'batch')
+    assert.equal(mixed.stdout, serial.stdout)
+    assert.equal(mixed.stderr, serial.stderr)
+  } finally {
+    for (const file of batch) rmSync(cache(file), {force: true})
+  }
 } finally {
   for (const file of ['a_test.dx', 'nested/b_test.dx', 'helper.dx']) rmSync(cache(file), {force: true})
   rmSync(cwd, {recursive: true, force: true})

@@ -32,9 +32,13 @@ export function compilerBinary() {
 
 export class CompilerError extends Error {}
 
-export function createCompilerSession(readFile, binary = compilerBinary(), observeFile = () => {}) {
-  const module = new WebAssembly.Module(binary,
+export function compilerModule(binary) {
+  return new WebAssembly.Module(binary,
     {builtins: ['js-string'], importedStringConstants: '_'})
+}
+
+export function createCompilerSession(readFile, binary = compilerBinary(), observeFile = () => {}) {
+  const module = binary instanceof WebAssembly.Module ? binary : compilerModule(binary)
   return new WebAssembly.Instance(module, {
     dx: {read_file: readFile, has_manifest(path) {
       const present = existsSync(path)

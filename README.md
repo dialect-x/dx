@@ -61,6 +61,8 @@ A named test contains a boolean expression. Save this as `math_test.dx`.
 ./dx test --filter integer tests/args_test.dx
 ```
 
+By default, `./dx test` compiles uncached suites with up to four workers. Tests still run in discovery order. Use `./dx test --jobs 1` to limit compilation to one thread.
+
 Add a seed binder to run a property over 100 cases with fresh Wasm state. For example, `(test "double negation" [n] (= (- 0 (- 0 n)) n))`. Use `--seed` and `--cases` to replay or expand a run. The [generated array test](tests/random_test.dx) uses [std/gen](.claude/skills/dx/references/standard-library.md#typed-generators) to check binary search against a linear count.
 
 Pass a Markdown file explicitly to run [documentation tests](.claude/skills/dx/references/commands.md#testing-markdown). Each fenced `dx` example with a named test runs independently. Directory runs discover `*_test.dx` recursively. Pass a file explicitly to run tests alongside library code. A failed test reports the file, line, column and original expression. Write the actual value first and the expected value second. Numeric and text equality report both. Use `equal/same` for collections and custom types with `text/Display` to see their values on failure. See the [test reference](.claude/skills/dx/references/commands.md#running-tests) and the [CLI parser tests](tests/args_test.dx).

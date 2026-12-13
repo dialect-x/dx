@@ -166,6 +166,30 @@ do
 done)
 ```
 
+### Test runner feedback
+
+Run `node bench/test-runner.mjs 5` with MoonBit dependencies available and wasm-tools on the path. The benchmark copies the sources into a temporary directory, builds once and alternates the order of one and four workers. It changes a diagnostic in the checker to force a real compiler rebuild and invalidate the test cache. It then runs the same suite unchanged and after appending a comment to `tests/args_test.dx`. Each invocation must produce exactly the same test output.
+
+Local median wall times in milliseconds for five runs with 68 test files and 735 cases on Linux, Node 26.15.0, 16 logical CPUs.
+
+| Compilation limit | Compiler edit | Unchanged | One test file edited |
+|---|---:|---:|---:|
+| 1 | 7,516 | 598 | 880 |
+| 4 | 2,676 | 666 | 772 |
+
+A separate three-run profile of the original serial launcher at `a8fd91c` measured these median costs after a compiler edit. Timers surrounded the individual steps in the test compiler. The startup measurement includes waiting for Moon’s build pipe. Checking includes WAT emission and decoding the compiler response. Execution includes test reporting and the time between suites. These measurements exclude Node startup and discovery.
+
+| Step | Milliseconds |
+|---|---:|
+| Load rebuilt checker and initialize session | 734 |
+| Inspect old cache entries | 18 |
+| Check and emit suites | 4,035 |
+| Assemble WAT with wasm-tools | 1,088 |
+| Compile test modules and write cache records | 102 |
+| Run and report cases | 396 |
+
+Parallel compilation targets the two largest costs. Workers share a compiled checker module and instantiate independent sessions. The main thread validates cache entries, limits preparation to 32 suites at a time and consumes results in discovery order. A fully cached run starts no workers. A lone miss on an otherwise cached run uses the main thread. Timings for these short runs varied between samples. Use the compiler-edit column to evaluate parallel compilation.
+
 ### Full runtime suite
 
 Run `time tests/run-wasm.sh` with built artifacts. CLI fixtures and runtime checks use separate temporary directories and run concurrently. The runner waits for both before cleaning up and checks both exit statuses.
