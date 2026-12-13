@@ -146,6 +146,78 @@ function build(args, output, resident = false) {
   return readFileSync(path)
 }
 
+function shareBindings(provider, client) {
+  const env = new WebAssembly.Instance(provider).exports
+  const imports = WebAssembly.Module.imports(client).map(i => [i.name, i.kind]).sort()
+  assert.deepEqual(imports, [['base', 'global'], ['fail', 'function'], ['problem', 'tag'],
+    ['slots', 'table'], ['spare', 'table'], ['unused', 'tag']])
+  assert.equal(env.slots.get(1)(20), 21)
+  const api = new WebAssembly.Instance(client, {env}).exports
+  assert.equal(api.caught(), 42)
+  assert.throws(() => api.send(), error =>
+    error.is(env.problem) && error.is(api.forward) && !error.is(api.local) && error.getArg(env.problem, 0) === 40)
+  assert.throws(() => api.other(), error => error.is(api.local) && !error.is(api.forward))
+  assert.equal(env.slots.get(1)(20), 40)
+  assert.equal(api.read(), 40)
+  assert.equal(api.own.get(0)(20), 23)
+  api.shared.set(1, api.own.get(0))
+  assert.equal(env.slots.get(1)(20), 23)
+  assert.equal(api.read(), 23)
+  assert.throws(() => new WebAssembly.Instance(client, {env: {...env, problem: env.unused}}), WebAssembly.LinkError)
+  assert.throws(() => new WebAssembly.Instance(client, {env: {...env, slots: env.spare}}), WebAssembly.LinkError)
+}
+
+function checkBindings() {
+  writeFileSync(entry, `(tag unused [])
+(tag problem [i32/T])
+(global base i32/T 40)
+(fn fail [] i32/T (throw problem 2))
+(fn next [(x i32/T)] i32/T (+ x 1))
+(table slots (FnRef i32/T i32/T) 2 3 :init (ref/func next))
+(table spare funcref 1)
+(fn main [] unit/T ())
+(export "fail" fail)
+(export "base" (global base))
+(export "unused" (tag unused))
+(export "problem" (tag problem))
+(export "slots" (table slots))
+(export "spare" (table spare))`)
+  const providers = [[], selected].map((args, i) => new WebAssembly.Module(build(args, `host-${i}.wasm`)))
+  writeFileSync(join(cwd, 'binding.dx'), `(type/alias Code i32/T)
+(type/alias Step (FnRef i32/T i32/T))
+(import/tag unused "env" "unused" [])
+(import/table spare "env" "spare" funcref 1)
+(import/table slots "env" "slots" Step 2 3)
+(import/tag problem "env" "problem" [Code])
+(fn/private twice [(n i32/T)] i32/T (+ n n))
+(elements slots 1 [twice])`, {flag: 'wx'})
+  writeFileSync(entry, `(import binding :as b)
+(tag local [i32/T])
+(fn add [(n i32/T)] i32/T (+ n 3))
+(table own (FnRef i32/T i32/T) 1 :init (ref/func add))
+(import/global base "env" "base" i32/T)
+(import/fn fail "env" "fail" [] i32/T)
+(fn caught [] i32/T (try (fail) (catch b/problem [code] (+ code (global/get base)))))
+(fn send [] unit/T (throw b/problem (global/get base)))
+(fn other [] unit/T (throw local 7))
+(fn read [] i32/T (apply (table/get b/slots 1) 20))
+(fn main [] unit/T ())
+(export "caught" caught)
+(export "send" send)
+(export "read" read)
+(export "other" other)
+(export "local" (tag local))
+(export "forward" (tag b/problem))
+(export "own" (table own))
+(export "shared" (table b/slots))`)
+  for (const [i, args] of [[], selected].entries()) {
+    const bytes = build(args, `consumer-${i}.wasm`)
+    const client = new WebAssembly.Module(bytes)
+    for (const provider of providers) shareBindings(provider, client)
+    if (args.length) assert.deepEqual(build(args, 'consumer-session.wasm', true), bytes)
+  }
+}
+
 function shareText(provider, client) {
   const env = new WebAssembly.Instance(provider).exports
   const api = new WebAssembly.Instance(client, {env}).exports
@@ -204,6 +276,8 @@ try {
 (table slots (FnRef i32/T i32/T) 2 :init (ref/func next))
 (elements slots 1 [twice])`, {flag: 'wx'})
   writeFileSync(entry, source, {flag: 'wx'})
+  checkBindings()
+  writeFileSync(entry, source)
   const expected = exercise(build([], 'reference.wasm'))
   assert.deepEqual(exercise(build([], 'reference-session.wasm', true)), expected)
   const actual = build(selected, 'command.wasm')

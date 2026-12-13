@@ -251,7 +251,8 @@ Both compilers accept `import/values` for host functions that return multiple va
 Use `(export "count" (global count))` to expose a local or imported global to the host.
 Use `(export "handlers" (table callbacks))` and `(export "problem" (tag problem))` for local tables and exception tags.
 The standalone builder accepts qualified names for both.
-Use the default compiler for host table and tag imports.
+Both compilers accept host tables and exception tags through `import/table` and `import/tag`.
+Re-exporting a host binding preserves its identity.
 The default source checker recognizes a local zero-argument `main` returning `unit/T` as a script when checking export labels.
 
 Import `std/cli` for `cli/args` (an array of text excluding the executable name), the four output functions and `cli/exit`.

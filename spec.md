@@ -27,7 +27,9 @@ Both compilers accept `import/global` and `(export "count" (global count))` for 
 An exported global and its initializer dependencies stay live even when no function reads the cell.
 Both compilers support local table and exception tag exports, including declarations reached through a namespace alias.
 An exported table retains its initializer and active element segments even when no function reads it.
-Use the default compiler for host table and tag imports.
+Use `import/tag` for a supplied exception tag and `import/table` for a supplied reference table.
+Both compilers retain these bindings even when no function uses them.
+An active element segment can populate a supplied table before the start function runs.
 
 A standalone module can declare one `(start initialize)` across the local import graph.
 Instantiation creates text literals and initializes local text globals before calling the start function.
@@ -811,10 +813,9 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support imported exception tags in standalone commands.
-Resolve payload types in the declaring namespace and assign imported tag indices before local ones.
-Verify that a provider and consumer catch the same exception through a re-export and reject an unrelated tag with an identical payload signature.
-Exercise mixed function, global and tag imports with both compilers.
+Support imported Wasm32 memories and re-exports from standalone commands.
+Keep unused imports, validate limits and number imported memories before locals.
+Test shared writes and growth across the host boundary alongside mixed imports.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1420,7 +1421,8 @@ A typed `:map-error` callback can supply a missing error type for an `Ok` operan
 The dX backend supports local exception tags with ordered payloads and a single `catch`, `catch/ref` or `catch/all` arm.
 A captured exception retains its tag and payload across storage and `rethrow`.
 A null exception reference traps on rethrow.
-Imported tags and multiple handler arms remain migration work.
+An imported exception tag keeps its identity when re-exported, thrown or caught.
+Multiple handler arms and tags with replies remain migration work.
 Calls inside the protected expression retain their exception handler even in an explicit return.
 Wasm traps bypass the handler.
 The backend also supports `i64/from-bits` with high and low words in that order.
@@ -1485,12 +1487,13 @@ A [native reference](tests/native_results.test.dx) made with `ref/values` expose
 The same function can supply a single pair reference through `ref/func`.
 [Receiver matching](tests/native_impl.test.dx) distinguishes these shapes even behind aliases or in arrays.
 The checker infers type parameters from individual result slots and verifies the result count again after specialization.
-A local typed function table with a named initializer supports `table/get`, `table/set`, `table/size`, `table/call` and `table/call-values`.
+A local or imported typed function table supports `table/get`, `table/set`, `table/size`, `table/call` and `table/call-values`.
 The slot expression runs before the arguments and the indirect call reads the entry after they run.
 Local tables support nullable reference slots, constant reference initializers and active element segments.
 `table/fill`, `table/grow` and `table/copy` use the corresponding Wasm instructions.
 Copies can widen reference types and preserve the identity of stored values.
-Imported tables and passive element segments remain migration work.
+Active segments target local or imported tables using the same table index space.
+Passive element segments remain migration work.
 
 A `variant/fn` constructor lowers to a lambda with one parameter per payload field.
 A callback signature can supply generic arguments or the enum owner for `_`.

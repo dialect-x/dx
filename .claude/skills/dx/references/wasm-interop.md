@@ -845,6 +845,8 @@ To share a table across Wasm instances, use `(import/table callbacks "env" "hand
 The import accepts a matching function table with at least two current entries and a maximum of at most eight.
 Omitting the maximum accepts unbounded tables as well.
 An imported table can be exported under another label.
+Both compilers apply active segments to imported tables before user startup.
+Changes to a shared table are visible to every instance that imports it.
 
 Declare tables, host table bindings and named passive element segments under local names.
 After `(import app/callbacks :as cb)`, use `(table/size cb/slots)`, `(export "handlers" (table cb/slots))` or `(elements/drop cb/initial)`.
@@ -1208,6 +1210,8 @@ Exception payloads also accept v128 vectors and nullable or non-null untyped fun
 Use `(tag problem [i32/T i64/T])`, `(throw problem code detail)` and `(export "problem" (tag problem))` for native Wasm exceptions.
 Use `(import/tag problem "provider" "event" [i32/T i64/T])` for a tag supplied by the Wasm host.
 Re-exporting or throwing the imported tag preserves its identity.
+A new tag with the same payload types will not catch that exception.
+Both compilers reject `bool/T`, `unit/T` and dX closure types as exception payloads.
 Tags use module aliases in other files.
 Catch a native tag with `(try body (catch problem [code detail] handler))`.
 Bindings follow the tag signature and exist only in the handler.

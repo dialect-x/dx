@@ -41,8 +41,11 @@
       ((Some _) (variant _ Some (try/result (body/check index sig))))))]
     (variant _ Ok (new Function sig body))))
 
-; Carries checked functions, imported globals and the optional module initializer into lowering.
-(struct Checked [(functions (array/T Function)) (startup (option/T symbol/Definition)) (imports (array/T cell/T))])
+; Retains host bindings even when no function references them.
+(enum Import (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
+
+; Carries checked functions, imported bindings and the optional module initializer into lowering.
+(struct Checked [(functions (array/T Function)) (startup (option/T symbol/Definition)) (imports (array/T Import))])
 
 (fn/private initializer [(index symbol/T) (unit source/Unit) (form reader/Form) (token reader/Form)
   (name text/T) (starts (vector/T symbol/Definition))] (result/T unit/T signature/Error)
@@ -67,7 +70,7 @@
 (fn check [(input source/Program) (index symbol/T)] (result/T Checked signature/Error)
   (let/* [
     (out ((vector/create Function)))
-    (imports ((vector/create cell/T)))
+    (imports ((vector/create Import)))
     (starts ((vector/create symbol/Definition)))]
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
@@ -83,6 +86,14 @@
                   (initializer index unit form token name starts))
                 ((Group 40 (:array {value (Symbol "start")} :rest))
                   (raise (signature/problem (get unit source) form "expected (start function)")))
+                ((Group 40 (:array {value (Symbol "import/tag")} token {value (Text module)} {value (Text field)} _))
+                  (let tag (try/result (body/resolve-tag index owner (get unit source) token))
+                    (variant _ Ok (vector/push imports (variant _ Tag module field tag)))))
+                ((Group 40 (:array {value (Symbol "import/table")} token :rest))
+                  (let table (try/result (body/resolve-table index owner (get unit source) token))
+                    (variant _ Ok (vector/push imports (variant _ Table table)))))
+                ((Group 40 (:array {value (Symbol (:or "import/tag" "import/table"))} :rest))
+                  (raise (signature/problem (get unit source) form "invalid tag or table import")))
                 ((Group 40 (:array {value (Symbol "tag")} token :rest))
                   (do (try/result (body/resolve-tag index owner (get unit source) token)) (variant _ Ok ())))
                 ((Group 40 (:array {value (Symbol "elements")} token _ {value (Group 91 _)}))
@@ -92,7 +103,7 @@
                 ((Group 40 (:array {value (Symbol "table")} token :rest))
                   (do (try/result (body/resolve-table index owner (get unit source) token)) (variant _ Ok ())))
                 ((Group 40 (:array {value (Symbol "import/global")} :rest))
-                  (variant _ Ok (vector/push imports (try/result (cell/declaration index owner (get unit source) form)))))
+                  (variant _ Ok (vector/push imports (variant _ Global (try/result (cell/declaration index owner (get unit source) form))))))
                 ((Group 40 (:array {value (Symbol "global")} :rest))
                   (let target (try/result (cell/declaration index owner (get unit source) form))
                     (do (try/result (body/global-initializer index target)) (variant _ Ok ()))))

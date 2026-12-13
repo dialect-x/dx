@@ -106,7 +106,10 @@ Run that file alongside `tests/lookup.test.dx` and `tests/lazy_defaults.test.dx`
 
 Start in `compiler/global.dx` for name lookup, mutability and annotations in the defining namespace.
 Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
-Reserve every imported cell before assigning local slots and keep function import indices independent.
+Register host bindings in `program/Checked` and trace `emit/retain-import` before assigning local slots.
+Keep function, global, table and tag indices independent when writing a combined import section.
+Check unused imports, active segments on imported tables and cross-instance tag identity with `tests/command-exports.mjs`.
+Test all four pairings of bootstrap and standalone providers and consumers so a shared encoding error cannot hide behind matching output.
 Trace `emit/retain-externals` for the global, table and tag indices used by explicit exports.
 Queue exported globals and tables before draining reachable functions because an initializer or segment can be the only reference to a function.
 Test a table alias by setting an entry through one label and invoking it through another.

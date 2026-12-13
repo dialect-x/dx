@@ -64,17 +64,19 @@
 
 (struct/private Import [(owner text/T) (name text/T) (parameters (array/T Value)) (results (array/T Value))] :derive [equal/Eq])
 
+(struct/private TagImport [(owner text/T) (name text/T) (index i32/T)])
+
 ; Lowering requests heap types in first-use order.
 ; Their indices remain stable when function signatures are added after lowering.
 
 ; Shares type indices across functions.
 ; Interns heap layouts in discovery order.
-(struct/opaque Heap [(tags (vector/T i32/T)) (snapshots (vector/T Snapshot)) (tables (vector/T Table)) (imports (vector/T Import)) (mut grouped i32/T) (callbacks (map/T i32/T i32/T)) (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
+(struct/opaque Heap [(tags (vector/T i32/T)) (tag-imports (vector/T TagImport)) (snapshots (vector/T Snapshot)) (tables (vector/T Table)) (imports (vector/T Import)) (mut grouped i32/T) (callbacks (map/T i32/T i32/T)) (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
 
 ; Starts a new module.
 ; Creates an empty registry for heap types.
 (fn heap [] Heap
-  (new Heap (vector/create) (vector/create) (vector/create) (vector/create) 0 (map/create) (map/create) (vector/create)))
+  (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create) 0 (map/create) (map/create) (vector/create)))
 
 (fn/private intern-import [(items (vector/T Import)) (item Import) (i i32/T)] i32/T
   (match (vector/maybe-get items i)
@@ -338,10 +340,16 @@
       (array/for-each results (lambda [result] (value out result)))
       (array/of-vector out))))
 
+(fn/private tag-type [(heap Heap) (params (array/T Value))] i32/T
+  (type-index (get heap indices) (get heap entries) (function-type params (array/literal Value))))
+
+; Registers a host tag before numbering local exception tags.
+(fn import-tag [(heap Heap) (owner text/T) (name text/T) (params (array/T Value))] unit/T
+  (vector/push (get heap tag-imports) (new TagImport owner name (tag-type heap params))))
+
 ; Registers a tag with its own identity even when another tag carries the same types.
 (fn add-tag [(heap Heap) (params (array/T Value))] unit/T
-  (vector/push (get heap tags) (type-index (get heap indices) (get heap entries)
-    (function-type params (array/literal Value)))))
+  (vector/push (get heap tags) (tag-type heap params)))
 
 ; Encodes the result types of a handler block with no inputs.
 (fn block-results [(heap Heap) (out (vector/T i32/T)) (types (array/T Value))] unit/T
@@ -402,26 +410,33 @@
 
 ; Carries a table offset and the constant expression for each initial entry.
 (struct Elements [(offset i32/T) (entries (array/T (array/T i32/T)))])
-(struct/private Table [(type Value) (minimum i32/T) (maximum (option/T i32/T)) (init (array/T i32/T)) (segments (array/T Elements))])
+; Distinguishes a host table from a local constant initializer.
+(enum TableOrigin (Host text/T text/T) (Local (array/T i32/T)))
+(struct/private Table [(type Value) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin) (segments (array/T Elements))])
 
-; Registers a reachable typed table with a constant initializer.
-(fn add-table [(heap Heap) (type Value) (minimum i32/T) (maximum (option/T i32/T)) (init (array/T i32/T)) (segments (array/T Elements))] unit/T
-  (vector/push (get heap tables) (new Table type minimum maximum init segments)))
+; Registers tables in index order so active segments can address both host and local tables.
+(fn add-table [(heap Heap) (type Value) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin) (segments (array/T Elements))] unit/T
+  (vector/push (get heap tables) (new Table type minimum maximum origin segments)))
 
-(fn/private table-section [(out (vector/T i32/T)) (tables (vector/T Table)) (base i32/T)] unit/T
+(fn/private table-type [(out (vector/T i32/T)) (item Table)] unit/T
+  (do (value out (get item type))
+    (match (get item maximum)
+      ((None) (do (vector/push out 0) (unsigned out (get item minimum))))
+      ((Some limit) (do (vector/push out 1) (unsigned out (get item minimum)) (unsigned out limit))))))
+
+(fn/private table-section [(out (vector/T i32/T)) (tables (vector/T Table)) (base i32/T) (first i32/T)] unit/T
   (let data ((vector/create i32/T))
     (do
-      (unsigned data (vector/length tables))
+      (unsigned data (- (vector/length tables) first))
       (vector/fold tables () (lambda [_ item]
-        (do
-          (vector/push data 64)
-          (vector/push data 0)
-          (value data (get item type))
-          (match (get item maximum)
-            ((None) (do (vector/push data 0) (unsigned data (get item minimum))))
-            ((Some limit) (do (vector/push data 1) (unsigned data (get item minimum)) (unsigned data limit))))
-          (instructions data (get item init) base)
-          (vector/push data 11))))
+        (match (get item origin)
+          ((Host _ _) ())
+          ((Local init)
+            (do (vector/push data 64)
+              (vector/push data 0)
+              (table-type data item)
+              (instructions data init base)
+              (vector/push data 11))))))
       (section out 4 data))))
 
 (fn/private element-section [(out (vector/T i32/T)) (tables (vector/T Table)) (base i32/T)
@@ -619,8 +634,11 @@
     (types ((vector/create i32/T)))
     (imports ((vector/create i32/T)))
     (base (vector/length (get heap imports)))
+    (table-imports (vector/fold (get heap tables) 0 (lambda [n item]
+      (match (get item origin) ((Host _ _) (+ n 1)) (_ n)))))
     (imported (array/fold slots 0 (lambda [count slot]
       (match slot ((Imported _ _ _ _) (+ count 1)) (_ count)))))
+    (import-count (+ (+ base imported) (+ table-imports (vector/length (get heap tag-imports)))))
     (functions ((vector/create i32/T)))
     (declared ((vector/create i32/T)))
     (exports ((vector/create i32/T)))
@@ -645,7 +663,7 @@
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
       (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
-      (unsigned imports (+ base imported))
+      (unsigned imports import-count)
       (vector/fold (get heap imports) () (lambda [_ item]
         (do (label imports (get item owner))
           (label imports (get item name))
@@ -658,6 +676,15 @@
             (do (label imports owner) (label imports name) (vector/push imports 3)
               (value imports type) (vector/push imports (if mutable 1 0))))
           (_ (trap)))))
+      (vector/fold (get heap tables) () (lambda [_ item]
+        (match (get item origin)
+          ((Host owner name)
+            (do (label imports owner) (label imports name) (vector/push imports 1)
+              (table-type imports item)))
+          ((Local _) ()))))
+      (vector/fold (get heap tag-imports) () (lambda [_ item]
+        (do (label imports (get item owner)) (label imports (get item name))
+          (vector/push imports 4) (vector/push imports 0) (unsigned imports (get item index)))))
       (unsigned functions total)
       (iter/for-each (iter/range 0 first-reader) (lambda [i]
         (match (map/get (get heap callbacks) i)
@@ -679,9 +706,9 @@
       (vector/fold entries () (lambda [_ entry]
         (array/for-each entry (lambda [b] (vector/push types b)))))
       (section out 1 types)
-      (if (> (+ base imported) 0) (section out 2 imports) ())
+      (if (> import-count 0) (section out 2 imports) ())
       (section out 3 functions)
-      (if (> (vector/length (get heap tables)) 0) (table-section out (get heap tables) base) ())
+      (if (> (vector/length (get heap tables)) table-imports) (table-section out (get heap tables) base table-imports) ())
       (if (> (array/length memories) 0) (memory-section out memories) ())
       (if (> (vector/length (get heap tags)) 0)
         (let data ((vector/create i32/T))

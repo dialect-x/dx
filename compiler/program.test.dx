@@ -83,3 +83,24 @@
       (! (result/is-ok (check (text/format header "(elements t 0 [missing])") "")))
       (! (result/is-ok (check (text/format header "(fn bad [] i32/T 0) (elements t 0 [bad])") "")))
       (! (result/is-ok (check (text/format header "(elements t 0 [(ref/func id)])") ""))))))
+
+(test "tag imports check payloads in their defining namespace"
+  (and (result/is-ok (check "(import dep) (fn send [] unit/T (throw dep/problem 2))"
+    "(type/alias Code i32/T) (import/tag problem \"p\" \"problem\" [Code])"))
+    (array/all (array/literal text/T
+      "(import/tag t host \"tag\" [])"
+      "(import/tag t \"host\" \"tag\" i32/T)"
+      "(type/alias Bad bool/T) (import/tag t \"host\" \"tag\" [Bad])"
+      "(import/tag t \"host\" \"tag\" [unit/T])"
+      "(import/tag t \"host\" \"tag\" [i32/T]) (fn send [] unit/T (throw t false))")
+      (lambda [form] (! (result/is-ok (check form "")))))))
+
+(test "imported tables require reference slots and valid limits without a local initializer"
+  (and (result/is-ok (check "(import/table t \"host\" \"t\" (FnRef i32/T) 1)" ""))
+    (array/all (array/literal text/T
+      "(import/table t host \"t\" funcref 0)"
+      "(import/table t \"host\" \"t\" i32/T 0)"
+      "(import/table t \"host\" \"t\" funcref -1)"
+      "(import/table t \"host\" \"t\" funcref 3 2)"
+      "(import/table t \"host\" \"t\" funcref 1 :init (ref/null-func))")
+      (lambda [form] (! (result/is-ok (check form "")))))))
