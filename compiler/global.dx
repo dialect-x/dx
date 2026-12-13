@@ -39,7 +39,7 @@
       (_ (raise (signature/error ctx header "invalid global declaration")))))
     (type (try/result (signature/annotation ctx annotation)))]
     (match (signature/underlying type)
-      ({head (Builtin) name (:or "text/T" "i32/T" "i64/T" "f32/T" "f64/T" "FnRef" "i31/T" "eq/T" "funcref" "non-null-funcref" "Nullable")}
+      ({head (Builtin) name (:or "text/T" "i32/T" "i64/T" "f32/T" "f64/T" "FnRef" "extern/T" "i31/T" "eq/T" "funcref" "non-null-funcref" "Nullable")}
         (variant _ Ok (new T item type mutable origin)))
       (_ (raise (signature/error ctx annotation "expected a scalar global type"))))))
 

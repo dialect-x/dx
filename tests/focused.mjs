@@ -32,7 +32,7 @@ let recoveryFixture
 // Check with tests/commands.sh test-report.
 const groups = {
   'packed-refs': (work, compile) => checkPackedReferences(compile),
-  'extern-refs': (work, compile) => checkExternReferences(compile),
+  'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
   bytes: (work, compile) => checkByteFields(compile),
   arrays: (work, compile) => {
     checkProjectedArrays(compile)

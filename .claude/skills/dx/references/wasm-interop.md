@@ -818,7 +818,9 @@ Use `table/size`, `table/grow`, `table/fill` and `table/copy` as for function ta
 A failed grow returns −1.
 Neither indirect calls nor function entries are valid on an external table.
 
-A local non-null table needs an initial handle.
+Both compilers require an initial handle for a local non-null table.
+A global used as a table default must be immutable and imported.
+An element segment runs later and can also read an immutable local global.
 For example, given `(import/global seed "host" "seed" extern/T)`, declare `(table fixed extern/T 2 :init (global/get seed))`.
 Use `(ref/nullable (global/get seed))` to initialize a nullable slot from that handle.
 

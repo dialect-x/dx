@@ -29,6 +29,8 @@ Both compilers support local table and exception tag exports, including declarat
 An exported table retains its initializer and active element segments even when no function reads it.
 Use `import/tag` for a supplied exception tag and `import/table` for a supplied reference table.
 Both compilers retain these bindings even when no function uses them.
+Tables of `extern/T` and `(Nullable extern/T)` preserve host object identity across element segments and arrays.
+A table default can read an immutable imported global while a segment can also read an immutable local global.
 Active element segments run in declaration order before startup, even when two imports refer to the same host table.
 Active data and element offsets accept immutable i32 globals and constant addition, subtraction and multiplication.
 Both compilers support passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
@@ -825,8 +827,8 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support external reference tables and immutable imported global initializers in the standalone compiler.
-Check identity and nullability across host calls, globals, element segments, arrays and tables.
+Support indirect calls through untyped `funcref` tables in the standalone compiler.
+Use the written signature for runtime checks and cover nulls, wrong signatures, argument order, tail calls and native multiple results.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

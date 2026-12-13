@@ -1,3 +1,4 @@
+import {checkExternReferences} from './extern-references.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
 import {checkDataRuns} from './data-runs.mjs'
 import {checkIntegerData} from './integer-data.mjs'
@@ -327,6 +328,21 @@ function checkActiveElements() {
     assert.throws(() => load(make(), make(), 0), WebAssembly.RuntimeError)
     if (args.length) assert.deepEqual(build(args, 'resident-active.wasm', true), bytes)
   }
+  writeFileSync(entry, `(table slots funcref 2 :init (global/get seed))
+(import/global seed "env" "seed" funcref)
+(fn value [] i32/T 42)
+(fn main [] unit/T ())
+(export "value" value)
+(export "slots" (table slots))`)
+  for (const [i, args] of [[], selected].entries()) {
+    const module = new WebAssembly.Module(build(args, `default-${i}.wasm`))
+    const load = seed => new WebAssembly.Instance(module, {env: {seed}}).exports
+    const first = load(null)
+    assert.equal(first.slots.get(0), null)
+    const second = load(first.value)
+    assert.equal(second.slots.get(0), first.value)
+    assert.equal(second.slots.get(1)(), 42)
+  }
   // An active segment can trap even if the table is never read or exported.
   writeFileSync(entry, `(table dead funcref 1)
 (elements dead 4294967295 [])
@@ -564,6 +580,7 @@ const checks = new Map([
   })],
   ['integer-data', () => checkIntegerData(memoryBinaries)],
   ['array-data', () => checkSegments(checkArrayData)],
+  ['extern', () => checkSegments(checkExternReferences)],
   ['active-elements', checkActiveElements],
   ['passive-elements', () => checkSegments(checkPassiveElements)],
   ['bindings', checkBindings],

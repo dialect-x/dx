@@ -129,6 +129,34 @@
       "(global index i64/T (i64/literal \"1\")) (data m (global/get index) [])")
       (lambda [form] (! (result/is-ok (check (text/format "(memory m 1) " form) "")))))))
 
+(test "only immutable imported globals supply table defaults"
+  (and (result/is-ok (check
+    "(table t funcref 1 :init (global/get seed)) (import/global seed \"env\" \"seed\" funcref)" ""))
+    (array/all (array/literal text/T
+      "(global seed funcref (ref/null-func)) (table t funcref 1 :init (global/get seed))"
+      "(import/global (mut seed) \"env\" \"seed\" funcref) (table t funcref 1 :init (global/get seed))"
+      "(import/global (mut seed) \"env\" \"seed\" extern/T) (table t (Nullable extern/T) 1 :init (ref/nullable (global/get seed)))"
+      "(import/global (mut seed) \"env\" \"seed\" extern/T) (passive-elements s (Nullable extern/T) [(ref/nullable (global/get seed))])")
+      (lambda [input] (! (result/is-ok (check input "")))))))
+
+(test "external handles cannot be called, cast to GC values or copied into narrower slots"
+  (array/all (array/literal text/T
+    "(table t extern/T 1)"
+    "(elements handles 0 [(ref/null-func)])"
+    "(passive-elements bad extern/T [(ref/null extern/T)])"
+    "(fn f [] unit/T (table/copy fixed handles 0 0 1))"
+    "(fn f [] unit/T (table/copy handles callbacks 0 0 1))"
+    "(fn f [] unit/T (table/copy callbacks handles 0 0 1))"
+    "(fn f [] unit/T (table/init fixed seed 0 0 1))"
+    "(fn f [] (array/T extern/T) (array/from-elements extern/T seed 0 1))"
+    "(fn f [] i32/T (table/call handles 0 [] i32/T))"
+    "(fn f [(v extern/T)] bool/T (ref/same v v))"
+    "(fn f [(v extern/T)] bool/T (ref/test eq/T v))"
+    "(fn f [(v eq/T)] extern/T (ref/cast extern/T v))")
+    (lambda [form] (! (result/is-ok (check (text/format
+      "(table handles (Nullable extern/T) 1) (import/table fixed \"host\" \"fixed\" extern/T 1) "
+      "(table callbacks funcref 1) (passive-elements seed (Nullable extern/T) [(ref/null extern/T)]) " form) ""))))))
+
 (test "active elements reject nonconstant offsets and entries in the declaring namespace"
   (array/all (array/literal text/T
     "(elements d/slots -1 [])"

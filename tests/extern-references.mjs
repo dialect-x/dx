@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 
+/** Checks host identity, nullability and table operations with opaque JavaScript values. */
 export function checkExternReferences(compile) {
   checkExternTables(compile)
   const module = new WebAssembly.Module(compile(`
@@ -12,7 +13,8 @@ export function checkExternReferences(compile) {
     (fn empty [] bool/T (ref/is-null (global/get saved)))
     (fn read [] extern/T (ref/require-non-null (global/get saved)))
     (fn first [(v extern/T)] (Nullable extern/T)
-      (array/get (array/literal (Nullable extern/T) (ref/nullable v)) 0))`))
+      (array/get (array/literal (Nullable extern/T) (ref/nullable v)) 0))`, new Map(),
+    ['identity', 'relay', 'store', 'empty', 'read', 'first']))
   const token = Object.freeze({})
   const seen = []
   const echo = value => { seen.push(value); return value }
@@ -58,7 +60,8 @@ function checkExternTables(compile) {
     (fn init [] unit/T (table/init local entries 0 0 2))
     (fn drop [] unit/T (elements/drop entries))
     (fn seed-array [] Slot (array/get (array/from-elements Slot seeds 0 1) 0))
-    (fn from-array [] Slot (array/get (array/from-elements entries 0 2) 1))`))
+    (fn from-array [] Slot (array/get (array/from-elements entries 0 2) 1))`, new Map(),
+    ['size', 'read', 'write', 'fixed-entry', 'copy', 'widen', 'fill', 'grow', 'init', 'drop', 'seed-array', 'from-array']))
   const seed = {}
   const token = {}
   const load = shared => new WebAssembly.Instance(module, {host: {seed, shared}}).exports

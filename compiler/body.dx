@@ -1402,29 +1402,34 @@
       (let expr (try/result (named-reference scope form form id (variant _ Some type) (variant _ None) false))
         (do (try/result (require-type scope type expr "table initializer"))
           (variant _ Ok expr))))
-    ((Group 40 (:array {value (Symbol "global/get")} _))
-      (let expr (try/result (infer scope form (variant _ Some type)))
-        (match (get expr op)
-          ((GlobalGet target) :when (! (get target mutable))
-            (do (try/result (require-type scope type expr "element initializer"))
-              (variant _ Ok expr)))
-          (_ (raise (error scope form "expected an immutable element initializer"))))))
     ((Group 40 (:array {value (Symbol "ref/func")} _))
       (raise (error scope form "use a function name in an element segment")))
-    (_ (table-constant scope form type))))
+    (_ (table-constant scope form type true))))
 
-(fn/private table-constant [(scope Scope) (form reader/Form) (type signature/Type)]
+; A table default runs before local globals exist, while a segment runs after they are initialized.
+(fn/private table-global [(scope Scope) (expr Expr) (segment bool/T)] (result/T unit/T signature/Error)
+  (match (get expr op)
+    ((Primitive (:or "ref/nullable" "eq/of-ref") (:array inner)) (table-global scope inner segment))
+    ((GlobalGet target)
+      (if (get target mutable) (raise (error scope (get expr form) "expected an immutable table initializer"))
+        (match (get target origin)
+          ((Local _) :when (! segment) (raise (error scope (get expr form) "table default requires an imported global")))
+          (_ (variant _ Ok ())))))
+    (_ (variant _ Ok ()))))
+
+(fn/private table-constant [(scope Scope) (form reader/Form) (type signature/Type) (segment bool/T)]
   (result/T Expr signature/Error)
   (let/* [
     (_ (if (table-literal form) () (raise (error scope form "expected a constant table initializer"))))
     (expr (try/result (infer scope form (variant _ Some type))))]
     (do (try/result (require-type scope type expr "table initializer"))
+      (try/result (table-global scope expr segment))
       (variant _ Ok expr))))
 
 ; Check syntax before inference so a table initializer cannot recursively request the same table.
 (fn/private table-literal [(form reader/Form)] bool/T
   (match (get form value)
-    ((Group 40 (:array {value (Symbol (:or "ref/func" "ref/values" "ref/null"))} _)) true)
+    ((Group 40 (:array {value (Symbol (:or "ref/func" "ref/values" "ref/null" "global/get"))} _)) true)
     ((Group 40 (:array {value (Symbol "ref/null-func")})) true)
     ((Group 40 (:array {value (Symbol "i31/from-i32")} {value (Number _ _)})) true)
     ((Group 40 (:array {value (Symbol (:or "ref/nullable" "eq/of-ref"))} inner)) (table-literal inner))
@@ -1442,7 +1447,7 @@
 (fn/private reference-type [(ctx signature/Context) (annotation reader/Form)] (result/T signature/Type signature/Error)
   (let type (try/result (signature/annotation ctx annotation))
     (match (reference/heap type)
-      ({head (Builtin) name (:or "FnRef" "i31/T" "eq/T" "non-null-funcref" "exception" "arrayref" "structref")}
+      ({head (Builtin) name (:or "FnRef" "extern/T" "i31/T" "eq/T" "non-null-funcref" "exception" "arrayref" "structref")}
         (variant _ Ok type))
       (_ (raise (signature/error ctx annotation "expected a reference table element type"))))))
 
@@ -1529,7 +1534,7 @@
       (raise (signature/error ctx minimum "invalid table limits")) ()))
     (origin (match (get header source)
       ((Host module field) (variant TableOrigin Host module field))
-      ((Local (Some init)) (variant TableOrigin Local (try/result (table-constant scope init type))))
+      ((Local (Some init)) (variant TableOrigin Local (try/result (table-constant scope init type false))))
       ((Local (None)) :when (reference/nullable type)
         (variant TableOrigin Local (new Expr form type (variant _ Primitive "ref/null" (array/literal Expr)))))
       (_ (raise (signature/error ctx annotation "a non-null table needs an initializer")))))]
