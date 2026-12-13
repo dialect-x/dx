@@ -98,3 +98,18 @@
     (match (check "(import/fn f env \"f\" [] unit/T)")
       ((Err {message "invalid host function import"}) true)
       (_ false))))
+
+(test "associated constraints refer to the earlier binder inside a container"
+  (match (check "(trait Read (type Item)) (fn (f E (T (Read (Item (array/T E))))) [(x T)] unit/T ())")
+    ((Ok {variables (:array first second)
+      bounds (:array {slot 1 binder receiver items (:array {name "Item" type {name "array/T" args (:array element)}})})})
+      (and (ref/same second receiver)
+        (match (get (signature/underlying element) head)
+          ((Variable binder) (ref/same first binder))
+          (_ false))))
+    (_ false)))
+
+(test "a nested associated constraint cannot refer to a later binder"
+  (match (check "(trait Read (type Item)) (fn (f (T (Read (Item (array/T E)))) E) [(x T)] unit/T ())")
+    ((Err {message "associated type constraint requires an earlier type parameter"}) true)
+    (_ false)))

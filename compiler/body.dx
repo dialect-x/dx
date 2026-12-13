@@ -30,7 +30,7 @@
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Local reader/Form)
   (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (Memory symbol/Definition text/T (array/T Expr))
-  (Method symbol/Definition text/T (array/T Expr))
+  (Method symbol/Definition text/T (array/T signature/Type) (array/T Expr))
   (Lambda (array/T function/Parameter) Expr) (Get Expr reader/Form record/Field)
   (Set Expr reader/Form record/Field Expr)
   (New (array/T Initializer)) (With Expr (array/T Initializer))
@@ -272,6 +272,7 @@
 (fn/private specialize [(scope Scope) (token reader/Form) (name text/T) (signature function/T)
   (types (array/T signature/Type)) (state inference/T)] (result/T Expr signature/Error)
   (let/* [
+    (_ (try/result (trait/learn (get scope index) (get scope caller) token signature state (variant _ None))))
     (instances (try/result (inference/finish state) :map-error (lambda [variable]
       (unresolved scope (variant _ Argument) token (text/format "cannot infer type argument '" variable "' for '" name "'")))))
     (resolved (array/map types (lambda [type] (inference/substitute state type))))]
@@ -350,18 +351,16 @@
         (type (new signature/Type (get scope source) form "->" (variant _ Builtin) types))]
         (variant _ Ok (new Expr form type (variant Op Lambda params value)))))))
 
-(fn/private generic-argument [(scope Scope) (form reader/Form) (state inference/T)
-  (pattern signature/Type) (result signature/Type) (expected (option/T signature/Type))]
+(fn/private generic-argument [(scope Scope) (form reader/Form) (context inference/T) (pattern signature/Type)]
   (result/T Expr signature/Error)
-  (let context (inference/with-result state result expected)
-    (match (get form value)
-      ((Group 40 (:array {value (Symbol "lambda")} :rest))
-        (match (signature/underlying pattern)
-          ({head (Builtin) name "->" args types}
-            (let output (array/get types (- (array/length types) 1))
-              (infer scope form (variant _ Some pattern) (variant _ Some context) (inference/partial context output))))
-          (_ (infer scope form (inference/hint context pattern)))))
-      (_ (infer scope form (inference/hint context pattern) :guide (inference/partial context pattern))))))
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "lambda")} :rest))
+      (match (signature/underlying pattern)
+        ({head (Builtin) name "->" args types}
+          (let output (array/get types (- (array/length types) 1))
+            (infer scope form (variant _ Some pattern) (variant _ Some context) (inference/partial context output))))
+        (_ (infer scope form (inference/hint context pattern)))))
+    (_ (infer scope form (inference/hint context pattern) :guide (inference/partial context pattern)))))
 
 ; A later sibling can determine a callback input or an empty array element.
 ; Defer only its checking and keep the resulting expressions in written order.
@@ -419,13 +418,16 @@
 
 (fn/private infer-inputs [(scope Scope) (state inference/T) (result signature/Type)
   (expected (option/T signature/Type)) (count i32/T)
-  (form-at (-> i32/T reader/Form)) (type-at (-> i32/T signature/Type))]
+  (form-at (-> i32/T reader/Form)) (type-at (-> i32/T signature/Type))
+  (learn (option/T (-> inference/T (result/T unit/T signature/Error))) :default (variant _ None))]
   (result/T (array/T Expr) signature/Error)
   (let/* [
     (check-one (lambda [(i i32/T)] (result/T Expr signature/Error)
       (let/* [
         (pattern (type-at i))
-        (value (try/result (generic-argument scope (form-at i) state pattern result expected)))]
+        (context (inference/with-result state result expected))
+        (_ (match learn ((Some update) (try/result (apply update context))) (_ ())))
+        (value (try/result (generic-argument scope (form-at i) context pattern)))]
         (do (if (signature/exits (get value type)) () (inference/collect state pattern (get value type)))
           (variant _ Ok value)))))
     (early (try/result (array/try-init count (lambda [(i i32/T)] (result/T Operand signature/Error)
@@ -513,7 +515,10 @@
           (do (try/result (check-input scope name input type value))
             (variant _ Ok value))))))
       (try/result (infer-inputs scope state result expected (array/length supplied)
-        (lambda [i] (get (array/get supplied i) value)) type-at))))
+        (lambda [i] (get (array/get supplied i) value)) type-at
+        (if (array/any (get signature bounds) (lambda [bound] (> (array/length (get bound items)) 0)))
+          (variant _ Some (lambda [context] (trait/learn (get scope index) (get scope caller) token signature context application)))
+          (variant _ None))))))
     (_ (match application
       ((Some app) :when (> (array/length (get app holes)) 0)
         (do (try/result (array/try-fold args 0 (lambda [(i i32/T) (arg Expr)] (result/T i32/T signature/Error)
@@ -525,8 +530,10 @@
       ((None) :when (= variables 0) (function scope token signature declared (array/literal signature/Type)))
       ((None) (try/result (specialize scope token name signature types state)))
       ((Some app)
-        (let instances (try/result (inference/instances app) :map-error (lambda [hole]
-          (unresolved scope (variant _ Argument) (get hole token) (text/format "cannot infer type argument '" (get hole name) "' for '" name "'"))))
+        (let/* [
+          (_ (try/result (trait/learn (get scope index) (get scope caller) token signature state application)))
+          (instances (try/result (inference/instances app) :map-error (lambda [hole]
+            (unresolved scope (variant _ Argument) (get hole token) (text/format "cannot infer type argument '" (get hole name) "' for '" name "'")))))]
           (do (try/result (trait/check (get scope index) (get scope caller) token name signature instances))
             (function scope token signature (array/map types (lambda [type] (inference/substitute state type))) instances))))))]
     (do
@@ -1017,13 +1024,16 @@
               (arg (try/result (infer scope first)))
               (receiver (get arg type))
               (count (- (array/length items) 3))
-              (output (try/result (trait/method-result (get scope index) (get scope caller) site decl method receiver count)))
+              (sig (try/result (trait/method-signature (get scope index) (get scope caller) site decl method receiver count)))
+              (inputs (get sig parameters))
               (args (try/result (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
                 (if (= i 0) (variant _ Ok arg)
-                  (let value (try/result (infer scope (array/get items (+ i 3)) (variant _ Some receiver)))
-                    (do (try/result (check-argument scope method i receiver value))
+                  (let/* [
+                    (type (array/get inputs i))
+                    (value (try/result (infer scope (array/get items (+ i 3)) (variant _ Some type))))]
+                    (do (try/result (check-argument scope method i type value))
                       (variant _ Ok value))))))))]
-              (variant _ Ok (new Expr form output (variant Op Method decl method args)))))
+              (variant _ Ok (new Expr form (get sig result) (variant Op Method decl method inputs args)))))
           (_ (raise (error scope token "expected a trait, method and receiver")))))
       ("return"
         (match (get scope output)

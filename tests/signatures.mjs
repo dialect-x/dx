@@ -1217,6 +1217,70 @@ function checkExports() {
   ]) assert.equal(query(source, 1, {kind: 'emit', name: names}), diagnostic)
 }
 
+function checkAssociated() {
+  const base = `(trait Source (type Item) (read [Self] Item))
+(fn first [(x i32/T)] i32/T x)
+(impl Source i32/T (type Item i32/T) (read first))
+(fn (read-value E (T (Source (Item E)))) [(x T)] E (method Source read x))
+(fn f [] i32/T (read-value 42))`
+  compareEmission(base, [[]])
+  const generic = `(trait Source (type Item) (read [Self] Item))
+(fn (first A) [(xs (array/T A))] A (array/get xs 0))
+(impl Source array/T :params [A] (type Item A) (read first))
+(fn (read-value E (T (Source (Item E)))) [(x T)] E (method Source read x))
+(fn (forward E (T (Source (Item E)))) [(x T)] E (read-value x))
+(fn (map-item E (T (Source (Item E)))) [(xs T) (op (-> E E))] E
+  (apply op (method Source read xs)))`
+  for (const call of ['read-value', '(read-value _ _)', '(read-value i32/T _)', 'forward']) {
+    compareEmission(generic + `
+(fn f [] i32/T (let n (${call} (array/literal i32/T 41)) (+ n 1)))`, [[]])
+  }
+  compareEmission(generic + `
+(fn f [] i32/T
+  (let n (map-item (array/literal i32/T 41) (lambda [x] (+ x 1))) n))`, [[]])
+  compareEmission(generic + `
+(fn (factory E (T (Source (Item E)))) [(op (-> E E))] T (trap))
+(fn f [] (array/T i32/T) (factory (lambda [x] (+ x 1))))`, [], {traps: [[]]})
+  const lookup = `(import std/lookup)
+(import std/map)
+(fn f [(key i32/T)] bool/T
+  (let items ((map/create i32/T bool/T))
+    (do (map/put items 1 true)
+      (match (lookup/get items key)
+        ((Some value) value)
+        ((None) false)))))`
+  compareEmission(lookup, [[0], [1]], {fromFile: true, standard: true})
+  const method = `(trait Write (type Item) (send [Self Item] Item))
+(impl Write i32/T (type Item bool/T) (send send))
+(fn send [(n i32/T) (b bool/T)] bool/T b)
+(fn f [] bool/T (method Write send 0 true))`
+  compareEmission(method, [[]])
+  assert.match(query(method.replace('send 0 true', 'send 0 1'), 1, {kind: 'emit'}), /expects bool\/T, got i32\/T/)
+  assert.match(query(method.replace('(b bool/T)] bool/T b', '(b i32/T)] bool/T true'), 1,
+    {kind: 'emit'}), /expected one matching implementation/)
+  const negative = [
+    ['(type Item i32/T) ', ''],
+    ['(type Item i32/T)', '(type Item i32/T) (type Item bool/T)'],
+    ['(type Item i32/T)', '(type Other i32/T)'],
+    ['(type Item)', '(type Item) (type Item)'],
+    ['(read-value 42)', '((read-value bool/T _) 42)'],
+    ['(Item E)', '(Item E) (Item E)'],
+    ['(Item E)', '(Other E)'],
+    ['(Item E)', '(Item T)'],
+  ]
+  for (const [from, to] of negative) {
+    const input = base.replace(from, to)
+    const message = query(input, 1, {kind: 'emit'})
+    assert.throws(() => compiler.compile(input, '{}'), error => {
+      assert.equal(message, error.message.replace(/^<input>:/, '<stdin>:'), input)
+      return true
+    })
+  }
+  const ambiguous = base + '\n(impl Source i32/T (type Item i32/T) (read first))'
+  assert.throws(() => compiler.compile(ambiguous, '{}'), /DuplicateImpl/)
+  assert.match(query(ambiguous, 1, {kind: 'emit'}), /expected one implementation/)
+}
+
 function checkEmission() {
   const min = -2147483648
   const max = 2147483647
@@ -1330,9 +1394,10 @@ try {
   execFileSync('wasmtime', ['compile', ...features, wasm, '-o', compiled])
   rebuilt = rebuild(prepare((file, name) =>
     bootstrapQuery('', 0, {root: '.', file, standard: true, kind: 'emit', name})))
-  checkEmission()
+  if (process.argv[2] !== '--exports') checkAssociated()
+  if (process.argv[2] !== '--items') checkEmission()
   console.log(`dX self-built compiler matched ${emitted} emission requests`)
-  if (!['--emit', '--exports'].includes(process.argv[2])) checkSignatures()
+  if (!['--emit', '--exports', '--items'].includes(process.argv[2])) checkSignatures()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

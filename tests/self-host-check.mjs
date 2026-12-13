@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
+import {readFileSync, writeFileSync} from 'node:fs'
 import {rebuild} from './rebuild.mjs'
 
 const {sources, standardLibrary, diagnostics, conversion, cases, scanner, term, hits} = JSON.parse(readFileSync('input.json', 'utf8'))
@@ -55,6 +55,14 @@ for (const {input, status, output} of cases) {
   assert.equal(tool.status(result), status)
   assert.equal(rebuilt.unpack(tool.output(result)) + '\n', output)
 }
+
+// Hand the actual command back to the parent for execution with WASI.
+const command = rebuilt.compile({'tools/json-sexp.dx': conversion}, 'tools/json-sexp.dx', 'main', true)
+assert.ifError(command.error)
+const imports = WebAssembly.Module.imports(new WebAssembly.Module(command.bytes))
+assert.deepEqual(imports.map(item => [item.module, item.name]).sort(),
+  ['fd_read', 'fd_write', 'proc_exit'].map(name => ['wasi_snapshot_preview1', name]))
+writeFileSync('json.wasm', command.bytes, {flag: 'wx'})
 
 // Compile the repository scanner without granting access to directory traversal.
 const searchPath = 'tools/search.dx'

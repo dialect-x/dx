@@ -17,9 +17,12 @@
 ;; Use to preserve a resolved type for later checks.
 ;; Combine its origin and display spelling with the resolved head and arguments.
 (struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
+;; Use to bind a trait member to a type in the surrounding declaration.
+;; Keep its name and resolved type together.
+(struct Associated [(name text/T) (type Type)])
 ;; Use to track a generic constraint.
 ;; Associate a parameter slot and binder with the required trait declaration.
-(struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbol/Definition)])
+(struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbol/Definition) (items (array/T Associated))])
 ; A constructor can learn its type from another branch.
 ; A generic call needs an enclosing expectation or another argument of its caller.
 ;; Use to decide whether inference may retry an expression.
@@ -208,13 +211,71 @@
         (make-type ctx token name args)))
     (_ (raise (error ctx form "unsupported type annotation")))))
 
+(fn/private declares [(trait symbol/Definition) (name text/T)] bool/T
+  (match (get (get trait form) value)
+    ((Group 40 forms)
+      (array/any forms (lambda [part]
+        (match (get part value)
+          ((Group 40 (:array {value (Symbol "type")} {value (Symbol label)})) (text/= name label))
+          (_ false)))))
+    (_ false)))
+
+(fn/private check-order [(ctx Context) (form reader/Form)] (result/T unit/T Error)
+  (match (get form value)
+    ((Group 40 items) (array/try-for-each items (lambda [item] (check-order ctx item))))
+    ((Symbol label) :when (! (map/contains (get ctx variables) label))
+      (match (get (get (get ctx item) form) value)
+        ((Group _ (:array _ {value (Group 40 header)} :rest))
+          (if (array/any header (lambda [param]
+            (match (get param value)
+              ((Symbol name) (and (! (ref/same param (array/get header 0))) (text/= name label)))
+              ((Group 40 (:array {value (Symbol name)} :rest)) (text/= name label))
+              (_ false))))
+            (raise (error ctx form "associated type constraint requires an earlier type parameter"))
+            (variant _ Ok ())))
+        (_ (variant _ Ok ()))))
+    (_ (variant _ Ok ()))))
+
+(fn/private constraints [(ctx Context) (trait symbol/Definition) (form reader/Form)]
+  (result/T (array/T Associated) Error)
+  (match (get form value)
+    ((Group 40 parts)
+      (let seen ((map/create text/T bool/T))
+        (array/try-init (- (array/length parts) 1) (lambda [(i i32/T)] (result/T Associated Error)
+          (let part (array/get parts (+ i 1))
+            (match (get part value)
+              ((Group 40 (:array (:as {value (Symbol name)} token) written))
+                (do
+                  (if (declares trait name) ()
+                    (raise (error ctx token (text/format "unknown associated type '" name "'"))))
+                  (if (map/contains seen name)
+                    (raise (error ctx token (text/format "duplicate constraint on associated type '" name "'"))) ())
+                  (try/result (check-order ctx written))
+                  (map/put seen name true)
+                  (variant _ Ok (new Associated name (try/result (annotation ctx written))))))
+              (_ (raise (error ctx part "expected an associated type constraint")))))))))
+    (_ (variant _ Ok (array/literal Associated)))))
+
+;; Use to resolve a method signature in its trait namespace.
+;; Bind the receiver and its associated types for parameter and result annotations.
+(fn method-context [(index symbol/T) (trait symbol/Definition) (receiver Type) (items (array/T Associated))] Context
+  (let ctx (context index trait (get trait owner))
+    (do (map/put (get ctx variables) "Self" receiver)
+      (array/for-each items (lambda [item]
+        (map/put (get ctx variables) (get item name) (get item type))))
+      ctx)))
+
 ; Keep the resolved parent closure with each binder.
 ; Inherited names belong to the trait's namespace, even when its caller uses an alias.
 (fn/private requirements [(ctx Context) (slot i32/T) (binder reader/Form)
   (items (array/T reader/Form)) (at i32/T) (stack (list/T symbol/Definition))
   (direct (list/T symbol/Definition)) (out (vector/T Bound))] (result/T unit/T Error)
   (if (= at (array/length items)) (variant _ Ok ())
-    (let token (array/get items at)
+    (let/* [
+      (part (array/get items at))
+      (token (match (get part value)
+        ((Group 40 (:array first _ :rest)) :when (match stack ((Empty) true) (_ false)) first)
+        (_ part)))]
       (match (get token value)
         ((Symbol name)
           (let/* [
@@ -231,7 +292,7 @@
               (or found (and (= slot (get bound slot)) (ref/same item (get bound trait)))))))]
             (do
               (if seen ()
-                (do (vector/push out (new Bound slot binder token item))
+                (do (vector/push out (new Bound slot binder token item (try/result (constraints ctx item part))))
                   (match (get (get item form) value)
                     ((Group _ (:as (:array _ _ {value (Keyword "extends")} _ :rest) parents))
                       (try/result (requirements (with ctx {item item}) slot binder parents 3 (list/prepend item stack) (list/empty) out)))
@@ -265,9 +326,8 @@
               ((Group 40 (:as (:array binder _ :rest) parts))
                 (match bounds
                   ((Some out)
-                    (do (try/result (variable ctx binder))
-                      (try/result (requirements ctx i binder parts 1 (list/empty) (list/empty) out))
-                      (variant _ Ok binder)))
+                    (do (try/result (requirements ctx i binder parts 1 (list/empty) (list/empty) out))
+                      (variable ctx binder)))
                   (_ (raise (error ctx token "unsupported generic parameter")))))
               (_ (variable ctx token)))))))
     (_ (raise (error ctx header "invalid function header")))))

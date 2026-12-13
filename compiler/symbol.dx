@@ -23,7 +23,7 @@
 (struct/private Scope [(forms (array/T reader/Form)) (aliases (map/T text/T text/T)) (definitions (map/T Key Definition))])
 ;; Use to index a trait implementation.
 ;; Keep the resolved trait with the receiver form and its namespace.
-(struct Implementation [(owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
+(struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
 ;; Use to share symbol resolution across a program.
 ;; Index names, import aliases and trait implementations by scope.
 (struct/opaque T [(scopes (map/T text/T Scope)) (instances (vector/T Implementation))])
@@ -93,7 +93,7 @@
             (match (get form value)
               ((Group 40 (:array {value (Symbol "impl")} {value (Symbol name)} receiver :rest))
                 (match (lookup index owner (variant _ Trait) name)
-                  ((Ok item) (vector/push (get index instances) (new Implementation owner item receiver form)))
+                  ((Ok item) (vector/push (get index instances) (new Implementation (get unit source) owner item receiver form)))
                   (_ ())))
               (_ ())))))))
       (variant _ Ok index))))

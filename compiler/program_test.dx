@@ -45,3 +45,8 @@
     (match (recursive "unit/T")
       ((Err {message message}) (text/contains message "requires unit/T to implement e/Eq"))
       (_ false))))
+
+(test "an unused implementation must still define every associated type"
+  (match (check "(import dep) (fn f [] unit/T ())" "(trait Read (type Item)) (impl Read i32/T)")
+    ((Err {message "missing definition of associated type 'Item'"}) true)
+    (_ false)))

@@ -16,6 +16,7 @@ Start with the relevant stage.
 | Linear memory and host calls | `memory.dx`, `emit.dx`, `binary.dx` | `node tests/signatures.mjs --exports` |
 | Local function graph and host imports | `program.dx`, `lookup.dx`, `function.dx` | `./dx test compiler/program_test.dx` |
 | Generic bounds, inherited and derived traits | `signature.dx`, `symbol.dx`, `trait.dx`, `derive.dx` | `./dx test compiler/signature_test.dx compiler/body_test.dx` |
+| Associated type constraints and dispatch | `signature.dx`, `trait.dx`, `inference.dx`, `body.dx`, `emit.dx` | `node tests/signatures.mjs --items` |
 | Records, enums and spelling suggestions | `record.dx`, `variant.dx`, `default.dx`, `suggestion.dx` | `./dx test compiler/body_test.dx compiler/suggestion_test.dx` |
 | Match bindings and exhaustiveness | `pattern.dx`, `coverage.dx` | `./dx test compiler/coverage_test.dx compiler/body_test.dx` |
 | Early exits and propagation | `propagation.dx`, `body.dx`, `emit.dx` | `./dx test --filter propagation compiler/body_test.dx` |
@@ -174,7 +175,9 @@ This catches stale state that isolated compiler runs miss.
 
 For command migration, separate the pure transformation from host I/O as in [the JSON adapter](../../../../tools/json-sexp.dx).
 Compile the real source graph and assert that the pure export has no imports.
-Compare success output and failure diagnostics with the production command.
+Compile `main` separately and verify its exact WASI imports.
+Run it with input that crosses a read boundary and compare success output, failure diagnostics and exit status with the production command.
+Keep Wasmtime in the parent process so the fresh compiler process still runs with an empty `PATH`.
 
 Run `node tests/signatures.mjs --exports` first for export order, shared helpers, argument normalization and the reader fixture.
 Run `node tests/signatures.mjs --emit` to compare every emission request with a fresh bootstrap-built dX command.

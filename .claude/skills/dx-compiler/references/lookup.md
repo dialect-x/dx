@@ -178,10 +178,18 @@ Inspect `function/T` for the resolved bounds and `trait/check` for the check aft
 A type parameter can use the bounds of its own binder.
 A concrete key needs an implementation of each required trait, including parents.
 The checker uses `ref/same` to compare declaration identities.
-For method calls, inspect `trait/method-result` for the declared result and `trait/resolve-method` for the concrete implementation.
-Explicit implementations require a matching signature with only `Self` parameters.
+For methods, inspect `trait/method-signature` for the specialized inputs and result and `trait/resolve-method` for the concrete implementation.
+The first parameter is `Self`.
+Subsequent parameters and the result can refer to associated types.
+The typed call retains the declared parameter types so an argument that always exits cannot hide a mismatched implementation.
 A generic implementation takes its type arguments from the receiver in declaration order.
 Derived equality and hashing use the same work queue as named functions so recursive payloads can refer to a method being emitted.
+
+Run `node tests/signatures.mjs --items` for associated type inference and method dispatch.
+Inspect `signature/Bound.items` for a constraint like `(C (Cursor (Item A)))`.
+Follow `trait/learn` to see which known receiver supplies evidence and `trait/check` to verify the resulting specialization.
+Resolve an implementation’s member definitions in its own namespace and the method signature in the trait’s namespace.
+Check `iter/of-cursor` for an associated result and `lookup/get` on a map for an associated parameter and result.
 
 For defaults, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/source.dx body load`.
 The printed arrow includes the trailing boolean.

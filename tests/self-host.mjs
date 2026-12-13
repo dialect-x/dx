@@ -28,6 +28,8 @@ const tool = 'tools/json-sexp.dx'
 const conversion = readFile(tool)
 const cases = [
   [readFile('tests/scanner-corpus.json'), 0],
+  // Split a four-byte scalar across the command's 4096-byte read boundary.
+  ['"' + 'a'.repeat(4094) + '🙂"', 0],
   ['{"x":1.00,"x":[false,null,"🙂",9007199254740993]}', 0],
   ['["🙂",]', 1],
   ['{"x":'.repeat(66) + '0' + '}'.repeat(66), 1],
@@ -48,6 +50,14 @@ try {
   writeFileSync(join(cwd, 'input.json'), JSON.stringify(input), {flag: 'wx'})
   const check = fileURLToPath(new URL('./self-host-check.mjs', import.meta.url))
   execFileSync(process.execPath, [check], {cwd, env: {PATH: ''}, stdio: 'inherit'})
+  for (const {input, output, status} of cases) {
+    const result = spawnSync('wasmtime', ['-W', 'gc=y,function-references=y,tail-call=y',
+      '--invoke', 'main', 'json.wasm'], {cwd, input, encoding: 'utf8'})
+    assert.equal(result.status, status, result.stderr)
+    // Wasmtime prints the unit result on normal return and nothing on proc_exit.
+    assert.equal(result.stdout, status ? '' : output + '0\n')
+    if (status) assert.equal(result.stderr, output)
+  }
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

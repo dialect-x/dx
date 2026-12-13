@@ -895,9 +895,10 @@
               (variant _ Ok (vector/push out code))))
           ((None) (raise (signature/problem (get state source) (get expr form)
             (text/format "unsupported primitive " name))))))
-      ((Method decl name args)
+      ((Method decl name inputs args)
         (let work (try/result (method-work (get state plan) (get state origin) decl name
-          (concrete state (get (array/get args 0) type)) (array/length args) (concrete state (get expr type))))
+          (concrete state (get (array/get args 0) type)) (array/map inputs (lambda [type] (concrete state type)))
+          (concrete state (get expr type))))
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (variant _ Ok (call state work tail)))))
       ((Call {op (Function target types) type signature} args)
@@ -1017,8 +1018,8 @@
         (array/of-vector (get state out)))))))
 
 (fn/private method-work [(plan Plan) (origin Instance) (decl symbol/Definition) (name text/T) (receiver signature/Type)
-  (arity i32/T) (output signature/Type)] (result/T Work signature/Error)
-  (match (try/result (trait/resolve-method (get plan symbols) decl name receiver arity output))
+  (inputs (array/T signature/Type)) (output signature/Type)] (result/T Work signature/Error)
+  (match (try/result (trait/resolve-method (get plan symbols) decl name receiver inputs output))
     ((Direct target args)
       (if (and (> (array/length args) 0) (expanding origin target args))
         (raise (signature/problem (get receiver source) (get receiver token) "expanding generic method is unsupported"))
@@ -1049,7 +1050,7 @@
       (lambda [(i i32/T) (field signature/Type)] (result/T i32/T signature/Error)
         (let/* [
           (work (try/result (method-work plan (get item origin) (get item trait) (if hash "hash" "equal")
-            (signature/underlying field) (if hash 1 2) (get item output))))
+            (signature/underlying field) (array/repeat field (if hash 1 2)) (get item output))))
           (target (enqueue (get plan queue) work 0))]
           (do (if hash (do (constant out 31) (vector/push out 108)) ())
             (read-field out 0 index i payload)

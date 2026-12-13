@@ -65,6 +65,11 @@
   (array/fold (get state values) 0 (lambda [n value]
     (match value ((Some _) (+ n 1)) (_ n)))))
 
+;; Use to inspect the evidence for one type parameter.
+;; Return its inferred type if an argument has supplied it.
+(fn argument [(state T) (index i32/T)] (option/T signature/Type)
+  (array/get (get state values) index))
+
 ;; Use to require complete type arguments.
 ;; Return types in binder order or name the first unresolved variable.
 (fn finish [(state T)] (result/T (array/T signature/Type) text/T)

@@ -749,11 +749,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Support associated type constraints in the dX checker and emitter.
-Start with `(C (Cursor (Item A)))` in [iter/of-cursor](std/iter.dx) and the generic stream implementation in [std/utf8.dx](std/utf8.dx).
-Resolve the item type through the implementation and reject missing, ambiguous or inconsistent bindings.
-Exercise implicit and explicit type arguments and compare failures with the production compiler.
-Use this to compile and run the [JSON adapter](tools/json-sexp.dx) with WASI input and output.
+Compile native typed function references in the dX backend.
+Start with `FnRef`, `ref/func` and `apply` on monomorphic functions and validate calls through imported and local functions.
+Preserve the distinction between native references and closures with captured environments.
+Test references in recursive GC layouts with the conversion callbacks in [std/argument.dx](std/argument.dx).
+Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/lookup.dx emit main` to find the next gap in compiling the compiler command itself.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -960,13 +960,16 @@ The final generation must observe edits and deletions at the same path, report e
 The rebuilt compiler also compiles the pure `convert` function in [the JSON adapter](tools/json-sexp.dx).
 The test supplies a source graph with the actual command and a small result reader.
 It checks that no host imports survive and compares output and status with the production command on the scanner corpus, duplicate fields, malformed JSON and excessive nesting.
-The command’s `main` still needs the associated type constraint on `iter/of-cursor` for streaming UTF-8 input.
+The rebuilt compiler also emits the command’s `main` with the WASI imports for reading, writing and exiting.
+The parent process runs it in Wasmtime and compares output, error messages and exit status with the production command.
+The inputs include a four-byte UTF-8 scalar spanning two 4096-byte reads.
 
 The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
 Only the hit callback survives when the host requests scanning and path transfer.
 A second module exercises directory traversal with a simulated directory tree.
 It imports the listing, selection and visit callbacks and omits the scanner’s memory and hit callback.
 
+Run `node tests/signatures.mjs --items` for associated type constraints, method signatures, inference and diagnostics.
 Run `node tests/signatures.mjs --exports` for export visibility, shared helpers, destructuring, host functions, linear memory, WASI and reader interop.
 Run `node tests/signatures.mjs --emit` for [emission comparisons](tests/signatures.mjs).
 Each request runs in a fresh bootstrap-built dX command and in one shared [rebuilt compiler](tests/rebuild.mjs).
@@ -1092,7 +1095,15 @@ The [trait checker](compiler/trait.dx) checks explicit and inferred function arg
 Each bound retains the type parameter and trait declaration identities.
 The checker follows `:extends` in the declaring namespace and accepts evidence from the caller’s bounds or direct implementations on primitive and non-generic named types.
 
-A `method` call can use a directly declared trait member with only `Self` parameters and a written result.
+A generic bound such as `(C (Cursor (Item A)))` can constrain a directly declared associated type.
+A known receiver supplies evidence for earlier type variables and holes in written arguments.
+The checker also uses the expected result to guide callback inputs and compares the final specialization with the receiver’s definition.
+A generic caller can forward evidence from a constraint on its own receiver.
+The checker diagnoses duplicate associated declarations, missing or repeated definitions and unknown or conflicting constraints.
+
+A `method` call can use a directly declared trait member with a `Self` receiver and associated types in subsequent parameters or the result.
+The [UTF-8 stream](std/utf8.dx) supplies the result of `iter/Cursor.next`.
+The [map implementation of Lookup](std/lookup.dx) uses separate key and value types.
 The emitter selects a unique explicit implementation and checks its specialized signature before calling it.
 Generic implementations bind their variables in receiver argument order and must satisfy the bounds on their implementation functions.
 This handles equality and hashing of text keys in the namespace collector.
@@ -1104,7 +1115,8 @@ Mutable fields preclude derived hashing and ordering.
 The emitter generates equality and hashing for records and enums, including recursive payloads.
 It compares tags before reading payloads and stops at the first unequal field.
 Hashing starts at the variant tag or zero for a record and combines field hashes in declaration order with a multiplier of 31.
-General implementation validation, derived ordering, other derivations and associated types still require the bootstrap.
+General implementation validation, derived ordering and other derivations still require the bootstrap.
+The bootstrap also handles explicit `type/of` projections, inherited associated members, structural receiver patterns and trait views.
 
 Integer literals and inclusive ranges share an interval representation.
 Coverage splits a range where the set of matching arms changes and checks the remaining payload fields at each split.
