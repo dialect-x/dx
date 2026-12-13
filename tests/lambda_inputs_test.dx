@@ -830,3 +830,46 @@
       ((Triple first n last) (and (ref/same first last) (= n 42))))
       (match b
         ((Triple first flag last) (and flag (= (array/get first 0) 7) (ref/same first last)))))))
+
+(fn/private (keep-getter A) [(f (-> (Cell A) A)) (item (Cell A))] (-> (Cell A) A) f)
+
+(test "local field getters read current values at each specialization"
+  (let/* [(read (lambda [(item (Cell _))] (get item value)))
+    (number (new (Cell i32/T) 41))
+    (flag (new (Cell bool/T) true))
+    (get-number (keep-getter read number))
+    (before (read number))]
+    (do (set number value 42)
+      (and (= before 41)
+        (apply read flag)
+        (invoke read flag)
+        (= (get-number number) 42)
+        (ref/same get-number (keep-getter read number))))))
+
+(type/alias/private (Swapped X Y) (Row bool/T Y X))
+
+(test "local field getters follow aliases and distinguish fields"
+  (let/* [(first (lambda [(row (Swapped _ _))] (get row first)))
+    (last (lambda [(row (Swapped _ _))] (get row last)))
+    (a (new (Swapped i32/T bool/T) true 42 false))
+    (b (new (Swapped bool/T i32/T) 42 true false))]
+    (and (= (invoke first a) 42)
+      (first b)
+      (last a)
+      (= (apply last b) 42))))
+
+(fn/private (get-fixed T) [(sample T)] bool/T
+  (let/* [(read (lambda [(row (Row T _ _))] (get row first)))
+    (a (new (Row T bool/T i32/T) false 42 sample))
+    (b (new (Row T i32/T bool/T) 0 true sample))]
+    (and (= (read a) 42) (invoke read b))))
+
+(test "local field getters keep outer types fixed"
+  (and (get-fixed true) (get-fixed 0)))
+
+(test "local field getters infer nested element types"
+  (let/* [(read (lambda [(cell (Cell (array/T _)))] (get cell value)))
+    (numbers (new (Cell (array/T i32/T)) (array/literal _ 42)))
+    (flags (new (Cell (array/T bool/T)) (array/literal _ true)))]
+    (and (= (array/get (read numbers) 0) 42)
+      (array/get (invoke read flags) 0))))

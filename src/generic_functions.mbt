@@ -2562,7 +2562,7 @@ fn Scope::function_type_arguments(
     }
     guard inferred is Some(ty) && hole is None else {
       if hole is None &&
-        template.lambda_binding is Some({ source: ConstructorOwner(site), .. }) {
+        template.lambda_binding is Some({ source: NominalOwner(site), .. }) {
         raise self.registry.unresolved_constructor(
           site,
           i,

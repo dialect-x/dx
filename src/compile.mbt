@@ -1941,6 +1941,10 @@ fn Scope::check_let_chain(
               usage.calls > 1 &&
               !usage.escapes {
               let template = match candidate {
+                FieldGetter(input, annotation, obj, field) =>
+                  inner.local_getter(
+                    binder, head, input, annotation, obj, field, ops,
+                  )
                 Projection(index) =>
                   Some(
                     inner.local_projection(

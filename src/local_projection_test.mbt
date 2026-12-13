@@ -974,3 +974,111 @@ test "repeated constructor parameters unify type holes at their written position
     assert_eq(queried, plain)
   }
 }
+
+///|
+test "local field getters preserve generic and specialized type queries" {
+  let source =
+    #|(struct (Box A) [(value A)])
+    #|(fn run [] bool/T
+    #|  (let read (lambda [(item (Box _))] (get item value))
+    #|    (and (= (read (new (Box i32/T) 42)) 42)
+    #|      (apply read (new (Box bool/T) true)))))
+    #|(export "probe" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    assert_false(plain.contains("ref.func"), msg=plain)
+    for
+      (line, column, expected) in [
+        (3, 8, "(-> (Box T0) T0)"),
+        (3, 14, "(-> (Box T0) T0)"),
+        (3, 23, "(Box T0)"),
+        (3, 33, "T0"),
+        (3, 43, "(Box T0)"),
+        (3, 48, "T0"),
+        (4, 14, "(-> (Box i32/T) i32/T)"),
+        (5, 14, "(-> (Box bool/T) bool/T)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+    for (column, line, col) in [(43, 3, 23), (48, 1, 19)] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        definition_at=(3, column, fn(_, l, c) { answers.push((l, c)) }),
+      )
+      assert_eq(answers, [(line, col)])
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "local field getters reject unrelated records and incompatible fixed types" {
+  for (owner, tag) in [("Other", "bool/T"), ("Box", "i32/T")] {
+    let source =
+      $|(struct (Box A B) [(value A) (tag B)])
+      $|(struct (Other A B) [(value A) (tag B)])
+      $|(fn run [(bad (\{owner} i32/T \{tag}))] i32/T
+      $|  (let read (lambda [(item (Box _ bool/T))] (get item value))
+      $|    (do (read (new (Box bool/T bool/T) true false)) (read bad))))
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      err,
+      Some(
+        @dx.ArgumentTypeAt(
+          "",
+          5,
+          59,
+          "read",
+          1,
+          "(Box i32/T bool/T)",
+          "(\{owner} i32/T \{tag})",
+        ),
+      ),
+    )
+  }
+}
+
+///|
+test "local field getters respect opaque ownership through aliases" {
+  let lib =
+    #|(struct/opaque (T A) [(value A)])
+    #|(type/alias (Box X) (T X))
+    #|(fn run [] i32/T
+    #|  (let read (lambda [(item (Box _))] (get item value))
+    #|    (do (read (new (T bool/T) true)) (read (new (T i32/T) 42)))))
+  ignore(
+    @dx.compile_source_with_loader(
+      "(import vault) (fn run [] i32/T (vault/run))",
+      _ => lib,
+    ),
+  )
+  let source =
+    #|(import vault)
+    #|(fn run [(n (vault/T i32/T)) (b (vault/T bool/T))] i32/T
+    #|  (let read (lambda [(item (vault/Box _))] (get item value))
+    #|    (do (read b) (read n))))
+  let err = try {
+    ignore(@dx.compile_source_with_loader(source, _ => lib))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(err, Some(@dx.OpaqueRecord("vault/T")))
+}

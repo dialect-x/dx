@@ -9,6 +9,7 @@ priv enum LambdaConstructor {
 ///|
 priv enum LocalLambdaBody {
   Projection(Int32)
+  FieldGetter(Form, Form, Form, Form)
   ConstructorLambda(Form, LambdaConstructor, ArrayView[Form], Array[Int32])
   Forward(Form, ArrayView[Form], Bool)
 }
@@ -23,6 +24,19 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
       return None
     }
     return Some(ConstructorLambda(init, CaseReference(token), [], []))
+  }
+  if init
+    is List(
+      [
+        Symbol("lambda"),
+        List([Symbol("list"), List([Symbol(name) as input, annotation])]),
+        List([Symbol("get"), Symbol(receiver) as obj, Symbol(_) as field]),
+      ],
+    ) &&
+    name != "_" &&
+    name == receiver &&
+    annotation.first_type_hole() is Some(_) {
+    return Some(FieldGetter(input, annotation, obj, field))
   }
   guard init
     is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), body]) &&
@@ -285,7 +299,7 @@ fn Scope::local_forwarder(
 priv enum LocalTypeSource {
   Forwarder(Map[Int32, CheckedExpr])
   LambdaInputs(ArrayView[Form])
-  ConstructorOwner(ConstructorSlots)
+  NominalOwner(ConstructorSlots)
 }
 
 ///|
@@ -369,7 +383,7 @@ priv struct PartialOwner {
 }
 
 ///|
-/// Bind the written types in the enclosing scope before lifting the constructor.
+/// Bind the written types in the enclosing scope before lifting a getter or constructor.
 /// A nested annotation can contribute several independently inferred slots.
 fn Scope::partial_owner(
   self : Scope,
@@ -422,6 +436,129 @@ fn Scope::partial_owner(
       projection: None,
     },
   }
+}
+
+///|
+/// The caller checks visibility before looking up the shared template.
+/// Its generated body needs the same access when specialized later.
+fn Scope::register_nominal_lambda(
+  self : Scope,
+  owner : String,
+  key : String,
+  type_params : Array[String],
+  params : Array[(Form, Form)],
+  result : Form,
+  body : Form,
+) -> FunctionTemplate {
+  let template : FunctionTemplate = {
+    equalities: [],
+    keyword: Null,
+    bounds: Map([]),
+    name: key,
+    type_params,
+    params,
+    forwarding: None,
+    lambda_binding: None,
+    defaults: [],
+    result,
+    body,
+  }
+  if self.registry.privacy.opaque_owners.get(owner) is Some(module_name) {
+    self.registry.privacy.function_owners[key] = module_name
+  }
+  self.registry.templates[key] = template
+  template
+}
+
+///|
+/// Lift a getter only when the receiver annotation identifies a record.
+/// The generated function performs the ordinary field read on every call.
+fn Scope::local_getter(
+  self : Scope,
+  binder : Form,
+  head : Form,
+  input : Form,
+  annotation : Form,
+  obj : Form,
+  field : Form,
+  ops : Array[CheckedExpr],
+) -> FunctionTemplate? raise CompileError {
+  guard annotation is List([Symbol(name), .. written]) &&
+    (
+      self.records.templates.contains(name) ||
+      self.records.aliases.contains(name)
+    ) &&
+    self.constructor_head(input, annotation) is Some((owner, Some(site))) &&
+    self.records.templates.get(owner) is Some(record) &&
+    record.is_record &&
+    field is Symbol(label) else {
+    return None
+  }
+  check_parameter_binder(input, Set([]), self.registry.documents)
+  self.check_record_owner(owner)
+  let indices = Map([])
+  for i, entry in record.members {
+    indices[entry.label] = i
+  }
+  let index = self.field_index(indices, owner, label, field)
+  let view = self.partial_owner(site, written)
+  let receiver : Form = List([Symbol(name), ..view.args])
+  let key = "[get " + item_pattern(receiver) + " " + label + "]"
+  let template = match self.registry.templates.get(key) {
+    Some(template) => template
+    None => {
+      // The input keeps the alias, while the field belongs to its expansion.
+      guard self.records.expand_outer_aliases(receiver, view.params)
+        is List([_, .. args]) else {
+        return None
+      }
+      let result = self.records.substitute_type(
+        record.members[index].annotations[0],
+        record.params,
+        args,
+        view.params,
+      )
+      let param : Form = Symbol("item")
+      self.register_nominal_lambda(
+        owner,
+        key,
+        view.params,
+        [(param, receiver)],
+        result,
+        List([Symbol("get"), param, Symbol(label)]),
+      )
+    }
+  }
+  if self.registry.probe is Some(probe) {
+    probe.observe_binder(obj, input)
+    probe.observe_field_definition(field, record.declarations[index])
+    if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
+      probe.local_signature(self, template)
+    } else if physical_equal(probe.token, input) ||
+      physical_equal(probe.token, obj) {
+      probe.local_signature(self, template, input=0)
+    } else if physical_equal(probe.token, field) {
+      probe.local_signature(
+        self,
+        { ..template, params: [(field, template.result)], },
+        input=0,
+      )
+    }
+    if view.site.written is Some(holes) {
+      for i, hole in holes {
+        self.registry.observe_type(hole, Rigid(view.params[i]))
+      }
+    }
+  }
+  Some({
+    ..template,
+    lambda_binding: Some({
+      source: NominalOwner(view.site),
+      frame: self.extra_locals,
+      ops,
+      slots: Map([]),
+    }),
+  })
 }
 
 ///|
@@ -712,24 +849,14 @@ fn Scope::local_constructor(
         // An empty field list still asks for defaults at each invocation.
         body.push(List([Keyword("fields"), ..fields]))
       }
-      let t : FunctionTemplate = {
-        equalities: [],
-        keyword: Null,
-        bounds: Map([]),
-        name: key,
-        type_params: remaining,
+      self.register_nominal_lambda(
+        owner,
+        key,
+        remaining,
         params,
-        forwarding: None,
-        lambda_binding: None,
-        defaults: [],
         result,
-        body: List(body),
-      }
-      if self.registry.privacy.opaque_owners.get(owner) is Some(module_name) {
-        self.registry.privacy.function_owners[key] = module_name
-      }
-      self.registry.templates[key] = t
-      t
+        List(body),
+      )
     }
   }
   if self.registry.probe is Some(probe) {
@@ -774,7 +901,7 @@ fn Scope::local_constructor(
   Some({
     ..template,
     lambda_binding: Some({
-      source: ConstructorOwner(anchor),
+      source: NominalOwner(anchor),
       frame: self.extra_locals,
       ops,
       slots: Map([]),

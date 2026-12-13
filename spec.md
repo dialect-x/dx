@@ -258,6 +258,8 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls, `apply` sites and callback arguments to concrete or generic functions. The receiving parameter must declare a function type, possibly through a type alias. Plain aliases preserve the projection or receiver they name at binding time. A callback returned to the caller keeps its identity per binding and concrete signature, including through nested captures. A lambda that escapes as a value still receives a single contextual signature.
 
+[Local field getters](.claude/skills/dx/references/types.md#function-values) such as `(lambda [(item (Box _))] (get item value))` can specialize at repeated direct calls, `apply` sites and callback arguments. The receiver annotation selects the record or an alias. Only type holes vary across calls. The getter checks field visibility and reads the current value on each invocation.
+
 [Local constructor references](.claude/skills/dx/references/types.md#constructor-functions) such as `(let wrap (variant/fn o/T Some) ...)` can specialize independently at direct calls, `apply` sites and callback arguments. A partial owner such as `(variant/fn (r/T _ text/T) Ok)` fixes the error type and infers the success type at each use. An expected result can supply missing type arguments for a case with no payload. Direct calls avoid closure allocation. Callback identity is shared across aliases of one binding at the same concrete signature.
 
 [Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur at least once as a payload. Repeated positions share the same type and value. Each call can use its expected result to supply type arguments absent from the payloads, such as the error type of `Ok`. For example, `(lambda [x] (variant (result/T _ text/T) Ok x))` fixes the error type and infers the success type. Reordering inputs preserves caller evaluation order.
@@ -284,7 +286,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Specialize a local field getter with a partially annotated receiver. Start with `(struct (Box A) [(value A)])` and `(lambda [(item (Box _))] (get item value))`. Try direct calls, `apply` and callback arguments at `i32/T` and `bool/T`. Preserve fixed type arguments, field visibility, mutable reads and type queries. Keep the receiver nominal so unrelated records with the same field label remain distinct.
+Extend local field specialization to setters. Start with `(struct (Cell A) [(mut value A)])` and `(lambda [(item (Cell _)) x] (set item value x))`. Check direct calls, `apply` and callbacks at two types. Exercise both parameter orders with observable effects, preserve `unit/T` results and reject immutable fields, opaque receivers and incompatible values.
 
 ## Design goals
 

@@ -964,6 +964,26 @@ A receiver alias keeps the signature it had when bound. In this example, `check`
 
 When a receiver returns the callback, repeated uses of one projection at the same signature return the same function object. Aliases share that object. Separately bound lambdas have distinct identities even when the compiler shares their code.
 
+A **field getter** can specialize under the same use rules when the receiver annotation names a record or a record alias with type holes. The lambda takes one parameter and its body reads one field of that parameter. Each call fills the holes independently. Written type arguments stay fixed, and another record with the same field name cannot stand in for the declared receiver.
+
+```dx
+(struct (Cell A) [(mut value A)])
+
+(fn (invoke A B) [(f (-> A B)) (x A)] B (f x))
+
+(test "one getter reads flags and the current number"
+  (let/* [(read (lambda [(item (Cell _))] (get item value)))
+    (n (new (Cell i32/T) 41))
+    (b (new (Cell bool/T) true))
+    (before (read n))]
+    (do (set n value 42)
+      (and (= before 41)
+        (apply read b)
+        (= (invoke read n) 42)))))
+```
+
+A type query at `read` in the binding reports `(-> (Cell T0) T0)`. The last call passes a getter of type `(-> (Cell i32/T) i32/T)`. A getter has the same access to opaque fields as an ordinary `get` at the binding site.
+
 A local **enum constructor lambda** can specialize under the same use rules as a projection. Name the generic enum or a generic alias for it. Pass each unannotated input at least once as a payload, in any order. The arguments and expected result together must determine every open type parameter. For example, `Some` determines the entire option type from its input. For `Ok`, a result annotation at the call can supply the error type. Fixing the error type in `(lambda [x] (variant (result/T _ text/T) Ok x))` lets the success type vary at each call.
 
 ```dx
@@ -1170,7 +1190,7 @@ For an `:optional` parameter, the call **inside** the lambda determines its inpu
 
 Here `pack` has type `(-> A (o/T A))` and `pass` has type `(-> (o/T A) (o/T A))`. Both require one input.
 
-Both rules require plain unannotated parameters and repeated uses. A projection returns a bare parameter. A forwarder calls a generic declaration or generic alias. Call it positionally or pass it to a declared function parameter. Computing an argument, capturing a runtime value, adding an explicit annotation or storing the forwarder in a collection keeps one signature. Use a named generic function for more general polymorphism.
+Projections and forwarding lambdas require plain unannotated parameters and repeated uses. A projection returns a bare parameter. A forwarder calls a generic declaration or generic alias. Call it positionally or pass it to a declared function parameter. Computing an argument, capturing a runtime value, adding an explicit annotation or storing the forwarder in a collection keeps one signature. Use a named generic function for more general polymorphism.
 
 For ordinary local lambdas, direct calls, `apply` and uses as a callback argument to named functions share one signature. Literals, typed locals, built-in operations and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
 
