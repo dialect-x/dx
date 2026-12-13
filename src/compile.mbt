@@ -4376,7 +4376,7 @@ fn compile_with_sources(
     } else if binary &&
       decl.result == I32 &&
       decl.params.all(param => param.1 == I32) &&
-      emitted.op is (I32Const(_) | LocalGet(_) | Plain(_)) &&
+      emitted.op is (I32Const(_) | LocalGet(_) | Plain(_) | DirectCall(_, _)) &&
       scope.extra_locals.is_empty() {
       deferred.push((emitted, scope.extra_locals))
     } else {

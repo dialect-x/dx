@@ -24,7 +24,8 @@ fn binary_section(
 
 ///|
 priv enum ScalarStep {
-  Visit(CheckedExpr)
+  Visit(CheckedExpr, tail~ : Bool)
+  Call(Int32, tail~ : Bool)
   Emit(Byte)
 }
 
@@ -32,11 +33,15 @@ priv enum ScalarStep {
 /// Write checked operands left to right before their operator. A failed
 /// visit discards the whole binary, including any previously written bodies.
 fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
-  let pending = [ScalarStep::Visit(root)]
+  let pending = [ScalarStep::Visit(root, tail=true)]
   while pending.pop() is Some(step) {
     match step {
       Emit(opcode) => out.write_byte(opcode)
-      Visit(expr) => {
+      Call(index, tail~) => {
+        out.write_byte(if tail { 0x12 } else { 0x10 })
+        out.write_leb128(index.reinterpret_as_uint())
+      }
+      Visit(expr, tail~) => {
         guard expr.ty == I32 else { return false }
         match (expr.op, expr.operands) {
           (I32Const(value), []) => {
@@ -46,6 +51,14 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
           (LocalGet(slot), []) => {
             out.write_byte(0x20)
             out.write_leb128(slot.reinterpret_as_uint())
+          }
+          (DirectCall(index, _), args) => {
+            // No imports or command pruning, so checked function indices
+            // already refer to the final Wasm function index space.
+            pending.push(Call(index, tail~))
+            for i = args.length() - 1; i >= 0; i = i - 1 {
+              pending.push(Visit(args[i], tail=false))
+            }
           }
           (Plain(op), [left, right]) => {
             let opcode : Byte = match op {
@@ -67,8 +80,8 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
               _ => return false
             }
             pending.push(Emit(opcode))
-            pending.push(Visit(right))
-            pending.push(Visit(left))
+            pending.push(Visit(right, tail=false))
+            pending.push(Visit(left, tail=false))
           }
           _ => return false
         }

@@ -61,8 +61,23 @@ export function checkBinaryEmission(compile) {
 
   const label = 'δ'.repeat(75)
   check('(module/exports explicit) (fn x [] i32/T 9) (export "' + label + '" x)', {[label]: 9})
-  for (const expr of ['(x)', '(i32/- (x) 1)', '(i32/+ 1 (i32/* 2 (x)))']) {
-    const mixed = '(fn x [] i32/T 42) (fn y [] i32/T ' + expr + ') (fn z [] i32/T 7)'
+  // The same private target has index 128 in a tail call and an operand.
+  // The private helpers form a chain of backward calls.
+  const chain = Array.from({length: 126}, (_, i) =>
+    '(fn/private step' + i + ' [] i32/T ' + (i ? '(step' + (i - 1) + ')' : '11') + ')')
+  check([
+    '(fn tail [(x i32/T)] i32/T (difference (step125) (i32/+ x (seed))))',
+    '(fn ordinary [(x i32/T)] i32/T (i32/- 50 (difference (seed) x)))',
+    ...chain,
+    '(fn/private difference [(a i32/T) (b i32/T)] i32/T (i32/- a b))',
+    '(fn/private seed [] i32/T 3)',
+    '(fn backward [] i32/T (tail 2))',
+  ].join('\n'), {tail: 4, ordinary: 51, backward: 6}, [4])
+
+  const conditional = '(if true (x) 0)'
+  for (const expr of [conditional, '(i32/- ' + conditional + ' 1)',
+    '(i32/+ 1 (i32/* 2 ' + conditional + '))', '(id ' + conditional + ')']) {
+    const mixed = '(fn x [] i32/T 42) (fn y [] i32/T ' + expr + ') (fn id [(v i32/T)] i32/T v)'
     assert.equal(compiler.compile_fixture(mixed, '{}'), compiler.compile(mixed, '{}'))
     assert.deepEqual(compile(mixed), compile(mixed, new Map(), 'wasm-tools'))
   }

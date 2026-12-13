@@ -13,7 +13,12 @@ try {
   const constant = i => '(fn f' + i + ' [] i32/T ' + (-1 - i) + ')'
   const mixed = i => i % 2 ? '(fn f' + i + ' [(x i32/T)] i32/T x)' : constant(i)
   const arithmetic = i => '(fn f' + i + ' [(x i32/T)] i32/T (i32/- (i32/* x 2) (i32/+ x ' + i + ')))'
-  const workloads = [[1, constant], [130, constant], [130, mixed], [130, arithmetic]]
+  const calls = i => {
+    if (!i) return constant(i)
+    const call = '(f' + (i - 1) + ')'
+    return '(fn f' + i + ' [] i32/T ' + (i % 2 ? call : '(i32/+ 1 ' + call + ')') + ')'
+  }
+  const workloads = [[1, constant], [130, constant], [130, mixed], [130, arithmetic], [130, calls]]
   for (const [count, generate] of workloads) {
     const source = Array.from({length: count}, (_, i) => generate(i)).join('\n')
     const modules = new Map()
