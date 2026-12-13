@@ -753,14 +753,13 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Keep unreachable expressions out of local type inference in the dX compiler.
-Start with `stop-in-arm` in [the partial local tests](tests/partial_locals_test.dx).
-When retrying a sequence with a known result, check the unreachable tail independently of that result.
-Propagate unconditional exits through strict operations while preserving earlier effects.
-Next infer [private function results](tests/private_results_test.dx) from complete bodies and explicit returns.
-Start with generic identity, forward calls and a written result that breaks a cycle.
-Require complete public signatures and diagnose a recursive inference cycle at the declaration.
-Extend the same result evidence to [lambda annotations with holes](tests/lambda_results_test.dx) and [propagated errors](tests/propagation_test.dx).
+Exchange partial callback signatures between branches in the dX compiler.
+Start with the sibling lambdas in [the lambda result tests](tests/lambda_results_test.dx).
+One lambda knows the input and needs an element type for an empty array.
+The other can supply the element type once it knows the input.
+Preserve each lambda's bindings and recheck both bodies against the completed signature.
+Next pass nested hints through the generic pair constructor in [the partial local tests](tests/partial_locals_test.dx).
+For [propagated errors](tests/propagation_test.dx), keep each deferred fallback in its original lexical scope and test shadowing.
 Then use `composed-once` in [the lambda input tests](tests/lambda_inputs_test.dx) to guide inline callbacks through intermediate results.
 Test a repeated callback with the same input and output type before tackling returned closures.
 Run the standalone test sweep after each migration step to prioritize the next gap.
@@ -1106,8 +1105,17 @@ An [array literal](tests/array_literals_test.dx) can delay a generic factory, an
 An early exit supplies no type evidence.
 The checker retains the written order of the elements so an exit prevents later side effects.
 A `do` sequence with an unconditional exit supplies no input type to a later callback.
-One remaining limitation is that a retry can still pass a sibling’s expected type to the unreachable tail of a sequence.
-See `stop-in-arm` in [the partial local tests](tests/partial_locals_test.dx).
+The checker first checks an unreachable tail independently and retries with a hint only when it needs more type information.
+See `stop-in-prefix` and `stop-in-arm` in [the partial local tests](tests/partial_locals_test.dx).
+A strict scalar operation or eager `select` evaluates its operands in order up to the first exit.
+Short-circuit `and` and `or` can skip a later exit.
+
+A [private function](tests/private_results_test.dx) can leave its result type or individual result arguments open with `_`.
+The checker combines explicit returns and fallthrough in the defining scope before specializing generic calls.
+A written result breaks a cycle of forward calls.
+Public signatures still require complete results.
+A lambda collects its own returns independently of the enclosing function.
+A concrete `raise` or unmapped `try/result` can supply the missing error type of a success constructor.
 
 Local annotations and `as` expressions can infer independent holes from the value and provide known parts of a callback, record or enum type to it.
 The checker follows reordered aliases and checks the resolved type before erasing the ascription.
@@ -1272,7 +1280,7 @@ This can lose precision for nested patterns or overlapping prefixes.
 The reader’s `maybe-i32` returns a standard option that a bootstrap consumer can inspect directly.
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
 Unlabeled `while` loops require a boolean condition and a unit body.
-A `return` exits the nearest function or inline mapper with a known result type.
+A `return` exits the nearest function or lambda.
 A single `catch/all` handler can recover from a Wasm exception or bind the original `exception` for `rethrow`.
 Calls inside the protected expression retain their exception handler even in an explicit return.
 Wasm traps bypass the handler.

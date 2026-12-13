@@ -34,7 +34,7 @@
 ;; Retain its generic body for reuse across specializations.
 (fn check-definition [(index symbol/T) (item symbol/Definition)] (result/T Function signature/Error)
   (let/* [
-    (sig (try/result (function/check index item)))
+    (sig (try/result (body/resolve index item)))
     (body (match (get sig body)
       ((None) (variant (option/T body/Expr) None))
       ((Some _) (variant _ Some (try/result (body/check index sig))))))]

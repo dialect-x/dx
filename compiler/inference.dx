@@ -121,13 +121,13 @@
       ((Variable token) (ref/same token binder))
       (_ (array/any (get base args) (lambda [arg] (uses arg binder)))))))
 
-; A nominal type or callback can guide an argument before all its slots have a type.
+; A nominal type, array or callback can guide an argument before all its slots have a type.
 ; Only the still-open binders in this result may be solved.
 ;; Use to guide a constructor with incomplete evidence.
 ;; Retain unresolved parameters alongside the partially specialized type.
 (fn partial [(state T) (pattern signature/Type)] (option/T signature/Constructor)
   (match (signature/underlying pattern)
-    ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")})
+    ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "array/T")})
       (let open (array/filter (get state binders) (lambda [binder]
         (and (uses pattern binder)
           (match (array/get (get state values) (slot state binder 0)) ((None) true) (_ false)))))

@@ -68,7 +68,9 @@
 ; Resolve names at the definition but render types in the caller's scope.
 ;; Use to inspect an imported function.
 ;; Resolve its declaration in the defining scope and display types in the requested scope.
-(fn check-in [(index symbol/T) (item symbol/Definition) (owner text/T)] (result/T T signature/Error)
+(fn check-in [(index symbol/T) (item symbol/Definition) (owner text/T)
+  (resolve (option/T (-> T signature/Constructor (result/T signature/Type signature/Error))) :default (variant _ None))]
+  (result/T T signature/Error)
   (let ctx (signature/context index item owner)
     (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol "import/fn")} {value (Symbol _)} {value (Text _)} {value (Text _)}
@@ -100,9 +102,14 @@
                 ((Required) :when trailing (raise (signature/error ctx (get param token) "required parameter follows a default")))
                 ((Required) (variant _ Ok false))
                 (_ (variant _ Ok true)))))))
-          (output (try/result (signature/annotation ctx result)))
-          (body-context (signature/for-body ctx))]
-          (variant _ Ok (new T (array/of-vector bounds) item vars inputs output (variant _ Some body) body-context))))
+          (plan (match resolve
+            ((Some _) :when (get item private) (try/result (signature/open-type ctx result)))
+            (_ (new signature/Constructor (try/result (signature/annotation ctx result)) (array/literal reader/Form)))))
+          (sig (new T (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body) (signature/for-body ctx)))]
+          (match resolve
+            ((Some infer) :when (> (array/length (get plan variables)) 0)
+              (variant _ Ok (with sig {result (try/result (apply infer sig plan))})))
+            (_ (variant _ Ok sig)))))
       (_ (raise (signature/error ctx (get item token) "expected a function with a written result type"))))))
 
 ;; Use to display a function signature.

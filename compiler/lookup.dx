@@ -68,7 +68,7 @@
     :map-error (lambda [error] (explain query name error)))
     (match query
       ((:or (Signature) (Body))
-        (let signature (try/result (function/check index item) :map-error signature/format-error)
+        (let signature (try/result (body/resolve index item) :map-error signature/format-error)
           (do
             (match query
               ((Body) (do (try/result (body/check index signature) :map-error signature/format-error) ()))

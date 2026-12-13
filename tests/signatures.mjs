@@ -1666,6 +1666,41 @@ function checkLocalProjections() {
 }
 
 function checkSiblingInference() {
+  compareEmission(`
+(fn/private (values A) [(flag bool/T) (x A)] (array/T _)
+  (if flag (return (array/literal _)) (array/literal _ x)))
+(fn f [(b bool/T)] i32/T
+  (+ (array/length (values b 1)) (array/length (values b false))))`, [[true], [false]])
+  for (const [input, diagnostic] of [
+    ['(fn f [] _ 1)', /unsupported annotation: _/],
+    ['(fn/private a [] _ (b)) (fn/private b [] _ (a)) (fn f [] i32/T (a))',
+      /1:13: recursive private function needs a written result type/],
+    ['(fn/private a [(b bool/T)] _ (if b (return 1) true)) (fn f [] i32/T (a true))',
+      /function result expects i32/],
+  ]) {
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+  for (const expr of [
+    '(if (if b (+ 1 (return 9)) true) 42 0)',
+    '(if (and b (return 9)) 1 42)',
+    '(if (or b (return 9)) 42 1)',
+    '(select (return 9) (trap) b)',
+    '(select 42 (return 9) b)',
+    '(array/get (select (array/literal _ 42) (array/literal _ 1) b) 0)',
+    '(array/length (if b (do (return 9) (array/literal _ false)) (array/literal _ 1)))',
+    '(array/length (if b (do (return 9) (array/literal _)) (array/literal _ 1)))',
+  ]) {
+    compareEmission('(fn f [(b bool/T)] i32/T ' + expr + ')', [[true], [false]])
+  }
+  for (const [expr, diagnostic] of [
+    ['(do (return 9) (+ false 1))', /expects i32/],
+    ['(select 1 2)', /expects 3 arguments/],
+  ]) {
+    const input = '(fn f [] i32/T ' + expr + ')'
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
   const identity = '(fn f [(x i32/T)] i32/T x)'
   const erased = compareEmission('(fn f [(x i32/T)] i32/T (as i32/T (as _ x)))', [[42]])
   assert.deepEqual(erased, query(identity, 0, {kind: 'emit'}))

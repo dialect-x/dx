@@ -36,18 +36,17 @@
 ; A mapper changes the error type, so only the success type flows back to its operand.
 ;; Use to guide a result operand when only one payload type is known.
 ;; Leave the other parameter open for evidence from the operand.
-(fn partial [(target Parts) (site reader/Form) (success (option/T signature/Type))]
+(fn partial [(base signature/Type) (failure signature/Type) (site reader/Form) (success (option/T signature/Type))]
   (result/T signature/Constructor signature/Error)
-  (let base (get target type)
-    (match (get base head)
-      ((Named {form {value (Group _ (:array _ {value (Group _ (:array _ first second))} :rest))}})
-        (let/* [
-          (binder (match success ((Some _) second) (_ first)))
-          (name (match (get binder value) ((Symbol label) label) (_ (trap))))
-          (slot (new signature/Type (get base source) site name (variant _ Variable binder)
-            (array/literal signature/Type)))
-          (args (match success
-            ((Some ok) (array/literal signature/Type ok slot))
-            (_ (array/literal signature/Type slot (get target failure)))))]
-          (variant _ Ok (new signature/Constructor (with base {:args}) (array/literal reader/Form binder)))))
-      (_ (raise (signature/problem (get base source) (get base token) "invalid result declaration"))))))
+  (match (get base head)
+    ((Named {form {value (Group _ (:array _ {value (Group _ (:array _ first second))} :rest))}})
+      (let/* [
+        (binder (match success ((Some _) second) (_ first)))
+        (name (match (get binder value) ((Symbol label) label) (_ (trap))))
+        (slot (new signature/Type (get base source) site name (variant _ Variable binder)
+          (array/literal signature/Type)))
+        (args (match success
+          ((Some ok) (array/literal signature/Type ok slot))
+          (_ (array/literal signature/Type slot failure))))]
+        (variant _ Ok (new signature/Constructor (with base {:args}) (array/literal reader/Form binder)))))
+    (_ (raise (signature/problem (get base source) (get base token) "invalid result declaration")))))

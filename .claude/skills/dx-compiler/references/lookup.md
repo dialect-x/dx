@@ -280,6 +280,17 @@ Match both the target and its concrete type arguments before reusing an entry.
 Test different specializations of one generic function in the same module with raw host arguments so identical Wasm representations cannot hide a normalization error.
 Run `node tests/signatures.mjs --exports` for `checkGenericAliases` and `checkNativeReferences`.
 
+Follow `body/resolve` for private signature inference and `body/check` for the final typed body.
+Track recursion only across open results and stop at a complete declaration.
+Keep the active definition path when entering a lambda but give the lambda its own return evidence.
+Discard provisional exits before emission and validate the completed result against every return and fallthrough.
+Run `./dx test --compiler FILE.wasm tests/private_results_test.dx tests/array_traversal_test.dx` for executable coverage.
+
+For `do` after an unconditional exit, try the tail without a hint first.
+Retry a missing type with the surrounding hint and preserve invalid expressions as errors.
+Test both a concrete tail of a different type and an empty literal that still needs context.
+Use `node tests/signatures.mjs --items` for the distinction between eager `select` and short-circuit logic.
+
 A lambda can use explicit annotations, as in `(lambda [(n i32/T)] bool/T (< n 2))`.
 The surrounding callback type supplies missing parameter types.
 If the result is unknown, the checker infers it from the body.
@@ -371,7 +382,8 @@ Keep the original binary32 decimal string until rounding to avoid a second round
 Run `node tests/signatures.mjs --items` to compare both widths across literals, arithmetic, comparisons and formatting.
 
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body scan` for `raise` and `try/result`.
-The enclosing function or lambda must have a known result type.
+During inference, follow `record-failure` for an error type supplied by a concrete raise or unmapped propagation.
+The final check requires a complete result type.
 The successful value can differ from the enclosing success type.
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/argument.dx body prepare-commands` for a callback that needs only the enclosing error type.
 The call to `array/try-for-each` returns a unit success while the enclosing function returns a map.
