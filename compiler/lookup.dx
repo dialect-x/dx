@@ -258,7 +258,7 @@
           (_ (raise "position queries take a line and column without --from"))))
       ((Check)
         (variant _ Ok (variant _ Lines
-          (array/map (try/result (graph/check input index) :map-error signature/format-error) describe))))
+          (array/map (get (try/result (graph/check input index) :map-error signature/format-error) functions) describe))))
       ((Tests)
         (variant _ Ok (variant _ Module (try/result (suite/compile input index) :map-error signature/format-error))))
       ((Build)

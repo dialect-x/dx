@@ -41,13 +41,33 @@
       ((Some _) (variant _ Some (try/result (body/check index sig))))))]
     (variant _ Ok (new Function sig body))))
 
+; Carries checked functions and the optional module initializer into lowering.
+(struct Checked [(functions (array/T Function)) (startup (option/T symbol/Definition))])
+
+(fn/private initializer [(index symbol/T) (unit source/Unit) (form reader/Form) (token reader/Form)
+  (name text/T) (starts (vector/T symbol/Definition))] (result/T unit/T signature/Error)
+  (let/* [
+    (file (get unit source))
+    (_ (if (= (vector/length starts) 0) () (raise (signature/problem file form "duplicate start"))))
+    (target (try/result (symbol/lookup index (get (get unit body) owner) (variant _ Function) name)
+      :map-error (lambda [_] (signature/problem file token (text/format "unknown start function " name)))))
+    (sig (try/result (body/resolve index target)))]
+    (do
+      (symbol/refer index file token (get target source) (get target token))
+      (if (and (= (array/length (get sig variables)) 0) (= (array/length (get sig parameters)) 0)
+        (match (signature/underlying (get sig result)) ({head (Builtin) name "unit/T"} true) (_ false)))
+        (variant _ Ok (vector/push starts target))
+        (raise (signature/problem file token "start requires a monomorphic function of type (-> unit/T)"))))))
+
 ; Standard imports supply declarations.
 ; The emitter checks imported standard bodies as it reaches them.
 
 ; Validates functions across a local graph.
 ; Checks local definitions and retains host signatures without executable bodies.
-(fn check [(input source/Program) (index symbol/T)] (result/T (array/T Function) signature/Error)
-  (let out ((vector/create Function))
+(fn check [(input source/Program) (index symbol/T)] (result/T Checked signature/Error)
+  (let/* [
+    (out ((vector/create Function)))
+    (starts ((vector/create symbol/Definition)))]
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
         (let/* [
@@ -58,6 +78,10 @@
               (match (get form value)
                 ((Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/fn" "import/values"))} :rest))
                   (variant _ Ok (vector/push out (try/result (check-one index unit form)))))
+                ((Group 40 (:array {value (Symbol "start")} (:as {value (Symbol name)} token)))
+                  (initializer index unit form token name starts))
+                ((Group 40 (:array {value (Symbol "start")} :rest))
+                  (raise (signature/problem (get unit source) form "expected (start function)")))
                 ((Group 40 (:array {value (Symbol "tag")} token :rest))
                   (do (try/result (body/resolve-tag index owner (get unit source) token)) (variant _ Ok ())))
                 ((Group 40 (:array {value (Symbol "elements")} token _ {value (Group 91 _)}))
@@ -70,4 +94,4 @@
                   (let target (try/result (cell/declaration index owner (get unit source) form))
                     (do (try/result (body/global-initializer index target)) (variant _ Ok ()))))
                 (_ (trait/check-declaration index owner (get unit source) form))))))))))
-      (variant _ Ok (array/of-vector out)))))
+      (variant _ Ok (new Checked (array/of-vector out) (vector/maybe-get starts 0))))))

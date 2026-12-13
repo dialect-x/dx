@@ -251,21 +251,44 @@
       (binary/function-index out (enqueue (get (get state plan) queue) item 0)))))
 
 ; Equal literals share the same global across all reachable functions.
-(fn/private literal [(state State) (value text/T)] unit/T
-  (let/* [
-    (plan (get state plan))
-    (out (get state out))
-    (indices (get plan indices))
-    (index (match (map/get indices value)
+(fn/private literal-slot [(plan Plan) (value text/T)] i32/T
+  (let indices (get plan indices)
+    (match (map/get indices value)
       ((Some previous) previous)
       ((None)
         (let next (vector/length (get plan globals))
           (do (map/put indices value next)
             (vector/push (get plan globals) (variant _ Literal value))
-            next)))))]
+            next))))))
+
+(fn/private literal [(state State) (value text/T)] unit/T
+  (let out (get state out)
     (do (vector/push out 35)
-      (binary/unsigned out index)
+      (binary/unsigned out (literal-slot (get state plan) value))
       (vector/push out 212))))
+
+; A mutable text cell starts with the shared reference but owns its subsequent writes.
+(fn/private global-value [(state State) (target cell/T) (expr body/Expr)] (result/T i32/T signature/Error)
+  (let/* [
+    (plan (get state plan))
+    (globals (get plan globals))
+    (type (signature/underlying (get target type)))]
+    (if (text/= (get type name) "text/T")
+      (let source (match (get expr op)
+        ((Text value) (literal-slot plan value))
+        ((GlobalGet other) (try/result (global-slot state other 0)))
+        (_ (trap)))
+        (if (get target mutable)
+          (let index (vector/length globals)
+            (do (vector/push globals (variant _ TextCopy source)) (variant _ Ok index)))
+          (variant _ Ok source)))
+      (let/* [
+        (layout (try/result (storage/value (get plan types) type)))
+        (code ((vector/create i32/T)))
+        (_ (try/result (expression (with state {out code}) expr false)))
+        (index (vector/length globals))]
+        (do (vector/push globals (variant _ Scalar layout (get target mutable) (array/of-vector code)))
+          (variant _ Ok index))))))
 
 ; Reserve dependencies before their users so global.get is valid in constant expressions.
 (fn/private global-slot [(state State) (target cell/T) (i i32/T)] (result/T i32/T signature/Error)
@@ -280,12 +303,8 @@
       ((None)
         (let/* [
           (expr (try/result (body/global-initializer (get plan symbols) target)))
-          (type (try/result (storage/value (get plan types) (signature/underlying (get target type)))))
-          (code ((vector/create i32/T)))
-          (_ (try/result (expression (with state {out code}) expr false)))
-          (index (vector/length (get plan globals)))]
+          (index (try/result (global-value state target expr)))]
           (do (vector/push variables (new Binding token index))
-            (vector/push (get plan globals) (variant _ Scalar type (get target mutable) (array/of-vector code)))
             (variant _ Ok index)))))))
 
 (fn/private save [(state State) (value binary/Value)] i32/T
@@ -1219,7 +1238,9 @@
             (variant _ Ok (if (or (text/= name "table/set") (text/= name "table/fill")) (constant out 0) ())))))
       ((GlobalGet target)
         (do (vector/push out 35)
-          (variant _ Ok (binary/unsigned out (try/result (global-slot state target 0))))))
+          (binary/unsigned out (try/result (global-slot state target 0)))
+          (variant _ Ok (if (text/= (get (signature/underlying (get target type)) name) "text/T")
+            (vector/push out 212) ()))))
       ((GlobalSet target value)
         (do (try/result (expression state value false))
           (vector/push out 36)
@@ -1696,14 +1717,14 @@
 
 ; Compiles checked entries together.
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
-(fn module [(entry text/T) (index symbol/T) (items (array/T program/Function))
+(fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
   (exports (array/T Export)) (command bool/T :default false)]
   (result/T byte-array/T signature/Error)
   (let/* [
     (heap (binary/heap))
     (names (array/map exports (lambda [item] (get item label))))
     (plan (new Plan (memory/create names) (storage/create entry index heap) heap index
-      (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
+      (vector/of-iter (iter/of-array (get checked-graph functions))) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (if command
       (let/* [
         (target (get (array/get exports (- (array/length exports) 1)) target))
@@ -1715,9 +1736,13 @@
       ()))
     (indices (try/result (array/try-map exports (lambda [item]
       (export-slot plan (get item target) (get item native))))))
+    (startup (match (get checked-graph startup)
+      ((Some target) (enqueue (get plan queue)
+        (variant _ User (new Instance target (array/literal signature/Type) (variant _ None))) 0))
+      ((None) -1)))
     (functions (try/result (reachable plan (vector/create))))
     (_ (if command
       (try/result (memory/retain-exports (get plan memories) index (get (array/get exports (- (array/length exports) 1)) target)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
-      (memory/layouts (get plan memories)) command indices))))
+      (memory/layouts (get plan memories)) command indices startup))))

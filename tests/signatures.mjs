@@ -490,7 +490,7 @@ function checkGeneratedChecker(pack, read, host, sources) {
         ((Ok index)
           (match (graph/check input index)
             ((Err e) (signature/format-error e))
-            ((Ok functions) (text/join (array/map functions describe) "\n"))))))))
+            ((Ok {functions functions}) (text/join (array/map functions describe) "\n"))))))))
 `
   const table = host.files()
   for (const [path, source] of Object.entries(sources)) {

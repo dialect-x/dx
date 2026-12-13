@@ -5,7 +5,7 @@
 (import std/result)
 (import std/text)
 
-; Resolves a local scalar global before checking its initializer.
+; Resolves a local global before checking its initializer.
 ; Retains the declaration and its mutability across references from different functions.
 (struct T [(item symbol/Definition) (type signature/Type) (mutable bool/T) (init reader/Form)])
 
@@ -29,7 +29,7 @@
             (_ (raise (signature/error ctx header "invalid global declaration")))))
           (type (try/result (signature/annotation ctx annotation)))]
           (match (signature/underlying type)
-            ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "FnRef" "i31/T" "eq/T" "funcref" "non-null-funcref" "Nullable")}
+            ({head (Builtin) name (:or "text/T" "i32/T" "i64/T" "f32/T" "f64/T" "FnRef" "i31/T" "eq/T" "funcref" "non-null-funcref" "Nullable")}
               (variant _ Ok (new T item type mutable init)))
             (_ (raise (signature/error ctx annotation "expected a scalar global type"))))))
       ((Group 40 (:array {value (Symbol "import/global")} :rest))

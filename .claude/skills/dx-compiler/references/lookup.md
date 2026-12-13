@@ -100,12 +100,16 @@ Reusing the written token lets a generated call replace the abstract signature w
 Check both the closed type name and the view parameter named `E` in `tests/trait_views.test.dx`.
 Run that file alongside `tests/lookup.test.dx` and `tests/lazy_defaults.test.dx` with the rebuilt compiler.
 
-## Tracing scalar globals
+## Tracing globals and startup
 
 Start in `compiler/global.dx` for name lookup, mutability and annotations in the defining namespace.
 Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
 Trace `emit/global-slot` for dependency order and `binary.dx` for the shared index space of scalars and text literals.
 Resolve aliases with `signature/underlying` before choosing a Wasm storage type.
+The `program/Checked` record carries the optional start target into the reachability queue.
+In `binary.dx`, the initializer creates literals, assigns mutable text cells and calls the dX start target in that order.
+Keep the data count and data section conditional on literals because an initializer can run without text.
+Run `node tests/command-exports.mjs --compiler FILE.wasm` to exercise both cases and a startup trap.
 Run `node tests/signatures.mjs --items` to exercise aliased declarations, interleaved text literals and unreachable globals.
 
 ## Compiling tests

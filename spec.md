@@ -25,6 +25,10 @@ Use `import/values` for a host function with at least two results.
 Ordinary dX calls receive a right-nested pair and re-exports preserve the native result order.
 Use the default compiler for explicit global, table or tag exports.
 
+A standalone module can declare one `(start initialize)` across the local import graph.
+Instantiation creates text literals and initializes local text globals before calling the start function.
+Calling `_start` runs `main` without repeating module initialization.
+
 The standalone compiler reads local imports and standard library sources through separate WASI directory grants.
 It bypasses the MoonBit build and cache.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
@@ -803,10 +807,11 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Run an explicit `(start initialize)` when instantiating a standalone command.
-Treat the initializer as a reachability root and run it once after text literals are initialized.
-Verify that calling `_start` repeatedly runs only `main` and that invalid initializers fail before emission.
-Compare local and imported initializers with `tests/command-reachability.mjs`.
+Support explicit Wasm exports of local scalar globals from standalone commands.
+Keep exported cells reachable even when no function reads them.
+Compare host reads, writes and mutability with the default compiler.
+Verify aliases by writing through one label and reading through the other because JavaScript can wrap one cell in distinct objects.
+Check collisions with memory and function names and preserve the existing local global initialization order.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1522,11 +1527,13 @@ A `with` copy reads inherited fields before evaluating replacements and allocate
 Record patterns bind projected values before guards run.
 The comparison suite reads both fields of the [reader’s](compiler/reader.dx) private `Position` result from an independent Wasm module and compares them with bootstrap calls to `advance`.
 
-The dX backend checks local globals of type `i32/T`, `i64/T`, `f32/T` or `f64/T` even when unused.
+The dX backend checks local globals of type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` even when unused.
 Initializers accept scalar constants, integer addition, subtraction and multiplication and reads of earlier immutable globals in the same namespace.
 Functions can use qualified names with `global/get` and can update mutable globals with `global/set`.
 The writer emits only reachable globals and their dependencies.
 Scalar globals and text literals share Wasm global indices while text data segments have their own numbering.
+An immutable text global can refer to a literal or an earlier immutable text global in its namespace.
+A mutable text global starts with the same reference and retains its own writable cell.
 Constant initializers can also supply typed function references, packed integers and null references.
 Imported globals and explicit global exports still require the production compiler.
 

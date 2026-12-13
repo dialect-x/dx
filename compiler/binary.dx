@@ -469,7 +469,7 @@
 
 ; Describes a reachable global.
 ; Supplies a text literal or a typed constant expression without its final end opcode.
-(enum Global (Literal text/T) (Scalar Value bool/T (array/T i32/T)))
+(enum Global (Literal text/T) (TextCopy i32/T) (Scalar Value bool/T (array/T i32/T)))
 
 (struct/private Snapshot [(name text/T) (type Value) (index i32/T)])
 
@@ -520,7 +520,7 @@
     (do (unsigned fields (array/length slots))
       (array/for-each slots (lambda [slot]
         (do (match slot
-          ((Literal _)
+          ((:or (Literal _) (TextCopy _))
             (do (value fields (variant _ Nullable text-index))
               (vector/push fields 1)
               (vector/push fields 208)
@@ -532,7 +532,8 @@
           (vector/push fields 11))))
       (section out 6 fields))))
 
-(fn/private initializer [(code (vector/T i32/T)) (literals (array/T Segment)) (text-index i32/T)] unit/T
+(fn/private initializer [(code (vector/T i32/T)) (literals (array/T Segment)) (slots (array/T Global))
+  (text-index i32/T) (startup i32/T)] unit/T
   (let body ((vector/create i32/T))
     (do (vector/push body 0)
       (array/fold literals 0 (lambda [index literal]
@@ -552,6 +553,15 @@
           (vector/push body 9)
           (unsigned body index)
           (+ index 1))))
+      (array/fold slots 0 (lambda [index slot]
+        (do (match slot
+          ((TextCopy source)
+            (do (vector/push body 35) (unsigned body source)
+              (vector/push body 36) (unsigned body index)))
+          (_ ()))
+          (+ index 1))))
+      (if (>= startup 0)
+        (do (vector/push body 16) (unsigned body startup) (vector/push body 26)) ())
       (vector/push body 11)
       (sized code body))))
 
@@ -595,7 +605,8 @@
 (fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
   (slots (array/T Global) :default (array/literal _))
   (memories (array/T Memory) :default (array/literal _))
-  (command bool/T :default false) (indices-by-name (array/T i32/T) :default (array/literal _))] byte-array/T
+  (command bool/T :default false) (indices-by-name (array/T i32/T) :default (array/literal _))
+  (startup i32/T :default -1)] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -611,8 +622,9 @@
     (first-reader (array/length items))
     (count (+ first-reader (vector/length snapshots)))
     (literals (segments slots))
-    (initialize (> (array/length literals) 0))
-    (text-index (if initialize (text-type heap) -1))
+    (has-data (> (array/length literals) 0))
+    (initialize (or has-data (>= startup 0)))
+    (text-index (if has-data (text-type heap) -1))
     (last (- (array/length names) 1))
     (slot (lambda [(i i32/T)] i32/T
       (if (= (array/length indices-by-name) 0) i (array/get indices-by-name i))))
@@ -684,11 +696,11 @@
 
       (if initialize (index-section out 8 (+ base count)) ())
       (element-section out (get heap tables) base declared)
-      (if initialize (index-section out 12 (array/length literals)) ())
+      (if has-data (index-section out 12 (array/length literals)) ())
       (unsigned code total)
       (array/for-each items (lambda [item] (function-body code item base)))
       (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item)))
-      (if initialize (initializer code literals text-index) ())
+      (if initialize (initializer code literals slots text-index (if (< startup 0) -1 (+ base startup))) ())
       ; WASI calls a nullary function with no result.
       ; Drop the dX unit value without changing the signature of internal calls to main.
       (if command
@@ -697,5 +709,5 @@
             (vector/push body 26) (vector/push body 11)
             (sized code body))) ())
       (section out 10 code)
-      (if initialize (data-section out literals) ())
+      (if has-data (data-section out literals) ())
       (bytes out))))

@@ -1509,10 +1509,11 @@
       (variant _ Ok (new Expr form type (variant _ GlobalGet target))))))
 
 ; Global initializers have no parameters or effects and may read only earlier immutable globals.
-(fn/private constant [(scope Scope) (before i32/T) (expr Expr)] (result/T unit/T signature/Error)
+(fn/private constant [(scope Scope) (before i32/T) (expr Expr) (text-global bool/T :default false)] (result/T unit/T signature/Error)
   (match (get expr op)
     ((:or (Int _) (Int64 _) (Float32 _) (Float64 _) (Native _ _)) (variant _ Ok ()))
-    ((GlobalGet target)
+    ((Text _) :when text-global (variant _ Ok ()))
+    ((GlobalGet target) :when (or text-global (! (text/= (get (signature/underlying (get target type)) name) "text/T")))
       (let item (get target item)
         (if (get target mutable) (raise (error scope (get expr form) "global initializer reads a mutable global"))
           (if (and (text/= (get item owner) (get scope owner))
@@ -1531,8 +1532,7 @@
         (_ (raise (error scope form "expected a signed i32/T word")))))
     (_ (raise (error scope form "expected a signed i32/T word")))))
 
-; Validates a scalar global in its declaration namespace.
-; @returns a typed constant expression for the Wasm global section.
+; Validates a global initializer in its declaration namespace.
 (fn global-initializer [(index symbol/T) (target cell/T)] (result/T Expr signature/Error)
   (let/* [
     (item (get target item))
@@ -1551,7 +1551,7 @@
           (i64/from-bits (try/result (bit-word scope high)) (try/result (bit-word scope low))))))
       (_ (try/result (infer scope form (variant _ Some type))))))]
     (do (try/result (require-type scope type expr "global initializer"))
-      (try/result (constant scope (get (get item token) start) expr))
+      (try/result (constant scope (get (get item token) start) expr (text/= (get (signature/underlying type) name) "text/T")))
       (variant _ Ok expr))))
 
 (fn/private memory-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]

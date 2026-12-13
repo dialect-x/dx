@@ -534,7 +534,7 @@ A client can re-export either binding with the usual global export form.
 Module and field labels accept Unicode.
 Imported globals receive indices before local globals.
 
-For an i64 global, initialize it with the exact literal form, for example `(global (mut count) i64 (i64/literal "9007199254740993"))`.
+For an i64 global, initialize it with the exact literal form, for example `(global (mut count) i64/T (i64/literal "9007199254740993"))`.
 Increment it with `(global/set count (i64/+ (global/get count) (i64/literal "1")))`.
 Use `i64/T` in the corresponding import.
 A JavaScript host reads the exported cell’s value as a BigInt.
@@ -630,6 +630,8 @@ dX checks the full source signature, evaluates the callee once before the argume
 A text global accepts a literal or an earlier immutable global of the same type.
 Import a mutable text global to share the cell, or re-export an immutable global to preserve its identity.
 Literal contents are available to the user start function.
+The standalone compiler supports local text globals.
+Use the default compiler for imported or exported globals.
 
 An `import/fn` can take or return mutable arrays with the same element types as [checked array casts](types.md#reference-patterns-and-checked-casts).
 These include abstract references, erased functions and native callbacks with stable signatures.

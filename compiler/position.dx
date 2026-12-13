@@ -249,7 +249,7 @@
     (at (offset (get file text) 0 line column))
     (cursor (new symbol/Cursor file at definition ""))
     (index (symbol/watch index cursor))
-    (items (try/result (program/check input index)))
+    (items (get (try/result (program/check input index)) functions))
     (q (new Query index (get input entry) file at cursor definition ""))]
     (do
       (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)

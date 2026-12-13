@@ -237,7 +237,8 @@ Run `tests/commands.sh build-session` to verify dependency edits, compiler and a
 Write a command as `(fn main [] unit/T ...)`.
 Run it with `./dx run FILE [ARG ...]`.
 Both compilers export a zero-argument, zero-result Wasm `_start` that calls main after module initialization.
-The default compiler also supports a separate dX `start` function for module initialization.
+Use [`(start initialize)`](wasm-interop.md#module-startup) to run a separate initializer once per instance before the host can call `_start`.
+If the initializer traps, instantiation fails.
 Command programs reserve the Wasm entry point and require a locally defined main.
 Commands use [tree shaking](language.md) by default.
 A public dX function is available to dX importers.

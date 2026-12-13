@@ -109,6 +109,21 @@ function build(args, output, resident = false) {
   return readFileSync(path)
 }
 
+function startup(bytes, expected) {
+  const module = new WebAssembly.Module(bytes)
+  for (let i = 0; i < 2; i++) {
+    const calls = []
+    const api = new WebAssembly.Instance(module, {host: {
+      initialize() { calls.push('init') },
+      record(n) { calls.push(n) },
+    }}).exports
+    assert.deepEqual(calls, [expected])
+    api._start()
+    api._start()
+    assert.deepEqual(calls, [expected, 42, 42])
+  }
+}
+
 try {
   writeFileSync(join(cwd, 'helper.dx'), '(fn value [] i32/T 42)', {flag: 'wx'})
   writeFileSync(entry, source, {flag: 'wx'})
@@ -140,6 +155,32 @@ try {
       if (args.length) assert.match(result.stderr, problem)
     }
   }
+  const main = '(import/fn record "host" "record" [i32/T] unit/T) (fn main [] unit/T (record 42))'
+  writeFileSync(join(cwd, 'boot.dx'), `(import/fn record "host" "record" [i32/T] unit/T)
+(global title text/T "abc")
+(global copy text/T (global/get title))
+(global (mut current) text/T (global/get copy))
+(fn/private init [] unit/T
+  (let before (text/code-unit-length (global/get current))
+    (do
+      (global/set current "changed")
+      (record (+ before
+        (+ (text/code-unit-length (global/get current))
+          (text/code-unit-length (global/get title))))))))
+(start init)`, {flag: 'wx'})
+  for (const [name, setup, expected] of [
+    ['local', '(import boot)', 13],
+    ['host', '(import/fn initialize "host" "initialize" [] unit/T) (start initialize)', 'init'],
+  ]) {
+    writeFileSync(entry, setup + '\n' + main)
+    startup(build([], name + '-reference.wasm'), expected)
+    const bytes = build(selected, name + '.wasm')
+    startup(bytes, expected)
+    assert.deepEqual(build(selected, name + '-session.wasm', true), bytes)
+  }
+  writeFileSync(entry, main + ' (fn fail [] unit/T (trap)) (start fail)')
+  const trap = new WebAssembly.Module(build(selected, 'trap.wasm'))
+  assert.throws(() => new WebAssembly.Instance(trap, {host: {record() {}}}), WebAssembly.RuntimeError)
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

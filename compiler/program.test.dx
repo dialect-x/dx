@@ -17,7 +17,7 @@
         (_ (variant _ Err path)))) :standard true))
     (graph (match loaded ((Ok tree) tree) (_ (trap))))
     (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
-    (program/check graph index)))
+    (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
 (test "graph checking shares definitions across a cycle and retains imported signatures"
   (match (check "(import dep) (fn f [(x i32/T)] i32/T (dep/g x))"
@@ -50,3 +50,15 @@
   (match (check "(import dep) (fn f [] unit/T ())" "(trait Read (type Item)) (impl Read i32/T)")
     ((Err {message "missing definition of associated type 'Item'"}) true)
     (_ false)))
+
+(test "a graph has at most one initializer across its imports"
+  (match (check "(import dep) (fn boot [] unit/T ()) (start boot)"
+    "(fn/private init [] unit/T ()) (start init)")
+    ((Err {message "duplicate start"}) true)
+    (_ false)))
+
+(test "a start declaration requires a monomorphic nullary unit function"
+  (array/all (array/literal text/T "(start)" "(start missing)"
+    "(fn f [] i32/T 1) (start f)" "(fn f [(x i32/T)] unit/T ()) (start f)"
+    "(fn (f A) [] unit/T ()) (start f)")
+    (lambda [form] (! (result/is-ok (check form ""))))))
