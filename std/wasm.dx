@@ -2,6 +2,8 @@
 (import std/bool)
 (import std/bytes)
 (import std/digraph)
+(import std/equal)
+(import std/hash)
 (import std/iter)
 (import std/leb128)
 (import std/option)
@@ -231,7 +233,7 @@
 (struct/private NestedNames [(mut entries (map/T i32/T (array/T NameEntry)))])
 (struct/private RecoveryNames [(locals NestedNames) (fields NestedNames)
   (functions (map/T i32/T text/T)) (memories (map/T i32/T text/T)) (tables (map/T i32/T text/T)) (globals (map/T i32/T text/T)) (tags (map/T i32/T text/T))
-  (data (map/T i32/T text/T)) (elements (map/T i32/T text/T)) (taken (set/T text/T))])
+  (data (map/T i32/T text/T)) (elements (map/T i32/T text/T)) (records (map/T i32/T text/T)) (taken (set/T text/T))])
 (struct/private ModuleNameEntries [(mut entries (vector/T NameEntry))])
 (enum/private NameMapLookup (Index i32/T) (Within i32/T NameMapLookup)
   (SaveNestedMaps NestedNames) (SaveModuleNames ModuleNameEntries) (SaveEntries (vector/T NameEntry)))
@@ -454,8 +456,8 @@
 (struct Limits [(address AddressType) (shared bool/T) (minimum i64/T) (maximum (option/T i64/T))])
 (struct MemoryType [(limits Limits) (page-size-log2 (option/T i32/T))])
 (enum HeapType (Func) (Extern) (Any) (Eq) (I31) (Struct) (Array) (Exn) (Cont)
-  (None) (NoFunc) (NoExtern) (NoExn) (NoCont) (TypeIndex i32/T) (Exact i32/T))
-(struct RefType [(nullable bool/T) (heap HeapType)])
+  (None) (NoFunc) (NoExtern) (NoExn) (NoCont) (TypeIndex i32/T) (Exact i32/T) :derive [equal/Eq hash/Hash])
+(struct RefType [(nullable bool/T) (heap HeapType)] :derive [equal/Eq hash/Hash])
 (enum ImportDescriptor (Function i32/T) (Global NumericType bool/T) (Tag i32/T)
   (Memory MemoryType) (Table RefType Limits) (ReferenceGlobal RefType bool/T) (VectorGlobal bool/T) (ExactFunction i32/T))
 (struct Import [(module text/T) (name text/T) (descriptor ImportDescriptor)])
@@ -2138,7 +2140,7 @@
   (layout InputLayout) (inputs (list/T Expression)) (rest (list/T Instruction)) (stack (list/T Expression))])
 (enum/private Resume (Function) (Then ControlJoin (list/T Instruction)) (Else ControlJoin) (Try ControlJoin (list/T CatchClause)) (Body ControlJoin))
 (struct/private BodyInfo [(hints (map/T text/T bool/T)) (mut types (option/T TypeSection)) (mut references (option/T DeclaredFunctions)) (mut data-index (option/T i32/T)) (mut present bool/T) (assigned (set/T i32/T)) (nested-writes (set/T i32/T))])
-(enum/private SlotType (Vector) (Word) (Wide) (Float bool/T) (Callback CallbackType) (Continuation CallbackType) (Erased bool/T) (Gc RefType))
+(enum/private SlotType (Vector) (Word) (Wide) (Float bool/T) (Callback CallbackType) (Continuation CallbackType) (Erased bool/T) (Gc RefType text/T))
 (struct/private ParameterLayout [(count i32/T) (types (map/T i32/T SlotType)) (names (option/T (map/T i32/T text/T)))])
 
 (fn/private slot-debug-name [(layout ParameterLayout) (index i32/T)] (option/T text/T)
@@ -2162,7 +2164,7 @@
 (fn/private write-slot-type [(out text/Builder) (ty SlotType)] unit/T
   (match ty
     ((Erased nullable) (text/append out (if nullable "funcref" "non-null-funcref")))
-    ((Gc ref) (text/append out (gc-type-name ref)))
+    ((Gc ref label) (text/append out (gc-annotation ref label)))
     ((Continuation cb)
       (do (if (get (get cb type) nullable) (text/append out "(Nullable ") ())
         (write-native-signature out "(cont/T " (get cb shape))
@@ -2259,7 +2261,7 @@
   (match ty
     ((Erased nullable) (! nullable))
     ((:or (Callback cb) (Continuation cb)) (! (get (get cb type) nullable)))
-    ((Gc ref) (! (get ref nullable)))
+    ((Gc ref _) (! (get ref nullable)))
     (_ false)))
 
 (fn/private initialized [(ctx Reconstructor) (index i32/T)] bool/T
@@ -2297,7 +2299,7 @@
     ((Vector) (variant Expression VectorBytes (bytes/create 16) 0))
     ((Wide) (variant Expression WideLiteral (i64/literal "0")))
     ((Erased _) (variant Expression Fragment "(ref/null-func)"))
-    ((Gc ref) (gc-null-expression (get ref heap)))
+    ((Gc _ label) (gc-null-expression label))
     ((Continuation cb) (variant Expression NullContinuation (get cb shape)))
     ((Callback cb) (variant Expression NullCallback (get cb shape)))
     ((Word) (variant Expression Constant 0))))
@@ -2484,7 +2486,7 @@
     (text/format "R" (text/slice "0000000000" (text/code-unit-length digits) 10) digits)))
 
 (struct/private Visibility [(mut exposed bool/T)])
-(struct/private AggregateLayout [(index i32/T) (is-array bool/T) (packed bool/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
+(struct/private AggregateLayout [(index i32/T) (label text/T) (is-array bool/T) (packed bool/T) (shape text/T) (abi-stable bool/T) (visibility Visibility) (fields ParameterLayout) (writable (set/T i32/T)) (widths (map/T i32/T i32/T))])
 
 (fn/private aggregate-layout [(ctx Reconstructor) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T AggregateLayout ExpressionError)
@@ -2659,25 +2661,25 @@
     ; A standalone record has no package identity for an import or a native result pair.
     (abi-stable (and is-array
       (match (parameter-type params 0)
-        ((Gc ref) (match (get ref heap)
+        ((Gc ref _) (match (get ref heap)
           ((TypeIndex child)
             ; dX interns arrays by element. A separate singleton array of the
             ; same element would collapse into the recursive member.
             (if (in-group group child)
-              (do (set/insert (get bindings recursive-elements) (gc-type-name ref)) false)
-              (if (set/contains (get bindings recursive-elements) (gc-type-name ref))
+              (do (set/insert (get bindings recursive-elements) ref) false)
+              (if (set/contains (get bindings recursive-elements) ref)
                 (return (variant _ Err fail))
                 (get (try-result (result/of-option (map/get layouts child) fail)) abi-stable))))
           (_ true)))
         (_ true))))]
-    (variant _ Ok (new AggregateLayout index is-array packed shape abi-stable visibility slots writable widths))))
+    (variant _ Ok (new AggregateLayout index (source-aggregate bindings index) is-array packed shape abi-stable visibility slots writable widths))))
 
 ; A later signature can expose a layout seen earlier in a body. Propagate
 ; visibility from parents to children before writing declarations in reverse.
 (fn/private expose-fields [(bindings DeclarationBindings) (fields ParameterLayout) (i i32/T)] unit/T
   (if (= i (get fields count)) ()
     (do (match (parameter-type fields i)
-      ((Gc ref) (match (get ref heap)
+      ((Gc ref _) (match (get ref heap)
         ((TypeIndex child) (match (map/get (get bindings aggregates) child)
           ((Some layout) (set (get layout visibility) exposed true))
           ((None) (trap))))
@@ -2695,7 +2697,7 @@
           (let is-array (get layout is-array)
             (do (text/append out (if is-array "(type/alias" "(struct"))
               (text/append out (if (get (get layout visibility) exposed) " " "/private "))
-              (text/append out (aggregate-name (get layout index)))
+              (text/append out (get layout label))
               (text/append out (if is-array " " " ["))
               (if is-array
                 (if (get layout packed) (text/append out "bytes/T")
@@ -2714,14 +2716,15 @@
         ((I16) :when (! is-array) (do (map/put widths i 16) (variant SlotType Word)))
         ((Value (Numeric n)) (numeric-slot n))
         ((Value (Vector)) (variant SlotType Vector))
-        ((Value (Reference ref)) :when (gc-slot-type ref) (variant SlotType Gc ref))
+        ((Value (Reference ref)) :when (gc-slot-type ref) (gc-slot ref))
         ((Value (Reference ref))
           (let types (get (get bindings interface) types)
             (match (get ref heap)
-              ((TypeIndex child) :when (in-group group child) (variant SlotType Gc ref))
+              ((TypeIndex child) :when (in-group group child)
+                (variant SlotType Gc ref (source-aggregate bindings child)))
               ((TypeIndex child)
                 (match (map/get (get bindings aggregates) child)
-                  ((Some layout) (variant SlotType Gc (aggregate-ref layout (get ref nullable))))
+                  ((Some layout) (aggregate-slot layout (get ref nullable)))
                   (_ (try-result (function-slot types ref fail)))))
               (_ (try-result (function-slot types ref fail))))))
         (_ (return (variant _ Err fail))))
@@ -2734,12 +2737,12 @@
 (fn/private write-aggregate-slot [(out text/Builder) (slot SlotType) (key (option/T RecGroup))] unit/T
   (match key
     ((Some group) (match slot
-      ((Gc ref) (match (get ref heap)
+      ((Gc ref _) (match (get ref heap)
         ((TypeIndex child) :when (in-group group child)
           (do (text/append out (if (get ref nullable) "(Nullable @" "@"))
             (text/append out (text/of-i32 (- child (get group first))))
             (if (get ref nullable) (text/append out ")") ())))
-        (_ (write-slot-type out slot))))
+        (_ (text/append out (gc-type-name ref)))))
       (_ (write-slot-type out slot))))
     (_ (write-slot-type out slot))))
 
@@ -2783,10 +2786,13 @@
 (fn/private aggregate-ref [(layout AggregateLayout) (nullable bool/T)] RefType
   (new RefType nullable (variant HeapType TypeIndex (get layout index))))
 
-(fn/private aggregate-operand [(ctx Reconstructor) (ref RefType) (operand Expression) (position i32/T)]
+(fn/private aggregate-slot [(layout AggregateLayout) (nullable bool/T)] SlotType
+  (variant SlotType Gc (aggregate-ref layout nullable) (get layout label)))
+
+(fn/private aggregate-operand [(ctx Reconstructor) (ref RefType) (label text/T) (operand Expression) (position i32/T)]
   (result/T Expression ExpressionError)
   (let/* [(nullable (match operand ((Reference (Dynamic ty _)) (get ty nullable)) (_ true)))
-    (record (try-result (slot-operand ctx (variant SlotType Gc (with ref {:nullable})) operand position)))]
+    (record (try-result (slot-operand ctx (variant SlotType Gc (with ref {:nullable}) label) operand position)))]
     (variant _ Ok (if nullable
       (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") record)
       record))))
@@ -2884,8 +2890,8 @@
           (let value (try-result (global-operand ctx (gc-alias-root reader source) false position))
             (match value
               ((Reference (Null _)) (variant result/T Ok (variant Expression Reference (variant ReferenceValue Null (get ty heap)))))
-              (_ (let arg (try-result (slot-operand ctx (variant SlotType Gc ty) value position))
-                (variant result/T Ok (slot-value (variant SlotType Gc ty) arg)))))))
+              (_ (let arg (try-result (slot-operand ctx (gc-slot ty) value position))
+                (variant result/T Ok (slot-value (gc-slot ty) arg)))))))
         ((Callback ty false (Seed _))
           (let init (try-result (resolve-callback ctx reader i position value ty))
             (global-callback ctx i position ty init)))
@@ -2898,7 +2904,7 @@
             (match value
               ((ImportedGc entry ty)
                 (let expr (if (and (mutable-import entry) (! store)) (capture ctx position read) read)
-                  (variant result/T Ok (slot-value (variant SlotType Gc ty) expr))))
+                  (variant result/T Ok (slot-value (gc-slot ty) expr))))
               ((:or (GcAlias ty mutable _ _) (GcNull ty mutable) (PackedGlobal ty mutable _))
                 (let expr (if (and mutable (! store)) (capture ctx position read) read)
                   (variant result/T Ok (variant Expression Reference (variant ReferenceValue Dynamic ty expr)))))
@@ -3373,7 +3379,7 @@
 (fn/private signature-slot [(ty ValueType) (scope SignatureScope)] (result/T SlotType ExpressionError)
   (match ty
     ((Numeric ty) (variant result/T Ok (numeric-slot ty)))
-    ((Reference ref) :when (gc-slot-type ref) (variant result/T Ok (variant SlotType Gc ref)))
+    ((Reference ref) :when (gc-slot-type ref) (variant result/T Ok (gc-slot ref)))
     ((Reference ref) :when (match (get ref heap) ((Func) true) (_ false))
       (variant result/T Ok (variant SlotType Erased (get ref nullable))))
     ((Reference ref)
@@ -3389,7 +3395,7 @@
                     (layout (try-result (declare-aggregate bindings i is-array fail)))]
                     (do (if (and require-identity (! (get layout abi-stable))) (return (variant _ Err fail)) ())
                       (set (get layout visibility) exposed true)
-                      (return (variant _ Ok (variant _ Gc (aggregate-ref layout (get ref nullable))))))))
+                      (return (variant _ Ok (aggregate-slot layout (get ref nullable)))))))
                 (_ (variant SignatureScope Module types)))))
           ((Inside types parent)
             (match (get ref heap)
@@ -3563,16 +3569,16 @@
 (fn/private slot-value [(ty SlotType) (value Expression)] Expression
   (match ty
     ((Erased nullable) (variant Expression Reference (variant ReferenceValue Dynamic (new RefType nullable (variant HeapType Func)) value)))
-    ((Gc ref) (variant Expression Reference (variant ReferenceValue Dynamic ref value)))
+    ((Gc ref _) (variant Expression Reference (variant ReferenceValue Dynamic ref value)))
     ((:or (Callback cb) (Continuation cb)) (variant Expression Reference (variant ReferenceValue Dynamic (get cb type) value)))
     ((Float wide) (variant Expression Float wide value))
     ((Vector) (variant Expression Vector value))
     ((Wide) (variant Expression Wide value))
     ((Word) value)))
 
-(fn/private gc-null-expression [(heap HeapType)] Expression
+(fn/private gc-null-expression [(label text/T)] Expression
   (variant Expression Unary (variant Operator Numeric "(ref/null ")
-    (variant Expression Fragment (gc-type-name (new RefType false heap)))))
+    (variant Expression Fragment label)))
 
 (fn/private widen-gc [(ref RefType) (target RefType) (operand Expression)] Expression
   (if (and (match (get ref heap) ((TypeIndex _) true) (_ false))
@@ -3602,12 +3608,12 @@
 (fn/private slot-operand [(ctx Reconstructor) (ty SlotType) (value Expression) (position i32/T)]
   (result/T Expression ExpressionError)
   (match ty
-    ((Gc target)
+    ((Gc target label)
       (let failure (variant ExpressionError UnsupportedOperandType position)
         (match value
           ((Reference (Null heap)) :when (and (get target nullable)
             (try-result (gc-slot-fits ctx heap (get target heap) position)))
-            (variant result/T Ok (gc-null-expression (get target heap))))
+            (variant result/T Ok (gc-null-expression label)))
           ((Reference (Dynamic ref operand)) :when (and (or (gc-slot-type ref) (match (get ref heap) ((TypeIndex _) true) (_ false)))
             (or (get target nullable) (! (get ref nullable)))
             (try-result (gc-slot-fits ctx (get ref heap) (get target heap) position)))
@@ -3872,7 +3878,7 @@
   (result/T Expression ExpressionError)
   (let failure (variant ExpressionError UnsupportedOperandType position)
     (match destination
-      ((Reference (Dynamic dest _)) :when (gc-slot-type dest) (slot-operand ctx (variant SlotType Gc dest) value position))
+      ((Reference (Dynamic dest _)) :when (gc-slot-type dest) (slot-operand ctx (gc-slot dest) value position))
       ((Reference (Dynamic dest _))
         (let/* [(types (try-result (recovery-types ctx failure)))
           (bad (variant ExpressionError Globals (variant GlobalError UnsupportedType global)))
@@ -4147,7 +4153,7 @@
               (match inputs
                 ((Empty) (return (raise (variant ExpressionError MissingOperand position))))
                 ((Link value tail)
-                  (let exn (try-result (slot-operand ctx (variant SlotType Gc (new RefType true (variant HeapType Exn))) value position))
+                  (let exn (try-result (slot-operand ctx (gc-slot (new RefType true (variant HeapType Exn))) value position))
                     (pair/make tail (list/prepend exn clauses))))))
             (_ (let count (match op
               ((ContBind _ target)
@@ -4247,20 +4253,24 @@
 (fn/private gc-slot-type [(ref RefType)] bool/T
   (match (get ref heap) ((Exn) true) (_ (eq-slot-type ref))))
 
-(fn/private gc-type-name [(ref RefType)] text/T
-  (match (get ref heap)
-    ((Exn) (if (get ref nullable) "(Nullable exception)" "exception"))
-    ((Eq) (if (get ref nullable) "(Nullable eq/T)" "eq/T"))
-    ((I31) (if (get ref nullable) "(Nullable i31/T)" "i31/T"))
-    ((TypeIndex index) (if (get ref nullable)
-      (text/join (array/literal text/T "(Nullable " (aggregate-name index) ")") "")
-      (aggregate-name index)))
-    ((Struct) (if (get ref nullable) "(Nullable structref)" "structref"))
-    ((Array) (if (get ref nullable) "(Nullable arrayref)" "arrayref"))
+(fn/private gc-heap-name [(heap HeapType)] text/T
+  (match heap
+    ((Exn) "exception")
+    ((Eq) "eq/T")
+    ((I31) "i31/T")
+    ((TypeIndex index) (aggregate-name index))
+    ((Struct) "structref")
+    ((Array) "arrayref")
     (_ (trap))))
 
-(fn/private same-gc-slot [(left RefType) (right RefType)] bool/T
-  (text/= (gc-type-name left) (gc-type-name right)))
+(fn/private gc-slot [(ref RefType)] SlotType
+  (variant SlotType Gc ref (gc-heap-name (get ref heap))))
+
+(fn/private gc-annotation [(ref RefType) (label text/T)] text/T
+  (if (get ref nullable) (text/format "(Nullable " label ")") label))
+
+(fn/private gc-type-name [(ref RefType)] text/T
+  (gc-annotation ref (gc-heap-name (get ref heap))))
 
 ; Type indices in a declared supertype chain decrease toward its root.
 (fn/private indexed-subtype [(types TypeSection) (child i32/T) (parent i32/T)] bool/T
@@ -4319,7 +4329,7 @@
                 ((Some (Cont)) (return (continuation-slot types index ref fail)))
                 ((Some (:or (Struct) (Array)))
                   (let layout (try-result (aggregate-layout ctx index (match kind ((Some (Array)) true) (_ false)) fail))
-                    (return (variant _ Ok (variant _ Gc (aggregate-ref layout (get ref nullable)))))))
+                    (return (variant _ Ok (aggregate-slot layout (get ref nullable))))))
                 (_ (variant SignatureScope Module types))))))
         (_ (variant SignatureScope Leaves))))
     (_ (variant SignatureScope Leaves)))
@@ -4443,7 +4453,7 @@
         (write-catch-bindings out layout (+ i 1) (list/prepend (slot-value (parameter-type layout i) (variant Expression Fragment name)) args))))))
 
 (fn/private caught-reference [] Expression
-  (slot-value (variant SlotType Gc (new RefType false (variant HeapType Exn))) (variant Expression Fragment "caught")))
+  (slot-value (gc-slot (new RefType false (variant HeapType Exn))) (variant Expression Fragment "caught")))
 
 (fn/private write-catches [(ctx Reconstructor) (clauses (list/T CatchClause)) (position i32/T)] (result/T unit/T ExpressionError)
   (match clauses
@@ -4483,7 +4493,7 @@
   (result/T unit/T ExpressionError)
   (let/* [(arity (branch-arity label))
     (expected (match (branch-slot label arity)
-      ((Gc ref) ref)
+      ((Gc ref _) ref)
       ((Erased nullable) (new RefType nullable (variant HeapType Func)))
       ((Callback cb) (get cb type))
       (_ (return (variant result/T Err (variant ExpressionError BranchTypeMismatch depth))))))]
@@ -4496,7 +4506,7 @@
 (fn/private same-slot [(left SlotType) (right SlotType)] bool/T
   (match left
     ((Erased nullable) (match right ((Erased other) (bool/= nullable other)) (_ false)))
-    ((Gc ref) (match right ((Gc other) (same-gc-slot ref other)) (_ false)))
+    ((Gc ref _) (match right ((Gc other _) (equal/same ref other)) (_ false)))
     ((Word) (match right ((Word) true) (_ false)))
     ((Float wide) (match right ((Float other) (bool/= wide other)) (_ false)))
     ((Vector) (match right ((Vector) true) (_ false)))
@@ -4552,15 +4562,15 @@
       ((Link arg more)
         (let/* [(ty (array/get params (if (= (array/length params) 1) 0 (- count 1))))
           (value (try-result (match ty
-            ((Gc ref) :when (array-receiver op (- count 1)) (aggregate-operand ctx ref arg position))
+            ((Gc ref label) :when (array-receiver op (- count 1)) (aggregate-operand ctx ref label arg position))
             (_ (slot-operand ctx ty arg position)))))]
           (array-arguments ctx op position params (- count 1) more (list/prepend value args)))))))
 
 (fn/private array-copy-fits [(ctx Reconstructor) (target SlotType) (source SlotType) (position i32/T)]
   (result/T bool/T ExpressionError)
   (match target
-    ((Gc dest) (match source
-      ((Gc src) :when (or (get dest nullable) (! (get src nullable)))
+    ((Gc dest _) (match source
+      ((Gc src _) :when (or (get dest nullable) (! (get src nullable)))
         (gc-slot-fits ctx (get src heap) (get dest heap) position))
       (_ (variant _ Ok false))))
     (_ (variant _ Ok (accepts-entry target source)))))
@@ -4575,7 +4585,7 @@
     (invalid (variant ExpressionError UnsupportedOperandType position))
     (_ (match op
       ((ArrayNewDefault _) :when (needs-initializer element) (return (variant _ Err invalid)))
-      ((:or (ArrayNewData _ _) (ArrayInitData _ _)) :when (match element ((:or (Erased _) (Callback _) (Gc _)) true) (_ false))
+      ((:or (ArrayNewData _ _) (ArrayInitData _ _)) :when (match element ((:or (Erased _) (Callback _) (Gc _ _)) true) (_ false))
         (return (variant _ Err invalid)))
       ((:or (ArrayNewElem _ segment) (ArrayInitElem _ segment))
         (let source (try-result (declare-element ctx segment))
@@ -4584,7 +4594,7 @@
       ((:or (ArrayGetS _) (ArrayGetU _)) :when (! packed) (return (variant _ Err invalid)))
       (_ ())))
     (word (variant SlotType Word))
-    (receiver (variant SlotType Gc (aggregate-ref layout false)))
+    (receiver (aggregate-slot layout false))
     (params (match op
       ((ArrayNew _) (array/literal _ element word))
       ((ArrayNewDefault _) (array/literal _ word))
@@ -4598,7 +4608,7 @@
         (let from (try-result (aggregate-layout ctx source true fail))
           (if (or (= (get from index) (get layout index))
             (try-result (array-copy-fits ctx element (parameter-type (get from fields) 0) position)))
-            (array/literal _ receiver word (variant SlotType Gc (aggregate-ref from false)) word word)
+            (array/literal _ receiver word (aggregate-slot from false) word word)
             (return (variant _ Err invalid)))))
       (_ (trap))))
     (count (match op
@@ -4787,7 +4797,7 @@
         ((ThrowRef)
           (match stack
             ((Link value remaining)
-              (let operand (try-result (slot-operand ctx (variant SlotType Gc (new RefType true (variant HeapType Exn))) value position))
+              (let operand (try-result (slot-operand ctx (gc-slot (new RefType true (variant HeapType Exn))) value position))
                 (finish-expression ctx (variant Expression Unary (variant Operator Numeric "(rethrow ") operand) remaining)))
             ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))))
         ((Throw index) (reconstruct-throw ctx index position stack))
@@ -4885,7 +4895,7 @@
             ((Link operand remaining)
               (let/* [(nullable (match operand ((Reference (Dynamic ref _)) (get ref nullable)) (_ true)))
                 (heap (match op ((ArrayLen) (variant HeapType Array)) (_ (variant HeapType I31))))
-                (ty (variant SlotType Gc (new RefType nullable heap)))
+                (ty (gc-slot (new RefType nullable heap)))
                 (concrete (match op
                   ((ArrayLen) (match operand
                     ((Reference (Dynamic ref expr)) (match (get ref heap)
@@ -4938,7 +4948,7 @@
                 (try-result (check-eq-heap ctx left position))
                 (reconstruct rest ctx (+ position 1) (list/prepend (variant Expression Constant 1) remaining))))
             ((Link right (Link left remaining))
-              (let/* [(slot (variant SlotType Gc (new RefType true (variant HeapType Eq))))
+              (let/* [(slot (gc-slot (new RefType true (variant HeapType Eq))))
                 (a (try-result (slot-operand ctx slot left position)))
                 (b (try-result (slot-operand ctx slot right position)))
                 (same (variant Expression Binary (variant Operator Predicate "(ref/same ") a b))]
@@ -5274,8 +5284,8 @@
             ([remaining args] (if default
               (pair/make stack (try-result (record-defaults layout count (list/empty) position)))
               (try-result (take-arguments ctx position stack count (variant option/T Some layout) (list/empty)))))
-            (value (capture ctx position (variant Expression Construct (aggregate-name (get record index)) args)))
-            (ty (variant SlotType Gc (aggregate-ref record false)))]
+            (value (capture ctx position (variant Expression Construct (get record label) args)))
+            (ty (aggregate-slot record false))]
             (reconstruct rest ctx (+ position 1) (list/prepend (slot-value ty value) remaining))))
         ((:or (StructGet index field) (StructGetS index field) (StructGetU index field) (StructSet index field))
           (let/* [(store (match op ((StructSet _ _) true) (_ false)))
@@ -5300,7 +5310,7 @@
             (match operands
               ((Empty) (variant _ Err (variant _ MissingOperand position)))
               ((Link operand remaining)
-                (let/* [(record (try-result (aggregate-operand ctx (aggregate-ref layout false) operand position)))
+                (let/* [(record (try-result (aggregate-operand ctx (aggregate-ref layout false) (get layout label) operand position)))
                   (read (variant Expression Field record (field-label params field) update))
                   (value (capture ctx position (match op
                     ((StructGetS _ _)
@@ -5652,7 +5662,7 @@
 (struct/private TableDefinition [(descriptor ImportDescriptor) (initializer (option/T (pair/T i32/T i32/T)))])
 (struct/private TableDirectory [(directory (list/T Section)) (mut scanned-elements bool/T) (segments (vector/T ElementSegment)) (named-segments (set/T i32/T)) (entries FunctionEntries) (mut offset i32/T) (types (vector/T TableDefinition)) (slots (map/T i32/T SlotType))])
 
-(struct/private DeclarationBindings [(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T text/T)) (names RecoveryNames) (hints (map/T text/T bool/T)) (mut reader (option/T GlobalReader)) (needed (map/T text/T bool/T))
+(struct/private DeclarationBindings [(mut layouts (list/T AggregateLayout)) (aggregates (map/T i32/T AggregateLayout)) (aggregate-shapes (map/T text/T (array/T AggregateLayout))) (recursive-elements (set/T RefType)) (names RecoveryNames) (hints (map/T text/T bool/T)) (mut reader (option/T GlobalReader)) (needed (map/T text/T bool/T))
   (tables TableDirectory) (data-count i32/T) (memory-addresses (map/T text/T AddressType)) (local-memories (vector/T MemoryType)) (interface FunctionInterface) (calls (map/T text/T CallSignature)) (declared-imports (set/T i32/T)) (local-tags (vector/T i32/T)) (declared-tags (map/T i32/T FunctionType)) (source text/Builder)
   (mut uses-pair bool/T) (scheduled (set/T i32/T)) (mut pending (list/T (pair/T i32/T FunctionType)))])
 
@@ -5971,14 +5981,17 @@
         "break" "list" "map") false)
       (_ true))))
 
-(fn/private reserve-module-names [(bytes bytes/T) (directory (list/T Section)) (id i32/T)
-  (labels (map/T i32/T text/T)) (taken (set/T text/T))] unit/T
+(fn/private module-names [(bytes bytes/T) (directory (list/T Section)) (id i32/T)] (array/T NameEntry)
   (let names (new ModuleNameEntries (vector/create))
     (match (find-debug-name bytes directory
       (variant NameQuery Indexed id (variant NameMapLookup SaveModuleNames names)) (variant option/T None))
-      ((Ok _) (array/fold (array/of-vector (get names entries)) () (lambda [_ [index label]]
-        (if (set/insert taken label) (map/put labels index label) ()))))
-      (_ ()))))
+      ((Ok _) (array/of-vector (get names entries)))
+      (_ (array/literal NameEntry)))))
+
+(fn/private reserve-module-names [(bytes bytes/T) (directory (list/T Section)) (id i32/T)
+  (labels (map/T i32/T text/T)) (taken (set/T text/T))] unit/T
+  (array/for-each (module-names bytes directory id) (lambda [[index label]]
+    (if (set/insert taken label) (map/put labels index label) ()))))
 
 (fn/private nested-names [(bytes bytes/T) (directory (list/T Section)) (id i32/T)] NestedNames
   (let owners (new NestedNames (map/create))
@@ -5987,9 +6000,14 @@
       ((Err _) (new NestedNames (map/create)))
       (_ owners))))
 
-(fn/private recovery-names [(bytes bytes/T) (directory (list/T Section))] RecoveryNames
+(fn/private source-aggregate [(bindings DeclarationBindings) (index i32/T)] text/T
+  (match (map/get (get (get bindings names) records) index)
+    ((Some label) label)
+    (_ (aggregate-name index))))
+
+(fn/private recovery-names [(bytes bytes/T) (directory (list/T Section)) (types TypeSection)] RecoveryNames
   (let names (new RecoveryNames (nested-names bytes directory 2) (nested-names bytes directory 10)
-    (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (set/create))
+    (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (set/create))
     (do
       (reserve-module-names bytes directory 1 (get names functions) (get names taken))
       (reserve-module-names bytes directory 6 (get names memories) (get names taken))
@@ -5998,6 +6016,15 @@
       (reserve-module-names bytes directory 11 (get names tags) (get names taken))
       (reserve-module-names bytes directory 9 (get names data) (get names taken))
       (reserve-module-names bytes directory 8 (get names elements) (get names taken))
+      ; Multi-member groups require the generated positional ordering.
+      (array/for-each (module-names bytes directory 4) (lambda [[index label]]
+        (if (and (match (indexed-heap-kind types index) ((Some (Struct)) true) (_ false))
+          (singleton-group types index)
+          (match label
+            ((:or "Nullable" "FnRef" "funcref" "exception" "structref" "arrayref" "pair") false)
+            (_ true))
+          (set/insert (get names taken) label))
+          (map/put (get names records) index label) ())))
       names)))
 
 (fn/private indexed-name [(labels (map/T i32/T text/T)) (prefix text/T) (index i32/T)] text/T
@@ -6177,7 +6204,7 @@
                   (text/append out (gc-type-name ty)) (text/append out " ")
                   (write-expression (list/prepend (match value
                     ((GcAlias _ _ index source) (widen-gc source ty (global-reference reader index)))
-                    ((GcNull _ _) (gc-null-expression (get ty heap)))
+                    ((GcNull _ _) (gc-null-expression (gc-heap-name (get ty heap))))
                     ((PackedGlobal _ _ init) (packed-value ty init))
                     (_ (trap))) (list/empty)) out)
                   (text/append out ")\n")))
@@ -6515,7 +6542,7 @@
           (local-memories (try-result (local-memory-types bytes (get mem-section start) (get mem-section end) (get mem-section count) ((vector/create MemoryType)))))
           (data-section (try-result (function-entries bytes directory 11) :map-error (lambda [e] (variant DeclarationError Section e))))
           (data-count (try-result (declared-data-count bytes directory (get data-section count))))
-          (bindings (new DeclarationBindings (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory) (decode-branch-hints bytes (branch-hint-payload bytes directory)
+          (bindings (new DeclarationBindings (list/empty) (map/create) (map/create) (set/create) (recovery-names bytes directory (get interface types)) (decode-branch-hints bytes (branch-hint-payload bytes directory)
             (vector/length (get interface imports)) bodies) (variant option/T None) ((map/create text/T bool/T))
             (new TableDirectory directory false (vector/create) (set/create) table-section (get table-section start) (vector/create) (map/create)) data-count ((map/create text/T AddressType)) local-memories interface ((map/create text/T CallSignature)) (set/create) local-tags (map/create) out
             false (set/create) (list/empty)))

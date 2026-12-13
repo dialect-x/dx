@@ -393,6 +393,42 @@ export function checkGcRecovery(compile, recover, recoverAll) {
   }
 }
 
+function checkRecordNames(compile, recover, recoverAll) {
+  const raw = assemble(`(module
+    (type $Node (struct (field $next (ref null $Node))))
+    (type $Other (@name "Node") (struct (field $value i32)))
+    (type $Alias (struct (field $different (ref null $Alias))))
+    (type $Nullable (struct (field i64)))
+    (func (export "make") (result (ref $Node)) ref.null $Node struct.new $Node)
+    (func (export "empty") (param (ref $Alias)) (result i32)
+      local.get 0 struct.get $Node 0 ref.is_null)
+    (func (export "read") (result i32)
+      i32.const 42 struct.new $Other struct.get $Other 0)
+    (func (export "cast") (result structref)
+      struct.new_default $Nullable ref.cast (ref struct)))`)
+  const source = recoverAll(raw)
+  assert.equal((source.match(/\(struct(?:\/private)? Node /g) ?? []).length, 1, source)
+  assert.match(source, /\(next \(Nullable Node\)\)/)
+  assert.match(source, /\(new Node \(ref\/null Node\)\)/)
+  assert.match(source, /\(struct\/private R0000000001 /)
+  assert.match(source, /\(struct\/private R0000000003 /)
+  assert.doesNotMatch(source, /\bAlias\b/)
+  const selected = recover(raw, 'make')
+  assert.match(selected, /\(struct Node /)
+  const bad = recoverAll(Buffer.concat([raw,
+    Buffer.from([0, 12, 4, 110, 97, 109, 101, 4, 5, 2, 0, 1, 65, 1])]))
+  assert.match(bad, /\(next \(Nullable R0000000000\)\)/)
+  const instances = [raw, compile(source), compile(bad)].map(bytes =>
+    new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
+  const make = new WebAssembly.Instance(new WebAssembly.Module(compile(selected))).exports.make
+  for (const api of instances) {
+    assert.equal(api.read(), 42)
+    assert.ok(api.cast())
+    assert.equal(api.empty(make()), 1)
+    for (const other of instances) assert.equal(api.empty(other.make()), 1)
+  }
+}
+
 function checkFieldNames(compile, recover, recoverAll) {
   const raw = assemble(`(module
     (type $point (struct (field $x (mut i32)) (field $y i32)))
@@ -428,6 +464,7 @@ function checkFieldNames(compile, recover, recoverAll) {
 }
 
 export function checkNumericRecords(compile, {recover, recoverAll}) {
+  checkRecordNames(compile, recover, recoverAll)
   checkFieldNames(compile, recover, recoverAll)
   const module = assemble(`(module
     (type $s (struct (field i32) (field i64) (field f32) (field f64) (field v128)))

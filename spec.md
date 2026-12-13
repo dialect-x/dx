@@ -194,9 +194,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Struct field recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) shares field labels across equivalent Wasm types. Debug names affect declarations and field accesses only after the reader determines structural identity.
 
+[Wasm record names](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) survive recovery for singleton groups. GC slot equality and recursive array checks use typed references independently of their source names. Booleans can now be map keys and participate in derived hashes.
+
 ## Next small milestone
 
-Separate GC reference equality from source rendering during Wasm recovery. Compare nullability, heap kinds and canonical type indices directly. Then preserve eligible type names for standalone records while keeping generated ordering for recursive groups. Test equivalent types with different names, distinct types with duplicate names, casts and nullable references.
+Extend `hash/Hash` to `i64/T` so scripts can use large counters, file offsets and timestamps directly as map keys. Mix both 32-bit halves. Test negative values, the signed limits, keys sharing either half, deliberate collisions, removal and growth, and derived record keys with boolean and 64-bit fields.
 
 ## Design goals
 

@@ -158,6 +158,24 @@ The body reader decodes the 20 GC subopcodes from `struct.new` through `array.in
 
 Module recovery emits dX records for `struct.new`, `struct.new_default`, `struct.get` and `struct.set`. Fields may be mutable or immutable. They accept i32, i64, f32, f64, v128 and the reference types below. Default construction requires every reference field to be nullable. Concrete record references work in function bodies, locals, fields, array elements and direct local function signatures. Each record must be final and have no supertype. Unsupported aggregate operations report the mnemonic and instruction position.
 
+A record in a singleton recursion group can keep its unqualified ASCII type name, including for a self-reference. After reserving module and segment identifiers, recovery considers eligible records in type-index order. Missing, conflicting or malformed names fall back to `R` followed by the zero-padded index. Arrays and members of multi-type groups keep generated names so sorting preserves their Wasm order. Equivalent types use the name of the layout chosen during recovery. A type name affects declarations, constructors, nulls and annotations. It has no role in checking equality.
+
+`wasm/HeapType` and `wasm/RefType` implement `equal/Eq` and `hash/Hash`. Equality compares heap variants and any index payloads, plus nullability for references. The reader resolves equivalent aggregate indices to a canonical index before comparing recovered slots. Comparing two raw indices directly does not resolve types.
+
+```dx
+(import std/set)
+(import std/wasm)
+
+(test "reference keys distinguish nullability, heap kind and index"
+  (let refs ((set/create wasm/RefType))
+    (and
+      (set/insert refs (new wasm/RefType true (variant wasm/HeapType TypeIndex 1)))
+      (! (set/insert refs (new wasm/RefType true (variant wasm/HeapType TypeIndex 1))))
+      (set/insert refs (new wasm/RefType false (variant wasm/HeapType TypeIndex 1)))
+      (set/insert refs (new wasm/RefType true (variant wasm/HeapType Exact 1)))
+      (set/insert refs (new wasm/RefType true (variant wasm/HeapType TypeIndex 2))))))
+```
+
 Field names come from the canonical record layout. Recovery compares layouts before applying debug names, so equivalent Wasm types share one declaration and one set of labels even when the producer named their fields differently. A label can recur in other records. Within a record, the first eligible field keeps a duplicate label. Unnamed or conflicting fields use `fieldN` with the original zero-based index. Recovery reserves that spelling, `mut` and the literals `true`, `false` and `null`. A malformed field map restores positional names throughout the module and leaves local names intact. Run `tests/run-wasm.sh gc-recovery wasm-sections` to check cross-type reads and writes and malformed metadata.
 
 Recover i8 and i16 fields as [packed fields](types.md#packed-fields). Include width and mutability in the layout key. A plain `struct.get` requires an unpacked field. For packed fields, `struct.get_u` becomes `get` and `struct.get_s` adds the matching sign extension. Reads and writes use i32 operands regardless of width. Check the [packed record cases](../../../../tests/gc-recovery.mjs) for cross-module identity and truncation.
