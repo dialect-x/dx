@@ -1,4 +1,5 @@
 (import std/array)
+(import std/f64)
 (import std/json)
 (import std/list)
 (import std/result)
@@ -6,10 +7,13 @@
 (import std/vector)
 
 ; Written forms in closing order. Offsets count UTF-16 code units.
-(struct Range [(start i32/T) (end i32/T)])
-(enum Error (UnexpectedClose i32/T) (Unclosed i32/T i32/T)
-  (EmptyKeyword i32/T) (UnterminatedString i32/T) (InvalidString i32/T))
-(struct/private Frame [(start i32/T) (close i32/T)])
+(enum Value (Group i32/T (array/T Form)) (Symbol text/T) (Keyword text/T) (Text text/T)
+  (Boolean bool/T) (Null) (Number text/T f64/T))
+(struct Form [(start i32/T) (end i32/T) (value Value)])
+(enum Error (UnexpectedClose i32/T i32/T) (Unclosed i32/T i32/T)
+  (InvalidKeyword i32/T) (UnterminatedString i32/T) (InvalidString i32/T))
+(struct Document [(roots (array/T Form)) (written (array/T Form))])
+(struct/private Frame [(start i32/T) (close i32/T) (fields bool/T) (items (vector/T Form))])
 
 (fn/private separator [(c i32/T)] bool/T
   ; Comma and Unicode White_Space.
@@ -30,40 +34,134 @@
       ((:or 10 13) at)
       (_ (comment-end s (+ at 1))))))
 
-(fn/private string-end [(s text/T) (start i32/T) (at i32/T)] (result/T i32/T Error)
+(fn/private string-form [(s text/T) (start i32/T) (at i32/T)] (result/T Form Error)
   (if (>= at (text/code-unit-length s)) (raise (variant Error UnterminatedString start))
     (match (text/code-unit-at s at)
-      (92 (string-end s start (+ at 2)))
+      (92 (string-form s start (+ at 2)))
       (34 (match (json/read-string (text/slice s start (+ at 1)))
-        ((Ok _) (variant _ Ok (+ at 1)))
+        ((Ok value) (variant _ Ok (new Form start (+ at 1) (variant Value Text value))))
         ((Err offset) (raise (variant Error InvalidString (+ start offset))))))
-      (_ (string-end s start (+ at 1))))))
+      (_ (string-form s start (+ at 1))))))
 
-(fn/private scan [(s text/T) (at i32/T) (parents (list/T Frame)) (out (vector/T Range))]
-  (result/T (array/T Range) Error)
+; JSON syntax excludes spellings such as +1 and 01, which remain symbols.
+; After syntax validation, a failed finite conversion means overflow.
+(fn/private numeric [(token text/T)] Value
+  (match (json/read-number token)
+    ((Err _) (variant Value Symbol token))
+    ((Ok _)
+      (let value (match (f64/of-text token)
+        ((Some n) n)
+        ((None) (f64/reinterpret-i64 (if (= (text/code-unit-at token 0) 45)
+          (i64/literal "-4503599627370496") (i64/literal "9218868437227405312")))))
+        (variant Value Number token value)))))
+
+(fn/private atom [(token text/T)] Value
+  (match (text/code-unit-at token 0)
+    (58 (variant Value Keyword (text/slice token 1 (text/code-unit-length token))))
+    ((:or 45 (:range 48 57)) (numeric token))
+    (_ (if (text/= token "true") (variant Value Boolean true)
+      (if (text/= token "false") (variant Value Boolean false)
+        (if (text/= token "null") (variant Value Null) (variant Value Symbol token)))))))
+
+(fn/private leaf [(s text/T) (at i32/T) (c i32/T)] (result/T Form Error)
+  (if (= c 34) (string-form s at (+ at 1))
+    (let end (atom-end s (+ at 1))
+      (if (and (= c 58) (= end (+ at 1))) (raise (variant Error InvalidKeyword at))
+        (variant _ Ok (new Form at end (atom (text/slice s at end))))))))
+
+(fn/private field-context [(items (vector/T Form))] bool/T
+  (match (vector/maybe-get items 0)
+    ((Some head)
+      (match (get head value)
+        ((Symbol name)
+          (match (vector/length items)
+            (1 (text/= name "new"))
+            (2 (or (text/= name "new") (text/= name "with")))
+            (_ false)))
+        (_ false)))
+    ((None) false)))
+
+; Synthetic heads are anchored to the opener and absent from written ranges.
+(fn/private open-group [(parent Frame) (at i32/T) (c i32/T)] Frame
+  (let/* [(items ((vector/create Form)))
+    (fields (and (= c 123) (field-context (get parent items))))
+    (close (match c (40 41) (91 93) (_ 125)))]
+    (do
+      (if (= c 40) ()
+        (let head (if fields (variant Value Keyword "fields")
+          (variant Value Symbol (if (= c 91) "list" "map")))
+          (vector/push items (new Form at (+ at 1) head))))
+      (new Frame at close fields items))))
+
+; A shorthand label and its reference have distinct occurrences at one span.
+(fn/private add-leaf [(frame Frame) (item Form)] (result/T unit/T Error)
+  (let items (get frame items)
+    (match (get item value)
+      ((Keyword name)
+        (if (and (get frame fields) (= (i32/& (vector/length items) 1) 1))
+          (match (atom name)
+            ((Symbol field)
+              (do (vector/push items (new Form (get item start) (get item end) (variant Value Symbol field)))
+                (variant _ Ok (vector/push items (new Form (get item start) (get item end) (variant Value Symbol field))))))
+            (_ (raise (variant Error InvalidKeyword (get item start)))))
+          (variant _ Ok (vector/push items item))))
+      (_ (variant _ Ok (vector/push items item))))))
+
+(fn/private scan [(s text/T) (at i32/T) (frame Frame) (parents (list/T Frame)) (out (vector/T Form))]
+  (result/T Document Error)
   (if (= at (text/code-unit-length s))
     (match parents
-      ((Empty) (variant _ Ok (array/of-vector out)))
-      ((Link f _) (raise (variant Error Unclosed (get f start) (get f close)))))
+      ((Empty) (variant _ Ok (new Document (array/of-vector (get frame items)) (array/of-vector out))))
+      ((Link _ _) (raise (variant Error Unclosed (get frame start) (get frame close)))))
     (let c (text/code-unit-at s at)
       (match c
-        (59 (scan s (comment-end s (+ at 1)) parents out))
+        (59 (scan s (comment-end s (+ at 1)) frame parents out))
         ((:or 40 91 123)
-          (let close (match c (40 41) (91 93) (_ 125))
-            (scan s (+ at 1) (list/prepend (new Frame at close) parents) out)))
+          (scan s (+ at 1) (open-group frame at c) (list/prepend frame parents) out))
         ((:or 41 93 125)
           (match parents
-            ((Link f rest)
-              (if (= c (get f close))
-                (do (vector/push out (new Range (get f start) (+ at 1)))
-                  (scan s (+ at 1) rest out))
-                (raise (variant Error UnexpectedClose at))))
-            ((Empty) (raise (variant Error UnexpectedClose at)))))
-        (_ (if (separator c) (scan s (+ at 1) parents out)
-          (let end (if (= c 34) (try-result (string-end s at (+ at 1))) (atom-end s (+ at 1)))
-            (if (and (= c 58) (= end (+ at 1))) (raise (variant Error EmptyKeyword at))
-              (do (vector/push out (new Range at end))
-                (scan s end parents out))))))))))
+            ((Link parent rest)
+              (if (= c (get frame close))
+                (let/* [(start (get frame start))
+                  (group (variant Value Group (text/code-unit-at s start) (array/of-vector (get frame items))))
+                  (item (new Form start (+ at 1) group))]
+                  (do (vector/push out item)
+                    (vector/push (get parent items) item)
+                    (scan s (+ at 1) parent rest out)))
+                (raise (variant Error UnexpectedClose at c))))
+            ((Empty) (raise (variant Error UnexpectedClose at c)))))
+        (_ (if (separator c) (scan s (+ at 1) frame parents out)
+          (let item (try-result (leaf s at c))
+            (do (try-result (add-leaf frame item))
+              (vector/push out item)
+              (scan s (get item end) frame parents out)))))))))
 
-(fn ranges [(source text/T)] (result/T (array/T Range) Error)
-  (scan source 0 ((list/empty Frame)) ((vector/create Range))))
+(fn read [(source text/T)] (result/T Document Error)
+  (scan source 0 (new Frame 0 0 false ((vector/create Form))) ((list/empty Frame)) ((vector/create Form))))
+
+; Written offsets use UTF-16. Human-facing columns count Unicode scalars.
+(struct/private Position [(line i32/T) (column i32/T)])
+
+(fn/private advance [(s text/T) (end i32/T) (at i32/T) (line i32/T) (column i32/T)] Position
+  (if (= at end) (new Position line column)
+    (match (text/code-unit-at s at)
+      (13 (advance s end (+ at 1) (+ line 1) 1))
+      (10 (advance s end (+ at 1)
+        (if (and (> at 0) (= (text/code-unit-at s (- at 1)) 13)) line (+ line 1)) 1))
+      ((:range 56320 57343) (advance s end (+ at 1) line column))
+      (_ (advance s end (+ at 1) line (+ column 1))))))
+
+(fn/private delimiter [(code i32/T)] text/T
+  (text/from-code-units (array/literal i32/T code) 0 1))
+
+(fn format-error [(label text/T) (source text/T) (error Error)] text/T
+  (let/* [(at (match error
+    ((:or (UnexpectedClose offset _) (Unclosed offset _) (InvalidKeyword offset)
+      (UnterminatedString offset) (InvalidString offset)) offset)))
+    (where (advance source at 0 1 1))
+    (message (match error
+      ((UnexpectedClose _ c) (text/format "unexpected closing delimiter " (delimiter c)))
+      ((Unclosed _ c) (text/format "unclosed delimiter, expected " (delimiter c)))
+      ((InvalidKeyword _) "expected a name after ':'")
+      ((:or (UnterminatedString _) (InvalidString _)) "invalid string literal")))]
+    (text/format label ":" (get where line) ":" (get where column) ": " message)))

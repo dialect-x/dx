@@ -308,7 +308,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend the [dX reader](compiler/reader.dx) to return decoded leaves with their written ranges. Start with strings, symbols, keywords, booleans and null. Compare values and occurrence order with the MoonBit reader, including repeated symbols, escaped quotes and surrogate pairs. Preserve numeric lexemes for the next step. Keep range collection and decoding on one scanning path.
+Use the [dX reader](compiler/reader.dx) to extract import declarations for dependency tooling. Start with a pure function over a document and keep file access in a separate command. Check aliases, namespace bodies, comments, repeated imports, malformed input and lookalike expressions inside functions. Compare against the production import rules. Exercise [the dependency graph tool](tools/imports.dx) with the extracted edges before replacing its current input path.
 
 ## Design goals
 
@@ -407,9 +407,11 @@ The bootstrap baseline is commit `3a70758` on `bootstrap/moonbit`. Keep that bra
 
 ### Current reader
 
-Run `./dx run compiler/ranges.dx < compiler/reader.dx` to print half-open UTF-16 offsets for each written form, children before parents. The [scanner](compiler/reader.dx) handles comments, Unicode whitespace, comma separators, all three delimiter pairs and JSON strings. It reports delimiter errors, empty keywords and malformed strings. It treats other atoms as spans and leaves sugar expansion and context-sensitive checks such as valid field puns to the MoonBit reader. A successful scan alone does not establish valid dX syntax.
+The [dX reader](compiler/reader.dx) returns a document with two views. `written` holds one form per source range, children before parents. `roots` holds the expanded trees. Brackets introduce `list`, braces introduce `map` or `:fields` according to the enclosing expression, and a field pun produces two symbol occurrences sharing the keyword’s span. Synthetic heads point to the opening delimiter. Numbers carry both the original lexeme and its binary64 value. Invalid JSON number spellings such as `01` remain symbols.
 
-Run `tests/commands.sh source-ranges` to compare against the resident compiler on repository files and edge cases. Preserve independent expected errors and check that failed scans emit no partial output.
+Run `./dx run compiler/ranges.dx < compiler/reader.dx` to inspect half-open UTF-16 ranges. Add `--values` after the filename for the expanded tree in parent-first order. Each JSON row starts with the start offset, end offset and kind. Groups include the opening code unit and child count. Numbers include the lexeme and the signed decimal representation of the 64 bits as a string. Diagnostics count Unicode scalar columns from one and treat CRLF as one line break.
+
+Run `tests/commands.sh source-ranges` to compare written ranges, expanded forms, numeric bits and diagnostics against the MoonBit compiler. Reader acceptance alone does not establish that a program type checks.
 
 ### Migration stages
 

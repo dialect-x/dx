@@ -1,23 +1,41 @@
 (import reader)
 (import std/array)
 (import std/cli)
+(import std/iter)
+(import std/json)
 (import std/text)
 
-(fn/private report [(error reader/Error)] unit/T
-  (match error
-    ((UnexpectedClose at) (cli/eprintln (text/format "unexpected-close " at)))
-    ((Unclosed at close) (cli/eprintln (text/format "unclosed " at " " close)))
-    ((EmptyKeyword at) (cli/eprintln (text/format "empty-keyword " at)))
-    ((UnterminatedString at) (cli/eprintln (text/format "unterminated-string " at)))
-    ((InvalidString at) (cli/eprintln (text/format "invalid-string " at)))))
+(fn/private describe [(value reader/Value)] text/T
+  (match value
+    ((Group opener children) (text/format ",\"group\"," opener "," (array/length children)))
+    ((Symbol name) (text/format ",\"symbol\"," (json/quote name)))
+    ((Keyword name) (text/format ",\"keyword\"," (json/quote name)))
+    ((Text string) (text/format ",\"text\"," (json/quote string)))
+    ((Boolean b) (if b ",\"boolean\",true" ",\"boolean\",false"))
+    ((Null) ",\"null\"")
+    ((Number token n) (text/format ",\"number\"," (json/quote token) ",\"" (i64/reinterpret-f64 n) "\""))))
 
-(fn main [] unit/T
+(fn/private children [(item reader/Form)] (iter/T reader/Form)
+  (match (get item value)
+    ((Group _ items) (iter/of-array items))
+    (_ (iter/of-array (array/literal reader/Form)))))
+
+(fn/private forms [(doc reader/Document)] (iter/T reader/Form)
+  (iter/flat-map (iter/of-array (get doc roots)) (lambda [root] (iter/of-tree root children))))
+
+(fn/private run [(values bool/T)] unit/T
   (match (cli/read-stdin-text)
     ((Err _) (do (cli/eprintln "cannot read source") (cli/exit 1)))
     ((Ok source)
-      (match (reader/ranges source)
-        ((Err error) (do (report error) (cli/exit 1)))
-        ((Ok items)
-          (let rows (array/map items (lambda [item]
-            (text/format "[" (get item start) "," (get item end) "]")))
+      (match (reader/read source)
+        ((Err error) (do (cli/eprintln (reader/format-error "<stdin>" source error)) (cli/exit 1)))
+        ((Ok doc)
+          (let/* [(items (if values (forms doc) (iter/of-array (get doc written))))
+            (rows (array/of-iter (iter/map items (lambda [item]
+              (text/format "[" (get item start) "," (get item end)
+                (if values (describe (get item value)) "") "]")))))]
             (cli/println (text/format "[" (text/join rows ",") "]"))))))))
+
+(fn main [] unit/T
+  (run (cli/parse-as "ranges" "List written dX ranges from stdin in child-first order."
+    (cli/flag "values" "v" "Show expanded forms in parent-first order with values and numeric bits."))))
