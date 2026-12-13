@@ -945,7 +945,9 @@ fn Scope::invoke_default(
   let captures = fallback.operands[1:]
   guard !captures.is_empty() else { return None }
   if args.is_empty() {
-    return Some(strict_operation(item, LambdaCall(index), captures.to_owned()))
+    return Some(
+      strict_operation(item, LambdaCall(index, None), captures.to_owned()),
+    )
   }
   let order = [captures.length()]
   for i in 0..<captures.length() {
@@ -953,7 +955,7 @@ fn Scope::invoke_default(
   }
   Some(
     self.ordered_operation(
-      strict_operation(item, LambdaCall(index), [..args, ..captures]),
+      strict_operation(item, LambdaCall(index, None), [..args, ..captures]),
       order,
     ),
   )

@@ -13410,6 +13410,30 @@ test "direct call trap markers distinguish repeated calls and skip tail calls" {
 }
 
 ///|
+test "closure trap markers survive direct lowering and skip tail references" {
+  let source =
+    #|(fn twice [(f (-> i32/T i32/T))] i32/T
+    #|  (do (f 1)
+    #|    (apply f 2)))
+    #|(fn lifted [(n i32/T)] i32/T
+    #|  (let f (lambda [(x i32/T)] i32/T (i32// n x))
+    #|    (+ (f 1) (apply f 2))))
+    #|(export "twice" twice)
+    #|(export "lifted" lifted)
+    #|(fn main [] unit/T ())
+  let wat = @dx.compile_source_with_loader(
+    source,
+    name => raise @dx.UnknownModule(name),
+    command=true,
+    command_body=fn(_, _, _) { () },
+  )
+  assert_true(wat.contains("call_ref (;dx.trap 1 6;) $sig"))
+  assert_true(wat.contains("return_call_ref $sig"))
+  assert_true(wat.contains("call (;dx.trap 5 7;) $direct"))
+  assert_true(wat.contains("call (;dx.trap 5 13;) $direct"))
+}
+
+///|
 test "arithmetic trap markers retain nested heads and skip ordinary compilation" {
   let source =
     #|(fn divide [(x i32/T) (y i32/T)] i32/T

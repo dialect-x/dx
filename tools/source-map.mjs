@@ -64,8 +64,8 @@ if (traps.length) {
     }
     trap.offset = offset
     trap.end = offset + 1
-    // A call includes its unsigned LEB128 function index.
-    if (trap.original === 0x10) {
+    // A call includes its unsigned LEB128 function or type index.
+    if (trap.original === 0x10 || trap.original === 0x14) {
       while (binary[trap.end++] & 0x80) {}
     }
     count++

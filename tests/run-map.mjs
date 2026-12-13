@@ -10,6 +10,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx-run-map-'))
 const entry = 'entry #.dx'
 const helper = join(cwd, 'math.dx')
 const divide = '(fn divide [(n i32/T)] i32/T\n  (+ 1\n    (i32// 42 n)))'
+const factory = '\n(fn make [(n i32/T)] (-> i32/T i32/T)\n  (lambda [x]\n    (i32// n x)))'
 const input = 'bytes 🙂\n'
 function run(flags, arg, stdin = input) {
   const result = spawnSync(dx, ['run', ...flags, entry, arg], {cwd, input: stdin, encoding: 'utf8'})
@@ -18,7 +19,7 @@ function run(flags, arg, stdin = input) {
   return result
 }
 try {
-  writeFileSync(helper, divide)
+  writeFileSync(helper, divide + factory)
   writeFileSync(join(cwd, entry), [
     '(import math)',
     '(import std/cli)',
@@ -31,6 +32,8 @@ try {
     '      (match arg',
     '        ("trap" (cli/println (math/divide 0)))',
     '        ("other" (cli/println (math/divide 0)))',
+    '        ("closure" (let f (math/make 42)',
+    '          (cli/println (+ (f 2) (apply f 0)))))',
     '        ("exit" (cli/exit 37))',
     '        (_ (cli/println arg))))))',
   ].join('\n'))
@@ -65,8 +68,11 @@ try {
     const other = run([...flags, ...mapped], 'other')
     assert.equal(other.status, plain.status)
     assert.match(other.stderr, /dX source locations\n  0: math\.dx:3:5\n  1: entry%20%23\.dx:11:31\n$/)
+    const closure = run([...flags, ...mapped], 'closure')
+    assert.equal(closure.status, plain.status)
+    assert.match(closure.stderr, /dX source locations\n  0: math\.dx:6:5\n  1: entry%20%23\.dx:13:33\n$/)
   }
-  writeFileSync(helper, '\n\n' + divide)
+  writeFileSync(helper, '\n\n' + divide + factory)
   assert.match(run(mapped, 'trap').stderr, /0: math\.dx:5:5/)
   assert.deepEqual(readdirSync(cwd).sort(), [entry, 'math.dx'])
 } finally {

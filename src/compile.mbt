@@ -873,7 +873,7 @@ priv enum Instruction {
   ArrayLiteral(String, LiteralStorage)
   ClosureNew(Int32)
   LambdaReference(Int32)
-  LambdaCall(Int32)
+  LambdaCall(Int32, (Int32, Int32)?)
   TextReference(Int32)
   // An empty heap list leaves all results on the stack for BindNativeResults.
   ImportedPair(Int32, Array[Int32], Bool)
@@ -881,7 +881,7 @@ priv enum Instruction {
   IndirectCall(String)
   IndirectProcedure(String)
   IndirectPair(String, Array[Int32], String?)
-  ReferenceCall(String)
+  ReferenceCall(String, (Int32, Int32)?)
   Conditional(Bool?, mut skip_arms~ : Bool?)
   BranchTable(Array[Int32])
   ResultBlock
@@ -1052,6 +1052,15 @@ fn CheckedExpr::emit(
   native_targets~ : Array[Int32]? = None,
   pair_entry~ : Bool = false,
 ) -> Unit {
+  fn write_call(op : String, tail : Bool, site : (Int32, Int32)?) -> Unit {
+    if tail {
+      out.write_string("return_")
+    }
+    out.write_string(op)
+    if !tail && site is Some((line, column)) {
+      out.write_string(" (;dx.trap \{line} \{column};)")
+    }
+  }
   let mut protected_depth = 0
   let mut inline_tail = false
   let pending : Array[WatStep] = [Expression(self, tail)]
@@ -1354,11 +1363,9 @@ fn CheckedExpr::emit(
       ArrayLiteral(heap, _) =>
         out.write_string("array.new_fixed \{heap} \{expr.operands.length()}")
       ClosureNew(index) => out.write_string("struct.new $env\{index}")
-      LambdaCall(index) => {
-        if tail && native_targets is None {
-          out.write_string("return_")
-        }
-        out.write_string("call $direct\{index}")
+      LambdaCall(index, site) => {
+        write_call("call", tail && native_targets is None, site)
+        out.write_string(" $direct\{index}")
       }
       LambdaReference(index) => out.write_string("ref.func $lambda\{index}")
       TextReference(index) =>
@@ -1394,13 +1401,7 @@ fn CheckedExpr::emit(
           targets.push(idx)
           out.write_string("return_call $values\{idx}")
         } else {
-          if tail {
-            out.write_string("return_")
-          }
-          out.write_string("call")
-          if !tail && site is Some((line, column)) {
-            out.write_string(" (;dx.trap \{line} \{column};)")
-          }
+          write_call("call", tail, site)
           out.write_string(" \{emitted_index(live, idx)}")
         }
       IndirectPair(signature, heaps, normalizer) =>
@@ -1432,11 +1433,9 @@ fn CheckedExpr::emit(
         }
         out.write_string("call_indirect " + signature)
       }
-      ReferenceCall(sig) => {
-        if tail && native_targets is None {
-          out.write_string("return_")
-        }
-        out.write_string("call_ref " + sig)
+      ReferenceCall(sig, site) => {
+        write_call("call_ref", tail && native_targets is None, site)
+        out.write_string(" " + sig)
       }
       BranchTable(targets) => {
         // One exit block per arm. A table entry is the depth of its arm.

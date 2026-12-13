@@ -141,37 +141,73 @@ try {
   const stripped = execFileSync('wasm-tools', ['strip', '-d', '^(name|sourceMappingURL)$', wasm])
   assert.deepEqual(readFileSync(plain), stripped)
 
-  // A direct call spans the opcode and the entire function index. Keep
-  // enough exports live to force a two-byte index after tree shaking.
+  // Keep enough exported functions and record types live to force two-byte
+  // function and signature indexes after tree shaking.
   const wide = ['(fn unused [] i32/T 0)']
   for (let i = 0; i < 128; i++) {
-    wide.push(`(fn f${i} [] i32/T ${i}) (export "f${i}" f${i})`)
+    wide.push(`(struct R${i} [(n i32/T)])`,
+      `(fn f${i} [(r R${i})] i32/T (get r n)) (export "f${i}" f${i})`)
   }
   wide.push('(fn divide [(x i32/T)] i32/T (i32// 42 x))', '(export "divide" divide)',
     '(fn caller [(x i32/T)] i32/T', '  (+ 1 (divide x)))',
-    '(export "caller" caller)', '(fn main [] unit/T ())')
+    '(export "caller" caller)',
+    '(fn make [(n i32/T)] (-> i32/T i32/T) (lambda [x] (i32// n x)))',
+    '(fn twice [(a i32/T) (b i32/T)] i32/T',
+    '  (let f (make 42)',
+    '    (+ (f a) (apply f b))))',
+    '(export "twice" twice)',
+    '(fn native [(x i32/T)] i32/T',
+    '  (+ 1 (apply (ref/func divide) x)))',
+    '(export "native" native)',
+    '(fn lifted [(n i32/T)] i32/T',
+    '  (let f (lambda [(x i32/T)] i32/T (i32// n x))',
+    '    (+ (f 2) (apply f 0))))',
+    '(export "lifted" lifted)', '(fn main [] unit/T ())')
   writeFileSync(file, wide.join('\n'))
   execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
-  const wideListing = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
-  const index = Number(/\(export "divide" \(func (\d+)\)\)/.exec(wideListing)[1])
-  assert.ok(index >= 128 && index < 16384)
-  const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasm)),
+  const wideBytes = readFileSync(wasm)
+  const wideMap = JSON.parse(readFileSync(wasm + '.map'))
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(wideBytes),
     {wasi_snapshot_preview1: {proc_exit() {}}})
-  assert.equal(instance.exports.caller(2), 22)
-  assert.throws(() => instance.exports.caller(0), error => {
-    assert.ok(error instanceof WebAssembly.RuntimeError)
-    const frames = [...error.stack.matchAll(/wasm-function\[(\d+)\]:(0x[0-9a-f]+)/g)]
-    assert.equal(Number(frames[0][1]), index)
-    const call = Number(frames[1][2])
-    const bytes = readFileSync(wasm)
-    assert.deepEqual([...bytes.subarray(call, call + 4)], [0x10, index & 127 | 128, index >> 7, 0x6a])
-    const line = wide.indexOf('  (+ 1 (divide x)))') + 1
-    const site = `main.dx:${line}:8`
-    assert.deepEqual(query(JSON.parse(readFileSync(wasm + '.map')),
-      [frames[1][2], String(call + 1), String(call + 2), String(call + 3)]),
-      [site, site, site, `main.dx:${line}:3`])
-    return true
-  })
+  const {caller, twice, native, lifted} = instance.exports
+  function callerOffset(run, checkTarget = false) {
+    let call
+    assert.throws(run, error => {
+      assert.ok(error instanceof WebAssembly.RuntimeError)
+      const frames = [...error.stack.matchAll(/wasm-function\[(\d+)\]:(0x[0-9a-f]+)/g)]
+      call = Number(frames[1][2])
+      if (checkTarget) {
+        const index = Number(frames[0][1])
+        assert.ok(index >= 128 && index < 16384)
+        assert.deepEqual([...wideBytes.subarray(call, call + 4)], [0x10, index & 127 | 128, index >> 7, 0x6a])
+      }
+      return true
+    })
+    return call
+  }
+  const callOffsets = []
+  const locations = []
+  function checkCall(call, opcode, body, expression, column) {
+    assert.equal(wideBytes[call], opcode)
+    assert.ok(wideBytes[call + 1] >= 128 && wideBytes[call + 2] < 128)
+    const site = `main.dx:${expression}:${column}`
+    callOffsets.push('0x' + call.toString(16), ...[1, 2, 3].map(delta => String(call + delta)))
+    locations.push(site, site, site, `main.dx:${body}:3`)
+  }
+  assert.equal(caller(2), 22)
+  const direct = callerOffset(() => caller(0), true)
+  const line = wide.indexOf('  (+ 1 (divide x)))') + 1
+  checkCall(direct, 0x10, line, line, 8)
+
+  const twiceLine = wide.indexOf('    (+ (f a) (apply f b))))') + 1
+  assert.equal(twice(2, 3), 35)
+  checkCall(callerOffset(() => twice(0, 3)), 0x14, twiceLine - 1, twiceLine, 8)
+  checkCall(callerOffset(() => twice(2, 0)), 0x14, twiceLine - 1, twiceLine, 14)
+  const nativeLine = wide.indexOf('  (+ 1 (apply (ref/func divide) x)))') + 1
+  checkCall(callerOffset(() => native(0)), 0x14, nativeLine, nativeLine, 8)
+  const liftedLine = wide.indexOf('    (+ (f 2) (apply f 0))))') + 1
+  checkCall(callerOffset(() => lifted(42)), 0x10, liftedLine - 1, liftedLine, 14)
+  assert.deepEqual(query(wideMap, callOffsets), locations)
   execFileSync(dx, ['build', file, '-o', plain])
   assert.deepEqual(readFileSync(plain),
     execFileSync('wasm-tools', ['strip', '-d', '^(name|sourceMappingURL)$', wasm]))

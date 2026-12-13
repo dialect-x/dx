@@ -20,7 +20,9 @@ dX source locations
 
 Frame numbers follow the runtime backtrace. A frame without source is omitted. Paths are relative to the working directory with URL escapes. Lines and UTF-16 columns start at one. In this example, line 4 reads `  (cli/println (math/divide 0)))`. Column 16 identifies the call to `math/divide`.
 
-A direct call to a named dX function points to the opening parenthesis of the call, including when the callee has explicit type arguments. The location covers the opcode and every byte of its function index. Tail calls replace the caller’s frame. Calls through function values still use the enclosing body location.
+A direct call to a named dX function points to the opening parenthesis of the call, including when the callee has explicit type arguments. Calls through local closures and typed function references follow the same rule. In `(+ (f a) (apply f b))`, a trap in the second invocation points to the opening parenthesis of `(apply f b)`. The location covers the opcode and every byte of its function or type index.
+
+A known closure can compile to a direct call and retain its location. Inlining removes the call, and a tail call replaces the caller’s frame. Neither adds a synthetic frame to the backtrace.
 
 The launcher assembles the module with debug names and builds the source index on failure. It keeps the program’s exit status and leaves no map file. Put `--source-map` before the source file. After the file, it is an ordinary script argument. Leave the flag off for the fastest cached run.
 

@@ -74,7 +74,7 @@ fn FunctionRegistry::command_reachability(
           // A later read restores the callee. The operand walk already
           // tracks any deferred dependencies of the arguments themselves.
           if slot is Some(index) &&
-            item.op is (DirectCall(_, _) | LambdaCall(_)) {
+            item.op is (DirectCall(_, _) | LambdaCall(_, _)) {
             waiting.get_or_init(index, () => []).push({ ..item, operands: [], })
           }
           discarded.append(item.operands)
@@ -245,7 +245,7 @@ fn FunctionRegistry::command_reachability(
         for arm in arms {
           pending.push(arm.body)
         }
-      LambdaReference(index) | LambdaCall(index) => {
+      LambdaReference(index) | LambdaCall(index, _) => {
         // Unlike named functions, even a lambda with no extra locals
         // needs a layout to account for the hidden parameter.
         if !live.lambda_locals.contains(index) {
@@ -261,7 +261,7 @@ fn FunctionRegistry::command_reachability(
             true,
           )
         }
-        if expr.op is LambdaCall(_) {
+        if expr.op is LambdaCall(_, _) {
           live.lambda_locals[index].direct_captures = Some(
             records.lambdas[index].fields.length(),
           )
@@ -524,7 +524,7 @@ priv struct CommandTotals {
 fn CommandTotals::target(self : CommandTotals, op : Instruction) -> Int32? {
   match op {
     DirectCall(index, _) if index >= self.first => Some(index - self.first)
-    LambdaCall(index) => Some(self.bodies.length() + index)
+    LambdaCall(index, _) => Some(self.bodies.length() + index)
     _ => None
   }
 }
@@ -812,13 +812,13 @@ fn CheckedExpr::strict_command_operand(
     | LocalSet(_)
     | LocalTee(_)
     | DirectCall(_, _)
-    | LambdaCall(_)
+    | LambdaCall(_, _)
     | VariantNew(_, _)
     | RecordNew(_)
     | RecordRead(_)
     | ArrayLiteral(_, _)
     | ImportedProcedure(_)
-    | ReferenceCall(_)
+    | ReferenceCall(_, _)
     | GlobalAccess(_, _) => true
     Conditional(_, ..) | Plain("if") => index == 0
     Plain(op) => !op.has_prefix("block") && !op.has_prefix("loop")

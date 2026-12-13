@@ -12,10 +12,12 @@ fn AdapterTarget::invoke(
   registry : FunctionRegistry,
   result : ValueType,
   args : Array[CheckedExpr],
+  site~ : (Int32, Int32)? = None,
 ) -> CheckedExpr {
   match self {
-    ClosedLambda(index) => strict_operation(result, LambdaCall(index), args)
-    NamedFunction(index) => registry.direct_call(index, args)
+    ClosedLambda(index) =>
+      strict_operation(result, LambdaCall(index, site), args)
+    NamedFunction(index) => registry.direct_call(index, args, site~)
     EnumConstructor(ty, index, tag) => construct_variant(ty, index, tag, args)
   }
 }
@@ -1336,6 +1338,11 @@ fn PendingApply::finish(
   if self.callee.ty is Never(_) {
     return { ..self.callee, ty: Never(self.result), }
   }
+  let site = if self.invocation is (ClosureCall | NativeCall) {
+    scope.instruction_position(self.head)
+  } else {
+    None
+  }
   if self.invocation is ClosureCall {
     if self.callee.op is LocalGet(slot) {
       if scope.inline_binding is Some((bound, index)) && slot == bound {
@@ -1345,15 +1352,25 @@ fn PendingApply::finish(
         Some(Lifted(index, captures)) =>
           return strict_operation(
             self.result,
-            LambdaCall(index),
+            LambdaCall(index, site),
             [..captures, ..self.operands],
           )
         Some(Portable(target)) =>
-          return target.invoke(scope.registry, self.result, self.operands)
+          return target.invoke(
+            scope.registry,
+            self.result,
+            self.operands,
+            site~,
+          )
         None => ()
       }
     } else if scope.known_target(self.callee) is Some(target) {
-      let call = target.invoke(scope.registry, self.result, self.operands)
+      let call = target.invoke(
+        scope.registry,
+        self.result,
+        self.operands,
+        site~,
+      )
       // Evaluate computed callees before their arguments.
       if !(self.callee.op is (ClosureNew(_) | CaptureGet(_, _))) {
         return sequence_result(
@@ -1384,8 +1401,8 @@ fn PendingApply::finish(
   let call = strict_operation(
     self.result,
     match self.invocation {
-      ClosureCall => ReferenceCall("$sig\{self.signature_index}")
-      NativeCall => ReferenceCall("$native\{self.signature_index}")
+      ClosureCall => ReferenceCall("$sig\{self.signature_index}", site)
+      NativeCall => ReferenceCall("$native\{self.signature_index}", site)
       BindContinuation(target) =>
         Plain("cont.bind $cont\{self.signature_index} $cont\{target}")
       ResumeContinuation(op) =>
