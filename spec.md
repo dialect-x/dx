@@ -753,9 +753,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Infer the intermediate types of composed local callbacks in the dX compiler.
-Use `composed-once` in [the lambda input tests](tests/lambda_inputs_test.dx) to guide inline callbacks through intermediate results.
-Test a repeated callback with the same input and output type before tackling returned closures.
+Support nullable WasmGC references in the dX compiler.
+Start with `(Nullable Row)`, `ref/null` and `ref/nullable` for a concrete record.
+Compare a function that returns null with one that returns a populated record using the same result type.
+Then add `null` and `non-null` arms from [the nullable pattern tests](tests/nullable_patterns_test.dx).
+Check for null before projecting fields and preserve the effect of a failed guard on later arms.
+Extend coverage to [closure casts](tests/closure_casts_test.dx) once concrete matches work.
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1123,7 +1126,8 @@ Global initializers require complete ascriptions.
 For example, one branch can name a parameter type while the other uses that parameter to determine the element type of an empty array.
 [Nested choices](tests/callback_results_test.dx) can pass a partial callback result to an enclosing conditional, match or exception handler.
 For example, one choice can determine the success type of a result while another determines its error type.
-Named calls in successive `let/*` initializers can also constrain the same local callback until a new binding shadows it.
+Named calls in later `let/*` initializers or the final expression can also constrain an earlier callback through a visible alias.
+The checker looks through simple arithmetic, conditionals and sequences for this evidence.
 The dX backend currently emits `if/likely` and `if/unlikely` as ordinary conditionals without branch metadata.
 An [array literal](tests/partial_arrays_test.dx) can combine a partially written element type with information from the enclosing array type and its elements.
 
@@ -1134,6 +1138,10 @@ The checker can defer a local lambda until a call or callback parameter supplies
 It checks arguments in the caller’s scope and keeps the original lexical scope for the lambda.
 Unannotated local parameter projections can specialize at direct calls, through `apply` and as callback arguments.
 A direct projection evaluates every argument once in source order and keeps the selected value on the Wasm stack.
+[Local compositions](tests/lambda_inputs_test.dx) can connect the result of one callback to the input of another.
+For example, `(lambda [x f g] (g (f x)))` can infer the input of `g` from the result of `f` even when both callbacks are inline.
+Repeated calls to the same parameter share a signature and each call evaluates separately.
+A returned lambda can delay one or more stages while capturing earlier arguments.
 A callback and its plain aliases share one closure per binding and concrete signature.
 Storing or comparing the callback requires a single signature.
 The same specialization machinery handles simple parameter forwarding to generic functions and constructors, including [array defaults](tests/array_defaults_test.dx) and [omitted fields](tests/optional_fields_test.dx).

@@ -311,6 +311,15 @@ Test both operand orders and keep the unresolved nested call check in `tests/sig
 Before rechecking a sibling lambda, use `gains-evidence` to verify that its own signature gains a binding or a type constructor.
 The nested lambda test in `tests/self-host.mjs` catches repeated work even when every level produces the correct diagnostic.
 
+For local composition, trace `composition/infer` from `family` in `body.dx`.
+Each parameter represents either a value or the result of calling that parameter.
+Merge corresponding input positions of repeated calls before building the parameter types.
+For `(f (f x))`, this gives `x` and the result of `f` the same type.
+Keep the original calls in the checked body so each effect runs once per invocation.
+Run `./dx test --compiler FILE.wasm tests/lambda_inputs_test.dx` to check argument order, aliases and returned closures.
+When checking nested uses of one delayed callback, allow the inner argument to determine its signature and check the outer use against it.
+Test circular references separately with `(apply f f)` in `tests/signatures.mjs`.
+
 Use `callback/shape` to identify projections, field access, array operations, constructors and potential forwarding calls.
 For `array/copy`, trace `copy-inputs` to see how a later destination can determine an empty source's element type.
 For interrupted named calls check the declared result used for inference separately from the prefix evaluated at runtime.
