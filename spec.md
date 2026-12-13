@@ -749,10 +749,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Implement derived `enum/Values` for payload-free enums in the dX backend.
-Return a fresh array in declaration order and reject records and cases with payloads.
-Exercise the static method alongside derived equality through `enum/alternatives`.
-Use the [measure command](examples/measure.dx) to identify the next gap in compiling ordinary CLI programs.
+Extend numerical support in the dX backend until it builds the remaining example commands.
+Start with `f64/>=`, `f64/<=` and `f64/<` for [in-range](examples/in-range.dx) and `f64/literal` for [scale](examples/scale.dx).
+Investigate the unsupported display conversions in [json-total](examples/json-total.dx) and [time](examples/time.dx).
+Check execution, diagnostics and exit status against the production CLI.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -970,6 +970,7 @@ The standalone compiler also builds the JSON command with `_start` and [find-fil
 The directory check exercises suffix filtering, nested paths and hidden files.
 The rebuilt command compiles [the test catalog](tools/test-report.dx) from its actual source graph.
 The test compares CSV output, filtered names, a group description and a failed lookup with the production command.
+The rebuilt [measure](examples/measure.dx) and [greet](examples/greet.dx) commands exercise derived enum choices, including defaults, completion and invalid input.
 The rebuilt [location command](tools/locate.dx) reads source maps through a derived record decoder.
 Its comparisons include Unicode filenames, invalid JSON, an invalid array member, a missing field and an integer outside the signed 32-bit range.
 
@@ -1121,10 +1122,11 @@ The emitter selects a unique explicit implementation and checks its specialized 
 Generic implementations bind their variables in receiver argument order and must satisfy the bounds on their implementation functions.
 This handles equality and hashing of text keys in the namespace collector.
 
-The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord`, `json/Encode` and `json/Decode` in the declaring namespace on demand.
+The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord`, `enum/Values`, `json/Encode` and `json/Decode` in the declaring namespace on demand.
 It propagates field and payload requirements across recursive types until the required type parameters stabilize.
 Phantom parameters need no bound.
 Mutable fields preclude derived hashing and ordering.
+Derived `enum/Values` requires a payload-free enum and returns a fresh array in declaration order.
 The emitter generates equality and hashing for records and enums, including recursive payloads.
 It compares tags before reading payloads and stops at the first unequal field.
 Hashing starts at the variant tag or zero for a record and combines field hashes in declaration order with a multiplier of 31.

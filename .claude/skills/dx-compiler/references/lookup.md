@@ -312,7 +312,8 @@ See `checkPropagation` in the comparison suite for executable examples.
 
 To exercise derived bounds, run the graph query with `--entry compiler/symbol.dx`.
 The index uses derived equality and hashing on its key.
-See `derive.dx` for field and payload requirements on standard `Eq`, `Hash`, `Ord`, `json/Decode` and `json/Encode`.
+See `derive.dx` for field and payload requirements on standard `Eq`, `Hash`, `Ord`, `enum/Values`, `json/Decode` and `json/Encode`.
+For `enum/Values`, follow `check-values` in `derive.dx` and `enum-values` in `emit.dx` through ordinary array lowering.
 Follow `body/json-method` to the record decoder or to `json-derive.dx` for enum decoding and both encoders.
 The record decoder resolves helpers inside `std/json`.
 Generated forms that access opaque fields or cases use the declaration's import alias.

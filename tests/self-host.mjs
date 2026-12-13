@@ -96,6 +96,24 @@ try {
     assert.equal(actual.stdout, expected.stdout)
     assert.equal(actual.stderr, expected.stderr)
   }
+  for (const [name, calls] of [
+    ['measure', [
+      [['-u', 'bytes', '🙂'], 0], [['--unit=utf16', '🙂'], 0], [['--help'], 0],
+      [['--dx-complete', '--unit='], 0], [['--unit=wrong', 'x'], 2],
+    ]],
+    ['greet', [[[], 0], [['-lLfr'], 0], [['--language=es'], 2]]],
+  ]) {
+    const path = `examples/${name}.dx`
+    buildTool(path, name + '.wasm')
+    for (const [args, status] of calls) {
+      const expected = spawnSync('./dx', ['run', path, ...args])
+      const actual = spawnSync('wasmtime', [...features, name + '.wasm', ...args], {cwd})
+      assert.equal(expected.status, status, expected.stderr.toString())
+      assert.equal(actual.status, status, actual.stderr.toString())
+      assert.deepEqual(actual.stdout, expected.stdout)
+      assert.deepEqual(actual.stderr, expected.stderr)
+    }
+  }
   const locate = 'tools/locate.dx'
   buildTool(locate, 'locate.wasm')
   for (const [input, status] of [

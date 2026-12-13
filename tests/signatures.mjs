@@ -1458,7 +1458,46 @@ ${schema}
   roundTrip('(struct Empty [] :derive [j/Encode j/Decode])', 'Empty', ['{}', '{"extra":1}', 'null'])
 }
 
+function checkEnumValues() {
+  compareEmission(`
+(import std/enum)
+(import std/equal)
+(namespace model
+  (import std/enum :as e)
+  (enum/opaque (T A) (Idle) (Busy) :derive [e/Values])
+  (fn busy [(s (T i32/T))] bool/T (match s ((Idle) false) ((Busy) true))))
+(enum Color (Red) (Blue) (Green) :derive [enum/Values equal/Eq])
+(fn f [] bool/T
+  (let/* [
+    (first ((enum/values Color)))
+    (second ((enum/values Color)))
+    (others (enum/alternatives (variant Color Blue)))
+    (flags ((enum/values (model/T i32/T))))]
+    (do
+      (array/set first 0 (variant Color Green))
+      (and (= (array/length second) 3)
+        (equal/same (array/get second 0) (variant Color Red))
+        (equal/same (array/get second 1) (variant Color Blue))
+        (equal/same (array/get second 2) (variant Color Green))
+        (= (array/length others) 2)
+        (equal/same (array/get others 0) (variant Color Red))
+        (equal/same (array/get others 1) (variant Color Green))
+        (model/busy (array/get flags 1))))))`, [[]], {fromFile: true, standard: true})
+  for (const [definition, diagnostic] of [
+    ['(struct Mode [] :derive [e/Values])', "2:26: cannot derive 'e/Values' on a record"],
+    ['(enum Mode (Off) (On i32/T) :derive [e/Values])', "2:19: cannot derive 'e/Values' because case 'On' takes a payload"],
+  ]) {
+    const input = `(import std/enum :as e)
+${definition}
+(fn f [] i32/T (array/length ((e/values Mode))))`
+    assert.throws(() => compiler.compile(input, '{}'))
+    writeFileSync(entry, input)
+    assert.equal(query('', 1, {root: dir, file: 'main.dx', standard: true, kind: 'emit'}), 'main.dx:' + diagnostic)
+  }
+}
+
 function checkAssociated() {
+  checkEnumValues()
   checkJsonDerivation()
   checkStaticMethods()
   const base = `(trait Source (type Item) (read [Self] Item))

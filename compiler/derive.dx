@@ -50,11 +50,22 @@
 
 (fn/private standard [(trait symbol/Definition)] bool/T
   (match trait
+    ({owner "std/enum" token {value (Symbol "Values")}} true)
     ({owner "std/equal" token {value (Symbol "Eq")}} true)
     ({owner "std/hash" token {value (Symbol "Hash")}} true)
     ({owner "std/order" token {value (Symbol "Ord")}} true)
     ({owner "std/json" token {value (Symbol (:or "Decode" "Encode"))}} true)
     (_ false)))
+
+(fn/private check-values [(ctx signature/Context) (type signature/Type) (token reader/Form) (name text/T)]
+  (result/T unit/T signature/Error)
+  (if (! (variant/is-enum type))
+    (raise (signature/error ctx token (text/format "cannot derive '" name "' on a record")))
+    (let cases (try/result (variant/cases ctx type (get type source) token))
+      (match (array/find cases (lambda [item] (> (array/length (get item payload)) 0)))
+        ((None) (variant _ Ok ()))
+        ((Some item) (raise (signature/error ctx (get item token)
+          (text/format "cannot derive '" name "' because case '" (get item name) "' takes a payload"))))))))
 
 (fn/private schema [(state State) (item symbol/Definition)] (result/T Schema signature/Error)
   (let found (vector/fold (get state schemas) (variant (option/T Schema) None) (lambda [previous entry]
@@ -76,7 +87,9 @@
                 (match (symbol/lookup index owner (variant _ Trait) name)
                   ((Ok trait) :when (standard trait)
                     (if (set/insert seen (symbol/spelling index owner trait))
-                      (variant _ Ok (new Rule trait (array/repeat false (array/length vars))))
+                      (do (if (text/= (get trait owner) "std/enum")
+                        (try/result (check-values ctx (get ctor type) token name)) ())
+                        (variant _ Ok (new Rule trait (array/repeat false (array/length vars)))))
                       (raise (signature/error ctx token (text/format "duplicate derived trait " name)))))
                   (_ (raise (signature/error ctx token (text/format "cannot derive trait " name))))))
               (_ (raise (signature/error ctx token "expected a trait name"))))))))

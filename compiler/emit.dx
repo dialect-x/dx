@@ -27,7 +27,7 @@
 (struct/private Binding [(token reader/Form) (index i32/T)])
 (struct/private Instance [(target symbol/Definition) (types (array/T signature/Type)) (parent (option/T Instance))])
 (struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (hash bool/T)])
-(enum/private Work (Entry Instance) (User Instance) (Derived Derivation) (Json Instance signature/Type signature/Type signature/Type bool/T) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
+(enum/private Work (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Json Instance signature/Type signature/Type signature/Type bool/T) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private Plan [(memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function))
   (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
@@ -152,6 +152,8 @@
           (and (ref/same (get item trait) (get known trait))
             (signature/same (get item receiver) (get known receiver))))
         (_ false)))
+    ((Values _ type _)
+      (match right ((Values _ known _) (signature/same type known)) (_ false)))
     ((Json _ type _ _ encode)
       (match right ((Json _ known _ _ mode) (and (bool/= encode mode) (signature/same type known))) (_ false)))
     ((Callback _) false)
@@ -1088,6 +1090,7 @@
       (if (and (> (array/length args) 0) (expanding origin target args))
         (raise (signature/problem (get receiver source) (get receiver token) "expanding generic method is unsupported"))
         (variant _ Ok (variant _ User (new Instance target args (variant _ Some origin))))))
+    ((Values) (variant _ Ok (variant _ Values origin receiver output)))
     ((Json encode) (variant _ Ok (variant _ Json origin receiver (array/get inputs 0) output encode)))
     ((Equality) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output false))))
     ((Hash) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output true))))))
@@ -1164,6 +1167,33 @@
             (array/map (get record fields) (lambda [field] (get field type))) false)))))
       (variant _ Ok (new binary/Function params (variant _ I32) (array/literal binary/Value) (array/of-vector out))))))
 
+(fn/private generated-method [(plan Plan) (origin Instance) (receiver signature/Type)
+  (input (option/T signature/Type)) (expr body/Expr)] (result/T binary/Function signature/Error)
+  (let/* [
+    (bindings (inference/of-binders (array/literal reader/Form)))
+    (slots ((vector/create Binding)))
+    (params (match input
+      ((None) (array/literal binary/Value))
+      ((Some type)
+        (do (vector/push slots (new Binding (get receiver token) 0))
+          (array/literal binary/Value (try/result (storage/value (get plan types) type)))))))
+    (state (new State origin (variant _ None) (vector/create) -1 false (get receiver source) plan bindings slots
+      (array/length params) (vector/create) (vector/create)))
+    (result (try/result (layout state (get expr type))))]
+    (do (try/result (expression state expr true))
+      (variant _ Ok (new binary/Function params result (array/of-vector (get state locals))
+        (array/of-vector (get state out)))))))
+
+; Use ordinary array lowering so each call allocates fresh storage even for large enums.
+(fn/private enum-values [(plan Plan) (origin Instance) (receiver signature/Type) (output signature/Type)]
+  (result/T binary/Function signature/Error)
+  (let/* [
+    (cases (try/result (storage/enum-cases (get plan types) receiver)))
+    (values (array/map cases (lambda [item]
+      (new body/Expr (get item token) receiver (variant _ Variant (get item token) item (array/literal body/Expr))))))
+    (expr (new body/Expr (get receiver token) output (variant _ Primitive "array/literal" values)))]
+    (generated-method plan origin receiver (variant _ None) expr)))
+
 (fn/private json-method [(plan Plan) (origin Instance) (receiver signature/Type) (input signature/Type)
   (output signature/Type) (encode bool/T)] (result/T binary/Function signature/Error)
   (let/* [
@@ -1171,17 +1201,8 @@
     (enum? (variant/is-enum receiver))
     (fields (if enum? (array/literal record/Field) (get (try/result (storage/record-layout types receiver)) fields)))
     (cases (if enum? (try/result (storage/enum-cases types receiver)) (array/literal variant/Case)))
-    (expr (try/result (body/json-method (get plan symbols) input receiver output fields cases encode)))
-    (bindings (inference/of-binders (array/literal reader/Form)))
-    (slots ((vector/create Binding)))
-    (state (new State origin (variant _ None) (vector/create) -1 false (get receiver source) plan bindings slots 1
-      (vector/create) (vector/create)))
-    (params (array/literal binary/Value (try/result (layout state input))))
-    (result (try/result (layout state output)))]
-    (do (vector/push slots (new Binding (get receiver token) 0))
-      (try/result (expression state expr true))
-      (variant _ Ok (new binary/Function params result (array/of-vector (get state locals))
-        (array/of-vector (get state out)))))))
+    (expr (try/result (body/json-method (get plan symbols) input receiver output fields cases encode)))]
+    (generated-method plan origin receiver (variant _ Some input) expr)))
 
 (fn/private reachable [(plan Plan)
   (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
@@ -1190,6 +1211,7 @@
     ((Some item)
       (let body (match item
         ((Derived item) (try/result (derived-function plan item)))
+        ((Values origin receiver output) (try/result (enum-values plan origin receiver output)))
         ((Json origin receiver input output encode) (try/result (json-method plan origin receiver input output encode)))
         ((Callback code) code)
         ((Entry target) (try/result (lower plan target true)))
