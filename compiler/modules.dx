@@ -1,0 +1,118 @@
+(import reader)
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Retain each occurrence, including the implicit import of an inline namespace.
+(struct Binding [(target text/T) (alias text/T) (inline bool/T) (form reader/Form)])
+(struct T [(owner text/T) (name (option/T text/T)) (explicit bool/T)
+  (imports (array/T Binding)) (declarations (array/T reader/Form))])
+(struct File [(entry T) (namespaces (array/T T))])
+(enum Error (Invalid i32/T) (Duplicate i32/T text/T)
+  (InvalidModuleName i32/T) (DuplicateModuleName i32/T) (InvalidModuleExports i32/T))
+
+(struct/private Scope [(mut name (option/T text/T)) (mut explicit bool/T)
+  (aliases (map/T text/T text/T)) (imports (vector/T Binding)) (declarations (vector/T reader/Form))])
+(struct/private State [(names (set/T text/T)) (namespaces (vector/T T))])
+
+(fn/private begin-scope [] Scope
+  (new Scope (variant _ None) false (map/create) (vector/create) (vector/create)))
+
+(fn/private finish [(owner text/T) (body Scope)] T
+  (new T owner (get body name) (get body explicit)
+    (array/of-vector (get body imports)) (array/of-vector (get body declarations))))
+
+(fn/private valid [(name text/T) (inline bool/T)] bool/T
+  (and (! (text/starts-with name "/")) (! (text/ends-with name "/")) (! (text/contains name "//"))
+    (or (! inline)
+      (and (! (text/= name "std")) (! (text/starts-with name "std/"))
+        (! (text/contains name ":")) (! (text/contains name "\\")) (! (text/contains name "\u0000"))
+        (! (array/any (text/split name "/") (lambda [part] (or (text/= part ".") (text/= part "..")))))))))
+
+(fn/private bind [(state State) (scope Scope) (item reader/Form) (inline bool/T)
+  (name text/T) (alias text/T)] (result/T unit/T Error)
+  (let/* [(at (get item start)) (aliases (get scope aliases))]
+    (do
+      (if (or (! (valid name inline)) (text/= alias "") (text/contains alias "/"))
+        (raise (variant Error Invalid at)) ())
+      (if (and inline (! (set/insert (get state names) name)))
+        (raise (variant Error Duplicate at name)) ())
+      (match (map/get aliases alias)
+        ((Some old) (if (text/= old name) () (raise (variant Error Duplicate at alias))))
+        ((None) (map/put aliases alias name)))
+      (variant _ Ok (vector/push (get scope imports) (new Binding name alias inline item))))))
+
+(struct/private Header [(target text/T) (alias text/T) (body i32/T)])
+
+(fn/private header [(items (array/T reader/Form)) (at i32/T)] (result/T Header Error)
+  (match items
+    ((:array _ {value (Symbol name)} {value (Keyword "as")} {value (Symbol alias)} :rest)
+      (variant _ Ok (new Header name alias 4)))
+    ((:array _ _ {value (Keyword _)} :rest) (raise (variant Error Invalid at)))
+    ((:array _ {value (Symbol name)} :rest)
+      (match (path/file-name name)
+        ((Some base) (variant _ Ok (new Header name base 2)))
+        ((None) (raise (variant Error Invalid at)))))
+    (_ (raise (variant Error Invalid at)))))
+
+(fn/private declaration [(state State) (scope Scope) (form reader/Form)
+  (items (array/T reader/Form)) (inline bool/T)] (result/T unit/T Error)
+  (let/* [(at (get form start)) (h (try-result (header items at))) (target (get h target))]
+    (do
+      (if (and (! inline) (!= (array/length items) (get h body)))
+        (raise (variant Error Invalid at)) ())
+      (try-result (bind state scope form inline target (get h alias)))
+      (if inline
+        (let child (begin-scope)
+          (do (try-result (visit state child items (get h body) false))
+            (vector/push (get state namespaces) (finish target child)))) ())
+      (variant _ Ok ()))))
+
+(fn/private module-name [(body Scope) (items (array/T reader/Form)) (at i32/T)] (result/T unit/T Error)
+  (match items
+    ((:array _ {value (Text label)}) :when (! (text/= label ""))
+      (match (get body name)
+        ((Some _) (raise (variant Error DuplicateModuleName at)))
+        ((None) (variant _ Ok (set body name (variant _ Some label))))))
+    (_ (raise (variant Error InvalidModuleName at)))))
+
+; Only file and namespace bodies introduce imports. Do not descend into expressions.
+(fn/private visit [(state State) (scope Scope) (forms (array/T reader/Form))
+  (at i32/T) (root bool/T)] (result/T unit/T Error)
+  (if (= at (array/length forms)) (variant _ Ok ())
+    (let form (array/get forms at)
+      (do
+        (match (get form value)
+          ((Group _ (:as (:array {value (Symbol "import")} :rest) items))
+            (try-result (declaration state scope form items false)))
+          ((Group _ (:as (:array {value (Symbol "namespace")} :rest) items))
+            (if root (try-result (declaration state scope form items true))
+              (raise (variant Error Invalid (get form start)))))
+          ((Group _ (:as (:array {value (Symbol "module/name")} :rest) items))
+            (try-result (module-name scope items (get form start))))
+          ((Group _ (:array {value (Symbol "module/exports")} {value (Symbol "explicit")}))
+            (if (get scope explicit) (raise (variant Error InvalidModuleExports (get form start)))
+              (set scope explicit true)))
+          ((Group _ (:array {value (Symbol "module/exports")} :rest))
+            (raise (variant Error InvalidModuleExports (get form start))))
+          (_ (vector/push (get scope declarations) form)))
+        (visit state scope forms (+ at 1) root)))))
+
+(fn collect [(owner text/T) (doc reader/Document)] (result/T File Error)
+  (let/* [(state (new State (set/create) (vector/create))) (entry (begin-scope))]
+    (do (set/insert (get state names) owner)
+      (try-result (visit state entry (get doc roots) 0 true))
+      (variant _ Ok (new File (finish owner entry) (array/of-vector (get state namespaces)))))))
+
+(fn format-error [(file text/T) (source text/T) (error Error)] text/T
+  (match error
+    ((Invalid at) (reader/diagnostic file source at "invalid import"))
+    ((Duplicate at name) (reader/diagnostic file source at (text/format "duplicate name " name)))
+    ((InvalidModuleName at) (reader/diagnostic file source at "invalid module name"))
+    ((DuplicateModuleName at) (reader/diagnostic file source at "duplicate module name"))
+    ((InvalidModuleExports at) (reader/diagnostic file source at "invalid module exports"))))

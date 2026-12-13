@@ -317,6 +317,45 @@ try {
     assert.equal(follow(8, name), path + ':' + row + ':8')
     assert.equal(definitionAt(8, column(8, name) + name.length + 1), path + ':' + row + ':14')
   }
+  // Compare declaration tokens, including a generic head and a sibling alias
+  // used before its target. The dX lookup command has no filesystem grant.
+  const lookupWasm = join(cwd, 'lookup.wasm')
+  run(0, 'build', join(repo, 'compiler/lookup.dx'), '-o', lookupWasm)
+  function lookup(status, input, ...args) {
+    const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y', lookupWasm, ...args],
+      {cwd, encoding: 'utf8', input})
+    assert.equal(result.status, status, result.stderr)
+    assert.equal(status ? result.stdout : result.stderr, '')
+    return (status ? result.stderr : result.stdout).trimEnd()
+  }
+  const inline = [
+    '(namespace client (import pkg/lib :as x) (fn use [] i32/T (x/id 42)))',
+    '(namespace pkg/lib :as m',
+    '  (struct/opaque T [(x i32/T)])',
+    '  (fn (id A) [(v A)] A v)',
+    '  (fn/private hidden [] i32/T 0)',
+    '  (fn visible [] i32/T (hidden)))',
+    '(fn use [(x m/T)] m/T (m/id x))',
+  ]
+  const program = inline.join('\r\n')
+  const input = join(cwd, 'inline.dx')
+  writeFileSync(input, program)
+  for (const [line, kind, name, owner] of [
+    [1, 'fn', 'x/id', 'client'], [6, 'fn', 'hidden', 'pkg/lib'],
+    [7, 'type', 'm/T'], [7, 'fn', 'm/id'],
+  ]) {
+    const column = inline[line - 1].indexOf(name) + 1
+    assert.ok(column > 0)
+    const target = compiler.definition_at(input, line, column)
+    assert.equal(lookup(0, program, ...(owner ? ['--from', owner] : []), kind, name),
+      target.replace(input, '<stdin>'))
+  }
+  assert.equal(lookup(1, program, 'fn', 'm/hidden'), 'private fn m/hidden')
+  assert.equal(lookup(1, program, 'fn', 'x/id'), 'unknown fn x/id')
+  assert.equal(lookup(1, '(import other)', 'fn', 'other/id'), 'namespace unavailable in input: other')
+  const duplicate = '(fn f [] i32/T 0)\n(fn/private f [] i32/T 1)'
+  assert.throws(() => compiler.compile(duplicate, '{}'), /DuplicateName/)
+  assert.equal(lookup(1, duplicate, 'fn', 'f'), '<stdin>:2:13: duplicate name f')
   // Standalone checks normally skip qualification. A query on a valid
   // type must still report a later source error exactly as dx check does.
   writeFileSync(join(cwd, file), '(struct T [])\n(fn bad [(x T)] bool/T 42)')

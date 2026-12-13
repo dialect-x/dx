@@ -24,7 +24,7 @@ Use `tests/commands.sh --list` for focused command checks. For example, `tests/c
 
 Write pure library examples as named boolean tests in `tests/*_test.dx` where practical. Use `./dx test --filter TEXT FILE` while editing and `./dx test` for discovery. Run `./dx test FILE.md` explicitly after editing documentation examples with named tests. Keep host-level checks for CLI output, process status, foreign interfaces and independent comparisons.
 
-Create new files with exclusive writes (for example, Python `open(path, "x")` or Bash `set -C` before redirecting). If a path exists, inspect the file and its callers before editing. Untracked files can contain existing work.
+Create new files with exclusive writes (for example, Python `open(path, "x")` or Bash `set -C` before redirecting). If a path exists, inspect the file and its callers before editing. Untracked files can contain existing work. For scripted edits across files, transform each destination’s own contents and assert the expected context before writing. After a test migration, check the discovered names as well as the pass count.
 
 When adding a construct, give it a focused MoonBit test and exercise its ordinary entry point.
 

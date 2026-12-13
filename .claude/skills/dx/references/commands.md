@@ -188,6 +188,12 @@ The [example](../../../../examples/time.dx) forwards the child's output and repo
 
 Portable builds carry the import without permissions. The [restricted runner](#restricted-wasm-commands) accepts the scalar `now` operation from the [WASI monotonic clock interface](https://github.com/WebAssembly/wasi-clocks/blob/v0.2.0/wit/monotonic-clock.wit). For a clock-only command use `./dx run --allow-wasi wasi:clocks/monotonic-clock@0.2.0 clock.wasm`. This runner does not supply the streams or process imports used by the timing example. The source and native flags control this specific adapter. Their existing Preview 1 host remains available.
 
+## Looking up declarations in one file
+
+Run `./dx run compiler/lookup.dx fn map < std/array.dx` to locate the name token of a generic function. The result is `<stdin>:line:column` with one-based scalar columns. The other kinds are `type`, `trait` and `global`. Use a qualified name to follow an inline namespace alias. Use `--from PATH` with the namespace’s declared path to query its own scope, including private declarations.
+
+The dX index only reads stdin. It indexes written declarations and does not load other files, generate declarations, bind local variables or type-check bodies. Use `./dx definition FILE LINE COLUMN` for a checked reference at a use site.
+
 ## Querying types
 
 Use `./dx type FILE LINE COLUMN` to print a type. Lines and columns start at one. Columns count Unicode scalars. Place the cursor inside an identifier. For example, try these positions in [the file finder](../../../../tools/find-files.dx).

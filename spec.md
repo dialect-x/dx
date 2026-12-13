@@ -308,7 +308,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Build a pure source module representation on top of the [reader](compiler/reader.dx) and [import bindings](compiler/imports.dx). Separate module options, declarations and inline namespace bodies while preserving original form identities and source order. Compare `module/name`, `module/exports`, duplicate options and namespace isolation with [the bootstrap compiler](src/imports.mbt). Feed this representation to the dependency report before moving on to declaration indexing and name resolution.
+Extend [declaration lookup](compiler/lookup.dx) across local source files. Use an injected loader and keep file access under an explicit read grant. Resolve imports relative to the source root, register inline namespaces before traversing imports, and load each source once even through cycles. Keep file identity with every location. Compare alias changes, shared dependencies, private names and missing imports with bootstrap definition queries. Defer manifest and external library resolution until local source lookup works.
 
 ## Design goals
 
@@ -413,9 +413,13 @@ Run `./dx run compiler/ranges.dx < compiler/reader.dx` to inspect half-open UTF-
 
 Run `tests/commands.sh source-ranges` to compare written ranges, expanded forms, numeric bits and diagnostics against the MoonBit compiler. Reader acceptance alone does not establish that a program type checks.
 
-### Import bindings
+### Source modules and lookup
 
-[Import collection](compiler/imports.dx) records each binding’s owner, target, alias, source offset and whether it came from an inline namespace. Repeated imports remain separate occurrences. The [dependency report](compiler/deps.dx) reads files directly and deduplicates graph edges. For example, `./dx run --read-dir compiler compiler/deps.dx --direct deps` lists the tool’s own imports. The graph uses source spellings and does not resolve external libraries. See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).
+[Module collection](compiler/modules.dx) separates the entry module and inline namespaces. Each owns its debug name, explicit export setting, import bindings and declarations. Repeated imports remain separate occurrences. Bindings and declarations retain the original reader forms in source order within each collection.
+
+The [declaration index](compiler/symbols.dx) records function, type, trait and global names separately and keeps their name tokens. [Lookup](compiler/lookup.dx) resolves local and alias-qualified names within one document. It distinguishes private names from unavailable namespaces. It does not check signatures, bodies, opaque field access or generated declarations. Run `./dx test compiler` and `tests/commands.sh tree-tools type-query source-ranges` to compare with the bootstrap compiler.
+
+The [dependency report](compiler/deps.dx) reads files directly and deduplicates graph edges. For example, `./dx run --read-dir compiler compiler/deps.dx --direct deps` lists the tool’s own imports. The graph uses source spellings and does not resolve external libraries. See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).
 
 ### Migration stages
 

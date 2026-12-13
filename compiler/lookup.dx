@@ -1,0 +1,46 @@
+(import modules)
+(import reader)
+(import symbols)
+(import std/array)
+(import std/cli)
+(import std/result)
+(import std/text)
+
+(fn/private spelling [(kind symbols/Kind)] text/T
+  (match kind
+    ((Function) "fn")
+    ((Type) "type")
+    ((Trait) "trait")
+    ((Global) "global")))
+
+(fn/private resolve [(source text/T) (owner text/T) (kind symbols/Kind) (name text/T)] (result/T text/T text/T)
+  (let/* [(doc (try-result (reader/read source)
+    :map-error (lambda [error] (reader/format-error "<stdin>" source error))))
+    (file (try-result (modules/collect "" doc)
+      :map-error (lambda [error] (modules/format-error "<stdin>" source error))))
+    (explain (lambda [(error symbols/Error)] text/T
+      (match error
+        ((Duplicate at label) (reader/diagnostic "<stdin>" source at (text/format "duplicate name " label)))
+        ((MissingScope path) (text/format "namespace unavailable in input: " path))
+        ((Unknown _) (text/format "unknown " (spelling kind) " " name))
+        ((Private _) (text/format "private " (spelling kind) " " name)))))
+    (index (try-result (symbols/collect file) :map-error explain))
+    (item (try-result (symbols/lookup index owner kind name) :map-error explain))]
+    (variant _ Ok (reader/location "<stdin>" source (get (get item token) start)))))
+
+(fn/private run [(owner text/T) (kind symbols/Kind) (name text/T)] unit/T
+  (match (cli/read-stdin-text)
+    ((Err _) (do (cli/eprintln "cannot read source") (cli/exit 1)))
+    ((Ok source)
+      (match (resolve source owner kind name)
+        ((Ok location) (cli/println location))
+        ((Err message) (do (cli/eprintln message) (cli/exit 1)))))))
+
+(fn main [] unit/T
+  (cli/parse-as "lookup" "Locate a declaration in one dX source file on stdin."
+    (cli/combine3
+      (cli/option-or "from" "" "f" "PATH" "Resolve from this inline namespace.")
+      (cli/required-choice "kind" (array/literal symbols/Kind
+        (variant _ Function) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+      (cli/required "name" "Local name or alias-qualified reference.")
+      run)))

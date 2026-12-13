@@ -79,12 +79,25 @@ try {
   assert.deepEqual(report(root, '-d', 'view'), ['model', 'std/json'])
   assert.deepEqual(report(root, '-r', 'std/json'), ['std/json', 'view', 'app'])
   assert.deepEqual(report(root, 'alone'), ['alone'])
+  const named = '(module/name "entry") (namespace n (module/name "inner") ' +
+    '(module/exports explicit) (import std/text)) (fn ok [] i32/T 1)'
+  const wat = session.compile(named, '{}')
+  assert.ok(wat.startsWith('(module $"entry"') && wat.includes('(export "ok")'))
+  writeFileSync(entry, named)
+  assert.deepEqual(report(root, 'app'), ['app', 'n', 'std/text'])
   writeFileSync(entry, '(import sub/b)')
   mkdirSync(join(root, 'sub'))
   writeFileSync(join(root, 'sub/b.dx'), '(import app)')
   assert.deepEqual(report(root, 'app'), ['app', 'sub/b'])
 
   for (const [source, expected, diagnostic] of [
+    ['(module/name "")', /InvalidModuleName/, 'invalid module name'],
+    ['(module/name "x") (module/name 1)', /InvalidModuleName/, 'invalid module name'],
+    ['(module/name "x") (module/name "x")', /DuplicateModuleName/, 'duplicate module name'],
+    ['(namespace lib\n  (module/name false))', /InvalidModuleName/, '2:3: invalid module name'],
+    ['(module/exports private)', /module\/exports explicit/, 'invalid module exports'],
+    ['(module/exports explicit) (module/exports explicit)', /module\/exports explicit/, 'invalid module exports'],
+    ['(namespace lib (module/exports))', /module\/exports explicit/, 'invalid module exports'],
     ['(import x//y)', /InvalidImport/, 'invalid import'],
     ['(import std/text :as a/b)', /InvalidImport/, 'invalid import'],
     ['(import std/text :as)', /InvalidImport/, 'invalid import'],

@@ -1,0 +1,89 @@
+(import modules)
+(import reader)
+(import std/array)
+(import std/equal)
+(import std/hash)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+
+; Different kinds can share a spelling. Keep the token for definition queries
+; and the enclosing declaration for later signature and body checks.
+(enum Kind (Function) (Type) (Trait) (Global) :derive [equal/Eq hash/Hash])
+(struct/private Key [(kind Kind) (name text/T)] :derive [equal/Eq hash/Hash])
+(struct Definition [(owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
+(struct/private Scope [(aliases (map/T text/T text/T)) (definitions (map/T Key Definition))])
+(struct/opaque T [(scopes (map/T text/T Scope))])
+(enum Error (Duplicate i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
+
+(fn/private category [(tag text/T)] (option/T Kind)
+  (match tag
+    ((:or "fn" "fn/private" "import-fn" "import-values") (variant _ Some (variant Kind Function)))
+    ((:or "struct" "struct/private" "struct/opaque" "enum" "enum/private" "enum/opaque"
+      "type/alias" "type/alias/private" "trait/view" "trait/private&view")
+      (variant _ Some (variant Kind Type)))
+    ((:or "trait" "trait/private") (variant _ Some (variant Kind Trait)))
+    ((:or "global" "import-global") (variant _ Some (variant Kind Global)))
+    (_ (variant _ None))))
+
+(fn/private name-token [(head reader/Form) (kind Kind)] reader/Form
+  (match (get head value)
+    ((Group 40 (:array {value (Symbol "mut")} name)) :when (equal/same kind (variant Kind Global)) name)
+    ((Group 40 (:array name :rest)) name)
+    (_ head)))
+
+(fn/private declare [(scope Scope) (owner text/T) (form reader/Form)] (result/T unit/T Error)
+  (match (get form value)
+    ((Group _ (:array {value (Symbol tag)} head :rest))
+      (match (category tag)
+        ((None) (variant _ Ok ()))
+        ((Some kind)
+          (let token (name-token head kind)
+            (match (get token value)
+              ((Symbol name)
+                (let/* [(key (new Key kind name)) (table (get scope definitions))
+                  (private (text/contains tag "/private"))]
+                  (if (map/contains table key)
+                    (raise (variant Error Duplicate (get token start) name))
+                    (variant _ Ok (map/put table key (new Definition owner token form private))))))
+              (_ (variant _ Ok ())))))))
+    (_ (variant _ Ok ()))))
+
+(fn/private register [(index T) (body modules/T)] (result/T unit/T Error)
+  (let/* [(scope (new Scope (map/create) (map/create))) (owner (get body owner))]
+    (do
+      (array/for-each (get body imports) (lambda [binding]
+        (map/put (get scope aliases) (get binding alias) (get binding target))))
+      (try-result (array/try-for-each (get body declarations) (lambda [form] (declare scope owner form))))
+      (variant _ Ok (map/put (get index scopes) owner scope)))))
+
+(fn collect [(file modules/File)] (result/T T Error)
+  (let index (new T (map/create))
+    (do
+      (try-result (register index (get file entry)))
+      (try-result (array/try-for-each (get file namespaces) (lambda [body] (register index body))))
+      (variant _ Ok index))))
+
+(fn/private find [(scope Scope) (kind Kind) (name text/T) (external bool/T)] (result/T Definition Error)
+  (match (map/get (get scope definitions) (new Key kind name))
+    ((None) (raise (variant Error Unknown name)))
+    ((Some item)
+      (if (and external (get item private)) (raise (variant Error Private name))
+        (variant _ Ok item)))))
+
+; A qualified reference crosses exactly one import boundary.
+(fn lookup [(index T) (owner text/T) (kind Kind) (spelling text/T)] (result/T Definition Error)
+  (match (map/get (get index scopes) owner)
+    ((None) (raise (variant Error MissingScope owner)))
+    ((Some scope)
+      (match (text/split-once spelling "/")
+        ((None) (find scope kind spelling false))
+        ((Some parts)
+          (match (map/get (get scope aliases) (get parts first))
+            ((None) (find scope kind spelling false))
+            ((Some target)
+              (match (map/get (get index scopes) target)
+                ((None) (raise (variant Error MissingScope target)))
+                ((Some imported) (find imported kind (get parts second) true))))))))))

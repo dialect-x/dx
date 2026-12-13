@@ -1,0 +1,50 @@
+(import modules)
+(import reader)
+(import std/array)
+(import std/option)
+(import std/result)
+
+(test "bindings retain source order, repeated occurrences and separate alias scopes"
+  (match (reader/read "(import a/b) (namespace n :as x (import a/b :as x)) (import a/b)")
+    ((Err _) false)
+    ((Ok doc)
+      (match (modules/collect "root" doc)
+        ((Ok {entry {owner "root" imports (:array
+          {target "a/b" alias "b" inline false form {start 0}}
+          {target "n" alias "x" inline true form {start 13}}
+          {target "a/b" alias "b" inline false form {start 52}})}
+          namespaces (:array {owner "n" imports (:array
+            {target "a/b" alias "x" inline false form {start 32}})})}) true)
+        (_ false)))))
+
+(test "comments and nested expressions do not declare imports or module options"
+  (match (reader/read "; (import a)\n(fn f [] unit/T (import b)) (test \"x\" (module/name 1))")
+    ((Err _) false)
+    ((Ok doc)
+      (match (modules/collect "root" doc)
+        ((Ok {entry {imports (:array) declarations (:array _ _) name (None) explicit false}}) true)
+        (_ false)))))
+
+(test "module options belong to their own body and repeated forms retain identity"
+  (match (reader/read "(fn f) (module/name \"entry\") (namespace a (module/exports explicit) (fn f) (module/name \"child\")) (fn f) (namespace b)")
+    ((Err _) false)
+    ((Ok doc)
+      (match (modules/collect "app" doc)
+        ((Ok {entry {name (Some "entry") explicit false declarations (:array first last)}
+          namespaces (:array
+            {owner "a" name (Some "child") explicit true declarations (:array inner)}
+            {owner "b" name (None) explicit false declarations (:array)})})
+          (match (get doc roots)
+            ((:array before _ {value (Group _ (:array _ _ _ child _))} after _)
+              (and (ref/same first before) (ref/same last after) (ref/same inner child)
+                (! (ref/same first last)) (! (ref/same first inner))))
+            (_ false)))
+        (_ false)))))
+
+(test "an inline module cannot replace its named owner"
+  (match (reader/read "(namespace app)")
+    ((Err _) false)
+    ((Ok doc)
+      (match (modules/collect "app" doc)
+        ((Err (Duplicate 0 "app")) true)
+        (_ false)))))

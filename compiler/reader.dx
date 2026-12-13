@@ -154,9 +154,12 @@
 (fn/private delimiter [(code i32/T)] text/T
   (text/from-code-units (array/literal i32/T code) 0 1))
 
-(fn diagnostic [(label text/T) (source text/T) (at i32/T) (message text/T)] text/T
+(fn location [(label text/T) (source text/T) (at i32/T)] text/T
   (let where (advance source at 0 1 1)
-    (text/format label ":" (get where line) ":" (get where column) ": " message)))
+    (text/format label ":" (get where line) ":" (get where column))))
+
+(fn diagnostic [(label text/T) (source text/T) (at i32/T) (message text/T)] text/T
+  (text/format (location label source at) ": " message))
 
 (fn format-error [(label text/T) (source text/T) (error Error)] text/T
   (let/* [(at (match error

@@ -1,0 +1,53 @@
+(import symbols)
+(import modules)
+(import reader)
+(import std/array)
+(import std/result)
+
+(fn/private index [(source text/T)] symbols/T
+  (match (reader/read source)
+    ((Err _) (trap))
+    ((Ok doc)
+      (match (modules/collect "" doc)
+        ((Err _) (trap))
+        ((Ok file)
+          (match (symbols/collect file)
+            ((Ok table) table)
+            ((Err _) (trap))))))))
+
+(test "a function, type and mutable global can share a spelling"
+  (let table (index "(fn F [] i32/T 1) (struct F []) (global (mut F) i32/T 2)")
+    (and
+      (match (symbols/lookup table "" (variant _ Function) "F")
+        ((Ok {token {start 4}}) true) (_ false))
+      (match (symbols/lookup table "" (variant _ Type) "F")
+        ((Ok {token {start 26}}) true) (_ false))
+      (match (symbols/lookup table "" (variant _ Global) "F")
+        ((Ok {token {start 45}}) true) (_ false))
+      (! (result/is-ok (symbols/lookup table "" (variant _ Trait) "F"))))))
+
+(test "aliases are local, forward references work and imports do not re-export names"
+  (let table (index "(namespace a (import pkg/b :as x)) (namespace pkg/b :as y (fn (id A) [(x A)] A x))")
+    (match (symbols/lookup table "a" (variant _ Function) "x/id")
+      ((Ok first)
+        (match (symbols/lookup table "" (variant _ Function) "y/id")
+          ((Ok second)
+            (and (ref/same first second)
+              (! (result/is-ok (symbols/lookup table "" (variant _ Function) "x/id")))
+              (! (result/is-ok (symbols/lookup table "a" (variant _ Function) "y/id")))
+              (! (result/is-ok (symbols/lookup table "" (variant _ Function) "a/x/id")))))
+          (_ false)))
+      (_ false))))
+
+(test "private types stay local and opaque types expose the name"
+  (let table (index "(namespace n (enum/private Secret (A)) (struct/opaque (Box A) [(x A)]))")
+    (and (result/is-ok (symbols/lookup table "n" (variant _ Type) "Secret"))
+      (match (symbols/lookup table "" (variant _ Type) "n/Secret")
+        ((Err (Private "Secret")) true) (_ false))
+      (result/is-ok (symbols/lookup table "" (variant _ Type) "n/Box")))))
+
+(test "trait names, operator functions and alias types use distinct keys"
+  (let table (index "(namespace math (trait Add (sum [Self Self] Self)) (fn + [(x i32/T) (y i32/T)] i32/T (i32/+ x y)) (type/alias T i32/T))")
+    (and (result/is-ok (symbols/lookup table "" (variant _ Trait) "math/Add"))
+      (result/is-ok (symbols/lookup table "" (variant _ Function) "math/+"))
+      (result/is-ok (symbols/lookup table "" (variant _ Type) "math/T")))))

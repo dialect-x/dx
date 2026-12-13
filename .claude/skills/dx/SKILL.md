@@ -121,6 +121,8 @@ Use [structural selectors](references/commands.md#structural-editing) for scoped
 
 When adding a standard library module, register its embedded source in both `src/moon.pkg` and `src/imports.mbt`. Test an aliased import and check in `tests/command-reachability.mjs` that an unused import leaves the empty command binary unchanged.
 
+For a declaration by name in one document, use [dX lookup](references/commands.md#looking-up-declarations-in-one-file). Compare the original name token with the bootstrap compiler’s `definition_at` on a use site. Include generic heads and a forward import in a sibling namespace.
+
 For dependency impact, use `./dx run --read-dir std compiler/deps.dx --prefix std --reverse std/MODULE`. For a known file, pass it directly or scope a directory query with `(inside (file "NAME.dx") SELECTOR)` to skip parsing unrelated files. See [directory and data queries](references/commands.md#directory-and-data-queries).
 
 ## Typed data
