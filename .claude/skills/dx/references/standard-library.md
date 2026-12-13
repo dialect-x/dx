@@ -194,6 +194,7 @@ Use `(array/sorted-by items key)` to sort by a derived key. Only the key type ne
 
 Search those records with the same projection. For example, `(array/equal-range-by people "Ada" (lambda [p] (get p name)))` returns a half-open index range containing everyone named Ada. For an absent key both indices give its insertion point. Use `array/lower-bound-by` or `array/upper-bound-by` with the same arguments for either endpoint. The input must already be sorted by that projection. Only the key type requires `order/Ord`. Each endpoint search calls the projection once per probe, at most ⌈log₂(n + 1)⌉ times.
 
+Booleans implement `order/Ord` with `false` before `true`. For example, `(array/sorted-by jobs (lambda [job] (get job done)))` puts unfinished jobs first and preserves input order within each group. A derived record comparison instead uses the next field to break a tie. See the [boolean ordering tests](../../../../tests/bool_order_test.dx).
 
 Text implements `order/Ord` by comparing unsigned UTF-16 code units from left to right. The first differing unit determines the order, and a proper prefix comes first. Strings compare equal exactly when `text/=` returns true.
 

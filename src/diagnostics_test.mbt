@@ -16,14 +16,17 @@ test "compiler diagnostics" {
   let box_parents = parents +
     "(struct (Box T) [(x T)]) (fn (a T) [(x (Box T))] i32/T 1) (impl A Box (code a)) (fn (b (T B)) [(x (Box T))] i32/T 2) (impl B Box (code b)) "
   let default_method = "(trait Measure (read [Self] i32/T :default fallback)) "
+  let only_eq = "(import std/equal) (struct OnlyEq [] :derive [equal/Eq]) "
   let cases : Array[(String, @dx.CompileError)] = [
     (
-      "(import std/array) (fn f [(xs (array/T i32/T))] (array/T i32/T) (array/sorted-by xs (lambda [x] (> x 0))))",
-      @dx.MissingImpl("order/Ord", "bool/T"),
+      only_eq +
+      "(import std/array) (fn f [(xs (array/T i32/T))] (array/T i32/T) (array/sorted-by xs (lambda [x] (new OnlyEq))))",
+      @dx.MissingImpl("order/Ord", "OnlyEq"),
     ),
     (
-      "(import std/array) (fn f [] (array/T bool/T) (array/sorted (array/literal bool/T true false)))",
-      @dx.MissingImpl("order/Ord", "bool/T"),
+      only_eq +
+      "(import std/array) (fn f [] (array/T OnlyEq) (array/sorted (array/literal OnlyEq (new OnlyEq))))",
+      @dx.MissingImpl("order/Ord", "OnlyEq"),
     ),
     (default_method, @dx.InvalidMethodDefault("Measure", "read", "fallback")),
     (
@@ -227,8 +230,9 @@ test "compiler diagnostics" {
       @dx.MissingImpl("equal/Eq", "Missing"),
     ),
     (
-      "(import std/list) (import std/order) (fn bad [(xs (list/T bool/T))] order/T (order/compare xs xs))",
-      @dx.MissingImpl("order/Ord", "bool/T"),
+      only_eq +
+      "(import std/list) (import std/order) (fn bad [(xs (list/T OnlyEq))] order/T (order/compare xs xs))",
+      @dx.MissingImpl("order/Ord", "OnlyEq"),
     ),
     (
       "(import std/pair) (import-values both \"m\" \"both\" [] (pair/T i32/T i32/T)) (fn bad [] (FnRef (pair/T i32/T i32/T)) (ref/func both))",

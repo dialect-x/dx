@@ -26,6 +26,10 @@
 (fn (compare (Item Ord)) [(left Item) (right Item)] T
   (method Ord compare left right))
 
+(fn/private compare-bool [(left bool/T) (right bool/T)] T
+  (if (equal/bool left right) (variant T Equal)
+    (if left (variant T Greater) (variant T Less))))
+
 (fn/private compare-i32 [(left i32/T) (right i32/T)] T
   (if (< left right) (variant T Less)
     (if (= left right) (variant T Equal) (variant T Greater))))
@@ -37,6 +41,7 @@
 (fn/private compare-i31 [(left i31/T) (right i31/T)] T
   (compare-i32 (i32/from-i31 left) (i32/from-i31 right)))
 
+(impl Ord bool/T (compare compare-bool))
 (impl Ord i31/T (compare compare-i31))
 (impl Ord i32/T (compare compare-i32))
 (impl Ord i64/T (compare compare-i64))

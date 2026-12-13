@@ -10738,13 +10738,14 @@ test "derived record bounds retain the trait required by a custom field implemen
   let declarations =
     #|(import std/equal :as e)
     #|(import std/order :as o)
+    #|(struct OnlyEq [] :derive [e/Eq])
     #|(struct (Key A) [(value A)])
     #|(fn/private (same (A o/Ord)) [(x (Key A)) (y (Key A))] bool/T
     #|  (e/same (get x value) (get y value)))
     #|(impl e/Eq Key (equal same))
     #|(struct (Row A) [(key (Key A))] :derive [e/Eq])
   let forms = @dx.read(
-    declarations + "(fn bad [(r (Row bool/T))] bool/T (e/same r r))",
+    declarations + "(fn bad [(r (Row OnlyEq))] bool/T (e/same r r))",
   )
   let error = try {
     ignore(@dx.compile_wat(forms))
@@ -10752,7 +10753,7 @@ test "derived record bounds retain the trait required by a custom field implemen
   } catch {
     e => Some(e)
   }
-  assert_eq(error, Some(@dx.MissingImpl("order/Ord", "bool/T")))
+  assert_eq(error, Some(@dx.MissingImpl("order/Ord", "OnlyEq")))
 }
 
 ///|
@@ -10909,12 +10910,12 @@ test "derived enum hash bounds follow payloads and leave phantom parameters unco
 
 ///|
 test "derived record ordering checks the parent, field bounds and mutability" {
-  let prefix = "(import std/equal :as e) (import std/order :as o) "
+  let prefix = "(import std/equal :as e) (import std/order :as o) (struct OnlyEq [] :derive [e/Eq]) "
   for
     (source, expected) in [
       (
-        "(struct Key [(id bool/T)] :derive [e/Eq o/Ord])",
-        Some(@dx.DerivedFieldMissingImpl("Key", "id", "order/Ord", "bool/T")),
+        "(struct Key [(id OnlyEq)] :derive [e/Eq o/Ord])",
+        Some(@dx.DerivedFieldMissingImpl("Key", "id", "order/Ord", "OnlyEq")),
       ),
       (
         "(struct Key [(mut id i32/T)] :derive [e/Eq o/Ord])",
@@ -10925,12 +10926,12 @@ test "derived record ordering checks the parent, field bounds and mutability" {
         Some(@dx.MissingImpl("equal/Eq", "Key")),
       ),
       (
-        "(struct (Key A Mark) [(id A)] :derive [o/Ord e/Eq]) (fn cmp [(x (Key i32/T bool/T))] o/T (o/compare x x))",
+        "(struct (Key A Mark) [(id A)] :derive [o/Ord e/Eq]) (fn cmp [(x (Key i32/T OnlyEq))] o/T (o/compare x x))",
         None,
       ),
       (
-        "(struct (Key A Mark) [(id A)] :derive [o/Ord e/Eq]) (fn cmp [(x (Key bool/T i32/T))] o/T (o/compare x x))",
-        Some(@dx.MissingImpl("order/Ord", "bool/T")),
+        "(struct (Key A Mark) [(id A)] :derive [o/Ord e/Eq]) (fn cmp [(x (Key OnlyEq i32/T))] o/T (o/compare x x))",
+        Some(@dx.MissingImpl("order/Ord", "OnlyEq")),
       ),
     ] {
     let forms = @dx.read(prefix + source)
@@ -10946,7 +10947,7 @@ test "derived record ordering checks the parent, field bounds and mutability" {
 
 ///|
 test "derived enum ordering infers payload bounds and preserves phantom parameters" {
-  let prefix = "(import std/equal :as e) (import std/order :as o) "
+  let prefix = "(import std/equal :as e) (import std/order :as o) (struct OnlyEq [] :derive [e/Eq]) "
   for
     (source, expected) in [
       (
@@ -10954,18 +10955,18 @@ test "derived enum ordering infers payload bounds and preserves phantom paramete
         None,
       ),
       (
-        "(enum Bad (Good) (Bad i32/T bool/T) :derive [e/Eq o/Ord])",
+        "(enum Bad (Good) (Bad i32/T OnlyEq) :derive [e/Eq o/Ord])",
         Some(
-          @dx.DerivedFieldMissingImpl("Bad", "Bad[2]", "order/Ord", "bool/T"),
+          @dx.DerivedFieldMissingImpl("Bad", "Bad[2]", "order/Ord", "OnlyEq"),
         ),
       ),
       (
-        "(enum (Token A Mark) (One A) :derive [e/Eq o/Ord]) (fn cmp [(x (Token i32/T bool/T))] o/T (o/compare x x))",
+        "(enum (Token A Mark) (One A) :derive [e/Eq o/Ord]) (fn cmp [(x (Token i32/T OnlyEq))] o/T (o/compare x x))",
         None,
       ),
       (
-        "(enum (Token A Mark) (One A) :derive [e/Eq o/Ord]) (fn cmp [(x (Token bool/T i32/T))] o/T (o/compare x x))",
-        Some(@dx.MissingImpl("order/Ord", "bool/T")),
+        "(enum (Token A Mark) (One A) :derive [e/Eq o/Ord]) (fn cmp [(x (Token OnlyEq i32/T))] o/T (o/compare x x))",
+        Some(@dx.MissingImpl("order/Ord", "OnlyEq")),
       ),
     ] {
     let forms = @dx.read(prefix + source)
@@ -11015,15 +11016,15 @@ test "derive traces nested obligations at the declared field" {
 
 ///|
 test "derive errors locate the written record field or enum payload in its module" {
-  let imports = "(import std/order :as o) (import std/equal :as e)\r\n"
+  let imports = "(import std/order :as o) (import std/equal :as e) (struct OnlyEq [] :derive [e/Eq])\r\n"
   for
     (decl, field, line, column) in [
       (
-        "(struct Row [(first i32/T)\r\n  (second bool/T)] :derive [e/Eq o/Ord])",
+        "(struct Row [(first i32/T)\r\n  (second OnlyEq)] :derive [e/Eq o/Ord])",
         "second", 3, 11,
       ),
       (
-        "(enum (Row A) (One A) (Other i32/T ; bool/T\r\n  bool/T) :derive [e/Eq o/Ord])",
+        "(enum (Row A) (One A) (Other i32/T ; OnlyEq\r\n  OnlyEq) :derive [e/Eq o/Ord])",
         "Other[2]", 3, 3,
       ),
     ] {
@@ -11045,7 +11046,7 @@ test "derive errors locate the written record field or enum payload in its modul
           "Row",
           field,
           "o/Ord",
-          "bool/T",
+          "OnlyEq",
           required_by=[],
         ),
       ),
@@ -11128,8 +11129,9 @@ test "array Display requires its element to implement Display" {
 test "sorting nested arrays requires Ord on their elements" {
   let forms = @dx.read(
     (
-      #|(import std/array)
-      #|(fn sort-rows [(rows (array/T (array/T bool/T)))] unit/T (array/sort rows))
+      #|(import std/array) (import std/equal)
+      #|(struct OnlyEq [] :derive [equal/Eq])
+      #|(fn sort-rows [(rows (array/T (array/T OnlyEq)))] unit/T (array/sort rows))
     ),
   )
   let error = try {
@@ -11138,7 +11140,7 @@ test "sorting nested arrays requires Ord on their elements" {
   } catch {
     e => Some(e)
   }
-  assert_eq(error, Some(@dx.MissingImpl("order/Ord", "bool/T")))
+  assert_eq(error, Some(@dx.MissingImpl("order/Ord", "OnlyEq")))
 }
 
 ///|

@@ -198,9 +198,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [64-bit keys](tests/i64_hash_test.dx) work in maps, sets and records deriving `hash/Hash`. The hash uses both halves of the integer, and `duration/T` keys retain nanosecond precision.
 
+[Boolean ordering](tests/bool_order_test.dx) places `false` before `true` in ordered collections, derived comparisons and stable projection sorts.
+
 ## Next small milestone
 
-Support `order/Ord` for `bool/T` with `false` before `true`. Check derived ordering on records combining booleans and 64-bit offsets, sorting by a boolean projection and ordered map keys. Keep the missing-trait diagnostics and their source positions covered using a local equality-only type.
+Shorten the edit-to-diagnostic test cycle. Expose the existing file-based CLI diagnostics, imports and recovery checks as focused Wasm groups. Share a single CLI build when running several groups, retain fresh processes and isolated fixtures, and measure the time to verify a diagnostic change against the full suite.
 
 ## Design goals
 

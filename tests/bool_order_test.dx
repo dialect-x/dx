@@ -1,0 +1,37 @@
+(import std/array)
+(import std/equal)
+(import std/map)
+(import std/order)
+
+(test "false precedes true and equal booleans compare equal"
+  (and
+    (match (order/compare false true) ((Less) true) (_ false))
+    (match (order/compare true false) ((Greater) true) (_ false))
+    (match (order/compare false false) ((Equal) true) (_ false))
+    (match (order/compare true true) ((Equal) true) (_ false))
+    (! (order/min true false))
+    (order/max false true)))
+
+(struct Event [(done bool/T) (offset i64/T)] :derive [equal/Eq order/Ord])
+
+(test "derived ordering uses the boolean first and signed offsets to break ties"
+  (let/* [(first (new Event false (i64/from-i32 -1)))
+    (second (new Event false (i64/literal "9223372036854775807")))
+    (last (new Event true (i64/literal "-9223372036854775808")))
+    (items (array/literal Event last second first))]
+    (equal/same (array/sorted items) (array/literal Event first second last))))
+
+(test "a boolean projection groups stably and locates the exact true range"
+  (let/* [(items (array/literal i32/T 3 -1 4 0 -2 1))
+    (positive (lambda [(x i32/T)] (> x 0)))
+    (sorted (array/sorted-by items positive))
+    ([start end] (array/equal-range-by sorted true positive))]
+    (and (equal/same sorted (array/literal i32/T -1 0 -2 3 4 1))
+      (= start 3) (= end 6))))
+
+(test "boolean map keys sort independently of insertion order"
+  (let table ((map/create bool/T i32/T))
+    (do
+      (map/put table true 1)
+      (map/put table false 0)
+      (equal/same (map/keys table) (array/literal bool/T false true)))))

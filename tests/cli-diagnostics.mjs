@@ -76,12 +76,12 @@ for (const [target, message] of [
     `${path}:3:3: '${target}' cannot implement 'read' of trait 'Read': ${message}`)
 }
 for (const [declaration, field, position] of [
-  ['(struct Row [(ok i32/T)\n  (flag bool/T)] :derive [e/Eq o/Ord])', 'flag', '3:9'],
-  ['(enum Row (A i32/T) (B i32/T ; bool/T\r\n    bool/T) :derive [e/Eq o/Ord])', 'B[2]', '3:5'],
+  ['(struct Row [(ok i32/T)\n  (flag OnlyEq)] :derive [e/Eq o/Ord])', 'flag', '3:9'],
+  ['(enum Row (A i32/T) (B i32/T ; OnlyEq\r\n    OnlyEq) :derive [e/Eq o/Ord])', 'B[2]', '3:5'],
 ]) {
-  const path = file('one/math.dx', '(import std/equal :as e) (import std/order :as o)\n' + declaration)
+  const path = file('one/math.dx', '(import std/equal :as e) (import std/order :as o) (struct OnlyEq [] :derive [e/Eq])\n' + declaration)
   rejected(['--file', entry, '--root', root],
-    `${path}:${position}: cannot derive implementation for Row: field ${field} requires bool/T to implement o/Ord`)
+    `${path}:${position}: cannot derive implementation for Row: field ${field} requires OnlyEq to implement o/Ord`)
 }
 const nestedField = file('one/math.dx', [
   '(import std/equal :as e)', '(import std/list :as xs)', '(struct Token [])',
