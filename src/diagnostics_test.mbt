@@ -1637,7 +1637,7 @@ test "file-local object functions stay hidden and repeated modifiers identify th
     } catch {
       err => Some(err)
     }
-    assert_eq(error, Some(@dx.UnboundNameAt("", 1, 41, name)))
+    assert_eq(error, Some(@dx.UnboundNameAt("", 1, 41, name, None)))
   }
   let error = try {
     ignore(
@@ -2239,15 +2239,15 @@ test "array callbacks keep independent holes and locate conflicting parameters a
 test "discard parameters do not introduce names or labels and retain argument checks" {
   let prefix = "(fn keep [(_ i32/T) (x i32/T)] i32/T x)\n"
   let cases : Array[(String, @dx.CompileError)] = [
-    ("(fn run [(_ i32/T)] i32/T _)", @dx.UnboundNameAt("", 2, 27, "_")),
+    ("(fn run [(_ i32/T)] i32/T _)", @dx.UnboundNameAt("", 2, 27, "_", None)),
     (
       "(fn run [(_ i32/T)] (-> i32/T) (lambda [] _))",
-      @dx.UnboundNameAt("", 2, 43, "_"),
+      @dx.UnboundNameAt("", 2, 43, "_", None),
     ),
-    ("(fn run [] i32/T (let _ 42 _))", @dx.UnboundNameAt("", 2, 28, "_")),
+    ("(fn run [] i32/T (let _ 42 _))", @dx.UnboundNameAt("", 2, 28, "_", None)),
     (
       "(fn run [] i32/T (let f (lambda [(_ i32/T)] _) (f 42)))",
-      @dx.UnboundNameAt("", 2, 45, "_"),
+      @dx.UnboundNameAt("", 2, 45, "_", None),
     ),
     (
       "(fn run [] i32/T (keep :_ 1 :x 2))",
@@ -2438,4 +2438,72 @@ test "lambda signature checks the explicit result before the body" {
     err => Some(err)
   }
   assert_eq(error, Some(@dx.LambdaResultTypeAt("", 3, 5, "i32/T", "bool/T")))
+}
+
+///|
+test "local suggestions respect lexical scope and Unicode edits" {
+  for
+    (prefix, token, suffix, suggestion) in [
+      ("(fn f [(count i32/T)] i32/T", "coutn", ")", Some("count")),
+      ("(fn f [(count i32/T)] i32/T", "cont", ")", Some("count")),
+      ("(fn f [(count i32/T)] i32/T", "counts", ")", Some("count")),
+      ("(fn f [(count i32/T)] i32/T", "cound", ")", Some("count")),
+      ("(fn f [(count i32/T)] i32/T", "cxxnt", ")", None),
+      ("(fn f [(count i32/T) (court i32/T)] i32/T", "coust", ")", None),
+      ("(fn f [(a𐐀b i32/T)] i32/T", "a🙂b", ")", Some("a𐐀b")),
+      ("(fn f [(ab🙂c i32/T)] i32/T", "abc", ")", Some("ab🙂c")),
+      ("(fn f [(ab i32/T)] i32/T", "ax", ")", None),
+      ("(fn f [(_ i32/T)] i32/T", "_", ")", None),
+      ("(fn f [] i32/T (do (let count 1 count)", "cont", "))", None),
+      ("(fn f [] i32/T (let/* [(total 1) (count", "cont", ")] count))", None),
+      (
+        "(fn f [] i32/T (let/* [(total 1) (count",
+        "ttoal",
+        ")] count))",
+        Some("total"),
+      ),
+      (
+        "(fn f [(count i32/T)] (-> i32/T) (lambda []",
+        "cont",
+        "))",
+        Some("count"),
+      ),
+      (
+        "(fn f [(count i32/T)] (-> i32/T i32/T) (lambda [count]",
+        "cont",
+        "))",
+        Some("count"),
+      ),
+      ("(fn f [(count (FnRef i32/T))] i32/T (", "cont", "))", Some("count")),
+      ("(fn f [(count (-> i32/T))] i32/T ((", "cont", " i32/T)))", None),
+      (
+        "(fn (id A) [(x A)] A x) (fn f [] i32/T (let identity id ((",
+        "identty",
+        " i32/T) 42)))",
+        Some("identity"),
+      ),
+      ("(fn f [(count (-> i32/T))] i32/T (", "cont", "))", Some("count")),
+      (
+        "(fn f [(count (-> i32/T))] (-> i32/T i32/T) (lambda [count] (",
+        "cont",
+        ")))",
+        None,
+      ),
+    ] {
+    let error = try {
+      ignore(
+        @dx.compile_source_with_loader(prefix + "\n  " + token + suffix, name => {
+          raise @dx.UnknownModule(name)
+        }),
+      )
+      None
+    } catch {
+      err => Some(err)
+    }
+    assert_eq(
+      error,
+      Some(@dx.UnboundNameAt("", 2, 3, token, suggestion)),
+      msg=prefix + token,
+    )
+  }
 }

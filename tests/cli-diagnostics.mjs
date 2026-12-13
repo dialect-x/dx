@@ -10,6 +10,8 @@ const visitorPath = file('visitor.dx', visitor)
 rejected(['--file', visitorPath], visitorPath + visitorDiagnostic)
 rejected(['--check-file', file('use-visitor.dx', '(import visitor) (fn run [] unit/T (visitor/visit))')],
   visitorPath + visitorDiagnostic)
+const typo = file('one/math.dx', '(fn n [] i32/T\r\n  (let amount 42 (do "🙂 amout" amout)))')
+rejected(['--file', entry, '--root', root], typo + ":2:32: unbound name 'amout'. Did you mean 'amount'?")
 const badLocal = '(fn n [] i32/T\r\n  (do (let lost 1 lost) "🙂 lost" lost))'
 const unknown = ":2:34: unbound name 'lost'"
 rejected(['--file', file('local.dx', badLocal)], join(root, 'local.dx') + unknown)

@@ -28,7 +28,7 @@ pub(all) suberror CompileError {
   InitializerTypeAt(String, Int32, Int32, String, String, String)
   GuardTypeAt(String, Int32, Int32, String)
   MatchArmTypeAt(String, Int32, Int32, Int32, String, String)
-  UnboundNameAt(String, Int32, Int32, String)
+  UnboundNameAt(String, Int32, Int32, String, String?)
   InvalidParameterDefault(String)
   ParameterDefaultAt(String, Int32, Int32, String)
   CallArityRangeAt(String, Int32, Int32, String, Int32, Int32, Int32)

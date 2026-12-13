@@ -193,7 +193,7 @@ fn Scope::format_text(
 ) -> CheckedExpr raise CompileError {
   guard self.registry.templates.get("text/of") is Some(render) &&
     self.registry.templates.get("text/join") is Some(join) else {
-    raise self.registry.unbound_name(callee)
+    raise self.unbound_name(callee, usage=CallUse)
   }
   let pieces = []
   for i, arg in args {

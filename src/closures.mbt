@@ -140,7 +140,7 @@ fn Scope::lookup(
   }
   let key = self.call_key(name, resolved)
   guard self.registry.templates.get(key) is Some(template) else {
-    raise self.registry.unbound_name(form)
+    raise self.unbound_name(form)
   }
   let bindings = self.records.callback_bindings(template, name, signature)
   let types = self.function_type_arguments(template, bindings, form)

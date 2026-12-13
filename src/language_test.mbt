@@ -9153,7 +9153,7 @@ test "source compilation locates an unbound occurrence after sequential binding 
   } catch {
     e => Some(e)
   }
-  assert_true(error == Some(@dx.UnboundNameAt("", 3, 16, "x")))
+  assert_true(error == Some(@dx.UnboundNameAt("", 3, 16, "x", None)))
   let forms = @dx.read(source)
   let original = try {
     ignore(@dx.compile_wat_with_loader(forms, loader))
@@ -9190,7 +9190,7 @@ test "both call spellings locate the original alias and preserve module visibili
       e => Some(e)
     }
     assert_true(
-      error == Some(@dx.UnboundNameAt("", 2, col, "t/missing")),
+      error == Some(@dx.UnboundNameAt("", 2, col, "t/missing", None)),
       msg=call,
     )
   }
@@ -9308,7 +9308,7 @@ test "generic bound diagnostics identify the callee token and preserve operand e
       ),
       (
         "  (s/values (do \"🙂 s/values\" missing))",
-        @dx.UnboundNameAt("", 4, 30, "missing"),
+        @dx.UnboundNameAt("", 4, 30, "missing", None),
       ),
     ] {
     let source = "(import std/set :as s)\r\n(struct Key [])\r\n(fn f [(xs (s/T Key))] (array/T Key)\r\n" +
@@ -9384,7 +9384,10 @@ test "direct trait dispatch locates the method and checks its receiver as argume
         "(method e/Eq equal 1 true)",
         @dx.ArgumentTypeAt("", 4, 24, "equal", 2, "i32/T", "bool/T"),
       ),
-      ("(method e/Eq equal 1 unknown)", @dx.UnboundNameAt("", 4, 24, "unknown")),
+      (
+        "(method e/Eq equal 1 unknown)",
+        @dx.UnboundNameAt("", 4, 24, "unknown", None),
+      ),
     ] {
     let error = try {
       ignore(
@@ -10631,7 +10634,7 @@ test "iter exposes no source-side collection conversions" {
     } catch {
       e => Some(e)
     }
-    assert_true(error == Some(@dx.UnboundNameAt("", 2, 2, name)))
+    assert_true(error == Some(@dx.UnboundNameAt("", 2, 2, name, None)))
   }
 }
 
@@ -12494,7 +12497,7 @@ test "checking source validates imported generic bodies without emitting a modul
     } catch {
       e => Some(e)
     }
-    assert_true(err is Some(@dx.UnboundNameAt("sample", 2, _, "missing")))
+    assert_true(err is Some(@dx.UnboundNameAt("sample", 2, _, "missing", None)))
   }
 }
 
@@ -12653,7 +12656,7 @@ test "field shorthand diagnoses field and value at the same written keyword" {
   for
     (entries, expected) in [
       (":typo", @dx.UnknownFieldAt("", 3, 5, "R", "typo")),
-      (":item", @dx.UnboundNameAt("", 3, 5, "item")),
+      (":item", @dx.UnboundNameAt("", 3, 5, "item", None)),
       ("item 1 :item", @dx.DuplicateFieldAt("", 3, 12, "R", "item")),
       (":item item 1", @dx.DuplicateFieldAt("", 3, 11, "R", "item")),
     ] {
@@ -12958,7 +12961,7 @@ test "named result diagnostics retain the defining file and inner errors" {
       ),
       (
         "(fn run [] bool/T\n  missing)",
-        @dx.UnboundNameAt("helper", 2, 3, "missing"),
+        @dx.UnboundNameAt("helper", 2, 3, "missing", None),
       ),
     ] {
     let seen = try {

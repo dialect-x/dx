@@ -872,12 +872,14 @@ fn FunctionRegistry::unreachable_nested_choice(
 }
 
 ///|
-fn FunctionRegistry::unbound_name(
-  self : FunctionRegistry,
+fn Scope::unbound_name(
+  self : Scope,
   symbol : Form,
+  usage~ : NameUse = ValueUse,
 ) -> CompileError {
-  match self.token_location(symbol) {
-    Some((doc, line, column, name)) => UnboundNameAt(doc, line, column, name)
+  match self.registry.token_location(symbol) {
+    Some((doc, line, column, name)) =>
+      UnboundNameAt(doc, line, column, name, self.local_suggestion(name, usage))
     None => UnknownExpression
   }
 }
@@ -1709,7 +1711,14 @@ fn Scope::begin_call(
     return Done(self.format_text(callee, args))
   }
   guard self.registry.templates.get(key) is Some(template) else {
-    raise self.registry.unbound_name(callee)
+    raise self.unbound_name(
+      callee,
+      usage=if explicit is Some(args) && !args.is_empty() {
+        GenericCallUse
+      } else {
+        CallUse
+      },
+    )
   }
   let (args, positions, evaluation_order) = self.registry.call_operands(
     template,

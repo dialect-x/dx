@@ -260,12 +260,16 @@ pub fn compile(
             column,
             "record '\{record}' has no field '\{label}'",
           )
-        UnboundNameAt(name, line, column, symbol) =>
+        UnboundNameAt(name, line, column, symbol, suggestion) =>
           location(
             file_paths.get(name).unwrap_or(name),
             line,
             column,
-            "unbound name '\{symbol}'",
+            match suggestion {
+              Some(candidate) =>
+                "unbound name '\{symbol}'. Did you mean '\{candidate}'?"
+              None => "unbound name '\{symbol}'"
+            },
           )
         TypeArgumentMismatchAt(name, line, column, written, expected, actual) =>
           location(

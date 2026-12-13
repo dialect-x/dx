@@ -49,6 +49,20 @@ async function compare(ok, launcher = false) {
   }
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
 }
+async function checkLocalSuggestions() {
+  writeFileSync(file, source)
+  for (const [bindings, expected] of [
+    ['(count 1)', "unbound name 'coust'. Did you mean 'count'?"],
+    ['(count 1) (court 2)', "unbound name 'coust'"],
+    ['(court 2)', "unbound name 'coust'. Did you mean 'court'?"],
+    ['(coust 3)', null],
+    ['(other 4)', "unbound name 'coust'"],
+  ]) {
+    writeFileSync(dep, `(fn value [] i32/T\n  (let/* [${bindings}]\n    coust))`)
+    await compare(expected === null, true)
+    if (expected) assert.equal((await request()).diagnostic, `${dep}:3:5: ${expected}`)
+  }
+}
 async function checkCallbacks() {
   // Resuming an annotated binding must preserve the initializer location.
   {
@@ -1399,6 +1413,7 @@ async function checkAll() {
     await compare(false)
     assert.equal((await request()).diagnostic, `${file}:2:${expected}`)
   }
+  await checkLocalSuggestions()
   await checkCallbacks()
   // A cached call site follows the dependency's current nominal signature.
   writeFileSync(file, '(import dep :as model)\n(fn run [] unit/T (let x (model/make) ()))')
@@ -2008,7 +2023,9 @@ try {
   const patterns = process.argv.includes('--patterns')
   const propagation = process.argv.includes('--propagation')
   const items = process.argv.includes('--items')
-  if (callbacks || patterns || propagation || items) {
+  const suggestions = process.argv.includes('--suggestions')
+  if (callbacks || patterns || propagation || items || suggestions) {
+    if (suggestions) await checkLocalSuggestions()
     if (items) await checkItems()
     if (propagation) await checkPropagation()
     if (callbacks) await checkCallbacks()

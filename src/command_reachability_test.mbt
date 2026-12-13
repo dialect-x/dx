@@ -345,7 +345,7 @@ test "command literal branches prune after checking regardless of hints" {
   } catch {
     err => Some(err)
   }
-  assert_eq(error, Some(@dx.UnboundNameAt("", 1, 32, "unknown")))
+  assert_eq(error, Some(@dx.UnboundNameAt("", 1, 32, "unknown", None)))
 }
 
 ///|

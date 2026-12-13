@@ -202,9 +202,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [File-based CLI checks](bench/README.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`. Diagnostics share one compiler build across three isolated projects.
 
+[Local name diagnostics](.claude/skills/dx/references/commands.md) suggest one unambiguous spelling in lexical scope. The compiler exposes the optional suggestion in the final field of `UnboundNameAt`. The original symbol and its source location stay intact.
+
 ## Next small milestone
 
-Suggest a visible local name for an unbound identifier when a single close spelling is unambiguous. Keep the original source position and diagnostic for missing or tied candidates. Check lexical shadowing, closed scopes, ignored bindings and non-ASCII names. Compare fresh CLI and resident checker results after edits.
+Extend one-edit suggestions to unknown record fields in `get` and `set`. Use the resolved receiver layout, respect opacity and omit ties. For writes, suggest only mutable fields. Check generic records, aliased imports, non-ASCII names and changing dependency layouts in the resident checker.
 
 ## Design goals
 
