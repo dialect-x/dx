@@ -196,9 +196,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Wasm record names](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) survive recovery for singleton groups. GC slot equality and recursive array checks use typed references independently of their source names. Booleans can now be map keys and participate in derived hashes.
 
+[64-bit keys](tests/i64_hash_test.dx) work in maps, sets and records deriving `hash/Hash`. The hash uses both halves of the integer, and `duration/T` keys retain nanosecond precision.
+
 ## Next small milestone
 
-Extend `hash/Hash` to `i64/T` so scripts can use large counters, file offsets and timestamps directly as map keys. Mix both 32-bit halves. Test negative values, the signed limits, keys sharing either half, deliberate collisions, removal and growth, and derived record keys with boolean and 64-bit fields.
+Support `order/Ord` for `bool/T` with `false` before `true`. Check derived ordering on records combining booleans and 64-bit offsets, sorting by a boolean projection and ordered map keys. Keep the missing-trait diagnostics and their source positions covered using a local equality-only type.
 
 ## Design goals
 

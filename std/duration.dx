@@ -1,10 +1,11 @@
 (import std/equal)
+(import std/hash)
 (import std/option)
 (import std/order)
 (import std/text)
 
 ; Signed nanoseconds. Whole-unit conversions truncate toward zero.
-(struct/opaque T [(ticks i64/T)] :derive [equal/Eq order/Ord])
+(struct/opaque T [(ticks i64/T)] :derive [equal/Eq hash/Hash order/Ord])
 
 (fn of-nanoseconds [(n i64/T)] T (new T n))
 

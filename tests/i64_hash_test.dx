@@ -1,0 +1,68 @@
+(import std/duration)
+(import std/equal)
+(import std/hash)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/set)
+
+(test "i64 hashes include both halves and spread aligned keys over low bits"
+  (let/* [(zero (hash/of (i64/from-i32 0)))
+    (slots ((set/create i32/T)))]
+    (do
+      (iter/for-each (iter/range 0 64) (lambda [n]
+        (do (set/insert slots (i32/& 63 (hash/of (i64/from-bits (i32/<< n 16) 0)))) ())))
+      (and (!= zero (hash/of (i64/from-bits 1 0)))
+        (!= zero (hash/of (i64/from-bits 0 1)))
+        (= (set/size slots) 64)))))
+
+(test "i64 map keeps signed limits and values beyond exact floating point precision distinct"
+  (let/* [(keys (array/literal i64/T
+    (i64/literal "-9223372036854775808") (i64/literal "9223372036854775807")
+    (i64/from-i32 -1) (i64/from-i32 0)
+    (i64/literal "9007199254740992") (i64/literal "9007199254740993")))
+    (table ((map/create i64/T i32/T)))]
+    (do
+      (iter/for-each (iter/range 0 6) (lambda [i] (map/put table (array/get keys i) i)))
+      (and (= (map/size table) 6)
+        (iter/all (iter/range 0 6) (lambda [i]
+          (= (option/value-or (map/get table (array/get keys i)) -1) i)))))))
+
+; Multiplying by the modular inverse of the hash multiplier gives one.
+; Small multiples therefore share the same upper product bits as zero.
+(fn/private collision [(i i32/T)] i64/T
+  (i64/* (i64/from-i32 i) (i64/literal "-1018231460777725123")))
+
+(test "i64 collision chains survive growth, replacement and removal"
+  (let table ((map/create i64/T i32/T))
+    (do
+      (iter/for-each (iter/range 0 128) (lambda [i] (map/put table (collision i) i)))
+      (map/put table (collision 42) 999)
+      (and (= (map/size table) 128)
+        (iter/all (iter/range 0 128) (lambda [i] (= (hash/of (collision i)) 0)))
+        (= (option/value-or (map/take table (collision 42)) -1) 999)
+        (! (map/remove table (collision 42)))
+        (map/remove table (collision 127))
+        (= (map/size table) 126)
+        (iter/all (iter/range 0 128) (lambda [i]
+          (= (option/value-or (map/get table (collision i)) -1)
+            (if (or (= i 42) (= i 127)) -1 i))))))))
+
+(struct Offset [(end bool/T) (position i64/T)] :derive [equal/Eq hash/Hash])
+
+(test "derived keys compare boolean and i64 fields across allocations"
+  (let/* [(table ((map/create Offset i32/T)))
+    (position (i64/literal "4294967303"))]
+    (do
+      (map/put table (new Offset true position) 1)
+      (map/put table (new Offset false position) 2)
+      (map/put table (new Offset true (i64/from-i32 7)) 3)
+      (and (= (map/size table) 3)
+        (= (option/value-or (map/get table (new Offset true (i64/from-bits 1 7))) 0) 1)
+        (= (option/value-or (map/get table (new Offset false position)) 0) 2)))))
+
+(test "duration keys use exact nanoseconds"
+  (let items ((set/create duration/T))
+    (and (set/insert items (duration/of-milliseconds -1))
+      (! (set/insert items (duration/of-nanoseconds (i64/from-i32 -1000000))))
+      (set/insert items (duration/of-nanoseconds (i64/from-i32 -999999))))))
