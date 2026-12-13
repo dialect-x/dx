@@ -141,10 +141,12 @@
   (result/T byte-array/T text/T)
   (let/* [
     (seen ((set/create text/T)))
-    (targets (try/result (array/try-map names (lambda [name]
-      (if (set/insert seen name) (export-target index start name) (raise (text/format "duplicate export " name)))))))
+    (exports (try/result (array/try-map names (lambda [(name text/T)] (result/T emit/Export text/T)
+      (if (set/insert seen name)
+        (variant _ Ok (new emit/Export name (try/result (export-target index start name)) false))
+        (raise (text/format "duplicate export " name)))))))
     (items (try/result (graph/check input index) :map-error signature/format-error))]
-    (result/map-error (emit/module (get input entry) index items targets names) signature/format-error)))
+    (result/map-error (emit/module (get input entry) index items exports) signature/format-error)))
 
 ; The final target supplies the generated WASI wrapper.
 (fn/private command [(input source/Program) (index symbol/T)] (result/T byte-array/T text/T)
@@ -155,13 +157,12 @@
     (_ (match (get (get main form) value)
       ((Group _ (:array {value (Symbol "fn")} :rest)) ())
       (_ (raise "expected a local (fn main [] unit/T ...)"))))
-    (names ((vector/create text/T)))
-    (targets ((vector/create symbol/Definition)))
+    (exports ((vector/create emit/Export)))
     (_ (set/insert seen "_start"))
     (_ (try/result (array/try-for-each (symbol/declarations index main)
       (lambda [(form reader/Form)] (result/T unit/T text/T)
         (match (get form value)
-          ((Group 40 (:array {value (Symbol "export")} {value (Text label)} target))
+          ((Group 40 (:array {value (Symbol (:as (:or "export" "export/values") op))} {value (Text label)} target))
             (do
               (if (text/= label "") (raise "empty export name") ())
               (if (set/insert seen label) () (raise (text/format "duplicate export " label)))
@@ -169,18 +170,15 @@
                 ((Symbol name)
                   (let item (try/result (symbol/lookup index start (variant _ Function) name)
                     :map-error (lambda [error] (explain (variant Query Build) name error)))
-                    (do (vector/push names label) (variant _ Ok (vector/push targets item)))))
-                ((Group 40 (:array {value (Symbol "memory")} {value (Symbol _)})) (variant _ Ok ()))
+                    (variant _ Ok (vector/push exports (new emit/Export label item (text/= op "export/values"))))))
+                ((Group 40 (:array {value (Symbol "memory")} {value (Symbol _)})) :when (text/= op "export") (variant _ Ok ()))
                 (_ (raise "invalid export")))))
-          ((Group 40 (:array {value (Symbol "export/values")} :rest))
-            (raise "unsupported command export/values"))
-          ((Group 40 (:array {value (Symbol "export")} :rest)) (raise "invalid export"))
+          ((Group 40 (:array {value (Symbol (:or "export" "export/values"))} :rest)) (raise "invalid export"))
           (_ (variant _ Ok ())))))))
     (items (try/result (graph/check input index) :map-error signature/format-error))]
     (do
-      (vector/push names "_start")
-      (vector/push targets main)
-      (result/map-error (emit/module start index items (array/of-vector targets) (array/of-vector names) true)
+      (vector/push exports (new emit/Export "_start" main false))
+      (result/map-error (emit/module start index items (array/of-vector exports) true)
         signature/format-error))))
 
 (struct/private Prepared [(graph source/Program) (index symbol/T)])

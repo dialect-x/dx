@@ -388,6 +388,9 @@ Test different specializations of one generic function in the same module with r
 Run `node tests/signatures.mjs --exports` for `checkGenericAliases` and `checkNativeReferences`.
 
 For native result vectors, trace `signature/native-parts`, `signature/packed` and the `Unpack` work item in `compiler/emit.dx`.
+The command builder records the label, target and result convention in `emit/Export`.
+Trace `export-slot` to see how `export/values` shares a native entry with `ref/values`.
+Compare the actual function references in the host and call the ordinary export separately to verify the boxed result.
 Keep a bare result variable distinct from an entire result vector when collecting evidence.
 Check the right spine again after specialization because a generic final field may become a pair and change the native arity.
 When testing indirect calls, mutate the table while evaluating the arguments to catch an early lookup.

@@ -79,6 +79,5 @@
     (tests (array/of-vector out))
     (items (try/result (program/check input index)))
     (bytes (try/result (emit/module (get input entry) index items
-      (array/map tests (lambda [test] (get test target)))
-      (array/map tests (lambda [test] (get test name))))))]
+      (array/map tests (lambda [test] (new emit/Export (get test name) (get test target) false))))))]
     (variant _ Ok (binary/with-custom bytes "dx.tests" (ranges tests)))))

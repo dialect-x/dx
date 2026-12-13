@@ -245,7 +245,8 @@ To call it from the host, declare a Wasm export such as `(export "answer" answer
 The standalone builder accepts local functions, functions reached through an import alias and host imports.
 Explicitly exporting a private function exposes it to the host while keeping it private to dX imports.
 Export names must be nonempty, unique and distinct from `_start`.
-Use the default compiler for `export/values` and exports of globals, tables and tags.
+Use [`export/values`](wasm-interop.md#native-results) for zero or multiple Wasm results with either compiler.
+Use the default compiler for `import/values` and exports of globals, tables and tags.
 The default source checker recognizes a local zero-argument `main` returning `unit/T` as a script when checking export labels.
 
 Import `std/cli` for `cli/args` (an array of text excluding the executable name), the four output functions and `cli/exit`.

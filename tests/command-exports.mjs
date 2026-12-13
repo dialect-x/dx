@@ -13,11 +13,23 @@ const selected = ['--compiler', resolve(seed)]
 const cwd = mkdtempSync(join(tmpdir(), 'dx exports '))
 const entry = join(cwd, 'main.dx')
 const source = `(import helper :as h)
+(import std/pair)
 (import/fn lost "unreachable" "lost" [] i32/T)
 (import/fn mark "host" "mark" [] unit/T)
 (import/fn flag "host" "flag" [bool/T] bool/T)
 (fn/private twice [(x i32/T)] i32/T (+ x x))
+(fn split [(x i32/T)] (pair/T i32/T (pair/T bool/T i32/T))
+  (do (mark) (new pair/T x (new pair/T true (+ x 1)))))
+(fn native [] (FnRef i32/T [i32/T bool/T i32/T]) (ref/values split))
+(fn plain [] i32/T (get (split 42) first))
 (fn main [] unit/T (mark))
+(export/values "parts" split)
+(export/values "same" split)
+(export "native" native)
+(export "boxed" split)
+(export "plain" plain)
+(export/values "void" main)
+(export/values "host" mark)
 (export "倍" twice)
 (export "alias" twice)
 (export "value" h/value)
@@ -42,6 +54,15 @@ function exercise(bytes) {
   assert.equal(api._start(), undefined)
   assert.deepEqual(events, [0, 1, 'main', 'main'])
   assert.equal(api.buffer.buffer.byteLength, 65536)
+  events.length = 0
+  assert.equal(api.parts, api.same)
+  assert.equal(api.parts, api.native())
+  assert.deepEqual(api.parts(7), [7, 1, 8])
+  assert.equal(typeof api.boxed(3), 'object')
+  assert.equal(api.plain(), 42)
+  assert.equal(api.void(), undefined)
+  assert.equal(api.host(), undefined)
+  assert.deepEqual(events, Array(5).fill('main'))
   const imports = WebAssembly.Module.imports(module).map(i => [i.module, i.name, i.kind]).sort()
   assert.deepEqual(imports, [['host', 'flag', 'function'], ['host', 'mark', 'function']])
   return WebAssembly.Module.exports(module).map(e => [e.name, e.kind]).sort()
@@ -67,6 +88,8 @@ try {
   for (const [extra, problem] of [
     ['(export "" twice)', /empty export name/],
     ['(export "_start" twice)', /duplicate export _start/],
+    ['(export/values "bad" twice)', /export\/values requires unit/],
+    ['(export/values "alias" main)', /duplicate export alias/],
     ['(export "alias" main)', /duplicate export alias/],
     ['(export "buffer" main)', /duplicate export buffer/],
     ['(export "new" missing)', /unknown function missing/],

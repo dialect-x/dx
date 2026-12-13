@@ -1644,29 +1644,55 @@
         (do (vector/push out body)
           (reachable plan out))))))
 
+; Binds a Wasm label to a dX function and its result convention.
+(struct Export [(label text/T) (target symbol/Definition) (native bool/T)])
+
+(fn/private export-slot [(plan Plan) (target symbol/Definition) (native bool/T)] (result/T i32/T signature/Error)
+  (let/* [
+    (instance (new Instance target (array/literal signature/Type) (variant _ None)))
+    (queue (get plan queue))]
+    (if (! native) (variant _ Ok (enqueue queue (variant _ Entry instance) 0))
+      (let/* [
+        (sig (get (try/result (checked plan target 0)) signature))
+        (source (get target source))
+        (token (get target token))
+        (_ (if (= (array/length (get sig variables)) 0) ()
+          (raise (signature/problem source token "unsupported generic function"))))
+        (parts (try/result (signature/native-parts (body/arrow sig) "export/values")))
+        (type (new signature/Type source token "FnRef" (variant _ Builtin) parts))
+        (base (match (try/result (storage/value (get plan types) type))
+          ((Ref base) base)
+          (_ (trap))))
+        (work (variant Work Unpack instance (array/get parts (- (array/length parts) 1))))
+        (index (enqueue queue work 0))]
+        (do
+          (binary/declare-function (get plan heap) index base)
+          (variant _ Ok index))))))
+
 ; Compiles checked entries together.
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 (fn module [(entry text/T) (index symbol/T) (items (array/T program/Function))
-  (targets (array/T symbol/Definition)) (names (array/T text/T)) (command bool/T :default false)]
+  (exports (array/T Export)) (command bool/T :default false)]
   (result/T byte-array/T signature/Error)
   (let/* [
     (heap (binary/heap))
+    (names (array/map exports (lambda [item] (get item label))))
     (plan (new Plan (memory/create names) (storage/create entry index heap) heap index
       (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create) (vector/create) (vector/create) (vector/create)))
     (_ (if command
       (let/* [
-        (target (array/get targets (- (array/length targets) 1)))
+        (target (get (array/get exports (- (array/length exports) 1)) target))
         (sig (get (try/result (checked plan target 0)) signature))]
         (if (and (= (array/length (get sig parameters)) 0)
           (= (array/length (get sig variables)) 0)
           (match (signature/underlying (get sig result)) ({head (Builtin) name "unit/T"} true) (_ false)))
           () (raise (signature/problem (get target source) (get target token) "expected (fn main [] unit/T ...)"))))
       ()))
-    (indices (array/map targets (lambda [target]
-      (enqueue (get plan queue) (variant _ Entry (new Instance target (array/literal signature/Type) (variant _ None))) 0))))
+    (indices (try/result (array/try-map exports (lambda [item]
+      (export-slot plan (get item target) (get item native))))))
     (functions (try/result (reachable plan (vector/create))))
     (_ (if command
-      (try/result (memory/retain-exports (get plan memories) index (array/get targets (- (array/length targets) 1))))
+      (try/result (memory/retain-exports (get plan memories) index (get (array/get exports (- (array/length exports) 1)) target)))
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
       (memory/layouts (get plan memories)) command indices))))

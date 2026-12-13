@@ -19,7 +19,9 @@ The host reopens the compiler when the entry gains or loses a manifest or a gran
 Standalone commands export a generated `_start` wrapper and honor explicit function exports such as `(export "answer" answer)`.
 Multiple host names for one function share its Wasm index.
 The builder reserves `_start` and checks duplicate names across function and memory exports.
-Use the default compiler for `export/values` and explicit global, table or tag exports.
+Use `export/values` to expose a unit result as zero Wasm results or a right-nested pair as multiple results.
+Native export labels and `ref/values` share a function while ordinary dX calls preserve their original result.
+Use the default compiler for `import/values` and explicit global, table or tag exports.
 
 The standalone compiler reads local imports and standard library sources through separate WASI directory grants.
 It bypasses the MoonBit build and cache.
@@ -799,10 +801,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support `export/values` for standalone commands.
-Share the existing `ref/values` result lowering for unit and right-nested pairs and reject scalar results.
-Compare actual host results in `tests/command-exports.mjs` and verify that ordinary dX calls still see the original result.
-Check alias identity, duplicate labels and dead import elimination with both one-shot and resident builds.
+Support `import/values` in standalone commands.
+Lower native host results into the same dX pairs used by typed indirect calls.
+Test that the host runs once per call, boolean slots are normalized and an unused import disappears.
+Exercise direct calls and re-exports with `tests/command-exports.mjs`.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1476,7 +1478,7 @@ The slot expression runs before the arguments and the indirect call reads the en
 Local tables support nullable reference slots, constant reference initializers and active element segments.
 `table/fill`, `table/grow` and `table/copy` use the corresponding Wasm instructions.
 Copies can widen reference types and preserve the identity of stored values.
-Imported tables, passive element segments and native multi-result imports and exports remain migration work.
+Imported tables, passive element segments and native multi-result imports remain migration work.
 
 A `variant/fn` constructor lowers to a lambda with one parameter per payload field.
 A callback signature can supply generic arguments or the enum owner for `_`.

@@ -652,7 +652,8 @@
   (let type (new signature/Type (get scope source) token "->" (variant _ Builtin) types)
     (new Expr token type (variant Op Function (get signature definition) instances))))
 
-(fn/private arrow [(signature function/T)] (array/T signature/Type)
+; Collects the parameter types followed by the result for a function reference.
+(fn arrow [(signature function/T)] (array/T signature/Type)
   (let/* [
     (params (get signature parameters))
     (count (array/length params))]
