@@ -186,7 +186,7 @@ A record can have one or more fields of its own type. For example, `(struct Node
 
 ### Records with recursive callbacks
 
-The reader can recover a two-member Wasm recursion group whose first type is a record and whose second type takes and returns a non-null reference to that record. Both types must be final and have no parent. At least one field must refer to the callback. The field can be nullable or mutable, and the record can have other supported fields. Here is the corresponding dX shape.
+The reader can recover a two-member Wasm recursion group with a record first and a callback second. The callback takes one non-null reference to the record. Its result can be a non-null reference to that record or a single `i32`, `i64`, `f32`, `f64` or `v128` value. Both types must be final and have no parent. At least one field must refer to the callback. The field can be nullable or mutable, and the record can have other supported fields. Here is the corresponding dX shape.
 
 ```dx
 (struct Node [(visit (FnRef Node Node))])
@@ -197,9 +197,20 @@ The reader can recover a two-member Wasm recursion group whose first type is a r
     (ref/same item (apply (get item visit) item))))
 ```
 
+A callback can read a field and return its value. The result type is part of the record’s identity. A consumer expecting this record cannot use one whose callback returns `i64/T`, even if both records store the same `i32/T` value.
+
+```dx
+(struct Node [(value i32/T) (read (FnRef Node i32/T))])
+(fn read-value [(node Node)] i32/T (get node value))
+
+(test "a callback reads a number from its own record"
+  (let node (new Node 42 (ref/func read-value))
+    (= (apply (get node read) node) 42)))
+```
+
 The callback signature refers back to the record by name. The reader checks both directions of the cycle and compares the ordered field types before sharing a declaration across equivalent groups. A function declared outside the group with the same parameters and result has a different Wasm identity. Recovery rejects that declaration because dX would assign it the group’s function type.
 
-Both `call_ref` and `return_call_ref` can invoke a callback read from a field. A null callback traps before the callee runs. The [linking tests](../../../../tests/gc-recovery.mjs) pass records between independently assembled and rebuilt modules and check the number of calls, the returned reference and null traps.
+Both `call_ref` and `return_call_ref` can invoke a callback read from a field. A null callback traps before the callee runs. A local or block result holding the callback uses the same type index as the field after equivalent groups have been merged. The [linking tests](../../../../tests/gc-recovery.mjs) pass records between independently assembled and rebuilt modules and check the number of calls, the returned reference and null traps.
 
 ### Mutually recursive records and arrays
 
