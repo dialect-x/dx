@@ -20,4 +20,6 @@
           ((Err problem) (invalid (get problem offset)))
           ((Ok part) (count decoder (i64/+ units (i64/from-i32 (text/code-unit-length part))))))))))
 
+;; Use to measure UTF-8 input without buffering the entire stream.
+;; Decode chunks and count UTF-16 code units.
 (fn main [] unit/T (count (utf8/decoder) (i64/from-i32 0)))

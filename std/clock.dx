@@ -1,11 +1,22 @@
 (import std/duration)
+
+;; Use to measure elapsed time through the raw host interface.
+;; Read the monotonic clock as a nanosecond count.
 (import/fn read-nanoseconds "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
 
+;; Use to mark an instant during a measurement.
+;; Keep the monotonic reading separate from elapsed durations.
 (struct/opaque T [(ticks i64/T)])
 
+;; Use to start or end a timed operation.
+;; Capture the current monotonic instant.
 (fn now [] T (new T (read-nanoseconds)))
 
+;; Use to measure an interval after collecting both endpoints.
+;; Subtract the starting reading from the ending reading.
 (fn between [(start T) (end T)] duration/T
   (duration/of-nanoseconds (i64/- (get end ticks) (get start ticks))))
 
+;; Use to check how long an operation has run.
+;; Measure the interval from the supplied instant to the current reading.
 (fn since [(start T)] duration/T (between start (now)))

@@ -8,13 +8,16 @@ fn read_file(path : String) -> String = "dx" "read_file"
 fn has_manifest(path : String) -> Bool = "dx" "has_manifest"
 
 ///|
+/// Use to recheck an entry after editing it.
+/// Reuse the session and return a diagnostic or an empty string on success.
 #export_name("check")
 pub fn check(entry : String) -> String {
   check_entry(entry, session~)
 }
 
 ///|
-/// Run the one-shot driver without a parse or type-check cache.
+/// Use to verify a check independently of earlier edits.
+/// Run the driver without a parse or type-check cache.
 #export_name("check_fresh")
 pub fn check_fresh(entry : String) -> String {
   check_entry(entry)
@@ -47,14 +50,16 @@ fn check_entry(
 fn fail(message : String) -> String = "dx" "fail"
 
 ///|
+/// Use to inspect the WAT for an in-memory library.
+/// Decode the JSON map of module sources and return the compiled text.
 #export_name("compile")
 pub fn compile(source : String, dependencies : String) -> String {
   compile_library(source, dependencies)
 }
 
 ///|
-/// Fixture clients accept either ordinary WAT or a base64 Wasm payload.
-/// Keep compile's text-only contract for tools that inspect the WAT.
+/// Use to build a library fixture without a separate assembly step when possible.
+/// Return base64 Wasm prefixed with `wasm:` when available or fall back to WAT.
 #export_name("compile_fixture")
 pub fn compile_fixture(source : String, dependencies : String) -> String {
   let mut result = None
@@ -88,13 +93,16 @@ fn compile_library(
 }
 
 ///|
-/// Compile successive command revisions in memory with the entry's import root.
+/// Use to inspect successive command revisions in memory.
+/// Resolve imports relative to the entry and return WAT.
 #export_name("compile_command")
 pub fn compile_command(entry : String, source : String) -> String {
   command_output(entry, source)
 }
 
 ///|
+/// Use to build a command fixture with file imports.
+/// Return base64 Wasm prefixed with `wasm:` when available or fall back to WAT.
 #export_name("compile_command_fixture")
 pub fn compile_command_fixture(entry : String, source : String) -> String {
   let mut result = None
@@ -126,6 +134,8 @@ fn command_output(
 }
 
 ///|
+/// Use to locate source forms from a host tool.
+/// Return half-open UTF-16 ranges as JSON or report a read error with the supplied label.
 #export_name("form_ranges")
 pub fn form_ranges(label : String, source : String) -> String {
   let ranges = @language.form_ranges(source) catch {
@@ -135,12 +145,16 @@ pub fn form_ranges(label : String, source : String) -> String {
 }
 
 ///|
+/// Use to discover or compile tests in an entry file.
+/// Return the module text and test metadata as JSON with empty module text in list mode.
 #export_name("tests")
 pub fn tests(entry : String, list_only : Bool) -> String {
   compile_tests(entry, read_file(entry), list_only)
 }
 
 ///|
+/// Use to check tests embedded in documentation.
+/// Skip blocks without a top-level test and return a null module with an empty test list for them.
 #export_name("test_block")
 pub fn test_block(entry : String, source : String, list_only : Bool) -> String {
   if !@language.has_test_declaration(source) {
@@ -171,6 +185,8 @@ fn compile_tests(entry : String, source : String, list_only : Bool) -> String {
 }
 
 ///|
+/// Use to show a type at the cursor.
+/// Return the inferred type or an empty string when the check finds no answer.
 #export_name("type_at")
 pub fn type_at(entry : String, line : Int32, column : Int32) -> String {
   let mut answer = ""
@@ -187,6 +203,8 @@ pub fn type_at(entry : String, line : Int32, column : Int32) -> String {
 }
 
 ///|
+/// Use to jump from a reference to its definition.
+/// Return the path, line and column joined by colons or an empty string for no match.
 #export_name("definition_at")
 pub fn definition_at(entry : String, line : Int32, column : Int32) -> String {
   let mut answer = ""

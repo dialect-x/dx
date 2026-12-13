@@ -4,15 +4,23 @@
 (import std/option)
 (import std/result)
 
+;; Use to accumulate items when the final length is unknown.
+;; Store elements in a growable array with indexed access.
 (struct/opaque (T Item) [(mut items (array/T Item)) (mut size i32/T)])
 
+;; Use to begin building a vector.
+;; Allocate an empty vector of the requested element type.
 (fn (create Item) [] (T Item)
   (new T (array/literal Item) 0))
 
+;; Use to collect a stream for later extension.
+;; Consume the remaining items into a fresh vector in order.
 (fn (of-iter Item) [(items (iter/T Item))] (T Item)
   (iter/fold items ((create Item))
     (lambda [xs item] (do (push xs item) xs))))
 
+;; Use to determine how many items are available.
+;; Return the number of appended elements.
 (fn (length Item) [(xs (T Item))] i32/T (get xs size))
 
 (fn/private next-capacity [(size i32/T)] i32/T
@@ -20,6 +28,8 @@
     (if (< size 1073741824) (* size 2)
       (if (< size 2147483647) 2147483647 (trap)))))
 
+;; Use to extend a vector in place.
+;; Append one item and grow the backing storage as needed.
 (fn (push Item) [(xs (T Item)) (item Item)] unit/T
   (let/* [
     (items (get xs items))
@@ -31,11 +41,15 @@
         (array/set items size item))
       (set xs size (+ size 1)))))
 
+;; Use to read an index that might be invalid.
+;; Return None for negative indices and indices at or beyond the length.
 (fn (maybe-get Item) [(xs (T Item)) (index i32/T)] (option/T Item)
   (if (i32/less-unsigned index (get xs size))
     (variant option/T Some (array/get (get xs items) index))
     (variant option/T None)))
 
+;; Use to write a vector into an existing array.
+;; Copy all items starting at the destination offset and trap if they do not fit.
 (fn (copy-into Item) [(xs (T Item)) (out (array/T Item)) (start i32/T)] unit/T
   (array/copy out start (get xs items) 0 (get xs size)))
 
@@ -43,6 +57,8 @@
   (if (= i end) acc
     (fold-range items (+ i 1) end (step acc (array/get items i)) step)))
 
+;; Use to summarize the current contents of a vector.
+;; Visit the original length in order and ignore later appends.
 (fn (fold Item Acc) [(xs (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
   (fold-range (get xs items) 0 (get xs size) initial step))
 
@@ -53,6 +69,8 @@
     (let next (try/result (step acc (array/get items i)))
       (try-fold-range items (+ i 1) end next step))))
 
+;; Use to summarize a vector with a fallible step.
+;; Visit only the original elements and stop at the first error.
 (fn (try-fold Item Acc E)
   [(xs (T Item)) (initial Acc) (step (-> Acc Item (result/T Acc E)))] (result/T Acc E)
   (try-fold-range (get xs items) 0 (get xs size) initial step))

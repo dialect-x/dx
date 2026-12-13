@@ -7,6 +7,8 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 1)))
 
+;; Use to prepare JSON data for tree queries.
+;; Convert a JSON value from stdin into a printed S-expression.
 (fn main [] unit/T
   (match (cli/read-stdin-text)
     ((Err _) (fail "cannot read UTF-8 input"))

@@ -4,6 +4,8 @@
 (fn/private copy [(_ unit/T) (bytes bytes/T)] (result/T unit/T i32/T)
   (do (cli/write-bytes bytes) (variant result/T Ok ())))
 
+;; Use to stream a file through a pipeline.
+;; Copy chunks from the supplied path to standard output.
 (fn main [] unit/T
   (match (cli/args)
     ((:array path)

@@ -18,6 +18,8 @@
   (cli/println (csv/write-row
     (array/literal text/T name (area-name area) coverage))))
 
+;; Use to choose how to display a test catalog.
+;; Select CSV output, names or descriptions.
 (enum Format (Csv) (Names) (Description))
 
 (fn/private format-name [(format Format)] text/T
@@ -38,6 +40,8 @@
 (fn/private show [(format (option/T Format)) (row groups/Row)] unit/T
   (output (option/value-or format (variant Format Description)) (iter/of-array (array/literal _ row))))
 
+;; Use to discover focused test groups.
+;; List groups with optional filters or show the coverage of a single group.
 (fn main [] unit/T
   (cli/run-with "test-report" "Explore focused WasmGC tests."
     (cli/choice "format"

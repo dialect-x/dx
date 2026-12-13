@@ -20,6 +20,8 @@
       ((Err (Decode error)) (raise (text/format "line " number ", " error)))
       ((Ok batch) (do (cli/println (total batch)) (variant _ Ok number))))))
 
+;; Use to summarize payments in JSON batches.
+;; Print the total cents for paid items in each batch.
 (fn main [] unit/T
   (do
     (cli/parse-as "json-total" "Sum paid cents in each JSON object's payments array." (cli/empty))

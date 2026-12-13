@@ -8,13 +8,19 @@
 (import std/text)
 (import std/vector)
 
+;; Use to expose a source that advances one item at a time.
+;; Specify the item type and implement next to signal exhaustion with None.
 (trait Cursor
   (type Item)
   (next [Self] (option/T Item)))
 
+;; Use to process a sequence on demand.
+;; Keep a pull function that advances a shared cursor.
 (struct/opaque (T Item) [(pull (-> (option/T Item)))])
 (impl Cursor T :params [A] (type Item A) (next next))
 
+;; Use to adapt a custom cursor to iterator operations.
+;; Forward each pull to the cursor’s next method.
 (fn (of-cursor A (C (Cursor (Item A)))) [(c C)] (T A)
   (new T (lambda [] (method Cursor next c))))
 
@@ -22,6 +28,8 @@
 
 (struct/private (UnfoldState State) [(mut remaining (option/T State))])
 
+;; Use to generate items from a changing state.
+;; Yield each item with the supplied next state and stop permanently on None.
 (fn (unfold State Item) [(initial State) (step (-> State (option/T (pair/T Item State))))] (T Item)
   (let cursor (new (UnfoldState State) (variant option/T Some initial))
     (new T
@@ -38,9 +46,13 @@
                     (set cursor remaining (variant option/T Some next-state))
                     (variant option/T Some value)))))))))))
 
+;; Use to traverse a queue without altering it.
+;; Yield items from oldest to newest.
 (fn (of-queue Item) [(items (queue/T Item))] (T Item)
   (unfold items (lambda [q] (queue/pop q))))
 
+;; Use to process a list lazily.
+;; Yield the head and advance through the remaining links.
 (fn (of-list Item) [(items (list/T Item))] (T Item)
   (let cursor (new ListCursor items)
     (new T
@@ -54,6 +66,8 @@
 
 (struct/private IndexCursor [(mut index i32/T)])
 
+;; Use to generate consecutive integers.
+;; Include start and stop before end.
 (fn range [(start i32/T) (end i32/T)] (T i32/T)
   (let cursor (new IndexCursor start)
     (new T
@@ -65,6 +79,8 @@
               (variant option/T Some index))
             (variant option/T None)))))))
 
+;; Use to traverse an array without copying it.
+;; Read each element at the time of its pull.
 (fn (of-array Item) [(items (array/T Item))] (T Item)
   (let cursor (new IndexCursor 0)
     (new T
@@ -75,6 +91,8 @@
               (set cursor index (+ index 1))
               (variant option/T Some (array/get items index)))))))))
 
+;; Use to visit the items currently in a vector.
+;; Stop at the original length even if more items are appended.
 (fn (of-vector Item) [(items (vector/T Item))] (T Item)
   (let/* [
     (cursor (new IndexCursor 0))
@@ -87,12 +105,18 @@
               (set cursor index (+ index 1))
               (vector/maybe-get items index))))))))
 
+;; Use to traverse a snapshot of a map.
+;; Yield key and value pairs in unspecified order.
 (fn (of-map K V) [(items (map/T K V))] (T (pair/T K V))
   (of-array (map/entries-unsorted items)))
 
+;; Use to iterate over a snapshot of set members.
+;; Yield each distinct member once in unspecified order.
 (fn (of-set Item) [(items (set/T Item))] (T Item)
   (of-array (set/values-unsorted items)))
 
+;; Use to traverse text by Unicode scalar value.
+;; Combine surrogate pairs and trap on malformed UTF-16.
 (fn of-text [(s text/T)] (T i32/T)
   (let cursor (new IndexCursor 0)
     (new T
@@ -105,21 +129,31 @@
                   (do (set cursor index (+ at (if (< scalar 65536) 1 2))) item))
                 ((None) (trap))))))))))
 
+;; Use to process raw bytes in sequence.
+;; Yield each byte as an unsigned value from 0 through 255.
 (fn of-bytes [(data bytes/T)] (T i32/T)
   (map (range 0 (bytes/length data)) (lambda [index] (bytes/get data index))))
 
+;; Use to advance the iterator once.
+;; Return Some with the next item or None at the end.
 (fn (next Item) [(items (T Item))] (option/T Item)
   (apply (get items pull)))
 
+;; Use to transform a stream lazily.
+;; Apply the callback as each item is requested.
 (fn (map A B) [(items (T A)) (transform (-> A B))] (T B)
   (new T (lambda [] (option/map (next items) transform))))
 
+;; Use to track positions while iterating.
+;; Yield pairs containing the zero-based index followed by the item.
 (fn (enumerate Item) [(items (T Item))] (T (pair/T i32/T Item))
   (let cursor (new IndexCursor 0)
     (map items (lambda [item]
       (let index (get cursor index)
         (do (set cursor index (+ index 1)) (pair/make index item)))))))
 
+;; Use to combine corresponding items from two streams.
+;; Pull left before right and stop when either stream ends.
 (fn (zip-with A B C) [(left (T A)) (right (T B)) (combine (-> A B C))] (T C)
   (unfold ()
     (lambda [_]
@@ -128,28 +162,40 @@
         (b (try/option (next right)))]
         (variant option/T Some (pair/make (combine a b) ()))))))
 
+;; Use to pair items at matching positions.
+;; Stop at the shorter input and consume one extra left item if the right ends first.
 (fn (zip A B) [(left (T A)) (right (T B))] (T (pair/T A B))
   (zip-with left right (lambda [a b] (pair/make a b))))
 
+;; Use to search the remaining stream.
+;; Consume through the first matching item and return it or return None at exhaustion.
 (fn (find Item) [(items (T Item)) (keep (-> Item bool/T))] (option/T Item)
   (let candidate (next items)
     (match candidate
       ((None) candidate)
       ((Some item) (if (keep item) candidate (find items keep))))))
 
+;; Use to check whether a stream has a matching item.
+;; Consume through the first match or return false at exhaustion.
 (fn (any Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
   (match (find items test)
     ((Some _) true)
     ((None) false)))
 
+;; Use to validate the remaining stream.
+;; Consume through the first failure or return true at exhaustion.
 (fn (all Item) [(items (T Item)) (test (-> Item bool/T))] bool/T
   (match (find items (lambda [item] (! (test item))))
     ((Some _) false)
     ((None) true)))
 
+;; Use to skip items that fail a predicate.
+;; Yield matching items lazily in source order.
 (fn (filter Item) [(items (T Item)) (keep (-> Item bool/T))] (T Item)
   (new T (lambda [] (find items keep))))
 
+;; Use to stop at the first successful conversion.
+;; Return the first Some produced by transform or None at exhaustion.
 (fn (find-map A B) [(items (T A)) (transform (-> A (option/T B)))] (option/T B)
   (match (next items)
     ((None) (variant option/T None))
@@ -159,6 +205,8 @@
           ((Some _) candidate)
           ((None) (find-map items transform)))))))
 
+;; Use to combine filtering and conversion.
+;; Yield the contents of each Some and skip None.
 (fn (filter-map A B) [(items (T A)) (transform (-> A (option/T B)))] (T B)
   (new T (lambda [] (find-map items transform))))
 
@@ -182,26 +230,36 @@
             (set cursor inner (variant option/T Some (transform item)))
             (pull-flat items transform cursor)))))))
 
+;; Use to expand each item into another stream.
+;; Exhaust each inner iterator before advancing the outer one.
 (fn (flat-map A B) [(items (T A)) (transform (-> A (T B)))] (T B)
   (let cursor (new (FlatCursor B) (variant option/T None))
     (new T (lambda [] (pull-flat items transform cursor)))))
 
+;; Use to concatenate two streams.
+;; Yield all remaining left items before pulling from the right.
 (fn (chain Item) [(left (T Item)) (right (T Item))] (T Item)
   (flat-map (of-array (array/literal (T Item) left right)) (lambda [cursor] cursor)))
 
 (struct/private (ScanState Acc) [(mut value Acc)])
 
+;; Use to observe intermediate accumulator values.
+;; Yield the updated accumulator after each item.
 (fn (scan Item Acc) [(items (T Item)) (initial Acc) (step (-> Acc Item Acc))] (T Acc)
   (let state (new (ScanState Acc) initial)
     (map items (lambda [item]
       (let value (step (get state value) item)
         (do (set state value value) value))))))
 
+;; Use to compute a final summary.
+;; Consume the stream and return the last accumulator or initial for an empty stream.
 (fn (fold Item Acc) [(items (T Item)) (initial Acc) (step (-> Acc Item Acc))] Acc
   (match (next items)
     ((None) initial)
     ((Some item) (fold items (step initial item) step))))
 
+;; Use to summarize a stream with a fallible step.
+;; Stop on the first error and leave later items unread.
 (fn (try-fold Item Acc E) [(items (T Item)) (initial Acc) (step (-> Acc Item (result/T Acc E)))] (result/T Acc E)
   (match (next items)
     ((None) (variant result/T Ok initial))
@@ -209,14 +267,20 @@
       (let acc (try/result (step initial item))
         (try-fold items acc step)))))
 
+;; Use to run an action for every remaining item.
+;; Consume the stream in order.
 (fn (for-each Item) [(items (T Item)) (visit (-> Item unit/T))] unit/T
   (fold items () (lambda [_ item] (visit item))))
 
+;; Use to run actions that may fail.
+;; Return the first error and leave later items unread.
 (fn (try-for-each Item E) [(items (T Item)) (visit (-> Item (result/T unit/T E)))] (result/T unit/T E)
   (try-fold items () (lambda [_ item] (visit item))))
 
 (struct/private Limit [(mut remaining i32/T)])
 
+;; Use to omit an initial number of items.
+;; Discard them lazily and leave the stream unchanged for nonpositive counts.
 (fn (skip Item) [(items (T Item)) (count i32/T)] (T Item)
   (if (<= count 0) items
     (let limit (new Limit count)
@@ -226,6 +290,8 @@
             (if (= remaining 0) true
               (do (set limit remaining (- remaining 1)) false))))))))
 
+;; Use to limit the number of items read.
+;; Yield at most count items without pulling past the limit.
 (fn (take Item) [(items (T Item)) (count i32/T)] (T Item)
   (let limit (new Limit count)
     (new T
@@ -241,6 +307,8 @@
 
 (struct/private Prefix [(mut active bool/T)])
 
+;; Use to read a matching prefix when the delimiter can be discarded.
+;; Consume the first rejected item and stop.
 (fn (take-while Item) [(items (T Item)) (accept (-> Item bool/T))] (T Item)
   (let prefix (new Prefix true)
     (new T
@@ -254,6 +322,8 @@
                   (do (set prefix active false) (variant option/T None))))))
           (variant option/T None))))))
 
+;; Use to ignore a matching prefix.
+;; Yield the first rejected item and then the entire remainder.
 (fn (skip-while Item) [(items (T Item)) (accept (-> Item bool/T))] (T Item)
   (let prefix (new Prefix true)
     (new T
@@ -276,6 +346,8 @@
         ((None) (next-branch rest))
         ((Some item) (variant option/T Some (pair/make item (variant (Walk Item) Expand item stack))))))))
 
+;; Use to traverse a tree in depth-first preorder.
+;; Yield the root first and request each node’s children only on the next pull.
 (fn (of-tree Item) [(root Item) (children (-> Item (T Item)))] (T Item)
   (unfold (variant (Walk Item) First root)
     (lambda [state]

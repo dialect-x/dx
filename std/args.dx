@@ -22,18 +22,38 @@
   (Decimal (FnRef T text/T text/T bool/T) (option/T (Default f64/T)))
   (Duration (FnRef T text/T text/T bool/T) (option/T (Default duration/T))))
 
+;; Use to declare one input to a command.
+;; Describe its syntax, validation rules and help text.
 (struct/opaque Spec [(kind Kind) (conversion Conversion)
   (name text/T) (short text/T :default "") (help text/T)
   (choices (array/T text/T) :default (array/literal _)) (required bool/T :default false) (repeatable bool/T :default false) (index (option/T (map/T text/T i32/T)) :optional)])
+
+;; Use to associate typed values with accepted argument spellings.
+;; Retain the declaration and the values used to decode selections.
 (struct/opaque (Choices A) [(spec Spec) (items (array/T A))])
 (type/alias/private (Occurrences A) (map/T text/T (vector/T A)))
+
+;; Use to inspect a successful parse by argument name.
+;; Keep explicit occurrences, typed values and fallbacks available for lookup.
 (struct/opaque T [(entries (Occurrences text/T)) (mut numbers (option/T (Occurrences i32/T)))
   (mut decimals (option/T (Occurrences f64/T)))
   (mut durations (option/T (Occurrences duration/T)))
   (fallbacks (map/T text/T Conversion))])
+
+;; Use to decide how to handle a single command invocation.
+;; Distinguish parsed arguments from help and version requests.
 (enum Action (Run T) (Help text/T) (Version text/T))
+
+;; Use to register a named subcommand.
+;; Pair its tag with a summary and local declarations.
 (struct/opaque (Command A) [(tag A) (name text/T) (summary text/T) (specs (array/T Spec))])
+
+;; Use to select a subcommand without invoking a handler.
+;; Inspect the selected tag and arguments or handle a usage or version request.
 (enum (Dispatch A) (Selected A T) (Usage text/T) (Version text/T))
+
+;; Use to diagnose a command line or its declarations.
+;; Identify invalid specifications, unknown inputs, missing arguments and conversion failures.
 (enum Error
   (UnknownCommand text/T (option/T text/T))
   (InCommand text/T Error)
@@ -52,19 +72,29 @@
 (fn/private empty [] T
   (new T (map/create) (variant _ None) (variant _ None) (variant _ None) (map/create)))
 
+;; Use to declare a switch that takes no value.
+;; Accept a single occurrence and expose its presence through has.
 (fn flag [(name text/T) (short text/T :default "") (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Flag) conversion (variant Conversion Text (variant _ None)) :name :short :help}))
 
+;; Use to support repeated switches such as verbosity levels.
+;; Allow multiple occurrences and retrieve the total with count.
 (fn counted-flag [(name text/T) (short text/T :default "") (help text/T :default "")] Spec
   (with (flag name short help) {repeatable true}))
 
+;; Use to advertise a version string in a command.
+;; Register --version with an optional short alias and custom help.
 (fn version [(value text/T) (short text/T :default "") (help text/T :default "Show version and exit.")] Spec
   (new Spec {kind (variant Kind VersionOption value) conversion (variant Conversion Text (variant _ None)) name "version" :short :help}))
 
+;; Use to declare a named text argument.
+;; Specify its value label, short alias, fallback and presence requirement.
 (fn option [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "") (fallback (option/T text/T) :optional) (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Option label) conversion (variant Conversion Text fallback) :required :name :short :help}))
 
+;; Use to allow several values for one named text option.
+;; Accept repeated occurrences and retain their input order.
 (fn options [(name text/T) (short text/T :default "") (label text/T :default "TEXT")
   (help text/T :default "")] Spec
   (with (option name short label help) {repeatable true}))
@@ -72,11 +102,15 @@
 (fn/private integer-rule [(min i32/T) (max i32/T) (fallback (option/T i32/T))] Conversion
   (variant Conversion Integer min max fallback (ref/func record-integer)))
 
+;; Use to validate a named count or index.
+;; Declare a signed integer option with inclusive bounds and an optional fallback.
 (fn integer [(name text/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (fallback (option/T i32/T) :optional) (help text/T :default "") (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Option label) conversion (integer-rule min max fallback) :required :name :short :help}))
 
+;; Use to collect repeated numeric options.
+;; Validate every supplied integer against the same inclusive bounds.
 (fn integers [(name text/T) (short text/T :default "") (label text/T :default "N")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (help text/T :default "") (required bool/T :default false)] Spec
@@ -94,9 +128,13 @@
     ((None) (array/literal A))
     ((Some items) (array/of-vector items))))
 
+;; Use to retrieve all explicitly supplied integers.
+;; Return a snapshot in input order excluding any fallback.
 (fn numbers [(args T) (name text/T)] (array/T i32/T)
   (typed-values (get args numbers) name))
 
+;; Use to read the effective integer for a declaration.
+;; Return the last explicit value or the declared fallback when present.
 (fn number [(args T) (name text/T)] (option/T i32/T)
   (match (last-typed (get args numbers) name)
     ((Some item) (variant _ Some item))
@@ -104,6 +142,8 @@
       ((Some (Integer _ _ fallback _)) fallback)
       (_ (variant _ None))))))
 
+;; Use to read a guaranteed integer after parsing.
+;; Use the effective value and trap if neither input nor fallback exists.
 (fn expect-number [(args T) (name text/T)] i32/T
   (match (number args name) ((Some item) item) ((None) (trap))))
 
@@ -141,22 +181,32 @@
 (fn/private decimal-rule [(fallback (option/T (Default f64/T)))] Conversion
   (variant Conversion Decimal (ref/func record-decimal) fallback))
 
+;; Use to declare a named floating-point argument.
+;; Validate each supplied value as a decimal and optionally require its presence.
 (fn decimal [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Option label) conversion (decimal-rule (variant _ None)) :required :name :short :help}))
 
+;; Use to provide a default for a named decimal option.
+;; Use the supplied floating-point fallback when the option is absent.
 (fn decimal-or [(name text/T) (fallback f64/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "")] Spec
   (let item (new Default fallback text/of-f64)
     (new Spec {kind (variant Kind Option label) conversion (decimal-rule (variant _ Some item)) :name :short :help})))
 
+;; Use to accept several decimal values under one option name.
+;; Enable repeated occurrences and optionally require at least one.
 (fn decimals [(name text/T) (short text/T :default "") (label text/T :default "DECIMAL")
   (help text/T :default "") (required bool/T :default false)] Spec
   (with (decimal name short label help required) {repeatable true}))
 
+;; Use to retrieve all supplied floating-point arguments.
+;; Return the explicit decimals in order without adding defaults.
 (fn decimal-values [(args T) (name text/T)] (array/T f64/T)
   (typed-values (get args decimals) name))
 
+;; Use to inspect an optional floating-point argument.
+;; Return the last supplied decimal or its declared fallback.
 (fn decimal-value [(args T) (name text/T)] (option/T f64/T)
   (match (last-typed (get args decimals) name)
     ((Some item) (variant _ Some item))
@@ -164,6 +214,8 @@
       ((Some (Decimal _ (Some item))) (variant _ Some (get item value)))
       (_ (variant _ None))))))
 
+;; Use to read a decimal guaranteed by the specification.
+;; Return the effective value and trap if it is absent.
 (fn expect-decimal [(args T) (name text/T)] f64/T
   (match (decimal-value args name) ((Some item) item) ((None) (trap))))
 
@@ -179,21 +231,31 @@
   (let item (new Default fallback (lambda [value] (text/of value)))
     (variant Conversion Duration (ref/func record-duration) (variant _ Some item))))
 
+;; Use to declare a named time interval.
+;; Validate a duration with a unit suffix and optionally require the option.
 (fn duration [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "") (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Option label) conversion (duration-rule) :required :name :short :help}))
 
+;; Use to provide a default timeout or interval.
+;; Use the fallback duration when the named option is absent.
 (fn duration-or [(name text/T) (fallback duration/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Option label) conversion (default-duration-rule fallback) :name :short :help}))
 
+;; Use to accept multiple intervals under one option name.
+;; Validate each occurrence and optionally require at least one.
 (fn durations [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
   (help text/T :default "") (required bool/T :default false)] Spec
   (with (duration name short label help required) {repeatable true}))
 
+;; Use to read a sequence of explicit time intervals.
+;; Return parsed durations in input order excluding defaults.
 (fn duration-values [(args T) (name text/T)] (array/T duration/T)
   (typed-values (get args durations) name))
 
+;; Use to inspect a single interval after parsing.
+;; Return the last supplied duration or its fallback when available.
 (fn duration-value [(args T) (name text/T)] (option/T duration/T)
   (match (last-typed (get args durations) name)
     ((Some item) (variant _ Some item))
@@ -201,52 +263,82 @@
       ((Some (Duration _ (Some item))) (variant _ Some (get item value)))
       (_ (variant _ None))))))
 
+;; Use to retrieve a guaranteed time interval.
+;; Return the effective duration and trap if it is absent.
 (fn expect-duration [(args T) (name text/T)] duration/T
   (match (duration-value args name) ((Some item) item) ((None) (trap))))
 
+;; Use to require a positional text argument.
+;; Report a missing argument if the position is empty.
 (fn required [(name text/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Required) conversion (variant Conversion Text (variant _ None)) :name :help}))
 
+;; Use to require a positional time interval.
+;; Validate the argument as a duration with a unit suffix.
 (fn required-duration [(name text/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Required) conversion (duration-rule) :name :help}))
 
+;; Use to allow a trailing interval to be omitted.
+;; Validate a supplied duration and leave a missing position empty.
 (fn optional-duration [(name text/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Optional) conversion (duration-rule) :name :help}))
 
+;; Use to supply a default positional interval.
+;; Use the fallback duration when the argument is absent.
 (fn optional-duration-or [(name text/T) (fallback duration/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Optional) conversion (default-duration-rule fallback) :name :help}))
 
+;; Use to accept a trailing sequence of intervals.
+;; Parse every remaining positional as a duration and optionally require one or more.
 (fn rest-durations [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Rest) conversion (duration-rule) :name :help :required}))
 
+;; Use to require a positional decimal number.
+;; Reject a missing or malformed floating-point argument.
 (fn required-decimal [(name text/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Required) conversion (decimal-rule (variant _ None)) :name :help}))
 
+;; Use to accept an optional positional decimal.
+;; Validate the value when present and preserve absence otherwise.
 (fn optional-decimal [(name text/T) (help text/T :default "")] Spec
   (new Spec {kind (variant Kind Optional) conversion (decimal-rule (variant _ None)) :name :help}))
 
+;; Use to provide a positional decimal default.
+;; Use the fallback number when the argument is omitted.
 (fn optional-decimal-or [(name text/T) (fallback f64/T) (help text/T :default "")] Spec
   (let item (new Default fallback text/of-f64)
     (new Spec {kind (variant Kind Optional) conversion (decimal-rule (variant _ Some item)) :name :help})))
 
+;; Use to read trailing decimal arguments.
+;; Validate each remaining positional and optionally require a nonempty sequence.
 (fn rest-decimals [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Rest) conversion (decimal-rule (variant _ None)) :name :help :required}))
 
+;; Use to require a positional count or index.
+;; Check the supplied integer against inclusive minimum and maximum values.
 (fn required-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)] Spec
   (new Spec {kind (variant Kind Required) conversion (integer-rule min max (variant _ None)) :name :help}))
 
+;; Use to allow a positional integer to be omitted.
+;; Apply inclusive bounds and optionally supply a fallback.
 (fn optional-integer [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (fallback (option/T i32/T) :optional)] Spec
   (new Spec {kind (variant Kind Optional) conversion (integer-rule min max fallback) :name :help}))
 
+;; Use to allow an optional positional string.
+;; Use the declared text fallback when available.
 (fn optional [(name text/T) (help text/T :default "") (fallback (option/T text/T) :optional)] Spec
   (new Spec {kind (variant Kind Optional) conversion (variant Conversion Text fallback) :name :help}))
 
+;; Use to gather trailing positional strings.
+;; Accept the remaining words in order and optionally require at least one.
 (fn rest [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
   (new Spec {kind (variant Kind Rest) conversion (variant Conversion Text (variant _ None)) :name :help :required}))
 
+;; Use to gather trailing integer arguments.
+;; Apply the same inclusive bounds to each remaining positional argument.
 (fn rest-integers [(name text/T) (help text/T :default "")
   (min i32/T :default -2147483648) (max i32/T :default 2147483647)
   (required bool/T :default false)] Spec
@@ -259,18 +351,26 @@
         (lambda [entry] (map/put index (get entry second) (get entry first))))
       (with spec {:choices index (variant option/T Some index)}))))
 
+;; Use to restrict an argument to a set of words.
+;; Copy the accepted spellings into an indexed declaration.
 (fn one-of [(spec Spec) (choices (array/T text/T))] Spec
   (indexed spec (array/clone choices)))
 
+;; Use to parse words into values of a custom type.
+;; Associate each value with its spelling and retain a snapshot of the alternatives.
 (fn (choices A) [(spec Spec) (values (array/T A)) (spelling (-> A text/T))] (Choices A)
   (let items (array/clone values)
     (new Choices (indexed spec (array/map items spelling)) items)))
 
+;; Use to declare a named choice with a default.
+;; Include the fallback among the accepted values before the other alternatives.
 (fn (choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
   (short text/T :default "") (label text/T :default "VALUE") (help text/T :default "")] (Choices A)
   (default-choices fallback alternatives spelling
     (lambda [word] (option name short label help :fallback word))))
 
+;; Use to declare a positional choice with a default.
+;; Accept the fallback spelling and use that value when the argument is absent.
 (fn (optional-choice-or A) [(name text/T) (fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
   (help text/T :default "")] (Choices A)
   (default-choices fallback alternatives spelling
@@ -285,6 +385,8 @@
     (spec (declare (array/get words 0)))]
     (new Choices (indexed spec words) items)))
 
+;; Use to include a typed choice in an array of declarations.
+;; Extract its validation and help specification.
 (fn (choice-spec A) [(choices (Choices A))] Spec
   (get choices spec))
 
@@ -295,30 +397,44 @@
         (lambda [i] (array/get (get choices items) i))))
     ((None) (variant option/T None))))
 
+;; Use to decode a selected word into a typed value.
+;; Resolve the effective spelling or return None if no choice matches.
 (fn (choice A) [(args T) (choices (Choices A))] (option/T A)
   (option/and-then (value args (get (choice-spec choices) name))
     (lambda [word] (resolve-choice choices word))))
 
 ; Like values, include only explicit arguments.
 ; Parsing already checked each spelling.
+;; Use to decode a repeated choice argument.
+;; Return the selected values in input order excluding any fallback.
 (fn (selections A) [(args T) (choices (Choices A))] (array/T A)
   (array/map (values args (get (choice-spec choices) name))
     (lambda [word]
       (match (resolve-choice choices word) ((Some item) item) ((None) (trap))))))
 
+;; Use to decode a guaranteed selection.
+;; Return its typed value and trap if the spelling cannot be resolved.
 (fn (expect-choice A) [(args T) (choices (Choices A))] A
   (match (choice args choices) ((Some item) item) ((None) (trap))))
 
+;; Use to inspect the supplied spellings for an argument.
+;; Return a snapshot of explicit occurrences in input order.
 (fn values [(args T) (name text/T)] (array/T text/T)
   (snapshot (get args entries) name))
 
+;; Use to measure how often an argument appeared.
+;; Count explicit occurrences without including a fallback.
 (fn count [(args T) (name text/T)] i32/T
   (match (map/get (get args entries) name)
     ((None) 0)
     ((Some items) (vector/length items))))
 
+;; Use to detect whether the caller supplied an argument.
+;; Check the explicit entries independently of defaults.
 (fn has [(args T) (name text/T)] bool/T (map/contains (get args entries) name))
 
+;; Use to retrieve a single text argument.
+;; Return the last supplied spelling or an available text fallback.
 (fn value [(args T) (name text/T)] (option/T text/T)
   (match (map/get (get args entries) name)
     ((None) (match (map/get (get args fallbacks) name)
@@ -326,6 +442,8 @@
       (_ (variant _ None))))
     ((Some items) (vector/maybe-get items (- (vector/length items) 1)))))
 
+;; Use to read a required or defaulted text argument.
+;; Return the effective text and trap when it is absent.
 (fn expect-value [(args T) (name text/T)] text/T
   (match (value args name) ((Some item) item) ((None) (trap))))
 
@@ -380,6 +498,8 @@
           (text/append out (text/format " " (label spec) " <" display ">")))
         (_ ())))))
 
+;; Use to generate usage text without printing it.
+;; Render the command summary and declared arguments.
 (fn help [(name text/T) (summary text/T) (specs (array/T Spec))] text/T
   (command-help name summary (array/literal _) specs))
 
@@ -457,6 +577,8 @@
       ((Some name) (text/format message "\nDid you mean '" name "'?"))
       ((None) message))))
 
+;; Use to explain a rejected invocation.
+;; Include the command name, failure details and a hint for requesting help.
 (fn diagnostic [(name text/T) (error Error)] text/T
   (match error
     ((InCommand key cause) (diagnostic (text/format name " " key) cause))
@@ -735,6 +857,8 @@
         (variant Error MissingArgument (get missing name)))))
     ((None) (variant result/T Ok ()))))
 
+;; Use to test or inspect a command line without process I/O.
+;; Validate the declarations and words and return an action or a structured error.
 (fn parse [(name text/T) (summary text/T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Action Error)
   (let/* [
     (output (empty))
@@ -748,10 +872,14 @@
             (variant result/T Ok (variant Action Run output))))
         ((:or (CommandAt _ _) (Suggestions _)) (trap))))))
 
+;; Use to describe a subcommand for dispatch.
+;; Attach a typed tag, summary and local argument declarations to its name.
 (fn (command A) [(tag A) (name text/T) (summary text/T)
   (specs (array/T Spec) :default (array/literal _))] (Command A)
   (new Command tag name summary specs))
 
+;; Use to generate the top-level help for a command group.
+;; List available subcommands alongside the shared arguments.
 (fn (commands-help A) [(name text/T) (summary text/T) (shared (array/T Spec)) (commands (array/T (Command A)))] text/T
   (let out (text/builder)
     (do
@@ -786,6 +914,8 @@
                     (variant result/T Ok ())))))))))
       (variant result/T Ok table))))
 
+;; Use to parse a subcommand from an explicit word array.
+;; Combine shared and local declarations and return the selected tag or requested information.
 (fn (dispatch A) [(name text/T) (summary text/T) (shared (array/T Spec)) (commands (array/T (Command A))) (argv (array/T text/T))]
   (result/T (Dispatch A) Error)
   (let/* [
@@ -827,6 +957,8 @@
     ((Ok (Suggestions items)) items)
     (_ (array/literal _))))
 
+;; Use to suggest completions for a single command.
+;; Treat the last word as the current prefix and return matching candidates.
 (fn complete [(specs (array/T Spec)) (words (array/T text/T))] (array/T text/T)
   (let/* [
     (argv (words-at-cursor words))
@@ -835,6 +967,8 @@
       ((Ok p) (suggestions (scan p 0 0 true)))
       (_ (array/literal _)))))
 
+;; Use to complete a command line with subcommands.
+;; Suggest command names or use the selected command’s local and shared declarations.
 (fn (complete-commands A) [(shared (array/T Spec)) (commands (array/T (Command A))) (words (array/T text/T))]
   (array/T text/T)
   (let/* [

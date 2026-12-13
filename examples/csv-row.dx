@@ -1,5 +1,7 @@
 (import std/cli)
 (import std/csv)
 
+;; Use to generate a CSV record from command arguments.
+;; Encode each argument as a field and print the row.
 (fn main [] unit/T
   (cli/println (csv/write-row (cli/args))))

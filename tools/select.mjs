@@ -5,10 +5,18 @@ import {lstatSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileS
 import {randomUUID} from 'node:crypto'
 import {createCompilerSession} from './compiler-session.mjs'
 
+/**
+ * Use to read a file for structural editing.
+ * Decode strict UTF-8 while preserving a leading byte order mark.
+ */
 export function sourceText(path) {
   return new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(readFileSync(path))
 }
 
+/**
+ * Use to apply an edit to a regular file with a single link.
+ * Check the original text again before renaming a temporary file over the destination.
+ */
 export function replaceFile(path, before, after) {
   const stat = lstatSync(path)
   if (!stat.isFile() || stat.nlink !== 1) throw new Error('Refusing to replace a link or special file')
@@ -96,6 +104,10 @@ function fileName(expr) {
 
 // Directory searches enter source files by default.
 // Only run an adapter for a directly requested file or an explicit filename filter.
+/**
+ * Use to enumerate candidates for structural queries.
+ * Traverse directories in sorted order and skip hidden entries, build output and installed Node dependencies.
+ */
 export function* files(paths, file, metadata) {
   function* visit(path, directory, nested) {
     if (directory) {
@@ -216,6 +228,10 @@ function records(path, source, hits) {
   })
 }
 
+/**
+ * Use to execute a structural query from command arguments.
+ * Print matches or preview edits and apply replacements only with `--write`.
+ */
 export function run(args, session, print = console.log) {
   let json = false, write = false
   const usage = 'Usage: dx select [--json] [--write] QUERY FILE...'

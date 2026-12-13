@@ -31,6 +31,10 @@ function matcher(binary) {
   }
 }
 
+/**
+ * Use to find a literal term across repository files.
+ * Print matching lines or just matching paths with the `-l` flag.
+ */
 export function search(args, print = console.log) {
   const list = args[0] === '-l'
   if (list) args.shift()

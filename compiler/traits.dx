@@ -32,6 +32,8 @@
     (_ (concrete index trait type))))
 
 ; Both explicit and inferred arguments have their final types here.
+;; Use to validate a specialized call against trait constraints.
+;; Check the required implementations and inherited bounds in the caller’s scope.
 (fn check [(index symbols/T) (caller functions/T) (site reader/Form) (name text/T)
   (callee functions/T) (instances (array/T signatures/Type))] (result/T unit/T signatures/Error)
   (array/try-for-each (get callee bounds) (lambda [(bound signatures/Bound)] (result/T unit/T signatures/Error)

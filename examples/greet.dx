@@ -2,6 +2,8 @@
 (import std/enum)
 (import std/equal)
 
+;; Use to constrain greeting choices at the command line.
+;; Represent English and French as enumerable alternatives.
 (enum Language (English) (French) :derive [enum/Values equal/Eq])
 
 (fn/private code [(language Language)] text/T
@@ -13,6 +15,8 @@
       ((English) (if loud "HELLO" "Hello"))
       ((French) (if loud "BONJOUR" "Bonjour")))))
 
+;; Use to demonstrate an optional language choice.
+;; Print a greeting in English or French with optional capitalization.
 (fn main [] unit/T
   (let fallback (variant Language English)
     (cli/parse-as "greet" "Print a greeting."

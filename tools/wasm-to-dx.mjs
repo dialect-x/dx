@@ -3,6 +3,10 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {compileMoonBit} from './moonbit.mjs'
 
+/**
+ * Use to reuse the dX Wasm reader across recovery requests.
+ * Compile the reader into a WebAssembly module and remove the temporary build directory.
+ */
 export function buildReader() {
   const work = mkdtempSync(join(tmpdir(), 'dx-wasm-reader-'))
   try {
@@ -34,6 +38,10 @@ function recover(module, binary, names) {
   return message
 }
 
+/**
+ * Use to recover dX source from a Wasm file and optional export names.
+ * Return the command status and output streams without exiting the process.
+ */
 export function runRecovery(args, loadReader = buildReader) {
   if (args.length === 0) {
     return {status: 2, stderr: 'Usage: node tools/wasm-to-dx.mjs FILE [EXPORT ...]\n', stdout: ''}

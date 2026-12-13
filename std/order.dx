@@ -1,7 +1,11 @@
 (import std/equal)
 
+;; Use to represent a three-way comparison.
+;; Distinguish Less, Equal and Greater.
 (enum T (Less) (Equal) (Greater))
 
+;; Use to define a total order consistent with equality.
+;; Implement compare and optionally override min and max.
 (trait Ord :extends equal/Eq
   (compare [Self Self] T)
   (min [Self Self] Self :default default-min)
@@ -17,12 +21,18 @@
     ((Less) right)
     (_ left)))
 
+;; Use to choose the smaller of two values.
+;; Return the left value on ties with the default implementation.
 (fn (min (Item Ord)) [(left Item) (right Item)] Item
   (method Ord min left right))
 
+;; Use to choose the larger of two values.
+;; Return the left value on ties with the default implementation.
 (fn (max (Item Ord)) [(left Item) (right Item)] Item
   (method Ord max left right))
 
+;; Use to determine the relative order of two values.
+;; Return Less, Equal or Greater through the type’s comparison method.
 (fn (compare (Item Ord)) [(left Item) (right Item)] T
   (method Ord compare left right))
 

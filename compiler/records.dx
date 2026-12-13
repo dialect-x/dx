@@ -11,9 +11,15 @@
 (import std/text)
 
 ; Keep the declaration separate from the label used by the expression.
+;; Use to identify a resolved record field.
+;; Keep the declaring record, field index, type, mutability and omission rule.
 (struct Field [(record symbols/Definition) (token reader/Form) (name text/T)
   (index i32/T) (mutable bool/T) (type signatures/Type) (presence defaults/Presence)])
+;; Use to track a field initializer.
+;; Pair the destination field with its optional label and written expression.
 (struct Input [(field Field) (label (option/T reader/Form)) (value reader/Form)])
+;; Use to separate record evaluation from storage order.
+;; Preserve supplied inputs in source order and list fields left out.
 (struct Plan [(supplied (array/T Input)) (omitted (array/T Field))])
 
 (fn/private field [(ctx signatures/Context) (declaration signatures/Context) (item symbols/Definition) (seen (set/T text/T))
@@ -37,6 +43,8 @@
           (_ (raise (signatures/problem (get item source) token "expected a field name"))))))
     (_ (raise (signatures/problem (get item source) form "unsupported field declaration")))))
 
+;; Use to inspect a specialized record.
+;; Resolve its fields in declaration order under the supplied type arguments.
 (fn fields [(ctx signatures/Context) (owner text/T) (type signatures/Type)
   (source sources/Source) (use reader/Form)] (result/T (array/T Field) signatures/Error)
   (match (get type head)
@@ -55,6 +63,8 @@
         (_ (raise (signatures/problem source use (text/format "expected a record, got " (signatures/render-type type)))))))
     (_ (raise (signatures/problem source use (text/format "expected a record, got " (signatures/render-type type)))))))
 
+;; Use to validate a field selection.
+;; Find the accessible field or report the failure at its use.
 (fn lookup [(ctx signatures/Context) (owner text/T) (receiver signatures/Type)
   (source sources/Source) (use reader/Form) (name text/T) (write bool/T)] (result/T Field signatures/Error)
   (let/* [
@@ -87,6 +97,8 @@
         (raise (signatures/problem source use
           (text/format "record '" record "' has no field '" name "'" hint)))))))
 
+;; Use to check an ordered record initializer.
+;; Assign expressions to consecutive fields and validate omissions.
 (fn positional [(all (array/T Field)) (record text/T) (source sources/Source)
   (items (array/T reader/Form))] (result/T Plan signatures/Error)
   (let/* [
@@ -98,8 +110,12 @@
       (raise (signatures/problem source (array/get items 1) (text/format "record '" record "' expects " count
         (if (= count 1) " field, got " " fields, got ") given))))))
 
+;; Use to choose the rules for a named field list.
+;; Distinguish construction, copying and pattern matching.
 (enum Mode (Construct) (Copy) (Pattern))
 
+;; Use to resolve field labels in a record expression.
+;; Check the labels under the selected mode and return the initialization plan.
 (fn named [(all (array/T Field)) (record text/T) (source sources/Source)
   (group reader/Form) (entries (array/T reader/Form)) (mode Mode)] (result/T Plan signatures/Error)
   (let/* [

@@ -2,8 +2,17 @@ import {readFileSync} from 'node:fs'
 import {getSystemErrorMessage} from 'node:util'
 
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
+
+/**
+ * Use to distinguish source loading failures from compiler failures.
+ * Catch this error to display a file read or decoding diagnostic.
+ */
 export class SourceError extends Error {}
 
+/**
+ * Use to load source for the checker.
+ * Decode strict UTF-8 and report read or decoding failures with the file path.
+ */
 export function readFile(path) {
   let bytes
   try {

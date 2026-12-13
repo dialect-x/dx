@@ -5,14 +5,20 @@
 (import std/result)
 (import std/text)
 
+;; Use to construct an array type.
+;; Wrap the element type and preserve the expression location.
 (fn of-element [(source sources/Source) (token reader/Form) (element signatures/Type)] signatures/Type
   (new signatures/Type source token "array/T" (variant _ Builtin) (array/literal signatures/Type element)))
 
+;; Use to inspect a possible array.
+;; Return the element type after following aliases.
 (fn element [(input signatures/Type)] (option/T signatures/Type)
   (match (signatures/underlying input)
     ({head (Builtin) name "array/T" args (:array item)} (variant _ Some item))
     (_ (variant _ None))))
 
+;; Use to validate an array receiver.
+;; Return its element type or diagnose the mismatch at the supplied form.
 (fn require-element [(input signatures/Type) (source sources/Source) (token reader/Form)]
   (result/T signatures/Type signatures/Error)
   (match (element input)
@@ -20,6 +26,8 @@
     ((None) (raise (signatures/problem source token
       (text/format "expected an array, got " (signatures/render-type input)))))))
 
+;; Use to interpret an array annotation.
+;; Resolve the written type or consult the expected array for an element hint.
 (fn literal-hint [(ctx signatures/Context) (source sources/Source) (head reader/Form)
   (annotation reader/Form) (expected (option/T signatures/Type))] (result/T (option/T signatures/Type) signatures/Error)
   (match (get annotation value)
@@ -41,6 +49,8 @@
 
 ; Without a contextual type, an empty nested literal or an unannotated callback may need the type of a later item.
 ; Fall back to the first item for its diagnostic when every item needs context.
+;; Use to begin inference for a literal.
+;; Find an element that can supply its own type or fall back to the first item.
 (fn seed [(items (array/T reader/Form)) (i i32/T)] i32/T
   (if (= i (array/length items)) 2
     (match (get (array/get items i) value)

@@ -5,6 +5,8 @@
 (import std/result)
 (import std/vector)
 
+;; Use to support generic traversal of a collection.
+;; Specify the item type and implement a left fold.
 (trait Foldable
   (type Item)
   ((fold Acc) [Self Acc (-> Acc Item Acc)] Acc))
@@ -19,16 +21,24 @@
 
 (impl Foldable (pair/T E E) :params [E] (type Item E) (fold fold-pair))
 
+;; Use to summarize any foldable collection.
+;; Apply step to the accumulator and each item in traversal order.
 (fn (left E (T (Foldable (Item E))) Acc)
   [(xs T) (initial Acc) (step (-> Acc E Acc))] Acc
   (method Foldable fold xs initial step))
 
+;; Use to visit a collection through its Foldable implementation.
+;; Run the callback once per item in traversal order.
 (fn (for-each E (T (Foldable (Item E)))) [(xs T) (visit (-> E unit/T))] unit/T
   (left xs () (lambda [_ item] (visit item))))
 
+;; Use to count items satisfying a condition.
+;; Add one for each item accepted by the predicate.
 (fn (count-if E (T (Foldable (Item E)))) [(xs T) (keep (-> E bool/T))] i32/T
   (left xs 0 (lambda [n item] (if (keep item) (+ n 1) n))))
 
+;; Use to support early failure during traversal.
+;; Extend Foldable with a fold that stops at the first error.
 (trait TryFold :extends Foldable
   ((try-fold Acc E) [Self Acc (-> Acc Item (result/T Acc E))] (result/T Acc E)))
 
@@ -43,14 +53,20 @@
 
 (impl TryFold (pair/T A A) :params [A] (try-fold try-fold-pair))
 
+;; Use to summarize a collection with a fallible step.
+;; Return the final accumulator or the first error.
 (fn (try-left A (T (TryFold (Item A))) Acc E)
   [(xs T) (initial Acc) (step (-> Acc A (result/T Acc E)))] (result/T Acc E)
   (method TryFold try-fold xs initial step))
 
+;; Use to perform fallible actions across a collection.
+;; Stop visiting items as soon as an action fails.
 (fn (try-for-each A (T (TryFold (Item A))) E)
   [(xs T) (visit (-> A (result/T unit/T E)))] (result/T unit/T E)
   (try-left xs () (lambda [_ item] (visit item))))
 
+;; Use to fold a collection of results.
+;; Stop at the first error from an item or the combining step.
 (fn (try-values A E (T (TryFold (Item (result/T A E)))) Acc)
   [(xs T) (initial Acc) (step (-> Acc A (result/T Acc E)))] (result/T Acc E)
   (try-left xs initial (lambda [acc item] (step acc (try/result item)))))

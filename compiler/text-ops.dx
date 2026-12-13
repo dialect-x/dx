@@ -52,15 +52,21 @@
       (new binary/Function (array/literal binary/Value (variant _ Ref source) int int) text
         (array/literal binary/Value text int int int) (binary/bytes out)))))
 
+;; Use to emit text slicing support.
+;; Build a Wasm helper that validates bounds and copies a well-formed UTF-16 range.
 (fn slice [(heap binary/Heap)] binary/Function
   (let text (binary/text-type heap)
     (copy text text true)))
 
+;; Use to construct text from integer arrays.
+;; Build a Wasm helper that validates the selected units before packing them.
 (fn from-code-units [(heap binary/Heap)] binary/Function
   (copy (binary/int-array-type heap) (binary/text-type heap) false))
 
 ; Parameters 0 and 1 hold the two arrays.
 ; Locals 2 and 3 hold length and index.
+;; Use to compare text by contents.
+;; Build a Wasm helper that checks identity, length and individual code units.
 (fn equal [(heap binary/Heap)] binary/Function
   (let/* [
     (type (binary/text-type heap))

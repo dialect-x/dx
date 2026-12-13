@@ -1,10 +1,16 @@
 (import std/array)
 (import std/equal)
 
+;; Use to expose a finite collection of values for a type.
+;; Implement the static values method to supply the enumeration.
 (trait Values (values [] (array/T Self) :static))
 
+;; Use to obtain the choices defined by a Values implementation.
+;; Return the array in the order supplied by the type.
 (fn (values (Item Values)) [] (array/T Item)
   (method/static Values values Item))
 
+;; Use to list choices other than a fallback.
+;; Filter out every value equal to the fallback.
 (fn (alternatives (Item Values equal/Eq)) [(fallback Item)] (array/T Item)
   (array/filter ((values Item)) (lambda [value] (! (equal/same value fallback)))))

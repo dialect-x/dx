@@ -94,7 +94,8 @@ fn Library::permitted(self : Library) -> Set[String] {
 }
 
 ///|
-/// The fetch host handles Git, but manifest syntax and validation stay here.
+/// Use to prepare a host fetch without running Git in the compiler.
+/// Validate the manifest and return its name, Git pins, allowed repositories and local dependency names as JSON.
 pub fn fetch_plan(
   dir : @path.Path,
   read : (String) -> String raise @language.CompileError,

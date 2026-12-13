@@ -1,6 +1,8 @@
 (import std/cli)
 (import std/process)
 
+;; Use to pass arguments through a shell script.
+;; Print the positional arguments through a fixed script and propagate the shell status.
 (fn main [] unit/T
   (match (process/shell "printf '%s\\n' \"$@\"" (cli/args))
     ((Ok (Exited code)) (cli/exit code))

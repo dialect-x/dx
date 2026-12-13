@@ -1,5 +1,9 @@
+;; Use to check whether two conditions agree.
+;; Return true when both booleans have the same value.
 (fn = [(left bool/T) (right bool/T)] bool/T
   (if left (bool/! (bool/! right)) (bool/! right)))
 
+;; Use to detect disagreement between two conditions.
+;; Return true when exactly one boolean is true.
 (fn != [(left bool/T) (right bool/T)] bool/T
   (bool/! (= left right)))

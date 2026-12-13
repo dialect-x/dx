@@ -6,6 +6,8 @@
 (import std/utf8)
 (import std/vector)
 
+;; Use to finish an instruction buffer.
+;; Pack the accumulated octets into a fresh byte array.
 (fn bytes [(out (vector/T i32/T))] bytes/T
   (bytes/of-array (array/of-vector out)))
 
@@ -19,9 +21,13 @@
       (do (vector/push out (i32/| low 128))
         (leb out (if signed (i32/>> value 7) (i32/>>> value 7)) signed)))))
 
+;; Use to encode a Wasm count or index.
+;; Append the unsigned LEB128 representation.
 (fn unsigned [(out (vector/T i32/T)) (value i32/T)] unit/T
   (leb out value false))
 
+;; Use to encode a signed immediate.
+;; Append the signed LEB128 encoding with a terminal sign bit.
 (fn signed [(out (vector/T i32/T)) (value i32/T)] unit/T
   (leb out value true))
 
@@ -35,23 +41,37 @@
 (fn/private section [(out (vector/T i32/T)) (id i32/T) (data (vector/T i32/T))] unit/T
   (do (vector/push out id) (sized out data)))
 
+;; Use to describe Wasm storage.
+;; Distinguish a 32-bit integer from a non-null indexed reference.
 (enum Value (I32) (Ref i32/T) :derive [equal/Eq])
+;; Use to submit a lowered function to the writer.
+;; Group parameters, result and ordered locals with instructions that omit the final end opcode.
 (struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
   (instructions bytes/T)])
 
 ; Lowering requests heap types in first-use order.
 ; Their indices remain stable when function signatures are added after lowering.
+;; Use to share type indices across functions.
+;; Intern heap layouts in discovery order.
 (struct/opaque Heap [(indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
 
+;; Use to start a new module.
+;; Create an empty registry for heap types.
 (fn heap [] Heap
   (new Heap (map/create) (vector/create)))
 
+;; Use to encode a text reference.
+;; Reserve or reuse the packed 16-bit array type and return its index.
 (fn text-type [(heap Heap)] i32/T
   (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 119 1)))
 
+;; Use to encode an integer array reference.
+;; Reserve or reuse the mutable 32-bit array type and return its index.
 (fn int-array-type [(heap Heap)] i32/T
   (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 127 1)))
 
+;; Use to write a parameter, local or block type.
+;; Append its Wasm encoding with signed heap indices for references.
 (fn value [(out (vector/T i32/T)) (type Value)] unit/T
   (match type
     ((I32) (vector/push out 127))
@@ -161,6 +181,8 @@
 ; Function indices are positions in the reachable array.
 ; The entry at index zero is the sole export.
 ; Calls in each body use those same indices.
+;; Use to build a standalone Wasm module.
+;; Export the first reachable function and initialize shared text literals at startup.
 (fn module [(name text/T) (items (array/T Function)) (heap Heap)
   (literals (array/T text/T) :default (array/literal _))] bytes/T
   (let/* [

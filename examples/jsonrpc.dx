@@ -19,6 +19,8 @@
     ((None) (variant result/T Ok ()))
     ((Some message) (variant result/T Ok (cli/println message)))))
 
+;; Use to test a JSON-RPC client over standard streams.
+;; Handle the echo method and omit replies for notifications.
 (fn main [] unit/T
   (match (cli/fold-stdin-lines () process-line)
     ((Ok _) ())

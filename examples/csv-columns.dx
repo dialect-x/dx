@@ -24,6 +24,8 @@
           (do (cli/eprint "invalid CSV at UTF-16 offset ") (cli/eprintln at) (cli/exit 1)))
         ((Ok fields) (cli/println (select-columns fields columns)))))))
 
+;; Use to project CSV rows into JSON arrays.
+;; Select zero-based columns in the requested order and substitute null for missing fields.
 (fn main [] unit/T
   (run (cli/parse-as "csv-columns" "Print selected CSV columns as a JSON array per row."
     (cli/integers "column" "c" "INDEX" :min 0 :required true

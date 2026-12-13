@@ -5,11 +5,15 @@
 (import std/option)
 (import std/pair)
 
+;; Use to support generic key-based queries.
+;; Specify key and value types and return None for a missing key.
 (trait Lookup
   (type Key)
   (type Value)
   (get [Self Key] (option/T Value)))
 
+;; Use to retrieve a value through the Lookup interface.
+;; Return the first matching value for pair collections or layered sources.
 (fn (get K V (Source (Lookup (Key K) (Value V)))) [(items Source) (key K)] (option/T V)
   (method Lookup get items key))
 
@@ -36,6 +40,8 @@
   (type Value V)
   (get get-list))
 
+;; Use to combine lookup sources with different concrete types.
+;; Pack each source behind a common key and value interface.
 (trait/view (T K V) :of (Lookup (Key K) (Value V)) :pack of)
 
 (fn/private (get-layers K V) [(items (array/T (T K V))) (key K)] (option/T V)

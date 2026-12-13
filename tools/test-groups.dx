@@ -2,9 +2,15 @@
 (import std/iter)
 (import std/equal)
 
+;; Use to filter focused tests by subject.
+;; Classify groups by the functionality they exercise.
 (enum Area (Collections) (Encoding) (Streams) (Protocols) (Wasm) :derive [equal/Eq])
+;; Use to describe one focused test group.
+;; Pair its name and area with a summary of coverage.
 (struct Row [(name text/T) (area Area) (coverage text/T)])
 
+;; Use to enumerate available focused tests.
+;; Yield all group descriptions in catalog order.
 (fn rows [] (iter/T Row)
   (iter/of-array
     (array/literal Row
@@ -39,10 +45,14 @@
       (new Row "wasm-sections" (variant Area Wasm) "Module sections and debug names")
       (new Row "wasm-interface" (variant Area Wasm) "Function interfaces"))))
 
+;; Use to narrow the test catalog by subject.
+;; Keep groups in any selected area or all groups for an empty selection.
 (fn in-areas [(areas (array/T Area))] (iter/T Row)
   (if (= (array/length areas) 0) (rows)
     (iter/filter (rows) (lambda [row]
       (array/any areas (lambda [area] (equal/same (get row area) area)))))))
 
+;; Use to prepare group arguments for a test run.
+;; Yield only the names in the input order.
 (fn names [(items (iter/T Row))] (iter/T text/T)
   (iter/map items (lambda [row] (get row name))))

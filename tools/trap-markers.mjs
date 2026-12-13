@@ -30,12 +30,20 @@ for (const [op, signed] of [
 
 // Skip WAT strings, including quoted identifiers.
 // A source string can contain the literal spelling of a compiler marker.
+/**
+ * Use to prepare WAT without diagnostic annotations.
+ * Remove compiler trap markers while preserving matching text inside quoted strings.
+ */
 export function stripTrapMarkers(wat) {
   if (!wat.includes('(;dx.trap ')) return wat
   return wat.replace(/"(?:\\[\s\S]|[^"\\])*"| \(;dx\.trap \d+ \d+;\)/g,
     token => token.startsWith('"') ? token : '')
 }
 
+/**
+ * Use to map potential traps back to source positions.
+ * Produce probe WAT and record marked operations in binary instruction order.
+ */
 export function trapProbe(wat) {
   const traps = []
   if (!wat.includes('(;dx.trap ')) return {wat, traps}

@@ -15,6 +15,8 @@
             ((Some n) (variant result/T Ok (cli/println (text/of-i64 n))))))))
       (variant result/T Ok number))))
 
+;; Use to validate a stream of whitespace-separated integers.
+;; Print each parsed integer and report the position of the first invalid word.
 (fn main [] unit/T
   (match (cli/fold-stdin-lines (i64/literal "0") scan-line)
     ((Ok _) ())

@@ -5,15 +5,29 @@
 (import std/result)
 (import std/vector)
 
+;; Use to enumerate a directory during a search.
+;; Ask the host to append entries to the supplied vector.
 (import/fn list-dir "search" "list" [text/T (vector/T directory/Entry)] unit/T)
+;; Use to schedule a file for scanning.
+;; Pass its path to the host.
 (import/fn visit "search" "visit" [text/T] unit/T)
+;; Use to recognize generated files selected by the caller.
+;; Ask the host whether the path was explicitly requested.
 (import/fn requested "search" "requested" [text/T] bool/T)
 
 ; The host copies the UTF-8 pattern and then one file into linear memory.
+;; Use to forward a matching line to the host.
+;; Supply its one-based line number and half-open byte range in memory.
 (import/fn hit "search" "hit" [i32/T i32/T i32/T] unit/T)
+;; Use to stage search inputs for the scanner.
+;; Reserve one initial page of linear memory.
 (memory scratch 1)
+;; Use to share the search buffer with the host.
+;; Expose scratch memory for pattern and file transfers.
 (export "memory" (memory scratch))
 
+;; Use to reuse search preparation across files.
+;; Store the byte length and prefix table for the pattern in memory.
 (struct/opaque Pattern [(length i32/T) (prefix (array/T i32/T))])
 
 (fn/private advance [(pattern Pattern) (matched i32/T) (byte i32/T)] i32/T
@@ -27,6 +41,8 @@
       (do (array/set (get pattern prefix) index n)
         (prepare pattern (+ index 1) n)))))
 
+;; Use to prepare a literal search.
+;; Build the prefix table from the first size bytes of scratch memory.
 (fn pattern [(size i32/T)] Pattern
   (prepare (new Pattern size (array/new-default i32/T size)) 1 0))
 
@@ -43,16 +59,22 @@
             (lines p end first next next (+ line 1) 0))))
       (lines p end first (+ at 1) start line (if found matched (advance p matched byte))))))
 
+;; Use to find lines containing a prepared pattern.
+;; Report each matching line once and optionally stop after the first match.
 (fn scan [(p Pattern) (size i32/T) (first bool/T)] unit/T
   (let start (get p length)
     (lines p (+ start size) first start start 1 0)))
 
 ; Names travel as UTF-16 code units through the space after the pattern.
 ; Finish copying a path before the host reuses this space for a file.
+;; Use to receive a path from the host.
+;; Copy the specified number of UTF-16 units from the base byte offset into text.
 (fn path-text [(base i32/T) (size i32/T)] text/T
   (let units (array/init size (lambda [i] (memory/load-u16 scratch (+ base (* i 2)))))
     (text/from-code-units units 0 size)))
 
+;; Use to size a path transfer.
+;; Return the number of UTF-16 code units in the path.
 (fn path-size [(path text/T)] i32/T (text/code-unit-length path))
 
 (fn/private write-units [(path text/T) (base i32/T) (i i32/T)] unit/T
@@ -60,9 +82,13 @@
     (do (memory/store-i16 scratch (+ base (* i 2)) (text/code-unit-at path i))
       (write-units path base (+ i 1))) ()))
 
+;; Use to send a path to the host.
+;; Write UTF-16 code units to scratch memory starting at the base byte offset.
 (fn write-path [(path text/T) (base i32/T)] unit/T
   (write-units path base 0))
 
+;; Use to assemble a directory listing from host callbacks.
+;; Append a file or directory with the given name.
 (fn add-entry [(items (vector/T directory/Entry)) (name text/T) (is-dir bool/T)] unit/T
   (vector/push items (new directory/Entry name
     (if is-dir (variant directory/Kind Directory) (variant directory/Kind File)))))
@@ -72,6 +98,8 @@
     (do (list-dir path items)
       (variant result/T Ok (array/of-vector items)))))
 
+;; Use to discover files under a search root.
+;; Visit each eligible path through the host and trap on traversal errors.
 (fn walk [(root text/T)] unit/T
   (iter/for-each (repository/files root read :explicit requested)
     (lambda [step]

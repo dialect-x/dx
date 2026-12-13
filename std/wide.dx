@@ -1,8 +1,12 @@
 (import std/pair)
 
 ; Words are ordered from least to most significant.
+;; Use to represent 128 bits with two words.
+;; Store the low word first and the high word second.
 (type/alias T (pair/T i64/T i64/T))
 
+;; Use to add two wide integers.
+;; Carry into the high word and discard overflow beyond 128 bits.
 (fn + [(a T) (b T)] T
   (let/* [
     ([al ah] a)
@@ -11,6 +15,8 @@
     (carry (if (i64/less-unsigned low al) 1 0))]
     (pair/make low (i64/+ (i64/+ ah bh) (i64/from-i32 carry)))))
 
+;; Use to subtract two wide integers.
+;; Borrow from the high word and wrap the result modulo 2^128.
 (fn - [(a T) (b T)] T
   (let/* [
     ([al ah] a)
@@ -18,6 +24,8 @@
     (borrow (if (i64/less-unsigned al bl) 1 0))]
     (pair/make (i64/- al bl) (i64/- (i64/- ah bh) (i64/from-i32 borrow)))))
 
+;; Use to retain the full product of two unsigned 64-bit integers.
+;; Return the low and high halves in that order.
 (fn mul-unsigned [(a i64/T) (b i64/T)] T
   (let/* [
     (shift (i64/from-i32 32))
@@ -34,6 +42,8 @@
     (high (i64/+ (i64/* ah bh) (i64/+ (i64/>>> lo-hi shift) (i64/>>> hi-lo shift))))]
     (pair/make low (i64/+ high (i64/>>> middle shift)))))
 
+;; Use to retain the full product of two signed 64-bit integers.
+;; Return both halves of the signed 128-bit result.
 (fn mul-signed [(a i64/T) (b i64/T)] T
   (let/* [
     ([low high] (mul-unsigned a b))
@@ -42,6 +52,8 @@
     (adjust-b (if (i64/< b zero) a zero))]
     (pair/make low (i64/- (i64/- high adjust-a) adjust-b))))
 
+;; Use to multiply two wide integers with wrapping arithmetic.
+;; Keep the low 128 bits of the product.
 (fn * [(a T) (b T)] T
   (let/* [
     ([al ah] a)

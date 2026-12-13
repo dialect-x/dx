@@ -53,6 +53,8 @@
     (write-string out value 0 0)
     (text/append out "\"")))
 
+;; Use to embed arbitrary text in a JSON document.
+;; Escape special characters and surround the result with double quotes.
 (fn quote [(value text/T)] text/T
   (let out (text/builder)
     (do (append-quoted out value) (text/of-builder out))))
@@ -120,6 +122,8 @@
 (fn/private decoded [(units (vector/T i32/T))] text/T
   (text/from-code-units (array/of-vector units) 0 (vector/length units)))
 
+;; Use to parse a complete JSON string literal.
+;; Decode escapes and report the UTF-16 offset of a syntax error.
 (fn read-string [(s text/T)] (result/T text/T i32/T)
   (let/* [
     (at (skip-space s 0))
@@ -160,6 +164,8 @@
           (if (= first end) (variant result/T Err first) (variant result/T Ok end))))
       (_ (variant result/T Ok after-fraction)))))
 
+;; Use to validate a JSON number without rounding it.
+;; Return its original token without surrounding whitespace.
 (fn read-number [(s text/T)] (result/T text/T i32/T)
   (let/* [
     (start (skip-space s 0))
@@ -168,11 +174,19 @@
     (if (!= next (text/code-unit-length s)) (variant result/T Err next)
       (variant result/T Ok (if (and (= start 0) (= end next)) s (text/slice s start end))))))
 
+;; Use to represent a property of a JSON object.
+;; Pair a text key with its JSON value.
 (struct Member [(key text/T) (value T)])
+;; Use to manipulate a JSON document before choosing a target type.
+;; Represent numbers as text and objects as ordered arrays of members.
 (enum T (Null) (Bool bool/T) (String text/T) (Number text/T) (Array (array/T T)) (Object (array/T Member)))
 
+;; Use to provide a JSON representation for a type.
+;; Implement encode to construct a JSON value.
 (trait Encode (encode [Self] T))
 
+;; Use to obtain a JSON tree from an encodable value.
+;; Invoke the input type’s Encode implementation.
 (fn (of (Item Encode)) [(value Item)] T
   (method Encode encode value))
 
@@ -221,6 +235,8 @@
 
 (impl Encode (map/T text/T V) :params [V] (encode encode-map))
 
+;; Use to inspect an optional object property.
+;; Return the first matching value or None for an absent key or a non-object.
 (fn field [(value T) (key text/T)] (option/T T)
   (match value
     ((Object members)
@@ -291,9 +307,13 @@
           (read-value s next (variant Frames Elements (vector/create) frames)))))
     (_ (raise at))))
 
+;; Use to parse one complete JSON document.
+;; Preserve number spellings and report syntax errors by UTF-16 offset.
 (fn read [(s text/T)] (result/T T i32/T)
   (read-value s (skip-space s 0) (variant Frames Root)))
 
+;; Use to diagnose a failed JSON serialization.
+;; Distinguish invalid number tokens from cycles in the value graph.
 (enum WriteError (InvalidNumber i32/T) (Cycle))
 
 (enum/private OutputFrames
@@ -350,11 +370,17 @@
       ((Bool b) (do (text/append out (if b "true" "false")) (write-next out frames depth)))
       ((Null) (do (text/append out "null") (write-next out frames depth))))))
 
+;; Use to produce compact JSON text.
+;; Encode the input and reject invalid numbers or cyclic structures.
 (fn (write (Item Encode)) [(value Item)] (result/T text/T WriteError)
   (write-value (text/builder) (of value) (variant OutputFrames Done) 0))
 
+;; Use to describe the category of a JSON value.
+;; Distinguish null, booleans, strings, numbers, arrays and objects without retaining their contents.
 (enum Kind (Null) (Bool) (String) (Number) (Array) (Object))
 
+;; Use to inspect a value before choosing a decoder.
+;; Return the category of the outermost JSON value.
 (fn kind [(value T)] Kind
   (match value
     ((Null) (variant Kind Null))
@@ -364,8 +390,12 @@
     ((Array _) (variant Kind Array))
     ((Object _) (variant Kind Object))))
 
+;; Use to identify the requested integer precision in a diagnostic.
+;; Distinguish signed 32-bit and 64-bit targets.
 (enum IntegerType (I32) (I64))
 
+;; Use to explain why valid JSON cannot be converted to a target type.
+;; Preserve field and index context around the underlying failure.
 (enum DecodeError
   (UnexpectedKind Kind Kind)
   (InvalidInteger IntegerType text/T)
@@ -376,16 +406,22 @@
   (AtField text/T DecodeError)
   (AtIndex i32/T DecodeError))
 
+;; Use to pass a typed JSON conversion as an argument.
+;; Accept a JSON value and return the decoded item or a structured error.
 (type/alias (Decoder Item) (-> T (result/T Item DecodeError)))
 
 (fn/private unexpected [(expected Kind) (value T)] DecodeError
   (variant DecodeError UnexpectedKind expected (kind value)))
 
+;; Use to require a JSON string.
+;; Extract the text or report a type mismatch.
 (fn decode-text [(value T)] (result/T text/T DecodeError)
   (match value
     ((String s) (variant result/T Ok s))
     (_ (variant result/T Err (unexpected (variant Kind String) value)))))
 
+;; Use to require a JSON boolean.
+;; Extract true or false without coercing strings or numbers.
 (fn decode-bool [(value T)] (result/T bool/T DecodeError)
   (match value
     ((Bool b) (variant result/T Ok b))
@@ -404,9 +440,13 @@
             ((None) (variant result/T Err (variant DecodeError InvalidInteger target token)))))))
     (_ (variant result/T Err (unexpected (variant Kind Number) value)))))
 
+;; Use to require a signed 32-bit integer.
+;; Check the number token for integer syntax and range.
 (fn decode-i32 [(value T)] (result/T i32/T DecodeError)
   (decode-integer value (variant IntegerType I32) text/parse-i32))
 
+;; Use to preserve full signed 64-bit integer precision.
+;; Parse the number token directly and reject invalid or out-of-range values.
 (fn decode-i64 [(value T)] (result/T i64/T DecodeError)
   (decode-integer value (variant IntegerType I64) text/parse-i64))
 
@@ -422,17 +462,25 @@
           (variant _ Ok (try/option (parse token) :error (variant DecodeError InvalidFloat width token))))))
     (_ (variant _ Err (unexpected (variant Kind Number) value)))))
 
+;; Use to read a single-precision JSON number.
+;; Validate the complete token before converting it to a 32-bit float.
 (fn decode-f32 [(value T)] (result/T f32/T DecodeError)
   (decode-float value (variant decimal/Width Binary32) f32/of-text))
 
+;; Use to read a double-precision JSON number.
+;; Validate the complete token before converting it to a 64-bit float.
 (fn decode-f64 [(value T)] (result/T f64/T DecodeError)
   (decode-float value (variant decimal/Width Binary64) f64/of-text))
 
+;; Use to inspect all members of a required object.
+;; Return its ordered member array or report a type mismatch.
 (fn decode-object [(value T)] (result/T (array/T Member) DecodeError)
   (match value
     ((Object members) (variant _ Ok members))
     (_ (variant _ Err (unexpected (variant Kind Object) value)))))
 
+;; Use to read a required object property.
+;; Report missing keys and attach the field name to nested decoding errors.
 (fn (decode-field Item) [(value T) (key text/T) (decode (Decoder Item))] (result/T Item DecodeError)
   (match value
     ((Object _)
@@ -442,6 +490,8 @@
           (result/map-error (decode child) (lambda [error] (variant DecodeError AtField key error))))))
     (_ (variant result/T Err (unexpected (variant Kind Object) value)))))
 
+;; Use to read an element at a known array position.
+;; Check bounds and attach the index to nested decoding errors.
 (fn (decode-index Item) [(value T) (index i32/T) (decode (Decoder Item))] (result/T Item DecodeError)
   (match value
     ((Array items)
@@ -451,12 +501,16 @@
           (lambda [error] (variant DecodeError AtIndex index error)))))
     (_ (raise (unexpected (variant Kind Array) value)))))
 
+;; Use to identify a serialized enum constructor.
+;; Read a string tag directly or from the first array element.
 (fn decode-tag [(value T)] (result/T text/T DecodeError)
   (match value
     ((String tag) (variant _ Ok tag))
     ((Array _) (decode-index value 0 decode-text))
     (_ (raise (variant DecodeError Validation "expected a constructor name or tagged array")))))
 
+;; Use to verify the payload shape of a serialized constructor.
+;; Require a string for zero fields or an array containing the tag and the expected fields.
 (fn check-tag-arity [(value T) (fields i32/T)] (result/T unit/T DecodeError)
   (if (= fields 0)
     (match value
@@ -470,6 +524,8 @@
             (text/format "expected " (+ fields 1) " array elements, got " (array/length items))))))
       (_ (raise (unexpected (variant Kind Array) value))))))
 
+;; Use to build a decoder for a homogeneous collection.
+;; Decode elements in order and report the first failing index.
 (fn (decode-array Item) [(decode (Decoder Item))] (Decoder (array/T Item))
   (lambda [value]
     (match value
@@ -480,6 +536,8 @@
               (lambda [error] (variant DecodeError AtIndex index error))))))
       (_ (variant result/T Err (unexpected (variant Kind Array) value))))))
 
+;; Use to accept either null or a typed value.
+;; Map null to None and wrap successfully decoded values in Some.
 (fn (decode-nullable Item) [(decode (Decoder Item))] (Decoder (option/T Item))
   (lambda [value]
     (match value
@@ -527,13 +585,21 @@
 
 (impl text/Display DecodeError (display display-error))
 
+;; Use to define how a type is read from JSON.
+;; Implement the static decode method to validate and construct the target value.
 (trait Decode (decode [T] (result/T Self DecodeError) :static))
 
+;; Use to convert a parsed tree to a specific type.
+;; Invoke the target type’s Decode implementation.
 (fn (decode (Item Decode)) [(value T)] (result/T Item DecodeError)
   (method/static Decode decode Item value))
 
+;; Use to diagnose a failed typed JSON read.
+;; Distinguish syntax offsets from errors in the requested conversion.
 (enum ReadError (Syntax i32/T) (Decode DecodeError))
 
+;; Use to parse JSON directly into an application type.
+;; Check the document syntax before invoking the target decoder.
 (fn (read-as (Item Decode)) [(source text/T)] (result/T Item ReadError)
   (let tree (try/result (read source) :map-error (variant/fn ReadError Syntax))
     (variant _ Ok (try/result (decode tree) :map-error (variant/fn ReadError Decode)))))

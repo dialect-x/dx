@@ -22,6 +22,8 @@
           (cli/exit 1)))
       ((Err _) (cli/exit 1)))))
 
+;; Use to label lines for later reference.
+;; Number file or stdin lines from a configurable starting value.
 (fn main [] unit/T
   (cli/parse-as "number-lines" "Print numbered lines."
     (cli/combine

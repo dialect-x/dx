@@ -4,6 +4,8 @@
 (fn/private repeat [(count i32/T) (message text/T)] unit/T
   (iter/for-each (iter/range 0 count) (lambda [_] (cli/println message))))
 
+;; Use to produce a short block of repeated text.
+;; Print the message on the requested number of lines from 1 through 100.
 (fn main [] unit/T
   (cli/parse-as "repeat" "Print a message several times."
     (cli/combine

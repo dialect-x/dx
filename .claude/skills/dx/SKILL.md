@@ -40,6 +40,15 @@ Write one complete sentence per line in prose, including comments and Markdown.
 Separate paragraphs with a blank line.
 Omit the comma before the final “and” in a list.
 
+Document exported symbols with two `;;` lines immediately above the declaration.
+Explain when to use the symbol and then describe the action.
+
+```dx
+;; Use to convert a duration in minutes to seconds.
+;; Multiply the supplied number of minutes by 60.
+(fn seconds [(minutes i32/T)] i32/T (* minutes 60))
+```
+
 Group related special forms with a slash.
 Use `try/result` and `try/option` for propagation, `import/fn` for a host function and `export/values` for native multiple results.
 Keep hyphens inside ordinary function names such as `array/try-map`.

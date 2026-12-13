@@ -31,6 +31,8 @@
           (do (cli/eprintln (text/format "requires --allow-run " program)) (cli/exit 2)))
         ((Err _) (do (cli/eprintln "cannot launch child") (cli/exit 2)))))))
 
+;; Use to measure a granted command.
+;; Report elapsed time on stderr and optionally fail a successful run that exceeds the limit.
 (fn main [] unit/T
   (cli/parse-as "time" "Run a granted executable and report elapsed time on stderr."
     (cli/combine3

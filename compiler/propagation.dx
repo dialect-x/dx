@@ -7,14 +7,20 @@
 
 ; Only the standard declaration has the propagation contract.
 ; The caller can spell its name through an import alias or a local type alias.
+;; Use to inspect a result type.
+;; Group the expanded type with its success and error arguments.
 (struct Parts [(type signatures/Type) (success signatures/Type) (failure signatures/Type)])
 
+;; Use to recognize the standard result through aliases.
+;; Return both payload types when the declaration matches.
 (fn parts [(type signatures/Type)] (option/T Parts)
   (match (signatures/underlying type)
     ((:as {head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)} base)
       (variant _ Some (new Parts base ok err)))
     (_ (variant _ None))))
 
+;; Use to check an early error return.
+;; Require a known result type on the enclosing function or lambda.
 (fn destination [(source sources/Source) (token reader/Form) (name text/T)
   (output (option/T signatures/Type))] (result/T Parts signatures/Error)
   (match output
@@ -28,6 +34,8 @@
             (signatures/render-type type)))))))))
 
 ; An operand can have a different success type from its enclosing function.
+;; Use to guide a propagation operand.
+;; Combine the expected success type with the enclosing error type.
 (fn hint [(output (option/T signatures/Type)) (expected (option/T signatures/Type))]
   (option/T signatures/Type)
   (match output
@@ -42,6 +50,8 @@
 
 ; An unannotated Ok in a let initializer has no success hint.
 ; Keep the declaration's first binder open and fix only the destination error.
+;; Use to infer a result from its error type alone.
+;; Keep the success parameter open for evidence from the operand.
 (fn open-success [(target Parts) (site reader/Form)] (result/T signatures/Constructor signatures/Error)
   (let base (get target type)
     (match (get base head)

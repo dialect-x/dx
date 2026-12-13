@@ -8,9 +8,17 @@
 (import std/text)
 (import std/vector)
 
+;; Use to correlate a JSON-RPC response with its request.
+;; Preserve null, string and numeric identifiers as distinct cases.
 (enum Id (Null) (String text/T) (Number text/T) :derive [equal/Eq hash/Hash])
+;; Use to represent arguments to a remote method.
+;; Choose positional values or named object members.
 (enum Params (Positional (array/T json/T)) (Named (array/T json/Member)))
+;; Use to describe a JSON-RPC call or notification.
+;; Supply the method and optionally include parameters and an identifier.
 (struct Request [(method text/T) (params (option/T Params) :optional) (id (option/T Id) :optional)])
+;; Use to diagnose a malformed request object.
+;; Identify invalid protocol fields or duplicate keys.
 (enum RequestError
   (ExpectedObject)
   (InvalidVersion)
@@ -19,6 +27,8 @@
   (InvalidId)
   (Duplicate text/T))
 
+;; Use to decide whether a call expects a response.
+;; Test for an absent identifier and treat an explicit null as present.
 (fn is-notification [(request Request)] bool/T
   (match (get request id) ((None) true) ((Some _) false)))
 
@@ -77,6 +87,8 @@
             ((None) (read-members members next version name params (variant option/T Some (try/result (read-id value)))))))
         (_ (read-members members next version name params id))))))
 
+;; Use to validate a parsed JSON-RPC request.
+;; Check its protocol fields and extract the method, parameters and identifier.
 (fn read-request [(value json/T)] (result/T Request RequestError)
   (match value
     ((Object members)
@@ -112,12 +124,20 @@
 
 (impl json/Encode Request (encode request-value))
 
+;; Use to send a request through a text transport.
+;; Serialize the request and omit absent optional fields.
 (fn write-request [(request Request)] (result/T text/T json/WriteError)
   (json/write request))
 
+;; Use to describe a JSON-RPC failure.
+;; Combine a numeric code and message with optional JSON data.
 (struct Error [(code i32/T) (message text/T) (data (option/T json/T) :optional)])
+;; Use to associate an outcome with a request identifier.
+;; Carry either a JSON result or a protocol error.
 (struct Response [(id Id) (outcome (result/T json/T Error))])
 
+;; Use to diagnose a malformed response.
+;; Identify invalid fields, missing identifiers or inconsistent outcomes.
 (enum ResponseError
   (ExpectedObject)
   (InvalidVersion)
@@ -178,6 +198,8 @@
           ((Some value) (variant result/T Ok (variant result/T Err (try/result (read-error value)))))
           ((None) (raise (variant ResponseError MissingOutcome))))))))
 
+;; Use to validate a single JSON-RPC response.
+;; Require an identifier and exactly one result or error.
 (fn read-response [(value json/T)] (result/T Response ResponseError)
   (match value
     ((Object fields)
@@ -193,6 +215,8 @@
           (variant result/T Ok (new Response id outcome)))))
     (_ (raise (variant ResponseError ExpectedObject)))))
 
+;; Use to diagnose a rejected response batch.
+;; Distinguish an invalid container from an empty batch or an indexed response failure.
 (enum BatchError (ExpectedArray) (EmptyBatch) (InvalidItem i32/T ResponseError))
 
 (fn/private read-items [(items (array/T json/T)) (at i32/T) (out (vector/T Response))]
@@ -204,6 +228,8 @@
         (do (vector/push out response)
           (read-items items (+ at 1) out))))))
 
+;; Use to validate several responses together.
+;; Decode a nonempty array in order and report the first failing item.
 (fn read-batch [(value json/T)] (result/T (array/T Response) BatchError)
   (match value
     ((Array items)
@@ -211,6 +237,8 @@
         (read-items items 0 ((vector/create Response)))))
     (_ (raise (variant BatchError ExpectedArray)))))
 
+;; Use to turn a handler outcome into a possible response.
+;; Copy the request identifier or return None for a notification.
 (fn reply [(request Request) (outcome (result/T json/T Error))] (option/T Response)
   (option/map (get request id) (lambda [id] (new Response id outcome))))
 
@@ -235,6 +263,8 @@
 (impl json/Encode Error (encode error-value))
 (impl json/Encode Response (encode response-value))
 
+;; Use to send a response through a text transport.
+;; Serialize the identifier and the appropriate result or error field.
 (fn write-response [(response Response)] (result/T text/T json/WriteError)
   (json/write response))
 
@@ -242,6 +272,8 @@
   (let error (new Error {:code :message})
     (json/of (new Response (variant Id Null) (variant result/T Err error)))))
 
+;; Use to supply application logic to the JSON-RPC dispatcher.
+;; Accept a validated request and return a JSON value or a protocol error.
 (type/alias Handler (-> Request (result/T json/T Error)))
 
 (fn/private single [(value json/T) (handler Handler)] (option/T json/T)
@@ -262,6 +294,8 @@
         (if (= (vector/length replies) 0) (variant option/T None)
           (variant option/T Some (variant json/T Array (array/of-vector replies))))))))
 
+;; Use to dispatch one JSON-RPC message or batch.
+;; Parse the message, invoke the handler and omit replies to notifications.
 (fn handle [(message text/T) (handler Handler)] (result/T (option/T text/T) json/WriteError)
   (let response (match (json/read message)
     ((Err _) (variant (option/T json/T) Some (rejected -32700 "Parse error")))
@@ -271,15 +305,25 @@
       ((None) (variant result/T Ok (variant option/T None)))
       ((Some value) (variant result/T Ok (variant option/T Some (try/result (json/write value))))))))
 
+;; Use to retain per-request state until replies arrive.
+;; Associate outstanding identifiers with caller-defined context.
 (struct/opaque (Pending Context) [(entries (map/T Id Context))])
+;; Use to diagnose a request registration failure.
+;; Distinguish notifications, invalid identifiers and reused identifiers.
 (enum TrackError (Notification) (InvalidId) (DuplicateId))
 
+;; Use to begin tracking outstanding calls.
+;; Create an empty registry for the chosen context type.
 (fn (pending Context) [] (Pending Context)
   (new (Pending Context) ((map/create Id Context))))
 
+;; Use to monitor the number of outstanding calls.
+;; Count registered requests that have neither completed nor been canceled.
 (fn (pending-count Context) [(pending (Pending Context))] i32/T
   (map/size (get pending entries)))
 
+;; Use to remember the context of an outgoing request.
+;; Register a valid identifier without replacing an outstanding entry.
 (fn (track Context) [(pending (Pending Context)) (request Request) (context Context)] (result/T unit/T TrackError)
   (let id (try/option (get request id) :error (variant TrackError Notification))
     (do
@@ -289,8 +333,12 @@
       (if (map/contains (get pending entries) id) (raise (variant TrackError DuplicateId))
         (variant result/T Ok (map/put (get pending entries) id context))))))
 
+;; Use to abandon a pending request by identifier.
+;; Remove the entry and return its context if present.
 (fn (cancel Context) [(pending (Pending Context)) (id Id)] (option/T Context)
   (map/take (get pending entries) id))
 
+;; Use to retrieve the context of an incoming response.
+;; Remove the matching request or return None for an unknown identifier.
 (fn (complete Context) [(pending (Pending Context)) (response Response)] (option/T Context)
   (map/take (get pending entries) (get response id)))

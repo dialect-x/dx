@@ -2,7 +2,11 @@
 (import std/hash)
 (import std/order)
 
+;; Use to carry two related values with independent types.
+;; Store them in first and second fields.
 (struct (T A B) [(first A) (second B)] :derive [equal/Eq hash/Hash order/Ord])
 
+;; Use to combine two values into one result.
+;; Place the arguments in first and second in that order.
 (fn (make A B) [(first A) (second B)] (T A B)
   (new T first second))

@@ -34,6 +34,8 @@
           ((Io _) (cli/eprintln "could not read stdin")))
         (cli/exit 1)))))
 
+;; Use to extract a named field from a stream of objects.
+;; Read one JSON object per line and print the selected value.
 (fn main [] unit/T
   (run (cli/parse-as "json-field" "Print a field from each JSON object on stdin."
     (cli/required "key" "Object key to select."))))

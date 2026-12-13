@@ -1,6 +1,8 @@
 (import std/option)
 (import std/result)
 
+;; Use to locate malformed Base64 input.
+;; Distinguish invalid characters, misplaced padding, incomplete groups and nonzero padding bits.
 (enum Error
   (InvalidCharacter i64/T)
   (InvalidPadding i64/T)
@@ -30,14 +32,22 @@
   (let groups (i32/div-unsigned (+ end 2) 3)
     (encode-groups data 0 end (array/new-default i32/T (* 4 groups)) 0)))
 
+;; Use to send bytes through a text channel.
+;; Encode the buffer with the standard Base64 alphabet and padding.
 (fn encode [(data bytes/T)] text/T
   (encode-prefix data (bytes/length data)))
 
+;; Use to split Base64 encoding across calls.
+;; Retain the final incomplete group until more bytes arrive.
 (struct/opaque Encoder [(mut pending bytes/T)])
 
+;; Use to begin encoding a byte stream.
+;; Allocate fresh state with no pending bytes.
 (fn encoder [] Encoder (new Encoder (bytes/literal)))
 
 ; Input buffers may be reused as soon as this call returns.
+;; Use to encode part of a stream without premature padding.
+;; Emit complete groups and retain up to two bytes for the next call.
 (fn encode-chunk [(state Encoder) (chunk bytes/T)] text/T
   (let/* [
     (prefix (get state pending))
@@ -56,6 +66,8 @@
       (set state pending pending)
       (encode-prefix data end))))
 
+;; Use to close a Base64 stream.
+;; Encode any remaining bytes with padding and clear the pending group.
 (fn finish-encode [(state Encoder)] text/T
   (let pending (get state pending)
     (do (set state pending (bytes/literal)) (encode pending))))
@@ -69,6 +81,8 @@
     (47 63)
     (_ -1)))
 
+;; Use to inspect one Base64 code unit.
+;; Return its six-bit value or None for padding and other non-digits.
 (fn maybe-digit [(unit i32/T)] (option/T i32/T)
   (let value (digit unit)
     (if (< value 0) (variant _ None) (variant _ Some value))))
@@ -81,9 +95,15 @@
   (Padded)
   (Failed Error))
 
+;; Use to decode Base64 across arbitrary text boundaries.
+;; Track the stream offset and progress through each padded group.
 (struct/opaque Decoder [(mut base i64/T) (mut phase Phase)])
+;; Use to recover output preceding malformed Base64.
+;; Keep the valid byte prefix together with the decoding error.
 (struct ChunkError [(error Error) (prefix bytes/T)])
 
+;; Use to start reading a Base64 stream.
+;; Create fresh decoding state at offset zero.
 (fn decoder [] Decoder (new Decoder (i64/from-i32 0) (variant Phase Reading 0 0)))
 
 (fn/private offset [(d Decoder) (at i32/T)] i64/T
@@ -151,6 +171,8 @@
       (- size (if (and (> n 1) (= (text/code-unit-at chunk (- n 2)) 61)) 2 1))
       size)))
 
+;; Use to consume another Base64 fragment.
+;; Return decoded bytes or report the valid prefix alongside the first error.
 (fn decode-chunk [(d Decoder) (chunk text/T)] (result/T bytes/T ChunkError)
   (let/* [
     (n (text/code-unit-length chunk))
@@ -163,6 +185,8 @@
         (unpack d chunk 0 (bytes/repeat 0 (output-size count chunk n)) 0 count word))))]
     (do (set d base (offset d n)) part)))
 
+;; Use to check that a Base64 stream ended cleanly.
+;; Reject incomplete padding or groups and reset the decoder on success.
 (fn finish-decode [(d Decoder)] (result/T unit/T Error)
   (match (get d phase)
     ((Failed error) (variant _ Err error))
@@ -172,6 +196,8 @@
     (_ (let error (variant Error UnexpectedEnd (get d base))
       (do (set d phase (variant Phase Failed error)) (variant _ Err error))))))
 
+;; Use to validate and unpack a complete Base64 string.
+;; Check the alphabet, padding and unused bits before returning the bytes.
 (fn decode [(s text/T)] (result/T bytes/T Error)
   (let d (decoder)
     (match (decode-chunk d s)

@@ -8,20 +8,32 @@
       (do (array/set keys i (text/from-code-units units 0 3))
         (make-keys keys (+ i 1))))))
 
+;; Use to prepare inputs before timing map operations.
+;; Generate a deterministic array of three-unit text keys.
 (fn keys [(count i32/T)] (array/T text/T) (make-keys (array/repeat "" count) 0))
+;; Use to start an independent benchmark run.
+;; Create an empty map from text to integers.
 (fn empty [] (map/T text/T i32/T) ((map/create text/T i32/T)))
+;; Use to verify the effect of insertions or removals.
+;; Return the current entry count.
 (fn size [(m (map/T text/T i32/T))] i32/T (map/size m))
 
+;; Use to benchmark insertions or updates.
+;; Store each key from the starting index onward with its index plus the offset as its value.
 (fn put [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (offset i32/T)] unit/T
   (if (< i (array/length keys))
     (do (map/put m (array/get keys i) (+ i offset)) (put m keys (+ i 1) offset))
     ()))
 
+;; Use to check lookup results during a benchmark.
+;; Add values from the starting index onward to the running total and count each miss as minus one.
 (fn sum [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (total i32/T)] i32/T
   (if (= i (array/length keys)) total
     (let value (option/value-or (map/get m (array/get keys i)) -1)
       (sum m keys (+ i 1) (+ total value)))))
 
+;; Use to measure deletion across a range of keys.
+;; Remove keys from the starting index onward and return the cumulative count of successful deletions.
 (fn remove [(m (map/T text/T i32/T)) (keys (array/T text/T)) (i i32/T) (removed i32/T)] i32/T
   (if (= i (array/length keys)) removed
     (let found (map/remove m (array/get keys i))

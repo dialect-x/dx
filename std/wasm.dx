@@ -16,8 +16,12 @@
 (import std/utf8)
 (import std/vector)
 
+;; Use to locate a section inside a Wasm binary.
+;; Keep its identifier, header offset, payload offset and payload length.
 (struct Section [(id i32/T) (header-offset i32/T) (payload-offset i32/T) (length i32/T)])
 
+;; Use to diagnose a malformed Wasm container.
+;; Identify the byte offset of a header, length, bounds or ordering failure.
 (enum ReadError
   (UnexpectedEnd i32/T) (InvalidMagic i32/T) (UnsupportedVersion i32/T)
   (LengthTooLong i32/T) (LengthOverflow i32/T) (PayloadOutOfBounds i32/T)
@@ -39,6 +43,8 @@
 (fn/private read-u64 [(bytes bytes/T) (at i32/T) (limit i32/T)] (result/T leb128/Word64 ReadError)
   (result/map-error (leb128/read-u64 bytes at limit) leb-error))
 
+;; Use to diagnose a failed name or section encoding.
+;; Distinguish malformed text from a section too large to encode.
 (enum WriteError (InvalidText i32/T) (SectionTooLarge))
 
 (fn/private put-length [(out bytes/T) (at i32/T) (n i32/T)] i32/T
@@ -47,6 +53,8 @@
     ((Err _) (trap))))
 
 ; Wasm names use the UTF-8 byte count, including for a source map URL.
+;; Use to embed a name in a binary field.
+;; Prefix its UTF-8 bytes with the unsigned LEB128 byte count.
 (fn encode-name [(name text/T)] (result/T bytes/T WriteError)
   (let/* [
     (data (try/result (utf8/encode name) :map-error (lambda [at] (variant WriteError InvalidText at))))
@@ -57,6 +65,8 @@
         (do (bytes/copy out (put-length out 0 n) data 0 n)
           (variant result/T Ok out))))))
 
+;; Use to attach named metadata to a module.
+;; Encode the section identifier, length, name and raw payload.
 (fn encode-custom-section [(name text/T) (payload bytes/T)] (result/T bytes/T WriteError)
   (let/* [
     (label (try/result (encode-name name)))
@@ -101,6 +111,8 @@
                     (read-sections bytes (+ start length) (if (= id 0) previous order)
                       (list/prepend (new Section id at start length) sections))))))))))))
 
+;; Use to inspect a module without decoding individual payloads.
+;; Check the header, section ordering and bounds before returning the directory.
 (fn sections [(bytes bytes/T)] (result/T (list/T Section) ReadError)
   (match bytes
     ((:bytes 0 97 115 109 1 0 0 0 :rest) (read-sections bytes 8 0 ((list/empty Section))))
@@ -109,6 +121,8 @@
     ((:bytes _ _ _ _ :rest) (variant _ Err (variant _ InvalidMagic 0)))
     (_ (variant _ Err (variant _ UnexpectedEnd 0)))))
 
+;; Use to diagnose a malformed function or code section.
+;; Distinguish a failed read from trailing bytes after the entries.
 (enum FunctionSectionError (Read ReadError) (TrailingBytes i32/T))
 
 (fn/private function-indices [(bytes bytes/T) (at i32/T) (end i32/T) (position i32/T) (indices (array/T i32/T))]
@@ -146,12 +160,16 @@
 (fn/private read-indices [(bytes bytes/T) (entries FunctionEntries)] (result/T (array/T i32/T) FunctionSectionError)
   (function-indices bytes (get entries start) (get entries end) 0 (array/new-default i32/T (get entries count))))
 
+;; Use to resolve signatures for locally defined functions.
+;; Read type indices in function section order without counting imports.
 (fn function-type-indices [(bytes bytes/T)] (result/T (array/T i32/T) FunctionSectionError)
   (let/* [
     (directory (try/result (function-directory bytes)))
     (entries (try/result (function-entries bytes directory 3)))]
     (read-indices bytes entries)))
 
+;; Use to locate a function’s binary body.
+;; Keep the offset and length covering its local declarations and instructions.
 (struct CodeBody [(offset i32/T) (length i32/T)])
 
 (fn/private read-bodies [(bytes bytes/T) (at i32/T) (end i32/T) (position i32/T) (bodies (array/T CodeBody))]
@@ -172,18 +190,26 @@
   (read-bodies bytes (get entries start) (get entries end) 0
     (array/repeat (new CodeBody 0 0) (get entries count))))
 
+;; Use to locate all bodies in the code section.
+;; Return byte ranges in definition order.
 (fn code-bodies [(bytes bytes/T)] (result/T (array/T CodeBody) FunctionSectionError)
   (let/* [
     (directory (try/result (function-directory bytes)))
     (entries (try/result (function-entries bytes directory 10)))]
     (index-bodies bytes entries)))
 
+;; Use to associate a local function with its declared signature.
+;; Pair its type index with the corresponding code range.
 (struct DefinedFunction [(type-index i32/T) (body CodeBody)])
+;; Use to diagnose inconsistent function and code sections.
+;; Distinguish section errors from unequal declaration and body counts.
 (enum DefinedFunctionError (Section FunctionSectionError) (CountMismatch i32/T i32/T))
 
 (fn/private section-error [(e FunctionSectionError)] DefinedFunctionError
   (variant DefinedFunctionError Section e))
 
+;; Use to enumerate local functions with their binary bodies.
+;; Check the counts and pair type indices with code ranges in order.
 (fn defined-functions [(bytes bytes/T)] (result/T (array/T DefinedFunction) DefinedFunctionError)
   (let/* [
     (directory (try/result (function-directory bytes) :map-error section-error))
@@ -198,8 +224,14 @@
         (variant result/T Ok
           (array/init count (lambda [i] (new DefinedFunction (array/get indices i) (array/get bodies i)))))))))
 
+;; Use to interpret the index of an exported item.
+;; Select the function, table, memory, global or tag index space.
 (enum ExternalKind (Function) (Table) (Memory) (Global) (Tag))
+;; Use to inspect a public name in a Wasm module.
+;; Keep the external name, item kind and index together.
 (struct Export [(name text/T) (kind ExternalKind) (index i32/T)])
+;; Use to diagnose an unreadable export list.
+;; Identify invalid names, unknown kinds, trailing bytes or a failed binary read.
 (enum ExportError (Read ReadError) (InvalidNameUtf8 i32/T)
   (UnknownExportKind i32/T) (TrailingBytes i32/T))
 
@@ -218,6 +250,8 @@
               ((Err offset) (variant (result/T Name NameError) Err (variant NameError InvalidUtf8 offset)))
               ((Ok value) (variant (result/T Name NameError) Ok (new Name value next))))))))))
 
+;; Use to diagnose malformed custom metadata.
+;; Report invalid UTF-8, unsorted indices, trailing bytes or a failed read.
 (enum NameSectionError (Read ReadError) (InvalidUtf8 i32/T) (TrailingBytes i32/T) (UnsortedIndex i32/T))
 
 (fn/private name-section-read-error [(e ReadError)] NameSectionError (variant NameSectionError Read e))
@@ -347,6 +381,8 @@
           (vector/push out data)
           (collect-custom bytes (get payload rest) name out))))))
 
+;; Use to collect metadata with a particular name.
+;; Return the payloads of matching custom sections without their name prefixes.
 (fn custom-sections [(bytes bytes/T) (name text/T)] (result/T (array/T bytes/T) NameSectionError)
   (let directory (try/result (sections bytes) :map-error name-section-read-error)
     (collect-custom bytes directory name (vector/create))))
@@ -363,6 +399,8 @@
   (let directory (try/result (sections bytes) :map-error name-section-read-error)
     (find-debug-name bytes directory query (variant option/T None))))
 
+;; Use to locate an external source map.
+;; Decode the first sourceMappingURL section or return None if absent.
 (fn source-map-url [(bytes bytes/T)] (result/T (option/T text/T) NameSectionError)
   (let directory (try/result (sections bytes) :map-error name-section-read-error)
     (match (try/result (next-custom bytes directory "sourceMappingURL"))
@@ -372,6 +410,8 @@
           (if (= (get url end) (get payload end)) (variant result/T Ok (variant option/T Some (get url value)))
             (raise (variant NameSectionError TrailingBytes (get url end)))))))))
 
+;; Use to identify a module in debug output.
+;; Read its optional name from the name section.
 (fn module-name [(bytes bytes/T)] (result/T (option/T text/T) NameSectionError)
   (debug-name bytes (variant NameQuery Module)))
 
@@ -383,36 +423,58 @@
   (debug-name bytes (variant NameQuery Indexed section
     (variant NameMapLookup Within owner (variant NameMapLookup Index index)))))
 
+;; Use to label a stack frame by function index.
+;; Look up the optional function name in debug metadata.
 (fn function-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
   (indexed-debug-name bytes 1 index))
 
+;; Use to identify a parameter or local in one function.
+;; Resolve its optional debug name using both function and local indices.
 (fn local-name [(bytes bytes/T) (function-index i32/T) (local-index i32/T)] (result/T (option/T text/T) NameSectionError)
   (nested-debug-name bytes 2 function-index local-index))
 
+;; Use to annotate a branch target in a function.
+;; Resolve its optional debug name using the function and label indices.
 (fn label-name [(bytes bytes/T) (function-index i32/T) (label-index i32/T)] (result/T (option/T text/T) NameSectionError)
   (nested-debug-name bytes 3 function-index label-index))
 
+;; Use to display a type index symbolically.
+;; Look up its optional name in the type name map.
 (fn type-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
   (indexed-debug-name bytes 4 index))
 
+;; Use to annotate a table access.
+;; Look up the table’s optional debug name by index.
 (fn table-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
   (indexed-debug-name bytes 5 index))
 
+;; Use to distinguish memories in diagnostic output.
+;; Look up the memory’s optional debug name by index.
 (fn memory-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
   (indexed-debug-name bytes 6 index))
 
+;; Use to identify a global in a disassembly.
+;; Look up its optional debug name by global index.
 (fn global-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
   (indexed-debug-name bytes 7 index))
 
+;; Use to label an element segment.
+;; Look up its optional debug name by segment index.
 (fn element-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
   (indexed-debug-name bytes 8 index))
 
+;; Use to identify a data segment in diagnostic output.
+;; Look up its optional debug name by segment index.
 (fn data-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
   (indexed-debug-name bytes 9 index))
 
+;; Use to inspect a structure field by position.
+;; Resolve its optional debug name using the type and field indices.
 (fn field-name [(bytes bytes/T) (type-index i32/T) (field-index i32/T)] (result/T (option/T text/T) NameSectionError)
   (nested-debug-name bytes 10 type-index field-index))
 
+;; Use to label a tag in exception or suspension handling.
+;; Look up its optional debug name by index.
 (fn tag-name [(bytes bytes/T) (index i32/T)] (result/T (option/T text/T) NameSectionError)
   (indexed-debug-name bytes 11 index))
 
@@ -453,6 +515,8 @@
             (export-entries bytes (get index end) end (- remaining 1)
               (list/prepend (new Export (get name value) kind (get index value)) entries))))))))
 
+;; Use to list the names exposed by a binary.
+;; Read each export’s kind and index or return an empty list for a missing section.
 (fn exports [(bytes bytes/T)] (result/T (list/T Export) ExportError)
   (let directory (try/result (sections bytes) :map-error (lambda [e] (variant ExportError Read e)))
     (exports-in bytes directory)))
@@ -466,16 +530,34 @@
           (let count (try/result (export-u32 bytes start end))
             (export-entries bytes (get count end) end (get count value) ((list/empty Export)))))))))
 
+;; Use to distinguish scalar numeric operands.
+;; Represent 32-bit and 64-bit integer and floating-point types.
 (enum NumericType (I32) (I64) (F32) (F64))
+;; Use to interpret a memory or table index.
+;; Distinguish 32-bit from 64-bit addressing.
 (enum AddressType (Address32) (Address64))
+;; Use to inspect the bounds of a memory or table.
+;; Keep the address width, sharing flag, minimum and optional maximum.
 (struct Limits [(address AddressType) (shared bool/T) (minimum i64/T) (maximum (option/T i64/T))])
+;; Use to inspect a memory declaration.
+;; Combine its limits with the optional base-two logarithm of the page size.
 (struct MemoryType [(limits Limits) (page-size-log2 (option/T i32/T))])
+;; Use to identify the target of a reference.
+;; Distinguish abstract heap kinds from indexed and exact types.
 (enum HeapType (Func) (Extern) (Any) (Eq) (I31) (Struct) (Array) (Exn) (Cont)
   (None) (NoFunc) (NoExtern) (NoExn) (NoCont) (TypeIndex i32/T) (Exact i32/T) :derive [equal/Eq hash/Hash])
+;; Use to describe a Wasm reference value.
+;; Pair the heap type with its nullability.
 (struct RefType [(nullable bool/T) (heap HeapType)] :derive [equal/Eq hash/Hash])
+;; Use to inspect the contract a host must satisfy.
+;; Distinguish functions, globals, tags, memories and tables with their type information.
 (enum ImportDescriptor (Function i32/T) (Global NumericType bool/T) (Tag i32/T)
   (Memory MemoryType) (Table RefType Limits) (ReferenceGlobal RefType bool/T) (VectorGlobal bool/T) (ExactFunction i32/T))
+;; Use to identify one external dependency.
+;; Combine the module and field names with the expected descriptor.
 (struct Import [(module text/T) (name text/T) (descriptor ImportDescriptor)])
+;; Use to diagnose an invalid import section.
+;; Identify malformed names, descriptor errors and invalid limits or group encodings.
 (enum ImportError (Read ReadError) (InvalidNameUtf8 i32/T) (UnsupportedDescriptor i32/T)
   (UnsupportedValueType i32/T) (InvalidMutability i32/T) (InvalidTagAttribute i32/T) (TrailingBytes i32/T) (InvalidLimitsFlags i32/T) (InvalidPageSize i32/T) (NonemptyGroupName i32/T))
 
@@ -525,6 +607,8 @@
           (variant (result/T Descriptor ImportError) Ok
             (new Descriptor (variant ImportDescriptor Memory (new MemoryType limits page-size)) after)))))))
 
+;; Use to describe a parameter, result or local.
+;; Distinguish scalar numbers, vectors and references.
 (enum ValueType (Numeric NumericType) (Vector) (Reference RefType))
 (enum/private ValueTypeError (Read ReadError) (UnsupportedValueType i32/T))
 
@@ -651,7 +735,11 @@
   (let kind (try/result (import-byte bytes at end))
     (descriptor-for-kind bytes at end kind)))
 
+;; Use to describe a field inside a compact import group.
+;; Pair its field name with the expected descriptor.
 (struct ImportField [(name text/T) (descriptor ImportDescriptor)])
+;; Use to preserve how dependencies are grouped on the wire.
+;; Distinguish individual imports from shared modules and shared descriptors.
 (enum ImportGroup (Single Import) (Fields text/T (list/T ImportField))
   (Shared text/T ImportDescriptor (list/T text/T)))
 
@@ -711,6 +799,8 @@
                 (variant (ReadStep ImportGroup ImportError) Ok
                   (pair/make (variant ImportGroup Single entry) (get desc end)))))))))))
 
+;; Use to inspect compact import encodings.
+;; Read imports while preserving their group boundaries.
 (fn import-groups [(bytes bytes/T)] (result/T (list/T ImportGroup) ImportError)
   (let directory (try/result (sections bytes) :map-error (lambda [e] (variant ImportError Read e)))
     (import-groups-in bytes directory)))
@@ -727,6 +817,8 @@
             (if (= next end) (variant (result/T (list/T ImportGroup) ImportError) Ok groups)
               (variant (result/T (list/T ImportGroup) ImportError) Err (variant ImportError TrailingBytes next)))))))))
 
+;; Use to enumerate the dependencies a host must supply.
+;; Expand compact groups into individual imports in declaration order.
 (fn imports [(bytes bytes/T)] (result/T (list/T Import) ImportError)
   (let groups (try/result (import-groups bytes))
     (variant result/T Ok (flatten-imports groups))))
@@ -744,8 +836,14 @@
             (list/prepend (new Import module name desc) xs)))))))
     (list/reverse reversed)))
 
+;; Use to inspect a run of identically typed locals.
+;; Pair the number of consecutive locals with their shared type.
 (struct LocalGroup [(count i32/T) (type ValueType)])
+;; Use to find the start of a function’s instructions.
+;; Keep local declaration groups, the total local count and the first instruction offset.
 (struct Locals [(groups (list/T LocalGroup)) (count i32/T) (instructions-offset i32/T)])
+;; Use to diagnose malformed local declarations.
+;; Distinguish unsupported types and excessive counts from a binary read failure.
 (enum LocalsError (Read ReadError) (UnsupportedValueType i32/T) (TooManyLocals i32/T))
 
 (fn/private locals-read-error [(e ReadError)] LocalsError (variant LocalsError Read e))
@@ -766,6 +864,8 @@
           (if (i32/greater-unsigned total sum) (variant result/T Err (variant LocalsError TooManyLocals at))
             (local-groups bytes next end (- remaining 1) sum (list/prepend (new LocalGroup (get count value) ty) groups))))))))
 
+;; Use to inspect local storage without decoding instructions.
+;; Read the grouped declarations and locate the first instruction within the body.
 (fn body-locals [(bytes bytes/T) (body CodeBody)] (result/T Locals LocalsError)
   (let/* [
     (at (get body offset))
@@ -778,13 +878,27 @@
         (count (try/result (read-u32 bytes at end) :map-error locals-read-error))]
         (local-groups bytes (get count end) end (get count value) 0 ((list/empty LocalGroup)))))))
 
+;; Use to interpret the immediate operands of a memory access.
+;; Keep the memory index, alignment exponent and byte offset.
 (struct MemoryArgument [(memory i32/T) (alignment-log2 i32/T) (offset i64/T)])
 
+;; Use to inspect the signature of a control construct.
+;; Distinguish an empty result, a single value and a signature index.
 (enum BlockType (Empty) (Value ValueType) (TypeIndex i32/T))
+;; Use to interpret a try table entry.
+;; Distinguish tagged and catch-all handlers with or without an exception reference.
 (enum CatchClause (Catch i32/T i32/T) (CatchRef i32/T i32/T) (CatchAll i32/T) (CatchAllRef i32/T))
+;; Use to inspect how a continuation handles suspension.
+;; Distinguish a branch to a label from a switch handler.
 (enum ResumeHandler (OnLabel i32/T i32/T) (OnSwitch i32/T))
+;; Use to interpret the elements of a SIMD vector.
+;; Describe the lane count, width and numeric kind.
 (enum LaneShape (I8x16) (I16x8) (I32x4) (I64x2) (F32x4) (F64x2))
+;; Use to identify a lane-wise SIMD predicate.
+;; Distinguish equality and ordering operations including unsigned comparisons.
 (enum LaneComparison (Eq) (Ne) (Lt) (Gt) (Le) (Ge) (LtU) (GtU) (LeU) (GeU))
+;; Use to classify a SIMD operation on one vector.
+;; Identify arithmetic, conversion and widening operations.
 (enum LaneUnaryOp
   (DemoteF64x2Zero) (PromoteLowF32x4) (Abs) (Neg) (Popcnt)
   (Ceil) (Floor) (Trunc) (Nearest) (ExtAddPairwiseS)
@@ -792,8 +906,12 @@
   (Sqrt) (TruncSatF32x4S) (TruncSatF32x4U) (ConvertI32x4S) (ConvertI32x4U)
   (TruncSatF64x2SZero) (TruncSatF64x2UZero) (ConvertLowI32x4S) (ConvertLowI32x4U) (RelaxedTruncF32x4S)
   (RelaxedTruncF32x4U) (RelaxedTruncF64x2SZero) (RelaxedTruncF64x2UZero))
+;; Use to interpret a SIMD reduction.
+;; Distinguish the all-true test from bitmask extraction.
 (enum LaneReduceOp
   (AllTrue) (Bitmask))
+;; Use to classify a SIMD operation on two vectors.
+;; Identify arithmetic, narrowing, saturation and related lane operations.
 (enum LaneBinaryOp
   (NarrowS) (NarrowU) (Add) (AddSatS) (AddSatU)
   (Sub) (SubSatS) (SubSatU) (MinS) (MinU)
@@ -801,14 +919,24 @@
   (ExtMulLowS) (ExtMulHighS) (ExtMulLowU) (ExtMulHighU) (Dot)
   (Div) (Min) (Max) (PseudoMin) (PseudoMax)
   (RelaxedMin) (RelaxedMax) (RelaxedQ15Mul) (RelaxedDot))
+;; Use to interpret a SIMD shift instruction.
+;; Distinguish left shifts from signed and unsigned right shifts.
 (enum LaneShiftOp
   (Shl) (ShrS) (ShrU))
+;; Use to classify a relaxed SIMD operation on three vectors.
+;; Identify multiply-add, lane selection and dot-product accumulation variants.
 (enum LaneTernaryOp
   (RelaxedMadd) (RelaxedNmadd) (RelaxedLaneSelect) (RelaxedDotAdd))
 
+;; Use to determine the width of an atomic access.
+;; Distinguish full-width and packed fields for 32-bit and 64-bit values.
 (enum AtomicField (I32) (I64) (I32Byte) (I32Half) (I64Byte) (I64Half) (I64Word))
+;; Use to classify a shared memory instruction.
+;; Identify atomic transfers, updates, waits and notifications.
 (enum AtomicOp (Load) (Store) (Add) (Sub) (And) (Or) (Xor) (Exchange) (CompareExchange) (Notify) (Wait))
 
+;; Use to inspect decoded Wasm code structurally.
+;; Represent operations with their immediate operands and nested instruction sequences.
 (enum Instruction (TryTable BlockType (list/T CatchClause) (list/T Instruction)) (ContNew i32/T) (ContBind i32/T i32/T) (Suspend i32/T)
   (Resume i32/T (list/T ResumeHandler)) (ResumeThrow i32/T i32/T (list/T ResumeHandler))
   (ResumeThrowRef i32/T (list/T ResumeHandler)) (Switch i32/T i32/T)
@@ -865,6 +993,8 @@
   (I32Extend8S) (I32Extend16S) (End)
   (BrOnCast i32/T i32/T RefType RefType) (BrOnCastFail i32/T i32/T RefType RefType)
   (RefI31) (I31GetS) (I31GetU) (ArrayLen))
+;; Use to locate an instruction decoding failure.
+;; Distinguish malformed immediates, unsupported opcodes, invalid control syntax and body read errors.
 (enum InstructionError (InvalidCatchClause i32/T) (InvalidResumeHandler i32/T) (Locals LocalsError) (Read ReadError) (UnsupportedOpcode i32/T) (TrailingBytes i32/T)
   (InvalidMemoryFlags i32/T) (InvalidSelectArity i32/T) (UnsupportedValueType i32/T) (InvalidBlockType i32/T) (UnexpectedElse i32/T) (InvalidCastFlags i32/T) (InvalidLaneIndex i32/T) (InvalidFenceFlags i32/T))
 
@@ -1687,13 +1817,23 @@
   (let [ops after] (try/result (instruction-sequence bytes at end))
     (if (= after end) (variant result/T Ok ops) (variant result/T Err (variant InstructionError TrailingBytes after)))))
 
+;; Use to examine the operations in one function.
+;; Skip local declarations and decode the instruction sequence within the body bounds.
 (fn body-instructions [(bytes bytes/T) (body CodeBody)] (result/T (list/T Instruction) InstructionError)
   (let locals (try/result (body-locals bytes body) :map-error (lambda [e] (variant InstructionError Locals e)))
     (body-sequence bytes (get locals instructions-offset) (+ (get body offset) (get body length)))))
 
+;; Use to determine when an element segment initializes a table.
+;; Distinguish active segments with a destination and offset from passive or declarative segments.
 (enum ElementMode (Active i32/T (list/T Instruction)) (Passive) (Declarative))
+;; Use to inspect the contents of an element segment.
+;; Distinguish function indices from reference initializer expressions.
 (enum ElementItems (Functions (list/T i32/T)) (Expressions (list/T (list/T Instruction))))
+;; Use to describe how a module supplies table entries.
+;; Combine the initialization mode, reference type and element items.
 (struct ElementSegment [(mode ElementMode) (type RefType) (items ElementItems)])
+;; Use to diagnose a malformed element section.
+;; Identify invalid flags, unsupported references and failures decoding initializers.
 (enum ElementError (Section FunctionSectionError) (Read ReadError) (Instructions InstructionError)
   (UnsupportedReference i32/T) (InvalidFlags i32/T) (InvalidKind i32/T) (TrailingBytes i32/T))
 
@@ -1739,6 +1879,8 @@
             (lambda [pos] (element-expression bytes pos end))))
             (variant result/T Ok (pair/make (new ElementSegment mode ty (variant ElementItems Expressions items)) stop))))))))
 
+;; Use to enumerate table initialization data.
+;; Read each segment’s mode, reference type and items in binary order.
 (fn element-segments [(bytes bytes/T)] (result/T (list/T ElementSegment) ElementError)
   (let directory (try/result (function-directory bytes) :map-error (lambda [e] (variant ElementError Section e)))
     (element-segments-in bytes directory)))
@@ -1750,8 +1892,12 @@
       (lambda [pos] (element-segment bytes pos (get entries end))))))]
     (if (= stop (get entries end)) (variant result/T Ok items) (variant result/T Err (variant ElementError TrailingBytes stop)))))
 
+;; Use to compare Wasm call signatures.
+;; Keep parameter and result types in their declared order.
 (struct FunctionType [(parameters (list/T ValueType)) (results (list/T ValueType))])
 
+;; Use to diagnose a global access during source recovery.
+;; Identify invalid declarations, unsuitable mutability or unsupported types and initializers.
 (enum GlobalError (Read ReadError) (Imports ImportError) (InvalidDeclaration i32/T)
   (UnsupportedInitializer i32/T) (Unknown i32/T) (Imported i32/T) (Mutable i32/T) (Immutable i32/T) (UnsupportedType i32/T))
 (enum/private CallbackInitializer (Seed i32/T) (Named i32/T) (Null HeapType))
@@ -2034,6 +2180,8 @@
       (if (= (get reader remaining) 0) (variant result/T Err (variant GlobalError Unknown index))
         (do (try/result (read-global-entry bytes reader)) (global-at bytes reader index))))))
 
+;; Use to explain why a body cannot be reconstructed.
+;; Distinguish decoding failures from unsupported operations and invalid stack or control flow.
 (enum ExpressionError (UnsupportedAggregate i32/T text/T) (Elements ElementError) (UnsupportedThrow i32/T) (UnsupportedSuspend i32/T) (UnsupportedElement i32/T) (UnsupportedTable i32/T) (DataIndex i32/T) (UnsupportedMemory i32/T) (BranchTypeMismatch i32/T) (UnknownLabel i32/T) (UnsupportedControl i32/T) (UnsupportedCall i32/T) (Globals GlobalError) (UnsupportedSignature) (UnsupportedLocalType i32/T) (Instructions InstructionError)
   (UnknownLocal i32/T) (UninitializedLocal i32/T) (MissingOperand i32/T) (UnsupportedOperandType i32/T) (ResultArity))
 (enum/private Operator (ReadTable text/T) (WriteTable text/T) (GrowTable text/T) (GrowMemory text/T) (MemoryAccess text/T text/T MemoryArgument (option/T i32/T)) (Numeric text/T) (Predicate text/T))
@@ -6124,6 +6272,8 @@
         (do (match slot ((Word) ()) (_ (map/put slots i slot)))
           (parameter-layout rest scope (+ i 1) slots))))))
 
+;; Use to reconstruct a single function body as dX source.
+;; Interpret the body with its supplied signature and return the recovered expression.
 (fn expression [(bytes bytes/T) (body CodeBody) (signature FunctionType)] (result/T text/T ExpressionError)
   (let layout (try/result (signature-layout signature (variant SignatureScope Leaves)))
     (recover-expression bytes body (get layout result) (get layout parameters) (variant option/T None))))
@@ -6172,6 +6322,8 @@
         (do (text/append cells "] ") (text/append cells source) (text/append cells ")")
           (variant result/T Ok (text/of-builder cells)))))))
 
+;; Use to diagnose a malformed type declaration.
+;; Identify unsupported types, invalid mutability, supertype errors and trailing bytes.
 (enum TypeSectionError (Read ReadError) (ExpectedFunction i32/T) (UnsupportedValueType i32/T)
   (UnsupportedComposite i32/T) (InvalidMutability i32/T) (MultipleSupertypes i32/T) (TrailingBytes i32/T))
 
@@ -6200,13 +6352,21 @@
     (let [results next] (try/result (type-vector bytes after end) :map-error section-type-error)
       (variant result/T Ok (pair/make (new FunctionType params results) next)))))
 
+;; Use to read one function signature from a byte range.
+;; Require a function tag and return the signature with the next byte offset.
 (fn function-type [(bytes bytes/T) (at i32/T) (end i32/T)] (result/T (pair/T FunctionType i32/T) TypeSectionError)
   (let tag (try/result (composite-tag bytes at end))
     (if (= tag 96) (function-signature bytes (+ at 1) end)
       (variant result/T Err (variant TypeSectionError ExpectedFunction at)))))
 
+;; Use to describe the physical representation of a WasmGC field.
+;; Distinguish packed 8-bit and 16-bit storage from full value types.
 (enum StorageType (I8) (I16) (Value ValueType))
+;; Use to inspect a struct field or array element.
+;; Pair its storage type with its mutability.
 (struct FieldType [(storage StorageType) (mutable bool/T)])
+;; Use to inspect a Wasm type definition.
+;; Distinguish function, array, structure and continuation layouts.
 (enum CompositeType (Function FunctionType) (Array FieldType) (Struct (list/T FieldType)) (Continuation i32/T))
 
 (fn/private storage-type [(bytes bytes/T) (at i32/T) (end i32/T)] (ReadStep StorageType ValueTypeError)
@@ -6229,6 +6389,8 @@
     (let [field next] (try/result (field-type bytes at end))
       (struct-fields bytes next end (- remaining 1) (list/prepend field fields)))))
 
+;; Use to decode one composite definition in a bounded range.
+;; Return its layout and the byte offset following the definition.
 (fn composite-type [(bytes bytes/T) (at i32/T) (end i32/T)] (result/T (pair/T CompositeType i32/T) TypeSectionError)
   (let tag (try/result (composite-tag bytes at end))
     (match tag
@@ -6244,8 +6406,14 @@
           (_ (variant result/T Err (variant TypeSectionError UnsupportedValueType (+ at 1)))))))
       (_ (variant result/T Err (variant TypeSectionError UnsupportedComposite at))))))
 
+;; Use to inspect declared inheritance in a type section.
+;; Keep the finality flag, optional supertype index and composite layout.
 (struct Subtype [(final bool/T) (supertype (option/T i32/T)) (composite CompositeType)])
+;; Use to locate mutually recursive types.
+;; Record the first type index, group size and whether the grouping was explicit.
 (struct RecGroup [(explicit bool/T) (first i32/T) (count i32/T)])
+;; Use to resolve type indices without losing recursive group boundaries.
+;; Keep an array of group ranges alongside the flattened type declarations.
 (struct TypeSection [(groups (array/T RecGroup)) (types (array/T Subtype))])
 
 (fn/private type-section-read-error [(e ReadError)] TypeSectionError (variant TypeSectionError Read e))
@@ -6289,6 +6457,8 @@
         (vector/push groups (new RecGroup explicit first (get count value)))
         (type-groups bytes next end (- remaining 1) groups types)))))
 
+;; Use to inspect all declared types in a module.
+;; Decode subtypes and preserve both implicit and explicit recursive groups.
 (fn type-section [(bytes bytes/T)] (result/T TypeSection TypeSectionError)
   (let directory (try/result (sections bytes) :map-error type-section-read-error)
     (type-section-in bytes directory)))
@@ -6303,8 +6473,12 @@
         (count (try/result (type-u32 bytes at end)))]
         (type-groups bytes (get count end) end (get count value) ((vector/create RecGroup)) ((vector/create Subtype)))))))
 
+;; Use to diagnose a failed signature lookup.
+;; Distinguish an unknown type index from a valid index naming another kind of type.
 (enum FunctionTypeLookupError (UnknownTypeIndex i32/T) (NotFunctionType i32/T))
 
+;; Use to resolve a function signature by type index.
+;; Check the index and require the selected composite type to be a function.
 (fn function-type-at [(section TypeSection) (index i32/T)] (result/T FunctionType FunctionTypeLookupError)
   (let types (get section types)
     (if (i32/less-unsigned index (array/length types))
@@ -6315,11 +6489,17 @@
 
 (enum/private ExportSignature (Function FunctionType i32/T) (Table i32/T) (Memory i32/T) (Global i32/T) (Tag i32/T))
 (struct/private FunctionImport [(entry Import) (type-index i32/T)])
+;; Use to query several exported signatures from the same module.
+;; Retain resolved names and function information for repeated lookups.
 (struct/opaque FunctionInterface [(import-entries (list/T Import)) (exports (list/T Export)) (names (map/T text/T ExportSignature)) (local-types (array/T i32/T))
   (imports (vector/T FunctionImport)) (memories (vector/T Import)) (tables (vector/T Import)) (tags (vector/T Import)) (types TypeSection)])
+;; Use to diagnose an inconsistent module interface.
+;; Identify duplicate exports, unresolved signatures, invalid indices or section read failures.
 (enum InterfaceError (Read ReadError) (Types TypeSectionError) (Imports ImportError)
   (Functions FunctionSectionError) (Exports ExportError) (DuplicateExport text/T)
   (UnknownFunctionIndex i32/T) (Signature FunctionTypeLookupError))
+;; Use to explain why an export cannot be called.
+;; Distinguish an absent name from an export of another kind.
 (enum ExportLookupError (UnknownExport text/T) (NotFunctionExport ExternalKind))
 
 (fn/private function-imports [(entries (list/T Import))] (vector/T FunctionImport)
@@ -6360,6 +6540,8 @@
           (let sig (try/result (export-signature entry (get interface types) (get interface imports) (get interface local-types)))
             (do (map/put names name sig) (index-export-names rest interface))))))))
 
+;; Use to prepare a module for repeated signature queries.
+;; Resolve exported functions against imports, local declarations and the type section.
 (fn function-interface [(bytes bytes/T)] (result/T FunctionInterface InterfaceError)
   (let directory (try/result (sections bytes) :map-error (lambda [e] (variant InterfaceError Read e)))
     (function-interface-in bytes directory)))
@@ -6379,6 +6561,8 @@
       ((Memory _) (vector/push memories entry)) ((Table _ _) (vector/push tables entry)) ((Tag _) (vector/push tags entry)) (_ ()))))
       (index-export-names entries (new FunctionInterface imports entries (map/create) local (function-imports imports) memories tables tags types)))))
 
+;; Use to inspect the signature behind a public name.
+;; Look up the exported function or report a missing name or wrong export kind.
 (fn exported-function [(interface FunctionInterface) (name text/T)] (result/T FunctionType ExportLookupError)
   (match (map/get (get interface names) name)
     ((None) (variant result/T Err (variant ExportLookupError UnknownExport name)))
@@ -6388,6 +6572,8 @@
     ((Some (Tag _)) (variant result/T Err (variant ExportLookupError NotFunctionExport (variant ExternalKind Tag))))
     ((Some (Function sig _)) (variant result/T Ok sig))))
 
+;; Use to explain why module recovery failed.
+;; Identify selection errors, malformed sections and unsupported declarations or expressions.
 (enum DeclarationError (TagSection i32/T) (UnsupportedTag i32/T) (EmptySelection) (StartSection i32/T) (Section FunctionSectionError) (MemorySection i32/T) (DataSection i32/T) (Interface InterfaceError) (UnknownExport text/T)
   (Bodies DefinedFunctionError) (Expression ExpressionError))
 
@@ -7071,12 +7257,18 @@
             (write-selected-exports bindings selected)
             (variant result/T Ok (text/of-builder out))))))))
 
+;; Use to recover dX source for the entire supported module.
+;; Reconstruct declarations without restricting the export selection.
 (fn all-declarations [(bytes bytes/T)] (result/T text/T DeclarationError)
   (recover-declarations bytes (variant option/T None)))
 
+;; Use to recover source for a set of exports.
+;; Select the requested names and their dependencies and reject an empty selection.
 (fn declarations [(bytes bytes/T) (names (array/T text/T))] (result/T text/T DeclarationError)
   (if (= (array/length names) 0) (variant result/T Err (variant DeclarationError EmptySelection))
     (recover-declarations bytes (variant option/T Some names))))
 
+;; Use to recover source for a single export.
+;; Reconstruct the named declaration together with its required dependencies.
 (fn declaration [(bytes bytes/T) (name text/T)] (result/T text/T DeclarationError)
   (declarations bytes (array/literal text/T name)))

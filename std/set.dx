@@ -5,18 +5,30 @@
 (import std/iter)
 (import std/order)
 
+;; Use to maintain a collection of distinct values.
+;; Track membership using hashes and equality.
 (struct/opaque (T Item) [(members (map/T Item unit/T))])
 
+;; Use to start collecting unique items.
+;; Allocate an empty mutable set.
 (fn (create (Item hash/Hash)) [] (T Item) (new T ((map/create Item unit/T))))
 
+;; Use to remove duplicates from a stream.
+;; Consume the iterator into a fresh set.
 (fn (of-iter (Item hash/Hash)) [(items (iter/T Item))] (T Item)
   (iter/fold items ((create Item))
     (lambda [out item] (do (insert out item) out))))
 
+;; Use to count distinct elements.
+;; Return the current number of members.
 (fn (size Item) [(items (T Item))] i32/T (map/size (get items members)))
 
+;; Use to test membership without modifying the set.
+;; Return true if an equal item is present.
 (fn (contains (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T (map/contains (get items members) item))
 
+;; Use to add an item and detect duplicates.
+;; Return true only for a new member.
 (fn (insert (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T
   (let/* [
     (members (get items members))
@@ -25,10 +37,16 @@
       (map/put members item ())
       (!= before (map/size members)))))
 
+;; Use to discard a member.
+;; Return true only if the item was present.
 (fn (remove (Item hash/Hash)) [(items (T Item)) (item Item)] bool/T (map/remove (get items members) item))
 
+;; Use to enumerate members in a predictable order.
+;; Return a snapshot sorted in ascending order.
 (fn (values (Item order/Ord)) [(items (T Item))] (array/T Item) (map/keys (get items members)))
 
+;; Use to enumerate members without requiring an ordering.
+;; Return a snapshot in unspecified order.
 (fn (values-unsorted Item) [(items (T Item))] (array/T Item)
   (map/keys-unsorted (get items members)))
 
@@ -37,6 +55,8 @@
     (lambda [acc item]
       (do (if (keep item) (map/put (get acc members) item ()) ()) acc))))
 
+;; Use to combine the members of two sets.
+;; Return a fresh set containing every item present in either input.
 (fn (union (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
   (let all (lambda [(item Item)] bool/T true)
     (collect right (collect left ((create Item)) all) all)))
@@ -44,9 +64,13 @@
 (fn/private (common (Item hash/Hash)) [(source (T Item)) (other (T Item))] (T Item)
   (collect source ((create Item)) (lambda [item] (contains other item))))
 
+;; Use to find shared members.
+;; Return a fresh set containing only items present in both inputs.
 (fn (intersection (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
   (if (< (size right) (size left)) (common right left) (common left right)))
 
+;; Use to exclude items present in the second set.
+;; Return a fresh set of members unique to the left input.
 (fn (difference (Item hash/Hash)) [(left (T Item)) (right (T Item))] (T Item)
   (collect left ((create Item)) (lambda [item] (! (contains right item)))))
 
@@ -55,6 +79,8 @@
     (and (contains other (array/get items index))
       (contains-all items (+ index 1) other))))
 
+;; Use to check whether one set is contained in another.
+;; Return true when every left member also belongs to the right set.
 (fn (is-subset (Item hash/Hash)) [(left (T Item)) (right (T Item))] bool/T
   (and (<= (size left) (size right))
     (contains-all (values-unsorted left) 0 right)))

@@ -38,6 +38,8 @@
           ((None) (search written units candidates (+ i 1) (variant _ Some candidate))))
         (search written units candidates (+ i 1) found)))))
 
+;; Use to suggest a correction for a misspelled name.
+;; Return a close candidate only when the spelling is eligible and unambiguous.
 (fn unique [(name text/T) (candidates (array/T text/T))] (option/T text/T)
   (if (text/contains name "/") (variant _ None)
     (let written (array/of-iter (iter/of-text name))

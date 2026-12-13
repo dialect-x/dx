@@ -5,22 +5,32 @@
 (import std/order)
 (import std/pair)
 
+;; Use to process items in arrival order while retaining earlier queue versions.
+;; Store a persistent first-in first-out sequence.
 (enum/opaque (T Item)
   (Empty)
   (Ready Item (list/T Item) (list/T Item)))
 
+;; Use to initialize a queue with no pending work.
+;; Return an empty queue of the requested item type.
 (fn (empty Item) [] (T Item)
   (variant T Empty))
 
+;; Use to schedule an item after all pending items.
+;; Return a new queue with the item at the back.
 (fn (push Item) [(queue (T Item)) (value Item)] (T Item)
   (match queue
     ((Empty) (variant T Ready value (list/empty) (list/empty)))
     ((Ready first front rear) (variant T Ready first front (list/prepend value rear)))))
 
+;; Use to enqueue an entire stream.
+;; Consume the iterator and preserve arrival order.
 (fn (of-iter Item) [(items (iter/T Item))] (T Item)
   (iter/fold items ((empty Item))
     (lambda [queue item] (push queue item))))
 
+;; Use to inspect the oldest item without advancing.
+;; Return the front item or None for an empty queue.
 (fn (peek Item) [(queue (T Item))] (option/T Item)
   (match queue
     ((Empty) (variant option/T None))
@@ -34,6 +44,8 @@
         ((Link head tail) (variant T Ready head tail (list/empty)))
         ((Empty) (variant T Empty))))))
 
+;; Use to retrieve the oldest item and advance.
+;; Return the item paired with the remaining queue or None if empty.
 (fn (pop Item) [(queue (T Item))] (option/T (pair/T Item (T Item)))
   (match queue
     ((Empty) (variant option/T None))

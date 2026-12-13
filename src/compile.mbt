@@ -1,4 +1,6 @@
 ///|
+/// Use to explain why an implementation fails a method requirement.
+/// Identify the mismatched target, type bound or part of the signature.
 #derive(Eq, Debug)
 pub(all) enum MethodMismatch {
   UnknownTarget
@@ -11,6 +13,8 @@ pub(all) enum MethodMismatch {
 }
 
 ///|
+/// Use to handle rejected programs before presenting diagnostics.
+/// Match the error variant to recover details about the invalid source or its imports.
 #derive(Eq, Debug)
 pub(all) suberror CompileError {
   ExpectedOneExpression
@@ -3944,12 +3948,15 @@ fn Scope::field_access(
 }
 
 ///|
-/// Compile an expression or a sequence of mutually visible function declarations.
+/// Use to compile parsed forms without supplying user modules.
+/// Emit WAT for an expression or a sequence of mutually visible function declarations.
 pub fn compile_wat(forms : Array[Form]) -> String raise CompileError {
   compile_wat_with_modules(forms, {})
 }
 
 ///|
+/// Use to compile against an in-memory collection of modules.
+/// Look up imported sources by name and raise `UnknownModule` for a missing entry.
 pub fn compile_wat_with_modules(
   forms : Array[Form],
   modules : Map[String, String],
@@ -3961,8 +3968,8 @@ pub fn compile_wat_with_modules(
 }
 
 ///|
-/// Load each reachable user module on demand.
-/// Embedded standard modules take precedence.
+/// Use to compile parsed forms with lazy import resolution.
+/// Load reachable user modules on demand and give embedded standard modules precedence.
 pub fn compile_wat_with_loader(
   forms : Array[Form],
   load : (String) -> String raise CompileError,
@@ -3972,7 +3979,8 @@ pub fn compile_wat_with_loader(
 }
 
 ///|
-/// Compile source text with locations for name and call arity errors.
+/// Use to check or compile source text with location information.
+/// Resolve imports through the loader and preserve source positions for name and call arity errors.
 /// The entry module uses the empty name.
 /// Imported modules use their logical import path.
 /// Set emit_wat=false to validate every body and declaration and return an empty string.

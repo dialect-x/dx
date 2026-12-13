@@ -3,16 +3,24 @@
 (import std/random)
 (import std/result)
 
+;; Use to explain why a generator cannot draw values.
+;; Distinguish invalid bounds and ranges from negative lengths.
 (enum Error (InvalidBound i32/T) (InvalidRange i32/T i32/T) (NegativeLength i32/T))
 
 ; Validate once, before running any draws or user callbacks.
 (type/alias/private (Draw A) (-> random/T (pair/T A random/T)))
+;; Use to describe repeatable test data.
+;; Pair a drawing plan with its output type or retain a configuration error.
 (struct/opaque (T A) [(plan (result/T (Draw A) Error))])
 
+;; Use to generate a value while retaining the random state.
+;; Return the value and next state together or report a configuration error.
 (fn (try-draw A) [(generator (T A)) (source random/T)] (result/T (pair/T A random/T) Error)
   (let draw (try/result (get generator plan))
     (variant result/T Ok (draw source))))
 
+;; Use to reproduce a single test value from a seed.
+;; Return the first draw and trap if the generator configuration is invalid.
 (fn (sample A) [(generator (T A)) (seed i32/T)] A
   (match (try-draw generator (random/seed seed))
     ((Ok [item _]) item)
@@ -23,16 +31,22 @@
     ((Some pair) pair)
     ((None) (trap))))
 
+;; Use to generate integers within inclusive bounds.
+;; Default to the full signed 32-bit range and reject reversed bounds.
 (fn integer [(min i32/T :default -2147483648) (max i32/T :default 2147483647)] (T i32/T)
   (if (> min max)
     (new T (variant result/T Err (variant Error InvalidRange min max)))
     (new T (variant result/T Ok (lambda [source] (bounded source min max))))))
 
+;; Use to generate a zero-based index.
+;; Exclude the upper bound and reject nonpositive bounds.
 (fn below [(bound i32/T)] (T i32/T)
   (if (<= bound 0)
     (new T (variant result/T Err (variant Error InvalidBound bound)))
     (integer 0 (- bound 1))))
 
+;; Use to derive test values from another generator.
+;; Transform each draw while preserving its next random state.
 (fn (map A B) [(generator (T A)) (transform (-> A B))] (T B)
   (new T
     (result/map (get generator plan)
@@ -52,6 +66,8 @@
           ([b final] (second rest))]
           (pair/make (pair/make a b) final))))))
 
+;; Use to generate two related inputs from one random stream.
+;; Draw left before right and return the values as a pair.
 (fn (both A B) [(left (T A)) (right (T B))] (T (pair/T A B))
   (new T (combine left right)))
 
@@ -68,12 +84,16 @@
       (items (array/repeat first length))]
       (pair/make items (fill draw items 1 rest)))))
 
+;; Use to generate an array of a fixed length.
+;; Draw each element in order and reject negative lengths.
 (fn (repeat A) [(item (T A)) (length i32/T)] (T (array/T A))
   (if (< length 0)
     (new T (variant result/T Err (variant Error NegativeLength length)))
     (new T (result/map (get item plan)
       (lambda [draw] (lambda [source] (generate draw length source)))))))
 
+;; Use to vary the length of generated arrays.
+;; Draw a length below the positive bound before generating the elements.
 (fn (array A) [(item (T A)) (bound i32/T)] (T (array/T A))
   (if (<= bound 0)
     (new T (variant result/T Err (variant Error InvalidBound bound)))

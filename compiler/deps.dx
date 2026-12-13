@@ -62,6 +62,8 @@
           (if backward (digraph/reverse-breadth-first g start) (digraph/breadth-first g start)))
           (iter/for-each names (lambda [name] (cli/println name))))))))
 
+;; Use to inspect source dependencies.
+;; Read local files and report their imports in the selected direction.
 (fn main [] unit/T
   (cli/parse-as "deps" "Trace source imports under the granted directory."
     (cli/combine4

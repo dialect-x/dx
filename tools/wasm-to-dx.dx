@@ -3,12 +3,24 @@
 (import std/utf8)
 (import std/wasm)
 
+;; Use to stage a Wasm module or export name for recovery.
+;; Allocate a zero-filled byte buffer.
 (fn buffer [(size i32/T)] bytes/T (bytes/repeat 0 size))
+;; Use to transfer input from the host.
+;; Store one byte at the requested buffer index.
 (fn put [(bytes bytes/T) (i i32/T) (value i32/T)] unit/T (bytes/set bytes i value))
+;; Use to size a recovered source string or diagnostic.
+;; Return its length in UTF-16 code units.
 (fn units [(s text/T)] i32/T (text/code-unit-length s))
+;; Use to copy recovery output to the host.
+;; Read one UTF-16 code unit at the supplied index.
 (fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
 
+;; Use to prepare a selection of Wasm exports.
+;; Allocate the requested number of empty name slots.
 (fn labels [(count i32/T)] (array/T text/T) (array/repeat "" count))
+;; Use to select a named export for recovery.
+;; Decode the UTF-8 name into the requested slot and trap on invalid input.
 (fn set-label [(names (array/T text/T)) (index i32/T) (encoded bytes/T)] unit/T
   (array/set names index (match (utf8/decode encoded) ((Ok s) s) (_ (trap)))))
 
@@ -77,4 +89,6 @@
         ((Bodies _) "invalid code section")
         ((Interface _) "invalid or unsupported Wasm interface"))))))
 
+;; Use to reconstruct dX declarations from Wasm.
+;; Recover all exports for an empty selection and return a status with source or a diagnostic.
 (export/values "recover" recover)

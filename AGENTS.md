@@ -6,6 +6,12 @@ Write one complete sentence per line in prose, including Markdown and source com
 Separate paragraphs with a blank line.
 Omit the serial comma before the final “and” in a list.
 
+Document every exported symbol with a use case and an action.
+For dX declarations, put two consecutive `;;` lines immediately above the declaration.
+Begin with “Use to …” or “Use when you want to …” and start the next sentence with an imperative verb.
+Use the host language’s documentation syntax outside dX.
+Run `node tools/check-docs.mjs` to check the public dX modules.
+
 Indent dX source with two spaces per level.
 Start the first binding on the line after `(let/* [`.
 Put each binding and the body on their own lines.

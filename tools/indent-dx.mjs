@@ -119,6 +119,10 @@ function indent(source, strict = true, repairs = null) {
 }
 
 // Apply insertions to the original text, preserving whitespace and comments.
+/**
+ * Use to recover missing delimiters from indentation.
+ * Insert the inferred closers while preserving existing whitespace and comments.
+ */
 export function repair(source) {
   const repairs = []
   indent(source, true, repairs)

@@ -22,6 +22,8 @@
               ((None) (do (cli/eprintln "in-range: expected one finite decimal per line") (cli/exit 1)))
               ((Some n) (if (within n low high) (cli/println raw) ())))))))))
 
+;; Use to filter decimal measurements from stdin.
+;; Keep lines within the inclusive bounds.
 (fn main [] unit/T
   (cli/parse-as "in-range" "Keep decimal lines within inclusive bounds."
     (cli/combine

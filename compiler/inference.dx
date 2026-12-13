@@ -8,15 +8,23 @@
 (import std/vector)
 
 ; One independent set of slots per call, in declaration order.
+;; Use to infer type arguments for one call.
+;; Track one optional type per declaration binder.
 (struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signatures/Type)))])
 
+;; Use to begin inference from a function.
+;; Allocate empty slots for its type variables.
 (fn create [(signature functions/T)] T
   (of-binders (get signature variables)))
 
+;; Use to infer types outside a function call.
+;; Create independent slots for the supplied binder tokens.
 (fn of-binders [(binders (array/T reader/Form))] T
   (new T binders (array/repeat (variant (option/T signatures/Type) None) (array/length binders))))
 
 ; A checked call supplies all type arguments in binder order.
+;; Use to specialize a checked declaration.
+;; Associate known arguments with their binders in declaration order.
 (fn of-arguments [(binders (array/T reader/Form)) (args (array/T signatures/Type))] T
   (new T binders (array/map args (lambda [arg] (variant option/T Some arg)))))
 
@@ -32,6 +40,8 @@
 
 ; Keep the first binding.
 ; The caller checks every argument against the specialized signature, so conflicts use the ordinary argument diagnostic.
+;; Use to learn type arguments from an operand.
+;; Match its type against the declared shape and keep the first evidence for each variable.
 (fn collect [(state T) (pattern signatures/Type) (actual signatures/Type)] unit/T
   (let/* [
     (p (signatures/underlying pattern))
@@ -49,10 +59,14 @@
 
 ; Slots are filled once.
 ; The count changes only when an operand adds evidence.
+;; Use to detect progress during delayed inference.
+;; Count the slots that already contain a type.
 (fn bound-count [(state T)] i32/T
   (array/fold (get state values) 0 (lambda [n value]
     (match value ((Some _) (+ n 1)) (_ n)))))
 
+;; Use to require complete type arguments.
+;; Return types in binder order or name the first unresolved variable.
 (fn finish [(state T)] (result/T (array/T signatures/Type) text/T)
   (array/try-init (array/length (get state binders))
     (lambda [(i i32/T)] (result/T signatures/Type text/T)
@@ -64,6 +78,8 @@
 
 ; Substitute once.
 ; A recursive call can bind A to a caller type containing A.
+;; Use to specialize a type.
+;; Replace each bound variable once and preserve unresolved variables.
 (fn substitute [(state T) (type signatures/Type)] signatures/Type
   (match (get type head)
     ((Variable token)
@@ -88,6 +104,8 @@
       (_ (array/all (get type args) (lambda [arg] (known state arg)))))))
 
 ; Earlier arguments can fix the type of a later callback or empty collection.
+;; Use to guide an operand with an expected type.
+;; Return its specialization only when the needed bindings are known.
 (fn hint [(state T) (pattern signatures/Type)] (option/T signatures/Type)
   (if (known state pattern) (variant _ Some (substitute state pattern)) (variant _ None)))
 
@@ -99,6 +117,8 @@
 
 ; A known nominal head can guide a constructor before all its slots have a type.
 ; Only the still-open binders in this result may be solved.
+;; Use to guide a constructor with incomplete evidence.
+;; Retain unresolved parameters alongside the partially specialized type.
 (fn partial [(state T) (pattern signatures/Type)] (option/T signatures/Constructor)
   (match (get (signatures/underlying pattern) head)
     ((Named _)
@@ -110,6 +130,8 @@
     (_ (variant _ None))))
 
 ; The expected result can guide a callback without committing any new bindings before the remaining positional arguments have been checked.
+;; Use to incorporate an expected call result.
+;; Collect extra evidence in a copy when an expected type is available.
 (fn with-result [(state T) (result signatures/Type) (expected (option/T signatures/Type))] T
   (match expected
     ((None) state)
@@ -120,9 +142,13 @@
 
 ; Substitute the written arguments once before ordinary call inference.
 ; Only their holes are open, never the caller's own generic variables.
+;; Use to check an explicit call containing holes.
+;; Track its written arguments, specialized signature and inference slots.
 (struct Application [(state T) (types (array/T signatures/Type))
   (arguments (array/T signatures/Type)) (holes (array/T signatures/Type))])
 
+;; Use to prepare explicit type arguments.
+;; Resolve annotations and open a fresh slot for each hole.
 (fn explicit [(ctx signatures/Context) (signature functions/T) (types (array/T signatures/Type))
   (written (array/T reader/Form))] (result/T Application signatures/Error)
   (let/* [
@@ -140,6 +166,8 @@
     (variant _ Ok (new Application state
       (array/map types (lambda [type] (substitute bindings type))) args holes))))
 
+;; Use to finalize a generic application.
+;; Return concrete arguments or identify the first unresolved hole.
 (fn instances [(application Application)] (result/T (array/T signatures/Type) signatures/Type)
   (let state (get application state)
     (match (array/find (get application holes) (lambda [hole] (! (known state hole))))
@@ -168,6 +196,8 @@
             (variant _ Ok ())))
         (_ (variant _ Ok ()))))))
 
+;; Use to diagnose conflicts within a partial type.
+;; Compare known parts of the expected type with the operand.
 (fn check-argument [(plan Application) (input signatures/Type) (actual signatures/Type)]
   (result/T unit/T signatures/Error)
   (let pattern (signatures/underlying input)

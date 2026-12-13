@@ -22,7 +22,11 @@
 (import std/vector)
 
 ; References carry the original binder token, including through shadowing.
+;; Use to inspect a checked expression.
+;; Keep its source form, inferred type and resolved operation together.
 (struct Expr [(form reader/Form) (type signatures/Type) (op Op)])
+;; Use to dispatch on expression behavior.
+;; Distinguish literals, resolved references, calls, constructors and control flow.
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Local reader/Form)
   (Function symbols/Definition (array/T signatures/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
   (Lambda (array/T functions/Parameter) Expr) (Get Expr reader/Form records/Field)
@@ -35,9 +39,17 @@
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)))
 ; Values run in array order.
 ; Slots address the full function signature.
+;; Use to lower a labeled call.
+;; Keep each typed value in evaluation order with its parameter slot and optional label.
 (struct Argument [(slot i32/T) (label (option/T reader/Form)) (value Expr)])
+;; Use to lower a checked match branch.
+;; Pair the resolved pattern with its optional guard and typed body.
 (struct Arm [(pattern patterns/T) (guard (option/T Expr)) (body Expr)])
+;; Use to preserve record initialization order.
+;; Associate each expression with its destination field and optional label.
 (struct Initializer [(field records/Field) (label (option/T reader/Form)) (value Expr)])
+;; Use to introduce a local in a typed tree.
+;; Retain the binder token and its initializer.
 (struct Binding [(token reader/Form) (value Expr)])
 (struct/private Local [(name text/T) (token reader/Form) (type signatures/Type)])
 (struct/private Scope [(caller functions/T) (index symbols/T) (owner text/T) (source sources/Source) (context signatures/Context) (locals (list/T Local))
@@ -1026,6 +1038,8 @@
       (invoke scope form items name expected guide))
     (_ (raise (error scope form "unsupported expression in body check")))))
 
+;; Use to validate a function against its signature.
+;; Resolve the body in its declaration scope and return a typed tree or a located error.
 (fn check [(index symbols/T) (signature functions/T)] (result/T Expr signatures/Error)
   (let/* [
     (item (get signature definition))

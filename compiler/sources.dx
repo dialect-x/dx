@@ -10,16 +10,30 @@
 (import std/text)
 (import std/vector)
 
+;; Use to supply source text to the compiler.
+;; Map a requested path to its contents or a read error.
 (type/alias Loader (-> text/T (result/T text/T text/T)))
+;; Use to retain a source file for diagnostics.
+;; Associate the original text with its path.
 (struct Source [(path text/T) (text text/T)])
+;; Use to inspect a loaded namespace.
+;; Keep its declarations with the file that supplied them.
 (struct Unit [(source Source) (body modules/T)])
+;; Use to pass a resolved import graph between compiler stages.
+;; Identify the entry namespace and its loaded units.
 (struct Program [(entry text/T) (units (array/T Unit))])
+;; Use to diagnose source loading.
+;; Distinguish file access, parsing and namespace failures.
 (enum Error (Read Source reader/Error) (Module Source modules/Error)
   (InvalidEntry text/T) (Unavailable text/T text/T) (Import Source i32/T text/T text/T))
 
+;; Use to display an offset in a loaded source.
+;; Render its path, line and Unicode scalar column.
 (fn location [(source Source) (at i32/T)] text/T
   (reader/location (get source path) (get source text) at))
 
+;; Use to explain a failed load.
+;; Format the error with the relevant path and available source location.
 (fn format-error [(error Error)] text/T
   (match error
     ((Read s e) (reader/format-error (get s path) (get s text) e))
@@ -58,6 +72,8 @@
       (array/for-each (get file namespaces) (lambda [body] (do (add state source body) ())))
       (variant _ Ok entry))))
 
+;; Use to check a standalone document.
+;; Parse one source and collect its inline namespaces.
 (fn single [(source Source)] (result/T Program Error)
   (let state (create false)
     (do (try/result (register state source ""))
@@ -99,6 +115,8 @@
               (let child (try/result (dependency state root load (get unit source) binding))
                 (walk state root load seen (list/prepend (new Frame child 0) more))))))))))
 
+;; Use to resolve a local program.
+;; Follow imports from the entry using the supplied reader and optional standard library resolution.
 (fn load [(entry text/T) (read Loader) (standard bool/T :default false)] (result/T Program Error)
   (if (! (and (modules/valid-path entry) (text/ends-with entry ".dx")))
     (raise (variant Error InvalidEntry entry))

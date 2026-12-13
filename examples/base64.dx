@@ -56,6 +56,8 @@
       (do (cli/eprintln "base64: --stream requires --decode") (cli/exit 2))
       (encode))))
 
+;; Use to transfer binary data through a text stream.
+;; Encode stdin as Base64 or decode padded input with optional streaming.
 (fn main [] unit/T
   (cli/parse-as "base64" "Encode stdin as Base64 without line breaks."
     (cli/combine

@@ -9,9 +9,13 @@
 (import std/set)
 (import std/text)
 
+;; Use to inspect a resolved enum constructor.
+;; Keep its declaration order and specialized payload types.
 (struct Case [(definition symbols/Definition) (token reader/Form) (name text/T)
   (index i32/T) (payload (array/T signatures/Type))])
 
+;; Use to distinguish enum receivers.
+;; Check the underlying declaration after alias expansion.
 (fn is-enum [(type signatures/Type)] bool/T
   (match (signatures/underlying type)
     ({head (Named {form {value (Group 40 (:array {value (Symbol (:or "enum" "enum/private" "enum/opaque"))} :rest))}})} true)
@@ -29,6 +33,8 @@
     (_ (raise (signatures/problem (get item source) form "invalid enum case")))))
 
 ; Check access before inspecting case names, including spelling suggestions.
+;; Use to enumerate the constructors of a specialized enum.
+;; Resolve payload types in the defining namespace.
 (fn cases [(ctx signatures/Context) (type signatures/Type) (source sources/Source) (use reader/Form)]
   (result/T (array/T Case) signatures/Error)
   (let base (signatures/underlying type)
@@ -47,6 +53,8 @@
               (array/try-init count (lambda [i] (read-case child item seen (array/get forms (+ i 2)) i)))))))
       (_ (raise (signatures/problem source use (text/format "expected an enum, got " (signatures/render-type base))))))))
 
+;; Use to validate a case name.
+;; Return the matching constructor or report an error at the supplied token.
 (fn lookup [(all (array/T Case)) (source sources/Source) (token reader/Form) (name text/T) (context text/T)]
   (result/T Case signatures/Error)
   (match (array/find all (lambda [item] (text/= (get item name) name)))

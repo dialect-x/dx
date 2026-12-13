@@ -4,9 +4,20 @@
 (import std/text)
 (import std/utf8)
 
+;; Use to select the local endpoint’s protocol rules.
+;; Distinguish client and server masking and shutdown behavior.
 (enum Role (Client) (Server))
+
+;; Use to classify a frame before reading its payload.
+;; Identify data, continuation and control frames.
 (enum Opcode (Continuation) (Text) (Binary) (Close) (Ping) (Pong))
+
+;; Use to plan how to consume a frame.
+;; Keep the final flag, opcode, payload length, optional mask key and header size together.
 (struct Header [(final bool/T) (opcode Opcode) (length i64/T) (mask (option/T i32/T)) (size i32/T)])
+
+;; Use to handle an incomplete or invalid frame header.
+;; Distinguish missing bytes from protocol violations and size limits.
 (enum HeaderError
   (Incomplete i32/T)
   (InvalidLimit)
@@ -83,6 +94,8 @@
             (finish-header data final opcode masked tag limit)))))
     (_ (raise (variant HeaderError Incomplete 2)))))
 
+;; Use to inspect a frame before allocating payload storage.
+;; Check the local role’s masking rules, canonical length and byte limit.
 (fn read-header [(role Role) (data bytes/T) (limit i64/T)] (result/T Header HeaderError)
   (if (i64/< limit (i64/from-i32 0))
     (raise (variant HeaderError InvalidLimit))
@@ -99,6 +112,8 @@
               (raise (variant HeaderError FragmentedControl))
               (read-second role data limit final code opcode))))))))
 
+;; Use to encode an outgoing frame for a particular endpoint.
+;; Supply a fresh masking key for a client or omit it for a server.
 (enum Sender (FromClient i32/T) (FromServer))
 
 (fn/private encode-opcode [(opcode Opcode)] i32/T
@@ -131,6 +146,8 @@
         ((FromServer) true))
       data)))
 
+;; Use to construct the prefix of an outgoing frame.
+;; Validate the length and fragmentation rules and encode the sender’s mask information.
 (fn write-header [(sender Sender) (final bool/T) (opcode Opcode) (length i64/T)] (result/T bytes/T HeaderError)
   (if (i64/< length (i64/from-i32 0))
     (raise (variant HeaderError InvalidLength))
@@ -142,6 +159,8 @@
         (do (try/result (check-control-length code tag))
           (variant result/T Ok (encode-header sender final code tag length)))))))
 
+;; Use to continue processing a masked frame in chunks.
+;; Keep the transformed bytes and next masking position together.
 (struct Masked [(data bytes/T) (next i32/T)])
 
 (fn/private apply-mask [(key i32/T) (position i32/T) (data bytes/T) (out bytes/T) (i i32/T)] Masked
@@ -151,14 +170,30 @@
       (do (bytes/set out i (i32/^ (bytes/get data i) byte))
         (apply-mask key (i32/& (+ position 1) 3) data out (+ i 1))))))
 
+;; Use to apply or remove a WebSocket mask.
+;; XOR each byte with the rotating key and return a fresh buffer and next position.
 (fn mask-chunk [(key i32/T) (position i32/T) (data bytes/T)] Masked
   (apply-mask key (i32/& position 3) data (bytes/create (bytes/length data)) 0))
 
+;; Use to choose how to interpret message fragments.
+;; Distinguish UTF-8 text from arbitrary binary data.
 (enum MessageKind (TextMessage) (BinaryMessage))
 (enum/private Pending (Idle) (Open MessageKind i64/T) (Ended))
+
+;; Use to validate message boundaries using headers alone.
+;; Track pending fragments and the byte limit across frames.
 (struct/opaque Messages [(limit i64/T) (pending Pending)])
+
+;; Use to interpret an accepted frame within a message.
+;; Identify a control frame or report data kind, cumulative size and finality.
 (enum Part (Data MessageKind i64/T bool/T) (Control Opcode))
+
+;; Use to continue validation after a frame header.
+;; Pair the accepted part with the updated message state.
 (struct Step [(part Part) (next Messages)])
+
+;; Use to reject an invalid frame sequence.
+;; Distinguish bad lengths and size limits from continuation or shutdown violations.
 (enum MessageError
   (InvalidMessageLimit)
   (NegativeLength)
@@ -167,6 +202,8 @@
   (MessageTooLarge i64/T i64/T)
   (AfterClose))
 
+;; Use to begin checking message boundaries.
+;; Initialize an idle state with a nonnegative cumulative payload limit.
 (fn messages [(limit i64/T)] (result/T Messages MessageError)
   (if (i64/< limit (i64/from-i32 0))
     (raise (variant MessageError InvalidMessageLimit))
@@ -187,6 +224,8 @@
     ((Idle) (fragment (get state limit) kind (i64/from-i32 0) header))
     (_ (raise (variant MessageError ExpectedContinuation)))))
 
+;; Use to validate a new header against preceding fragments.
+;; Check message order and size while allowing interleaved ping and pong frames.
 (fn advance [(state Messages) (header Header)] (result/T Step MessageError)
   (match (get state pending)
     ((Ended) (raise (variant MessageError AfterClose)))
@@ -206,7 +245,12 @@
               (variant result/T Ok
                 (new Step (variant Part Control opcode) (new Messages (get state limit) (variant Pending Ended)))))))))))
 
+;; Use to represent the body of a Close frame.
+;; Distinguish an empty payload from a status code with a reason.
 (enum ClosePayload (NoStatus) (Status i32/T text/T))
+
+;; Use to diagnose an invalid close message.
+;; Identify bad status codes, payload sizes and reason encodings.
 (enum CloseError
   (BadSize i32/T)
   (BadCode i32/T)
@@ -219,6 +263,8 @@
     (and (>= code 1007) (<= code 1014))
     (and (>= code 3000) (<= code 4999))))
 
+;; Use to decode an unmasked Close payload.
+;; Validate its status code and UTF-8 reason or accept an empty body.
 (fn read-close [(data bytes/T)] (result/T ClosePayload CloseError)
   (let size (bytes/length data)
     (if (= size 0)
@@ -248,6 +294,8 @@
                 (bytes/copy data 2 body 0 size)
                 (variant result/T Ok data)))))))))
 
+;; Use to prepare a Close payload for framing.
+;; Encode a valid status and reason within the control frame limit.
 (fn write-close [(payload ClosePayload)] (result/T bytes/T CloseError)
   (match payload
     ((NoStatus) (variant result/T Ok (bytes/create 0)))
@@ -258,7 +306,13 @@
 
 (enum/private Target (Stream MessageKind bool/T) (Collect Opcode bytes/T))
 (enum/private Reading (Ready) (Body Target (option/T i32/T) i32/T i64/T))
+
+;; Use to process incoming payloads across chunk boundaries.
+;; Track fragmentation, masking progress and incremental UTF-8 decoding.
 (struct/opaque Receiver [(messages Messages) (reading Reading) (decoder utf8/Decoder)])
+
+;; Use to handle decoded WebSocket data.
+;; Distinguish streamed data chunks from pending and completed control frames.
 (enum Payload
   (TextChunk text/T bool/T)
   (BinaryChunk bytes/T bool/T)
@@ -266,7 +320,13 @@
   (PingData bytes/T)
   (PongData bytes/T)
   (CloseData ClosePayload))
+
+;; Use to continue reading after consuming payload bytes.
+;; Return the decoded payload, remaining frame length and updated receiver.
 (struct Chunk [(payload Payload) (remaining i64/T) (next Receiver)])
+
+;; Use to diagnose a rejected payload or incomplete stream.
+;; Identify framing, ordering, close data and text decoding failures.
 (enum ReceiveError
   (Order MessageError)
   (ExpectedHeader)
@@ -277,10 +337,14 @@
   (InvalidClose CloseError)
   (InvalidText i64/T))
 
+;; Use to start receiving a WebSocket stream.
+;; Create a receiver that enforces a nonnegative byte limit per message.
 (fn receiver [(limit i64/T)] (result/T Receiver MessageError)
   (let state (try/result (messages limit))
     (variant result/T Ok (new Receiver state (variant Reading Ready) (utf8/decoder)))))
 
+;; Use to prepare to receive a validated header’s payload.
+;; Check message order and reject a new header while a frame is incomplete.
 (fn begin-frame [(state Receiver) (header Header)] (result/T Receiver ReceiveError)
   (match (get state reading)
     ((Body _ _ _ left) (raise (variant ReceiveError IncompleteFrame left)))
@@ -357,6 +421,8 @@
             (let reading (variant Reading Body (variant Target Collect opcode body) mask position left)
               (variant result/T Ok (new Chunk (variant Payload PendingControl) left (new Receiver messages reading decoder))))))))))
 
+;; Use to consume part or all of a frame payload.
+;; Apply any mask, decode text incrementally and collect control data until complete.
 (fn receive [(state Receiver) (chunk bytes/T)] (result/T Chunk ReceiveError)
   (match (get state reading)
     ((Ready) (raise (variant ReceiveError ExpectedHeader)))
@@ -369,6 +435,8 @@
             ((Some key) (mask-chunk key position chunk)))
             (deliver state part mask decoded (i64/- left size))))))))
 
+;; Use to check for truncation at the end of input.
+;; Report an unfinished frame or fragmented message.
 (fn finish [(state Receiver)] (result/T unit/T ReceiveError)
   (match (get state reading)
     ((Body _ _ _ left) (raise (variant ReceiveError IncompleteFrame left)))
@@ -378,12 +446,17 @@
         (_ (variant result/T Ok ()))))))
 
 ; The adapter reports a send only after the complete Close frame is written.
+;; Use to track a WebSocket closing handshake.
+;; Preserve the endpoint role and progress between close events.
 (enum/opaque Closing
   (Active Role)
   (Sending Role (option/T ClosePayload))
   (Sent Role)
   (AwaitEof ClosePayload)
   (Released))
+
+;; Use to notify the closing handshake of a state change.
+;; Report a local request, peer close, write result, end of stream or timeout.
 (enum CloseEvent
   (RequestClose ClosePayload)
   (PeerClose ClosePayload)
@@ -391,13 +464,27 @@
   (SendFailed)
   (Eof)
   (Timeout))
+
+;; Use to explain an aborted closing handshake.
+;; Identify a failed write, unexpected end of stream or timeout.
 (enum CloseFailure (WriteFailed) (UnexpectedEof) (TimedOut))
+
+;; Use to record the final handshake result.
+;; Preserve the peer’s close payload when available even after an abort.
 (enum CloseOutcome
   (Complete ClosePayload)
   (Aborted CloseFailure (option/T ClosePayload)))
+
+;; Use to decide what the transport should do during shutdown.
+;; Wait, send the supplied Close payload or release the connection.
 (enum CloseAction (NoAction) (SendClose bytes/T) (Release CloseOutcome))
+
+;; Use to apply a single handshake transition.
+;; Carry the next state, a signal to stop writes and the transport action.
 (struct CloseStep [(next Closing) (stop-writes bool/T) (action CloseAction)])
 
+;; Use to initialize shutdown handling for a connected endpoint.
+;; Start in the active state for the supplied role.
 (fn closing [(role Role)] Closing (variant Closing Active role))
 
 (fn/private quiet [(state Closing)] CloseStep
@@ -446,6 +533,8 @@
     ((Timeout) (release (variant CloseOutcome Aborted (variant CloseFailure TimedOut) (variant option/T None)) false))
     (_ (quiet state))))
 
+;; Use to respond to one closing handshake event.
+;; Compute the next state and transport action or reject an invalid close payload.
 (fn close-step [(state Closing) (event CloseEvent)] (result/T CloseStep CloseError)
   (match state
     ((Active role)

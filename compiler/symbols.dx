@@ -13,12 +13,22 @@
 
 ; Different kinds can share a spelling.
 ; Keep the token for definition queries and the enclosing declaration for later signature and body checks.
+;; Use to distinguish names shared across declaration categories.
+;; Select the function, type, trait or global lookup space.
 (enum Kind (Function) (Type) (Trait) (Global) :derive [equal/Eq hash/Hash])
 (struct/private Key [(kind Kind) (name text/T)] :derive [equal/Eq hash/Hash])
+;; Use to retain the identity of a declaration.
+;; Store its defining scope, source tokens and visibility.
 (struct Definition [(source sources/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
 (struct/private Scope [(aliases (map/T text/T text/T)) (definitions (map/T Key Definition))])
+;; Use to index a trait implementation.
+;; Keep the resolved trait with the receiver form and its namespace.
 (struct Implementation [(owner text/T) (trait Definition) (receiver reader/Form)])
+;; Use to share symbol resolution across a program.
+;; Index names, import aliases and trait implementations by scope.
 (struct/opaque T [(scopes (map/T text/T Scope)) (instances (vector/T Implementation))])
+;; Use to explain a failed symbol operation.
+;; Distinguish duplicates, missing scopes, unknown names and private declarations.
 (enum Error (Duplicate sources/Source i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
 
 (fn/private category [(tag text/T)] (option/T Kind)
@@ -67,6 +77,8 @@
       (try/result (array/try-for-each (get body declarations) (lambda [form] (declare scope unit form))))
       (variant _ Ok (map/put (get index scopes) owner scope)))))
 
+;; Use to prepare a program for name resolution.
+;; Index declarations and implementations across its loaded namespaces.
 (fn collect [(program sources/Program)] (result/T T Error)
   (let index (new T (map/create) (vector/create))
     (do
@@ -85,6 +97,8 @@
               (_ ())))))))
       (variant _ Ok index))))
 
+;; Use to find evidence for a trait.
+;; Test matching implementations with a predicate over the receiver and its scope.
 (fn implements [(index T) (trait Definition) (accept (-> text/T reader/Form bool/T))] bool/T
   (vector/fold (get index instances) false (lambda [found entry]
     (or found (and (ref/same trait (get entry trait)) (apply accept (get entry owner) (get entry receiver)))))))
@@ -97,6 +111,8 @@
         (variant _ Ok item)))))
 
 ; Recognize compiler-provided calls through the actual import, including aliases.
+;; Use to recognize a qualified standard member.
+;; Check that the local alias targets the requested namespace and member.
 (fn imports [(index T) (owner text/T) (name text/T) (target text/T) (member text/T)] bool/T
   (match (text/split-once name "/")
     ((Some parts) :when (text/= (get parts second) member)
@@ -109,6 +125,8 @@
     (_ false)))
 
 ; A qualified reference crosses exactly one import boundary.
+;; Use to resolve a written identifier.
+;; Follow its import alias and enforce visibility in the requested name space.
 (fn lookup [(index T) (owner text/T) (kind Kind) (spelling text/T)] (result/T Definition Error)
   (match (map/get (get index scopes) owner)
     ((None) (raise (variant Error MissingScope owner)))
@@ -138,6 +156,8 @@
         (if (apply matches base) base
           (option/value-or (array/find (map/keys aliases) matches) target))))))
 
+;; Use to render a declaration from a use site.
+;; Choose its local name or qualify it through a visible alias.
 (fn spelling [(index T) (owner text/T) (item Definition)] text/T
   (match (get (get item token) value)
     ((Symbol name)

@@ -511,6 +511,8 @@
         (do (vector/push out body)
           (reachable items plan out))))))
 
+;; Use to compile one checked entry.
+;; Specialize reachable calls and emit a Wasm module with a single named export.
 (fn module [(items (array/T program/Function)) (target symbols/Definition) (name text/T)]
   (result/T bytes/T signatures/Error)
   (let plan (new Plan (binary/heap) (vector/create) (vector/create) (map/create))

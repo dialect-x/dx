@@ -13,11 +13,15 @@
     (component-start path (- end 1))
     end))
 
+;; Use to extract the last path component.
+;; Ignore trailing slashes and return None for an empty path or root.
 (fn file-name [(path text/T)] (option/T text/T)
   (let end (trim-slashes path (text/code-unit-length path))
     (if (= end 0) (variant option/T None)
       (variant option/T Some (text/slice path (component-start path end) end)))))
 
+;; Use to find the directory containing a path.
+;; Return the root for a top-level absolute path and a dot for a bare name.
 (fn parent [(path text/T)] text/T
   (let/* [
     (end (trim-slashes path (text/code-unit-length path)))
@@ -26,12 +30,16 @@
     (if (> prefix 0) (text/slice path 0 prefix)
       (if (text/starts-with path "/") "/" "."))))
 
+;; Use to append a component to a directory.
+;; Insert a slash when needed and let an absolute child replace the base.
 (fn join [(base text/T) (child text/T)] text/T
   (if (or (text/= base "") (text/starts-with child "/")) child
     (if (text/= child "") base
       (text/join (array/literal text/T base child)
         (if (text/ends-with base "/") "" "/")))))
 
+;; Use to simplify a path without filesystem access.
+;; Collapse repeated slashes and dot components while preserving unresolved relative parents.
 (fn normalize [(path text/T)] text/T
   (let/* [
     (absolute (text/starts-with path "/"))

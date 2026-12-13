@@ -1,4 +1,5 @@
 ///|
+/// Use to cache parsed forms and type checks across edits.
 /// Keep one instance across sequential compilations of the same entry.
 pub struct CompileSession {
   priv mut parsed : Map[String, (SourceDocument, Array[Form])]
@@ -8,12 +9,15 @@ pub struct CompileSession {
 }
 
 ///|
+/// Use to start an independent series of checks.
+/// Create an empty session with its own backing store.
 pub fn CompileSession::new() -> CompileSession {
   CompileSession::with_store(@generic_store.Store::new())
 }
 
 ///|
-/// Used by the command driver to attach compiler-owned cache storage.
+/// Use to attach the command driver's cache to a session.
+/// Start with fresh parse and type-check state backed by the supplied store.
 pub fn CompileSession::with_store(
   store : @generic_store.Store,
 ) -> CompileSession {

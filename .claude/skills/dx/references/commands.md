@@ -436,7 +436,7 @@ For example, try these positions in [the file finder](../../../../tools/find-fil
 | 9 | 7 | `Err` | `(-> directory/WalkError (result/T directory/Visit directory/WalkError))` |
 | 9 | 13 | `problem` | `directory/WalkError` |
 | 11 | 39 | `path` | `text/T` |
-| 17 | 6 | `main` | `(-> unit/T)` |
+| 19 | 6 | `main` | `(-> unit/T)` |
 
 Local bindings include parameters, captures, destructuring and match variables.
 A local callback shadows a named function.
@@ -467,8 +467,8 @@ For example, in [std/fold.dx](../../../../std/fold.dx) the two `fold` labels giv
 
 | Command | Output |
 |---|---|
-| `./dx type std/fold.dx 10 5` | `(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)` |
-| `./dx type std/fold.dx 12 51` | `(-> (array/T E) Acc (-> Acc E Acc) Acc)` |
+| `./dx type std/fold.dx 12 5` | `(-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)` |
+| `./dx type std/fold.dx 14 51` | `(-> (array/T E) Acc (-> Acc E Acc) Acc)` |
 
 Query the associated type name in `(type Item)` or `(type Item E)` to inspect the projection or its definition.
 When a method parameter and receiver parameter share a name, the displayed method parameter gains an apostrophe, such as `A'`.
@@ -485,7 +485,7 @@ Literals and arbitrary expressions are outside this query.
 
 Use `./dx definition FILE LINE COLUMN` on a local variable, function reference, record field, enum case, named type, trait or trait member.
 It prints the absolute path, line and column of the declared name as `PATH:LINE:COLUMN`.
-For example, `./dx definition tools/find-files.dx 14 20` follows `repository/files` to `tools/repository.dx:17:5`.
+For example, `./dx definition tools/find-files.dx 14 20` follows `repository/files` to `tools/repository.dx:19:5`.
 The same one-based coordinates apply to both commands.
 Imported aliases, generic functions, inline namespaces and source-backed standard library functions work.
 A primitive instruction or a position without a target exits with status 1.
@@ -507,9 +507,9 @@ Try these positions with `./dx definition tools/find-files.dx LINE COLUMN`.
 
 | Line | Column | Reference | Declaration |
 |---|---|---|---|
-| 9 | 8 | `Err` | [Result case](../../../../std/result.dx#L6) |
-| 10 | 78 | `path` on `problem` | [WalkError field](../../../../std/directory.dx#L78) |
-| 11 | 39 | `path` on `item` | [Visit field](../../../../std/directory.dx#L77) |
+| 9 | 8 | `Err` | [Result case](../../../../std/result.dx#L8) |
+| 10 | 78 | `path` on `problem` | [WalkError field](../../../../std/directory.dx#L99) |
+| 11 | 39 | `path` on `item` | [Visit field](../../../../std/directory.dx#L95) |
 
 Type annotations lead to the written struct, enum, type alias or generic parameter.
 Each name in a nested type has its own target.
@@ -517,22 +517,22 @@ A type parameter shadows a same-named declaration.
 Built-in types such as `i32/T` have no dX declaration and return a miss.
 
 Follow an alias one step at a time.
-In the file finder, `./dx definition tools/find-files.dx 7 28` leads to the [Step alias](../../../../std/directory.dx#L79).
-Query its right-hand side with `./dx definition std/directory.dx 79 19` for the [result enum](../../../../std/result.dx#L6), `79 28` for `Visit` or `79 36` for `WalkError`.
+In the file finder, `./dx definition tools/find-files.dx 7 28` leads to the [Step alias](../../../../std/directory.dx#L103).
+Query its right-hand side with `./dx definition std/directory.dx 103 19` for the [result enum](../../../../std/result.dx#L8), `103 28` for `Visit` or `103 36` for `WalkError`.
 
 Trait names in bounds, `:extends`, `:derive`, `impl`, method calls and `type/of` lead to the named trait.
 Inside a trait, `Self` leads to that trait.
 Method and associated type names lead to the contract that declares them, including inherited members.
 A function named in an `impl` or after `:default` leads to the function itself.
 
-Try `./dx definition std/fold.dx 12 COLUMN` on the [array implementation](../../../../std/fold.dx#L12).
+Try `./dx definition std/fold.dx 14 COLUMN` on the [array implementation](../../../../std/fold.dx#L14).
 
 | Column | Reference | Declaration |
 |---|---|---|
-| 7 | `Foldable` | [Trait](../../../../std/fold.dx#L8) |
-| 43 | `Item` | [Associated type](../../../../std/fold.dx#L9) |
-| 51 | `fold` | [Method contract](../../../../std/fold.dx#L10) |
-| 57 | `array/fold` | [Implementation function](../../../../std/array.dx#L72) |
+| 7 | `Foldable` | [Trait](../../../../std/fold.dx#L10) |
+| 43 | `Item` | [Associated type](../../../../std/fold.dx#L11) |
+| 51 | `fold` | [Method contract](../../../../std/fold.dx#L12) |
+| 57 | `array/fold` | [Implementation function](../../../../std/array.dx#L88) |
 
 For repeated queries, send `type LINE COLUMN` or `definition LINE COLUMN` lines to `./dx check --stdio FILE`.
 A definition reply contains `{"ok":true,"definition":"/path/to/file.dx:17:5"}` or a null definition for a miss.

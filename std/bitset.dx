@@ -1,24 +1,34 @@
 (import std/option)
 
+;; Use to track membership in a fixed range of integer indices.
+;; Store one mutable bit per index.
 (struct/opaque T [(capacity i32/T) (words (array/T i32/T))])
 
+;; Use to allocate an empty bitset with a known capacity.
+;; Return None for negative capacities.
 (fn create [(capacity i32/T)] (option/T T)
   (if (< capacity 0) (variant (option/T T) None)
     (let count (if (= capacity 0) 0 (+ 1 (i32/>> (- capacity 1) 5)))
       (variant (option/T T) Some
         (new T capacity (array/new-default i32/T count))))))
 
+;; Use to check the index limit of a bitset.
+;; Return the exclusive upper bound.
 (fn capacity [(set T)] i32/T (get set capacity))
 
 (fn/private count-words [(words (array/T i32/T)) (i i32/T) (total i32/T)] i32/T
   (if (= i (array/length words)) total
     (count-words words (+ i 1) (+ total (i32/count-ones (array/get words i))))))
 
+;; Use to measure how many indices are present.
+;; Count the set bits across all storage words.
 (fn count [(set T)] i32/T (count-words (get set words) 0 0))
 
 (fn/private in-range [(set T) (index i32/T)] bool/T
   (i32/less-unsigned index (get set capacity)))
 
+;; Use to check whether an index is present.
+;; Return false for out-of-range indices.
 (fn contains [(set T) (index i32/T)] bool/T
   (and (in-range set index)
     (let word (array/get (get set words) (i32/>> index 5))
@@ -36,5 +46,9 @@
       (if (= next word) false (do (array/set words slot next) true)))
     false))
 
+;; Use to mark an index as present.
+;; Return true only when an in-range bit changes from zero to one.
 (fn insert [(set T) (index i32/T)] bool/T (update set index true))
+;; Use to clear an index after processing it.
+;; Return true only when a set bit changes to zero.
 (fn remove [(set T) (index i32/T)] bool/T (update set index false))

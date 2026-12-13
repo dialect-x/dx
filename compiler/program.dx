@@ -12,6 +12,8 @@
 
 ; Keep the typed body together with the exact header that supplied its binders.
 ; Host declarations have a signature but no executable body.
+;; Use to retain a checked program entry.
+;; Pair a resolved signature with its typed body when one exists.
 (struct Function [(signature functions/T) (body (option/T bodies/Expr))])
 
 (fn/private check-one [(index symbols/T) (unit sources/Unit) (form reader/Form)]
@@ -32,6 +34,8 @@
 
 ; Standard imports supply declarations.
 ; Check their bodies only when that module itself is the requested entry.
+;; Use to validate functions across a local graph.
+;; Check local definitions and retain host signatures without executable bodies.
 (fn check [(input sources/Program) (index symbols/T)] (result/T (array/T Function) signatures/Error)
   (let out ((vector/create Function))
     (do

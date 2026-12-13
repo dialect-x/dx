@@ -9,10 +9,16 @@
 (import std/text)
 (import std/vector)
 
+;; Use to track a function input.
+;; Preserve the binder, resolved type and omission rule.
 (struct Parameter [(token reader/Form) (type signatures/Type) (presence defaults/Presence)])
+;; Use to inspect a function before checking its body.
+;; Group the declaration with its bounds, parameters and result.
 (struct T [(bounds (array/T signatures/Bound)) (definition symbols/Definition) (variables (array/T reader/Form))
   (parameters (array/T Parameter)) (result signatures/Type) (body (option/T reader/Form)) (body-context signatures/Context)])
 
+;; Use to validate a written parameter.
+;; Resolve its annotation and reject duplicate names except for discards.
 (fn parameter [(ctx signatures/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signatures/Error)
   (match (get form value)
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) written :rest) parts))
@@ -24,6 +30,8 @@
           (variant _ Ok (new Parameter token type mode)))))
     (_ (raise (signatures/error ctx form "unsupported parameter declaration")))))
 
+;; Use to resolve a function header in its own namespace.
+;; Check its signature without traversing the body.
 (fn check [(index symbols/T) (item symbols/Definition)] (result/T T signatures/Error)
   (check-in index item (get item owner)))
 
@@ -48,6 +56,8 @@
       (raise (signatures/error ctx written "invalid host function type")))))
 
 ; Resolve names at the definition but render types in the caller's scope.
+;; Use to inspect an imported function.
+;; Resolve its declaration in the defining scope and display types in the requested scope.
 (fn check-in [(index symbols/T) (item symbols/Definition) (owner text/T)] (result/T T signatures/Error)
   (let ctx (signatures/context index item owner)
     (match (get (get item form) value)
@@ -85,6 +95,8 @@
           (variant _ Ok (new T (array/of-vector bounds) item vars inputs output (variant _ Some body) body-context))))
       (_ (raise (signatures/error ctx (get item token) "expected a function with a written result type"))))))
 
+;; Use to display a function signature.
+;; Format the parameter and result types as an arrow.
 (fn render [(signature T)] text/T
   (let out (text/builder)
     (do (text/append out "(-> ")

@@ -29,8 +29,8 @@ fn relative_path(
 }
 
 ///|
-/// Resolve manifests exactly as a build would.
-/// Project paths are relative to the entry directory so output can be compared across different checkouts.
+/// Use to inspect the libraries a build would resolve.
+/// Render the dependency graph as text or JSON with project paths relative to the entry directory for comparison across checkouts.
 pub fn dependencies(
   dir : @path.Path,
   read : (String) -> String raise @language.CompileError,

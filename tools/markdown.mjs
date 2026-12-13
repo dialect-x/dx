@@ -1,5 +1,9 @@
 // Track all fences so a quoted example inside a longer fence stays inert.
 // Keep offsets in the original text, including indentation and CRLF.
+/**
+ * Use to locate fenced examples in a Markdown document.
+ * Yield each closed block with its opening line, language and original content offsets.
+ */
 export function* codeBlocks(source) {
   const lines = /[^\r\n]*(?:\r\n|\n|\r|$)/g
   let open, line = 0

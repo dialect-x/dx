@@ -3,6 +3,8 @@
 (import std/option)
 (import std/text)
 
+;; Use to compare arms independently of binder names.
+;; Describe the values covered by nested pattern tests.
 (enum Pattern
   (Any)
   (Record text/T (array/T text/T) (array/T Pattern))
@@ -13,6 +15,8 @@
   (Or (array/T Pattern)))
 ; The path records a witness for each expanded column.
 ; An empty component means this column did not constrain the missing case.
+;; Use to explain an exhaustiveness failure.
+;; Identify the missing case and the path to it.
 (struct Missing [(type text/T) (name text/T) (path (list/T text/T))])
 
 (fn/private gap [(type text/T) (name text/T)] Missing
@@ -239,10 +243,14 @@
 (fn/private matrix [(previous (array/T Pattern))] (list/T (list/T Pattern))
   (list/map (list/of-array previous) (lambda [pattern] (row pattern))))
 
+;; Use to detect unreachable branches.
+;; Check whether the candidate matches a value left uncovered by earlier patterns.
 (fn useful [(previous (array/T Pattern)) (candidate Pattern)] bool/T
   (or (= (array/length previous) 0)
     (match (search (matrix previous) (row candidate)) ((Some _) true) ((None) false))))
 
+;; Use to verify match coverage.
+;; Find a missing case given the subject type and its constructor names.
 (fn missing [(previous (array/T Pattern)) (type text/T) (names (array/T text/T))] (option/T Missing)
   (let rows (expand (matrix previous))
     (if (text/= type "i32/T")

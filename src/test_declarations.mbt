@@ -208,8 +208,8 @@ fn emit_test_helpers(
 }
 
 ///|
-/// Detect a top-level test before checking a documentation example.
-/// Other snippets may be intentionally incomplete or need imports that are not shown.
+/// Use to decide whether to check a documentation example.
+/// Detect a top-level test so incomplete snippets or examples with omitted imports can be skipped.
 pub fn has_test_declaration(source : String) -> Bool {
   let mut depth = 0
   let mut head = false

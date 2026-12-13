@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if (( $# )); then exec node tests/focused.mjs "$@"; fi
 node tools/indent-dx.mjs --check
+node tools/check-docs.mjs
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # Wasmtime executes stack switching, which the Node suite cannot instantiate.

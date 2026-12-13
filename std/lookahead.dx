@@ -3,11 +3,17 @@
 (import std/pair)
 
 (enum/private (Buffer Item) (Unread) (Cached (option/T Item)))
+;; Use to inspect an upcoming item without losing it.
+;; Buffer one item or the end of the stream.
 (struct/opaque (T Item) [(source (iter/T Item)) (mut buffer (Buffer Item))])
 
+;; Use to add lookahead to an existing iterator.
+;; Share the underlying stream and start with an empty buffer.
 (fn (of-iter Item) [(items (iter/T Item))] (T Item)
   (new T items (variant Buffer Unread)))
 
+;; Use to inspect the next item before deciding whether to consume it.
+;; Cache the result so repeated peeks return the same value.
 (fn (peek Item) [(cursor (T Item))] (option/T Item)
   (match (get cursor buffer)
     ((Cached value) value)
@@ -17,6 +23,8 @@
 
 (impl iter/Cursor T :params [A] (type Item A) (next next))
 
+;; Use to consume the upcoming item.
+;; Return the buffered item first or None at exhaustion.
 (fn (next Item) [(cursor (T Item))] (option/T Item)
   (let value (peek cursor)
     (do
@@ -25,6 +33,8 @@
         ((None) ()))
       value)))
 
+;; Use to consume one item only when it matches.
+;; Leave a rejected item buffered and return None.
 (fn (next-if Item) [(cursor (T Item)) (accept (-> Item bool/T))] (option/T Item)
   (let value (peek cursor)
     (match value
@@ -38,10 +48,14 @@
             (variant option/T None))))
       ((None) value))))
 
+;; Use to discard a matching prefix while keeping the delimiter.
+;; Stop with the first rejected item still buffered.
 (fn (skip-while Item) [(cursor (T Item)) (accept (-> Item bool/T))] unit/T
   (while (match (next-if cursor accept) ((Some _) true) ((None) false))
     ()))
 
+;; Use to read a matching prefix while keeping the delimiter.
+;; Yield matching items lazily and leave the first rejected item buffered.
 (fn (take-while Item) [(cursor (T Item)) (accept (-> Item bool/T))] (iter/T Item)
   (iter/unfold cursor
     (lambda [c]
