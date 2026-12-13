@@ -144,6 +144,8 @@ try {
     ['std/list.dx', 'head', 'body'], ['std/option.dx', 'value-or', 'body'], ['std/result.dx', 'map', 'body'],
     ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
     ['compiler/coverage.dx', 'specialize', 'body'], ['compiler/coverage.dx', 'useful', 'body'],
+    ['compiler/reader.dx', 'format-error', 'body'],
+    ['compiler/reader.dx', 'location', 'body'],
     ['compiler/bodies.dx', 'error', 'body'], ['std/pair.dx', 'make', 'body'],
     ['compiler/bodies.dx', 'arrow', 'body'], ['compiler/sources.dx', 'location', 'body'],
     ['compiler/signatures.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
@@ -162,7 +164,14 @@ try {
 
   const body = (input, status = 0) => query(input, status, {kind: 'body'})
   const match = arms => '(enum E (Empty) (Pair i32/T bool/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
+  const reordered = arms => '(enum E (A i32/T bool/T) (B bool/T i32/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
   for (const input of [
+    reordered('((:or (A x flag) (B flag x)) :when flag x) ((:or (A x _) (B _ x)) x)'),
+    match('((:or (Pair x true) (Pair x _)) x) ((Empty) 0)'),
+    match('((Pair x (:or true false)) x) ((Empty) 0)'),
+    '(fn f [(b bool/T)] i32/T (match b ((:or true false) 1)))',
+    '(enum Side (L i32/T) (R i32/T)) (enum E (Box Side Side)) (fn f [(e E)] i32/T ' +
+      '(match e ((Box (L _) (L _)) 1) ((Box (:or (L x) (R x)) (:or (L y) (R y))) (+ x y))))',
     match('((Pair x flag) :when flag x) ((Pair x _) :when (< x 0) 1) ((Pair _ _) 2) ((Empty) 0)'),
     match('(_ :when false 0) ((Empty) 1) (_ 2)'),
     '(enum (E A B) (Pair A B) (Empty)) (type/alias (M A B) (E B A)) ' +
@@ -257,6 +266,16 @@ try {
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
+    reordered('((:or (A x _) (B x _)) 0)'),
+    reordered('((:or (A x _) (B _ y)) 0)'),
+    reordered('((:or (A _ _) (B flag x)) 0)'),
+    reordered('((:or (A x _) (B _ x)) :when true x)'),
+    match('((Empty) 0) ((:as (Empty) item) 1) (_ 2)'),
+    match('((Empty) 0) ((:or (Empty) (Pair _ _)) :when true 1) (_ 2)'),
+    match('((:or (Pair x _) (Pair y _)) 0) (_ 1)'),
+    match('((Pair _ true) 1) ((Pair _ (:or true false)) 2) ((Empty) 3)'),
+    match('((:or (Pair _ true) (Empty)) 0)'),
+    '(fn f [(b bool/T)] i32/T (match b ((:or true true) 1) (_ 0)))',
     match('((Empty) 1) ((Empty) 2) (_ 0)'),
     match('((Pair _ _) 0) ((Pair x _) :when true x) (_ 1)'),
     match('((Empty) 1) ((Pair x _) x) (_ 0)'),

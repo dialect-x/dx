@@ -3,6 +3,9 @@
 
 (fn/private any [] coverage/Pattern (variant _ Any))
 
+(fn/private either [(a coverage/Pattern) (b coverage/Pattern)] coverage/Pattern
+  (variant _ Or (array/literal coverage/Pattern a b)))
+
 (fn/private bit [(i i32/T)] coverage/Pattern
   (variant _ Case "bool/T" (array/literal text/T "false" "true") i (array/literal coverage/Pattern)))
 
@@ -43,6 +46,25 @@
       (! (coverage/useful rows (any)))
       (match (coverage/missing rows "Tree" (names)) ((None) true) (_ false)))))
 
+(test "coverage follows nested alternatives through defaults and sibling fields"
+  (let/* [(partial (either (end) (pair (any) (bit 0))))
+    (all (either partial (pair (any) (bit 1))))
+    (rows (array/literal coverage/Pattern partial))
+    (complete (array/literal coverage/Pattern all))]
+    (and (coverage/useful rows all)
+      (! (coverage/useful complete all))
+      (match (coverage/missing rows "Tree" (names))
+        ((Some {type "bool/T" name "true"}) true) (_ false))
+      (match (coverage/missing complete "Tree" (names)) ((None) true) (_ false)))))
+
+(test "a wildcard alternative covers absent cases only for its own suffix"
+  (let rows (array/literal coverage/Pattern (end)
+    (pair (either (end) (any)) (bit 0)))
+    (and (! (coverage/useful rows (pair (any) (bit 0))))
+      (coverage/useful rows (pair (any) (bit 1)))
+      (match (coverage/missing rows "Tree" (names))
+        ((Some {type "bool/T" name "true"}) true) (_ false)))))
+
 ; Each bit represents a concrete pair in order 00, 01, 10, 11.
 (struct/private Example [(pattern coverage/Pattern) (mask i32/T)])
 
@@ -56,7 +78,11 @@
     (new Example (pair (bit 1) (any)) 12)
     (new Example (pair (any) (bit 0)) 5)
     (new Example (pair (any) (bit 1)) 10)
-    (new Example (pair (any) (any)) 15))
+    (new Example (pair (any) (any)) 15)
+    (new Example (either (pair (bit 0) (bit 0)) (pair (bit 1) (bit 1))) 9)
+    (new Example (pair (either (bit 0) (bit 1)) (bit 1)) 10)
+    (new Example (pair (bit 1) (either (bit 0) (bit 1))) 12)
+    (new Example (pair (either (bit 0) (bit 1)) (either (bit 0) (bit 1))) 15))
     (array/all cases (lambda [a]
       (array/all cases (lambda [b]
         (let/* [(rows (array/literal coverage/Pattern (get a pattern) (get b pattern) (end)))

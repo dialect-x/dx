@@ -1,0 +1,61 @@
+# Inspecting the dX compiler during migration
+
+Use `compiler/lookup.dx` to exercise one migrated stage at a time. For ordinary program queries use [type and definition](../../dx/references/commands.md#querying-types). See [migration checks](migration.md) for comparisons with the bootstrap.
+
+## Looking up declarations
+
+Run `./dx run compiler/lookup.dx fn map < std/array.dx` to locate the name token of a generic function. The result is `<stdin>:line:column` with one-based scalar columns. The other kinds are `type`, `trait` and `global`. Use a qualified name to follow an inline namespace alias. Use `--from PATH` with the namespace’s declared path to query its own scope, including private declarations.
+
+With `--entry FILE`, lookup follows local imports under a directory grant. For example, query the compiler’s own sources from the repository root.
+
+```sh
+./dx run --read-dir compiler compiler/lookup.dx --entry lookup.dx fn symbols/lookup
+./dx run --read-dir compiler compiler/lookup.dx --entry lookup.dx --from sources fn modules/collect
+```
+
+Use a relative entry path under the grant. The entry’s parent is the source root. Every import `a/b` refers to `a/b.dx` there, even from a nested module. A file registers its inline namespaces before any of its imports are followed. `--from` accepts a loaded module path without the extension. Locations use the containing file’s grant-relative path. The entry’s own namespace is its filename without `.dx`. With no `--entry`, lookup only reads stdin.
+
+Add `--std` with `--entry` to resolve `std/` paths under the granted directory, including standard library cycles. When the entry itself begins with `std/`, its owner keeps that prefix. Without this flag the loader skips standard library imports. The index ignores manifests and generated declarations. Use `./dx definition FILE LINE COLUMN` for a checked reference at a use site.
+
+### Checking a written signature
+
+Use `signature` in place of `fn` to check one header and print its arrow type in the function’s declaring scope. These examples exercise a higher-order generic function and the dX signature checker itself.
+
+```sh
+./dx run compiler/lookup.dx signature map < std/array.dx
+./dx run --read-dir . compiler/lookup.dx --std --entry compiler/signatures.dx signature check
+```
+
+The first prints `(-> (array/T A) (-> A B) (array/T B))`. The second prints `(-> symbols/T symbols/Definition (result/T T Error))`. A signature query checks ordinary parameter names, type arguments, visibility and alias expansion. It accepts repeated discard parameters. It requires explicit annotations, simple binders and unconstrained type parameters. It does not check the function body. Run `./dx check FILE` for full validation.
+
+### Checking one function body
+
+Use `body` with the same inputs and options as `signature`. This example prints `(-> i32/T i32/T)`.
+
+```sh
+printf '%s\n' '(fn abs [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))' | ./dx run compiler/lookup.dx body abs
+```
+
+The dX checker accepts unit, booleans, text, integral i32 literals, parameter and local references, simple `let` and `let/*` bindings, `do`, `if`, boolean operators, i32 addition, subtraction, multiplication and comparisons. It checks both branches, even for constant conditions. Calls can be recursive because only the selected function’s body is checked.
+
+Direct calls and `apply` infer unconstrained type parameters through arrays, named types, aliases and callback signatures. An earlier argument can supply the expected type of a later one. An expected result can fill in missing type arguments. A generic function used as a value needs a known callback type. For example, this checks a call in which the list and predicate determine the type of the empty accumulator.
+
+```sh
+./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body filter
+```
+
+A lambda can use explicit annotations, as in `(lambda [(n i32/T)] bool/T (< n 2))`. The surrounding callback type supplies missing parameter types. If the result is unknown, the checker infers it from the body. Nested lambdas keep access to outer bindings. The checker also understands `array/length` and `array/get`. Try `./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map`.
+
+Field reads such as `(get box value)` resolve through record aliases and generic applications. An opaque record allows field access only inside its defining namespace. A misspelled field gets a suggestion when exactly one visible label matches.
+
+Positional `new` checks every field in declaration order, including fields with defaults. For a generic record, the checker accepts a complete annotation such as `(new (Box i32/T) 1)` or infers arguments in `(new Box 1)`. Check a standard-library constructor with `./dx run --read-dir . compiler/lookup.dx --std --entry std/pair.dx body make`.
+
+Named construction accepts field shorthand and can use a known result type for `(new {:item})`. The checker supports boolean, text, unit, i32 and empty-array defaults. A named optional field takes a payload and wraps it once. Positional construction and `with` updates take the stored option directly. A later field or call argument can determine the input of an earlier lambda. To check a real optional field through aliases, run `./dx run --read-dir . compiler/lookup.dx --std --entry tests/optional_fields_test.dx body missing`.
+
+Use `(variant Color Red)` for an explicit case or `(variant _ Some x)` when the surrounding expression supplies the enum type. Generic constructors can infer parameters from payloads and fill in individual holes, as in `(variant (Choice _ bool/T) Left 1)`. A record field can default to a case without a payload. Its declaring namespace determines which cases are accessible. Check a recursive payload with `./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body prepend`.
+
+For `match`, the checker supports enum cases, nested payload patterns, boolean literals, `:or` alternatives, `_`, `:as` aliases and `:when` guards. Each guard and body can use the bindings of its own pattern. A guarded arm leaves the same cases available to later arms. To check nested patterns in the checker itself, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body specialize`.
+
+For a check that combines alternatives with shared bindings and text formatting, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body format-error`. The checker recognizes `text/format` through an import of `std/text`, including aliases. It accepts text, unit, booleans and primitive numbers. General `Display` resolution still requires the bootstrap.
+
+This query covers a subset of dX. Wider numeric defaults, record and array patterns, and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.

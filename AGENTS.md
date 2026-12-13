@@ -20,7 +20,7 @@ Treat developer feedback time as a standing engineering goal. Start with the aff
 
 When adding a focused Wasm group, register it in both `tests/focused.mjs` and `tools/test-groups.dx`. Run `tests/commands.sh test-report` to check that the lists agree.
 
-Use `tests/commands.sh --list` for focused command checks. For example, `tests/commands.sh check-session command-cache` covers checker and launcher caching. Use `tests/commands.sh --native --timings` for full integration with native packaging. See the [command test guide](.claude/skills/dx/references/commands.md#command-integration-tests) for serial execution and test isolation.
+Use `tests/commands.sh --list` for focused command checks. For example, `tests/commands.sh check-session command-cache` covers checker and launcher caching. Use `tests/commands.sh --native --timings` for full integration with native packaging. See the [command test guide](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests) for serial execution and test isolation.
 
 Write pure library examples as named boolean tests in `tests/*_test.dx` where practical. Use `./dx test --filter TEXT FILE` while editing and `./dx test` for discovery. Run `./dx test FILE.md` explicitly after editing documentation examples with named tests. Keep host-level checks for CLI output, process status, foreign interfaces and independent comparisons.
 

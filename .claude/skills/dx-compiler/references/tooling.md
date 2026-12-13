@@ -27,3 +27,23 @@ For runtime annotations, run `tests/commands.sh --native run-map run-cache`. Com
 For test runner changes, compare `./dx test --jobs 1` and the default on both cold and warm inputs. Use the [isolated benchmark](../../../../bench/README.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup. Check failing output order with `tests/commands.sh dx-test doc-test`.
 
 For binary codec changes, compare the emitted bytes with an independent reference such as a published vector or DataView. A round trip can hide matching reader and writer mistakes. Exercise the last valid offset, a one-byte shortage and unaligned offsets. For incremental input, check each split and verify the state passed to the next chunk. For immutable protocol state, branch from one checkpoint to test interleaved events, rejection without mutation and reset at completion. For malformed text supplied by a Wasm host, use `foreignText(work)` from [the UTF-8 tests](../../../../tests/utf8.mjs). dX text constructors validate the input before a consumer can see it. For [LEB128](../../dx/references/standard-library.md#leb128), run `tests/run-wasm.sh bytes wasm-bodies wasm-interface` and `node tests/source-map.mjs`. See [packed fields](../../../../tests/byte-fields.mjs) and [WebSocket frames](../../../../tests/websocket.mjs).
+
+## Command integration tests
+
+Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host. Pass `--list` with either mode to see the available groups. Group names select the same checks used by the full suite.
+
+| Change | Focused command |
+| --- | --- |
+| Search or shared compiler startup | `tests/commands.sh search search-cache dx-test check-session` |
+| Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
+| Compiler cache or diagnostics | `tests/commands.sh check-session command-cache run-cache` |
+| Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
+| Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
+| Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
+| Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
+| Generated source positions | `tests/commands.sh --native run-map arithmetic-map source-map packaging` |
+| Command test driver | `tests/commands.sh command-runner` |
+
+The default uses up to four available workers and falls back to one when `flock` is unavailable. Use `--timings` to see elapsed seconds by group and end-to-end wall time. Group durations overlap in parallel runs. Use `--jobs 1` to isolate failures and `--jobs 4` for a four-worker run. Results print in the order requested. A failed group reports its name and exit code, and the suite returns a failure after collecting the other results. When limiting output, save both streams to a temporary log and check the exit status. A trailing timing summary can hide the failing group and its diagnostics.
+
+Keep tests that consume one another’s files in the same group. Each [shell group](../../../../tests/commands) creates a fresh working directory. Parallel runs use a suite-local `flock` for `moon run` and `moon build` so lock messages cannot change stderr assertions. Leave recursive `moon tool embed` invocations outside that lock. The `search-cache` group works on an isolated checkout and bypasses the suite lock so it can test concurrent cold builds. Verify driver changes in a checkout with no `_build` directory as well as with cached artifacts. Compiler execution through `moonrun`, Wasm validation and native packaging can overlap.

@@ -188,62 +188,6 @@ The [example](../../../../examples/time.dx) forwards the child's output and repo
 
 Portable builds carry the import without permissions. The [restricted runner](#restricted-wasm-commands) accepts the scalar `now` operation from the [WASI monotonic clock interface](https://github.com/WebAssembly/wasi-clocks/blob/v0.2.0/wit/monotonic-clock.wit). For a clock-only command use `./dx run --allow-wasi wasi:clocks/monotonic-clock@0.2.0 clock.wasm`. This runner does not supply the streams or process imports used by the timing example. The source and native flags control this specific adapter. Their existing Preview 1 host remains available.
 
-## Looking up declarations
-
-Run `./dx run compiler/lookup.dx fn map < std/array.dx` to locate the name token of a generic function. The result is `<stdin>:line:column` with one-based scalar columns. The other kinds are `type`, `trait` and `global`. Use a qualified name to follow an inline namespace alias. Use `--from PATH` with the namespace’s declared path to query its own scope, including private declarations.
-
-With `--entry FILE`, lookup follows local imports under a directory grant. For example, query the compiler’s own sources from the repository root.
-
-```sh
-./dx run --read-dir compiler compiler/lookup.dx --entry lookup.dx fn symbols/lookup
-./dx run --read-dir compiler compiler/lookup.dx --entry lookup.dx --from sources fn modules/collect
-```
-
-Use a relative entry path under the grant. The entry’s parent is the source root. Every import `a/b` refers to `a/b.dx` there, even from a nested module. A file registers its inline namespaces before any of its imports are followed. `--from` accepts a loaded module path without the extension. Locations use the containing file’s grant-relative path. The entry’s own namespace is its filename without `.dx`. With no `--entry`, lookup only reads stdin.
-
-Add `--std` with `--entry` to resolve `std/` paths under the granted directory, including standard library cycles. When the entry itself begins with `std/`, its owner keeps that prefix. Without this flag the loader skips standard library imports. The index ignores manifests and generated declarations. Use `./dx definition FILE LINE COLUMN` for a checked reference at a use site.
-
-### Checking a written signature
-
-Use `signature` in place of `fn` to check one header and print its arrow type in the function’s declaring scope. These examples exercise a higher-order generic function and the dX signature checker itself.
-
-```sh
-./dx run compiler/lookup.dx signature map < std/array.dx
-./dx run --read-dir . compiler/lookup.dx --std --entry compiler/signatures.dx signature check
-```
-
-The first prints `(-> (array/T A) (-> A B) (array/T B))`. The second prints `(-> symbols/T symbols/Definition (result/T T Error))`. A signature query checks ordinary parameter names, type arguments, visibility and alias expansion. It accepts repeated discard parameters. It requires explicit annotations, simple binders and unconstrained type parameters. It does not check the function body. Run `./dx check FILE` for full validation.
-
-### Checking one function body
-
-Use `body` with the same inputs and options as `signature`. This example prints `(-> i32/T i32/T)`.
-
-```sh
-printf '%s\n' '(fn abs [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))' | ./dx run compiler/lookup.dx body abs
-```
-
-The dX checker accepts unit, booleans, text, integral i32 literals, parameter and local references, simple `let` and `let/*` bindings, `do`, `if`, boolean operators, i32 addition, subtraction, multiplication and comparisons. It checks both branches, even for constant conditions. Calls can be recursive because only the selected function’s body is checked.
-
-Direct calls and `apply` infer unconstrained type parameters through arrays, named types, aliases and callback signatures. An earlier argument can supply the expected type of a later one. An expected result can fill in missing type arguments. A generic function used as a value needs a known callback type. For example, this checks a call in which the list and predicate determine the type of the empty accumulator.
-
-```sh
-./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body filter
-```
-
-A lambda can use explicit annotations, as in `(lambda [(n i32/T)] bool/T (< n 2))`. The surrounding callback type supplies missing parameter types. If the result is unknown, the checker infers it from the body. Nested lambdas keep access to outer bindings. The checker also understands `array/length` and `array/get`. Try `./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map`.
-
-Field reads such as `(get box value)` resolve through record aliases and generic applications. An opaque record allows field access only inside its defining namespace. A misspelled field gets a suggestion when exactly one visible label matches.
-
-Positional `new` checks every field in declaration order, including fields with defaults. For a generic record, the checker accepts a complete annotation such as `(new (Box i32/T) 1)` or infers arguments in `(new Box 1)`. Check a standard-library constructor with `./dx run --read-dir . compiler/lookup.dx --std --entry std/pair.dx body make`.
-
-Named construction accepts field shorthand and can use a known result type for `(new {:item})`. The checker supports boolean, text, unit, i32 and empty-array defaults. A named optional field takes a payload and wraps it once. Positional construction and `with` updates take the stored option directly. A later field or call argument can determine the input of an earlier lambda. To check a real optional field through aliases, run `./dx run --read-dir . compiler/lookup.dx --std --entry tests/optional_fields_test.dx body missing`.
-
-Use `(variant Color Red)` for an explicit case or `(variant _ Some x)` when the surrounding expression supplies the enum type. Generic constructors can infer parameters from payloads and fill in individual holes, as in `(variant (Choice _ bool/T) Left 1)`. A record field can default to a case without a payload. Its declaring namespace determines which cases are accessible. Check a recursive payload with `./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body prepend`.
-
-For `match`, the checker supports enum cases, nested payload patterns, boolean literals, `_`, `:as` aliases and `:when` guards. Each guard and body can use the bindings of its own pattern. A guarded arm leaves the same cases available to later arms. To check nested patterns in the checker itself, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body specialize`.
-
-This query covers a subset of dX. Wider numeric defaults, `:or` alternatives, record and array patterns, and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
-
 ## Querying types
 
 Use `./dx type FILE LINE COLUMN` to print a type. Lines and columns start at one. Columns count Unicode scalars. Place the cursor inside an identifier. For example, try these positions in [the file finder](../../../../tools/find-files.dx).
@@ -385,26 +329,6 @@ Give a named test one binder in brackets to run its boolean expression for a ser
 The default is 100 cases starting at 0. Each case adds one to the seed, wrapping from 2147483647 to -2147483648. `--seed N` sets the first seed. `--cases N` sets a positive count up to 2147483647. These flags apply to every selected property. Ordinary tests still run once. A property counts as one named test in lists and summaries.
 
 Each case gets a fresh module instance. A false result or trap stops that property at its first failure and reports the case number and replay flags. Other tests continue. To rerun just one seed, use the reported flags with the file and a name filter. For example, `./dx test --filter equal-range --seed -7 --cases 1 tests/random_test.dx`. Reproduction assumes the same code and deterministic inputs. See the [generated array property](../../../../tests/random_test.dx).
-
-## Command integration tests
-
-Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host. Pass `--list` with either mode to see the available groups. Group names select the same checks used by the full suite.
-
-| Change | Focused command |
-| --- | --- |
-| Search or shared compiler startup | `tests/commands.sh search search-cache dx-test check-session` |
-| Documentation examples and test replay | `tests/commands.sh doc-test dx-test` |
-| Compiler cache or diagnostics | `tests/commands.sh check-session command-cache run-cache` |
-| Basic CLI and repeated arguments | `tests/commands.sh arguments repeated` |
-| Typed numeric, text and choice options | `tests/commands.sh option-reachability integer-options decimal-options duration-options text-options choice-options` |
-| Subcommands, suggestions or completion | `tests/commands.sh subcommands test-report completion` |
-| Files, environment or process grants | `tests/commands.sh --native files environment process-host clock` |
-| Generated source positions | `tests/commands.sh --native run-map arithmetic-map source-map packaging` |
-| Command test driver | `tests/commands.sh command-runner` |
-
-The default uses up to four available workers and falls back to one when `flock` is unavailable. Use `--timings` to see elapsed seconds by group and end-to-end wall time. Group durations overlap in parallel runs. Use `--jobs 1` to isolate failures and `--jobs 4` for a four-worker run. Results print in the order requested. A failed group reports its name and exit code, and the suite returns a failure after collecting the other results. When limiting output, save both streams to a temporary log and check the exit status. A trailing timing summary can hide the failing group and its diagnostics.
-
-Keep tests that consume one another’s files in the same group. Each [shell group](../../../../tests/commands) creates a fresh working directory. Parallel runs use a suite-local `flock` for `moon run` and `moon build` so lock messages cannot change stderr assertions. Leave recursive `moon tool embed` invocations outside that lock. The `search-cache` group works on an isolated checkout and bypasses the suite lock so it can test concurrent cold builds. Verify driver changes in a checkout with no `_build` directory as well as with cached artifacts. Compiler execution through `moonrun`, Wasm validation and native packaging can overlap.
 
 ## Declaring a CLI
 

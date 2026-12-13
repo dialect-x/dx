@@ -11,8 +11,9 @@
 (import std/vector)
 
 (struct T [(form reader/Form) (type signatures/Type) (op Op)])
-(enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T)
+(enum Op (Wildcard) (Bind) (Alias T reader/Form) (Bool bool/T) (Or (array/T Alternative))
   (Case reader/Form variants/Case (array/T text/T) (array/T T)))
+(struct Alternative [(pattern T) (parameters (array/T signatures/Parameter))])
 (struct Arm [(pattern T) (parameters (array/T signatures/Parameter))
   (guard (option/T reader/Form)) (body reader/Form)])
 
@@ -46,6 +47,28 @@
       (lambda [i] (check scope (array/get types i) (array/get parts (+ i 1)) true)))))]
     (variant _ Ok (new T form type (variant Op Case token item (names cases) payload)))))
 
+(fn/private binding-name [(param signatures/Parameter)] text/T
+  (match (get (get param token) value) ((Symbol name) name) (_ (trap))))
+
+(fn/private choice [(scope Scope) (type signatures/Type) (form reader/Form)]
+  (result/T Alternative signatures/Error)
+  (let/* [(local (new Scope (get scope ctx) (get scope source) (set/create) (vector/create)))
+    (pattern (try-result (check local type form false)))]
+    (match (get pattern op)
+      ((:or (Wildcard) (Or _)) (raise (error scope form "unsupported match pattern")))
+      (_ (variant _ Ok (new Alternative pattern (array/of-vector (get local parameters))))))))
+
+; Keep each occurrence for lowering. The guard and body use the first
+; alternative's tokens, even when later cases bind in a different order.
+(fn/private alternatives [(scope Scope) (type signatures/Type) (form reader/Form)
+  (parts (array/T reader/Form))] (result/T T signatures/Error)
+  (if (< (array/length parts) 3) (raise (error scope form "expected at least two alternatives"))
+    (let choices (try-result (array/try-init (- (array/length parts) 1)
+      (lambda [i] (choice scope type (array/get parts (+ i 1))))))
+      (do (try-result (array/try-for-each (get (array/get choices 0) parameters)
+        (lambda [param] (bind scope (get param token) (binding-name param) (get param type)))))
+        (variant _ Ok (new T form type (variant Op Or choices)))))))
+
 (fn/private check [(scope Scope) (type signatures/Type) (form reader/Form) (nested bool/T)]
   (result/T T signatures/Error)
   (match (get form value)
@@ -59,6 +82,8 @@
       (let child (try-result (check scope type inner nested))
         (do (try-result (bind scope token name type))
           (variant _ Ok (new T form type (variant Op Alias child token))))))
+    ((Group 40 (:as (:array {value (Keyword "or")} :rest) parts))
+      (alternatives scope type form parts))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) parts))
       (constructor scope type form parts token name))
     (_ (raise (error scope form "unsupported match pattern")))))
@@ -79,11 +104,69 @@
   (match (get pattern op)
     ((:or (Bind) (Wildcard)) (variant _ Any))
     ((Alias child _) (shape child))
+    ((Or choices) (variant _ Or (array/map choices (lambda [item] (shape (get item pattern))))))
     ((Bool b) (variant _ Case "bool/T" (array/literal text/T "false" "true")
       (if b 1 0) (array/literal coverage/Pattern)))
     ((Case _ item labels children)
       (variant _ Case (signatures/render-type (get pattern type)) labels (get item index)
         (array/map children shape)))))
+
+(fn/private lookup [(params (array/T signatures/Parameter)) (name text/T)] (option/T signatures/Parameter)
+  (array/find params (lambda [p] (text/= (binding-name p) name))))
+
+(fn/private compatible [(source sources/Source) (first Alternative) (item Alternative)]
+  (result/T unit/T signatures/Error)
+  (let/* [(site (get (get item pattern) form)) (expected (get first parameters)) (actual (get item parameters))]
+    (do (try-result (array/try-for-each expected
+      (lambda [(param signatures/Parameter)] (result/T unit/T signatures/Error)
+        (let name (binding-name param)
+          (match (lookup actual name)
+            ((None) (raise (new signatures/Error source site (text/format "alternative does not bind '" name "'"))))
+            ((Some found)
+              (if (signatures/same (get param type) (get found type)) (variant _ Ok ())
+                (raise (new signatures/Error source (get found token)
+                  (text/format "pattern binding '" name "' has type " (signatures/render-type (get found type))
+                    ", expected " (signatures/render-type (get param type)) " from the first alternative"))))))))))
+      (match (array/find actual (lambda [p] (match (lookup expected (binding-name p)) ((None) true) (_ false))))
+        ((None) (variant _ Ok ()))
+        ((Some extra) (raise (new signatures/Error source site
+          (text/format "alternative introduces extra binding '" (binding-name extra) "'"))))))))
+
+; Replace one choice at a time in its enclosing pattern. Other fields
+; retain their unions, so a covered combination need not hide a whole choice.
+(fn/private inspect [(source sources/Source) (pattern T) (previous (array/T coverage/Pattern))
+  (rebuild (-> coverage/Pattern coverage/Pattern)) (root bool/T)] (result/T unit/T signatures/Error)
+  (match (get pattern op)
+    ((Or choices)
+      (let seen ((vector/create coverage/Pattern))
+        (do (array/for-each previous (lambda [p] (vector/push seen p)))
+          (array/try-for-each choices
+            (lambda [(item Alternative)] (result/T unit/T signatures/Error)
+              (let child (get item pattern)
+                (do (try-result (inspect source child (array/of-vector seen) rebuild true))
+                  (try-result (compatible source (array/get choices 0) item))
+                  (vector/push seen (rebuild (shape child)))
+                  (variant _ Ok ()))))))))
+    (_ :when (and root (! (coverage/useful previous (rebuild (shape pattern)))))
+      (raise (new signatures/Error source (get pattern form) "unreachable match pattern")))
+    ((Alias child _) (inspect source child previous rebuild false))
+    ((Case _ item labels children)
+      (let fields (array/map children shape)
+        (do (try-result (array/try-fold children 0
+          (lambda [(i i32/T) (child T)] (result/T i32/T signatures/Error)
+            (do (try-result (inspect source child previous
+              (lambda [replacement]
+                (let parts (array/clone fields)
+                  (do (array/set parts i replacement)
+                    (rebuild (variant coverage/Pattern Case (signatures/render-type (get pattern type))
+                      labels (get item index) parts))))) false))
+              (variant _ Ok (+ i 1))))))
+          (variant _ Ok ()))))
+    (_ (variant _ Ok ()))))
+
+(fn reachable [(source sources/Source) (pattern T) (previous (array/T coverage/Pattern))]
+  (result/T unit/T signatures/Error)
+  (inspect source pattern previous (lambda [p] p) true))
 
 (fn exhaustive [(ctx signatures/Context) (source sources/Source) (type signatures/Type)
   (token reader/Form) (previous (array/T coverage/Pattern))] (result/T unit/T signatures/Error)

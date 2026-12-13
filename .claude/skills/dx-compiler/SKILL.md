@@ -17,6 +17,8 @@ Read the [current bootstrap](../../../spec.md#current-bootstrap) and [next miles
 
 | Change | Reference |
 | --- | --- |
+| Looking up a declaration, signature or body in the migrated checker | [dX compiler queries](references/lookup.md) |
+| Command integration and test isolation | [Command tests](references/tooling.md#command-integration-tests) |
 | Reader, namespaces, imports, diagnostics, editor queries | [Front end](references/frontend.md) |
 | Traits, generic inference, patterns, closures | [Type checking](references/typing.md) |
 | WasmGC lowering, layout, reachability, binary recovery | [Backend](references/backend.md) |

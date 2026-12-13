@@ -77,8 +77,7 @@
   (expected (option/T signatures/Type)) (covered (vector/T coverage/Pattern))] (result/T Arm signatures/Error)
   (let/* [(arm (try-result (patterns/arm (get scope context) (get scope source) subject form)))
     (pattern (get arm pattern)) (shape (patterns/shape pattern))]
-    (if (! (coverage/useful (array/of-vector covered) shape))
-      (raise (error scope (get pattern form) "unreachable match pattern"))
+    (do (try-result (patterns/reachable (get scope source) pattern (array/of-vector covered)))
       (let/* [(local (enter scope (get arm parameters)))
         (guard (try-result (check-guard local (get arm guard))))
         (value (try-result (infer local (get arm body) expected)))]
@@ -336,6 +335,18 @@
     (args (try-result (arguments scope items 1 name arity (lambda [_] type))))]
     (variant _ Ok (literal scope form output (variant Op Primitive name args)))))
 
+; Until trait resolution is available, accept only the built-in Display instances.
+(fn/private format-text [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
+  (result/T Expr signatures/Error)
+  (let args (try-result (array/try-init (- (array/length items) 1)
+    (lambda [(i i32/T)] (result/T Expr signatures/Error)
+      (let arg (try-result (infer scope (array/get items (+ i 1))))
+        (match (signatures/underlying (get arg type))
+          ({head (Builtin) name (:or "text/T" "bool/T" "unit/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T")}
+            (variant _ Ok arg))
+          (_ (raise (error scope (get arg form) "unsupported Display type in body check"))))))))
+    (variant _ Ok (literal scope form "text/T" (variant Op Primitive "text/format" args)))))
+
 (fn/private array-read [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signatures/Error)
   (let/* [(arity (if (text/= name "array/get") 2 1))
@@ -500,6 +511,8 @@
                 ((Declared sig) (named-call scope form items id 2 sig expected))
                 ((Missing) (raise (unbound scope callee id)))))
             (_ (call scope form items name 2 (try-result (infer scope callee)))))))
+      (_ :when (symbols/imports (get scope index) (get scope owner) name "std/text" "format")
+        (format-text scope form items))
       ((:or "array/get" "array/length") (array-read scope form items name))
       ((:or "and" "or") (primitive scope form items name (- (array/length items) 1) "bool/T" "bool/T"))
       ("!" (primitive scope form items name 1 "bool/T" "bool/T"))

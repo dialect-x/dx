@@ -2,7 +2,10 @@
 (import std/list)
 (import std/option)
 
-(enum Pattern (Any) (Case text/T (array/T text/T) i32/T (array/T Pattern)))
+(enum Pattern
+  (Any)
+  (Case text/T (array/T text/T) i32/T (array/T Pattern))
+  (Or (array/T Pattern)))
 (struct Missing [(type text/T) (name text/T)])
 
 ; Each row is a stack of patterns still to check. Specializing the head
@@ -13,6 +16,18 @@
 (fn/private push [(fields (array/T Pattern)) (count i32/T) (rest (list/T Pattern))] (list/T Pattern)
   (if (= count 0) rest
     (push fields (- count 1) (list/prepend (array/get fields (- count 1)) rest))))
+
+; Expand just the current column. Alternatives share the same suffix,
+; including any choices in later fields.
+(fn/private add-row [(rows (list/T (list/T Pattern))) (items (list/T Pattern))]
+  (list/T (list/T Pattern))
+  (match items
+    ((Link (Or choices) rest)
+      (array/fold choices rows (lambda [acc choice] (add-row acc (list/prepend choice rest)))))
+    (_ (list/prepend items rows))))
+
+(fn/private expand [(rows (list/T (list/T Pattern)))] (list/T (list/T Pattern))
+  (list/fold rows (list/empty) add-row))
 
 (fn/private specialize [(rows (list/T (list/T Pattern))) (index i32/T) (fields (array/T Pattern))]
   (list/T (list/T Pattern))
@@ -52,10 +67,21 @@
             ((Empty) (variant _ Some (new Missing type (array/get names i))))
             ((:as _ defaults) (search defaults rest))))))))
 
-; The matrix is nonempty here. An empty candidate is therefore covered.
 (fn/private search [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
+  (search-column (expand rows) candidate))
+
+(fn/private alternatives [(rows (list/T (list/T Pattern))) (choices (array/T Pattern))
+  (rest (list/T Pattern)) (i i32/T)] (option/T Missing)
+  (if (= i (array/length choices)) (variant _ None)
+    (match (search-column rows (list/prepend (array/get choices i) rest))
+      ((None) (alternatives rows choices rest (+ i 1)))
+      ((:as _ gap) gap))))
+
+; The matrix is nonempty here. An empty candidate is therefore covered.
+(fn/private search-column [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
   (match candidate
     ((Empty) (variant _ None))
+    ((Link (Or choices) rest) (alternatives rows choices rest 0))
     ((Link (Case type names i fields) rest)
       (match (specialize rows i (array/repeat (variant Pattern Any) (array/length fields)))
         ((Empty) (variant _ Some (new Missing type (array/get names i))))
@@ -73,4 +99,4 @@
     (match (search (matrix previous) (row candidate)) ((Some _) true) ((None) false))))
 
 (fn missing [(previous (array/T Pattern)) (type text/T) (names (array/T text/T))] (option/T Missing)
-  (wildcard (matrix previous) (list/empty) type names))
+  (wildcard (expand (matrix previous)) (list/empty) type names))

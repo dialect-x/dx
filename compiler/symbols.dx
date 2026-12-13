@@ -73,6 +73,18 @@
       (if (and external (get item private)) (raise (variant Error Private name))
         (variant _ Ok item)))))
 
+; Recognize compiler-provided calls through the actual import, including aliases.
+(fn imports [(index T) (owner text/T) (name text/T) (target text/T) (member text/T)] bool/T
+  (match (text/split-once name "/")
+    ((Some parts) :when (text/= (get parts second) member)
+      (match (map/get (get index scopes) owner)
+        ((Some scope)
+          (match (map/get (get scope aliases) (get parts first))
+            ((Some path) (text/= path target))
+            (_ false)))
+        (_ false)))
+    (_ false)))
+
 ; A qualified reference crosses exactly one import boundary.
 (fn lookup [(index T) (owner text/T) (kind Kind) (spelling text/T)] (result/T Definition Error)
   (match (map/get (get index scopes) owner)

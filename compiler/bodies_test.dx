@@ -247,3 +247,30 @@
           guard (Some {op (Local guard-ref)}) body {op (Local use)}} _))})
         (and (ref/same whole use) (ref/same child guard-ref)))
       (_ false))))
+
+(test "alternative patterns keep distinct tokens and share guard and body bindings"
+  (let index (index-of "(enum E (A bool/T i32/T) (B i32/T bool/T)) (fn f [(e E)] i32/T (match e ((:or (A ok n) (B n ok)) :when ok n) (_ 0)))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Match _ (:array
+        {pattern {op (Or (:array
+          {parameters (:array {token ok} {token n})}
+          {pattern {op (Case _ _ _ (:array {form second-n} {form second-ok}))}
+            parameters (:array {token b-n} {token b-ok})}))}
+          guard (Some {op (Local guard-ref)}) body {op (Local use)}} _))})
+        (and (ref/same ok guard-ref) (ref/same n use)
+          (ref/same second-n b-n) (ref/same second-ok b-ok)
+          (! (ref/same n b-n)) (! (ref/same ok b-ok))))
+      (_ false))))
+
+(test "alternatives require at least two concrete choices"
+  (let rejects (lambda [(input text/T)] bool/T
+    (let index (index-of (text/format "(fn f [(b bool/T)] i32/T (match b (" input " 1)))"))
+      (match (bodies/check index (signature index "f")) ((Err _) true) (_ false))))
+    (and (rejects "(:or)") (rejects "(:or (:as _ x))")
+      (rejects "(:or true _)") (rejects "(:or (:or true false) false)"))))
+
+(test "format follows the standard text import even when another namespace is called text"
+  (let index (index-of "(import std/text :as t) (namespace custom :as text (fn format [] i32/T 1)) (fn f [] text/T (t/format (text/format) true))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Primitive "text/format" (:array {op (Call _ _)} {op (Bool true)}))}) true)
+      (_ false))))
