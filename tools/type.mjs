@@ -1,7 +1,6 @@
 import {coordinate} from './coordinate.mjs'
 import {resolve} from 'node:path'
-import {fileURLToPath} from 'node:url'
-import {compileStandalone, sourceLayout, takeCompiler} from './standalone.mjs'
+import {compileStandalone, definitionPath, sourceLayout, takeCompiler} from './standalone.mjs'
 import {createCompilerSession, queryPosition} from './compiler-session.mjs'
 import {readFile} from './check-source.mjs'
 
@@ -32,8 +31,7 @@ function query() {
   const layout = sourceLayout(entry, workspace)
   const answer = compileStandalone(standalone, entry, mode + '-at', {names: [line, column], layout}).toString().trimEnd()
   if (!definition || !answer) return answer
-  const root = answer.startsWith('std/') ? fileURLToPath(new URL('../', import.meta.url)) : layout.root
-  return resolve(root, answer)
+  return definitionPath(answer, layout)
 }
 
 try {

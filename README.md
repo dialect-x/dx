@@ -450,6 +450,7 @@ export DX_COMPILER="$(cd "$work" && pwd)/dx.wasm"
 ./dx search 'fn main' examples/hello.dx
 ./dx select '(form fn main)' examples/hello.dx
 ./dx check examples/hello.dx
+printf 'check\ntype 5 5\ndefinition 6 6\n' | ./dx check --stdio examples/hello.dx
 ./dx type examples/hello.dx 5 5
 ./dx definition examples/hello.dx 6 6
 ./dx run examples/hello.dx "Hello from dX!"
@@ -459,7 +460,7 @@ export DX_COMPILER="$(cd "$work" && pwd)/dx.wasm"
 Choose a trusted compiler by absolute path so changing directories keeps the same selection.
 An explicit `--compiler FILE.wasm` immediately after the command overrides the shell setting for one invocation.
 An invalid selection fails without falling back to MoonBit.
-Run `unset DX_COMPILER` to restore the default compiler for source maps, WAT output or resident sessions.
+Run `unset DX_COMPILER` to restore the default compiler for source maps, WAT output or resident builds.
 
 If you need a seed, use MoonBit to create one and try the rebuilt compiler on an example.
 

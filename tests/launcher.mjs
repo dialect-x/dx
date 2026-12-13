@@ -1,6 +1,9 @@
+import {checkImportEdits} from './session-edits.mjs'
 import assert from 'node:assert/strict'
-import {execFileSync, spawnSync} from 'node:child_process'
+import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
+import {once} from 'node:events'
+import {createInterface} from 'node:readline'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -25,6 +28,58 @@ function invoke(args, {status = 0, input, selected = compiler} = {}) {
   if (status) assert.equal(result.stdout, '')
   else assert.equal(result.stderr, '')
   return status ? result.stderr : result.stdout
+}
+
+async function checkSession() {
+  const child = spawn(dx, ['check', '--stdio', 'main.dx'], {cwd: app, env, timeout: 90000})
+  const closed = once(child, 'close')
+  const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]()
+  let errors = ''
+  child.stderr.on('data', chunk => { errors += chunk })
+  async function request(line = 'check') {
+    child.stdin.write(line + '\n')
+    const {value, done} = await lines.next()
+    assert.equal(done, false, 'checker exited early ' + errors)
+    return JSON.parse(value)
+  }
+  async function compare(ok) {
+    const diagnostic = invoke(['check', 'main.dx'], {status: ok ? 0 : 1}).trimEnd()
+    assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
+  }
+  const dep = join(app, 'answer.dx')
+  const original = readFileSync(dep)
+  try {
+    await compare(true)
+    assert.deepEqual(await request('type 3 34'), {ok: true, type: '(-> i32/T)'})
+    assert.deepEqual(await request('definition 3 34'), {ok: true, definition: dep + ':1:5'})
+    assert.deepEqual(await request('type 99 1'), {ok: true, type: null})
+    assert.equal((await request('type 0 1')).ok, false)
+    writeFileSync(dep, '(fn get [] i32/T true)')
+    await compare(false)
+    rmSync(dep)
+    await compare(false)
+    writeFileSync(dep, '(fn get [] text/T "hello")', {flag: 'wx'})
+    assert.deepEqual(await request('type 3 34'), {ok: true, type: '(-> text/T)'})
+    writeFileSync(dep, original)
+    const manifest = join(app, 'dx.lib')
+    writeFileSync(manifest, 'invalid', {flag: 'wx'})
+    await compare(false)
+    rmSync(manifest)
+    await compare(true)
+    const entry = join(app, 'main.dx')
+    const originalEntry = readFileSync(entry)
+    const imported = join(app, 'dep.dx')
+    writeFileSync(imported, '', {flag: 'wx'})
+    await checkImportEdits(entry, imported, compare)
+    rmSync(imported)
+    writeFileSync(entry, originalEntry)
+    await compare(true)
+  } finally {
+    child.stdin.end()
+    const [status] = await closed
+    assert.equal(status, 0, errors)
+    assert.equal(errors, '')
+  }
 }
 
 try {
@@ -62,9 +117,8 @@ try {
   assert.match(invoke(['check', 'main.dx'], {selected: missing, status: 2}), /DX_COMPILER/)
   assert.match(invoke(['check', 'main.dx'], {selected: 'dx.wasm', status: 2}), /absolute path/)
   assert.match(invoke(['check', '--compiler', missing, 'main.dx'], {status: 2}), /--compiler/)
-  for (const mode of ['check', 'build']) {
-    assert.match(invoke([mode, '--stdio', 'main.dx'], {status: 2}), /standalone compiler.*--stdio/)
-  }
+  await checkSession()
+  assert.match(invoke(['build', '--stdio', 'main.dx'], {status: 2}), /standalone compiler.*--stdio/)
   assert.match(invoke(['build', 'main.dx', '--format', 'wat'], {status: 2}), /standalone compiler/)
   assert.match(invoke(['run', '--source-map', 'main.dx'], {status: 2}), /without source maps/)
   invoke(['fmt', '--check', 'main.dx'], {selected: missing})

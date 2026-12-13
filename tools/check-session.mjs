@@ -5,13 +5,16 @@ import {once} from 'node:events'
 import {readFile, SourceError} from './check-source.mjs'
 import {createInterface} from 'node:readline'
 
-const entry = process.argv[2]
+const [, , entry, selected, workspace] = process.argv
+const session = selected
+  ? (await import('./standalone-session.mjs')).standaloneSession(selected, entry, workspace)
+  : undefined
 
 // Map insertion order follows the compiler's reads.
 // Stop at the first edit: the new import graph may no longer reach the remaining paths.
 let snapshot
 let reads
-const compiler = createCompilerSession(path => {
+const compiler = session ? undefined : createCompilerSession(path => {
   if (typeof reads.get(path) !== 'string') reads.set(path, readFile(path))
   return reads.get(path)
 }, undefined, (path, present) => {
@@ -74,17 +77,22 @@ function check(position) {
     reads = undefined
   }
 }
-for await (const request of createInterface({input: process.stdin, crlfDelay: Infinity})) {
-  let reply
-  try {
-    const parts = request.split(/\s+/)
-    if (request === 'check') reply = check()
-    else if (parts.length === 3 && ['type', 'definition'].includes(parts[0]) && coordinate(parts[1]) && coordinate(parts[2])) {
-      reply = check({kind: parts[0], line: Number(parts[1]), column: Number(parts[2])})
-    } else reply = {ok: false, diagnostic: 'expected check, type LINE COLUMN or definition LINE COLUMN'}
-  } catch (error) {
-    if (!(error instanceof SourceError || error instanceof CompilerError)) throw error
-    reply = {ok: false, diagnostic: error.message}
+const requestCheck = session?.check ?? check
+try {
+  for await (const request of createInterface({input: process.stdin, crlfDelay: Infinity})) {
+    let reply
+    try {
+      const parts = request.split(/\s+/)
+      if (request === 'check') reply = await requestCheck()
+      else if (parts.length === 3 && ['type', 'definition'].includes(parts[0]) && coordinate(parts[1]) && coordinate(parts[2])) {
+        reply = await requestCheck({kind: parts[0], line: Number(parts[1]), column: Number(parts[2])})
+      } else reply = {ok: false, diagnostic: 'expected check, type LINE COLUMN or definition LINE COLUMN'}
+    } catch (error) {
+      if (!(error instanceof SourceError || error instanceof CompilerError)) throw error
+      reply = {ok: false, diagnostic: error.message}
+    }
+    if (!process.stdout.write(JSON.stringify(reply) + '\n')) await once(process.stdout, 'drain')
   }
-  if (!process.stdout.write(JSON.stringify(reply) + '\n')) await once(process.stdout, 'drain')
+} finally {
+  session?.close()
 }

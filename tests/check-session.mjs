@@ -1,7 +1,8 @@
+import {checkImportEdits} from './session-edits.mjs'
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createInterface} from 'node:readline'
@@ -2374,26 +2375,7 @@ async function checkAll() {
   assert.match((await request()).diagnostic, /main.dx:3:7: cannot infer type argument 'Item' for 'm\/Reply'/)
   writeFileSync(dep, choice)
   await compare(true)
-  // Dropping an import makes its deleted file irrelevant in the same revision.
-  writeFileSync(file, '(fn run [] i32/T 7)')
-  rmSync(dep)
-  await compare(true)
-  await compare(true)
-  writeFileSync(file, source)
-  await compare(false)
-  writeFileSync(dep, '(fn value [] i32/T 42)')
-  await compare(true)
-  for (const edit of ['(fn value [] bool/T true)', '(', Buffer.from([0xff])]) {
-    writeFileSync(dep, edit)
-    await compare(false)
-  }
-  rmSync(dep)
-  mkdirSync(dep)
-  await compare(false)
-  rmSync(dep, {recursive: true})
-  await compare(false)
-  writeFileSync(dep, '(fn value [] i32/T 43)')
-  await compare(true)
+  await checkImportEdits(file, dep, compare)
   for (const edit of ['(import ../dep)', '\ufeff' + source]) {
     writeFileSync(file, edit)
     await compare(false)

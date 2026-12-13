@@ -8,7 +8,7 @@ Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER` 
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
 This path skips the cache and supports Wasm and native builds.
-Use the default compiler for source maps, WAT output and resident sessions.
+Use the default compiler for source maps, WAT output and resident builds.
 
 Ordinary `./dx build` binaries omit the Wasm `name` section.
 Use `--source-map` or an explicit `(module/name "daily counts")` to retain debug names.
@@ -195,14 +195,20 @@ For enum cases the checker searches only the resolved enum.
 Run `./dx check --stdio FILE` to keep a checker open for edits to one entry.
 Send `check` followed by a newline after saving.
 Each request rereads the entry and its reachable imports, then writes one JSON line to stdout: `{"ok":true}` or `{"ok":false,"diagnostic":"..."}`.
-A repeated check can reuse the last success or diagnostic after verifying file contents and optional manifest and lockfile presence.
-File read and UTF-8 failures are retried.
-After edits to explicitly typed non-generic functions in the entry or an imported file, the checker can reuse unchanged body checks when each edited function adds the same generic specializations in the same order.
-A change to the queue triggers a full body check against the same input snapshot.
 Requests run in order.
 A diagnostic leaves the session available for the next edit.
 Close stdin to exit.
-The session host uses Node.js with WasmGC and WebAssembly JS string builtins (tested on Node 26).
+
+Use `./dx check --compiler FILE.wasm [--workspace DIR] --stdio FILE` or set `DX_COMPILER` to run the same protocol with the standalone compiler.
+Wasmtime keeps the compiler loaded and dX reads the current sources for each request.
+Adding or removing a manifest beside the entry reopens the compiler with the appropriate workspace.
+Restart the session after replacing the compiler binary.
+
+The default checker can reuse the last success or diagnostic after verifying file contents and optional manifest and lockfile presence.
+File read and UTF-8 failures are retried.
+After edits to explicitly typed non-generic functions in the entry or an imported file, the checker can reuse unchanged body checks when each edited function adds the same generic specializations in the same order.
+A change to the queue triggers a full body check against the same input snapshot.
+The default session host uses Node.js with WasmGC and WebAssembly JS string builtins (tested on Node 26).
 
 ## Build sessions
 
@@ -595,7 +601,7 @@ For repeated queries, send `type LINE COLUMN` or `definition LINE COLUMN` lines 
 A definition reply contains `{"ok":true,"definition":"/path/to/file.dx:17:5"}` or a null definition for a miss.
 Type replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss.
 Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`.
-The checker rereads the entry and dependencies before reusing any of the 64 most recent queries.
+The default checker rereads the entry and dependencies before reusing any of the 64 most recent queries.
 This includes misses.
 Edits invalidate the whole set.
 A subsequent edit can recover in the same process.

@@ -11,6 +11,10 @@ Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell s
 An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
 Formatting, inspection and running prebuilt Wasm bypass compiler selection.
 
+With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, type queries and definition queries.
+Each request reloads the graph and checks the current sources.
+The host reopens the compiler when the entry gains or loses a manifest or a granted directory changes identity.
+
 The standalone compiler reads local imports and standard library sources through separate WASI directory grants.
 It bypasses the MoonBit build and cache.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
@@ -144,7 +148,7 @@ Derived decoders require every declared key, accept explicit null for options an
 [Custom JSON decoders](.claude/skills/dx/references/standard-library.md#custom-json-decoders) can return `Validation` with a reason when an otherwise valid input violates a domain rule.
 Combinators retain the field and index path.
 
-The [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
+The default [resident checker](.claude/skills/dx/references/commands.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](bench/README.md#editor-check-latency) distinguishes new edits from repeated checks on the payment command and a multi-file project.
 
 [Incremental checking](bench/README.md#edits-that-preserve-generic-specializations) now covers explicitly typed non-generic functions in imported files and edits that preserve each caller’s ordered generic specializations.
@@ -787,9 +791,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support `./dx check --stdio` with a standalone compiler.
-Compare repeated requests with one-shot checks after editing, deleting and restoring imports.
-Use the resident checker fixtures in `tests/check-session.mjs` to verify that errors leave the next request usable.
+Support `./dx build --stdio` for standalone Wasm output.
+Keep the compiler alive between builds and compare each module with a one-shot build.
+Use `tests/build-session.mjs` to verify atomic publication, preservation of the previous output after errors and recovery after edits.
+Protect the compiler file and source files from output aliases.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

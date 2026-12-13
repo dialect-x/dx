@@ -1,0 +1,62 @@
+import {spawn} from 'node:child_process'
+import {statSync} from 'node:fs'
+import {createInterface} from 'node:readline'
+import {compilerArgs, definitionPath, sourceLayout, standard} from './standalone.mjs'
+
+function start(args, key) {
+  const child = spawn('wasmtime', args)
+  const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]()
+  let diagnostic = ''
+  child.stderr.setEncoding('utf8').on('data', chunk => { diagnostic += chunk })
+  child.on('error', error => { diagnostic = error.message })
+  child.stdin.on('error', error => { diagnostic ||= error.message })
+  const closed = new Promise(resolve => child.once('close', resolve))
+  return {
+    key,
+    close() { child.stdin.end() },
+    async request(line) {
+      child.stdin.write(line + '\n')
+      const {value, done} = await lines.next()
+      if (done) {
+        await closed
+        throw new Error(diagnostic.trimEnd() || 'Standalone compiler exited before replying')
+      }
+      return JSON.parse(value)
+    },
+  }
+}
+
+/** Keeps a compiler alive while the entry and its WASI directory grants stay the same. */
+export function standaloneSession(compiler, entry, workspace) {
+  let worker
+  function close() {
+    worker?.close()
+    worker = undefined
+  }
+  return {
+    close,
+    async check(position) {
+      try {
+        const layout = sourceLayout(entry, workspace)
+        const args = compilerArgs(compiler, layout, 'session')
+        // A directory replaced at the same path needs a new WASI descriptor.
+        const identity = [layout.root, standard].map(dir => {
+          const {dev, ino} = statSync(dir, {bigint: true})
+          return String(dev) + ':' + ino
+        })
+        const key = JSON.stringify([args, identity])
+        if (worker?.key !== key) {
+          close()
+          worker = start(args, key)
+        }
+        const reply = await worker.request(position
+          ? [position.kind, position.line, position.column].join(' ') : 'check')
+        if (reply.definition) reply.definition = definitionPath(reply.definition, layout)
+        return reply
+      } catch (error) {
+        close()
+        return {ok: false, diagnostic: error.message}
+      }
+    },
+  }
+}

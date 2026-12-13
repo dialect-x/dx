@@ -3,7 +3,7 @@ import {realpathSync, statSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-const standard = fileURLToPath(new URL('../std', import.meta.url))
+export const standard = fileURLToPath(new URL('../std', import.meta.url))
 
 /** Extracts the optional compiler argument before a tool parses its own flags. */
 export function takeCompiler(args) {
@@ -24,17 +24,27 @@ export function sourceLayout(entry, workspace) {
   return library ? {root, file: join(prefix, basename(entry)), library} : {root: dir, file: basename(entry), library}
 }
 
+/** Resolves a definition relative to the same grants used to read its source. */
+export function definitionPath(answer, layout) {
+  return resolve(answer.startsWith('std/') ? dirname(standard) : layout.root, answer)
+}
+
+/** Builds the Wasmtime arguments shared by one-shot and resident invocations. */
+export function compilerArgs(compiler, layout, query, names = [], block = false) {
+  const {root, file, library} = layout
+  if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
+  return ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
+    '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
+    '--std-preopen', '--entry', file, ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names]
+}
+
 /**
  * Runs a trusted compiler with independent source and standard library directories.
  * @returns The compiler output without consuming the script's stdin.
  */
 export function compileStandalone(compiler, entry, query, {block, names = [], layout = sourceLayout(entry)} = {}) {
-  const {root, file, library} = layout
-  if (root.includes('::') || standard.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
   try {
-    return execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
-      '--dir', root + '::.', '--dir', standard + '::std', resolve(compiler),
-      '--std-preopen', '--entry', file, ...(library ? ['--library'] : []), ...(block ? ['--test-block'] : []), query, ...names],
+    return execFileSync('wasmtime', compilerArgs(compiler, layout, query, names, block),
       {input: block?.source, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
   } catch (error) {
     throw new Error(error.stderr?.toString().trimEnd() || error.message)
