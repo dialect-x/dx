@@ -253,23 +253,22 @@ pub fn compile(
             column,
             "field '\{label}' supplied twice for record '\{record}'",
           )
-        UnknownFieldAt(name, line, column, record, label) =>
+        UnknownFieldAt(name, line, column, record, label, suggestion) =>
           location(
             file_paths.get(name).unwrap_or(name),
             line,
             column,
-            "record '\{record}' has no field '\{label}'",
+            with_suggestion(
+              "record '\{record}' has no field '\{label}'",
+              suggestion,
+            ),
           )
         UnboundNameAt(name, line, column, symbol, suggestion) =>
           location(
             file_paths.get(name).unwrap_or(name),
             line,
             column,
-            match suggestion {
-              Some(candidate) =>
-                "unbound name '\{symbol}'. Did you mean '\{candidate}'?"
-              None => "unbound name '\{symbol}'"
-            },
+            with_suggestion("unbound name '\{symbol}'", suggestion),
           )
         TypeArgumentMismatchAt(name, line, column, written, expected, actual) =>
           location(
@@ -655,4 +654,12 @@ fn location(
   message : String,
 ) -> String {
   "\{label}:\{line}:\{column}: \{message}"
+}
+
+///|
+fn with_suggestion(message : String, suggestion : String?) -> String {
+  match suggestion {
+    Some(candidate) => "\{message}. Did you mean '\{candidate}'?"
+    None => message
+  }
 }

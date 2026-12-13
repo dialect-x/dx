@@ -12655,7 +12655,7 @@ test "field shorthand in imported generic constructors produces ordinary lexical
 test "field shorthand diagnoses field and value at the same written keyword" {
   for
     (entries, expected) in [
-      (":typo", @dx.UnknownFieldAt("", 3, 5, "R", "typo")),
+      (":typo", @dx.UnknownFieldAt("", 3, 5, "R", "typo", None)),
       (":item", @dx.UnboundNameAt("", 3, 5, "item", None)),
       ("item 1 :item", @dx.DuplicateFieldAt("", 3, 12, "R", "item")),
       (":item item 1", @dx.DuplicateFieldAt("", 3, 11, "R", "item")),

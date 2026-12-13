@@ -1083,7 +1083,7 @@ test "record siblings report invalid field lists before a missing callback input
   for
     (fields, expected) in [
       ("flag true", @dx.MissingFieldAt("", 5, 23, "Box", "item")),
-      ("typo 1", @dx.UnknownFieldAt("", 5, 24, "Box", "typo")),
+      ("typo 1", @dx.UnknownFieldAt("", 5, 24, "Box", "typo", None)),
       ("item 1 item 2", @dx.DuplicateFieldAt("", 5, 31, "Box", "item")),
     ] {
     let source =

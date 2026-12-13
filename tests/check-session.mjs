@@ -49,7 +49,7 @@ async function compare(ok, launcher = false) {
   }
   assert.deepEqual(await request(), ok ? {ok} : {ok, diagnostic})
 }
-async function checkLocalSuggestions() {
+async function checkNameSuggestions() {
   writeFileSync(file, source)
   for (const [bindings, expected] of [
     ['(count 1)', "unbound name 'coust'. Did you mean 'count'?"],
@@ -61,6 +61,20 @@ async function checkLocalSuggestions() {
     writeFileSync(dep, `(fn value [] i32/T\n  (let/* [${bindings}]\n    coust))`)
     await compare(expected === null, true)
     if (expected) assert.equal((await request()).diagnostic, `${dep}:3:5: ${expected}`)
+  }
+  // Only the dependency changes. The spelling and the receiver type stay fixed.
+  writeFileSync(file, '(import dep :as d)\n(fn change [(box (d/Box i32/T))] unit/T\n  (set box coust 1))')
+  const missing = `${file}:3:12: record '(d/Box i32/T)' has no field 'coust'`
+  for (const [fields, expected] of [
+    ['(mut count A) (court A)', missing + ". Did you mean 'count'?"],
+    ['(mut count A) (mut court A)', missing],
+    ['(count A) (mut court A)', missing + ". Did you mean 'court'?"],
+    ['(count A) (court A)', missing],
+    ['(mut coust A)', null],
+  ]) {
+    writeFileSync(dep, `(struct (Box A) [${fields}])`)
+    await compare(expected === null, true)
+    if (expected) assert.equal((await request()).diagnostic, expected)
   }
 }
 async function checkCallbacks() {
@@ -1413,7 +1427,7 @@ async function checkAll() {
     await compare(false)
     assert.equal((await request()).diagnostic, `${file}:2:${expected}`)
   }
-  await checkLocalSuggestions()
+  await checkNameSuggestions()
   await checkCallbacks()
   // A cached call site follows the dependency's current nominal signature.
   writeFileSync(file, '(import dep :as model)\n(fn run [] unit/T (let x (model/make) ()))')
@@ -2025,7 +2039,7 @@ try {
   const items = process.argv.includes('--items')
   const suggestions = process.argv.includes('--suggestions')
   if (callbacks || patterns || propagation || items || suggestions) {
-    if (suggestions) await checkLocalSuggestions()
+    if (suggestions) await checkNameSuggestions()
     if (items) await checkItems()
     if (propagation) await checkPropagation()
     if (callbacks) await checkCallbacks()

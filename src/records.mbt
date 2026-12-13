@@ -980,7 +980,13 @@ fn Scope::named_bindings(
   let mut i = 0
   while i < entries.length() {
     let (label, child, next) = pattern_field(entries, i)
-    let field = self.field_index(record.field_indices, name, label, entries[i])
+    let field = self.field_index(
+      record.field_indices,
+      name,
+      label,
+      entries[i],
+      entries~,
+    )
     self.registry.observe_type(entries[i], record.fields[field].1)
     visit(heap, field, child)
     i = next
@@ -1424,7 +1430,7 @@ fn Scope::begin_record_constructor(
   let mut reordered = false
   for i = 0; i < entries.length(); i = i + 2 {
     guard entries[i] is Symbol(label) else { raise InvalidRecord }
-    let field = self.field_index(indices, name, label, entries[i])
+    let field = self.field_index(indices, name, label, entries[i], entries~)
     guard field >= 0 else { raise self.repeated_field(entries[i], name, label) }
     indices[label] = -1
     if order.last() is Some(previous) && field < previous {
@@ -1562,7 +1568,13 @@ fn Scope::copy_record(
   let replaced : Set[Int32] = Set([])
   for i = 0; i < entries.length(); i = i + 2 {
     guard entries[i] is Symbol(label) else { raise InvalidRecord }
-    let index = self.field_index(def.field_indices, name, label, entries[i])
+    let index = self.field_index(
+      def.field_indices,
+      name,
+      label,
+      entries[i],
+      entries~,
+    )
     guard !replaced.contains(index) else {
       raise self.repeated_field(entries[i], name, label)
     }

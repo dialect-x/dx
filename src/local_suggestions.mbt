@@ -57,35 +57,77 @@ fn Scope::local_suggestion(
   name : String,
   usage : NameUse,
 ) -> String? {
+  let visible = if self.capture is None {
+    self.locals
+  } else {
+    self.locals.copy()
+  }
+  for scope = self {
+    guard scope.capture is Some(ctx) else { break }
+    for candidate, binding in ctx.parent.locals {
+      if !visible.contains(candidate) {
+        visible[candidate] = binding
+      }
+    }
+    continue ctx.parent
+  }
+  unique_suggestion(
+    name,
+    visible.keys().filter(key => usage.accepts(visible[key])),
+  )
+}
+
+///|
+fn unique_suggestion(name : String, candidates : Iter[String]) -> String? {
   guard !name.contains("/") else { return None }
   let written = name.iter().to_array()
   guard written.length() >= 3 else { return None }
-  let seen : Set[String] = Set([])
   let mut found = None
-  for scope = self {
-    for candidate, binding in scope.locals {
-      if candidate == "_" || seen.contains(candidate) {
-        continue
-      }
-      seen.insert(candidate)
-      if !usage.accepts(binding) {
-        continue
-      }
-      if candidate.contains("/") ||
-        candidate.length() > name.length() + 2 ||
-        name.length() > candidate.length() + 2 {
-        continue
-      }
-      if one_name_edit(written, candidate.iter().to_array()) {
-        if found is Some(_) {
-          return None
-        }
-        found = Some(candidate)
-      }
+  for candidate in candidates {
+    if candidate == "_" ||
+      candidate.contains("/") ||
+      candidate.length() > name.length() + 2 ||
+      name.length() > candidate.length() + 2 {
+      continue
     }
-    match scope.capture {
-      Some(ctx) => continue ctx.parent
-      None => break found
+    if one_name_edit(written, candidate.iter().to_array()) {
+      if found is Some(_) {
+        return None
+      }
+      found = Some(candidate)
     }
   }
+  found
+}
+
+///|
+// Only collect exclusions on a failed lookup. Named constructors and copies
+// have normalized pairs. A shorthand pattern still occupies a single token.
+fn field_suggestion(
+  label : String,
+  indices : Map[String, Int32],
+  writable : Set[String]?,
+  entries : ArrayView[Form]?,
+) -> String? {
+  if writable is Some(fields) {
+    return unique_suggestion(label, fields.iter())
+  }
+  guard entries is Some(items) else {
+    return unique_suggestion(label, indices.keys())
+  }
+  let used : Set[String] = Set([])
+  for i = 0; i < items.length(); {
+    match items[i] {
+      Keyword(key) => {
+        used.insert(key)
+        continue i + 1
+      }
+      Symbol(key) => {
+        used.insert(key)
+        continue i + 2
+      }
+      _ => return None
+    }
+  }
+  unique_suggestion(label, indices.keys().filter(key => !used.contains(key)))
 }

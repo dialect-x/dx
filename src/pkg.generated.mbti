@@ -183,7 +183,7 @@ pub(all) suberror CompileError {
   MissingCaseAt(String, Int32, Int32, String, String)
   ExpectedRecord(String)
   UnknownField(String, String)
-  UnknownFieldAt(String, Int32, Int32, String, String)
+  UnknownFieldAt(String, Int32, Int32, String, String, String?)
   FieldTypeAt(String, Int32, Int32, String, String, String, String)
   MissingField(String, String)
   MissingFieldAt(String, Int32, Int32, String, String)

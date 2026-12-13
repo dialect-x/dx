@@ -12,6 +12,10 @@ rejected(['--check-file', file('use-visitor.dx', '(import visitor) (fn run [] un
   visitorPath + visitorDiagnostic)
 const typo = file('one/math.dx', '(fn n [] i32/T\r\n  (let amount 42 (do "🙂 amout" amout)))')
 rejected(['--file', entry, '--root', root], typo + ":2:32: unbound name 'amout'. Did you mean 'amount'?")
+file('shape.dx', '(struct (Box A) [(mut count A) (court A)])')
+const fieldTypo = file('one/math.dx', '(import shape :as s)\n(fn n [(box (s/Box i32/T))] unit/T\n  (set box coust 42))')
+rejected(['--file', entry, '--root', root],
+  fieldTypo + ":3:12: record '(s/Box i32/T)' has no field 'coust'. Did you mean 'count'?")
 const badLocal = '(fn n [] i32/T\r\n  (do (let lost 1 lost) "🙂 lost" lost))'
 const unknown = ":2:34: unbound name 'lost'"
 rejected(['--file', file('local.dx', badLocal)], join(root, 'local.dx') + unknown)

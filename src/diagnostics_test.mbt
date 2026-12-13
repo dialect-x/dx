@@ -1736,7 +1736,7 @@ test "record access points to the unknown field in the owning source file" {
     }
     assert_eq(
       error,
-      Some(@dx.UnknownFieldAt("app/client", 4, 5, "s/Point", "absent")),
+      Some(@dx.UnknownFieldAt("app/client", 4, 5, "s/Point", "absent", None)),
     )
   }
 }
@@ -1772,7 +1772,7 @@ test "named record construction and copying point to the bad field label" {
       let expected = if is_opaque {
         @dx.OpaqueRecord("shape/Box")
       } else {
-        @dx.UnknownFieldAt("", 3, column, "(s/Box i32/T)", "nope")
+        @dx.UnknownFieldAt("", 3, column, "(s/Box i32/T)", "nope", None)
       }
       assert_eq(error, Some(expected))
     }
@@ -1798,7 +1798,10 @@ test "record field binders retain source positions" {
     } catch {
       err => Some(err)
     }
-    assert_eq(error, Some(@dx.UnknownFieldAt("", 3, column, "s/Row", "nope")))
+    assert_eq(
+      error,
+      Some(@dx.UnknownFieldAt("", 3, column, "s/Row", "nope", None)),
+    )
   }
 }
 
@@ -2505,5 +2508,55 @@ test "local suggestions respect lexical scope and Unicode edits" {
       Some(@dx.UnboundNameAt("", 2, 3, token, suggestion)),
       msg=prefix + token,
     )
+  }
+}
+
+///|
+test "record field suggestions follow access mode, visibility and supplied labels" {
+  for
+    (before, token, after, suggestion) in [
+      ("(get box", "coust", ")", None),
+      ("(set box", "coust", " 1)", Some("count")),
+      ("(set box", "cort", " 1)", None),
+      ("(get box", "cort", ")", Some("court")),
+      ("(get box", "na🙂e", ")", Some("name")),
+      ("(get box", "cot", ")", None),
+      ("(new (s/Box i32/T) {", "coust", " 1 court 2 name 3})", Some("count")),
+      ("(new (s/Box i32/T) {court 1", "cort", " 2 name 3})", None),
+      ("(with box {", "coust", " 1 count 2})", Some("court")),
+      ("(with box {", ":cort", " court 1})", None),
+      ("(let {:court", "coust", " n} box n)", Some("count")),
+      ("(let {", ":cort", "} box 0)", Some("court")),
+    ] {
+    let source = "(import shape :as s)\n(fn f [(box (s/Box i32/T))] unit/T (do " +
+      before +
+      "\n  " +
+      token +
+      after +
+      " ()))"
+    for is_opaque in [false, true] {
+      let error = try {
+        ignore(
+          @dx.compile_source_with_loader(source, _ => {
+            let kind = if is_opaque { "struct/opaque" } else { "struct" }
+            "(" + kind + " (Box A) [(mut count A) (court A) (name A)])"
+          }),
+        )
+        None
+      } catch {
+        err => Some(err)
+      }
+      let label = if token.has_prefix(":") {
+        token[1:].to_owned()
+      } else {
+        token
+      }
+      let expected = if is_opaque {
+        @dx.OpaqueRecord("shape/Box")
+      } else {
+        @dx.UnknownFieldAt("", 3, 3, "(s/Box i32/T)", label, suggestion)
+      }
+      assert_eq(error, Some(expected), msg=source)
+    }
   }
 }

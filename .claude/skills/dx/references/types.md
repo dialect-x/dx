@@ -10,6 +10,8 @@ Use `i32/T`, `i64/T`, `f32/T`, `f64/T`, `v128/T`, `i31/T`, `eq/T`, `bool/T`, `un
 
 In a named `new`, a missing required field points to the opening brace. Fields with defaults and optional fields can be omitted. Supplying a field twice in `new` or `with` points to the second label, including the colon in shorthand such as `:item`. These diagnostics and unknown-field errors use the import names visible in the file containing the expression.
 
+An unknown label can include a [spelling suggestion](commands.md) from the receiver’s visible fields. For a record with mutable `count` and immutable `court`, `(get box coust)` is ambiguous. Writing `(set box coust 1)` suggests `count` because only that field is mutable. Named `new`, `with` and record patterns exclude fields already present in the same braces, including labels written after the typo. Opaque records outside their defining namespace reveal no field names.
+
 For a field type mismatch, the diagnostic names the field and shows the expected and actual types. It points to the label in a named construction or the argument in a positional construction. For `(note (option/T i32/T) :optional)`, `(new Row {note 3})` takes the payload and wraps it. A copy such as `(with row {note (variant option/T Some 3)})` replaces the stored option directly. A type error inside the value expression can have a more precise location, such as a mismatched branch of an `if`.
 
 Each field name must be unique within its record. If a field is declared twice, the compiler points to the second name, including when that declaration starts with `mut`.

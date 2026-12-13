@@ -611,7 +611,7 @@ fn Scope::evidence_type(
           ArgumentTypeAt(_, _, _, _, _, _, _) as err if call.target
             is BranchResult(_, _, _, _) => raise err
           MissingFieldAt(_, _, _, _, _)
-          | UnknownFieldAt(_, _, _, _, _)
+          | UnknownFieldAt(_, _, _, _, _, _)
           | DuplicateFieldAt(_, _, _, _, _) as err => raise err
           _ => None
         }

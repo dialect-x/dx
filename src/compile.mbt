@@ -195,7 +195,7 @@ pub(all) suberror CompileError {
   MissingCaseAt(String, Int32, Int32, String, String)
   ExpectedRecord(String)
   UnknownField(String, String)
-  UnknownFieldAt(String, Int32, Int32, String, String)
+  UnknownFieldAt(String, Int32, Int32, String, String, String?)
   FieldTypeAt(String, Int32, Int32, String, String, String, String)
   MissingField(String, String)
   MissingFieldAt(String, Int32, Int32, String, String)
@@ -3708,10 +3708,19 @@ fn Scope::field_index(
   record : String,
   label : String,
   anchor : Form,
+  writable? : Set[String],
+  entries? : ArrayView[Form],
 ) -> Int32 raise CompileError {
   guard indices.get(label) is Some(field) else {
     if self.field_location(anchor, record) is Some((doc, line, column, display)) {
-      raise UnknownFieldAt(doc, line, column, display, label)
+      raise UnknownFieldAt(
+        doc,
+        line,
+        column,
+        display,
+        label,
+        field_suggestion(label, indices, writable, entries),
+      )
     }
     raise UnknownField(record, label)
   }
@@ -3729,7 +3738,13 @@ fn Scope::field_access(
   let (index, name) = self.accessible_record(obj.ty)
   let record = self.records.types[index]
   guard field_form is Symbol(label) else { raise InvalidRecord }
-  let field = self.field_index(record.field_indices, name, label, field_form)
+  let field = self.field_index(
+    record.field_indices,
+    name,
+    label,
+    field_form,
+    writable?=if value is Some(_) { Some(record.mutable_fields) } else { None },
+  )
   let ty = record.fields[field].1
   self.registry.observe_type(field_form, ty)
   match value {

@@ -204,9 +204,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Local name diagnostics](.claude/skills/dx/references/commands.md) suggest one unambiguous spelling in lexical scope. The compiler exposes the optional suggestion in the final field of `UnboundNameAt`. The original symbol and its source location stay intact.
 
+[Record field diagnostics](.claude/skills/dx/references/types.md#records) offer a unique one-edit suggestion in reads, writes, constructors, copies and patterns. The final field of `UnknownFieldAt` carries the optional spelling. The checker considers only writable fields for `set` and excludes labels already supplied in braces.
+
 ## Next small milestone
 
-Extend one-edit suggestions to unknown record fields in `get` and `set`. Use the resolved receiver layout, respect opacity and omit ties. For writes, suggest only mutable fields. Check generic records, aliased imports, non-ASCII names and changing dependency layouts in the resident checker.
+Use the same spelling check for unknown enum cases in construction and matching. Consider only cases of the resolved enum after checking visibility. Verify alias-qualified generic types, inferred owners, nested patterns, ties and opaque cases. Check fresh and resident diagnostics after renaming a case.
 
 ## Design goals
 
