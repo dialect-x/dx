@@ -3,6 +3,7 @@
 (import function)
 (import layout :as storage)
 (import inference)
+(import memory)
 (import pattern)
 (import program)
 (import reader)
@@ -27,7 +28,7 @@
 (struct/private Instance [(target symbol/Definition) (types (array/T signature/Type)) (parent (option/T Instance))])
 (struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (hash bool/T)])
 (enum/private Work (User Instance) (Derived Derivation) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength) (WriteDecimal))
-(struct/private Plan [(types storage/T) (heap binary/Heap)
+(struct/private Plan [(memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function))
   (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
@@ -173,7 +174,7 @@
 (fn/private call [(state State) (item Work) (tail bool/T)] unit/T
   (let out (get state out)
     (do (vector/push out (if tail 18 16))
-      (binary/unsigned out (enqueue (get (get state plan) queue) item 0)))))
+      (binary/function-index out (enqueue (get (get state plan) queue) item 0)))))
 
 ; Equal literals share the same global across all reachable functions.
 (fn/private literal [(state State) (value text/T)] unit/T
@@ -776,9 +777,9 @@
         (+ i 1))))
       (vector/fold (get inner out) () (lambda [_ b] (vector/push code b)))
       (vector/push (get plan queue) (variant _ Callback
-        (new binary/Function params result (array/of-vector (get inner locals)) (binary/bytes code))))
+        (new binary/Function params result (array/of-vector (get inner locals)) (array/of-vector code))))
       (binary/callback heap index base)
-      (vector/push out 210) (binary/unsigned out index)
+      (vector/push out 210) (binary/function-index out index)
       (array/for-each captures (lambda [item] (read-slot state (get item outer))))
       (variant _ Ok (gc out 0 env)))))
 
@@ -866,6 +867,9 @@
       ((Local token) (read-binding state token (get expr type)))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
       ((Do steps) (sequence state steps 0 tail))
+      ((Memory item name args)
+        (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+          (memory/access (get (get state plan) memories) (get (get state plan) symbols) item name out)))
       ((Primitive "i64/high-bits" (:array arg))
         (do (try/result (expression state arg false))
           (vector/push out 66) (vector/push out 32)
@@ -957,6 +961,27 @@
         (do (vector/push (get plan items) item)
           (variant _ Ok item))))))
 
+; Host unit returns no Wasm value and host booleans can be any nonzero integer.
+; Adapt both at the boundary so internal calls and function values share the dX signature.
+(fn/private host-call [(state State) (target symbol/Definition) (params (array/T binary/Value))
+  (output binary/Value) (type signature/Type)] unit/T
+  (match (get (get target form) value)
+    ((Group 40 (:array _ _ {value (Text owner)} {value (Text name)} _ _))
+      (let/* [
+        (out (get state out))
+        (result (get (signature/underlying type) name))
+        (void (text/= result "unit/T"))
+        (index (binary/import-function (get (get state plan) heap) owner name params output void))]
+        (do
+          (iter/for-each (iter/range 0 (array/length params)) (lambda [i] (load out i)))
+          (vector/push out 16)
+          (binary/unsigned out index)
+          (match result
+            ("unit/T" (constant out 0))
+            ("bool/T" (do (vector/push out 69) (vector/push out 69)))
+            (_ ())))))
+    (_ (trap))))
+
 (fn/private lower [(plan Plan)
   (instance Instance) (exported bool/T)]
   (result/T binary/Function signature/Error)
@@ -966,9 +991,6 @@
     (token (get target token))
     (item (try/result (checked plan target 0)))
     (sig (get item signature))
-    (body (match (get item body)
-      ((Some expr) expr)
-      ((None) (raise (signature/problem source token "unsupported host function")))))
     (_ (if (= (array/length (get sig variables)) (array/length (get instance types))) ()
       (raise (signature/problem source token "unsupported generic function"))))
     (bindings (inference/of-arguments (get sig variables) (get instance types)))
@@ -988,9 +1010,11 @@
                   (vector/push (get state out) 33)
                   (binary/unsigned (get state out) index)))
               (_ ()))))))
-      (try/result (expression state body true))
+      (match (get item body)
+        ((Some body) (try/result (expression state body true)))
+        ((None) (host-call state target parameters output (get sig result))))
       (variant _ Ok (new binary/Function parameters output (array/of-vector (get state locals))
-        (binary/bytes (get state out)))))))
+        (array/of-vector (get state out)))))))
 
 (fn/private method-work [(plan Plan) (origin Instance) (decl symbol/Definition) (name text/T) (receiver signature/Type)
   (arity i32/T) (output signature/Type)] (result/T Work signature/Error)
@@ -1030,7 +1054,7 @@
           (do (if hash (do (constant out 31) (vector/push out 108)) ())
             (read-field out 0 index i payload)
             (if hash () (read-field out 1 index i payload))
-            (vector/push out 16) (binary/unsigned out target)
+            (vector/push out 16) (binary/function-index out target)
             (if hash (vector/push out 106) (reject-mismatch out))
             (variant _ Ok (+ i 1)))))))
       (variant _ Ok (if hash () (constant out 1))))))
@@ -1072,7 +1096,7 @@
         (do (if (get item hash) (constant out 0) ())
           (try/result (derived-fields plan item out (get record index)
             (array/map (get record fields) (lambda [field] (get field type))) false)))))
-      (variant _ Ok (new binary/Function params (variant _ I32) (array/literal binary/Value) (binary/bytes out))))))
+      (variant _ Ok (new binary/Function params (variant _ I32) (array/literal binary/Value) (array/of-vector out))))))
 
 (fn/private reachable [(plan Plan) (exports i32/T)
   (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
@@ -1099,10 +1123,11 @@
   (result/T byte-array/T signature/Error)
   (let/* [
     (heap (binary/heap))
-    (plan (new Plan (storage/create entry index heap) heap index
+    (plan (new Plan (memory/create names) (storage/create entry index heap) heap index
       (vector/of-iter (iter/of-array items)) (vector/create) (vector/create) (map/create)))]
     (do
       (array/for-each targets (lambda [target]
         (vector/push (get plan queue) (variant _ User (new Instance target (array/literal signature/Type) (variant _ None))))))
       (let functions (try/result (reachable plan (array/length targets) (vector/create)))
-        (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan literals))))))))
+        (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan literals))
+          (memory/layouts (get plan memories))))))))

@@ -13,6 +13,7 @@ Start with the relevant stage.
 | Names and visibility | `symbol.dx`, `lookup.dx` | `./dx test compiler/symbol_test.dx` |
 | Written types, alias expansion and equality | `signature.dx` | `./dx test compiler/signature_test.dx` |
 | Function headers, defaults and labeled calls | `function.dx`, `default.dx`, `call.dx`, `body.dx` | `./dx test compiler/signature_test.dx compiler/body_test.dx` |
+| Linear memory and host calls | `memory.dx`, `emit.dx`, `binary.dx` | `node tests/signatures.mjs --exports` |
 | Local function graph and host imports | `program.dx`, `lookup.dx`, `function.dx` | `./dx test compiler/program_test.dx` |
 | Generic bounds, inherited and derived traits | `signature.dx`, `symbol.dx`, `trait.dx`, `derive.dx` | `./dx test compiler/signature_test.dx compiler/body_test.dx` |
 | Records, enums and spelling suggestions | `record.dx`, `variant.dx`, `default.dx`, `suggestion.dx` | `./dx test compiler/body_test.dx compiler/suggestion_test.dx` |
@@ -212,6 +213,12 @@ For floating-point reinterpretation, pass integer bits into Wasm and return inte
 Keep NaN payloads inside Wasm so host number conversion cannot change them.
 For early returns, test both a direct tail call and a return inside a loop in an inline error mapper.
 Count both the loop and its enclosing block when computing the branch depth to the mapper result.
+
+When emitting a local function index in a body, use `binary/function-index`.
+It defers the immediate until the writer knows how many imports precede local functions.
+Use `binary/unsigned` for a raw import index.
+Check direct calls, tail calls, callback references, the start function and a shift across index 127.
+For memory instructions, check a nonzero memory index, bounds and the host export separately.
 
 For match lowering, check both the number of subject calls in the emitted code and a trap in a skipped guard.
 Test ranges spanning the signed boundary and the full integer domain.

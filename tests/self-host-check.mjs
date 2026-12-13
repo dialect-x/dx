@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {rebuild} from './rebuild.mjs'
 
-const {sources, standardLibrary, diagnostics, conversion, cases} = JSON.parse(readFileSync('input.json', 'utf8'))
+const {sources, standardLibrary, diagnostics, conversion, cases, scanner, term, hits} = JSON.parse(readFileSync('input.json', 'utf8'))
 const rebuilt = rebuild({
   seed: readFileSync('seed.wasm'),
   sources,
@@ -55,3 +55,52 @@ for (const {input, status, output} of cases) {
   assert.equal(tool.status(result), status)
   assert.equal(rebuilt.unpack(tool.output(result)) + '\n', output)
 }
+
+// Compile the repository scanner without granting access to directory traversal.
+const searchPath = 'tools/search.dx'
+const search = rebuilt.compile(scanner, searchPath, ['pattern', 'scan', 'path-text', 'path-size', 'write-path'], true)
+assert.ifError(search.error)
+const matcher = new WebAssembly.Module(search.bytes)
+assert.deepEqual(WebAssembly.Module.imports(matcher), [{module: 'search', name: 'hit', kind: 'function'}])
+const rows = []
+const api = new WebAssembly.Instance(matcher, {search: {
+  hit(line, start, end) {
+    rows.push(searchPath + ':' + line + ':' + Buffer.from(api.memory.buffer, start, end - start).toString())
+  },
+}}).exports
+const needle = Buffer.from(term)
+const input = Buffer.from(scanner[searchPath])
+const memory = Buffer.from(api.memory.buffer)
+memory.set(needle)
+const pattern = api.pattern(needle.length)
+memory.set(input, needle.length)
+api.scan(pattern, input.length, false)
+assert.equal(rows.join('\n') + '\n', hits)
+const file = '目录/🙂.dx'
+memory.set(Buffer.from(file, 'utf16le'), 1)
+const value = api['path-text'](1, file.length)
+assert.equal(api['path-size'](value), file.length)
+api['write-path'](value, 63)
+assert.equal(memory.toString('utf16le', 63, 63 + file.length * 2), file)
+
+// Add the directory exports and supply a deterministic host tree with no filesystem access.
+const traversal = rebuilt.compile(scanner, searchPath, ['walk', 'add-entry'], true)
+assert.ifError(traversal.error)
+const walk = new WebAssembly.Module(traversal.bytes)
+assert.deepEqual(WebAssembly.Module.imports(walk).map(i => i.name).sort(), ['list', 'requested', 'visit'])
+const visited = []
+const tree = {
+  '.': [['z.dx', false], ['_build', true], ['dir', true], ['a.dx', false], ['.hidden', false]],
+  dir: [['skip_source.mbt', false], ['🙂.dx', false], ['keep_source.mbt', false]],
+}
+const directory = new WebAssembly.Instance(walk, {search: {
+  list(path, items) {
+    for (const [name, folder] of tree[rebuilt.unpack(path)]) {
+      directory['add-entry'](items, rebuilt.pack(name), Number(folder))
+    }
+  },
+  requested(path) { return rebuilt.unpack(path) === 'dir/keep_source.mbt' ? -1 : 0 },
+  visit(path) { visited.push(rebuilt.unpack(path)) },
+}}).exports
+directory.walk(rebuilt.pack('.'))
+assert.deepEqual(visited, ['a.dx', 'dir/keep_source.mbt', 'dir/🙂.dx', 'z.dx'])

@@ -1079,6 +1079,117 @@ function checkWideIntegers() {
     [[0], [-0], [Number.MAX_VALUE], [Infinity], [-Infinity], [NaN]], {standard: true, fromFile: true})
 }
 
+function checkBindings() {
+  const source = `
+(import std/pair :as p)
+(struct Counter [(mut count i32/T)])
+(struct Row [(key i32/T) (value (p/T i32/T i32/T))])
+(fn tick [(c Counter)] Row
+  (do (set c count (+ 1 (get c count))) (new Row 4 (p/make 5 6))))
+(fn f [] i32/T
+  (let/* [
+    (c (new Counter 0))
+    ({:key value [x _]} (tick c))
+    ([y [z w]] (p/make x (p/make key (get c count))))]
+    (let {:count} c (+ (+ y z) (+ w count)))))`
+  compareEmission(source, [[]], {fromFile: true, standard: true})
+  for (const [pattern, diagnostic] of [
+    ['{:key value [key _]}', /duplicate binding/],
+    ['{:key value [x]}', /pair pattern expects two entries/],
+    ['[x y]', /expected pair\/T/],
+    ['{key 42}', /expected a name/],
+  ]) {
+    writeFileSync(entry, source.replace('{:key value [x _]}', pattern))
+    assert.match(query('', 1, {kind: 'emit', file: 'main.dx', root: dir, standard: true}), diagnostic)
+  }
+}
+
+function checkHostImports() {
+  const source = `
+(import/fn add "host" "加" [i32/T] i32/T)
+(import/fn alias "host" "加" [i32/T] i32/T)
+(import/fn flag "host" "flag" [i32/T] bool/T)
+(import/fn log "host" "log" [i32/T] unit/T)
+(import/fn unused "other" "dead" [] i64/T)
+(fn apply-one [(f (-> i32/T i32/T)) (x i32/T)] i32/T (apply f x))
+(fn run [(n i32/T)] i32/T
+  (do (log n) (apply-one add (alias n))))
+(fn truth [(n i32/T)] bool/T (flag n))
+(fn literal [] i32/T (text/code-unit-length "🙂"))`
+  const name = ['run', 'truth', 'literal', 'log']
+  const bytes = query(source, 0, {kind: 'emit', name})
+  const module = new WebAssembly.Module(bytes)
+  assert.deepEqual(WebAssembly.Module.imports(module).map(i => [i.module, i.name]).sort(),
+    [['host', 'flag'], ['host', 'log'], ['host', '加']])
+  const events = []
+  const imports = {host: {加: x => x + 1, log: x => events.push(x), flag: x => -x}}
+  const api = new WebAssembly.Instance(module, imports).exports
+  assert.equal(api.run(40), 42)
+  assert.equal(api.truth(3), 1)
+  assert.equal(api.truth(0), 0)
+  assert.equal(api.literal(), 2)
+  assert.equal(api.log(7), 0)
+  assert.deepEqual(events, [40, 7])
+
+  // Force local function references to grow from one to two unsigned LEB128 bytes.
+  const many = Array.from({length: 129}, (_, i) => `(import/fn h${i} "env" "h${i}" [] i32/T)`)
+  const calls = many.map((_, i) => `(h${i})`).join(' ')
+  const large = query(many.join('\n') + `(fn f [] i32/T (do ${calls}))`, 0, {kind: 'emit'})
+  const env = Object.fromEntries(many.map((_, i) => ['h' + i, () => i]))
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(large), {env}).exports.f(), 128)
+}
+
+function checkMemory() {
+  const source = `
+(memory a 1 2)
+(memory b 1)
+(memory dead 8)
+(export "left" (memory a))
+(export "right" (memory b))
+(export "unused" (memory dead))
+(fn f [(n i32/T)] i32/T
+  (do
+    (memory/store-byte a 1 n)
+    (memory/store-i32 b 1 n)
+    (+ (memory/load-byte a 1) (memory/load-i32 b 1))))
+(fn grow [(n i32/T)] i32/T (memory/grow a n))
+(fn size [] i32/T (memory/size a))`
+  const module = new WebAssembly.Module(query(source, 0, {kind: 'emit', name: ['f', 'grow', 'size']}))
+  const api = new WebAssembly.Instance(module).exports
+  assert.equal(api.unused, undefined)
+  assert.equal(api.f(511), 766)
+  assert.equal(new DataView(api.left.buffer).getUint32(1, true), 255)
+  assert.equal(new DataView(api.right.buffer).getUint32(1, true), 511)
+  assert.equal(api.size(), 1)
+  assert.equal(api.grow(1), 1)
+  assert.equal(api.grow(1), -1)
+  assert.equal(api.size(), 2)
+  assert.match(query(source.replace('1 2', '2 1'), 1, {kind: 'emit'}), /memory maximum below minimum/)
+  assert.match(query(source.replace('"left"', '"f"'), 1, {kind: 'emit'}), /duplicate export f/)
+  assert.match(query('(fn f [] i32/T (memory/size absent))', 1, {kind: 'emit'}), /unknown memory absent/)
+  assert.match(query('(memory a 1) (data a 0 [1]) (fn f [] i32/T (memory/load-byte a 0))', 1,
+    {kind: 'emit'}), /unsupported memory initializer/)
+}
+
+function checkWasi() {
+  const input = `(import std/cli)
+(fn main [] unit/T
+  (match (cli/read-bytes)
+    ((Ok data) (cli/write-bytes data))
+    ((Err _) (cli/exit 1))))`
+  writeFileSync(entry, input)
+  const bytes = query('', 0, {root: dir, file: 'main.dx', standard: true, kind: 'emit', name: 'main'})
+  const module = new WebAssembly.Module(bytes)
+  assert.deepEqual(WebAssembly.Module.imports(module).map(i => i.name).sort(), ['fd_read', 'fd_write', 'proc_exit'])
+  const file = join(work, 'echo.wasm')
+  writeFileSync(file, bytes, {flag: 'wx'})
+  const data = Buffer.from('hello\0🙂\n')
+  const result = spawnSync('wasmtime', [...features, '--invoke', 'main', file], {input: data})
+  assert.equal(result.status, 0, result.stderr.toString())
+  // Wasmtime prints the returned dX unit after the program output.
+  assert.deepEqual(result.stdout, Buffer.concat([data, Buffer.from('0\n')]))
+}
+
 function checkExports() {
   const source = `
 (fn/private step [(x i32/T)] i32/T (+ x 1))
@@ -1111,6 +1222,10 @@ function checkEmission() {
   const max = 2147483647
   const {pack, read} = textAdapter()
   checkExports()
+  checkBindings()
+  checkHostImports()
+  checkMemory()
+  checkWasi()
   checkReader(min, max, pack, read)
   if (process.argv[2] === '--exports') return
   checkWideIntegers()

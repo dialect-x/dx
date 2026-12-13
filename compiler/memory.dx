@@ -1,0 +1,97 @@
+(import binary)
+(import reader)
+(import signature)
+(import symbol)
+(import std/array)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+;; Use to assign memory indices as functions become reachable.
+;; Retain each declaration once and reserve export names across all index spaces.
+(struct/opaque T [(definitions (vector/T symbol/Definition)) (items (vector/T binary/Memory)) (names (set/T text/T))])
+
+;; Use to start lowering a module with selected function exports.
+;; Reserve their names before assigning memory exports.
+(fn create [(names (array/T text/T))] T
+  (let seen ((set/create text/T))
+    (do (array/for-each names (lambda [name] (do (set/insert seen name) ())))
+      (new T (vector/create) (vector/create) seen))))
+
+(fn/private pages [(item symbol/Definition) (form reader/Form)] (result/T i32/T signature/Error)
+  (match (get form value)
+    ((Number _ n)
+      (match (reader/maybe-i32 n)
+        ((Some value) :when (and (>= value 0) (<= value 65536)) (variant _ Ok value))
+        (_ (raise (signature/problem (get item source) form "invalid memory page count")))))
+    (_ (raise (signature/problem (get item source) form "invalid memory page count")))))
+
+(fn/private exports [(state T) (symbols symbol/T) (item symbol/Definition) (name text/T)]
+  (result/T (array/T text/T) signature/Error)
+  (let names ((vector/create text/T))
+    (do
+      (try/result (array/try-for-each (symbol/declarations symbols item)
+        (lambda [(form reader/Form)] (result/T unit/T signature/Error)
+          (match (get form value)
+            ((Group 40 (:array {value (Symbol "export")} {value (Text label)}
+              {value (Group 40 (:array {value (Symbol "memory")} {value (Symbol target)}))}))
+              :when (text/= target name)
+              (if (set/insert (get state names) label) (variant _ Ok (vector/push names label))
+                (raise (signature/problem (get item source) form (text/format "duplicate export " label)))))
+            ((Group 40 (:array {value (Symbol "data")} {value (Symbol target)} :rest))
+              :when (text/= target name)
+              (raise (signature/problem (get item source) form "unsupported memory initializer")))
+            (_ (variant _ Ok ()))))))
+      (variant _ Ok (array/of-vector names)))))
+
+(fn/private layout [(state T) (symbols symbol/T) (item symbol/Definition)] (result/T binary/Memory signature/Error)
+  (let form (get item form)
+    (match (get form value)
+      ((Group 40 (:as (:array {value (Symbol "memory")} {value (Symbol name)} minimum :rest) parts))
+        (let/* [
+          (low (try/result (pages item minimum)))
+          (high (match parts
+            ((:array _ _ _) (variant (option/T i32/T) None))
+            ((:array _ _ _ limit)
+              (let n (try/result (pages item limit))
+                (if (< n low) (raise (signature/problem (get item source) limit "memory maximum below minimum"))
+                  (variant _ Some n))))
+            (_ (raise (signature/problem (get item source) form "unsupported memory declaration")))))
+          (names (try/result (exports state symbols item name)))]
+          (variant _ Ok (new binary/Memory low high names))))
+      (_ (raise (signature/problem (get item source) form "unsupported memory declaration"))))))
+
+(fn/private register [(state T) (symbols symbol/T) (item symbol/Definition) (i i32/T)]
+  (result/T i32/T signature/Error)
+  (match (vector/maybe-get (get state definitions) i)
+    ((Some known)
+      (if (ref/same known item) (variant _ Ok i) (register state symbols item (+ i 1))))
+    ((None)
+      (do (vector/push (get state items) (try/result (layout state symbols item)))
+        (vector/push (get state definitions) item)
+        (variant _ Ok i)))))
+
+;; Use to lower a checked memory access after its operands.
+;; Emit the opcode and memory immediate and produce unit after a store.
+(fn access [(state T) (symbols symbol/T) (item symbol/Definition) (name text/T) (out (vector/T i32/T))]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (index (try/result (register state symbols item 0)))
+    (opcode (match name
+      ("memory/load-i32" 40) ("memory/load-byte" 45) ("memory/load-u16" 47)
+      ("memory/store-i32" 54) ("memory/store-byte" 58) ("memory/store-i16" 59)
+      ("memory/size" 63) ("memory/grow" 64) (_ (trap))))
+    (alignment (match opcode ((:or 40 54) 2) ((:or 47 59) 1) (_ 0)))]
+    (do (vector/push out opcode)
+      (if (>= opcode 63) (binary/unsigned out index)
+        (do (if (= index 0) (vector/push out alignment)
+          (do (vector/push out (+ 64 alignment)) (binary/unsigned out index)))
+          (vector/push out 0)
+          (if (>= opcode 54) (do (vector/push out 65) (vector/push out 0)) ())))
+      (variant _ Ok ()))))
+
+;; Use to write the memory section.
+;; Return reachable memories in instruction index order.
+(fn layouts [(state T)] (array/T binary/Memory) (array/of-vector (get state items)))

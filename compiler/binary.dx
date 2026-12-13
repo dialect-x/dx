@@ -4,12 +4,11 @@
 (import std/iter)
 (import std/leb128)
 (import std/map)
+(import std/option)
 (import std/utf8)
 (import std/vector)
 
-;; Use to finish an instruction buffer.
-;; Pack the accumulated octets into a fresh byte array.
-(fn bytes [(out (vector/T i32/T))] byte-array/T
+(fn/private bytes [(out (vector/T i32/T))] byte-array/T
   (byte-array/of-array (array/of-vector out)))
 
 ; Append canonical LEB128 directly to the instruction or section buffer.
@@ -53,18 +52,37 @@
 ;; Use to submit a lowered function to the writer.
 ;; Group parameters, result and ordered locals with instructions that omit the final end opcode.
 (struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
-  (instructions byte-array/T)])
+  (instructions (array/T i32/T))])
+
+; Negative words stand for local function indices until all reachable imports are known.
+;; Use to reference a defined function during lowering.
+;; Defer its unsigned immediate until the writer knows the size of the import section.
+(fn function-index [(out (vector/T i32/T)) (index i32/T)] unit/T
+  (vector/push out (- -1 index)))
+
+(struct/private Import [(owner text/T) (name text/T) (parameters (array/T Value)) (result Value)
+  (void bool/T)] :derive [equal/Eq])
 
 ; Lowering requests heap types in first-use order.
 ; Their indices remain stable when function signatures are added after lowering.
 ;; Use to share type indices across functions.
 ;; Intern heap layouts in discovery order.
-(struct/opaque Heap [(mut grouped i32/T) (callbacks (map/T i32/T i32/T)) (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
+(struct/opaque Heap [(imports (vector/T Import)) (mut grouped i32/T) (callbacks (map/T i32/T i32/T)) (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
 
 ;; Use to start a new module.
 ;; Create an empty registry for heap types.
 (fn heap [] Heap
-  (new Heap 0 (map/create) (map/create) (vector/create)))
+  (new Heap (vector/create) 0 (map/create) (map/create) (vector/create)))
+
+(fn/private intern-import [(items (vector/T Import)) (item Import) (i i32/T)] i32/T
+  (match (vector/maybe-get items i)
+    ((None) (do (vector/push items item) i))
+    ((Some previous) (if (equal/same item previous) i (intern-import items item (+ i 1))))))
+
+;; Use to bind a reachable host function.
+;; Return the shared import index for this module name, field and signature.
+(fn import-function [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (result Value) (void bool/T)] i32/T
+  (intern-import (get heap imports) (new Import owner name params result void) 0))
 
 ;; Use to encode a text reference.
 ;; Reserve or reuse the packed 16-bit array type and return its index.
@@ -298,16 +316,19 @@
     (do (group heap (array/literal Member (new Member (variant _ Cases cases) marker)))
       (new Enum base (has-payload cases)))))
 
-(fn/private function-type [(item Function)] (array/T i32/T)
-  (let/* [
-    (out ((vector/create i32/T)))
-    (params (get item parameters))]
+(fn/private function-type [(params (array/T Value)) (result Value) (void bool/T)] (array/T i32/T)
+  (let out ((vector/create i32/T))
     (do (vector/push out 96)
       (unsigned out (array/length params))
       (array/for-each params (lambda [param] (value out param)))
-      (vector/push out 1)
-      (value out (get item result))
+      (if void (vector/push out 0)
+        (do (vector/push out 1) (value out result)))
       (array/of-vector out))))
+
+(fn/private label [(out (vector/T i32/T)) (name text/T)] unit/T
+  (match (utf8/encode name)
+    ((Ok data) (do (unsigned out (byte-array/length data)) (append out data)))
+    ((Err _) (trap))))
 
 ; Intern the exact wire layout, one byte per key code unit.
 ; The vector keeps first-use order independent of hash table iteration.
@@ -334,14 +355,15 @@
           (value out type)
           (local-groups out locals end (+ end 1) (+ count 1)))))))
 
-(fn/private function-body [(out (vector/T i32/T)) (item Function)] unit/T
+(fn/private function-body [(out (vector/T i32/T)) (item Function) (base i32/T)] unit/T
   (let/* [
     (body ((vector/create i32/T)))
     (groups ((vector/create i32/T)))]
     (do
       (unsigned body (local-groups groups (get item locals) 0 1 0))
       (vector/fold groups () (lambda [_ b] (vector/push body b)))
-      (append body (get item instructions))
+      (array/for-each (get item instructions) (lambda [word]
+        (if (< word 0) (unsigned body (+ base (- -1 word))) (vector/push body word))))
       (vector/push body 11)
       (sized out body))))
 
@@ -399,18 +421,34 @@
   (let payload ((vector/create i32/T))
     (do (unsigned payload index) (section out id payload))))
 
-; Function indices are positions in the reachable array.
+;; Use to describe a local Wasm32 memory.
+;; Store page limits and export names for a reachable memory.
+(struct Memory [(minimum i32/T) (maximum (option/T i32/T)) (names (array/T text/T))])
+
+(fn/private memory-section [(out (vector/T i32/T)) (items (array/T Memory))] unit/T
+  (let payload ((vector/create i32/T))
+    (do (unsigned payload (array/length items))
+      (array/for-each items (lambda [item]
+        (match (get item maximum)
+          ((None) (do (vector/push payload 0) (unsigned payload (get item minimum))))
+          ((Some limit) (do (vector/push payload 1) (unsigned payload (get item minimum)) (unsigned payload limit))))))
+      (section out 5 payload))))
+
+; Defined functions follow imports in the Wasm function index space.
 ; Exported functions occupy the first slots in request order.
-; Calls in each body use those same indices.
+; Calls, references, exports and the initializer all use the same base.
 ;; Use to build a standalone Wasm module.
 ;; Export the requested functions and initialize shared text literals at startup.
 (fn module [(names (array/T text/T)) (items (array/T Function)) (heap Heap)
-  (literals (array/T text/T) :default (array/literal _))] byte-array/T
+  (literals (array/T text/T) :default (array/literal _))
+  (memories (array/T Memory) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
     (entries ((vector/create (array/T i32/T))))
     (types ((vector/create i32/T)))
+    (imports ((vector/create i32/T)))
+    (base (vector/length (get heap imports)))
     (functions ((vector/create i32/T)))
     (declared ((vector/create i32/T)))
     (exports ((vector/create i32/T)))
@@ -424,44 +462,55 @@
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
       (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
+      (unsigned imports base)
+      (vector/fold (get heap imports) () (lambda [_ item]
+        (do (label imports (get item owner))
+          (label imports (get item name))
+          (vector/push imports 0)
+          (unsigned imports (type-index indices entries
+            (function-type (get item parameters) (get item result) (get item void)))))))
       (unsigned functions total)
       (iter/for-each (iter/range 0 count) (lambda [i]
         (match (map/get (get heap callbacks) i)
           ((Some code) (do (unsigned functions code) (vector/push declared i)))
-          ((None) (unsigned functions (type-index indices entries (function-type (array/get items i))))))))
+          ((None)
+            (let item (array/get items i)
+              (unsigned functions (type-index indices entries
+                (function-type (get item parameters) (get item result) false))))))))
       (if initialize
         (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0))) ())
       (unsigned types (- (vector/length entries) (get heap grouped)))
       (vector/fold entries () (lambda [_ entry]
         (array/for-each entry (lambda [b] (vector/push types b)))))
       (section out 1 types)
+      (if (> base 0) (section out 2 imports) ())
       (section out 3 functions)
+      (if (> (array/length memories) 0) (memory-section out memories) ())
       (if initialize (globals out (array/length literals) text-index) ())
 
-      (unsigned exports (array/length names))
+      (unsigned exports (array/fold memories (array/length names)
+        (lambda [count item] (+ count (array/length (get item names))))))
       (iter/for-each (iter/range 0 (array/length names)) (lambda [i]
-        (let label ((vector/create i32/T))
-          (do
-            (match (utf8/encode (array/get names i))
-              ((Ok data) (append label data))
-              ((Err _) (trap)))
-            (sized exports label)
-            (vector/push exports 0)
-            (unsigned exports i)))))
+        (do (label exports (array/get names i))
+          (vector/push exports 0)
+          (unsigned exports (+ base i)))))
+      (iter/for-each (iter/range 0 (array/length memories)) (lambda [i]
+        (array/for-each (get (array/get memories i) names) (lambda [name]
+          (do (label exports name) (vector/push exports 2) (unsigned exports i))))))
       (section out 7 exports)
 
-      (if initialize (index-section out 8 count) ())
+      (if initialize (index-section out 8 (+ base count)) ())
       (if (> (vector/length declared) 0)
         (let segment ((vector/create i32/T))
           (do (unsigned segment 1)
             (unsigned segment 3)
             (vector/push segment 0)
             (unsigned segment (vector/length declared))
-            (vector/fold declared () (lambda [_ i] (unsigned segment i)))
+            (vector/fold declared () (lambda [_ i] (unsigned segment (+ base i))))
             (section out 9 segment))) ())
       (if initialize (index-section out 12 (array/length literals)) ())
       (unsigned code total)
-      (array/for-each items (lambda [item] (function-body code item)))
+      (array/for-each items (lambda [item] (function-body code item base)))
       (if initialize (initializer code literals text-index) ())
       (section out 10 code)
       (if initialize (data-section out literals) ())

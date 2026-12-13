@@ -65,6 +65,7 @@ Run `./dx check FILE` for full validation.
 
 A single-result `import/fn` has a signature with positional parameters.
 Asking for its body is an error.
+Emitting a function that calls it includes the host import and adapts boolean and unit results.
 Use the bootstrap for `import/values`.
 
 ### Checking a local import graph
@@ -146,6 +147,19 @@ The exported Wasm function takes the entry path, a loader closure and the standa
 For diagnostics check stderr, a nonzero exit status and empty stdout.
 See [migration tests](migration.md#executable-output) for coverage.
 
+### Inspecting host imports and memory
+
+To inspect the scanner with just one callback, run the following command.
+
+```sh
+./dx run --read-dir . compiler/lookup.dx --std --entry tools/search.dx emit pattern scan | wasm-tools print -
+```
+
+The module imports `search.hit` and exports the scratch memory.
+Replace `pattern scan` with `walk add-entry` to check that only the traversal imports remain.
+Run `tests/commands.sh self-host` to exercise both modules with the rebuilt compiler.
+Use `node tests/signatures.mjs --exports` to run a WASI byte echo through Wasmtime and test multiple memories.
+
 ### Checking one function body
 
 Use `body` with the same inputs and options as `signature`.
@@ -155,7 +169,7 @@ This example prints `(-> i32/T i32/T)`.
 printf '%s\n' '(fn abs [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))' | ./dx run compiler/lookup.dx body abs
 ```
 
-The dX checker accepts unit, booleans, text, integral i32 literals, parameter and local references, simple `let` and `let/*` bindings, `do`, `if`, boolean operators, i32 addition, subtraction, multiplication and comparisons.
+The dX checker accepts unit, booleans, text, integral i32 literals, parameter and local references, `let` and `let/*` bindings with nested pair and record patterns, `do`, `if`, boolean operators, i32 addition, subtraction, multiplication and comparisons.
 It checks both branches, even for constant conditions.
 Calls can be recursive because only the selected function’s body is checked.
 

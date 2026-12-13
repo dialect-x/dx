@@ -749,10 +749,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Emit reachable single-result `import/fn` declarations in the dX backend.
-Start with an integer callback and check calls, exports and function references after imports shift function indices.
-Verify that unused host declarations create no imports and that shared imports appear only once.
-Use this to work toward running the [JSON adapter](tools/json-sexp.dx) with host input and output.
+Support associated type constraints in the dX checker and emitter.
+Start with `(C (Cursor (Item A)))` in [iter/of-cursor](std/iter.dx) and the generic stream implementation in [std/utf8.dx](std/utf8.dx).
+Resolve the item type through the implementation and reject missing, ambiguous or inconsistent bindings.
+Exercise implicit and explicit type arguments and compare failures with the production compiler.
+Use this to compile and run the [JSON adapter](tools/json-sexp.dx) with WASI input and output.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -959,9 +960,14 @@ The final generation must observe edits and deletions at the same path, report e
 The rebuilt compiler also compiles the pure `convert` function in [the JSON adapter](tools/json-sexp.dx).
 The test supplies a source graph with the actual command and a small result reader.
 It checks that no host imports survive and compares output and status with the production command on the scanner corpus, duplicate fields, malformed JSON and excessive nesting.
-The command’s `main` still needs host functions that the dX backend cannot emit.
+The command’s `main` still needs the associated type constraint on `iter/of-cursor` for streaming UTF-8 input.
 
-Run `node tests/signatures.mjs --exports` for multiple exports, visibility, shared helpers and reader interop.
+The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
+Only the hit callback survives when the host requests scanning and path transfer.
+A second module exercises directory traversal with a simulated directory tree.
+It imports the listing, selection and visit callbacks and omits the scanner’s memory and hit callback.
+
+Run `node tests/signatures.mjs --exports` for export visibility, shared helpers, destructuring, host functions, linear memory, WASI and reader interop.
 Run `node tests/signatures.mjs --emit` for [emission comparisons](tests/signatures.mjs).
 Each request runs in a fresh bootstrap-built dX command and in one shared [rebuilt compiler](tests/rebuild.mjs).
 Compare the emitted bytes or diagnostic before using the rebuilt output for execution checks.
@@ -1145,8 +1151,21 @@ The reader’s `maybe-i32` returns a standard option that a bootstrap consumer c
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
 Unlabeled `while` loops require a boolean condition and a unit body.
 A `return` exits the nearest function or inline mapper with a known result type.
-The output needs no host imports.
-Host functions still require the bootstrap.
+Pair and record patterns in `let` and `let/*` evaluate their initializer once.
+Nested bindings may discard values with `_` and use record field shorthand.
+Square brackets require the standard pair type, including through a namespace alias.
+
+Only reachable `import/fn` declarations introduce host imports.
+The writer shares imports with the same module name, field and Wasm signature.
+Host functions returning `unit/T` have no Wasm result and their dX callers receive zero.
+The adapter converts any nonzero host boolean result to one.
+Local function indices follow the import section, including targets of `call`, `return_call` and `ref.func`.
+
+The [memory lowering stage](compiler/memory.dx) supports reachable local Wasm32 memories with minimum and optional maximum page counts.
+It retains explicit memory exports in the declaring namespace.
+The supported operations are `memory/size`, `memory/grow`, `memory/load-byte`, `memory/load-u16`, `memory/load-i32`, `memory/store-byte`, `memory/store-i16` and `memory/store-i32`.
+Imported memories, active data initializers, shared memory and Memory64 still require the bootstrap.
+The WASI comparison runs a compiled `std/cli` byte echo in Wasmtime.
 
 The backend compiles the [namespace collector](compiler/module.dx) and the [source loader](compiler/source.dx).
 The loader accepts a callback for reading files and has no direct filesystem access.

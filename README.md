@@ -431,7 +431,8 @@ Run `tests/commands.sh self-host` to verify the [self-hosting milestone](spec.md
 The production toolchain prepares a source snapshot and a single WasmGC module containing the compiler and its host interface.
 A fresh Node process with an empty `PATH` rebuilds the compiler twice from these files and checks that each generation produces identical WasmGC bytes.
 The test also checks that edits, deletions and failed requests leave the compiler ready for the next program.
-The rebuilt compiler compiles the JSON conversion used by `./dx select` and the test compares its results with the production command.
+The rebuilt compiler builds the JSON conversion used by `./dx select` and the scanner used by `./dx search`.
+The test compares their results with the production commands.
 Run `node tests/signatures.mjs --emit` to compare the rebuilt compiler with the bootstrap command across the emission suite.
 The regular `./dx` commands still use the production compiler.
 

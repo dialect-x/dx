@@ -38,10 +38,14 @@ const cases = [
   return {input, status, output: status ? result.stderr : result.stdout}
 })
 
+const scanner = {'tools/search.dx': readFile('tools/search.dx'), 'tools/repository.dx': readFile('tools/repository.dx')}
+const term = 'memory/'
+const hits = execFileSync('./dx', ['search', term, 'tools/search.dx'], {encoding: 'utf8'})
 const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
   writeFileSync(join(cwd, 'seed.wasm'), seed, {flag: 'wx'})
-  writeFileSync(join(cwd, 'input.json'), JSON.stringify({sources, standardLibrary, diagnostics, conversion, cases}), {flag: 'wx'})
+  const input = {sources, standardLibrary, diagnostics, conversion, cases, scanner, term, hits}
+  writeFileSync(join(cwd, 'input.json'), JSON.stringify(input), {flag: 'wx'})
   const check = fileURLToPath(new URL('./self-host-check.mjs', import.meta.url))
   execFileSync(process.execPath, [check], {cwd, env: {PATH: ''}, stdio: 'inherit'})
 } finally {
