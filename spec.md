@@ -308,7 +308,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Emit a callable Wasm export from one [checked function](compiler/program.dx) in dX. Start with a monomorphic function over `i32/T`, constants, parameter references and the operators `+`, `-` and `*`. Report unsupported inputs at their source tokens. Validate the module independently and compare execution with the bootstrap, including signed boundaries and wraparound. Then extend lowering to locals, branches and reachable named calls.
+Compile the [reader’s](compiler/reader.dx) own `separator` function with the dX backend. Support `bool/T` results and lower integer matches with literals, inclusive ranges, alternatives and wildcards. Evaluate the subject once and preserve arm order. Compare the emitted predicate with the bootstrap across all UTF-16 code units and signed boundaries. Then extend scalar lowering to generic specialization and work toward the GC representations needed for text, arrays and records.
 
 ## Design goals
 
@@ -447,7 +447,9 @@ The [propagation checker](compiler/propagation.dx) resolves the standard result 
 
 The [program checker](compiler/program.dx) checks functions across a local import graph, including private functions and inline namespaces. Each typed body retains the signature that supplied its binders. Single-result `import-fn` declarations have positional parameters and no body. Multi-result `import-values` still requires the bootstrap. Standard imports supply declarations and signatures. Their bodies are checked only when the standard module itself is the entry.
 
-The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `deps.dx` and `ranges.dx`. Together these cover 302 function bodies across all 23 non-test dX modules directly under `compiler/`. Each body must satisfy its signature and each signature must match the bootstrap. This includes `i64/reinterpret-f64` in the range reporter. The MoonBit compiler still produces the executables.
+The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `deps.dx` and `ranges.dx`. Together these cover 325 function bodies across all 25 non-test dX modules directly under `compiler/`. Each body must satisfy its signature and each signature must match the bootstrap. This includes `i64/reinterpret-f64` in the range reporter. MoonBit still builds the compiler commands and remains the production compiler.
+
+The [dX backend](compiler/emit.dx) now emits [executable Wasm](.claude/skills/dx-compiler/references/lookup.md#emitting-an-executable-function) directly from checked functions. It starts from one selected export, follows direct calls by declaration identity and emits only the reachable functions. The [binary writer](compiler/binary.dx) shares function types by arity because all parameters and results currently use `i32/T`. The subset includes integer operations, local bindings, conditional expressions, short-circuit logic, sequencing, traps, labeled arguments, integer defaults and tail calls. The output needs no host imports. Generic calls, host functions and GC data still require the bootstrap.
 
 The [dependency report](compiler/deps.dx) reads files directly and deduplicates graph edges. For example, `./dx run --read-dir compiler compiler/deps.dx --direct deps` lists the tool’s own imports. The graph uses source spellings and does not resolve external libraries. See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).
 

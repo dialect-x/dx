@@ -1,0 +1,66 @@
+(import binary)
+(import std/array)
+(import std/bytes)
+(import std/equal)
+(import std/iter)
+(import std/leb128)
+(import std/vector)
+(import std/wasm)
+
+(fn/private octets [(data bytes/T)] (array/T i32/T)
+  (array/of-iter (iter/of-bytes data)))
+
+(test "instruction immediates agree with canonical signed and unsigned LEB128"
+  (array/all (array/literal i32/T -2147483648 -8193 -8192 -65 -64 -1 0 63 64 127 128 8191 8192 2147483647)
+    (lambda [n]
+      (let/* [(signed ((vector/create i32/T))) (unsigned ((vector/create i32/T)))]
+        (do (binary/signed signed n)
+          (binary/unsigned unsigned n)
+          (and (equal/same (array/of-vector signed) (octets (leb128/encode-s64 (i64/from-i32 n))))
+            (equal/same (array/of-vector unsigned) (octets (leb128/encode-u32 n)))))))))
+
+; Compare complete modules with wasm-tools parse output for these functions.
+; (func (export "f") (result i32) i32.const 42)
+(test "constant export has no locals or imports and one function end"
+  (let item (new binary/Function 0 0 (bytes/of-array (array/literal i32/T 65 42)))
+    (equal/same (octets (binary/module "f" (array/literal binary/Function item)))
+      (array/literal i32/T 0 97 115 109 1 0 0 0
+        1 5 1 96 0 1 127
+        3 2 1 0
+        7 5 1 1 102 0 0
+        10 6 1 4 0 65 42 11))))
+
+; (func (export "倍") (param i32) (result i32) (local i32 ... x128) local.get 0)
+(test "export and body sizes count UTF-8 bytes and multibyte local counts"
+  (let item (new binary/Function 1 128 (bytes/of-array (array/literal i32/T 32 0)))
+    (equal/same (octets (binary/module "倍" (array/literal binary/Function item)))
+      (array/literal i32/T 0 97 115 109 1 0 0 0
+        1 6 1 96 1 127 1 127
+        3 2 1 0
+        7 7 1 3 229 128 141 0 0
+        10 9 1 7 1 128 1 127 32 0 11))))
+
+; (func (export "f") (result i32) call 2 call 1)
+; (func (param i32) (result i32) local.get 0)
+; (func (result i32) i32.const 7)
+(test "functions keep call indices and share types across nonadjacent arities"
+  (let items (array/literal binary/Function
+    (new binary/Function 0 0 (bytes/of-array (array/literal i32/T 16 2 16 1)))
+    (new binary/Function 1 0 (bytes/of-array (array/literal i32/T 32 0)))
+    (new binary/Function 0 0 (bytes/of-array (array/literal i32/T 65 7))))
+    (equal/same (octets (binary/module "f" items))
+      (array/literal i32/T 0 97 115 109 1 0 0 0
+        1 10 2 96 0 1 127 96 1 127 1 127
+        3 4 3 0 1 0
+        7 5 1 1 102 0 0
+        10 18 3 6 0 16 2 16 1 11 4 0 32 0 11 4 0 65 7 11))))
+
+(test "function and body counts and type indices cross the one-byte boundary"
+  (let/* [(instructions (bytes/of-array (array/literal i32/T 65 0)))
+    (items (array/init 129 (lambda [n] (new binary/Function n 0 instructions))))]
+    (match (wasm/defined-functions (binary/module "f" items))
+      ((Ok functions)
+        (and (= (array/length functions) 129)
+          (= (get (array/get functions 128) type-index) 128)
+          (= (get (get (array/get functions 128) body) length) 4)))
+      (_ false))))

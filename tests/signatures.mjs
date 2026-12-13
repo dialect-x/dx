@@ -17,10 +17,104 @@ const compiler = createCompilerSession(readFile)
 function query(input, status = 0, {root, file, name = 'f', standard = false, kind = 'signature'} = {}) {
   const result = spawnSync('wasmtime', ['run', ...features, '--allow-precompiled',
     ...(root ? ['--dir', root + '::.'] : []), compiled, ...(file ? ['--entry', file] : []),
-    ...(standard ? ['--std'] : []), kind, ...[name].flat()], {input, encoding: 'utf8'})
+    ...(standard ? ['--std'] : []), kind, ...[name].flat()], {input})
   assert.equal(result.status, status, input + '\n' + result.stderr)
-  assert.equal(status ? result.stdout : result.stderr, '')
-  return (status ? result.stderr : result.stdout).trimEnd()
+  assert.equal((status ? result.stdout : result.stderr).length, 0, input)
+  if (kind === 'emit' && !status) return result.stdout
+  return (status ? result.stderr : result.stdout).toString().trimEnd()
+}
+
+function compareEmission(input, cases, {name = 'f', fromFile = false, traps = []} = {}) {
+  const wat = compiler.compile(input, '{}')
+  const reference = execFileSync('wasm-tools', ['parse', '-'], {input: wat})
+  const expected = new WebAssembly.Instance(new WebAssembly.Module(reference)).exports[name]
+  if (fromFile) writeFileSync(entry, input)
+  const source = fromFile ? {root: dir, file: 'main.dx'} : {}
+  const bytes = query(fromFile ? '' : input, 0, {...source, kind: 'emit', name})
+  assert.ok(WebAssembly.validate(bytes), input)
+  const module = new WebAssembly.Module(bytes)
+  assert.deepEqual(WebAssembly.Module.imports(module), [])
+  assert.deepEqual(WebAssembly.Module.exports(module), [{name, kind: 'function'}])
+  const actual = new WebAssembly.Instance(module).exports[name]
+  assert.equal(actual.length, expected.length)
+  for (const args of cases) {
+    assert.equal(actual(...args), expected(...args), input + ' with ' + args)
+  }
+  for (const args of traps) {
+    assert.throws(() => expected(...args), WebAssembly.RuntimeError)
+    assert.throws(() => actual(...args), WebAssembly.RuntimeError)
+  }
+  return bytes
+}
+
+function checkEmission() {
+  const min = -2147483648
+  const max = 2147483647
+  for (const n of [min, -65, -64, -1, 0, 63, 64, max]) {
+    compareEmission(`(fn f [] i32/T ${n})`, [[]])
+  }
+  const pairs = [[0, 0], [1, -1], [-7, 3], [min, 1], [max, 1], [min, max], [max, max]]
+  const comparisons = ['=', '!=', '<', '>', '<=', '>=']
+  for (const expr of [
+    '(+ x y)', '(- x y)', '(* x y)', '(- (* x 3) (+ y 2))',
+    ...['+', '-', '*', '&', '|', '^', '<<', '>>', '>>>', 'rotate-left', 'rotate-right']
+      .map(op => `(i32/${op} x y)`),
+    '(let/* [(a (+ x y)) (b (- a y))] (- (let x (* a b) x) x))',
+    '(if true x y)', '(if false x y)',
+    ...comparisons.flatMap(op => [`(if (${op} x y) 1 2)`, `(if (i32/${op} x y) 1 2)`]),
+    '(if (< x y) (let z (- x y) z) (let z (* y x) (+ z 3)))',
+  ]) {
+    compareEmission(`(fn f [(x i32/T) (y i32/T)] i32/T ${expr})`, pairs)
+  }
+  for (const op of ['/', '%', 'div-unsigned', 'rem-unsigned']) {
+    const cases = pairs.slice(1)
+    const traps = [[1, 0]]
+    // Only signed division traps on this overflow. Signed remainder returns zero.
+    if (op === '/') traps.push([min, -1])
+    else cases.push([min, -1])
+    compareEmission(`(fn f [(x i32/T) (y i32/T)] i32/T (i32/${op} x y))`, cases, {traps})
+  }
+  compareEmission('(fn other [] i32/T 4)\n(fn twice [(x i32/T)] i32/T (+ x x))',
+    [[0], [-2], [max]], {name: 'twice', fromFile: true})
+  compareEmission('(fn f [(x i32/T)] i32/T (let _ (if (= x 0) (trap) x) 7))',
+    [[1], [-1]], {traps: [[0]]})
+  compareEmission('(fn f [(x i32/T)] i32/T (if (= x 0) 1 (* x (f (- x 1)))))', [[0], [5], [13]])
+  compareEmission([
+    '(fn f [(n i32/T)] i32/T (if (= n 0) 3 (odd (- n 1))))',
+    '(fn/private odd [(n i32/T)] i32/T (if (! (= n 0)) (let x (- n 1) (f x)) 7))',
+  ].join('\n'), [[0], [1], [100000], [100001]])
+  compareEmission([
+    '(fn/private sub [(a i32/T) (b i32/T :default -3)] i32/T (- a b))',
+    '(fn f [(x i32/T)] i32/T (sub :b (sub x) :a (let y (+ x 1) (* y 2))))',
+  ].join('\n'), [[-5], [1], [max]])
+  compareEmission('(fn f [(x i32/T)] i32/T (if (and (!= x 0) (or (< x 0) (> (i32// 42 x) 1))) 7 9))',
+    [[0], [-1], [1], [42]])
+  compareEmission('(fn f [(x i32/T)] i32/T (do () (i32// 1 x) (+ x 1)))', [[1], [3]], {traps: [[0]]})
+  const diamond = [
+    '(fn/private left [(x i32/T)] i32/T (sub x 1))',
+    '(fn f [(x i32/T)] i32/T (- (left x) (right x)))',
+    '(fn/private right [(x i32/T)] i32/T (sub 2 x))',
+    '(fn/private sub [(a i32/T) (b i32/T)] i32/T (- a b))',
+  ].join('\n')
+  const reachable = compareEmission(diamond, [[min], [-1], [4], [max]])
+  const withDead = '(fn/private dead [] text/T "unused")\n' + diamond
+  assert.deepEqual(compareEmission(withDead, [[4]]), reachable)
+
+  // Cross the single-byte boundary in section sizes, counts and local indices.
+  const params = Array.from({length: 129}, (_, i) => `(x${i} i32/T)`).join(' ')
+  compareEmission(`(fn f [${params}] i32/T (- x128 x127))`, [Array.from({length: 129}, (_, i) => i * i)])
+  const locals = Array.from({length: 128}, (_, i) => `(x${i} (+ x ${i}))`).join(' ')
+  compareEmission(`(fn f [(x i32/T)] i32/T (let/* [${locals}] (+ x127 x0)))`, [[-42], [max]])
+  // Resolve the same spelling in two namespaces and lower the imported body.
+  writeFileSync(join(dir, 'math.dx'), '(fn step [(x i32/T)] i32/T (- x 7))', {flag: 'wx'})
+  writeFileSync(entry, '(import math) (fn step [(x i32/T)] i32/T (+ x 1)) (fn f [] i32/T (math/step (step 48)))')
+  const imported = query('', 0, {root: dir, file: 'main.dx', kind: 'emit'})
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(imported)).exports.f(), 42)
+  // A failure after writing the first operand must leave stdout empty.
+  assert.match(query('(fn (g A) [(x A)] A x)\n(fn f [] i32/T\n  (+ 1 (g 1)))', 1, {kind: 'emit'}),
+    /^<stdin>:3:8: .*unsupported/)
+  assert.match(query('(fn (f A) [] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:6: .*unsupported generic/)
+  assert.match(query('(fn f [(x bool/T)] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:11: .*unsupported/)
 }
 
 function bootstrap(input) {
@@ -38,6 +132,13 @@ try {
   // Precompile only this freshly built checker, outside the fixture grant.
   // Each query still starts a fresh guest with its own input and permissions.
   execFileSync('wasmtime', ['compile', ...features, wasm, '-o', compiled])
+  checkEmission()
+  if (process.argv[2] !== '--emit') checkSignatures()
+} finally {
+  rmSync(work, {recursive: true, force: true})
+}
+
+function checkSignatures() {
   for (const input of [
     '(fn f [] unit/T ())',
     '(fn f [(x i32/T :default 1)] i32/T x)',
@@ -763,6 +864,4 @@ try {
   assert.equal(query('(fn f [] bool/T 1)'), '(-> bool/T)')
   assert.match(query('(fn/private f [] 1)', 1), /written result type/)
   assert.match(query('(fn f [(x (type/of Trait Item A))] A x)', 1), /unsupported type constructor/)
-} finally {
-  rmSync(work, {recursive: true, force: true})
 }

@@ -1,0 +1,103 @@
+(import std/array)
+(import std/bytes)
+(import std/iter)
+(import std/map)
+(import std/utf8)
+(import std/vector)
+
+(fn bytes [(out (vector/T i32/T))] bytes/T
+  (bytes/of-array (array/of-vector out)))
+
+; Append canonical LEB128 directly to the instruction or section buffer.
+; A signed terminal group has six magnitude bits and one sign bit.
+(fn/private leb [(out (vector/T i32/T)) (value i32/T) (signed bool/T)] unit/T
+  (let/* [(low (i32/& value 127))
+    (last (if signed (and (>= value -64) (< value 64)) (= (i32/>>> value 7) 0)))]
+    (if last (vector/push out low)
+      (do (vector/push out (i32/| low 128))
+        (leb out (if signed (i32/>> value 7) (i32/>>> value 7)) signed)))))
+
+(fn unsigned [(out (vector/T i32/T)) (value i32/T)] unit/T
+  (leb out value false))
+
+(fn signed [(out (vector/T i32/T)) (value i32/T)] unit/T
+  (leb out value true))
+
+(fn/private append [(out (vector/T i32/T)) (data bytes/T)] unit/T
+  (iter/for-each (iter/of-bytes data) (lambda [b] (vector/push out b))))
+
+(fn/private sized [(out (vector/T i32/T)) (data (vector/T i32/T))] unit/T
+  (do (unsigned out (vector/length data))
+    (vector/fold data () (lambda [_ b] (vector/push out b)))))
+
+(fn/private section [(out (vector/T i32/T)) (id i32/T) (data (vector/T i32/T))] unit/T
+  (do (vector/push out id) (sized out data)))
+
+(struct Function [(parameters i32/T) (locals i32/T) (instructions bytes/T)])
+
+; All parameters and the single result are i32, so arity identifies a type.
+; Assign indices in first-use order, independent of hash table iteration.
+(fn/private type-index [(indices (map/T i32/T i32/T)) (arities (vector/T i32/T)) (count i32/T)] i32/T
+  (match (map/get indices count)
+    ((Some index) index)
+    ((None)
+      (let index (vector/length arities)
+        (do (map/put indices count index)
+          (vector/push arities count)
+          index)))))
+
+(fn/private function-type [(out (vector/T i32/T)) (parameters i32/T)] unit/T
+  (do (vector/push out 96)
+    (unsigned out parameters)
+    (iter/for-each (iter/range 0 parameters) (lambda [_] (vector/push out 127)))
+    (vector/push out 1)
+    (vector/push out 127)))
+
+(fn/private function-body [(out (vector/T i32/T)) (item Function)] unit/T
+  (let/* [(body ((vector/create i32/T))) (locals (get item locals))]
+    (do
+      (if (= locals 0) (vector/push body 0)
+        (do (vector/push body 1)
+          (unsigned body locals)
+          (vector/push body 127)))
+      (append body (get item instructions))
+      (vector/push body 11)
+      (sized out body))))
+
+; Function indices are positions in the reachable array. The entry at
+; index zero is the sole export. Calls in each body use those same indices.
+(fn module [(name text/T) (items (array/T Function))] bytes/T
+  (let/* [(out ((vector/create i32/T)))
+    (indices ((map/create i32/T i32/T)))
+    (arities ((vector/create i32/T)))
+    (types ((vector/create i32/T)))
+    (functions ((vector/create i32/T)))
+    (label ((vector/create i32/T)))
+    (exports ((vector/create i32/T)))
+    (code ((vector/create i32/T)))
+    (count (array/length items))]
+    (do
+      (if (= count 0) (trap) ())
+      (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
+
+      (unsigned functions count)
+      (array/for-each items (lambda [item]
+        (unsigned functions (type-index indices arities (get item parameters)))))
+      (unsigned types (vector/length arities))
+      (vector/fold arities () (lambda [_ n] (function-type types n)))
+      (section out 1 types)
+      (section out 3 functions)
+
+      (match (utf8/encode name)
+        ((Ok data) (append label data))
+        ((Err _) (trap)))
+      (vector/push exports 1)
+      (sized exports label)
+      (vector/push exports 0)
+      (unsigned exports 0)
+      (section out 7 exports)
+
+      (unsigned code count)
+      (array/for-each items (lambda [item] (function-body code item)))
+      (section out 10 code)
+      (bytes out))))

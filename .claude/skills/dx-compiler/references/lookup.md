@@ -47,6 +47,20 @@ Pass no names or `--from`. The first command prints `f (-> i32/T)`. The second c
 
 Use `./dx check FILE` for full program validation. This migration query checks function signatures and bodies within the supported subset. It does not independently validate every unused type or trait declaration.
 
+### Emitting an executable function
+
+Pass one name to `emit`. The command checks the local graph and writes a binary module to stdout only after every reachable function lowers successfully. Inspect the output with `wasm-tools print -` or pipe it directly to a runtime.
+
+```sh
+printf '%s\n' '(fn double [(x i32/T)] i32/T (* x 2))' |
+  ./dx run compiler/lookup.dx emit double |
+  node -e 'const bytes = require("node:fs").readFileSync(0)
+    const module = new WebAssembly.Module(bytes)
+    console.log(new WebAssembly.Instance(module).exports.double(21))'
+```
+
+This prints `42`. Use `--entry` and a read grant as for graph checks. The selected name becomes the sole export. Each reachable function needs monomorphic `i32/T` parameters and result. A private helper can be reached through its caller. For diagnostics check stderr, a nonzero exit status and empty stdout. See [migration tests](migration.md#executable-output) for coverage.
+
 ### Checking one function body
 
 Use `body` with the same inputs and options as `signature`. This example prints `(-> i32/T i32/T)`.

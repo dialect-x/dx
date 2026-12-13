@@ -4,6 +4,8 @@ The bootstrap compiles the dX components into WasmGC commands. Run these command
 
 | Stage | Files under `compiler/` | First check |
 | --- | --- | --- |
+| Wasm sections, immediates and function bodies | `binary.dx` | `./dx test compiler/binary_test.dx` |
+| Lowering and reachable calls | `emit.dx`, `lookup.dx` | `node tests/signatures.mjs --emit` |
 | Forms and spans | `reader.dx`, `ranges.dx` | `tests/commands.sh source-ranges` |
 | Files, imports, inline namespaces | `modules.dx`, `sources.dx`, `deps.dx` | `./dx test compiler/sources_test.dx` |
 | Names and visibility | `symbols.dx`, `lookup.dx` | `./dx test compiler/symbols_test.dx` |
@@ -74,3 +76,9 @@ For integer coverage, exercise both signed endpoints and a gap of one value. Com
 For record and array patterns, distinguish binding order from coverage order. Reverse the labels in a duplicate arm and check the original binder identities separately. Compare exact lengths and prefixes through one element beyond the longest pattern. Include an unconstrained product before a constrained sibling, such as `(P (:array :rest) true)`. The missing case should identify the sibling’s `false` value.
 
 For generic calls, check the same bound on an inferred call, an explicit call and a function reference. Resolve the bound in the callee’s namespace, each parent in its declaring namespace and diagnostic names in the caller’s namespace. Use two unrelated traits with the same name and a caller with two distinct type parameters to catch accidental matches. A diamond must share the common parent within each parameter while keeping the parameters separate.
+
+## Executable output
+
+Use [emit](lookup.md#emitting-an-executable-function) to exercise the migrated backend. Run `node tests/signatures.mjs --emit` during lowering edits. It compares execution and traps with independently assembled bootstrap WAT. Run `tests/commands.sh signatures` at integration to check the emitter’s own source as well.
+
+Reserve function indices on discovery so recursive calls see a stable target. Test both a deep tail cycle and a non-tail recursive call with pending arithmetic. Add an unreachable helper with a type outside the lowering subset and require identical bytes. For reordered labels, preserve evaluation order before loading arguments by parameter slot. Compare a shadowed local by binder identity and exercise both sides of index 127.
