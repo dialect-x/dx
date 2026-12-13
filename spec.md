@@ -6,14 +6,18 @@ The MoonBit compiler checks dX source and targets WasmGC through direct binary e
 The same compiler powers scripts, reusable command builds and the resident checker.
 The standard library is written in dX and embedded at build time.
 
-Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
-This path reads local imports and standard library sources through separate WASI directory grants.
+Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Set `DX_COMPILER` to an absolute path to select a trusted compiler for a shell session.
+An explicit `--compiler` takes precedence and an invalid selection fails without fallback.
+Formatting, inspection and running prebuilt Wasm bypass compiler selection.
+
+The standalone compiler reads local imports and standard library sources through separate WASI directory grants.
 It bypasses the MoonBit build and cache.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
 
 Use [`./dx deps --compiler FILE.wasm`](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) to inspect local libraries as S-expressions or JSON.
 The standalone launcher discovers `dx.lib` beside the entry file and resolves local libraries for checking, building, running, testing and position queries.
-Pass `--workspace DIR` immediately after the compiler path to include sibling libraries.
+Pass `--workspace DIR` after the compiler path or directly after the command when using `DX_COMPILER` to include sibling libraries.
 The compiler defaults to the entry directory and never passes its workspace grant to the script.
 The standalone compiler verifies version 2 Git lockfiles offline using [SHA-256](std/sha256.dx).
 The fetch adapter uses Git to retrieve committed sources and asks the selected compiler to validate the candidate lockfile before replacing the current one.
@@ -783,10 +787,9 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Exercise ordinary launcher commands without MoonBit from a fresh checkout.
-Let a developer select one trusted standalone compiler explicitly for a shell session with `DX_COMPILER`.
-Give an explicit `--compiler` precedence and avoid searching project directories for executables.
-Check the entire launcher workflow with a restricted search path and test unsupported options for clear diagnostics.
+Support `./dx check --stdio` with a standalone compiler.
+Compare repeated requests with one-shot checks after editing, deleting and restoring imports.
+Use the resident checker fixtures in `tests/check-session.mjs` to verify that errors leave the next request usable.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

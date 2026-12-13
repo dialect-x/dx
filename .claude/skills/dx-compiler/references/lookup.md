@@ -12,6 +12,9 @@ The launcher uses `tools/standalone.mjs` to supply the entry directory or explic
 The compiler opens files relative to each descriptor explicitly.
 A second WASI grant alone cannot redirect a lookup relative to descriptor 3.
 
+Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise `DX_COMPILER` in a fresh checkout with a restricted tool path.
+The command and self-hosting suites clear the inherited selection to keep the reference compiler independent.
+
 For a direct invocation from the checkout, run it with Wasmtime and grant the source directory with `--dir .`.
 Use `--std --entry tools/find-files.dx build` to produce an executable command or `--std --entry compiler/lookup.dx emit main` to export the ordinary dX function.
 Redirect stdout to a new Wasm file and check the exit status before using it.

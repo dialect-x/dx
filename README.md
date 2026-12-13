@@ -446,14 +446,20 @@ Run these commands from the repository root with Node.js and Wasmtime available.
 ```sh
 work=$(mktemp -d)
 node tools/bootstrap.mjs "$work/dx.wasm" /path/to/seed.wasm
-./dx search --compiler "$work/dx.wasm" 'fn main' examples/hello.dx
-./dx select --compiler "$work/dx.wasm" '(form fn main)' examples/hello.dx
-./dx check --compiler "$work/dx.wasm" examples/hello.dx
-./dx type --compiler "$work/dx.wasm" examples/hello.dx 5 5
-./dx definition --compiler "$work/dx.wasm" examples/hello.dx 6 6
-./dx run --compiler "$work/dx.wasm" examples/hello.dx "Hello from dX!"
-./dx test --compiler "$work/dx.wasm"
+export DX_COMPILER="$(cd "$work" && pwd)/dx.wasm"
+./dx search 'fn main' examples/hello.dx
+./dx select '(form fn main)' examples/hello.dx
+./dx check examples/hello.dx
+./dx type examples/hello.dx 5 5
+./dx definition examples/hello.dx 6 6
+./dx run examples/hello.dx "Hello from dX!"
+./dx test
 ```
+
+Choose a trusted compiler by absolute path so changing directories keeps the same selection.
+An explicit `--compiler FILE.wasm` immediately after the command overrides the shell setting for one invocation.
+An invalid selection fails without falling back to MoonBit.
+Run `unset DX_COMPILER` to restore the default compiler for source maps, WAT output or resident sessions.
 
 If you need a seed, use MoonBit to create one and try the rebuilt compiler on an example.
 

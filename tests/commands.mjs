@@ -5,6 +5,9 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
+// Keep the reference runs on the default compiler even in a standalone development shell.
+delete process.env.DX_COMPILER
+
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const {values, positionals} = parseArgs({allowPositionals: true, options: {
   native: {type: 'boolean'}, timings: {type: 'boolean'}, jobs: {type: 'string'},

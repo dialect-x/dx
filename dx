@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx definition [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx check [--stdio | --compiler FILE.wasm [--workspace DIR]] FILE | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx definition [--compiler FILE.wasm [--workspace DIR]] FILE LINE COLUMN | dx check [--stdio | --compiler FILE.wasm [--workspace DIR]] FILE | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Set DX_COMPILER to an absolute path to a trusted compiler. An explicit --compiler takes precedence.' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
 [[ $# -ge 2 || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
@@ -27,15 +28,36 @@ session_build() {
 run_session_tool() {
   DX_SESSION_BUILD_FD=3 exec node "$@" 3< <(session_build)
 }
+# Select the compiler before any command can start a MoonBit session.
+# A prebuilt module goes directly to the restricted linker.
+prebuilt=0
+if [[ $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ]]; then
+  prebuilt=1
+fi
+case $mode in
+  build|check|run|test|deps|fetch|type|definition|search|select|fix|locate)
+    if [[ $prebuilt == 0 && -n ${DX_COMPILER-} && ${1-} != --compiler ]]; then
+      if [[ $DX_COMPILER != /* || ! -f $DX_COMPILER || ! -r $DX_COMPILER ]]; then
+        echo 'DX_COMPILER must be an absolute path to a readable standalone compiler file.' >&2
+        exit 2
+      fi
+      set -- --compiler "$DX_COMPILER" "$@"
+    fi ;;
+esac
 if [[ $mode == locate ]]; then
   mode=run
-  set -- "$repo/tools/locate.dx" "$@"
+  if [[ $1 == --compiler ]]; then
+    [[ $# -ge 3 ]] || { usage; exit 2; }
+    set -- "$1" "$2" "$repo/tools/locate.dx" "${@:3}"
+  else
+    set -- "$repo/tools/locate.dx" "$@"
+  fi
 fi
 if [[ $mode == fetch ]]; then
   exec node "$repo/tools/fetch.mjs" "$@"
 fi
 if [[ $mode == deps ]]; then
-  if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
+  if [[ ( $# == 1 && ( $1 == --help || $1 == -h ) ) || ( $# == 3 && $1 == --compiler && ( $3 == --help || $3 == -h ) ) ]]; then
     echo 'Usage: dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR]'
     echo 'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).'
     exit 0
@@ -103,13 +125,18 @@ fi
 standalone=
 workspace=
 if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compiler ]]; then
-  [[ $# -ge 3 && -f $2 && $3 != --stdio ]] || { usage; exit 2; }
+  [[ $# -ge 3 ]] || { usage; exit 2; }
+  [[ -f $2 && -r $2 ]] || { echo 'Expected a readable --compiler file.' >&2; exit 2; }
   standalone=$2
   shift 2
   if [[ $1 == --workspace ]]; then
-    [[ $# -ge 3 && -n $2 && $3 != --stdio ]] || { usage; exit 2; }
+    [[ $# -ge 3 && -n $2 ]] || { usage; exit 2; }
     workspace=$2
     shift 2
+  fi
+  if [[ $1 == --stdio ]]; then
+    echo 'The standalone compiler does not support --stdio. Use a one-shot command or select the default compiler.' >&2
+    exit 2
   fi
 fi
 stdio=0
@@ -120,7 +147,7 @@ if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
 fi
 if [[ $mode == check && ( $# != 1 || $1 == --* ) ]]; then usage; exit 2; fi
 # Built modules use the restricted linker, with no inherited Preview 1 host.
-if [[ $mode == inspect || ( -z $standalone && $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ) ]]; then
+if [[ $mode == inspect || $prebuilt == 1 ]]; then
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The restricted linker currently supports Linux x86-64.' >&2; exit 2; }
   sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
   [[ -f $sdk/lib/libwasmtime.so ]] || { echo 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' >&2; exit 2; }

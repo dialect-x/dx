@@ -1,7 +1,10 @@
 # Running and distributing scripts
 
-To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition`.
+To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `type` or `definition`.
 For example, `./dx run --compiler dx.wasm examples/hello.dx world` prints `world`.
+For a whole shell session, set `export DX_COMPILER="$PWD/dx.wasm"` and run ordinary commands like `./dx check examples/hello.dx`.
+The path must be absolute and readable.
+Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER` to restore the default.
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
 This path skips the cache and supports Wasm and native builds.

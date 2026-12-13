@@ -28,9 +28,9 @@ no_sqlite() {
 "$dx" build "$repo/examples/capability.dx" -o both.wasm
 echo '(module (func (export "_start")))' | wasm-tools parse - -o pure.wasm
 expect 0 inspect pure.wasm
-expect 0 run --allow-ffi sqlite3 pure.wasm
+DX_COMPILER="$work/missing.wasm" expect 0 run --allow-ffi sqlite3 pure.wasm
 no_sqlite
-expect 0 run pure.wasm
+DX_COMPILER="$work/missing.wasm" expect 0 run pure.wasm
 expect 1 inspect both.wasm
 grep -Fq "DENY $wasi get-random-u64" out
 grep -Fq 'DENY ffi:sqlite3 sqlite3_libversion_number' out

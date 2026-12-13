@@ -8,6 +8,9 @@ import {fileURLToPath} from 'node:url'
 import {prepare} from './seed.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
+// Keep the reference runs on the default compiler even in a standalone development shell.
+delete process.env.DX_COMPILER
+
 const features = ['-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
 const [flag, destination] = process.argv.slice(2)
 if (process.argv.length !== 2 && (flag !== '--save-command' || !destination || process.argv.length !== 4)) {
@@ -207,7 +210,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
   const command = rebuildCommand(cwd)
   checkScripts(command, cwd)
-  for (const tool of ['search', 'select', 'deps', 'git-graph', 'git-libraries']) {
+  for (const tool of ['launcher', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
     execFileSync(process.execPath, [`tests/${tool}.mjs`, '--compiler', command], {stdio: 'inherit'})
   }
   checkSuites(command, cwd)
