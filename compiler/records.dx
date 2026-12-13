@@ -4,6 +4,7 @@
 (import sources)
 (import suggestions)
 (import symbols)
+(import variants)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -13,7 +14,7 @@
 ; Keep the declaration separate from the label used by the expression.
 (struct Field [(record symbols/Definition) (token reader/Form) (name text/T)
   (index i32/T) (mutable bool/T) (type signatures/Type) (presence Presence)])
-(enum Presence (Required) (Default reader/Form) (Optional reader/Form))
+(enum Presence (Required) (Default reader/Form) (CaseDefault reader/Form reader/Form variants/Case) (Optional reader/Form))
 (struct Input [(field Field) (label (option/T reader/Form)) (value reader/Form)])
 (struct Plan [(supplied (array/T Input)) (omitted (array/T Field))])
 
@@ -23,17 +24,21 @@
       (variant _ Some item))
     (_ (variant _ None))))
 
-(fn/private presence [(source sources/Source) (name text/T) (type signatures/Type)
+(fn/private presence [(ctx signatures/Context) (source sources/Source) (name text/T) (type signatures/Type)
   (parts (array/T reader/Form)) (start i32/T)] (result/T Presence signatures/Error)
   (if (= start (array/length parts)) (variant _ Ok (variant _ Required))
     (let/* [(marker (array/get parts start)) (remaining (- (array/length parts) start))]
       (match (get marker value)
         ((Keyword "packed") :when (and (>= remaining 2) (<= start 3))
-          (presence source name type parts (+ start 2)))
+          (presence ctx source name type parts (+ start 2)))
         ((Keyword "default") :when (= remaining 2)
           (let value (array/get parts (+ start 1))
-            (do (try-result (defaults/check source name type marker value))
-              (variant _ Ok (variant _ Default value)))))
+            (match (get value value)
+              ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "_")} (:as {value (Symbol label)} token)))
+                (let item (try-result (defaults/check-case ctx source name type marker label))
+                  (variant _ Ok (variant _ CaseDefault value token item))))
+              (_ (do (try-result (defaults/check source name type marker value))
+                (variant _ Ok (variant _ Default value)))))))
         ((Keyword "optional") :when (= remaining 1)
           (match (payload type)
             ((Some _) (variant _ Ok (variant _ Optional marker)))
@@ -53,7 +58,7 @@
               (let/* [(type (try-result (signatures/annotation ctx (array/get parts (+ at 1)))))
                 (declared (if (= (array/length parts) (+ at 2)) type
                   (try-result (signatures/annotation declaration (array/get parts (+ at 1))))))
-                (mode (try-result (presence (get item source) name declared parts (+ at 2))))]
+                (mode (try-result (presence declaration (get item source) name declared parts (+ at 2))))]
                 (variant _ Ok (new Field item token name index mutable type mode)))
               (raise (new signatures/Error (get item source) token (text/format "duplicate field '" name "'")))))
           (_ (raise (new signatures/Error (get item source) token "expected a field name"))))))
@@ -68,7 +73,7 @@
           {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} :rest))
           (if (and (text/= tag "struct/opaque") (! (text/= owner (get item owner))))
             (raise (new signatures/Error source use (text/format "opaque record '" (signatures/render-type type) "'")))
-            (let/* [(child (try-result (signatures/field-context ctx item head (get type args) (text/= tag "struct"))))
+            (let/* [(child (try-result (signatures/member-context ctx item head (get type args) (text/= tag "struct"))))
               (declaration (try-result (signatures/declaration-context ctx item head (text/= tag "struct"))))
               (seen ((set/create text/T)))]
               (array/try-init (- (array/length items) 1)

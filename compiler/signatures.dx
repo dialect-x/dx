@@ -8,6 +8,7 @@
 (import std/result)
 (import std/set)
 (import std/text)
+(import std/vector)
 
 ; Keep occurrence tokens distinct from the binders and declarations they resolve to.
 (enum Head (Builtin) (Variable reader/Form) (Named symbols/Definition)
@@ -72,10 +73,13 @@
     ((Group 40 items) items)
     (_ (array/literal reader/Form head))))
 
-(fn field-context [(ctx Context) (item symbols/Definition) (head reader/Form)
+(fn owner [(ctx Context)] text/T
+  (get (get ctx item) owner))
+
+(fn member-context [(ctx Context) (item symbols/Definition) (head reader/Form)
   (args (array/T Type)) (public-interface bool/T)] (result/T Context Error)
   (let params (type-params head)
-    (do (try-result (check-arity ctx head "record" (- (array/length params) 1) (array/length args)))
+    (do (try-result (check-arity ctx head (symbols/spelling (get ctx index) (get ctx display-owner) item) (- (array/length params) 1) (array/length args)))
       (instantiate ctx item params args (list/empty) public-interface))))
 
 (fn/private lookup-type [(ctx Context) (token reader/Form) (name text/T)] (result/T symbols/Definition Error)
@@ -168,22 +172,43 @@
 
 (struct Constructor [(type Type) (variables (array/T reader/Form))])
 
-; A bare generic record name introduces fresh inference slots for this use.
-; Only its declaration's own binders participate in field inference.
+(fn/private hole [(form reader/Form)] bool/T
+  (match (get form value) ((Symbol "_") true) (_ false)))
+
+; Only omitted arguments introduce inference slots. Keep the written hole
+; as the occurrence and the declaration parameter as the binder.
+(fn/private template [(ctx Context) (token reader/Form) (name text/T) (written (array/T reader/Form))]
+  (result/T Constructor Error)
+  (let item (try-result (lookup-type ctx token name))
+    (match (get (get item form) value)
+      ((Group 40 (:array _ head :rest))
+        (let/* [(child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false))
+          (vars (try-result (variables child head)))
+          (bare (= (array/length written) 0))
+          (_ (if bare () (try-result (check-arity ctx token name (array/length vars) (- (array/length written) 1)))))
+          (open ((vector/create reader/Form)))
+          (args (try-result (array/try-init (array/length vars) (lambda [(i i32/T)] (result/T Type Error)
+            (let/* [(binder (array/get vars i)) (site (if bare token (array/get written (+ 1 i))))]
+              (if (or bare (hole site))
+                (match (get binder value)
+                  ((Symbol param)
+                    (do (vector/push open binder)
+                      (variant _ Ok (new Type (get (get ctx item) source) site param
+                        (variant Head Variable binder) (array/literal Type)))))
+                  (_ (trap)))
+                (annotation ctx site)))))))
+          (resolved (try-result (named ctx token name args)))
+          (type (new Type (get (get ctx item) source) token
+            (symbols/spelling (get ctx index) (get ctx display-owner) item) resolved args))]
+          (variant _ Ok (new Constructor type (array/of-vector open)))))
+      (_ (raise (error ctx token "invalid constructor declaration"))))))
+
 (fn constructor [(ctx Context) (form reader/Form)] (result/T Constructor Error)
   (match (get form value)
-    ((Symbol name)
-      (let item (try-result (lookup-type ctx form name))
-        (match (get (get item form) value)
-          ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque"))}
-            head :rest))
-            (let/* [(child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false))
-              (vars (try-result (variables child head)))
-              (args (try-result (array/try-map vars (lambda [token] (annotation child token)))))
-              (type (new Type (get (get ctx item) source) form
-                (symbols/spelling (get ctx index) (get ctx display-owner) item) (variant Head Named item) args))]
-              (variant _ Ok (new Constructor type vars))))
-          (_ (variant _ Ok (new Constructor (try-result (annotation ctx form)) (array/literal reader/Form)))))))
+    ((Symbol name) :when (! (primitive name))
+      (template ctx form name (array/literal reader/Form)))
+    ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items)) :when (array/any items hole)
+      (template ctx token name items))
     (_ (variant _ Ok (new Constructor (try-result (annotation ctx form)) (array/literal reader/Form))))))
 
 (fn parameter [(ctx Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter Error)

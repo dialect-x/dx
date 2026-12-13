@@ -238,7 +238,9 @@ Positional `new` checks every field in declaration order, including fields with 
 
 Named construction accepts field shorthand and can use a known result type for `(new {:item})`. The checker supports boolean, text, unit, i32 and empty-array defaults. A named optional field takes a payload and wraps it once. Positional construction and `with` updates take the stored option directly. A later field or call argument can determine the input of an earlier lambda. To check a real optional field through aliases, run `./dx run --read-dir . compiler/lookup.dx --std --entry tests/optional_fields_test.dx body missing`.
 
-This query covers a subset of dX. Enum and wider numeric defaults, enum constructors, pattern matching and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
+Use `(variant Color Red)` for an explicit case or `(variant _ Some x)` when the surrounding expression supplies the enum type. Generic constructors can infer parameters from payloads and fill in individual holes, as in `(variant (Choice _ bool/T) Left 1)`. A record field can default to a case without a payload. Its declaring namespace determines which cases are accessible. Check a recursive payload with `./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body prepend`.
+
+This query covers a subset of dX. Wider numeric defaults, pattern matching and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
 
 ## Querying types
 

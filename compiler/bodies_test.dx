@@ -189,3 +189,26 @@
         {op (With {op (New (:array {value {op (Local a)}}))} (:array {value {op (Local b)}}))}))})
         (ref/same a b))
       (_ false))))
+
+(test "variants retain case declaration identity, use tokens and specialized payloads"
+  (let index (index-of "(enum (E A) (None) (Some A)) (fn f [] (E bool/T) (do (variant E Some 1) (variant _ Some true)))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Do (:array
+        {op (Variant x {token a index 1 payload (:array first)} (:array {type i}))}
+        {op (Variant y {token b index 1 payload (:array second)} (:array {type j}))}))})
+        (and (ref/same a b) (< (get a start) (get x start)) (< (get x start) (get y start))
+          (signatures/same first i) (signatures/same second j) (! (signatures/same i j))))
+      (_ false))))
+
+(test "an imported opaque enum default is resolved in its record's namespace"
+  (let index (index-of "(namespace n (enum/opaque E (A) (B)) (struct S [(e E :default (variant _ B))])) (fn f [] n/S (new n/S {}))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (New (:array {value {op (Variant use {definition {owner "n"} token declaration index 1} (:array))}}))})
+        (< (get declaration start) (get use start)))
+      (_ false))))
+
+(test "opaque enums never suggest inaccessible cases"
+  (let index (index-of "(namespace n (enum/opaque E (Secret))) (fn f [] n/E (variant _ Secre))")
+    (match (bodies/check index (signature index "f"))
+      ((Err {message msg}) (text/= msg "opaque enum 'n/E'"))
+      (_ false))))

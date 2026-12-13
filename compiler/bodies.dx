@@ -5,6 +5,7 @@
 (import signatures)
 (import sources)
 (import symbols)
+(import variants)
 (import std/array)
 (import std/list)
 (import std/option)
@@ -19,6 +20,7 @@
   (Function symbols/Definition (array/T signatures/Type)) (Call Expr (array/T Expr)) (Primitive text/T (array/T Expr))
   (Lambda (array/T signatures/Parameter) Expr) (Get Expr reader/Form records/Field)
   (New (array/T Initializer)) (With Expr (array/T Initializer))
+  (Variant reader/Form variants/Case (array/T Expr))
   (Default) (Absent) (Present Expr)
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)))
 (struct Initializer [(field records/Field) (label (option/T reader/Form)) (value Expr)])
@@ -100,12 +102,15 @@
         ((Err (MissingScope path)) (raise (error scope token (text/format "namespace unavailable in input: " path))))
         (_ (raise (unbound scope token name)))))))
 
+(fn/private arity [(scope Scope) (token reader/Form) (name text/T) (count i32/T) (given i32/T)]
+  (result/T unit/T signatures/Error)
+  (if (= given count) (variant _ Ok ())
+    (raise (error scope token (text/format "'" name "' expects " count
+      (if (= count 1) " argument, got " " arguments, got ") given)))))
+
 (fn/private check-count [(scope Scope) (items (array/T reader/Form)) (start i32/T) (name text/T) (count i32/T)]
   (result/T unit/T signatures/Error)
-  (let given (- (array/length items) start)
-    (if (= given count) (variant _ Ok ())
-      (raise (error scope (array/get items 0) (text/format "'" (if (= start 2) "apply" name) "' expects " count
-        (if (= count 1) " argument, got " " arguments, got ") given))))))
+  (arity scope (array/get items 0) (if (= start 2) "apply" name) count (- (array/length items) start)))
 
 (fn/private check-argument [(scope Scope) (name text/T) (i i32/T) (expected signatures/Type) (arg Expr)]
   (result/T unit/T signatures/Error)
@@ -322,10 +327,22 @@
 (fn/private omitted [(state inference/T) (raw records/Field)] Initializer
   (let/* [(field (resolved-field state raw))
     (value (match (get field presence)
+      ((CaseDefault form token item)
+        (new Expr form (get field type) (variant Op Variant token item (array/literal Expr))))
       ((Default form) (new Expr form (get field type) (variant Op Default)))
       ((Optional marker) (new Expr marker (get field type) (variant Op Absent)))
       ((Required) (trap))))]
     (new Initializer field (variant _ None) value)))
+
+(fn/private missing-type [(scope Scope) (type signatures/Type) (head reader/Form)
+  (label text/T) (variable text/T)] signatures/Error
+  (let token (match (array/find (get type args) (lambda [arg]
+    (match arg
+      ({head (Variable _) token {value (Symbol "_")}} (text/= variable (get arg name)))
+      (_ false))))
+    ((Some arg) (get arg token))
+    ((None) head))
+    (error scope token (text/format "cannot infer type argument '" variable "' for '" label "'"))))
 
 (fn/private initialize [(scope Scope) (plan records/Plan) (state inference/T) (pattern signatures/Type)
   (head reader/Form) (label text/T) (copy bool/T)] (result/T (array/T Initializer) signatures/Error)
@@ -334,7 +351,7 @@
       (lambda [i] (get (array/get inputs i) value))
       (lambda [i] (let input (array/get inputs i) (input-type (get input field) (wraps input copy)))))))
     (_ (try-result (inference/finish state) :map-error (lambda [variable]
-      (error scope head (text/format "cannot infer type argument '" variable "' for '" label "'")))))]
+      (missing-type scope pattern head label variable))))]
     (array/try-init (+ count (array/length (get plan omitted))) (lambda [i]
       (if (< i count)
         (provided scope state label (array/get inputs i) (array/get values i) copy)
@@ -375,6 +392,43 @@
     (state (inference/of-binders (array/literal reader/Form)))
     (updates (try-result (initialize scope plan state type base label true)))]
     (variant _ Ok (new Expr form (get value type) (variant Op With value updates)))))
+
+(fn/private enum-constructor [(scope Scope) (head reader/Form) (expected (option/T signatures/Type))]
+  (result/T signatures/Constructor signatures/Error)
+  (match (get head value)
+    ((Symbol "_")
+      (match expected
+        ((None) (raise (error scope head "cannot infer enum type, replace '_' with an enum name")))
+        ((Some type)
+          (if (variants/is-enum type)
+            (variant _ Ok (new signatures/Constructor type (array/literal reader/Form)))
+            (raise (error scope head (text/format "expected an enum type for '_', got " (signatures/render-type type))))))))
+    (_ (signatures/constructor (get scope context) head))))
+
+(fn/private make-variant [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (head reader/Form) (token reader/Form) (name text/T) (expected (option/T signatures/Type))]
+  (result/T Expr signatures/Error)
+  (let/* [(ctor (try-result (enum-constructor scope head expected)))
+    (pattern (signatures/underlying (get ctor type)))
+    (state (inference/of-binders (get ctor variables)))
+    (_ (match expected ((Some hint) (inference/collect state pattern hint)) (_ ())))
+    (label (match (inference/hint state pattern)
+      ((Some known) (signatures/render-type known))
+      ((None) (get pattern name))))
+    (all (try-result (variants/cases (get scope context) pattern (get scope source) head)))
+    (item (try-result (variants/lookup all (get scope source) token name (text/format "for " label))))
+    (types (get item payload))
+    (count (array/length types))
+    (_ (try-result (arity scope token name count (- (array/length items) 3))))
+    (args (try-result (infer-inputs scope state pattern (variant _ None) count
+      (lambda [i] (array/get items (+ i 3))) (lambda [i] (array/get types i)))))
+    (_ (try-result (inference/finish state) :map-error (lambda [variable]
+      (missing-type scope pattern head label variable))))
+    (payload (array/map types (lambda [type] (inference/substitute state type))))
+    (_ (try-result (validate scope name payload args 0)))
+    (resolved (new variants/Case (get item definition) (get item token) name (get item index) payload))
+    (result (inference/substitute state (get ctor type)))]
+    (variant _ Ok (new Expr form result (variant Op Variant token resolved args)))))
 
 (fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T) (expected (option/T signatures/Type))]
   (result/T Expr signatures/Error)
@@ -430,6 +484,8 @@
         ((Bound expr) (variant _ Ok expr))
         ((Declared sig) (reference scope form name sig expected))
         ((Missing) (raise (unbound scope form name)))))
+    ((Group 40 (:as (:array {value (Symbol "variant")} head (:as {value (Symbol name)} token) :rest) items))
+      (make-variant scope form items head token name expected))
     ((Group 40 (:array {value (Symbol "get")} input (:as {value (Symbol name)} label)))
       (let/* [(receiver (try-result (infer scope input)))
         (field (try-result (records/lookup (get scope context) (get scope owner) (get receiver type)

@@ -1,6 +1,7 @@
 (import reader)
 (import signatures)
 (import sources)
+(import variants)
 (import std/array)
 (import std/result)
 (import std/text)
@@ -12,6 +13,16 @@
     ((Substitution bound) (concrete bound))
     (_ (array/all (get type args) concrete))))
 
+(fn check-case [(ctx signatures/Context) (source sources/Source) (name text/T) (type signatures/Type)
+  (marker reader/Form) (label text/T)] (result/T variants/Case signatures/Error)
+  (if (! (variants/is-enum type))
+    (raise (new signatures/Error source marker (text/format "variant default for '" name "' needs an enum type")))
+    (let/* [(all (try-result (variants/cases ctx type source marker)))
+      (context (text/format "in default for '" name "'"))
+      (item (try-result (variants/lookup all source marker label context)))]
+      (if (= (array/length (get item payload)) 0) (variant _ Ok item)
+        (raise (new signatures/Error source marker (text/format "case '" label "' " context " requires a payload")))))))
+
 (fn check [(source sources/Source) (name text/T) (type signatures/Type)
   (marker reader/Form) (value reader/Form)] (result/T unit/T signatures/Error)
   (let/* [(expected (signatures/underlying type))
@@ -20,8 +31,6 @@
       ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
         (if (text/= (get expected name) "array/T") (variant _ Ok ())
           (raise (new signatures/Error source marker (text/format "empty array " label " needs an array type")))))
-      ((Group 40 (:array {value (Symbol "variant")} {value (Symbol "_")} {value (Symbol _)}))
-        (raise (new signatures/Error source marker (text/format "unsupported variant " label))))
       (_
         (if (! (concrete type))
           (raise (new signatures/Error source marker (text/format label " needs a concrete type")))

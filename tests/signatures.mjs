@@ -1,19 +1,22 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {cpSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
-const dir = mkdtempSync(join(tmpdir(), 'dx signatures '))
-const wasm = join(dir, 'lookup.wasm')
+const work = mkdtempSync(join(tmpdir(), 'dx signatures '))
+const dir = join(work, 'fixtures')
+const wasm = join(work, 'lookup.wasm')
+const compiled = join(work, 'lookup.cwasm')
+const features = ['-W', 'gc=y,function-references=y,tail-call=y']
 const entry = join(dir, 'main.dx')
 const compiler = createCompilerSession(readFile)
 
 function query(input, status = 0, {root, file, name = 'f', standard = false, kind = 'signature'} = {}) {
-  const result = spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y',
-    ...(root ? ['--dir', root + '::.'] : []), wasm, ...(file ? ['--entry', file] : []),
+  const result = spawnSync('wasmtime', ['run', ...features, '--allow-precompiled',
+    ...(root ? ['--dir', root + '::.'] : []), compiled, ...(file ? ['--entry', file] : []),
     ...(standard ? ['--std'] : []), kind, name], {input, encoding: 'utf8'})
   assert.equal(result.status, status, input + '\n' + result.stderr)
   assert.equal(status ? result.stdout : result.stderr, '')
@@ -30,7 +33,11 @@ function bootstrap(input) {
 }
 
 try {
+  mkdirSync(dir)
   execFileSync('./dx', ['build', 'compiler/lookup.dx', '-o', wasm])
+  // Precompile only this freshly built checker, outside the fixture grant.
+  // Each query still starts a fresh guest with its own input and permissions.
+  execFileSync('wasmtime', ['compile', ...features, wasm, '-o', compiled])
   for (const input of [
     '(fn f [] unit/T ())',
     '(fn f [(_ bool/T) (_ i32/T)] unit/T ())',
@@ -97,6 +104,10 @@ try {
   const built = bootstrap('(import dep :as d)\n(fn (f A) [(h (-> d/T A))] (d/Box A) (new (d/Box A) h))')
   assert.equal(query('', 0, {...local, kind: 'body'}), built)
 
+  writeFileSync(dep, '(struct T []) (type/alias (Callback A) (-> T A)) (enum (E B) (Empty) (Run (Callback B)))')
+  const variant = bootstrap('(import dep :as d)\n(fn (f T) [(h (-> d/T T))] (d/E T) (variant (d/E T) Run h))')
+  assert.equal(query('', 0, {...local, kind: 'body'}), variant)
+
   // Use the same option declaration as real programs, through an alias.
   cpSync('std', join(dir, 'std'), {recursive: true, errorOnExist: true, force: false})
   const standardBody = {...local, kind: 'body', standard: true}
@@ -125,6 +136,7 @@ try {
   // Compare live declarations and bodies, including the checker itself.
   for (const [file, name, kind = 'signature'] of [
     ['std/array.dx', 'any', 'body'], ['std/array.dx', 'of-iter', 'body'], ['std/list.dx', 'filter', 'body'],
+    ['std/list.dx', 'empty', 'body'], ['std/list.dx', 'prepend', 'body'],
     ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
     ['compiler/bodies.dx', 'error', 'body'], ['std/pair.dx', 'make', 'body'],
     ['compiler/bodies.dx', 'arrow', 'body'], ['compiler/sources.dx', 'location', 'body'],
@@ -213,7 +225,18 @@ try {
     '(struct (Box A) [(x A) (mut y bool/T)]) (fn (f T) [(s (Box T)) (x T)] (Box T) (with s {y true :x}))',
     '(struct S [(x i32/T) (h (-> i32/T bool/T))]) (fn f [(s S)] S (with s {h (lambda [v] (< v 2))}))',
     '(struct (S A) [(xs (array/T A) :default (array/literal _))]) (fn f [] (S bool/T) (new {}))',
+    '(enum Color (Red) (Blue)) (fn f [] Color (variant Color Red))',
+    '(enum/opaque E (X) (Pair i32/T bool/T)) (type/alias P E) (fn f [] E (variant P Pair 1 true))',
+    '(enum (E A) (Some A)) (fn f [] unit/T (do (variant E Some true) ()))',
+    '(enum (E A) (Some A) (None)) (fn (f T) [(x T)] (E T) (if true (variant _ Some x) (variant E None)))',
+    '(enum (E A) (Some A)) (type/alias (M X) (E X)) (fn f [] (M bool/T) (variant M Some true))',
+    '(struct (S T) [(e (M T) :default (variant _ None))]) (type/alias (M A) (E A)) (enum (E T) (Some T) (None)) (fn f [] (S bool/T) (new {}))',
     '(fn (g A B) [(h (-> A B)) (x A)] B (h x)) (fn f [] bool/T (g (lambda [x] (< x 1)) 0))',
+    '(enum (E A) (First) (More A (E A))) (fn f [] (E i32/T) (variant _ More 1 (variant _ First)))',
+    '(enum (E A B) (X A B)) (fn f [] (E i32/T bool/T) (variant (E _ bool/T) X 1 false))',
+    '(enum (E A B) (X A B)) (fn f [] unit/T (do (variant (E i32/T _) X 1 false) ()))',
+    '(struct (Pair A B) [(a A) (b B)]) (fn f [] bool/T (get (new (Pair _ bool/T) 1 true) b))',
+    '(namespace n (enum/opaque E (X)) (struct S [(x E :default (variant _ X))])) (fn f [] n/S (new n/S {}))',
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
@@ -254,6 +277,20 @@ try {
     '(struct S [(x bool/T :default 0)]) (fn f [] S (new S {}))',
     '(struct (Box A) [(x A :default 1)]) (fn f [] (Box i32/T) (new {}))',
     '(struct S [(x i32/T :optional)]) (fn f [] S (new S {}))',
+    '(enum E (Some bool/T)) (fn f [] E (variant E Som true))',
+    '(enum E (Some bool/T)) (fn f [] E (variant E Some))',
+    '(enum E (None)) (fn f [] E (variant E None true))',
+    '(enum (E A) (Some A)) (fn f [] (E bool/T) (variant _ Some 1))',
+    '(enum (E A) (X A A)) (fn f [] unit/T (do (variant E X true 1) ()))',
+    '(enum (E A) (X)) (fn f [] unit/T (do (variant E X) ()))',
+    '(fn f [] bool/T (variant _ X))',
+    '(fn f [] unit/T (do (variant _ X) ()))',
+    '(enum E (X i32/T)) (struct S [(e E :default (variant _ X))]) (fn f [] S (new {}))',
+    '(enum E (X)) (struct S [(e E :default (variant _ Y))]) (fn f [] S (new {}))',
+    '(struct S [(e i32/T :default (variant _ X))]) (fn f [] S (new {}))',
+    '(enum (E A B) (X A)) (fn f [] unit/T (do (variant (E i32/T _) X 1) ()))',
+    '(enum (E A) (X A)) (fn f [] (E bool/T) (variant (E _) X 1))',
+    '(enum E (Alpha)) (struct S [(x E :default (variant _ Alpa))]) (fn f [] S (new S {}))',
     '(fn f [] bool/T 1)',
     '(fn f [(x i32/T)] bool/T x)',
     '(fn f [] i32/T (if 1 2 3))',
@@ -299,6 +336,10 @@ try {
   for (const [input, expected, diagnostic] of [
     ['(struct S [(x i32/T :default 0)]) (fn f [] S (new S))', /WrongArity/, /expects 1 field, got 0/],
     ['(struct S []) (fn f [] S (new S 1))', /WrongArity/, /expects 0 fields, got 1/],
+    ['(fn f [] bool/T (variant bool/T X))', /ExpectedEnum/, /expected an enum.*bool\/T/i],
+    ['(namespace n (enum/opaque E (X))) (fn f [] n/E (variant n/E X))', /OpaqueEnum/, /opaque.*n\/E/i],
+    ['(namespace n (enum/opaque E (X))) (struct S [(e n/E :default (variant _ X))]) (fn f [] S (new {}))',
+      /OpaqueEnum/, /opaque.*n\/E/i],
     ['(namespace m (struct/opaque T [])) (fn f [] m/T (new m/T))', /OpaqueRecord/, /opaque record 'm\/T'/],
     ['(fn f [] i32/T (with 1 {}))', /ExpectedRecord/, /expected a record, got i32\/T/],
     ['(namespace m (struct/opaque T [])) (fn f [(s m/T)] m/T (with s {}))', /OpaqueRecord/, /opaque record 'm\/T'/],
@@ -331,5 +372,5 @@ try {
   assert.match(query('(fn (f (A Trait)) [(x A)] A x)', 1), /unsupported generic parameter/)
   assert.match(query('(fn f [(x i32/T :default 1)] i32/T x)', 1), /unsupported parameter/)
 } finally {
-  rmSync(dir, {recursive: true, force: true})
+  rmSync(work, {recursive: true, force: true})
 }
