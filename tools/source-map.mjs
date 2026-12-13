@@ -62,7 +62,13 @@ if (traps.length) {
     if (!trap || binary[offset] !== trap.original || probe[offset] !== trap.changed) {
       throw new Error('Invalid trap probe at byte ' + offset)
     }
-    traps[count++].offset = offset
+    trap.offset = offset
+    trap.end = offset + 1
+    // A call includes its unsigned LEB128 function index.
+    if (trap.original === 0x10) {
+      while (binary[trap.end++] & 0x80) {}
+    }
+    count++
   }
   if (count !== traps.length) throw new Error('Missing trap instruction')
 }
@@ -85,8 +91,8 @@ for (const [ordinal, path, line, column] of mapping) {
   while (cursor < traps.length && traps[cursor].offset < end) {
     const trap = traps[cursor++]
     mapped(trap.offset, index, trap.line, trap.column)
-    if (trap.offset + 1 < end && traps[cursor]?.offset !== trap.offset + 1) {
-      mapped(trap.offset + 1, index, line, column)
+    if (trap.end < end && traps[cursor]?.offset !== trap.end) {
+      mapped(trap.end, index, line, column)
     }
   }
   if (!api.unmapped(segments, end)) throw new Error('Invalid function end at byte ' + end)

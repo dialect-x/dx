@@ -1,6 +1,8 @@
 // Probe instructions have the same encoded width as the original opcodes.
 // Addition and opposite-signed truncation preserve the operand and result types.
 const probes = new Map([
+  // Only assemble the probe. A return_call preserves the index bytes.
+  ['call', [0x10, 'return_call', 0x12]],
   ['unreachable', [0x00, 'nop', 0x01]],
   ['i32.div_s', [0x6d, 'i32.add', 0x6a]],
   ['i32.div_u', [0x6e, 'i32.add', 0x6a]],

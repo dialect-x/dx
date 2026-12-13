@@ -1102,7 +1102,7 @@ fn FunctionRegistry::fresh_pair_fields(
   }
   match value.op {
     RecordNew(index) if index == heap => Some((first, second))
-    DirectCall(index) => {
+    DirectCall(index, _) => {
       let decl = self.functions[index]
       guard decl.params is [(Symbol(x), left), (Symbol(y), right)] &&
         x != "_" &&

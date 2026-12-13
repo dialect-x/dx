@@ -140,6 +140,41 @@ try {
   assert.doesNotMatch(readFileSync(wat, 'utf8'), /dx\.trap/)
   const stripped = execFileSync('wasm-tools', ['strip', '-d', '^(name|sourceMappingURL)$', wasm])
   assert.deepEqual(readFileSync(plain), stripped)
+
+  // A direct call spans the opcode and the entire function index. Keep
+  // enough exports live to force a two-byte index after tree shaking.
+  const wide = ['(fn unused [] i32/T 0)']
+  for (let i = 0; i < 128; i++) {
+    wide.push(`(fn f${i} [] i32/T ${i}) (export "f${i}" f${i})`)
+  }
+  wide.push('(fn divide [(x i32/T)] i32/T (i32// 42 x))', '(export "divide" divide)',
+    '(fn caller [(x i32/T)] i32/T', '  (+ 1 (divide x)))',
+    '(export "caller" caller)', '(fn main [] unit/T ())')
+  writeFileSync(file, wide.join('\n'))
+  execFileSync(dx, ['build', file, '--source-map', '-o', wasm])
+  const wideListing = execFileSync('wasm-tools', ['print', '--print-offsets', wasm], {encoding: 'utf8'})
+  const index = Number(/\(export "divide" \(func (\d+)\)\)/.exec(wideListing)[1])
+  assert.ok(index >= 128 && index < 16384)
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasm)),
+    {wasi_snapshot_preview1: {proc_exit() {}}})
+  assert.equal(instance.exports.caller(2), 22)
+  assert.throws(() => instance.exports.caller(0), error => {
+    assert.ok(error instanceof WebAssembly.RuntimeError)
+    const frames = [...error.stack.matchAll(/wasm-function\[(\d+)\]:(0x[0-9a-f]+)/g)]
+    assert.equal(Number(frames[0][1]), index)
+    const call = Number(frames[1][2])
+    const bytes = readFileSync(wasm)
+    assert.deepEqual([...bytes.subarray(call, call + 4)], [0x10, index & 127 | 128, index >> 7, 0x6a])
+    const line = wide.indexOf('  (+ 1 (divide x)))') + 1
+    const site = `main.dx:${line}:8`
+    assert.deepEqual(query(JSON.parse(readFileSync(wasm + '.map')),
+      [frames[1][2], String(call + 1), String(call + 2), String(call + 3)]),
+      [site, site, site, `main.dx:${line}:3`])
+    return true
+  })
+  execFileSync(dx, ['build', file, '-o', plain])
+  assert.deepEqual(readFileSync(plain),
+    execFileSync('wasm-tools', ['strip', '-d', '^(name|sourceMappingURL)$', wasm]))
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

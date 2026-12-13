@@ -2381,6 +2381,7 @@ fn Scope::finish_call(
       operands,
     )
   }
+  let site = self.instruction_position(call.callee)
   if template.forward_order is Some(order) {
     // Check in lambda order, then call the original specialization. Composing
     // the slot maps keeps argument evaluation in the caller's written order.
@@ -2395,7 +2396,7 @@ fn Scope::finish_call(
         (indices.map(i => operands[i]), indices.map(i => order[i]))
     }
     return self.ordered_operation(
-      self.registry.direct_call(idx, written),
+      self.registry.direct_call(idx, written, site~),
       slots,
     )
   }
@@ -2413,7 +2414,7 @@ fn Scope::finish_call(
   if call.evaluation_order is Some(order) {
     let written = order.map(i => operands[i])
     return self.ordered_operation(
-      self.registry.direct_call(idx, written),
+      self.registry.direct_call(idx, written, site~),
       order,
     )
   }
@@ -2431,7 +2432,7 @@ fn Scope::finish_call(
     is Some(simpler) {
     return simpler
   }
-  self.registry.direct_call(idx, operands)
+  self.registry.direct_call(idx, operands, site~)
 }
 
 ///|
@@ -2488,6 +2489,7 @@ fn FunctionRegistry::direct_call(
   self : FunctionRegistry,
   index : Int32,
   operands : Array[CheckedExpr],
+  site~ : (Int32, Int32)? = None,
 ) -> CheckedExpr {
   let ty = self.functions[index].result
   if index < self.imported.length() && ty == UnitType {
@@ -2500,7 +2502,8 @@ fn FunctionRegistry::direct_call(
     }
     strict_operation(ty, ImportedPair(index, layout.heaps, normalize), operands)
   } else {
-    strict_operation(ty, DirectCall(index), operands)
+    let position = if index < self.imported.length() { None } else { site }
+    strict_operation(ty, DirectCall(index, position), operands)
   }
 }
 

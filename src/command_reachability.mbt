@@ -73,7 +73,8 @@ fn FunctionRegistry::command_reachability(
         VisitOperands => {
           // A later read restores the callee. The operand walk already
           // tracks any deferred dependencies of the arguments themselves.
-          if slot is Some(index) && item.op is (DirectCall(_) | LambdaCall(_)) {
+          if slot is Some(index) &&
+            item.op is (DirectCall(_, _) | LambdaCall(_)) {
             waiting.get_or_init(index, () => []).push({ ..item, operands: [], })
           }
           discarded.append(item.operands)
@@ -200,7 +201,7 @@ fn FunctionRegistry::command_reachability(
     }
     let expr = pending.pop().unwrap().command_branch()
     match expr.op {
-      DirectCall(index) | ImportedProcedure(index) => visit(index)
+      DirectCall(index, _) | ImportedProcedure(index) => visit(index)
       ImportedPair(index, _, normalize) => {
         visit(index)
         if normalize {
@@ -522,7 +523,7 @@ priv struct CommandTotals {
 /// An indirect closure call may invoke an arbitrary function.
 fn CommandTotals::target(self : CommandTotals, op : Instruction) -> Int32? {
   match op {
-    DirectCall(index) if index >= self.first => Some(index - self.first)
+    DirectCall(index, _) if index >= self.first => Some(index - self.first)
     LambdaCall(index) => Some(self.bodies.length() + index)
     _ => None
   }
@@ -810,7 +811,7 @@ fn CheckedExpr::strict_command_operand(
     ResultBlock
     | LocalSet(_)
     | LocalTee(_)
-    | DirectCall(_)
+    | DirectCall(_, _)
     | LambdaCall(_)
     | VariantNew(_, _)
     | RecordNew(_)

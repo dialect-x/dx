@@ -69,7 +69,7 @@ pub fn form_ranges(source : String) -> Array[(Int32, Int32)] raise ReadError {
 ///|
 priv struct SourceFunction {
   start : Int32
-  traps : Array[(Form, Int32, Int32)]
+  heads : Map[String, Array[(Form, Int32, Int32)]]
   lambdas : Array[(Form, Int32)]
 }
 
@@ -149,7 +149,7 @@ fn read_forms(
         let origin = SourceFunction::{
           start: body_start,
           lambdas: [],
-          traps: [],
+          heads: Map([]),
         }
         current_function = Some(origin)
         let owner = if parents.length() == 2 &&
@@ -267,19 +267,28 @@ fn read_forms(
           token_form
         }
         // Head tokens arrive in source order, even for nested expressions.
-        // Advance once across each span instead of rescanning the file per trap.
+        // Advance once across each span instead of rescanning the file per instruction.
         if forms.is_empty() &&
           current_function is Some(origin) &&
           form is Symbol(name) &&
-          is_trap_head(name) &&
-          parents.last() is Some((_, ')', opener)) {
+          parents.last() is Some((siblings, ')', inner)) {
+          // In ((f T) x), the outer opener starts the call.
+          let opener = if siblings.is_empty() &&
+            parents.length() >= 2 &&
+            parents[parents.length() - 2] is (_, ')', outer) {
+            outer
+          } else {
+            inner
+          }
           position = advance_position(
             source[position_start:opener],
             position,
             utf16=true,
           )
           position_start = opener
-          origin.traps.push((form, position.0 - 1, position.1 - 1))
+          origin.heads
+          .get_or_init(name, () => [])
+          .push((form, position.0 - 1, position.1 - 1))
         }
         if document is Some(doc) &&
           (

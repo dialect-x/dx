@@ -41,7 +41,7 @@ try {
       return Number(new RegExp('\\(export "' + label + '" \\(func (\\d+)\\)\\)').exec(listing)[1])
     }
     const address = row => Number.parseInt(/\(;@([\da-f]+)/.exec(row)[1], 16)
-    function verifyBody(index, path, line, column) {
+    function verifyBody(index, path, line, column, firstColumn = column) {
       const first = lines.findIndex(row => row.includes('(func (;' + index + ';)'))
       assert.ok(first >= 0)
       const last = lines.findIndex((row, i) => i > first && /^\(;@[\da-f]+\s+;\)  \)$/.test(row))
@@ -52,25 +52,28 @@ try {
       assert.equal(position.generatedColumn, start)
       assert.equal(position.originalSource, path)
       assert.equal(position.originalLine, line)
-      assert.equal(position.originalColumn, column)
-      assert.equal(decoded.findEntry(0, end - 1).generatedColumn, start)
+      assert.equal(position.originalColumn, firstColumn)
+      const restored = decoded.findEntry(0, end - 1)
+      assert.equal(restored.originalSource, path)
+      assert.equal(restored.originalLine, line)
+      assert.equal(restored.originalColumn, column)
       assert.equal(decoded.findEntry(0, end).generatedColumn, end)
       return instructions
     }
     const entryPath = '../src%20%23.dx', depPath = '../support.dx'
-    verifyBody(exported('probe'), entryPath, expectedLine, expectedColumn)
+    verifyBody(exported('probe'), entryPath, expectedLine, expectedColumn, expectedColumn + source[4].indexOf('(u/greeting)') - 2)
     verifyBody(exported('label'), entryPath, 3, line.indexOf('"🙂"'))
-    const greeting = verifyBody(exported('greeting'), depPath, 5 + helperShift, 2)
+    const greeting = verifyBody(exported('greeting'), depPath, 5 + helperShift, 2, declarations[5].indexOf('(message)'))
     const called = greeting.map(row => /\b(?:return_)?call (\d+)$/.exec(row)).filter(Boolean)
     assert.equal(called.length, 2)
     verifyBody(Number(called[0][1]), depPath, 1 + helperShift, 2)
     verifyBody(Number(called[1][1]), depPath, 3 + helperShift, 2)
     const segments = payload.mappings.split(',')
-    assert.equal(segments.length, 10)
+    assert.equal(segments.length, 12)
     // Every unmapped marker encodes just the generated delta (one VLQ field).
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
     assert.deepEqual(segments.map(segment =>
-      [...segment].filter(c => alphabet.indexOf(c) < 32).length), [4,1,4,1,4,1,4,1,4,1])
+      [...segment].filter(c => alphabet.indexOf(c) < 32).length), [4,1,4,4,1,4,1,4,4,1,4,1])
     assert.equal(execFileSync('wasmtime', ['run', wasm], {encoding: 'utf8'}), '🙂\n')
     return bytes
   }

@@ -13388,6 +13388,28 @@ test "command trap markers use the opener and UTF-16 source columns" {
 }
 
 ///|
+test "direct call trap markers distinguish repeated calls and skip tail calls" {
+  let source =
+    #|(fn (id A) [(x A)] A x)
+    #|(fn both [] i32/T
+    #|  (+ (id 1)
+    #|    ((id i32/T) 2)))
+    #|(fn tail [] i32/T (both))
+    #|(export "tail" tail)
+    #|(fn main [] unit/T ())
+  let wat = @dx.compile_source_with_loader(
+    source,
+    name => raise @dx.UnknownModule(name),
+    command=true,
+    command_body=fn(_, _, _) { () },
+  )
+  assert_true(wat.contains("call (;dx.trap 2 5;)"))
+  assert_true(wat.contains("call (;dx.trap 3 4;)"))
+  assert_true(wat.contains("return_call "))
+  assert_false(wat.contains("return_call (;dx.trap"))
+}
+
+///|
 test "arithmetic trap markers retain nested heads and skip ordinary compilation" {
   let source =
     #|(fn divide [(x i32/T) (y i32/T)] i32/T
@@ -13412,7 +13434,8 @@ test "arithmetic trap markers retain nested heads and skip ordinary compilation"
   assert_eq(
     mapped
     .replace_all(old=" (;dx.trap 1 11;)", new="")
-    .replace_all(old=" (;dx.trap 2 4;)", new=""),
+    .replace_all(old=" (;dx.trap 2 4;)", new="")
+    .replace_all(old=" (;dx.trap 3 23;)", new=""),
     plain,
   )
 }

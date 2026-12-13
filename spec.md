@@ -16,9 +16,9 @@ Start with the [quick start](README.md#quick-start). The following references de
 | Decoding and recovering modules | [WebAssembly reader](.claude/skills/dx/references/wasm-reader.md) |
 | Running, building, testing and editing | [Commands](.claude/skills/dx/references/commands.md) |
 
-[Source maps](.claude/skills/dx/references/commands.md#source-maps) locate user function and lambda bodies, explicit traps, integer division and remainder, and trapping float-to-integer conversions. With `./dx build FILE --source-map`, [nested divisions](tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
+[Source maps](.claude/skills/dx/references/commands.md#source-maps) locate user function and lambda bodies, direct calls to named dX functions, explicit traps, integer division and remainder, and trapping float-to-integer conversions. With `./dx build FILE --source-map`, [nested divisions](tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
 
-[`./dx run --source-map FILE`](.claude/skills/dx/references/commands.md#source-maps) appends source locations to recognized Wasmtime traps. Both the CLI and embedded runner preserve the guest’s exit status. [Run tests](tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.
+[`./dx run --source-map FILE`](.claude/skills/dx/references/commands.md#source-maps) appends source locations to recognized Wasmtime traps. A caller frame identifies which direct call reached the failing function. Tail calls retain no caller frame. Both the CLI and embedded runner preserve the guest’s exit status. [Run tests](tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.
 
 The build tool uses [std/source-map](.claude/skills/dx/references/standard-library.md#wasm-source-map-segments) to encode byte offsets and original source positions in dX. The encoder validates each segment before changing its state. Use `result/is-ok` to check success or match the error for details.
 
@@ -268,7 +268,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Map a caller’s frame to the direct call expression when a named dX callee traps. Distinguish two call sites in the same function and check a call with a multi-byte function index. Keep tail calls and tree shaking intact. Verify both `dx run --source-map` and a portable build with `dx locate`.
+Extend caller locations to calls through local function values. Exercise a captured closure called twice in one body. Check the failing call in `dx run --source-map` and `dx locate`, preserve tail calls and compare stripped binaries with ordinary builds.
 
 ## Design goals
 

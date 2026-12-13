@@ -112,7 +112,7 @@ fn Scope::capture_test_equality(
       let kind = if ty == TextType { "text" } else { ty.wat() }
       (kind, op, kind, None)
     }
-    DirectCall(index) => {
+    DirectCall(index, _) => {
       let target = self.registry.functions[index].name
       guard target == "equal/same" &&
         self.registry.privacy.function_owners.get(target) == Some("std/equal") else {

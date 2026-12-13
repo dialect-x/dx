@@ -213,13 +213,13 @@ cached_command() {
     read -r compiler_hash _ && read -r wat_hash _ &&
       (set -o pipefail; cd -- "$work" && { printf '%s  command.wat\n' "$wat_hash"; cat; } | sha256sum --check --strict --status)
   } < "$work/checksums" || return 1
-  # Source locations are inert comments for assembly. Text output needs
-  # Node's string-aware marker removal and its terminating newline.
+  # The compiler emits single-line WAT. Preserve each quoted string as
+  # capture 1 and remove only markers outside strings, as in stripTrapMarkers.
   if [[ $format == wat ]]; then
-    local marker=0
-    grep -Fq '(;dx.trap ' "$work/command.wat" || marker=$?
-    [[ $marker == 1 ]] || return 1
     printf '\n' >> "$work/command.wat" || return 1
+    LC_ALL=C sed -E 's/("([^"\\]|\\.)*")| \(;dx\.trap [0-9]+ [0-9]+;\)/\1/g' \
+      "$work/command.wat" > "$work/plain.wat" || return 1
+    mv -- "$work/plain.wat" "$work/command.wat" || return 1
   fi
   if [[ $mode == run || $format == native ]]; then detect_host_imports; fi
   if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]] && assemble_run; then

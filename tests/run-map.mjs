@@ -30,6 +30,7 @@ try {
     '        ((Err _) (cli/exit 9)))',
     '      (match arg',
     '        ("trap" (cli/println (math/divide 0)))',
+    '        ("other" (cli/println (math/divide 0)))',
     '        ("exit" (cli/exit 37))',
     '        (_ (cli/println arg))))))',
   ].join('\n'))
@@ -60,7 +61,10 @@ try {
     assert.equal(trap.stdout, message)
     assert.ok(trap.stderr.startsWith(message))
     assert.match(trap.stderr, /integer divide by zero/)
-    assert.match(trap.stderr.slice(message.length), /dX source locations\n  0: math\.dx:3:5\n  1: entry%20%23\.dx:4:3\n$/)
+    assert.match(trap.stderr.slice(message.length), /dX source locations\n  0: math\.dx:3:5\n  1: entry%20%23\.dx:10:30\n$/)
+    const other = run([...flags, ...mapped], 'other')
+    assert.equal(other.status, plain.status)
+    assert.match(other.stderr, /dX source locations\n  0: math\.dx:3:5\n  1: entry%20%23\.dx:11:31\n$/)
   }
   writeFileSync(helper, '\n\n' + divide)
   assert.match(run(mapped, 'trap').stderr, /0: math\.dx:5:5/)

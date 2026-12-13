@@ -861,7 +861,7 @@ priv enum Instruction {
   TaggedCatch(Array[CatchArm])
   HandleSuspension(Array[ResumeHandler])
   ExitSequence
-  DirectCall(Int32)
+  DirectCall(Int32, (Int32, Int32)?)
   FunctionReference(Int32, String)
   GlobalAccess(String, Bool)
   // One checked operand per field. Native multi-value packing instead
@@ -971,7 +971,7 @@ fn FunctionRegistry::native_result_steps(
         current = right
       } else if i == 0 &&
         current.op
-        is (DirectCall(_) | ImportedPair(_, _, _) | IndirectPair(_, _, _)) {
+        is (DirectCall(_, _) | ImportedPair(_, _, _) | IndirectPair(_, _, _)) {
         forward = true
         break
       } else {
@@ -1389,7 +1389,7 @@ fn CheckedExpr::emit(
           procedure("call \{idx}")
         }
       }
-      DirectCall(idx) =>
+      DirectCall(idx, site) =>
         if tail && native_targets is Some(targets) {
           targets.push(idx)
           out.write_string("return_call $values\{idx}")
@@ -1397,7 +1397,11 @@ fn CheckedExpr::emit(
           if tail {
             out.write_string("return_")
           }
-          out.write_string("call \{emitted_index(live, idx)}")
+          out.write_string("call")
+          if !tail && site is Some((line, column)) {
+            out.write_string(" (;dx.trap \{line} \{column};)")
+          }
+          out.write_string(" \{emitted_index(live, idx)}")
         }
       IndirectPair(signature, heaps, normalizer) =>
         if tail && pair_entry {
@@ -3629,30 +3633,29 @@ fn trapping_numeric_op(op : String) -> Bool {
 }
 
 ///|
-fn is_trap_head(name : String) -> Bool {
-  guard name.has_prefix("i32/") || name.has_prefix("i64/") else {
-    return name == "trap"
-  }
-  if opcode(name) is Some((op, _, _)) {
-    return trapping_numeric_op(op)
-  }
-  scalar_op(name) is Some((op, _, _, _)) && trapping_numeric_op(op)
-}
-
-///|
-fn Scope::mapped_instruction(self : Scope, head : Form, op : String) -> String {
+fn Scope::instruction_position(self : Scope, head : Form) -> (Int32, Int32)? {
   if self.registry.map_instructions &&
     self.registry.documents is Some(docs) &&
-    (op == "unreachable" || trapping_numeric_op(op)) {
+    head is Symbol(name) {
     for doc in docs {
-      if doc.function_bodies.get(self.decl.name) is Some(origin) {
-        for (token, line, column) in origin.traps {
+      if doc.function_bodies.get(self.decl.name) is Some(origin) &&
+        origin.heads.get(name) is Some(heads) {
+        for (token, line, column) in heads {
           if physical_equal(token, head) {
-            return "\{op} (;dx.trap \{line} \{column};)"
+            return Some((line, column))
           }
         }
       }
     }
+  }
+  None
+}
+
+///|
+fn Scope::mapped_instruction(self : Scope, head : Form, op : String) -> String {
+  if (op == "unreachable" || trapping_numeric_op(op)) &&
+    self.instruction_position(head) is Some((line, column)) {
+    return "\{op} (;dx.trap \{line} \{column};)"
   }
   op
 }
