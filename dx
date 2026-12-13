@@ -196,8 +196,10 @@ assemble_run() {
     rm -f -- "$temp"
   fi
 }
+clock_import='(import "wasi:clocks/monotonic-clock@0.2.0" "now"'
+process_import='(import "dx_process_v1" "run"'
 cached_command() {
-  local key record wat_hash missing=
+  local key record wat_hash clock process missing=
   command -v jq >/dev/null && command -v sha256sum >/dev/null || return 1
   key=$(printf %s "$entry" | sha256sum) || return 1
   record=$repo/_build/dx-commands-v1/${key%% *}.json
@@ -207,11 +209,14 @@ cached_command() {
   elif [[ ! -e ${entry%/*}/dx.lock ]]; then
     missing=${entry%/*}/dx.lock
   fi
-  jq -sj --arg entry "$entry" --arg missing "$missing" -f "$repo/tools/cached-run.jq" \
+  jq -sj --arg entry "$entry" --arg missing "$missing" \
+    --arg clock "$clock_import" --arg process "$process_import" -f "$repo/tools/cached-run.jq" \
     "$record" > "$work/command.wat" 2> "$work/checksums" || return 1
+  # Leave command.wat and every source in the checksum stream. Only use
+  # the host requirements after verifying the WAT they came from.
   {
-    read -r compiler_hash _ && read -r wat_hash _ &&
-      (set -o pipefail; cd -- "$work" && { printf '%s  command.wat\n' "$wat_hash"; cat; } | sha256sum --check --strict --status)
+    read -r compiler_hash wat_hash clock process &&
+      (cd -- "$work" && sha256sum --check --strict --status)
   } < "$work/checksums" || return 1
   # The compiler emits single-line WAT. Preserve each quoted string as
   # capture 1 and remove only markers outside strings, as in stripTrapMarkers.
@@ -221,7 +226,7 @@ cached_command() {
       "$work/command.wat" > "$work/plain.wat" || return 1
     mv -- "$work/plain.wat" "$work/command.wat" || return 1
   fi
-  if [[ $mode == run || $format == native ]]; then detect_host_imports; fi
+  if [[ $mode == run || $format == native ]]; then set_host_flags "$clock" "$process"; fi
   # Both script hosts consume the same verified binary. The embedded host
   # still validates its supported features and installs fresh grants below.
   if [[ $mode == run ]] && assemble_run; then
@@ -250,16 +255,20 @@ compiler_matches() {
   fi
   [[ $(sha256sum < "$artifact") == "$compiler_hash  -" ]]
 }
-detect_host_imports() {
+set_host_flags() {
   host_flags=()
   needs_clock=0
-  if grep -Fq '(import "wasi:clocks/monotonic-clock@0.2.0" "now"' "$work/command.wat"; then
+  if [[ $1 == true ]]; then
     needs_clock=1
     if (( allow_clock )); then host_flags+=(-DDX_CLOCK); fi
   fi
-  if grep -Fq '(import "dx_process_v1" "run"' "$work/command.wat"; then
-    host_flags+=(-DDX_PROCESS)
-  fi
+  if [[ $2 == true ]]; then host_flags+=(-DDX_PROCESS); fi
+}
+detect_host_imports() {
+  local clock=false process=false
+  if grep -Fq "$clock_import" "$work/command.wat"; then clock=true; fi
+  if grep -Fq "$process_import" "$work/command.wat"; then process=true; fi
+  set_host_flags "$clock" "$process"
 }
 assemble_command() {
   # Older assemblers accept switch but encode it as today's resume_throw_ref.

@@ -319,6 +319,12 @@ Nine alternating samples per case on Linux x64, Intel Core i9-9980HK, Node v26.1
 
 Full runs saved 34% and 39% respectively. Compiler lookup alone took 72.7 ms and Node startup took 111.9 ms. The 50 ms goal remains open. Compare paired timings within a run as machine load can change substantially between sessions.
 
+### Checking imports during cache validation
+
+The record reader checks for clock and process imports in the same WAT string it writes to the private run directory. Its header carries both digests and both import flags. The remaining lines go straight to GNU sha256sum. This removes two grep processes and a pipeline from each warm script launch. Compiler selection and the assembled binary checks are unchanged.
+
+In 25 alternating samples per case against `4956e05` with `node bench/warm-run.mjs --runs-only 25 BASELINE`, hello went from 93.8 to 91.0 ms and completion from 107.1 to 104.7 ms. These are small differences. This Linux x64 run used an Intel Core i9-9980HK, Node 26.15.0, Moon 0.1.20261207, Wasmtime 48.0.11 and a 4,459,868-byte compiler. Isolated compiler lookup took 56.9 ms and hashing took 41.0 ms. These costs overlap during launch. The end-to-end goal remains 50 ms.
+
 ### Overlapping compiler hashing
 
 A second comparison on the same machine and tool versions used seven alternating samples. Both launchers used the assembled cache. The baseline hashed the compiler after Moon returned. The updated launcher takes a temporary copy of the expected artifact while Moon runs, verifies its SHA-256 digest and compares the copy with Moon's actual selection before use. A missing copy, changed compiler or unavailable `cmp` falls back to hashing the selected artifact. Moon still runs on every invocation.
