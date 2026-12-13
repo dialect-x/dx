@@ -339,6 +339,28 @@ A mutable global can hold an optional typed callback. With `F` defined as `(FnRe
 
 Declare a callback global with `(global seed (FnRef i32/T i32/T) (ref/func inc))`. A mutable callback cell uses `(global (mut selected) (FnRef i32/T i32/T) (global/get seed))`. Reads preserve the callback signature for `apply`, and writes check both parameter and result types. An immutable imported callback global can initialize a typed table. Re-exporting an imported global shares the original cell across instances.
 
+## Exception reference tables
+
+A Wasm32 table can save a caught [exception](#exception-tags) for another function or module to rethrow. The original tag and payload travel with the reference. An empty nullable slot holds null, which traps if rethrown.
+
+```dx
+(tag problem [i32/T])
+(table saved (Nullable exception) 1)
+
+(fn save [(code i32/T)] unit/T
+  (try (throw problem code)
+    (catch/all [caught]
+      (table/set saved 0 (ref/nullable caught)))))
+
+(test "a saved exception retains its tag and code"
+  (do
+    (save 42)
+    (try (rethrow (table/get saved 0))
+      (catch problem [code] (= code 42)))))
+```
+
+Use `(ref/null exception)` to clear a nullable entry. A local non-null `exception` table needs an initializer such as an immutable imported exception global. Copies can widen a non-null entry to a nullable slot. Table imports require the same nullability. Exception references cannot be copied into `eq/T` tables or used as callbacks.
+
 ## Equality reference tables
 
 Use `eq/T` to keep packed integers, records and arrays in one Wasm32 table. Wrap each value with `eq/of-ref`. A nullable table also accepts null. Copying entries preserves object identity even if the original slots later change.

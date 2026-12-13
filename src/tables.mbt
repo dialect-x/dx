@@ -28,7 +28,13 @@ fn ValueType::is_table_element(self : ValueType) -> Bool {
     _ => self
   }
   self.is_function_reference() ||
-  heap is (ExternRef | EqRef | I31Ref | AbstractStructRef | AbstractArrayRef)
+  heap
+  is (ExternRef
+  | ExceptionRef
+  | EqRef
+  | I31Ref
+  | AbstractStructRef
+  | AbstractArrayRef)
 }
 
 ///|

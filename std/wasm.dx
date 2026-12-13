@@ -3053,7 +3053,7 @@
 (fn/private entry-slot [(types TypeSection) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
   (match (get ref heap)
-    ((:or (Extern) (Eq) (I31) (Struct) (Array)) (variant _ Ok (gc-slot ref)))
+    (_ :when (gc-slot-type ref) (variant _ Ok (gc-slot ref)))
     ((Func) (variant _ Ok (variant _ Erased (get ref nullable))))
     (_ (let shape (try-result (callback-signature types ref fail))
       (variant _ Ok (variant _ Callback (new CallbackType ref shape)))))))

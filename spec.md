@@ -240,9 +240,11 @@ The [focused launch benchmark](bench/README.md#warm-command-launches) checks cac
 
 [Equality reference tables](.claude/skills/dx/references/wasm-interop.md#equality-reference-tables) hold packed integers, structs and arrays. The compiler and [reader](.claude/skills/dx/references/wasm-reader.md#equality-reference-tables) support nullable and non-null `eq/T`, `structref` and `arrayref` slots. Bulk copies can widen entries while preserving object identity. Imports require the same element type and nullability.
 
+[Exception reference tables](.claude/skills/dx/references/wasm-interop.md#exception-reference-tables) let one module save a caught exception and another rethrow it with the original tag and payload. The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#exception-reference-tables) preserves table nullability, imports and segments. Rethrowing a null entry traps.
+
 ## Next small milestone
 
-Support Wasm32 tables of exception references. Keep the exception inside Wasm. Catch a tagged exception, save it in a nullable table, reload it and rethrow it to an independent consumer. Check the original tag and payload, null handling, import invariance and binary recovery. Reject transfers between the exception and equality heaps.
+Add a Zsh adapter for the [completion protocol](.claude/skills/dx/references/commands.md#shell-completion). Keep parsing and candidate selection in dX. Exercise the adapter on `test-report` with subcommands, attached option values, spaces, a cursor before the end of a line and the `--` terminator. Pass candidates as data and verify that completion never executes the command handler.
 
 ## Design goals
 
