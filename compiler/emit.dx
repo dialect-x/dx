@@ -264,8 +264,7 @@
 (fn/private literal [(state State) (value text/T)] unit/T
   (let out (get state out)
     (do (vector/push out 35)
-      (binary/unsigned out (literal-slot (get state plan) value))
-      (vector/push out 212))))
+      (binary/unsigned out (literal-slot (get state plan) value)))))
 
 ; A mutable text cell starts with the shared reference but owns its subsequent writes.
 (fn/private global-value [(state State) (target cell/T) (expr body/Expr)] (result/T i32/T signature/Error)
@@ -273,22 +272,16 @@
     (plan (get state plan))
     (globals (get plan globals))
     (type (signature/underlying (get target type)))]
-    (if (text/= (get type name) "text/T")
-      (let source (match (get expr op)
-        ((Text value) (literal-slot plan value))
-        ((GlobalGet other) (try/result (global-slot state other 0)))
-        (_ (trap)))
-        (if (get target mutable)
-          (let index (vector/length globals)
-            (do (vector/push globals (variant _ TextCopy source)) (variant _ Ok index)))
-          (variant _ Ok source)))
-      (let/* [
-        (layout (try/result (storage/value (get plan types) type)))
-        (code ((vector/create i32/T)))
-        (_ (try/result (expression (with state {out code}) expr false)))
-        (index (vector/length globals))]
-        (do (vector/push globals (variant _ Scalar layout (get target mutable) (array/of-vector code)))
-          (variant _ Ok index))))))
+    (match (get expr op)
+      ((Text value) :when (! (get target mutable)) (variant _ Ok (literal-slot plan value)))
+      (_
+        (let/* [
+          (layout (try/result (storage/value (get plan types) type)))
+          (code ((vector/create i32/T)))
+          (_ (try/result (expression (with state {out code}) expr false)))
+          (index (vector/length globals))]
+          (do (vector/push globals (variant _ Scalar layout (get target mutable) (array/of-vector code)))
+            (variant _ Ok index)))))))
 
 ; Wasm numbers all imported cells before local globals, including pooled literals.
 (fn/private import-global [(plan Plan) (target cell/T)] (result/T unit/T signature/Error)
@@ -1250,9 +1243,7 @@
             (variant _ Ok (if (or (text/= name "table/set") (text/= name "table/fill")) (constant out 0) ())))))
       ((GlobalGet target)
         (do (vector/push out 35)
-          (binary/unsigned out (try/result (global-slot state target 0)))
-          (variant _ Ok (if (text/= (get (signature/underlying (get target type)) name) "text/T")
-            (vector/push out 212) ()))))
+          (variant _ Ok (binary/unsigned out (try/result (global-slot state target 0))))))
       ((GlobalSet target value)
         (do (try/result (expression state value false))
           (vector/push out 36)

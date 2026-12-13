@@ -469,7 +469,7 @@
 
 ; Describes a reachable global.
 ; Imported cells precede local constants, literals and writable text copies.
-(enum Global (Imported text/T text/T Value bool/T) (Literal text/T) (TextCopy i32/T) (Scalar Value bool/T (array/T i32/T)))
+(enum Global (Imported text/T text/T Value bool/T) (Literal text/T) (Scalar Value bool/T (array/T i32/T)))
 
 (struct/private Snapshot [(name text/T) (type Value) (index i32/T)])
 
@@ -522,11 +522,14 @@
       (iter/for-each (iter/range first (array/length slots)) (lambda [i]
         (do (match (array/get slots i)
           ((Imported _ _ _ _) (trap))
-          ((:or (Literal _) (TextCopy _))
-            (do (value fields (variant _ Nullable text-index))
-              (vector/push fields 1)
-              (vector/push fields 208)
-              (signed fields text-index)))
+          ((Literal text)
+            (do (value fields (variant _ Ref text-index))
+              (vector/push fields 0)
+              (vector/push fields 65)
+              (signed fields (text/code-unit-length text))
+              (vector/push fields 251)
+              (vector/push fields 7)
+              (unsigned fields text-index)))
           ((Scalar type mutable code)
             (do (value fields type)
               (vector/push fields (if mutable 1 0))
@@ -534,33 +537,28 @@
           (vector/push fields 11))))
       (section out 6 fields))))
 
-(fn/private initializer [(code (vector/T i32/T)) (literals (array/T Segment)) (slots (array/T Global))
+(fn/private initializer [(code (vector/T i32/T)) (literals (array/T Segment))
   (text-index i32/T) (startup i32/T)] unit/T
   (let body ((vector/create i32/T))
     (do (vector/push body 0)
       (array/fold literals 0 (lambda [index literal]
         (do
-          ; array.new_data takes a byte offset and an element count.
+          ; Fill the allocated array before user startup so every alias sees its contents.
+          (vector/push body 35)
+          (unsigned body (get literal slot))
+          (vector/push body 65)
+          (signed body 0)
           (vector/push body 65)
           (signed body 0)
           (vector/push body 65)
           (signed body (text/code-unit-length (get literal text)))
           (vector/push body 251)
-          (vector/push body 9)
+          (vector/push body 18)
           (unsigned body text-index)
           (unsigned body index)
-          (vector/push body 36)
-          (unsigned body (get literal slot))
           (vector/push body 252)
           (vector/push body 9)
           (unsigned body index)
-          (+ index 1))))
-      (array/fold slots 0 (lambda [index slot]
-        (do (match slot
-          ((TextCopy source)
-            (do (vector/push body 35) (unsigned body source)
-              (vector/push body 36) (unsigned body index)))
-          (_ ()))
           (+ index 1))))
       (if (>= startup 0)
         (do (vector/push body 16) (unsigned body startup) (vector/push body 26)) ())
@@ -715,7 +713,7 @@
       (unsigned code total)
       (array/for-each items (lambda [item] (function-body code item base)))
       (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item)))
-      (if initialize (initializer code literals slots text-index (if (< startup 0) -1 (+ base startup))) ())
+      (if initialize (initializer code literals text-index (if (< startup 0) -1 (+ base startup))) ())
       ; WASI calls a nullary function with no result.
       ; Drop the dX unit value without changing the signature of internal calls to main.
       (if command

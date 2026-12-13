@@ -7,6 +7,8 @@ See [migration checks](migration.md) for comparisons with the bootstrap.
 ## Building a WASI command
 
 See [compiler usage](../../../../README.md#compiler-usage) to bootstrap the standalone command.
+When starting from an older seed after changing code generation, use the first build to compile the checkout twice in succession.
+Compare the second and third builds byte for byte because the older seed emitted the first build.
 For the ordinary launcher, use `./dx build --compiler FILE.wasm examples/hello.dx` or `./dx run --compiler FILE.wasm examples/hello.dx`.
 The launcher uses `tools/standalone.mjs` to supply the entry directory or explicit library workspace on descriptor 3 and the standard library on descriptor 4 with `--std-preopen`.
 The compiler opens files relative to each descriptor explicitly.
@@ -110,7 +112,9 @@ Verify aliasing by writing through one label and reading through the other becau
 Trace `emit/global-slot` for dependency order and `binary.dx` for the shared index space of scalars and text literals.
 Resolve aliases with `signature/underlying` before choosing a Wasm storage type.
 The `program/Checked` record carries the optional start target into the reachability queue.
-In `binary.dx`, the initializer creates literals, assigns mutable text cells and calls the dX start target in that order.
+In `binary.dx`, literal globals allocate non-null arrays in their constant expressions.
+Mutable cells can copy the reference before the initializer fills the arrays and calls the dX start target.
+Check text sharing in both directions between the bootstrap and standalone compilers.
 Keep the data count and data section conditional on literals because an initializer can run without text.
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to exercise both cases and a startup trap.
 Run `node tests/signatures.mjs --items` to exercise aliased declarations, interleaved text literals and unreachable globals.

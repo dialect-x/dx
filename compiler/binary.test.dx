@@ -183,16 +183,16 @@
   (let/* [
     (heap (binary/heap))
     (none (array/literal binary/Value))
-    (item (new binary/Function none (variant _ Ref (binary/text-type heap)) none (array/literal i32/T 35 0 212)))]
+    (item (new binary/Function none (variant _ Ref (binary/text-type heap)) none (array/literal i32/T 35 0)))]
     (equal/same (octets (binary/module (array/literal text/T "f") (array/literal binary/Function item) heap (array/literal binary/Global (variant _ Literal "A😀"))))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 12 3 94 119 1 96 0 1 100 0 96 0 0
         3 3 2 1 2
-        6 7 1 99 0 1 208 0 11
+        6 10 1 100 0 0 65 3 251 7 0 11
         7 5 1 1 102 0 0
         8 1 1
         12 1 1
-        10 23 2 5 0 35 0 212 11 15 0 65 0 65 3 251 9 0 0 36 0 252 9 0 11
+        10 24 2 4 0 35 0 11 17 0 35 0 65 0 65 0 65 3 251 18 0 0 252 9 0 11
         11 9 1 1 6 65 0 61 216 0 222))))
 
 (test "heap types reuse their first index in either allocation order"
@@ -227,22 +227,22 @@
         7 5 1 1 102 0 0
         10 8 1 6 0 32 0 251 15 11))))
 
-(test "literal global, null initializer and array.new_data reference text after integer arrays"
+(test "literal global, constant allocation and array.init_data reference text after integer arrays"
   (let/* [
     (heap (binary/heap))
     (ints (variant binary/Value Ref (binary/int-array-type heap)))
     (s (variant binary/Value Ref (binary/text-type heap)))
     (item (new binary/Function (array/literal binary/Value ints) s
-      (array/literal binary/Value) (array/literal i32/T 35 0 212)))]
+      (array/literal binary/Value) (array/literal i32/T 35 0)))]
     (equal/same (octets (binary/module (array/literal text/T "f") (array/literal binary/Function item) heap (array/literal binary/Global (variant _ Literal "A"))))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 17 4 94 127 1 94 119 1 96 1 100 0 1 100 1 96 0 0
         3 3 2 2 3
-        6 7 1 99 1 1 208 1 11
+        6 10 1 100 1 0 65 1 251 7 1 11
         7 5 1 1 102 0 0
         8 1 1
         12 1 1
-        10 23 2 5 0 35 0 212 11 15 0 65 0 65 1 251 9 1 0 36 0 252 9 0 11
+        10 24 2 4 0 35 0 11 17 0 35 0 65 0 65 0 65 1 251 18 1 0 252 9 0 11
         11 5 1 1 2 65 0))))
 
 (test "record heap layouts distinguish mutability and preserve nested reference indices"

@@ -248,8 +248,8 @@ Explicitly exporting a private function exposes it to the host while keeping it 
 Export names must be nonempty, unique and distinct from `_start`.
 Use [`export/values`](wasm-interop.md#native-results) for zero or multiple Wasm results with either compiler.
 Both compilers accept `import/values` for host functions that return multiple values.
-Use `(export "count" (global count))` to expose a local or imported numeric cell to the host.
-Use the default compiler for text global imports and exports or exports of tables and tags.
+Use `(export "count" (global count))` to expose a local or imported global to the host.
+Use the default compiler for exports of tables and tags.
 The default source checker recognizes a local zero-argument `main` returning `unit/T` as a script when checking export labels.
 
 Import `std/cli` for `cli/args` (an array of text excluding the executable name), the four output functions and `cli/exit`.

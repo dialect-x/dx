@@ -131,6 +131,20 @@ function build(args, output, resident = false) {
   return readFileSync(path)
 }
 
+function shareText(provider, client) {
+  const env = new WebAssembly.Instance(provider).exports
+  const api = new WebAssembly.Instance(client, {env}).exports
+  assert.equal(env.length(), 1)
+  assert.equal(api.length(), 3)
+  assert.equal(api.initial(), 3)
+  assert.throws(() => { api.title.value = env.current.value }, TypeError)
+  assert.throws(() => { api.current.value = null }, TypeError)
+  api._start()
+  assert.equal(env.length(), 3)
+  env._start()
+  assert.equal(api.shared(), 1)
+}
+
 function linked(bytes) {
   const module = new WebAssembly.Module(bytes)
   const count = new WebAssembly.Global({value: 'i32', mutable: true}, 3)
@@ -187,6 +201,34 @@ try {
   const client = build(selected, 'linked.wasm')
   linked(client)
   assert.deepEqual(build(selected, 'linked-session.wasm', true), client)
+
+  writeFileSync(entry, `(global title text/T "A😀")
+(global (mut current) text/T "x")
+(fn length [] i32/T (text/code-unit-length (global/get current)))
+(fn main [] unit/T (global/set current "x"))
+(export "length" length)
+(export "current" (global current))
+(export "title" (global title))`)
+  const providers = [[], selected].map((args, i) => new WebAssembly.Module(build(args, `provider-${i}.wasm`)))
+  writeFileSync(entry, `(import/global title "env" "title" text/T)
+(import/global (mut current) "env" "current" text/T)
+(global (mut copy) text/T (global/get title))
+(global (mut seen) i32/T 0)
+(fn length [] i32/T (text/code-unit-length (global/get copy)))
+(fn shared [] i32/T (text/code-unit-length (global/get current)))
+(fn initial [] i32/T (global/get seen))
+(fn init [] unit/T (global/set seen (length)))
+(start init)
+(fn main [] unit/T (global/set current (global/get copy)))
+(export "initial" initial)
+(export "length" length)
+(export "shared" shared)
+(export "title" (global title))
+(export "current" (global current))`)
+  for (const [i, args] of [[], selected].entries()) {
+    const client = new WebAssembly.Module(build(args, `client-${i}.wasm`))
+    for (const provider of providers) shareText(provider, client)
+  }
 
   for (const [extra, problem] of [
     ['(fn bad [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/func read))', /non-null-funcref/],

@@ -628,11 +628,10 @@ Obtain a reference with `(ref/func name)`.
 With a parameter named `f`, write `(f x)` or `(apply f x)`.
 dX checks the full source signature, evaluates the callee once before the arguments and emits `return_call_ref` in tail position.
 
-A text global accepts a literal or an earlier immutable global of the same type.
+A text global accepts a literal, an immutable import or an earlier immutable global of the same type.
 Import a mutable text global to share the cell, or re-export an immutable global to preserve its identity.
 Literal contents are available to the user start function.
-The standalone compiler supports local text globals.
-Use the default compiler for imported or exported text globals.
+Both compilers use non-null text references and preserve the declared mutability across module boundaries.
 
 An `import/fn` can take or return mutable arrays with the same element types as [checked array casts](types.md#reference-patterns-and-checked-casts).
 These include abstract references, erased functions and native callbacks with stable signatures.

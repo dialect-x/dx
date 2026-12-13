@@ -23,9 +23,9 @@ Use `export/values` to expose a unit result as zero Wasm results or a right-nest
 Native export labels and `ref/values` share a function while ordinary dX calls preserve their original result.
 Use `import/values` for a host function with at least two results.
 Ordinary dX calls receive a right-nested pair and re-exports preserve the native result order.
-Both compilers accept `import/global` and `(export "count" (global count))` for numeric cells and supported function references.
+Both compilers accept `import/global` and `(export "count" (global count))` for numeric cells, text and supported function references.
 An exported global and its initializer dependencies stay live even when no function reads the cell.
-Use the default compiler for text global imports and exports or explicit table and tag exports.
+Use the default compiler for explicit table and tag exports.
 
 A standalone module can declare one `(start initialize)` across the local import graph.
 Instantiation creates text literals and initializes local text globals before calling the start function.
@@ -809,9 +809,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support non-null text global imports and exports in the standalone compiler.
-Allocate text arrays in Wasm constant expressions and fill them from passive segments before the start function.
-Test sharing between the two compilers in both directions, including mutable aliases and a provider with no local literals.
+Support explicit Wasm exports of local tables and exception tags from standalone commands.
+Retain exported tables, their initializers and active segments even when no function reads the table.
+Exercise host mutation through aliases, typed function entries and exported exception identity.
+Check duplicate labels across all export kinds.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1532,7 +1533,7 @@ Initializers accept scalar constants, integer addition, subtraction and multipli
 Functions can use qualified names with `global/get` and can update mutable globals with `global/set`.
 The writer emits only reachable globals and their dependencies.
 Scalar globals and text literals share Wasm global indices while text data segments have their own numbering.
-An immutable text global can refer to a literal or an earlier immutable text global in its namespace.
+A text initializer can refer to a literal, an immutable import or an earlier immutable text global in its namespace.
 A mutable text global starts with the same reference and retains its own writable cell.
 Constant initializers can also supply typed function references, packed integers and null references.
 Each imported global receives a slot before any local global, even when unused.
@@ -1546,7 +1547,9 @@ The backend formats text, signed 32-bit and 64-bit integers, booleans and unit d
 Other arguments to `text/format` call the receiver’s `text/Display` implementation.
 It evaluates arguments in order, measures the output and fills one packed array from the end.
 The reader’s `location` and `diagnostic` functions exercise this path with Unicode source positions.
-Equal literals share one global initialized at startup from passive little-endian data.
+Equal literals share one immutable global holding a non-null array allocated by `array.new_default`.
+The module initializer fills each array with `array.init_data` from a passive little-endian data segment before calling the user start function.
+A mutable global initialized from a literal holds its own reference to the shared array.
 The writer omits unused helpers, literal storage and GC types.
 
 Mutable WasmGC arrays support integer, boolean, unit, double and reference elements with either nullability.
