@@ -2,7 +2,7 @@ import {createHash, randomUUID} from 'node:crypto'
 import {mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {basename, dirname, join, relative, resolve, sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {replaceTrapMarkers} from './trap-markers.mjs'
+import {trapProbe} from './trap-markers.mjs'
 import {assembleWat, compileMoonBit} from './moonbit.mjs'
 
 const [work, output] = process.argv.slice(2)
@@ -62,20 +62,17 @@ const sources = []
 const sourceIndices = new Map()
 const segments = []
 let generated = 0, previousSource = 0, previousLine = 0, previousColumn = 0
-// Assemble a same-width probe only when explicit traps were emitted. Each
-// marked leaf changes exactly one opcode, even inside folded instructions.
-const traps = []
-const probeWat = replaceTrapMarkers(readFileSync(join(work, 'command.wat'), 'utf8'), (line, column) => {
-  traps.push({line, column})
-  return 'nop'
-})
+const {wat: probeWat, traps} = trapProbe(readFileSync(join(work, 'command.wat'), 'utf8'))
 if (traps.length) {
   const probe = assembleWat(work, probeWat)
   let count = 0
   if (probe.length !== binary.length) throw new Error('Trap probe changed module size')
   for (let offset = 0; offset < binary.length; offset++) {
     if (probe[offset] === binary[offset]) continue
-    if (!traps[count] || binary[offset] !== 0 || probe[offset] !== 1) throw new Error('Invalid trap probe')
+    const trap = traps[count]
+    if (!trap || binary[offset] !== trap.original || probe[offset] !== trap.changed) {
+      throw new Error('Invalid trap probe at byte ' + offset)
+    }
     traps[count++].offset = offset
   }
   if (count !== traps.length) throw new Error('Missing trap instruction')

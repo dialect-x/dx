@@ -13388,6 +13388,36 @@ test "command trap markers use the opener and UTF-16 source columns" {
 }
 
 ///|
+test "arithmetic trap markers retain nested heads and skip ordinary compilation" {
+  let source =
+    #|(fn divide [(x i32/T) (y i32/T)] i32/T
+    #|  (do "🙂" (  i32// x
+    #|    (i32/% y 3))))
+    #|(fn main [] unit/T (do (divide 1 2) ()))
+    #|(export "divide" divide)
+  let mapped = @dx.compile_source_with_loader(
+    source,
+    name => raise @dx.UnknownModule(name),
+    command=true,
+    command_body=fn(_, _, _) { () },
+  )
+  assert_true(mapped.contains("i32.div_s (;dx.trap 1 11;)"))
+  assert_true(mapped.contains("i32.rem_s (;dx.trap 2 4;)"))
+  let plain = @dx.compile_source_with_loader(
+    source,
+    name => raise @dx.UnknownModule(name),
+    command=true,
+  )
+  assert_false(plain.contains("dx.trap"))
+  assert_eq(
+    mapped
+    .replace_all(old=" (;dx.trap 1 11;)", new="")
+    .replace_all(old=" (;dx.trap 2 4;)", new=""),
+    plain,
+  )
+}
+
+///|
 test "impl signatures point to the written target and explain each mismatch" {
   let library =
     #|(struct Key [])

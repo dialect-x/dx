@@ -2682,24 +2682,7 @@ fn Scope::check_expression(
       self.check_tag_operation(args, suspending=name == "cont/suspend")
     List([Symbol("trap") as head, .. args]) => {
       guard args.is_empty() else { raise WrongArity("trap", 0) }
-      let mut instruction = "unreachable"
-      if self.registry.map_instructions && self.registry.documents is Some(docs) {
-        for doc in docs {
-          if doc.function_bodies.get(self.decl.name) is Some(origin) {
-            for (token, offset) in origin.traps {
-              if physical_equal(token, head) {
-                let (line, column) = token_position(
-                  doc.source,
-                  offset,
-                  utf16=true,
-                )
-                instruction = "unreachable (;dx.trap \{line - 1} \{column - 1};)"
-                break
-              }
-            }
-          }
-        }
-      }
+      let instruction = self.mapped_instruction(head, "unreachable")
       { ty: Never(UnitType), op: Plain(instruction), operands: [], }
     }
     List([Symbol("block"), .. args]) => self.check_named_block(args, hint~)
@@ -3622,6 +3605,49 @@ fn Scope::checked_binary_result(
 }
 
 ///|
+fn trapping_integer_op(op : String) -> Bool {
+  match op {
+    "i32.div_s"
+    | "i32.div_u"
+    | "i32.rem_s"
+    | "i32.rem_u"
+    | "i64.div_s"
+    | "i64.div_u"
+    | "i64.rem_s"
+    | "i64.rem_u" => true
+    _ => false
+  }
+}
+
+///|
+fn is_trap_head(name : String) -> Bool {
+  name == "trap" ||
+  (
+    (name.has_prefix("i32/") || name.has_prefix("i64/")) &&
+    opcode(name) is Some((op, _, _)) &&
+    trapping_integer_op(op)
+  )
+}
+
+///|
+fn Scope::mapped_instruction(self : Scope, head : Form, op : String) -> String {
+  if self.registry.map_instructions &&
+    self.registry.documents is Some(docs) &&
+    (op == "unreachable" || trapping_integer_op(op)) {
+    for doc in docs {
+      if doc.function_bodies.get(self.decl.name) is Some(origin) {
+        for (token, line, column) in origin.traps {
+          if physical_equal(token, head) {
+            return "\{op} (;dx.trap \{line} \{column};)"
+          }
+        }
+      }
+    }
+  }
+  op
+}
+
+///|
 fn Scope::check_binary(
   self : Scope,
   head : Form,
@@ -3632,6 +3658,7 @@ fn Scope::check_binary(
   args : ArrayView[Form],
 ) -> CheckedExpr raise CompileError {
   let (a, b) = self.binary_operands(head, name, args)
+  let op = self.mapped_instruction(head, op)
   if !(a is List(_)) && !(b is List(_)) {
     let left = self.check(a)
     self.require_operand_type(head, 0, left.ty, input)
@@ -3651,7 +3678,15 @@ fn Scope::check_binary(
         if form is List([Symbol(child) as token, .. children]) &&
           self.visible_binary_opcode(child) is Some((op, input, ty)) {
           let (left, right) = self.binary_operands(token, child, children)
-          pending.push(Finish(op, ty, expected, parent, index))
+          pending.push(
+            Finish(
+              self.mapped_instruction(token, op),
+              ty,
+              expected,
+              parent,
+              index,
+            ),
+          )
           pending.push(Operand(right, input, token, 1))
           pending.push(Operand(left, input, token, 0))
           // Check a nested result after checking both of its operands.

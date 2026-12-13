@@ -69,7 +69,7 @@ pub fn form_ranges(source : String) -> Array[(Int32, Int32)] raise ReadError {
 ///|
 priv struct SourceFunction {
   start : Int32
-  traps : Array[(Form, Int32)]
+  traps : Array[(Form, Int32, Int32)]
   lambdas : Array[(Form, Int32)]
 }
 
@@ -120,6 +120,8 @@ fn read_forms(
   let mut forms = root
   let parents : Array[(Array[Form], Char, Int32)] = []
   let mut current_function : SourceFunction? = None
+  let mut position = (1, 1)
+  let mut position_start = 0
   let mut body_start = 0
   let mut last_child_start = 0
   let mut i = 0
@@ -193,10 +195,6 @@ fn read_forms(
               forms is [Symbol("lambda") as head, ..] {
               origin.lambdas.push((head, last_child_start))
             }
-            if current_function is Some(origin) &&
-              forms is [Symbol("trap") as head] {
-              origin.traps.push((head, opener))
-            }
             if monomorphic_bodies is Some((owner, spans)) &&
               parents.is_empty() &&
               forms
@@ -267,6 +265,21 @@ fn read_forms(
           field
         } else {
           token_form
+        }
+        // Head tokens arrive in source order, even for nested expressions.
+        // Advance once across each span instead of rescanning the file per trap.
+        if forms.is_empty() &&
+          current_function is Some(origin) &&
+          form is Symbol(name) &&
+          is_trap_head(name) &&
+          parents.last() is Some((_, ')', opener)) {
+          position = advance_position(
+            source[position_start:opener],
+            position,
+            utf16=true,
+          )
+          position_start = opener
+          origin.traps.push((form, position.0 - 1, position.1 - 1))
         }
         if document is Some(doc) &&
           (

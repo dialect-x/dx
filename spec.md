@@ -16,6 +16,8 @@ Start with the [quick start](README.md#quick-start). The following references de
 | Decoding and recovering modules | [WebAssembly reader](.claude/skills/dx/references/wasm-reader.md) |
 | Running, building, testing and editing | [Commands](.claude/skills/dx/references/commands.md) |
 
+[Source maps](.claude/skills/dx/references/commands.md#source-maps) locate user function and lambda bodies, explicit traps and individual integer divisions and remainders. With `./dx build FILE --source-map`, [nested divisions](tests/arithmetic-map.mjs) have distinct locations even when the two Wasm opcodes are consecutive.
+
 An [inline namespace](.claude/skills/dx/references/language.md#namespaces) and an imported file share a resolver. A top-level `(namespace math ...)` can move to `math.dx` with `(import math)` at its old location.
 
 [Local libraries](.claude/skills/dx/references/language.md#local-libraries) support direct and transitive path dependencies between separate checkouts. A shared provider has one nominal identity across callers. Library cycles and conflicting identities report the dependency chains. The compiler reads a data-only `dx.lib` beside the entry file, enforces exposed namespaces and resolves each provider’s internal imports under its own source root. Run `tests/commands.sh libraries` to check cross-library edits, including manifest changes that preserve source order.
@@ -260,7 +262,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend [source maps](.claude/skills/dx/references/commands.md) from explicit traps to integer division and remainder instructions. Map each potentially trapping opcode to its own expression, including nested operands. Check zero divisors and signed overflow against actual Wasm offsets. Restore the surrounding location after the instruction and keep ordinary builds byte-identical.
+Map the eight trapping float-to-integer conversions to their own source expressions. Check NaN, out-of-range values, and a successful conversion nested inside integer division. Leave saturating conversions at the body location. Keep source-map probes the same width as the original instructions.
 
 ## Design goals
 

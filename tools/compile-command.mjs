@@ -5,7 +5,7 @@ import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} 
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
-import {replaceTrapMarkers} from './trap-markers.mjs'
+import {stripTrapMarkers} from './trap-markers.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const [entry, work, mapFlag, build] = process.argv.slice(2)
@@ -91,7 +91,7 @@ try {
     if (!compiled.mapping.length) throw new Error('Could not locate any command functions for the source map')
     writeFileSync(join(work, 'mapping.json'), JSON.stringify({mapping: compiled.mapping, compiler: compiled.compiler}))
   }
-  const wat = mapFlag ? compiled.wat : replaceTrapMarkers(compiled.wat, () => 'unreachable')
+  const wat = mapFlag ? compiled.wat : stripTrapMarkers(compiled.wat)
   process.stdout.write(wat + '\n')
 } catch (error) {
   // moonrun's WasmGC console can route compiler diagnostics to stdout.

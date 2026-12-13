@@ -191,6 +191,8 @@ Use [namespaces](references/language.md#namespaces) for source scopes and librar
 
 ## Extending dX
 
+For [source maps](references/commands.md#source-maps), verify positions against runtime trap offsets. Folded WAT lists an operator before its children, while Wasm encodes ordinary arithmetic after its operands. Test two adjacent instances of the same opcode with different source locations. Run `tests/commands.sh arithmetic-map source-map` and keep unmapped builds byte-identical.
+
 Run `tests/commands.sh command-reachability --timings` for command optimization changes. The repeated binary fixtures share a compiler session. After changing command assembly or the session driver, use `node tests/command-reachability.mjs --verify-cli` to compare each binary byte for byte with `dx build`. The source-map fixtures always use the launcher.
 
 For inference across bindings, shadow a captured name with a different type at the call and query both uses in command and library mode. For aliases, also shadow the original function and call a surviving alias. Test reserved names with matching arity so an arity mismatch cannot mask a mistaken call target. Check both a standalone file and one with imports. The checker can see either a written `let/*` or its expansion into nested `let` forms. See [lambda input tests](../../../src/lambda_inputs_test.mbt).
