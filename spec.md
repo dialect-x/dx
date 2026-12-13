@@ -256,7 +256,7 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls, `apply` sites and callback arguments to concrete or generic functions. The receiving parameter must declare a function type, possibly through a type alias. Plain aliases preserve the projection or receiver they name at binding time. A callback returned to the caller keeps its identity per binding and concrete signature, including through nested captures. A lambda that escapes as a value still receives a single contextual signature.
 
-[Local constructor references](.claude/skills/dx/references/types.md#constructor-functions) such as `(let wrap (variant/fn o/T Some) ...)` can specialize independently at direct calls, `apply` sites and callback arguments. An expected result can supply missing type arguments for a case with no payload. Direct calls avoid closure allocation. Callback identity is shared across aliases of one binding at the same concrete signature.
+[Local constructor references](.claude/skills/dx/references/types.md#constructor-functions) such as `(let wrap (variant/fn o/T Some) ...)` can specialize independently at direct calls, `apply` sites and callback arguments. A partial owner such as `(variant/fn (r/T _ text/T) Ok)` fixes the error type and infers the success type at each use. An expected result can supply missing type arguments for a case with no payload. Direct calls avoid closure allocation. Callback identity is shared across aliases of one binding at the same concrete signature.
 
 [Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur exactly once as a payload. The chosen case’s payload types must determine all enum type parameters. Reordering inputs preserves caller evaluation order.
 
@@ -282,7 +282,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend [local constructor references](.claude/skills/dx/references/types.md#constructor-functions) to partially specified owners. Start with `(variant/fn (r/T _ text/T) Ok)` at two success types. Retain fixed slots and resolve each hole independently per use. Test aliases, enclosing generic parameters and two bindings with different fixed arguments. Point missing evidence at the written underscore.
+Extend partial owners to local record constructor lambdas. Start with `(lambda [x] (new (Box _) x))` used at both `i32/T` and `bool/T`. Reuse the inference for `variant/fn`. Cover a fixed field type, reordered named fields and an enclosing type parameter. Keep fully specified owners monomorphic.
 
 ## Design goals
 

@@ -279,6 +279,25 @@ async function checkCallbacks() {
       assert.deepEqual(await request('type 4 25'), {ok: true, type: '(-> i32/T (Box i32/T))'})
     }
   }
+  // Editing the fixed slot changes both uses while each hole stays independent.
+  {
+    const source = ['(import std/result :as r)',
+      '(fn run [] unit/T',
+      '  (let ok (variant/fn (r/T _ FIXED) Ok)',
+      '    (do (ok 42) (ok true) ())))'].join('\n')
+    for (const fixed of ['text/T', 'bool/T', '_', 'i32/T']) {
+      writeFileSync(file, source.replace('FIXED', fixed))
+      await compare(fixed !== '_')
+      if (fixed === '_') {
+        assert.equal((await request()).diagnostic, `${file}:3:30: cannot infer type argument 'E' for 'r/T'`)
+        continue
+      }
+      for (const [position, item] of [['3 8', 'T0'], ['4 10', 'i32/T'], ['4 18', 'bool/T']]) {
+        assert.deepEqual(await request('type ' + position),
+          {ok: true, type: `(-> ${item} (r/T ${item} ${fixed}))`})
+      }
+    }
+  }
   // A change to one nested element type must not pin another specialization.
   {
     const source = ['(type/alias (Items A) (array/T A))',

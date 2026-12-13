@@ -136,3 +136,37 @@
     (and (! (o/value-or flag false))
       (= (o/value-or n 42) 42)
       (= (o/value-or (no-number) 41) 41))))
+
+(type/alias (Reverse Error Value) (r/T Value Error))
+
+(test "partial case references retain fixed slots across direct calls and callbacks"
+  (let/* [(ok (variant/fn (r/T _ text/T) Ok))
+    (alias ok)
+    (other (variant/fn (r/T _ bool/T) Ok))
+    (reversed (variant/fn (Reverse i32/T _) Ok))
+    (n (ok 42))
+    (flag (apply alias true))]
+    (and (= (r/value-or n 0) 42)
+      (r/value-or flag false)
+      (match (invoke other 42) ((Ok x) (= x 42)) ((Err b) (! b)))
+      (match (reversed true) ((Ok b) b) ((Err x) (= x 1)))
+      (= (r/value-or (reversed 42) 0) 42))))
+
+(enum/private (Envelope Payload) (Packed Payload))
+(struct/private (Duo A B) [(first A) (second B)])
+
+(test "two holes inside one constructor slot specialize independently"
+  (let/* [(pack (variant/fn (Envelope (Duo _ _)) Packed))
+    (left (pack (new Duo true 42)))
+    (right (pack (new Duo 42 false)))]
+    (and (match left ((Packed p) (and (get p first) (= (get p second) 42))))
+      (match right ((Packed p) (and (= (get p first) 42) (! (get p second))))))))
+
+(fn/private (success E) [(fallback E)] (r/T bool/T E)
+  (let ok (variant/fn (r/T _ E) Ok)
+    (let n (ok 42)
+      (ok (= (r/value-or n 0) 42)))))
+
+(test "partial case references capture enclosing type arguments"
+  (and (r/value-or (success 0) false)
+    (r/value-or (success "error") false)))

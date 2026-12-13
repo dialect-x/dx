@@ -399,6 +399,19 @@ An unannotated local binding of `(variant/fn Owner Case)` can specialize at each
       (o/value-or flag false))))
 ```
 
+To keep the error type fixed while varying the success type, write an underscore for the success type.
+
+```dx
+(import std/result :as r)
+
+(test "one success constructor keeps text errors"
+  (let ok (variant/fn (r/T _ text/T) Ok)
+    (and (= (r/value-or (ok 42) 0) 42)
+      (r/value-or (apply ok true) false))))
+```
+
+Each underscore introduces an independent type parameter, even inside a nested type. If a call leaves one unresolved, the diagnostic points to that underscore. Written types come from the enclosing scope. For example, inside a function generic over `E`, the binding for `(variant/fn (r/T _ E) Ok)` has type `(-> T0 (r/T T0 E))`.
+
 Direct calls need no closure. When passed as a value, each binding has its own function object per concrete signature. An alias of the binding shares that object. Writing a second `variant/fn` expression creates a separate value, even for the same case and signature.
 
 Calling a constructor immediately with `apply` uses the same type inference and emits the same construction as `variant`. No closure is allocated for the constructor. Supply one positional argument per payload. The arguments run once in written order. An expected enum or a sibling branch can supply the owner for `_`.

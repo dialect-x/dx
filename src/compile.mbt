@@ -1855,7 +1855,7 @@ fn Scope::check_let_chain(
           physical_equal(probe.token, binder) ||
           physical_equal(probe.token, init)
         ) {
-        probe.generic_alias = Some((template, None))
+        probe.local_signature(inner, template)
       }
       inner.observe_reference(init, target, function=template.keyword)
       inner.locals[local_name] = GenericAlias(template, binder)

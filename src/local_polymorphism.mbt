@@ -1,7 +1,7 @@
 ///|
 priv enum LambdaConstructor {
   CaseLambda(Form)
-  CaseReference(Form)
+  CaseReference(Form, Form)
   PositionalRecord
   NamedRecord(ArrayView[Form])
 }
@@ -17,9 +17,16 @@ priv enum LocalLambdaBody {
 /// Each candidate has a signature independent of its uses. A forwarding
 /// call must pass the original inputs once each.
 fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
-  if init is List([Symbol("variant/fn"), Symbol(owner), Symbol(_) as token]) &&
-    owner != "_" {
-    return Some(ConstructorLambda(owner, CaseReference(token), [], []))
+  if init is List([Symbol("variant/fn"), annotation, Symbol(_) as token]) {
+    let owner = match annotation {
+      Symbol(name) if name != "_" => name
+      List([Symbol(name), ..]) if annotation.first_type_hole() is Some(_) =>
+        name
+      _ => return None
+    }
+    return Some(
+      ConstructorLambda(owner, CaseReference(token, annotation), [], []),
+    )
   }
   guard init
     is List([Symbol("lambda"), List([Symbol("list"), .. inputs]), body]) &&
@@ -373,6 +380,70 @@ fn TypeEnv::constructor_sources(
 }
 
 ///|
+priv struct PartialCase {
+  args : Array[Form]
+  params : Array[String]
+  site : ConstructorSlots
+}
+
+///|
+/// Bind the written types in the enclosing scope before lifting the case.
+/// A nested annotation can contribute several independently inferred slots.
+fn Scope::partial_case(
+  self : Scope,
+  site : ConstructorSlots,
+  written : ArrayView[Form],
+) -> PartialCase raise CompileError {
+  let holes = []
+  let labels = []
+  let params = []
+  let mut next = 0
+  fn pattern(form : Form, label : String) -> Form raise CompileError {
+    match form {
+      Symbol("_") => {
+        while self.decl.bindings.contains("T\{next}") {
+          next += 1
+        }
+        let name = "T\{next}"
+        next += 1
+        holes.push(form)
+        labels.push(label)
+        params.push(name)
+        self.registry.observe_type(form, Rigid(name))
+        Symbol(name)
+      }
+      List([head, .. parts]) if form.first_type_hole() is Some(_) ||
+        head is Symbol("list") =>
+        List([head, ..parts.map(part => pattern(part, label))])
+      _ => {
+        let ty = self.records.resolve_type(form, self.decl.bindings)
+        let key = if self.checking_template {
+          "[symbolic fixed \{self.records.resolved_aliases.length()}]"
+        } else {
+          "[fixed \{ty.name()}]"
+        }
+        self.records.resolved_aliases[key] = ty
+        Symbol(key)
+      }
+    }
+  }
+  let args = []
+  for i, arg in written {
+    args.push(pattern(arg, site.params[i]))
+  }
+  {
+    args,
+    params,
+    site: {
+      head: site.head,
+      params: labels,
+      written: Some(holes[:]),
+      projection: None,
+    },
+  }
+}
+
+///|
 /// Construct a closed generic function from a nominal declaration. Each
 /// payload is a distinct parameter, so no evaluation moves out of the body.
 fn Scope::local_constructor(
@@ -388,30 +459,54 @@ fn Scope::local_constructor(
 ) -> FunctionTemplate? raise CompileError {
   // Access checks use the underlying declaration. Inference and the
   // specialization key must retain the alias's own parameter order.
-  guard !self.decl.bindings.contains(spelling) &&
-    self.constructor_head(head, Symbol(spelling)) is Some((owner, site)) &&
+  let annotation = match target {
+    CaseReference(_, form) => form
+    _ => Symbol(spelling)
+  }
+  guard (!(annotation is Symbol(_)) || !self.decl.bindings.contains(spelling)) &&
+    self.constructor_head(head, annotation) is Some((owner, site)) &&
     self.records.templates.get(owner) is Some(nominal) &&
     !nominal.params.is_empty() else {
     return None
   }
-  let type_params = match site {
+  let owner_params = match site {
     Some(slots) => slots.params
     None => nominal.params
   }
+  let partial = match site {
+    Some(slots) if slots.written is Some(args) =>
+      Some(self.partial_case(slots, args))
+    _ => None
+  }
+  let type_params = match partial {
+    Some(view) => view.params
+    None => owner_params
+  }
   fn project(annotation : Form) -> Form raise CompileError {
-    guard site is Some({ projection: Some(view), .. }) else {
-      return annotation
+    let field = if site is Some({ projection: Some(view), .. }) {
+      self.records.substitute_type(
+        annotation,
+        nominal.params,
+        view.patterns,
+        owner_params,
+      )
+    } else {
+      annotation
     }
-    self.records.substitute_type(
-      annotation,
-      nominal.params,
-      view.patterns,
-      type_params,
-    )
+    match partial {
+      Some(view) =>
+        self.records.substitute_type(
+          field,
+          owner_params,
+          view.args[:],
+          type_params,
+        )
+      None => field
+    }
   }
   let (kind, payload, written) = match target {
     CaseLambda(Symbol(label) as token)
-    | CaseReference(Symbol(label) as token) if !nominal.is_record => {
+    | CaseReference(Symbol(label) as token, _) if !nominal.is_record => {
       let tag = self.template_case_tag(nominal, owner, label, token)
       ("variant \{tag}", nominal.members[tag].annotations, None)
     }
@@ -462,14 +557,12 @@ fn Scope::local_constructor(
     _ => return None
   }
   let payload = if site is Some(_) { payload.map(project) } else { payload }
-  let (order, source) = if target is CaseReference(_) {
+  let (order, source) = if target is CaseReference(_, _) {
     // Case references have no written parameters. The receiving signature
     // or expected result may also determine arguments absent from the case.
-    let anchor : ConstructorSlots = {
-      head,
-      params: type_params,
-      written: None,
-      projection: None,
+    let anchor : ConstructorSlots = match partial {
+      Some(view) => view.site
+      None => { head, params: type_params, written: None, projection: None, }
     }
     (
       Array::makei(payload.length(), i => i),
@@ -492,16 +585,22 @@ fn Scope::local_constructor(
     check_parameter_binder(input, names, self.registry.documents)
   }
   let slots = order.map(i => i.to_string()).join(" ")
-  let key = "[\{kind} \{spelling} \{slots}]"
+  let identity = match partial {
+    Some(view) => spelling + " " + view.args.map(item_pattern).join(" ")
+    None => spelling
+  }
+  let key = "[\{kind} \{identity} \{slots}]"
   let template = match self.registry.templates.get(key) {
     Some(t) => t
     None => {
       let params = Array::makei(payload.length(), i => (Symbol("p\{i}"), Null))
-      let result : Form = List(
-        [Symbol(spelling), ..type_params.map(name => Symbol(name))],
-      )
+      let arguments = match partial {
+        Some(view) => view.args
+        None => type_params.map(name => Symbol(name))
+      }
+      let result : Form = List([Symbol(spelling), ..arguments])
       let body : Array[Form] = match target {
-        CaseLambda(Symbol(label)) | CaseReference(Symbol(label)) =>
+        CaseLambda(Symbol(label)) | CaseReference(Symbol(label), _) =>
           [Symbol("variant"), result, Symbol(label)]
         _ => [Symbol("new"), result]
       }
@@ -543,13 +642,13 @@ fn Scope::local_constructor(
   }
   if self.registry.probe is Some(probe) {
     if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
-      probe.generic_alias = Some((template, None))
+      probe.local_signature(self, template)
     }
-    if target is (CaseLambda(token) | CaseReference(token)) &&
+    if target is (CaseLambda(token) | CaseReference(token, _)) &&
       physical_equal(probe.token, token) {
       // The case signature follows the declaration, even for a reordered lambda.
       let original = { ..template, params: order.map(i => template.params[i]), }
-      probe.generic_alias = Some((original, None))
+      probe.local_signature(self, original)
     }
     // A case reference has a signature but no written lambda inputs.
     for slot, i in order[:inputs.length()] {

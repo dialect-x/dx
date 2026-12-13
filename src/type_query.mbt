@@ -376,6 +376,27 @@ fn queried_declaration(
 }
 
 ///|
+/// A partial case may close over a type in the surrounding generic body.
+/// Read it in that environment before a concrete call specializes the body.
+fn TypeProbe::local_signature(
+  self : TypeProbe,
+  scope : Scope,
+  template : FunctionTemplate,
+) -> Unit {
+  if scope.checking_template {
+    let decl = template.instantiate(
+      template.symbolic_parameters(scope.records),
+      scope.records,
+    ) catch {
+      _ => return
+    }
+    self.signature(scope.registry, decl)
+  } else {
+    self.generic_alias = Some((template, None))
+  }
+}
+
+///|
 fn TypeProbe::signature(
   self : TypeProbe,
   registry : FunctionRegistry,

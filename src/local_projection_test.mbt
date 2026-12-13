@@ -667,3 +667,75 @@ test "local case references respect opaque enums through imported aliases" {
     assert_eq(error, Some(@dx.OpaqueEnum("vault/T")))
   }
 }
+
+///|
+test "partial case references retain enclosing parameters in queries" {
+  let source =
+    #|(import std/result :as r)
+    #|(fn (run E) [(error E)] (r/T bool/T E)
+    #|  (let ok (variant/fn (r/T _ E) Ok)
+    #|    (let _ (ok 42) (ok true))))
+    #|(fn a [] (r/T bool/T text/T) (run "failed"))
+    #|(fn b [] (r/T bool/T i32/T) (run 5))
+    #|(fn main [] unit/T (do (a) (b) ()))
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (3, 8, "(-> T0 (r/T T0 E))"),
+        (3, 28, "T0"),
+        (3, 33, "(-> T0 (r/T T0 E))"),
+        (4, 13, "(-> i32/T (r/T i32/T E))"),
+        (4, 21, "(-> bool/T (r/T bool/T E))"),
+      ] {
+      let answers = []
+      let queried = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(queried, plain)
+    }
+  }
+}
+
+///|
+test "partial case references diagnose each written hole and fixed result" {
+  let missing =
+    #|(import std/result :as r)
+    #|(fn run [] unit/T
+    #|  (let ok (variant/fn (r/T _ _) Ok)
+    #|    (let _ (ok 42) ())))
+  let discarded =
+    #|(import std/result :as r)
+    #|(type/alias (First A B) A)
+    #|(fn run [] unit/T
+    #|  (let ok (variant/fn (r/T (First _ _) text/T) Ok)
+    #|    (let _ (ok 42) ())))
+  let fixed =
+    #|(import std/result :as r)
+    #|(fn run [] (r/T i32/T bool/T)
+    #|  (let ok (variant/fn (r/T _ text/T) Ok)
+    #|    (ok 42)))
+  for
+    (source, expected) in [
+      (missing, @dx.CannotInferTypeArgumentAt("", 3, 30, "r/T", "E")),
+      (discarded, @dx.CannotInferTypeArgumentAt("", 4, 37, "r/T", "Item")),
+      (
+        fixed,
+        @dx.FunctionResultTypeAt(
+          "", 3, 3, "(r/T i32/T bool/T)", "(r/T i32/T text/T)",
+        ),
+      ),
+    ] {
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(expected))
+  }
+}
