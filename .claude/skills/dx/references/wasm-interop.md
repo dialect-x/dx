@@ -339,6 +339,23 @@ A mutable global can hold an optional typed callback. With `F` defined as `(FnRe
 
 Declare a callback global with `(global seed (FnRef i32/T i32/T) (ref/func inc))`. A mutable callback cell uses `(global (mut selected) (FnRef i32/T i32/T) (global/get seed))`. Reads preserve the callback signature for `apply`, and writes check both parameter and result types. An immutable imported callback global can initialize a typed table. Re-exporting an imported global shares the original cell across instances.
 
+## Packed integer tables
+
+A Wasm32 table can store signed 31-bit integers as references. A nullable table starts with null entries by default. Packed zero is a present value. Use `ref/nullable` to place a packed integer in a nullable slot.
+
+```dx
+(table cells (Nullable i31/T) 2 3)
+(elements cells 1 [(ref/nullable (i31/from-i32 0))])
+
+(test "a packed table keeps null distinct from zero"
+  (and (ref/is-null (table/get cells 0))
+    (= (i32/from-i31 (ref/require-non-null (table/get cells 1))) 0)
+    (= (table/grow cells (ref/nullable (i31/from-i32 -7)) 1) 2)
+    (= (i32/from-i31 (ref/require-non-null (table/get cells 2))) -7)))
+```
+
+A non-null local table needs an initializer, as in `(table fixed i31/T 2 :init (i31/from-i32 -1))`. Table initializers may read immutable imported globals. Element segments may also read immutable local globals. Give passive segments a type, as in `(passive-elements zeros i31/T [(i31/from-i32 0)])`. Copies and segment initialization can widen from `i31/T` to `(Nullable i31/T)`. A nullable source cannot populate a non-null destination. Indirect calls require a function table.
+
 ## External reference tables
 
 Use a Wasm32 table to share indexed [opaque handles](#opaque-host-references) with a host. A local `(table slots (Nullable extern/T) 2 4)` starts with two null entries and grows to at most four. Import a table to share its existing contents.

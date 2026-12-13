@@ -2970,8 +2970,8 @@
         (do (set bindings reader (variant option/T Some reader))
           (variant _ Ok reader))))))
 
-(fn/private external-slot [(slot SlotType)] bool/T
-  (match slot ((Gc ref _) (match (get ref heap) ((Extern) true) (_ false))) (_ false)))
+(fn/private data-table-slot [(slot SlotType)] bool/T
+  (match slot ((Gc _ _) true) (_ false)))
 
 ; Tables precede local globals. Element segments can also read immutable locals.
 (fn/private table-global [(bytes bytes/T) (bindings DeclarationBindings) (index i32/T) (slot SlotType)
@@ -2981,13 +2981,13 @@
     (value (try-result (global-at bytes reader index) :map-error (lambda [_] fail)))
     (ref (match value
       ((:or (ImportedCallback entry ref) (ImportedGc entry ref)) :when (! (mutable-import entry)) ref)
-      ((:or (GcAlias ref false _ _) (GcNull ref false)) ref)
+      ((:or (GcAlias ref false _ _) (GcNull ref false) (PackedGlobal ref false _)) ref)
       (_ (return (variant _ Err fail)))))
     (source (try-result (entry-slot (get (get bindings interface) types) ref fail)))
     (read (text/format "(global/get " (source-global bindings index) ")"))]
     (if (accepts-entry slot source)
       (do (map/put (get bindings needed) (text/of-i32 index) true)
-        (variant _ Ok (if (and (external-slot source) (needs-initializer source) (! (needs-initializer dest)))
+        (variant _ Ok (if (and (data-table-slot source) (needs-initializer source) (! (needs-initializer dest)))
           (text/format "(ref/nullable " read ")") read)))
       (variant _ Err fail))))
 
@@ -3011,7 +3011,7 @@
             (let ops (try-result (body-sequence bytes (get span first) (get span second)) :map-error (lambda [_] fail))
               (match ops
                 ((Link (GlobalGet i) (Link (End) (Empty))) (try-result (table-global bytes bindings i slot slot false fail)))
-                (_ (try-result (table-constant bindings ops slot false fail))))))))
+                (_ (try-result (table-constant bytes bindings ops slot slot false fail))))))))
         (out (get bindings source))]
         (do
           (if (and (match (get limits address) ((Address32) true) (_ false)) (! (get limits shared))
@@ -3047,7 +3047,7 @@
 (fn/private entry-slot [(types TypeSection) (ref RefType) (fail ExpressionError)]
   (result/T SlotType ExpressionError)
   (match (get ref heap)
-    ((Extern) (variant _ Ok (gc-slot ref)))
+    ((:or (Extern) (I31)) (variant _ Ok (gc-slot ref)))
     ((Func) (variant _ Ok (variant _ Erased (get ref nullable))))
     (_ (let shape (try-result (callback-signature types ref fail))
       (variant _ Ok (variant _ Callback (new CallbackType ref shape)))))))
@@ -3056,15 +3056,40 @@
 (fn/private accepts-entry [(target SlotType) (source SlotType)] bool/T
   (and (or (! (needs-initializer target)) (needs-initializer source))
     (match target
-      ((Gc _ _) (and (external-slot target) (external-slot source)))
+      ((Gc dest _) (match source
+        ((Gc src _) (abstract-heap-subtype (get src heap) (get dest heap)))
+        (_ false)))
       ((Erased _) (match source ((:or (Callback _) (Erased _)) true) (_ false)))
       ((Callback dest) (match source
         ((Callback src) (same-signature (get dest shape) (get src shape)))
         (_ false)))
       (_ false))))
 
-(fn/private table-constant [(bindings DeclarationBindings) (ops (list/T Instruction)) (slot SlotType)
-  (element bool/T) (fail ExpressionError)] (result/T text/T ExpressionError)
+; The integer prefix of ref.i31 uses the same constant operations as a global.
+; Table initializers precede local globals, but segments can read them.
+(fn/private packed-entry [(bytes bytes/T) (bindings DeclarationBindings) (ops (list/T Instruction))
+  (stack (list/T IntegerInitializer)) (element bool/T) (fail ExpressionError)] (result/T IntegerInitializer ExpressionError)
+  (match ops
+    ((Link (RefI31) (Link (End) (Empty)))
+      (match stack ((Link value (Empty)) (variant _ Ok value)) (_ (variant _ Err fail))))
+    ((Link (I32Const n) rest)
+      (packed-entry bytes bindings rest (list/prepend (variant IntegerInitializer Literal (i64/from-i32 n)) stack) element fail))
+    ((Link (GlobalGet i) rest)
+      (let/* [(reader (try-result (declaration-globals bytes bindings) :map-error (lambda [_] fail)))
+        (_ (if (or element (i32/less-unsigned i (get reader first-local))) () (return (variant _ Err fail))))
+        (_ (try-result (global-at bytes reader i) :map-error (lambda [_] fail)))
+        (value (try-result (initializer-source reader i false) :map-error (lambda [_] fail)))]
+        (packed-entry bytes bindings rest (list/prepend value stack) element fail)))
+    ((Link op rest)
+      (let opcode (match op ((I32Add) 106) ((I32Sub) 107) ((I32Mul) 108) (_ (return (variant _ Err fail))))
+        (match stack
+          ((Link right (Link left tail))
+            (packed-entry bytes bindings rest (list/prepend (initializer-binary opcode left right false) tail) element fail))
+          (_ (variant _ Err fail)))))
+    (_ (variant _ Err fail))))
+
+(fn/private table-constant [(bytes bytes/T) (bindings DeclarationBindings) (ops (list/T Instruction))
+  (slot SlotType) (dest SlotType) (element bool/T) (fail ExpressionError)] (result/T text/T ExpressionError)
   (let/* [(interface (get bindings interface))
     (target (match slot
       ((Gc ref _) (get ref heap))
@@ -3077,10 +3102,17 @@
             (table-function-name bindings i element) (variant _ Err fail))))
       ((Link (RefNull heap) (Link (End) (Empty))) :when (and (! (needs-initializer slot))
         (match target
-          ((Extern) (abstract-heap-subtype heap target))
+          ((:or (Extern) (I31)) (abstract-heap-subtype heap target))
           (_ (callback-accepts-heap (get interface types) heap target))))
         (let out (text/builder)
           (do (write-expression (list/prepend (local-default slot) (list/empty)) out)
+            (variant _ Ok (text/of-builder out)))))
+      (_ :when (match target ((I31) true) (_ false))
+        (let/* [(ref (match dest ((Gc ref _) ref) (_ (return (variant _ Err fail)))))
+          (init (try-result (packed-entry bytes bindings ops (list/empty) element fail)))
+          (out (text/builder))]
+          (do (mark-global-inputs (list/prepend (initializer-expression init false) (list/empty)) (get bindings needed))
+            (write-expression (list/prepend (packed-value ref init) (list/empty)) out)
             (variant _ Ok (text/of-builder out)))))
       (_ (variant _ Err fail)))))
 
@@ -3098,9 +3130,9 @@
         (element-item-names bytes bindings (variant ElementItems Functions rest) slot dest fail names)))
     ((Expressions (Link expr rest))
       (let value (match expr
-        ((Link (GlobalGet i) (Link (End) (Empty))) :when (external-slot slot)
+        ((Link (GlobalGet i) (Link (End) (Empty))) :when (data-table-slot slot)
           (try-result (table-global bytes bindings i slot dest true fail)))
-        (_ (try-result (table-constant bindings expr slot true fail))))
+        (_ (try-result (table-constant bytes bindings expr slot dest true fail))))
         (do (vector/push names value)
           (element-item-names bytes bindings (variant ElementItems Expressions rest) slot dest fail names))))))
 
@@ -4830,7 +4862,7 @@
         ((:or (CallIndirect target table) (ReturnCallIndirect target table))
           (let/* [([name entry] (try-result (use-table ctx table)))
             (failure (variant ExpressionError UnsupportedCall target))
-            (_ (if (external-slot entry) (return (variant _ Err failure)) ()))
+            (_ (if (data-table-slot entry) (return (variant _ Err failure)) ()))
             (types (try-result (recovery-types ctx failure)))
             (sig (try-result (plain-function-type types target failure)))
             (shape (try-result (signature-layout sig (variant SignatureScope Module types)) :map-error (lambda [_] failure)))

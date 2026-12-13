@@ -23,7 +23,8 @@ fn ValueType::is_function_reference(self : ValueType) -> Bool {
 
 ///|
 fn ValueType::is_table_element(self : ValueType) -> Bool {
-  self.is_function_reference() || self is (ExternRef | Nullable(ExternRef))
+  self.is_function_reference() ||
+  self is (ExternRef | I31Ref | Nullable(ExternRef | I31Ref))
 }
 
 ///|
@@ -127,30 +128,33 @@ fn collect_tables(
 }
 
 ///|
-fn FunctionRegistry::external_entry(
+fn FunctionRegistry::reference_entry(
   self : FunctionRegistry,
   form : Form,
   ty : ValueType,
   records : TypeEnv,
   malformed : CompileError,
 ) -> String raise CompileError {
-  match form {
-    List([Symbol("ref/nullable"), List([Symbol("global/get"), .. args])]) if ty
-      is Nullable(ExternRef) =>
+  let (value, expected) = match (form, ty) {
+    (List([Symbol("ref/nullable"), inner]), Nullable(heap)) => (inner, heap)
+    _ => (form, ty)
+  }
+  match value {
+    List([Symbol("global/get"), .. args]) =>
       constant_global_read(
         args,
-        ExternRef,
+        expected,
         self,
         self.globals.length(),
         malformed,
       )
-    List([Symbol("global/get"), .. args]) =>
-      constant_global_read(args, ty, self, self.globals.length(), malformed)
-    List([Symbol("ref/null"), annotation]) if ty is Nullable(ExternRef) => {
+    List([Symbol("ref/null"), annotation]) if expected is Nullable(inner) => {
       let heap = records.parse_type(annotation) catch { _ => raise malformed }
-      guard heap is ExternRef else { raise malformed }
-      "ref.null extern"
+      guard heap == inner else { raise malformed }
+      "ref.null " + heap.heap_name().unwrap()
     }
+    _ if expected is I31Ref =>
+      i31_constant(value, self, self.globals.length(), malformed)
     _ => raise malformed
   }
 }
@@ -166,7 +170,7 @@ fn FunctionRegistry::emit_local_tables(
     out.write_string(" (table " + bounds + " " + ty.wat())
     match target {
       Some(init) if !ty.is_function_reference() => {
-        let entry = self.external_entry(init, ty, records, InvalidTable)
+        let entry = self.reference_entry(init, ty, records, InvalidTable)
         out.write_string(" (\{entry})")
       }
       Some(List([Symbol("ref/values"), Symbol(name)])) =>
@@ -228,14 +232,6 @@ fn Scope::segment_element_type(
 }
 
 ///|
-/// Bulk operations copy individual entries without aliasing the source table.
-fn ValueType::can_copy_entry_to(self : ValueType, target : ValueType) -> Bool {
-  self == target ||
-  self.widens_to(target) ||
-  (self is ExternRef && target is Nullable(ExternRef))
-}
-
-///|
 fn Scope::table_transfer(
   self : Scope,
   op : String,
@@ -250,7 +246,7 @@ fn Scope::table_transfer(
   let instruction = if op == "table/init" {
     let segment = self.registry.tables.segment(src)
     let element = self.segment_element_type(segment)
-    if !element.can_copy_entry_to(destination) {
+    if !element.can_copy_into(destination) {
       raise InvalidElements
     }
     "table.init \{dst} $segment\{segment}"
@@ -258,7 +254,7 @@ fn Scope::table_transfer(
     guard src is Symbol(name) else { raise InvalidTable }
     let source = self.registry.tables.index(name)
     let element = self.table_element_type(name)
-    if !element.can_copy_entry_to(destination) {
+    if !element.can_copy_into(destination) {
       raise InvalidTable
     }
     "table.copy \{dst} \{source}"
@@ -420,7 +416,7 @@ fn emit_elements(
     for item in items {
       match item {
         _ if !ty.is_function_reference() => {
-          let entry = registry.external_entry(
+          let entry = registry.reference_entry(
             item,
             ty,
             records,

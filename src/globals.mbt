@@ -385,6 +385,30 @@ fn emit_integer_constant(
 }
 
 ///|
+fn i31_constant(
+  initializer : Form,
+  registry : FunctionRegistry,
+  visible : Int32,
+  malformed : CompileError,
+) -> String raise CompileError {
+  guard initializer is List([Symbol("i31/from-i32"), operand]) else {
+    raise malformed
+  }
+  let out = StringBuilder()
+  out.write_string("ref.i31 ")
+  emit_integer_constant(
+    out,
+    "i32",
+    operand,
+    registry,
+    visible,
+    malformed,
+    unsigned_literals=false,
+  )
+  out.to_string()
+}
+
+///|
 fn global_initializer(
   initializer : Form,
   expected : ValueType,
@@ -411,23 +435,13 @@ fn global_initializer(
       }
       "ref.null " + inner.heap_name().unwrap()
     }
-    I31Ref => {
-      guard initializer is List([Symbol("i31/from-i32"), operand]) else {
-        raise InvalidGlobal
-      }
-      let out = StringBuilder()
-      out.write_string("ref.i31 ")
-      emit_integer_constant(
-        out,
-        "i32",
-        operand,
+    I31Ref =>
+      i31_constant(
+        initializer,
         registry,
         registry.globals.length() - 1,
         InvalidGlobal,
-        unsigned_literals=false,
       )
-      out.to_string()
-    }
     EqRef | AbstractArrayRef | AbstractStructRef => raise InvalidGlobal
     TextType => {
       guard initializer is Text(value) else { raise InvalidGlobal }

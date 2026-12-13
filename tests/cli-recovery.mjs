@@ -363,6 +363,20 @@ for (const module of recoveredModules(`(module
   }
 }
 
+{
+  // Selecting only the table still needs the integer import in its initializer
+  // and the local global used by the active segment.
+  const providers = recoveredModules(`(module
+    (import "host" "seed" (global $seed i32))
+    (table (export "cells") 3 i31ref (ref.i31 (i32.mul (global.get $seed) (i32.const 2))))
+    (global $packed (ref i31) (ref.i31 (i32.const 0)))
+    (elem (i32.const 1) i31ref (global.get $packed) (ref.null none)))`, ['cells'])
+  for (const provider of providers) {
+    const {cells} = new WebAssembly.Instance(provider, {host: {seed: -21}}).exports
+    assert.deepEqual([cells.get(0), cells.get(1), cells.get(2)], [-42, 0, null])
+  }
+}
+
 for (const body of [
   '(table 1 anyref)',
   '(func (param anyref) (result anyref) local.get 0)',

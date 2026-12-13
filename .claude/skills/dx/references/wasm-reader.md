@@ -310,6 +310,12 @@ The reader exposes `(Block block-type body)` and `(Loop block-type body)`. An `e
 
 The body reader represents a nested conditional as `(If opcode-offset block-type then-arm else-arm)`. The opcode offset is absolute within the original module. Expression and declaration recovery use this position to restore `if/likely` and `if/unlikely` from body-relative branch hints. An absent or malformed hint payload leaves ordinary conditionals. Its block type can be empty, a single value type, or a type index. The optional else arm distinguishes an absent else from an explicitly empty arm. Only the outer function terminator appears as `End`. An `if` with scalar numeric parameters and independently typed numeric or reference results reconstructs as a dX `if`. Its block signature may name a module type index. A zero-result arm must fall through with an empty stack or exit early. Both arms start with the same input values, evaluated before the condition. An omitted else passes its inputs through and requires matching input and result signatures. The condition runs once. Only the selected arm executes its calls, writes, returns or traps. A local assigned inside a conditional arm uses a per-invocation cell so its value survives the branch. Other block signatures currently report `UnsupportedControl`.
 
+## Packed integer tables
+
+The reader maps Wasm32 `i31ref` tables to `(Nullable i31/T)` and `(ref i31)` tables to `i31/T`. It keeps null distinct from packed zero and preserves the low 31 bits when packing a word. An initializer can use `ref.i31` after an i32 constant, an immutable imported global read or constant addition, subtraction and multiplication. A segment may also reference immutable local globals. Selecting a table by its export name retains the globals needed by its initializer and active segments.
+
+See [packed integer tables](wasm-interop.md#packed-integer-tables) for dX syntax. Run `tests/run-wasm.sh gc-recovery cli-recovery` to compare original and reconstructed providers and clients. Check the same passive segment in a table and an array when changing element widening.
+
 ## External reference tables
 
 The reader recovers Wasm32 `externref` tables as `(Nullable extern/T)` tables and `(ref extern)` tables as `extern/T` tables. Selecting an exported table preserves its limits, import binding, initialization and active segments. A local non-null external table needs a seed from an immutable imported global. Active and passive segments can also read immutable local external globals. Active offsets must be i32 constants.

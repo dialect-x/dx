@@ -113,6 +113,85 @@ function checkSegmentNames(compile, recover, recoverAll) {
   }
 }
 
+function checkI31Tables(compile, recover, recoverAll) {
+  const provider = assemble(`(module (table (export "slots") 2 3 i31ref (ref.null none)))`)
+  const client = assemble(`(module
+    (import "m" "slots" (table $slots 2 3 i31ref))
+    (import "m" "seed" (global $seed i32))
+    (table $fixed 1 (ref i31) (ref.i31 (i32.sub (global.get $seed) (i32.const 1))))
+    (global $packed (ref i31) (ref.i31 (i32.const -7)))
+    (elem (table $slots) (i32.const 1) (ref i31) (ref.i31 (i32.const 0)))
+    (elem $reset i31ref (global.get $packed) (ref.null none))
+    (func (export "read") (param i32) (result i31ref) local.get 0 table.get $slots)
+    (func (export "write") (param i32) i32.const 0 local.get 0 ref.i31 table.set $slots)
+    (func (export "grow") (param i32) (result i32) local.get 0 ref.i31 i32.const 1 table.grow $slots)
+    (func (export "copy") i32.const 1 i32.const 0 i32.const 1 table.copy $slots $fixed)
+    (func (export "fill") i32.const 0 ref.null i31 i32.const 2 table.fill $slots)
+    (func (export "reset") i32.const 0 i32.const 0 i32.const 2 table.init $slots $reset)
+    (func (export "drop") elem.drop $reset))`)
+  const link = (bytes, slots) => new WebAssembly.Instance(new WebAssembly.Module(bytes), {m: {slots, seed: -41}}).exports
+  for (const bytes of [provider, compile(recover(provider, 'slots'))]) {
+    const module = new WebAssembly.Module(bytes)
+    const fresh = () => new WebAssembly.Instance(module).exports.slots
+    for (const code of [client, compile(recoverAll(client))]) {
+      const slots = fresh()
+      const api = link(code, slots)
+      assert.equal(api.read(0), null)
+      assert.equal(api.read(1), 0)
+      assert.throws(() => api.read(2), WebAssembly.RuntimeError)
+      api.write(0x40000000)
+      assert.equal(slots.get(0), -1073741824)
+      assert.equal(api.grow(-1), 2)
+      assert.equal(api.grow(0), -1)
+      assert.equal(api.read(2), -1)
+      api.copy()
+      assert.equal(api.read(1), -42)
+      api.fill()
+      assert.equal(api.read(0), null)
+      api.reset()
+      assert.equal(api.read(0), -7)
+      assert.equal(api.read(1), null)
+      api.drop()
+      assert.throws(api.reset, WebAssembly.RuntimeError)
+      const wrong = new WebAssembly.Table({element: 'externref', initial: 2, maximum: 3})
+      assert.throws(() => link(code, wrong), WebAssembly.LinkError)
+    }
+    assert.equal(link(compile(recover(client, 'read')), fresh()).read(1), 0)
+  }
+  // The same passive entries can initialize a table or a wider array.
+  const transfer = assemble(`(module
+    (type $rows (array (mut eqref)))
+    (table 1 i31ref)
+    (elem $entries (ref i31) (ref.i31 (i32.const -9)))
+    (func (export "read") (result eqref)
+      i32.const 0 i32.const 1 array.new_elem $rows $entries
+      i32.const 0 array.get $rows)
+    (func (export "init") (result eqref) (local (ref $rows))
+      i32.const 1 array.new_default $rows local.tee 0
+      i32.const 0 i32.const 0 i32.const 1 array.init_elem $rows $entries
+      local.get 0 i32.const 0 array.get $rows)
+    (func (export "slot") (result i31ref)
+      i32.const 0 i32.const 0 i32.const 1 table.init 0 $entries
+      i32.const 0 table.get 0))`)
+  for (const bytes of [transfer, compile(recoverAll(transfer))]) {
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(api.read(), -9)
+    assert.equal(api.init(), -9)
+    assert.equal(api.slot(), -9)
+  }
+  for (const [table, body, error = 'unsupported table 0'] of [
+    ['(table 1 i31ref)', 'i32.const 0 call_indirect (type 0)', 'unsupported call'],
+    ['(table 1 i31ref)', 'i32.const 0 ref.null extern table.set 0', 'invalid'],
+    ['(table 1 i31ref) (table 1 externref)', 'i32.const 0 i32.const 0 i32.const 1 table.copy 0 1'],
+    ['(table 1 i31ref (ref.null extern))', 'table.size 0 drop'],
+    ['(table 1 (ref i31) (ref.null i31))', 'table.size 0 drop'],
+  ]) {
+    const bad = assemble(`(module (type (func)) ${table} (func (export "bad") ${body}))`)
+    assert.equal(WebAssembly.validate(bad), false)
+    assert.equal(recover(bad, 'bad'), error, table + body)
+  }
+}
+
 function checkExternTables(compile, recover, recoverAll) {
   const raw = assemble(`(module
     (import "host" "seed" (global $seed (ref extern)))
@@ -240,6 +319,7 @@ function checkExternRecovery(compile, recover, recoverAll) {
 }
 
 export function checkGcRecovery(compile, recover, recoverAll) {
+  checkI31Tables(compile, recover, recoverAll)
   checkExternTables(compile, recover, recoverAll)
   checkExternRecovery(compile, recover, recoverAll)
   checkGlobalExports(compile, recover, recoverAll)

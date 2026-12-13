@@ -236,9 +236,11 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 The [focused launch benchmark](bench/README.md#warm-command-launches) checks cached scripts and compiler selection with `node bench/warm-run.mjs --runs-only 11`. The latest local medians were 88 ms for hello and 102 ms for completion. Moon's selection alone took 55 ms. Keep the 50 ms goal open and preserve source and compiler invalidation.
 
+[Packed integer tables](.claude/skills/dx/references/wasm-interop.md#packed-integer-tables) support `i31/T` and `(Nullable i31/T)` entries. The compiler and [Wasm reader](.claude/skills/dx/references/wasm-reader.md#packed-integer-tables) preserve limits, imports, packed initializers, active and passive segments, mutations and growth. Null and packed zero remain distinct.
+
 ## Next small milestone
 
-Extend [reference tables](.claude/skills/dx/references/wasm-interop.md#external-reference-tables) to nullable `i31/T` elements. Start with a local table, null initialization, reads, writes and growth. Run a WasmGC fixture that distinguishes null from packed zero and checks a negative value. Reject incompatible element types and indirect calls. Then cover imports, segments and binary recovery.
+Extend reference tables to `eq/T` and `(Nullable eq/T)`. Start with null and packed integer initializers, then exercise a struct and an array through the same table. Check reference identity across copies, non-null to nullable transfers, import invariance and binary recovery. Keep indirect calls restricted to function tables.
 
 ## Design goals
 

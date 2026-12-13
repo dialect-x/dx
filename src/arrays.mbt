@@ -113,8 +113,8 @@ fn ValueType::array_heap_or_exit(self : ValueType) -> Int32? raise CompileError 
 }
 
 ///|
-/// Copying entries can forget reference information without changing the
-/// type of either mutable array. Never apply this rule to array assignment.
+/// Tables, arrays and segments can copy entries into wider slots. This
+/// does not change the type of either container or allow mutable aliasing.
 fn ValueType::can_copy_into(self : ValueType, target : ValueType) -> Bool {
   if self == target || self.widens_to(target) {
     return true
@@ -259,7 +259,7 @@ fn Scope::array_elements_operation(
     let element = match annotation {
       Some(form) => {
         let target = self.records.resolve_type(form, self.decl.bindings)
-        if !element.can_copy_entry_to(target) {
+        if !element.can_copy_into(target) {
           require_type(element, target)
         }
         target
@@ -282,7 +282,7 @@ fn Scope::array_elements_operation(
   let index = array.ty.array_heap_or_exit()
   if index is Some(heap) {
     let destination = self.records.array_elements[heap]
-    if !element.can_copy_entry_to(destination) {
+    if !element.can_copy_into(destination) {
       require_type(element, destination)
     }
   }
