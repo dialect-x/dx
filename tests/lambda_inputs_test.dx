@@ -132,6 +132,21 @@
         (apply record 3)) 5)
       (= (array/get state 0) 123))))
 
+(test "one captured call supplies the input type"
+  (let step (lambda [n] (+ n 1))
+    (let run (lambda [] (step 41))
+      (= (run) 42))))
+
+(test "one apply through a captured alias uses the original binding"
+  (let/* [(state (array/literal _ 40))
+    (step (lambda [n] (+ n (array/get state 0))))
+    (next step)
+    (run (lambda [(step i32/T)]
+      (apply next step)))]
+    (do
+      (array/set state 0 41)
+      (= (run 1) 42))))
+
 (test "a nested lambda infers the input of a captured function"
   (let step (lambda [n] (+ n 1))
     (let run (lambda [] (+ (step 19) (step 21)))

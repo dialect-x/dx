@@ -208,11 +208,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Enum diagnostics](.claude/skills/dx/references/types.md#enums-and-matching) suggest a visible case of the resolved enum for a unique one-edit match. The optional suggestion is the final field of `UnknownCaseAt`. Parameter and record defaults consider only cases without payloads.
 
-[Local lambda inference](.claude/skills/dx/references/types.md#function-values) counts repeated calls inside nested lambdas. Direct calls, `apply` and callback arguments share a signature across captures and plain aliases. Inner parameters and local bindings hide outer names within their scope.
+[Local lambda inference](.claude/skills/dx/references/types.md#function-values) can use one direct call or `apply` inside a larger expression or nested lambda. Plain aliases and captures share a signature. Inner parameters and local bindings hide outer names within their scope. A single final use still qualifies for command inlining.
 
 ## Next small milestone
 
-Infer a captured local lambda’s inputs from a single direct call or `apply` inside a nested lambda. Start with `(let step (lambda [n] (+ n 1)) (let run (lambda [] (step 41)) (run)))`, which should return 42. Keep the existing optimization for immediate final calls. Check that a shadowed call or a circular dependency cannot supply a type, and compare fresh and resident checks after editing the argument.
+Infer a captured lambda’s inputs when a nested function passes it once to a named receiver. With `(fn invoke [(f (-> i32/T i32/T))] i32/T (f 41))`, check that `(let step (lambda [n] (+ n 1)) (let run (lambda [] (invoke step)) (run)))` returns 42. Cover a generic receiver with independent argument evidence, shadowed receivers and a change to the receiver signature in a resident checker.
 
 ## Design goals
 

@@ -1305,9 +1305,9 @@ fn TypeEnv::merge_callback_result(
 }
 
 ///|
-// Repeated calls supply one monomorphic signature. Never lower an argument
-// here. The ordinary call checks own source locations, effects and conflicts.
-fn Scope::repeated_lambda_signature(
+// Gather a shared signature without lowering arguments. The ordinary call
+// checks own source locations, effects and conflicts.
+fn Scope::local_lambda_signature(
   self : Scope,
   name : String,
   params : ArrayView[Form],
@@ -1329,7 +1329,8 @@ fn Scope::repeated_lambda_signature(
     true
   }
   let slots : Array[ValueType?] = Array::make(params.length() + 1, None)
-  let mut calls = 0
+  let mut receivers = 0
+  let mut has_call = false
   let mut missing = 0
   for param in params {
     if param.needs_lambda_input() {
@@ -1340,8 +1341,13 @@ fn Scope::repeated_lambda_signature(
   // the result. With no such use the body still infers its own result.
   let output = params.length()
   let mut partial = None
+  // One direct call can pin the inputs. A lone callback receiver uses
+  // single_callback_hints, which also sees the expected result.
+  fn inputs_ready() -> Bool {
+    missing == 0 && (has_call || receivers >= 2)
+  }
   fn complete() -> Bool {
-    calls >= 2 && missing == 0 && (!infer_result || slots[output] is Some(_))
+    inputs_ready() && (!infer_result || slots[output] is Some(_))
   }
   let pending : Array[LambdaUseTask] = [Inspect(body)]
   fn named_call(
@@ -1437,7 +1443,7 @@ fn Scope::repeated_lambda_signature(
   while pending.pop() is Some(task) {
     match task {
       Callback(parts, result) => {
-        calls += 1
+        receivers += 1
         for i, param in params {
           if slots[i] is None &&
             param.needs_lambda_input() &&
@@ -1527,7 +1533,7 @@ fn Scope::repeated_lambda_signature(
         }
         if operands is Some(items) {
           if items.length() == params.length() {
-            calls += 1
+            has_call = true
             for i, arg in items {
               guard slots[i] is None &&
                 params[i].needs_lambda_input() &&
@@ -1580,7 +1586,7 @@ fn Scope::repeated_lambda_signature(
       _ => ()
     }
   }
-  if calls >= 2 && missing == 0 {
+  if inputs_ready() {
     Some((slots, partial))
   } else {
     None

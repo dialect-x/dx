@@ -93,6 +93,18 @@ async function checkNameSuggestions() {
   }
 }
 async function checkCallbacks() {
+  // Drop all independent evidence, then restore it with a different input.
+  for (const [arg, type] of [['41', 'i32/T'], ['step', null], ['true', 'bool/T']]) {
+    writeFileSync(file, `(fn answer [] i32/T
+  (let step (lambda [n] 42)
+    (let run (lambda [] (apply step ${arg})) (run))))`)
+    await compare(type !== null, true)
+    if (type) {
+      assert.deepEqual(await request('type 2 8'), {ok: true, type: `(-> ${type} i32/T)`})
+    } else {
+      assert.match((await request()).diagnostic, /cannot infer the type of lambda parameter 'n'/)
+    }
+  }
   // Only the nested body changes the inferred type of the captured function.
   for (const [first, last, type] of [['1', '2', 'i32/T'], ['1', 'false', null], ['true', 'false', 'bool/T']]) {
     writeFileSync(file, `(fn answer [] unit/T
@@ -217,8 +229,7 @@ async function checkCallbacks() {
     assert.equal((await request()).diagnostic,
       `${file}:5:27: argument 1 of 'd/samples' expects i32/T, got bool/T`)
   }
-  // Repeated calls share a type across aliases. Losing one call must
-  // invalidate that inference even when both bindings stay unchanged.
+  // Removing a call leaves the remaining argument in charge of the alias type.
   {
     const source = ['(fn run [] i32/T',
       '  (let/* [(step (lambda [x] 21))',
@@ -226,15 +237,13 @@ async function checkCallbacks() {
       '    (+ (step FIRST) SECOND)))'].join('\n')
     for (const [first, second, input] of [
       ['1', '(next 2)', 'i32/T'], ['1', '(next true)', null],
-      ['false', '(apply next true)', 'bool/T'], ['false', '21', null],
+      ['false', '(apply next true)', 'bool/T'], ['42', '21', 'i32/T'],
       ['"a"', '(next "b")', 'text/T']
     ]) {
       writeFileSync(file, source.replace('FIRST', first).replace('SECOND', second))
       await compare(input !== null)
       if (input) {
         assert.deepEqual(await request('type 3 6'), {ok: true, type: `(-> ${input} i32/T)`})
-      } else if (second === '21') {
-        assert.match((await request()).diagnostic, /cannot infer the type of lambda parameter 'x'/)
       } else {
         assert.match((await request()).diagnostic, /argument 1 of 'next' expects i32\/T, got bool\/T/)
       }

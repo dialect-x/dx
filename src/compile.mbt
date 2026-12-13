@@ -1903,7 +1903,7 @@ fn Scope::check_let_chain(
                 slot.known,
               ),
             )
-          } else if inner.repeated_lambda_signature(
+          } else if inner.local_lambda_signature(
               name,
               params,
               body,

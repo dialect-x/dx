@@ -759,9 +759,18 @@ In command builds, a directly applied lambda uses the caller’s local slots and
   (= (+ 1 (apply (lambda [x] (return x)) 41)) 42))
 ```
 
-A lambda bound by `let` or `let/*` can infer its inputs from a single final call such as `(add 41)` or `(apply add 41)`. The call may use a chain of plain immutable aliases. Each name in the chain must be used only by the next alias or by the final call. Other mentions, including field shorthand, can prevent inference. Bare parameters, destructuring patterns and holes in parameter types all work. The lambda gets the same command optimization as a direct application.
+A lambda bound by `let` or `let/*` can infer its inputs from one direct call such as `(add 41)` or `(apply add 41)`. The call can appear inside a larger expression or a nested lambda. A plain immutable alias can stand in for the original name. Bare parameters, destructuring patterns and holes in parameter types all work.
 
-When you call the same unannotated local lambda at least twice, the checker can infer one shared input type per parameter. Direct calls, `apply` and uses as a callback argument to named functions count together. Arguments such as literals, typed locals and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
+```dx
+(test "a single captured call supplies a parameter type"
+  (let step (lambda [n] (+ n 1))
+    (let run (lambda [] (step 41))
+      (= (run) 42))))
+```
+
+When the call is the final expression and each name in the alias chain appears only in the next alias or the call, the compiler can optimize it like a direct application. Other mentions, including field shorthand, can prevent that optimization.
+
+Direct calls, `apply` and uses as a callback argument to named functions share one signature. Arguments such as literals, typed locals and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
 
 ```dx
 (test "two local calls share an inferred input"
@@ -1011,7 +1020,7 @@ A `do`, `let` or `let/*` argument supplies the callback input from its final exp
         (do n saved)) add)) 42)))
 ```
 
-The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. For repeated calls or a call inside another expression, supply the input types on the lambda or annotate the binding.
+The initializer sees the outer scope, so the `add` inside the lambda below refers to the integer. The `add` at the call site refers to the lambda. Use `dx type` on either the binder or the call name to see its inferred signature. If the arguments provide no independent type information, supply the input types on the lambda or annotate the binding.
 
 ```dx
 (test "a local function captures the outer binding with the same name"
