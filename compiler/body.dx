@@ -36,7 +36,7 @@
 ; Keeps its source form, inferred type and resolved operation together.
 (struct Expr [(form reader/Form) (type signature/Type) (op Op)])
 ; Initializes consecutive slots in a table at instantiation.
-(struct Elements [(offset i32/T) (entries (array/T Expr))])
+(struct Elements [(target Table) (offset memory/Offset) (entries (array/T Expr))])
 ; Keeps the type and defining token of a passive element segment across namespace aliases.
 (struct Passive [(token reader/Form) (type signature/Type) (entries (array/T Expr))])
 ; Selects the source of a bulk array allocation or update.
@@ -44,7 +44,7 @@
 ; Selects a local initializer or the host table supplied at instantiation.
 (enum TableOrigin (Local Expr) (Host text/T text/T))
 ; Describes a reference table with its limits and active segments.
-(struct Table [(item symbol/Definition) (type signature/Type) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin) (segments (array/T Elements))])
+(struct Table [(item symbol/Definition) (type signature/Type) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin)])
 ; Identifies an exception tag and the values carried by each throw.
 (struct Tag [(item symbol/Definition) (payload (array/T signature/Type))])
 ; Describes a handler with optional tag filtering and exception capture.
@@ -1474,24 +1474,16 @@
     (scope (table-scope index item ctx type))]
     (variant _ Ok (new Passive (get item token) type (try/result (entries scope items type))))))
 
-(fn/private table-elements [(scope Scope) (item symbol/Definition) (type signature/Type)]
-  (result/T (array/T Elements) signature/Error)
+; Checks the offset and entries in the declaring module even when the table belongs to another module.
+(fn active-elements [(index symbol/T) (owner text/T) (file source/Source) (form reader/Form)
+  (token reader/Form) (offset reader/Form) (items (array/T reader/Form))] (result/T Elements signature/Error)
   (let/* [
-    (name (match (get (get item token) value) ((Symbol name) name) (_ (trap))))
-    (out ((vector/create Elements)))]
-    (do
-      (try/result (array/try-for-each (symbol/declarations (get scope index) item)
-        (lambda [(form reader/Form)] (result/T unit/T signature/Error)
-          (match (get form value)
-            ((Group 40 (:array {value (Symbol "elements")} {value (Symbol label)} offset {value (Group 91 items)}))
-              :when (text/= label name)
-              (let/* [
-                (start (try/result (bit-word scope offset)))
-                (_ (if (< start 0) (raise (error scope offset "negative table offset")) ()))
-                (entries (try/result (entries scope items type)))]
-                (variant _ Ok (vector/push out (new Elements start entries)))))
-            (_ (variant _ Ok ()))))))
-      (variant _ Ok (array/of-vector out)))))
+    (target (try/result (resolve-table index owner file token)))
+    (type (get target type))
+    (item (new symbol/Definition file owner token form false))
+    (scope (table-scope index item (signature/context index item owner) type))
+    (start (try/result (memory/offset index owner file offset)))]
+    (variant _ Ok (new Elements target start (try/result (entries scope items type))))))
 
 (enum/private TableSource (Local (option/T reader/Form)) (Host text/T text/T))
 (struct/private TableHeader [(annotation reader/Form) (minimum reader/Form) (maximum (option/T reader/Form)) (source TableSource)])
@@ -1512,7 +1504,7 @@
       (variant _ Ok (new TableHeader type min (variant _ Some max) (variant _ Local (variant _ Some init)))))
     (_ (raise (signature/error ctx form "invalid table declaration")))))
 
-; Resolves table limits, initializers and active segments in the declaring namespace.
+; Resolves table limits and initializers in the declaring namespace.
 (fn resolve-table [(index symbol/T) (owner text/T) (source source/Source) (token reader/Form)]
   (result/T Table signature/Error)
   (let/* [
@@ -1540,9 +1532,8 @@
       ((Local (Some init)) (variant TableOrigin Local (try/result (table-constant scope init type))))
       ((Local (None)) :when (reference/nullable type)
         (variant TableOrigin Local (new Expr form type (variant _ Primitive "ref/null" (array/literal Expr)))))
-      (_ (raise (signature/error ctx annotation "a non-null table needs an initializer")))))
-    (segments (try/result (table-elements scope item type)))]
-    (variant _ Ok (new Table item type min max origin segments))))
+      (_ (raise (signature/error ctx annotation "a non-null table needs an initializer")))))]
+    (variant _ Ok (new Table item type min max origin))))
 
 (fn/private table-access [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signature/Error)

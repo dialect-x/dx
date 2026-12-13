@@ -291,6 +291,52 @@ function shareBindings(provider, client) {
   assert.throws(() => new WebAssembly.Instance(client, {env: {...env, slots: env.spare}}), WebAssembly.LinkError)
 }
 
+function checkActiveElements() {
+  writeFileSync(join(cwd, 'provider.dx'), `(import/table left "env" "left" funcref 3)
+(import/table right "env" "right" funcref 3)`, {flag: 'wx'})
+  writeFileSync(entry, `(import provider :as p)
+(import/global base "env" "base" i32/T)
+(global stride i32/T 2)
+(global (mut initialized) i32/T 0)
+(fn/private first [] i32/T 11)
+(fn/private last [] i32/T 42)
+(elements p/right (as i32/T (+ (global/get base) -1)) [first])
+(elements p/left (- (* (global/get stride) (global/get base)) 2) [last])
+(elements p/right (i32/+ (global/get base) 1) [first])
+(fn ready [] unit/T
+  (global/set initialized (if (ref/is-null (table/get p/left 0)) 0 1)))
+(start ready)
+(export "initialized" (global initialized))
+(fn main [] unit/T ())`)
+  for (const [i, args] of [[], selected].entries()) {
+    const bytes = build(args, `active-${i}.wasm`)
+    const module = new WebAssembly.Module(bytes)
+    const make = () => new WebAssembly.Table({initial: 3, element: 'anyfunc'})
+    const load = (left, right, base) => new WebAssembly.Instance(module, {env: {left, right, base}}).exports
+    const left = make()
+    const right = make()
+    assert.equal(load(left, right, 1).initialized.value, 1)
+    assert.equal(left.get(0)(), 42)
+    assert.equal(right.get(0)(), 11)
+    assert.equal(right.get(2)(), 11)
+    const shared = make()
+    load(shared, shared, 1)
+    assert.equal(shared.get(0)(), 42)
+    assert.equal(shared.get(2)(), 11)
+    assert.throws(() => load(make(), make(), 2), WebAssembly.RuntimeError)
+    assert.throws(() => load(make(), make(), 0), WebAssembly.RuntimeError)
+    if (args.length) assert.deepEqual(build(args, 'resident-active.wasm', true), bytes)
+  }
+  // An active segment can trap even if the table is never read or exported.
+  writeFileSync(entry, `(table dead funcref 1)
+(elements dead 4294967295 [])
+(fn main [] unit/T ())`)
+  for (const [i, args] of [[], selected].entries()) {
+    const module = new WebAssembly.Module(build(args, `trap-${i}.wasm`))
+    assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
+  }
+}
+
 function checkBindings() {
   writeFileSync(entry, `(tag unused [])
 (tag problem [i32/T])
@@ -518,6 +564,7 @@ const checks = new Map([
   })],
   ['integer-data', () => checkIntegerData(memoryBinaries)],
   ['array-data', () => checkSegments(checkArrayData)],
+  ['active-elements', checkActiveElements],
   ['passive-elements', () => checkSegments(checkPassiveElements)],
   ['bindings', checkBindings],
   ['exports', checkExports],

@@ -1032,13 +1032,9 @@
           (type (try/result (layout state (get target type))))
           (init (match (get target origin)
             ((Local expr) (variant binary/TableOrigin Local (try/result (constant-code state expr))))
-            ((Host owner name) (variant binary/TableOrigin Host owner name))))
-          (segments (try/result (array/try-map (get target segments)
-            (lambda [(item body/Elements)] (result/T binary/Elements signature/Error)
-              (let entries (try/result (array/try-map (get item entries) (lambda [entry] (constant-code state entry))))
-                (variant _ Ok (new binary/Elements (get item offset) entries)))))))]
+            ((Host owner name) (variant binary/TableOrigin Host owner name))))]
           (do (vector/push tables token)
-            (binary/add-table (get plan heap) type (get target minimum) (get target maximum) init segments)
+            (binary/add-table (get plan heap) type (get target minimum) (get target maximum) init)
             (variant _ Ok i)))))))
 
 ; Evaluate the slot first but let call_indirect read the entry after evaluating the arguments.
@@ -1829,6 +1825,16 @@
           (try/result (offset-code state right))
           (variant _ Ok (vector/push out op)))))))
 
+(fn/private active-elements [(plan Plan) (item body/Elements)] (result/T binary/Elements signature/Error)
+  (let/* [
+    (target (get item target))
+    (state (module-state plan (get target item)))
+    (index (try/result (table-slot state target 0)))
+    (type (try/result (layout state (get target type))))
+    (_ (try/result (offset-code state (get item offset))))
+    (entries (try/result (array/try-map (get item entries) (lambda [entry] (constant-code state entry)))))]
+    (variant _ Ok (new binary/Elements index type (array/of-vector (get state out)) entries))))
+
 (fn/private data-segment [(plan Plan) (item memory/Segment)] (result/T binary/Data signature/Error)
   (match item
     ((Passive _ bytes) (variant _ Ok (variant _ Passive bytes)))
@@ -1879,9 +1885,11 @@
           () (raise (signature/problem (get target source) (get target token) "expected (fn main [] unit/T ...)"))))
       ()))
     (_ (try/result (array/try-for-each (get checked-graph imports) (lambda [item] (retain-import plan item)))))
-    (data (try/result (array/try-map (get checked-graph segments) (lambda [item] (data-segment plan item)))))
+    ; Reserve exported entries before initializers take references so they share function identity.
     (indices (try/result (array/try-map exports (lambda [item]
       (export-slot plan (get item target) (get item native))))))
+    (elements (try/result (array/try-map (get checked-graph elements) (lambda [item] (active-elements plan item)))))
+    (data (try/result (array/try-map (get checked-graph segments) (lambda [item] (data-segment plan item)))))
     (slots (if (= (array/length externals) 0) (array/literal binary/External)
       (try/result (retain-externals plan (get (array/get exports (- (array/length exports) 1)) target) externals))))
     (startup (match (get checked-graph startup)
@@ -1894,4 +1902,4 @@
       ()))]
     (variant _ Ok (binary/module names functions (get plan heap) (array/of-vector (get plan globals))
       (memory/layouts (get plan memories)) command indices startup slots data
-      (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment)))))))
+      (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment))) elements))))

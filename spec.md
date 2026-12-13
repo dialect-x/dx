@@ -29,7 +29,8 @@ Both compilers support local table and exception tag exports, including declarat
 An exported table retains its initializer and active element segments even when no function reads it.
 Use `import/tag` for a supplied exception tag and `import/table` for a supplied reference table.
 Both compilers retain these bindings even when no function uses them.
-An active element segment can populate a supplied table before the start function runs.
+Active element segments run in declaration order before startup, even when two imports refer to the same host table.
+Active data and element offsets accept immutable i32 globals and constant addition, subtraction and multiplication.
 Both compilers support passive function-reference segments shared by `table/init`, `array/from-elements`, `array/init-elements` and `elements/drop`.
 A drop empties the segment in that instance and preserves references already copied into tables or arrays.
 Use `import/memory` to share an unshared Wasm32 linear memory with the host.
@@ -824,8 +825,8 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Share Wasm32 constant offset handling between active data and element segments.
-Check immutable imported and local globals, expression offsets, out-of-range traps and initialization before startup.
+Support external reference tables and immutable imported global initializers in the standalone compiler.
+Check identity and nullability across host calls, globals, element segments, arrays and tables.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1512,6 +1513,8 @@ Local tables support nullable reference slots, constant reference initializers a
 `table/fill`, `table/grow` and `table/copy` use the corresponding Wasm instructions.
 Copies can widen reference types and preserve the identity of stored values.
 Active segments target local or imported tables using the same table index space.
+The compiler retains their target even when no reachable code reads it because initialization can trap.
+An active segment can target another namespace’s table while resolving private callbacks and global offsets in its own namespace.
 The standalone compiler validates passive segments in their defining namespace and emits reachable segments before declarative and active segments.
 An unannotated segment of named functions has element type `non-null-funcref`.
 A null entry or global read changes the default to `funcref`.

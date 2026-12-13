@@ -106,22 +106,25 @@
     (match (reader/maybe-i32 bits)
       ((Some value) :when (and (or nested (f64/>= n (f64/literal 0.0))) (f64/< n (f64/literal 4294967296.0)))
         (variant _ Ok value))
-      (_ (raise (signature/problem file form "invalid memory offset"))))))
+      (_ (raise (signature/problem file form "invalid Wasm32 offset"))))))
 
-(fn/private offset [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form) (nested bool/T)]
+; Checks a Wasm32 data or element offset in the namespace containing the segment.
+(fn offset [(symbols symbol/T) (owner text/T) (file source/Source) (form reader/Form) (nested bool/T :default false)]
   (result/T Offset signature/Error)
   (match (get form value)
+    ((Group 40 (:array {value (Symbol "as")} {value (Symbol "i32/T")} inner))
+      (offset symbols owner file inner nested))
     ((Number _ n) (variant _ Ok (variant _ Constant (try/result (address-bits file form n nested)))))
     ((Group 40 (:array {value (Symbol "global/get")} token))
       (let target (try/result (cell/lookup symbols owner file token))
         (match (signature/underlying (get target type))
           ({head (Builtin) name "i32/T"} :when (! (get target mutable)) (variant _ Ok (variant _ Read target)))
           (_ (raise (signature/problem file token "expected an immutable i32/T offset"))))))
-    ((Group 40 (:array {value (Symbol (:as (:or "+" "-" "*") op))} left right))
-      (variant _ Ok (variant _ Binary (match op ("+" 106) ("-" 107) (_ 108))
+    ((Group 40 (:array {value (Symbol (:as (:or "+" "-" "*" "i32/+" "i32/-" "i32/*") op))} left right))
+      (variant _ Ok (variant _ Binary (match op ((:or "+" "i32/+") 106) ((:or "-" "i32/-") 107) (_ 108))
         (try/result (offset symbols owner file left true))
         (try/result (offset symbols owner file right true)))))
-    (_ (raise (signature/problem file form "expected a constant memory offset")))))
+    (_ (raise (signature/problem file form "expected a constant Wasm32 offset")))))
 
 (fn/private integer-bits [(file source/Source) (form reader/Form) (width i32/T)]
   (result/T i64/T signature/Error)
@@ -252,7 +255,7 @@
       (_ (raise (signature/problem file target "expected a memory name")))))
     (item (try/result (symbol/lookup symbols owner (variant _ Memory) name)
       :map-error (lambda [_] (signature/problem file target (text/format "unknown memory " name)))))
-    (base (try/result (offset symbols owner file address false)))]
+    (base (try/result (offset symbols owner file address)))]
     (do (symbol/refer symbols file target (get item source) (get item token))
       (variant _ Ok (variant _ Active token item base (try/result (contents file items)))))))
 

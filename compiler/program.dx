@@ -46,7 +46,7 @@
 (enum Import (Memory symbol/Definition) (Global cell/T) (Table body/Table) (Tag text/T text/T body/Tag))
 
 ; Carries checked functions, imported bindings and the optional module initializer into lowering.
-(struct Checked [(functions (array/T Function)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment))])
+(struct Checked [(functions (array/T Function)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements))])
 
 (fn/private initializer [(index symbol/T) (unit source/Unit) (form reader/Form) (token reader/Form)
   (name text/T) (starts (vector/T symbol/Definition))] (result/T unit/T signature/Error)
@@ -72,6 +72,7 @@
   (let/* [
     (out ((vector/create Function)))
     (segments ((vector/create memory/Segment)))
+    (elements ((vector/create body/Elements)))
     (imports ((vector/create Import)))
     (starts ((vector/create symbol/Definition)))]
     (do
@@ -102,8 +103,9 @@
                   (do (try/result (body/resolve-elements index owner (get unit source) token)) (variant _ Ok ())))
                 ((Group 40 (:array {value (Symbol "passive-elements")}))
                   (raise (signature/problem (get unit source) form "expected an element segment name")))
-                ((Group 40 (:array {value (Symbol "elements")} token _ {value (Group 91 _)}))
-                  (do (try/result (body/resolve-table index owner (get unit source) token)) (variant _ Ok ())))
+                ((Group 40 (:array {value (Symbol "elements")} token offset {value (Group 91 items)}))
+                  (variant _ Ok (vector/push elements
+                    (try/result (body/active-elements index owner (get unit source) form token offset items)))))
                 ((Group 40 (:array {value (Symbol "elements")} :rest))
                   (raise (signature/problem (get unit source) form "expected an active element segment")))
                 ((Group 40 (:array {value (Symbol "table")} token :rest))
@@ -124,4 +126,5 @@
                   (let target (try/result (cell/declaration index owner (get unit source) form))
                     (do (try/result (body/global-initializer index target)) (variant _ Ok ()))))
                 (_ (trait/check-declaration index owner (get unit source) form))))))))))
-      (variant _ Ok (new Checked (array/of-vector out) (vector/maybe-get starts 0) (array/of-vector imports) (array/of-vector segments))))))
+      (variant _ Ok (new Checked (array/of-vector out) (vector/maybe-get starts 0) (array/of-vector imports)
+        (array/of-vector segments) (array/of-vector elements))))))

@@ -409,16 +409,16 @@
     (if (< word 0) (unsigned out (+ base (- -1 word))) (vector/push out word)))))
 
 ; Carries a table offset and the constant expression for each initial entry.
-(struct Elements [(offset i32/T) (entries (array/T (array/T i32/T)))])
+(struct Elements [(index i32/T) (type Value) (offset (array/T i32/T)) (entries (array/T (array/T i32/T)))])
 ; Holds the reference type and constant expressions for a passive element segment.
 (struct Passive [(type Value) (entries (array/T (array/T i32/T)))])
 ; Distinguishes a host table from a local constant initializer.
 (enum TableOrigin (Host text/T text/T) (Local (array/T i32/T)))
-(struct/private Table [(type Value) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin) (segments (array/T Elements))])
+(struct/private Table [(type Value) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin)])
 
 ; Registers tables in index order so active segments can address both host and local tables.
-(fn add-table [(heap Heap) (type Value) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin) (segments (array/T Elements))] unit/T
-  (vector/push (get heap tables) (new Table type minimum maximum origin segments)))
+(fn add-table [(heap Heap) (type Value) (minimum i32/T) (maximum (option/T i32/T)) (origin TableOrigin)] unit/T
+  (vector/push (get heap tables) (new Table type minimum maximum origin)))
 
 (fn/private table-type [(out (vector/T i32/T)) (item Table)] unit/T
   (do (value out (get item type))
@@ -447,12 +447,11 @@
     (array/for-each entries (lambda [code]
       (do (instructions data code base) (vector/push data 11))))))
 
-(fn/private element-section [(out (vector/T i32/T)) (tables (vector/T Table)) (base i32/T)
+(fn/private element-section [(out (vector/T i32/T)) (active (array/T Elements)) (base i32/T)
   (declared (vector/T i32/T)) (passive (array/T Passive))] unit/T
   (let/* [
     (data ((vector/create i32/T)))
-    (count (vector/fold tables (+ (array/length passive) (if (> (vector/length declared) 0) 1 0))
-      (lambda [n item] (+ n (array/length (get item segments))))))]
+    (count (+ (+ (array/length passive) (array/length active)) (if (> (vector/length declared) 0) 1 0)))]
     (if (= count 0) ()
       (do (unsigned data count)
         ; Put reachable passive segments first so later discoveries cannot shift their indices.
@@ -464,18 +463,13 @@
             (vector/push data 0)
             (unsigned data (vector/length declared))
             (vector/fold declared () (lambda [_ i] (unsigned data (+ base i))))) ())
-        (vector/fold tables 0 (lambda [index item]
-          (do
-            (array/for-each (get item segments) (lambda [segment]
-              (do
-                ; Explicit table, offset expression, reference type and initializer expressions.
-                (unsigned data 6)
-                (unsigned data index)
-                (vector/push data 65)
-                (signed data (get segment offset))
-                (vector/push data 11)
-                (element-values data base (get item type) (get segment entries)))))
-            (+ index 1))))
+        ; Two imported tables can alias the same host table, so preserve segment order across targets.
+        (array/for-each active (lambda [segment]
+          (do (unsigned data 6)
+            (unsigned data (get segment index))
+            (instructions data (get segment offset) base)
+            (vector/push data 11)
+            (element-values data base (get segment type) (get segment entries)))))
         (section out 9 data)))))
 
 (fn/private function-body [(out (vector/T i32/T)) (item Function) (base i32/T)] unit/T
@@ -658,7 +652,8 @@
   (memories (array/T Memory) :default (array/literal _))
   (command bool/T :default false) (indices-by-name (array/T i32/T) :default (array/literal _))
   (startup i32/T :default -1) (externals (array/T External) :default (array/literal _))
-  (data (array/T Data) :default (array/literal _)) (passive (array/T Passive) :default (array/literal _))] byte-array/T
+  (data (array/T Data) :default (array/literal _)) (passive (array/T Passive) :default (array/literal _))
+  (active (array/T Elements) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
@@ -781,7 +776,7 @@
       (section out 7 exports)
 
       (if initialize (index-section out 8 (+ base count)) ())
-      (element-section out (get heap tables) base declared passive)
+      (element-section out active base declared passive)
       (if (> data-count 0) (index-section out 12 data-count) ())
       (unsigned code total)
       (array/for-each items (lambda [item] (function-body code item base)))

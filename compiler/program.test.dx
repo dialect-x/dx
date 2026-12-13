@@ -129,6 +129,21 @@
       "(global index i64/T (i64/literal \"1\")) (data m (global/get index) [])")
       (lambda [form] (! (result/is-ok (check (text/format "(memory m 1) " form) "")))))))
 
+(test "active elements reject nonconstant offsets and entries in the declaring namespace"
+  (array/all (array/literal text/T
+    "(elements d/slots -1 [])"
+    "(elements d/slots 4294967296 [])"
+    "(elements d/slots (as i64/T 1) [])"
+    "(elements d/slots (as i32/T -1) [])"
+    "(elements d/slots (global/get missing) [])"
+    "(elements d/slots (global/get variable) [])"
+    "(elements d/slots (global/get wide) [])"
+    "(elements d/slots (i32// 1 1) [])"
+    "(elements d/slots 0 [hidden])")
+    (lambda [form] (! (result/is-ok (check (text/format
+      "(import dep :as d) (global (mut variable) i32/T 0) (global wide i64/T (i64/literal \"0\")) " form)
+      "(table slots funcref 1) (fn/private hidden [] i32/T 0)"))))))
+
 (test "passive elements use their own namespace and the defining module's private functions"
   (result/is-ok (check
     "(import dep :as d) (fn f [] unit/T (do (table/init d/x d/x 0 0 1) (elements/drop d/x) (data/drop d/x)))"

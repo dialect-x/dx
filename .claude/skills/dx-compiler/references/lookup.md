@@ -35,7 +35,7 @@ Use `tests/commands.sh self-host` to exercise the command and the in-memory comp
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm` to compare one-shot and resident command exports with the default compiler.
 Append one or more group names for a focused run.
-Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `passive-elements`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
+Choose from `memory`, `scalar-memory`, `data`, `integer-data`, `data-runs`, `array-data`, `active-elements`, `passive-elements`, `bindings`, `exports`, `globals`, `text`, `errors` and `startup`.
 Use `bindings` to link providers and consumers across both compilers.
 The command builder appends `main` as the final target and reserves the final label for `_start`.
 The emitter queues each target once and passes its local slot to the binary writer for each label.
@@ -111,6 +111,11 @@ Start in `compiler/global.dx` for name lookup, mutability and annotations in the
 Follow `body/global-initializer` for type and constant checks and `program.dx` for validation of unused globals.
 Register host bindings in `program/Checked` and trace `emit/retain-import` before assigning local slots.
 Keep function, memory, global, table and tag indices independent when writing a combined import section.
+Trace active element segments from `program/check` through `body/active-elements` to `emit/active-elements`.
+Retain them in declaration order across tables and lower offsets with the same code as active data.
+Reserve exported function slots before lowering initializers so a stored callback and its export share identity.
+Run the `active-elements` and `passive-elements` groups together to cover aliasing and function identity.
+
 Resolve passive entries with `body/resolve-elements` in the defining namespace and reuse the declaration token in `emit/element-slot`.
 Emit passive segments before declarative and active segments so their indices stay fixed as functions and tables become reachable.
 Run `node tests/signatures.mjs --tables` for typed entries, generic callbacks, immutable globals and control flow.

@@ -854,7 +854,9 @@ In `(table/copy dst/slots src/slots 0 0 1)` both names refer to tables.
 In `(table/init dst/slots src/initial 0 0 1)` the second name refers to a passive element segment.
 
 Populate a table before the start function with `(elements callbacks 1 [first second])`.
-For the offset, use a literal slot, an immutable i32 global, or arithmetic such as `(+ (global/get base) 4)`.
+Both compilers accept a literal slot, an immutable i32 global or arithmetic such as `(+ (global/get base) 4)`.
+For example, `(elements cb/slots (global/get base) [handler])` uses the caller’s global and callback with the imported table.
+When two imports share a host table, a later segment can overwrite entries installed through either import.
 List named functions in slot order.
 Write `(elements callbacks 1 [first])` for a named entry and `:init (ref/func first)` for a table initializer.
 Both compilers keep the initial entries of a table exported only to the host.
