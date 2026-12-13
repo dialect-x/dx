@@ -274,7 +274,13 @@ Check argument expressions in the calling scope before introducing parameter bin
 For local inference, trace `delay`, `delayed-call` and `delayed-reference`.
 The delayed binding retains its original scope and plain aliases share the inferred closure.
 Test shadowing with different types or values at the definition and call sites so a mistaken capture is observable.
-Run `./dx test --compiler FILE.wasm tests/immediate_apply_test.dx tests/partial_ascriptions_test.dx tests/namespace_test.dx` and `node tests/signatures.mjs --items`.
+
+Use `callback/shape` to identify projections, constructors and potential forwarding calls.
+Resolve the forwarding target in the defining scope before allowing independent signatures.
+Trace `specialize-local` for signature matching and `specialized-body` for the bindings emitted around all uses.
+Keep direct projections allocation-free and exercise argument effects on both sides of the selected slot.
+Check reference identity separately with aliases of one binding and distinct declarations at the same signature.
+Run `./dx test --compiler FILE.wasm tests/immediate_apply_test.dx tests/partial_ascriptions_test.dx tests/namespace_test.dx tests/array_defaults_test.dx tests/optional_fields_test.dx` and `node tests/signatures.mjs --items`.
 The comparison checks circular evidence, incompatible uses and discarded arguments.
 Run `node tests/signatures.mjs --types` after changing diagnostics to compare source locations and wording with the production compiler.
 

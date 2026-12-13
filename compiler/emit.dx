@@ -1052,6 +1052,13 @@
           (do (binary/declare-function (get plan heap) index base)
             (vector/push out 210)
             (variant _ Ok (binary/function-index out index)))))
+      ; Keep the selected value on the stack while evaluating and dropping the other arguments.
+      ((Project selected args)
+        (do (try/result (array/try-fold args 0 (lambda [(i i32/T) (arg body/Expr)] (result/T i32/T signature/Error)
+          (do (try/result (expression state arg false))
+            (if (= i selected) () (vector/push out 26))
+            (variant _ Ok (+ i 1))))))
+          (variant _ Ok ())))
       ((Call callee args) (invoke state callee args tail))
       ((:or (Function _ _) (Lambda _ _)) (closure state expr))
       ((Default)

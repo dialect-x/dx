@@ -23,6 +23,64 @@
         (_ (variant _ None))))
     (_ (variant _ None))))
 
+(fn/private position [(tokens (array/T reader/Form)) (name text/T) (i i32/T)] i32/T
+  (if (= i (array/length tokens)) -1
+    (match (get (array/get tokens i) value)
+      ((Symbol label) :when (text/= label name) (- i 1))
+      (_ (position tokens name (+ i 1))))))
+
+; Every value must come from a parameter and each parameter must be used.
+; Reordered or repeated reads of a parameter never repeat its argument expression.
+(fn/private forwards [(tokens (array/T reader/Form)) (args (array/T reader/Form)) (start i32/T)
+  (stride i32/T) (labels bool/T)] bool/T
+  (let used (array/repeat false (- (array/length tokens) 1))
+    (and (mark-inputs tokens args start stride labels used) (array/all used (lambda [flag] flag)))))
+
+(fn/private mark-inputs [(tokens (array/T reader/Form)) (args (array/T reader/Form)) (i i32/T)
+  (stride i32/T) (labels bool/T) (used (array/T bool/T))] bool/T
+  (if (>= i (array/length args)) true
+    (and (match (get (array/get args i) value)
+      ((Keyword _) labels)
+      ((Symbol name)
+        (let slot (position tokens name 1)
+          (if (or (< slot 0) (text/= name "_")) false
+            (do (array/set used slot true) true))))
+      (_ false))
+      (mark-inputs tokens args (+ i stride) stride labels used))))
+
+;; Use to decide whether a local callback can have independent call signatures.
+;; Identify projections and capture-free constructors or calls to generic declarations.
+(enum Shape (Ordinary) (Projection i32/T) (Constructor) (Forward text/T))
+
+(fn/private forward [(tokens (array/T reader/Form)) (items (array/T reader/Form))
+  (name text/T) (start i32/T)] Shape
+  (if (and (> (array/length tokens) 1) (< (position tokens name 1) 0)
+    (forwards tokens items start 1 (= start 1)))
+    (variant _ Forward name) (variant _ Ordinary)))
+
+;; Use to classify an unannotated lambda before resolving the target of a forwarding call.
+;; Reject computed arguments, captures and annotated parameters.
+(fn shape [(input T)] Shape
+  (let tokens (get input tokens)
+    (if (or (match (get input result) ((Some _) true) (_ false))
+      (! (array/all tokens (lambda [token] (match (get token value) ((Symbol _) true) (_ false))))))
+      (variant _ Ordinary)
+      (match (get (get input body) value)
+        ((Symbol name) :when (! (text/= name "_"))
+          (let i (position tokens name 1)
+            (if (< i 0) (variant _ Ordinary) (variant _ Projection i))))
+        ((Group 40 (:array {value (Symbol "new")} _ {value (Group 123 (:as (:array {value (Keyword "fields")} :rest) fields))}))
+          (if (and (= (i32/& (array/length fields) 1) 1) (forwards tokens fields 2 2 false))
+            (variant _ Constructor) (variant _ Ordinary)))
+        ((Group 40 (:as (:array {value (Symbol "new")} _ :rest) items))
+          (if (forwards tokens items 2 1 false) (variant _ Constructor) (variant _ Ordinary)))
+        ((Group 40 (:as (:array {value (Symbol "variant")} _ _ :rest) items))
+          (if (forwards tokens items 3 1 false) (variant _ Constructor) (variant _ Ordinary)))
+        ((Group 40 (:as (:array {value (Symbol "apply")} {value (Symbol name)} :rest) items))
+          (forward tokens items name 2))
+        ((Group 40 (:as (:array {value (Symbol name)} :rest) items)) (forward tokens items name 1))
+        (_ (variant _ Ordinary))))))
+
 ;; Use to check a written annotation against a concrete type.
 ;; Fill independent holes and reject conflicts or missing evidence at the written site.
 (fn resolve [(ctx signature/Context) (plan signature/Constructor) (actual signature/Type) (label text/T)]

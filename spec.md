@@ -753,12 +753,13 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Specialize unannotated [local projections](.claude/skills/dx/references/types.md#function-values) in the dX compiler.
-Start with the generic `project` helper in [the lambda input tests](tests/lambda_inputs_test.dx).
-Allow a local identity or parameter selector to serve different argument types at direct calls and through `apply`.
-Check plain aliases, declared callback parameters and shadowing.
-Preserve the effects of discarded arguments and keep a single signature for stored functions and closures with captures.
-Then extend specialization to forwarding lambdas such as [the array default helper](tests/array_defaults_test.dx).
+Support default trait methods in the dX compiler.
+Start with `Ord.min` and `Ord.max` in [std/order](std/order.dx).
+Resolve the default in the trait’s defining namespace and specialize it for the concrete receiver.
+Exercise both defaults through [boolean ordering](tests/bool_order_test.dx).
+Add focused cases for explicit overrides and left-biased ties between distinct objects.
+Exercise static defaults through [the factory namespace](tests/static_methods_test.dx).
+Then return to generic function aliases and local field getters in [the lambda input tests](tests/lambda_inputs_test.dx).
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1108,8 +1109,13 @@ Explicit inputs can guide those arguments while the enclosing result guides the 
 A [partial callback ascription](tests/partial_ascriptions_test.dx) can supply further constraints through an alias.
 The checker can defer a local lambda until a call or callback parameter supplies its missing inputs.
 It checks arguments in the caller’s scope and keeps the original lexical scope for the lambda.
-Plain aliases share the resolved signature.
-Specializing one local lambda at multiple signatures still requires the production compiler.
+Unannotated local parameter projections can specialize at direct calls, through `apply` and as callback arguments.
+A direct projection evaluates every argument once in source order and keeps the selected value on the Wasm stack.
+A callback and its plain aliases share one closure per binding and concrete signature.
+Storing or comparing the callback requires a single signature.
+The same specialization machinery handles simple parameter forwarding to generic functions and constructors, including [array defaults](tests/array_defaults_test.dx) and [omitted fields](tests/optional_fields_test.dx).
+Captured callbacks retain one signature.
+Generic function aliases and local field getters with partial annotations still need the production compiler for independent specializations.
 
 The [argument planner](compiler/call.dx) resolves direct calls with positional and labeled arguments.
 Inference and diagnostics follow parameter order.

@@ -1540,6 +1540,46 @@ function checkAppliedLambdas() {
   }
 }
 
+function checkLocalProjections() {
+  const bytes = compareEmission(`
+(fn/private (project A) [(value A)] A
+  (let keep (lambda [x] x)
+    (if (keep true) (apply keep value) value)))
+(fn f [(n i32/T)] i32/T
+  (let/* [
+    (state (array/literal _ n))
+    (pick (lambda [x y] x))
+    (first pick)]
+    (if (first true (array/set state 0 (+ n 1)))
+      (project (first (array/get state 0) (array/set state 0 0)))
+      0)))`, [[41], [0], [-2]])
+  const listing = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  assert.doesNotMatch(listing, /call_ref|ref\.func/)
+
+  compareEmission(`
+(fn (invoke A B) [(f (-> A B)) (x A)] B (f x))
+(fn receive [(f (-> bool/T bool/T))] (-> bool/T bool/T) f)
+(fn f [(n i32/T)] i32/T
+  (let/* [
+    (keep (lambda [x] x))
+    (alias keep)
+    (other (lambda [(x bool/T)] x))]
+    (if (and (invoke keep true)
+      (ref/same (receive keep) (receive alias))
+      (! (ref/same (receive keep) (receive other))))
+      (invoke :x n :f alias) 0)))`, [[42], [-1]])
+
+  for (const [expression, diagnostic] of [
+    ['(let keep (lambda [x] x) (do (array/literal (-> bool/T bool/T) keep) (keep 1)))', /one signature/],
+    ['(let keep (lambda [x] x) (do (keep true) (keep 1) (ref/same keep keep) 0))', /one signature/],
+    ['(let read (lambda [x] n) (do (read true) (read 1)))', /expects bool/],
+  ]) {
+    const input = '(fn f [(n i32/T)] i32/T ' + expression + ')'
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+}
+
 function checkSiblingInference() {
   const identity = '(fn f [(x i32/T)] i32/T x)'
   const erased = compareEmission('(fn f [(x i32/T)] i32/T (as i32/T (as _ x)))', [[42]])
@@ -1704,6 +1744,7 @@ function checkFloatingPoint() {
 
 function checkAssociated() {
   checkAppliedLambdas()
+  checkLocalProjections()
   checkSiblingInference()
   checkBytePatterns()
   checkGlobals()
