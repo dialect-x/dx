@@ -1595,6 +1595,81 @@ test "conditional siblings report the first invalid operand before callback erro
 }
 
 ///|
+test "computed branch conflicts preserve annotated operand diagnostics" {
+  for
+    (input, op, index) in [
+      ("(if true (do () 1) false)", "if", 3),
+      ("(if true false (let n 1 n))", "if", 3),
+      ("(if/likely true (+ 1 2) false)", "if/likely", 3),
+      ("(select (do () 1) false true)", "select", 2),
+      ("(if true (do (+ false 1) 1) false)", "+", 1),
+      ("(if (< false 2) 1 false)", "<", 1),
+    ] {
+    for call in ["keep", "apply keep", "through keep"] {
+      let source =
+        $|(fn (through A B) [(f (-> A B)) (x A)] B (f x))
+        $|(fn answer [] i32/T
+        $|  (let keep (lambda [x] 42)
+        $|    (+ (\{call} \{input}) 1)))
+        $|(fn main [] unit/T ())
+      let explicit = source.replace(old="[x]", new="[(x i32/T)]")
+      for command in [false, true] {
+        fn diagnostic(text : String) -> @dx.CompileError? {
+          try {
+            ignore(@dx.compile_source_with_loader(text, _ => "", command~))
+            None
+          } catch {
+            err => Some(err)
+          }
+        }
+        let expected = diagnostic(explicit)
+        assert_true(
+          expected is Some(@dx.ArgumentTypeAt(_, 4, _, name, arg, _, _)) &&
+          name == op &&
+          arg == index,
+          msg=source,
+        )
+        assert_eq(diagnostic(source), expected, msg=source)
+      }
+    }
+  }
+}
+
+///|
+test "strict operand exits leave evidence to the other branch" {
+  for
+    stop in [
+      "(+ 1 (return 7))", "(pass (+ (return 7) 1))", "(let n (+ 1 (return 7)) n)",
+      "(do (pass (return 7)) 1)", "(select 1 (return 7) true)", "(if (return 7) 1 0)",
+      "(choose 1 (return 7))", "((choose i32/T) 1 (return 7))",
+    ] {
+    for call in ["keep", "apply keep", "through keep"] {
+      let source =
+        $|(fn pass [(n i32/T)] i32/T n) (fn (choose A) [(x A) (y i32/T)] A x)
+        $|(fn (through A B) [(f (-> A B)) (x A)] B (f x))
+        $|(fn answer [(flag bool/T)] i32/T
+        $|  (let keep (lambda [x] (if x 42 0))
+        $|    (+ 0 (\{call} (if flag \{stop} true)))))
+        $|(export "compute" answer)
+        $|(fn main [] unit/T ())
+      let explicit = source.replace(old="[x]", new="[(x bool/T)]")
+      let types = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        type_at=(4, 8, fn(t) { types.push(t) }),
+      )
+      assert_eq(types, ["(-> bool/T i32/T)"], msg=source)
+      assert_eq(
+        wat,
+        @dx.compile_source_with_loader(explicit, _ => ""),
+        msg=source,
+      )
+    }
+  }
+}
+
+///|
 test "conditional siblings share a parameter enum with both arms" {
   for
     input in [

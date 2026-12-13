@@ -220,9 +220,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Direct local calls](.claude/skills/dx/references/types.md#function-values) and `apply` share argument inference with generic callback receivers. Conditional branches, match arms and sequence tails can supply input types. The [nested argument benchmark](bench/README.md#direct-local-calls-with-nested-arguments) exercises 1,024 initializers on the default stack.
 
+[Callback argument diagnostics](.claude/skills/dx/references/types.md#function-values) preserve the location of a branch mismatch when one arm is a computed expression. The checker follows early exits through strict operands and eager `select` candidates. A conditional arm that does return a value can still supply the input type.
+
 ## Next small milestone
 
-Improve conflicting branch diagnostics when the callback input is inferred from a computed argument. In `(let keep (lambda [x] x) (+ (keep (if true (do () 1) false)) 1))`, point to the incompatible `false` as the annotated version does. Preserve earlier operand errors and avoid using a value from an exiting arm. Compare direct calls, `apply`, generic receivers and resident edits.
+Support opaque host references at WasmGC function boundaries. Use `extern/T` for `(ref extern)` and `(Nullable extern/T)` for `externref`. Start with an identity function and a host import that returns the same object. Verify object identity, null handling and rejection of implicit conversions to or from `eq/T` and other GC references. Keep host access explicit. Follow with binary recovery and storage in globals, arrays and tables.
 
 ## Design goals
 

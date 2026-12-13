@@ -527,14 +527,15 @@ fn Scope::predict_sibling(
           continue
         }
         if result is Some(first) {
-          // A computed operand can exit without ever producing its declared
-          // result. Only diagnose conflicts here for literals and locals.
+          // With computed operands the condition or an earlier expression
+          // may fail first. Keep a hint and let normal checking report the
+          // first error in source order, just as for match arms.
           if definite {
             let index = if eager { 1 } else { 2 }
             return Some(self.registry.join_operands(head, index, first, ty))
           }
           return Some(join_results(first, ty)) catch {
-            TypeMismatch(_, _) => None
+            TypeMismatch(_, _) => Some(first)
             err => raise err
           }
         }
@@ -687,10 +688,23 @@ priv enum SiblingTask {
 }
 
 ///|
+// Look up declarations without specializing a generic or allocating captures.
+fn Scope::strict_callee(self : Scope, name : String, count : Int32) -> Bool {
+  name == "apply" ||
+  self.operation_result(name, count) is Some(_) ||
+  self.local_binding(name)
+  is Some(GenericAlias(_) | RuntimeLocal(_, ClosureType(_, _))) ||
+  (
+    self.visible_call_name(name) is Some(resolved) &&
+    self.registry.templates.contains(self.declaration_key(resolved))
+  )
+}
+
+///|
 // Only descend through unconditional sequence positions. An exit inside
 // a lambda, loop or conditional arm need not exit the surrounding argument.
-fn Form::sequence_exits(self : Form) -> Bool {
-  let pending = [self]
+fn Scope::sequence_exits(self : Scope, form : Form) -> Bool {
+  let pending = [form]
   while pending.pop() is Some(item) {
     match item {
       List(
@@ -708,10 +722,13 @@ fn Form::sequence_exits(self : Form) -> Bool {
           ..,
         ],
       ) => return true
-      List([Symbol("do"), .. items]) =>
+      List([Symbol("do" | "select"), .. items]) =>
         for part in items {
           pending.push(part)
         }
+      List(
+        [Symbol("if" | "if/likely" | "if/unlikely" | "match"), condition, ..],
+      ) => pending.push(condition)
       List([Symbol("let"), _, init, body]) => {
         pending.push(body)
         pending.push(init)
@@ -722,6 +739,18 @@ fn Form::sequence_exits(self : Form) -> Bool {
         }
         pending.push(nested)
       }
+      List([Symbol(name), .. args])
+      | List([List([Symbol(name), ..]), .. args]) if self.strict_callee(
+          name,
+          args.length(),
+        ) =>
+        // Strict calls cannot produce their declared result if an operand
+        // exits. Do not enter conditional arms or nested lambda bodies.
+        for arg in args {
+          if arg is List(_) {
+            pending.push(arg)
+          }
+        }
       _ => ()
     }
   }
@@ -738,12 +767,7 @@ fn Form::sequence_tail(self : Form) -> Form? {
         }
         continue nested
       }
-      List([Symbol("do"), .. prefix, last]) => {
-        if prefix.any(item => item.sequence_exits()) {
-          return None
-        }
-        continue last
-      }
+      List([Symbol("do"), .., last]) => continue last
       _ => break Some(tail)
     }
   }
@@ -806,7 +830,9 @@ fn Scope::generic_sibling(
       } else {
         None
       }
-      let definite = !(yes is List(_)) && !(no is List(_))
+      let definite = (tag == "select" || condition is Some(_)) &&
+        !(yes is List(_)) &&
+        !(no is List(_))
       let call : SiblingCall = {
         target: BranchResult(head, condition, definite, expected),
         inputs: [],
@@ -930,14 +956,12 @@ fn Scope::sibling_evidence(
     context : (Form, Array[String])?,
     checked_exits : Bool,
   ) -> SiblingEvidence? {
-    guard form.sequence_tail() is Some(form) else { return None }
-    // One walk covers every unconditional initializer in this sequence.
-    // Branches and call arguments start their own walks.
-    if !checked_exits &&
-      form is List([Symbol("let"), ..]) &&
-      form.sequence_exits() {
+    // Scan an eager sequence once before stripping its prefixes. For
+    // if and match only the test is unconditional. Arms start new walks.
+    if !checked_exits && form is List(_) && self.sequence_exits(form) {
       return None
     }
+    guard form.sequence_tail() is Some(form) else { return None }
     if form is List([Symbol("do")]) {
       return Some(Known(UnitType))
     }
@@ -961,7 +985,9 @@ fn Scope::sibling_evidence(
             context
           _ => None
         }
-        if collect(operand, bindings, hint, false) is Some(input) {
+        let checked = call.target
+          is (BranchResult(Symbol("select"), _, _, _) | FunctionResult(_, _, _))
+        if collect(operand, bindings, hint, checked) is Some(input) {
           call.inputs.push((i, input))
         }
       }

@@ -778,7 +778,9 @@ Direct calls, `apply` and uses as a callback argument to named functions share o
     (= (+ (add 19) (apply add 21)) 42)))
 ```
 
-A direct call or `apply` can infer its input from the result of `if`, `select` or `match`, or the last expression in a `do`, `let` or `let/*` argument. An arm ending in `return` or `trap` supplies no value. The remaining arm can still determine the input. If every arm exits, supply an annotation or another call with a known input.
+A direct call or `apply` can infer its input from the result of `if`, `select` or `match`, or the last expression in a `do`, `let` or `let/*` argument. An arm ending in `return` or `trap` supplies no value. The remaining arm can still determine the input. If every arm exits, supply an annotation or another call with a known input. An early return inside an arithmetic operand or an argument to an ordinary function also prevents that expression from producing its result. Both candidates of `select` run before its condition, so an exit in either candidate prevents the entire `select` from supplying an input.
+
+When two computed branches disagree, the checker can use the first branch’s type to continue checking the argument. In `(if true (do () 1) false)` the incompatible operand is `false`. An error inside the condition or the earlier arm takes precedence.
 
 ```dx
 (test "a conditional argument supplies the local input"

@@ -46,6 +46,21 @@
       (+ 0 (step (if stop (return 7) 41)))))]
     (and (= (run true) 7) (= (run false) 42) (= (array/get state 0) 1))))
 
+(test "a strict operand exit skips the callback and preserves earlier effects"
+  (let/* [(state (array/literal _ 0))
+    (pick (lambda [flag]
+      (do
+        (array/set state 0 (+ 1 (array/get state 0)))
+        (if flag 42 0))))
+    (run (lambda [(stop bool/T)] i32/T
+      (+ 0 (pick (if stop
+        (+ (do (array/set state 0 10) 1) (return 7))
+        true)))))]
+    (and (= (run true) 7)
+      (= (array/get state 0) 10)
+      (= (run false) 42)
+      (= (array/get state 0) 11))))
+
 (test "a computed argument supplies a local input"
   (let keep (lambda [n] n)
     (= (keep (+ 40 2)) 42)))
