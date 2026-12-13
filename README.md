@@ -137,6 +137,8 @@ On Linux x86-64, [inspect and run a built Wasm command](.claude/skills/dx/refere
 
 For small integer programs, `./dx build` can [emit Wasm directly](bench/README.md#direct-command-builds). An empty `(fn main [] unit/T ())` compiles to 55 bytes. Programs with host imports such as the hello script above still need the Wasm assembler.
 
+For repeated edits, keep `./dx build --stdio examples/hello.dx -o hello.wasm` running. Type `build` and press Enter after each save. The [build session](.claude/skills/dx/references/commands.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.
+
 With jq and GNU sha256sum available, `./dx run` and `./dx build` can verify an unchanged command without starting Node. Node handles cache misses, source maps, WAT output that needs trap markers removed and systems without those tools. See [warm command measurements](bench/README.md#warm-command-launches).
 
 Use `./dx run --source-map script.dx` to see dX source locations after a Wasmtime trap. The original backtrace stays on stderr. A mapped run leaves no sidecar on disk. Put the flag before the script name so it goes to the launcher.

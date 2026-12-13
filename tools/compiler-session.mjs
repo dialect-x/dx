@@ -26,10 +26,11 @@ function buildSession() {
   })
 }
 
-export function compilerBinary() {
+export function compilerBinary({recover = false} = {}) {
   const build = buildSession()
   if (build.error) throw build.error
   if (build.status !== 0) {
+    if (recover) throw new CompilerError(build.stdout.trim() || 'Compiler build failed')
     process.stderr.write(build.stdout)
     process.exit(build.status ?? 1)
   }

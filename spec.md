@@ -172,6 +172,8 @@ The resident compiler offers `compile_fixture` for libraries and `compile_comman
 
 Unsupported live expressions, additional layouts, explicit command exports, named modules and source maps use WAT. This preserves branch metadata for `if/likely` and `if/unlikely`. Ordinary [`dx build --format wasm`](bench/README.md#direct-command-builds) uses the direct path when supported. It caches either the binary payload or fallback WAT separately from the mapped WAT used by `run`, native builds, WAT output and source maps.
 
+[Build sessions](.claude/skills/dx/references/commands.md#build-sessions) keep the compiler loaded between edits. Start `./dx build --stdio FILE` and send `build` on its own line after each save. A successful reply follows replacement of the Wasm or WAT output. Each request reselects the compiler and rereads the sources. [Paired edit timings](bench/README.md#build-sessions) compare both emission paths with one-shot builds.
+
 [Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation. Moon selects the [release compiler](bench/README.md#release-compiler-for-scripts) on every invocation. Ordinary Wasm builds may assemble verified cached WAT in parallel with compiler selection. Only a successful match releases the candidate bytes or diagnostics. In a repeat comparison, warm hello and report builds took 78.7 and 116.5 ms. Runs took 87.8 and 102.9 ms. The 50 ms startup target remains open.
 
 [Nested initializers](bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`. Callback inference shares the unconditional exit scan across nested initializers. The [command tests](tests/command-reachability.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
@@ -306,7 +308,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Profile [uncached command builds](bench/README.md#direct-command-builds) for the empty command and a small imported script. Separate compiler selection, process startup, compiler loading, checking, emission and assembly where measurable. Use repeated end-to-end measurements to select the next optimization. Keep one compiler, current source and compiler validation, diagnostic parity, and coverage of both direct and fallback builds.
+Start the [self-hosting evaluation](#self-hosting) with source ranges. Write a pure dX scanner for a small, explicitly documented subset of [the reader](src/reader.mbt). Compare half-open UTF-16 ranges in child-first order with `form_ranges` in the resident compiler. Include comments, commas, multiple top-level forms, nested delimiters, non-BMP symbols and malformed closing delimiters. Reject unsupported syntax explicitly. Use the build session to iterate. Keep the MoonBit reader authoritative while the comparison grows.
 
 ## Design goals
 
@@ -397,4 +399,9 @@ Track each feature with its dX spelling, validation rules and executable tests. 
 
 ## Self-hosting
 
-Evaluate a dX-written compiler when the compiler-facing syntax and type rules are stable, the standard library can support compiler workloads, and a candidate passes the MoonBit conformance corpus. At that point choose a single implementation for continued feature development.
+Keep one production compiler. Use dX for pieces that can be tested independently and reused by tools. The first target is source inspection, which is useful for structural editing even before a compiler transition. The [data S-expression library](std/sexp.dx) has a restricted tag and string model. A source reader also needs numbers, keywords, symbols, sugar and precise source locations.
+
+1. **Reader parity.** Compare written ranges, decoded forms and errors against the MoonBit reader across repository sources, generated inputs and malformed fixtures. Exercise deep nesting, numeric bit patterns, UTF-16 positions and repeated identical symbols. Preserve occurrence identity for later diagnostics.
+2. **Compiler workloads.** Use the reader in a real dX tool. Check large inputs, filesystem access, binary output, maps, recursive data structures and error reporting. Record time and memory for both small edits and clean builds. Resolve missing language and library support in the production compiler.
+3. **Migration decision.** Once the compiler-facing syntax and type rules are stable, migrate one component at a time behind conformance tests. Keep language feature development in one place. Cover imports and privacy, type checking and diagnostics, specialization, reachability, Wasm emission, scripts and developer tools. Use the same acceptance corpus for each stage.
+4. **Reproducible bootstrap.** Build the dX compiler with the last MoonBit compiler, rebuild it with that output, then rebuild again. Require byte-identical results from the two self-builds with pinned inputs. Run the full conformance suite with the self-built compiler, compare build times and sizes, and verify a clean bootstrap before switching development to dX.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx definition FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [-l] TERM [PATH ...] | dx fix [--write] FILE | dx select [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type FILE LINE COLUMN | dx definition FILE LINE COLUMN | dx check [--stdio] FILE | dx run [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
 [[ $# -ge 2 || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
@@ -71,7 +71,11 @@ if [[ $mode == fmt ]]; then
   exec node "$repo/tools/indent-dx.mjs" "${flags[@]}" "$1"
 fi
 stdio=0
-if [[ $mode == check && ${1-} == --stdio ]]; then stdio=1; shift; fi
+if [[ ( $mode == check || $mode == build ) && ${1-} == --stdio ]]; then
+  stdio=1
+  shift
+  [[ $# -gt 0 && $1 != --* ]] || { usage; exit 2; }
+fi
 if [[ $mode == check && ( $# != 1 || $1 == --* ) ]]; then usage; exit 2; fi
 # Built modules use the restricted linker, with no inherited Preview 1 host.
 if [[ $mode == inspect || ( $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ) ]]; then
@@ -160,12 +164,19 @@ case $mode in
       echo 'Source maps require Wasm output and a writable sidecar path.' >&2
       exit 2
     fi
+    if (( stdio )) && [[ $format == native || ${#map_flags[@]} != 0 ]]; then
+      echo 'Build sessions support wasm and wat output without source maps.' >&2
+      exit 2
+    fi
     if [[ $entry -ef $output || -d $output ]]; then
       echo "Invalid output path: $output" >&2
       exit 2
     fi ;;
   *) usage; exit 2 ;;
 esac
+if (( stdio )); then
+  exec node "$repo/tools/build-session.mjs" "$entry" "$output" "$format"
+fi
 # Start Moon after argument validation, in parallel with temporary directory
 # setup and cache validation. Source maps need the compiler's mapping record.
 if (( ${#map_flags[@]} == 0 )); then
@@ -279,22 +290,7 @@ detect_host_imports() {
   set_host_flags "$clock" "$process"
 }
 assemble_command() {
-  # Older assemblers accept switch but encode it as today's resume_throw_ref.
-  # Ignore quoted import, export and debug names when inspecting generated WAT.
-  if awk '/\(switch \$cont/ { gsub(/"([^"\\]|\\.)*"/, ""); if (/\(switch \$cont[0-9]+ /) found=1 } END { exit !found }' "$work/command.wat"; then
-    encoding=$(printf '(module (func (switch 0 0)))' | wasm-tools parse - | tail -c4 | od -An -tx1 | tr -d ' \n')
-    if [[ $encoding != e600000b ]]; then
-      echo 'This wasm-tools cannot encode switch opcode 0xe6. Use wasm-tools 1.264.0 or another assembler version with that encoding.' >&2
-      exit 2
-    fi
-  fi
-  # The WAT writer starts explicitly named modules with (module $".
-  # Assemble and discard generated names in one pass for ordinary builds.
-  if (( ${#map_flags[@]} )) || [[ $(head -c 10 "$work/command.wat") == '(module $"' ]]; then
-    wasm-tools parse "$work/command.wat" -o "$work/command.wasm"
-  else
-    wasm-tools strip -d '^name$' "$work/command.wat" -o "$work/command.wasm"
-  fi
+  source "$repo/tools/assemble-command.sh" "$work" "${map_flags[*]}"
 }
 assembler=
 if (( ${#map_flags[@]} == 0 )); then

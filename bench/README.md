@@ -602,3 +602,22 @@ For `(fn main [] unit/T ())`, compare the complete `./dx build FILE -o OUTPUT` i
 | Direct CLI emission | 640 ms | 91 ms |
 
 The samples were collected in separate runs on Linux. The small differences do not establish a reliable end-to-end speedup. The [cache tests](../tests/command-cache.mjs) verify that supported cold and warm builds work with the assembler disabled, that a dependency edit can switch to fallback WAT and back, and that a failed assembly preserves the existing output.
+
+## Build sessions
+
+Run `node bench/build-session.mjs 7` to compare a fresh launcher and a [resident build session](../.claude/skills/dx/references/commands.md#build-sessions). Each pair sees the same changed dependency. The benchmark alternates order, excludes one warmup per workload, checks the selected emission path and compares output bytes after every edit. A session measurement includes sending the request, reselecting the compiler with Moon, compiling, assembling when needed, publishing the file and reading the JSON reply. It excludes starting the session.
+
+| Median per edit | One-shot build | Build session |
+|---|---:|---:|
+| Discarded integer division, direct Wasm | 718 ms | 86 ms |
+| Imported CLI printing an edited string, WAT fallback | 1,074 ms | 299 ms |
+
+A separate seven-sample profile on Linux x86-64 with Node 26.15.0 and Moon 0.1.20261207 used an empty command and a command printing a constant through `std/cli`. Each row measures a separate invocation. The intervals overlap and include process startup. Use the release artifact selected by `moon run src/cmd/dx --target wasm-gc --release --build-only --quiet` for the compiler probes.
+
+| Probe | Empty command | CLI print |
+|---|---:|---:|
+| `moonrun ARTIFACT -- --check-file FILE` | 317 ms | 675 ms |
+| `moonrun ARTIFACT -- --command-binary-inputs FILE` | 219 ms | 685 ms |
+| `dx build FILE` with no command cache record | 513 ms | 874 ms |
+
+Compiler selection took 69 ms. Starting Node with an empty script took 120 ms. Running an empty Wasm module with moonrun took 28 ms and running the compiler with `--read 1` took 80 ms. Assembling the CLI print WAT through `wasm-tools strip -d '^name$' -` took 2.2 ms. Variation across fresh processes was large enough that subtraction cannot reliably isolate emission time. Reusing the loaded compiler improved both edit workloads while preserving compiler selection and source validation.
