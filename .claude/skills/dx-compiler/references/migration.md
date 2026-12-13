@@ -208,3 +208,8 @@ For enum interop, pass one foreign value to both compilers’ exports.
 Preserve the entire recursion group, including the order of cases with equal payloads.
 Count a group once in the type section and count every subtype when assigning heap indices.
 Use a case index above 63 to catch unsigned encodings of signed `ref.cast` immediates.
+
+For propagation, check failure identity when the operand matches the destination and change the success layout in a second test.
+Put an observable mutation in the operand and another in the mapper or fallback.
+An inlined mapper needs its own return boundary.
+Use `nested` for expression lowering inside a new Wasm control block and test an early exit inside a nested match.

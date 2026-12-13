@@ -308,11 +308,12 @@
 
 (struct/private Fixture [(index symbol/T) (sig function/T)])
 
-(fn/private result-fixture [(input text/T)] Fixture
+(fn/private propagation-fixture [(input text/T)] Fixture
   (let/* [
     (load (lambda [(path text/T)] (result/T text/T text/T)
       (match path
-        ("main.dx" (variant _ Ok (text/format "(import std/result :as r) " input)))
+        ("main.dx" (variant _ Ok (text/format "(import std/result :as r) (import std/option :as o) " input)))
+        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
         ("std/result.dx" (variant _ Ok "(enum (T A E) (Ok A) (Err E))"))
         (_ (raise path)))))
     (program (match (source/load "main.dx" load true) ((Ok p) p) (_ (trap))))
@@ -321,7 +322,7 @@
     (match (function/check index item) ((Ok sig) (new Fixture index sig)) (_ (trap)))))
 
 (test "propagation keeps the source success type and the lambda return target"
-  (let fixture (result-fixture "(fn (f A) [(x (r/T A bool/T))] (-> (r/T unit/T bool/T)) (lambda [] (do (try/result x) (raise false))))")
+  (let fixture (propagation-fixture "(fn (f A) [(x (r/T A bool/T))] (-> (r/T unit/T bool/T)) (lambda [] (do (try/result x) (raise false))))")
     (match (body/check (get fixture index) (get fixture sig))
       ((Ok {op (Lambda _ {op (Do (:array
         {type success op (TryResult destination {op (Local token)} (None))}
@@ -332,6 +333,20 @@
               (signature/exits exit) (signature/same target destination)
               (text/= (signature/render-type target) "(r/T unit/T bool/T)")))
           (_ false)))
+      (_ false))))
+
+(test "option propagation retains the fallback expression and the enclosing result type"
+  (let fixture (propagation-fixture "(fn f [(v (o/T i32/T))] (r/T bool/T i32/T) (let n (try/option v :error 42) (variant _ Ok (> n 1))))")
+    (match (body/check (get fixture index) (get fixture sig))
+      ((Ok {op (Let (:array {value {type item op (TryOption target {op (Local _)} (Some {op (Int 42)}))}}) _)})
+        (and (text/= (signature/render-type item) "i32/T")
+          (signature/same target (get (get fixture sig) result))))
+      (_ false))))
+
+(test "an identically shaped enum outside std/option cannot propagate absence"
+  (let index (index-of "(namespace o (enum (T A) (None) (Some A))) (fn f [(v (o/T i32/T))] (o/T i32/T) (variant _ Some (try/option v)))")
+    (match (body/check index (signature index "f"))
+      ((Err _) true)
       (_ false))))
 
 (test "an identically shaped enum outside std/result cannot receive propagated errors"

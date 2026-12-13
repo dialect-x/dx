@@ -194,6 +194,72 @@ function checkFormatting(min, max, pack, read) {
         (text/format (next c) (text/format (next c)) (next c) (get c n))))`, [[]])
 }
 
+function checkPropagation() {
+  const compare = (source, cases = [[0], [1]]) =>
+    compareEmission('(import std/result :as r) ' + source, cases, {standard: true, fromFile: true})
+  const source = `(fn/private source [(ok bool/T)] (r/T i32/T i32/T)
+    (if ok (variant _ Ok 41) (raise 17))) `
+  // The failure exits with pending operands and a different success layout.
+  compare(source + `(fn/private add [(a i32/T) (b i32/T)] i32/T (+ a b))
+    (fn/private run [(ok bool/T)] (r/T text/T i32/T)
+      (let n (add :b (+ 1 (try/result (source ok))) :a 2)
+        (variant _ Ok (if (= n 44) "yes" "no"))))
+    (fn f [(ok bool/T)] i32/T
+      (match (run ok) ((Ok s) (text/code-unit-length s)) ((Err n) n)))`)
+  compare(source + `(fn/private run [(v (r/T i32/T i32/T))] (r/T i32/T i32/T)
+      (variant _ Ok (try/result v)))
+    (fn f [(ok bool/T)] bool/T (let v (source ok) (ref/same v (run v))))`)
+  compare(source + `(fn/private adjust [(n i32/T)] i32/T (+ n 8))
+    (fn/private run [(ok bool/T)] (r/T i32/T i32/T)
+      (variant _ Ok (try/result (source ok) :map-error adjust)))
+    (fn f [(ok bool/T)] i32/T
+      (match (run ok) ((Ok x) x) ((Err e) e)))`)
+  compare(source + `(struct Log [(mut n i32/T)])
+    (fn/private run [(ok bool/T) (log Log)] (r/T i32/T i32/T)
+      (variant _ Ok (try/result (do (set log n (+ (get log n) 1)) (source ok))
+        :map-error (lambda [e] (do (set log n (+ (get log n) 10)) (+ e (get log n)))))))
+    (fn f [(ok bool/T)] i32/T
+      (let log (new Log 0)
+        (let v (run ok log) (+ (* 100 (get log n)) (match v ((Ok x) x) ((Err e) e))))))`)
+  // A raise in a mapper exits the mapper and becomes the outer error payload.
+  compare(source + `(fn/private run [(ok bool/T)] (r/T i32/T (r/T bool/T i32/T))
+      (variant _ Ok (try/result (source ok)
+        :map-error (lambda [e] (match e
+          (17 (if ok (variant _ Ok true) (raise e)))
+          (_ (variant _ Ok false)))))))
+    (fn f [(ok bool/T)] i32/T
+      (match (run ok) ((Ok x) x) ((Err (Err e)) e) (_ 0)))`)
+  const option = '(import std/option :as o) (type/alias (Maybe T) (o/T T)) '
+  const optional = option + `(fn/private input [(ok bool/T)] (Maybe i32/T)
+    (if ok (variant _ Some 7) (variant _ None))) `
+  compare(optional + `(fn/private run [(ok bool/T)] (Maybe text/T)
+      (match ok (_ (let x (try/option (input ok)) (variant _ Some (if (= x 7) "yes" "no"))))))
+    (fn f [(ok bool/T)] i32/T
+      (match (run ok) ((Some s) (text/code-unit-length s)) ((None) -1)))`)
+  compare(optional + `(fn/private run [(v (Maybe i32/T))] (Maybe i32/T)
+      (variant _ Some (+ 1 (try/option v))))
+    (fn f [(ok bool/T)] bool/T (let v (input ok) (ref/same v (run v))))`)
+  compare(optional + `(struct Log [(mut n i32/T)])
+    (fn/private run [(ok bool/T) (log Log)] (r/T i32/T i32/T)
+      (let n (try/option (do (set log n (+ (get log n) 1)) (input ok))
+        :error (do (set log n (+ (get log n) 10)) 3))
+        (variant _ Ok n)))
+    (fn f [(ok bool/T)] i32/T
+      (let log (new Log 0)
+        (let v (run ok log) (+ (* 100 (get log n)) (match v ((Ok x) x) ((Err e) e))))))`)
+  compare(optional + `(fn/private run [(ok bool/T)] (r/T i32/T i32/T)
+      (variant _ Ok (try/option (input ok) :error (raise 42))))
+    (fn f [(ok bool/T)] i32/T (match (run ok) ((Ok x) x) ((Err e) e)))`)
+  compare(option + `(fn/private run [(n (Maybe i32/T) :optional)] (Maybe i32/T)
+      (variant _ Some (+ 1 (try/option n))))
+    (fn f [(ok bool/T)] i32/T
+      (match (if ok (run :n 10) (run)) ((Some n) n) ((None) 0)))`)
+  compare(option + `(fn/private run [] (Maybe i32/T)
+      (variant _ Some (try/option (variant _ None))))
+    (fn f [] bool/T (match (run) ((None) true) (_ false)))`, [[]])
+
+}
+
 function checkEnums(read) {
   const choice = '(enum Choice (Empty) (Left i32/T) (Right i32/T) (Name text/T)) '
   compareEmission(choice + `(fn/private make [(x i32/T)] Choice
@@ -370,6 +436,7 @@ function checkTextEmission(min, max) {
     return Array.from({length: text.len(value)}, (_, i) => String.fromCharCode(text.get(value, i))).join('')
   }
   checkFormatting(min, max, pack, read)
+  checkPropagation()
   checkEnums(read)
   checkRecords(read)
   checkReader(min, max, pack, read)
@@ -647,6 +714,9 @@ function checkSignatures() {
     result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) ' +
       '(variant _ Ok (try/result x :map-error (lambda [b] "bad"))))',
     result + '(fn f [] (-> (result/T bool/T text/T)) (lambda [] (raise "bad")))',
+    maybe + '(fn f [(v (Maybe i32/T))] (Maybe bool/T) (variant _ Some (> (try/option v) 0)))',
+    maybe + '(fn f [] (Maybe i32/T) (variant _ Some (try/option (variant o/T None))))',
+    maybe + alias + '(fn f [(v (Maybe i32/T))] (R bool/T) (variant _ Ok (= 0 (try/option v :error false))))',
     optionalArg + '(fn f [] (o/T bool/T) (maybe))',
     optionalArg + '(fn f [] (o/T bool/T) (maybe true))',
     optionalArg + '(fn f [] (o/T bool/T) ((maybe bool/T) :x true))',
@@ -686,6 +756,11 @@ function checkSignatures() {
     result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) (variant _ Ok (try/result x :map-error 1)))',
     result + '(fn f [(x (result/T i32/T bool/T))] (result/T i32/T text/T) ' +
       '(variant _ Ok (try/result x :map-error (lambda [b] true))))',
+    maybe + '(fn f [(x (Maybe i32/T))] i32/T (try/option x))',
+    maybe + '(fn f [] (Maybe i32/T) (variant _ Some (try/option 1)))',
+    maybe + alias + '(fn f [(v (Maybe i32/T))] (R i32/T) (variant _ Ok (try/option v :error 1)))',
+    maybe + alias + '(fn f [(v (Maybe i32/T))] (Maybe i32/T) (variant _ Some (try/option v :error false)))',
+    maybe + '(fn f [(v (Maybe i32/T))] (Maybe i32/T) (variant _ Some (try/option v :bad false)))',
     optionalArg + '(fn f [] (o/T bool/T) ((maybe bool/T) 1))',
     optionalArg + '(fn f [] (o/T bool/T) (apply maybe true))',
     optional + '(fn f [] (Row bool/T) (new Row {item 1}))',

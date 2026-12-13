@@ -749,11 +749,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Lower `raise` and `try/result` in the dX backend.
-Evaluate the operand once and return an error through the enclosing function’s result type, even when its success type differs.
-Check errors after pending operands, nested matches and labeled calls.
-Exercise `:map-error` on both paths and verify that the mapper runs only on failure.
-Then add `try/option` to the dX checker and backend.
+Compile the [reader’s](compiler/reader.dx) `maybe-i32` function and pass its result directly to a bootstrap consumer.
+Implement the nominal identity markers for imported records and enums, including generic arguments.
+Support the reader’s exact conversion from `f64/T` to `i32/T` and test both integer limits, fractions, infinities and NaN.
+Keep distinct instantiations separate when they share the same Wasm storage.
 
 ## Design goals
 
@@ -1071,7 +1070,8 @@ The dX checker also supports text equality, UTF-16 code unit access, slicing and
 It checks the reader’s `separator`, `atom-end`, `comment-end`, `atom`, `field-context`, `advance` and `delimiter` against the bootstrap.
 
 The [propagation checker](compiler/propagation.dx) resolves the standard result declaration through aliases.
-The typed tree records the nearest function or lambda return type for `raise` and `try/result`, plus any `:map-error` callback.
+The typed tree records the nearest function or lambda return type for `raise`, `try/result` and `try/option`.
+It keeps any `:map-error` callback or `:error` fallback on the failure path.
 An early exit from `raise` or `trap` does not determine the type of a sibling branch.
 Comparisons include the reader’s `string-form`, `leaf`, `add-leaf` and `scan`.
 They also cover `array/try-init` and its recursive helper.
@@ -1084,7 +1084,7 @@ Standard imports supply declarations and signatures.
 Their bodies are checked only when the standard module itself is the entry.
 
 The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
-Together these cover 392 function bodies across all 26 non-test dX modules directly under `compiler/`.
+Together these cover 402 function bodies across all 26 non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 MoonBit still builds the compiler commands and remains the production compiler.
@@ -1097,6 +1097,13 @@ The export boundary normalizes nonzero booleans to one and unit arguments to zer
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
 The output needs no host imports.
 Arrays with elements other than `i32/T`, recursive data types and host functions still require the bootstrap.
+
+The backend emits `raise`, `try/result` and `try/option`.
+It evaluates the operand once and reuses a matching failure object when no conversion is needed.
+A changed success type requires a fresh failure of the destination type.
+An inline error mapper has its own return boundary and can capture locals.
+Named mapper functions are direct calls.
+General function values still need the bootstrap.
 
 Nonrecursive enums use a WasmGC recursion group with an open tag struct.
 When any case has a payload, each case gets its own final subtype in declaration order.

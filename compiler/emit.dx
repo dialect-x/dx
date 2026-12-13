@@ -28,9 +28,19 @@
 (struct/private Record [(type signature/Type) (fields (array/T record/Field)) (index i32/T)])
 (struct/private Enum [(type signature/Type) (group binary/Enum)])
 (struct/private Plan [(index symbol/T) (enums (vector/T Enum)) (records (vector/T Record)) (heap binary/Heap) (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
-(struct/private State [(source source/Source) (plan Plan)
+(struct/private State [(depth i32/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
   (locals (vector/T binary/Value)) (out (vector/T i32/T))])
+
+; A negative depth returns from the current function.
+; An inlined callback instead exits to its own typed result block.
+(fn/private nested [(state State)] State
+  (if (< (get state depth) 0) state (with state {depth (+ 1 (get state depth))})))
+
+(fn/private exit [(state State)] unit/T
+  (let out (get state out)
+    (if (< (get state depth) 0) (vector/push out 15)
+      (do (vector/push out 12) (binary/unsigned out (get state depth))))))
 
 (fn/private slot [(state State) (token reader/Form) (index i32/T)] (result/T i32/T signature/Error)
   (match (vector/maybe-get (get state slots) (- (- (vector/length (get state slots)) 1) index))
@@ -153,11 +163,11 @@
           (do (try/result (expression state arg false))
             (vector/push out 4)
             (vector/push out 127)
-            (if both (try/result (logical state args (+ i 1) both tail))
+            (if both (try/result (logical (nested state) args (+ i 1) both tail))
               (do (vector/push out 65) (vector/push out 1)))
             (vector/push out 5)
             (if both (do (vector/push out 65) (vector/push out 0))
-              (try/result (logical state args (+ i 1) both tail)))
+              (try/result (logical (nested state) args (+ i 1) both tail)))
             (variant _ Ok (vector/push out 11))))))))
 
 (fn/private sequence [(state State) (steps (array/T body/Expr)) (i i32/T) (tail bool/T)]
@@ -345,14 +355,14 @@
         ((Some guard)
           (do (vector/push out 4)
             (vector/push out 127)
-            (try/result (expression state guard false))
+            (try/result (expression (nested state) guard false))
             (vector/push out 5)
             (constant out 0)
             (vector/push out 11)))
         ((None) ()))
       (vector/push out 4)
       (vector/push out 64)
-      (try/result (expression state (get item body) tail))
+      (try/result (expression (nested state) (get item body) tail))
       (vector/push out 12)
       (vector/push out 1)
       (variant _ Ok (vector/push out 11)))))
@@ -365,7 +375,7 @@
     (index (try/result (store state (get subject type))))]
     (do (vector/push out 2)
       (binary/value out (try/result (layout state type)))
-      (try/result (array/try-for-each arms (lambda [item] (arm state index item tail))))
+      (try/result (array/try-for-each arms (lambda [item] (arm (nested state) index item tail))))
       ; Exhaustiveness was checked before lowering.
       (vector/push out 0)
       (variant _ Ok (vector/push out 11)))))
@@ -570,6 +580,75 @@
       (array/for-each slots (lambda [index] (load out index)))
       (variant _ Ok (gc out 0 (get entry index))))))
 
+(fn/private payload [(state State) (group binary/Enum) (tag i32/T) (slot i32/T)] unit/T
+  (let/* [
+    (out (get state out))
+    (target (binary/case-type group tag))]
+    (do (load out slot)
+      (vector/push out 251)
+      (vector/push out 22)
+      (binary/signed out target)
+      (gc out 2 target)
+      (binary/unsigned out 1))))
+
+(fn/private instance [(state State) (form reader/Form) (target symbol/Definition) (types (array/T signature/Type))]
+  (result/T Work signature/Error)
+  (let concrete (array/map types (lambda [type] (inference/substitute (get state bindings) type)))
+    ; Reject growing instantiations before adding a recursive edge.
+    (if (array/all concrete supported)
+      (variant _ Ok (variant _ User (new Instance target concrete)))
+      (raise (signature/problem (get state source) form "unsupported generic argument")))))
+
+; The error payload is on the operand stack.
+; Captured locals remain in scope and a nested raise must return only from the mapper.
+(fn/private map-error [(state State) (mapper body/Expr)] (result/T unit/T signature/Error)
+  (let out (get state out)
+    (match (get mapper op)
+      ((Function target types)
+        (variant _ Ok (call state (try/result (instance state (get mapper form) target types)) false)))
+      ((Lambda (:array param) body)
+        (let/* [
+          (index (try/result (store state (get param type))))
+          (result (array/get (get (signature/underlying (get mapper type)) args) 1))]
+          (do (vector/push (get state slots) (new Binding (get param token) index))
+            (vector/push out 2)
+            (binary/value out (try/result (layout state result)))
+            (try/result (expression (with state {depth 0}) body false))
+            (variant _ Ok (vector/push out 11)))))
+      (_ (raise (signature/problem (get state source) (get mapper form) "unsupported error mapper"))))))
+
+(fn/private propagate [(state State) (target signature/Type) (value body/Expr)
+  (failure i32/T) (handler (option/T body/Expr))] (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (input (try/result (enum-group state (get value type))))
+    (output (try/result (enum-group state target)))
+    (_ (try/result (expression state value false)))
+    (slot (save state (variant _ Ref (get input base))))
+    (branch (nested state))]
+    (do
+      (load out slot)
+      (gc out 2 (get input base))
+      (binary/unsigned out 0)
+      (if (= failure 0) (vector/push out 69) ())
+      (vector/push out 4)
+      (vector/push out 64)
+      (match handler
+        ((None) :when (= (get input base) (get output base)) (load out slot))
+        ((None)
+          (do (constant out failure)
+            (if (= failure 1) (payload state input 1 slot) ())
+            (gc out 0 (binary/case-type output failure))))
+        ((Some callback)
+          (do (constant out 1)
+            (if (= failure 0) (try/result (expression branch callback false))
+              (do (payload state input 1 slot)
+                (try/result (map-error branch callback))))
+            (gc out 0 (binary/case-type output 1)))))
+      (exit branch)
+      (vector/push out 11)
+      (variant _ Ok (payload state input (- 1 failure) slot)))))
+
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   ; Wasm resumes validation after the end of a nested block.
   ; Reassert that an expression with no normal continuation leaves no typed value.
@@ -579,6 +658,21 @@
 (fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get expr op)
+      ((Raise target arg)
+        (let group (try/result (enum-group state target))
+          (do (constant out 1)
+            (try/result (expression state arg false))
+            (gc out 0 (binary/case-type group 1))
+            (variant _ Ok (exit state)))))
+      ((TryOption target value fallback) (propagate state target value 0 fallback))
+      ((Absent)
+        (do (constant out 0)
+          (variant _ Ok (gc out 0 (binary/case-type (try/result (enum-group state (get expr type))) 0)))))
+      ((Present arg)
+        (do (constant out 1)
+          (try/result (expression state arg false))
+          (variant _ Ok (gc out 0 (binary/case-type (try/result (enum-group state (get expr type))) 1)))))
+      ((TryResult target value mapper) (propagate state target value 1 mapper))
       ((Variant _ item args)
         (let target (binary/case-type (try/result (enum-group state (get expr type))) (get item index))
           (do (constant out (get item index))
@@ -617,13 +711,9 @@
           ((None) (raise (signature/problem (get state source) (get expr form)
             (text/format "unsupported primitive " name))))))
       ((Call {op (Function target types) type signature} args)
-        (let concrete (array/map types (lambda [type] (inference/substitute (get state bindings) type)))
-          (do
-            ; Reject unsupported instantiations before adding a recursive edge that could otherwise grow a type without bound.
-            (if (array/all concrete supported) ()
-              (raise (signature/problem (get state source) (get expr form) "unsupported generic argument")))
-            (try/result (arguments state (get signature args) args))
-            (variant _ Ok (call state (variant _ User (new Instance target concrete)) tail)))))
+        (let work (try/result (instance state (get expr form) target types))
+          (do (try/result (arguments state (get signature args) args))
+            (variant _ Ok (call state work tail)))))
       ((Default)
         (match (get (get expr form) value)
           ((Text value) (variant _ Ok (literal state value)))
@@ -646,9 +736,9 @@
         (do (try/result (expression state test false))
           (vector/push out 4)
           (binary/value out (try/result (layout state (get expr type))))
-          (try/result (expression state yes tail))
+          (try/result (expression (nested state) yes tail))
           (vector/push out 5)
-          (try/result (expression state no tail))
+          (try/result (expression (nested state) no tail))
           (variant _ Ok (vector/push out 11))))
       ((Trap) (variant _ Ok ()))
       (_ (raise (signature/problem (get state source) (get expr form) "unsupported expression for Wasm emission"))))))
@@ -767,7 +857,7 @@
     (bindings (inference/of-arguments (get sig variables) (get instance types)))
     (slots ((vector/create Binding)))
     (params (get sig parameters))
-    (state (new State source plan bindings slots (array/length params) (vector/create) (vector/create)))
+    (state (new State -1 source plan bindings slots (array/length params) (vector/create) (vector/create)))
     (parameters (try/result (array/try-map params (lambda [param] (layout state (get param type))))))
     (output (try/result (layout state (get sig result))))]
     (do

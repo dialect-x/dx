@@ -22,7 +22,7 @@
 ;; Use to check an early error return.
 ;; Require a known result type on the enclosing function or lambda.
 (fn destination [(source source/Source) (token reader/Form) (name text/T)
-  (output (option/T signature/Type))] (result/T Parts signature/Error)
+  (output (option/T signature/Type)) (label text/T)] (result/T Parts signature/Error)
   (match output
     ((None) (raise (signature/problem source token
       (text/format "cannot infer lambda result for '" name "'"))))
@@ -30,7 +30,7 @@
       (match (parts type)
         ((Some target) (variant _ Ok target))
         ((None) (raise (signature/problem source token
-          (text/format "'" name "' requires a function or lambda returning result/T, got "
+          (text/format "'" name "' requires a function or lambda returning " label ", got "
             (signature/render-type type)))))))))
 
 ; An operand can have a different success type from its enclosing function.

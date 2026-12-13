@@ -240,6 +240,9 @@ The enclosing function or lambda must have a known result type.
 The successful value can differ from the enclosing success type.
 A `:map-error` callback translates the operand’s error into the error expected at the return site.
 Inference from a mapper back into an unresolved operand still needs the bootstrap.
+Use `try/option` for a missing option or supply `:error` inside a function returning a result.
+The backend emits named and inline lambda mappers and evaluates fallback expressions only on absence.
+See `checkPropagation` in the comparison suite for executable examples.
 
 To exercise derived bounds, run the graph query with `--entry compiler/symbol.dx`.
 The index uses derived equality and hashing on its key.

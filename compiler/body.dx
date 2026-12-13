@@ -35,6 +35,7 @@
   (Variant reader/Form variant/Case (array/T Expr))
   (Default) (Absent) (Present Expr)
   (Trap) (Raise signature/Type Expr) (TryResult signature/Type Expr (option/T Expr))
+  (TryOption signature/Type Expr (option/T Expr))
   (Match Expr (array/T Arm))
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)))
 ; Values run in array order.
@@ -817,11 +818,62 @@
 (fn/private exit-type [(scope Scope) (form reader/Form)] signature/Type
   (new signature/Type (get scope source) form "never" (variant _ Exit) (array/literal signature/Type)))
 
+(fn/private standard-label [(scope Scope) (path text/T) (fallback text/T)] text/T
+  (match (symbol/lookup (get scope index) path (variant _ Type) "T")
+    ((Ok def) (symbol/spelling (get scope index) (get scope owner) def))
+    (_ fallback)))
+
+(fn/private result-target [(scope Scope) (token reader/Form) (name text/T)] (result/T propagation/Parts signature/Error)
+  (propagation/destination (get scope source) token name (get scope output) (standard-label scope "std/result" "result/T")))
+
+; A payload hint constrains the operand independently of the enclosing option's type.
+(fn/private option-hint [(scope Scope) (site reader/Form) (expected (option/T signature/Type))] (option/T signature/Type)
+  (match expected
+    ((None) (variant _ None))
+    ((Some item)
+      (match (symbol/lookup (get scope index) "std/option" (variant _ Type) "T")
+        ((Ok def) (variant _ Some (new signature/Type (get scope source) site
+          (symbol/spelling (get scope index) (get scope owner) def) (variant _ Named def)
+          (array/literal signature/Type item))))
+        (_ (variant _ None))))))
+
+(fn/private try-option [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (expected (option/T signature/Type))] (result/T Expr signature/Error)
+  (let/* [
+    (head (array/get items 0))
+    (fallback (match items
+      ((:array _ _ {value (Keyword "error")} arg) (variant (option/T reader/Form) Some arg))
+      ((:array _ _ (:as {value (Keyword _)} label) :rest)
+        (raise (error scope label "'try/option': expected :error followed by one expression")))
+      (_ (do (try/result (check-count scope items 1 "try/option" 1)) (variant _ None)))))
+    (input (array/get items 1))
+    (value (try/result (infer scope input (option-hint scope input expected))))
+    (item (match (default/payload (get value type))
+      ((Some type) type)
+      ((None) (raise (error scope input (text/format "argument 1 of 'try/option' expects "
+        (standard-label scope "std/option" "option/T") ", got " (signature/render-type (get value type))))))))]
+    (match fallback
+      ((Some arg)
+        (let/* [
+          (target (try/result (result-target scope head "try/option")))
+          (failure (get target failure))
+          (reason (try/result (infer scope arg (variant _ Some failure))))]
+          (do (try/result (require-type scope failure reason "argument :error of 'try/option'"))
+            (variant _ Ok (new Expr form item (variant Op TryOption (get target type) value (variant _ Some reason)))))))
+      ((None)
+        (match (get scope output)
+          ((None) (raise (error scope head "cannot infer lambda result for 'try/option'")))
+          ((Some target)
+            (match (default/payload target)
+              ((Some _) (variant _ Ok (new Expr form item (variant Op TryOption target value (variant _ None)))))
+              ((None) (raise (error scope head (text/format "'try/option' requires a function or lambda returning "
+                (standard-label scope "std/option" "option/T") ", got " (signature/render-type target))))))))))))
+
 (fn/private raise-error [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
   (result/T Expr signature/Error)
   (let/* [
     (_ (try/result (check-count scope items 1 "raise" 1)))
-    (target (try/result (propagation/destination (get scope source) (array/get items 0) "raise" (get scope output))))
+    (target (try/result (result-target scope (array/get items 0) "raise")))
     (arg (try/result (infer scope (array/get items 1) (variant _ Some (get target failure)))))
     (exit (exit-type scope form))]
     (do (try/result (check-argument scope "raise" 0 (get target failure) arg))
@@ -853,7 +905,7 @@
         ((Group 40 (:as (:array {value (Symbol "variant")} (:as {value (Symbol "_")} head)
           (:as {value (Symbol name)} token) :rest) items))
           (let/* [
-            (target (try/result (propagation/destination (get scope source) head "try/result" (get scope output))))
+            (target (try/result (result-target scope head "try/result")))
             (ctor (try/result (propagation/open-success target head)))]
             (make-variant scope form items head token name ctor (variant _ None))))
         (_ (infer scope form))))))
@@ -873,8 +925,8 @@
     (input (match (propagation/parts (get value type))
       ((Some parts) parts)
       ((None) (raise (error scope (get value form)
-        (text/format "argument 1 of 'try/result' expects result/T, got " (signature/render-type (get value type))))))))
-    (target (try/result (propagation/destination (get scope source) head "try/result" (get scope output))))
+        (text/format "argument 1 of 'try/result' expects " (standard-label scope "std/result" "result/T") ", got " (signature/render-type (get value type))))))))
+    (target (try/result (result-target scope head "try/result")))
     (translate (try/result (translate-error scope value (get input failure) (get target failure) mapper)))]
     (variant _ Ok (new Expr form (get input success) (variant Op TryResult (get target type) value translate)))))
 
@@ -903,6 +955,7 @@
         (do (try/result (check-count scope items 1 "trap" 0))
           (variant _ Ok (new Expr form (exit-type scope form) (variant Op Trap)))))
       ("raise" (raise-error scope form items))
+      ("try/option" (try-option scope form items expected))
       ("try/result" (try-value scope form items expected))
       ("new" :when (>= (array/length items) 2)
         (construct scope form items expected guide))
