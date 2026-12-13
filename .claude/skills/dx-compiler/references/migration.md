@@ -170,6 +170,13 @@ A diamond must share the common parent within each parameter while keeping the p
 
 ## Rebuilding the compiler
 
+Use [the bootstrap helper](../../../../tools/bootstrap.mjs) for a single local compiler build.
+Use `node tests/self-host.mjs --save-command OUTPUT.wasm` to save a verified standalone compiler.
+Build the initial command with `./dx build` and run it through Wasmtime to avoid a dependency on the native C SDK.
+Keep routine commits untagged.
+Use manual dispatch of [Compiler milestone](../../../../.github/workflows/compiler-release.yml) to rehearse a release without publishing.
+Reserve version tags for explicitly selected milestones.
+
 Run `tests/commands.sh self-host` to exercise [the full rebuild](../../../../tests/self-host.mjs).
 Keep the compiler and library sources unchanged until the run finishes.
 First compare the standalone WASI command with its own rebuild.

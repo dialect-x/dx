@@ -946,8 +946,18 @@ The dX compiler can rebuild its [standalone command and in-memory compiler](comp
 The production toolchain still provides the main `./dx` launcher, host integration and language features outside the self-hosting subset.
 Keep one production compiler until the rebuilt implementation passes the transition criteria below.
 
+A fresh checkout needs one compatible standalone WasmGC seed for its [first build](README.md#bootstrap-the-standalone-compiler).
+Subsequent builds can use the local compiler.
+Use the latest release by default and keep local seeds usable offline.
+Keep repeated builds and byte comparisons in verification.
+
+Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
+The [release workflow](.github/workflows/compiler-release.yml) builds a candidate on manual dispatch and publishes only on a pushed `vMAJOR.MINOR.PATCH` tag.
+The published `dx.wasm` is the tested standalone compiler command.
+The in-memory compiler module has a different entry point and cannot serve as this seed.
+
 Run `tests/commands.sh self-host` from the repository root.
-The [test](tests/self-host.mjs) uses MoonBit to run the dX compiler on its own command source.
+The [test](tests/self-host.mjs) uses MoonBit to build a seed that compiles the dX compiler from source in Wasmtime.
 The resulting WASI command reads the same sources in Wasmtime and must produce a byte-identical command.
 The `build` query selects a public, nongeneric `(fn main [] unit/T ...)` and exports a nullary `_start` wrapper that drops the unit result.
 The wrapper is separate from the initializer that sets up shared literal data.

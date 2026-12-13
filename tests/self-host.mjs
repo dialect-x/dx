@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -9,16 +9,21 @@ import {prepare} from './seed.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
 const features = ['-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
-const build = ['--std', '--entry', 'compiler/lookup.dx', 'build']
+const [flag, destination] = process.argv.slice(2)
+if (process.argv.length !== 2 && (flag !== '--save-command' || !destination || process.argv.length !== 4)) {
+  throw new Error('Usage: node tests/self-host.mjs [--save-command OUTPUT.wasm]')
+}
 
 function rebuildCommand(cwd) {
-  const first = execFileSync('./dx', ['run', '--read-dir', '.', 'compiler/lookup.dx', ...build])
+  const bootstrap = join(cwd, 'bootstrap.wasm')
+  execFileSync('./dx', ['build', 'compiler/lookup.dx', '-o', bootstrap])
   const command = join(cwd, 'lookup.wasm')
-  writeFileSync(command, first, {flag: 'wx'})
-  const second = execFileSync('wasmtime', [...features, '--dir', '.', command, ...build])
-  assert.equal(second.compare(first), 0, 'the standalone compiler changed its own command bytes')
+  execFileSync(process.execPath, ['tools/bootstrap.mjs', command, bootstrap])
+  const first = readFileSync(command)
   const rebuilt = join(cwd, 'rebuilt.wasm')
-  writeFileSync(rebuilt, second, {flag: 'wx'})
+  execFileSync(process.execPath, ['tools/bootstrap.mjs', rebuilt, command])
+  const second = readFileSync(rebuilt)
+  assert.equal(second.compare(first), 0, 'the standalone compiler changed its own command bytes')
   const exports = WebAssembly.Module.exports(new WebAssembly.Module(second))
   assert.deepEqual(exports.map(item => item.name).sort(), ['_start', 'memory'])
   for (const input of ['(fn main [] i32/T 1)', '(fn main [(x i32/T)] unit/T ())']) {
@@ -145,6 +150,7 @@ try {
     assert.equal(result.stdout, status ? '' : output + '0\n')
     if (status) assert.equal(result.stderr, output)
   }
+  if (destination) writeFileSync(destination, readFileSync(command), {flag: 'wx'})
   console.log(`dX rebuilt its compile entry twice byte for byte (${seed.length} bytes) and passed session checks`)
 } finally {
   rmSync(cwd, {recursive: true, force: true})

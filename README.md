@@ -438,16 +438,25 @@ It runs the JSON command in Wasmtime with WASI input and output and compares bot
 The rebuilt compiler also builds [find-files](tools/find-files.dx), [test-report](tools/test-report.dx) and [locate](tools/locate.dx).
 These commands exercise directory traversal, argument parsing and typed JSON decoding.
 
-To try the compiler written in dX, run these commands from the repository root.
-The first command creates a temporary directory and the second builds the compiler there.
-The remaining commands use Wasmtime to rebuild the compiler and compare the two files.
+### Bootstrap the standalone compiler
+
+Run these commands from the repository root to create a seed with MoonBit and use it to compile the current dX sources.
 
 ```sh
 work=$(mktemp -d)
-./dx run --read-dir . compiler/lookup.dx --std --entry compiler/lookup.dx build > "$work/lookup.wasm"
-wasmtime -W gc=y,function-references=y,tail-call=y,exceptions=y --dir . "$work/lookup.wasm" --std --entry compiler/lookup.dx build > "$work/rebuilt.wasm"
-cmp "$work/lookup.wasm" "$work/rebuilt.wasm"
+./dx build compiler/lookup.dx -o "$work/seed.wasm"
+node tools/bootstrap.mjs "$work/dx.wasm" "$work/seed.wasm"
+wasmtime -W gc=y,function-references=y,tail-call=y,exceptions=y --dir . "$work/dx.wasm" --std --entry examples/measure.dx build > "$work/measure.wasm"
+wasmtime "$work/measure.wasm" --unit bytes '🙂'
 ```
+
+The example prints `4`.
+Keep `dx.wasm` as the seed for the next build.
+The bootstrap helper uses Node.js and Wasmtime to compile the checkout once and requires a new output path.
+
+After the first [compiler milestone](.github/workflows/compiler-release.yml), a fresh checkout can use `node tools/bootstrap.mjs dx.wasm` to download the latest release seed automatically.
+Supply a local seed as the second argument for an offline build or an older checkout.
+If a seed cannot compile the current language features, use the MoonBit build above.
 
 Use [the compiler guide](.claude/skills/dx-compiler/references/lookup.md#building-a-wasi-command) to compile a different entry or emit a library.
 Run `node tests/signatures.mjs --emit` to compare the rebuilt compiler with the bootstrap command across the emission suite.
