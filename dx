@@ -47,7 +47,7 @@ if [[ $mode == deps ]]; then
   cd "$repo"
   # The WasmGC console can send diagnostics to stdout. Only return a graph
   # on success, keeping error output separate for callers piping into tools.
-  if report=$(moon run src/cmd/dx --target wasm-gc -- --deps "$dir" "${flags[@]}"); then
+  if report=$(moon run src/cmd/dx --target wasm-gc --release -- --deps "$dir" "${flags[@]}"); then
     printf '%s\n' "$report"
   else
     status=$?
@@ -130,7 +130,7 @@ case $entry in /*) ;; *) entry=$PWD/$entry ;; esac
 if [[ $mode == check ]]; then
   cd "$repo"
   if (( stdio )); then run_session_tool tools/check-session.mjs "$entry"; fi
-  exec moon run src/cmd/dx --target wasm-gc -- --check-file "$entry" >&2
+  exec moon run src/cmd/dx --target wasm-gc --release -- --check-file "$entry" >&2
 fi
 format=wasm
 case $mode in
@@ -169,7 +169,7 @@ esac
 # Start Moon after argument validation, in parallel with temporary directory
 # setup and cache validation. Source maps need the compiler's mapping record.
 if (( ${#map_flags[@]} == 0 )); then
-  exec 3< <(cd -- "$repo" && exec moon run src/cmd/dx --target wasm-gc --build-only --quiet </dev/null)
+  exec 3< <(cd -- "$repo" && exec moon run src/cmd/dx --target wasm-gc --release --build-only --quiet </dev/null)
   builder=$!
 fi
 work=$(mktemp -d)
@@ -290,7 +290,7 @@ assemble_command() {
 }
 assembler=
 if (( ${#map_flags[@]} == 0 )); then
-  predicted=$repo/_build/wasm-gc/debug/build/cmd/dx/dx.wasm
+  predicted=$repo/_build/wasm-gc/release/build/cmd/dx/dx.wasm
   # Validate the command while Moon refreshes the compiler. Always join the
   # build before checking its bytes or falling back to Node.
   run_module=$work/command.wat

@@ -28,7 +28,7 @@ const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 const options = {cwd: repo, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 128 * 1024 * 1024}
 
 function compiler() {
-  const build = execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc', '--build-only', '--quiet'], options)
+  const build = execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc', '--release', '--build-only', '--quiet'], options)
   const binary = JSON.parse(build).artifacts_path[0]
   return (...args) => execFileSync('moonrun', [binary, '--', ...args], options)
 }

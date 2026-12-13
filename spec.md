@@ -166,7 +166,7 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 The checker can use literals, typed locals, declared call results, nested generic calls, array elements, record fields and enum payloads. It also combines the value arms of `if`, `if/likely`, `if/unlikely`, `select` and `match`. The final expression of a `do`, `let` or `let/*` argument can supply the input. Each initializer sees the preceding bindings. Pattern bindings are local to the corresponding guard and body. Guards and exiting arms supply no callback input type. For example, `option/map` identifies the enum in both arms of `(if flag (variant _ Some 41) (variant _ None))`, and the payload supplies the callback input. [Callback tests](tests/callback_results_test.dx) cover type inference and evaluation order.
 
-[Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation. Moon selects the compiler on every invocation. Ordinary Wasm builds may assemble verified cached WAT in parallel with compiler selection. Only a successful match releases the candidate bytes or diagnostics. In a repeat comparison, warm hello and report builds took 78.7 and 116.5 ms. Runs took 87.8 and 102.9 ms. The 50 ms startup target remains open.
+[Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation. Moon selects the [release compiler](bench/README.md#release-compiler-for-scripts) on every invocation. Ordinary Wasm builds may assemble verified cached WAT in parallel with compiler selection. Only a successful match releases the candidate bytes or diagnostics. In a repeat comparison, warm hello and report builds took 78.7 and 116.5 ms. Runs took 87.8 and 102.9 ms. The 50 ms startup target remains open.
 
 [Nested initializers](bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`. Callback inference shares the unconditional exit scan across nested initializers. The [command tests](tests/command-reachability.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
 
@@ -292,7 +292,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Revisit the [warm script launch budget](bench/README.md#warm-command-launches). On Linux x64 with a 4,493,417-byte compiler, `node bench/warm-run.mjs --runs-only 11` measured medians of 92.2 ms for hello and 108.4 ms for completion. Compiler lookup and hashing took 58.8 ms and 41.9 ms in isolation and can overlap. Identify the largest remaining fixed cost, reduce it and compare paired samples. Preserve compiler and dependency invalidation, cache integrity and host grant checks. Verify with the focused cache tests before full integration.
+Extend [local lambda specialization](.claude/skills/dx/references/types.md#function-values) to a small array constructor such as `(lambda [x] (array/literal _ x))`. Check two element types in one scope, forwarding and use as a callback. Preserve independent mutable arrays and reject inconsistent constraints even in unused generic bodies. Verify inferred signatures, diagnostics and ordinary Wasm execution.
 
 ## Design goals
 

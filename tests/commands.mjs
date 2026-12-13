@@ -66,7 +66,7 @@ let libraryEnv
 function libraryEnvironment() {
   if (libraryEnv) return libraryEnv
   const build = (...args) => execFileSync('moon', args, {cwd: repo, env, encoding: 'utf8'})
-  const driver = build('run', 'src/cmd/dx', '--target', 'wasm-gc', '--build-only', '--quiet')
+  const driver = build('run', 'src/cmd/dx', '--target', 'wasm-gc', '--release', '--build-only', '--quiet')
   const checker = build('build', 'src/cmd/check_session', '--target', 'wasm-gc', '--release', '--quiet', '--output-json')
   libraryEnv = {...env, DX_TEST_DRIVER: driver, DX_TEST_CHECKER: checker,
     DX_TEST_CLI: JSON.parse(driver).artifacts_path[0]}
@@ -104,9 +104,9 @@ try {
     writeFileSync(join(work, 'moon'), `#!/bin/sh
 if [ -n "$DX_TEST_CLI" ]; then
   case "$*" in
-    "run src/cmd/dx --target wasm-gc --build-only --quiet") printf '%s' "$DX_TEST_DRIVER"; exit ;;
+    "run src/cmd/dx --target wasm-gc --release --build-only --quiet") printf '%s' "$DX_TEST_DRIVER"; exit ;;
     "build src/cmd/check_session --target wasm-gc --release --quiet --output-json") printf '%s' "$DX_TEST_CHECKER"; exit ;;
-    "run src/cmd/dx --target wasm-gc -- "*) shift 5; exec moonrun "$DX_TEST_CLI" -- "$@" ;;
+    "run src/cmd/dx --target wasm-gc --release -- "*) shift 6; exec moonrun "$DX_TEST_CLI" -- "$@" ;;
   esac
 fi
 case "$1" in

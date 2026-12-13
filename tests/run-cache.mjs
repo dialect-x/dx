@@ -51,6 +51,14 @@ try {
   const wat = build('wat')
   const wasm = assembled && build('wasm')
   unlinkSync(join(work, 'jq'))
+  if (assembled) {
+    // Source maps select the compiler from Node. The next ordinary run
+    // must still hit the same record with Node disabled.
+    const compiler = JSON.parse(readFileSync(record)).compiler
+    execFileSync(join(root, 'dx'), ['build', entry, '--source-map', '-o', join(work, 'mapped.wasm')],
+      {env, cwd: work, stdio: 'pipe', timeout: 30000})
+    assert.equal(JSON.parse(readFileSync(record)).compiler, compiler)
+  }
   if (supportsFastPath) shim('node', 'exit 71')
   assert.equal(invoke('--env', 'DX_RUN_SAMPLE'), expected('first', 'granted'))
   assert.equal(invoke(), expected('first'))
@@ -59,10 +67,10 @@ try {
     if (assembled) assert.deepEqual(build('wasm'), wasm)
     // A standard Moon reply needs only the record parser. A different
     // JSON layout must still work without restarting the Node launcher.
-    const result = execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc',
+    const result = execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc', '--release',
       '--build-only', '--quiet'], {cwd: root, encoding: 'utf8'})
     const artifact = JSON.parse(result).artifacts_path[0]
-    const predicted = join(root, '_build/wasm-gc/debug/build/cmd/dx/dx.wasm')
+    const predicted = join(root, '_build/wasm-gc/release/build/cmd/dx/dx.wasm')
     env.DX_TEST_JQ = execFileSync('sh', ['-c', 'command -v jq'], {encoding: 'utf8'}).trim()
     shim('jq', 'printf . >> parses; exec "$DX_TEST_JQ" "$@"')
     shim('moon', 'printf "%s" "$DX_TEST_REPLY"')

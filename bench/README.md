@@ -325,6 +325,23 @@ The record reader checks for clock and process imports in the same WAT string it
 
 In 25 alternating samples per case against `4956e05` with `node bench/warm-run.mjs --runs-only 25 BASELINE`, hello went from 93.8 to 91.0 ms and completion from 107.1 to 104.7 ms. These are small differences. This Linux x64 run used an Intel Core i9-9980HK, Node 26.15.0, Moon 0.1.20261207, Wasmtime 48.0.11 and a 4,459,868-byte compiler. Isolated compiler lookup took 56.9 ms and hashing took 41.0 ms. These costs overlap during launch. The end-to-end goal remains 50 ms.
 
+### Release compiler for scripts
+
+The launcher requests Moon’s release build of the compiler. The compiler shrank from 4,493,417 to 2,779,992 bytes on Linux x64. This reduces the work to copy, hash and compare it on each launch. It does not change the optimization settings of the generated dX module.
+
+These medians in milliseconds come from 15 alternating pairs against `b1a72e6` using `node bench/warm-run.mjs --runs-only --grants 15 BASELINE` on an Intel Core i9-9980HK with Node v26.15.0, Moon 0.1.20261207 and Wasmtime 48.0.11. Both launchers used the same checkout. To compare compiler profiles, warm the baseline first, copy its JSON records and assembly sidecars to a separate directory and point the baseline launcher’s record lookup there. Otherwise the two compiler hashes invalidate each other’s entries.
+
+| Workload | Debug compiler | Release compiler |
+| --- | ---: | ---: |
+| Hello | 92.1 | 89.6 |
+| Report completion | 104.7 | 102.6 |
+| Directory listing | 274.9 | 274.7 |
+| Process capture | 318.5 | 313.5 |
+
+Release compiler lookup alone took 57.8 ms and SHA-256 took 28.9 ms. They overlap, so the smaller artifact saves little on a cache hit. The 50 ms goal remains open. Merely changing the hash function cannot bring these launches under budget.
+
+A separate check timed `node tools/compile-command.mjs` with each compiler already selected, including Node startup and cache updates. After one warmup, nine alternating pairs of whitespace edits to hello took 606.4 and 556.4 ms respectively. Changing a string literal in the report took 629.1 and 563.1 ms. Each compiler used its own source copy and cache record. The emitted WAT matched byte for byte after every edit. These measurements exclude rebuilding the compiler and executing the script.
+
 ### Overlapping compiler hashing
 
 A second comparison on the same machine and tool versions used seven alternating samples. Both launchers used the assembled cache. The baseline hashed the compiler after Moon returned. The updated launcher takes a temporary copy of the expected artifact while Moon runs, verifies its SHA-256 digest and compares the copy with Moon's actual selection before use. A missing copy, changed compiler or unavailable `cmp` falls back to hashing the selected artifact. Moon still runs on every invocation.

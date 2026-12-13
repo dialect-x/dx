@@ -13,7 +13,7 @@ const file = name => join(cwd, name)
 const env = {...process.env}
 const options = {cwd, env, encoding: 'utf8', timeout: 60000}
 const run = () => spawnSync('./dx', ['run', 'main.dx'], options)
-const build = ['run', 'src/cmd/dx', '--target', 'wasm-gc', '--build-only', '--quiet']
+const build = ['run', 'src/cmd/dx', '--target', 'wasm-gc', '--release', '--build-only', '--quiet']
 const selected = () => JSON.parse(execFileSync('moon', build, options)).artifacts_path[0]
 const shim = (name, code) => writeFileSync(file(name), '#!/bin/sh\nset -eu\n' + code + '\n', {mode: 0o755})
 const ok = () => {

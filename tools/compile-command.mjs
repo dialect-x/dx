@@ -33,7 +33,7 @@ function current(record) {
 }
 
 function compile() {
-  const {artifacts_path: [artifact]} = JSON.parse(build ?? execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc', '--build-only', '--quiet'], options))
+  const {artifacts_path: [artifact]} = JSON.parse(build ?? execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc', '--release', '--build-only', '--quiet'], options))
   const binary = readFileSync(artifact)
   const compiler = hash(binary)
   const record = loadRecord(compiler)

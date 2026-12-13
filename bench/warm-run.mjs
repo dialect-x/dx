@@ -29,7 +29,7 @@ try {
     ['completion', 'tools/test-report.dx', ['--dx-complete', 'list', 'pro'], 'protocols\0']
   ]
   const tasks = values['runs-only'] ? [] : [['node', () => run(process.execPath, '-e', ''), '']]
-  const lookup = () => run('moon', 'run', 'src/cmd/dx', '--target', 'wasm-gc', '--build-only', '--quiet')
+  const lookup = () => run('moon', 'run', 'src/cmd/dx', '--target', 'wasm-gc', '--release', '--build-only', '--quiet')
   const build = lookup()
   const artifact = JSON.parse(build).artifacts_path[0]
   // Build history can affect a no-op lookup. This file is optional and
