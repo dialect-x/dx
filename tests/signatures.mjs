@@ -319,6 +319,10 @@ function checkPropagation() {
         :map-error (lambda [e] (do (while true (if ok () (return (+ e 1)))) 0)))))
     (fn f [(ok bool/T)] i32/T
       (match (run ok) ((Ok x) x) ((Err e) (+ 100 e))))`)
+  compare(source + `(fn/private run [(ok bool/T) (translate (-> i32/T i32/T))] (r/T i32/T i32/T)
+      (variant _ Ok (try/result (source ok) :map-error translate)))
+    (fn f [(ok bool/T)] i32/T
+      (match (run ok (lambda [x] (if ok (trap) (+ x 9)))) ((Ok x) x) ((Err e) e)))`)
   // A raise in a mapper exits the mapper and becomes the outer error payload.
   compare(source + `(fn/private run [(ok bool/T)] (r/T i32/T (r/T bool/T i32/T))
       (variant _ Ok (try/result (source ok)
@@ -358,10 +362,34 @@ function checkPropagation() {
 
 }
 
-function checkSourceErrors(pack, read) {
+function checkSource(pack, read) {
   const file = 'compiler/source.dx'
   const modules = {reader: readFile('compiler/reader.dx'), module: readFile('compiler/module.dx')}
   const host = assemble(compiler.compile(readFile(file) + `
+(fn files [] (map/T text/T text/T) (map/create))
+(fn put [(files (map/T text/T text/T)) (path text/T) (data text/T)] unit/T (map/put files path data))
+(fn loader [(files (map/T text/T text/T))] Loader
+  (lambda [path]
+    (match (map/get files path)
+      ((Some data) (variant _ Ok data))
+      ((None) (variant _ Err "not found")))))
+(fn describe [(r (result/T Program Error))] text/T
+  (match r
+    ((Err e) (format-error e))
+    ((Ok program)
+      (let out (text/builder)
+        (do (text/append out (text/format "entry " (get program entry)))
+          (array/for-each (get program units) (lambda [unit]
+            (let body (get unit body)
+              (do
+                (text/append out (text/format " | " (get (get unit source) path) " " (get body owner) " "
+                  (option/value-or (get body name) "") " " (get body explicit)))
+                (array/for-each (get body imports) (lambda [binding]
+                  (text/append out (text/format " import " (get binding target) " "
+                    (get binding alias) " " (get binding inline) " " (get (get binding form) start)))))
+                (array/for-each (get body declarations) (lambda [form]
+                  (text/append out (text/format " " (get form start) "-" (get form end)))))))))
+          (text/of-builder out))))))
 (fn failure [(which i32/T) (path text/T) (input text/T)] Error
   (let s (new Source path input)
     (match which
@@ -370,6 +398,37 @@ function checkSourceErrors(pack, read) {
       (2 (variant _ InvalidEntry path))
       (3 (variant _ Unavailable path "missing"))
       (_ (variant _ Import s 3 "dep" "unavailable")))))`, JSON.stringify(modules)))
+  const loaderBytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'load'})
+  const loaderModule = new WebAssembly.Module(loaderBytes)
+  assert.deepEqual(WebAssembly.Module.imports(loaderModule), [])
+  const load = new WebAssembly.Instance(loaderModule).exports.load
+  function compareGraph(path, files, standard = false) {
+    const table = host.files()
+    for (const [name, source] of Object.entries(files)) host.put(table, pack(name), pack(source))
+    const args = [pack(path), host.loader(table), Number(standard)]
+    const result = read(host.describe(load(...args)))
+    assert.equal(result, read(host.describe(host.load(...args))), path)
+    return result
+  }
+  const sources = Object.fromEntries(readdirSync('compiler')
+    .filter(name => name.endsWith('.dx') && !name.endsWith('_test.dx'))
+    .map(name => ['compiler/' + name, readFile('compiler/' + name)]))
+  const graph = compareGraph('compiler/lookup.dx', sources)
+  assert.match(graph, /^entry lookup /)
+  assert.match(graph, /compiler\/reader\.dx reader /)
+  const files = {
+    'app/main.dx': '(import dep) (namespace util (import dep)) (module/name "demo") (module/exports explicit)',
+    'app/dep.dx': '(import main) (import std/foo :as bar) (fn value [] i32/T 42)',
+    'std/foo.dx': '(fn value [] i32/T 1)',
+  }
+  assert.match(compareGraph('app/main.dx', files, true), /std\/foo\.dx std\/foo /)
+  assert.doesNotMatch(compareGraph('app/main.dx', files), /std\/foo\.dx/)
+  for (const source of ['(import missing)', '(import ../bad)', '(namespace x) (namespace x)',
+    '(import a :as x) (import b :as x)', '(module/name "")', '(module/exports bad)', '🙂 (]']) {
+    assert.doesNotMatch(compareGraph('main.dx', {'main.dx': source}), /^entry /)
+  }
+  compareGraph('missing.dx', {})
+  compareGraph('../escape.dx', {})
   const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'format-error'})
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports['format-error']
   for (let i = 0; i < 5; i++) {
@@ -500,6 +559,72 @@ function checkRecords(read) {
         ((Next (End x)) x) (_ 0)))`, [[]])
   assert.match(query('(struct (Grow A) [(next (Grow (array/T A)))]) (fn f [(x (Grow i32/T))] unit/T ())',
     1, {kind: 'emit'}), /expanding generic layout/)
+}
+
+function checkCallbacks(pack, read) {
+  const library = {standard: true, fromFile: true}
+  const strings = ['', '/', 'a/', '/a', 'a//b', '.', '..', 'a/.', '../b', 'std/text', '𝄞/☃',
+    'a:b', 'a\\b', 'x\0y', 'a/b/c', 'a'.repeat(200) + '/ok']
+  const cases = strings.map(s => [pack(s)])
+  compareEmission('(import std/text) (fn f [(s text/T)] bool/T (text/contains s "/"))', cases, library)
+  compareEmission(`(import std/text) (fn f [(s text/T)] text/T
+    (text/join (text/split s "/") "|"))`, cases, {...library, read})
+
+  const file = 'compiler/module.dx'
+  const expected = assemble(compiler.compile(readFile(file), JSON.stringify({reader: readFile('compiler/reader.dx')})))
+  const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'valid-path'})
+  const module = new WebAssembly.Module(bytes)
+  assert.deepEqual(WebAssembly.Module.imports(module), [])
+  const valid = new WebAssembly.Instance(module).exports['valid-path']
+  for (const [i, [input]] of cases.entries()) {
+    assert.equal(valid(input), expected['valid-path'](input), strings[i])
+  }
+  assert.equal(valid(pack('x/'.repeat(10000) + 'a')), 1)
+
+  compareEmission(`(import std/array)
+    (fn f [(target i32/T)] bool/T
+      (array/any (array/literal i32/T 1 2 3)
+        (lambda [x] (if (= x 3) (trap) (= x target)))))`, [[1], [2]], {...library, traps: [[0]]})
+  compareEmission(`(fn/private plus [(x i32/T)] i32/T (+ x 1))
+    (fn f [(x i32/T)] i32/T
+      (let/* [
+        (nested (lambda [(y i32/T)] (-> i32/T i32/T) (lambda [z] (+ x (+ y z)))))
+        (p (if (< x 0) plus (nested 5)))]
+        (+ 1 (p 2))))`, [[-1], [0], [17]])
+  compareEmission(`(struct Counter [(mut n i32/T)])
+    (fn f [] i32/T
+      (let/* [
+        (c (new Counter 0))
+        (bump (lambda [] i32/T (do (set c n (+ 1 (get c n))) (get c n))))]
+        (+ (bump) (bump))))`, [[]])
+  compareEmission(`(trait Key (value [Self] i32/T))
+    (struct Box [(n i32/T)])
+    (fn/private unwrap [(box Box)] i32/T (get box n))
+    (impl Key Box (value unwrap))
+    (fn/private (key (A Key)) [(x A)] i32/T (method Key value x))
+    (fn f [(x i32/T)] i32/T (key (new Box x)))`, [[-1], [42]])
+
+  const mismatch = `(trait Key (value [Self] i32/T))
+    (fn wrong [(x i32/T)] bool/T true)
+    (impl Key i32/T (value wrong))
+    (fn f [] i32/T (method Key value 1))`
+  assert.match(query(mismatch, 1, {kind: 'emit'}), /expected one matching implementation/)
+  // Exchange closures with the same public signature across module boundaries.
+  const source = `(fn make [(n i32/T)] (-> i32/T bool/T) (lambda [x] (< x n)))
+    (fn invoke [(p (-> i32/T bool/T)) (x i32/T)] bool/T (p x))
+    (fn wrong [] (-> i32/T i32/T) (lambda [x] x))`
+  const host = assemble(compiler.compile(source, '{}'))
+  function emit(name) {
+    const bytes = query(source, 0, {kind: 'emit', name})
+    return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
+  }
+  const make = emit('make')
+  const invoke = emit('invoke')
+  for (const n of [-1, 0, 1]) {
+    assert.equal(invoke(host.make(n), 0), Number(n > 0))
+    assert.equal(host.invoke(make(n), 0), Number(n > 0))
+  }
+  assert.throws(() => invoke(host.wrong(), 0), TypeError)
 }
 
 function checkTypeParams(pack) {
@@ -647,9 +772,10 @@ function checkTextEmission(min, max) {
     (fn f [(x f64/T) (b bool/T)] f64/T
       (let n (if b x (f64/from-i32 2)) (choose :b b :y x :x n)))`,
     [[NaN, 1], [-0, 1], [0.25, 0], [Infinity, 1]])
+  checkCallbacks(pack, read)
   checkTypeParams(pack)
   checkReferenceArrays(pack, read)
-  checkSourceErrors(pack, read)
+  checkSource(pack, read)
   checkNominalTypes()
   checkEnums(read)
   checkRecords(read)

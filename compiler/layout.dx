@@ -11,7 +11,7 @@
 (import std/text)
 (import std/vector)
 
-(enum/private Shape (Array signature/Type) (Fields (array/T record/Field)) (Cases (array/T variant/Case)))
+(enum/private Shape (Closure (array/T signature/Type)) (Array signature/Type) (Fields (array/T record/Field)) (Cases (array/T variant/Case)))
 (struct/private Node [(type signature/Type) (shape Shape) (marker (array/T i32/T))
   (order i32/T) (mut low i32/T) (mut cycle bool/T) (mut index i32/T)])
 
@@ -46,6 +46,7 @@
 
 (fn/private describe [(state T) (type signature/Type)] (result/T Shape signature/Error)
   (match type
+    ({head (Builtin) name "->" args parts} (variant _ Ok (variant _ Closure parts)))
     ({head (Builtin) name "array/T" args (:array item)} (variant _ Ok (variant _ Array (signature/underlying item))))
     ({head (Named item)}
       (let/* [
@@ -82,6 +83,7 @@
 (fn/private reserve [(index i32/T) (node Node)] i32/T
   (do (set node index index)
     (match (get node shape)
+      ((Closure _) (do (set node index (+ index 1)) (+ index 2)))
       ((Cases cases) :when (has-payload cases) (+ (+ index 1) (array/length cases)))
       ((Cases _) :when (> (array/length (get node marker)) 0) (+ index 2))
       (_ (+ index 1)))))
@@ -96,6 +98,7 @@
 
 (fn/private member [(state T) (node Node)] binary/Member
   (let shape (match (get node shape)
+    ((Closure parts) (variant binary/Shape Closure (array/map parts (lambda [part] (assigned state part)))))
     ((Array element) (variant binary/Shape Array (assigned state element)))
     ((Fields fields) (variant binary/Shape Record (array/map fields (lambda [field]
       (new binary/Field (assigned state (get field type)) (get field mutable))))))
@@ -118,6 +121,7 @@
     (if (and (= (array/length nodes) 1) (! (get root cycle)))
       (let item (member state root)
         (set root index (match (get item shape)
+          ((Closure _) (trap))
           ((Record fields) (binary/struct-type heap fields (get item marker)))
           ((Cases cases) (get (binary/enum-type heap cases (get item marker)) base))
           ((Array element) (match (get root shape)
@@ -167,11 +171,19 @@
     (order (vector/length (get state nodes)))
     (marker (match shape
       ((Array _) (array/literal i32/T))
+      ((Closure parts)
+        (let codes (array/map parts (lambda [part]
+          (match (signature/underlying part)
+            ({head (Builtin) name "bool/T"} 126)
+            ({head (Builtin) name "unit/T"} 125)
+            (_ 127))))
+          (if (array/any codes (lambda [code] (!= code 127))) codes (array/literal i32/T))))
       (_ (identity/marker (get state entry) type))))
-    (node (new Node type shape marker order order false -1))]
+    (node (new Node type shape marker order order (match shape ((Closure _) true) (_ false)) -1))]
     (do (vector/push (get state nodes) node)
       (set state stack (list/prepend node (get state stack)))
       (try/result (match shape
+        ((Closure parts) (array/try-for-each parts (lambda [part] (edge state node part next))))
         ((Array element) (edge state node element next))
         ((Fields fields) (array/try-for-each fields (lambda [field] (edge state node (get field type) next))))
         ((Cases cases) (array/try-for-each cases (lambda [item]

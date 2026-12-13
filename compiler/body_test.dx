@@ -381,6 +381,15 @@
         {type {head (Exit)} op (Return {type {name "i64/T"}})})} _))}) true)
       (_ false))))
 
+(test "a method retains the trait declaration and the bounded receiver before specialization"
+  (let index (index-of "(trait Key (value [Self] i32/T)) (fn (f (T Key)) [(x T)] i32/T (method Key value x))")
+    (let sig (signature index "f")
+      (match (body/check index sig)
+        ((Ok {op (Method decl "value" (:array {type receiver}))})
+          (and (ref/same decl (get (array/get (get sig bounds) 0) trait))
+            (signature/same receiver (get (array/get (get sig parameters) 0) type))))
+        (_ false)))))
+
 (test "signed i64 constants retain all 64 bits"
   (let index (index-of "(fn f [] i64/T (i64/literal \"+9223372036854775807\"))")
     (match (body/check index (signature index "f"))

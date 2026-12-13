@@ -29,6 +29,7 @@
 ;; Distinguish literals, resolved references, calls, constructors and control flow.
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Local reader/Form)
   (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))
+  (Method symbol/Definition text/T (array/T Expr))
   (Lambda (array/T function/Parameter) Expr) (Get Expr reader/Form record/Field)
   (Set Expr reader/Form record/Field Expr)
   (New (array/T Initializer)) (With Expr (array/T Initializer))
@@ -954,6 +955,23 @@
       ("trap"
         (do (try/result (check-count scope items 1 "trap" 0))
           (variant _ Ok (new Expr form (exit-type scope form) (variant Op Trap)))))
+      ("method"
+        (match items
+          ((:array _ {value (Symbol label)} (:as {value (Symbol method)} site) first :rest)
+            (let/* [
+              (decl (try/result (symbol/lookup (get scope index) (get scope owner) (variant _ Trait) label)
+                :map-error (lambda [_] (error scope (array/get items 1) "unknown trait"))))
+              (arg (try/result (infer scope first)))
+              (receiver (get arg type))
+              (count (- (array/length items) 3))
+              (output (try/result (trait/method-result (get scope index) (get scope caller) site decl method receiver count)))
+              (args (try/result (array/try-init count (lambda [(i i32/T)] (result/T Expr signature/Error)
+                (if (= i 0) (variant _ Ok arg)
+                  (let value (try/result (infer scope (array/get items (+ i 3)) (variant _ Some receiver)))
+                    (do (try/result (check-argument scope method i receiver value))
+                      (variant _ Ok value))))))))]
+              (variant _ Ok (new Expr form output (variant Op Method decl method args)))))
+          (_ (raise (error scope token "expected a trait, method and receiver")))))
       ("return"
         (match (get scope output)
           ((None) (raise (error scope token "return needs a known lambda result type")))

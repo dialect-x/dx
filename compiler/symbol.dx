@@ -23,7 +23,7 @@
 (struct/private Scope [(aliases (map/T text/T text/T)) (definitions (map/T Key Definition))])
 ;; Use to index a trait implementation.
 ;; Keep the resolved trait with the receiver form and its namespace.
-(struct Implementation [(owner text/T) (trait Definition) (receiver reader/Form)])
+(struct Implementation [(owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
 ;; Use to share symbol resolution across a program.
 ;; Index names, import aliases and trait implementations by scope.
 (struct/opaque T [(scopes (map/T text/T Scope)) (instances (vector/T Implementation))])
@@ -92,16 +92,19 @@
             (match (get form value)
               ((Group 40 (:array {value (Symbol "impl")} {value (Symbol name)} receiver :rest))
                 (match (lookup index owner (variant _ Trait) name)
-                  ((Ok item) (vector/push (get index instances) (new Implementation owner item receiver)))
+                  ((Ok item) (vector/push (get index instances) (new Implementation owner item receiver form)))
                   (_ ())))
               (_ ())))))))
       (variant _ Ok index))))
 
-;; Use to find evidence for a trait.
-;; Test matching implementations with a predicate over the receiver and its scope.
-(fn implements [(index T) (trait Definition) (accept (-> text/T reader/Form bool/T))] bool/T
-  (vector/fold (get index instances) false (lambda [found entry]
-    (or found (and (ref/same trait (get entry trait)) (apply accept (get entry owner) (get entry receiver)))))))
+;; Use to resolve a trait for a concrete receiver.
+;; Collect matching implementations in declaration order.
+(fn implementations [(index T) (trait Definition) (accept (-> text/T reader/Form bool/T))] (array/T Implementation)
+  (let out ((vector/create Implementation))
+    (do (vector/fold (get index instances) () (lambda [_ entry]
+      (if (and (ref/same trait (get entry trait)) (apply accept (get entry owner) (get entry receiver)))
+        (vector/push out entry) ())))
+      (array/of-vector out))))
 
 (fn/private find [(scope Scope) (kind Kind) (name text/T) (external bool/T)] (result/T Definition Error)
   (match (map/get (get scope definitions) (new Key kind name))

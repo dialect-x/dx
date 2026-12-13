@@ -4,14 +4,15 @@
 (import signature)
 (import symbol)
 (import std/array)
+(import std/option)
 (import std/result)
 (import std/text)
 
 ; Only a closed receiver can use a monomorphic implementation.
 ; Constructor implementations require separate checks on the receiver's arguments.
-(fn/private concrete [(index symbol/T) (trait symbol/Definition) (type signature/Type)] bool/T
-  (and (= (array/length (get type args)) 0)
-    (symbol/implements index trait (lambda [owner receiver]
+(fn/private concrete [(index symbol/T) (trait symbol/Definition) (type signature/Type)] (array/T symbol/Implementation)
+  (if (!= (array/length (get type args)) 0) (array/literal symbol/Implementation)
+    (symbol/implementations index trait (lambda [owner receiver]
       (match (get receiver value)
         ((Symbol name)
           (match (get type head)
@@ -29,7 +30,7 @@
     ((Variable binder)
       (array/any available (lambda [bound]
         (and (ref/same binder (get bound binder)) (ref/same trait (get bound trait))))))
-    (_ (concrete index trait type))))
+    (_ (> (array/length (concrete index trait type)) 0))))
 
 ; Both explicit and inferred arguments have their final types here.
 ;; Use to validate a specialized call against trait constraints.
@@ -47,3 +48,56 @@
           ((None) (variant _ Ok ()))
           ((Some why) (raise (signature/problem (get item source) site
             (text/format "'" name "' requires " why))))))))))
+
+(fn/private member [(form reader/Form) (name text/T)] (option/T reader/Form)
+  (match (get form value)
+    ((Group 40 parts)
+      (array/find parts (lambda [part]
+        (match (get part value)
+          ((Group 40 (:array {value (Symbol label)} :rest)) (text/= label name))
+          (_ false)))))
+    (_ (variant _ None))))
+
+;; Use to check a method whose parameters all have the receiver type.
+;; Verify the trait bound and resolve its result in the trait namespace.
+(fn method-result [(index symbol/T) (caller function/T) (site reader/Form) (trait symbol/Definition)
+  (name text/T) (receiver signature/Type) (arity i32/T)] (result/T signature/Type signature/Error)
+  (let/* [
+    (self (signature/underlying receiver))
+    (source (get (get caller definition) source))
+    (_ (if (satisfies index (get caller bounds) trait self) ()
+      (raise (signature/problem source site "missing trait implementation or bound"))))]
+    (match (member (get trait form) name)
+      ((Some {value (Group 40 (:array _ {value (Group 91 params)} result))})
+        (if (and (= (array/length params) (+ arity 1))
+          (array/all params (lambda [param]
+            (match (get param value) ((Symbol "Self") true) (_ (ref/same param (array/get params 0)))))))
+          (match (get result value)
+            ((Symbol "Self") (variant _ Ok receiver))
+            (_ (signature/annotation (signature/context index trait (get trait owner)) result)))
+          (raise (signature/problem source site "expected one argument per Self parameter"))))
+      (_ (raise (signature/problem source site "unknown or unsupported trait method"))))))
+
+;; Use to specialize a method call after substituting the receiver type.
+;; Resolve a unique implementation and verify its function signature before emission.
+(fn resolve-method [(index symbol/T) (trait symbol/Definition) (name text/T) (receiver signature/Type)
+  (arity i32/T) (output signature/Type)] (result/T symbol/Definition signature/Error)
+  (let failure (signature/problem (get receiver source) (get receiver token)
+    (text/format "expected one matching implementation of method " name))
+    (match (concrete index trait receiver)
+      ((:array item)
+        (match (member (get item form) name)
+          ((Some {value (Group 40 (:array _ {value (Symbol target)}))})
+            (let/* [
+              (definition (try/result (symbol/lookup index (get item owner) (variant _ Function) target)
+                :map-error (lambda [_] failure)))
+              (sig (try/result (function/check index definition)))]
+              (if (and (= (array/length (get sig variables)) 0)
+                (= (array/length (get sig parameters)) arity)
+                (array/all (get sig parameters) (lambda [param]
+                  (and (signature/same receiver (get param type))
+                    (match (get param presence) ((Required) true) (_ false)))))
+                (signature/same output (get sig result)))
+                (variant _ Ok definition) (raise failure))))
+          (_ (raise failure))))
+      (_ (raise failure)))))

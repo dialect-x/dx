@@ -749,10 +749,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile the [module collector’s](compiler/module.dx) `valid-path` predicate.
-Start by comparing `text/contains` and `text/split` with the bootstrap.
-Support passing the predicate lambda through `array/any` to its recursive helper and resolve the helper’s boolean equality call.
-Test empty components, relative components, separators, Unicode names and a short-circuited predicate with a trap.
+Compile the [symbol index’s](compiler/symbol.dx) `collect` function.
+Start by lowering derived equality and hashing for the tag-only `Kind` enum and the immutable `Key` record.
+Compare hash codes with the bootstrap and verify that declarations with the same spelling in different categories stay distinct.
+Pass a program from `source/load` to the generated indexer and compare lookups and duplicate diagnostics.
 
 ## Design goals
 
@@ -1058,6 +1058,10 @@ The [trait checker](compiler/trait.dx) checks explicit and inferred function arg
 Each bound retains the type parameter and trait declaration identities.
 The checker follows `:extends` in the declaring namespace and accepts evidence from the caller’s bounds or direct implementations on primitive and non-generic named types.
 
+A `method` call can use a directly declared trait member with only `Self` parameters and a written result.
+The emitter selects a unique monomorphic implementation for the concrete receiver and checks its signature before calling it.
+This handles equality and hashing of text keys in the namespace collector.
+
 The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash` and `Ord` in the declaring namespace on demand.
 It propagates field and payload requirements across recursive types until the required type parameters stabilize.
 Phantom parameters need no bound.
@@ -1084,7 +1088,7 @@ Standard imports supply declarations and signatures.
 Graph checks skip standard bodies outside the entry namespace.
 
 The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
-Together these cover 432 function bodies across all 28 non-test dX modules directly under `compiler/`.
+Together these cover 441 function bodies across all 28 non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 MoonBit still builds the compiler commands and remains the production compiler.
@@ -1106,7 +1110,12 @@ The subset includes integer operations, local bindings, conditionals, short-circ
 Unlabeled `while` loops require a boolean condition and a unit body.
 A `return` exits the nearest function or inline mapper with a known result type.
 The output needs no host imports.
-Host functions and general closures still require the bootstrap.
+Host functions still require the bootstrap.
+
+The backend compiles the [namespace collector](compiler/module.dx) and the [source loader](compiler/source.dx).
+The loader accepts a callback for reading files and has no direct filesystem access.
+The comparison suite supplies the compiler’s own sources through a bootstrap closure and compares the loaded graph with the bootstrap.
+It also checks import cycles, standard library resolution, inline namespaces and failure diagnostics.
 
 The dX backend compiles the full [reader](compiler/reader.dx) entry `read`, including JSON strings and correctly rounded decimal conversion.
 The [comparison suite](tests/signatures.mjs) runs both readers on the reader’s own source and on valid and malformed inputs.
@@ -1122,7 +1131,14 @@ It evaluates the operand once and reuses a matching failure object when no conve
 A changed success type requires a fresh failure of the destination type.
 An inline error mapper has its own return boundary and can capture locals.
 Named mapper functions are direct calls.
-General function values still need the bootstrap.
+Other mapper values use an indirect call on the failure path.
+
+Lambdas and named function values share a callback representation.
+A recursion group pairs the code signature with an open struct containing the function reference.
+Captured values occupy immutable fields of a subtype and nested lambdas forward outer bindings by binder identity.
+The code receives the closure before its explicit arguments.
+Calls evaluate the callee once and use `call_ref` or `return_call_ref`.
+Boolean and unit positions carry type markers so signatures with identical Wasm storage remain distinct.
 
 The [identity encoder](compiler/identity.dx) encodes the defining namespace, declaration name and type arguments of imported records and enums.
 The writer includes those bytes in sibling function signatures in the same WasmGC group.

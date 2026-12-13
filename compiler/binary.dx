@@ -59,12 +59,12 @@
 ; Their indices remain stable when function signatures are added after lowering.
 ;; Use to share type indices across functions.
 ;; Intern heap layouts in discovery order.
-(struct/opaque Heap [(mut grouped i32/T) (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
+(struct/opaque Heap [(mut grouped i32/T) (callbacks (map/T i32/T i32/T)) (indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))])
 
 ;; Use to start a new module.
 ;; Create an empty registry for heap types.
 (fn heap [] Heap
-  (new Heap 0 (map/create) (vector/create)))
+  (new Heap 0 (map/create) (map/create) (vector/create)))
 
 ;; Use to encode a text reference.
 ;; Reserve or reuse the packed 16-bit array type and return its index.
@@ -93,21 +93,22 @@
 
 ; A marker adds sibling function types without changing the fields of a live object.
 ; Split the encoded name into groups of 32 bytes with four scalar parameters per byte.
-(fn/private write-marker [(heap Heap) (marker (array/T i32/T)) (start i32/T)] unit/T
+(fn/private write-marker [(heap Heap) (marker (array/T i32/T)) (start i32/T) (callback bool/T)] unit/T
   (if (>= start (array/length marker)) ()
     (let/* [
       (out ((vector/create i32/T)))
-      (limit (+ start 32))
+      (limit (+ start (if callback 128 32)))
       (end (if (< limit (array/length marker)) limit (array/length marker)))]
       (do (vector/push out 96)
-        (unsigned out (* 4 (- end start)))
+        (unsigned out (* (if callback 1 4) (- end start)))
         (iter/for-each (iter/range start end) (lambda [i]
           (let b (array/get marker i)
-            (array/for-each (array/literal i32/T 6 4 2 0) (lambda [shift]
-              (vector/push out (- 127 (i32/& (i32/>>> b shift) 3))))))))
+            (if callback (vector/push out b)
+              (array/for-each (array/literal i32/T 6 4 2 0) (lambda [shift]
+                (vector/push out (- 127 (i32/& (i32/>>> b shift) 3)))))))))
         (unsigned out 0)
         (vector/push (get heap entries) (array/of-vector out))
-        (write-marker heap marker end)))))
+        (write-marker heap marker end callback)))))
 
 (fn/private write-struct [(out (vector/T i32/T)) (fields (array/T Field))] unit/T
   (do (vector/push out 95)
@@ -171,8 +172,8 @@
       (array/of-vector out))))
 
 ;; Use to describe a member of a recursive group.
-;; Select a mutable array, an ordered record or an enum with case payloads.
-(enum Shape (Array Value) (Record (array/T Field)) (Cases (array/T (array/T Value))))
+;; Describe an array, a record, a callback or an enum with case payloads.
+(enum Shape (Closure (array/T Value)) (Array Value) (Record (array/T Field)) (Cases (array/T (array/T Value))))
 
 ;; Use to retain the nominal identity of a grouped type.
 ;; Associate its layout with the marker to write after all member bodies.
@@ -206,6 +207,42 @@
               (vector/push entries (array/of-vector out))))))
         (if marked (vector/push entries (case-count (array/length cases))) ())))))
 
+; A closure code signature takes the closure itself before the user arguments.
+; Its open base holds a reference to that signature in field zero.
+(fn/private write-closure [(heap Heap) (out (vector/T i32/T)) (parts (array/T Value))] unit/T
+  (let/* [
+    (index (next-index heap))
+    (base ((vector/create i32/T)))
+    (count (array/length parts))]
+    (do (vector/push out 96)
+      (unsigned out count)
+      (value out (variant _ Ref (+ index 1)))
+      (iter/for-each (iter/range 0 (- count 1)) (lambda [i] (value out (array/get parts i))))
+      (unsigned out 1)
+      (value out (array/get parts (- count 1)))
+      (vector/push (get heap entries) (array/of-vector out))
+      (vector/push base 80)
+      (unsigned base 0)
+      (write-struct base (array/literal Field (new Field (variant _ Ref index) false)))
+      (vector/push (get heap entries) (array/of-vector base)))))
+
+;; Use to store the captured values of a lambda.
+;; Extend the callback base with immutable fields in capture order.
+(fn environment [(heap Heap) (base i32/T) (fields (array/T Value))] i32/T
+  (if (= (array/length fields) 0) base
+    (let out ((vector/create i32/T))
+      (do (vector/push out 79)
+        (unsigned out 1)
+        (unsigned out base)
+        (write-struct out (array/init (+ 1 (array/length fields)) (lambda [i]
+          (new Field (if (= i 0) (variant _ Ref (- base 1)) (array/get fields (- i 1))) false))))
+        (type-index (get heap indices) (get heap entries) (array/of-vector out))))))
+
+;; Use to emit a function reference for a callback.
+;; Declare the function and assign its recursive code signature.
+(fn callback [(heap Heap) (index i32/T) (base i32/T)] unit/T
+  (map/put (get heap callbacks) index (- base 1)))
+
 ; A recursion group occupies one section entry and one heap index per subtype.
 ; Every member in a marked mixed group gets a delimiter, including unnamed arrays.
 ;; Use to emit mutually dependent heap types.
@@ -219,21 +256,24 @@
       (let/* [
         (size (array/length (get item marker)))
         (extra (match (get item shape)
+          ((Closure _) 1)
           ((Cases cases) (if (has-payload cases) (array/length cases) (if (> size 0) 1 0)))
-          (_ 0)))]
-        (+ total (+ (+ 1 extra) (+ (if mixed 1 0) (i32// (+ size 31) 32))))))))
+          (_ 0)))
+        (width (match (get item shape) ((Closure _) 128) (_ 32)))]
+        (+ total (+ (+ 1 extra) (+ (if mixed 1 0) (i32// (+ size (- width 1)) width))))))))
     (start (next-index heap))]
     (do (array/for-each members (lambda [item]
       (let out ((vector/create i32/T))
         (do (if (= start (next-index heap)) (do (vector/push out 78) (unsigned out count)) ())
           (match (get item shape)
+            ((Closure parts) (write-closure heap out parts))
             ((Cases cases) (write-cases heap out cases (> (array/length (get item marker)) 0)))
             ((Record fields) (do (write-struct out fields) (vector/push entries (array/of-vector out))))
             ((Array element) (do (write-array out element) (vector/push entries (array/of-vector out)))))))))
       (if marked
         (array/for-each members (lambda [item]
           (do (if mixed (vector/push entries (array/literal i32/T 96 0 0)) ())
-            (write-marker heap (get item marker) 0)))) ())
+            (write-marker heap (get item marker) 0 (match (get item shape) ((Closure _) true) (_ false)))))) ())
       (set heap grouped (+ (get heap grouped) (- count 1))))))
 
 ;; Use to encode a record reference.
@@ -367,6 +407,7 @@
     (entries ((vector/create (array/T i32/T))))
     (types ((vector/create i32/T)))
     (functions ((vector/create i32/T)))
+    (declared ((vector/create i32/T)))
     (label ((vector/create i32/T)))
     (exports ((vector/create i32/T)))
     (code ((vector/create i32/T)))
@@ -380,8 +421,10 @@
 
       (vector/fold (get heap entries) () (lambda [_ entry] (vector/push entries entry)))
       (unsigned functions total)
-      (array/for-each items (lambda [item]
-        (unsigned functions (type-index indices entries (function-type item)))))
+      (iter/for-each (iter/range 0 count) (lambda [i]
+        (match (map/get (get heap callbacks) i)
+          ((Some code) (do (unsigned functions code) (vector/push declared i)))
+          ((None) (unsigned functions (type-index indices entries (function-type (array/get items i))))))))
       (if initialize
         (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0))) ())
       (unsigned types (- (vector/length entries) (get heap grouped)))
@@ -400,9 +443,16 @@
       (unsigned exports 0)
       (section out 7 exports)
 
-      (if initialize
-        (do (index-section out 8 count)
-          (index-section out 12 (array/length literals))) ())
+      (if initialize (index-section out 8 count) ())
+      (if (> (vector/length declared) 0)
+        (let segment ((vector/create i32/T))
+          (do (unsigned segment 1)
+            (unsigned segment 3)
+            (vector/push segment 0)
+            (unsigned segment (vector/length declared))
+            (vector/fold declared () (lambda [_ i] (unsigned segment i)))
+            (section out 9 segment))) ())
+      (if initialize (index-section out 12 (array/length literals)) ())
       (unsigned code total)
       (array/for-each items (lambda [item] (function-body code item)))
       (if initialize (initializer code literals text-index) ())

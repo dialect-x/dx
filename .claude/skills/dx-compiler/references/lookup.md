@@ -136,6 +136,12 @@ To inspect the recursive layout of a syntax tree, run `./dx run --read-dir . com
 The record, enum cases and array of children share a recursion group.
 See `checkTypeParams` for interop with the bootstrap parser.
 
+To follow a callback across a generic call, emit `valid-path` from `compiler/module.dx`.
+Look for the declared function reference, the closure struct and the call through the predicate in `array/any`.
+For a complete import graph, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/source.dx emit load | wasm-tools validate -`.
+See `checkSource` in the comparison suite for an in-memory file provider and a consumer of the generated program.
+The exported Wasm function takes the entry path, a loader closure and the standard library flag.
+
 For diagnostics check stderr, a nonzero exit status and empty stdout.
 See [migration tests](migration.md#executable-output) for coverage.
 
@@ -157,6 +163,8 @@ Inspect `function/T` for the resolved bounds and `trait/check` for the check aft
 A type parameter can use the bounds of its own binder.
 A concrete key needs an implementation of each required trait, including parents.
 The checker uses `ref/same` to compare declaration identities.
+For method calls, inspect `trait/method-result` for the declared result and `trait/resolve-method` for the concrete implementation.
+Emission currently requires a single explicit implementation with a matching monomorphic function and only `Self` parameters.
 
 For defaults, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/source.dx body load`.
 The printed arrow includes the trailing boolean.

@@ -227,6 +227,11 @@ Include a phantom type argument, a tag-only enum and an identity longer than 32 
 Check the marker encoding against `src/heap_groups.mbt` and `src/generic_enums.mbt`.
 Use the defining namespace for the marker even when the caller imports it under an alias.
 
+For callbacks, exchange closures between the bootstrap and generated modules in both directions.
+Reject a callback with the same Wasm field types but a different boolean or unit position.
+Bind one captured variable two lambdas out and check another capture through mutation of a shared object.
+For an indirect call, evaluate the callee once before the arguments and reload its code field last.
+
 For recursive layouts, reserve all member indices before writing fields and keep the nominal markers after all members.
 Sort by UTF-16 length and then by code unit to match the bootstrap.
 Test arrays nested through records separately from unbounded generic expansion.
