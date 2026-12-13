@@ -23,34 +23,50 @@
         (_ (variant _ None))))
     (_ (variant _ None))))
 
+;; Use to share a partially written lambda signature with its siblings.
+;; Give every missing input and result an independent hole at its original location.
+(fn template [(ctx signature/Context) (input T)] (result/T signature/Constructor signature/Error)
+  (let/* [
+    (form (get input form))
+    (tokens (get input tokens))
+    (length (array/length tokens))
+    (parts (array/init (+ length 1) (lambda [i]
+      (if (= i length) (option/value-or (get input result) (with (get input body) {value (variant _ Symbol "_")}))
+        (let param (array/get tokens i)
+          (match (get param value)
+            ((Group 40 (:array _ annotation)) annotation)
+            (_ (with param {value (variant _ Symbol (if (= i 0) "->" "_"))}))))))))]
+    (signature/open-type ctx (with form {value (variant _ Group 40 parts)}))))
+
 (fn/private position [(tokens (array/T reader/Form)) (name text/T) (i i32/T)] i32/T
   (if (= i (array/length tokens)) -1
-    (match (get (array/get tokens i) value)
-      ((Symbol label) :when (text/= label name) (- i 1))
+    (match (binder (array/get tokens i))
+      ((Some label) :when (text/= label name) (- i 1))
       (_ (position tokens name (+ i 1))))))
 
 ; Every value must come from a parameter and each parameter must be used.
 ; Reordered or repeated reads of a parameter never repeat its argument expression.
 (fn/private forwards [(tokens (array/T reader/Form)) (args (array/T reader/Form)) (start i32/T)
-  (stride i32/T) (labels bool/T)] bool/T
+  (stride i32/T) (labels bool/T) (numbers bool/T :default false)] bool/T
   (let used (array/repeat false (- (array/length tokens) 1))
-    (and (mark-inputs tokens args start stride labels used) (array/all used (lambda [flag] flag)))))
+    (and (mark-inputs tokens args start stride labels used numbers) (array/all used (lambda [flag] flag)))))
 
 (fn/private mark-inputs [(tokens (array/T reader/Form)) (args (array/T reader/Form)) (i i32/T)
-  (stride i32/T) (labels bool/T) (used (array/T bool/T))] bool/T
+  (stride i32/T) (labels bool/T) (used (array/T bool/T)) (numbers bool/T)] bool/T
   (if (>= i (array/length args)) true
     (and (match (get (array/get args i) value)
       ((Keyword _) labels)
+      ((Number _ _) numbers)
       ((Symbol name)
         (let slot (position tokens name 1)
           (if (or (< slot 0) (text/= name "_")) false
             (do (array/set used slot true) true))))
       (_ false))
-      (mark-inputs tokens args (+ i stride) stride labels used))))
+      (mark-inputs tokens args (+ i stride) stride labels used numbers))))
 
 ;; Use to decide whether a local callback can have independent call signatures.
 ;; Identify projections and capture-free constructors or calls to generic declarations.
-(enum Shape (Ordinary) (Field) (Projection i32/T) (Constructor) (Forward text/T))
+(enum Shape (Ordinary) (ArrayOp text/T) (Field) (Projection i32/T) (Constructor) (Forward text/T))
 
 (fn/private forward [(tokens (array/T reader/Form)) (items (array/T reader/Form))
   (name text/T) (start i32/T)] Shape
@@ -83,12 +99,31 @@
         (_ false)))
     (_ false)))
 
+;; Use to identify a parameter in an array helper.
+;; Extract its binder independently of its optional annotation.
+(fn binder [(token reader/Form)] (option/T text/T)
+  (match (get token value)
+    ((:or (Symbol name) (Group 40 (:array {value (Symbol name)} _))) (variant _ Some name))
+    (_ (variant _ None))))
+
+; Only direct parameter uses and fixed integer indices can specialize.
+(fn/private array-operation [(tokens (array/T reader/Form)) (body reader/Form)] (option/T text/T)
+  (match (get body value)
+    ((Group 40 (:as (:array {value (Symbol (:as (:or "array/get" "array/set" "array/length"
+      "array/copy" "array/fill" "array/repeat" "array/literal") name))} :rest) items))
+      (if (and (> (array/length tokens) 1)
+        (forwards tokens items (if (text/= name "array/literal") 2 1) 1 false true))
+        (variant _ Some name) (variant _ None)))
+    (_ (variant _ None))))
+
 ;; Use to classify an unannotated lambda before resolving the target of a forwarding call.
-;; Allow a partial receiver annotation only for a field getter or setter.
+;; Check direct field and array operations before requiring plain parameter names.
 (fn shape [(input T)] Shape
-  (let tokens (get input tokens)
-    (match (get input result)
-      ((Some _) (variant _ Ordinary))
+  (let/* [
+    (tokens (get input tokens))
+    (_ (match (get input result) ((Some _) (return (variant _ Ordinary))) (_ ())))]
+    (match (array-operation tokens (get input body))
+      ((Some name) (variant _ ArrayOp name))
       (_ :when (field tokens (get input body)) (variant _ Field))
       (_ :when (! (array/all tokens (lambda [token] (match (get token value) ((Symbol _) true) (_ false)))))
         (variant _ Ordinary))

@@ -58,7 +58,7 @@ function assemble(wat) {
   return new WebAssembly.Instance(new WebAssembly.Module(reference)).exports
 }
 
-function compareEmission(input, cases, {name = 'f', fromFile = false, standard = false, traps = [], read = x => x} = {}) {
+function compareEmission(input, cases, {name = 'f', standard = false, fromFile = standard, traps = [], read = x => x} = {}) {
   const expected = assemble(compiler.compile(input, '{}'))[name]
   if (fromFile) writeFileSync(entry, input)
   const source = fromFile ? {root: dir, file: 'main.dx'} : {}
@@ -297,7 +297,7 @@ function checkReader(min, max, pack, read) {
 
 function checkFormatting(min, max, pack, read) {
   function compare(source, cases, options = {}) {
-    return compareEmission('(import std/text) ' + source, cases, {fromFile: true, standard: true, read, ...options})
+    return compareEmission('(import std/text) ' + source, cases, {standard: true, read, ...options})
   }
   const values = [min, min + 1, -1, 0, 1, max - 1, max]
   for (let power = 10; power <= 1e9; power *= 10) {
@@ -324,7 +324,7 @@ function checkFormatting(min, max, pack, read) {
 
 function checkPropagation() {
   const compare = (source, cases = [[0], [1]]) =>
-    compareEmission('(import std/result :as r) ' + source, cases, {standard: true, fromFile: true})
+    compareEmission('(import std/result :as r) ' + source, cases, {standard: true})
   const source = `(fn/private source [(ok bool/T)] (r/T i32/T i32/T)
     (if ok (variant _ Ok 41) (raise 17))) `
   // The failure exits with pending operands and a different success layout.
@@ -584,7 +584,7 @@ function checkSymbolIndex(pack, read, files, sources) {
 }
 
 function checkDerivations(pack) {
-  const library = {standard: true, fromFile: true}
+  const library = {standard: true}
   compareEmission(`(fn f [(n i32/T)] i32/T
     (let bytes (byte-array/literal 0 n 128 255)
       (do (byte-array/copy bytes 0 bytes 1 3)
@@ -745,7 +745,7 @@ function checkRecords(read) {
 }
 
 function checkCallbacks(pack, read) {
-  const library = {standard: true, fromFile: true}
+  const library = {standard: true}
   const strings = ['', '/', 'a/', '/a', 'a//b', '.', '..', 'a/.', '../b', 'std/text', '𝄞/☃',
     'a:b', 'a\\b', 'x\0y', 'a/b/c', 'a'.repeat(200) + '/ok']
   const cases = strings.map(s => [pack(s)])
@@ -974,8 +974,8 @@ function checkTextEmission(min, max, pack, read) {
   compareEmission(`(import std/f32) (fn f [(s text/T)] i32/T
     (match (f32/of-text s) ((Some n) (i32/reinterpret-f32 n)) ((None) -1)))`,
     ['-0', '1.5', '5e-10', '1e38', '3.4028234663852886e38', '1e39', '1e-45', 'bad'].map(s => [pack(s)]),
-    {standard: true, fromFile: true})
-  const library = {fromFile: true, standard: true}
+    {standard: true})
+  const library = {standard: true}
   assert.deepEqual(compareEmission('(import std/vector) (fn f [] i32/T 42)', [[]], library),
     compareEmission('(fn f [] i32/T 42)', [[]]))
   compareEmission(`(import std/vector :as v)
@@ -1081,7 +1081,7 @@ function checkWideIntegers() {
     (f64/reinterpret-i64 (if negative
       (i64/literal "-4503599627370496") (i64/literal "9218868437227405312"))))`, [[0], [1]])
   compareEmission('(import std/f64) (fn f [(x f64/T)] bool/T (f64/is-finite x))',
-    [[0], [-0], [Number.MAX_VALUE], [Infinity], [-Infinity], [NaN]], {standard: true, fromFile: true})
+    [[0], [-0], [Number.MAX_VALUE], [Infinity], [-Infinity], [NaN]], {standard: true})
 }
 
 function checkConstructors() {
@@ -1131,7 +1131,7 @@ function checkConstructors() {
   (match (variant option/T Some (pair/make n 42))
     ((Some [0 x]) x)
     ((Some [x _]) x)
-    ((None) 0)))`, [[0], [23]], {fromFile: true, standard: true})
+    ((None) 0)))`, [[0], [23]], {standard: true})
   for (const [name, error] of [['Missing', /unknown case/], ['Two', /->/]]) {
     const bad = source + `(fn f [] (-> i32/T (Choice i32/T)) (variant/fn Choice ${name}))`
     assert.match(query(bad, 1, {kind: 'emit'}), error)
@@ -1139,7 +1139,7 @@ function checkConstructors() {
 }
 
 function checkParameterPatterns() {
-  const standard = {fromFile: true, standard: true}
+  const standard = {standard: true}
   compareEmission(`
 (import std/pair)
 (fn/private (first A B) [([value _] (pair/T A B))] A value)
@@ -1198,7 +1198,7 @@ function checkBindings() {
     ({:key value [x _]} (tick c))
     ([y [z w]] (p/make x (p/make key (get c count))))]
     (let {:count} c (+ (+ y z) (+ w count)))))`
-  compareEmission(source, [[]], {fromFile: true, standard: true})
+  compareEmission(source, [[]], {standard: true})
   for (const [pattern, diagnostic] of [
     ['{:key value [key _]}', /duplicate binding/],
     ['{:key value [x]}', /pair pattern expects two entries/],
@@ -1357,7 +1357,7 @@ function checkGenericAliases() {
 (fn f [(n i32/T)] i32/T
   (let xs (make n)
     (do (a/set xs 0 (+ n (a/length xs))) (a/get xs 0))))`,
-    [[-7], [41]], {fromFile: true, standard: true})
+    [[-7], [41]], {standard: true})
 
   for (const [body, error] of [
     ['(let pass id (let _ pass 42))', /cannot infer/],
@@ -1478,7 +1478,7 @@ function checkStaticMethods() {
     assert.match(query(bad, 1, {kind: 'emit'}), diagnostic)
   }
   const {pack} = textAdapter()
-  const standard = {fromFile: true, standard: true}
+  const standard = {standard: true}
   compareEmission(`
 (import std/json :as j)
 (import std/result)
@@ -1524,7 +1524,7 @@ ${schema}
 (fn f [(s text/T)] text/T
   (match ((j/read-as ${type}) s)
     ((Ok value) (result/value-or (j/write value) "encode error"))
-    ((Err error) (text/of error))))`, inputs.map(s => [pack(s)]), {fromFile: true, standard: true, read})
+    ((Err error) (text/of error))))`, inputs.map(s => [pack(s)]), {standard: true, read})
   }
   roundTrip('(enum Color (Red) (Blue) :derive [j/Encode j/Decode])', 'Color',
     ['"Red"', '"Blue"', '"blue"', '["Red"]', 'null'])
@@ -1568,7 +1568,7 @@ function checkEnumValues() {
         (= (array/length others) 2)
         (equal/same (array/get others 0) (variant Color Red))
         (equal/same (array/get others 1) (variant Color Green))
-        (model/busy (array/get flags 1))))))`, [[]], {fromFile: true, standard: true})
+        (model/busy (array/get flags 1))))))`, [[]], {standard: true})
   for (const [definition, diagnostic] of [
     ['(struct Mode [] :derive [e/Values])', "2:26: cannot derive 'e/Values' on a record"],
     ['(enum Mode (Off) (On i32/T) :derive [e/Values])', "2:19: cannot derive 'e/Values' because case 'On' takes a payload"],
@@ -1666,6 +1666,30 @@ function checkLocalProjections() {
 }
 
 function checkSiblingInference() {
+  for (const tag of ['if', 'if/likely', 'if/unlikely']) {
+    for (const [a, b] of [['empty', 'full'], ['full', 'empty']]) {
+      const arms = {
+        empty: '(lambda [(n i32/T)] (return (array/literal _)))',
+        full: '(lambda [n] (array/literal _ n))',
+      }
+      compareEmission(`
+(fn f [(flag bool/T)] i32/T
+  (let make (${tag} flag ${arms[a]} ${arms[b]})
+    (array/length (make 42))))`, [[true], [false]])
+    }
+  }
+  compareEmission(`
+(fn/private (choose A) [(step (-> A A)) (seed A) (skip i32/T)] A (step seed))
+(fn f [(flag bool/T)] bool/T
+  (let step (lambda [n] (+ n 1))
+    (choose step 41 (return flag))))`, [[true], [false]])
+  compareEmission(`
+(import std/result :as r)
+(fn/private (choose A E) [(left (-> i32/T (r/T A E))) (right (-> i32/T (r/T A E))) (b bool/T)] (r/T A E)
+  (if b (left 42) (right 0)))
+(fn f [(flag bool/T)] i32/T
+  (r/value-or (choose (lambda [n] (variant r/T Ok n)) (lambda [_] (raise false)) flag) 1))`,
+  [[true], [false]], {standard: true})
   compareEmission(`
 (fn/private (values A) [(flag bool/T) (x A)] (array/T _)
   (if flag (return (array/literal _)) (array/literal _ x)))
@@ -1673,6 +1697,12 @@ function checkSiblingInference() {
   (+ (array/length (values b 1)) (array/length (values b false))))`, [[true], [false]])
   for (const [input, diagnostic] of [
     ['(fn f [] _ 1)', /unsupported annotation: _/],
+    ['(fn f [] i32/T (let xs (array/literal (array/T _) (array/literal _ 1) (array/literal _ true)) 42))',
+      /in array element 1, expected i32/],
+    ['(fn f [] i32/T (let xs (array/literal (-> i32/T _) (lambda [(x bool/T)] x)) 1))',
+      /expected i32.*for lambda parameter 1/],
+    ['(fn f [] i32/T (let op (if true (lambda [n] (array/literal _)) (lambda [n] (array/literal _))) 1))',
+      /cannot infer the type of lambda parameter/],
     ['(fn/private a [] _ (b)) (fn/private b [] _ (a)) (fn f [] i32/T (a))',
       /1:13: recursive private function needs a written result type/],
     ['(fn/private a [(b bool/T)] _ (if b (return 1) true)) (fn f [] i32/T (a true))',
@@ -1810,7 +1840,7 @@ function checkGlobals() {
 (fn f [] text/T
   (do (state/advance)
     (text/format "local=" (global/get count) ", other=" (global/get state/count) "!")))`,
-    [[], []], {fromFile: true, standard: true, read})
+    [[], []], {standard: true, read})
   for (const [declaration, diagnostic] of [
     ['(global g i32/T true)', /initializer expects i32/],
     ['(global g bool/T true)', /scalar global type/],
@@ -1859,7 +1889,7 @@ function checkFloatingPoint() {
 (fn (render (A t/Display)) [(item A)] text/T (t/format "<" item ">"))
 (fn f [(x f32/T) (y f64/T)] text/T
   (t/format (new Marker 42) x "/" y (render (new Marker 17))))`,
-    pairs, {fromFile: true, standard: true, read})
+    pairs, {standard: true, read})
 }
 
 function checkDefaultMethods() {
@@ -1937,7 +1967,7 @@ function checkAssociated() {
       (match (lookup/get items key)
         ((Some value) value)
         ((None) false)))))`
-  compareEmission(lookup, [[0], [1]], {fromFile: true, standard: true})
+  compareEmission(lookup, [[0], [1]], {standard: true})
   const method = `(trait Write (type Item) (send [Self Item] Item))
 (impl Write i32/T (type Item bool/T) (send send))
 (fn send [(n i32/T) (b bool/T)] bool/T b)

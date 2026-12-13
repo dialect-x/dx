@@ -52,6 +52,7 @@ function checkSuites(command, cwd) {
     'tests/array_patterns_test.dx', 'tests/byte-array_test.dx', 'tests/array_literals_test.dx',
     'tests/contextual_variants_test.dx', 'tests/alias_constructors_test.dx',
     'tests/partial_constructors_test.dx', 'tests/partial_calls_test.dx', 'tests/immediate_apply_test.dx',
+    'tests/partial_locals_test.dx', 'tests/partial_arrays_test.dx', 'tests/lambda_results_test.dx',
     'tests/array_traversal_test.dx', 'tests/private_results_test.dx',
     'tests/array_defaults_test.dx', 'tests/optional_fields_test.dx',
     'tests/default_method_test.dx', 'tests/static_methods_test.dx', 'tests/bool_order_test.dx',
@@ -79,7 +80,12 @@ function checkSuites(command, cwd) {
   compare(['--cases', '4', 'suite.dx'], 1, cwd)
   compare(['--filter', 'fresh', 'suite.dx'], 0, cwd)
   compare(['--seed', '2', '--cases', '1', '--filter', 'replay', 'suite.dx'], 1, cwd)
-  const compile = input => spawnSync('wasmtime', [...features, command, 'tests'], {input})
+  const compile = input => spawnSync('wasmtime', [...features, command, 'tests'], {input, timeout: 10000})
+  // Retrying a nested body without new evidence doubles the work at each level.
+  let nested = '(array/literal _)'
+  for (let i = 0; i < 24; i++) {
+    nested = `(if true (lambda [(x i32/T)] ${nested}) (lambda [y] (array/literal _)))`
+  }
   const empty = compile('(fn unused [] bool/T true)')
   assert.equal(empty.status, 0, empty.stderr.toString())
   assert.deepEqual(WebAssembly.Module.exports(new WebAssembly.Module(empty.stdout)), [])
@@ -87,9 +93,11 @@ function checkSuites(command, cwd) {
     ['(test "dup" true)\n(test "dup" false)', /2:2: duplicate test 'dup'/],
     ['(test "bad" 1)', /1:13: function result expects bool\/T/],
     ['(test "bad" [a b] true)', /expected .*seed/],
+    [`(test "nested" (let make ${nested} true))`, /cannot infer array element type/],
     ['(test "   " true)', /expected .*boolean-expression/],
   ]) {
     const result = compile(source)
+    assert.ifError(result.error)
     assert.equal(result.status, 1)
     assert.equal(result.stdout.length, 0)
     assert.match(result.stderr.toString(), diagnostic)

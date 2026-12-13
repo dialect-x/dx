@@ -10,7 +10,8 @@
 ; One independent set of slots per call, in declaration order.
 ;; Use to infer type arguments for one call.
 ;; Track one optional type per declaration binder.
-(struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signature/Type)))])
+(struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signature/Type)))
+  (guides (array/T (option/T signature/Constructor)))])
 
 ;; Use to begin inference from a function.
 ;; Allocate empty slots for its type variables.
@@ -20,13 +21,15 @@
 ;; Use to infer types outside a function call.
 ;; Create independent slots for the supplied binder tokens.
 (fn of-binders [(binders (array/T reader/Form))] T
-  (new T binders (array/repeat (variant (option/T signature/Type) None) (array/length binders))))
+  (new T binders (array/repeat (variant (option/T signature/Type) None) (array/length binders))
+    (array/repeat (variant (option/T signature/Constructor) None) (array/length binders))))
 
 ; A checked call supplies all type arguments in binder order.
 ;; Use to specialize a checked declaration.
 ;; Associate known arguments with their binders in declaration order.
 (fn of-arguments [(binders (array/T reader/Form)) (args (array/T signature/Type))] T
-  (new T binders (array/map args (lambda [arg] (variant option/T Some arg)))))
+  (new T binders (array/map args (lambda [arg] (variant option/T Some arg)))
+    (array/repeat (variant (option/T signature/Constructor) None) (array/length binders))))
 
 (fn/private slot [(state T) (token reader/Form) (i i32/T)] i32/T
   (if (= i (array/length (get state binders))) -1
@@ -38,7 +41,20 @@
     (do (collect state (array/get params i) (array/get args i) open)
       (collect-args state params args (+ i 1) open))))
 
-; Keep the first binding.
+; A repeated parameter can receive different fields of the same type from two result positions.
+; Keep incomplete shapes out of the concrete argument slots until the last hole is filled.
+(fn/private guide-slot [(state T) (i i32/T) (outer T) (actual signature/Type)] unit/T
+  (match (array/get (get state guides) i)
+    ((None) (array/set (get state guides) i (partial outer actual)))
+    ((Some prior)
+      (let/* [
+        (inner (of-binders (get prior variables)))
+        (type (get prior type))
+        (_ (collect inner type actual (variant _ Some outer)))]
+        (match (hint inner type)
+          ((Some value) (array/set (get state values) i (variant _ Some value)))
+          (_ (array/set (get state guides) i (partial inner type))))))))
+
 ; The caller checks every argument against the specialized signature, so conflicts use the ordinary argument diagnostic.
 ;; Use to learn type arguments from an operand.
 ;; Match its type against the declared shape and keep the first evidence for each variable.
@@ -50,10 +66,12 @@
       ((Variable token)
         (let i (slot state token 0)
           ; A partially known result must never introduce one of its unresolved variables into this call.
-          (if (or (< i 0) (match open ((Some outer) (! (known outer actual))) (_ false))) ()
+          (if (< i 0) ()
             (match (array/get (get state values) i)
-              ((None) (array/set (get state values) i (variant _ Some actual)))
-              (_ ())))))
+              ((Some _) ())
+              (_ (match open
+                ((Some outer) :when (! (known outer actual)) (guide-slot state i outer actual))
+                (_ (array/set (get state values) i (variant _ Some actual)))))))))
       (_ (if (and (signature/same-head p a) (= (array/length (get p args)) (array/length (get a args))))
         (collect-args state (get p args) (get a args) 0 open)
         ())))))
@@ -65,6 +83,12 @@
 (fn bound-count [(state T)] i32/T
   (array/fold (get state values) 0 (lambda [n value]
     (match value ((Some _) (+ n 1)) (_ n)))))
+
+;; Use to detect new information from an incomplete operand.
+;; Count the slots with a known outer shape.
+(fn guide-count [(state T)] i32/T
+  (array/fold (get state guides) 0 (lambda [n guide]
+    (match guide ((Some _) (+ n 1)) (_ n)))))
 
 ;; Use to inspect the evidence for one type parameter.
 ;; Return its inferred type if an argument has supplied it.
@@ -121,18 +145,41 @@
       ((Variable token) (ref/same token binder))
       (_ (array/any (get base args) (lambda [arg] (uses arg binder)))))))
 
+; Replace a guided slot and transfer its remaining binders to the surrounding shape.
+; This view is only used for inference and cannot complete a call on its own.
+(fn/private compose [(state T) (pattern signature/Type) (open (array/T reader/Form))] signature/Constructor
+  (let/* [
+    (remaining ((vector/create reader/Form)))
+    (values (array/clone (get state values)))]
+    (do (array/for-each open (lambda [binder]
+      (let i (slot state binder 0)
+        (match (array/get (get state guides) i)
+          ((None) (vector/push remaining binder))
+          ((Some guide)
+            (do (array/set values i (variant _ Some (get guide type)))
+              (array/for-each (get guide variables) (lambda [token] (vector/push remaining token)))))))))
+      (new signature/Constructor (substitute (with state {:values}) pattern) (array/of-vector remaining)))))
+
 ; A nominal type, array or callback can guide an argument before all its slots have a type.
 ; Only the still-open binders in this result may be solved.
 ;; Use to guide a constructor with incomplete evidence.
 ;; Retain unresolved parameters alongside the partially specialized type.
 (fn partial [(state T) (pattern signature/Type)] (option/T signature/Constructor)
   (match (signature/underlying pattern)
+    ({head (Variable token)}
+      (let i (slot state token 0)
+        (if (< i 0) (variant _ None)
+          (match (array/get (get state values) i)
+            ((None) (array/get (get state guides) i))
+            (_ (variant _ None))))))
     ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef" "array/T")})
       (let open (array/filter (get state binders) (lambda [binder]
         (and (uses pattern binder)
           (match (array/get (get state values) (slot state binder 0)) ((None) true) (_ false)))))
         (if (= (array/length open) 0) (variant _ None)
-          (variant _ Some (new signature/Constructor (substitute state pattern) open)))))
+          (variant _ Some (if (array/any (get state guides) (lambda [guide] (match guide ((Some _) true) (_ false))))
+            (compose state pattern open)
+            (new signature/Constructor (substitute state pattern) open))))))
     (_ (variant _ None))))
 
 ;; Use to guide a call from the surrounding result type.
@@ -151,7 +198,7 @@
 (fn with-result [(state T) (result signature/Type) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))] T
   (if (and (match expected ((None) true) (_ false)) (match guide ((None) true) (_ false))) state
-    (let copy (new T (get state binders) (array/clone (get state values)))
+    (let copy (new T (get state binders) (array/clone (get state values)) (array/clone (get state guides)))
       (do (collect-result copy result expected guide) copy))))
 
 ; Substitute the written arguments once before ordinary call inference.

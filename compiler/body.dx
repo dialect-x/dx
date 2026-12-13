@@ -48,7 +48,7 @@
   (Trap) (Return Expr) (While Expr Expr) (Raise signature/Type Expr) (TryResult signature/Type Expr (option/T Expr))
   (TryOption signature/Type Expr (option/T Expr))
   (Match Expr (array/T Arm))
-  (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)))
+  (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)) (Interrupted signature/Type (array/T Expr)))
 ; Values run in array order.
 ; Slots address the full function signature.
 ;; Use to lower a labeled call.
@@ -104,6 +104,38 @@
 ; Keep the original scope because a match arm may bind names that shadow the enclosing parameters.
 (enum/private Branch (Ready Expr) (Pending Scope reader/Form signature/Error))
 
+; Promote only evidence produced by the result expression itself.
+(fn/private tail-error [(outer reader/Form) (inner reader/Form) (problem signature/Error)] signature/Error
+  (match (get problem demand)
+    ((Partial origin ctor) :when (ref/same inner origin)
+      (with problem {demand (variant _ Partial outer ctor)}))
+    (_ problem)))
+
+(fn/private tail-value [(scope Scope) (outer reader/Form) (body reader/Form)
+  (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
+  (match (infer scope body expected :guide guide)
+    ((Err problem) (raise (tail-error outer body problem)))
+    ((Ok value) (variant _ Ok value))))
+
+; Preserve a lambda's known inputs even when its body cannot yet supply a result.
+; A partial constructor inside a nested operand does not describe the body.
+(fn/private pending-branch [(scope Scope) (form reader/Form) (problem signature/Error)
+  (guide (option/T signature/Constructor))] (result/T Branch signature/Error)
+  (match (lambda-type/parse form)
+    ((None) (variant _ Ok (variant Branch Pending scope form problem)))
+    ((Some input)
+      (let/* [
+        (plan (try/result (lambda-type/template (get scope context) input)))
+        (state (inference/of-binders (get plan variables)))
+        (pattern (get plan type))
+        (_ (inference/collect-result state pattern (variant _ None) guide))
+        (args (get pattern args))
+        (output (partial-result (variant Branch Pending scope (get input body) problem)))
+        (_ (inference/collect-result state (array/get args (- (array/length args) 1)) (variant _ None) output))
+        (partial (option/value-or (inference/partial state pattern)
+          (new signature/Constructor (inference/substitute state pattern) (array/literal reader/Form))))]
+        (variant _ Ok (variant Branch Pending scope form (with problem {demand (variant _ Partial form partial)})))))))
+
 (fn/private branch [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor)) (array-item bool/T :default false)]
   (result/T Branch signature/Error)
@@ -114,7 +146,7 @@
         ((Invalid) false)
         ((Argument) array-item)
         (_ true)))
-      (variant _ Ok (variant Branch Pending scope form problem)))
+      (pending-branch scope form problem guide))
     ((Err problem) (raise problem))))
 
 (fn/private evidence [(part Branch)] (option/T signature/Type)
@@ -129,15 +161,25 @@
     ((Pending _ form {demand (Partial site ctor)}) :when (ref/same form site) (variant _ Some ctor))
     (_ (variant _ None))))
 
-; A variant with an omitted owner can contribute its payload once a sibling names the enum.
+; Do not recheck a nested lambda with the same incomplete inputs and result.
+(fn/private gains-evidence [(part Branch) (guide signature/Constructor)] bool/T
+  (match (partial-result part)
+    ((None) true)
+    ((Some previous)
+      (let state (inference/of-binders (get previous variables))
+        (do (inference/collect-result state (get previous type) (variant _ None) (variant _ Some guide))
+          (or (> (inference/bound-count state) 0) (> (inference/guide-count state) 0)))))))
+
+; A sibling can supply the enum owner of a variant or the input of a lambda.
 (fn/private learn-payload [(state inference/T) (pattern signature/Type) (part Branch)]
   (result/T unit/T signature/Error)
   (match part
     ((Pending scope (:as {value (Group 40 (:or
+      (:array {value (Symbol "lambda")} :rest)
       (:array {value (Symbol "variant")} {value (Symbol "_")} :rest)
       (:array {value (Symbol "apply")} {value (Group 40 (:array {value (Symbol "variant/fn")} {value (Symbol "_")} _))} :rest)))} form) _)
       (match (inference/partial state pattern)
-        ((Some guide)
+        ((Some guide) :when (gains-evidence part guide)
           (let retry (try/result (branch scope form (variant _ None) (variant _ Some guide)))
             (do (inference/collect-result state pattern (evidence retry) (partial-result retry))
               (variant _ Ok ()))))
@@ -157,7 +199,11 @@
             (state (inference/of-binders (get ctor variables)))]
             (do (array/for-each parts (lambda [part]
               (inference/collect-result state pattern (variant _ None) (partial-result part))))
-              (try/result (array/try-for-each parts (lambda [part] (learn-payload state pattern part))))
+              ; A callback can learn its input and then reveal the owner of another callback's result.
+              (let before (inference/guide-count state)
+                (do (try/result (array/try-for-each parts (lambda [part] (learn-payload state pattern part))))
+                  (if (> (inference/guide-count state) before)
+                    (try/result (array/try-for-each parts (lambda [part] (learn-payload state pattern part)))) ())))
               (variant _ Ok (inference/hint state pattern)))))))))
 
 (fn/private resolve-branch [(part Branch) (hint (option/T signature/Type))] (result/T Expr signature/Error)
@@ -297,7 +343,11 @@
         (match (local scope name)
           ((Some {type (Await {family (Some _) problem problem})}) (raise problem))
           (_ (variant _ Ok (new Binding binder (try/result (infer scope init)))))))
-      (_ (variant _ Ok (new Binding binder (try/result (infer scope init)))))))))
+      (_ (let value (try/result (infer scope init))
+        ; Unreachable local uses still need the declared result of an interrupted call.
+        (variant _ Ok (new Binding binder (match (get value op)
+          ((Interrupted type _) (with value {:type}))
+          (_ value))))))))))
 
 (fn/private destructure [(scope Scope) (form reader/Form) (item Binding)
   (rest (-> Scope (result/T Expr signature/Error)))] (result/T Expr signature/Error)
@@ -333,6 +383,22 @@
         (input-type (get (array/get params slot) type) (optional-input params slot direct))))))]
     (variant _ Some (new Forward (get sig variables) patterns (get sig result)))))
 
+; The source and destination of a copy share an element type in either argument order.
+(fn/private copy-inputs [(scope Scope) (input lambda-type/T)] (option/T Forward)
+  (let/* [
+    (tokens (get input tokens))
+    (site (get input body))
+    (args (match (get site value)
+      ((Group _ (:array _ dst _ src _ _)) (array/literal reader/Form dst src))
+      (_ (return (variant _ None)))))
+    (element (new signature/Type (get scope source) site "_" (variant _ Variable site) (array/literal signature/Type)))
+    (items (array-type/of-element (get scope source) site element))
+    (params (array/init (- (array/length tokens) 1) (lambda [i]
+      (let name (match (lambda-type/binder (array/get tokens (+ i 1))) ((Some label) label) (_ (trap)))
+        (if (array/any args (lambda [arg] (match (get arg value) ((Symbol label) (text/= label name)) (_ false))))
+          items (builtin scope site "i32/T"))))))]
+    (variant _ Some (new Forward (array/literal reader/Form site) params (builtin scope site "unit/T")))))
+
 ; A runtime binding hides a generic declaration even if it has the same spelling.
 (fn/private family [(scope Scope) (input lambda-type/T) (annotation (option/T reader/Form))]
   (option/T Family)
@@ -341,6 +407,7 @@
     (_ (let shape (lambda-type/shape input)
       (let plan (match shape
         ((Ordinary) (return (variant _ None)))
+        ((ArrayOp "array/copy") (copy-inputs scope input))
         ((Forward name)
           (match (target scope (get input body) name)
             ((Ok (Declared (:as {variables (:array _ :rest)} sig))) (forwarding scope input name sig))
@@ -404,7 +471,7 @@
   (i i32/T) (out (vector/T Binding)) (body reader/Form) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (if (= i (array/length items))
-    (let value (try/result (infer scope body expected :guide guide))
+    (let value (try/result (tail-value scope form body expected guide))
       (variant _ Ok (new Expr form (get value type) (variant Op Let (array/of-vector out) value))))
     (let item (array/get items i)
       (match (get item value)
@@ -529,7 +596,10 @@
             (raise (unresolved scope (variant _ Sibling) form "cannot infer generic function reference without an expected type")))
           (_ ()))
           (inference/collect-result state pattern expected guide)
-          (try/result (specialize scope form name sig types state))))))]
+          (try/result (specialize scope form name sig types state)
+            :map-error (lambda [problem] (match (get problem demand)
+              ((Argument) (with problem {demand (variant _ Sibling)}))
+              (_ problem))))))))]
     (variant _ Ok (if native (native-reference value) value))))
 
 (fn/private lambda-param [(scope Scope) (token reader/Form) (seen (set/T text/T))
@@ -646,16 +716,20 @@
 
 ; A later sibling can determine a callback input or an empty array element.
 ; Defer only its checking and keep the resulting expressions in written order.
-(fn/private needs-input [(state inference/T) (form reader/Form) (pattern signature/Type)] bool/T
-  (match (get form value)
+(fn/private needs-input [(scope Scope) (state inference/T) (form reader/Form) (pattern signature/Type)] bool/T
+  (let params (match (get form value)
+    ((Symbol name)
+      (match (local scope name)
+        ((Some {type (Await {value (None) input input})}) (get input tokens))
+        (_ (return false))))
     ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
-      (match (inference/hint state pattern) ((None) true) (_ false)))
-    ((Group 40 (:array {value (Symbol "lambda")} {value (Group _ (:as (:array _ _ :rest) params))} :rest))
-      (match (signature/underlying pattern)
-        ({head (Builtin) name "->" args types} :when (= (array/length params) (array/length types))
-          (missing-input state params types 0))
-        (_ false)))
-    (_ false)))
+      (return (match (inference/hint state pattern) ((None) true) (_ false))))
+    ((Group 40 (:array {value (Symbol "lambda")} {value (Group _ (:as (:array _ _ :rest) params))} :rest)) params)
+    (_ (return false)))
+    (match (signature/underlying pattern)
+      ({head (Builtin) name "->" args types} :when (= (array/length params) (array/length types))
+        (missing-input state params types 0))
+      (_ false))))
 
 (fn/private missing-input [(state inference/T) (params (array/T reader/Form)) (types (array/T signature/Type))
   (i i32/T)] bool/T
@@ -667,12 +741,12 @@
 
 (enum/private Operand (Checked Expr) (Deferred) (Waiting i32/T signature/Error))
 
-(fn/private attempt [(state inference/T) (result (result/T Expr signature/Error))]
+(fn/private attempt [(before i32/T) (result (result/T Expr signature/Error))]
   (result/T Operand signature/Error)
   (match result
     ((Ok value) (variant _ Ok (variant Operand Checked value)))
     ((Err (:as {demand (Invalid)} problem)) (raise problem))
-    ((Err problem) (variant _ Ok (variant Operand Waiting (inference/bound-count state) problem)))))
+    ((Err problem) (variant _ Ok (variant Operand Waiting before problem)))))
 
 (fn/private ready [(item Operand) (bound i32/T)] bool/T
   (match item
@@ -680,6 +754,7 @@
     ((Waiting n _) (< n bound))
     ((Checked _) false)))
 
+; Count bindings before each attempt because an unfinished operand can itself supply evidence.
 ; Retry unresolved operands only after new evidence.
 ; A nested chain of generic calls with no evidence must fail in one pass.
 (fn/private finish-inputs [(state inference/T) (operands (array/T Operand))
@@ -689,7 +764,7 @@
       (do
         (try/result (array/try-fold operands 0 (lambda [(i i32/T) (item Operand)] (result/T i32/T signature/Error)
           (do (if (ready item (inference/bound-count state))
-            (array/set operands i (try/result (attempt state (check i)))) ())
+            (array/set operands i (try/result (attempt (inference/bound-count state) (check i)))) ())
             (variant _ Ok (+ i 1))))))
         (finish-inputs state operands check))
       (array/try-map operands (lambda [(item Operand)] (result/T Expr signature/Error)
@@ -710,13 +785,31 @@
         (pattern (type-at i))
         (context (inference/with-result state result expected guide))
         (_ (match learn ((Some update) (try/result (apply update context))) (_ ())))
-        (value (try/result (generic-argument scope (form-at i) context pattern receiver)))]
-        (do (if (signature/exits (get value type)) () (inference/collect state pattern (get value type)))
+        (site (form-at i))
+        (value (match (generic-argument scope site context pattern receiver)
+          ((Ok value) value)
+          ((Err (:as {demand (Partial origin ctor)} problem))
+            (do (match (lambda-type/parse site)
+              (_ :when (ref/same site origin)
+                (inference/collect-result state pattern (variant _ None) (variant _ Some ctor)))
+              ((Some input) :when (ref/same (get input body) origin)
+                (match (signature/underlying pattern)
+                  ({name "->" args types}
+                    (inference/collect-result state (array/get types (- (array/length types) 1))
+                      (variant _ None) (variant _ Some ctor)))
+                  (_ ())))
+              (_ ()))
+              (raise problem)))
+          ((Err problem) (raise problem))))]
+        (do (match (get value op)
+          ; The call's signature can still constrain an enclosing argument even though control exits.
+          ((Interrupted result _) (inference/collect state pattern result))
+          (_ (if (signature/exits (get value type)) () (inference/collect state pattern (get value type)))))
           (variant _ Ok value)))))
     (early (try/result (array/try-init count (lambda [(i i32/T)] (result/T Operand signature/Error)
-      (if (needs-input state (form-at i) (type-at i))
+      (if (needs-input scope state (form-at i) (type-at i))
         (variant _ Ok (variant Operand Deferred))
-        (attempt state (check-one i)))))))]
+        (attempt (inference/bound-count state) (check-one i)))))))]
     (finish-inputs state early check-one)))
 
 (fn/private type-count [(scope Scope) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)]
@@ -759,7 +852,9 @@
         (let slot (array/get (get plan omitted) (- i (array/length written)))
           (new Argument slot (variant _ None)
             (default-value (array/get resolved slot) (get (array/get params slot) presence))))))))]
-    (new Expr form (array/get resolved size) (variant Op Call callee args))))
+    (match (array/find written (lambda [arg] (signature/exits (get arg type))))
+      ((Some exit) (new Expr form (get exit type) (variant Op Interrupted (array/get resolved size) written)))
+      (_ (new Expr form (array/get resolved size) (variant Op Call callee args))))))
 
 (fn/private named-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (start i32/T) (signature function/T) (expected (option/T signature/Type))
@@ -803,7 +898,13 @@
         (lambda [i] (get (array/get supplied i) value)) type-at
         (if (array/any (get signature bounds) (lambda [bound] (> (array/length (get bound items)) 0)))
           (variant _ Some (lambda [context] (trait/learn (get scope index) (get scope caller) token signature context application)))
-          (variant _ None)) guide true))))
+          (variant _ None)) guide true)
+        :map-error (lambda [problem]
+          (match (get problem demand)
+            ((Invalid) problem)
+            (_ (match (inference/partial state result)
+              ((Some ctor) (with problem {demand (variant _ Partial form ctor)}))
+              (_ problem))))))))
     (_ (match application
       ((Some app) :when (> (array/length (get app holes)) 0)
         (do (try/result (array/try-fold args 0 (lambda [(i i32/T) (arg Expr)] (result/T i32/T signature/Error)
@@ -1220,16 +1321,26 @@
 (fn/private array-literal [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))] (result/T Expr signature/Error)
   (let/* [
+    (ctx (get scope context))
     (annotation (array/get items 1))
-    (hint (try/result (array-type/literal-hint (get scope context) (get scope source) (array/get items 0) annotation expected)))]
-    (match hint
+    (plan (try/result (signature/open-type ctx annotation)))
+    (pattern (get plan type))
+    (state (inference/of-binders (get plan variables)))
+    (outer (try/result (array-type/literal-hint (get scope source) (array/get items 0) expected)))
+    (item-guide (match guide
+      ((Some ctor) (match (array-type/element (get ctor type))
+        ((Some item) (inference/partial (inference/of-binders (get ctor variables)) item))
+        (_ (variant _ None))))
+      (_ (variant _ None))))
+    (_ (inference/collect-result state pattern outer item-guide))]
+    (match (inference/hint state pattern)
       ((Some element) (literal-items scope form items element (array/literal Branch)))
-      ((None) (literal-prefix scope form items 2 (vector/create)
-        (match guide
-          ((Some ctor) (match (array-type/element (get ctor type))
-            ((Some item) (inference/partial (inference/of-binders (get ctor variables)) item))
-            (_ (variant _ None))))
-          (_ (variant _ None))))))))
+      ((None)
+        (let/* [
+          (value (try/result (literal-prefix scope form items 2 (vector/create) (inference/partial state pattern))))
+          (actual (try/result (array-type/require-element (get value type) (get scope source) form)))
+          (_ (try/result (lambda-type/resolve ctx plan actual "array element")))]
+          (variant _ Ok value))))))
 
 (fn/private array-repeat [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (expected (option/T signature/Type))] (result/T Expr signature/Error)
@@ -1886,8 +1997,7 @@
           ((Ok value) value)
           ((Err (:as {demand (Invalid)} problem)) (raise problem))
           (_ (try/result (infer scope item expected :guide guide))))
-        (try/result (infer scope item (if last expected (variant _ None))
-          :guide (if last guide (variant _ None))))))]
+        (if last (try/result (tail-value scope form item expected guide)) (try/result (infer scope item)))))]
       (do (vector/push steps step)
         (sequence scope form items (+ i 1) steps (or exited (signature/exits (get step type))) expected guide)))))
 
@@ -1925,23 +2035,29 @@
       (access scope form input label name (variant _ Some value)))
     ((Group 40 (:array {value (Symbol "lambda")} :rest))
       (match (lambda-type/parse form)
-        ((Some input) (callback scope input (callback-hints expected context) guide))
+        ((Some input)
+          (match expected
+            ((None) (match guide
+              ((Some ctor) :when (match (signature/underlying (get ctor type)) ({name "->"} true) (_ false))
+                (generic-argument scope form (inference/of-binders (get ctor variables)) (get ctor type)))
+              (_ (callback scope input (callback-hints expected context) guide))))
+            (_ (callback scope input (callback-hints expected context) guide))))
         (_ (raise (error scope form "unsupported lambda form")))))
-    ((Group 40 (:array {value (Symbol "if")} condition yes no))
+    ((Group 40 (:array {value (Symbol (:or "if" "if/likely" "if/unlikely"))} condition yes no))
       (conditional scope form condition yes no expected guide))
-    ((Group 40 (:as (:array (:as {value (Symbol "if")} token) :rest) items))
-      (raise (error scope token (text/format "'if' expects 3 arguments, got " (- (array/length items) 1)))))
+    ((Group 40 (:as (:array (:as {value (Symbol (:as (:or "if" "if/likely" "if/unlikely") tag))} token) :rest) items))
+      (raise (error scope token (text/format "'" tag "' expects 3 arguments, got " (- (array/length items) 1)))))
     ((Group 40 (:array {value (Symbol "let")} binder init body))
       (match (initializer scope binder init)
         ((Err (:as {demand (Sibling)} problem))
-          (delay scope form binder init problem (lambda [local] (infer local body expected :guide guide))))
+          (delay scope form binder init problem (lambda [local] (tail-value local form body expected guide))))
         ((Err problem) (raise problem))
         ((Ok entry) (match (get (get entry token) value)
           ((Symbol _)
-            (let result (try/result (infer (bind scope (get entry token) (get (get entry value) type)) body expected :guide guide))
+            (let result (try/result (tail-value (bind scope (get entry token) (get (get entry value) type)) form body expected guide))
               (variant _ Ok (new Expr form (get result type) (variant Op Let (array/literal Binding entry) result)))))
           ((Group (:or 91 123) _)
-            (destructure scope form entry (lambda [local] (infer local body expected :guide guide))))
+            (destructure scope form entry (lambda [local] (tail-value local form body expected guide))))
           (_ (raise (error scope binder "unsupported let binding")))))))
     ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} body))
       (bindings scope form items 1 (vector/create) body expected guide))
@@ -2096,7 +2212,10 @@
       ((Some type) (variant _ Ok type))
       (_ (match (array/find parts (lambda [part] (match part ((Pending _ _ _) true) (_ false))))
         ((Some (Pending _ _ problem)) (raise problem))
-        (_ (raise (unresolved scope (variant _ Sibling) body "cannot infer result from an unconditional exit"))))))))
+        (_ (let demand (match (get probe failure)
+          ((Some ctor) (variant signature/Demand Partial body ctor))
+          (_ (variant _ Sibling)))
+          (raise (unresolved scope demand body "cannot infer result from an unconditional exit")))))))))
 
 (fn/private resolve-in [(index symbol/T) (item symbol/Definition) (owner text/T) (path (list/T symbol/Definition))]
   (result/T function/T signature/Error)

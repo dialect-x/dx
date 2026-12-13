@@ -303,7 +303,18 @@ For local inference, trace `delay`, `delayed-call` and `delayed-reference`.
 The delayed binding retains its original scope and plain aliases share the inferred closure.
 Test shadowing with different types or values at the definition and call sites so a mistaken capture is observable.
 
-Use `callback/shape` to identify projections, field access, constructors and potential forwarding calls.
+Use `callback/template` and `pending-branch` for a lambda that can supply some of its own signature.
+Only promote a partial result through `tail-value` when its origin matches the tail expression.
+Keep open shapes in `inference/partial` separate from concrete argument slots until the remaining binders have evidence.
+In `finish-inputs`, measure bound slots before checking an operand because a failed attempt can supply the evidence needed on retry.
+Test both operand orders and keep the unresolved nested call check in `tests/signatures.mjs` fast.
+Before rechecking a sibling lambda, use `gains-evidence` to verify that its own signature gains a binding or a type constructor.
+The nested lambda test in `tests/self-host.mjs` catches repeated work even when every level produces the correct diagnostic.
+
+Use `callback/shape` to identify projections, field access, array operations, constructors and potential forwarding calls.
+For `array/copy`, trace `copy-inputs` to see how a later destination can determine an empty source's element type.
+For interrupted named calls check the declared result used for inference separately from the prefix evaluated at runtime.
+Run `./dx test --compiler FILE.wasm tests/lambda_results_test.dx tests/partial_locals_test.dx tests/partial_arrays_test.dx` for these cases.
 For field access, check the receiver binder and the value binder of a setter before permitting specialization.
 Test both setter argument orders and read a changed field through an earlier callback.
 Resolve the forwarding target in the defining scope before allowing independent signatures.

@@ -26,17 +26,14 @@
     ((None) (raise (signature/problem source token
       (text/format "expected an array, got " (signature/render-type input)))))))
 
-;; Use to interpret an array annotation.
-;; Resolve the written type or consult the expected array for an element hint.
-(fn literal-hint [(ctx signature/Context) (source source/Source) (head reader/Form)
-  (annotation reader/Form) (expected (option/T signature/Type))] (result/T (option/T signature/Type) signature/Error)
-  (match (get annotation value)
-    ((Symbol "_")
-      (match expected
-        ((None) (variant _ Ok (variant _ None)))
-        ((Some type)
-          (match (element type)
-            ((Some item) (variant _ Ok (variant _ Some item)))
-            ((None) (raise (signature/problem source head
-              (text/format "expected " (signature/render-type type) ", got an array literal"))))))))
-    (_ (variant _ Ok (variant _ Some (try/result (signature/annotation ctx annotation)))))))
+;; Use to check a literal against an expected array.
+;; Extract the element hint and diagnose a conflicting outer type.
+(fn literal-hint [(source source/Source) (head reader/Form) (expected (option/T signature/Type))]
+  (result/T (option/T signature/Type) signature/Error)
+  (match expected
+    ((None) (variant _ Ok (variant _ None)))
+    ((Some type)
+      (match (element type)
+        ((Some item) (variant _ Ok (variant _ Some item)))
+        ((None) (raise (signature/problem source head
+          (text/format "expected " (signature/render-type type) ", got an array literal"))))))))

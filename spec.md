@@ -753,12 +753,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Exchange partial callback signatures between branches in the dX compiler.
-Start with the sibling lambdas in [the lambda result tests](tests/lambda_results_test.dx).
-One lambda knows the input and needs an element type for an empty array.
-The other can supply the element type once it knows the input.
-Preserve each lambda's bindings and recheck both bodies against the completed signature.
-Next pass nested hints through the generic pair constructor in [the partial local tests](tests/partial_locals_test.dx).
+Pass incomplete callback results through nested choices in the dX compiler.
+Start with “two conditional operands supply complementary callback result types” in [the callback result tests](tests/callback_results_test.dx).
+The first conditional determines the success type and the second determines the error type.
+Combine evidence from both without losing the branch that binds each parameter.
+Keep incomplete nested arguments separate from the enclosing result.
+Check the same behavior through a local binding and a match.
 For [propagated errors](tests/propagation_test.dx), keep each deferred fallback in its original lexical scope and test shadowing.
 Then use `composed-once` in [the lambda input tests](tests/lambda_inputs_test.dx) to guide inline callbacks through intermediate results.
 Test a repeated callback with the same input and output type before tackling returned closures.
@@ -1102,13 +1102,15 @@ Enum cases can supply complementary type arguments even when no single case dete
 A generic call without explicit type arguments in a branch still needs independent evidence.
 
 An [array literal](tests/array_literals_test.dx) can delay a generic factory, anonymous record, callback or nested literal while looking for an element type.
-An early exit supplies no type evidence.
+An exit cannot determine the element type of a literal.
 The checker retains the written order of the elements so an exit prevents later side effects.
 A `do` sequence with an unconditional exit supplies no input type to a later callback.
 The checker first checks an unreachable tail independently and retries with a hint only when it needs more type information.
 See `stop-in-prefix` and `stop-in-arm` in [the partial local tests](tests/partial_locals_test.dx).
 A strict scalar operation or eager `select` evaluates its operands in order up to the first exit.
 Short-circuit `and` and `or` can skip a later exit.
+When an argument exits before a named call, the declared result can still type a local binding or constrain an enclosing argument.
+The backend evaluates arguments up to the exit in written order and omits the call.
 
 A [private function](tests/private_results_test.dx) can leave its result type or individual result arguments open with `_`.
 The checker combines explicit returns and fallthrough in the defining scope before specializing generic calls.
@@ -1119,7 +1121,14 @@ A concrete `raise` or unmapped `try/result` can supply the missing error type of
 
 Local annotations and `as` expressions can infer independent holes from the value and provide known parts of a callback, record or enum type to it.
 The checker follows reordered aliases and checks the resolved type before erasing the ascription.
+A [partial local annotation](tests/partial_locals_test.dx) can supply a nested argument of a generic call.
+Repeated parameters can combine complementary fields through a reordered alias.
 Global initializers require complete ascriptions.
+
+[Sibling lambdas](tests/lambda_results_test.dx) can exchange parameter and result information.
+For example, one branch can name a parameter type while the other uses that parameter to determine the element type of an empty array.
+The dX backend currently emits `if/likely` and `if/unlikely` as ordinary conditionals without branch metadata.
+An [array literal](tests/partial_arrays_test.dx) can combine a partially written element type with information from the enclosing array type and its elements.
 
 An [immediately applied lambda](tests/immediate_apply_test.dx) infers inputs from its arguments, including discarded values and destructuring patterns.
 Explicit inputs can guide those arguments while the enclosing result guides the body.
@@ -1133,6 +1142,8 @@ Storing or comparing the callback requires a single signature.
 The same specialization machinery handles simple parameter forwarding to generic functions and constructors, including [array defaults](tests/array_defaults_test.dx) and [omitted fields](tests/optional_fields_test.dx).
 Captured callbacks retain one signature.
 Forwarding lambdas use the target’s labels and optional payload types to guide arguments in caller order.
+Local helpers that forward parameters to array primitives can specialize across element types.
+A copy helper shares the element type between source and destination even when the source is an empty literal.
 A direct field getter or setter can specialize a partially annotated receiver at each use.
 A setter takes its value from the other parameter and evaluates arguments in written order.
 Each use still checks the concrete field type, visibility and mutability.

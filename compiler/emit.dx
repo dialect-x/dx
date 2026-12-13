@@ -989,7 +989,7 @@
       ((Bool value) (variant _ Ok (constant out (if value 1 0))))
       ((Local token) (read-binding state token (get expr type)))
       ((Unit) (do (vector/push out 65) (variant _ Ok (vector/push out 0))))
-      ((Do steps) (sequence state steps 0 tail))
+      ((:or (Do steps) (Interrupted _ steps)) (sequence state steps 0 tail))
       ((GlobalGet target)
         (do (vector/push out 35)
           (variant _ Ok (binary/unsigned out (try/result (global-slot state target 0))))))
