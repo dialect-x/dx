@@ -1,7 +1,7 @@
 (import reader)
-(import signatures)
-(import sources)
-(import variants)
+(import signature)
+(import source)
+(import variant)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -9,20 +9,20 @@
 
 ;; Use to distinguish required inputs from omittable ones.
 ;; Describe a default expression, default enum case or optional payload.
-(enum Presence (Required) (Default reader/Form) (CaseDefault reader/Form reader/Form variants/Case) (Optional reader/Form))
+(enum Presence (Required) (Default reader/Form) (CaseDefault reader/Form reader/Form variant/Case) (Optional reader/Form))
 
 ;; Use to recognize an optional input.
 ;; Return the type inside a standard option after alias expansion.
-(fn payload [(type signatures/Type)] (option/T signatures/Type)
-  (match (signatures/underlying type)
+(fn payload [(type signature/Type)] (option/T signature/Type)
+  (match (signature/underlying type)
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
       (variant _ Some item))
     (_ (variant _ None))))
 
 ;; Use to validate a default at its declaration.
 ;; Check the marker and any literal or case against the declared type.
-(fn presence [(ctx signatures/Context) (source sources/Source) (name text/T) (type signatures/Type)
-  (parts (array/T reader/Form)) (start i32/T) (field bool/T)] (result/T Presence signatures/Error)
+(fn presence [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
+  (parts (array/T reader/Form)) (start i32/T) (field bool/T)] (result/T Presence signature/Error)
   (if (= start (array/length parts)) (variant _ Ok (variant _ Required))
     (let/* [
       (marker (array/get parts start))
@@ -41,40 +41,40 @@
         ((Keyword "optional") :when (= remaining 1)
           (match (payload type)
             ((Some _) (variant _ Ok (variant _ Optional marker)))
-            ((None) (raise (signatures/problem source marker
+            ((None) (raise (signature/problem source marker
               (text/format "optional " (if field "field" "parameter") " '" name "' expects (option/T Item)"))))))
-        (_ (raise (signatures/problem source marker (if field "unsupported field modifier" "unsupported parameter declaration"))))))))
+        (_ (raise (signature/problem source marker (if field "unsupported field modifier" "unsupported parameter declaration"))))))))
 
 ; Validate before specializing a call or a constructor.
-(fn/private concrete [(type signatures/Type)] bool/T
+(fn/private concrete [(type signature/Type)] bool/T
   (match (get type head)
     ((Variable _) false)
     ((Substitution bound) (concrete bound))
     (_ (array/all (get type args) concrete))))
 
-(fn/private check-case [(ctx signatures/Context) (source sources/Source) (name text/T) (type signatures/Type)
-  (marker reader/Form) (label text/T)] (result/T variants/Case signatures/Error)
-  (if (! (variants/is-enum type))
-    (raise (signatures/problem source marker (text/format "variant default for '" name "' needs an enum type")))
+(fn/private check-case [(ctx signature/Context) (source source/Source) (name text/T) (type signature/Type)
+  (marker reader/Form) (label text/T)] (result/T variant/Case signature/Error)
+  (if (! (variant/is-enum type))
+    (raise (signature/problem source marker (text/format "variant default for '" name "' needs an enum type")))
     (let/* [
-      (all (try/result (variants/cases ctx type source marker)))
+      (all (try/result (variant/cases ctx type source marker)))
       (context (text/format "in default for '" name "'"))
-      (item (try/result (variants/lookup all source marker label context)))]
+      (item (try/result (variant/lookup all source marker label context)))]
       (if (= (array/length (get item payload)) 0) (variant _ Ok item)
-        (raise (signatures/problem source marker (text/format "case '" label "' " context " requires a payload")))))))
+        (raise (signature/problem source marker (text/format "case '" label "' " context " requires a payload")))))))
 
-(fn/private check [(source sources/Source) (name text/T) (type signatures/Type)
-  (marker reader/Form) (value reader/Form)] (result/T unit/T signatures/Error)
+(fn/private check [(source source/Source) (name text/T) (type signature/Type)
+  (marker reader/Form) (value reader/Form)] (result/T unit/T signature/Error)
   (let/* [
-    (expected (signatures/underlying type))
+    (expected (signature/underlying type))
     (label (text/format "default for '" name "'"))]
     (match (get value value)
       ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
         (if (text/= (get expected name) "array/T") (variant _ Ok ())
-          (raise (signatures/problem source marker (text/format "empty array " label " needs an array type")))))
+          (raise (signature/problem source marker (text/format "empty array " label " needs an array type")))))
       (_
         (if (! (concrete type))
-          (raise (signatures/problem source marker (text/format label " needs a concrete type")))
+          (raise (signature/problem source marker (text/format label " needs a concrete type")))
           (let actual (match (get value value)
             ((Boolean _) "bool/T")
             ((Text _) "text/T")
@@ -82,10 +82,10 @@
             ((Number _ n)
               (match (reader/maybe-i32 n)
                 ((Some _) "i32/T")
-                ((None) (raise (signatures/problem source marker (text/format "invalid literal " label))))))
+                ((None) (raise (signature/problem source marker (text/format "invalid literal " label))))))
             ((Group 40 (:array {value (Symbol (:or "i64/literal" "f32/literal" "f64/literal" "v128/literal"))} :rest))
-              (raise (signatures/problem source marker (text/format "unsupported numeric " label))))
-            (_ (raise (signatures/problem source marker (text/format label " must be a literal")))))
+              (raise (signature/problem source marker (text/format "unsupported numeric " label))))
+            (_ (raise (signature/problem source marker (text/format label " must be a literal")))))
             (if (text/= (get expected name) actual) (variant _ Ok ())
-              (raise (signatures/problem source marker
-                (text/format label " expects " (signatures/render-type expected) ", got " actual))))))))))
+              (raise (signature/problem source marker
+                (text/format label " expects " (signature/render-type expected) ", got " actual))))))))))

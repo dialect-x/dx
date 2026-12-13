@@ -43,7 +43,7 @@ try {
   const invalid = spawnSync('./dx', ['run', 'tools/json-sexp.dx'], {cwd, input: '[', encoding: 'utf8'})
   assert.equal(invalid.status, 1)
   assert.match(invalid.stderr, /invalid JSON/)
-  const tool = 'compiler/deps.dx'
+  const tool = 'compiler/dependency.dx'
   const help = cmd(['run', tool, '-h'])
   assert.equal(help, cmd(['run', tool, '--help']))
   assert.match(help, /-r, --reverse/)

@@ -455,15 +455,15 @@ Run `tests/run-wasm.sh extern-refs arrays` to check the host boundary and array 
 
 ### Packed references across modules
 
-dX emits `text/T` as a reference to `(array (mut i16))` and `bytes/T` as a reference to `(array (mut i8))`.
+dX emits `text/T` as a reference to `(array (mut i16))` and `byte-array/T` as a reference to `(array (mut i8))`.
 Each has its own singleton type.
 Width and mutability both affect matching, even for empty arrays.
 A host can mutate shared bytes.
 It must preserve shared text.
 
 Both types work in function imports, two-result entries, indirect calls, globals and exception tags.
-Use `(Nullable bytes/T)` to distinguish an absent payload from an empty buffer.
-For example, `(import/values split "p" "split" [bytes/T] (pair/T (Nullable text/T) bytes/T))` preserves the two references in order.
+Use `(Nullable byte-array/T)` to distinguish an absent payload from an empty buffer.
+For example, `(import/values split "p" "split" [byte-array/T] (pair/T (Nullable text/T) byte-array/T))` preserves the two references in order.
 A mutable array of text references, `(array/T text/T)`, has a different layout from a single packed string.
 Run `tests/run-wasm.sh packed-refs` to check linking, identity, mutation and casts.
 
@@ -1086,8 +1086,8 @@ Fill a range with `(memory/fill heap destination value count)`.
 For example, filling with −1 writes 255 to each byte.
 Both return unit and validate the complete range before writing.
 
-Use `(bytes/from-data segment offset length)` to copy a passive data slice into fresh packed storage.
-To fill an existing buffer use `(bytes/init-data segment buffer destination-offset source-offset length)`.
+Use `(byte-array/from-data segment offset length)` to copy a passive data slice into fresh packed storage.
+To fill an existing buffer use `(byte-array/init-data segment buffer destination-offset source-offset length)`.
 Use the imported module’s alias for a segment declared in another file.
 
 Use `(memory/load-i32 heap :offset 8 :align 2 address)` or `(memory/store-i32 heap :offset 8 :align 2 address value)`.

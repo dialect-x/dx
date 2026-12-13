@@ -80,7 +80,7 @@ checkContinuations()
         i32.const 0 i32.const 1 array.new_elem $hooks $entries i32.const 0 array.get $hooks))`})
   const hooks = reverse('hook')
   assert.equal(hooks.status, 0, hooks.stderr)
-  assert.match(hooks.stdout, /bytes\/literal/)
+  assert.match(hooks.stdout, /byte-array\/literal/)
   assert.equal(new WebAssembly.Instance(buildRecovered(hooks.stdout)).exports.hook()(), -1)
 }
 {

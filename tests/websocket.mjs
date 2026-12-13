@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 export function checkWebSocket(compile, work) {
   const mod = new WebAssembly.Module(compile(`
 (import std/websocket :as ws)
-(import std/bytes)
+(import std/byte-array)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -26,7 +26,7 @@ export function checkWebSocket(compile, work) {
   (match r ((Err (BadCode n)) n) (_ (trap))))
 (fn closing-next [(s ws/CloseStep)] ws/Closing (get s next))
 (fn stop [(s ws/CloseStep)] bool/T (get s stop-writes))
-(fn send-body [(s ws/CloseStep)] bytes/T
+(fn send-body [(s ws/CloseStep)] byte-array/T
   (match (get s action) ((SendClose b) b) (_ (trap))))
 (fn action [(s ws/CloseStep)] i32/T
   (match (get s action)
@@ -43,11 +43,11 @@ export function checkWebSocket(compile, work) {
     ((Release (Aborted _ (Some (Status n _)))) n)
     ((Release (Aborted _ (Some (NoStatus)))) 0)
     (_ -1)))
-(fn close-read [(b bytes/T)] (result/T ws/ClosePayload ws/CloseError)
+(fn close-read [(b byte-array/T)] (result/T ws/ClosePayload ws/CloseError)
   (ws/read-close b))
-(fn close-write [(code i32/T) (reason text/T)] (result/T bytes/T ws/CloseError)
+(fn close-write [(code i32/T) (reason text/T)] (result/T byte-array/T ws/CloseError)
   (ws/write-close (variant ws/ClosePayload Status code reason)))
-(fn empty-close [] bytes/T
+(fn empty-close [] byte-array/T
   (match (ws/write-close (variant ws/ClosePayload NoStatus))
     ((Ok b) b)
     (_ (trap))))
@@ -58,9 +58,9 @@ export function checkWebSocket(compile, work) {
     ((ReasonTooLong) -3)
     ((BadUtf8 at) (- -100 at))
     ((BadText at) (- -200 at))))
-(fn close-result [(r (result/T bytes/T ws/CloseError))] i32/T
+(fn close-result [(r (result/T byte-array/T ws/CloseError))] i32/T
   (match r ((Ok _) 0) ((Err e) (issue e))))
-(fn encoded-close [(r (result/T bytes/T ws/CloseError))] bytes/T
+(fn encoded-close [(r (result/T byte-array/T ws/CloseError))] byte-array/T
   (match r ((Ok b) b) (_ (trap))))
 (fn close-code [(r (result/T ws/ClosePayload ws/CloseError))] i32/T
   (match r
@@ -97,7 +97,7 @@ export function checkWebSocket(compile, work) {
   (match r ((Err e) (problem e)) (_ (i64/from-i32 -1))))
 (fn finish [(s ws/Receiver)] i64/T
   (match (ws/finish s) ((Err e) (problem e)) (_ (i64/from-i32 -1))))
-(fn feed [(s ws/Receiver) (b bytes/T)] (result/T ws/Chunk ws/ReceiveError) (ws/receive s b))
+(fn feed [(s ws/Receiver) (b byte-array/T)] (result/T ws/Chunk ws/ReceiveError) (ws/receive s b))
 (fn received [(r (result/T ws/Chunk ws/ReceiveError))] i64/T
   (match r ((Err e) (problem e)) (_ (i64/from-i32 -1))))
 (fn chunk [(r (result/T ws/Chunk ws/ReceiveError))] ws/Chunk
@@ -112,7 +112,7 @@ export function checkWebSocket(compile, work) {
     ((PongData _) 138)
     ((CloseData _) 136)
     ((PendingControl) 0)))
-(fn contents [(c ws/Chunk)] bytes/T
+(fn contents [(c ws/Chunk)] byte-array/T
   (match (get c payload)
     ((BinaryChunk b _) b)
     ((PingData b) b)
@@ -158,11 +158,11 @@ export function checkWebSocket(compile, work) {
     (_ (trap))))
 (fn rejected [(r (result/T ws/Step ws/MessageError))] i64/T
   (match r ((Err (MessageTooLarge _ length)) length) (_ (trap))))
-(fn make [(n i32/T)] bytes/T (bytes/create n))
-(fn put [(b bytes/T) (i i32/T) (n i32/T)] unit/T (bytes/set b i n))
-(fn byte-at [(b bytes/T) (i i32/T)] i32/T (bytes/get b i))
-(fn count [(b bytes/T)] i32/T (bytes/length b))
-(fn write [(client bool/T) (key i32/T) (first i32/T) (length i64/T)] (result/T bytes/T ws/HeaderError)
+(fn make [(n i32/T)] byte-array/T (byte-array/create n))
+(fn put [(b byte-array/T) (i i32/T) (n i32/T)] unit/T (byte-array/set b i n))
+(fn byte-at [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))
+(fn count [(b byte-array/T)] i32/T (byte-array/length b))
+(fn write [(client bool/T) (key i32/T) (first i32/T) (length i64/T)] (result/T byte-array/T ws/HeaderError)
   (ws/write-header
     (if client (variant ws/Sender FromClient key) (variant ws/Sender FromServer))
     (>= first 128)
@@ -175,14 +175,14 @@ export function checkWebSocket(compile, work) {
       (10 (variant ws/Opcode Pong))
       (_ (trap)))
     length))
-(fn written [(r (result/T bytes/T ws/HeaderError))] bytes/T
+(fn written [(r (result/T byte-array/T ws/HeaderError))] byte-array/T
   (match r ((Ok data) data) (_ (trap))))
-(fn error [(r (result/T bytes/T ws/HeaderError))] i32/T
+(fn error [(r (result/T byte-array/T ws/HeaderError))] i32/T
   (match r ((Err e) (status (variant (result/T ws/Header ws/HeaderError) Err e))) (_ 0)))
-(fn mask [(key i32/T) (pos i32/T) (chunk bytes/T)] ws/Masked (ws/mask-chunk key pos chunk))
-(fn output [(m ws/Masked)] bytes/T (get m data))
+(fn mask [(key i32/T) (pos i32/T) (chunk byte-array/T)] ws/Masked (ws/mask-chunk key pos chunk))
+(fn output [(m ws/Masked)] byte-array/T (get m data))
 (fn position [(m ws/Masked)] i32/T (get m next))
-(fn read [(server bool/T) (b bytes/T) (limit i64/T)] (result/T ws/Header ws/HeaderError)
+(fn read [(server bool/T) (b byte-array/T) (limit i64/T)] (result/T ws/Header ws/HeaderError)
   (ws/read-header (if server (variant ws/Role Server) (variant ws/Role Client)) b limit))
 (fn status [(r (result/T ws/Header ws/HeaderError))] i32/T
   (match r

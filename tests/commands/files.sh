@@ -30,9 +30,9 @@ cat > stop.dx <<'DX'
 (import std/cli)
 (import std/result)
 (fn main [] unit/T
-  (match (cli/fold-stdin 17 (lambda [acc chunk] (variant result/T Err (+ acc (bytes/length chunk)))))
+  (match (cli/fold-stdin 17 (lambda [acc chunk] (variant result/T Err (+ acc (byte-array/length chunk)))))
     ((Err code) (match (cli/read-bytes)
-      ((Ok rest) (if (and (= code 4113) (= (bytes/length rest) 1)) () (cli/exit 1)))
+      ((Ok rest) (if (and (= code 4113) (= (byte-array/length rest) 1)) () (cli/exit 1)))
       (_ (cli/exit 2))))
     (_ (cli/exit 3))))
 DX
@@ -50,13 +50,13 @@ grep -Fxq 'Invalid UTF-8 at byte 74099' err
 cat > write-file.dx <<'DX'
 (import std/cli)
 (import std/text)
-(fn/private fill [(data bytes/T) (i i32/T)] bytes/T
-  (if (= i (bytes/length data)) data
-    (do (bytes/set data i (i32/& i 255)) (fill data (+ i 1)))))
+(fn/private fill [(data byte-array/T) (i i32/T)] byte-array/T
+  (if (= i (byte-array/length data)) data
+    (do (byte-array/set data i (i32/& i 255)) (fill data (+ i 1)))))
 (fn main [] unit/T
   (let/* [(args (cli/args))
     (size (match (text/parse-i32 (array/get args 1)) ((Some n) n) (_ (trap))))]
-    (match (cli/write-file (array/get args 0) (fill (bytes/repeat 0 size) 0))
+    (match (cli/write-file (array/get args 0) (fill (byte-array/repeat 0 size) 0))
       ((Ok _) ())
       ((Err errno) (cli/exit errno)))))
 DX
@@ -65,7 +65,7 @@ cat > create-new.dx <<'DX'
 (import std/cli)
 (fn main [] unit/T
   (match (cli/with-create-new "created" (lambda [(writer cli/Writer)]
-    (cli/write-chunk writer (bytes/repeat 90 3))))
+    (cli/write-chunk writer (byte-array/repeat 90 3))))
     ((Ok _) ())
     ((Err e) (cli/exit e))))
 DX

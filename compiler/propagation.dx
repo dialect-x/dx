@@ -1,6 +1,6 @@
 (import reader)
-(import signatures)
-(import sources)
+(import signature)
+(import source)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -9,41 +9,41 @@
 ; The caller can spell its name through an import alias or a local type alias.
 ;; Use to inspect a result type.
 ;; Group the expanded type with its success and error arguments.
-(struct Parts [(type signatures/Type) (success signatures/Type) (failure signatures/Type)])
+(struct Parts [(type signature/Type) (success signature/Type) (failure signature/Type)])
 
 ;; Use to recognize the standard result through aliases.
 ;; Return both payload types when the declaration matches.
-(fn parts [(type signatures/Type)] (option/T Parts)
-  (match (signatures/underlying type)
+(fn parts [(type signature/Type)] (option/T Parts)
+  (match (signature/underlying type)
     ((:as {head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)} base)
       (variant _ Some (new Parts base ok err)))
     (_ (variant _ None))))
 
 ;; Use to check an early error return.
 ;; Require a known result type on the enclosing function or lambda.
-(fn destination [(source sources/Source) (token reader/Form) (name text/T)
-  (output (option/T signatures/Type))] (result/T Parts signatures/Error)
+(fn destination [(source source/Source) (token reader/Form) (name text/T)
+  (output (option/T signature/Type))] (result/T Parts signature/Error)
   (match output
-    ((None) (raise (signatures/problem source token
+    ((None) (raise (signature/problem source token
       (text/format "cannot infer lambda result for '" name "'"))))
     ((Some type)
       (match (parts type)
         ((Some target) (variant _ Ok target))
-        ((None) (raise (signatures/problem source token
+        ((None) (raise (signature/problem source token
           (text/format "'" name "' requires a function or lambda returning result/T, got "
-            (signatures/render-type type)))))))))
+            (signature/render-type type)))))))))
 
 ; An operand can have a different success type from its enclosing function.
 ;; Use to guide a propagation operand.
 ;; Combine the expected success type with the enclosing error type.
-(fn hint [(output (option/T signatures/Type)) (expected (option/T signatures/Type))]
-  (option/T signatures/Type)
+(fn hint [(output (option/T signature/Type)) (expected (option/T signature/Type))]
+  (option/T signature/Type)
   (match output
     ((Some type)
       (match (parts type)
         ((Some {type base failure err})
           (match expected
-            ((Some ok) (variant _ Some (with base {args (array/literal signatures/Type ok err)})))
+            ((Some ok) (variant _ Some (with base {args (array/literal signature/Type ok err)})))
             (_ (variant _ None))))
         (_ (variant _ None))))
     (_ (variant _ None))))
@@ -52,14 +52,14 @@
 ; Keep the declaration's first binder open and fix only the destination error.
 ;; Use to infer a result from its error type alone.
 ;; Keep the success parameter open for evidence from the operand.
-(fn open-success [(target Parts) (site reader/Form)] (result/T signatures/Constructor signatures/Error)
+(fn open-success [(target Parts) (site reader/Form)] (result/T signature/Constructor signature/Error)
   (let base (get target type)
     (match (get base head)
       ((Named {form {value (Group _ (:array _ {value (Group _ (:array _
         (:as {value (Symbol name)} binder) _))} :rest))}})
         (let/* [
-          (slot (new signatures/Type (get base source) site name (variant _ Variable binder)
-            (array/literal signatures/Type)))
-          (type (with base {args (array/literal signatures/Type slot (get target failure))}))]
-          (variant _ Ok (new signatures/Constructor type (array/literal reader/Form binder)))))
-      (_ (raise (signatures/problem (get base source) (get base token) "invalid result declaration"))))))
+          (slot (new signature/Type (get base source) site name (variant _ Variable binder)
+            (array/literal signature/Type)))
+          (type (with base {args (array/literal signature/Type slot (get target failure))}))]
+          (variant _ Ok (new signature/Constructor type (array/literal reader/Form binder)))))
+      (_ (raise (signature/problem (get base source) (get base token) "invalid result declaration"))))))

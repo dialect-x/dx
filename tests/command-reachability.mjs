@@ -45,7 +45,7 @@ try {
 (fn choose [(flag bool/T)] i32/T (if flag 9 10))
 (export "choose" choose)
 (struct Head [(links (array/T Link))])
-(enum Link (End) (Next Head text/T bytes/T))
+(enum Link (End) (Next Head text/T byte-array/T))
 (struct Dead [(link Link)])
 (fn root [] (Nullable Head) (ref/null Head))
 (export "root" root)
@@ -1217,16 +1217,16 @@ try {
     // The first reference observes the later mutation, even when the caller ignores the middle result.
     const fields = build(`(import std/pair)
 (import/fn mark "host" "mark" [i32/T] i32/T)
-(type/alias Reply (pair/T bytes/T (pair/T i32/T bytes/T)))
-(fn fresh [(data bytes/T) (n i32/T)] Reply
+(type/alias Reply (pair/T byte-array/T (pair/T i32/T byte-array/T)))
+(fn fresh [(data byte-array/T) (n i32/T)] Reply
   (let a (mark 1)
     (pair/make (do (mark 2) data)
       (let b (mark 3)
-        (new pair/T (i32/div (+ a b) n) (do (bytes/set data 0 (mark 4)) data))))))
+        (new pair/T (i32/div (+ a b) n) (do (byte-array/set data 0 (mark 4)) data))))))
 (fn early [(stop bool/T)] (pair/T i32/T i32/T)
   (pair/make (mark 5)
     (if stop (return (pair/make 7 8)) (mark 6))))
-(fn choose [(data bytes/T) (flag i32/T) (n i32/T)] Reply
+(fn choose [(data byte-array/T) (flag i32/T) (n i32/T)] Reply
   (let base (mark 10)
     (if/likely (> (mark flag) 0)
       (pair/make data (pair/make (+ base (mark 11)) data))
@@ -1235,8 +1235,8 @@ try {
           (new pair/T data (new pair/T (i32/div x n) (do (mark 13) data))))
         (fresh data n)))))
 (export/values "choose" choose)
-(fn buffer [] bytes/T (bytes/literal 0))
-(fn first [(b bytes/T)] i32/T (bytes/get b 0))
+(fn buffer [] byte-array/T (byte-array/literal 0))
+(fn first [(b byte-array/T)] i32/T (byte-array/get b 0))
 (fn main [] unit/T ())
 (export/values "fresh" fresh)
 (export/values "early" early)
@@ -1605,18 +1605,18 @@ try {
     const payload = Array.from({length: count}, (_, i) => i - 513).join(' ')
     const program = build(`(passive-data seed [42])
 (global (mut initial) i32/T 0)
-(fn packed [] bytes/T (bytes/literal ${payload}))
-(fn repeated [] bytes/T (bytes/literal ${'511 -1 '.repeat(5001)}))
-(fn load [] bytes/T (bytes/from-data seed 0 1))
+(fn packed [] byte-array/T (byte-array/literal ${payload}))
+(fn repeated [] byte-array/T (byte-array/literal ${'511 -1 '.repeat(5001)}))
+(fn load [] byte-array/T (byte-array/from-data seed 0 1))
 (fn boot [] unit/T
   (do
-    (global/set initial (+ (bytes/get (load) 0) (bytes/get (packed) 0)))
+    (global/set initial (+ (byte-array/get (load) 0) (byte-array/get (packed) 0)))
     (data/drop seed)))
 (start boot)
 (fn saved [] i32/T (global/get initial))
-(fn size [(b bytes/T)] i32/T (bytes/length b))
-(fn read [(b bytes/T) (i i32/T)] i32/T (bytes/get b i))
-(fn change [(b bytes/T)] unit/T (bytes/set b 0 0))
+(fn size [(b byte-array/T)] i32/T (byte-array/length b))
+(fn read [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))
+(fn change [(b byte-array/T)] unit/T (byte-array/set b 0 0))
 (export "packed" packed)
 (export "repeated" repeated)
 (export "load" load)
@@ -1655,13 +1655,13 @@ try {
 (fn make [] Item (new Item 0))
 (fn at [(xs (array/T Item)) (i i32/T)] Item (array/get xs i))
 (fn number [(x Item)] i32/T (get x n))
-(fn bytes [(n i32/T)] bytes/T
-  (let pack (lambda [(last i32/T)] bytes/T
-      (bytes/literal (observe -1) ${'0 '.repeat(9999)} (observe 256) (observe last)))
+(fn bytes [(n i32/T)] byte-array/T
+  (let pack (lambda [(last i32/T)] byte-array/T
+      (byte-array/literal (observe -1) ${'0 '.repeat(9999)} (observe 256) (observe last)))
     (pack n)))
-(fn byte [(xs bytes/T) (i i32/T)] i32/T (bytes/get xs i))
+(fn byte [(xs byte-array/T) (i i32/T)] i32/T (byte-array/get xs i))
 (fn early [] i32/T
-  (do (bytes/literal (observe 4) ${'0 '.repeat(9999)} (return 42) (observe 5)) 0))
+  (do (byte-array/literal (observe 4) ${'0 '.repeat(9999)} (return 42) (observe 5)) 0))
 (fn formatted [] i32/T (text/code-unit-length (text/format ${'"x" '.repeat(10001)})))
 (export "items" items)
 (export "make" make)
@@ -1693,11 +1693,11 @@ try {
 (fn main [] unit/T ())`
     assert.deepEqual(build('(import std/source-map) (fn main [] unit/T ())'), empty)
     assert.deepEqual(build('(import std/base64) (fn main [] unit/T ())'), empty)
-    const packed = '(bytes/literal 0 1 2 3 4 5 6 7 8 9 10 11 255)'
-    assert.deepEqual(build(`(fn dead [] bytes/T ${packed}) (fn main [] unit/T ())`), empty)
+    const packed = '(byte-array/literal 0 1 2 3 4 5 6 7 8 9 10 11 255)'
+    assert.deepEqual(build(`(fn dead [] byte-array/T ${packed}) (fn main [] unit/T ())`), empty)
     assert.deepEqual(build(`(fn main [] unit/T (do ${packed} ()))`), empty)
-    assert.deepEqual(build(size(`(bytes/length ${packed})`)), build(size('13')))
-    for (const [read, value] of [['bytes/get', '255'], ['bytes/get-signed', '-1']]) {
+    assert.deepEqual(build(size(`(byte-array/length ${packed})`)), build(size('13')))
+    for (const [read, value] of [['byte-array/get', '255'], ['byte-array/get-signed', '-1']]) {
       assert.deepEqual(build(size(`(${read} ${packed} 12)`)), build(size(value)))
     }
     const large = `(array/literal i32/T ${'1 '.repeat(10000)} 2)`
@@ -1707,7 +1707,7 @@ try {
     const two = build(size('2'))
     for (const [literal, length] of [
       ['(array/literal i32/T 40 2)', 'array/length'],
-      ['(bytes/literal 40 2)', 'bytes/length']
+      ['(byte-array/literal 40 2)', 'byte-array/length']
     ]) {
       assert.deepEqual(build(`(fn main [] unit/T (do ${literal} ()))`), empty)
       assert.deepEqual(build(size(`(${length} ${literal})`)), two)
@@ -1718,10 +1718,10 @@ try {
   (array/get (array/literal i32/T (observe 1) (global/get value)
     (do (global/set value 7) (observe 2))) 1))
 (fn packed [] i32/T
-  (+ (bytes/get (bytes/literal -1 (observe 3)) 0)
-    (bytes/get-signed (bytes/literal (observe 4) 511) 1)))
+  (+ (byte-array/get (byte-array/literal -1 (observe 3)) 0)
+    (byte-array/get-signed (byte-array/literal (observe 4) 511) 1)))
 (fn bounds [(n i32/T)] i32/T (array/get (array/literal i32/T (observe 5)) n))
-(fn invalid [] i32/T (bytes/get (bytes/literal (observe 6)) 1))
+(fn invalid [] i32/T (byte-array/get (byte-array/literal (observe 6)) 1))
 (fn trapped [(n i32/T)] i32/T
   (array/get (array/literal i32/T (observe 7) (i32/div 42 n) (observe 8)) 0))
 (fn call [] i32/T
@@ -1749,15 +1749,15 @@ try {
     assert.deepEqual(build(`(import/fn missing "absent" "missing" [i32/T] i32/T)
 (fn main [] unit/T
   (do (array/literal (-> i32/T i32/T) missing (lambda [n] (missing n)))
-    (array/literal bytes/T (bytes/literal) (bytes/literal 42)) ()))`), empty)
+    (array/literal byte-array/T (byte-array/literal) (byte-array/literal 42)) ()))`), empty)
 
     const effects = build(observe + `(fn run [(n i32/T)] i32/T
-  (do (array/literal bytes/T
-      (bytes/literal (observe 1) (i32/div (observe 2) n))
-      (bytes/literal (observe 3)))
-    (bytes/length (bytes/literal (observe 4) (observe 5)))))
+  (do (array/literal byte-array/T
+      (byte-array/literal (observe 1) (i32/div (observe 2) n))
+      (byte-array/literal (observe 3)))
+    (byte-array/length (byte-array/literal (observe 4) (observe 5)))))
 (fn early [] i32/T
-  (do (bytes/literal (observe 6) (return 42) (observe 7)) 0))
+  (do (byte-array/literal (observe 6) (return 42) (observe 7)) 0))
 (export "run" run)
 (export "early" early)
 (fn main [] unit/T ())`)
@@ -1775,14 +1775,14 @@ try {
     const live = build(`(passive-data seed [1 2 3 4])
 (fn check [] bool/T
   (let/* [(a (array/literal i32/T 1)) (b (array/literal i32/T 1))
-      (x (bytes/literal 1)) (y (bytes/literal 1))]
-    (do (array/set a 0 2) (bytes/set x 0 3)
+      (x (byte-array/literal 1)) (y (byte-array/literal 1))]
+    (do (array/set a 0 2) (byte-array/set x 0 3)
       (and (! (ref/same a b)) (! (ref/same x y))
-        (= (array/get b 0) 1) (= (bytes/get y 0) 1)))))
+        (= (array/get b 0) 1) (= (byte-array/get y 0) 1)))))
 (fn from-array [(n i32/T)] unit/T (do (array/from-data i32/T seed 0 n) ()))
-(fn from-bytes [(n i32/T)] unit/T (do (bytes/from-data seed 0 n) ()))
+(fn from-bytes [(n i32/T)] unit/T (do (byte-array/from-data seed 0 n) ()))
 (fn repeat-array [(n i32/T)] unit/T (do (array/repeat 0 n) ()))
-(fn repeat-bytes [(n i32/T)] unit/T (do (bytes/repeat 0 n) ()))
+(fn repeat-bytes [(n i32/T)] unit/T (do (byte-array/repeat 0 n) ()))
 (export "check" check)
 (export "fromArray" from-array)
 (export "fromBytes" from-bytes)
@@ -1799,7 +1799,7 @@ try {
   {
     for (const [ty, op] of [
       ['(array/T i32/T)', 'array/length'], ['arrayref', 'array/length'],
-      ['bytes/T', 'bytes/length'], ['text/T', 'text/code-unit-length']
+      ['byte-array/T', 'byte-array/length'], ['text/T', 'text/code-unit-length']
     ]) {
       const probe = body => `(fn size [(xs ${ty})] i32/T (${op} xs))
 (fn probe [(xs ${ty})] unit/T ${body})
@@ -1807,8 +1807,8 @@ try {
 (fn main [] unit/T ())`
       assert.deepEqual(build(probe('(do (size xs) ())')), build(probe('()')))
     }
-    const lengths = build(observe + `(fn checked [(xs (Nullable bytes/T))] unit/T
-  (do (bytes/length (do (observe 1) (ref/require-non-null xs))) (observe 2) ()))
+    const lengths = build(observe + `(fn checked [(xs (Nullable byte-array/T))] unit/T
+  (do (byte-array/length (do (observe 1) (ref/require-non-null xs))) (observe 2) ()))
 (fn at [(i i32/T)] unit/T
   (do (text/code-unit-length (array/get (array/literal text/T "a") (observe i))) ()))
 (export "checked" checked)

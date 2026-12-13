@@ -13,7 +13,7 @@
   (match unit
     ((Bytes)
       (match (utf8/encode value)
-        ((Ok bytes) (cli/println (bytes/length bytes)))
+        ((Ok bytes) (cli/println (byte-array/length bytes)))
         ((Err _) (cli/exit 1))))
     ((CodeUnits) (cli/println (text/code-unit-length value)))))
 

@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const workloads = {
-  '--wasm': ['tools/wasm-to-dx.dx', '(bytes/repeat 0 size)', n => `(bytes/repeat ${n} size)`],
+  '--wasm': ['tools/wasm-to-dx.dx', '(byte-array/repeat 0 size)', n => `(byte-array/repeat ${n} size)`],
   '--payments': ['examples/json-total.dx', '(get item cents)', n => `(+ (get item cents) ${n})`],
 }
 const workload = Object.hasOwn(workloads, process.argv[2]) && workloads[process.argv[2]]

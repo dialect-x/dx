@@ -12,7 +12,7 @@
   (match (cli/read-bytes)
     ((Err _) (cli/exit 1))
     ((Ok bytes)
-      (if (= (bytes/length bytes) 0)
+      (if (= (byte-array/length bytes) 0)
         (match (utf8/finish decoder)
           ((Ok _) (cli/println (text/of-i64 units)))
           ((Err at) (invalid at)))

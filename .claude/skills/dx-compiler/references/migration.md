@@ -7,18 +7,18 @@ Start with the relevant stage.
 | Stage | Files under `compiler/` | First check |
 | --- | --- | --- |
 | Wasm sections, mixed signatures, locals and literal data | `binary.dx` | `./dx test compiler/binary_test.dx` |
-| Lowering, reachable calls and text helpers | `emit.dx`, `lookup.dx`, `text-ops.dx` | `node tests/signatures.mjs --emit` |
-| Forms and spans | `reader.dx`, `ranges.dx` | `tests/commands.sh source-ranges` |
-| Files, imports, inline namespaces | `modules.dx`, `sources.dx`, `deps.dx` | `./dx test compiler/sources_test.dx` |
-| Names and visibility | `symbols.dx`, `lookup.dx` | `./dx test compiler/symbols_test.dx` |
-| Written types, alias expansion and equality | `signatures.dx` | `./dx test compiler/signatures_test.dx` |
-| Function headers, defaults and labeled calls | `functions.dx`, `defaults.dx`, `arguments.dx`, `bodies.dx` | `./dx test compiler/signatures_test.dx compiler/bodies_test.dx` |
-| Local function graph and host imports | `program.dx`, `lookup.dx`, `functions.dx` | `./dx test compiler/program_test.dx` |
-| Generic bounds, inherited and derived traits | `signatures.dx`, `symbols.dx`, `traits.dx`, `derive.dx` | `./dx test compiler/signatures_test.dx compiler/bodies_test.dx` |
-| Records, enums and spelling suggestions | `records.dx`, `variants.dx`, `defaults.dx`, `suggestions.dx` | `./dx test compiler/bodies_test.dx compiler/suggestions_test.dx` |
-| Match bindings and exhaustiveness | `patterns.dx`, `coverage.dx` | `./dx test compiler/coverage_test.dx compiler/bodies_test.dx` |
-| Early exits and result propagation | `propagation.dx`, `bodies.dx` | `./dx test --filter propagation compiler/bodies_test.dx` |
-| Expressions, scope and generic calls | `bodies.dx`, `inference.dx`, `arrays.dx` | `./dx test compiler/bodies_test.dx` |
+| Lowering, reachable calls and text helpers | `emit.dx`, `lookup.dx`, `text-op.dx` | `node tests/signatures.mjs --emit` |
+| Forms and spans | `reader.dx`, `range.dx` | `tests/commands.sh source-ranges` |
+| Files, imports, inline namespaces | `module.dx`, `source.dx`, `dependency.dx` | `./dx test compiler/source_test.dx` |
+| Names and visibility | `symbol.dx`, `lookup.dx` | `./dx test compiler/symbol_test.dx` |
+| Written types, alias expansion and equality | `signature.dx` | `./dx test compiler/signature_test.dx` |
+| Function headers, defaults and labeled calls | `function.dx`, `default.dx`, `call.dx`, `body.dx` | `./dx test compiler/signature_test.dx compiler/body_test.dx` |
+| Local function graph and host imports | `program.dx`, `lookup.dx`, `function.dx` | `./dx test compiler/program_test.dx` |
+| Generic bounds, inherited and derived traits | `signature.dx`, `symbol.dx`, `trait.dx`, `derive.dx` | `./dx test compiler/signature_test.dx compiler/body_test.dx` |
+| Records, enums and spelling suggestions | `record.dx`, `variant.dx`, `default.dx`, `suggestion.dx` | `./dx test compiler/body_test.dx compiler/suggestion_test.dx` |
+| Match bindings and exhaustiveness | `pattern.dx`, `coverage.dx` | `./dx test compiler/coverage_test.dx compiler/body_test.dx` |
+| Early exits and result propagation | `propagation.dx`, `body.dx` | `./dx test --filter propagation compiler/body_test.dx` |
+| Expressions, scope and generic calls | `body.dx`, `inference.dx`, `array-type.dx` | `./dx test compiler/body_test.dx` |
 
 Run `./dx test compiler` across stages.
 [tests/signatures.mjs](../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files.
@@ -59,21 +59,21 @@ Test the source loader with a counting callback, a diamond that closes a cycle a
 Compare the original name token with the bootstrap compiler’s `definition_at` on a use site.
 Include generic heads and a forward import in a sibling namespace.
 
-For dependency impact, use `./dx run --read-dir std compiler/deps.dx --prefix std --reverse std/MODULE`.
+For dependency impact, use `./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/MODULE`.
 For a known file, pass it directly or scope a directory query with `(inside (file "NAME.dx") SELECTOR)` to skip parsing unrelated files.
 See [directory and data queries](../../dx/references/commands.md#directory-and-data-queries).
 
 ## Checking signatures and bodies
 
-For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signatures_test.dx` and `tests/commands.sh signatures`.
+For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signature_test.dx` and `tests/commands.sh signatures`.
 Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling.
 Resolve the alias body in the defining scope and display its expansion in the function’s scope.
 Compare declaration identity separately from rendered text.
 
-For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/bodies_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap.
+For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap.
 Include shadowed names and a call through an import alias.
 Check binder identity directly because a wrong reference can still produce the expected result type.
-For generic calls, compare resolved types with `signatures/same` and inspect the ordered type arguments on the `Function` node.
+For generic calls, compare resolved types with `signature/same` and inspect the ordered type arguments on the `Function` node.
 The result token may still name the original type parameter after substitution.
 
 For delayed inference, put the expression in a `let` initializer to remove the enclosing result hint.
@@ -96,7 +96,7 @@ Test two holes in one annotation with distinct inferred types.
 When both value and type arguments are wrong, check value arity first, then type arity, then resolve the written types.
 
 When deferring an argument or literal element, preserve its original position in the typed operands.
-Check both the result type and the operand order in `bodies_test.dx`.
+Check both the result type and the operand order in `body_test.dx`.
 Use distinct caller and callee binders with the same spelling to catch accidental capture.
 For array literals, compare the one-based element number and the source position on a mismatch.
 
@@ -114,7 +114,7 @@ For record fields, check opacity before examining field names.
 For writes, check for an exact immutable field before filtering suggestions to mutable fields.
 Compare declaration tokens across reads and writes and use different type arguments on the same record.
 Exercise a field whose type mentions both a local declaration in the defining file and a caller type parameter of the same name.
-Check the checker itself with `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/bodies.dx body arrow`.
+Check the checker itself with `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/body.dx body arrow`.
 
 For bare record constructors, resolve the declaration by name before collecting type arguments.
 A caller’s type parameter can have the same spelling as the record.

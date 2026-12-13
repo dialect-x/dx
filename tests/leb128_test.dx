@@ -3,14 +3,14 @@
 
 (test "LEB128 encodes 624485 in three bytes"
   (let data (leb128/encode-u32 624485)
-    (and (= (bytes/length data) 3)
-      (= (bytes/get data 0) 229)
-      (= (bytes/get data 1) 142)
-      (= (bytes/get data 2) 38))))
+    (and (= (byte-array/length data) 3)
+      (= (byte-array/get data 0) 229)
+      (= (byte-array/get data 1) 142)
+      (= (byte-array/get data 2) 38))))
 
 (fn/private consecutive [] (result/T bool/T leb128/Error)
   (let/* [
-    (data (bytes/repeat 0 7))
+    (data (byte-array/repeat 0 7))
     (next (try/result (leb128/write-u32 data 0 7 -1)))
     (end (try/result (leb128/write-u32 data next 7 128)))
     (first (try/result (leb128/read-u32 data 0 end)))
@@ -25,8 +25,8 @@
   (let/* [
     (high (i64/from-bits -2147483648 0))
     (data (leb128/encode-u64 high))]
-    (match (leb128/read-u64 data 0 (bytes/length data))
-      ((Ok n) (and (= (get n end) 10) (= (bytes/get data 9) 1) (i64/= (get n value) high)))
+    (match (leb128/read-u64 data 0 (byte-array/length data))
+      ((Ok n) (and (= (get n end) 10) (= (byte-array/get data 9) 1) (i64/= (get n value) high)))
       (_ false))))
 
 (test "LEB128 sign extension distinguishes s32 and s33"
@@ -38,4 +38,4 @@
 
 (test "LEB128 signed negative one uses one byte"
   (let data (leb128/encode-s64 (i64/from-i32 -1))
-    (and (= (bytes/length data) 1) (= (bytes/get data 0) 127))))
+    (and (= (byte-array/length data) 1) (= (byte-array/get data 0) 127))))

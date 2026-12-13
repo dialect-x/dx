@@ -1,6 +1,6 @@
 (import reader)
-(import sources)
-(import symbols)
+(import source)
+(import symbol)
 (import std/array)
 (import std/list)
 (import std/map)
@@ -12,14 +12,14 @@
 ; Keep occurrence tokens distinct from the binders and declarations they resolve to.
 ;; Use to identify a type independently of its arguments.
 ;; Distinguish builtins, binders, declarations, expansions and early exits.
-(enum Head (Exit) (Builtin) (Variable reader/Form) (Named symbols/Definition)
-  (Alias symbols/Definition Type) (Substitution Type))
+(enum Head (Exit) (Builtin) (Variable reader/Form) (Named symbol/Definition)
+  (Alias symbol/Definition Type) (Substitution Type))
 ;; Use to preserve a resolved type for later checks.
 ;; Combine its origin and display spelling with the resolved head and arguments.
-(struct Type [(source sources/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
+(struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
 ;; Use to track a generic constraint.
 ;; Associate a parameter slot and binder with the required trait declaration.
-(struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbols/Definition)])
+(struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbol/Definition)])
 ; A constructor can learn its type from another branch.
 ; A generic call needs an enclosing expectation or another argument of its caller.
 ;; Use to decide whether inference may retry an expression.
@@ -27,21 +27,21 @@
 (enum Demand (Invalid) (Argument) (Sibling))
 ;; Use to report an unsuccessful type check.
 ;; Keep the source and offending token with a message and inference demand.
-(struct Error [(source sources/Source) (token reader/Form) (message text/T) (demand Demand)])
+(struct Error [(source source/Source) (token reader/Form) (message text/T) (demand Demand)])
 
 ;; Use to diagnose a failure outside a resolution context.
 ;; Attach a message to an explicit source and token.
-(fn problem [(source sources/Source) (token reader/Form) (message text/T)] Error
+(fn problem [(source source/Source) (token reader/Form) (message text/T)] Error
   (new Error source token message (variant _ Invalid)))
 
 ;; Use to resolve written types within a declaration.
 ;; Track visibility, display scope and in-scope type variables.
-(struct/opaque Context [(index symbols/T) (display-owner text/T) (item symbols/Definition)
-  (variables (map/T text/T Type)) (aliases (list/T symbols/Definition)) (public-interface bool/T)])
+(struct/opaque Context [(index symbol/T) (display-owner text/T) (item symbol/Definition)
+  (variables (map/T text/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T)])
 
 ;; Use to start checking a declaration.
 ;; Prepare its resolution environment and select the display namespace.
-(fn context [(index symbols/T) (item symbols/Definition) (display text/T)] Context
+(fn context [(index symbol/T) (item symbol/Definition) (display text/T)] Context
   (new Context index display item (map/create) (list/empty) (! (get item private))))
 
 ;; Use to resolve types inside an implementation.
@@ -51,7 +51,7 @@
 
 ;; Use to locate the current declaration.
 ;; Return the source associated with the active context.
-(fn source [(ctx Context)] sources/Source (get (get ctx item) source))
+(fn source [(ctx Context)] source/Source (get (get ctx item) source))
 
 ;; Use to diagnose an invalid annotation.
 ;; Use the current source to anchor the supplied message at the offending token.
@@ -61,11 +61,11 @@
 ;; Use to display a type error.
 ;; Prefix its message with the file, line and column.
 (fn format-error [(problem Error)] text/T
-  (text/format (sources/location (get problem source) (get (get problem token) start)) ": " (get problem message)))
+  (text/format (source/location (get problem source) (get (get problem token) start)) ": " (get problem message)))
 
 (fn/private primitive [(name text/T)] bool/T
   (match name
-    ((:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "text/T" "bytes/T"
+    ((:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "text/T" "byte-array/T"
       "i31/T" "extern/T" "eq/T" "funcref" "non-null-funcref" "arrayref" "structref" "exception") true)
     (_ false)))
 
@@ -74,14 +74,14 @@
   (if (= wanted actual) (variant _ Ok ())
     (raise (error ctx token (text/format "type '" name "' expects " wanted (if (= wanted 1) " type argument, got " " type arguments, got ") actual)))))
 
-(fn/private contains-definition [(stack (list/T symbols/Definition)) (item symbols/Definition)] bool/T
+(fn/private contains-definition [(stack (list/T symbol/Definition)) (item symbol/Definition)] bool/T
   (match stack
     ((Empty) false)
     ((Link first rest) (or (ref/same first item) (contains-definition rest item)))))
 
 ; Aliases and record fields see the defining module and its own parameters.
-(fn/private instantiate [(ctx Context) (item symbols/Definition) (params (array/T reader/Form))
-  (args (array/T Type)) (aliases (list/T symbols/Definition)) (public-interface bool/T)]
+(fn/private instantiate [(ctx Context) (item symbol/Definition) (params (array/T reader/Form))
+  (args (array/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T)]
   (result/T Context Error)
   (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) aliases public-interface)
     (do
@@ -96,7 +96,7 @@
             (_ (raise (error child param "unsupported type parameter"))))))))
       (variant _ Ok child))))
 
-(fn/private expand [(ctx Context) (token reader/Form) (item symbols/Definition)
+(fn/private expand [(ctx Context) (token reader/Form) (item symbol/Definition)
   (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)] (result/T Head Error)
   (if (contains-definition (get ctx aliases) item) (raise (error ctx token "cyclic type alias"))
     (let/* [
@@ -116,16 +116,16 @@
 
 ;; Use to specialize fields or enum payloads.
 ;; Check the argument count and bind the declaration parameters to actual types.
-(fn member-context [(ctx Context) (item symbols/Definition) (head reader/Form)
+(fn member-context [(ctx Context) (item symbol/Definition) (head reader/Form)
   (args (array/T Type)) (public-interface bool/T)] (result/T Context Error)
   (let params (type-params head)
-    (do (try/result (check-arity ctx head (symbols/spelling (get ctx index) (get ctx display-owner) item) (- (array/length params) 1) (array/length args)))
+    (do (try/result (check-arity ctx head (symbol/spelling (get ctx index) (get ctx display-owner) item) (- (array/length params) 1) (array/length args)))
       (instantiate ctx item params args (list/empty) public-interface))))
 
-(fn/private lookup-type [(ctx Context) (token reader/Form) (name text/T)] (result/T symbols/Definition Error)
+(fn/private lookup-type [(ctx Context) (token reader/Form) (name text/T)] (result/T symbol/Definition Error)
   (let/* [
     (owner (get (get ctx item) owner))
-    (item (try/result (symbols/lookup (get ctx index) owner (variant _ Type) name)
+    (item (try/result (symbol/lookup (get ctx index) owner (variant _ Type) name)
       :map-error (lambda [problem]
         (error ctx token (match problem
           ((MissingScope path) (text/format "namespace unavailable in input: " path))
@@ -173,7 +173,7 @@
   (let/* [
     (head (try/result (resolve ctx token name args)))
     (display (match head
-      ((Named item) (symbols/spelling (get ctx index) (get ctx display-owner) item))
+      ((Named item) (symbol/spelling (get ctx index) (get ctx display-owner) item))
       (_ name)))]
     (variant _ Ok (new Type (get (get ctx item) source) token display head args))))
 
@@ -211,14 +211,14 @@
 ; Keep the resolved parent closure with each binder.
 ; Inherited names belong to the trait's namespace, even when its caller uses an alias.
 (fn/private requirements [(ctx Context) (slot i32/T) (binder reader/Form)
-  (items (array/T reader/Form)) (at i32/T) (stack (list/T symbols/Definition))
-  (direct (list/T symbols/Definition)) (out (vector/T Bound))] (result/T unit/T Error)
+  (items (array/T reader/Form)) (at i32/T) (stack (list/T symbol/Definition))
+  (direct (list/T symbol/Definition)) (out (vector/T Bound))] (result/T unit/T Error)
   (if (= at (array/length items)) (variant _ Ok ())
     (let token (array/get items at)
       (match (get token value)
         ((Symbol name)
           (let/* [
-            (item (try/result (symbols/lookup (get ctx index) (owner ctx) (variant _ Trait) name)
+            (item (try/result (symbol/lookup (get ctx index) (owner ctx) (variant _ Trait) name)
               :map-error (lambda [issue] (error ctx token (match issue
                 ((MissingScope path) (text/format "namespace unavailable in input: " path))
                 (_ (text/format "unknown trait '" name "'")))))))
@@ -274,7 +274,7 @@
 
 ;; Use to inspect a declaration before specialization.
 ;; Create a child scope with its own type variables and visibility rules.
-(fn declaration-context [(ctx Context) (item symbols/Definition) (head reader/Form)
+(fn declaration-context [(ctx Context) (item symbol/Definition) (head reader/Form)
   (public-interface bool/T)] (result/T Context Error)
   (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) public-interface)
     (do (try/result (variables child head (variant _ None)))
@@ -314,7 +314,7 @@
                 (annotation ctx site)))))))
           (resolved (try/result (named ctx token name args)))
           (type (new Type (get (get ctx item) source) token
-            (symbols/spelling (get ctx index) (get ctx display-owner) item) resolved args))]
+            (symbol/spelling (get ctx index) (get ctx display-owner) item) resolved args))]
           (variant _ Ok (new Constructor type (array/of-vector open)))))
       (_ (raise (error ctx token "invalid constructor declaration"))))))
 

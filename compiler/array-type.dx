@@ -1,35 +1,35 @@
 (import reader)
-(import signatures)
-(import sources)
+(import signature)
+(import source)
 (import std/option)
 (import std/result)
 (import std/text)
 
 ;; Use to construct an array type.
 ;; Wrap the element type and preserve the expression location.
-(fn of-element [(source sources/Source) (token reader/Form) (element signatures/Type)] signatures/Type
-  (new signatures/Type source token "array/T" (variant _ Builtin) (array/literal signatures/Type element)))
+(fn of-element [(source source/Source) (token reader/Form) (element signature/Type)] signature/Type
+  (new signature/Type source token "array/T" (variant _ Builtin) (array/literal signature/Type element)))
 
 ;; Use to inspect a possible array.
 ;; Return the element type after following aliases.
-(fn element [(input signatures/Type)] (option/T signatures/Type)
-  (match (signatures/underlying input)
+(fn element [(input signature/Type)] (option/T signature/Type)
+  (match (signature/underlying input)
     ({head (Builtin) name "array/T" args (:array item)} (variant _ Some item))
     (_ (variant _ None))))
 
 ;; Use to validate an array receiver.
 ;; Return its element type or diagnose the mismatch at the supplied form.
-(fn require-element [(input signatures/Type) (source sources/Source) (token reader/Form)]
-  (result/T signatures/Type signatures/Error)
+(fn require-element [(input signature/Type) (source source/Source) (token reader/Form)]
+  (result/T signature/Type signature/Error)
   (match (element input)
     ((Some item) (variant _ Ok item))
-    ((None) (raise (signatures/problem source token
-      (text/format "expected an array, got " (signatures/render-type input)))))))
+    ((None) (raise (signature/problem source token
+      (text/format "expected an array, got " (signature/render-type input)))))))
 
 ;; Use to interpret an array annotation.
 ;; Resolve the written type or consult the expected array for an element hint.
-(fn literal-hint [(ctx signatures/Context) (source sources/Source) (head reader/Form)
-  (annotation reader/Form) (expected (option/T signatures/Type))] (result/T (option/T signatures/Type) signatures/Error)
+(fn literal-hint [(ctx signature/Context) (source source/Source) (head reader/Form)
+  (annotation reader/Form) (expected (option/T signature/Type))] (result/T (option/T signature/Type) signature/Error)
   (match (get annotation value)
     ((Symbol "_")
       (match expected
@@ -37,9 +37,9 @@
         ((Some type)
           (match (element type)
             ((Some item) (variant _ Ok (variant _ Some item)))
-            ((None) (raise (signatures/problem source head
-              (text/format "expected " (signatures/render-type type) ", got an array literal"))))))))
-    (_ (variant _ Ok (variant _ Some (try/result (signatures/annotation ctx annotation)))))))
+            ((None) (raise (signature/problem source head
+              (text/format "expected " (signature/render-type type) ", got an array literal"))))))))
+    (_ (variant _ Ok (variant _ Some (try/result (signature/annotation ctx annotation)))))))
 
 (fn/private untyped [(params (array/T reader/Form)) (i i32/T)] bool/T
   (and (< i (array/length params))

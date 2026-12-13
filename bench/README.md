@@ -333,7 +333,7 @@ done)
 Run `node bench/test-runner.mjs 5` with MoonBit dependencies available and wasm-tools on the path.
 The benchmark copies the sources into a temporary directory, builds once and alternates the order of one and four workers.
 It changes a diagnostic in the checker to force a real compiler rebuild and invalidate the test cache.
-It then runs the same suite unchanged and after appending a comment to `tests/args_test.dx`.
+It then runs the same suite unchanged and after appending a comment to `tests/argument_test.dx`.
 Each invocation must produce exactly the same test output.
 
 Local median wall times in milliseconds for five runs with 68 test files and 735 cases on Linux, Node 26.15.0, 16 logical CPUs.

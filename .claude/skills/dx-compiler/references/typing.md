@@ -59,7 +59,7 @@ Reapply the bounds after a failed guard clears a mutable field’s value constra
 Test a width-only edit on an imported generic record with `node tests/check-session.mjs --patterns --verify-cli` and run `tests/run-wasm.sh bytes` for every stored value.
 
 For [byte patterns](../../dx/references/types.md#byte-patterns), check the storage range separately from the type of a binding.
-Switch a warm match between `bytes/T` and `(array/T i32/T)` with identical bounds.
+Switch a warm match between `byte-array/T` and `(array/T i32/T)` with identical bounds.
 Use `tests/run-wasm.sh bytes wasm-sections websocket` to check all 256 values, truncated headers and error precedence.
 When replacing a binary parser’s length checks, mutate each byte of each truncated prefix and compare both the error kind and offset.
 

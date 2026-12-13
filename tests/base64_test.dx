@@ -14,7 +14,7 @@
   (and (vector "" "") (vector "f" "Zg==") (vector "fo" "Zm8=")
     (vector "foo" "Zm9v") (vector "foob" "Zm9vYg==")
     (vector "fooba" "Zm9vYmE=") (vector "foobar" "Zm9vYmFy")
-    (text/= (b64/encode (bytes/literal 251 255 255)) "+///")))
+    (text/= (b64/encode (byte-array/literal 251 255 255)) "+///")))
 
 (test "Base64 rejects non-alphabet characters at the first UTF-16 offset"
   (and
@@ -41,19 +41,19 @@
 (test "chunk encoding copies the pending bytes and resets after finishing"
   (let/* [
     (e (b64/encoder))
-    (part (bytes/literal 102 111))]
+    (part (byte-array/literal 102 111))]
     (do
       (b64/encode-chunk e part)
-      (bytes/set part 0 0)
-      (and (text/= (b64/encode-chunk e (bytes/literal)) "")
-        (text/= (b64/encode-chunk e (bytes/literal 111 98)) "Zm9v")
+      (byte-array/set part 0 0)
+      (and (text/= (b64/encode-chunk e (byte-array/literal)) "")
+        (text/= (b64/encode-chunk e (byte-array/literal 111 98)) "Zm9v")
         (text/= (b64/finish-encode e) "Yg==")
         (text/= (b64/finish-encode e) "")
-        (text/= (b64/encode-chunk e (bytes/literal 102 111 111)) "Zm9v")))))
+        (text/= (b64/encode-chunk e (byte-array/literal 102 111 111)) "Zm9v")))))
 
 (fn/private empty-part [(d b64/Decoder) (s text/T)] bool/T
   (match (b64/decode-chunk d s)
-    ((Ok data) (= (bytes/length data) 0))
+    ((Ok data) (= (byte-array/length data) 0))
     ((Err _) false)))
 
 (test "decoding withholds partial groups and resets after successful completion"
@@ -63,7 +63,7 @@
       (empty-part d "=")
       (empty-part d "")
       (match (b64/decode-chunk d "=")
-        ((Ok data) (and (= (bytes/length data) 1) (= (bytes/get data 0) 102)))
+        ((Ok data) (and (= (byte-array/length data) 1) (= (byte-array/get data 0) 102)))
         (_ false))
       (empty-part d "")
       (match (b64/finish-decode d) ((Ok _) true) (_ false))
@@ -73,7 +73,7 @@
         (_ false))
       (match (b64/decode-chunk d "Q==")
         ((Err problem)
-          (and (= (bytes/length (get problem prefix)) 0)
+          (and (= (byte-array/length (get problem prefix)) 0)
             (match (get problem error) ((UnexpectedEnd (i64/literal "1")) true) (_ false))))
         (_ false)))))
 
@@ -87,7 +87,7 @@
             (match (get problem error) ((InvalidPadding (i64/literal "8")) true) (_ false))))
         (_ false))
       (match (b64/decode-chunk d "")
-        ((Err problem) (= (bytes/length (get problem prefix)) 0))
+        ((Err problem) (= (byte-array/length (get problem prefix)) 0))
         (_ false))
       (match (b64/finish-decode d)
         ((Err (InvalidPadding (i64/literal "8"))) true)
@@ -98,7 +98,7 @@
     (and (empty-part d "Zh")
       (match (b64/decode-chunk d "==")
         ((Err problem)
-          (and (= (bytes/length (get problem prefix)) 0)
+          (and (= (byte-array/length (get problem prefix)) 0)
             (match (get problem error) ((NonzeroBits (i64/literal "1")) true) (_ false))))
         (_ false)))))
 

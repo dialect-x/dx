@@ -1,4 +1,4 @@
-(import modules)
+(import module)
 (import reader)
 (import std/array)
 (import std/option)
@@ -8,7 +8,7 @@
   (match (reader/read "(import a/b) (namespace n :as x (import a/b :as x)) (import a/b)")
     ((Err _) false)
     ((Ok doc)
-      (match (modules/collect "root" doc)
+      (match (module/collect "root" doc)
         ((Ok {entry {owner "root" imports (:array
           {target "a/b" alias "b" inline false form {start 0}}
           {target "n" alias "x" inline true form {start 13}}
@@ -21,7 +21,7 @@
   (match (reader/read "; (import a)\n(fn f [] unit/T (import b)) (test \"x\" (module/name 1))")
     ((Err _) false)
     ((Ok doc)
-      (match (modules/collect "root" doc)
+      (match (module/collect "root" doc)
         ((Ok {entry {imports (:array) declarations (:array _ _) name (None) explicit false}}) true)
         (_ false)))))
 
@@ -29,7 +29,7 @@
   (match (reader/read "(fn f) (module/name \"entry\") (namespace a (module/exports explicit) (fn f) (module/name \"child\")) (fn f) (namespace b)")
     ((Err _) false)
     ((Ok doc)
-      (match (modules/collect "app" doc)
+      (match (module/collect "app" doc)
         ((Ok {entry {name (Some "entry") explicit false declarations (:array first last)}
           namespaces (:array
             {owner "a" name (Some "child") explicit true declarations (:array inner)}
@@ -45,6 +45,6 @@
   (match (reader/read "(namespace app)")
     ((Err _) false)
     ((Ok doc)
-      (match (modules/collect "app" doc)
+      (match (module/collect "app" doc)
         ((Err (Duplicate 0 "app")) true)
         (_ false)))))

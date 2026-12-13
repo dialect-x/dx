@@ -98,12 +98,12 @@ test "array patterns locate misplaced rest markers in imported code" {
 
 ///|
 test "byte patterns restrict each element to unsigned byte coverage" {
-  let prefix = "(fn read [(data bytes/T)] i32/T (match data "
+  let prefix = "(fn read [(data byte-array/T)] i32/T (match data "
   for
     (arms, expected) in [
       (
         "((:bytes) 0) ((:bytes (:range 0 254) :rest) 1)",
-        @dx.MissingCase("bytes/T", "(:bytes 255)"),
+        @dx.MissingCase("byte-array/T", "(:bytes 255)"),
       ),
       (
         "((:bytes (:range 0 127) :rest) 0) ((:bytes (:range 128 255) :rest) 1) ((:bytes n) n) (_ 0)",
@@ -116,7 +116,7 @@ test "byte patterns restrict each element to unsigned byte coverage" {
       ("((:bytes (:or 1 256)) 1) (_ 0)", @dx.InvalidPattern),
       ("((:bytes (:as (:range -1 5) n)) n) (_ 0)", @dx.InvalidPattern),
       ("((:bytes (:range 0 256)) 1) (_ 0)", @dx.InvalidPattern),
-      ("((:array x) x) (_ 0)", @dx.ExpectedArray("bytes/T")),
+      ("((:array x) x) (_ 0)", @dx.ExpectedArray("byte-array/T")),
     ] {
     let forms = @dx.read(prefix + arms + "))")
     let error = try {
@@ -132,7 +132,7 @@ test "byte patterns restrict each element to unsigned byte coverage" {
 ///|
 test "byte patterns load unsigned elements and skip ignored bytes" {
   let source =
-    #|(fn second [(data bytes/T)] i32/T
+    #|(fn second [(data byte-array/T)] i32/T
     #|  (match data
     #|    ((:bytes _ n :rest) n)
     #|    (_ 0)))
@@ -145,7 +145,7 @@ test "byte patterns load unsigned elements and skip ignored bytes" {
 ///|
 test "byte patterns locate invalid literals inside alternatives and ranges" {
   let source =
-    #|(fn read [(xs bytes/T)] i32/T
+    #|(fn read [(xs byte-array/T)] i32/T
     #|  (match xs
     #|    ((:bytes (:or 1 (:range 2 256))) 1)
     #|    (_ 0)))

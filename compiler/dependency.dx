@@ -1,4 +1,4 @@
-(import modules)
+(import module)
 (import reader)
 (import std/array)
 (import std/cli)
@@ -9,7 +9,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private connect [(g (digraph/T text/T)) (body modules/T)] unit/T
+(fn/private connect [(g (digraph/T text/T)) (body module/T)] unit/T
   (let owner (get body owner)
     (do (digraph/add-node g owner)
       (array/for-each (get body imports) (lambda [binding]
@@ -22,8 +22,8 @@
     (doc (try/result (reader/read source)
       :map-error (lambda [error] (reader/format-error file source error))))
     (owner (path/join prefix (text/slice file 0 (- (text/code-unit-length file) 3))))
-    (unit (try/result (modules/collect owner doc)
-      :map-error (lambda [error] (modules/format-error file source error))))]
+    (unit (try/result (module/collect owner doc)
+      :map-error (lambda [error] (module/format-error file source error))))]
     (do (connect g (get unit entry))
       (array/for-each (get unit namespaces) (lambda [body] (connect g body)))
       (variant _ Ok ()))))
@@ -65,7 +65,7 @@
 ;; Use to inspect source dependencies.
 ;; Read local files and report their imports in the selected direction.
 (fn main [] unit/T
-  (cli/parse-as "deps" "Trace source imports under the granted directory."
+  (cli/parse-as "dependency" "Trace source imports under the granted directory."
     (cli/combine4
       (cli/flag "reverse" "r" "Find modules that depend on this module.")
       (cli/flag "direct" "d" "Only list immediate neighbors.")

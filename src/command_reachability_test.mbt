@@ -57,7 +57,7 @@ test "explicit commands keep shared literals and recursive callees" {
 test "explicit commands ignore dead layouts and quoted heap names" {
   let source =
     #|(module/exports explicit)
-    #|(struct Ghost [(name text/T) (raw bytes/T)])
+    #|(struct Ghost [(name text/T) (raw byte-array/T)])
     #|(fn dead [(g Ghost)] bool/T
     #|  (text/= (text/slice (get g name) 0 1)
     #|    (text/from-code-units (array/literal i32/T 42) 0 1)))
@@ -80,7 +80,7 @@ test "explicit commands keep recursive groups and their transitive fields" {
   let source =
     #|(module/exports explicit)
     #|(struct Head [(links (array/T Link))])
-    #|(enum Link (End) (Next Head text/T bytes/T))
+    #|(enum Link (End) (Next Head text/T byte-array/T))
     #|(struct Dead [(link Link)])
     #|(fn root [] (Nullable Head) (ref/null Head))
     #|(export "root" root)
@@ -1038,10 +1038,10 @@ test "command discarded constructors flatten a returning payload but keep a trap
 test "command fixed literals remove callback, text and nested heap dependencies" {
   let source =
     #|(import/fn missing "absent" "missing" [i32/T] i32/T)
-    #|(fn make [] (array/T bytes/T) (array/literal bytes/T (bytes/literal 1 2)))
+    #|(fn make [] (array/T byte-array/T) (array/literal byte-array/T (byte-array/literal 1 2)))
     #|(fn main [] unit/T
     #|  (let unused (array/literal (-> i32/T i32/T) missing (lambda [x] (missing x)))
-    #|    (do (make) (array/literal text/T "unused") (bytes/literal) ())))
+    #|    (do (make) (array/literal text/T "unused") (byte-array/literal) ())))
   let command = @dx.compile_source_with_loader(source, _ => "", command=true)
   let library = @dx.compile_source_with_loader(source, _ => "")
   for
@@ -1058,7 +1058,7 @@ test "command fixed literal lengths retain effects but no allocation" {
   let source =
     #|(import/fn observe "host" "observe" [i32/T] i32/T)
     #|(fn size [] i32/T
-    #|  (+ (bytes/length (bytes/literal (observe 1) 2))
+    #|  (+ (byte-array/length (byte-array/literal (observe 1) 2))
     #|    (array/length (array/literal bool/T true false true))))
     #|(export "size" size)
     #|(fn main [] unit/T ())
@@ -1082,7 +1082,7 @@ test "command fixed literal reads preserve bounds and packed byte semantics" {
   let source =
     #|(fn run [] i32/T
     #|  (+ (array/get (array/literal i32/T 1 42) 1)
-    #|    (+ (bytes/get (bytes/literal -1) 0) (bytes/get-signed (bytes/literal 255) 0))))
+    #|    (+ (byte-array/get (byte-array/literal -1) 0) (byte-array/get-signed (byte-array/literal 255) 0))))
     #|(export "answer" run)
     #|(fn main [] unit/T ())
   let command = @dx.compile_source_with_loader(source, _ => "", command=true)
@@ -1203,7 +1203,7 @@ test "command discarded lengths omit direct and helper reads of non-null arrays"
     (ty, op) in [
       ("(array/T i32/T)", "array/length"),
       ("arrayref", "array/length"),
-      ("bytes/T", "bytes/length"),
+      ("byte-array/T", "byte-array/length"),
       ("text/T", "text/code-unit-length"),
     ] {
     let source =

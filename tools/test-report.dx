@@ -1,4 +1,4 @@
-(import test-groups :as groups)
+(import test-group)
 (import std/option)
 (import std/array)
 (import std/cli)
@@ -6,7 +6,7 @@
 (import std/iter)
 (import std/text)
 
-(fn/private area-name [(area groups/Area)] text/T
+(fn/private area-name [(area test-group/Area)] text/T
   (match area
     ((Collections) "collections")
     ((Encoding) "encoding")
@@ -14,7 +14,7 @@
     ((Protocols) "protocols")
     ((Wasm) "wasm")))
 
-(fn/private print-row [({:name :area :coverage} groups/Row)] unit/T
+(fn/private print-row [({:name :area :coverage} test-group/Row)] unit/T
   (cli/println (csv/write-row
     (array/literal text/T name (area-name area) coverage))))
 
@@ -25,19 +25,19 @@
 (fn/private format-name [(format Format)] text/T
   (match format ((Csv) "csv") ((Names) "names") ((Description) "description")))
 
-(fn/private output [(format Format) (rows (iter/T groups/Row))] unit/T
+(fn/private output [(format Format) (rows (iter/T test-group/Row))] unit/T
   (match format
-    ((Names) (iter/for-each (groups/names rows) (lambda [name] (cli/println name))))
+    ((Names) (iter/for-each (test-group/names rows) (lambda [name] (cli/println name))))
     ((Description) (iter/for-each rows (lambda [row] (cli/println (get row coverage)))))
     ((Csv) (do (cli/println "name,area,coverage") (iter/for-each rows print-row)))))
 
-(fn/private select-rows [(needle text/T) (areas (array/T groups/Area))] (iter/T groups/Row)
-  (iter/filter (groups/in-areas areas) (lambda [row] (text/contains (get row name) needle))))
+(fn/private select-rows [(needle text/T) (areas (array/T test-group/Area))] (iter/T test-group/Row)
+  (iter/filter (test-group/in-areas areas) (lambda [row] (text/contains (get row name) needle))))
 
-(fn/private list-groups [(format (option/T Format)) (rows (iter/T groups/Row))] unit/T
+(fn/private list-groups [(format (option/T Format)) (rows (iter/T test-group/Row))] unit/T
   (output (option/value-or format (variant Format Csv)) rows))
 
-(fn/private show [(format (option/T Format)) (row groups/Row)] unit/T
+(fn/private show [(format (option/T Format)) (row test-group/Row)] unit/T
   (output (option/value-or format (variant Format Description)) (iter/of-array (array/literal _ row))))
 
 ;; Use to discover focused test groups.
@@ -52,13 +52,13 @@
         (cli/combine
           (cli/option-or "filter" "" "s" :help "Only show names containing TEXT.")
           (cli/rest-choices "area"
-            (array/literal groups/Area
-              (variant groups/Area Collections) (variant groups/Area Encoding)
-              (variant groups/Area Streams) (variant groups/Area Protocols) (variant groups/Area Wasm))
+            (array/literal test-group/Area
+              (variant test-group/Area Collections) (variant test-group/Area Encoding)
+              (variant test-group/Area Streams) (variant test-group/Area Protocols) (variant test-group/Area Wasm))
             area-name "Include groups from any listed area.")
           select-rows)
         list-groups)
       (cli/command "show" "Describe one test group."
-        (cli/required-choice "group" (array/of-iter (groups/rows)) (lambda [row] (get row name)) "Test group name.")
+        (cli/required-choice "group" (array/of-iter (test-group/rows)) (lambda [row] (get row name)) "Test group name.")
         show))
     :version "0.1.0" :version-short "V"))

@@ -96,9 +96,9 @@ test "native results skip unreachable unpacking after tail calls" {
 test "conditional native results require a complete plan for both arms" {
   let prefix =
     #|(import std/pair)
-    #|(type/alias Reply (pair/T i32/T (pair/T i64/T bytes/T)))
+    #|(type/alias Reply (pair/T i32/T (pair/T i64/T byte-array/T)))
     #|(export/values "fields" choose)
-    #|(fn choose [(n i32/T) (data bytes/T) (saved Reply)] Reply
+    #|(fn choose [(n i32/T) (data byte-array/T) (saved Reply)] Reply
     #|  (let x (+ n 1)
     #|    (if/likely (> n 0)
     #|      (pair/make x (pair/make (i64/from-i32 n) data))

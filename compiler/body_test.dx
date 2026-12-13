@@ -1,24 +1,24 @@
-(import bodies)
-(import functions)
-(import signatures)
-(import sources)
-(import symbols)
+(import body)
+(import function)
+(import signature)
+(import source)
+(import symbol)
 (import std/result)
 (import std/text)
 
-(fn/private index-of [(input text/T)] symbols/T
-  (match (sources/single (new sources/Source "input.dx" input))
+(fn/private index-of [(input text/T)] symbol/T
+  (match (source/single (new source/Source "input.dx" input))
     ((Err _) (trap))
     ((Ok program)
-      (match (symbols/collect program)
+      (match (symbol/collect program)
         ((Err _) (trap))
         ((Ok index) index)))))
 
-(fn/private signature [(index symbols/T) (name text/T)] functions/T
-  (match (symbols/lookup index "" (variant _ Function) name)
+(fn/private signature [(index symbol/T) (name text/T)] function/T
+  (match (symbol/lookup index "" (variant _ Function) name)
     ((Err _) (trap))
     ((Ok item)
-      (match (functions/check index item)
+      (match (function/check index item)
         ((Err _) (trap))
         ((Ok sig) sig)))))
 
@@ -26,7 +26,7 @@
   (let/* [
     (index (index-of "(fn f [(x i32/T)] i32/T (let/* [(x x) (x x)] x))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {op (Let (:array {token first value {op (Local param)}} {token second value {op (Local from-first)}}) {op (Local final)})})
         (and (ref/same first from-first) (ref/same second final) (! (ref/same first second))
           (match (get sig parameters)
@@ -38,42 +38,42 @@
   (let/* [
     (index (index-of "(fn f [(x i32/T)] i32/T (if true x (f 42)))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {op (If {op (Bool true)} {type left} {type right op (Call {op (Function item (:array))} (:array {slot 0 value {op (Int 42) type arg}}))})})
-        (and (ref/same item (get sig definition)) (signatures/same left right) (signatures/same left arg)))
+        (and (ref/same item (get sig definition)) (signature/same left right) (signature/same left arg)))
       (_ false))))
 
 (test "equally spelled generic variables in different functions have distinct identities"
   (let index (index-of "(fn (f T) [(x T)] T x) (fn (g T) [(x T)] T x)")
-    (! (signatures/same (get (signature index "f") result) (get (signature index "g") result)))))
+    (! (signature/same (get (signature index "f") result) (get (signature index "g") result)))))
 
 (test "two calls share a declaration and retain independent specializations"
   (let index (index-of "(fn (id A) [(x A)] A x) (fn f [] bool/T (do (id 1) (id true)))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Do (:array
         {type left op (Call {op (Function a (:array {name "i32/T"}))} _)}
         {type right op (Call {op (Function b (:array {name "bool/T"}))} _)}))})
         (and (ref/same a b)
-          (text/= (signatures/render-type left) "i32/T")
-          (text/= (signatures/render-type right) "bool/T")))
+          (text/= (signature/render-type left) "i32/T")
+          (text/= (signature/render-type right) "bool/T")))
       (_ false))))
 
 (test "substitution keeps the caller binder when names coincide"
   (let/* [
     (index (index-of "(fn (id T) [(x T)] T x) (fn (f T) [(x T)] T (id x))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {op (Call {type {args (:array param result)} op (Function _ (:array arg))} _)})
-        (and (signatures/same param arg) (signatures/same result arg)
-          (signatures/same arg (get sig result))
-          (! (signatures/same arg (get (signature index "id") result)))))
+        (and (signature/same param arg) (signature/same result arg)
+          (signature/same arg (get sig result))
+          (! (signature/same arg (get (signature index "id") result)))))
       (_ false))))
 
 (test "a nested lambda captures the nearest binder even when all three have the same type"
   (let/* [
     (index (index-of "(fn f [(x i32/T)] (-> i32/T (-> i32/T i32/T)) (lambda [x] (lambda [y] (+ x y))))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {op (Lambda (:array {token outer})
         {op (Lambda (:array {token inner})
           {op (Primitive "+" (:array {op (Local x)} {op (Local y)}))})})})
@@ -85,25 +85,25 @@
 
 (test "an inferred lambda result specializes its enclosing generic call"
   (let index (index-of "(fn (g A B) [(x A) (h (-> A B))] B (h x)) (fn f [] bool/T (let b (g 1 (lambda [n] (< n 2))) b))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Let (:array {value {op (Call {op (Function _ (:array input output))}
         (:array _ {value {op (Lambda (:array {type param}) {type result})}}))}}) _)})
-        (and (signatures/same param input) (signatures/same result output)
-          (text/= (signatures/render-type input) "i32/T")
-          (text/= (signatures/render-type output) "bool/T")))
+        (and (signature/same param input) (signature/same result output)
+          (text/= (signature/render-type input) "i32/T")
+          (text/= (signature/render-type output) "bool/T")))
       (_ false))))
 
 (test "lambda annotations resolve in the enclosing type scope and retain their own tokens"
   (let/* [
     (index (index-of "(struct T []) (fn (f T) [] (-> T T) (lambda [(x T)] T x))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {op (Lambda (:array {type arg}) {type value}) type {args (:array _ result)}})
         (match (get sig variables)
           ((:array binder)
-            (and (signatures/same arg result) (signatures/same arg value)
+            (and (signature/same arg result) (signature/same arg value)
               (! (ref/same (get arg token) (get result token)))
-              (match (get (signatures/underlying arg) head)
+              (match (get (signature/underlying arg) head)
                 ((Variable token) (ref/same token binder))
                 (_ false))))
           (_ false)))
@@ -111,7 +111,7 @@
 
 (test "repeated field reads retain distinct uses and the same mutable field declaration"
   (let index (index-of "(struct S [(padding bool/T) (mut n i32/T :packed 8)]) (fn f [(s S)] i32/T (+ (get s n) (get s n)))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Primitive "+" (:array
         {op (Get _ first {token a index 1 mutable true})}
         {op (Get _ second {token b index 1 mutable true})}))})
@@ -122,40 +122,40 @@
   (let/* [
     (index (index-of "(struct (Box T) [(item T)]) (fn (f T) [(b (Box (Box T)))] T (get (get b item) item))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {type outer op (Get {type inner op (Get _ _ {token a})} _ {token b})})
-        (and (ref/same a b) (signatures/same outer (get sig result))
-          (text/= (signatures/render-type inner) "(Box T)")))
+        (and (ref/same a b) (signature/same outer (get sig result))
+          (text/= (signature/render-type inner) "(Box T)")))
       (_ false))))
 
 (test "opaque records never suggest a hidden field"
   (let index (index-of "(namespace secret (struct/opaque T [(balance i32/T)])) (fn f [(x secret/T)] i32/T (get x balanc))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Err {message msg}) (text/= msg "opaque record 'secret/T'"))
       (_ false))))
 
 (test "positional initialization and a later projection share the specialized declaration"
   (let index (index-of "(struct (Pair A B) [(x A) (y B)]) (fn f [] bool/T (get (new Pair 1 true) y))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {type projected op (Get {type receiver op (New (:array
         {field {index 0 type first} value {op (Int 1)}}
         {field {index 1 type second token init} value {op (Bool true)}}))} _ {token read})})
-        (and (ref/same init read) (signatures/same second projected)
-          (text/= (signatures/render-type first) "i32/T")
-          (text/= (signatures/render-type receiver) "(Pair i32/T bool/T)")))
+        (and (ref/same init read) (signature/same second projected)
+          (text/= (signature/render-type first) "i32/T")
+          (text/= (signature/render-type receiver) "(Pair i32/T bool/T)")))
       (_ false))))
 
 (test "positional construction keeps independent type arguments for the same record"
   (let index (index-of "(struct (Box T) [(item T)]) (fn f [] bool/T (let a (new Box 1) (get (new Box (= 1 (get a item))) item)))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Let (:array {value {type a}}) {op (Get {type b} _ _)})})
-        (and (text/= (signatures/render-type a) "(Box i32/T)")
-          (text/= (signatures/render-type b) "(Box bool/T)")))
+        (and (text/= (signature/render-type a) "(Box i32/T)")
+          (text/= (signature/render-type b) "(Box bool/T)")))
       (_ false))))
 
 (test "explicit initializers keep source order and omitted defaults follow them"
   (let index (index-of "(struct S [(n i32/T :default 1) (x bool/T) (y i32/T)]) (fn f [(x bool/T)] S (new S {y 2 :x}))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (New (:array
         {field {index 2} label (Some y) value {op (Int 2)}}
         {field {index 1} label (Some x) value {form use op (Local _)}}
@@ -165,32 +165,32 @@
 
 (test "with retains its base and only stores written replacements"
   (let index (index-of "(struct S [(count i32/T :default 1) (x bool/T)]) (fn f [(s S)] S (with s {x true}))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (With {op (Local _)} (:array {field {index 1} value {op (Bool true)}}))}) true)
       (_ false))))
 
 (test "a callback checked after its sibling stays first in the typed record"
   (let index (index-of "(struct (R A) [(input A) (run (-> A bool/T))]) (fn f [] i32/T (get (new R {run (lambda [n] (< n 1)) input 2}) input))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Get {op (New (:array
         {field {index 1} value {op (Lambda (:array {type param}) _)}}
         {field {index 0} value {type arg}}))} _ _)})
-        (signatures/same param arg))
+        (signature/same param arg))
       (_ false))))
 
 (test "optional payloads wrap once, omission produces absence and updates take stored options"
   (let/* [
-    (program (sources/load "main.dx" (lambda [path]
+    (program (source/load "main.dx" (lambda [path]
       (match path
         ("main.dx" (variant _ Ok "(import std/option :as o) (struct S [(n (o/T i32/T) :optional)]) (fn f [(x (o/T i32/T))] S (do (new S {n 1}) (new S {}) (with (new S x) {n x})))"))
         ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
         (_ (variant _ Err path)))) :standard true))
     (index (match program
-      ((Ok tree) (match (symbols/collect tree) ((Ok found) found) (_ (trap))))
+      ((Ok tree) (match (symbol/collect tree) ((Ok found) found) (_ (trap))))
       (_ (trap))))
-    (item (match (symbols/lookup index "main" (variant _ Function) "f") ((Ok found) found) (_ (trap))))
-    (sig (match (functions/check index item) ((Ok checked) checked) (_ (trap))))]
-    (match (bodies/check index sig)
+    (item (match (symbol/lookup index "main" (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (sig (match (function/check index item) ((Ok checked) checked) (_ (trap))))]
+    (match (body/check index sig)
       ((Ok {op (Do (:array
         {op (New (:array {value {op (Present {op (Int 1)})}}))}
         {op (New (:array {value {op (Absent)}}))}
@@ -200,24 +200,24 @@
 
 (test "variants retain case declaration identity, use tokens and specialized payloads"
   (let index (index-of "(enum (E A) (None) (Some A)) (fn f [] (E bool/T) (do (variant E Some 1) (variant _ Some true)))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Do (:array
         {op (Variant x {token a index 1 payload (:array first)} (:array {type i}))}
         {op (Variant y {token b index 1 payload (:array second)} (:array {type j}))}))})
         (and (ref/same a b) (< (get a start) (get x start)) (< (get x start) (get y start))
-          (signatures/same first i) (signatures/same second j) (! (signatures/same i j))))
+          (signature/same first i) (signature/same second j) (! (signature/same i j))))
       (_ false))))
 
 (test "an imported opaque enum default is resolved in its record's namespace"
   (let index (index-of "(namespace n (enum/opaque E (A) (B)) (struct S [(e E :default (variant _ B))])) (fn f [] n/S (new n/S {}))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (New (:array {value {op (Variant use {definition {owner "n"} token declaration index 1} (:array))}}))})
         (< (get declaration start) (get use start)))
       (_ false))))
 
 (test "opaque enums never suggest inaccessible cases"
   (let index (index-of "(namespace n (enum/opaque E (Secret))) (fn f [] n/E (variant _ Secre))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Err {message msg}) (text/= msg "opaque enum 'n/E'"))
       (_ false))))
 
@@ -225,7 +225,7 @@
   (let/* [
     (index (index-of "(enum (E A) (X A)) (fn f [(v (E bool/T)) (x bool/T)] bool/T (match v ((X x) :when x x) (_ x)))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {op (Match _ (:array
         {pattern {op (Case _ {index 0} _ (:array {form inner op (Bind)}))}
           guard (Some {op (Local guard-ref)}) body {op (Local use)}}
@@ -240,18 +240,18 @@
   (let/* [
     (index (index-of "(enum (E A) (Some A) (None)) (fn (f T) [(v (E (E T))) (x T)] T (match v ((Some (Some n)) n) (_ x)))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {op (Match _ (:array
         {pattern {op (Case outer {token a} _ (:array
           {op (Case inner {token b} _ (:array {form n type payload}))}))}
           body {op (Local use)}} _))})
         (and (ref/same a b) (! (ref/same outer inner))
-          (ref/same n use) (signatures/same payload (get sig result))))
+          (ref/same n use) (signature/same payload (get sig result))))
       (_ false))))
 
 (test "an alias binds the complete value alongside its payload"
   (let index (index-of "(enum E (X bool/T)) (fn f [(v E)] E (match v ((:as (X b) whole) :when b whole) (_ v)))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Match _ (:array
         {pattern {op (Alias {op (Case _ _ _ (:array {form child}))} whole)}
           guard (Some {op (Local guard-ref)}) body {op (Local use)}} _))})
@@ -260,7 +260,7 @@
 
 (test "alternative patterns keep distinct tokens and share guard and body bindings"
   (let index (index-of "(enum E (A bool/T i32/T) (B i32/T bool/T)) (fn f [(e E)] i32/T (match e ((:or (A ok n) (B n ok)) :when ok n) (_ 0)))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Match _ (:array
         {pattern {op (Or (:array
           {parameters (:array {token ok} {token n})}
@@ -275,13 +275,13 @@
 (test "alternatives require at least two concrete choices"
   (let rejects (lambda [(input text/T)] bool/T
     (let index (index-of (text/format "(fn f [(b bool/T)] i32/T (match b (" input " 1)))"))
-      (match (bodies/check index (signature index "f")) ((Err _) true) (_ false))))
+      (match (body/check index (signature index "f")) ((Err _) true) (_ false))))
     (and (rejects "(:or)") (rejects "(:or (:as _ x))")
       (rejects "(:or true _)") (rejects "(:or (:or true false) false)"))))
 
 (test "format follows the standard text import even when another namespace is called text"
   (let index (index-of "(import std/text :as t) (namespace custom :as text (fn format [] i32/T 1)) (fn f [] text/T (t/format (text/format) true))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Primitive "text/format" (:array {op (Call _ _)} {op (Bool true)}))}) true)
       (_ false))))
 
@@ -289,24 +289,24 @@
   (let/* [
     (index (index-of "(fn (pick T) [(xs (array/T T)) (x T)] T x) (fn (f T) [(x T)] T (pick (array/literal _) x))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {op (Call {op (Function _ (:array element))} (:array
         {slot 0 value {type {args (:array stored)} op (Primitive "array/literal" (:array))}}
         {slot 1 value {type value op (Local _)}}))})
-        (and (signatures/same stored element) (signatures/same element value)
-          (signatures/same element (get sig result))
-          (! (signatures/same element (get (signature index "pick") result)))))
+        (and (signature/same stored element) (signature/same element value)
+          (signature/same element (get sig result))
+          (! (signature/same element (get (signature index "pick") result)))))
       (_ false))))
 
 (test "array writes keep receiver index and stored value in source order"
   (let index (index-of "(fn f [(x bool/T)] unit/T (array/set (array/repeat x 3) 1 false))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {type {name "unit/T"} op (Primitive "array/set" (:array
         {type {args (:array {name "bool/T"})} op (Primitive "array/repeat" (:array {op (Local _)} {op (Int 3)}))}
         {op (Int 1)} {op (Bool false)}))}) true)
       (_ false))))
 
-(struct/private Fixture [(index symbols/T) (sig functions/T)])
+(struct/private Fixture [(index symbol/T) (sig function/T)])
 
 (fn/private result-fixture [(input text/T)] Fixture
   (let/* [
@@ -315,28 +315,28 @@
         ("main.dx" (variant _ Ok (text/format "(import std/result :as r) " input)))
         ("std/result.dx" (variant _ Ok "(enum (T A E) (Ok A) (Err E))"))
         (_ (raise path)))))
-    (program (match (sources/load "main.dx" load true) ((Ok p) p) (_ (trap))))
-    (index (match (symbols/collect program) ((Ok table) table) (_ (trap))))
-    (item (match (symbols/lookup index "main" (variant _ Function) "f") ((Ok d) d) (_ (trap))))]
-    (match (functions/check index item) ((Ok sig) (new Fixture index sig)) (_ (trap)))))
+    (program (match (source/load "main.dx" load true) ((Ok p) p) (_ (trap))))
+    (index (match (symbol/collect program) ((Ok table) table) (_ (trap))))
+    (item (match (symbol/lookup index "main" (variant _ Function) "f") ((Ok d) d) (_ (trap))))]
+    (match (function/check index item) ((Ok sig) (new Fixture index sig)) (_ (trap)))))
 
 (test "propagation keeps the source success type and the lambda return target"
   (let fixture (result-fixture "(fn (f A) [(x (r/T A bool/T))] (-> (r/T unit/T bool/T)) (lambda [] (do (try/result x) (raise false))))")
-    (match (bodies/check (get fixture index) (get fixture sig))
+    (match (body/check (get fixture index) (get fixture sig))
       ((Ok {op (Lambda _ {op (Do (:array
         {type success op (TryResult destination {op (Local token)} (None))}
         {type exit op (Raise target {op (Bool false)})}))})})
         (match (get (get fixture sig) parameters)
           ((:array {token param type {args (:array item _)}})
-            (and (ref/same token param) (signatures/same success item)
-              (signatures/exits exit) (signatures/same target destination)
-              (text/= (signatures/render-type target) "(r/T unit/T bool/T)")))
+            (and (ref/same token param) (signature/same success item)
+              (signature/exits exit) (signature/same target destination)
+              (text/= (signature/render-type target) "(r/T unit/T bool/T)")))
           (_ false)))
       (_ false))))
 
 (test "an identically shaped enum outside std/result cannot receive propagated errors"
   (let index (index-of "(namespace r (enum (T A E) (Ok A) (Err E))) (fn f [] (r/T i32/T bool/T) (raise false))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Err {message text}) (text/contains text "returning result/T"))
       (_ false))))
 
@@ -344,39 +344,39 @@
   (let/* [
     (index (index-of "(fn (id A) [(x A)] A x) (fn (f A) [(x A)] A ((id A) x))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {form {value (Group _ (:array {value (Group _ (:array name token))} _))}
         op (Call {form site op (Function item (:array (:as {token written} type)))} _)})
         (and (ref/same item (get (signature index "id") definition))
           (ref/same site name) (ref/same token written)
-          (signatures/same type (get sig result))
-          (! (signatures/same type (get (signature index "id") result)))))
+          (signature/same type (get sig result))
+          (! (signature/same type (get (signature index "id") result)))))
       (_ false))))
 
 (test "explicit arguments keep independent holes in a single callback type"
   (let index (index-of "(fn (id A) [(x A)] A x) (fn f [(g (-> bool/T i32/T))] (-> bool/T i32/T) ((id (-> _ _)) g))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Call {op (Function _ (:array {name "->" args (:array {name "bool/T"} {name "i32/T"})}))} _)}) true)
       (_ false))))
 
 (test "signed i64 constants retain all 64 bits"
   (let index (index-of "(fn f [] i64/T (i64/literal \"+9223372036854775807\"))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Int64 value)}) (i64/= value (i64/literal "9223372036854775807")))
       (_ false))))
 
 (test "set and get share the mutable declaration and keep distinct label occurrences"
   (let index (index-of "(struct (Box A) [(mut item A)]) (fn (f A) [(b (Box A)) (x A)] A (do (set b item x) (get b item)))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Do (:array
         {type {name "unit/T"} op (Set _ write {token a mutable true type slot} {type value})}
         {op (Get _ read {token b})}))})
-        (and (ref/same a b) (! (ref/same write read)) (signatures/same slot value)))
+        (and (ref/same a b) (! (ref/same write read)) (signature/same slot value)))
       (_ false))))
 
 (test "record shorthand keeps written order and distinct labels, declarations and binders"
   (let index (index-of "(struct Row [(ok bool/T) (n i32/T)]) (fn f [(r Row)] i32/T (match r ({:n :ok} :when ok n) ({} 0)))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Match _ (:array
         {pattern {op (Record _ (:array
           {label label field {index 1 token decl} pattern {form n}}
@@ -388,13 +388,13 @@
 
 (test "a concrete implementation must also supply the inherited trait"
   (let index (index-of "(trait Parent (p [Self] bool/T)) (trait Child :extends Parent (c [Self] bool/T)) (fn test-child [(x i32/T)] bool/T true) (impl Child i32/T (c test-child)) (fn (id (A Child)) [(x A)] A x) (fn f [] i32/T (id 1))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Err {message message}) (text/contains message "implement Parent"))
       (_ false))))
 
 (test "a bound on a different caller parameter cannot satisfy a call"
   (let index (index-of "(trait A (a [Self] bool/T)) (fn (id (X A)) [(x X)] X x) (fn (f (X A) Y) [(x X) (y Y)] Y (id y))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Err {message message}) (text/contains message "requires Y to implement A"))
       (_ false))))
 
@@ -402,7 +402,7 @@
   (let/* [
     (index (index-of "(fn g [(x i32/T) (y bool/T :default true) (z i32/T :default 0)] i32/T x) (fn f [] i32/T (g :z 3 :x 1))"))
     (target (signature index "g"))]
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Call _ (:array
         {slot 2 label (Some {value (Keyword "z")}) value {op (Int 3)}}
         {slot 0 label (Some {value (Keyword "x")}) value {op (Int 1)}}
@@ -416,36 +416,36 @@
   (let/* [
     (index (index-of "(fn (g A) [(x A) (xs (array/T A) :default (array/literal _))] (array/T A) xs) (fn (f X) [(x X)] (array/T X) (g :x x))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {op (Call _ (:array {slot 0 value {type item}} {slot 1 value {op (Default) type (:as {args (:array element)} xs)}}))})
-        (and (signatures/same xs (get sig result)) (signatures/same item element)))
+        (and (signature/same xs (get sig result)) (signature/same item element)))
       (_ false))))
 
 (test "direct optional arguments wrap one payload while apply passes the stored option"
   (let/* [
-    (program (sources/load "main.dx" (lambda [path]
+    (program (source/load "main.dx" (lambda [path]
       (match path
         ("main.dx" (variant _ Ok "(import std/option :as o) (fn (g A) [(x (o/T A) :optional)] (o/T A) x) (fn f [(item (o/T bool/T))] (o/T bool/T) (do (g :x true) ((g bool/T)) (apply g item)))"))
         ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
         (_ (variant _ Err path)))) :standard true))
     (index (match program
-      ((Ok tree) (match (symbols/collect tree) ((Ok found) found) (_ (trap))))
+      ((Ok tree) (match (symbol/collect tree) ((Ok found) found) (_ (trap))))
       (_ (trap))))
-    (item (match (symbols/lookup index "main" (variant _ Function) "f") ((Ok found) found) (_ (trap))))
-    (sig (match (functions/check index item) ((Ok checked) checked) (_ (trap))))]
-    (match (bodies/check index sig)
+    (item (match (symbol/lookup index "main" (variant _ Function) "f") ((Ok found) found) (_ (trap))))
+    (sig (match (function/check index item) ((Ok checked) checked) (_ (trap))))]
+    (match (body/check index sig)
       ((Ok {op (Do (:array
         {op (Call _ (:array {value {type a op (Present {op (Bool true)})}}))}
         {op (Call _ (:array {value {type b op (Absent)}}))}
         {op (Call _ (:array {value {type c op (Local _)}}))}))})
-        (and (signatures/same a b) (signatures/same b c) (signatures/same c (get sig result))))
+        (and (signature/same a b) (signature/same b c) (signature/same c (get sig result))))
       (_ false))))
 
 (test "a pending match arm retains its own shadowing binder"
   (let/* [
     (index (index-of "(enum E (A i32/T) (B)) (fn f [(x E)] E (let y (match x ((A x) (variant _ A x)) ((B) x)) y))"))
     (sig (signature index "f"))]
-    (match (bodies/check index sig)
+    (match (body/check index sig)
       ((Ok {op (Let (:array {value {op (Match _ (:array
         {pattern {op (Case _ _ _ (:array {form binder}))}
           body {op (Variant _ _ (:array {op (Local use)}))}}
@@ -458,17 +458,17 @@
 
 (test "a callback learns its enum owner from the signature and element from a later payload"
   (let index (index-of "(enum (E A) (Some A) (None)) (fn (run A B) [(x A) (h (-> A (E B)))] (E B) (h x)) (fn f [] (E i32/T) (let y (run 1 (lambda [x] (if true (variant _ None) (variant _ Some x)))) y))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Let (:array {value {op (Call {op (Function _ (:array _ inferred))}
         (:array _ {value {op (Lambda _ {op (If _ {type a} {type b})})}}))}}) _)})
-        (and (text/= (signatures/render-type inferred) "i32/T") (signatures/same a b) (text/= (signatures/render-type a) "(E i32/T)")))
+        (and (text/= (signature/render-type inferred) "i32/T") (signature/same a b) (text/= (signature/render-type a) "(E i32/T)")))
       (_ false))))
 
 (test "delayed generic calls preserve original argument order and specialize once"
   (let index (index-of "(fn (empty A) [] (array/T A) (array/literal _)) (fn (pick A) [(x A) (y A)] A x) (fn f [] (array/T i32/T) (let x (pick (empty) (array/literal _ 1)) x))")
-    (match (bodies/check index (signature index "f"))
+    (match (body/check index (signature index "f"))
       ((Ok {op (Let (:array {value {op (Call _ (:array
         {slot 0 value {type a op (Call {op (Function _ (:array {name "i32/T"}))} (:array))}}
         {slot 1 value {type b op (Primitive "array/literal" _)}}))}}) _)})
-        (signatures/same a b))
+        (signature/same a b))
       (_ false))))

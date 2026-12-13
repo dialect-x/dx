@@ -379,7 +379,7 @@ fn TypeEnv::resolve_type(
     Symbol("i31/T") => I31Ref
     Symbol("non-null-funcref") => NonNullFuncRef
     Symbol("funcref") => FuncRef
-    Symbol("bytes/T") => {
+    Symbol("byte-array/T") => {
       self.uses_bytes = true
       BytesType
     }

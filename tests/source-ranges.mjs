@@ -87,7 +87,7 @@ function compare(label, source) {
 }
 
 try {
-  execFileSync('./dx', ['build', 'compiler/ranges.dx', '-o', wasm])
+  execFileSync('./dx', ['build', 'compiler/range.dx', '-o', wasm])
   assert.deepEqual(inspect('[😀 😀]', '--values'), [
     [0, 7, 'group', 91, 3], [0, 1, 'symbol', 'list'], [1, 3, 'symbol', '😀'], [4, 6, 'symbol', '😀'],
   ])

@@ -15,8 +15,8 @@
 
 (test "copying nullable elements keeps nulls and widens present values"
   (let/* [
-    (data (bytes/literal 1 2 3))
-    (src (array/literal (Nullable bytes/T) (ref/null bytes/T) (ref/nullable data)))
+    (data (byte-array/literal 1 2 3))
+    (src (array/literal (Nullable byte-array/T) (ref/null byte-array/T) (ref/nullable data)))
     (dst (array/new-default (Nullable arrayref) 2))
     (refs (array/new-default (Nullable eq/T) 2))]
     (do

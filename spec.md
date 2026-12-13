@@ -6,6 +6,9 @@ The MoonBit compiler checks dX source and targets WasmGC through direct binary e
 The same compiler powers scripts, reusable command builds and the resident checker.
 The standard library is written in dX and embedded at build time.
 
+Name modules in the singular.
+For example, `(import std/byte-array)` brings `byte-array/T` and `byte-array/get` into scope.
+
 A slash groups related language forms.
 Use `try/result` and `try/option` to propagate a failed result or a missing value.
 Use `import` for a namespace and `import/fn`, `import/values`, `import/global`, `import/memory`, `import/table` or `import/tag` for a Wasm import.
@@ -205,7 +208,7 @@ For example, `(non-null {valid true value n})` binds a field only after the reco
 [Packed record patterns](.claude/skills/dx/references/types.md#packed-fields) check exhaustiveness and reachability over the field’s unsigned 8-bit or 16-bit range, including after guard mutations.
 Extracted values retain type `i32/T`.
 
-[Byte patterns](.claude/skills/dx/references/types.md#byte-patterns) support exact lengths, prefixes, guards and nested alternatives on `bytes/T`.
+[Byte patterns](.claude/skills/dx/references/types.md#byte-patterns) support exact lengths, prefixes, guards and nested alternatives on `byte-array/T`.
 The checker restricts patterns to 0 through 255 and binds each byte as `i32/T`.
 The [Wasm reader](std/wasm.dx) and [WebSocket reader](std/websocket.dx) check headers directly on packed buffers.
 
@@ -458,7 +461,7 @@ Enums with payloads retain their separate case subtypes.
 Every call creates a fresh array with one fresh value per case in declaration order.
 The loop avoids the fixed array length limit enforced by V8.
 
-[Large literals](src/arrays.mbt) with dynamic elements use chunks of at most 10,000 elements for `array/literal`, `bytes/literal` and the temporary array in `text/format`.
+[Large literals](src/arrays.mbt) with dynamic elements use chunks of at most 10,000 elements for `array/literal`, `byte-array/literal` and the temporary array in `text/format`.
 The first element initializes the destination, including arrays of non-null references.
 Subsequent elements run once in source order.
 Command optimization can still discard unused arrays and project constant indices before chunking.
@@ -963,7 +966,7 @@ Synthetic heads point to the opening delimiter.
 Numbers carry both the original lexeme and its binary64 value.
 Invalid JSON number spellings such as `01` remain symbols.
 
-Run `./dx run compiler/ranges.dx < compiler/reader.dx` to inspect half-open UTF-16 ranges.
+Run `./dx run compiler/range.dx < compiler/reader.dx` to inspect half-open UTF-16 ranges.
 Add `--values` after the filename for the expanded tree in parent-first order.
 Each JSON row starts with the start offset, end offset and kind.
 Groups include the opening code unit and child count.
@@ -975,27 +978,27 @@ Reader acceptance alone does not establish that a program type checks.
 
 ### Source modules and lookup
 
-[Module collection](compiler/modules.dx) separates the entry module and inline namespaces.
+[Module collection](compiler/module.dx) separates the entry module and inline namespaces.
 Each owns its debug name, explicit export setting, import bindings and declarations.
 Repeated imports remain separate occurrences.
 Bindings and declarations retain the original reader forms in source order within each collection.
 
-The [declaration index](compiler/symbols.dx) records function, type, trait and global names separately and keeps their name tokens.
+The [declaration index](compiler/symbol.dx) records function, type, trait and global names separately and keeps their name tokens.
 [Lookup](compiler/lookup.dx) resolves local and alias-qualified names on stdin or in the local import graph.
 Pass several names to share a source graph and declaration index.
 Answers appear in argument order after every query succeeds.
-The [source loader](compiler/sources.dx) accepts a read callback, tracks each module’s physical source and visits shared dependencies once.
+The [source loader](compiler/source.dx) accepts a read callback, tracks each module’s physical source and visits shared dependencies once.
 With `--entry` and `--std` it follows standard library imports under the directory grant.
 It does not consult manifests.
 See [lookup commands](.claude/skills/dx-compiler/references/lookup.md#looking-up-declarations).
 
-The [function checker](compiler/functions.dx) uses [type resolution](compiler/signatures.dx) to check written signatures, including generic parameters, callbacks, arrays, named types and aliases.
+The [function checker](compiler/function.dx) uses [type resolution](compiler/signature.dx) to check written signatures, including generic parameters, callbacks, arrays, named types and aliases.
 It keeps the original use and declaration tokens and expands aliases in their defining scope.
 It checks the requested header only.
 Destructuring, wider numeric defaults, native multiple results and specialized Wasm annotations remain outside this subset.
 Run `./dx test compiler` and `tests/commands.sh signatures tree-tools type-query source-ranges` to compare with the bootstrap compiler.
 
-The [body checker](compiler/bodies.dx) builds a typed expression tree for one explicitly annotated function.
+The [body checker](compiler/body.dx) builds a typed expression tree for one explicitly annotated function.
 It retains binder and declaration identity through shadowing, imports and aliases.
 It handles literals, references, conditionals, sequential bindings, a subset of operators and calls to named functions and callbacks.
 The [inference module](compiler/inference.dx) specializes generic calls independently, using positional arguments first and an expected result for remaining variables.
@@ -1004,7 +1007,7 @@ Each `_` introduces a separate inference slot, including inside a larger type.
 Each function reference in the typed tree stores its definition and ordered type arguments.
 Lambdas can capture outer bindings, mix explicitly typed and inferred parameters and declare or infer the callback result.
 Body annotations share the enclosing function’s generic binders and may use private types visible in that namespace.
-The [array checker](compiler/arrays.dx) and body checker handle literals, repetition, length, reads, writes, filling and copies between arrays of the same element type.
+The [array checker](compiler/array-type.dx) and body checker handle literals, repetition, length, reads, writes, filling and copies between arrays of the same element type.
 Comparisons with the bootstrap include `std/array.dx`’s `map`, `init-rest` and `clone` and the checker’s own `inference/of-binders`.
 A [body query](.claude/skills/dx-compiler/references/lookup.md#checking-one-function-body) checks the selected body against its declared result and uses only the signatures of functions it calls.
 The bootstrap compiler still checks complete programs.
@@ -1016,28 +1019,28 @@ An unhinted `if` or `match` can defer a constructor, callback or empty array unt
 A generic call in the same position still needs independent evidence.
 Early exits supply none.
 
-The [argument planner](compiler/arguments.dx) resolves direct calls with positional and labeled arguments.
+The [argument planner](compiler/call.dx) resolves direct calls with positional and labeled arguments.
 Inference and diagnostics follow parameter order.
 Each typed argument retains its destination slot, label token if present and value in evaluation order.
-[Defaults](compiler/defaults.dx) share declaration checking with record fields.
+[Defaults](compiler/default.dx) share declaration checking with record fields.
 Omitted arguments use literal, empty-array or nullary enum defaults after specialization.
 A direct optional argument supplies the payload and receives one `Some` wrapper.
 Omission supplies `None`.
 Calls via `apply` or function values require the full stored types.
 
-The [record checker](compiler/records.dx) resolves fields in the defining namespace and preserves both the declaration and use tokens.
+The [record checker](compiler/record.dx) resolves fields in the defining namespace and preserves both the declaration and use tokens.
 Writes with `set` require a mutable field, check the value against its specialized type and return `unit/T`.
 Positional and named `new` expressions can specify type arguments or infer them from the expected result and initializers.
 Named construction and `with` copies keep explicit values in written order, even when a later field determines an earlier callback’s input.
-The checker supports optional fields and [literal and empty-array defaults](compiler/defaults.dx).
-The comparison suite includes `pair/make`, `bodies/arrow`, `sources/location` and `bodies/error`.
+The checker supports optional fields and [literal and empty-array defaults](compiler/default.dx).
+The comparison suite includes `pair/make`, `body/arrow`, `source/location` and `body/error`.
 
-The [enum checker](compiler/variants.dx) resolves cases for explicit and contextual `variant` expressions and nullary field defaults.
+The [enum checker](compiler/variant.dx) resolves cases for explicit and contextual `variant` expressions and nullary field defaults.
 It preserves declaration and use tokens, the case index and specialized payload types.
 Generic record and enum constructors can infer omitted arguments from context and payloads or fill individual `_` slots.
 The checker handles the recursive `list/prepend` constructor and `list/empty`.
 
-The [pattern checker](compiler/patterns.dx) handles enum, boolean, i32 and text patterns, including aliases, wildcards, guards and `:or` alternatives.
+The [pattern checker](compiler/pattern.dx) handles enum, boolean, i32 and text patterns, including aliases, wildcards, guards and `:or` alternatives.
 Each alternative keeps its own binding tokens.
 The guard and body refer to the first alternative’s tokens after the checker verifies matching names and types.
 The checker handles `text/format` for primitive values and now checks its own reader’s `format-error` and `location` functions.
@@ -1051,9 +1054,9 @@ Only wildcard rows can cover strings absent from the patterns.
 Record patterns bind fields in written order.
 Coverage compares them in declaration order and treats omitted fields as wildcards.
 Array patterns match an exact length or a prefix ending in `:rest`.
-The suite compares all eleven [module collector](compiler/modules.dx) bodies and all nine [source loader](compiler/sources.dx) bodies with the bootstrap.
+The suite compares all eleven [module collector](compiler/module.dx) bodies and all nine [source loader](compiler/source.dx) bodies with the bootstrap.
 
-The [trait checker](compiler/traits.dx) checks explicit and inferred function arguments and generic function references against declared bounds.
+The [trait checker](compiler/trait.dx) checks explicit and inferred function arguments and generic function references against declared bounds.
 Each bound retains the type parameter and trait declaration identities.
 The checker follows `:extends` in the declaring namespace and accepts evidence from the caller’s bounds or direct implementations on primitive and non-generic named types.
 
@@ -1081,7 +1084,7 @@ Multi-result `import/values` still requires the bootstrap.
 Standard imports supply declarations and signatures.
 Their bodies are checked only when the standard module itself is the entry.
 
-The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `deps.dx` and `ranges.dx`.
+The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
 Together these cover 361 function bodies across all 26 non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
@@ -1097,7 +1100,7 @@ The output needs no host imports.
 Arrays with elements other than `i32/T`, records, enums and host functions still require the bootstrap.
 
 The backend represents `text/T` as a non-null reference to a packed, mutable WasmGC array of 16-bit code units.
-Text operations include length, indexing, [equality and slicing](compiler/text-ops.dx).
+Text operations include length, indexing, [equality and slicing](compiler/text-op.dx).
 Slices validate the selected UTF-16 range.
 Equal literals share one global initialized at startup from passive little-endian data.
 The writer omits unused helpers, literal storage and GC types.
@@ -1117,8 +1120,8 @@ Alternative bindings follow the first matching choice, even when later choices b
 The comparison suite emits the private `separator` predicate directly from [the reader](compiler/reader.dx) and checks its result against the bootstrap for every UTF-16 code unit and signed boundary cases.
 It also compares `atom-end` and `comment-end` on text passed from an independent WasmGC module, including long inputs, surrogate pairs and invalid starting offsets.
 
-The [dependency report](compiler/deps.dx) reads files directly and deduplicates graph edges.
-For example, `./dx run --read-dir compiler compiler/deps.dx --direct deps` lists the tool’s own imports.
+The [dependency report](compiler/dependency.dx) reads files directly and deduplicates graph edges.
+For example, `./dx run --read-dir compiler compiler/dependency.dx --direct dependency` lists the tool’s own imports.
 The graph uses source spellings and does not resolve external libraries.
 See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).
 

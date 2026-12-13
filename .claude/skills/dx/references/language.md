@@ -297,7 +297,7 @@ Commands can discard an unused field read from a non-null record, including pack
 The receiver still evaluates for effects and possible traps.
 For example, discarding `(get (ref/require-non-null p) x)` still traps on null.
 
-The same rule covers unused `array/length`, `bytes/length` and `text/code-unit-length` results.
+The same rule covers unused `array/length`, `byte-array/length` and `text/code-unit-length` results.
 For example, discarding `(text/code-unit-length (array/get names i))` still checks the index and traps if it is out of range.
 
 A command can also omit a direct call whose result is unused when the compiler proves the callee terminates without effects or traps.

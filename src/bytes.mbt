@@ -1,14 +1,16 @@
 ///|
 fn byte_instruction(name : String) -> (String, Array[ValueType], ValueType)? {
   match name {
-    "bytes/repeat" => Some(("array.new $bytes", [I32, I32], BytesType))
-    "bytes/get" => Some(("array.get_u $bytes", [BytesType, I32], I32))
-    "bytes/get-signed" => Some(("array.get_s $bytes", [BytesType, I32], I32))
-    "bytes/fill" =>
+    "byte-array/repeat" => Some(("array.new $bytes", [I32, I32], BytesType))
+    "byte-array/get" => Some(("array.get_u $bytes", [BytesType, I32], I32))
+    "byte-array/get-signed" =>
+      Some(("array.get_s $bytes", [BytesType, I32], I32))
+    "byte-array/fill" =>
       Some(("array.fill $bytes", [BytesType, I32, I32, I32], UnitType))
-    "bytes/length" => Some(("array.len", [BytesType], I32))
-    "bytes/set" => Some(("array.set $bytes", [BytesType, I32, I32], UnitType))
-    "bytes/copy" =>
+    "byte-array/length" => Some(("array.len", [BytesType], I32))
+    "byte-array/set" =>
+      Some(("array.set $bytes", [BytesType, I32, I32], UnitType))
+    "byte-array/copy" =>
       Some(
         (
           "array.copy $bytes $bytes",
@@ -37,21 +39,21 @@ fn Scope::byte_operation(
   for i, arg in args {
     operands.push(self.strict_operand(arg, types[i]))
   }
-  if name == "bytes/length" {
+  if name == "byte-array/length" {
     return self.array_length(operands[0])
   }
-  if name is ("bytes/get" | "bytes/get-signed") &&
+  if name is ("byte-array/get" | "byte-array/get-signed") &&
     self.fixed_item(operands[0], args[1]) is Some(item) {
     if item.op is I32Const(n) {
       return i32_constant(
-        if name == "bytes/get-signed" {
+        if name == "byte-array/get-signed" {
           n << 24 >> 24
         } else {
           n & 255
         },
       )
     }
-    if name == "bytes/get-signed" {
+    if name == "byte-array/get-signed" {
       return strict_operation(I32, Plain("i32.extend8_s"), [item])
     }
     return strict_operation(I32, Plain("i32.and"), [
@@ -68,7 +70,7 @@ fn Scope::byte_data_operation(
   name : String,
   args : ArrayView[Form],
 ) -> CheckedExpr raise CompileError {
-  let (instruction, types, result) = if name == "bytes/from-data" {
+  let (instruction, types, result) = if name == "byte-array/from-data" {
     ("array.new_data", [I32, I32], BytesType)
   } else {
     ("array.init_data", [BytesType, I32, I32, I32], UnitType)

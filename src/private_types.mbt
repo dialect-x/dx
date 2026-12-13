@@ -152,7 +152,7 @@ fn NominalScope::function_header(
 ///|
 fn builtin_type_name(name : String) -> Bool {
   [
-    "i32/T", "i64/T", "f32/T", "f64/T", "v128/T", "bool/T", "text/T", "bytes/T",
+    "i32/T", "i64/T", "f32/T", "f64/T", "v128/T", "bool/T", "text/T", "byte-array/T",
     "funcref", "non-null-funcref", "i31/T", "extern/T", "eq/T", "arrayref", "structref",
     "exception", "unit/T", "->", "FnRef", "cont/T", "array/T", "Nullable",
   ].contains(name)
@@ -581,7 +581,11 @@ fn NominalScope::expression(
           }
         }
         if head
-          is Symbol("bytes/from-data" | "bytes/init-data" | "array/init-data") &&
+          is Symbol(
+            "byte-array/from-data"
+            | "byte-array/init-data"
+            | "array/init-data",
+          ) &&
           !args.is_empty() {
           out[1] = self.resource_name(args[0], "data")
         }

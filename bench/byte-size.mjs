@@ -16,7 +16,7 @@ for (const count of [1, 2, 6, 7, 12, 13, 32, 128, 10000, 10001]) {
     ['repeated', () => 255],
   ]) {
     const items = Array.from({length: count}, (_, i) => value(i)).join(' ')
-    const input = compiler.compile_command(entry, `(fn buffer [] bytes/T (bytes/literal ${items}))
+    const input = compiler.compile_command(entry, `(fn buffer [] byte-array/T (byte-array/literal ${items}))
 (export "buffer" buffer)
 (fn main [] unit/T ())`)
     const wasm = execFileSync('wasm-tools', ['strip', '-d', '^name$', '-'], {input})

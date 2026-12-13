@@ -15,24 +15,24 @@ export function checkScopedFile(compile) {
     ((Ok f) f) ((Err _) (trap))))
 (fn read-status [(f cli/File)] i32/T
   (match (cli/read-file f) ((Ok _) 0) ((Err e) e)))
-(fn/private step [(n i64/T) (b bytes/T)] (result/T i64/T i32/T)
+(fn/private step [(n i64/T) (b byte-array/T)] (result/T i64/T i32/T)
   (let status (callback)
     (if (< status 0) (variant result/T Err (- 0 status))
-      (variant result/T Ok (i64/+ (i64/* n (i64/from-i32 10)) (i64/from-i32 (bytes/length b)))))))
+      (variant result/T Ok (i64/+ (i64/* n (i64/from-i32 10)) (i64/from-i32 (byte-array/length b)))))))
 (fn fold [] i64/T
   (match (cli/fold-file "file" (i64/from-i32 1) step)
     ((Ok n) n) ((Err e) (i64/from-i32 (- 0 e)))))
 (fn write [] i32/T
-  (match (cli/write-file "file" (bytes/repeat 122 5000)) ((Ok _) 0) ((Err e) e)))
+  (match (cli/write-file "file" (byte-array/repeat 122 5000)) ((Ok _) 0) ((Err e) e)))
 (fn writer-alias [] cli/Writer
   (match (cli/with-open-write "file" (lambda [(w cli/Writer)] (result/T cli/Writer i32/T)
     (variant result/T Ok w))) ((Ok w) w) ((Err _) (trap))))
 (fn empty-write [(w cli/Writer)] i32/T
-  (match (cli/write-chunk w (bytes/repeat 0 0)) ((Ok _) 0) ((Err e) e)))
+  (match (cli/write-chunk w (byte-array/repeat 0 0)) ((Ok _) 0) ((Err e) e)))
 (fn/private write-parts [(w cli/Writer)] (result/T i32/T i32/T)
-  (do (try/result (cli/write-chunk w (bytes/repeat 65 2)))
-    (try/result (cli/write-chunk w (bytes/repeat 0 0)))
-    (try/result (cli/write-chunk w (bytes/repeat 66 3)))
+  (do (try/result (cli/write-chunk w (byte-array/repeat 65 2)))
+    (try/result (cli/write-chunk w (byte-array/repeat 0 0)))
+    (try/result (cli/write-chunk w (byte-array/repeat 66 3)))
     (let n (callback)
       (if (< n 0) (variant result/T Err (- 0 n)) (variant result/T Ok n)))))
 (fn parts [] i32/T

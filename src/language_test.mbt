@@ -1040,12 +1040,12 @@ test "opaque fields may contain a private type and remain inaccessible to client
 ///|
 test "packed byte literals check each expression and lower directly" {
   let forms = @dx.read(
-    "(fn empty [] bytes/T (bytes/literal)) (fn make [(x i32/T)] bytes/T (bytes/literal 256 x -1))",
+    "(fn empty [] byte-array/T (byte-array/literal)) (fn make [(x i32/T)] byte-array/T (byte-array/literal 256 x -1))",
   )
   let wat = @dx.compile_wat(forms)
   assert_true(wat.contains("array.new_fixed $bytes 0"))
   assert_true(wat.contains("array.new_fixed $bytes 3"))
-  let bad = @dx.read("(bytes/literal 1 true 3)")
+  let bad = @dx.read("(byte-array/literal 1 true 3)")
   let error = try {
     ignore(@dx.compile_wat(bad))
     None
@@ -1059,19 +1059,19 @@ test "packed byte literals check each expression and lower directly" {
 test "packed bytes lower to a mutable i8 heap with unsigned reads" {
   let wat = @dx.compile_wat(
     @dx.read(
-      "(fn make [] bytes/T (bytes/repeat 255 1)) (fn main [] i32/T (bytes/get (make) 0))",
+      "(fn make [] byte-array/T (byte-array/repeat 255 1)) (fn main [] i32/T (byte-array/get (make) 0))",
     ),
   )
   assert_true(wat.contains("(type $bytes (array (mut i8)))"))
   assert_true(wat.contains("(array.get_u $bytes"))
-  let forms = @dx.read("(bytes/get (array/repeat 255 1) 0)")
+  let forms = @dx.read("(byte-array/get (array/repeat 255 1) 0)")
   let err = try {
     ignore(@dx.compile_wat(forms))
     None
   } catch {
     e => Some(e)
   }
-  assert_true(err == Some(@dx.TypeMismatch("bytes/T", "(array/T i32/T)")))
+  assert_true(err == Some(@dx.TypeMismatch("byte-array/T", "(array/T i32/T)")))
 }
 
 ///|
@@ -2535,7 +2535,7 @@ test "pair bindings evaluate once and ignore wildcard fields" {
 test "a client can inspect Wasm custom sections by name" {
   let source =
     #|(import std/wasm)
-    #|(fn count [(bytes bytes/T)] i32/T
+    #|(fn count [(bytes byte-array/T)] i32/T
     #|  (match (wasm/custom-sections bytes "metadata")
     #|    ((Ok payloads) (array/length payloads))
     #|    ((Err (InvalidUtf8 offset)) (- 0 offset))
@@ -2547,7 +2547,7 @@ test "a client can inspect Wasm custom sections by name" {
 test "a client can read a bundled Wasm section descriptor" {
   let source =
     #|(import std/wasm)
-    #|(fn first-id [(bytes bytes/T)] i32/T
+    #|(fn first-id [(bytes byte-array/T)] i32/T
     #|  (match (wasm/sections bytes)
     #|    ((Ok (Link section _)) (get section id))
     #|    ((Ok (Empty)) 0)
@@ -2560,8 +2560,8 @@ test "a client can read a bundled Wasm section descriptor" {
 test "a Wasm continuation type carries the index of its function signature" {
   let source =
     #|(import std/wasm)
-    #|(fn signature-index [(b bytes/T)] i32/T
-    #|  (match (wasm/composite-type b 0 (bytes/length b))
+    #|(fn signature-index [(b byte-array/T)] i32/T
+    #|  (match (wasm/composite-type b 0 (byte-array/length b))
     #|    ((Ok entry) (let [ty _] entry (match ty ((Continuation i) i) (_ -1))))
     #|    ((Err _) -2)))
   ignore(@dx.compile_wat(@dx.read(source)))
@@ -2571,7 +2571,7 @@ test "a Wasm continuation type carries the index of its function signature" {
 test "stack-switching instruction operands retain their types and handler order" {
   let source =
     #|(import std/wasm)
-    #|(fn probe [(b bytes/T) (body wasm/CodeBody)] i32/T
+    #|(fn probe [(b byte-array/T) (body wasm/CodeBody)] i32/T
     #|  (match (wasm/body-instructions b body)
     #|    ((Ok (Link (ContNew t) (Link (ContBind src dst) _))) (if (= t src) dst -1))
     #|    ((Ok (Link (Resume _ (Link (OnLabel _ depth) _)) _)) depth)
@@ -2609,7 +2609,7 @@ test "wide instruction patterns expose byte offsets and pair projections" {
 test "Wasm module names expose optional text and typed errors" {
   let source =
     #|(import std/wasm)
-    #|(fn name-size [(b bytes/T)] i32/T
+    #|(fn name-size [(b byte-array/T)] i32/T
     #|  (match (wasm/module-name b)
     #|    ((Ok (Some name)) (text/code-unit-length name))
     #|    ((Ok (None)) 0)
@@ -2624,20 +2624,20 @@ test "Wasm module names expose optional text and typed errors" {
 test "debug name lookup accepts Wasm module entities and locals" {
   let source =
     #|(import std/wasm :as w)
-    #|(fn probe [(b bytes/T) (index i32/T)] i32/T
+    #|(fn probe [(b byte-array/T) (index i32/T)] i32/T
     #|  (match (w/function-name b index)
     #|    ((Ok (Some name)) (text/code-unit-length name))
     #|    ((Err (UnsortedIndex at)) at)
     #|    (_ -1)))
-    #|(fn has-tag [(b bytes/T) (index i32/T)] bool/T
+    #|(fn has-tag [(b byte-array/T) (index i32/T)] bool/T
     #|  (match (w/tag-name b index) ((Ok (Some _)) true) (_ false)))
-    #|(fn has-global [(b bytes/T) (index i32/T)] bool/T
+    #|(fn has-global [(b byte-array/T) (index i32/T)] bool/T
     #|  (match (w/global-name b index) ((Ok (Some _)) true) (_ false)))
-    #|(fn has-table [(b bytes/T) (index i32/T)] bool/T
+    #|(fn has-table [(b byte-array/T) (index i32/T)] bool/T
     #|  (match (w/table-name b index) ((Ok (Some _)) true) (_ false)))
-    #|(fn has-memory [(b bytes/T) (index i32/T)] bool/T
+    #|(fn has-memory [(b byte-array/T) (index i32/T)] bool/T
     #|  (match (w/memory-name b index) ((Ok (Some _)) true) (_ false)))
-    #|(fn has-local [(b bytes/T) (f i32/T) (local i32/T)] bool/T
+    #|(fn has-local [(b byte-array/T) (f i32/T) (local i32/T)] bool/T
     #|  (match (w/local-name b f local) ((Ok (Some _)) true) (_ false)))
   ignore(@dx.compile_wat(@dx.read(source)))
 }
@@ -2687,7 +2687,7 @@ test "each source module has at most one debug name and only the entry names the
 test "a Wasm export exposes its typed external kind and index" {
   let source =
     #|(import std/wasm)
-    #|(fn first-tag [(b bytes/T)] i32/T
+    #|(fn first-tag [(b byte-array/T)] i32/T
     #|  (match (wasm/exports b)
     #|    ((Ok (Link e _)) (match (get e kind) ((Tag) (get e index)) (_ -1)))
     #|    (_ -1)))
@@ -2700,7 +2700,7 @@ test "a Wasm export exposes its typed external kind and index" {
 test "a client can match a numeric global import" {
   let source =
     #|(import std/wasm)
-    #|(fn writable-double [(input bytes/T)] bool/T
+    #|(fn writable-double [(input byte-array/T)] bool/T
     #|  (match (wasm/imports input)
     #|    ((Ok (Link entry _)) (match (get entry descriptor) ((Global (F64) writable) writable) (_ false)))
     #|    (_ false)))
@@ -2713,7 +2713,7 @@ test "a client can match a numeric global import" {
 test "a memory import exposes its full-width minimum" {
   let source =
     #|(import std/wasm)
-    #|(fn minimum [(input bytes/T)] i64/T
+    #|(fn minimum [(input byte-array/T)] i64/T
     #|  (match (wasm/imports input)
     #|    ((Ok (Link entry _)) (match (get entry descriptor)
     #|      ((Memory memory) (get (get memory limits) minimum)) (_ (i64/from-i32 0))))
@@ -2727,7 +2727,7 @@ test "a memory import exposes its full-width minimum" {
 test "a table import exposes its reference type" {
   let source =
     #|(import std/wasm)
-    #|(fn external [(input bytes/T)] bool/T
+    #|(fn external [(input byte-array/T)] bool/T
     #|  (match (wasm/imports input)
     #|    ((Ok (Link entry _)) (match (get entry descriptor)
     #|      ((Table ref _) (match (get ref heap) ((Extern) (get ref nullable)) (_ false))) (_ false)))
@@ -2741,7 +2741,7 @@ test "a table import exposes its reference type" {
 test "a global import can carry a concrete reference type" {
   let source =
     #|(import std/wasm)
-    #|(fn index [(input bytes/T)] i32/T
+    #|(fn index [(input byte-array/T)] i32/T
     #|  (match (wasm/imports input)
     #|    ((Ok (Link entry _)) (match (get entry descriptor)
     #|      ((ReferenceGlobal ref _) (match (get ref heap) ((TypeIndex i) i) (_ -1))) (_ -1)))
@@ -2753,7 +2753,7 @@ test "a global import can carry a concrete reference type" {
 test "a compact import group retains the common descriptor even when empty" {
   let source =
     #|(import std/wasm)
-    #|(fn shared-index [(b bytes/T)] i32/T
+    #|(fn shared-index [(b byte-array/T)] i32/T
     #|  (match (wasm/import-groups b)
     #|    ((Ok (Link (Shared _ (Function index) (Empty)) _)) index)
     #|    (_ -1)))
@@ -3628,7 +3628,7 @@ test "bundled Wasm reader exposes element modes, reference types and contents" {
     (
       #|(import std/wasm)
       #|(import std/list)
-      #|(fn count [(b bytes/T)] i32/T
+      #|(fn count [(b byte-array/T)] i32/T
       #|  (match (wasm/element-segments b)
       #|    ((Ok segments) (list/fold segments 0 (lambda [n s]
       #|      (+ n (match (get s items)
@@ -5040,10 +5040,10 @@ test "default arrays reject non-null elements and unconstrained type parameters"
 ///|
 test "packed byte operations resolve local and directly imported passive segments" {
   let modules = {
-    "pkg/blobs": "(passive-data seed [5]) (fn local [] bytes/T (bytes/from-data seed 0 1))",
+    "pkg/blobs": "(passive-data seed [5]) (fn local [] byte-array/T (byte-array/from-data seed 0 1))",
   }
   let forms = @dx.read(
-    "(import pkg/blobs :as blobs) (passive-data seed [7]) (fn make [] bytes/T (let b (blobs/local) (do (bytes/init-data seed b 0 0 1) b))) (fn external [] bytes/T (bytes/from-data blobs/seed 0 1))",
+    "(import pkg/blobs :as blobs) (passive-data seed [7]) (fn make [] byte-array/T (let b (blobs/local) (do (byte-array/init-data seed b 0 0 1) b))) (fn external [] byte-array/T (byte-array/from-data blobs/seed 0 1))",
   )
   let wat = @dx.compile_wat_with_modules(forms, modules)
   assert_true(wat.contains("array.new_data $bytes $userData"))
@@ -5059,19 +5059,19 @@ test "packed byte data operations validate immediate names, arity, offsets and d
   }
   for
     (source, expected) in [
-      ("(bytes/from-data absent 0 0)", @dx.UnknownData("absent")),
-      ("(bytes/from-data 0 0 0)", @dx.InvalidData),
-      ("(bytes/from-data s 0)", @dx.WrongArity("bytes/from-data", 3)),
+      ("(byte-array/from-data absent 0 0)", @dx.UnknownData("absent")),
+      ("(byte-array/from-data 0 0 0)", @dx.InvalidData),
+      ("(byte-array/from-data s 0)", @dx.WrongArity("byte-array/from-data", 3)),
       (
-        "(passive-data s [0]) (fn f [] bytes/T (bytes/from-data s true 1))",
+        "(passive-data s [0]) (fn f [] byte-array/T (byte-array/from-data s true 1))",
         @dx.TypeMismatch("i32/T", "bool/T"),
       ),
       (
-        "(passive-data s [0]) (fn f [] unit/T (bytes/init-data s 0 0 0 0))",
-        @dx.TypeMismatch("bytes/T", "i32/T"),
+        "(passive-data s [0]) (fn f [] unit/T (byte-array/init-data s 0 0 0 0))",
+        @dx.TypeMismatch("byte-array/T", "i32/T"),
       ),
       (
-        "(import bridge) (fn f [] bytes/T (bytes/from-data pkg/blobs/seed 0 0))",
+        "(import bridge) (fn f [] byte-array/T (byte-array/from-data pkg/blobs/seed 0 0))",
         @dx.MissingImport("pkg/blobs/seed"),
       ),
     ] {
@@ -6065,8 +6065,8 @@ test "eq widening preserves nullability and rejects other heap hierarchies" {
 test "checked reference casts preserve target nullability and abstract heap type" {
   for
     target in [
-      "eq/T", "i31/T", "structref", "arrayref", "text/T", "bytes/T", "(array/T text/T)",
-      "(array/T (Nullable bytes/T))",
+      "eq/T", "i31/T", "structref", "arrayref", "text/T", "byte-array/T", "(array/T text/T)",
+      "(array/T (Nullable byte-array/T))",
     ] {
     for ty in [target, "(Nullable " + target + ")"] {
       let source = "(fn narrow [(v (Nullable eq/T))] " +
@@ -6094,8 +6094,8 @@ test "checked reference casts preserve target nullability and abstract heap type
       ("(ref/cast eq/T (ref/null-func))", @dx.ExpectedGCReference("funcref")),
       ("(ref/cast text/T (ref/null-func))", @dx.ExpectedGCReference("funcref")),
       (
-        "(struct Local []) (fn bad [(v eq/T)] (array/T (-> Local bytes/T)) (ref/cast (array/T (-> Local bytes/T)) v))",
-        @dx.InvalidCastTarget("(array/T (-> Local bytes/T))"),
+        "(struct Local []) (fn bad [(v eq/T)] (array/T (-> Local byte-array/T)) (ref/cast (array/T (-> Local byte-array/T)) v))",
+        @dx.InvalidCastTarget("(array/T (-> Local byte-array/T))"),
       ),
     ] {
     let forms = @dx.read(source)
@@ -6113,7 +6113,7 @@ test "checked reference casts preserve target nullability and abstract heap type
 test "GC identity accepts concrete heap types and generic containers" {
   for
     ty in [
-      "(array/T T)", "(Box T)", "(Choice T)", "(-> T T)", "text/T", "bytes/T",
+      "(array/T T)", "(Box T)", "(Choice T)", "(-> T T)", "text/T", "byte-array/T",
     ] {
     let source = "(struct (Box A) [(x A)]) (enum (Choice A) (Value A)) (fn (same T) [(a " +
       ty +
@@ -6186,8 +6186,8 @@ test "nullable values require an explicit operation before dereference" {
         @dx.ExpectedGCReference("T"),
       ),
       (
-        "(ref/null (Nullable bytes/T))",
-        @dx.ExpectedGCReference("(Nullable bytes/T)"),
+        "(ref/null (Nullable byte-array/T))",
+        @dx.ExpectedGCReference("(Nullable byte-array/T)"),
       ),
       ("(ref/require-non-null 0)", @dx.ExpectedNullable("i32/T")),
       (
@@ -8014,7 +8014,7 @@ test "GC array copies widen elements but preserve mutable array invariance" {
   let forms = @dx.read(
     (
       #|(fn widen [(a (array/T (Nullable eq/T))) (b (array/T i31/T))] unit/T (array/copy a 0 b 0 1))
-      #|(fn erase [(a (array/T arrayref)) (b (array/T bytes/T))] unit/T (array/copy a 0 b 0 1))
+      #|(fn erase [(a (array/T arrayref)) (b (array/T byte-array/T))] unit/T (array/copy a 0 b 0 1))
       #|(fn nullable [(a (array/T (Nullable structref))) (b (array/T structref))] unit/T (array/copy a 0 b 0 1))
     ),
   )
@@ -8167,7 +8167,7 @@ test "a client can match Wasm function-section errors and index the result" {
   let forms = @dx.read(
     (
       #|(import std/wasm :as w)
-      #|(fn first [(b bytes/T)] i32/T
+      #|(fn first [(b byte-array/T)] i32/T
       #|  (match (w/function-type-indices b)
       #|    ((Ok ids) (if (= (array/length ids) 0) -1 (array/get ids 0)))
       #|    ((Err (TrailingBytes at)) at)
@@ -8182,7 +8182,7 @@ test "a client can inspect code body offsets and sizes" {
   let forms = @dx.read(
     (
       #|(import std/wasm :as w)
-      #|(fn body-end [(bytes bytes/T)] i32/T
+      #|(fn body-end [(bytes byte-array/T)] i32/T
       #|  (match (w/code-bodies bytes)
       #|    ((Ok xs) (if (= (array/length xs) 0) 0
       #|      (let body (array/get xs 0) (+ (get body offset) (get body length)))))
@@ -8198,7 +8198,7 @@ test "body locals expose a count and absolute instruction offset" {
   let forms = @dx.read(
     (
       #|(import std/wasm :as w)
-      #|(fn first [(b bytes/T) (body w/CodeBody)] i32/T
+      #|(fn first [(b byte-array/T) (body w/CodeBody)] i32/T
       #|  (match (w/body-locals b body)
       #|    ((Ok locals) (get locals instructions-offset))
       #|    ((Err (TooManyLocals at)) at)
@@ -8214,8 +8214,8 @@ test "standalone function type exposes ordered parameter and result vectors" {
     (
       #|(import std/wasm :as w)
       #|(import std/list)
-      #|(fn arity [(bytes bytes/T)] i32/T
-      #|  (match (w/function-type bytes 0 (bytes/length bytes))
+      #|(fn arity [(bytes byte-array/T)] i32/T
+      #|  (match (w/function-type bytes 0 (byte-array/length bytes))
       #|    ((Ok entry)
       #|      (let [sig next] entry (list/fold (get sig results) 0 (lambda [n ty] (+ n 1)))))
       #|    ((Err (ExpectedFunction at)) at)
@@ -8230,8 +8230,8 @@ test "composite reader exposes mutable array element descriptors" {
   let forms = @dx.read(
     (
       #|(import std/wasm :as w)
-      #|(fn mutable-array [(b bytes/T)] bool/T
-      #|  (match (w/composite-type b 0 (bytes/length b))
+      #|(fn mutable-array [(b byte-array/T)] bool/T
+      #|  (match (w/composite-type b 0 (byte-array/length b))
       #|    ((Ok entry) (let [ty next] entry (match ty ((Array field) (get field mutable)) (_ false))))
       #|    ((Err _) false)))
     ),
@@ -8245,7 +8245,7 @@ test "type section clients resolve a function signature by module type index" {
     (
       #|(import std/wasm :as w)
       #|(import std/list)
-      #|(fn results [(b bytes/T) (index i32/T)] i32/T
+      #|(fn results [(b byte-array/T) (index i32/T)] i32/T
       #|  (match (w/type-section b)
       #|    ((Ok section) (match (w/function-type-at section index)
       #|      ((Ok sig) (list/fold (get sig results) 0 (lambda [n ty] (+ n 1))))
@@ -8668,7 +8668,7 @@ test "a Wasm instruction client can distinguish signed constants and local indic
     (
       #|(import std/list)
       #|(import std/wasm :as w)
-      #|(fn first [(bytes bytes/T) (body w/CodeBody)] i32/T
+      #|(fn first [(bytes byte-array/T) (body w/CodeBody)] i32/T
       #|  (match (w/body-instructions bytes body)
       #|    ((Ok (Link (F32Const bits) (Link (I32ReinterpretF32) _))) bits)
       #|    ((Ok (Link (F64Const bits) (Link (I64ReinterpretF64) _))) (i64/high-bits bits))
@@ -8805,7 +8805,7 @@ test "a wasm reader client can recover an expression or an invalid local index" 
   let forms = @dx.read(
     (
       #|(import std/wasm :as w)
-      #|(fn inspect [(b bytes/T) (body w/CodeBody) (sig w/FunctionType)] i32/T
+      #|(fn inspect [(b byte-array/T) (body w/CodeBody) (sig w/FunctionType)] i32/T
       #|  (match (w/expression b body sig)
       #|    ((Ok source) (text/code-unit-length source))
       #|    ((Err (UnknownLocal index)) index)
@@ -8851,7 +8851,7 @@ test "a client can recover a named function or identify a re-exported import" {
     (
       #|(import std/text)
       #|(import std/wasm :as w)
-      #|(fn recover [(bytes bytes/T) (name text/T)] text/T
+      #|(fn recover [(bytes byte-array/T) (name text/T)] text/T
       #|  (match (w/declaration bytes name)
       #|    ((Ok source) source)
       #|    ((Err (DataSection pos)) (text/of-i32 pos))
@@ -8937,7 +8937,7 @@ test "cli byte input exposes the read error separately from an empty chunk" {
         #|(fn size [] i32/T
         #|  (match (cli/read-bytes)
         #|    ((Err errno) (- 0 errno))
-        #|    ((Ok chunk) (bytes/length chunk))))
+        #|    ((Ok chunk) (byte-array/length chunk))))
       ),
     ),
   )
@@ -8949,7 +8949,7 @@ test "a decoder reports streaming offsets as i64" {
   let forms = @dx.read(
     (
       #|(import std/utf8)
-      #|(fn feed [(d utf8/Decoder) (chunk bytes/T)] i64/T
+      #|(fn feed [(d utf8/Decoder) (chunk byte-array/T)] i64/T
       #|  (match (utf8/decode-chunk d chunk)
       #|    ((Err problem) (get problem offset))
       #|    ((Ok t) (i64/from-i32 (text/code-unit-length t)))))
@@ -8985,7 +8985,7 @@ test "command files expose bounded byte reads and a checked close" {
       #|  (match (cli/open-read path)
       #|    ((Err e) (- 0 e))
       #|    ((Ok f)
-      #|      (let n (match (cli/read-file f) ((Ok b) (bytes/length b)) ((Err e) (- 0 e)))
+      #|      (let n (match (cli/read-file f) ((Ok b) (byte-array/length b)) ((Err e) (- 0 e)))
       #|        (do (cli/close-file f) n)))))
     ),
   )
@@ -8999,7 +8999,7 @@ test "scoped file callbacks infer the payload type from the callback" {
       #|(import std/cli)
       #|(fn first-size [(path text/T)] i32/T
       #|  (match (cli/with-open-read path cli/read-file)
-      #|    ((Ok chunk) (bytes/length chunk))
+      #|    ((Ok chunk) (byte-array/length chunk))
       #|    ((Err e) (- 0 e))))
     ),
   )
@@ -9029,8 +9029,8 @@ test "a parser can consume packed bytes through an aliased iterator package" {
     (
       #|(import std/iter :as cursor)
       #|(import std/lookahead :as la)
-      #|(fn open [(data bytes/T)] (la/T i32/T)
-      #|  (la/of-iter (cursor/of-bytes data)))
+      #|(fn open [(data byte-array/T)] (la/T i32/T)
+      #|  (la/of-iter (cursor/of-byte-array data)))
     ),
   )
   assert_true(@dx.compile_wat(forms).contains("array.get_u"))
@@ -12057,9 +12057,12 @@ test "concrete array patterns distinguish scalar elements sharing i32 storage" {
       ("((array _) 1) ((:is Flags _) 2) (_ 3)", @dx.UnreachablePattern),
       ("((:is (array/T (-> text/T Local)) _) 1) (_ 2)", @dx.InvalidPattern),
       ("((array _) 1) ((:is text/T _) 2) (_ 3)", @dx.UnreachablePattern),
-      ("((:is bytes/T _) 1) ((:is bytes/T _) 2) (_ 3)", @dx.UnreachablePattern),
       (
-        "((:is text/T _) 1) ((:is bytes/T _) 2) ((struct _) 3) ((i31 _) 4)",
+        "((:is byte-array/T _) 1) ((:is byte-array/T _) 2) (_ 3)",
+        @dx.UnreachablePattern,
+      ),
+      (
+        "((:is text/T _) 1) ((:is byte-array/T _) 2) ((struct _) 3) ((i31 _) 4)",
         @dx.MissingCase("eq/T", "array"),
       ),
       (
@@ -12340,9 +12343,9 @@ test "packed reference imports preserve nullability and array element identity" 
     #|(import std/pair)
     #|(type/alias Lines (array/T text/T))
     #|(import/fn first "p" "first" [Lines] (Nullable text/T))
-    #|(import/fn echo "p" "echo" [(Nullable bytes/T)] bytes/T)
-    #|(import/values split "p" "split" [bytes/T] (pair/T (Nullable text/T) bytes/T))
-    #|(fn get-buffer [(b (Nullable bytes/T))] bytes/T (echo b))
+    #|(import/fn echo "p" "echo" [(Nullable byte-array/T)] byte-array/T)
+    #|(import/values split "p" "split" [byte-array/T] (pair/T (Nullable text/T) byte-array/T))
+    #|(fn get-buffer [(b (Nullable byte-array/T))] byte-array/T (echo b))
   let wat = @dx.compile_wat(@dx.read(source))
   assert_true(wat.contains("(param (ref null $bytes)) (result (ref $bytes))"))
   assert_true(wat.contains("(result (ref null $text))"))
@@ -12361,8 +12364,8 @@ test "callback casts preserve packed storage and nullability in nested aliases" 
     #|    ((:is c/Codec _) 3)
     #|    (_ 0)))
   let codecs =
-    #|(type/alias Encode (FnRef text/T (Nullable bytes/T)))
-    #|(type/alias Decode (FnRef bytes/T (Nullable text/T)))
+    #|(type/alias Encode (FnRef text/T (Nullable byte-array/T)))
+    #|(type/alias Decode (FnRef byte-array/T (Nullable text/T)))
     #|(type/alias Codec (FnRef Encode Decode))
   let wat = @dx.compile_wat_with_modules(@dx.read(source), {
     "app/codecs": codecs,
@@ -12387,7 +12390,7 @@ test "callback casts and patterns check the whole nested signature" {
   let wat = @dx.compile_wat_with_modules(@dx.read(source), { "api": api })
   assert_true(wat.contains("ref.test (ref $native"))
   assert_true(wat.contains("ref.cast (ref null $native"))
-  for bad in ["(Nullable (-> bytes/T Local))", "(-> Local i32/T)"] {
+  for bad in ["(Nullable (-> byte-array/T Local))", "(-> Local i32/T)"] {
     let nested = "(FnRef (Nullable (FnRef " + bad + ")) i32/T)"
     for
       (body, expected) in [
@@ -12628,7 +12631,7 @@ test "a wasm recovery client can select named exports and handle an empty select
   let source =
     #|(import std/text)
     #|(import std/wasm)
-    #|(fn recover [(bytes bytes/T) (names (array/T text/T))] text/T
+    #|(fn recover [(bytes byte-array/T) (names (array/T text/T))] text/T
     #|  (match (wasm/declarations bytes names)
     #|    ((Ok source) source)
     #|    ((Err (UnknownExport name)) name)
@@ -13335,7 +13338,7 @@ test "wasm source map URL reader requires bytes" {
   } catch {
     e => Some(e)
   }
-  assert_true(err is Some(@dx.TypeMismatch("bytes/T", "text/T")))
+  assert_true(err is Some(@dx.TypeMismatch("byte-array/T", "text/T")))
 }
 
 ///|
@@ -13758,10 +13761,10 @@ test "maybe-get returns optional items across indexed collections" {
   let forms = @dx.read(
     (
       #|(import std/array)
-      #|(import std/bytes)
+      #|(import std/byte-array)
       #|(import std/vector)
       #|(import std/option)
-      #|(fn byte [(xs bytes/T)] (option/T i32/T) (bytes/maybe-get xs 0))
+      #|(fn byte [(xs byte-array/T)] (option/T i32/T) (byte-array/maybe-get xs 0))
       #|(fn fixed [(xs (array/T bool/T))] (option/T bool/T) (array/maybe-get xs 0))
       #|(fn growable [(xs (vector/T text/T))] (option/T text/T) (vector/maybe-get xs 0))
     ),
@@ -13954,7 +13957,7 @@ test "WebSocket header reads expose partial input without host imports" {
   let forms = @dx.read(
     (
       #|(import std/websocket :as ws)
-      #|(fn needed [(data bytes/T)] i32/T
+      #|(fn needed [(data byte-array/T)] i32/T
       #|  (match (ws/read-header (variant ws/Role Server) data (i64/from-i32 1024))
       #|    ((Err (Incomplete n)) n)
       #|    ((Ok header) (get header size))
@@ -13971,12 +13974,12 @@ test "WebSocket senders supply a client key and carry mask position between chun
   let forms = @dx.read(
     (
       #|(import std/websocket :as ws)
-      #|(fn send [(key i32/T) (chunk bytes/T)] bytes/T
-      #|  (let length (i64/from-i32 (bytes/length chunk))
+      #|(fn send [(key i32/T) (chunk byte-array/T)] byte-array/T
+      #|  (let length (i64/from-i32 (byte-array/length chunk))
       #|    (match (ws/write-header (variant ws/Sender FromClient key) true (variant ws/Opcode Binary) length)
       #|      ((Ok h) h)
       #|      ((Err _) (trap)))))
-      #|(fn next [(key i32/T) (a bytes/T) (b bytes/T)] i32/T
+      #|(fn next [(key i32/T) (a byte-array/T) (b byte-array/T)] i32/T
       #|  (get (ws/mask-chunk key (get (ws/mask-chunk key 0 a) next) b) next))
     ),
   )
@@ -14019,7 +14022,7 @@ test "WebSocket receiver composes header validation and bounded payload chunks" 
     (
       #|(import std/websocket :as ws)
       #|(import std/result)
-      #|(fn chunk [(s ws/Receiver) (h ws/Header) (data bytes/T)] (result/T ws/Chunk ws/ReceiveError)
+      #|(fn chunk [(s ws/Receiver) (h ws/Header) (data byte-array/T)] (result/T ws/Chunk ws/ReceiveError)
       #|  (ws/receive (try/result (ws/begin-frame s h)) data))
       #|(fn complete [(c ws/Chunk)] bool/T
       #|  (match (get c payload)
@@ -14039,13 +14042,13 @@ test "WebSocket close payloads distinguish absent status from a wire code" {
     (
       #|(import std/websocket :as ws)
       #|(import std/result)
-      #|(fn code [(data bytes/T)] i32/T
+      #|(fn code [(data byte-array/T)] i32/T
       #|  (match (ws/read-close data)
       #|    ((Ok (NoStatus)) 0)
       #|    ((Ok (Status code _)) code)
       #|    ((Err (BadCode code)) (- 0 code))
       #|    (_ -1)))
-      #|(fn normal [] (result/T bytes/T ws/CloseError)
+      #|(fn normal [] (result/T byte-array/T ws/CloseError)
       #|  (ws/write-close (variant ws/ClosePayload Status 1000 "done")))
     ),
   )
@@ -14081,7 +14084,7 @@ test "WebSocket close transitions consume a validated peer payload without host 
     (
       #|(import std/websocket :as ws)
       #|(import std/result)
-      #|(fn reply [(body bytes/T)] (result/T ws/CloseStep ws/CloseError)
+      #|(fn reply [(body byte-array/T)] (result/T ws/CloseStep ws/CloseError)
       #|  (ws/close-step (ws/closing (variant ws/Role Server))
       #|    (variant ws/CloseEvent PeerClose (try/result (ws/read-close body)))))
       #|(fn stop [(step ws/CloseStep)] bool/T (get step stop-writes))
@@ -14115,11 +14118,11 @@ test "process commands expose only a typed host call and separate argument memor
 test "repeatable integer options decode to typed arrays without a host" {
   let forms = @dx.read(
     (
-      #|(import std/args)
+      #|(import std/argument)
       #|(fn columns [(argv (array/T text/T))] (array/T i32/T)
-      #|  (let specs (array/literal _ (args/integers "column" "c" :min 0 :required true))
-      #|    (match (args/parse "select" "" specs argv)
-      #|      ((Ok (Run opts)) (args/numbers opts "column"))
+      #|  (let specs (array/literal _ (argument/integers "column" "c" :min 0 :required true))
+      #|    (match (argument/parse "select" "" specs argv)
+      #|      ((Ok (Run opts)) (argument/numbers opts "column"))
       #|      (_ (array/literal _)))))
     ),
   )
@@ -14132,11 +14135,11 @@ test "repeatable integer options decode to typed arrays without a host" {
 test "command arguments parse declarations, version and generated help without a host" {
   let forms = @dx.read(
     (
-      #|(import std/args)
+      #|(import std/argument)
       #|(fn verbose [(argv (array/T text/T))] i32/T
-      #|  (let specs (array/literal args/Spec (args/flag "verbose" "v" "Trace work.") (args/version "1.2"))
-      #|    (match (args/parse "demo" "" specs argv)
-      #|      ((Ok (Run options)) (args/count options "verbose"))
+      #|  (let specs (array/literal argument/Spec (argument/flag "verbose" "v" "Trace work.") (argument/version "1.2"))
+      #|    (match (argument/parse "demo" "" specs argv)
+      #|      ((Ok (Run options)) (argument/count options "verbose"))
       #|      ((Ok (Version value)) (text/code-unit-length value))
       #|      ((Ok (Help _)) -1)
       #|      ((Err (UnknownOption _ (Some hint))) (text/code-unit-length hint))
@@ -14155,7 +14158,7 @@ test "captured output keeps process status and bytes distinct" {
       #|(import std/process)
       #|(fn count [(path text/T)] i32/T
       #|  (match (process/capture path (array/literal text/T) 32)
-      #|    ((Ok output) (bytes/length (get output stdout)))
+      #|    ((Ok output) (byte-array/length (get output stdout)))
       #|    ((Err (OutputLimit)) -1)
       #|    (_ -2)))
     ),
@@ -14167,15 +14170,15 @@ test "captured output keeps process status and bytes distinct" {
 test "command arguments dispatch a typed subcommand without a host" {
   let forms = @dx.read(
     (
-      #|(import std/args)
+      #|(import std/argument)
       #|(enum Mode (Build) (Run))
       #|(fn route [(argv (array/T text/T))] i32/T
-      #|  (let commands (array/literal (args/Command Mode)
-      #|    (args/command (variant Mode Build) "build" "" (array/literal args/Spec))
-      #|    (args/command (variant Mode Run) "run" "" (array/literal args/Spec (args/rest "args" ""))))
-      #|    (match (args/dispatch "demo" "" (array/literal args/Spec (args/flag "trace" "t" "")) commands argv)
+      #|  (let commands (array/literal (argument/Command Mode)
+      #|    (argument/command (variant Mode Build) "build" "" (array/literal argument/Spec))
+      #|    (argument/command (variant Mode Run) "run" "" (array/literal argument/Spec (argument/rest "args" ""))))
+      #|    (match (argument/dispatch "demo" "" (array/literal argument/Spec (argument/flag "trace" "t" "")) commands argv)
       #|      ((Ok (Selected (Build) _)) 0)
-      #|      ((Ok (Selected (Run) opts)) (args/count opts "args"))
+      #|      ((Ok (Selected (Run) opts)) (argument/count opts "args"))
       #|      ((Ok (Version _)) -3)
       #|      ((Ok (Usage _)) -1)
       #|      ((Err _) -2))))
@@ -14245,16 +14248,16 @@ test "contextual array literals in imported modules preserve the inference marke
 test "command arguments complete choices without a host or command handler" {
   let forms = @dx.read(
     (
-      #|(import std/args)
+      #|(import std/argument)
       #|(fn candidates [(words (array/T text/T))] (array/T text/T)
-      #|  (args/complete
+      #|  (argument/complete
       #|    (array/literal _
-      #|      (args/one-of (args/option "mode" "m" "MODE" "")
+      #|      (argument/one-of (argument/option "mode" "m" "MODE" "")
       #|        (array/literal _ "slow" "fast")))
       #|    words))
       #|(fn commands [(words (array/T text/T))] (array/T text/T)
-      #|  (args/complete-commands (array/literal args/Spec)
-      #|    (array/literal (args/Command i32/T) (args/command 1 "build" "" (array/literal _)))
+      #|  (argument/complete-commands (array/literal argument/Spec)
+      #|    (array/literal (argument/Command i32/T) (argument/command 1 "build" "" (array/literal _)))
       #|    words))
     ),
   )
@@ -14654,7 +14657,7 @@ test "LEB128 wide fields keep the full i64 payload" {
     #|(import std/leb128)
     #|(fn roundtrip [(value i64/T)] i64/T
     #|  (let buf (leb128/encode-u64 value)
-    #|    (match (leb128/read-u64 buf 0 (bytes/length buf))
+    #|    (match (leb128/read-u64 buf 0 (byte-array/length buf))
     #|      ((Ok n) (get n value))
     #|      (_ (trap)))))
   let wat = @dx.compile_wat(@dx.read(source))
@@ -15066,7 +15069,7 @@ test "bare alias constructors locate a missing record parameter at the owner" {
 test "directory decoding is independent of the WASI directory reader" {
   let decoder =
     #|(import std/directory)
-    #|(fn count [(data bytes/T)] i32/T
+    #|(fn count [(data byte-array/T)] i32/T
     #|  (match (directory/decode-page data 4096 (i64/from-i32 0))
     #|    ((Ok page) (array/length (get page entries)))
     #|    ((Err _) -1)))

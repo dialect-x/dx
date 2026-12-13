@@ -11,7 +11,7 @@ export function checkByteFields(compile) {
 function checkBytePatterns(compile) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
     (fn classify [(n i32/T)] i32/T
-      (match (bytes/literal n)
+      (match (byte-array/literal n)
         ((:bytes) -1)
         ((:bytes (:or 0 255) :rest) 0)
         ((:bytes (:as (:range 1 127) x) :rest) (- 0 x))
@@ -45,21 +45,21 @@ function checkPackedPatterns(compile) {
 function checkOrder(compile, endian) {
   const little = endian === 'le'
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
-    (import std/bytes)
+    (import std/byte-array)
     (import std/option)
-    (fn make [(n i32/T)] bytes/T (bytes/create n))
-    (fn put [(b bytes/T) (i i32/T) (n i32/T)] unit/T (bytes/set b i n))
-    (fn byte-at [(b bytes/T) (i i32/T)] i32/T (bytes/get b i))
-    (fn write16 [(b bytes/T) (i i32/T) (v i32/T)] bool/T (bytes/write-i16-${endian} b i v))
-    (fn write32 [(b bytes/T) (i i32/T) (v i32/T)] bool/T (bytes/write-i32-${endian} b i v))
-    (fn write64 [(b bytes/T) (i i32/T) (v i64/T)] bool/T (bytes/write-i64-${endian} b i v))
-    (fn read64 [(b bytes/T) (i i32/T) (fallback i64/T)] i64/T
-      (option/value-or (bytes/read-i64-${endian} b i) fallback))
+    (fn make [(n i32/T)] byte-array/T (byte-array/create n))
+    (fn put [(b byte-array/T) (i i32/T) (n i32/T)] unit/T (byte-array/set b i n))
+    (fn byte-at [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))
+    (fn write16 [(b byte-array/T) (i i32/T) (v i32/T)] bool/T (byte-array/write-i16-${endian} b i v))
+    (fn write32 [(b byte-array/T) (i i32/T) (v i32/T)] bool/T (byte-array/write-i32-${endian} b i v))
+    (fn write64 [(b byte-array/T) (i i32/T) (v i64/T)] bool/T (byte-array/write-i64-${endian} b i v))
+    (fn read64 [(b byte-array/T) (i i32/T) (fallback i64/T)] i64/T
+      (option/value-or (byte-array/read-i64-${endian} b i) fallback))
     (fn/private result [(v (option/T i32/T))] i64/T
       (match v ((Some n) (i64/from-i32 n)) ((None) (i64/literal "4294967296"))))
-    (fn u16 [(b bytes/T) (i i32/T)] i64/T (result (bytes/read-u16-${endian} b i)))
-    (fn i16 [(b bytes/T) (i i32/T)] i64/T (result (bytes/read-i16-${endian} b i)))
-    (fn read32 [(b bytes/T) (i i32/T)] i64/T (result (bytes/read-i32-${endian} b i)))`))).exports
+    (fn u16 [(b byte-array/T) (i i32/T)] i64/T (result (byte-array/read-u16-${endian} b i)))
+    (fn i16 [(b byte-array/T) (i i32/T)] i64/T (result (byte-array/read-i16-${endian} b i)))
+    (fn read32 [(b byte-array/T) (i i32/T)] i64/T (result (byte-array/read-i32-${endian} b i)))`))).exports
   const pattern = Uint8Array.of(0, 0xff, 0x80, 0, 0xff, 0xff, 0xff, 0xff)
   const view = new DataView(pattern.buffer)
   for (let length = 0; length <= pattern.length; length++) {

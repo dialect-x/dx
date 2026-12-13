@@ -20,16 +20,16 @@ const client = `(import std/result)
 (fn text-of [(a (array/T i32/T))] text/T (text/from-code-units a 0 (array/length a)))
 (fn length-of [(s text/T)] i32/T (text/code-unit-length s))
 (fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
-(fn bytes-of [(n i32/T)] bytes/T (bytes/repeat 0 n))
-(fn put-byte [(a bytes/T) (i i32/T) (v i32/T)] unit/T (bytes/set a i v))
-(fn byte-at [(a bytes/T) (i i32/T)] i32/T (bytes/get a i))
-(fn byte-count [(a bytes/T)] i32/T (bytes/length a))
+(fn bytes-of [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
+(fn put-byte [(a byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set a i v))
+(fn byte-at [(a byte-array/T) (i i32/T)] i32/T (byte-array/get a i))
+(fn byte-count [(a byte-array/T)] i32/T (byte-array/length a))
 (fn (error-at T) [(r (result/T T i32/T))] i32/T (match r ((Ok _) -1) ((Err at) at)))
 (fn encode-error [(s text/T)] i32/T (error-at (utf8/encode s)))
-(fn range-error [(b bytes/T) (start i32/T) (end i32/T)] i32/T (error-at (utf8/decode-range b start end)))
-(fn decode-error [(b bytes/T)] i32/T (error-at (utf8/decode b)))
-(fn encoded [(s text/T)] bytes/T (result/value-or (utf8/encode s) (bytes/repeat 0 0)))
-(fn decoded [(b bytes/T)] text/T (result/value-or (utf8/decode b) ""))`
+(fn range-error [(b byte-array/T) (start i32/T) (end i32/T)] i32/T (error-at (utf8/decode-range b start end)))
+(fn decode-error [(b byte-array/T)] i32/T (error-at (utf8/decode b)))
+(fn encoded [(s text/T)] byte-array/T (result/value-or (utf8/encode s) (byte-array/repeat 0 0)))
+(fn decoded [(b byte-array/T)] text/T (result/value-or (utf8/decode b) ""))`
 
 function toText(api, s) {
   const units = api.units(s.length)
@@ -138,7 +138,7 @@ export function checkStreamingUtf8(compile) {
   const binary = compile(client + `
 (import std/pair)
 (fn make [] utf8/Decoder (utf8/decoder))
-(fn/private feed [(d utf8/Decoder) (b bytes/T)] (pair/T i64/T text/T)
+(fn/private feed [(d utf8/Decoder) (b byte-array/T)] (pair/T i64/T text/T)
   (match (utf8/decode-chunk d b)
     ((Ok s) (pair/make (i64/from-i32 -1) s))
     ((Err problem) (pair/make (get problem offset) (get problem prefix)))))

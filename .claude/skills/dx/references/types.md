@@ -8,7 +8,7 @@ Write a zero-parameter alias as a bare name.
 
 ## Module-backed types
 
-Use `i32/T`, `i64/T`, `f32/T`, `f64/T`, `v128/T`, `i31/T`, `eq/T`, `bool/T`, `unit/T`, `text/T` and `bytes/T` directly in annotations.
+Use `i32/T`, `i64/T`, `f32/T`, `f64/T`, `v128/T`, `i31/T`, `eq/T`, `bool/T`, `unit/T`, `text/T` and `byte-array/T` directly in annotations.
 An array takes one element type, as in `(array/T text/T)`.
 In a file with `(import std/i64 :as n)`, `n/T` names the type and `n/*` multiplies two values of that type.
 Generated WAT uses WebAssembly’s native type names.
@@ -247,7 +247,7 @@ Use `:field` inside the field braces of `new` or `with` when the value has the s
 For example, `(new Job {:item retries 2})` expands to `(new Job {item item retries 2})`.
 A contextual constructor can use `(new {:item})`.
 In a copy, `(with job {:item})` replaces just the item.
-See the [option declarations](../../../../std/args.dx) and [executable cases](../../../../tests/fields_test.dx).
+See the [option declarations](../../../../std/argument.dx) and [executable cases](../../../../tests/fields_test.dx).
 
 The value follows ordinary name lookup, including shadowing and closure capture.
 Shorthand can mix with explicit fields in any order.
@@ -336,7 +336,7 @@ For an array field such as `(items (array/T A) :default (array/literal _))`, eac
 A `with` update retains the existing array unless you replace it.
 The compiler checks [defaults](language.md#parameter-defaults) at declaration time, even for unused records in imported modules.
 Each instance has its own mutable fields.
-See the [executable cases](../../../../tests/fields_test.dx) and [positional option builder](../../../../std/args.dx).
+See the [executable cases](../../../../tests/fields_test.dx) and [positional option builder](../../../../std/argument.dx).
 
 Use `(variant _ Case)` for a case without a payload.
 The field type determines the enum, even through an alias or a later declaration.
@@ -679,7 +679,7 @@ See [copy](../../../../examples/copy.dx) and [cat](../../../../examples/cat.dx) 
 
 ### Byte patterns
 
-Match a `bytes/T` buffer with `(:bytes)` for empty, `(:bytes a b)` for exactly two bytes or `(:bytes a b :rest)` for at least two.
+Match a `byte-array/T` buffer with `(:bytes)` for empty, `(:bytes a b)` for exactly two bytes or `(:bytes a b :rest)` for at least two.
 A trailing `:rest` ignores the remainder without copying it.
 The length check precedes the reads, so a short buffer safely falls through.
 Use [array patterns](#array-patterns) for an `(array/T i32/T)`.
@@ -690,17 +690,17 @@ The checker uses that range when checking coverage.
 For example, these arms cover every possible buffer.
 
 ```dx
-(fn/private leading-byte [(data bytes/T)] i32/T
+(fn/private leading-byte [(data byte-array/T)] i32/T
   (match data
     ((:bytes) -1)
     ((:bytes (:range 0 127) :rest) 0)
     ((:bytes (:as (:range 128 255) high) :rest) high)))
 
 (test "byte patterns read the high bit without sign extension"
-  (and (= (leading-byte (bytes/literal)) -1)
-    (= (leading-byte (bytes/literal 127 255)) 0)
-    (= (leading-byte (bytes/literal 128)) 128)
-    (= (leading-byte (bytes/literal 255 0)) 255)))
+  (and (= (leading-byte (byte-array/literal)) -1)
+    (= (leading-byte (byte-array/literal 127 255)) 0)
+    (= (leading-byte (byte-array/literal 128)) 128)
+    (= (leading-byte (byte-array/literal 255 0)) 255)))
 ```
 
 The [Wasm reader](wasm-reader.md) uses a fixed eight-byte prefix to recognize a valid header.
@@ -925,7 +925,7 @@ Include an unused type argument or an empty array to exercise identity independe
 The compiler records package names during type resolution and emits the markers with each Wasm recursion group.
 [Cast eligibility](../../../../src/nullable.mbt) · [Heap type emission](../../../../src/heap_groups.mbt) · [Enum linking tests](../../../../verify/nominal-enums.mjs)
 
-Use `(eq/of-ref obj)` to give a record, enum, array, text, `bytes/T`, closure or i31 the common type `eq/T`.
+Use `(eq/of-ref obj)` to give a record, enum, array, text, `byte-array/T`, closure or i31 the common type `eq/T`.
 A nullable reference widens to `(Nullable eq/T)`.
 Widen both sides to compare different source types with `ref/same`, or widen each element in `(array/literal eq/T (eq/of-ref box) (eq/of-ref items))`.
 An imported function can accept and return `eq/T`.
@@ -971,7 +971,7 @@ A guard only selects an arm when its predicate succeeds, so its kind remains ava
 
 Match an unknown WasmGC array with `((array a) (array/length a))` on an `eq/T` or `(Nullable eq/T)` subject, including inside enum fields.
 The name has type `arrayref`.
-Its length counts Wasm elements, so `"A🙂"` has length three and a two-byte `bytes/T` buffer has length two.
+Its length counts Wasm elements, so `"A🙂"` has length three and a two-byte `byte-array/T` buffer has length two.
 Use `(array _)` to check the heap kind alone.
 
 A function reference can be tested with `(ref/test (FnRef bool/T bool/T) value)` or narrowed with `ref/cast`.
@@ -981,7 +981,7 @@ The checker examines every nested parameter and result.
 For records, enums and arrays, the same eligibility rule applies as for a direct cast to that concrete type.
 This includes package records with a stable nominal identity, generic package enums whose arguments retain their identity and arrays of supported scalars, packed types, abstract references, functions or package types.
 A top-level record without a package identity cannot be used as evidence of a callback signature.
-A callback can accept or return `text/T` or `bytes/T`, including nullable forms.
+A callback can accept or return `text/T` or `byte-array/T`, including nullable forms.
 A closure inside the signature must have stable runtime identity for every parameter and its result, including nested callbacks.
 A nullable target preserves null.
 For a non-null target, `(apply (ref/cast (FnRef i32/T i32/T) f) 42)` calls the original function or traps at the cast.
@@ -1071,7 +1071,7 @@ Placing that arm first would make both packed patterns unreachable.
 (fn size [(v eq/T)] i32/T
   (match v
     ((:is text/T s) (text/code-unit-length s))
-    ((:is bytes/T b) (bytes/length b))
+    ((:is byte-array/T b) (byte-array/length b))
     ((array a) (array/length a))
     (_ -1)))
 ```
@@ -1120,7 +1120,7 @@ dX closures are heap objects.
 Raw `funcref` values cannot be operands of Wasm `ref.eq`.
 
 Use `(ref/cast Target value)` to narrow an equality reference.
-Supported targets include `eq/T`, `i31/T`, `text/T`, `bytes/T`, `arrayref`, `structref`, closures with stable signatures and nongeneric records and enums declared in a package.
+Supported targets include `eq/T`, `i31/T`, `text/T`, `byte-array/T`, `arrayref`, `structref`, closures with stable signatures and nongeneric records and enums declared in a package.
 A package record or enum application is also a target when each type argument has a stable identity.
 Supported arguments include scalar types, text, bytes, i31, abstract Wasm references and named package records and enums with stable arguments.
 Nullable and array layers preserve their order.

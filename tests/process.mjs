@@ -28,7 +28,7 @@ export function checkProcess(compile, work) {
     ((Ok output) (status (variant (result/T process/Status process/Error) Ok (get output status))))
     ((Err e) (status (variant (result/T process/Status process/Error) Err e)))))
 (fn byte-at [(r (result/T process/Output process/Error)) (i i32/T)] i32/T
-  (match r ((Ok output) (bytes/get (get output stdout) i)) (_ (trap))))
+  (match r ((Ok output) (byte-array/get (get output stdout) i)) (_ (trap))))
 (fn many [(n i32/T)] i32/T
   (status (process/run "/bin/x" (array/repeat "" n))))`))
   assert.deepEqual(WebAssembly.Module.imports(mod), [{module: 'dx_process_v1', name: 'run', kind: 'function'}])

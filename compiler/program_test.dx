@@ -1,22 +1,22 @@
 (import program)
-(import signatures)
-(import sources)
-(import symbols)
+(import signature)
+(import source)
+(import symbol)
 (import std/array)
 (import std/result)
 (import std/text)
 
 (fn/private check [(input text/T) (dependency text/T)]
-  (result/T (array/T program/Function) signatures/Error)
+  (result/T (array/T program/Function) signature/Error)
   (let/* [
-    (loaded (sources/load "app.dx" (lambda [path]
+    (loaded (source/load "app.dx" (lambda [path]
       (match path
         ("app.dx" (variant _ Ok input))
         ("dep.dx" (variant _ Ok dependency))
         ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T)) (fn (same (A Eq)) [(x A) (y A)] bool/T true) (impl Eq bool/T (equal same-bool)) (fn same-bool [(x bool/T) (y bool/T)] bool/T true)"))
         (_ (variant _ Err path)))) :standard true))
     (graph (match loaded ((Ok tree) tree) (_ (trap))))
-    (index (match (symbols/collect graph) ((Ok table) table) (_ (trap))))]
+    (index (match (symbol/collect graph) ((Ok table) table) (_ (trap))))]
     (program/check graph index)))
 
 (test "graph checking shares definitions across a cycle and retains imported signatures"
@@ -34,7 +34,7 @@
     ((Err {source {path "dep.dx"} message "function result expects bool/T, got i32/T"}) true)
     (_ false)))
 
-(fn/private recursive [(item text/T)] (result/T (array/T program/Function) signatures/Error)
+(fn/private recursive [(item text/T)] (result/T (array/T program/Function) signature/Error)
   (check (text/format "(import std/equal :as e) "
     "(struct (Root T Tag) [(next (Branch T Tag))] :derive [e/Eq]) "
     "(enum (Branch X Y) (End X) (More (Root X Y)) :derive [e/Eq]) "

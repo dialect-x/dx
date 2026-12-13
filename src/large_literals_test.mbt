@@ -26,7 +26,7 @@ test "byte storage compares signed immediate sizes with segment overhead" {
     ] {
     let source =
       $|(module/exports explicit)
-      $|(fn buffer [(x i32/T)] bytes/T (bytes/literal \{values}))
+      $|(fn buffer [(x i32/T)] byte-array/T (byte-array/literal \{values}))
       $|(export "buffer" buffer)
       $|(fn main [] unit/T ())
     for command in [false, true] {
@@ -41,9 +41,9 @@ test "byte storage compares signed immediate sizes with segment overhead" {
 test "byte segments share low bytes across live functions and stay passive" {
   let source =
     #|(passive-data user [42])
-    #|(fn a [] bytes/T (bytes/literal -128 -127 -126 -125 -124 -123 -122))
-    #|(fn b [] bytes/T (bytes/literal 128 129 130 131 132 133 134))
-    #|(fn c [] bytes/T (bytes/literal 134 133 132 131 130 129 128))
+    #|(fn a [] byte-array/T (byte-array/literal -128 -127 -126 -125 -124 -123 -122))
+    #|(fn b [] byte-array/T (byte-array/literal 128 129 130 131 132 133 134))
+    #|(fn c [] byte-array/T (byte-array/literal 134 133 132 131 130 129 128))
   let wat = @dx.compile_source_with_loader(source, _ => "")
   assert_eq(wat.split("(data $byteData").count(), 3)
   assert_eq(wat.split("array.new_data $bytes $byteData0 ").count(), 3)

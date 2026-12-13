@@ -24,8 +24,8 @@ With `--entry FILE`, lookup follows local imports under a directory grant.
 For example, query the compiler’s own sources from the repository root.
 
 ```sh
-./dx run --read-dir compiler compiler/lookup.dx --entry lookup.dx fn symbols/lookup
-./dx run --read-dir compiler compiler/lookup.dx --entry lookup.dx --from sources fn modules/collect
+./dx run --read-dir compiler compiler/lookup.dx --entry lookup.dx fn symbol/lookup
+./dx run --read-dir compiler compiler/lookup.dx --entry lookup.dx --from source fn module/collect
 ```
 
 Use a relative entry path under the grant.
@@ -50,11 +50,11 @@ These examples exercise a higher-order generic function and the dX signature che
 
 ```sh
 ./dx run compiler/lookup.dx signature map < std/array.dx
-./dx run --read-dir . compiler/lookup.dx --std --entry compiler/functions.dx signature check
+./dx run --read-dir . compiler/lookup.dx --std --entry compiler/function.dx signature check
 ```
 
 The first prints `(-> (array/T A) (-> A B) (array/T B))`.
-The second prints `(-> symbols/T symbols/Definition (result/T T signatures/Error))`.
+The second prints `(-> symbol/T symbol/Definition (result/T T signature/Error))`.
 A signature query checks ordinary parameter names, type arguments, visibility and alias expansion.
 It accepts repeated discard parameters.
 It requires explicit annotations and simple binders.
@@ -135,17 +135,17 @@ The dX checker accepts unit, booleans, text, integral i32 literals, parameter an
 It checks both branches, even for constant conditions.
 Calls can be recursive because only the selected function’s body is checked.
 
-Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/modules.dx body begin-scope bind collect` to exercise map and set constraints.
-Inspect `functions/T` for the resolved bounds and `traits/check` for the check after argument inference.
+Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/module.dx body begin-scope bind collect` to exercise map and set constraints.
+Inspect `function/T` for the resolved bounds and `trait/check` for the check after argument inference.
 A type parameter can use the bounds of its own binder.
 A concrete key needs an implementation of each required trait, including parents.
 The checker uses `ref/same` to compare declaration identities.
 
-For defaults, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/sources.dx body load`.
+For defaults, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/source.dx body load`.
 The printed arrow includes the trailing boolean.
 Direct calls may omit it or name it with `:standard`.
-Use `arguments/plan` to inspect written values and omitted slots, then `arguments/order` for the permutation used by type inference.
-Check `bodies/Argument` for the final slot and label.
+Use `call/plan` to inspect written values and omitted slots, then `call/order` for the permutation used by type inference.
+Check `body/Argument` for the final slot and label.
 Only direct calls wrap optional payloads and insert omitted values.
 A stored function and `apply` take the complete arrow.
 
@@ -158,7 +158,7 @@ The numeric subset includes `i64/literal` with signed decimal text, `f64/reinter
 For nested calls, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body expand strings product`.
 In `expand`, the result of the outer fold guides the inner empty list.
 In `strings` and `product`, the callback signature supplies the option declaration while the payload determines its element type.
-Use `body branch collect-arms finish-inputs` on `compiler/bodies.dx` to check how the checker handles deferred expressions.
+Use `body branch collect-arms finish-inputs` on `compiler/body.dx` to check how the checker handles deferred expressions.
 
 Direct calls and `apply` infer type arguments through arrays, named types, aliases and callback signatures.
 An earlier argument can supply the expected type of a later one.
@@ -211,12 +211,12 @@ Each guard and body can use the bindings of its own pattern.
 A guarded arm leaves the same cases available to later arms.
 To check nested patterns in the checker itself, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body specialize`.
 
-Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/modules.dx body header module-name visit` to check nested record and array patterns in one batch.
-For field identity, inspect the projections in `patterns/Op` before coverage reorders them.
+Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/module.dx body header module-name visit` to check nested record and array patterns in one batch.
+For field identity, inspect the projections in `pattern/Op` before coverage reorders them.
 Each projection keeps the label occurrence, resolved field and typed subpattern.
 Even shorthand such as `{:ok}` has separate label and binder tokens.
 
-Try `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/modules.dx body valid-path valid` for text alternatives inside a callback.
+Try `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/module.dx body valid-path valid` for text alternatives inside a callback.
 Distinct spellings of the same decoded string cover the same values.
 
 Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body separator` for a mix of integer literals and ranges inside one alternative group.
@@ -234,7 +234,7 @@ The successful value can differ from the enclosing success type.
 A `:map-error` callback translates the operand’s error into the error expected at the return site.
 Inference from a mapper back into an unresolved operand still needs the bootstrap.
 
-To exercise derived bounds, run the graph query with `--entry compiler/symbols.dx`.
+To exercise derived bounds, run the graph query with `--entry compiler/symbol.dx`.
 The index uses derived equality and hashing on its key.
 See `derive.dx` for field requirements on standard `Eq`, `Hash` and `Ord`.
 

@@ -48,7 +48,7 @@
     (null false)))
 
 (test "present byte and text values support literal patterns"
-  (and (match (ref/nullable (bytes/literal 255))
+  (and (match (ref/nullable (byte-array/literal 255))
     ((non-null (:bytes 255)) true)
     (_ false))
     (match (ref/nullable "ready")

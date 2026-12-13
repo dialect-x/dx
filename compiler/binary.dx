@@ -1,5 +1,5 @@
 (import std/array)
-(import std/bytes)
+(import std/byte-array)
 (import std/equal)
 (import std/iter)
 (import std/map)
@@ -8,8 +8,8 @@
 
 ;; Use to finish an instruction buffer.
 ;; Pack the accumulated octets into a fresh byte array.
-(fn bytes [(out (vector/T i32/T))] bytes/T
-  (bytes/of-array (array/of-vector out)))
+(fn bytes [(out (vector/T i32/T))] byte-array/T
+  (byte-array/of-array (array/of-vector out)))
 
 ; Append canonical LEB128 directly to the instruction or section buffer.
 ; A signed terminal group has six magnitude bits and one sign bit.
@@ -31,8 +31,8 @@
 (fn signed [(out (vector/T i32/T)) (value i32/T)] unit/T
   (leb out value true))
 
-(fn/private append [(out (vector/T i32/T)) (data bytes/T)] unit/T
-  (iter/for-each (iter/of-bytes data) (lambda [b] (vector/push out b))))
+(fn/private append [(out (vector/T i32/T)) (data byte-array/T)] unit/T
+  (iter/for-each (iter/of-byte-array data) (lambda [b] (vector/push out b))))
 
 (fn/private sized [(out (vector/T i32/T)) (data (vector/T i32/T))] unit/T
   (do (unsigned out (vector/length data))
@@ -47,7 +47,7 @@
 ;; Use to submit a lowered function to the writer.
 ;; Group parameters, result and ordered locals with instructions that omit the final end opcode.
 (struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
-  (instructions bytes/T)])
+  (instructions byte-array/T)])
 
 ; Lowering requests heap types in first-use order.
 ; Their indices remain stable when function signatures are added after lowering.
@@ -184,7 +184,7 @@
 ;; Use to build a standalone Wasm module.
 ;; Export the first reachable function and initialize shared text literals at startup.
 (fn module [(name text/T) (items (array/T Function)) (heap Heap)
-  (literals (array/T text/T) :default (array/literal _))] bytes/T
+  (literals (array/T text/T) :default (array/literal _))] byte-array/T
   (let/* [
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))

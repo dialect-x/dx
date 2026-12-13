@@ -1,14 +1,14 @@
-(import arrays)
+(import array-type)
 (import binary)
-(import bodies)
+(import body)
 (import inference)
-(import patterns)
+(import pattern)
 (import program)
 (import reader)
-(import signatures)
-(import sources)
-(import symbols)
-(import text-ops)
+(import signature)
+(import source)
+(import symbol)
+(import text-op)
 (import std/array)
 (import std/map)
 (import std/option)
@@ -19,17 +19,17 @@
 ; Parameters and let bindings share the function's local index space.
 ; Distinct binder tokens keep shadowed names and sibling branches apart.
 (struct/private Binding [(token reader/Form) (index i32/T)])
-(struct/private Instance [(target symbols/Definition) (types (array/T signatures/Type))])
+(struct/private Instance [(target symbol/Definition) (types (array/T signature/Type))])
 (enum/private Work (User Instance) (Slice) (Equal) (FromUnits))
 (struct/private Plan [(heap binary/Heap) (queue (vector/T Work)) (literals (vector/T text/T)) (indices (map/T text/T i32/T))])
-(struct/private State [(source sources/Source) (plan Plan)
+(struct/private State [(source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
   (locals (vector/T binary/Value)) (out (vector/T i32/T))])
 
-(fn/private slot [(state State) (token reader/Form) (index i32/T)] (result/T i32/T signatures/Error)
+(fn/private slot [(state State) (token reader/Form) (index i32/T)] (result/T i32/T signature/Error)
   (match (vector/maybe-get (get state slots) (- (- (vector/length (get state slots)) 1) index))
     ((Some binder) (if (ref/same (get binder token) token) (variant _ Ok (get binder index)) (slot state token (+ index 1))))
-    ((None) (raise (signatures/problem (get state source) token "missing local binder")))))
+    ((None) (raise (signature/problem (get state source) token "missing local binder")))))
 
 (fn/private opcode [(name text/T)] (option/T i32/T)
   (match name
@@ -69,7 +69,7 @@
       (match right
         ((User known)
           (and (ref/same (get item target) (get known target))
-            (signatures/same-types (get item types) (get known types))))
+            (signature/same-types (get item types) (get known types))))
         (_ false)))))
 
 (fn/private enqueue [(queue (vector/T Work)) (item Work) (i i32/T)] i32/T
@@ -99,7 +99,7 @@
       (binary/unsigned out index)
       (vector/push out 212))))
 
-(fn/private store [(state State) (type signatures/Type)] (result/T i32/T signatures/Error)
+(fn/private store [(state State) (type signature/Type)] (result/T i32/T signature/Error)
   (let/* [
     (out (get state out))
     (locals (get state locals))
@@ -114,7 +114,7 @@
 ; Spill only when that differs from the order the callee expects on the operand stack.
 ; A trapping argument has no value type.
 ; Allocate the spill from its destination parameter so even unreachable reloads validate.
-(fn/private arguments [(state State) (types (array/T signatures/Type)) (args (array/T bodies/Argument))] (result/T unit/T signatures/Error)
+(fn/private arguments [(state State) (types (array/T signature/Type)) (args (array/T body/Argument))] (result/T unit/T signature/Error)
   (let/* [
     (size (array/length args))
     (ordered (array/fold args 0 (lambda [i arg] (if (= i (get arg slot)) (+ i 1) -1))))]
@@ -123,7 +123,7 @@
       (let/* [
         (temps (array/repeat 0 size))
         (out (get state out))]
-        (do (try/result (array/try-for-each args (lambda [(arg bodies/Argument)] (result/T unit/T signatures/Error)
+        (do (try/result (array/try-for-each args (lambda [(arg body/Argument)] (result/T unit/T signature/Error)
           (let value (get arg value)
             (do (try/result (expression state value false))
               (variant _ Ok (array/set temps (get arg slot) (try/result (store state (array/get types (get arg slot)))))))))))
@@ -132,8 +132,8 @@
 
 ; The skipped path produces its own boolean.
 ; Only the final operand can pass a tail call through the surrounding conditionals.
-(fn/private logical [(state State) (args (array/T bodies/Expr)) (i i32/T) (both bool/T) (tail bool/T)]
-  (result/T unit/T signatures/Error)
+(fn/private logical [(state State) (args (array/T body/Expr)) (i i32/T) (both bool/T) (tail bool/T)]
+  (result/T unit/T signature/Error)
   (let out (get state out)
     (if (= i (array/length args))
       (do (vector/push out 65) (variant _ Ok (vector/push out (if both 1 0))))
@@ -149,8 +149,8 @@
               (try/result (logical state args (+ i 1) both tail)))
             (variant _ Ok (vector/push out 11))))))))
 
-(fn/private sequence [(state State) (steps (array/T bodies/Expr)) (i i32/T) (tail bool/T)]
-  (result/T unit/T signatures/Error)
+(fn/private sequence [(state State) (steps (array/T body/Expr)) (i i32/T) (tail bool/T)]
+  (result/T unit/T signature/Error)
   (let out (get state out)
     (if (= i (array/length steps))
       (do (vector/push out 65) (variant _ Ok (vector/push out 0)))
@@ -167,8 +167,8 @@
 
 ; Test the length before loading any elements.
 ; All element predicates are pure and each binding captures its value before the guard runs.
-(fn/private array-pattern [(state State) (index i32/T) (parts (array/T patterns/T)) (prefix bool/T)]
-  (result/T unit/T signatures/Error)
+(fn/private array-pattern [(state State) (index i32/T) (parts (array/T pattern/T)) (prefix bool/T)]
+  (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
     (type (binary/int-array-type (get (get state plan) heap)))]
@@ -181,7 +181,7 @@
       (vector/push out 127)
       (constant out 1)
       (try/result (array/try-fold parts 0
-        (lambda [(i i32/T) (part patterns/T)] (result/T i32/T signatures/Error)
+        (lambda [(i i32/T) (part pattern/T)] (result/T i32/T signature/Error)
           (do (load out index)
             (constant out i)
             (gc out 11 type)
@@ -195,8 +195,8 @@
 ; Alternatives may bind the same name to different positions.
 ; Copy the first successful choice's values into shared locals.
 ; Array aliases always denote the subject and need no additional reference local.
-(fn/private alternatives [(state State) (index i32/T) (choices (array/T patterns/Alternative))]
-  (result/T unit/T signatures/Error)
+(fn/private alternatives [(state State) (index i32/T) (choices (array/T pattern/Alternative))]
+  (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
     (params (get (array/get choices 0) parameters))
@@ -210,13 +210,13 @@
     (do (vector/push out 2)
       (vector/push out 127)
       (try/result (array/try-for-each choices
-        (lambda [(choice patterns/Alternative)] (result/T unit/T signatures/Error)
+        (lambda [(choice pattern/Alternative)] (result/T unit/T signature/Error)
           (do (try/result (predicate state index (get choice pattern)))
             (vector/push out 4)
             (vector/push out 64)
             (try/result (array/try-for-each targets
-              (lambda [(target Binding)] (result/T unit/T signatures/Error)
-                (let token (patterns/corresponding choice (get target token))
+              (lambda [(target Binding)] (result/T unit/T signature/Error)
+                (let token (pattern/corresponding choice (get target token))
                   (if (= (get target index) index) (variant _ Ok ())
                     (do (load out (try/result (slot state token 0)))
                       (vector/push out 33)
@@ -229,7 +229,7 @@
       (constant out 0)
       (variant _ Ok (vector/push out 11)))))
 
-(fn/private predicate [(state State) (index i32/T) (pattern patterns/T)] (result/T unit/T signatures/Error)
+(fn/private predicate [(state State) (index i32/T) (pattern pattern/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get pattern op)
       ((Wildcard) (variant _ Ok (constant out 1)))
@@ -259,17 +259,17 @@
         (alternatives state index choices))
       ((Or choices)
         (do (try/result (array/try-fold choices 0
-          (lambda [(i i32/T) (choice patterns/Alternative)] (result/T i32/T signatures/Error)
+          (lambda [(i i32/T) (choice pattern/Alternative)] (result/T i32/T signature/Error)
             (do (try/result (predicate state index (get choice pattern)))
               (if (= i 0) () (vector/push out 114))
               (variant _ Ok (+ i 1))))))
           (variant _ Ok ())))
-      (_ (raise (signatures/problem (get state source) (get pattern form) "unsupported Wasm pattern"))))))
+      (_ (raise (signature/problem (get state source) (get pattern form) "unsupported Wasm pattern"))))))
 
 ; Branch to the outer result block after a successful arm.
 ; A failed guard resumes at the next arm, never the next alternative.
-(fn/private arm [(state State) (index i32/T) (item bodies/Arm) (tail bool/T)]
-  (result/T unit/T signatures/Error)
+(fn/private arm [(state State) (index i32/T) (item body/Arm) (tail bool/T)]
+  (result/T unit/T signature/Error)
   (let out (get state out)
     (do (try/result (predicate state index (get item pattern)))
       (match (get item guard)
@@ -288,8 +288,8 @@
       (vector/push out 1)
       (variant _ Ok (vector/push out 11)))))
 
-(fn/private branches [(state State) (type signatures/Type) (subject bodies/Expr) (arms (array/T bodies/Arm)) (tail bool/T)]
-  (result/T unit/T signatures/Error)
+(fn/private branches [(state State) (type signature/Type) (subject body/Expr) (arms (array/T body/Arm)) (tail bool/T)]
+  (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
     (_ (try/result (expression state subject false)))
@@ -301,10 +301,10 @@
       (vector/push out 0)
       (variant _ Ok (vector/push out 11)))))
 
-(fn/private int-array [(type signatures/Type)] bool/T
-  (match (arrays/element type)
+(fn/private int-array [(type signature/Type)] bool/T
+  (match (array-type/element type)
     ((Some item)
-      (match (signatures/underlying item)
+      (match (signature/underlying item)
         ({head (Builtin) name "i32/T"} true)
         (_ false)))
     (_ false)))
@@ -318,14 +318,14 @@
 
 ; Keep the operand stack bounded above the engine's array.new_fixed limit.
 ; The new array is private until every element has run in order.
-(fn/private large-array [(state State) (type signatures/Type) (index i32/T) (args (array/T bodies/Expr))]
-  (result/T unit/T signatures/Error)
+(fn/private large-array [(state State) (type signature/Type) (index i32/T) (args (array/T body/Expr))]
+  (result/T unit/T signature/Error)
   (let out (get state out)
     (do (constant out (array/length args))
       (gc out 7 index)
       (let local (try/result (store state type))
         (do (try/result (array/try-fold args 0
-          (lambda [(i i32/T) (arg bodies/Expr)] (result/T i32/T signatures/Error)
+          (lambda [(i i32/T) (arg body/Expr)] (result/T i32/T signature/Error)
             (do (load out local)
               (constant out i)
               (try/result (expression state arg false))
@@ -333,15 +333,15 @@
               (variant _ Ok (+ i 1))))))
           (variant _ Ok (load out local)))))))
 
-(fn/private array-operation [(state State) (expr bodies/Expr) (name text/T) (args (array/T bodies/Expr))]
-  (result/T unit/T signatures/Error)
+(fn/private array-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))]
+  (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
     (type (match name
       ((:or "array/literal" "array/repeat") (get expr type))
       (_ (get (array/get args 0) type))))
     (_ (if (int-array (inference/substitute (get state bindings) type)) ()
-      (raise (signatures/problem (get state source) (get expr form) "unsupported array element type"))))
+      (raise (signature/problem (get state source) (get expr form) "unsupported array element type"))))
     (index (binary/int-array-type (get (get state plan) heap)))]
     (if (and (text/= name "array/literal") (> (array/length args) 10000))
       (large-array state type index args)
@@ -356,8 +356,8 @@
             ("array/fill" (do (gc out 16 index) (constant out 0)))
             (_ (do (gc out 17 index) (binary/unsigned out index) (constant out 0)))))))))
 
-(fn/private text-operation [(state State) (name text/T) (args (array/T bodies/Expr)) (tail bool/T)]
-  (result/T unit/T signatures/Error)
+(fn/private text-operation [(state State) (name text/T) (args (array/T body/Expr)) (tail bool/T)]
+  (result/T unit/T signature/Error)
   (let out (get state out)
     (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
       (variant _ Ok
@@ -368,13 +368,13 @@
           ("text/code-unit-length" (do (vector/push out 251) (vector/push out 15)))
           (_ (gc out 13 (binary/text-type (get (get state plan) heap)))))))))
 
-(fn/private expression [(state State) (expr bodies/Expr) (tail bool/T)] (result/T unit/T signatures/Error)
+(fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   ; Wasm resumes validation after the end of a nested block.
   ; Reassert that an expression with no normal continuation leaves no typed value.
   (do (try/result (emit state expr tail))
-    (variant _ Ok (if (signatures/exits (get expr type)) (vector/push (get state out) 0) ()))))
+    (variant _ Ok (if (signature/exits (get expr type)) (vector/push (get state out) 0) ()))))
 
-(fn/private emit [(state State) (expr bodies/Expr) (tail bool/T)] (result/T unit/T signatures/Error)
+(fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get expr op)
       ((Match subject arms) (branches state (get expr type) subject arms tail))
@@ -397,14 +397,14 @@
           ((Some code)
             (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
               (variant _ Ok (vector/push out code))))
-          ((None) (raise (signatures/problem (get state source) (get expr form)
+          ((None) (raise (signature/problem (get state source) (get expr form)
             (text/format "unsupported primitive " name))))))
       ((Call {op (Function target types) type signature} args)
         (let concrete (array/map types (lambda [type] (inference/substitute (get state bindings) type)))
           (do
             ; Reject unsupported instantiations before adding a recursive edge that could otherwise grow a type without bound.
             (if (array/all concrete supported) ()
-              (raise (signatures/problem (get state source) (get expr form) "unsupported generic argument")))
+              (raise (signature/problem (get state source) (get expr form) "unsupported generic argument")))
             (try/result (arguments state (get signature args) args))
             (variant _ Ok (call state (variant _ User (new Instance target concrete)) tail)))))
       ((Default)
@@ -412,15 +412,15 @@
           ((Text value) (variant _ Ok (literal state value)))
           ((Group 40 (:array)) (variant _ Ok (constant out 0)))
           ((Group 40 (:array {value (Symbol "array/literal")} _))
-            (array-operation state expr "array/literal" (array/literal bodies/Expr)))
+            (array-operation state expr "array/literal" (array/literal body/Expr)))
           ((Boolean value) (variant _ Ok (constant out (if value 1 0))))
           ((Number _ n) (match (reader/maybe-i32 n)
             ((Some value) (variant _ Ok (constant out value)))
             (_ (trap))))
-          (_ (raise (signatures/problem (get state source) (get expr form) "unsupported default")))))
+          (_ (raise (signature/problem (get state source) (get expr form) "unsupported default")))))
       ((Let bindings body)
         (do
-          (try/result (array/try-for-each bindings (lambda [(binding bodies/Binding)] (result/T unit/T signatures/Error)
+          (try/result (array/try-for-each bindings (lambda [(binding body/Binding)] (result/T unit/T signature/Error)
             (do (try/result (expression state (get binding value) false))
               (vector/push (get state slots) (new Binding (get binding token) (try/result (store state (get (get binding value) type)))))
               (variant _ Ok ())))))
@@ -434,23 +434,23 @@
           (try/result (expression state no tail))
           (variant _ Ok (vector/push out 11))))
       ((Trap) (variant _ Ok ()))
-      (_ (raise (signatures/problem (get state source) (get expr form) "unsupported expression for Wasm emission"))))))
+      (_ (raise (signature/problem (get state source) (get expr form) "unsupported expression for Wasm emission"))))))
 
-(fn/private supported [(type signatures/Type)] bool/T
-  (match (signatures/underlying type)
+(fn/private supported [(type signature/Type)] bool/T
+  (match (signature/underlying type)
     ({head (Builtin) name (:or "i32/T" "bool/T" "text/T" "unit/T")} true)
     (_ :when (int-array type) true)
     (_ false)))
 
-(fn/private layout [(state State) (type signatures/Type)] (result/T binary/Value signatures/Error)
-  (match (signatures/underlying (inference/substitute (get state bindings) type))
+(fn/private layout [(state State) (type signature/Type)] (result/T binary/Value signature/Error)
+  (match (signature/underlying (inference/substitute (get state bindings) type))
     ({head (Builtin) name "text/T"}
       (variant _ Ok (variant _ Ref (binary/text-type (get (get state plan) heap)))))
     ((:as _ resolved) :when (int-array resolved)
       (variant _ Ok (variant _ Ref (binary/int-array-type (get (get state plan) heap)))))
     ({head (Builtin) name (:or "i32/T" "bool/T" "unit/T")} (variant _ Ok (variant _ I32)))
     ({head (Exit)} (variant _ Ok (variant _ I32)))
-    (_ (raise (signatures/problem (get state source) (get type token) "unsupported Wasm value type")))))
+    (_ (raise (signature/problem (get state source) (get type token) "unsupported Wasm value type")))))
 
 ; Host callers pass raw i32 values.
 ; Normalize boolean parameters at the exported boundary so internal code can rely on zero or one.
@@ -463,20 +463,20 @@
 
 (fn/private lower [(items (array/T program/Function)) (plan Plan)
   (instance Instance) (exported bool/T)]
-  (result/T binary/Function signatures/Error)
+  (result/T binary/Function signature/Error)
   (let/* [
     (target (get instance target))
     (source (get target source))
     (token (get target token))
     (item (match (array/find items (lambda [item] (ref/same target (get (get item signature) definition))))
       ((Some item) item)
-      ((None) (raise (signatures/problem source token "unsupported external function")))))
+      ((None) (raise (signature/problem source token "unsupported external function")))))
     (sig (get item signature))
     (body (match (get item body)
       ((Some expr) expr)
-      ((None) (raise (signatures/problem source token "unsupported host function")))))
+      ((None) (raise (signature/problem source token "unsupported host function")))))
     (_ (if (= (array/length (get sig variables)) (array/length (get instance types))) ()
-      (raise (signatures/problem source token "unsupported generic function"))))
+      (raise (signature/problem source token "unsupported generic function"))))
     (bindings (inference/of-arguments (get sig variables) (get instance types)))
     (slots ((vector/create Binding)))
     (params (get sig parameters))
@@ -487,7 +487,7 @@
       (array/for-each params (lambda [param]
         (let index (vector/length slots)
           (do (vector/push slots (new Binding (get param token) index))
-            (match (signatures/underlying (get param type))
+            (match (signature/underlying (get param type))
               ({name "bool/T"} :when exported (normalize (get state out) index))
               ({name "unit/T"} :when exported
                 (do (constant (get state out) 0)
@@ -499,23 +499,23 @@
         (binary/bytes (get state out)))))))
 
 (fn/private reachable [(items (array/T program/Function)) (plan Plan)
-  (out (vector/T binary/Function))] (result/T (array/T binary/Function) signatures/Error)
+  (out (vector/T binary/Function))] (result/T (array/T binary/Function) signature/Error)
   (match (vector/maybe-get (get plan queue) (vector/length out))
     ((None) (variant _ Ok (array/of-vector out)))
     ((Some item)
       (let body (match item
         ((User target) (try/result (lower items plan target (= (vector/length out) 0))))
-        ((Equal) (text-ops/equal (get plan heap)))
-        ((FromUnits) (text-ops/from-code-units (get plan heap)))
-        ((Slice) (text-ops/slice (get plan heap))))
+        ((Equal) (text-op/equal (get plan heap)))
+        ((FromUnits) (text-op/from-code-units (get plan heap)))
+        ((Slice) (text-op/slice (get plan heap))))
         (do (vector/push out body)
           (reachable items plan out))))))
 
 ;; Use to compile one checked entry.
 ;; Specialize reachable calls and emit a Wasm module with a single named export.
-(fn module [(items (array/T program/Function)) (target symbols/Definition) (name text/T)]
-  (result/T bytes/T signatures/Error)
+(fn module [(items (array/T program/Function)) (target symbol/Definition) (name text/T)]
+  (result/T byte-array/T signature/Error)
   (let plan (new Plan (binary/heap) (vector/create) (vector/create) (map/create))
-    (do (vector/push (get plan queue) (variant _ User (new Instance target (array/literal signatures/Type))))
+    (do (vector/push (get plan queue) (variant _ User (new Instance target (array/literal signature/Type))))
       (let functions (try/result (reachable items plan (vector/create)))
         (variant _ Ok (binary/module name functions (get plan heap) (array/of-vector (get plan literals))))))))

@@ -236,9 +236,9 @@ const compile = fixtureCompiler(work)
     new Map([['sample', '(module/name "dependency") (fn value [] i32/T 42)']]))
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(binary)).exports.answer(), 42)
   const reader = compile(`(import std/wasm)
-    (fn buffer [(n i32/T)] bytes/T (bytes/repeat 0 n))
-    (fn put [(b bytes/T) (i i32/T) (v i32/T)] unit/T (bytes/set b i v))
-    (fn matches [(b bytes/T)] bool/T
+    (fn buffer [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
+    (fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
+    (fn matches [(b byte-array/T)] bool/T
       (match (wasm/module-name b) ((Ok (Some n)) (text/= n ${quoted})) (_ false)))`)
   const {buffer, put, matches} = new WebAssembly.Instance(new WebAssembly.Module(reader)).exports
   const input = buffer(binary.length)
@@ -4000,14 +4000,14 @@ assert.equal(defaultArrays['exit-size'](), 42)
 const dataModule = new WebAssembly.Module(compile(`
 (import pkg/blobs :as blobs)
 (passive-data seed [7])
-(fn make [(offset i32/T) (n i32/T)] bytes/T (bytes/from-data blobs/seed offset n))
-(fn patch [(out bytes/T) (to i32/T) (from i32/T) (n i32/T)] unit/T
-  (bytes/init-data blobs/seed out to from n))
-(fn local [(out bytes/T)] unit/T (bytes/init-data seed out 0 0 1))
+(fn make [(offset i32/T) (n i32/T)] byte-array/T (byte-array/from-data blobs/seed offset n))
+(fn patch [(out byte-array/T) (to i32/T) (from i32/T) (n i32/T)] unit/T
+  (byte-array/init-data blobs/seed out to from n))
+(fn local [(out byte-array/T)] unit/T (byte-array/init-data seed out 0 0 1))
 (fn drop [] unit/T (data/drop blobs/seed))
-(fn byte [(out bytes/T) (i i32/T)] i32/T (bytes/get out i))
-(fn size [(out bytes/T)] i32/T (bytes/length out))
-(fn early [] i32/T (bytes/length (bytes/from-data blobs/seed (return 42) (trap))))`,
+(fn byte [(out byte-array/T) (i i32/T)] i32/T (byte-array/get out i))
+(fn size [(out byte-array/T)] i32/T (byte-array/length out))
+(fn early [] i32/T (byte-array/length (byte-array/from-data blobs/seed (return 42) (trap))))`,
   new Map([['pkg/blobs', '(passive-data seed [11 22 255])']])))
 const data = new WebAssembly.Instance(dataModule).exports
 const slice = data.make(1, 2)
@@ -4297,9 +4297,9 @@ checkRandom(compile)
   (match (lookahead/next-if c checked-digit)
     ((Some ch) (decimal c (+ (* acc 10) (- ch 48))))
     ((None) acc)))
-(fn buffer [(length i32/T)] bytes/T (bytes/repeat 0 length))
-(fn put [(data bytes/T) (index i32/T) (byte i32/T)] unit/T (bytes/set data index byte))
-(fn read-bytes [(data bytes/T)] (iter/T i32/T) (iter/of-bytes data))
+(fn buffer [(length i32/T)] byte-array/T (byte-array/repeat 0 length))
+(fn put [(data byte-array/T) (index i32/T) (byte i32/T)] unit/T (byte-array/set data index byte))
+(fn read-bytes [(data byte-array/T)] (iter/T i32/T) (iter/of-byte-array data))
 (fn expect [(c (lookahead/T i32/T)) (ch i32/T)] i32/T
   (option/value-or (lookahead/next-if c (lambda [x] (= x ch))) -1))
 (fn inspect-next [(c (lookahead/T i32/T))] i32/T
@@ -4999,13 +4999,13 @@ const identity = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (fn box [] Box (new Box 42))
 (fn event [] Event (variant Event Value 42))
 (fn items [] (array/T bool/T) (array/literal bool/T true))
-(fn buffer [] bytes/T (bytes/repeat 42 2))
+(fn buffer [] byte-array/T (byte-array/repeat 42 2))
 (fn string [] text/T (text/from-code-units (array/literal i32/T 65) 0 1))
 (fn closure [(n i32/T)] (-> i32/T) (lambda [] n))
 (fn boxes [(a Box) (b Box)] bool/T (ref/same a b))
 (fn events [(a Event) (b Event)] bool/T (ref/same a b))
 (fn arrays [(a (array/T bool/T)) (b (array/T bool/T))] bool/T (ref/same a b))
-(fn buffers [(a bytes/T) (b bytes/T)] bool/T (ref/same a b))
+(fn buffers [(a byte-array/T) (b byte-array/T)] bool/T (ref/same a b))
 (fn strings [(a text/T) (b text/T)] bool/T (ref/same a b))
 (fn closures [(a (-> i32/T)) (b (-> i32/T))] bool/T (ref/same a b))
 (fn test-array [(v (Nullable eq/T))] bool/T (ref/test arrayref v))
@@ -5309,9 +5309,9 @@ ${types}
   const module = new WebAssembly.Module(compile(`
 (import std/cli)
 (fn send [] unit/T (cli/print "a🙂b"))
-(fn read [] bytes/T (match (cli/read-bytes) ((Ok b) b) ((Err _) (trap))))
-(fn read-status [] i32/T (match (cli/read-bytes) ((Ok b) (bytes/length b)) ((Err e) (- 0 e))))
-(fn byte [(b bytes/T) (i i32/T)] i32/T (bytes/get b i))`))
+(fn read [] byte-array/T (match (cli/read-bytes) ((Ok b) b) ((Err _) (trap))))
+(fn read-status [] i32/T (match (cli/read-bytes) ((Ok b) (byte-array/length b)) ((Err e) (- 0 e))))
+(fn byte [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))`))
   let memory
   let mode = 'partial'
   const output = []

@@ -40,5 +40,5 @@
 ;; Use to compare reader locations.
 ;; Print the written spans of parsed forms for inspection.
 (fn main [] unit/T
-  (run (cli/parse-as "ranges" "List written dX ranges from stdin in child-first order."
+  (run (cli/parse-as "range" "List written dX ranges from stdin in child-first order."
     (cli/flag "values" "v" "Show expanded forms in parent-first order with values and numeric bits."))))

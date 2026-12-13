@@ -1,7 +1,7 @@
 (import reader)
-(import functions)
-(import signatures)
-(import sources)
+(import function)
+(import signature)
+(import source)
 (import std/array)
 (import std/map)
 (import std/option)
@@ -18,11 +18,11 @@
 ;; List supplied expressions and omitted slots separately.
 (struct Plan [(supplied (array/T Input)) (omitted (array/T i32/T))])
 
-(fn/private required [(parameter functions/Parameter)] bool/T
+(fn/private required [(parameter function/Parameter)] bool/T
   (match (get parameter presence) ((Required) true) (_ false)))
 
-(fn/private positional [(source sources/Source) (token reader/Form) (name text/T)
-  (params (array/T functions/Parameter)) (items (array/T reader/Form))] (result/T Plan signatures/Error)
+(fn/private positional [(source source/Source) (token reader/Form) (name text/T)
+  (params (array/T function/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
   (let/* [
     (total (array/length params))
     (given (- (array/length items) 1))]
@@ -31,21 +31,21 @@
         (array/init given (lambda [i] (new Input i (variant _ None) (array/get items (+ i 1)))))
         (array/init (- total given) (lambda [i] (+ given i)))))
       (let minimum (array/fold params 0 (lambda [n p] (if (required p) (+ n 1) n)))
-        (raise (signatures/problem source token (text/format "'" name "' expects "
+        (raise (signature/problem source token (text/format "'" name "' expects "
           (if (= minimum total) "" (text/format minimum " to ")) total
           (if (and (= minimum 1) (= total 1)) " argument, got " " arguments, got ") given)))))))
 
-(struct/private Call [(source sources/Source) (name text/T) (items (array/T reader/Form))
+(struct/private Call [(source source/Source) (name text/T) (items (array/T reader/Form))
   (labels (map/T text/T i32/T)) (seen (array/T bool/T)) (inputs (vector/T Input))])
 
-(fn/private error [(call Call) (token reader/Form) (message text/T)] signatures/Error
-  (signatures/problem (get call source) token (text/format "'" (get call name) "': " message)))
+(fn/private error [(call Call) (token reader/Form) (message text/T)] signature/Error
+  (signature/problem (get call source) token (text/format "'" (get call name) "': " message)))
 
 (fn/private keyword [(form reader/Form)] bool/T
   (match (get form value) ((Keyword _) true) (_ false)))
 
 ; A positional value after a label must occupy the next slot, even when the label moved backwards and that slot was already filled.
-(fn/private scan [(call Call) (at i32/T) (cursor i32/T)] (result/T unit/T signatures/Error)
+(fn/private scan [(call Call) (at i32/T) (cursor i32/T)] (result/T unit/T signature/Error)
   (let items (get call items)
     (if (= at (array/length items)) (variant _ Ok ())
       (let/* [
@@ -70,8 +70,8 @@
           (vector/push (get call inputs) input)
           (scan call (+ at (if (keyword token) 2 1)) (+ (get input slot) 1)))))))
 
-(fn/private labeled [(source sources/Source) (token reader/Form) (name text/T)
-  (params (array/T functions/Parameter)) (items (array/T reader/Form))] (result/T Plan signatures/Error)
+(fn/private labeled [(source source/Source) (token reader/Form) (name text/T)
+  (params (array/T function/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
   (let/* [
     (indices (array/init (array/length params) (lambda [i] i)))
     (call (new Call source name items (map/create) (array/repeat false (array/length params)) (vector/create)))
@@ -95,8 +95,8 @@
 
 ;; Use to validate a positional or labeled call.
 ;; Match written arguments to parameters and identify omissions.
-(fn plan [(source sources/Source) (token reader/Form) (name text/T)
-  (params (array/T functions/Parameter)) (items (array/T reader/Form))] (result/T Plan signatures/Error)
+(fn plan [(source source/Source) (token reader/Form) (name text/T)
+  (params (array/T function/Parameter)) (items (array/T reader/Form))] (result/T Plan signature/Error)
   (if (array/any items keyword)
     (labeled source token name params items)
     (positional source token name params items)))

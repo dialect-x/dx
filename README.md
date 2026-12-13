@@ -75,7 +75,7 @@ Save this as `math_test.dx`.
 ./dx test
 ./dx test --list
 ./dx test README.md
-./dx test --filter integer tests/args_test.dx
+./dx test --filter integer tests/argument_test.dx
 ```
 
 By default, `./dx test` compiles uncached suites with up to four workers.
@@ -95,7 +95,7 @@ A failed test reports the file, line, column and original expression.
 Write the actual value first and the expected value second.
 Numeric and text equality report both.
 Use `equal/same` for collections and custom types with `text/Display` to see their values on failure.
-See the [test reference](.claude/skills/dx/references/commands.md#running-tests) and the [CLI parser tests](tests/args_test.dx).
+See the [test reference](.claude/skills/dx/references/commands.md#running-tests) and the [CLI parser tests](tests/argument_test.dx).
 
 ## Finding and editing code
 
@@ -121,11 +121,11 @@ For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix 
 ## Exploring dependencies and data
 
 Find the modules affected by a change to `std/json` or inspect just one file in a directory.
-The [import report](compiler/deps.dx) reads dX files under the granted directory and visits each module once, including in cycles.
+The [import report](compiler/dependency.dx) reads dX files under the granted directory and visits each module once, including in cycles.
 Use `--prefix std` to give those files their `std/` names and `--direct` to limit the report to immediate neighbors.
 
 ```sh
-./dx run --read-dir std compiler/deps.dx --prefix std --reverse std/json
+./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json
 ./dx select '(inside (file "websocket.dx") (form fn advance))' std
 printf '%s\n' '{"build":{"target":"wasm-gc"}}' | ./dx run tools/json-sexp.dx | ./dx select '(form field "target")' -
 ```
@@ -134,7 +134,7 @@ See [directory and data queries](.claude/skills/dx/references/commands.md#direct
 
 ## Typed tables and reports
 
-The [test catalog](tools/test-groups.dx) stores rows as dX values.
+The [test catalog](tools/test-group.dx) stores rows as dX values.
 Its `Row` struct defines the columns.
 The [report command](tools/test-report.dx) imports a filtered view and prints CSV.
 The selector can inspect the same data without running the module.
@@ -145,7 +145,7 @@ The selector can inspect the same data without running the module.
 ./dx run tools/test-report.dx list protocols
 ./dx run tools/test-report.dx --format names list streams protocols
 ./dx run tools/test-report.dx show csv -fcsv
-./dx select '(column (where (rows Row) area (variant Area Protocols)) name)' tools/test-groups.dx
+./dx select '(column (where (rows Row) area (variant Area Protocols)) name)' tools/test-group.dx
 ```
 
 To try completion, run the command for your shell from the repository root.
@@ -297,16 +297,16 @@ Try `./dx run tools/test-report.dx -h` and `./dx run tools/test-report.dx list -
 See [declaring a CLI](.claude/skills/dx/references/commands.md#declaring-a-cli).
 
 Use [argument labels and defaults](.claude/skills/dx/references/language.md#parameter-defaults) to leave out routine settings.
-For example, `(args/integer "jobs" :min 1 :max 32 :fallback 4)` defines a long option with a checked range.
+For example, `(argument/integer "jobs" :min 1 :max 32 :fallback 4)` defines a long option with a checked range.
 Add `:help "Worker count."` to describe it.
-Read the validated integer with `(args/expect-number opts "jobs")`.
+Read the validated integer with `(argument/expect-number opts "jobs")`.
 See [capture](examples/capture.dx) for a complete command.
-For text, `(args/option "format" "f" :fallback "csv")` includes the default in generated help.
-Read it with `(args/expect-value opts "format")` and check `(args/has opts "format")` for an explicit override.
+For text, `(argument/option "format" "f" :fallback "csv")` includes the default in generated help.
+Read it with `(argument/expect-value opts "format")` and check `(argument/has opts "format")` for an explicit override.
 
-To require a named option, declare `(args/option "output" "o" "FILE" :required true)`.
+To require a named option, declare `(argument/option "output" "o" "FILE" :required true)`.
 Generated usage includes `--output <FILE>`.
-After parsing, `(args/expect-value opts "output")` reads the supplied value.
+After parsing, `(argument/expect-value opts "output")` reads the supplied value.
 
 The [timing example](examples/time.dx) measures a child process and writes the elapsed duration to stderr.
 On the Linux x86-64 embedded host run `./dx run --allow-clock --allow-run /bin/echo examples/time.dx --max 250ms /bin/echo hello`.

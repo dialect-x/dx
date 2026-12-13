@@ -281,7 +281,7 @@ fn ValueType::name(self : ValueType) -> String {
     AbstractStructRef => "structref"
     EqRef => "eq/T"
     I31Ref => "i31/T"
-    BytesType => "bytes/T"
+    BytesType => "byte-array/T"
     TextType => "text/T"
     Never(_) => "<never>"
     UnitType => "unit/T"
@@ -531,9 +531,9 @@ fn validate_function_name(
     | "break"
     | "continue"
     | "while"
-    | "bytes/literal"
-    | "bytes/from-data"
-    | "bytes/init-data"
+    | "byte-array/literal"
+    | "byte-array/from-data"
+    | "byte-array/init-data"
     | "array/init-data"
     | "array/from-elements"
     | "array/init-elements"
@@ -2788,9 +2788,10 @@ fn Scope::check_expression(
     }
     List([Symbol("if" | "if/likely" | "if/unlikely" as tag) as head, .. args]) =>
       raise self.registry.call_arity(head, tag, 3, args.length())
-    List([Symbol("bytes/literal"), .. items]) => self.byte_literal(items)
-    List([Symbol("bytes/from-data" | "bytes/init-data" as name), .. args]) =>
-      self.byte_data_operation(name, args)
+    List([Symbol("byte-array/literal"), .. items]) => self.byte_literal(items)
+    List(
+      [Symbol("byte-array/from-data" | "byte-array/init-data" as name), .. args],
+    ) => self.byte_data_operation(name, args)
     List(
       [Symbol("array/from-elements" | "array/init-elements" as name), .. args],
     ) => self.array_elements_operation(name, args)

@@ -1,8 +1,8 @@
-(import suggestions)
+(import suggestion)
 (import std/array)
 
 (fn/private suggests [(name text/T) (candidate text/T)] bool/T
-  (match (suggestions/unique name (array/literal text/T candidate))
+  (match (suggestion/unique name (array/literal text/T candidate))
     ((Some value) (text/= value candidate))
     ((None) false)))
 
@@ -18,7 +18,7 @@
 
 (test "suggestions exclude qualified names and ambiguous matches"
   (and (! (suggests "a/b" "axb")) (! (suggests "axb" "a/b"))
-    (match (suggestions/unique "coust" (array/literal text/T "count" "court"))
+    (match (suggestion/unique "coust" (array/literal text/T "count" "court"))
       ((None) true) (_ false))
-    (match (suggestions/unique "coutn" (array/literal text/T "_" "court" "count" "counted"))
+    (match (suggestion/unique "coutn" (array/literal text/T "_" "court" "count" "counted"))
       ((Some "count") true) (_ false))))

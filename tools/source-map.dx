@@ -6,7 +6,7 @@
 
 ;; Use to link a Wasm module to a source map.
 ;; Encode the UTF-8 URL in a sourceMappingURL custom section and trap on invalid input.
-(fn url-section [(url bytes/T)] bytes/T
+(fn url-section [(url byte-array/T)] byte-array/T
   (let/* [
     (name (match (utf8/decode url) ((Ok value) value) (_ (trap))))
     (payload (match (w/encode-name name) ((Ok data) data) (_ (trap))))]
@@ -16,22 +16,22 @@
 
 ;; Use to plan a buffer transfer to the host.
 ;; Return the number of bytes available.
-(fn size [(data bytes/T)] i32/T (bytes/length data))
+(fn size [(data byte-array/T)] i32/T (byte-array/length data))
 ;; Use to copy encoded data to the host.
 ;; Read one byte at the specified index.
-(fn byte [(data bytes/T) (at i32/T)] i32/T (bytes/get data at))
+(fn byte [(data byte-array/T) (at i32/T)] i32/T (byte-array/get data at))
 
 ;; Use to prepare space for a module or URL.
 ;; Allocate a zero-filled byte buffer of the requested size.
-(fn buffer [(size i32/T)] bytes/T (bytes/repeat 0 size))
+(fn buffer [(size i32/T)] byte-array/T (byte-array/repeat 0 size))
 ;; Use to populate a buffer from the host.
 ;; Store a byte at the specified index.
-(fn put [(b bytes/T) (i i32/T) (v i32/T)] unit/T (bytes/set b i v))
+(fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
 ;; Use to inspect function layouts before mapping instructions.
 ;; Parse Wasm code bodies and trap on a decoding error.
-(fn bodies [(b bytes/T)] (array/T w/CodeBody)
+(fn bodies [(b byte-array/T)] (array/T w/CodeBody)
   (match (w/code-bodies b) ((Ok xs) xs) (_ (trap))))
-(fn/private locate [(b bytes/T) (xs (array/T w/CodeBody)) (ordinal i32/T)] (pair/T i32/T i32/T)
+(fn/private locate [(b byte-array/T) (xs (array/T w/CodeBody)) (ordinal i32/T)] (pair/T i32/T i32/T)
   (let/* [
     (body (array/get xs ordinal))
     (locals (match (w/body-locals b body) ((Ok layout) layout) (_ (trap))))]
@@ -56,7 +56,7 @@
 
 ;; Use to serialize the mappings field of a source map.
 ;; Encode the segment string as UTF-8 bytes.
-(fn mappings [(m sm/T)] bytes/T
+(fn mappings [(m sm/T)] byte-array/T
   (match (utf8/encode (sm/mappings m))
     ((Ok data) data)
     ((Err _) (trap))))

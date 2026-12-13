@@ -353,13 +353,13 @@ The launcher compiles the small host into a temporary directory per invocation.
 A pure module with a `() -> ()` export named `_start` needs no grants.
 
 ```sh
-./dx build examples/capabilities.dx -o demo.wasm
+./dx build examples/capability.dx -o demo.wasm
 ./dx inspect demo.wasm  # reports both denials and exits 1
 ./dx inspect --allow-wasi wasi:random/random@0.2.0 --allow-ffi sqlite3:sqlite3_libversion_number demo.wasm
 ./dx run --allow-wasi wasi:random/random@0.2.0 --allow-ffi sqlite3:sqlite3_libversion_number demo.wasm
 ```
 
-The [example](../../../../examples/capabilities.dx) requests a random value and checks that the installed SQLite version is at least 3.0.0.
+The [example](../../../../examples/capability.dx) requests a random value and checks that the installed SQLite version is at least 3.0.0.
 Success is silent.
 The registry also supports the monotonic clock.
 
@@ -773,18 +773,18 @@ Options may appear between values.
 Put negative numbers after `--`.
 
 The compiler checks handler argument types.
-The existing `args` parser validates the entire command before running any handler.
+The `argument` parser validates the entire command before running any handler.
 Help, completion and usage errors exit before decoding.
-Try `./dx run compiler/deps.dx --help`.
+Try `./dx run compiler/dependency.dx --help`.
 For a long `--version` option pass `:version "1.0"` after the parser in `cli/parse-as`.
 See [greet](../../../../examples/greet.dx).
 
 For an optional positional argument, use `cli/optional` when the handler needs to distinguish omission.
 Use `cli/optional-or` to pass a concrete default and show it in generated help.
 An explicit empty string stays empty.
-In a pure parser, `(args/optional "root" :fallback ".")` gives the same behavior.
-Use `args/expect-value` to read the result.
-The default must be an allowed choice and does not count as an explicit occurrence in `args/has`, `args/count` or `args/values`.
+In a pure parser, `(argument/optional "root" :fallback ".")` gives the same behavior.
+Use `argument/expect-value` to read the result.
+The default must be an allowed choice and does not count as an explicit occurrence in `argument/has`, `argument/count` or `argument/values`.
 
 Use `cli/required-option` when omitting a named option should be a usage error.
 Use `cli/option-or` when it should select a default.
@@ -802,7 +802,7 @@ Shared options keep their order across the command name.
 After `--` they are positional arguments.
 
 These declarations show `(repeatable)` in generated help.
-For the pure parser use `args/counted-flag` with `args/count` and `args/options` with `args/values` or `args/selections`.
+For the pure parser use `argument/counted-flag` with `argument/count` and `argument/options` with `argument/values` or `argument/selections`.
 
 Use the declaration array below for direct access to parsed arguments.
 
@@ -811,21 +811,21 @@ Give it the displayed program name, a summary and an optional array of declarati
 For a command without custom arguments, `(cli/parse "ping" "Check readiness.")` handles `-h` and `--help` and rejects unexpected arguments before the command runs.
 
 ```dx
-(import std/args)
+(import std/argument)
 (import std/cli)
 
 (fn main [] unit/T
   (let opts (cli/parse "greet" "Print a greeting."
     (array/literal _
-      (args/version "1.0")
-      (args/flag "loud" "l" "Use capitals.")))
-    (cli/println (if (args/has opts "loud") "HELLO" "Hello"))))
+      (argument/version "1.0")
+      (argument/flag "loud" "l" "Use capitals.")))
+    (cli/println (if (argument/has opts "loud") "HELLO" "Hello"))))
 ```
 
 Try the typed equivalent in [greet](../../../../examples/greet.dx) with `./dx run examples/greet.dx --help` or `./dx run examples/greet.dx -l`.
 Both `-h` and `--help` print usage to stdout and exit 0.
 Invalid arguments print a diagnostic to stderr and exit 2.
-On success you get an `args/T`.
+On success you get an `argument/T`.
 Look up values by the declared name without dashes.
 
 A misspelling such as `./dx run examples/greet.dx --luod` prints this diagnostic to stderr and exits with status 2.
@@ -847,42 +847,42 @@ Completion still uses prefixes.
 
 | Declaration | Meaning |
 | --- | --- |
-| `(args/version "1.0" "V")` | Print the program name and version for `--version` or `-V`. Omit `"V"` for long form only. |
-| `(args/flag "verbose" "v" "Show details.")` | Check `(args/has opts "verbose")` or count repeats with `args/count`. |
-| `(args/option "tag" "t" :help "Add a tag.")` | Read optional text with `args/value` or all explicit occurrences with `args/values` in input order. |
-| `(args/option "output" "o" "FILE" :required true)` | Require `--output FILE` or `-o FILE`. Read the supplied text with `(args/expect-value opts "output")`. |
-| `(args/option "format" "f" :fallback "csv")` | Use the last explicit value or the declared default. Help shows the default. |
-| `(args/duration "max" "m")` | Read the last value with `args/duration-value`. Omission gives `None`. With `:required true` use `args/expect-duration`. |
-| `(args/duration-or "delay" (duration/of-milliseconds 50))` | `args/expect-duration` returns the last explicit value or the displayed default. |
-| `(args/durations "sample" "s")` | `args/duration-values` returns a fresh array of explicit values, preserving order and duplicates. |
-| `(args/decimal "max" "M")` | Read the last occurrence with `(args/decimal-value opts "max")`. Omission gives `None`. With `:required true` use `args/expect-decimal`. |
-| `(args/decimal-or "factor" (f64/literal 0.5) "f")` | Read the last explicit value or the fallback with `(args/expect-decimal opts "factor")`. |
-| `(args/decimals "limit" "l")` | Read all explicit values with `(args/decimal-values opts "limit")`. Each call returns a fresh array. |
-| `(args/integer "count" "n" :min 1 :required true)` | Generated usage includes `--count <N>`. Omission produces `MissingOption`. Read the value with `args/expect-number`. Combining `:required true` and `:fallback` produces `BadSpec`. |
-| `(args/integer "lines" "n" :min 0)` | `(args/number opts "lines")` returns `None` when omitted. Every occurrence must be in range. The last one wins. |
-| `(args/integers "offset" "o" :min -5 :max 5)` | Help marks the option repeatable. Read all validated values with `(args/numbers opts "offset")`. Add `:required true` to require at least one occurrence. |
-| `(args/integer "jobs" "j" :min 1 :max 32 :fallback 4 :help "Worker count.")` | Check each value against inclusive bounds. `(args/expect-number opts "jobs")` returns the last value or the default 4. It traps for an undeclared or noninteger key. Use `args/number` for optional lookup. Help includes bounds and default. |
-| `(args/optional-integer "start" :min 0 :fallback 1)` | Accept an optional positional i32. Omit the fallback to receive `None` from `args/number` when absent. |
-| `(args/required-integer "index" :min 0)` | Require a positional i32. Read it with `(args/expect-number opts "index")`. Help includes the inclusive range. |
-| `(args/required "src" "Source file.")` | Require a positional value. |
-| `(args/optional "dst" "Destination.")` | Accept a positional value if present. |
-| `(args/rest "files" "Additional files.")` | Collect remaining positionals. Add `:required true` to require at least one. |
-| `(args/required-decimal "x")` | Read a required positional with `args/expect-decimal`. Use `--` before negative positionals. |
-| `(args/optional-decimal "y")` | Read a positional with `args/decimal-value`. Omission gives `None`. |
-| `(args/optional-decimal-or "y" (f64/literal 0.5))` | Read an explicit value or its default with `args/expect-decimal`. |
-| `(args/rest-decimals "samples" :required true)` | Require at least one trailing value. Use `args/decimal-values` for parsed values and `args/values` for their original spellings. |
-| `(args/rest-integers "delta" :min -5 :max 5)` | Validate each positional against inclusive bounds. Read the numbers with `args/numbers` and the original spellings with `args/values`. Both preserve duplicates. An omitted required list yields `MissingArgument`. |
-| `(args/one-of spec (array/literal text/T "csv" "json"))` | Restrict a text declaration to listed choices and show them in help. |
+| `(argument/version "1.0" "V")` | Print the program name and version for `--version` or `-V`. Omit `"V"` for long form only. |
+| `(argument/flag "verbose" "v" "Show details.")` | Check `(argument/has opts "verbose")` or count repeats with `argument/count`. |
+| `(argument/option "tag" "t" :help "Add a tag.")` | Read optional text with `argument/value` or all explicit occurrences with `argument/values` in input order. |
+| `(argument/option "output" "o" "FILE" :required true)` | Require `--output FILE` or `-o FILE`. Read the supplied text with `(argument/expect-value opts "output")`. |
+| `(argument/option "format" "f" :fallback "csv")` | Use the last explicit value or the declared default. Help shows the default. |
+| `(argument/duration "max" "m")` | Read the last value with `argument/duration-value`. Omission gives `None`. With `:required true` use `argument/expect-duration`. |
+| `(argument/duration-or "delay" (duration/of-milliseconds 50))` | `argument/expect-duration` returns the last explicit value or the displayed default. |
+| `(argument/durations "sample" "s")` | `argument/duration-values` returns a fresh array of explicit values, preserving order and duplicates. |
+| `(argument/decimal "max" "M")` | Read the last occurrence with `(argument/decimal-value opts "max")`. Omission gives `None`. With `:required true` use `argument/expect-decimal`. |
+| `(argument/decimal-or "factor" (f64/literal 0.5) "f")` | Read the last explicit value or the fallback with `(argument/expect-decimal opts "factor")`. |
+| `(argument/decimals "limit" "l")` | Read all explicit values with `(argument/decimal-values opts "limit")`. Each call returns a fresh array. |
+| `(argument/integer "count" "n" :min 1 :required true)` | Generated usage includes `--count <N>`. Omission produces `MissingOption`. Read the value with `argument/expect-number`. Combining `:required true` and `:fallback` produces `BadSpec`. |
+| `(argument/integer "lines" "n" :min 0)` | `(argument/number opts "lines")` returns `None` when omitted. Every occurrence must be in range. The last one wins. |
+| `(argument/integers "offset" "o" :min -5 :max 5)` | Help marks the option repeatable. Read all validated values with `(argument/numbers opts "offset")`. Add `:required true` to require at least one occurrence. |
+| `(argument/integer "jobs" "j" :min 1 :max 32 :fallback 4 :help "Worker count.")` | Check each value against inclusive bounds. `(argument/expect-number opts "jobs")` returns the last value or the default 4. It traps for an undeclared or noninteger key. Use `argument/number` for optional lookup. Help includes bounds and default. |
+| `(argument/optional-integer "start" :min 0 :fallback 1)` | Accept an optional positional i32. Omit the fallback to receive `None` from `argument/number` when absent. |
+| `(argument/required-integer "index" :min 0)` | Require a positional i32. Read it with `(argument/expect-number opts "index")`. Help includes the inclusive range. |
+| `(argument/required "src" "Source file.")` | Require a positional value. |
+| `(argument/optional "dst" "Destination.")` | Accept a positional value if present. |
+| `(argument/rest "files" "Additional files.")` | Collect remaining positionals. Add `:required true` to require at least one. |
+| `(argument/required-decimal "x")` | Read a required positional with `argument/expect-decimal`. Use `--` before negative positionals. |
+| `(argument/optional-decimal "y")` | Read a positional with `argument/decimal-value`. Omission gives `None`. |
+| `(argument/optional-decimal-or "y" (f64/literal 0.5))` | Read an explicit value or its default with `argument/expect-decimal`. |
+| `(argument/rest-decimals "samples" :required true)` | Require at least one trailing value. Use `argument/decimal-values` for parsed values and `argument/values` for their original spellings. |
+| `(argument/rest-integers "delta" :min -5 :max 5)` | Validate each positional against inclusive bounds. Read the numbers with `argument/numbers` and the original spellings with `argument/values`. Both preserve duplicates. An omitted required list yields `MissingArgument`. |
+| `(argument/one-of spec (array/literal text/T "csv" "json"))` | Restrict a text declaration to listed choices and show them in help. |
 
-The only required parameter of `args/flag`, `args/option`, `args/integer`, `args/integers`, `args/decimal`, `args/decimals`, `args/duration`, `args/durations`, `args/required-integer`, `args/optional-integer`, `args/required`, `args/optional`, `args/rest` and `args/rest-integers` is the name.
+The only required parameter of `argument/flag`, `argument/option`, `argument/integer`, `argument/integers`, `argument/decimal`, `argument/decimals`, `argument/duration`, `argument/durations`, `argument/required-integer`, `argument/optional-integer`, `argument/required`, `argument/optional`, `argument/rest` and `argument/rest-integers` is the name.
 The default help string and short alias are empty.
 An option displays `TEXT` by default.
 An integer option displays `N` and accepts the full signed i32 range unless you narrow it with inclusive bounds.
 Only an explicit `:fallback` supplies a default and displays it in help.
 The fallback must be in range.
-Use `args/expect-number` only when the value is guaranteed.
+Use `argument/expect-number` only when the value is guaranteed.
 
-For positional durations, use `args/required-duration`, `args/optional-duration`, `args/optional-duration-or` or `args/rest-durations`.
+For positional durations, use `argument/required-duration`, `argument/optional-duration`, `argument/optional-duration-or` or `argument/rest-durations`.
 Read them with the same accessors as named options.
 Use `--` before negative positionals, for example `-- -1s 20ms`.
 
@@ -897,7 +897,7 @@ Parsing requires no clock grant.
 Decimal options display `DECIMAL` by default.
 The parser checks every occurrence with [`f64/of-text`](numerics.md#floating-point-values), including values later overridden.
 A malformed value or overflow gives `(InvalidDecimal key raw)`.
-Use `args/values` for the original spellings.
+Use `argument/values` for the original spellings.
 Negative values work as separate arguments and attached to a short or long option.
 For example, the following command prints `-1.20` and `.125` on separate lines.
 
@@ -908,8 +908,8 @@ printf '%s\n' -2 -1.20 .125 5e2 | ./dx run examples/in-range.dx --min -1.2 --max
 Use `decimal-or` for a named option or `optional-decimal-or` for a positional argument with a finite binary64 default.
 Help shows its shortest round-trip spelling, preserving `-0`.
 NaN and infinite defaults produce `BadSpec` even if the caller supplies a valid override.
-The fallback affects only `args/decimal-value` and `args/expect-decimal`.
-When omitted, the argument has zero occurrences and both `args/decimal-values` and `args/values` return empty arrays.
+The fallback affects only `argument/decimal-value` and `argument/expect-decimal`.
+When omitted, the argument has zero occurrences and both `argument/decimal-values` and `argument/values` return empty arrays.
 The separate declaration lets commands that only read decimals omit the float formatter.
 
 ```sh
@@ -917,17 +917,17 @@ The separate declaration lets commands that only read decimals omit the float fo
 ./dx run examples/scale.dx --factor=-1.5 -v4
 ```
 
-Use `args/required-integer` for a positional number with no fallback.
+Use `argument/required-integer` for a positional number with no fallback.
 Its optional `:min` and `:max` default to the signed i32 limits.
 To pass a negative positional, use `--` before it so the parser treats it as data.
-The parser preserves the original spelling in `args/value`.
+The parser preserves the original spelling in `argument/value`.
 
 For a repeated integer option, `-o05 --offset=-2 -o 5` gives the numbers 5, −2 and 5 in that order.
 Each occurrence is checked before the handler runs.
-`args/numbers` returns a fresh array of explicit integers and `args/values` preserves their original spellings.
+`argument/numbers` returns a fresh array of explicit integers and `argument/values` preserves their original spellings.
 Both arrays are empty when the option is absent.
-A fallback on `args/integer` affects only the scalar lookup.
-`args/integers` and `cli/integers` have no fallback.
+A fallback on `argument/integer` affects only the scalar lookup.
+`argument/integers` and `cli/integers` have no fallback.
 
 Required named options appear in the usage line and carry a required marker in the option list.
 Omission yields `MissingOption "--output"`.
@@ -939,15 +939,15 @@ Only the selected command’s local options are required.
 Help, version and completion work before all required values have been supplied.
 
 A text option accepts `:fallback` and `:help` in either order.
-Omission leaves `args/value` at `None` when the user supplies nothing.
+Omission leaves `argument/value` at `None` when the user supplies nothing.
 An empty default or an explicit `--format=` produces `Some ""`.
-A fallback must satisfy `args/one-of` choices.
+A fallback must satisfy `argument/one-of` choices.
 Invalid defaults produce `BadSpec` before parsing.
-Only explicit occurrences affect `args/has`, `args/count` and `args/values`.
+Only explicit occurrences affect `argument/has`, `argument/count` and `argument/values`.
 
-Use `(args/expect-value opts "format")` for a required positional, a required named option or an option with a declared text fallback.
+Use `(argument/expect-value opts "format")` for a required positional, a required named option or an option with a declared text fallback.
 It traps if the value is absent.
-Use `args/value` when omission is possible.
+Use `argument/value` when omission is possible.
 See [test-report](../../../../tools/test-report.dx) for a filter that defaults to the empty substring.
 
 The [greeting example](../../../../examples/greet.dx) prints `greet 1.0` for `--version` and exits 0 before checking for missing arguments.
@@ -957,7 +957,7 @@ Without this declaration you can use `version` as an ordinary option name.
 A version request accepts no value.
 After `--` it is a positional argument.
 
-Use `(args/flag "verbose" :help "Show details.")` for a long option without a short name.
+Use `(argument/flag "verbose" :help "Show details.")` for a long option without a short name.
 Reserve `h` and `help` for automatic help.
 Arrange positional declarations in required, optional, then rest order.
 Options can appear between positionals.
@@ -967,9 +967,9 @@ A value may start with a dash.
 A lone `-` is positional.
 Use `--` before a child command to pass through its options literally.
 
-For tests or custom presentation, `(args/parse name summary specs argv)` accepts an array of text excluding the program name.
+For tests or custom presentation, `(argument/parse name summary specs argv)` accepts an array of text excluding the program name.
 Match `(Ok (Run opts))`, `(Ok (Help message))`, `(Ok (Version value))` or `(Err error)`.
-Render with `(args/help name summary specs)` or `(args/diagnostic name error)`.
+Render with `(argument/help name summary specs)` or `(argument/diagnostic name error)`.
 These functions perform no I/O.
 
 ## Typed choices
@@ -1008,7 +1008,7 @@ Pass an explicit array excluding the default to restrict the choices.
 The spelling function runs once per value and must give each a distinct name.
 The parser uses those names for help, completion and validation.
 The last explicit selection wins.
-Use `args/choice-or` with the same arguments for a pure `args/Choices` declaration.
+Use `argument/choice-or` with the same arguments for a pure `argument/Choices` declaration.
 
 For a positional argument, use `cli/optional-choice` to preserve omission or `cli/optional-choice-or` for a concrete default.
 With the same `Language` and `code` as the greeting example, this declaration accepts `en` or `fr` and defaults to English.
@@ -1021,17 +1021,17 @@ With the same `Language` and `code` as the greeting example, this declaration ac
 
 For an optional selection without a default, give `cli/optional-choice` the complete list of values.
 Its handler receives `(option/T Language)`.
-The pure equivalents are `args/optional-choice-or` and `(args/choices (args/optional "target") values code)`.
+The pure equivalents are `argument/optional-choice-or` and `(argument/choices (argument/optional "target") values code)`.
 A default appears in help and completion but does not count as an explicit occurrence.
 Repeated spellings invalidate a declaration.
 Run `tests/commands.sh choice-options` for the packaged examples.
 
-Use `args/choices` to associate spellings with enum cases, records or other values.
-Give the parser the resulting `args/choice-spec` and keep the typed declaration for lookup.
+Use `argument/choices` to associate spellings with enum cases, records or other values.
+Give the parser the resulting `argument/choice-spec` and keep the typed declaration for lookup.
 The same spellings appear in help, validation errors and completion in declaration order.
 
 ```dx
-(import std/args)
+(import std/argument)
 (import std/cli)
 
 (enum Mode (Fast) (Full))
@@ -1041,21 +1041,21 @@ The same spellings appear in help, validation errors and completion in declarati
 
 (fn main [] unit/T
   (let/* [
-    (modes (args/choices (args/option "mode" "m" :fallback "fast")
+    (modes (argument/choices (argument/option "mode" "m" :fallback "fast")
       (array/literal Mode (variant Mode Fast) (variant Mode Full)) spelling))
-    (opts (cli/parse "check" "Select checks." (array/literal _ (args/choice-spec modes))))]
-    (match (args/expect-choice opts modes)
+    (opts (cli/parse "check" "Select checks." (array/literal _ (argument/choice-spec modes))))]
+    (match (argument/expect-choice opts modes)
       ((Fast) (cli/println "Quick check"))
       ((Full) (cli/println "All checks")))))
 ```
 
-`(args/choice opts modes)` returns an option containing the last explicit selection or the declared fallback.
+`(argument/choice opts modes)` returns an option containing the last explicit selection or the declared fallback.
 With neither, it returns `None`.
-Use `args/expect-choice` for a required positional or an option with a fallback.
+Use `argument/expect-choice` for a required positional or an option with a fallback.
 It traps on absence.
 
-Use `(args/selections opts modes)` for repeated options and `args/rest` positionals.
-Like `args/values`, it returns a fresh array of explicit occurrences in argument order, including duplicates.
+Use `(argument/selections opts modes)` for repeated options and `argument/rest` positionals.
+Like `argument/values`, it returns a fresh array of explicit occurrences in argument order, including duplicates.
 A default supplies no occurrences.
 Use the same typed declaration that supplied the parser spec.
 An unrecognized spelling from an unrelated spec traps.
@@ -1064,7 +1064,7 @@ In [test-report](../../../../tools/test-report.dx), `list` accepts zero or more 
 Try `./dx run tools/test-report.dx list streams protocols -fnames`.
 The view prints the union in table order, so a repeated area never duplicates a row.
 
-Both `args/choices` and `args/one-of` require a nonempty list with distinct spellings.
+Both `argument/choices` and `argument/one-of` require a nonempty list with distinct spellings.
 Parsing returns `BadSpec` for an empty list, duplicates or an unlisted fallback.
 The declaration snapshots the input array and computes each spelling once.
 The selected values retain their original identities.
@@ -1109,24 +1109,24 @@ A named option also accepts a short name and a value label before the help text.
 
 ### Handling parsed arguments directly
 
-For direct dispatch, pass handlers with type `(-> args/T unit/T)` to `args/command`.
+For direct dispatch, pass handlers with type `(-> argument/T unit/T)` to `argument/command`.
 The first argument can also be a closure capturing local data.
 Omit the final array of declarations when a command only uses shared options.
 
 ```dx
-(import std/args)
+(import std/argument)
 (import std/cli)
 
-(fn/private greet [(opts args/T)] unit/T
-  (cli/println (if (args/has opts "loud") "HELLO" "Hello")))
+(fn/private greet [(opts argument/T)] unit/T
+  (cli/println (if (argument/has opts "loud") "HELLO" "Hello")))
 
 (fn main [] unit/T
   (cli/run "hello" "Send a greeting."
-    (array/literal _ (args/flag "loud" "l" "Use capitals."))
+    (array/literal _ (argument/flag "loud" "l" "Use capitals."))
     (array/literal _
-      (args/command greet "greet" "Say hello.")
-      (args/command
-        (lambda [opts] (cli/println (if (args/has opts "loud") "BYE" "Bye")))
+      (argument/command greet "greet" "Say hello.")
+      (argument/command
+        (lambda [opts] (cli/println (if (argument/has opts "loud") "BYE" "Bye")))
         "bye" "Say goodbye."))))
 ```
 
@@ -1136,13 +1136,13 @@ Both `-l greet` and `greet --loud` print `HELLO`.
 Use `--help` to list commands and `greet --help` to see the selected command's arguments and shared options.
 Command-specific options must follow the name.
 
-Put `(args/version "0.1.0" "V")` in the shared array to accept a version request on either side of the command name.
+Put `(argument/version "0.1.0" "V")` in the shared array to accept a version request on either side of the command name.
 Try `./dx run tools/test-report.dx show --version`.
 The CLI prints the root program name and the version on stdout and skips the handler.
 Pure parsers return the declared version string without the program name.
 
 Shared values accumulate in argv order across the command name.
-`args/value` and `args/number` use the last supplied value.
+`argument/value` and `argument/number` use the last supplied value.
 An option expecting a value consumes a command-looking word as its value.
 The first `--` disables all option processing for the rest of the invocation, even before the command name.
 Shared declarations cannot be positional or reuse a command's argument name or short alias.
@@ -1153,9 +1153,9 @@ All declarations are checked before dispatch, including duplicate names and inva
 
 For typed routing, replace the handler with an enum tag.
 `(cli/dispatch name summary shared commands)` returns a pair of the tag and parsed arguments.
-The pure form `(args/dispatch name summary shared commands argv)` returns `(Ok (Selected tag opts))`, `(Ok (Usage message))`, `(Ok (Version value))` or `(Err error)`.
-Render errors with `args/diagnostic` using the root name.
-`(args/commands-help name summary shared commands)` renders the command list directly.
+The pure form `(argument/dispatch name summary shared commands argv)` returns `(Ok (Selected tag opts))`, `(Ok (Usage message))`, `(Ok (Version value))` or `(Err error)`.
+Render errors with `argument/diagnostic` using the root name.
+`(argument/commands-help name summary shared commands)` renders the command list directly.
 
 ## Shell completion
 
@@ -1212,8 +1212,8 @@ Exclude the program name.
 Include an empty last word after a space.
 Stdout contains NUL-terminated candidates.
 
-- `(args/complete specs words)` returns an array of matching words for one command.
-- `(args/complete-commands shared commands words)` also resolves subcommands without calling their handlers.
+- `(argument/complete specs words)` returns an array of matching words for one command.
+- `(argument/complete-commands shared commands words)` also resolves subcommands without calling their handlers.
 - A leading dash requests options.
   Otherwise the parser suggests command names or declared positional choices.
   Value-taking options suggest their declared choices, including attached forms such as `-fn` and `--format=n`.
@@ -1333,7 +1333,7 @@ For portable modules, pass `--env NAME` to Wasmtime at launch.
 Grants accept conventional ASCII environment identifiers.
 
 Use `(cli/read-bytes)` for one synchronous stdin read of up to 4,096 bytes.
-It returns `(result/T bytes/T i32/T)`.
+It returns `(result/T byte-array/T i32/T)`.
 An empty successful chunk marks EOF.
 A nonempty chunk can be short.
 An error carries the WASI errno.
@@ -1479,7 +1479,7 @@ Review it before running `./dx fix --write FILE`.
 
 A local immutable struct supplies a typed header.
 Keep positional constructors in a module and put computed views beside them.
-For example, [test-groups.dx](../../../../tools/test-groups.dx) exposes `rows`, `in-areas` and `names`.
+For example, [test-group.dx](../../../../tools/test-group.dx) exposes `rows`, `in-areas` and `names`.
 Each call to `rows` returns a fresh iterator.
 The [report command](../../../../tools/test-report.dx) imports the module, selects areas and uses `csv/write-row` to quote values.
 
@@ -1487,10 +1487,10 @@ The [report command](../../../../tools/test-report.dx) imports the module, selec
 ./dx run tools/test-report.dx list
 ./dx run tools/test-report.dx --format names list protocols
 ./dx run tools/test-report.dx show csv -fcsv
-./dx select '(rows Row)' tools/test-groups.dx
-./dx select '(where (rows Row) area (variant Area Protocols))' tools/test-groups.dx
-./dx select '(column (where (rows Row) area (variant Area Protocols)) name)' tools/test-groups.dx
-./dx select '(replace (column (where (rows Row) name "websocket") coverage) "WebSocket frames and streams")' tools/test-groups.dx
+./dx select '(rows Row)' tools/test-group.dx
+./dx select '(where (rows Row) area (variant Area Protocols))' tools/test-group.dx
+./dx select '(column (where (rows Row) area (variant Area Protocols)) name)' tools/test-group.dx
+./dx select '(replace (column (where (rows Row) name "websocket") coverage) "WebSocket frames and streams")' tools/test-group.dx
 ```
 
 - `(rows Row)` selects every written `(new Row ...)` in the file, including constructors in helper functions.
@@ -1507,15 +1507,15 @@ The [report command](../../../../tools/test-report.dx) imports the module, selec
 
 Source queries never run the module.
 They do not check cell types or resolve imported schemas.
-Use `./dx check tools/test-groups.dx` to validate the table and `./dx run tools/test-report.dx list` to evaluate its views.
+Use `./dx check tools/test-group.dx` to validate the table and `./dx run tools/test-report.dx list` to evaluate its views.
 
 ### Directory and data queries
 
 ```sh
 ./dx select '(file)' std
 ./dx select '(inside (file "digraph.dx") (form import))' std
-./dx run --read-dir std compiler/deps.dx --prefix std std/digraph
-./dx run --read-dir std compiler/deps.dx --prefix std --reverse std/json
+./dx run --read-dir std compiler/dependency.dx --prefix std std/digraph
+./dx run --read-dir std compiler/dependency.dx --prefix std --reverse std/json
 ./dx select '(inside (file "package.json") (form field "name"))' .
 ```
 
@@ -1536,7 +1536,7 @@ JSON keys remain data even when they contain syntax.
 Use the adapter directly to inspect its output.
 
 The JSON lines from `--json` include the written head and, when available, the name of a form.
-The [import report](../../../../compiler/deps.dx) reads regular `.dx` files under the granted directory using the [dX reader](../../../../compiler/reader.dx).
+The [import report](../../../../compiler/dependency.dx) reads regular `.dx` files under the granted directory using the [dX reader](../../../../compiler/reader.dx).
 It skips links, hidden entries, `_build` and `node_modules`.
 File IDs are relative paths without the extension.
 The optional `--prefix` prepends a namespace to file IDs, so a grant for `std` can be limited to that directory.

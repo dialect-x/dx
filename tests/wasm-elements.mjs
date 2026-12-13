@@ -5,8 +5,8 @@ export function checkElementSegments(compile) {
   const source = `(import std/wasm)
     (import std/list)
     (import/fn emit "test" "emit" [i32/T i32/T] unit/T)
-    (fn buffer [(n i32/T)] bytes/T (bytes/repeat 0 n))
-    (fn put [(b bytes/T) (i i32/T) (v i32/T)] unit/T (bytes/set b i v))
+    (fn buffer [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
+    (fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
     (fn/private ops [(items (list/T wasm/Instruction))] unit/T
       (list/fold items () (lambda [acc op] (match op
         ((RefFunc i) (emit 210 i)) ((RefNull _) (emit 208 0)) ((GlobalGet i) (emit 35 i))
@@ -21,7 +21,7 @@ export function checkElementSegments(compile) {
         (match (get s items)
           ((Functions xs) (list/fold xs () (lambda [acc i] (emit 8 i))))
           ((Expressions xs) (list/fold xs () (lambda [acc item] (ops item)))))))
-    (fn read [(b bytes/T)] unit/T
+    (fn read [(b byte-array/T)] unit/T
       (match (wasm/element-segments b)
         ((Ok segments) (list/fold segments () (lambda [acc s] (segment s))))
         ((Err e) (match e

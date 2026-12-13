@@ -10,13 +10,13 @@ hello="$repo/examples/hello.dx"
 [[ $("$repo/dx" run "$hello" 'first 🙂' second third) == 'first 🙂' ]]
 
 cat > destination.dx <<'DX'
-(import std/args)
+(import std/argument)
 (import std/cli)
 
 (fn main [] unit/T
   (let opts (cli/parse "destination" "Print the destination."
-    (array/literal _ (args/option "output" "o" "FILE" :required true)))
-    (cli/println (args/expect-value opts "output"))))
+    (array/literal _ (argument/option "output" "o" "FILE" :required true)))
+    (cli/println (argument/expect-value opts "output"))))
 DX
 destination() {
   "$repo/dx" run destination.dx "$@"

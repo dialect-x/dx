@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 export function checkBase64(compile) {
   const program = compile(`(import std/base64 :as codec)
 (import std/result)
-(type/alias Part (result/T bytes/T codec/ChunkError))
+(type/alias Part (result/T byte-array/T codec/ChunkError))
 (fn decoder [] codec/Decoder (codec/decoder))
 (fn push [(d codec/Decoder) (a (array/T i32/T))] Part
   (codec/decode-chunk d (text/from-code-units a 0 (array/length a))))
-(fn output [(r Part)] bytes/T
+(fn output [(r Part)] byte-array/T
   (match r ((Ok data) data) ((Err problem) (get problem prefix))))
 (fn problem [(r Part)] (Nullable codec/Error)
   (match r ((Ok _) (ref/null codec/Error)) ((Err e) (ref/nullable (get e error)))))
@@ -20,19 +20,19 @@ export function checkBase64(compile) {
   (match e ((InvalidCharacter _) 1) ((InvalidPadding _) 2) ((UnexpectedEnd _) 3) ((NonzeroBits _) 4)))
 (fn offset [(e codec/Error)] i64/T
   (match e ((:or (InvalidCharacter n) (InvalidPadding n) (UnexpectedEnd n) (NonzeroBits n)) n)))
-(fn buffer [(n i32/T)] bytes/T (bytes/repeat 0 n))
-(fn put [(b bytes/T) (i i32/T) (v i32/T)] unit/T (bytes/set b i v))
-(fn read [(b bytes/T) (i i32/T)] i32/T (bytes/get b i))
-(fn size [(b bytes/T)] i32/T (bytes/length b))
-(fn encode [(b bytes/T)] text/T (codec/encode b))
+(fn buffer [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
+(fn put [(b byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set b i v))
+(fn read [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))
+(fn size [(b byte-array/T)] i32/T (byte-array/length b))
+(fn encode [(b byte-array/T)] text/T (codec/encode b))
 (fn length [(s text/T)] i32/T (text/code-unit-length s))
 (fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
 (fn units [(n i32/T)] (array/T i32/T) (array/new-default i32/T n))
 (fn set-unit [(a (array/T i32/T)) (i i32/T) (v i32/T)] unit/T (array/set a i v))
-(fn decode [(a (array/T i32/T))] (Nullable bytes/T)
+(fn decode [(a (array/T i32/T))] (Nullable byte-array/T)
   (match (codec/decode (text/from-code-units a 0 (array/length a)))
     ((Ok bytes) (ref/nullable bytes))
-    ((Err _) (ref/null bytes/T))))`)
+    ((Err _) (ref/null byte-array/T))))`)
   const api = new WebAssembly.Instance(new WebAssembly.Module(program)).exports
   function unitsOf(s) {
     const units = api.units(s.length)

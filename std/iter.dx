@@ -131,8 +131,8 @@
 
 ;; Use to process raw bytes in sequence.
 ;; Yield each byte as an unsigned value from 0 through 255.
-(fn of-bytes [(data bytes/T)] (T i32/T)
-  (map (range 0 (bytes/length data)) (lambda [index] (bytes/get data index))))
+(fn of-byte-array [(data byte-array/T)] (T i32/T)
+  (map (range 0 (byte-array/length data)) (lambda [index] (byte-array/get data index))))
 
 ;; Use to advance the iterator once.
 ;; Return Some with the next item or None at the end.

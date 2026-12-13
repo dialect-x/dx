@@ -1,4 +1,4 @@
-(import std/args)
+(import std/argument)
 (import std/array)
 (import std/cli)
 (import std/directory)
@@ -14,8 +14,8 @@
 (fn main [] unit/T
   (let/* [
     (opts (cli/parse "list-directory" "List a granted directory in name order."
-      (array/literal _ (args/optional "path" "Relative directory (default .)."))))
-    (path (option/value-or (args/value opts "path") "."))]
+      (array/literal _ (argument/optional "path" "Relative directory (default .)."))))
+    (path (option/value-or (argument/value opts "path") "."))]
     (match (cli/read-directory path)
       ((Ok entries)
         (array/for-each (array/sorted-by entries (lambda [entry] (get entry name))) display))

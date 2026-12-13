@@ -1,30 +1,30 @@
 (import derive)
 (import reader)
-(import functions)
-(import signatures)
-(import symbols)
+(import function)
+(import signature)
+(import symbol)
 (import std/array)
 (import std/result)
 (import std/text)
 
 ; Only a closed receiver can use a monomorphic implementation.
 ; Constructor implementations require separate checks on the receiver's arguments.
-(fn/private concrete [(index symbols/T) (trait symbols/Definition) (type signatures/Type)] bool/T
+(fn/private concrete [(index symbol/T) (trait symbol/Definition) (type signature/Type)] bool/T
   (and (= (array/length (get type args)) 0)
-    (symbols/implements index trait (lambda [owner receiver]
+    (symbol/implements index trait (lambda [owner receiver]
       (match (get receiver value)
         ((Symbol name)
           (match (get type head)
             ((Builtin) (text/= name (get type name)))
             ((Named item)
-              (match (symbols/lookup index owner (variant _ Type) name)
+              (match (symbol/lookup index owner (variant _ Type) name)
                 ((Ok target) (ref/same target item))
                 (_ false)))
             (_ false)))
         (_ false))))))
 
-(fn/private satisfies [(index symbols/T) (available (array/T signatures/Bound))
-  (trait symbols/Definition) (type signatures/Type)] bool/T
+(fn/private satisfies [(index symbol/T) (available (array/T signature/Bound))
+  (trait symbol/Definition) (type signature/Type)] bool/T
   (match (get type head)
     ((Variable binder)
       (array/any available (lambda [bound]
@@ -34,16 +34,16 @@
 ; Both explicit and inferred arguments have their final types here.
 ;; Use to validate a specialized call against trait constraints.
 ;; Check the required implementations and inherited bounds in the caller’s scope.
-(fn check [(index symbols/T) (caller functions/T) (site reader/Form) (name text/T)
-  (callee functions/T) (instances (array/T signatures/Type))] (result/T unit/T signatures/Error)
-  (array/try-for-each (get callee bounds) (lambda [(bound signatures/Bound)] (result/T unit/T signatures/Error)
+(fn check [(index symbol/T) (caller function/T) (site reader/Form) (name text/T)
+  (callee function/T) (instances (array/T signature/Type))] (result/T unit/T signature/Error)
+  (array/try-for-each (get callee bounds) (lambda [(bound signature/Bound)] (result/T unit/T signature/Error)
     (let/* [
-      (type (signatures/underlying (array/get instances (get bound slot))))
+      (type (signature/underlying (array/get instances (get bound slot))))
       (trait (get bound trait))
       (item (get caller definition))]
       (let gap (try/result (derive/check index (get item owner) trait type
         (lambda [required receiver] (satisfies index (get caller bounds) required receiver))))
         (match gap
           ((None) (variant _ Ok ()))
-          ((Some why) (raise (signatures/problem (get item source) site
+          ((Some why) (raise (signature/problem (get item source) site
             (text/format "'" name "' requires " why))))))))))

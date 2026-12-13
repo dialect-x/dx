@@ -80,14 +80,14 @@
       ((Err e) (and (ref/same e error) (= (option/value-or (iter/next xs) 0) 3)))
       ((Ok _) false))))
 
-(type/alias Reading (result/T i32/T bytes/T))
+(type/alias Reading (result/T i32/T byte-array/T))
 
 (fn reading [(n i32/T)] Reading (variant Reading Ok n))
-(fn failed [(error bytes/T)] Reading (variant Reading Err error))
+(fn failed [(error byte-array/T)] Reading (variant Reading Err error))
 
 (test "try-values skips the step for an input error and leaves the tail unread"
   (let/* [
-    (error (bytes/repeat 42 1))
+    (error (byte-array/repeat 42 1))
     (stream (iter/of-array (array/literal _ (reading 1) (failed error) (reading 3))))
     (seen (array/literal _ 0))
     (outcome (fold/try-values stream 0 (lambda [n x]
@@ -99,8 +99,8 @@
 
 (test "try-values stops before a later input error when the step fails"
   (let/* [
-    (first (bytes/repeat 1 1))
-    (later (bytes/repeat 2 1))
+    (first (byte-array/repeat 1 1))
+    (later (byte-array/repeat 2 1))
     (stream (iter/of-array (array/literal _ (reading 1) (failed later))))
     (outcome (fold/try-values stream true (lambda [_ _] (raise first))))]
     (match outcome
@@ -132,7 +132,7 @@
 
 (test "pair folds propagate the first failure and skip the second callback"
   (let/* [
-    (error (bytes/repeat 42 1))
+    (error (byte-array/repeat 42 1))
     (outcome (fold/try-left (pair/make 1 2) 0
       (lambda [_ x] Reading
         (if (= x 1) (failed error) (trap)))))]

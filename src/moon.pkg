@@ -86,7 +86,7 @@ rule(
 
 dev_build(
   rule: "embed-args",
-  input: "../std/args.dx",
+  input: "../std/argument.dx",
   output: "args_source.mbt",
 )
 
@@ -436,7 +436,7 @@ rule(
 
 dev_build(
   rule: "embed-bytes",
-  input: "../std/bytes.dx",
+  input: "../std/byte-array.dx",
   output: "bytes_source.mbt",
 )
 

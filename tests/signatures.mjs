@@ -545,7 +545,7 @@ function checkSignatures() {
   // Compare the union with an independent scan so a skipped file fails here.
   const graph = {kind: 'check', name: []}
   const checked = new Map()
-  for (const file of ['compiler/lookup.dx', 'compiler/deps.dx', 'compiler/ranges.dx']) {
+  for (const file of ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx']) {
     const answers = query('', 0, {...graph, root: '.', file, standard: true})
     for (const line of answers.split('\n')) {
       const split = line.indexOf(' ')
@@ -584,7 +584,7 @@ function checkSignatures() {
     ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
     ['std/array.dx', 'try-init-rest', 'body'], ['std/array.dx', 'try-init', 'body'],
     ['std/pair.dx', 'make', 'body'],
-    ['compiler/signatures.dx', 'underlying'], ['compiler/functions.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
+    ['compiler/signature.dx', 'underlying'], ['compiler/function.dx', 'check'], ['compiler/symbol.dx', 'lookup'],
     ['std/result.dx', 'map'], ['std/array.dx', 'try-map'], ['std/array.dx', 'map', 'body'],
   ]) {
     const key = file + ':' + kind
@@ -606,7 +606,7 @@ function checkSignatures() {
   assert.equal(query(pair, 0, {kind: 'body', name: ['b', 'a', 'b']}), '(-> bool/T)\n(-> i32/T)\n(-> bool/T)')
   assert.equal(query(pair, 1, {kind: 'body', name: ['a', 'missing']}), 'unknown body missing')
   assert.match(query('', 1, {standard: true}), /--std requires --entry/)
-  assert.match(query('', 1, {root: '.', file: 'compiler/functions.dx', name: 'check'}),
+  assert.match(query('', 1, {root: '.', file: 'compiler/function.dx', name: 'check'}),
     /namespace unavailable in input: std\/result/)
 
   const body = (input, status = 0) => query(input, status, {kind: 'body'})

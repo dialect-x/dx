@@ -11,7 +11,7 @@ Edit the source in [std](../../../../std), which MoonBit embeds at build time.
 ```
 
 Use `maybe-` for optional variants of indexed access.
-`array/maybe-get`, `bytes/maybe-get` and `vector/maybe-get` return `None` for negative or out-of-range indices.
+`array/maybe-get`, `byte-array/maybe-get` and `vector/maybe-get` return `None` for negative or out-of-range indices.
 Use `try-` when a variant accepts a fallible callback or input stream, as in `iter/try-fold` and `csv/try-rows`.
 Keep ordinary names where absence or failure is inherent, including `list/head`, `map/get`, `iter/find` and `json/read`.
 
@@ -291,7 +291,7 @@ The array primitives are available directly:
 | `(array/fill items start value count)` | Fills a range with a value assignable to the element type and returns unit. |
 | `(array/copy dest dest-start source source-start count)` | Copies a range when the source element type is assignable to the destination element type. Supports overlap in either direction and returns unit. |
 
-Command builds can skip allocating a discarded `array/literal` or `bytes/literal`.
+Command builds can skip allocating a discarded `array/literal` or `byte-array/literal`.
 They can also use a literal’s length directly or select an element at a known in-bounds index.
 For example, `(array/get (array/literal i32/T (read) (change)) 0)` saves the value of `read` before calling `change`.
 A trap in `change` still prevents the expression from returning.
@@ -304,7 +304,7 @@ Without context, name the enum explicitly as `(variant (option/T i32/T) None)`.
 The initializer runs once before the length, even for an empty array.
 
 A range copy can widen each reference.
-For example, copy `bytes/T` entries into `arrayref` slots or `i31/T` entries into nullable `eq/T` slots.
+For example, copy `byte-array/T` entries into `arrayref` slots or `i31/T` entries into nullable `eq/T` slots.
 A nullable source requires a nullable destination.
 Mutable arrays keep their original types, including when an entry is itself an array.
 The [reference copy tests](../../../../tests/reference_arrays_test.dx) check object identity after replacing a source entry.
@@ -650,10 +650,10 @@ It accepts scalars from U+0000 through U+10FFFF excluding surrogate values.
 A failure consumes the invalid item and returns its zero-based position since collection began.
 One supplementary scalar counts as one item.
 
-Use `(iter/of-bytes data)` to visit packed bytes in index order.
+Use `(iter/of-byte-array data)` to visit packed bytes in index order.
 It returns an `(iter/T i32/T)` and reads each byte as an unsigned value from 0 through 255.
 Each cursor starts at index zero and shares the underlying storage.
-For a byte parser, `(lookahead/of-iter (iter/of-bytes data))` buffers one byte at a time.
+For a byte parser, `(lookahead/of-iter (iter/of-byte-array data))` buffers one byte at a time.
 Writing to a slot after a peek leaves the buffered byte intact.
 
 Use `iter/of-vector` to traverse a vector in insertion order.
@@ -1101,56 +1101,56 @@ Text appears verbatim, so use a dedicated encoder for data that must round-trip.
 
 ### Packed bytes
 
-Use `bytes/literal` to allocate a fresh byte buffer from any number of i32 expressions.
+Use `byte-array/literal` to allocate a fresh byte buffer from any number of i32 expressions.
 Each expression runs once, left to right.
 
 ```dx
 (test "byte literals keep the low eight bits"
-  (let buffer (bytes/literal 511 256 -128)
-    (and (= (bytes/get buffer 0) 255)
-      (= (bytes/get-signed buffer 0) -1)
-      (= (bytes/get buffer 1) 0)
-      (= (bytes/get-signed buffer 2) -128)
-      (= (bytes/length (bytes/literal)) 0))))
+  (let buffer (byte-array/literal 511 256 -128)
+    (and (= (byte-array/get buffer 0) 255)
+      (= (byte-array/get-signed buffer 0) -1)
+      (= (byte-array/get buffer 1) 0)
+      (= (byte-array/get-signed buffer 2) -128)
+      (= (byte-array/length (byte-array/literal)) 0))))
 ```
 
-`bytes/T` is a mutable WasmGC array with one i8 storage element per byte.
-`(bytes/repeat value length)` initializes all elements.
-`(bytes/set data index value)` and `(bytes/fill data start value count)` store the low eight bits of the i32 value.
-`bytes/get` returns an i32 from 0 to 255 and `bytes/get-signed` returns an i32 from −128 to 127.
-`bytes/length` counts bytes.
-`(bytes/copy dest to src from count)` permits overlapping ranges.
+`byte-array/T` is a mutable WasmGC array with one i8 storage element per byte.
+`(byte-array/repeat value length)` initializes all elements.
+`(byte-array/set data index value)` and `(byte-array/fill data start value count)` store the low eight bits of the i32 value.
+`byte-array/get` returns an i32 from 0 to 255 and `byte-array/get-signed` returns an i32 from −128 to 127.
+`byte-array/length` counts bytes.
+`(byte-array/copy dest to src from count)` permits overlapping ranges.
 Invalid primitive accesses trap.
-Ordinary `(array/T i32/T)` and `bytes/T` have separate source and heap types.
+Ordinary `(array/T i32/T)` and `byte-array/T` have separate source and heap types.
 
 ```lisp
-(import std/bytes)
-(let data (bytes/create 2)
-  (do (bytes/set data 0 255)
-    (option/value-or (bytes/maybe-get data 0) 0)))
+(import std/byte-array)
+(let data (byte-array/create 2)
+  (do (byte-array/set data 0 255)
+    (option/value-or (byte-array/maybe-get data 0) 0)))
 ```
 
-`(bytes/of-array items)` copies the low eight bits of each i32 into a fresh buffer.
+`(byte-array/of-array items)` copies the low eight bits of each i32 into a fresh buffer.
 Later mutations of either input or output are independent.
 For checked input, the [UTF-8 decoder](../../../../examples/utf8-decode.dx) uses `cli/rest-integers` to reject values outside 0 through 255 before packing.
 
-`bytes/create` zero-fills the buffer.
-`bytes/maybe-get` returns `None` for an invalid index.
-`(bytes/slice data start end)` copies the half-open range and returns `None` for an invalid range.
-`bytes/clone` copies the whole buffer.
-[dX library](../../../../std/bytes.dx) · [MoonBit lowering](../../../../src/bytes.mbt)
+`byte-array/create` zero-fills the buffer.
+`byte-array/maybe-get` returns `None` for an invalid index.
+`(byte-array/slice data start end)` copies the half-open range and returns `None` for an invalid range.
+`byte-array/clone` copies the whole buffer.
+[dX library](../../../../std/byte-array.dx) · [MoonBit lowering](../../../../src/bytes.mbt)
 
 Use the `-le` suffix for little-endian fields or `-be` for big-endian fields in network byte order.
 All the following field operations support both suffixes with the same types and bounds checks.
 
-For a GC-backed `bytes/T` buffer, import `std/bytes` and call `bytes/read-u16-le`, `bytes/read-i16-le`, or `bytes/read-i32-le` with the buffer and a byte offset.
+For a GC-backed `byte-array/T` buffer, import `std/byte-array` and call `byte-array/read-u16-le`, `byte-array/read-i16-le`, or `byte-array/read-i32-le` with the buffer and a byte offset.
 Each returns `(option/T i32/T)`.
 Offsets can be unaligned.
 A negative offset or an incomplete field returns `None`.
-Write a field with `(bytes/write-i16-le data offset value)` or `(bytes/write-i32-le data offset value)`.
+Write a field with `(byte-array/write-i16-le data offset value)` or `(byte-array/write-i32-le data offset value)`.
 Both take an i32 value and return a bool.
 The 16-bit write stores the low 16 bits, which either 16-bit reader can interpret.
-For an eight-byte field, `bytes/read-i64-le` returns `(option/T i64/T)` and `bytes/write-i64-le` accepts an i64.
+For an eight-byte field, `byte-array/read-i64-le` returns `(option/T i64/T)` and `byte-array/write-i64-le` accepts an i64.
 Both preserve all 64 bits.
 A write returns `true` when the whole field fits.
 On an invalid range it returns `false` and leaves every byte untouched.
@@ -1159,19 +1159,19 @@ On an invalid range it returns `false` and leaves every byte untouched.
 
 `base64/maybe-digit` takes one UTF-16 code unit and returns its value from 0 through 63 in `Some`, or `None` for padding or any other character outside the alphabet.
 
-`base64/encode` converts `bytes/T` to text using the standard alphabet with `+` and `/`.
+`base64/encode` converts `byte-array/T` to text using the standard alphabet with `+` and `/`.
 It pads the final group with `=` as needed and adds no line breaks.
-`base64/decode` returns `(result/T bytes/T base64/Error)`.
+`base64/decode` returns `(result/T byte-array/T base64/Error)`.
 It requires canonical padding and rejects whitespace, the URL-safe alphabet and nonzero unused bits.
 
 ```dx
 (import std/base64)
 
 (test "binary data survives Base64"
-  (let encoded (base64/encode (bytes/literal 0 255))
+  (let encoded (base64/encode (byte-array/literal 0 255))
     (and (text/= encoded "AP8=")
       (match (base64/decode encoded)
-        ((Ok data) (and (= (bytes/get data 0) 0) (= (bytes/get data 1) 255)))
+        ((Ok data) (and (= (byte-array/get data 0) 0) (= (byte-array/get data 1) 255)))
         ((Err _) false)))))
 ```
 
@@ -1190,8 +1190,8 @@ Finishing pads the final group and resets the encoder.
 
 (test "Base64 padding waits for the final chunk"
   (let state (base64/encoder)
-    (and (text/= (base64/encode-chunk state (bytes/literal 102)) "")
-      (text/= (base64/encode-chunk state (bytes/literal 111 111 98)) "Zm9v")
+    (and (text/= (base64/encode-chunk state (byte-array/literal 102)) "")
+      (text/= (base64/encode-chunk state (byte-array/literal 111 111 98)) "Zm9v")
       (text/= (base64/finish-encode state) "Yg=="))))
 ```
 
@@ -1214,10 +1214,10 @@ Create a new decoder after a failure.
   (let d (base64/decoder)
     (and
       (match (base64/decode-chunk d "Zg=")
-        ((Ok data) (= (bytes/length data) 0))
+        ((Ok data) (= (byte-array/length data) 0))
         (_ false))
       (match (base64/decode-chunk d "=")
-        ((Ok data) (= (bytes/get data 0) 102))
+        ((Ok data) (= (byte-array/get data 0) 102))
         (_ false))
       (match (base64/finish-decode d) ((Ok _) true) (_ false)))))
 ```
@@ -1306,13 +1306,13 @@ For each of `u32`, `u64` and `s64`, use the corresponding suffix in these calls.
 | Call | Result |
 | --- | --- |
 | `(leb128/size-u32 value)` | Shortest encoded length. |
-| `(leb128/encode-u32 value)` | Fresh `bytes/T` containing that encoding. |
+| `(leb128/encode-u32 value)` | Fresh `byte-array/T` containing that encoding. |
 | `(leb128/write-u32 data at limit value)` | `(result/T i32/T leb128/Error)` containing the next byte offset. A failed write leaves the buffer unchanged. |
 
 Use the signed 64-bit writer for sign-extended s32 and s33 values.
 Check the narrower range before writing.
 Offsets are absolute and `limit` is exclusive.
-Supply `0 <= at <= limit <= (bytes/length data)`.
+Supply `0 <= at <= limit <= (byte-array/length data)`.
 A bad range returns `InvalidRange at limit`.
 Missing input or output space returns `UnexpectedEnd limit`.
 
@@ -1321,7 +1321,7 @@ Missing input or output space returns `UnexpectedEnd limit`.
 
 (test "three-byte integer"
   (let data (leb128/encode-u32 624485)
-    (match (leb128/read-u32 data 0 (bytes/length data))
+    (match (leb128/read-u32 data 0 (byte-array/length data))
       ((Ok n) (and (= (get n value) 624485) (= (get n end) 3)))
       (_ false))))
 ```
@@ -1330,8 +1330,8 @@ See the [consecutive fields example](../../../../tests/leb128_test.dx) and [inde
 
 ### UTF-8
 
-Import `std/utf8` to convert between UTF-16 text and packed `bytes/T`.
-`(utf8/encode value)` returns `(result/T bytes/T i32/T)`.
+Import `std/utf8` to convert between UTF-16 text and packed `byte-array/T`.
+`(utf8/encode value)` returns `(result/T byte-array/T i32/T)`.
 `(utf8/decode data)` returns `(result/T text/T i32/T)`.
 The error is a zero-based offset.
 For encoding it counts UTF-16 units up to the first unpaired surrogate.
@@ -1342,7 +1342,7 @@ The codec preserves a leading U+FEFF and embedded NULs.
 ```lisp
 (import std/utf8)
 (match (utf8/encode "🙂")
-  ((Ok data) (bytes/length data))
+  ((Ok data) (byte-array/length data))
   ((Err at) at))
 ```
 
@@ -1352,10 +1352,10 @@ Both directions validate and size the result before allocating its storage.
 
 ### Streaming UTF-8
 
-Use `(utf8/try-chunks source)` to decode an `(iter/T (result/T bytes/T E))`.
+Use `(utf8/try-chunks source)` to decode an `(iter/T (result/T byte-array/T E))`.
 Empty buffers may appear anywhere, even inside a scalar.
 Only iterator exhaustion signals EOF.
-For a synchronous reader, `(utf8/read-chunks read)` takes a callback of type `(-> (result/T bytes/T E))`.
+For a synchronous reader, `(utf8/read-chunks read)` takes a callback of type `(-> (result/T byte-array/T E))`.
 Here an empty successful read signals EOF.
 The caller owns and closes the input.
 
@@ -1498,7 +1498,7 @@ The success types can differ, as in this function that decodes bytes and returns
 
 ```lisp
 (import std/utf8)
-(fn decoded-length [(data bytes/T)] (result/T i32/T i32/T)
+(fn decoded-length [(data byte-array/T)] (result/T i32/T i32/T)
   (let text-value (try/result (utf8/decode data))
     (variant (result/T i32/T i32/T) Ok (text/code-unit-length text-value))))
 ```
@@ -2025,7 +2025,7 @@ Avoid reusing an ID while a delayed reply could still arrive.
 ## WebSocket frame headers
 
 Import `std/websocket :as ws`.
-Call `(ws/read-header (variant ws/Role Server) data (i64/from-i32 65536))` to inspect the start of a `bytes/T` buffer at a server accepting frames up to 64 KiB.
+Call `(ws/read-header (variant ws/Role Server) data (i64/from-i32 65536))` to inspect the start of a `byte-array/T` buffer at a server accepting frames up to 64 KiB.
 The role names the receiver.
 A server requires a masked frame and a client requires an unmasked frame.
 
@@ -2052,7 +2052,7 @@ Text validity and the close handshake require further processing.
 
 ### Writing and masking frames
 
-`(ws/write-header sender final opcode length)` returns `(result/T bytes/T ws/HeaderError)`.
+`(ws/write-header sender final opcode length)` returns `(result/T byte-array/T ws/HeaderError)`.
 Supply `(variant ws/Sender FromServer)` for unmasked output or `(variant ws/Sender FromClient key)` for masked output.
 The client adapter supplies a fresh unpredictable i32 key for each frame as required by [RFC 6455 §5.3](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.3).
 The codec has no randomness or I/O imports.
@@ -2247,7 +2247,7 @@ Keep node records separately when they carry mutable data.
   It traverses outgoing and incoming edges from the same start in linear time.
   Run `tests/run-wasm.sh trees` to compare all 512 three-node graphs against transitive closure.
 
-The [import report](../../../../compiler/deps.dx) uses outgoing edges for dependencies and incoming edges for affected modules.
+The [import report](../../../../compiler/dependency.dx) uses outgoing edges for dependencies and incoming edges for affected modules.
 
 ## Processes
 

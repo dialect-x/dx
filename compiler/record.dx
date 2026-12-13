@@ -1,9 +1,9 @@
-(import defaults)
+(import default)
 (import reader)
-(import signatures)
-(import sources)
-(import suggestions)
-(import symbols)
+(import signature)
+(import source)
+(import suggestion)
+(import symbol)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -13,8 +13,8 @@
 ; Keep the declaration separate from the label used by the expression.
 ;; Use to identify a resolved record field.
 ;; Keep the declaring record, field index, type, mutability and omission rule.
-(struct Field [(record symbols/Definition) (token reader/Form) (name text/T)
-  (index i32/T) (mutable bool/T) (type signatures/Type) (presence defaults/Presence)])
+(struct Field [(record symbol/Definition) (token reader/Form) (name text/T)
+  (index i32/T) (mutable bool/T) (type signature/Type) (presence default/Presence)])
 ;; Use to track a field initializer.
 ;; Pair the destination field with its optional label and written expression.
 (struct Input [(field Field) (label (option/T reader/Form)) (value reader/Form)])
@@ -22,8 +22,8 @@
 ;; Preserve supplied inputs in source order and list fields left out.
 (struct Plan [(supplied (array/T Input)) (omitted (array/T Field))])
 
-(fn/private field [(ctx signatures/Context) (declaration signatures/Context) (item symbols/Definition) (seen (set/T text/T))
-  (form reader/Form) (index i32/T)] (result/T Field signatures/Error)
+(fn/private field [(ctx signature/Context) (declaration signature/Context) (item symbol/Definition) (seen (set/T text/T))
+  (form reader/Form) (index i32/T)] (result/T Field signature/Error)
   (match (get form value)
     ((Group 40 (:as (:array _ _ :rest) parts))
       (let/* [
@@ -34,43 +34,43 @@
           ((Symbol name)
             (if (set/insert seen name)
               (let/* [
-                (type (try/result (signatures/annotation ctx (array/get parts (+ at 1)))))
+                (type (try/result (signature/annotation ctx (array/get parts (+ at 1)))))
                 (declared (if (= (array/length parts) (+ at 2)) type
-                  (try/result (signatures/annotation declaration (array/get parts (+ at 1))))))
-                (mode (try/result (defaults/presence declaration (get item source) name declared parts (+ at 2) true)))]
+                  (try/result (signature/annotation declaration (array/get parts (+ at 1))))))
+                (mode (try/result (default/presence declaration (get item source) name declared parts (+ at 2) true)))]
                 (variant _ Ok (new Field item token name index mutable type mode)))
-              (raise (signatures/problem (get item source) token (text/format "duplicate field '" name "'")))))
-          (_ (raise (signatures/problem (get item source) token "expected a field name"))))))
-    (_ (raise (signatures/problem (get item source) form "unsupported field declaration")))))
+              (raise (signature/problem (get item source) token (text/format "duplicate field '" name "'")))))
+          (_ (raise (signature/problem (get item source) token "expected a field name"))))))
+    (_ (raise (signature/problem (get item source) form "unsupported field declaration")))))
 
 ;; Use to inspect a specialized record.
 ;; Resolve its fields in declaration order under the supplied type arguments.
-(fn fields [(ctx signatures/Context) (owner text/T) (type signatures/Type)
-  (source sources/Source) (use reader/Form)] (result/T (array/T Field) signatures/Error)
+(fn fields [(ctx signature/Context) (owner text/T) (type signature/Type)
+  (source source/Source) (use reader/Form)] (result/T (array/T Field) signature/Error)
   (match (get type head)
     ((Named item)
       (match (get (get item form) value)
         ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque") tag))} head
           {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} :rest))
           (if (and (text/= tag "struct/opaque") (! (text/= owner (get item owner))))
-            (raise (signatures/problem source use (text/format "opaque record '" (signatures/render-type type) "'")))
+            (raise (signature/problem source use (text/format "opaque record '" (signature/render-type type) "'")))
             (let/* [
-              (child (try/result (signatures/member-context ctx item head (get type args) (text/= tag "struct"))))
-              (declaration (try/result (signatures/declaration-context ctx item head (text/= tag "struct"))))
+              (child (try/result (signature/member-context ctx item head (get type args) (text/= tag "struct"))))
+              (declaration (try/result (signature/declaration-context ctx item head (text/= tag "struct"))))
               (seen ((set/create text/T)))]
               (array/try-init (- (array/length items) 1)
                 (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i))))))
-        (_ (raise (signatures/problem source use (text/format "expected a record, got " (signatures/render-type type)))))))
-    (_ (raise (signatures/problem source use (text/format "expected a record, got " (signatures/render-type type)))))))
+        (_ (raise (signature/problem source use (text/format "expected a record, got " (signature/render-type type)))))))
+    (_ (raise (signature/problem source use (text/format "expected a record, got " (signature/render-type type)))))))
 
 ;; Use to validate a field selection.
 ;; Find the accessible field or report the failure at its use.
-(fn lookup [(ctx signatures/Context) (owner text/T) (receiver signatures/Type)
-  (source sources/Source) (use reader/Form) (name text/T) (write bool/T)] (result/T Field signatures/Error)
+(fn lookup [(ctx signature/Context) (owner text/T) (receiver signature/Type)
+  (source source/Source) (use reader/Form) (name text/T) (write bool/T)] (result/T Field signature/Error)
   (let/* [
-    (type (signatures/underlying receiver))
+    (type (signature/underlying receiver))
     (all (try/result (fields ctx owner type source use)))]
-    (find all (signatures/render-type type) source use name (array/literal reader/Form) write)))
+    (find all (signature/render-type type) source use name (array/literal reader/Form) write)))
 
 ; Exclude labels on both sides of a typo.
 ; Collect them only on a failed lookup.
@@ -79,11 +79,11 @@
     (or (match (get (array/get entries i) value) ((Symbol key) (text/= name key)) (_ false))
       (supplied entries name (+ i 2)))))
 
-(fn/private find [(all (array/T Field)) (record text/T) (source sources/Source)
-  (use reader/Form) (name text/T) (entries (array/T reader/Form)) (write bool/T)] (result/T Field signatures/Error)
+(fn/private find [(all (array/T Field)) (record text/T) (source source/Source)
+  (use reader/Form) (name text/T) (entries (array/T reader/Form)) (write bool/T)] (result/T Field signature/Error)
   (match (array/find all (lambda [f] (text/= (get f name) name)))
     ((Some found) :when (and write (! (get found mutable)))
-      (raise (signatures/problem source use
+      (raise (signature/problem source use
         (text/format "field '" name "' of record '" record "' is immutable"))))
     ((Some found) (variant _ Ok found))
     ((None)
@@ -91,23 +91,23 @@
         (eligible (if write (array/filter all (lambda [f] (get f mutable))) all))
         (names (array/map eligible (lambda [f] (get f name))))
         (available (array/filter names (lambda [label] (! (supplied entries label 1)))))
-        (hint (match (suggestions/unique name available)
+        (hint (match (suggestion/unique name available)
           ((Some label) (text/format ". Did you mean '" label "'?"))
           ((None) "")))]
-        (raise (signatures/problem source use
+        (raise (signature/problem source use
           (text/format "record '" record "' has no field '" name "'" hint)))))))
 
 ;; Use to check an ordered record initializer.
 ;; Assign expressions to consecutive fields and validate omissions.
-(fn positional [(all (array/T Field)) (record text/T) (source sources/Source)
-  (items (array/T reader/Form))] (result/T Plan signatures/Error)
+(fn positional [(all (array/T Field)) (record text/T) (source source/Source)
+  (items (array/T reader/Form))] (result/T Plan signature/Error)
   (let/* [
     (count (array/length all))
     (given (- (array/length items) 2))]
     (if (= count given)
       (variant _ Ok (new Plan (array/init count (lambda [i]
         (new Input (array/get all i) (variant _ None) (array/get items (+ i 2))))) (array/literal Field)))
-      (raise (signatures/problem source (array/get items 1) (text/format "record '" record "' expects " count
+      (raise (signature/problem source (array/get items 1) (text/format "record '" record "' expects " count
         (if (= count 1) " field, got " " fields, got ") given))))))
 
 ;; Use to choose the rules for a named field list.
@@ -116,13 +116,13 @@
 
 ;; Use to resolve field labels in a record expression.
 ;; Check the labels under the selected mode and return the initialization plan.
-(fn named [(all (array/T Field)) (record text/T) (source sources/Source)
-  (group reader/Form) (entries (array/T reader/Form)) (mode Mode)] (result/T Plan signatures/Error)
+(fn named [(all (array/T Field)) (record text/T) (source source/Source)
+  (group reader/Form) (entries (array/T reader/Form)) (mode Mode)] (result/T Plan signature/Error)
   (let/* [
     (seen ((set/create text/T)))
     (length (- (array/length entries) 1))
-    (_ (if (= (i32/& length 1) 0) () (raise (signatures/problem source group "expected field and value pairs"))))
-    (inputs (try/result (array/try-init (i32/>>> length 1) (lambda [(i i32/T)] (result/T Input signatures/Error)
+    (_ (if (= (i32/& length 1) 0) () (raise (signature/problem source group "expected field and value pairs"))))
+    (inputs (try/result (array/try-init (i32/>>> length 1) (lambda [(i i32/T)] (result/T Input signature/Error)
       (let/* [
         (at (+ 1 (* i 2)))
         (label (array/get entries at))]
@@ -131,14 +131,14 @@
             (let field (try/result (find all record source label name entries false))
               (if (set/insert seen name)
                 (variant _ Ok (new Input field (variant _ Some label) (array/get entries (+ at 1))))
-                (raise (signatures/problem source label
+                (raise (signature/problem source label
                   (match mode
                     ((Pattern) (text/format "duplicate field '" name "' in record pattern"))
                     (_ (text/format "field '" name "' supplied twice for record '" record "'"))))))))
-          (_ (raise (signatures/problem source label "expected a field name")))))))))
+          (_ (raise (signature/problem source label "expected a field name")))))))))
     (missing (match mode
       ((Construct) (array/filter all (lambda [f] (! (set/contains seen (get f name))))))
       (_ (array/literal Field))))]
     (match (array/find missing (lambda [f] (match (get f presence) ((Required) true) (_ false))))
-      ((Some f) (raise (signatures/problem source group (text/format "record '" record "' requires field '" (get f name) "'"))))
+      ((Some f) (raise (signature/problem source group (text/format "record '" record "' requires field '" (get f name) "'"))))
       ((None) (variant _ Ok (new Plan inputs missing))))))

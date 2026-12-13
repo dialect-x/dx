@@ -13,8 +13,8 @@ test "extern references retain nullability and stay outside GC casts" {
     (input, output) in [
       ("extern/T", "eq/T"),
       ("eq/T", "extern/T"),
-      ("extern/T", "bytes/T"),
-      ("bytes/T", "extern/T"),
+      ("extern/T", "byte-array/T"),
+      ("byte-array/T", "extern/T"),
       ("(Nullable extern/T)", "extern/T"),
       ("(Nullable extern/T)", "(Nullable eq/T)"),
     ] {
@@ -31,7 +31,7 @@ test "extern references retain nullability and stay outside GC casts" {
     (body, expected) in [
       ("(eq/of-ref v)", @dx.ExpectedGCReference("extern/T")),
       ("(ref/same v v)", @dx.ExpectedGCReference("extern/T")),
-      ("(ref/test bytes/T v)", @dx.ExpectedGCReference("extern/T")),
+      ("(ref/test byte-array/T v)", @dx.ExpectedGCReference("extern/T")),
       ("(ref/cast extern/T v)", @dx.InvalidCastTarget("extern/T")),
     ] {
     let forms = @dx.read("(fn f [(v extern/T)] bool/T \{body})")

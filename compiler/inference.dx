@@ -1,6 +1,6 @@
 (import reader)
-(import functions)
-(import signatures)
+(import function)
+(import signature)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -10,22 +10,22 @@
 ; One independent set of slots per call, in declaration order.
 ;; Use to infer type arguments for one call.
 ;; Track one optional type per declaration binder.
-(struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signatures/Type)))])
+(struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signature/Type)))])
 
 ;; Use to begin inference from a function.
 ;; Allocate empty slots for its type variables.
-(fn create [(signature functions/T)] T
+(fn create [(signature function/T)] T
   (of-binders (get signature variables)))
 
 ;; Use to infer types outside a function call.
 ;; Create independent slots for the supplied binder tokens.
 (fn of-binders [(binders (array/T reader/Form))] T
-  (new T binders (array/repeat (variant (option/T signatures/Type) None) (array/length binders))))
+  (new T binders (array/repeat (variant (option/T signature/Type) None) (array/length binders))))
 
 ; A checked call supplies all type arguments in binder order.
 ;; Use to specialize a checked declaration.
 ;; Associate known arguments with their binders in declaration order.
-(fn of-arguments [(binders (array/T reader/Form)) (args (array/T signatures/Type))] T
+(fn of-arguments [(binders (array/T reader/Form)) (args (array/T signature/Type))] T
   (new T binders (array/map args (lambda [arg] (variant option/T Some arg)))))
 
 (fn/private slot [(state T) (token reader/Form) (i i32/T)] i32/T
@@ -33,7 +33,7 @@
     (if (ref/same token (array/get (get state binders) i)) i
       (slot state token (+ i 1)))))
 
-(fn/private collect-args [(state T) (params (array/T signatures/Type)) (args (array/T signatures/Type)) (i i32/T)] unit/T
+(fn/private collect-args [(state T) (params (array/T signature/Type)) (args (array/T signature/Type)) (i i32/T)] unit/T
   (if (= i (array/length params)) ()
     (do (collect state (array/get params i) (array/get args i))
       (collect-args state params args (+ i 1)))))
@@ -42,10 +42,10 @@
 ; The caller checks every argument against the specialized signature, so conflicts use the ordinary argument diagnostic.
 ;; Use to learn type arguments from an operand.
 ;; Match its type against the declared shape and keep the first evidence for each variable.
-(fn collect [(state T) (pattern signatures/Type) (actual signatures/Type)] unit/T
+(fn collect [(state T) (pattern signature/Type) (actual signature/Type)] unit/T
   (let/* [
-    (p (signatures/underlying pattern))
-    (a (signatures/underlying actual))]
+    (p (signature/underlying pattern))
+    (a (signature/underlying actual))]
     (match (get p head)
       ((Variable token)
         (let i (slot state token 0)
@@ -53,7 +53,7 @@
             (match (array/get (get state values) i)
               ((None) (array/set (get state values) i (variant _ Some actual)))
               (_ ())))))
-      (_ (if (and (signatures/same-head p a) (= (array/length (get p args)) (array/length (get a args))))
+      (_ (if (and (signature/same-head p a) (= (array/length (get p args)) (array/length (get a args))))
         (collect-args state (get p args) (get a args) 0)
         ())))))
 
@@ -67,9 +67,9 @@
 
 ;; Use to require complete type arguments.
 ;; Return types in binder order or name the first unresolved variable.
-(fn finish [(state T)] (result/T (array/T signatures/Type) text/T)
+(fn finish [(state T)] (result/T (array/T signature/Type) text/T)
   (array/try-init (array/length (get state binders))
-    (lambda [(i i32/T)] (result/T signatures/Type text/T)
+    (lambda [(i i32/T)] (result/T signature/Type text/T)
       (match (array/get (get state values) i)
         ((Some value) (variant _ Ok value))
         ((None) (match (get (array/get (get state binders) i) value)
@@ -80,7 +80,7 @@
 ; A recursive call can bind A to a caller type containing A.
 ;; Use to specialize a type.
 ;; Replace each bound variable once and preserve unresolved variables.
-(fn substitute [(state T) (type signatures/Type)] signatures/Type
+(fn substitute [(state T) (type signature/Type)] signature/Type
   (match (get type head)
     ((Variable token)
       (let i (slot state token 0)
@@ -89,14 +89,14 @@
     (_
       (let/* [
         (head (match (get type head)
-          ((Alias item value) (variant signatures/Head Alias item (substitute state value)))
-          ((Substitution value) (variant signatures/Head Substitution (substitute state value)))
+          ((Alias item value) (variant signature/Head Alias item (substitute state value)))
+          ((Substitution value) (variant signature/Head Substitution (substitute state value)))
           (_ (get type head))))
         (args (array/map (get type args) (lambda [arg] (substitute state arg))))]
-        (new signatures/Type (get type source) (get type token) (get type name) head args)))))
+        (new signature/Type (get type source) (get type token) (get type name) head args)))))
 
-(fn/private known [(state T) (pattern signatures/Type)] bool/T
-  (let type (signatures/underlying pattern)
+(fn/private known [(state T) (pattern signature/Type)] bool/T
+  (let type (signature/underlying pattern)
     (match (get type head)
       ((Variable token)
         (let i (slot state token 0)
@@ -106,11 +106,11 @@
 ; Earlier arguments can fix the type of a later callback or empty collection.
 ;; Use to guide an operand with an expected type.
 ;; Return its specialization only when the needed bindings are known.
-(fn hint [(state T) (pattern signatures/Type)] (option/T signatures/Type)
+(fn hint [(state T) (pattern signature/Type)] (option/T signature/Type)
   (if (known state pattern) (variant _ Some (substitute state pattern)) (variant _ None)))
 
-(fn/private uses [(type signatures/Type) (binder reader/Form)] bool/T
-  (let base (signatures/underlying type)
+(fn/private uses [(type signature/Type) (binder reader/Form)] bool/T
+  (let base (signature/underlying type)
     (match (get base head)
       ((Variable token) (ref/same token binder))
       (_ (array/any (get base args) (lambda [arg] (uses arg binder)))))))
@@ -119,20 +119,20 @@
 ; Only the still-open binders in this result may be solved.
 ;; Use to guide a constructor with incomplete evidence.
 ;; Retain unresolved parameters alongside the partially specialized type.
-(fn partial [(state T) (pattern signatures/Type)] (option/T signatures/Constructor)
-  (match (get (signatures/underlying pattern) head)
+(fn partial [(state T) (pattern signature/Type)] (option/T signature/Constructor)
+  (match (get (signature/underlying pattern) head)
     ((Named _)
       (let open (array/filter (get state binders) (lambda [binder]
         (and (uses pattern binder)
           (match (array/get (get state values) (slot state binder 0)) ((None) true) (_ false)))))
         (if (= (array/length open) 0) (variant _ None)
-          (variant _ Some (new signatures/Constructor (substitute state pattern) open)))))
+          (variant _ Some (new signature/Constructor (substitute state pattern) open)))))
     (_ (variant _ None))))
 
 ; The expected result can guide a callback without committing any new bindings before the remaining positional arguments have been checked.
 ;; Use to incorporate an expected call result.
 ;; Collect extra evidence in a copy when an expected type is available.
-(fn with-result [(state T) (result signatures/Type) (expected (option/T signatures/Type))] T
+(fn with-result [(state T) (result signature/Type) (expected (option/T signature/Type))] T
   (match expected
     ((None) state)
     ((Some type)
@@ -144,21 +144,21 @@
 ; Only their holes are open, never the caller's own generic variables.
 ;; Use to check an explicit call containing holes.
 ;; Track its written arguments, specialized signature and inference slots.
-(struct Application [(state T) (types (array/T signatures/Type))
-  (arguments (array/T signatures/Type)) (holes (array/T signatures/Type))])
+(struct Application [(state T) (types (array/T signature/Type))
+  (arguments (array/T signature/Type)) (holes (array/T signature/Type))])
 
 ;; Use to prepare explicit type arguments.
 ;; Resolve annotations and open a fresh slot for each hole.
-(fn explicit [(ctx signatures/Context) (signature functions/T) (types (array/T signatures/Type))
-  (written (array/T reader/Form))] (result/T Application signatures/Error)
+(fn explicit [(ctx signature/Context) (signature function/T) (types (array/T signature/Type))
+  (written (array/T reader/Form))] (result/T Application signature/Error)
   (let/* [
-    (slots ((vector/create signatures/Type)))
+    (slots ((vector/create signature/Type)))
     (variables (get signature variables))
     (args (try/result (array/try-init (array/length variables)
       (lambda [i]
         (match (get (array/get variables i) value)
-          ((Symbol name) (signatures/type-form ctx (array/get written (+ i 1))
-            (variant _ Some (new signatures/Holes name slots))))
+          ((Symbol name) (signature/type-form ctx (array/get written (+ i 1))
+            (variant _ Some (new signature/Holes name slots))))
           (_ (trap)))))))
     (bindings (of-arguments variables args))
     (holes (array/of-vector slots))
@@ -168,29 +168,29 @@
 
 ;; Use to finalize a generic application.
 ;; Return concrete arguments or identify the first unresolved hole.
-(fn instances [(application Application)] (result/T (array/T signatures/Type) signatures/Type)
+(fn instances [(application Application)] (result/T (array/T signature/Type) signature/Type)
   (let state (get application state)
     (match (array/find (get application holes) (lambda [hole] (! (known state hole))))
       ((Some hole) (raise hole))
       ((None) (variant _ Ok (array/map (get application arguments) (lambda [arg] (substitute state arg))))))))
 
 ; If an operand cannot supply a nested hole, report the first incompatible written constructor before falling back to a missing argument diagnostic.
-(fn/private check-shape [(state T) (pattern signatures/Type) (actual signatures/Type)]
-  (result/T unit/T signatures/Error)
+(fn/private check-shape [(state T) (pattern signature/Type) (actual signature/Type)]
+  (result/T unit/T signature/Error)
   (let/* [
-    (p (signatures/underlying pattern))
-    (a (signatures/underlying actual))]
-    (if (or (known state pattern) (signatures/exits a)) (variant _ Ok ())
+    (p (signature/underlying pattern))
+    (a (signature/underlying actual))]
+    (if (or (known state pattern) (signature/exits a)) (variant _ Ok ())
       (match (get p head)
         ((Variable _) (variant _ Ok ()))
-        (_ :when (! (signatures/same-head p a))
-          (raise (signatures/problem (get pattern source) (get pattern token)
+        (_ :when (! (signature/same-head p a))
+          (raise (signature/problem (get pattern source) (get pattern token)
             (text/format (if (text/= (get pattern name) "->") "type argument '->' expects a function"
               (text/format "expected " (get pattern name) " in type argument"))
-              ", got " (signatures/render-type actual)))))
+              ", got " (signature/render-type actual)))))
         (_ :when (= (array/length (get p args)) (array/length (get a args)))
           (do (try/result (array/try-fold (get p args) 0
-            (lambda [(i i32/T) (child signatures/Type)] (result/T i32/T signatures/Error)
+            (lambda [(i i32/T) (child signature/Type)] (result/T i32/T signature/Error)
               (do (try/result (check-shape state child (array/get (get a args) i)))
                 (variant _ Ok (+ i 1))))))
             (variant _ Ok ())))
@@ -198,9 +198,9 @@
 
 ;; Use to diagnose conflicts within a partial type.
 ;; Compare known parts of the expected type with the operand.
-(fn check-argument [(plan Application) (input signatures/Type) (actual signatures/Type)]
-  (result/T unit/T signatures/Error)
-  (let pattern (signatures/underlying input)
+(fn check-argument [(plan Application) (input signature/Type) (actual signature/Type)]
+  (result/T unit/T signature/Error)
+  (let pattern (signature/underlying input)
     (if (array/any (get plan arguments) (lambda [arg] (ref/same arg pattern)))
       (check-shape (get plan state) pattern actual)
       (variant _ Ok ()))))

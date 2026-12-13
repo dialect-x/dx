@@ -56,7 +56,7 @@ Use [iter/of-tree and std/digraph](standard-library.md#trees-and-graphs) for tra
 Prefer a child iterator for a tree and a graph when nodes have multiple parents or cycles.
 Run `tests/run-wasm.sh trees iterators` and `node tests/tree-tools.mjs` when changing traversal or adapters.
 
-For small datasets with reusable views, follow [test-groups.dx](../../../../tools/test-groups.dx).
+For small datasets with reusable views, follow [test-group.dx](../../../../tools/test-group.dx).
 Declare the row type, keep literal constructors together and expose a fresh iterator per query.
 Put output in a separate command such as [test-report.dx](../../../../tools/test-report.dx).
 Use [table selectors](commands.md#typed-tables) to inspect and edit literal cells.
@@ -93,16 +93,16 @@ Use [typed choices](commands.md#typed-choices) for enum or record selections.
 When every payload-free case is a valid choice, use [derived values](standard-library.md#enumerating-cases) and keep the CLI spellings explicit.
 Use `(enum/alternatives fallback)` with `cli/choice-or` for named options or `cli/optional-choice-or` for positional arguments.
 Check a middle fallback to verify that completion lists it first and retains the order of the other cases.
-Pass the same declaration to the parser via `args/choice-spec` and to `args/choice` for the last value or `args/selections` for every explicit occurrence.
+Pass the same declaration to the parser via `argument/choice-spec` and to `argument/choice` for the last value or `argument/selections` for every explicit occurrence.
 Use [cli/parse-as](commands.md#declaring-a-cli) for typed single commands and [cli/run-with](commands.md#subcommands) for typed subcommands.
 Use `cli/run` when handlers need the parsed argument map or `cli/dispatch` for typed tags.
 Declare shared options before the command array.
-Include `(args/version "1.0")` there to enable `--version` for every command.
+Include `(argument/version "1.0")` there to enable `--version` for every command.
 Check omitted, empty and repeated values.
 Test both argument orders and the `--` boundary.
 Use `(array/literal _ ...)` where the surrounding type or sibling items supply the element type.
 When deferring an operand, test source-order effects and an early exit with `./dx test tests/array_literals_test.dx`.
-Keep parsing, help generation and [completion](commands.md#shell-completion) pure in `std/args`.
+Keep parsing, help generation and [completion](commands.md#shell-completion) pure in `std/argument`.
 Verify the Bash adapter with `bash tests/completion.bash` including split equals signs and an empty final word.
 Test with `tests/run-wasm.sh args` and check actual help, error streams and exit codes with `node tests/test-report.mjs`.
 Use [process/capture](commands.md#capturing-stdout) for bounded binary output.
@@ -120,7 +120,7 @@ The [command reference](commands.md) covers streams, arguments, directory grants
 Write `(test "name" boolean-expression)` in a `*_test.dx` file.
 Use [dx test](commands.md#running-tests) for library behavior, `./dx check FILE` for type errors and `node tests/dx-test.mjs` for runner changes.
 Use `(= actual expected)`, `(text/= actual expected)` or `(equal/same actual expected)` as the final expression after setup for automatic value diagnostics.
-Follow [the argument tests](../../../../tests/args_test.dx).
+Follow [the argument tests](../../../../tests/argument_test.dx).
 Keep host integration tests for behavior that needs an external observer.
 When changing discovery or caching, verify a filtered run after a dependency edit as well as a cold run.
 

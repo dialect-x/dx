@@ -1,5 +1,5 @@
 (import std/array)
-(import std/bytes)
+(import std/byte-array)
 (import std/iter)
 (import std/path)
 (import std/option)
@@ -53,16 +53,16 @@
       (or (= c 0) (= c 47) (invalid-name name (+ i 1))))))
 
 ; Preview 1 dirent is 24 bytes followed immediately by the UTF-8 name.
-(fn/private decode [(data bytes/T) (at i32/T) (cookie i64/T) (full bool/T)
+(fn/private decode [(data byte-array/T) (at i32/T) (cookie i64/T) (full bool/T)
   (entries (vector/T Entry))] (result/T Page Error)
-  (let remaining (- (bytes/length data) at)
+  (let remaining (- (byte-array/length data) at)
     (do
       (if (= remaining 0)
         (return (page entries (if full (variant Next More cookie) (variant Next Done)))) ())
       (if (< remaining 24) (return (incomplete entries at cookie full 24)) ())
       (let/* [
-        (size (option/value-or (bytes/read-i32-le data (+ at 16)) 0))
-        (next (option/value-or (bytes/read-i64-le data at) cookie))]
+        (size (option/value-or (byte-array/read-i32-le data (+ at 16)) 0))
+        (next (option/value-or (byte-array/read-i64-le data at) cookie))]
         (do
           (if (or (= size 0) (i64/= next cookie))
             (return (variant result/T Err (variant Error Malformed at))) ())
@@ -80,15 +80,15 @@
               (if (invalid-name name 0)
                 (return (variant result/T Err (variant Error Malformed start))) ())
               (if (or (text/= name ".") (text/= name "..")) ()
-                (vector/push entries (new Entry name (kind (bytes/get data (+ at 20))))))
+                (vector/push entries (new Entry name (kind (byte-array/get data (+ at 20))))))
               (decode data end next full entries))))))))
 
 ;; Use to interpret a WASI directory buffer.
 ;; Validate records, skip dot entries and report how to continue reading.
-(fn decode-page [(data bytes/T) (capacity i32/T) (cookie i64/T)] (result/T Page Error)
-  (if (or (<= capacity 0) (> (bytes/length data) capacity))
+(fn decode-page [(data byte-array/T) (capacity i32/T) (cookie i64/T)] (result/T Page Error)
+  (if (or (<= capacity 0) (> (byte-array/length data) capacity))
     (variant result/T Err (variant Error Malformed 0))
-    (decode data 0 cookie (= (bytes/length data) capacity) (vector/create))))
+    (decode data 0 cookie (= (byte-array/length data) capacity) (vector/create))))
 
 ;; Use to process a path during traversal.
 ;; Carry the full traversal path, local name and entry kind.

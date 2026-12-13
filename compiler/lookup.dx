@@ -1,11 +1,11 @@
-(import bodies)
+(import body)
 (import emit)
-(import functions)
+(import function)
 (import program :as graph)
-(import signatures)
-(import sources)
+(import signature)
+(import source)
 (import std/option)
-(import symbols)
+(import symbol)
 (import std/array)
 (import std/cli)
 (import std/result)
@@ -24,7 +24,7 @@
     ((Trait) "trait")
     ((Global) "global")))
 
-(fn/private kind [(query Query)] symbols/Kind
+(fn/private kind [(query Query)] symbol/Kind
   (match query
     ((:or (Function) (Signature) (Body) (Check) (Emit)) (variant _ Function))
     ((Type) (variant _ Type))
@@ -39,37 +39,37 @@
 
 (struct/private Input [(entry (option/T text/T)) (standard bool/T)])
 
-(fn/private program [(input Input)] (result/T sources/Program text/T)
+(fn/private program [(input Input)] (result/T source/Program text/T)
   (match (get input entry)
     ((Some path)
-      (result/map-error (sources/load path read :standard (get input standard)) sources/format-error))
+      (result/map-error (source/load path read :standard (get input standard)) source/format-error))
     ((None)
       (if (get input standard) (raise "--std requires --entry")
         (match (cli/read-stdin-text)
           ((Err _) (raise "cannot read source"))
-          ((Ok source) (result/map-error (sources/single (new sources/Source "<stdin>" source))
-            sources/format-error)))))))
+          ((Ok source) (result/map-error (source/single (new source/Source "<stdin>" source))
+            source/format-error)))))))
 
-(fn/private explain [(query Query) (name text/T) (error symbols/Error)] text/T
+(fn/private explain [(query Query) (name text/T) (error symbol/Error)] text/T
   (match error
-    ((Duplicate source at label) (text/format (sources/location source at) ": duplicate name " label))
+    ((Duplicate source at label) (text/format (source/location source at) ": duplicate name " label))
     ((MissingScope path) (text/format "namespace unavailable in input: " path))
     ((Unknown _) (text/format "unknown " (spelling query) " " name))
     ((Private _) (text/format "private " (spelling query) " " name))))
 
-(fn/private resolve [(index symbols/T) (start text/T) (query Query) (name text/T)]
+(fn/private resolve [(index symbol/T) (start text/T) (query Query) (name text/T)]
   (result/T text/T text/T)
-  (let item (try/result (symbols/lookup index start (kind query) name)
+  (let item (try/result (symbol/lookup index start (kind query) name)
     :map-error (lambda [error] (explain query name error)))
     (match query
       ((:or (Signature) (Body))
-        (let signature (try/result (functions/check index item) :map-error signatures/format-error)
+        (let signature (try/result (function/check index item) :map-error signature/format-error)
           (do
             (match query
-              ((Body) (do (try/result (bodies/check index signature) :map-error signatures/format-error) ()))
+              ((Body) (do (try/result (body/check index signature) :map-error signature/format-error) ()))
               (_ ()))
-            (variant _ Ok (functions/render signature)))))
-      (_ (variant _ Ok (sources/location (get item source) (get (get item token) start)))))))
+            (variant _ Ok (function/render signature)))))
+      (_ (variant _ Ok (source/location (get item source) (get (get item token) start)))))))
 
 (fn/private describe [(value graph/Function)] text/T
   (let/* [
@@ -77,9 +77,9 @@
     (item (get sig definition))
     (owner (get item owner))
     (name (match (get (get item token) value) ((Symbol label) label) (_ (trap))))]
-    (text/format (if (text/= owner "") "" (text/format owner "/")) name " " (functions/render sig))))
+    (text/format (if (text/= owner "") "" (text/format owner "/")) name " " (function/render sig))))
 
-(enum/private Output (Lines (array/T text/T)) (Module bytes/T))
+(enum/private Output (Lines (array/T text/T)) (Module byte-array/T))
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
@@ -95,20 +95,20 @@
       ((Emit) :when (!= (array/length names) 1) (raise "emit expects exactly one name"))
       (_ ())))
     (input (try/result (program request)))
-    (index (try/result (symbols/collect input)
+    (index (try/result (symbol/collect input)
       :map-error (lambda [error] (explain query (if all "" (array/get names 0)) error))))
     (start (option/value-or owner (get input entry)))]
     (match query
       ((Check)
         (variant _ Ok (variant _ Lines
-          (array/map (try/result (graph/check input index) :map-error signatures/format-error) describe))))
+          (array/map (try/result (graph/check input index) :map-error signature/format-error) describe))))
       ((Emit)
         (let/* [
           (name (array/get names 0))
-          (target (try/result (symbols/lookup index start (variant _ Function) name)
+          (target (try/result (symbol/lookup index start (variant _ Function) name)
             :map-error (lambda [error] (explain query name error))))
-          (items (try/result (graph/check input index) :map-error signatures/format-error))
-          (data (try/result (emit/module items target name) :map-error signatures/format-error))]
+          (items (try/result (graph/check input index) :map-error signature/format-error))
+          (data (try/result (emit/module items target name) :map-error signature/format-error))]
           (variant _ Ok (variant _ Module data))))
       (_ (variant _ Ok (variant _ Lines
         (try/result (array/try-map names (lambda [name] (resolve index start query name))))))))))

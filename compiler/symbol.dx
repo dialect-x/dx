@@ -1,4 +1,4 @@
-(import sources)
+(import source)
 (import reader)
 (import std/array)
 (import std/equal)
@@ -19,7 +19,7 @@
 (struct/private Key [(kind Kind) (name text/T)] :derive [equal/Eq hash/Hash])
 ;; Use to retain the identity of a declaration.
 ;; Store its defining scope, source tokens and visibility.
-(struct Definition [(source sources/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
+(struct Definition [(source source/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
 (struct/private Scope [(aliases (map/T text/T text/T)) (definitions (map/T Key Definition))])
 ;; Use to index a trait implementation.
 ;; Keep the resolved trait with the receiver form and its namespace.
@@ -29,7 +29,7 @@
 (struct/opaque T [(scopes (map/T text/T Scope)) (instances (vector/T Implementation))])
 ;; Use to explain a failed symbol operation.
 ;; Distinguish duplicates, missing scopes, unknown names and private declarations.
-(enum Error (Duplicate sources/Source i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
+(enum Error (Duplicate source/Source i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
 
 (fn/private category [(tag text/T)] (option/T Kind)
   (match tag
@@ -47,7 +47,7 @@
     ((Group 40 (:array name :rest)) name)
     (_ head)))
 
-(fn/private declare [(scope Scope) (unit sources/Unit) (form reader/Form)] (result/T unit/T Error)
+(fn/private declare [(scope Scope) (unit source/Unit) (form reader/Form)] (result/T unit/T Error)
   (match (get form value)
     ((Group _ (:array {value (Symbol tag)} head :rest))
       (match (category tag)
@@ -66,7 +66,7 @@
               (_ (variant _ Ok ())))))))
     (_ (variant _ Ok ()))))
 
-(fn/private register [(index T) (unit sources/Unit)] (result/T unit/T Error)
+(fn/private register [(index T) (unit source/Unit)] (result/T unit/T Error)
   (let/* [
     (body (get unit body))
     (scope (new Scope (map/create) (map/create)))
@@ -79,7 +79,7 @@
 
 ;; Use to prepare a program for name resolution.
 ;; Index declarations and implementations across its loaded namespaces.
-(fn collect [(program sources/Program)] (result/T T Error)
+(fn collect [(program source/Program)] (result/T T Error)
   (let index (new T (map/create) (vector/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit] (register index unit))))

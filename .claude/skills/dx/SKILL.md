@@ -9,6 +9,9 @@ Start with the source being changed and one similar use in `std/`, `examples/` o
 Choose one reference below and search its headings for the relevant operation.
 For compiler implementation work, switch to [dx-compiler](../dx-compiler/SKILL.md).
 
+Use a singular noun for a module filename and let the import supply the namespace.
+For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after `(import std/byte-array)`.
+
 ## Short feedback loop
 
 - Run `./dx check FILE` for a complete program check and `./dx run FILE` for a script with a `main` function.

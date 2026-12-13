@@ -1,7 +1,7 @@
-(import defaults)
+(import default)
 (import reader)
-(import signatures)
-(import symbols)
+(import signature)
+(import symbol)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -11,89 +11,89 @@
 
 ;; Use to track a function input.
 ;; Preserve the binder, resolved type and omission rule.
-(struct Parameter [(token reader/Form) (type signatures/Type) (presence defaults/Presence)])
+(struct Parameter [(token reader/Form) (type signature/Type) (presence default/Presence)])
 ;; Use to inspect a function before checking its body.
 ;; Group the declaration with its bounds, parameters and result.
-(struct T [(bounds (array/T signatures/Bound)) (definition symbols/Definition) (variables (array/T reader/Form))
-  (parameters (array/T Parameter)) (result signatures/Type) (body (option/T reader/Form)) (body-context signatures/Context)])
+(struct T [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
+  (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)])
 
 ;; Use to validate a written parameter.
 ;; Resolve its annotation and reject duplicate names except for discards.
-(fn parameter [(ctx signatures/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signatures/Error)
+(fn parameter [(ctx signature/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signature/Error)
   (match (get form value)
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) written :rest) parts))
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
-        (raise (signatures/error ctx token (text/format "duplicate binding '" name "'")))
+        (raise (signature/error ctx token (text/format "duplicate binding '" name "'")))
         (let/* [
-          (type (try/result (signatures/annotation ctx written)))
-          (mode (try/result (defaults/presence ctx (signatures/source ctx) name type parts 2 false)))]
+          (type (try/result (signature/annotation ctx written)))
+          (mode (try/result (default/presence ctx (signature/source ctx) name type parts 2 false)))]
           (variant _ Ok (new Parameter token type mode)))))
-    (_ (raise (signatures/error ctx form "unsupported parameter declaration")))))
+    (_ (raise (signature/error ctx form "unsupported parameter declaration")))))
 
 ;; Use to resolve a function header in its own namespace.
 ;; Check its signature without traversing the body.
-(fn check [(index symbols/T) (item symbols/Definition)] (result/T T signatures/Error)
+(fn check [(index symbol/T) (item symbol/Definition)] (result/T T signature/Error)
   (check-in index item (get item owner)))
 
 ; Nested closures can cross the host boundary inside arrays.
 ; A bare closure cannot.
 ; Nominal values need a stable namespace identity.
-(fn/private stable [(type signatures/Type)] bool/T
-  (match (signatures/underlying type)
+(fn/private stable [(type signature/Type)] bool/T
+  (match (signature/underlying type)
     ({head (Named item)} (! (text/= (get item owner) "")))
     ({head (Builtin) args parts} (array/all parts stable))
     (_ false)))
 
-(fn/private host-type [(ctx signatures/Context) (written reader/Form) (output bool/T)]
-  (result/T signatures/Type signatures/Error)
+(fn/private host-type [(ctx signature/Context) (written reader/Form) (output bool/T)]
+  (result/T signature/Type signature/Error)
   (let/* [
-    (type (try/result (signatures/annotation ctx written)))
-    (valid (match (signatures/underlying type)
+    (type (try/result (signature/annotation ctx written)))
+    (valid (match (signature/underlying type)
       ({head (Builtin) name "unit/T"} output)
       ({head (Builtin) name "->"} false)
       (_ (stable type))))]
     (if valid (variant _ Ok type)
-      (raise (signatures/error ctx written "invalid host function type")))))
+      (raise (signature/error ctx written "invalid host function type")))))
 
 ; Resolve names at the definition but render types in the caller's scope.
 ;; Use to inspect an imported function.
 ;; Resolve its declaration in the defining scope and display types in the requested scope.
-(fn check-in [(index symbols/T) (item symbols/Definition) (owner text/T)] (result/T T signatures/Error)
-  (let ctx (signatures/context index item owner)
+(fn check-in [(index symbol/T) (item symbol/Definition) (owner text/T)] (result/T T signature/Error)
+  (let ctx (signature/context index item owner)
     (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol "import/fn")} {value (Symbol _)} {value (Text _)} {value (Text _)}
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result))
         (let/* [
           (output (try/result (host-type ctx result true)))
           (inputs (try/result (array/try-init (- (array/length params) 1)
-            (lambda [(i i32/T)] (result/T Parameter signatures/Error)
+            (lambda [(i i32/T)] (result/T Parameter signature/Error)
               (let/* [
                 (written (array/get params (+ i 1)))
                 (type (try/result (host-type ctx written false)))
                 (token (with written {value (variant _ Symbol "_")}))]
                 (variant _ Ok (new Parameter token type (variant _ Required))))))))]
-          (variant _ Ok (new T (array/literal signatures/Bound) item (array/literal reader/Form)
+          (variant _ Ok (new T (array/literal signature/Bound) item (array/literal reader/Form)
             inputs output (variant _ None) ctx))))
       ((Group 40 (:array {value (Symbol "import/fn")} :rest))
-        (raise (signatures/error ctx (get item token) "invalid host function import")))
+        (raise (signature/error ctx (get item token) "invalid host function import")))
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result body))
         (let/* [
-          (bounds ((vector/create signatures/Bound)))
-          (vars (try/result (signatures/variables ctx header (variant _ Some bounds))))
+          (bounds ((vector/create signature/Bound)))
+          (vars (try/result (signature/variables ctx header (variant _ Some bounds))))
           (seen ((set/create text/T)))
           (inputs (try/result (array/try-init (- (array/length params) 1)
             (lambda [i] (parameter ctx seen (array/get params (+ i 1)))))))
           (_ (try/result (array/try-fold inputs false
-            (lambda [(trailing bool/T) (param Parameter)] (result/T bool/T signatures/Error)
+            (lambda [(trailing bool/T) (param Parameter)] (result/T bool/T signature/Error)
               (match (get param presence)
-                ((Required) :when trailing (raise (signatures/error ctx (get param token) "required parameter follows a default")))
+                ((Required) :when trailing (raise (signature/error ctx (get param token) "required parameter follows a default")))
                 ((Required) (variant _ Ok false))
                 (_ (variant _ Ok true)))))))
-          (output (try/result (signatures/annotation ctx result)))
-          (body-context (signatures/for-body ctx))]
+          (output (try/result (signature/annotation ctx result)))
+          (body-context (signature/for-body ctx))]
           (variant _ Ok (new T (array/of-vector bounds) item vars inputs output (variant _ Some body) body-context))))
-      (_ (raise (signatures/error ctx (get item token) "expected a function with a written result type"))))))
+      (_ (raise (signature/error ctx (get item token) "expected a function with a written result type"))))))
 
 ;; Use to display a function signature.
 ;; Format the parameter and result types as an arrow.
@@ -101,7 +101,7 @@
   (let out (text/builder)
     (do (text/append out "(-> ")
       (array/for-each (get signature parameters) (lambda [param]
-        (do (text/append out (signatures/render-type (get param type))) (text/append out " "))))
-      (text/append out (signatures/render-type (get signature result)))
+        (do (text/append out (signature/render-type (get param type))) (text/append out " "))))
+      (text/append out (signature/render-type (get signature result)))
       (text/append out ")")
       (text/of-builder out))))

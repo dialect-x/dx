@@ -13,13 +13,13 @@
   (text/code-unit-at "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     (i32/& (i32/>>> word shift) 63)))
 
-(fn/private encode-groups [(data bytes/T) (at i32/T) (end i32/T) (out (array/T i32/T)) (pos i32/T)] text/T
+(fn/private encode-groups [(data byte-array/T) (at i32/T) (end i32/T) (out (array/T i32/T)) (pos i32/T)] text/T
   (let remaining (- end at)
     (if (<= remaining 0) (text/from-code-units out 0 pos)
       (let/* [
-        (a (bytes/get data at))
-        (b (if (> remaining 1) (bytes/get data (+ at 1)) 0))
-        (c (if (> remaining 2) (bytes/get data (+ at 2)) 0))
+        (a (byte-array/get data at))
+        (b (if (> remaining 1) (byte-array/get data (+ at 1)) 0))
+        (c (if (> remaining 2) (byte-array/get data (+ at 2)) 0))
         (word (i32/| (i32/<< a 16) (i32/| (i32/<< b 8) c)))]
         (do
           (array/set out pos (symbol-at word 18))
@@ -28,41 +28,41 @@
           (array/set out (+ pos 3) (if (> remaining 2) (symbol-at word 0) 61))
           (encode-groups data (+ at 3) end out (+ pos 4)))))))
 
-(fn/private encode-prefix [(data bytes/T) (end i32/T)] text/T
+(fn/private encode-prefix [(data byte-array/T) (end i32/T)] text/T
   (let groups (i32/div-unsigned (+ end 2) 3)
     (encode-groups data 0 end (array/new-default i32/T (* 4 groups)) 0)))
 
 ;; Use to send bytes through a text channel.
 ;; Encode the buffer with the standard Base64 alphabet and padding.
-(fn encode [(data bytes/T)] text/T
-  (encode-prefix data (bytes/length data)))
+(fn encode [(data byte-array/T)] text/T
+  (encode-prefix data (byte-array/length data)))
 
 ;; Use to split Base64 encoding across calls.
 ;; Retain the final incomplete group until more bytes arrive.
-(struct/opaque Encoder [(mut pending bytes/T)])
+(struct/opaque Encoder [(mut pending byte-array/T)])
 
 ;; Use to begin encoding a byte stream.
 ;; Allocate fresh state with no pending bytes.
-(fn encoder [] Encoder (new Encoder (bytes/literal)))
+(fn encoder [] Encoder (new Encoder (byte-array/literal)))
 
 ; Input buffers may be reused as soon as this call returns.
 ;; Use to encode part of a stream without premature padding.
 ;; Emit complete groups and retain up to two bytes for the next call.
-(fn encode-chunk [(state Encoder) (chunk bytes/T)] text/T
+(fn encode-chunk [(state Encoder) (chunk byte-array/T)] text/T
   (let/* [
     (prefix (get state pending))
-    (n (bytes/length prefix))
-    (size (+ n (bytes/length chunk)))
+    (n (byte-array/length prefix))
+    (size (+ n (byte-array/length chunk)))
     (data (if (= n 0) chunk
-      (let joined (bytes/repeat 0 size)
-        (do (bytes/copy joined 0 prefix 0 n)
-          (bytes/copy joined n chunk 0 (bytes/length chunk))
+      (let joined (byte-array/repeat 0 size)
+        (do (byte-array/copy joined 0 prefix 0 n)
+          (byte-array/copy joined n chunk 0 (byte-array/length chunk))
           joined))))
     (left (i32/rem-unsigned size 3))
     (end (- size left))
-    (pending (bytes/repeat 0 left))]
+    (pending (byte-array/repeat 0 left))]
     (do
-      (bytes/copy pending 0 data end left)
+      (byte-array/copy pending 0 data end left)
       (set state pending pending)
       (encode-prefix data end))))
 
@@ -70,7 +70,7 @@
 ;; Encode any remaining bytes with padding and clear the pending group.
 (fn finish-encode [(state Encoder)] text/T
   (let pending (get state pending)
-    (do (set state pending (bytes/literal)) (encode pending))))
+    (do (set state pending (byte-array/literal)) (encode pending))))
 
 (fn/private digit [(unit i32/T)] i32/T
   (match unit
@@ -100,7 +100,7 @@
 (struct/opaque Decoder [(mut base i64/T) (mut phase Phase)])
 ;; Use to recover output preceding malformed Base64.
 ;; Keep the valid byte prefix together with the decoding error.
-(struct ChunkError [(error Error) (prefix bytes/T)])
+(struct ChunkError [(error Error) (prefix byte-array/T)])
 
 ;; Use to start reading a Base64 stream.
 ;; Create fresh decoding state at offset zero.
@@ -109,44 +109,44 @@
 (fn/private offset [(d Decoder) (at i32/T)] i64/T
   (i64/+ (get d base) (i64/from-i32 at)))
 
-(fn/private prefix [(out bytes/T) (size i32/T)] bytes/T
-  (if (= (bytes/length out) size) out
-    (let data (bytes/repeat 0 size)
-      (do (bytes/copy data 0 out 0 size) data))))
+(fn/private prefix [(out byte-array/T) (size i32/T)] byte-array/T
+  (if (= (byte-array/length out) size) out
+    (let data (byte-array/repeat 0 size)
+      (do (byte-array/copy data 0 out 0 size) data))))
 
-(fn/private fail [(d Decoder) (error Error) (out bytes/T) (pos i32/T)] (result/T bytes/T ChunkError)
+(fn/private fail [(d Decoder) (error Error) (out byte-array/T) (pos i32/T)] (result/T byte-array/T ChunkError)
   (do (set d phase (variant Phase Failed error))
     (variant _ Err (new ChunkError error (prefix out pos)))))
 
-(fn/private padded [(d Decoder) (s text/T) (after i32/T) (out bytes/T) (pos i32/T)] (result/T bytes/T ChunkError)
+(fn/private padded [(d Decoder) (s text/T) (after i32/T) (out byte-array/T) (pos i32/T)] (result/T byte-array/T ChunkError)
   (if (< after (text/code-unit-length s))
     (fail d (variant Error InvalidPadding (offset d after)) out pos)
     (do (set d phase (variant Phase Padded))
       (variant _ Ok (prefix out pos)))))
 
 (fn/private second-pad [(d Decoder) (s text/T) (at i32/T) (byte i32/T)
-  (out bytes/T) (pos i32/T)] (result/T bytes/T ChunkError)
+  (out byte-array/T) (pos i32/T)] (result/T byte-array/T ChunkError)
   (if (= at (text/code-unit-length s))
     (do (set d phase (variant Phase NeedPad byte)) (variant _ Ok out))
     (if (!= (text/code-unit-at s at) 61)
       (fail d (variant Error InvalidPadding (offset d at)) out pos)
-      (do (bytes/set out pos byte)
+      (do (byte-array/set out pos byte)
         (padded d s (+ at 1) out (+ pos 1))))))
 
-(fn/private padding [(d Decoder) (s text/T) (at i32/T) (out bytes/T) (pos i32/T)
-  (count i32/T) (word i32/T)] (result/T bytes/T ChunkError)
+(fn/private padding [(d Decoder) (s text/T) (at i32/T) (out byte-array/T) (pos i32/T)
+  (count i32/T) (word i32/T)] (result/T byte-array/T ChunkError)
   (if (< count 2) (fail d (variant Error InvalidPadding (offset d at)) out pos)
     (if (!= (i32/& word (if (= count 2) 15 3)) 0)
       (fail d (variant Error NonzeroBits (offset d (- at 1))) out pos)
       (if (= count 2)
         (second-pad d s (+ at 1) (i32/>>> word 4) out pos)
         (do
-          (bytes/set out pos (i32/>>> word 10))
-          (bytes/set out (+ pos 1) (i32/>>> word 2))
+          (byte-array/set out pos (i32/>>> word 10))
+          (byte-array/set out (+ pos 1) (i32/>>> word 2))
           (padded d s (+ at 1) out (+ pos 2)))))))
 
-(fn/private unpack [(d Decoder) (s text/T) (at i32/T) (out bytes/T) (pos i32/T)
-  (count i32/T) (word i32/T)] (result/T bytes/T ChunkError)
+(fn/private unpack [(d Decoder) (s text/T) (at i32/T) (out byte-array/T) (pos i32/T)
+  (count i32/T) (word i32/T)] (result/T byte-array/T ChunkError)
   (if (= at (text/code-unit-length s))
     (do (set d phase (variant Phase Reading count word)) (variant _ Ok out))
     (let unit (text/code-unit-at s at)
@@ -156,9 +156,9 @@
             (let bits (i32/| (i32/<< word 6) value)
               (if (< count 3) (unpack d s (+ at 1) out pos (+ count 1) bits)
                 (do
-                  (bytes/set out pos (i32/>>> bits 16))
-                  (bytes/set out (+ pos 1) (i32/>>> bits 8))
-                  (bytes/set out (+ pos 2) bits)
+                  (byte-array/set out pos (i32/>>> bits 16))
+                  (byte-array/set out (+ pos 1) (i32/>>> bits 8))
+                  (byte-array/set out (+ pos 2) bits)
                   (unpack d s (+ at 1) out (+ pos 3) 0 0))))))))))
 
 ; When the chunk ends at a group boundary, account for trailing padding before allocating.
@@ -173,16 +173,16 @@
 
 ;; Use to consume another Base64 fragment.
 ;; Return decoded bytes or report the valid prefix alongside the first error.
-(fn decode-chunk [(d Decoder) (chunk text/T)] (result/T bytes/T ChunkError)
+(fn decode-chunk [(d Decoder) (chunk text/T)] (result/T byte-array/T ChunkError)
   (let/* [
     (n (text/code-unit-length chunk))
     (part (match (get d phase)
-      ((Failed error) (variant (result/T bytes/T ChunkError) Err (new ChunkError error (bytes/literal))))
-      (_ :when (= n 0) (variant _ Ok (bytes/literal)))
-      ((Padded) (fail d (variant Error InvalidPadding (get d base)) (bytes/literal) 0))
-      ((NeedPad byte) (second-pad d chunk 0 byte (bytes/repeat 0 1) 0))
+      ((Failed error) (variant (result/T byte-array/T ChunkError) Err (new ChunkError error (byte-array/literal))))
+      (_ :when (= n 0) (variant _ Ok (byte-array/literal)))
+      ((Padded) (fail d (variant Error InvalidPadding (get d base)) (byte-array/literal) 0))
+      ((NeedPad byte) (second-pad d chunk 0 byte (byte-array/repeat 0 1) 0))
       ((Reading count word)
-        (unpack d chunk 0 (bytes/repeat 0 (output-size count chunk n)) 0 count word))))]
+        (unpack d chunk 0 (byte-array/repeat 0 (output-size count chunk n)) 0 count word))))]
     (do (set d base (offset d n)) part)))
 
 ;; Use to check that a Base64 stream ended cleanly.
@@ -198,7 +198,7 @@
 
 ;; Use to validate and unpack a complete Base64 string.
 ;; Check the alphabet, padding and unused bits before returning the bytes.
-(fn decode [(s text/T)] (result/T bytes/T Error)
+(fn decode [(s text/T)] (result/T byte-array/T Error)
   (let d (decoder)
     (match (decode-chunk d s)
       ((Err problem) (variant _ Err (get problem error)))

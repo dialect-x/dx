@@ -23,7 +23,7 @@ const names = report('list', '--format', 'names').trimEnd().split('\n').sort()
 const groups = execFileSync(process.execPath, ['tests/focused.mjs', '--list'], options)
 assert.deepEqual(names, groups.trimEnd().split('\n').sort())
 const query = '(column (where (rows Row) area (variant Area Protocols)) name)'
-const matches = execFileSync('./dx', ['select', '--json', query, 'tools/test-groups.dx'], options)
+const matches = execFileSync('./dx', ['select', '--json', query, 'tools/test-group.dx'], options)
 const protocols = matches.trimEnd().split('\n').map(line => JSON.parse(JSON.parse(line).text))
 assert.deepEqual(protocols, ['jsonrpc', 'websocket'])
 assert.equal(report('list', '--format', 'names', 'protocols'), protocols.join('\n') + '\n')

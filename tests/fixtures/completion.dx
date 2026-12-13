@@ -1,10 +1,10 @@
-(import std/args)
+(import std/argument)
 (import std/cli)
 
 ; Successful completion must exit before this command reaches its handler.
 (fn main [] unit/T
   (let opts (cli/parse "greet" ""
     (array/literal _
-      (args/one-of (args/option "style" "s" "STYLE" "")
+      (argument/one-of (argument/option "style" "s" "STYLE" "")
         (array/literal _ "very formal" "very casual" "literal $(echo surprise)"))))
     (trap)))

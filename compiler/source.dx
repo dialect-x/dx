@@ -1,4 +1,4 @@
-(import modules)
+(import module)
 (import reader)
 (import std/array)
 (import std/list)
@@ -18,13 +18,13 @@
 (struct Source [(path text/T) (text text/T)])
 ;; Use to inspect a loaded namespace.
 ;; Keep its declarations with the file that supplied them.
-(struct Unit [(source Source) (body modules/T)])
+(struct Unit [(source Source) (body module/T)])
 ;; Use to pass a resolved import graph between compiler stages.
 ;; Identify the entry namespace and its loaded units.
 (struct Program [(entry text/T) (units (array/T Unit))])
 ;; Use to diagnose source loading.
 ;; Distinguish file access, parsing and namespace failures.
-(enum Error (Read Source reader/Error) (Module Source modules/Error)
+(enum Error (Read Source reader/Error) (Module Source module/Error)
   (InvalidEntry text/T) (Unavailable text/T text/T) (Import Source i32/T text/T text/T))
 
 ;; Use to display an offset in a loaded source.
@@ -37,7 +37,7 @@
 (fn format-error [(error Error)] text/T
   (match error
     ((Read s e) (reader/format-error (get s path) (get s text) e))
-    ((Module s e) (modules/format-error (get s path) (get s text) e))
+    ((Module s e) (module/format-error (get s path) (get s text) e))
     ((InvalidEntry file) (text/format "expected a relative .dx entry path: " file))
     ((Unavailable file why) (text/format file ": " why))
     ((Import s at file why) (text/format (location s at) ": " file ": " why))))
@@ -47,7 +47,7 @@
 (fn/private create [(standard bool/T)] State
   (new State standard (map/create) (vector/create)))
 
-(fn/private add [(state State) (source Source) (body modules/T)] Unit
+(fn/private add [(state State) (source Source) (body module/T)] Unit
   (let item (new Unit source body)
     (do (map/put (get state by-name) (get body owner) item)
       (vector/push (get state units) item)
@@ -58,16 +58,16 @@
   (let/* [
     (doc (try/result (reader/read (get source text))
       :map-error (lambda [e] (variant Error Read source e))))
-    (file (try/result (modules/collect owner doc)
+    (file (try/result (module/collect owner doc)
       :map-error (lambda [e] (variant Error Module source e))))
     (entry (add state source (get file entry)))]
     (do
       (try/result (array/try-for-each (get (get file entry) imports)
-        (lambda [(binding modules/Binding)] (result/T unit/T Error)
+        (lambda [(binding module/Binding)] (result/T unit/T Error)
           (let target (get binding target)
             (if (and (get binding inline) (map/contains (get state by-name) target))
               (raise (variant Error Module source
-                (variant modules/Error Duplicate (get (get binding form) start) target)))
+                (variant module/Error Duplicate (get (get binding form) start) target)))
               (variant _ Ok ()))))))
       (array/for-each (get file namespaces) (lambda [body] (do (add state source body) ())))
       (variant _ Ok entry))))
@@ -82,7 +82,7 @@
 (struct/private Frame [(unit Unit) (next i32/T)])
 
 (fn/private dependency [(state State) (root text/T) (load Loader) (source Source)
-  (binding modules/Binding)] (result/T Unit Error)
+  (binding module/Binding)] (result/T Unit Error)
   (let target (get binding target)
     (match (map/get (get state by-name) target)
       ((Some item) (variant _ Ok item))
@@ -118,7 +118,7 @@
 ;; Use to resolve a local program.
 ;; Follow imports from the entry using the supplied reader and optional standard library resolution.
 (fn load [(entry text/T) (read Loader) (standard bool/T :default false)] (result/T Program Error)
-  (if (! (and (modules/valid-path entry) (text/ends-with entry ".dx")))
+  (if (! (and (module/valid-path entry) (text/ends-with entry ".dx")))
     (raise (variant Error InvalidEntry entry))
     (let/* [
       (leaf (option/value-or (path/file-name entry) ""))

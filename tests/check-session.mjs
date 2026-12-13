@@ -1277,11 +1277,11 @@ async function checkPatterns() {
   }
   // A byte and an i32 have the same binding type but different coverage.
   for (const [type, kind, limit, error] of [
-    ['bytes/T', 'bytes', 255, null],
+    ['byte-array/T', 'bytes', 255, null],
     ['(array/T i32/T)', 'array', 255, 'missing case'],
-    ['bytes/T', 'bytes', 256, 'expected a byte pattern from 0 through 255'],
-    ['bytes/T', 'bytes', 254, 'missing case (:bytes 255)'],
-    ['bytes/T', 'bytes', 255, null],
+    ['byte-array/T', 'bytes', 256, 'expected a byte pattern from 0 through 255'],
+    ['byte-array/T', 'bytes', 254, 'missing case (:bytes 255)'],
+    ['byte-array/T', 'bytes', 255, null],
   ]) {
     const arm = `    ((:${kind} (:as (:range 0 ${limit}) first) :rest) first)`
     writeFileSync(file, `(fn read [(xs ${type})] i32/T\n  (match xs\n    ((:${kind}) 0)\n${arm}))`)

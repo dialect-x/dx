@@ -1,21 +1,21 @@
-(import functions)
-(import signatures)
-(import sources)
-(import symbols)
+(import function)
+(import signature)
+(import source)
+(import symbol)
 (import std/array)
 (import std/result)
 (import std/text)
 
-(fn/private check [(input text/T)] (result/T functions/T signatures/Error)
-  (match (sources/single (new sources/Source "input.dx" input))
+(fn/private check [(input text/T)] (result/T function/T signature/Error)
+  (match (source/single (new source/Source "input.dx" input))
     ((Err _) (trap))
     ((Ok program)
-      (match (symbols/collect program)
+      (match (symbol/collect program)
         ((Err _) (trap))
         ((Ok index)
-          (match (symbols/lookup index "" (variant _ Function) "f")
+          (match (symbol/lookup index "" (variant _ Function) "f")
             ((Err _) (trap))
-            ((Ok item) (functions/check index item))))))))
+            ((Ok item) (function/check index item))))))))
 
 (test "type variable occurrences keep their own tokens and resolve to the same binder"
   (match (check "(struct A []) (fn (f A) [(x A)] A x)")
@@ -36,12 +36,12 @@
 
 (test "aliases substitute in their definition scope without capturing a caller type parameter"
   (match (check "(namespace p/q :as m (struct T []) (type/alias (F A) (-> T A))) (fn (f T) [(x (m/F T))] (m/F T) x)")
-    ((Ok sig) (text/= (functions/render sig) "(-> (-> m/T T) (-> m/T T))"))
+    ((Ok sig) (text/= (function/render sig) "(-> (-> m/T T) (-> m/T T))"))
     (_ false)))
 
 (test "private functions can use local private types"
   (match (check "(enum/private E (A)) (fn/private f [(e E)] E e)")
-    ((Ok sig) (text/= (functions/render sig) "(-> E E)"))
+    ((Ok sig) (text/= (function/render sig) "(-> E E)"))
     (_ false)))
 
 (test "duplicate parameters point to the second binding, while discard binders may repeat"
@@ -74,7 +74,7 @@
     ((Ok (:as {body (None) parameters (:array
       {token (:as {value (Symbol "_")} slot) type {token written} presence (Required)}
       {token {value (Symbol "_")} presence (Required)})} sig))
-      (and (text/= (functions/render sig) "(-> i32/T bool/T unit/T)")
+      (and (text/= (function/render sig) "(-> i32/T bool/T unit/T)")
         (! (ref/same slot written)) (= (get slot start) (get written start))
         (match (get written value) ((Symbol "N") true) (_ false))))
     (_ false)))

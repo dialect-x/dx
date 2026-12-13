@@ -43,7 +43,7 @@
   (match x
     ((:or (:is model/Flag (On n)) (:is (array/T i32/T) (:array n))) n)
     ((:is model/Flag (Off)) 0)
-    ((:is bytes/T (:bytes n :rest)) n)
+    ((:is byte-array/T (:bytes n :rest)) n)
     ((:is text/T "ready") 1)
     (_ -1)))
 
@@ -52,7 +52,7 @@
     (= (extract (eq/of-ref (variant model/Flag Off))) 0)
     (= (extract (eq/of-ref (array/literal _ 43))) 43)
     (= (extract (eq/of-ref (array/literal i32/T))) -1)
-    (= (extract (eq/of-ref (bytes/literal 44 45))) 44)
+    (= (extract (eq/of-ref (byte-array/literal 44 45))) 44)
     (= (extract (eq/of-ref "ready")) 1)))
 
 (namespace entries

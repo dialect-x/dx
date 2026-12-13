@@ -23,7 +23,7 @@
 
 ;; Use to inspect captured output after a child exits.
 ;; Keep raw stdout bytes alongside the termination status.
-(struct Output [(status Status) (stdout bytes/T)])
+(struct Output [(status Status) (stdout byte-array/T)])
 
 (fn/private reserve [(size i32/T)] (result/T unit/T Error)
   (let extra (- (+ 1 (i32/>>> (- size 1) 16)) (memory/size arguments))
@@ -31,11 +31,11 @@
       (raise (variant Error TooLarge))
       (variant result/T Ok ()))))
 
-(fn/private copy [(data bytes/T) (start i32/T) (at i32/T)] (result/T i32/T Error)
-  (if (= at (bytes/length data))
+(fn/private copy [(data byte-array/T) (start i32/T) (at i32/T)] (result/T i32/T Error)
+  (if (= at (byte-array/length data))
     (do (memory/store-byte arguments (+ start at) 0)
       (variant result/T Ok (+ (+ start at) 1)))
-    (let byte (bytes/get data at)
+    (let byte (byte-array/get data at)
       (if (= byte 0) (raise (variant Error InvalidArgument))
         (do (memory/store-byte arguments (+ start at) byte)
           (copy data start (+ at 1)))))))
@@ -46,9 +46,9 @@
     (match (utf8/encode arg)
       ((Err _) (raise (variant Error InvalidArgument)))
       ((Ok data)
-        (if (>= (bytes/length data) (- 1048576 start))
+        (if (>= (byte-array/length data) (- 1048576 start))
           (raise (variant Error TooLarge))
-          (do (try/result (reserve (+ (+ start (bytes/length data)) 1)))
+          (do (try/result (reserve (+ (+ start (byte-array/length data)) 1)))
             (copy data start 0)))))))
 
 (fn/private pack [(start i32/T) (args (array/T text/T)) (at i32/T)] (result/T i32/T Error)
@@ -94,9 +94,9 @@
 (fn shell [(script text/T) (args (array/T text/T))] (result/T Status Error)
   (execute (try/result (script-args script args)) -1))
 
-(fn/private read-output [(out bytes/T) (at i32/T)] bytes/T
-  (if (= at (bytes/length out)) out
-    (do (bytes/set out at (memory/load-byte arguments (+ 4 at)))
+(fn/private read-output [(out byte-array/T) (at i32/T)] byte-array/T
+  (if (= at (byte-array/length out)) out
+    (do (byte-array/set out at (memory/load-byte arguments (+ 4 at)))
       (read-output out (+ at 1)))))
 
 (fn/private collect [(size i32/T) (limit i32/T)] (result/T Output Error)
@@ -107,7 +107,7 @@
         (status (try/result (execute size limit)))
         (n (memory/load-i32 arguments 0))]
         (if (i32/greater-unsigned n limit) (raise (variant Error OutputLimit))
-          (variant result/T Ok (new Output status (read-output (bytes/repeat 0 n) 0))))))))
+          (variant result/T Ok (new Output status (read-output (byte-array/repeat 0 n) 0))))))))
 
 ;; Use to collect a program’s standard output.
 ;; Run an absolute path and report OutputLimit if stdout exceeds the byte budget.

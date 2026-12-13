@@ -1,0 +1,46 @@
+(import std/byte-array)
+
+(test "bytes of array snapshots the low byte of each value"
+  (let/* [
+    (items (array/literal i32/T -1 256 513))
+    (data (byte-array/of-array items))]
+    (do (array/set items 0 0) (byte-array/set data 1 3)
+      (and (= (byte-array/length data) 3) (= (byte-array/get data 0) 255) (= (byte-array/get data 2) 1)
+        (= (array/get items 1) 256) (= (byte-array/length (byte-array/of-array (array/literal _))) 0)))))
+
+(fn/private classify [(data byte-array/T)] i32/T
+  (match data
+    ((:bytes) -1)
+    ((:bytes (:range 0 127) :rest) 0)
+    ((:bytes (:as (:range 128 255) high) :rest) high)))
+
+(test "byte patterns cover the unsigned domain without a wildcard"
+  (and (= (classify (byte-array/literal)) -1)
+    (= (classify (byte-array/literal 0 255)) 0)
+    (= (classify (byte-array/literal 127)) 0)
+    (= (classify (byte-array/literal 128)) 128)
+    (= (classify (byte-array/literal 255 0)) 255)))
+
+(test "exact byte alternatives inside an array bind the selected position"
+  (let pick (lambda [(rows (array/T byte-array/T))]
+    (match rows
+      ((:array (:or (:bytes 0 x) (:bytes x 0)) :rest) x)
+      (_ -1)))
+    (and (= (pick (array/literal _ (byte-array/literal 255 0))) 255)
+      (= (pick (array/literal _ (byte-array/literal 0 128))) 128)
+      (= (pick (array/literal _ (byte-array/literal 0 128 1))) -1)
+      (= (pick (array/literal _ (byte-array/literal))) -1)
+      (= (pick (array/literal _)) -1))))
+
+(test "byte guards can mutate contents before a later arm"
+  (let data (byte-array/literal 0 42)
+    (match data
+      ((:bytes 255 :rest) false)
+      ((:as (:bytes 0 :rest) alias) :when (do (byte-array/set alias 0 255) false) false)
+      ((:bytes 255 n) (= n 42))
+      (_ false))))
+
+(test "a bound byte stays an ordinary integer outside the pattern"
+  (match (byte-array/literal 255)
+    ((:bytes n) (match (+ n 1) (256 true) (_ false)))
+    (_ false)))

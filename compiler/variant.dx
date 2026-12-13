@@ -1,0 +1,66 @@
+(import reader)
+(import signature)
+(import source)
+(import suggestion)
+(import symbol)
+(import std/array)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+
+;; Use to inspect a resolved enum constructor.
+;; Keep its declaration order and specialized payload types.
+(struct Case [(definition symbol/Definition) (token reader/Form) (name text/T)
+  (index i32/T) (payload (array/T signature/Type))])
+
+;; Use to distinguish enum receivers.
+;; Check the underlying declaration after alias expansion.
+(fn is-enum [(type signature/Type)] bool/T
+  (match (signature/underlying type)
+    ({head (Named {form {value (Group 40 (:array {value (Symbol (:or "enum" "enum/private" "enum/opaque"))} :rest))}})} true)
+    (_ false)))
+
+(fn/private read-case [(ctx signature/Context) (item symbol/Definition) (seen (set/T text/T))
+  (form reader/Form) (index i32/T)] (result/T Case signature/Error)
+  (match (get form value)
+    ((Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) items))
+      (if (set/insert seen name)
+        (let payload (try/result (array/try-init (- (array/length items) 1)
+          (lambda [i] (signature/annotation ctx (array/get items (+ i 1))))))
+          (variant _ Ok (new Case item token name index payload)))
+        (raise (signature/problem (get item source) token (text/format "duplicate case '" name "'")))))
+    (_ (raise (signature/problem (get item source) form "invalid enum case")))))
+
+; Check access before inspecting case names, including spelling suggestions.
+;; Use to enumerate the constructors of a specialized enum.
+;; Resolve payload types in the defining namespace.
+(fn cases [(ctx signature/Context) (type signature/Type) (source source/Source) (use reader/Form)]
+  (result/T (array/T Case) signature/Error)
+  (let base (signature/underlying type)
+    (match (get base head)
+      ((Named (:as {form {value (Group 40 (:as (:array
+        {value (Symbol (:as (:or "enum" "enum/private" "enum/opaque") tag))} head :rest) forms))}} item))
+        (if (and (text/= tag "enum/opaque") (! (text/= (signature/owner ctx) (get item owner))))
+          (raise (signature/problem source use (text/format "opaque enum '" (signature/render-type base) "'")))
+          (let/* [
+            (child (try/result (signature/member-context ctx item head (get base args) (text/= tag "enum"))))
+            (seen ((set/create text/T)))
+            (size (array/length forms))
+            (count (if (match (get (array/get forms (- size 2)) value) ((Keyword "derive") true) (_ false))
+              (- size 4) (- size 2)))]
+            (if (<= count 0) (raise (signature/problem (get item source) head "expected enum cases"))
+              (array/try-init count (lambda [i] (read-case child item seen (array/get forms (+ i 2)) i)))))))
+      (_ (raise (signature/problem source use (text/format "expected an enum, got " (signature/render-type base))))))))
+
+;; Use to validate a case name.
+;; Return the matching constructor or report an error at the supplied token.
+(fn lookup [(all (array/T Case)) (source source/Source) (token reader/Form) (name text/T) (context text/T)]
+  (result/T Case signature/Error)
+  (match (array/find all (lambda [item] (text/= (get item name) name)))
+    ((Some item) (variant _ Ok item))
+    ((None)
+      (let hint (match (suggestion/unique name (array/map all (lambda [item] (get item name))))
+        ((Some label) (text/format ". Did you mean '" label "'?"))
+        ((None) ""))
+        (raise (signature/problem source token (text/format "unknown case '" name "' " context hint)))))))

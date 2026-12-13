@@ -1,4 +1,4 @@
-(import std/bytes)
+(import std/byte-array)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -41,10 +41,10 @@
     (10 (variant result/T Ok (variant Opcode Pong)))
     (_ (raise (variant HeaderError UnknownOpcode code)))))
 
-(fn/private read-length [(data bytes/T) (tag i32/T)] (result/T i64/T HeaderError)
+(fn/private read-length [(data byte-array/T) (tag i32/T)] (result/T i64/T HeaderError)
   (match tag
     (126
-      (match (bytes/read-u16-be data 2)
+      (match (byte-array/read-u16-be data 2)
         ((None) (raise (variant HeaderError Incomplete 4)))
         ((Some n)
           (if (< n 126)
@@ -53,7 +53,7 @@
     (127
       (match data
         ((:bytes _ _ (:range 128 255) :rest) (raise (variant HeaderError InvalidLength)))
-        (_ (match (bytes/read-i64-be data 2)
+        (_ (match (byte-array/read-i64-be data 2)
           ((None) (raise (variant HeaderError Incomplete 10)))
           ((Some n)
             (if (i64/< n (i64/from-i32 65536))
@@ -63,14 +63,14 @@
 
 (fn/private key-offset [(tag i32/T)] i32/T (match tag (126 4) (127 10) (_ 2)))
 
-(fn/private finish-header [(data bytes/T) (final bool/T) (opcode Opcode) (masked bool/T) (tag i32/T) (limit i64/T)] (result/T Header HeaderError)
+(fn/private finish-header [(data byte-array/T) (final bool/T) (opcode Opcode) (masked bool/T) (tag i32/T) (limit i64/T)] (result/T Header HeaderError)
   (let/* [
     (length (try/result (read-length data tag)))
     (offset (key-offset tag))]
     (if (i64/< limit length)
       (raise (variant HeaderError TooLarge length))
       (if masked
-        (match (bytes/read-i32-be data offset)
+        (match (byte-array/read-i32-be data offset)
           ((None) (raise (variant HeaderError Incomplete (+ offset 4))))
           ((Some key) (variant result/T Ok (new Header final opcode length (variant option/T Some key) (+ offset 4)))))
         (variant result/T Ok (new Header final opcode length (variant option/T None) offset))))))
@@ -82,7 +82,7 @@
       (raise (variant HeaderError InvalidCloseLength))
       (variant result/T Ok ()))))
 
-(fn/private read-second [(role Role) (data bytes/T) (limit i64/T) (final bool/T) (code i32/T) (opcode Opcode)] (result/T Header HeaderError)
+(fn/private read-second [(role Role) (data byte-array/T) (limit i64/T) (final bool/T) (code i32/T) (opcode Opcode)] (result/T Header HeaderError)
   (match data
     ((:bytes _ second :rest)
       (let/* [
@@ -96,7 +96,7 @@
 
 ;; Use to inspect a frame before allocating payload storage.
 ;; Check the local role’s masking rules, canonical length and byte limit.
-(fn read-header [(role Role) (data bytes/T) (limit i64/T)] (result/T Header HeaderError)
+(fn read-header [(role Role) (data byte-array/T) (limit i64/T)] (result/T Header HeaderError)
   (if (i64/< limit (i64/from-i32 0))
     (raise (variant HeaderError InvalidLimit))
     (match data
@@ -129,26 +129,26 @@
   (if (i64/< length (i64/from-i32 126)) (i64/low-bits length)
     (if (i64/< length (i64/from-i32 65536)) 126 127)))
 
-(fn/private encode-header [(sender Sender) (final bool/T) (code i32/T) (tag i32/T) (length i64/T)] bytes/T
+(fn/private encode-header [(sender Sender) (final bool/T) (code i32/T) (tag i32/T) (length i64/T)] byte-array/T
   (let/* [
     (offset (key-offset tag))
     (size (match sender ((FromClient _) (+ offset 4)) ((FromServer) offset)))
-    (data (bytes/create size))]
+    (data (byte-array/create size))]
     (do
-      (bytes/set data 0 (+ code (if final 128 0)))
-      (bytes/set data 1 (+ tag (if (= size offset) 0 128)))
+      (byte-array/set data 0 (+ code (if final 128 0)))
+      (byte-array/set data 1 (+ tag (if (= size offset) 0 128)))
       (match tag
-        (126 (bytes/write-i16-be data 2 (i64/low-bits length)))
-        (127 (bytes/write-i64-be data 2 length))
+        (126 (byte-array/write-i16-be data 2 (i64/low-bits length)))
+        (127 (byte-array/write-i64-be data 2 length))
         (_ true))
       (match sender
-        ((FromClient key) (bytes/write-i32-be data offset key))
+        ((FromClient key) (byte-array/write-i32-be data offset key))
         ((FromServer) true))
       data)))
 
 ;; Use to construct the prefix of an outgoing frame.
 ;; Validate the length and fragmentation rules and encode the sender’s mask information.
-(fn write-header [(sender Sender) (final bool/T) (opcode Opcode) (length i64/T)] (result/T bytes/T HeaderError)
+(fn write-header [(sender Sender) (final bool/T) (opcode Opcode) (length i64/T)] (result/T byte-array/T HeaderError)
   (if (i64/< length (i64/from-i32 0))
     (raise (variant HeaderError InvalidLength))
     (let/* [
@@ -161,19 +161,19 @@
 
 ;; Use to continue processing a masked frame in chunks.
 ;; Keep the transformed bytes and next masking position together.
-(struct Masked [(data bytes/T) (next i32/T)])
+(struct Masked [(data byte-array/T) (next i32/T)])
 
-(fn/private apply-mask [(key i32/T) (position i32/T) (data bytes/T) (out bytes/T) (i i32/T)] Masked
-  (if (= i (bytes/length data))
+(fn/private apply-mask [(key i32/T) (position i32/T) (data byte-array/T) (out byte-array/T) (i i32/T)] Masked
+  (if (= i (byte-array/length data))
     (new Masked out position)
     (let byte (i32/>>> key (* 8 (- 3 position)))
-      (do (bytes/set out i (i32/^ (bytes/get data i) byte))
+      (do (byte-array/set out i (i32/^ (byte-array/get data i) byte))
         (apply-mask key (i32/& (+ position 1) 3) data out (+ i 1))))))
 
 ;; Use to apply or remove a WebSocket mask.
 ;; XOR each byte with the rotating key and return a fresh buffer and next position.
-(fn mask-chunk [(key i32/T) (position i32/T) (data bytes/T)] Masked
-  (apply-mask key (i32/& position 3) data (bytes/create (bytes/length data)) 0))
+(fn mask-chunk [(key i32/T) (position i32/T) (data byte-array/T)] Masked
+  (apply-mask key (i32/& position 3) data (byte-array/create (byte-array/length data)) 0))
 
 ;; Use to choose how to interpret message fragments.
 ;; Distinguish UTF-8 text from arbitrary binary data.
@@ -265,13 +265,13 @@
 
 ;; Use to decode an unmasked Close payload.
 ;; Validate its status code and UTF-8 reason or accept an empty body.
-(fn read-close [(data bytes/T)] (result/T ClosePayload CloseError)
-  (let size (bytes/length data)
+(fn read-close [(data byte-array/T)] (result/T ClosePayload CloseError)
+  (let size (byte-array/length data)
     (if (= size 0)
       (variant result/T Ok (variant ClosePayload NoStatus))
       (if (> size 125)
         (raise (variant CloseError BadSize size))
-        (match (bytes/read-u16-be data 0)
+        (match (byte-array/read-u16-be data 0)
           ((None) (raise (variant CloseError BadSize size)))
           ((Some code)
             (if (valid-code code)
@@ -280,31 +280,31 @@
                 ((Ok reason) (variant result/T Ok (variant ClosePayload Status code reason))))
               (raise (variant CloseError BadCode code)))))))))
 
-(fn/private encode-close [(code i32/T) (reason text/T)] (result/T bytes/T CloseError)
+(fn/private encode-close [(code i32/T) (reason text/T)] (result/T byte-array/T CloseError)
   (if (> (text/code-unit-length reason) 123)
     (raise (variant CloseError ReasonTooLong))
     (match (utf8/encode reason)
       ((Err at) (raise (variant CloseError BadText at)))
       ((Ok body)
-        (let size (bytes/length body)
+        (let size (byte-array/length body)
           (if (> size 123)
             (raise (variant CloseError ReasonTooLong))
-            (let data (bytes/create (+ size 2))
-              (do (bytes/write-i16-be data 0 code)
-                (bytes/copy data 2 body 0 size)
+            (let data (byte-array/create (+ size 2))
+              (do (byte-array/write-i16-be data 0 code)
+                (byte-array/copy data 2 body 0 size)
                 (variant result/T Ok data)))))))))
 
 ;; Use to prepare a Close payload for framing.
 ;; Encode a valid status and reason within the control frame limit.
-(fn write-close [(payload ClosePayload)] (result/T bytes/T CloseError)
+(fn write-close [(payload ClosePayload)] (result/T byte-array/T CloseError)
   (match payload
-    ((NoStatus) (variant result/T Ok (bytes/create 0)))
+    ((NoStatus) (variant result/T Ok (byte-array/create 0)))
     ((Status code reason)
       (if (valid-code code)
         (encode-close code reason)
         (raise (variant CloseError BadCode code))))))
 
-(enum/private Target (Stream MessageKind bool/T) (Collect Opcode bytes/T))
+(enum/private Target (Stream MessageKind bool/T) (Collect Opcode byte-array/T))
 (enum/private Reading (Ready) (Body Target (option/T i32/T) i32/T i64/T))
 
 ;; Use to process incoming payloads across chunk boundaries.
@@ -315,10 +315,10 @@
 ;; Distinguish streamed data chunks from pending and completed control frames.
 (enum Payload
   (TextChunk text/T bool/T)
-  (BinaryChunk bytes/T bool/T)
+  (BinaryChunk byte-array/T bool/T)
   (PendingControl)
-  (PingData bytes/T)
-  (PongData bytes/T)
+  (PingData byte-array/T)
+  (PongData byte-array/T)
   (CloseData ClosePayload))
 
 ;; Use to continue reading after consuming payload bytes.
@@ -360,11 +360,11 @@
                 ((Control opcode)
                   (if (i64/< (i64/from-i32 125) length)
                     (raise (variant ReceiveError OversizedControlPayload))
-                    (variant Target Collect opcode (bytes/create 0))))))
+                    (variant Target Collect opcode (byte-array/create 0))))))
             (body (variant Reading Body target (get header mask) 0 length))]
             (variant result/T Ok (new Receiver (get step next) body (get state decoder)))))))))
 
-(fn/private text-chunk [(state Receiver) (reading Reading) (data bytes/T) (left i64/T) (end bool/T)] (result/T Chunk ReceiveError)
+(fn/private text-chunk [(state Receiver) (reading Reading) (data byte-array/T) (left i64/T) (end bool/T)] (result/T Chunk ReceiveError)
   (let decoder (utf8/clone (get state decoder))
     (match (utf8/decode-chunk decoder data)
       ((Err error) (raise (variant ReceiveError InvalidText (get error offset))))
@@ -378,7 +378,7 @@
           (let next (new Receiver (get state messages) reading (if end (utf8/decoder) decoder))
             (variant result/T Ok (new Chunk (variant Payload TextChunk value end) left next))))))))
 
-(fn/private control-data [(opcode Opcode) (data bytes/T)] (result/T Payload ReceiveError)
+(fn/private control-data [(opcode Opcode) (data byte-array/T)] (result/T Payload ReceiveError)
   (match opcode
     ((Ping) (variant result/T Ok (variant Payload PingData data)))
     ((Pong) (variant result/T Ok (variant Payload PongData data)))
@@ -388,13 +388,13 @@
         ((Ok payload) (variant result/T Ok (variant Payload CloseData payload)))))
     (_ (trap))))
 
-(fn/private collect [(prefix bytes/T) (chunk bytes/T)] bytes/T
+(fn/private collect [(prefix byte-array/T) (chunk byte-array/T)] byte-array/T
   (let/* [
-    (n (bytes/length prefix))
-    (m (bytes/length chunk))
-    (data (bytes/create (+ n m)))]
-    (do (bytes/copy data 0 prefix 0 n)
-      (bytes/copy data n chunk 0 m)
+    (n (byte-array/length prefix))
+    (m (byte-array/length chunk))
+    (data (byte-array/create (+ n m)))]
+    (do (byte-array/copy data 0 prefix 0 n)
+      (byte-array/copy data n chunk 0 m)
       data)))
 
 (fn/private deliver [(state Receiver) (target Target) (mask (option/T i32/T)) (decoded Masked) (left i64/T)] (result/T Chunk ReceiveError)
@@ -423,13 +423,13 @@
 
 ;; Use to consume part or all of a frame payload.
 ;; Apply any mask, decode text incrementally and collect control data until complete.
-(fn receive [(state Receiver) (chunk bytes/T)] (result/T Chunk ReceiveError)
+(fn receive [(state Receiver) (chunk byte-array/T)] (result/T Chunk ReceiveError)
   (match (get state reading)
     ((Ready) (raise (variant ReceiveError ExpectedHeader)))
     ((Body part mask position left)
-      (let size (i64/from-i32 (bytes/length chunk))
+      (let size (i64/from-i32 (byte-array/length chunk))
         (if (i64/< left size)
-          (raise (variant ReceiveError ExcessPayload left (bytes/length chunk)))
+          (raise (variant ReceiveError ExcessPayload left (byte-array/length chunk)))
           (let decoded (match mask
             ((None) (new Masked chunk 0))
             ((Some key) (mask-chunk key position chunk)))
@@ -477,7 +477,7 @@
 
 ;; Use to decide what the transport should do during shutdown.
 ;; Wait, send the supplied Close payload or release the connection.
-(enum CloseAction (NoAction) (SendClose bytes/T) (Release CloseOutcome))
+(enum CloseAction (NoAction) (SendClose byte-array/T) (Release CloseOutcome))
 
 ;; Use to apply a single handshake transition.
 ;; Carry the next state, a signal to stop writes and the transport action.

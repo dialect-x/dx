@@ -476,9 +476,9 @@ try {
       (struct Node [(visit (FnRef Node Node))])`
     const modules = new Map([['app/left', shapes], ['app/right', shapes]])
     const parts = [
-      'text/T', 'bytes/T', '(Nullable text/T)', '(Nullable bytes/T)',
-      '(array/T text/T)', '(array/T bytes/T)', '(array/T (Nullable bytes/T))',
-      '(FnRef text/T (Nullable bytes/T))', '(FnRef bytes/T (Nullable text/T))',
+      'text/T', 'byte-array/T', '(Nullable text/T)', '(Nullable byte-array/T)',
+      '(array/T text/T)', '(array/T byte-array/T)', '(array/T (Nullable byte-array/T))',
+      '(FnRef text/T (Nullable byte-array/T))', '(FnRef byte-array/T (Nullable text/T))',
       'eq/T', '(Nullable eq/T)', 'i31/T', '(Nullable i31/T)', 'arrayref', 'structref',
       'funcref', 'non-null-funcref', 'exception', '(Nullable exception)',
       '(FnRef i32/T i32/T)', '(FnRef bool/T i32/T)', '(FnRef i32/T bool/T)',
@@ -491,7 +491,7 @@ try {
       '(-> i32/T i32/T)', '(-> bool/T i32/T)', '(-> i32/T bool/T)',
       '(Nullable (-> i32/T i32/T))', '(-> text/T i32/T)', '(-> (Nullable text/T) i32/T)',
       '(-> a/Point i32/T)', '(-> b/Point i32/T)', '(-> (-> i32/T) i32/T)',
-      '(FnRef (Nullable (-> bytes/T text/T)))', '(FnRef (-> bytes/T text/T))',
+      '(FnRef (Nullable (-> byte-array/T text/T)))', '(FnRef (-> byte-array/T text/T))',
       '(array/T (-> i32/T i32/T))', '(array/T (-> bool/T i32/T))',
     ]
     const integer = parts.indexOf('(FnRef i32/T i32/T)')

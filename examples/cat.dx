@@ -1,7 +1,7 @@
 (import std/cli)
 (import std/result)
 
-(fn/private copy [(_ unit/T) (bytes bytes/T)] (result/T unit/T i32/T)
+(fn/private copy [(_ unit/T) (bytes byte-array/T)] (result/T unit/T i32/T)
   (do (cli/write-bytes bytes) (variant result/T Ok ())))
 
 ;; Use to stream a file through a pipeline.

@@ -18,11 +18,11 @@ After a valid magic, a short version gives `UnexpectedEnd 4` and an unknown comp
 `(wasm/encode-name name)` returns UTF-8 bytes prefixed with their unsigned LEB128 byte count.
 `(wasm/encode-custom-section name payload)` returns an entire custom section including ID zero, the section size, the encoded name and a copy of the payload.
 Append the result directly to a core Wasm module.
-Both functions return `(result/T bytes/T wasm/WriteError)`.
+Both functions return `(result/T byte-array/T wasm/WriteError)`.
 `InvalidText` carries the UTF-16 offset of a malformed name.
 `SectionTooLarge` reports a size that would overflow a signed i32 byte count.
 
-Use `(wasm/custom-sections bytes name)` to get `(result/T (array/T bytes/T) wasm/NameSectionError)`.
+Use `(wasm/custom-sections bytes name)` to get `(result/T (array/T byte-array/T) wasm/NameSectionError)`.
 Each match contributes a fresh byte buffer after the section name, including zero-length payloads.
 Matches retain binary order and an absent name yields an empty array.
 Labels must be valid UTF-8 within their own section, including labels after a match.
@@ -622,9 +622,9 @@ Reuse the canonical layout index for `ref.test`, `ref.cast` and the stack value 
 Test both directions by linking original and rebuilt providers and consumers.
 Vary the type order across the boundary and isolate mismatches in each result of a two-result import.
 
-A mutable i8 array recovers as `bytes/T`.
+A mutable i8 array recovers as `byte-array/T`.
 Keep the storage type in the layout key even though both packed byte and word operations consume i32 values.
-Recover `array.get_s` as `bytes/get-signed` and `array.get_u` as `bytes/get`.
+Recover `array.get_s` as `byte-array/get-signed` and `array.get_u` as `byte-array/get`.
 Reject `array.get` on bytes and reject packed reads on words.
 Test both reads on the same allocation, with values outside 0 through 255.
 

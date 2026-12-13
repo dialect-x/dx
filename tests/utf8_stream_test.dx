@@ -3,14 +3,14 @@
 (import std/text)
 (import std/utf8)
 
-(type/alias Block (result/T bytes/T text/T))
+(type/alias Block (result/T byte-array/T text/T))
 
 (test "UTF-8 chunks skip empty buffers inside a scalar and finish at iterator exhaustion"
   (let/* [
     (source (iter/of-array (array/literal Block
-      (variant Block Ok (bytes/literal 240 159))
-      (variant Block Ok (bytes/repeat 0 0))
-      (variant Block Ok (bytes/literal 153 130 65 226)))))
+      (variant Block Ok (byte-array/literal 240 159))
+      (variant Block Ok (byte-array/repeat 0 0))
+      (variant Block Ok (byte-array/literal 153 130 65 226)))))
     (parts (utf8/try-chunks source))]
     (and
       (match (iter/next parts) ((Some (Ok s)) (text/= s "🙂A")) (_ false))
@@ -20,7 +20,7 @@
 (test "UTF-8 chunks leave the next buffer unread after a valid prefix and error"
   (let/* [
     (source (iter/of-array (array/literal Block
-      (variant Block Ok (bytes/literal 65 255))
+      (variant Block Ok (byte-array/literal 65 255))
       (variant Block Err "unread"))))
     (parts (utf8/try-chunks source))]
     (and
@@ -32,7 +32,7 @@
 (test "UTF-8 input failure preserves the source error during a split scalar"
   (let/* [
     (source (iter/of-array (array/literal Block
-      (variant Block Ok (bytes/literal 226))
+      (variant Block Ok (byte-array/literal 226))
       (variant Block Err "offline"))))
     (parts (utf8/try-chunks source))]
     (and

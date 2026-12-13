@@ -56,7 +56,7 @@ fn package_prefix(path : String) -> String {
     | "equal"
     | "wasm"
     | "utf8"
-    | "bytes"
+    | "byte-array"
     | "leb128"
     | "bitset"
     | "vector"
@@ -279,7 +279,7 @@ fn standard_source(name : String) -> String? {
       "std/wasm" => wasm_source
       "std/source-map" => source_map_source
       "std/utf8" => utf8_source
-      "std/bytes" => bytes_source
+      "std/byte-array" => bytes_source
       "std/base64" => base64_source
       "std/leb128" => leb128_source
       "std/bitset" => bitset_source
@@ -293,7 +293,7 @@ fn standard_source(name : String) -> String? {
       "std/json" => json_source
       "std/jsonrpc" => jsonrpc_source
       "std/websocket" => websocket_source
-      "std/args" => args_source
+      "std/argument" => args_source
       "std/clock" => clock_source
       "std/duration" => duration_source
       "std/process" => process_source

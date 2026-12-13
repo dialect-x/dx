@@ -1,8 +1,8 @@
 (import reader)
-(import records)
-(import signatures)
-(import symbols)
-(import variants)
+(import record)
+(import signature)
+(import symbol)
+(import variant)
 (import std/array)
 (import std/option)
 (import std/result)
@@ -12,32 +12,32 @@
 
 ; Infer requirements on declaration parameters, without expanding recursive applications.
 ; Each pass can discover another declaration or mark a slot.
-(struct/private Member [(name text/T) (type signatures/Type) (mutable bool/T)])
-(struct/private Rule [(trait symbols/Definition) (needed (array/T bool/T))])
-(struct/private Schema [(item symbols/Definition) (variables (array/T reader/Form))
+(struct/private Member [(name text/T) (type signature/Type) (mutable bool/T)])
+(struct/private Rule [(trait symbol/Definition) (needed (array/T bool/T))])
+(struct/private Schema [(item symbol/Definition) (variables (array/T reader/Form))
   (members (array/T Member)) (rules (array/T Rule))])
-(struct/private State [(index symbols/T) (schemas (vector/T Schema)) (mut changed bool/T)
-  (accept (-> symbols/Definition signatures/Type bool/T))])
+(struct/private State [(index symbol/T) (schemas (vector/T Schema)) (mut changed bool/T)
+  (accept (-> symbol/Definition signature/Type bool/T))])
 
-(fn/private members [(ctx signatures/Context) (item symbols/Definition) (type signatures/Type)]
-  (result/T (array/T Member) signatures/Error)
+(fn/private members [(ctx signature/Context) (item symbol/Definition) (type signature/Type)]
+  (result/T (array/T Member) signature/Error)
   (let/* [
     (source (get item source))
     (site (get item token))]
-    (if (variants/is-enum type)
+    (if (variant/is-enum type)
       (let/* [
-        (cases (try/result (variants/cases ctx type source site)))
+        (cases (try/result (variant/cases ctx type source site)))
         (out ((vector/create Member)))]
         (do (array/for-each cases (lambda [case]
           (do (array/fold (get case payload) 1 (lambda [i payload]
             (do (vector/push out (new Member (text/format (get case name) "[" i "]") payload false))
               (+ i 1)))) ())))
           (variant _ Ok (array/of-vector out))))
-      (let fields (try/result (records/fields ctx (get item owner) type source site))
+      (let fields (try/result (record/fields ctx (get item owner) type source site))
         (variant _ Ok (array/map fields (lambda [field]
           (new Member (get field name) (get field type) (get field mutable)))))))))
 
-(fn/private requested [(item symbols/Definition)] (array/T reader/Form)
+(fn/private requested [(item symbol/Definition)] (array/T reader/Form)
   (match (get (get item form) value)
     ((Group _ items)
       (let size (array/length items)
@@ -48,14 +48,14 @@
           (array/literal reader/Form))))
     (_ (array/literal reader/Form))))
 
-(fn/private standard [(trait symbols/Definition)] bool/T
+(fn/private standard [(trait symbol/Definition)] bool/T
   (match trait
     ({owner "std/equal" token {value (Symbol "Eq")}} true)
     ({owner "std/hash" token {value (Symbol "Hash")}} true)
     ({owner "std/order" token {value (Symbol "Ord")}} true)
     (_ false)))
 
-(fn/private schema [(state State) (item symbols/Definition)] (result/T Schema signatures/Error)
+(fn/private schema [(state State) (item symbol/Definition)] (result/T Schema signature/Error)
   (let found (vector/fold (get state schemas) (variant (option/T Schema) None) (lambda [previous entry]
     (if (ref/same item (get entry item)) (variant _ Some entry) previous)))
     (match found
@@ -64,21 +64,21 @@
         (let/* [
           (index (get state index))
           (owner (get item owner))
-          (ctx (signatures/context index item owner))
-          (ctor (try/result (signatures/constructor ctx (get item token))))
+          (ctx (signature/context index item owner))
+          (ctor (try/result (signature/constructor ctx (get item token))))
           (vars (get ctor variables))
           (names (requested item))
           (seen ((set/create text/T)))
-          (rules (try/result (array/try-map names (lambda [(token reader/Form)] (result/T Rule signatures/Error)
+          (rules (try/result (array/try-map names (lambda [(token reader/Form)] (result/T Rule signature/Error)
             (match (get token value)
               ((Symbol name)
-                (match (symbols/lookup index owner (variant _ Trait) name)
+                (match (symbol/lookup index owner (variant _ Trait) name)
                   ((Ok trait) :when (standard trait)
                     (if (set/insert seen (get trait owner))
                       (variant _ Ok (new Rule trait (array/repeat false (array/length vars))))
-                      (raise (signatures/error ctx token (text/format "duplicate derived trait " name)))))
-                  (_ (raise (signatures/error ctx token (text/format "cannot derive trait " name))))))
-              (_ (raise (signatures/error ctx token "expected a trait name"))))))))
+                      (raise (signature/error ctx token (text/format "duplicate derived trait " name)))))
+                  (_ (raise (signature/error ctx token (text/format "cannot derive trait " name))))))
+              (_ (raise (signature/error ctx token "expected a trait name"))))))))
           (fields (if (= (array/length names) 0) (array/literal Member)
             (try/result (members ctx item (get ctor type)))))
           (entry (new Schema item vars fields rules))]
@@ -98,11 +98,11 @@
         (+ i 1)))) ())))
 
 (fn/private require [(state State) (owner text/T) (target (option/T Target))
-  (trait symbols/Definition) (raw signatures/Type)] (result/T (option/T text/T) signatures/Error)
+  (trait symbol/Definition) (raw signature/Type)] (result/T (option/T text/T) signature/Error)
   (let/* [
-    (type (signatures/underlying raw))
+    (type (signature/underlying raw))
     (index (get state index))
-    (name (symbols/spelling index owner trait))
+    (name (symbol/spelling index owner trait))
     (args (get type args))]
     (match (get type head)
       ((Variable binder) :when (match target ((Some _) true) (_ false))
@@ -120,44 +120,44 @@
             (variant _ Some (array/literal bool/T true)))
           (_ (variant _ None)))
           (match needed
-            ((None) (variant _ Ok (variant _ Some (text/format (signatures/render-type type) " to implement " name))))
+            ((None) (variant _ Ok (variant _ Some (text/format (signature/render-type type) " to implement " name))))
             ((Some slots)
               (let/* [
                 (indices (array/init (array/length slots) (lambda [i] i)))
                 (gap (try/result (array/try-fold indices (variant (option/T text/T) None)
-                  (lambda [(previous (option/T text/T)) (i i32/T)] (result/T (option/T text/T) signatures/Error)
+                  (lambda [(previous (option/T text/T)) (i i32/T)] (result/T (option/T text/T) signature/Error)
                     (match previous
                       ((None) :when (array/get slots i)
                         (require state owner target trait (array/get args i)))
                       (_ (variant _ Ok previous)))))))]
                 (match gap
-                  ((Some why) (variant _ Ok (variant _ Some (text/format why "\n  required by " name " for " (signatures/render-type type)))))
+                  ((Some why) (variant _ Ok (variant _ Some (text/format why "\n  required by " name " for " (signature/render-type type)))))
                   (_ (variant _ Ok (variant _ None))))))))))))
 
-(fn/private inspect [(state State) (entry Schema)] (result/T unit/T signatures/Error)
+(fn/private inspect [(state State) (entry Schema)] (result/T unit/T signature/Error)
   (let/* [
     (item (get entry item))
     (owner (get item owner))
-    (name (symbols/spelling (get state index) owner item))]
-    (array/try-for-each (get entry rules) (lambda [(rule Rule)] (result/T unit/T signatures/Error)
+    (name (symbol/spelling (get state index) owner item))]
+    (array/try-for-each (get entry rules) (lambda [(rule Rule)] (result/T unit/T signature/Error)
       (let target (new Target entry rule)
-        (array/try-for-each (get entry members) (lambda [(field Member)] (result/T unit/T signatures/Error)
+        (array/try-for-each (get entry members) (lambda [(field Member)] (result/T unit/T signature/Error)
           (let/* [
             (type (get field type))
             (label (get field name))
             (trait (get rule trait))
             (_ (if (and (get field mutable) (! (text/= (get trait owner) "std/equal")))
-              (raise (signatures/problem (get item source) (get type token)
+              (raise (signature/problem (get item source) (get type token)
                 (text/format "cannot derive " (if (text/= (get trait owner) "std/hash") "hashing" "ordering")
                   " for " name ": mutable field " label))) ()))
             (gap (try/result (require state owner (variant _ Some target) trait type)))]
             (match gap
               ((None) (variant _ Ok ()))
-              ((Some why) (raise (signatures/problem (get item source) (get type token)
+              ((Some why) (raise (signature/problem (get item source) (get type token)
                 (text/format "cannot derive implementation for " name ": field " label " requires " why)))))))))))))
 
-(fn/private solve [(state State) (owner text/T) (trait symbols/Definition) (type signatures/Type)]
-  (result/T (option/T text/T) signatures/Error)
+(fn/private solve [(state State) (owner text/T) (trait symbol/Definition) (type signature/Type)]
+  (result/T (option/T text/T) signature/Error)
   (do (set state changed false)
     (let gap (try/result (require state owner (variant _ None) trait type))
       (do (try/result (array/try-for-each (array/of-vector (get state schemas)) (lambda [entry] (inspect state entry))))
@@ -165,6 +165,6 @@
 
 ;; Use to verify derived trait evidence.
 ;; Propagate field requirements through recursive declarations and report unmet bounds.
-(fn check [(index symbols/T) (owner text/T) (trait symbols/Definition) (type signatures/Type)
-  (accept (-> symbols/Definition signatures/Type bool/T))] (result/T (option/T text/T) signatures/Error)
+(fn check [(index symbol/T) (owner text/T) (trait symbol/Definition) (type signature/Type)
+  (accept (-> symbol/Definition signature/Type bool/T))] (result/T (option/T text/T) signature/Error)
   (solve (new State index (vector/create) false accept) owner trait type))

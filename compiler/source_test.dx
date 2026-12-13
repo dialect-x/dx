@@ -1,5 +1,5 @@
-(import sources)
-(import symbols)
+(import source)
+(import symbol)
 (import std/array)
 (import std/result)
 (import std/text)
@@ -16,21 +16,21 @@
           ("src/nested/c.dx" (variant _ Ok "(import a) (import app) (fn f [] i32/T 42)"))
           ("src/b.dx" (variant _ Ok "(import nested/c :as x)"))
           (_ (raise path))))))]
-    (match (sources/load "src/app.dx" load)
+    (match (source/load "src/app.dx" load)
       ((Err _) false)
       ((Ok program)
         (and (match (array/of-vector reads)
           ((:array "src/app.dx" "src/a.dx" "src/nested/c.dx" "src/b.dx") true)
           (_ false))
-          (match (symbols/collect program)
+          (match (symbol/collect program)
             ((Err _) false)
             ((Ok index)
-              (match (symbols/lookup index "b" (variant _ Function) "x/f")
+              (match (symbol/lookup index "b" (variant _ Function) "x/f")
                 ((Ok {source {path "src/nested/c.dx"} owner "nested/c"}) true)
                 (_ false)))))))))
 
 (test "inline imports are registered early and share their containing source"
-  (match (sources/load "app.dx" (lambda [path]
+  (match (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok "(import n) (namespace n (import leaf))"))
       ("leaf.dx" (variant _ Ok "(fn f [] i32/T 1)"))
@@ -40,18 +40,18 @@
     (_ false)))
 
 (test "duplicate inline owners across files are rejected at the second declaration"
-  (match (sources/load "app.dx" (lambda [path]
+  (match (source/load "app.dx" (lambda [path]
     (match path
       ("app.dx" (variant _ Ok "(import other) (namespace n)"))
       ("other.dx" (variant _ Ok "\n(namespace n)"))
       (_ (variant _ Err path)))))
-    ((Err error) (text/= (sources/format-error error) "other.dx:2:1: duplicate name n"))
+    ((Err error) (text/= (source/format-error error) "other.dx:2:1: duplicate name n"))
     (_ false)))
 
 (test "invalid import paths never reach the loader"
   (array/all (array/literal text/T "../a" "a/./b" "a//b" "a:b" "a\\b")
     (lambda [target]
-      (match (sources/load "main.dx" (lambda [file]
+      (match (source/load "main.dx" (lambda [file]
         (if (text/= file "main.dx") (variant _ Ok (text/format "(import " target ")")) (trap))))
         ((Err (Module _ _)) true)
         (_ false)))))

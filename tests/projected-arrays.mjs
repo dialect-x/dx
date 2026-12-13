@@ -80,7 +80,7 @@ export function checkProjectedArrays(compile) {
   }
   const binary = compile(`
 (import std/array :as a)
-(import std/bytes)
+(import std/byte-array)
 (import std/vector)
 (import std/option)
 (fn/private (wrap A) [(x A)] (array/T A) (array/literal _ x))
@@ -91,11 +91,11 @@ export function checkProjectedArrays(compile) {
 (fn lookup [(i i32/T)] i32/T
   (let/* [(items (array/literal i32/T 42))
     (xs ((vector/create i32/T)))
-    (data (bytes/repeat 42 1))]
+    (data (byte-array/repeat 42 1))]
     (do (vector/push xs 42)
       (let value (option/value-or (a/maybe-get items i) -1)
         (if (and (= value (option/value-or (vector/maybe-get xs i) -1))
-          (= value (option/value-or (bytes/maybe-get data i) -1)))
+          (= value (option/value-or (byte-array/maybe-get data i) -1)))
           value (trap))))))
 (import std/equal)
 (import std/order)

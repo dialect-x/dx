@@ -213,7 +213,7 @@ try {
   ])
   function tagged(alias, consumer) {
     const refArgs = [
-      'text/T', 'bytes/T', '(Nullable text/T)', '(array/T text/T)',
+      'text/T', 'byte-array/T', '(Nullable text/T)', '(array/T text/T)',
       `${alias}/Node`, `(Nullable ${alias}/Node)`, '(Nullable b/Node)',
       `(array/T (Nullable ${alias}/Node))`, `(Nullable (array/T ${alias}/Node))`,
       `(t/Mark ${alias}/Node)`, '(t/Mark b/Node)', `(t/Tag ${alias}/Node)`,

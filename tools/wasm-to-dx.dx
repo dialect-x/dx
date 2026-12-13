@@ -5,10 +5,10 @@
 
 ;; Use to stage a Wasm module or export name for recovery.
 ;; Allocate a zero-filled byte buffer.
-(fn buffer [(size i32/T)] bytes/T (bytes/repeat 0 size))
+(fn buffer [(size i32/T)] byte-array/T (byte-array/repeat 0 size))
 ;; Use to transfer input from the host.
 ;; Store one byte at the requested buffer index.
-(fn put [(bytes bytes/T) (i i32/T) (value i32/T)] unit/T (bytes/set bytes i value))
+(fn put [(bytes byte-array/T) (i i32/T) (value i32/T)] unit/T (byte-array/set bytes i value))
 ;; Use to size a recovered source string or diagnostic.
 ;; Return its length in UTF-16 code units.
 (fn units [(s text/T)] i32/T (text/code-unit-length s))
@@ -21,10 +21,10 @@
 (fn labels [(count i32/T)] (array/T text/T) (array/repeat "" count))
 ;; Use to select a named export for recovery.
 ;; Decode the UTF-8 name into the requested slot and trap on invalid input.
-(fn set-label [(names (array/T text/T)) (index i32/T) (encoded bytes/T)] unit/T
+(fn set-label [(names (array/T text/T)) (index i32/T) (encoded byte-array/T)] unit/T
   (array/set names index (match (utf8/decode encoded) ((Ok s) s) (_ (trap)))))
 
-(fn/private recover [(bytes bytes/T) (names (array/T text/T))] (pair/T i32/T text/T)
+(fn/private recover [(bytes byte-array/T) (names (array/T text/T))] (pair/T i32/T text/T)
   (match (if (= (array/length names) 0) (wasm/all-declarations bytes) (wasm/declarations bytes names))
     ((Ok source) (pair/make 0 source))
     ((Err err)

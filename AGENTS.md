@@ -6,6 +6,9 @@ Write one complete sentence per line in prose, including Markdown and source com
 Separate paragraphs with a blank line.
 Omit the serial comma before the final “and” in a list.
 
+Name reusable dX modules with singular nouns, such as `std/argument.dx` and `std/byte-array.dx`.
+Command names may describe actions on multiple items, such as `find-files`.
+
 Document every exported symbol with a use case and an action.
 For dX declarations, put two consecutive `;;` lines immediately above the declaration.
 Begin with “Use to …” or “Use when you want to …” and start the next sentence with an imperative verb.
@@ -35,6 +38,8 @@ See [structural editing](.claude/skills/dx/references/commands.md#structural-edi
 If a missing closer blocks formatting, inspect `./dx fix FILE` before applying repairs.
 
 When changing dX syntax, migrate the compiler, libraries, examples and documentation together.
+When renaming a namespace, search for both literal and regex-escaped slashes in generated-source checks.
+Check that a slash starts a qualified name before replacing it, since it can also close a regular expression.
 Remove superseded spellings.
 Define standard-library conversions in the destination module as `of-source`, so callers write `list/of-iter` or `array/of-iter`.
 Standard-library function names must never start with `to-`.
@@ -57,7 +62,7 @@ Keep compiler sources stable during the full run.
 Later CLI checks rebuild from the working tree, so overlapping edits can mix compiler versions.
 When a step repeatedly dominates iteration time, measure it, share setup or isolate the relevant assertions, then verify the same behavior and diagnostics.
 
-When adding a focused Wasm group, register it in both `tests/focused.mjs` and `tools/test-groups.dx`.
+When adding a focused Wasm group, register it in both `tests/focused.mjs` and `tools/test-group.dx`.
 Run `tests/commands.sh test-report` to check that the lists agree.
 
 Use `tests/commands.sh --list` for focused command checks.
