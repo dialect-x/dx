@@ -6,11 +6,21 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, wr
 import {dirname, isAbsolute, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {isDeepStrictEqual} from 'node:util'
+import {sourceLayout} from './standalone.mjs'
 
 const args = process.argv.slice(2)
+const usage = 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR]'
+function takePath() {
+  if (!args[1]) {
+    console.error(usage)
+    process.exit(2)
+  }
+  return resolve(args.splice(0, 2)[1])
+}
+const standalone = args[0] === '--compiler' ? takePath() : null
+const workspace = standalone && args[0] === '--workspace' ? takePath() : null
 const locked = args[0] === '--locked'
 if (locked) args.shift()
-const usage = 'Usage: dx fetch [--locked] [DIR]'
 if (args.length === 1 && ['-h', '--help'].includes(args[0])) {
   console.log(usage + '\nFetch pinned Git libraries declared by DIR/dx.lib and write dx.lock.\nUse --locked to reproduce an existing lock without changing it.')
   process.exit(0)
@@ -27,7 +37,17 @@ const hash = value => createHash('sha256').update(value).digest('hex')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 const options = {cwd: repo, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 128 * 1024 * 1024}
 
+// Pass the repository origin or candidate contents as data, outside the CLI option grammar.
+function standaloneDriver(mode, directory, value) {
+  const {root, file} = sourceLayout(join(directory, 'dx.lib'), directory === project ? workspace : null)
+  if (root.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
+  const input = mode === '--fetch-plan' ? value : readFileSync(value)
+  return execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
+    '--dir', root + '::.', standalone, '--entry', dirname(file), mode.slice(2)], {...options, input})
+}
+
 function compiler() {
+  if (standalone) return standaloneDriver
   const build = execFileSync('moon', ['run', 'src/cmd/dx', '--target', 'wasm-gc', '--release', '--build-only', '--quiet'], options)
   const binary = JSON.parse(build).artifacts_path[0]
   return (...args) => execFileSync('moonrun', [binary, '--', ...args], options)

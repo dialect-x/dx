@@ -46,6 +46,15 @@ Keep the written alias and use the provider’s declared name for namespace iden
 Exercise a private import from a later file after its provider has loaded the same namespace.
 The integration fixture in `tests/deps.mjs` checks shared opaque types, position queries and separate workspace and script grants.
 
+## Checking pinned libraries
+
+Run `./dx test tests/sha256.test.dx compiler/manifest.test.dx compiler/lock.test.dx` for pure checks.
+Use `node tests/git-libraries.mjs --compiler dx.wasm` and `node tests/git-graph.mjs --compiler dx.wasm` to exercise the standalone fetch adapter, offline builds and transitive grants.
+The adapter supplies an origin to `fetch-plan` or candidate lockfile text to `check-lock` on stdin.
+The [lock resolver](../../../../compiler/lock.dx) checks every edge against the root grants and hashes each inventory before interpreting its manifest.
+Read pinned namespace contents from the verified snapshot.
+Test with a loader that counts reads and refuses access to files outside the inventory.
+
 ## Checking position queries
 
 Use `./dx test compiler/position.test.dx` for the focused checks.

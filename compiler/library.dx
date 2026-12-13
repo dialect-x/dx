@@ -1,9 +1,11 @@
+(import lock)
 (import manifest)
 (import source)
 (import std/array)
 (import std/json)
 (import std/list)
 (import std/map)
+(import std/option)
 (import std/pair)
 (import std/path)
 (import std/result)
@@ -14,7 +16,8 @@
 (struct T [(directory text/T) (file text/T) (manifest manifest/T) (chain (list/T text/T))])
 
 ; Shares a single library for every normalized path reached from the root.
-(struct/opaque Graph [(root T) (names (map/T text/T T)) (directories (map/T text/T T))])
+(struct/opaque Graph [(root T) (names (map/T text/T T)) (directories (map/T text/T T))
+  (snapshots (map/T text/T lock/Snapshot))])
 
 (struct/private Frame [(owner T) (index i32/T) (seen (set/T text/T))])
 
@@ -30,6 +33,18 @@
     (input (try/result (load file) :map-error why))
     (data (try/result (manifest/read input) :map-error why))]
     (variant _ Ok (new T dir file data (list/prepend (get data name) parents)))))
+
+(fn/private provider [(graph Graph) (load source/Loader) (dir text/T) (owner T)] (result/T T text/T)
+  (match (map/get (get graph snapshots) dir)
+    ((Some snapshot)
+      (let data (get snapshot manifest)
+        (variant _ Ok (new T dir (join dir "dx.lib") data (list/prepend (get data name) (get owner chain))))))
+    (_ (let/* [
+      (child (try/result (read load dir (get owner chain))))
+      (data (get child manifest))]
+      (if (or (> (array/length (get data git)) 0) (> (array/length (get data allowed)) 0))
+        (raise (text/format (get child file) ": only the root library can declare Git dependencies"))
+        (variant _ Ok child))))))
 
 (fn/private frame [(owner T)] Frame
   (new Frame owner 0 (set/create)))
@@ -77,17 +92,19 @@
                   (visit graph load active next)))
               ((None)
                 (let/* [
-                  (child (try/result (read load dir (get owner chain))))
+                  (child (try/result (provider graph load dir owner)))
                   (start (try/result (register graph active child)))]
                   (visit graph load active (list/prepend start next)))))))))))
 
-; Follows local dependencies in declaration order without opening source files.
+; Verifies pinned snapshots and follows all dependencies in declaration order.
 ; @param directory Root library directory relative to the granted workspace.
-(fn resolve [(directory text/T) (load source/Loader)] (result/T Graph text/T)
+(fn resolve [(directory text/T) (load source/Loader) (locked (option/T text/T) :default (variant _ None))] (result/T Graph text/T)
   (let/* [
     (dir (path/normalize directory))
     (root (try/result (read load dir (list/empty))))
-    (graph (new Graph root (map/create) (map/create)))
+    (plan (try/result (lock/resolve dir (get root manifest) locked load)))
+    (root (with root {manifest (get plan root)}))
+    (graph (new Graph root (map/create) (map/create) (get plan snapshots)))
     (active ((set/create text/T)))
     (start (try/result (register graph active root)))]
     (visit graph load active (list/prepend start (list/empty)))))
@@ -145,7 +162,27 @@
 (fn resolver [(graph Graph)] source/Resolver
   (new source/Resolver
     (lambda [owner path inline] (target graph owner path inline))
-    (lambda [name] (file graph name))))
+    (lambda [name] (file graph name))
+    (lambda [(name text/T) (path text/T) (load source/Loader)] (result/T text/T text/T)
+      (let lib (lookup (get graph names) (first name))
+        (match (map/get (get graph snapshots) (get lib directory))
+          ((Some snapshot)
+            (match (map/get (get snapshot sources) (path/normalize path))
+              ((Some text) (variant _ Ok text))
+              (_ (raise "namespace is missing from dx.lock"))))
+          (_ (apply load path)))))))
+
+(fn/private pin-info [(graph Graph) (dir text/T) (json bool/T)] text/T
+  (match (map/get (get graph snapshots) dir)
+    ((None) "")
+    ((Some snapshot)
+      (let/* [
+        (entry (get snapshot entry))
+        (repo (json/quote (get entry repository)))
+        (commit (json/quote (get entry commit)))
+        (digest (json/quote (get entry digest)))]
+        (if json (text/format ",\"git\":{\"repository\":" repo ",\"commit\":" commit ",\"digest\":" digest "}")
+          (text/format "\n    (git " repo " " commit " " digest ")"))))))
 
 (fn/private entry [(graph Graph) (base (array/T text/T)) (name text/T) (json bool/T)] text/T
   (let/* [
@@ -153,6 +190,7 @@
     (data (get lib manifest))
     (file (json/quote (relative base (parts (get lib file)) 0)))
     (source (json/quote (relative base (parts (join (get lib directory) (get data source))) 0)))
+    (pin (pin-info graph (get lib directory) json))
     (exports (array/map (get data exposed) json/quote))
     (edges (array/sorted-by (get data dependencies) (lambda [edge] (get edge nickname))))
     (dependencies (array/map edges (lambda [edge]
@@ -163,8 +201,8 @@
         (if json (text/format key ":" target) (text/format "\n    (depend " key " " target ")"))))))]
     (if json
       (text/format "{\"name\":" (json/quote name) ",\"manifest\":" file ",\"source\":" source
-        ",\"expose\":[" (text/join exports ",") "],\"dependencies\":{" (text/join dependencies ",") "}}")
-      (text/format "\n  (library " (json/quote name) "\n    (manifest " file ")\n    (source " source ")"
+        ",\"expose\":[" (text/join exports ",") "],\"dependencies\":{" (text/join dependencies ",") "}" pin "}")
+      (text/format "\n  (library " (json/quote name) "\n    (manifest " file ")\n    (source " source ")" pin
         (if (= (array/length exports) 0) "" (text/format "\n    (expose " (text/join exports " ") ")"))
         (text/join dependencies "") ")"))))
 

@@ -2,11 +2,16 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
+const [, , flag, seed] = process.argv
+if (flag && (flag !== '--compiler' || !seed || process.argv.length !== 4)) {
+  throw new Error('Expected --compiler FILE.wasm')
+}
+const compiler = seed && resolve(seed)
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx git graph '))
 const app = join(work, 'client')
@@ -27,6 +32,7 @@ function commit(name, fields, code) {
   return git(dir, 'rev-parse', 'HEAD')
 }
 function command(status, ...args) {
+  if (compiler) args.splice(1, 0, flag, compiler)
   const result = spawnSync(dx, args, {cwd: app, encoding: 'utf8'})
   assert.equal(result.status, status, args.join(' ') + '\n' + result.stdout + result.stderr)
   return status ? result.stderr + result.stdout : result.stdout
@@ -68,8 +74,8 @@ try {
   command(0, 'fetch', '--locked')
   assert.equal(readFileSync(lock, 'utf8'), original)
   renameSync(repos, repos + '.offline')
-  const session = createCompilerSession(readFile)
-  assert.equal(session.check(entry), '')
+  const session = compiler ? null : createCompilerSession(readFile)
+  if (session) assert.equal(session.check(entry), '')
   assert.equal(command(0, 'run', entry), 'shared\n')
   const report = JSON.parse(command(0, 'deps', '--json'))
   assert.deepEqual(report.libraries.map(lib => lib.name), ['app', 'common', 'left', 'right'])
@@ -78,7 +84,8 @@ try {
   assert.match(command(1, 'run', entry), /api.dx/)
   renameSync(snapshot + '.missing', snapshot)
   plan(right, '')
-  assert.match(session.check(entry), /not allowed by root/)
+  assert.match(command(1, 'deps'), /not allowed by root/)
+  if (session) assert.match(session.check(entry), /not allowed by root/)
   plan(right)
   graph.libraries.left.dependencies.model = 'right'
   const altered = JSON.stringify(graph)

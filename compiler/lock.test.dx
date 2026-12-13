@@ -1,0 +1,59 @@
+(import library)
+(import lock)
+(import source)
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; The digest covers the exact UTF-8 strings below, including the final newline in api.dx.
+(fn/private document [] text/T
+  "{\"version\":2,\"roots\":{\"dep\":\"lib\"},\"libraries\":{\"lib\":{\"commit\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"repository\":\"../lib\",\"dependencies\":{},\"digest\":\"78c7f5e28589f1f60570459b7f551c5d11662526b0813f3f504cf9dbbea24638\",\"files\":[\"api.dx\",\"dx.lib\"]}}}")
+
+(fn/private project [(entry text/T) (reads (vector/T text/T))] (result/T source/Program text/T)
+  (let/* [
+    (load (lambda [(path text/T)] (result/T text/T text/T)
+      (do (vector/push reads path)
+        (match path
+          ("dx.lib" (variant _ Ok "(library \"app\" (depend dep (git \"../lib\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))"))
+          ("main.dx" (variant _ Ok entry))
+          (_ :when (text/ends-with path "/dx.lib") (variant _ Ok "(library \"lib\" (expose api other))"))
+          (_ :when (text/ends-with path "/api.dx") (variant _ Ok "(fn version [] i32/T 7)\n"))
+          (_ (raise "unlisted read"))))))
+    (graph (try/result (library/resolve "." load (variant _ Some (document)))))]
+    (result/map-error (source/load-library "main.dx" load false (variant _ None) (library/resolver graph)) source/format-error)))
+
+(test "a pinned namespace uses the bytes verified before interpreting its manifest"
+  (let reads ((vector/create text/T))
+    (match (project "(import dep/api)" reads)
+      ((Ok {units (:array _ {source {text "(fn version [] i32/T 7)\n"}})}) (= (vector/length reads) 4))
+      (_ false))))
+
+(test "the loader never opens a pinned namespace missing from the inventory"
+  (let reads ((vector/create text/T))
+    (match (project "(import dep/other)" reads)
+      ((Err why) (and (text/contains why "namespace is missing from dx.lock") (= (vector/length reads) 4)))
+      (_ false))))
+
+(fn/private invalid [(files (array/T text/T)) (why text/T)] bool/T
+  (let entry (new lock/Entry "repo" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" (map/create) "78c7f5e28589f1f60570459b7f551c5d11662526b0813f3f504cf9dbbea24638" files)
+    (match (lock/verify "provider" entry (lambda [file] (variant _ Ok "malformed (")))
+      ((Err error) (text/contains error why))
+      (_ false))))
+
+(test "unsafe, unsorted and duplicate inventory paths fail before manifest parsing"
+  (and (invalid (array/literal text/T "../api.dx") "invalid dx.lock file inventory")
+    (invalid (array/literal text/T "dx.lib" "api.dx") "invalid dx.lock file inventory")
+    (invalid (array/literal text/T "dx.lib" "dx.lib") "invalid dx.lock file inventory")
+    (invalid (array/literal text/T "dx.lib") "content differs from dx.lock")))
+
+(test "an escaping inventory path is rejected before opening it"
+  (let/* [
+    (reads ((vector/create text/T)))
+    (entry (new lock/Entry "repo" "" (map/create) "" (array/literal text/T "../api.dx")))]
+    (match (lock/verify "cache" entry (lambda [file]
+      (do (vector/push reads file) (variant _ Ok ""))))
+      ((Err why) (and (= (vector/length reads) 0) (text/contains why "invalid dx.lock file inventory")))
+      (_ false))))

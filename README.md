@@ -473,7 +473,9 @@ The standalone compiler resolves local library imports when `dx.lib` sits beside
 The workspace defaults to the entry directory.
 For [sibling libraries](.claude/skills/dx/references/commands.md#inspecting-library-dependencies), grant their shared parent explicitly with `./dx run --compiler "$work/dx.wasm" --workspace . calculator/main.dx`.
 Use `./dx deps --compiler "$work/dx.wasm" --workspace . calculator` to inspect the same graph.
-Use the production compiler for Git pins, source maps, WAT output and full diagnostics.
+For pinned Git libraries, run `./dx fetch --compiler "$work/dx.wasm" --locked calculator` to install an existing lockfile.
+Subsequent builds verify the cached sources offline.
+Use the production compiler for source maps, WAT output and full diagnostics.
 The standalone compiler runs all discovered `*.test.dx` suites in this checkout.
 Pass a Markdown path explicitly to run its named examples, as in `./dx test --compiler "$work/dx.wasm" README.md`.
 The default command interface still uses MoonBit.

@@ -1,6 +1,8 @@
 (import module)
 (import reader)
 (import std/array)
+(import std/json)
+(import std/pair)
 (import std/path)
 (import std/result)
 (import std/set)
@@ -10,11 +12,16 @@
 ; Names a local library relative to the declaring manifest.
 (struct Dependency [(nickname text/T) (directory text/T)])
 
-; Describes a local library before following its dependencies.
-(struct T [(name text/T) (source text/T) (exposed (array/T text/T)) (dependencies (array/T Dependency))])
+; Binds a dependency nickname to an exact Git revision.
+(struct Pin [(nickname text/T) (repository text/T) (commit text/T)])
+
+; Describes a library before following its dependencies.
+(struct T [(name text/T) (source text/T) (exposed (array/T text/T)) (dependencies (array/T Dependency))
+  (git (array/T Pin)) (allowed (array/T text/T))])
 
 (struct/private Fields [(mut source text/T) (exposed (set/T text/T))
-  (names (set/T text/T)) (dependencies (vector/T Dependency))])
+  (names (set/T text/T)) (dependencies (vector/T Dependency))
+  (origin text/T) (git (vector/T Pin)) (allowed (set/T text/T))])
 
 (fn/private name-valid [(name text/T)] bool/T
   (and (module/valid-path name) (! (text/= name "std")) (! (text/contains name "/"))))
@@ -26,6 +33,46 @@
 (fn/private relative [(path text/T)] bool/T
   (and (! (text/= path "")) (! (text/starts-with path "/")) (! (text/contains path ":"))
     (! (text/contains path "\\")) (! (text/contains path "\u0000"))))
+
+(fn/private digits [(value text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length value)) true
+    (match (text/code-unit-at value i)
+      ((:or (:range 48 57) (:range 97 102)) (digits value (+ i 1)))
+      (_ false))))
+
+; Checks the length and lowercase hexadecimal spelling of a digest or commit.
+(fn valid-hex [(value text/T) (length i32/T)] bool/T
+  (and (= (text/code-unit-length value) length) (digits value 0)))
+
+(fn/private https [(repo text/T)] (result/T (pair/T text/T text/T) text/T)
+  (match (text/split-once (text/slice repo 8 (text/code-unit-length repo)) "/")
+    ((Some parts) :when (and (! (text/= (get parts first) "")) (! (text/contains (get parts first) "@"))) (variant _ Ok parts))
+    (_ (raise "invalid public HTTPS repository"))))
+
+; A relative Git path starts at its declaring repository, never at its cache directory.
+(fn/private repository [(origin text/T) (raw text/T)] (result/T text/T text/T)
+  (let/* [
+    (invalid "expected a relative repository path or public HTTPS URL")
+    (_ (if (or (text/= raw "") (text/starts-with raw "/") (text/contains raw "\\")
+      (text/contains raw "\n") (text/contains raw "\r") (text/contains raw "\u0000")) (raise invalid) ()))
+    (query (or (text/contains raw "?") (text/contains raw "#")))]
+    (if (text/starts-with raw "https://")
+      (let/* [
+        (parts (try/result (https raw)))
+        (path (get parts second))
+        (clean (text/slice path 0 (source-end path (text/code-unit-length path))))]
+        (if (and (! query) (module/valid-path clean))
+          (variant _ Ok (text/format "https://" (get parts first) "/" clean))
+          (raise "invalid public HTTPS repository")))
+      (if (text/contains raw ":") (raise invalid)
+        (if (text/starts-with origin "https://")
+          (let/* [
+            (parts (try/result (https origin)))
+            (dir (path/normalize (path/join (get parts second) raw)))]
+            (if (and (! query) (module/valid-path dir))
+              (variant _ Ok (text/format "https://" (get parts first) "/" dir))
+              (raise "invalid relative HTTPS repository")))
+          (variant _ Ok (path/normalize (path/join origin raw))))))))
 
 (fn/private expose [(fields Fields) (items (array/T reader/Form)) (i i32/T)] (result/T unit/T text/T)
   (if (= i (array/length items)) (variant _ Ok ())
@@ -49,9 +96,17 @@
         {value (Group 40 (:array {value (Symbol "path")} {value (Text dir)}))}))
         :when (and (name-valid name) (relative dir) (set/insert (get fields names) name))
         (variant _ Ok (vector/push (get fields dependencies) (new Dependency name (path/normalize dir)))))
-      ((:or (Group 40 (:array {value (Symbol "allow-git")} :rest))
-        (Group 40 (:array {value (Symbol "depend")} _ {value (Group 40 (:array {value (Symbol "git")} :rest))})))
-        (raise "Git dependencies require the default compiler"))
+      ((Group 40 (:array {value (Symbol "allow-git")} {value (Text raw)}))
+        (let repo (try/result (repository "." raw))
+          (if (set/insert (get fields allowed) repo) (variant _ Ok ())
+            (raise "duplicate allow-git repository"))))
+      ((Group 40 (:array {value (Symbol "depend")} {value (Symbol name)}
+        {value (Group 40 (:array {value (Symbol "git")} {value (Text raw)} {value (Text commit)}))}))
+        :when (and (name-valid name) (set/insert (get fields names) name))
+        (if (or (valid-hex commit 40) (valid-hex commit 64))
+          (let repo (try/result (repository (get fields origin) raw))
+            (variant _ Ok (vector/push (get fields git) (new Pin name repo commit))))
+          (raise "expected a Git repository and full lowercase commit ID")))
       (_ (raise invalid)))))
 
 (fn/private collect [(fields Fields) (items (array/T reader/Form)) (i i32/T)] (result/T unit/T text/T)
@@ -59,19 +114,31 @@
     (do (try/result (field fields (array/get items i)))
       (collect fields items (+ i 1)))))
 
-; Reads one local `dx.lib` without accessing the filesystem.
+; Reads one `dx.lib` without accessing the filesystem.
 ; @returns the declared paths or a diagnostic relative to the manifest.
-(fn read [(input text/T)] (result/T T text/T)
+(fn read [(input text/T) (origin text/T :default ".")] (result/T T text/T)
   (let doc (try/result (reader/read input) :map-error (lambda [error] (reader/format-error "manifest" input error)))
     (match (get doc roots)
       ((:array {value (Group 40 (:as (:array {value (Symbol "library")} {value (Text name)} :rest) items))})
         :when (name-valid name)
         (let/* [
-          (fields (new Fields "" (set/create) (set/create) (vector/create)))
+          (fields (new Fields "" (set/create) (set/create) (vector/create) origin (vector/create) (set/create)))
           (_ (try/result (collect fields items 2)))
           (exposed (set/values (get fields exposed)))
           (dir (get fields source))]
           (match (array/find exposed (lambda [path] (set/contains (get fields names) (array/get (text/split path "/") 0))))
             ((Some path) (raise (text/format "exposed namespace '" path "' overlaps a dependency prefix")))
-            (_ (variant _ Ok (new T name (if (text/= dir "") "." dir) exposed (array/of-vector (get fields dependencies))))))))
+            (_ (variant _ Ok (new T name (if (text/= dir "") "." dir) exposed (array/of-vector (get fields dependencies))
+              (array/of-vector (get fields git)) (set/values (get fields allowed))))))))
       (_ (raise "expected (library \"name\" ...)")))))
+
+; Describes the repositories and local paths needed by the Git host adapter.
+(fn fetch-plan [(data T)] text/T
+  (let/* [
+    (git (array/map (get data git) (lambda [pin]
+      (text/format (json/quote (get pin nickname)) ":{\"repository\":" (json/quote (get pin repository))
+        ",\"commit\":" (json/quote (get pin commit)) "}"))))
+    (allowed (array/map (get data allowed) json/quote))
+    (paths (array/map (get data dependencies) (lambda [edge] (json/quote (get edge nickname)))))]
+    (text/format "{\"name\":" (json/quote (get data name)) ",\"git\":{" (text/join git ",")
+      "},\"allowed\":[" (text/join allowed ",") "],\"paths\":[" (text/join paths ",") "]}")))

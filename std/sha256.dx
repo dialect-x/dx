@@ -1,0 +1,91 @@
+(import std/array)
+(import std/byte-array)
+
+; The fractional cube roots of the first 64 primes as signed 32-bit words.
+(fn/private constants [] (array/T i32/T)
+  (array/literal i32/T
+    1116352408 1899447441 -1245643825 -373957723
+    961987163 1508970993 -1841331548 -1424204075
+    -670586216 310598401 607225278 1426881987
+    1925078388 -2132889090 -1680079193 -1046744716
+    -459576895 -272742522 264347078 604807628
+    770255983 1249150122 1555081692 1996064986
+    -1740746414 -1473132947 -1341970488 -1084653625
+    -958395405 -710438585 113926993 338241895
+    666307205 773529912 1294757372 1396182291
+    1695183700 1986661051 -2117940946 -1838011259
+    -1564481375 -1474664885 -1035236496 -949202525
+    -778901479 -694614492 -200395387 275423344
+    430227734 506948616 659060556 883997877
+    958139571 1322822218 1537002063 1747873779
+    1955562222 2024104815 -2067236844 -1933114872
+    -1866530822 -1538233109 -1090935817 -965641998))
+
+(fn/private mix [(x i32/T) (y i32/T) (z i32/T)] i32/T
+  (i32/^ x (i32/^ y z)))
+
+(fn/private schedule [(data byte-array/T) (start i32/T) (words (array/T i32/T)) (i i32/T)] unit/T
+  (if (= i 64) ()
+    (let word (if (< i 16)
+      (match (byte-array/read-i32-be data (+ start (* i 4))) ((Some value) value) (_ (trap)))
+      (let/* [
+        (x (array/get words (- i 15)))
+        (y (array/get words (- i 2)))
+        (s0 (mix (i32/rotate-right x 7) (i32/rotate-right x 18) (i32/>>> x 3)))
+        (s1 (mix (i32/rotate-right y 17) (i32/rotate-right y 19) (i32/>>> y 10)))]
+        (+ (+ (array/get words (- i 16)) s0) (+ (array/get words (- i 7)) s1))))
+      (do (array/set words i word) (schedule data start words (+ i 1))))))
+
+(fn/private add [(state (array/T i32/T)) (i i32/T) (word i32/T)] unit/T
+  (array/set state i (+ (array/get state i) word)))
+
+(fn/private rounds [(state (array/T i32/T)) (words (array/T i32/T)) (k (array/T i32/T)) (i i32/T)
+  (a i32/T) (b i32/T) (c i32/T) (d i32/T) (e i32/T) (f i32/T) (g i32/T) (h i32/T)] unit/T
+  (if (= i 64)
+    (do (add state 0 a) (add state 1 b) (add state 2 c) (add state 3 d)
+      (add state 4 e) (add state 5 f) (add state 6 g) (add state 7 h))
+    (let/* [
+      (s1 (mix (i32/rotate-right e 6) (i32/rotate-right e 11) (i32/rotate-right e 25)))
+      (choose (i32/^ g (i32/& e (i32/^ f g))))
+      (t1 (+ (+ h s1) (+ choose (+ (array/get k i) (array/get words i)))))
+      (s0 (mix (i32/rotate-right a 2) (i32/rotate-right a 13) (i32/rotate-right a 22)))
+      (majority (i32/^ (i32/& a b) (i32/& c (i32/^ a b))))
+      (t2 (+ s0 majority))]
+      (rounds state words k (+ i 1) (+ t1 t2) a b c (+ d t1) e f g))))
+
+(fn/private blocks [(data byte-array/T) (at i32/T) (state (array/T i32/T)) (words (array/T i32/T))
+  (k (array/T i32/T))] unit/T
+  (if (< (- (byte-array/length data) at) 64) ()
+    (do (schedule data at words 0)
+      (rounds state words k 0
+        (array/get state 0) (array/get state 1) (array/get state 2) (array/get state 3)
+        (array/get state 4) (array/get state 5) (array/get state 6) (array/get state 7))
+      (blocks data (+ at 64) state words k))))
+
+; Computes the SHA-256 digest without modifying the input.
+; @returns 32 bytes in big-endian word order.
+(fn digest [(data byte-array/T)] byte-array/T
+  (let/* [
+    (state (array/literal i32/T 1779033703 -1150833019 1013904242 -1521486534 1359893119 -1694144372 528734635 1541459225))
+    (words (array/repeat 0 64))
+    (k (constants))
+    (size (byte-array/length data))
+    (left (i32/& size 63))
+    (end (if (< left 56) 64 128))
+    (tail (byte-array/create end))
+    (out (byte-array/create 32))]
+    (do (blocks data 0 state words k)
+      (byte-array/copy tail 0 data (- size left) left)
+      (byte-array/set tail left 128)
+      (byte-array/write-i64-be tail (- end 8) (i64/<< (i64/from-i32 size) (i64/from-i32 3)))
+      (blocks tail 0 state words k)
+      (array/fold state 0 (lambda [offset value]
+        (do (byte-array/write-i32-be out offset value) (+ offset 4))))
+      out)))
+
+; Computes the SHA-256 digest as 64 lowercase hexadecimal digits.
+(fn hex [(data byte-array/T)] text/T
+  (let bytes (digest data)
+    (text/from-code-units (array/init 64 (lambda [i]
+      (let byte (byte-array/get bytes (i32/>>> i 1))
+        (text/code-unit-at "0123456789abcdef" (if (= (i32/& i 1) 0) (i32/>>> byte 4) (i32/& byte 15)))))) 0 64)))

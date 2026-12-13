@@ -43,7 +43,8 @@
     ((Import s at file why) (text/format (location s at) ": " file ": " why))))
 
 ; Maps each import to a namespace identity and each identity to a source file.
-(struct Resolver [(target module/Resolver) (file (-> text/T text/T))])
+(struct Resolver [(target module/Resolver) (file (-> text/T text/T))
+  (read (-> text/T text/T Loader (result/T text/T text/T)))])
 
 (struct/private State [(resolver (option/T Resolver)) (standard bool/T) (by-name (map/T text/T Unit)) (units (vector/T Unit))])
 
@@ -99,7 +100,10 @@
             (match (get state resolver)
               ((Some resolver) (local-path (apply (get resolver file) target)))
               (_ (path/join root (text/format target ".dx"))))))
-          (content (try/result (apply load file)
+          (content (try/result (match (get state resolver)
+            ((Some resolver) :when (! (text/starts-with target "std/"))
+              (apply (get resolver read) target file load))
+            (_ (apply load file)))
             :map-error (lambda [why] (variant Error Import source (get (get binding form) start) file why))))]
           (register state (new Source file content) target))))))
 

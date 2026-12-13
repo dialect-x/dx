@@ -33,4 +33,19 @@
     (rejects "(library \"a\" (depend x (path \"a\")) (depend x (path \"b\")))" "invalid or repeated")
     (rejects "(library \"a\" (depend std (path \"lib\")))" "invalid or repeated")
     (rejects "(library \"a\" (depend x (path \"/lib\")))" "invalid or repeated")
-    (rejects "(library \"a\" (allow-git \"lib\"))" "default compiler")))
+    (rejects "(library \"a\" (allow-git \"lib\") (allow-git \"./lib/\"))" "duplicate allow-git")))
+
+(test "a relative pin follows the declaring HTTPS repository and retains its host"
+  (match (manifest/read "(library \"api\" (depend data (git \"../data/\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))" "https://example.org/team/api")
+    ((Ok {git (:array {nickname "data" repository "https://example.org/team/data"})}) true)
+    (_ false)))
+
+(test "Git declarations reject movable references, credentials and duplicate nicknames"
+  (and (rejects "(library \"a\" (depend x (git \"repo\" \"HEAD\")))" "full lowercase commit ID")
+    (rejects "(library \"a\" (allow-git \"https://user@example.org/lib\"))" "invalid public HTTPS")
+    (rejects "(library \"a\" (depend x (path \"lib\")) (depend x (git \"repo\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")))" "invalid or repeated")))
+
+(test "empty HTTPS hosts and paths are rejected before trimming trailing slashes"
+  (array/all (array/literal text/T "https://" "https:///" "https://example.org" "https://example.org///")
+    (lambda [url]
+      (rejects (text/format "(library \"a\" (allow-git \"" url "\"))") "invalid public HTTPS repository"))))

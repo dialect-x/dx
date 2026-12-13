@@ -452,6 +452,17 @@ dev_build(
 )
 
 rule(
+  name: "embed-sha256",
+  command: "moon tool embed --text --name sha256_source -i $input -o $output",
+)
+
+dev_build(
+  rule: "embed-sha256",
+  input: "../std/sha256.dx",
+  output: "sha256_source.mbt",
+)
+
+rule(
   name: "embed-leb128",
   command: "moon tool embed --text --name leb128_source -i $input -o $output",
 )

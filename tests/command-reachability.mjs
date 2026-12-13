@@ -1693,6 +1693,7 @@ try {
 (fn main [] unit/T ())`
     assert.deepEqual(build('(import std/source-map) (fn main [] unit/T ())'), empty)
     assert.deepEqual(build('(import std/base64) (fn main [] unit/T ())'), empty)
+    assert.deepEqual(build('(import std/sha256) (fn main [] unit/T ())'), empty)
     const packed = '(byte-array/literal 0 1 2 3 4 5 6 7 8 9 10 11 255)'
     assert.deepEqual(build(`(fn dead [] byte-array/T ${packed}) (fn main [] unit/T ())`), empty)
     assert.deepEqual(build(`(fn main [] unit/T (do ${packed} ()))`), empty)

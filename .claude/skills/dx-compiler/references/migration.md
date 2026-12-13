@@ -10,6 +10,7 @@ Start with the relevant stage.
 | Lowering, reachable calls and text helpers | `emit.dx`, `lookup.dx`, `text-op.dx` | `node tests/signatures.mjs --emit` |
 | Position queries | `position.dx`, `symbol.dx`, `lookup.dx` | `./dx test compiler/position.test.dx` |
 | Forms and spans | `reader.dx`, `range.dx`, `span.dx` | `tests/commands.sh source-ranges` |
+| Pinned libraries and snapshot verification | `lock.dx`, `manifest.dx`, `library.dx` | `./dx test compiler/lock.test.dx tests/sha256.test.dx` |
 | Local library manifests and dependency reports | `manifest.dx`, `library.dx`, `lookup.dx` | `./dx test compiler/manifest.test.dx compiler/library.test.dx` |
 | Files, imports, inline namespaces | `module.dx`, `source.dx`, `dependency.dx` | `./dx test compiler/source.test.dx` |
 | Names and visibility | `symbol.dx`, `lookup.dx` | `./dx test compiler/symbol.test.dx` |

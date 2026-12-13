@@ -6,7 +6,7 @@ The MoonBit compiler checks dX source and targets WasmGC through direct binary e
 The same compiler powers scripts, reusable command builds and the resident checker.
 The standard library is written in dX and embedded at build time.
 
-Pass `--compiler FILE.wasm` immediately after `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Pass `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 This path reads local imports and standard library sources through separate WASI directory grants.
 It bypasses the MoonBit build and cache.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
@@ -15,7 +15,8 @@ Use [`./dx deps --compiler FILE.wasm`](.claude/skills/dx/references/commands.md#
 The standalone launcher discovers `dx.lib` beside the entry file and resolves local libraries for checking, building, running, testing and position queries.
 Pass `--workspace DIR` immediately after the compiler path to include sibling libraries.
 The compiler defaults to the entry directory and never passes its workspace grant to the script.
-Git dependencies and root lockfiles still require the default compiler.
+The standalone compiler verifies version 2 Git lockfiles offline using [SHA-256](std/sha256.dx).
+The fetch adapter uses Git to retrieve committed sources and asks the selected compiler to validate the candidate lockfile before replacing the current one.
 
 Name modules in the singular.
 For example, `(import std/byte-array)` brings `byte-array/T` and `byte-array/get` into scope.
@@ -782,11 +783,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Start offline verification of pinned libraries with a pure SHA-256 implementation for byte arrays in dX.
-Compare empty, Unicode, padding boundary and multi-block inputs against independent digests.
-Then reproduce the sorted file inventory in `src/internal/driver/pins.mbt` and verify the digest before parsing a provider manifest.
-Keep the verified source bytes for compilation and reject unlisted files.
-Leave fetching to the existing host command.
+Exercise ordinary launcher commands without MoonBit from a fresh checkout.
+Let a developer select one trusted standalone compiler explicitly for a shell session with `DX_COMPILER`.
+Give an explicit `--compiler` precedence and avoid searching project directories for executables.
+Check the entire launcher workflow with a restricted search path and test unsupported options for clear diagnostics.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

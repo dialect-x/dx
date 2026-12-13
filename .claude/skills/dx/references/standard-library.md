@@ -1155,6 +1155,25 @@ Both preserve all 64 bits.
 A write returns `true` when the whole field fits.
 On an invalid range it returns `false` and leaves every byte untouched.
 
+### SHA-256
+
+`sha256/digest` takes a byte array and returns a new 32-byte digest.
+`sha256/hex` hashes the same input and returns 64 lowercase hexadecimal digits.
+Both leave the input unchanged.
+Encode text explicitly so the digest covers the intended bytes.
+
+```dx
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+
+(test "hash UTF-8 bytes"
+  (match (utf8/encode "abc")
+    ((Ok bytes)
+      (text/= (sha256/hex bytes) "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))
+    (_ false)))
+```
+
 ### Base64
 
 `base64/maybe-digit` takes one UTF-16 code unit and returns its value from 0 through 63 in `Some`, or `None` for padding or any other character outside the alphabet.

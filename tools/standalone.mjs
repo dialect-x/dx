@@ -20,9 +20,6 @@ export function sourceLayout(entry, workspace) {
   const prefix = relative(root, dir)
   if (prefix === '..' || prefix.startsWith('../')) throw new Error('Expected an entry inside the granted workspace')
   const library = !!statSync(join(dir, 'dx.lib'), {throwIfNoEntry: false})
-  if (library && statSync(join(dir, 'dx.lock'), {throwIfNoEntry: false})) {
-    throw new Error('dx.lock requires the default compiler')
-  }
   // A loose script needs only its own directory even when a suite spans many projects.
   return library ? {root, file: join(prefix, basename(entry)), library} : {root: dir, file: basename(entry), library}
 }

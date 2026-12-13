@@ -1,11 +1,11 @@
 # Running and distributing scripts
 
-To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition`.
+To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition`.
 For example, `./dx run --compiler dx.wasm examples/hello.dx world` prints `world`.
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
 This path skips the cache and supports Wasm and native builds.
-Use the default compiler for Git dependencies, source maps, WAT output and resident sessions.
+Use the default compiler for source maps, WAT output and resident sessions.
 
 Ordinary `./dx build` binaries omit the Wasm `name` section.
 Use `--source-map` or an explicit `(module/name "daily counts")` to retain debug names.
@@ -253,7 +253,7 @@ It also verifies any [pinned snapshots](#fetching-pinned-git-libraries) against 
 It includes unused dependencies and does not require an entry program or check that exposed source files exist.
 Use `./dx check FILE` to check a program.
 
-For a local graph, `./dx deps --compiler dx.wasm [--workspace DIR] [--json] [DIR]` runs the standalone compiler.
+With a standalone compiler, `./dx deps --compiler dx.wasm [--workspace DIR] [--json] [DIR]` inspects the dependency graph.
 It grants access to `DIR` by default.
 If the calculator and its dependencies are siblings under the current directory, use the following command.
 
@@ -263,8 +263,7 @@ If the calculator and its dependencies are siblings under the current directory,
 
 Choose the smallest shared workspace containing the root library and all of its dependencies.
 Paths in the report stay relative to the root library.
-The standalone launcher rejects a root lockfile and the standalone reader rejects Git declarations.
-Use the default compiler for pinned libraries.
+Both compiler paths verify pinned libraries against the root lockfile.
 
 Standalone `check`, `build`, `run`, `type`, `definition` and `test` discover `dx.lib` in the entry file’s directory.
 For tests, each source file or Markdown document is its own entry.
@@ -316,6 +315,10 @@ A missing manifest, a dependency cycle or a name conflict fails with a diagnosti
 Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared by the root `dx.lib` and its Git dependencies.
 The directory defaults to the current directory.
 Git is required for this command.
+Use `./dx fetch --compiler dx.wasm [--workspace DIR] [--locked] [DIR]` to fetch without MoonBit.
+The compiler reads the manifests and validates the proposed lockfile.
+The Node.js host retrieves Git objects and installs snapshots.
+If the project also includes editable siblings, pass their shared parent as the compiler workspace.
 For the [calculator example](language.md#local-libraries), commit the provider's `dx.lib` and `src/math.dx` in the numbers repository.
 Replace the path dependency in the calculator manifest with a Git dependency, substituting the output of `git -C numbers rev-parse HEAD` for the example commit.
 

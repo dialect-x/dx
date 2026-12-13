@@ -1,0 +1,153 @@
+(import manifest)
+(import module)
+(import source)
+(import std/array)
+(import std/iter)
+(import std/json)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/order)
+(import std/path)
+(import std/result)
+(import std/set)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+; Records the exact revision, dependency bindings and file inventory of a pinned provider.
+(struct Entry [(repository text/T) (commit text/T) (dependencies (map/T text/T text/T))
+  (digest text/T) (files (array/T text/T))] :derive [json/Decode])
+
+(struct/private Document [(version i32/T) (roots (map/T text/T text/T))
+  (libraries (map/T text/T Entry))] :derive [json/Decode])
+
+; Retains the verified sources and manifest for a single compilation.
+(struct Snapshot [(entry Entry) (manifest manifest/T) (sources (map/T text/T text/T))])
+
+; Resolves Git edges to cached directories before the ordinary namespace walk.
+(struct Plan [(root manifest/T) (snapshots (map/T text/T Snapshot))])
+
+(fn/private hash [(text text/T)] (result/T text/T text/T)
+  (let data (try/result (utf8/encode text) :map-error (lambda [at] (text/format "invalid Unicode at offset " at)))
+    (variant _ Ok (sha256/hex data))))
+
+(fn/private valid [(previous text/T) (file text/T)] bool/T
+  (and (match (order/compare previous file) ((Less) true) (_ false))
+    (module/valid-path file) (or (text/= file "dx.lib") (text/ends-with file ".dx"))
+    (! (text/contains file "\n")) (! (text/contains file "\r"))))
+
+; Verifies the entire inventory before interpreting any provider declarations.
+(fn verify [(dir text/T) (entry Entry) (load source/Loader)] (result/T Snapshot text/T)
+  (let/* [
+    (sources ((map/create text/T text/T)))
+    (lines ((vector/create text/T)))
+    (_ (try/result (array/try-fold (get entry files) "" (lambda [(previous text/T) (file text/T)] (result/T text/T text/T)
+      (let/* [
+        (_ (if (valid previous file) () (raise (text/format dir ": invalid dx.lock file inventory"))))
+        (path (path/join dir file))
+        (text (try/result (apply load path) :map-error (lambda [why] (text/format path ": " why))))
+        (digest (try/result (hash text)))]
+        (do (map/put sources path text)
+          (vector/push lines (text/format digest "  " file "\n"))
+          (variant _ Ok file)))))))
+    (digest (try/result (hash (text/join (array/of-vector lines) ""))))
+    (file (path/join dir "dx.lib"))
+    (input (match (map/get sources file)
+      ((Some text) :when (text/= digest (get entry digest)) text)
+      (_ (raise (text/format dir ": Git dependency content differs from dx.lock")))))
+    (data (try/result (manifest/read input (get entry repository)) :map-error (lambda [why] (text/format file ": " why))))]
+    (if (or (> (array/length (get data dependencies)) 0) (> (array/length (get data allowed)) 0))
+      (raise (text/format file ": pinned libraries cannot declare editable paths or grant repository access"))
+      (variant _ Ok (new Snapshot entry data sources)))))
+
+(struct/private State [(file text/T) (cache text/T) (load source/Loader) (entries (map/T text/T Entry))
+  (allowed (set/T text/T)) (repositories (set/T text/T)) (seen (set/T text/T))
+  (snapshots (map/T text/T Snapshot))])
+
+(struct/private Pending [(dir text/T) (name text/T) (entry Entry)])
+
+(fn/private edge [(state State) (owner text/T) (pin manifest/Pin) (edges (map/T text/T text/T))]
+  (result/T Pending text/T)
+  (let/* [
+    (repo (get pin repository))
+    (key (get pin nickname))
+    (file (get state file))
+    (_ (if (set/contains (get state allowed) repo) ()
+      (raise (text/format owner ": Git repository not allowed by root: " repo))))
+    (stale (text/format file ": stale Git dependency '" key "', run dx fetch"))
+    (name (match (map/get edges key) ((Some value) value) (_ (raise stale))))]
+    (match (map/get (get state entries) name)
+      ((Some entry) :when (and (text/= repo (get entry repository)) (text/= (get pin commit) (get entry commit))
+        (manifest/valid-hex (get entry digest) 64))
+        (variant _ Ok (new Pending (path/join (get state cache) (get entry digest)) name entry)))
+      (_ (raise stale)))))
+
+(struct/private Bound [(data manifest/T) (pending (list/T Pending))])
+
+(fn/private enqueue [(state State) (item Pending) (stack (list/T Pending))]
+  (result/T (list/T Pending) text/T)
+  (let repo (get (get item entry) repository)
+    (if (! (set/insert (get state seen) (get item name))) (variant _ Ok stack)
+      (if (set/insert (get state repositories) repo)
+        (variant _ Ok (list/prepend item stack))
+        (raise (text/format (get state file) ": multiple pins for Git repository " repo))))))
+
+(fn/private bind [(state State) (file text/T) (data manifest/T) (edges (map/T text/T text/T))
+  (root bool/T) (pending (list/T Pending))] (result/T Bound text/T)
+  (let/* [
+    (pins (get data git))
+    (_ (if (= (map/size edges) (array/length pins)) ()
+      (raise (text/format (get state file) ": stale Git dependencies for " (get data name)))))
+    (out (vector/of-iter (iter/of-array (get data dependencies))))
+    (next (try/result (array/try-fold pins pending
+      (lambda [(stack (list/T Pending)) (pin manifest/Pin)] (result/T (list/T Pending) text/T)
+        (let/* [
+          (item (try/result (edge state file pin edges)))
+          (dir (path/join (if root "_build/dx-deps" "..") (get (get item entry) digest)))]
+          (do (vector/push out (new manifest/Dependency (get pin nickname) dir))
+            (enqueue state item stack)))))))]
+    (variant _ Ok (new Bound (with data {dependencies (array/of-vector out)}) next))))
+
+(fn/private visit [(state State) (pending (list/T Pending))] (result/T unit/T text/T)
+  (match pending
+    ((Empty)
+      (if (= (set/size (get state seen)) (map/size (get state entries))) (variant _ Ok ())
+        (raise (text/format (get state file) ": unreachable library in dx.lock"))))
+    ((Link item rest)
+      (let/* [
+        (dir (get item dir))
+        (file (path/join dir "dx.lib"))
+        (entry (get item entry))
+        (snapshot (try/result (verify dir entry (get state load))))
+        (data (get snapshot manifest))
+        (_ (if (text/= (get data name) (get item name)) ()
+          (raise (text/format file ": library name differs from dx.lock"))))
+        (bound (try/result (bind state file data (get entry dependencies) false rest)))]
+        (do (map/put (get state snapshots) dir (with snapshot {manifest (get bound data)}))
+          (visit state (get bound pending)))))))
+
+; Checks every reachable Git edge against the root grants and the version 2 lockfile.
+; @returns verified snapshots keyed by their workspace directories.
+(fn resolve [(dir text/T) (root manifest/T) (input (option/T text/T)) (load source/Loader)] (result/T Plan text/T)
+  (let/* [
+    (file (path/normalize (path/join dir "dx.lock")))
+    (pins (get root git))
+    (snapshots ((map/create text/T Snapshot)))
+    (raw (match input
+      ((None) :when (= (array/length pins) 0) (return (variant _ Ok (new Plan root snapshots))))
+      ((None) (raise (text/format file ": missing dx.lock, run dx fetch")))
+      ((Some _) :when (= (array/length pins) 0)
+        (raise (text/format file ": remove stale dx.lock after removing the last Git dependency")))
+      ((Some text) text)))
+    (doc (try/result ((json/read-as Document) raw) :map-error (lambda [_] (text/format file ": invalid lockfile"))))
+    (_ (if (= (get doc version) 2) () (raise (text/format file ": unsupported dx.lock version"))))
+    (allowed ((set/create text/T)))
+    (_ (array/for-each (get root allowed) (lambda [repo] (do (set/insert allowed repo) ()))))
+    (_ (array/for-each pins (lambda [pin] (do (set/insert allowed (get pin repository)) ()))))
+    (state (new State file (path/normalize (path/join dir "_build/dx-deps")) load
+      (get doc libraries) allowed (set/create) (set/create) snapshots))
+    (bound (try/result (bind state (path/join dir "dx.lib") root (get doc roots) true (list/empty))))
+    (_ (try/result (visit state (get bound pending))))]
+    (variant _ Ok (new Plan (get bound data) snapshots))))

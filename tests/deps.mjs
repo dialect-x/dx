@@ -117,10 +117,13 @@ try {
     assert.equal(diagnostic(deps(1, ...compiler)), expected)
   }
   put('app', '(library "app" (depend x (git "repo" "commit")))')
-  assert.match(deps(1, ...compiler), /Git dependencies require the default compiler/)
+  assert.match(deps(1, ...compiler), /full lowercase commit ID/)
+  put('app', '(library "app" (depend x (git "repo" "' + 'a'.repeat(40) + '")))')
+  assert.match(deps(1, ...compiler), /missing dx.lock/)
+  put('app', '(library "app")')
   writeFileSync(join(app, 'dx.lock'), '', {flag: 'wx'})
-  assert.match(deps(1, ...compiler), /dx.lock requires the default compiler/)
-  assert.match(invoke(1, 'check', ...granted, 'main.dx'), /dx.lock requires the default compiler/)
+  assert.match(deps(1, ...compiler), /stale dx.lock/)
+  assert.match(invoke(1, 'check', ...granted, 'main.dx'), /stale dx.lock/)
   console.log('Standalone local library reports, imports and diagnostics matched')
 } finally {
   rmSync(workspace, {recursive: true, force: true})
