@@ -893,7 +893,7 @@ A lambda bound by `let` or `let/*` can infer its inputs from one direct call suc
 
 When the call is the final expression and each name in the alias chain appears only in the next alias or the call, the compiler can optimize it like a direct application. Other mentions, including field shorthand, can prevent that optimization.
 
-A **projection** is a lambda that returns one of its parameters directly. When an unannotated local projection has multiple calls and no other value uses, each call can choose independent types. The checker counts both direct calls and `apply`, including calls through plain aliases in the same binding chain.
+A **projection** is a lambda that returns one of its parameters directly. An unannotated local projection can specialize independently at each use. The checker counts direct calls, `apply` and arguments passed to a generic function’s declared callback parameter. Plain aliases in the same binding chain share the projection. Other value uses such as storing or comparing the function keep one signature.
 
 ```dx
 (test "a local identity works at two types"
@@ -906,6 +906,17 @@ A **projection** is a lambda that returns one of its parameters directly. When a
 ```
 
 For `second`, a type query at the binding reports `(-> T0 T1 T1)`. The first call specializes it to `(-> i32/T bool/T bool/T)`. All arguments still run once in source order, including the discarded first argument. The compiler shares code for calls with the same input types.
+
+For example, `invoke` declares its first parameter as a function. The type of `item` determines the input and result of `keep` independently at each call. A parameter declared as just `A` does not supply this callback context.
+
+```dx
+(fn (invoke A) [(f (-> A A)) (item A)] A (f item))
+
+(test "one identity callback works with flags and numbers"
+  (let keep (lambda [x] x)
+    (and (invoke keep true)
+      (= (invoke :item 42 :f keep) 42))))
+```
 
 A **forwarding lambda** can also specialize at repeated calls. Pass every input exactly once to a generic function, in any order. The caller’s expressions run once each from left to right before the function receives the reordered values. A named target can take [argument labels](language.md#argument-labels) inside the lambda. The checker resolves the target at the binding and checks its trait bounds independently at each use.
 
@@ -965,7 +976,7 @@ For an `:optional` parameter, the call **inside** the lambda determines its inpu
 
 Here `pack` has type `(-> A (o/T A))` and `pass` has type `(-> (o/T A) (o/T A))`. Both require one input.
 
-Both rules require plain unannotated parameters and repeated positional calls. A projection returns a bare parameter. A forwarder calls a generic declaration or generic alias. Computing an argument, capturing a runtime value, adding an explicit annotation or using the lambda as a value keeps one signature. Use a named generic function for more general polymorphism.
+Both rules require plain unannotated parameters and repeated uses. A projection returns a bare parameter. A forwarder calls a generic declaration or generic alias and must itself be called positionally. Computing an argument, capturing a runtime value, adding an explicit annotation or using a forwarder as a value keeps one signature. Use a named generic function for more general polymorphism.
 
 For ordinary local lambdas, direct calls, `apply` and uses as a callback argument to named functions share one signature. Literals, typed locals, built-in operations and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
 

@@ -250,7 +250,7 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers nullable
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference-tables) recovers local and imported external tables, including immutable global seeds, active and passive segments, bulk operations and re-exports. It rejects indirect calls on external tables.
 
-[Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls and `apply` sites. The binding must be unannotated and used only for calls or plain aliases. A lambda that escapes as a value still receives a single contextual signature.
+[Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls, `apply` sites and callback arguments to named generic functions. The receiving parameter must declare a function type, possibly through a type alias. Plain aliases of the unannotated projection share this behavior. A lambda that escapes as a value still receives a single contextual signature.
 
 [Local forwarding lambdas](.claude/skills/dx/references/types.md#function-values) can specialize independently when they pass each parameter unchanged exactly once to a generic function, in any order. A direct call inside the lambda can use labels, omit default or optional arguments and wrap supplied optional payloads in `Some`. Omitted arguments use the target’s defaults at each invocation. An `apply` in the body requires every argument and takes complete options unchanged. Calls to the lambda remain positional and require all inputs. Arguments evaluate once in the caller’s written order. The lambda’s type reflects its own parameter order. The target is resolved at the binding. The same trait checks and specializations apply as for a named generic alias.
 
@@ -270,7 +270,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Specialize a local projection such as `(lambda [x] x)` when passed to a generic function as a callback at two different types. Start with `(invoke id true)` and `(invoke id 42)` where `invoke` takes `(-> A A)` and `A`. Check both argument orders, a mixed direct call and callback, an incompatible expected result and type queries at each use. Keep capturing lambdas monomorphic and preserve closure identity for ordinary value uses.
+Extend [local projection callbacks](.claude/skills/dx/references/types.md#function-values) to functions with concrete signatures and to local aliases of receiving functions. Pass one identity to both `(-> bool/T bool/T)` and `(-> i32/T i32/T)` receivers. Exercise a receiver shadowed after aliasing and preserve ordinary function identity when a callback is also stored or compared. Check that two conflicting annotations still fail at the relevant argument.
 
 ## Design goals
 

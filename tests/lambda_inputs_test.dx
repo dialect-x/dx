@@ -478,3 +478,42 @@
       (first true (array/set state 0 41))
       (= (first (array/get state 0) (array/set state 0 42)) 41)
       (= (array/get state 0) 42))))
+
+(fn/private (apply-after A) [(x A) (f (-> A A))] A (f x))
+
+(test "local projection callbacks specialize before or after their input"
+  (let/* [(keep (lambda [x] x))
+    (alias keep)]
+    (and (invoke keep true)
+      (= (invoke :x 42 :f alias) 42)
+      (apply-after true alias)
+      (= (apply-after 42 keep) 42)
+      (keep true)
+      (= (apply alias 42) 42))))
+
+(test "local projection callbacks share the type of their selected input"
+  (let/* [(keep (lambda [x] x))
+    (left (invoke keep true))
+    (right (invoke keep 42))]
+    (and left (= right 42))))
+
+(test "local projection callback uses preserve ordinary value identity"
+  (let keep (lambda [x] x)
+    (and (invoke keep true) (apply-after true keep) (ref/same keep keep))))
+
+(type/alias (Project A B) (-> A B B))
+
+(fn/private (project-last A B) [(f (Project A B)) (a A) (b B)] B
+  (f a b))
+
+(test "a projection callback can select a later input through a type alias"
+  (let last (lambda [a b] b)
+    (and (project-last last 0 true)
+      (= (project-last last false 42) 42))))
+
+(test "a nested callback parameter hides the outer projection"
+  (let/* [(keep (lambda [x] x))
+    (run (lambda [(keep (-> i32/T i32/T))] (invoke keep 41)))]
+    (and (invoke keep true)
+      (= (invoke keep 42) 42)
+      (= (run (lambda [n] (+ n 1))) 42))))

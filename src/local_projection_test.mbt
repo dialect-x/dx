@@ -85,3 +85,68 @@ test "local projections check caller result and parameter names" {
   }
   assert_eq(duplicate, Some(@dx.DuplicateName("x")))
 }
+
+///|
+test "local projection callback queries follow the receiving type" {
+  let source =
+    #|(fn (invoke A) [(f (-> A A)) (item A)] A (f item))
+    #|(fn main [] unit/T
+    #|  (let id (lambda [x] x)
+    #|    (do (invoke id true) (invoke id 42) ())))
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (3, 8, "(-> T0 T0)"),
+        (4, 17, "(-> bool/T bool/T)"),
+        (4, 34, "(-> i32/T i32/T)"),
+      ] {
+      let answers = []
+      let queried = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected])
+      assert_eq(queried, plain)
+    }
+  }
+}
+
+///|
+test "local projection callbacks respect result constraints" {
+  let source =
+    #|(fn (invoke A) [(f (-> A A)) (item A)] A (f item))
+    #|(fn answer [] bool/T
+    #|  (let id (lambda [x] x)
+    #|    (and (invoke id true) (invoke id 42))))
+  let err = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(
+    err,
+    Some(@dx.ArgumentTypeAt("", 4, 38, "invoke", 2, "bool/T", "i32/T")),
+  )
+}
+
+///|
+test "local projection callback errors point to the current lambda" {
+  let source =
+    #|(fn (invoke A) [(f (-> A A)) (value A)] A (f value))
+    #|(fn answer [] i32/T
+    #|  (let/* [(first (lambda [x] x))
+    #|    (ok (and (first true) (first true)))
+    #|    (next (lambda [item] item))]
+    #|    (do (invoke next (trap)) (invoke next (trap)) 42)))
+  let err = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(err, Some(@dx.CannotInferLambdaParameterAt("", 5, 20, "item")))
+}

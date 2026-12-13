@@ -572,6 +572,7 @@ fn collect_host_functions(
         bounds: Map([]),
         params: annotations,
         forwarding: None,
+        projection_inputs: None,
         defaults: [],
         result,
         body: Null,

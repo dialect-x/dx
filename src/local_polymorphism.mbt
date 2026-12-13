@@ -207,6 +207,7 @@ fn Scope::local_projection(
         type_params: vars,
         params,
         forwarding: None,
+        projection_inputs: None,
         defaults: [],
         result: params[result].1,
         body: params[result].0,
@@ -225,17 +226,67 @@ fn Scope::local_projection(
     probe.observe_binder(body, inputs[result])
     self.registry.observe_type(body, Rigid(template.type_params[result]))
   }
-  template
+  // Keep source names on the binding, never on the shared specialization.
+  { ..template, projection_inputs: Some(inputs), }
 }
 
 ///|
 priv struct LocalLambdaUse {
+  projection : Bool
   mut calls : Int32
   mut escapes : Bool
 }
 
 ///|
-/// Count direct calls once per let chain. Aliases share the original entry.
+/// Only an explicit function parameter supplies a callback context. A bare
+/// generic parameter may store or compare the value instead. Leave invalid
+/// calls to the ordinary checker so this scan never changes error order.
+fn Scope::projection_callback(
+  self : Scope,
+  head : Form,
+  args : ArrayView[Form],
+  index : Int32,
+) -> Bool raise CompileError {
+  guard head is Symbol(name) &&
+    self.valid_local_callee(name) &&
+    self.visible_call_name(name) is Some(resolved) else {
+    return false
+  }
+  let target = match self.local_binding(name) {
+    Some(GenericAlias(t, _)) => t
+    None => {
+      guard self.registry.templates.get(self.declaration_key(resolved))
+        is Some(t) else {
+        return false
+      }
+      t
+    }
+    _ => return false
+  }
+  if target.type_params.is_empty() {
+    return false
+  }
+  let (ordered, positions, _) = self.registry.call_operands(
+    target, head, false, args,
+  )
+  guard ordered.length() == target.params.length() else { return false }
+  let slot = match positions {
+    None => index
+    Some(indices) => {
+      guard indices.search_by(pos => pos is Some((i, _)) && i == index)
+        is Some(slot) else {
+        return false
+      }
+      slot
+    }
+  }
+  let pattern = target.argument_pattern(slot, positions)
+  self.records.expand_outer_aliases(pattern, target.type_params)
+  is List([Symbol("->"), ..])
+}
+
+///|
+/// Count calls and callback arguments once per let chain. Aliases share the original entry.
 /// A value use still needs one concrete closure and the usual contextual hints.
 fn Scope::local_lambda_uses(
   self : Scope,
@@ -243,6 +294,7 @@ fn Scope::local_lambda_uses(
 ) -> Map[Int32, LocalLambdaUse] {
   let uses = Map([])
   let active : Map[String, LocalLambdaUse] = Map([])
+  let bound = Set([])
   fn inspect(expr : Form) -> Unit {
     if active.is_empty() {
       return
@@ -250,6 +302,21 @@ fn Scope::local_lambda_uses(
     visit_mentions(
       [expr],
       name => if active.get(name) is Some(usage) { usage.escapes = true },
+      callback=fn(head, args, i, name) {
+        guard active.get(name) is Some(usage) &&
+          usage.projection &&
+          head is Symbol(target) &&
+          !bound.contains(target) else {
+          return false
+        }
+        let accepted = self.projection_callback(head, args, i) catch {
+          _ => false
+        }
+        if accepted {
+          usage.calls += 1
+        }
+        accepted
+      },
       called=fn(name, direct) {
         if active.get(name) is Some(usage) &&
           (!direct || self.valid_local_callee(name)) {
@@ -268,7 +335,11 @@ fn Scope::local_lambda_uses(
       if candidate is Forward(_, _, _) {
         inspect(init)
       }
-      let usage = LocalLambdaUse::{ calls: 0, escapes: false, }
+      let usage = LocalLambdaUse::{
+        projection: candidate is Projection(_),
+        calls: 0,
+        escapes: false,
+      }
       uses[position] = usage
       active[name] = usage
     } else if binder is Symbol(name) &&
@@ -280,6 +351,7 @@ fn Scope::local_lambda_uses(
       inspect(init)
       pattern_names(binder.binding_target().0, name => active.remove(name))
     }
+    pattern_names(binder.binding_target().0, name => bound.insert(name))
     position += 1
     tail = body
   }

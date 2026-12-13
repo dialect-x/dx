@@ -840,6 +840,7 @@ fn Scope::method_call(
       params: sig.args.map(ty => (Symbol("_"), ty)),
       result: sig.result,
       forwarding: None,
+      projection_inputs: None,
       defaults: [],
       body: head,
     }
