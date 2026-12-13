@@ -401,10 +401,18 @@ The call to `array/try-for-each` returns a unit success while the enclosing func
 A `:map-error` callback translates the operand’s error into the error expected at the return site.
 The expected success type can guide the operand even when the mapper changes the failure type.
 See `json/read-as` for a call to `decode` that needs this evidence.
-Inference from the mapper itself back into an unresolved operand still needs the bootstrap.
+When the operand itself has a partial result type, `try-value` can recover its missing error type from a typed mapper input.
+Check the origin of the partial type before retrying so a nested argument cannot supply the operand’s type.
+Use [the propagation tests](../../../../tests/propagation_test.dx) to check that deferred errors retain their lexical scope.
+Join the branches in `probe.errors` separately from successful returns before checking the lambda again.
 Use `try/option` for a missing option or supply `:error` inside a function returning a result.
 The backend emits named and inline lambda mappers and evaluates fallback expressions only on absence.
 See `checkPropagation` in the comparison suite for executable examples.
+
+For a wrong `leave` destination, compare the binder token in `leave-block` with the stack in `emit.dx`.
+Count every intervening Wasm control frame in `nested`, including anonymous frames introduced by short-circuit logic.
+Start each lambda with a fresh label scope.
+Run `node tests/signatures.mjs --items` for the shadowing and branch depth comparisons in `checkNamedBlocks`.
 
 For receiver and static methods, follow `declaring-trait`, `method-signature` and `resolve-method` in `trait.dx`.
 Keep the requested trait for checking receiver evidence and the declaring trait for dispatch.

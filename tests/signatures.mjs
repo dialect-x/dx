@@ -1665,6 +1665,28 @@ function checkLocalProjections() {
   }
 }
 
+function checkNamedBlocks() {
+  for (const expr of [
+    '(block :out (+ 1 (block :inner (if flag (leave :out 42) 5))))',
+    '(block :out i32/T (+ 1 (block :out (if flag (leave :out 7) 4))))',
+    '(block :out (if (and flag (leave :out 8)) 1 2))',
+    '(block :out (do (while flag (leave :out 9)) 3))',
+    '(array/length (block :out (array/T i32/T) (if flag (leave :out (array/literal _ 1)) (array/literal _))))',
+  ]) {
+    compareEmission(`(fn f [(flag bool/T)] i32/T ${expr})`, [[false], [true]])
+  }
+  for (const [expr, diagnostic] of [
+    ['(block :out i32/T (apply (lambda [] i32/T (leave :out 7))))', /unknown block label :out/],
+    ['(block :b i32/T (block :b bool/T (leave :b 1)))', /leave :b expects bool/],
+    ['(block :out i32/T (if false (leave :out 1) true))', /block :out expects i32/],
+    ['(block :done (leave :done))', /expects 2 arguments/],
+  ]) {
+    const input = `(fn f [] i32/T ${expr})`
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+}
+
 function checkSiblingInference() {
   for (const tag of ['if', 'if/likely', 'if/unlikely']) {
     for (const [a, b] of [['empty', 'full'], ['full', 'empty']]) {
@@ -1929,6 +1951,7 @@ function checkAssociated() {
   checkDefaultMethods()
   checkAppliedLambdas()
   checkLocalProjections()
+  checkNamedBlocks()
   checkSiblingInference()
   checkBytePatterns()
   checkGlobals()

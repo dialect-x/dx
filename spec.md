@@ -753,14 +753,8 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Pass incomplete callback results through nested choices in the dX compiler.
-Start with “two conditional operands supply complementary callback result types” in [the callback result tests](tests/callback_results_test.dx).
-The first conditional determines the success type and the second determines the error type.
-Combine evidence from both without losing the branch that binds each parameter.
-Keep incomplete nested arguments separate from the enclosing result.
-Check the same behavior through a local binding and a match.
-For [propagated errors](tests/propagation_test.dx), keep each deferred fallback in its original lexical scope and test shadowing.
-Then use `composed-once` in [the lambda input tests](tests/lambda_inputs_test.dx) to guide inline callbacks through intermediate results.
+Infer the intermediate types of composed local callbacks in the dX compiler.
+Use `composed-once` in [the lambda input tests](tests/lambda_inputs_test.dx) to guide inline callbacks through intermediate results.
 Test a repeated callback with the same input and output type before tackling returned closures.
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
@@ -1127,6 +1121,9 @@ Global initializers require complete ascriptions.
 
 [Sibling lambdas](tests/lambda_results_test.dx) can exchange parameter and result information.
 For example, one branch can name a parameter type while the other uses that parameter to determine the element type of an empty array.
+[Nested choices](tests/callback_results_test.dx) can pass a partial callback result to an enclosing conditional, match or exception handler.
+For example, one choice can determine the success type of a result while another determines its error type.
+Named calls in successive `let/*` initializers can also constrain the same local callback until a new binding shadows it.
 The dX backend currently emits `if/likely` and `if/unlikely` as ordinary conditionals without branch metadata.
 An [array literal](tests/partial_arrays_test.dx) can combine a partially written element type with information from the enclosing array type and its elements.
 
@@ -1292,6 +1289,10 @@ The reader’s `maybe-i32` returns a standard option that a bootstrap consumer c
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
 Unlabeled `while` loops require a boolean condition and a unit body.
 A `return` exits the nearest function or lambda.
+A `leave` targets the nearest matching `block` in the same function or lambda.
+Its value and the ordinary fallthrough must agree with the block result type.
+[Propagated errors](tests/propagation_test.dx) from `raise` and `try/option :error` share type information independently of successful returns.
+A typed `:map-error` callback can supply a missing error type for an `Ok` operand.
 A single `catch/all` handler can recover from a Wasm exception or bind the original `exception` for `rethrow`.
 Calls inside the protected expression retain their exception handler even in an explicit return.
 Wasm traps bypass the handler.

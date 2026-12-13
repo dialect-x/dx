@@ -17,6 +17,7 @@
 (import std/array)
 (import std/bool)
 (import std/iter)
+(import std/list)
 (import std/map)
 (import std/option)
 (import std/result)
@@ -38,12 +39,22 @@
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 (struct/private State [(origin Instance) (parent (option/T State)) (captures (vector/T Capture)) (depth i32/T) (protected bool/T) (source source/Source) (plan Plan)
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
-  (locals (vector/T binary/Value)) (out (vector/T i32/T))])
+  (locals (vector/T binary/Value)) (out (vector/T i32/T)) (labels (list/T (option/T reader/Form)))])
 
 ; A negative depth returns from the current function.
 ; An inlined callback instead exits to its own typed result block.
 (fn/private nested [(state State)] State
-  (if (< (get state depth) 0) state (with state {depth (+ 1 (get state depth))})))
+  (let depth (get state depth)
+    (match (get state labels)
+      ((Empty) (if (< depth 0) state (with state {depth (+ 1 depth)})))
+      (_ (with state {depth (if (< depth 0) depth (+ 1 depth))
+        labels (list/prepend (variant _ None) (get state labels))})))))
+
+(fn/private label-depth [(labels (list/T (option/T reader/Form))) (token reader/Form) (depth i32/T)] i32/T
+  (match labels
+    ((Link (Some target) _) :when (ref/same token target) depth)
+    ((Link _ rest) (label-depth rest token (+ depth 1)))
+    (_ (trap))))
 
 (fn/private exit [(state State)] unit/T
   (let out (get state out)
@@ -842,7 +853,7 @@
       (if (= i 0) (variant _ Ok (variant _ Ref base)) (layout state (array/get parts (- i 1))))))))
     (result (try/result (layout state (array/get parts (- count 1)))))
     (inner (new State (get state origin) (variant _ Some state) (vector/create) -1 false (get state source) plan
-      (get state bindings) (vector/create) count (vector/create) (vector/create)))
+      (get state bindings) (vector/create) count (vector/create) (vector/create) (list/empty)))
     (_ (match (get expr op)
       ((Lambda inputs body)
         (do (array/for-each inputs (lambda [param]
@@ -930,6 +941,16 @@
       ((Rethrow arg)
         (do (try/result (expression state arg false))
           (variant _ Ok (vector/push out 10))))
+      ((Block label value)
+        (let inner (with (nested state) {labels (list/prepend (variant _ Some label) (get state labels))})
+          (do (vector/push out 2)
+            (binary/value out (try/result (layout state (get expr type))))
+            (try/result (expression inner value tail))
+            (variant _ Ok (vector/push out 11)))))
+      ((Leave label value)
+        (do (try/result (expression state value false))
+          (vector/push out 12)
+          (variant _ Ok (binary/unsigned out (label-depth (get state labels) label 0)))))
       ((Return arg)
         (do (try/result (expression state arg (and (< (get state depth) 0) (! (get state protected)))))
           (variant _ Ok (exit state))))
@@ -1161,7 +1182,7 @@
     (bindings (inference/of-arguments (get sig variables) (get instance types)))
     (slots ((vector/create Binding)))
     (params (get sig parameters))
-    (state (new State instance (variant _ None) (vector/create) -1 false source plan bindings slots (array/length params) (vector/create) (vector/create)))
+    (state (new State instance (variant _ None) (vector/create) -1 false source plan bindings slots (array/length params) (vector/create) (vector/create) (list/empty)))
     (parameters (try/result (array/try-map params (lambda [param] (layout state (get param type))))))
     (output (try/result (layout state (get sig result))))]
     (do
@@ -1321,7 +1342,7 @@
         (do (vector/push slots (new Binding (get receiver token) 0))
           (array/literal binary/Value (try/result (storage/value (get plan types) type)))))))
     (state (new State origin (variant _ None) (vector/create) -1 false (get receiver source) plan bindings slots
-      (array/length params) (vector/create) (vector/create)))
+      (array/length params) (vector/create) (vector/create) (list/empty)))
     (result (try/result (layout state (get expr type))))]
     (do (try/result (expression state expr true))
       (variant _ Ok (new binary/Function params result (array/of-vector (get state locals))
