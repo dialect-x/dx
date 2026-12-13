@@ -1803,6 +1803,8 @@ fn Scope::check_let_chain(
   let mut exit_at = None
   let mut searched = false
   let mut candidate = None
+  let mut projections = None
+  let mut position = -1
   let mut callbacks = None
   let mut local_inputs = None
   let mut candidates = None
@@ -1828,6 +1830,7 @@ fn Scope::check_let_chain(
   }
   while next is List([Symbol("let"), binder, init, body]) {
     let chain = next
+    position += 1
     next = body
     // A deferred lambda has no runtime value to copy. Only skip aliases
     // proven to feed the single call, before resolving generic names.
@@ -1835,7 +1838,6 @@ fn Scope::check_let_chain(
       ignore(aliases.pop())
       continue
     }
-    // Only a bare declaration can be independently specialized at each use.
     // Resolve before binding so shadowing and chains retain the original target.
     if binder is Symbol(local_name) &&
       local_name != "_" &&
@@ -1891,6 +1893,20 @@ fn Scope::check_let_chain(
           init is List([Symbol("lambda") as head, .. forms]) &&
           forms is [List([Symbol("list"), .. params]), ..] &&
           (params.any(p => p.needs_lambda_input()) || needs_result(init, name)) {
+          if init.projection_index() is Some(index) {
+            if projections is None {
+              projections = Some(inner.projection_uses(form))
+            }
+            if projections is Some(uses) &&
+              uses.get(position) is Some(usage) &&
+              usage.calls > 1 &&
+              !usage.escapes {
+              inner.locals[name] = GenericAlias(
+                inner.local_projection(binder, head, params, forms[1], index),
+              )
+              continue
+            }
+          }
           if callbacks is None {
             callbacks = Some(
               inner.single_callback_hints(chain, hint, propagated_result),
@@ -4039,7 +4055,9 @@ fn compile_with_sources(
     // Replay its symbolic bodies for queries even on a cache hit. The
     // cached whole-graph check already covers imported bodies and cycles.
     if !reusable || probe is Some(_) {
-      for name, template in registry.templates {
+      // Checking a body may intern a local projection template.
+      for template in registry.templates.values().to_array() {
+        let name = template.name
         // Inline namespaces also belong to the entry document.
         if reusable &&
           documents is Some(docs) &&

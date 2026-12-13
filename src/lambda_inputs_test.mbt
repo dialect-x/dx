@@ -132,7 +132,7 @@ test "local lambda needs independent input evidence" {
       "(let if f (if true 1 0))",
     ] {
     let forms = @dx.read(
-      "(struct Box [(f i32/T)]) (fn run [] i32/T (let f (lambda [x] x) " +
+      "(struct Box [(f i32/T)]) (fn run [] i32/T (let f (lambda [x] (do x)) " +
       body +
       "))",
     )
@@ -2003,7 +2003,7 @@ test "repeated alias conflicts point at the written argument" {
     ] {
     let source =
       $|(fn answer [] i32/T
-      $|  (let/* [(step (lambda [x] x)) (next step)]
+      $|  (let/* [(step (lambda [x] (do x))) (next step)]
       $|    (do \{first}
       $|      \{last})))
     let error = try {

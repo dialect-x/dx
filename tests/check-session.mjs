@@ -93,6 +93,20 @@ async function checkNameSuggestions() {
   }
 }
 async function checkCallbacks() {
+  // Changing just the body can introduce or remove independent specializations.
+  for (const [body, type] of [
+    ['(keep 42)', '(-> i32/T i32/T)'],
+    ['(if (keep true) (keep 42) 0)', '(-> T0 T0)'],
+    ['(if (keep true) (keep false) 0)', null],
+    ['(do (keep "ok") (apply keep 42))', '(-> T0 T0)'],
+    ['(do (keep 1) (keep 2) (let f (array/literal _ keep) 42))', '(-> i32/T i32/T)'],
+  ]) {
+    writeFileSync(file, `(fn answer [] i32/T
+  (let keep (lambda [x] x)
+    ${body}))`)
+    await compare(type !== null)
+    if (type) assert.deepEqual(await request('type 2 8'), {ok: true, type})
+  }
   // Force a second lookup in the same chain. The indexed receiver must
   // follow annotation edits and hide the unchanged top-level declaration.
   for (const input of ['bool/T', 'text/T', null, 'i32/T']) {
@@ -194,7 +208,7 @@ async function checkCallbacks() {
   // Only the nested body changes the inferred type of the captured function.
   for (const [first, last, type] of [['1', '2', 'i32/T'], ['1', 'false', null], ['true', 'false', 'bool/T']]) {
     writeFileSync(file, `(fn answer [] unit/T
-  (let step (lambda [n] n)
+  (let step (lambda [n] (do n))
     (let run (lambda [] (do (step ${first})
       (apply step ${last}))) (do (run) ()))))`)
     await compare(type !== null, true)

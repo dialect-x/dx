@@ -433,3 +433,48 @@
 (test "callback results flow through an expression in callee position"
   (let wrap (lambda [(x i32/T)] (variant _ Some x))
     (= (+ (apply (delayed wrap) 19) (apply (delayed wrap) 23)) 42)))
+
+(test "local projection uses independent input types in either order"
+  (and
+    (let keep (lambda [x] x)
+      (and (keep true) (= (keep 42) 42)))
+    (let keep (lambda [x] x)
+      (and (= (apply keep 42) 42) (apply keep true)))))
+
+(test "local projection aliases retain the chosen parameter across shadowing"
+  (let/* [(pick (lambda [x y] y))
+    (last pick)
+    (pick (lambda [x y] x))]
+    (and
+      (= (last true 42) 42)
+      (apply last 0 true)
+      (pick true 0)
+      (= (pick 42 false) 42))))
+
+(fn/private (project A) [(value A)] A
+  (let keep (lambda [x] x)
+    (if (keep true) (keep value) value)))
+
+(test "local projection specializes inside generic functions"
+  (and (project true) (= (project 42) 42)))
+
+(struct/private ProjectionPair [(ok bool/T) (n i32/T)])
+
+(test "local projection calls inside a constructor preserve argument order"
+  (let/* [(keep (lambda [x] x))
+    (p (new ProjectionPair (keep true) (apply keep 42)))]
+    (and (get p ok) (= (get p n) 42))))
+
+(test "local projection calls in a nested lambda respect parameter shadowing"
+  (let/* [(keep (lambda [x] x))
+    (read (lambda [(n i32/T)] (keep n)))
+    (other (lambda [(keep i32/T)] keep))]
+    (and (keep true) (= (read (other 42)) 42))))
+
+(test "local projection calls evaluate unused arguments once in order"
+  (let/* [(state (array/literal _ 0))
+    (first (lambda [x y] x))]
+    (and
+      (first true (array/set state 0 41))
+      (= (first (array/get state 0) (array/set state 0 42)) 41)
+      (= (array/get state 0) 42))))

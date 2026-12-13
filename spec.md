@@ -230,9 +230,11 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md) recovers nullable
 
 The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference-tables) recovers local and imported external tables, including immutable global seeds, active and passive segments, bulk operations and re-exports. It rejects indirect calls on external tables.
 
+[Local projections](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] x)` and `(lambda [a b] b)` can specialize independently at repeated direct calls and `apply` sites. The binding must be unannotated and used only for calls or plain aliases. A lambda that escapes as a value still receives a single contextual signature.
+
 ## Next small milestone
 
-Explore sound local polymorphism for capture-free lambda values. Today a bare generic function alias can be called at several types, while a local identity lambda takes the type of its first use. Start with `(let keep (lambda [x] x) (and (keep true) (= (keep 1) 1)))`. Infer a single checked generic signature for the binding and specialize it at independent uses. Keep annotations authoritative. Check both call orders, shadowing, diagnostics and type queries. Keep computed initializers and mutable captures monomorphic. Measure generated code and checker cost before broadening inference.
+Extend local polymorphism to capture-free forwarding lambdas such as `(lambda [x] (identity x))` where `identity` is a generic function. Resolve the target at the binding, preserve trait bounds, and test that later shadowing cannot change it. Start with a single argument and a single direct call in the body. Keep computed arguments, captures and escaping closures on the existing path. Compare diagnostics, emitted code and warm checker cost with the named alias.
 
 ## Design goals
 

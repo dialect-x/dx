@@ -674,7 +674,7 @@ An unannotated `let` or `let/*` binding of a bare generic function name keeps it
       (= (iter/fold (flatten rows) 0 (lambda [acc n] (+ acc n))) 6))))
 ```
 
-Here `walk` takes a vector of vectors at the first call and a vector of integers as the callback. Trait requirements are checked at each use. An unused alias needs no specialization. Returning it or storing it as a value needs enough context to determine a concrete function signature. A binding with a type annotation fixes one signature. The rule does not generalize lambdas or computed expressions. `ref/func` continues to name a declaration directly.
+Here `walk` takes a vector of vectors at the first call and a vector of integers as the callback. Trait requirements are checked at each use. An unused alias needs no specialization. Returning it or storing it as a value needs enough context to determine a concrete function signature. A binding with a type annotation fixes one signature. Computed initializers keep one signature. A lambda that returns a parameter directly can qualify for independent specialization as described below. `ref/func` continues to name a declaration directly.
 
 Use `./dx type FILE LINE COLUMN` on the binding or initializer to see the generic signature and on a call to see its specialization.
 
@@ -770,7 +770,23 @@ A lambda bound by `let` or `let/*` can infer its inputs from one direct call suc
 
 When the call is the final expression and each name in the alias chain appears only in the next alias or the call, the compiler can optimize it like a direct application. Other mentions, including field shorthand, can prevent that optimization.
 
-Direct calls, `apply` and uses as a callback argument to named functions share one signature. Literals, typed locals, built-in operations and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
+A **projection** is a lambda that returns one of its parameters directly. When an unannotated local projection has multiple calls and no other value uses, each call can choose independent types. The checker counts both direct calls and `apply`, including calls through plain aliases in the same binding chain.
+
+```dx
+(test "a local identity works at two types"
+  (let keep (lambda [x] x)
+    (and (keep true) (= (apply keep 42) 42))))
+
+(test "the result type follows the selected parameter"
+  (let second (lambda [a b] b)
+    (and (second 0 true) (= (second false 42) 42))))
+```
+
+For `second`, a type query at the binding reports `(-> T0 T1 T1)`. The first call specializes it to `(-> i32/T bool/T bool/T)`. All arguments still run once in source order, including the discarded first argument. The compiler shares code for calls with the same input types.
+
+This rule requires a plain name for each input and a bare parameter name as the entire body. Writing a type annotation, computing the result, capturing a value or passing the lambda as a value keeps one signature. Use a named generic function for more general polymorphism.
+
+For ordinary local lambdas, direct calls, `apply` and uses as a callback argument to named functions share one signature. Literals, typed locals, built-in operations and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
 
 ```dx
 (test "two local calls share an inferred input"
@@ -1083,7 +1099,7 @@ Here `step` supplies the result type and `run` supplies the input type. All thre
     (apply run 41)) 42))
 ```
 
-Repeated calls to a known local lambda share one Wasm function in a command. Local aliases in the same function can pass captures as extra arguments. These arguments are invisible to dX callers. A captured reference still points to the same object, so later updates remain visible. If the lambda is also passed or returned as a value, the closure keeps its own captures and forwards them to the shared function. Runtime choices between different closures still use dynamic dispatch.
+Repeated calls to a known local lambda at the same types share one Wasm function in a command. Local aliases in the same function can pass captures as extra arguments. These arguments are invisible to dX callers. A captured reference still points to the same object, so later updates remain visible. If the lambda is also passed or returned as a value, the closure keeps its own captures and forwards them to the shared function. Runtime choices between different closures still use dynamic dispatch.
 
 ```dx
 (test "an alias keeps the original offset"

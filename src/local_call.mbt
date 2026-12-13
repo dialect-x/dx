@@ -61,7 +61,11 @@ priv enum MentionTask {
 ///|
 // Use a count per name so a long let/* chain needs no scope copies.
 // Some source paths expand let/* during name resolution, others at checking.
-fn visit_mentions(forms : Array[Form], visit : (String) -> Unit) -> Unit {
+fn visit_mentions(
+  forms : Array[Form],
+  visit : (String) -> Unit,
+  called? : (String, Bool) -> Unit,
+) -> Unit {
   let tasks : Array[MentionTask] = []
   let hidden : Map[String, Int32] = Map([])
   while forms.pop() is Some(form) {
@@ -104,6 +108,33 @@ fn visit_mentions(forms : Array[Form], visit : (String) -> Unit) -> Unit {
             tasks.push(Scan(condition))
           }
           tasks.push(Enter(pattern))
+        }
+      }
+      Scan(List([Symbol("lambda"), List([Symbol("list"), .. inputs]), .. rest])) if called
+        is Some(_) &&
+        !rest.is_empty() => {
+        for input in inputs {
+          tasks.push(Leave(input.binding_target().0))
+        }
+        tasks.push(Scan(rest[rest.length() - 1]))
+        for input in inputs {
+          tasks.push(Enter(input.binding_target().0))
+        }
+      }
+      Scan(List([Symbol("apply"), Symbol(id), .. args])) if called is Some(call) => {
+        if hidden.get(id).unwrap_or(0) == 0 {
+          call(id, false)
+        }
+        for arg in args {
+          tasks.push(Scan(arg))
+        }
+      }
+      Scan(List([Symbol(id), .. args])) if called is Some(call) => {
+        if hidden.get(id).unwrap_or(0) == 0 {
+          call(id, true)
+        }
+        for arg in args {
+          tasks.push(Scan(arg))
         }
       }
       Scan(List(children)) =>
