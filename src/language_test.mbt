@@ -16575,6 +16575,65 @@ test "packed record fields preserve narrow storage through generic imports and c
 }
 
 ///|
+test "packed record patterns track unsigned domains across guards and alternatives" {
+  let prefix =
+    #|(struct Data [(mut tag i32/T :packed 8) (size i32/T :packed 16) (n i32/T)])
+    #|(fn f [(d Data)] i32/T (match d
+  for
+    (arms, expected) in [
+      ("({tag (:range 0 254)} 1)", @dx.MissingCase("Data", "{tag 255}")),
+      ("({size (:range 1 65535)} 1)", @dx.MissingCase("Data", "{size 0}")),
+      ("({n (:range 0 65535)} 1)", @dx.MissingCase("Data", "{n -2147483648}")),
+      ("({tag 256} 0) (_ 1)", @dx.InvalidPattern),
+      ("({size (:or 0 65536)} 0) (_ 1)", @dx.InvalidPattern),
+      ("({size (:range -1 42)} 0) (_ 1)", @dx.InvalidPattern),
+      ("({tag (:or (:range 0 255) _)} 0)", @dx.UnreachablePattern),
+      (
+        "({size (:range 0 32767)} 0) ({size (:range 32768 65535)} 1) (_ 2)",
+        @dx.UnreachablePattern,
+      ),
+      (
+        "({tag 255} 0) ({} :when (do (set d tag 255) false) 1) ({tag (:range 0 254)} 2)",
+        @dx.MissingCase("Data", "{tag 255}"),
+      ),
+    ] {
+    let forms = @dx.read(prefix + arms + "))")
+    let error = try {
+      ignore(@dx.compile_wat(forms))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(expected), msg=arms)
+  }
+}
+
+///|
+test "packed record patterns point to invalid bounds in an imported record match" {
+  for
+    (field, column, message) in [
+      ("tag 256", 11, "expected a byte pattern from 0 through 255"),
+      (
+        "size (:range 1 65536)", 22, "expected a packed field pattern from 0 through 65535",
+      ),
+    ] {
+    let dep =
+      $|(struct Data [(tag i32/T :packed 8) (size i32/T :packed 16)])
+      $|(fn f [(d Data)] i32/T
+      $|  (match d
+      $|    ({\{field}} 0)
+      $|    (_ 1)))
+    let error = try {
+      ignore(@dx.compile_source_with_loader("(import dep)", _ => dep))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(error, Some(@dx.InvalidPatternAt("dep", 4, column, message)))
+  }
+}
+
+///|
 test "packed record diagnostics retain marker locations through private and derived declarations" {
   for
     (entry, dep, expected) in [

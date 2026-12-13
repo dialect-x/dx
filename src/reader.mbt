@@ -282,7 +282,8 @@ fn read_forms(
             )) ||
             (
               form is Number(_) &&
-              forms is [Keyword("bytes" | "or" | "as" | "range"), ..]
+              forms
+              is [Keyword("bytes" | "or" | "as" | "range") | Symbol("map"), ..]
             ) ||
             (form is Keyword(_) && forms is [Symbol("map"), ..])
           ) {

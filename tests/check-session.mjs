@@ -1092,6 +1092,25 @@ async function checkArrayCoverage() {
 
 async function checkPatterns() {
   await checkArrayCoverage()
+  // The imported field type stays i32/T while its storage width changes.
+  const match = '  (match x ({tag (:as (:range 0 255) code)} code)))'
+  writeFileSync(file, '(import dep :as d)\n(fn read [(x (d/Row bool/T))] i32/T\n' + match)
+  const use = match.lastIndexOf('code') + 1
+  for (const [storage, missing] of [
+    [':packed 8', null], [':packed 16', 256], ['', -2147483648], [':packed 8', null],
+  ]) {
+    writeFileSync(dep, `(struct (Row A) [(tag i32/T ${storage}) (data A)])`)
+    await compare(missing === null)
+    const reply = await request('type 3 ' + use)
+    if (missing === null) {
+      assert.deepEqual(reply, {ok: true, type: 'i32/T'})
+      assert.deepEqual(await request('definition 3 ' + use),
+        {ok: true, definition: file + ':3:' + (match.indexOf('code') + 1)})
+    } else {
+      assert.equal(reply.ok, false)
+      assert.ok(reply.diagnostic.endsWith(`missing case {tag ${missing}}`), reply.diagnostic)
+    }
+  }
   // A byte and an i32 have the same binding type but different coverage.
   for (const [type, kind, limit, error] of [
     ['bytes/T', 'bytes', 255, null],

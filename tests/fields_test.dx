@@ -102,3 +102,31 @@
 
 (test "derived equality compares packed values after truncation"
   (equal/same (new Color 256) (new Color 0)))
+
+(fn/private (classify A) [(packet (Packet A))] i32/T
+  (match packet
+    ({tag (:or 0 255) size (:range 0 32767)} 1)
+    ({size (:range 32768 65535) tag (:or 0 255)} 2)
+    ({tag (:as (:range 1 254) n)} (+ n 255))))
+
+(test "packed patterns combine both widths on a generic record"
+  (and (= (classify (new Packet 256 65536 true)) 1)
+    (= (classify (new Packet -1 -1 0)) 2)
+    (= (classify (new Packet 257 32768 false)) 256)
+    (= (classify (new Packet 254 32767 0)) 509)))
+
+(test "a failed guard restores the full packed domain"
+  (let packet (new Packet 0 42 true)
+    (match packet
+      ({tag 255} false)
+      ({tag 0} :when (do (set packet tag -1) false) false)
+      ({tag 255} true)
+      ({tag (:range 0 254)} false))))
+
+(enum/private EventPacket (Received (Packet bool/T)) (Missing))
+
+(test "nested packed alternatives bind ordinary i32 values"
+  (match (variant EventPacket Received (new Packet 1 -1 true))
+    ((Received {size (:as (:or (:range 0 32767) (:range 32768 65535)) n)})
+      (= (+ n 1) 65536))
+    ((Missing) false)))

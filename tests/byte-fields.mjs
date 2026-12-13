@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 export function checkByteFields(compile) {
   checkBytePatterns(compile)
+  checkPackedPatterns(compile)
   checkLeb128(compile)
   for (const endian of ['le', 'be']) checkOrder(compile, endian)
 }
@@ -17,6 +18,27 @@ function checkBytePatterns(compile) {
         ((:bytes (:as (:range 128 254) x) :rest) x)))`))).exports
   for (let n = 0; n <= 255; n++) {
     assert.equal(api.classify(n), n === 0 || n === 255 ? 0 : n < 128 ? -n : n)
+  }
+}
+
+function checkPackedPatterns(compile) {
+  const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
+    (struct Header [(mut tag i32/T :packed 8) (size i32/T :packed 16)])
+    (fn make [(n i32/T)] Header (new Header n n))
+    (fn read-tag [(h Header)] i32/T
+      (match h
+        ({tag (:or 0 255)} -1)
+        ({tag (:as (:range 1 254) n)} n)))
+    (fn read-size [(h Header)] i32/T
+      (match h
+        ({size (:as (:range 0 32767) n)} n)
+        ({size (:as (:range 32768 65535) n)} (- 0 n))))`))).exports
+  // Exercise every stored value, including writes that must discard high bits.
+  for (let n = 0; n <= 65535; n++) {
+    const header = api.make(n - 65536)
+    const tag = n & 255
+    assert.equal(api['read-tag'](header), tag === 0 || tag === 255 ? -1 : tag)
+    assert.equal(api['read-size'](header), n < 32768 ? n : -n)
   }
 }
 

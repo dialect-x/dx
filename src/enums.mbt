@@ -408,8 +408,13 @@ priv enum PatternSpace {
 }
 
 ///|
-// Byte projections have i32/T bindings, but their input space is unsigned i8.
-let byte_pattern_domain : PatternSpace = IntegerRange(I32, 0L, 255L)
+// Storage restricts the pattern domain, never the type of an extracted local.
+fn packed_pattern_domain(maximum : Int32?) -> PatternSpace {
+  match maximum {
+    Some(limit) => IntegerRange(I32, 0L, limit.to_int64())
+    None => AnyValue
+  }
+}
 
 ///|
 const MaxArrayLength : Int64 = 4294967295L
@@ -648,11 +653,17 @@ fn TypeEnv::split_pattern(
     if i == product.length() {
       product.push(
         if pattern is ArrayItems(BytesType, _) {
-          byte_pattern_domain
+          packed_pattern_domain(Some(255))
         } else {
           AnyValue
         },
       )
+    } else if product[i] is AnyValue &&
+      !(field is AnyValue) &&
+      pattern is RecordFields(index, _, _) {
+      // A guard may have cleared the previous constraint on a mutable
+      // field. Its storage width still applies when we test it again.
+      product[i] = packed_pattern_domain(self.types[index].packed_max(i))
     }
     let (both, outside) = self.split_pattern(product[i], field)
     guard both is Some(overlap) else { return (None, [region]) }
@@ -970,7 +981,13 @@ fn Scope::check_record_fields(
     } else if pattern.is_binding_pattern() {
       self.check_record_fields(pattern, projected, projections, tests)
     } else {
-      self.check_pattern(pattern, projected, projections, tests)
+      self.check_pattern(
+        pattern,
+        projected,
+        projections,
+        tests,
+        packed_max=self.records.types[index].packed_max(field),
+      )
     }
   }
   if fields.iter().all(p => p is AnyValue) {
@@ -1103,17 +1120,25 @@ fn Scope::bind_pattern_aliases(
 }
 
 ///|
-fn Scope::check_byte_bound(
+fn Scope::check_packed_bound(
   self : Scope,
   token : Form,
+  limit : Int32,
 ) -> Unit raise CompileError {
-  if token is Number(n) && n >= 0 && n <= 255 && n == n.trunc() {
+  if token is Number(n) && n >= 0 && n <= limit.to_double() && n == n.trunc() {
     return
   }
   if source_token_position(self.registry.documents, token)
     is Some((doc, line, column)) {
     raise InvalidPatternAt(
-      doc, line, column, "expected a byte pattern from 0 through 255",
+      doc,
+      line,
+      column,
+      if limit == 255 {
+        "expected a byte pattern from 0 through 255"
+      } else {
+        "expected a packed field pattern from 0 through 65535"
+      },
     )
   }
   raise InvalidPattern
@@ -1186,7 +1211,7 @@ fn Scope::check_sequence_pattern(
         projected,
         projections,
         tests,
-        packed_byte=value.ty is BytesType,
+        packed_max=if value.ty is BytesType { Some(255) } else { None },
       ),
     )
   }
@@ -1200,7 +1225,7 @@ fn Scope::check_pattern(
   value : CheckedExpr,
   projections : Map[String, PatternBinding],
   tests : Array[CheckedExpr]?,
-  packed_byte~ : Bool = false,
+  packed_max~ : Int32? = None,
 ) -> PatternSpace raise CompileError {
   let form = self.bind_pattern_aliases(form, value, projections)
   if form is List([Keyword("or") as marker, .. choices]) {
@@ -1209,13 +1234,7 @@ fn Scope::check_pattern(
     let mut slot = None
     let conditions = []
     let spaces = []
-    let mut remaining = [
-      if packed_byte {
-        byte_pattern_domain
-      } else {
-        AnyValue
-      },
-    ]
+    let mut remaining = [packed_pattern_domain(packed_max)]
     for j, choice in choices {
       let fields = Map([])
       let predicates = []
@@ -1224,7 +1243,7 @@ fn Scope::check_pattern(
         value,
         fields,
         Some(predicates),
-        packed_byte~,
+        packed_max~,
       ) catch {
         UnreachablePattern =>
           raise self.registry.unreachable_nested_choice(Some(marker), j)
@@ -1369,9 +1388,9 @@ fn Scope::check_pattern(
   }
   if form is List([Keyword("range"), .. bounds]) {
     guard bounds is [first, last] else { raise InvalidPattern }
-    if packed_byte {
-      self.check_byte_bound(first)
-      self.check_byte_bound(last)
+    if packed_max is Some(limit) {
+      self.check_packed_bound(first, limit)
+      self.check_packed_bound(last, limit)
     }
     let low = integer_pattern_bound(value.ty, first)
     let high = integer_pattern_bound(value.ty, last)
@@ -1380,8 +1399,8 @@ fn Scope::check_pattern(
       if low == high {
         conditions.push(scalar_literal_test(value, low.to_string()))
       } else {
-        let (minimum, maximum) = if packed_byte {
-          (0L, 255L)
+        let (minimum, maximum) = if packed_max is Some(limit) {
+          (0L, limit.to_int64())
         } else {
           integer_pattern_domain(value.ty)
         }
@@ -1409,8 +1428,8 @@ fn Scope::check_pattern(
   let integer = match form {
     Number(n) => {
       require_type(value.ty, I32)
-      if packed_byte {
-        self.check_byte_bound(form)
+      if packed_max is Some(limit) {
+        self.check_packed_bound(form, limit)
       }
       Some(i32_literal(n).to_int64())
     }

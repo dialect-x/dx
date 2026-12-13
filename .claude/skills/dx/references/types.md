@@ -117,6 +117,25 @@ Use `:packed 8` or `:packed 16` on an `i32/T` field to store its low byte or low
 
 Put the width before `:default`. When a width or field type is invalid, the compiler points to `:packed` in the defining file. Repeating the marker points to the second occurrence. These checks also run for unused generic records. An alias for `i32/T` works. A generic record may have packed fields whose types are known at declaration time. An unconstrained type parameter cannot be packed. See [field tests](../../../../tests/fields_test.dx).
 
+A pattern on a packed field checks only the values that can be stored. The bounds are 0 through 255 for `:packed 8` and 0 through 65535 for `:packed 16`. These bounds apply to literals, ranges and alternatives, including nested record patterns. The compiler rejects a pattern outside the field’s range. An extracted binding still has type `i32/T`.
+
+```dx
+(struct Status [(code i32/T :packed 8)])
+
+(fn classify [(status Status)] i32/T
+  (match status
+    ({code 0} 0)
+    ({code (:as (:range 1 254) n)} (+ n 255))
+    ({code 255} -1)))
+
+(test "three arms cover every stored code"
+  (and (= (classify (new Status 256)) 0)
+    (= (classify (new Status 254)) 509)
+    (= (classify (new Status -1)) -1)))
+```
+
+If a guard mutates a field and falls through, later arms see the updated value within the same storage range. A separate `match` on a local or a `get` expression checks the full `i32/T` range.
+
 ### Field defaults
 
 ```dx

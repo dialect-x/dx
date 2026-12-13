@@ -441,6 +441,15 @@ fn RecordDef::read_field(
 }
 
 ///|
+// A zero-extended read has the same upper bound as the truncation mask.
+fn RecordDef::packed_max(self : RecordDef, index : Int32) -> Int32? {
+  guard self.packed.get(self.fields[index].0) is Some(packed) else {
+    return None
+  }
+  Some(if packed.storage == "i8" { 255 } else { 65535 })
+}
+
+///|
 // Reading a fresh field must reproduce the storage conversion even when
 // no Wasm struct is allocated.
 fn RecordDef::stored_value(
@@ -448,15 +457,13 @@ fn RecordDef::stored_value(
   index : Int32,
   item : CheckedExpr,
 ) -> CheckedExpr {
-  let (label, ty) = self.fields[index]
-  if self.packed.get(label) is Some(packed) {
-    let mask = if packed.storage == "i8" { 255 } else { 65535 }
+  if self.packed_max(index) is Some(mask) {
     strict_operation(I32, Plain("i32.and"), [
       item,
       { ty: I32, op: Plain("i32.const \{mask}"), operands: [], },
     ])
   } else {
-    { ..item, ty, }
+    { ..item, ty: self.fields[index].1, }
   }
 }
 
