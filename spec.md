@@ -835,9 +835,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Report both operands of failed text equality tests in the standalone runner.
-Match the production runner’s quoting and first differing UTF-16 offset.
-Exercise empty strings, different lengths, non-BMP characters and side effects to ensure each operand runs once.
+Capture failed `equal/same` comparisons in standalone tests, including imports under an alias.
+Start with integers, booleans and text.
+Preserve the selected equality implementation and evaluate both operands once before invoking it.
+Then use `text/Display` for structured values when available.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1091,9 +1092,10 @@ The runner pads each example with blank lines and sends it over stdin with `--te
 The document path supplies the diagnostic label and import directory.
 A reader scan ignores examples without top-level tests, including incomplete fragments.
 An unfinished test still reaches the parser.
-For a final primitive numeric equality, the generated module records both operands on failure without evaluating either twice.
-The standalone runner can report those values for signed integers and floating-point numbers.
-Capturing structured and text comparisons still requires the production compiler.
+For a final primitive numeric or text equality, the generated module records both operands on failure without evaluating either twice.
+Text comparisons expose length and UTF-16 code unit readers so the runner can quote the differing excerpts.
+Only test modules with observed text comparisons need these readers.
+Capturing `equal/same` comparisons still requires the production compiler.
 The standalone compiler checks explicit local annotations in `let` and `let/*` and passes the expected type into generic initializers.
 
 The [source range adapter](compiler/span.dx) reports written forms in closing order to the selector and bracket repair tool.

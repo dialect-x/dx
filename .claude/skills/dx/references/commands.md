@@ -641,8 +641,8 @@ Use `--` before a path starting with a dash.
 For migration checks, put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler).
 This mode compiles complete files even for `--list` and bypasses the compilation cache.
 Pass Markdown files explicitly to exercise their named tests.
-Failed primitive numeric equalities include the expected and actual values.
-Use the default compiler for captured text or structured comparisons and for language features outside the self-hosting subset.
+Failed primitive numeric and text equalities include the expected and actual values.
+Use the default compiler for captured `equal/same` comparisons and for language features outside the self-hosting subset.
 
 The default runner compiles uncached files and Markdown blocks in parallel.
 The default limit is four workers or the available CPU count, whichever is lower.

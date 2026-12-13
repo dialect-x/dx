@@ -1151,7 +1151,7 @@
         (last (- (array/length copy) 1))]
         (do (array/set copy last (observe (array/get copy last)))
           (with expr {op (variant _ Do copy)}))))
-    ((Primitive (:as (:or "=" "i32/=" "i64/=" "f32/=" "f64/=") name) (:array left right))
+    ((Primitive (:as (:or "=" "i32/=" "i64/=" "f32/=" "f64/=" "text/=") name) (:array left right))
       (with expr {op (variant _ TestEqual name left right)}))
     (_ expr)))
 
@@ -1167,7 +1167,8 @@
     (_ (try/result (expression state right false)))
     (b (save state type))]
     (do (load out a) (load out b)
-      (vector/push out (match (opcode name) ((Some op) op) (_ (trap))))
+      (if (text/= name "text/=") (call state (variant _ Equal) false)
+        (vector/push out (match (opcode name) ((Some op) op) (_ (trap)))))
       (vector/push out 4) (vector/push out 127)
       (constant out 1)
       (vector/push out 5)

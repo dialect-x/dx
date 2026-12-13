@@ -107,6 +107,7 @@ function checkSuites(command, cwd) {
     assert.equal(actual.status, status, actual.stderr)
     assert.equal(actual.stdout, reference.stdout)
     assert.equal(actual.stderr, reference.stderr)
+    return actual.stderr
   }
   // Exercise the same recursive discovery as a regular checkout, including newly added suites.
   compare(['--list'], 0)
@@ -147,6 +148,22 @@ function checkSuites(command, cwd) {
   compare(['numbers.dx'], 1, cwd)
   writeFileSync(join(cwd, 'text.test.dx'), '(import std/text) (test "std" (text/= "a" "a"))', {flag: 'wx'})
   compare(['text.test.dx'], 0, cwd)
+  writeFileSync(join(cwd, 'difference.dx'), `(import std/text)
+(global (mut visits) i32/T 0)
+(fn/private once [(index i32/T) (value text/T)] text/T
+  (if (= (global/get visits) index)
+    (do (global/set visits (+ index 1)) value)
+    (trap)))
+(test "order" (let prefix "a" (text/= (once 0 prefix) (once 1 "ab"))))
+(test "scalar" (do () (text/= "hi🙂" "hi🙃")))
+(test "empty" (text/= "" "a"))
+(test "numeric" (= 4 5))
+(test "mixed pass" (text/= "same" "same"))
+`, {flag: 'wx'})
+  const differences = compare(['difference.dx'], 1, cwd)
+  assert.match(differences, /expected: "ab"\n    actual: "a"\n  first difference at UTF-16 offset 1/)
+  assert.match(differences, /expected: "hi🙃"\n    actual: "hi🙂"\n  first difference at UTF-16 offset 2/)
+  assert.match(differences, /expected: "a"\n    actual: ""\n  first difference at UTF-16 offset 0/)
   const guides = '.claude/skills/dx/references'
   compare(['README.md', ...readdirSync(guides).filter(name => name.endsWith('.md')).map(name => join(guides, name))], 0)
   const compile = input => spawnSync('wasmtime', [...features, command, 'tests'], {input, timeout: 10000})

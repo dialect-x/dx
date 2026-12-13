@@ -162,7 +162,11 @@ For Markdown, pass the padded block to `--std --entry guide/example.md --test-bl
 Keep `source/load` callable with the same three Wasm arguments when adding another source input.
 A defaulted dX parameter still changes the exported Wasm signature.
 Use `checkSource` in `tests/signatures.mjs` to exercise the host calling convention.
+Trace the final test comparison from `emit/observe` through `compare-test` to `binary/snapshot`.
+Keep operand evaluation in source order and read the saved locals on failure.
+For text, the globals start as nullable references and the runner reads code units only when the seen flag is set.
 Compare deliberately failing tests as well as passing ones to check operand values, source ranges and replay instructions.
+Assert expected output independently so a shared failure in both runners cannot pass as agreement.
 Exercise this boundary alongside duplicate names, private helpers, Unicode columns and seeded replay with `tests/commands.sh self-host`.
 
 ## Looking up declarations
