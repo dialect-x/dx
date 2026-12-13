@@ -2598,20 +2598,19 @@
 
 ; dX emits the record first and its native callback second. Both edges
 ; must point inside this group. A matching signature outside it is distinct.
-(fn/private single-record-ref [(values (list/T ValueType)) (index i32/T)] bool/T
-  (match values
-    ((Link (Reference ref) (Empty)) :when (! (get ref nullable))
+(fn/private callback-record [(value ValueType) (index i32/T)] bool/T
+  (match value
+    ((Reference ref) :when (! (get ref nullable))
       (match (get ref heap) ((TypeIndex i) (= index i)) (_ false)))
     (_ false)))
 
-; Resolve a back edge with the caller's canonical record slot. Scalar
-; results retain their exact width even if every record field is identical.
-(enum/private RecordCallbackResult (Record) (Value SlotType))
+(fn/private numeric-inputs [(values (list/T ValueType))] bool/T
+  (match values
+    ((Empty) true)
+    ((Link (:or (Numeric _) (Vector)) rest) (numeric-inputs rest))
+    (_ false)))
 
-(fn/private callback-output [(output RecordCallbackResult) (record SlotType)] SlotType
-  (match output ((Record) record) ((Value slot) slot)))
-
-(fn/private record-callback-result [(types TypeSection) (group RecGroup)] (option/T RecordCallbackResult)
+(fn/private record-callback-type [(types TypeSection) (group RecGroup)] (option/T FunctionType)
   (if (!= (get group count) 2) (variant _ None)
     (let/* [(first (get group first))
       (node (array/get (get types types) first))
@@ -2619,17 +2618,18 @@
       (if (and (root-type node) (root-type callback)
         (match (get node composite) ((Struct _) true) (_ false)))
         (match (get callback composite)
-          ((Function sig) :when (single-record-ref (get sig parameters) first)
+          ((Function sig) :when (match (get sig parameters)
+            ((Link receiver rest) (and (callback-record receiver first) (numeric-inputs rest)))
+            (_ false))
             (match (get sig results)
-              ((Link (Numeric ty) (Empty)) (variant _ Some (variant RecordCallbackResult Value (numeric-slot ty))))
-              ((Link (Vector) (Empty)) (variant _ Some (variant RecordCallbackResult Value (variant SlotType Vector))))
-              (_ :when (single-record-ref (get sig results) first) (variant _ Some (variant RecordCallbackResult Record)))
+              ((Link (:or (Numeric _) (Vector)) (Empty)) (variant _ Some sig))
+              ((Link ty (Empty)) :when (callback-record ty first) (variant _ Some sig))
               (_ (variant _ None))))
           (_ (variant _ None)))
         (variant _ None)))))
 
 (fn/private record-callback-group [(types TypeSection) (group RecGroup)] bool/T
-  (match (record-callback-result types group)
+  (match (record-callback-type types group)
     ((Some _) true) (_ false)))
 
 (fn/private record-callback-member [(types TypeSection) (index i32/T)] bool/T
@@ -2641,27 +2641,24 @@
 ; record's callback, changing which consumers can link to it.
 (fn/private conflicts-with-record-callback [(types TypeSection) (index i32/T) (shape CallSignature)] bool/T
   (let/* [(params (get shape parameters)) (result (get shape result))]
-    (and (= (get params count) 1) (= (get result count) 1)
+    (and (> (get params count) 0) (= (get result count) 1)
       (let record (parameter-type params 0)
         (match record
           ((Gc ref _) :when (! (get ref nullable))
             (match (get ref heap)
               ((TypeIndex i)
                 (let group (match (type-group types i) ((Some g) g) (_ (return false)))
-                  (match (record-callback-result types group)
-                    ((Some expected) (and (= i (get group first)) (same-slot (callback-output expected record) (get result first))
-                      (! (record-callback-member types index))))
-                    (_ false))))
+                  (and (= i (get group first)) (! (record-callback-member types index))
+                    (match (record-callback-signature types group record)
+                      ((Ok expected) (same-signature shape expected))
+                      (_ false)))))
               (_ false)))
           (_ false))))))
 
-; Stop at the nominal record slot instead of expanding its fields again.
+; The only references in a validated signature point to the canonical record.
 (fn/private record-callback-signature [(types TypeSection) (group RecGroup) (record SlotType)] (result/T CallSignature ExpressionError)
-  (let/* [(output (try-result (result/of-option (record-callback-result types group) (variant ExpressionError UnsupportedSignature))))
-    (slots ((map/create i32/T SlotType)))
-    (_ (map/put slots 0 record))
-    (params (new ParameterLayout 1 slots (variant option/T None)))]
-    (variant _ Ok (new CallSignature params (uniform-results 1 (callback-output output record))))))
+  (let sig (try-result (result/of-option (record-callback-type types group) (variant ExpressionError UnsupportedSignature)))
+    (signature-layout sig (variant SignatureScope Recursive record))))
 
 (fn/private record-callback-slot [(bindings DeclarationBindings) (group RecGroup) (ref RefType)] (result/T SlotType ExpressionError)
   (let/* [(index (get group first))
@@ -2818,7 +2815,9 @@
       ((Callback cb) :when (match (get (get cb type) heap)
         ((TypeIndex i) (in-group group i)) (_ false))
         (let nullable (get (get cb type) nullable)
-          (do (text/append out (if nullable "(Nullable (FnRef @0 " "(FnRef @0 "))
+          (do (text/append out (if nullable "(Nullable (FnRef @0" "(FnRef @0"))
+            (write-parameter-types out (get (get cb shape) parameters) 1)
+            (text/append out " ")
             (write-aggregate-slot out (get (get (get cb shape) result) first) key)
             (text/append out (if nullable "))" ")")))))
       ((Gc ref _) (match (get ref heap)
@@ -2898,7 +2897,7 @@
 ; A callback can refer to an earlier singleton function or continuation type.
 ; At the inner signature, stop resolving indexed types. This bounds expansion
 ; and rejects recursive references before following them.
-(enum/private SignatureScope (Direct DeclarationBindings bool/T) (Leaves) (Module TypeSection) (Inside TypeSection i32/T))
+(enum/private SignatureScope (Recursive SlotType) (Direct DeclarationBindings bool/T) (Leaves) (Module TypeSection) (Inside TypeSection i32/T))
 
 (fn/private callback-layout [(types TypeSection) (index i32/T) (sig FunctionType)] (result/T CallSignature ExpressionError)
   (signature-layout sig (variant SignatureScope Inside types index)))
@@ -3558,6 +3557,7 @@
     ((Reference ref)
       (let/* [(fail (variant ExpressionError UnsupportedSignature))
         (inner (match scope
+          ((Recursive record) (return (variant _ Ok record)))
           ((Direct bindings require-identity)
             (let types (get (get bindings interface) types)
               (match (get ref heap)

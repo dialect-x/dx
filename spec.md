@@ -214,7 +214,7 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Struct field recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) shares field labels across equivalent Wasm types. Debug names affect declarations and field accesses only after the reader determines structural identity.
 
-[Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a two-member WasmGC recursion group with the record first and a function taking that record second. It can return the record, any scalar number or a `v128` value. The reader supports mutable and nullable callback fields, typed callback locals, ordinary and tail calls through fields, and equivalent groups at different type indices.
+[Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a two-member WasmGC recursion group with the record first and its callback second. The callback takes a non-null reference to the record followed by zero or more numeric or `v128` arguments. It returns a non-null reference to the record, a scalar number or a `v128` value. The reader supports mutable and nullable callback fields, typed callback locals, ordinary and tail calls through fields, and equivalent groups at different type indices.
 
 [Wasm record names](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) survive recovery for singleton groups. GC slot equality and recursive array checks use typed references independently of their source names. Booleans can now be map keys and participate in derived hashes.
 
@@ -284,7 +284,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend [recursive callback recovery](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) to additional numeric arguments. Start with `(struct Node [(value i32/T) (add (FnRef Node i32/T i32/T))])`. Preserve argument order and widths in the structural key, calls and signature conflict checks. Test an independent consumer that adds an offset to the stored value. Use a noncommutative operation to check the order of two extra inputs, then change only one input width to check link rejection.
+Extend [recursive callback recovery](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) to nullable record results. Start with `(struct Node [(value i32/T) (next (FnRef Node (Nullable Node)))])`. Have an independent consumer check both a null result and the identity of a returned record. Keep result nullability distinct from field nullability in structural keys and link checks.
 
 ## Design goals
 

@@ -186,7 +186,7 @@ A record can have one or more fields of its own type. For example, `(struct Node
 
 ### Records with recursive callbacks
 
-The reader can recover a two-member Wasm recursion group with a record first and a callback second. The callback takes one non-null reference to the record. Its result can be a non-null reference to that record or a single `i32`, `i64`, `f32`, `f64` or `v128` value. Both types must be final and have no parent. At least one field must refer to the callback. The field can be nullable or mutable, and the record can have other supported fields. Here is the corresponding dX shape.
+The reader can recover a two-member Wasm recursion group with a record first and a callback second. The first argument is a non-null reference to the record. Additional arguments can be any combination of `i32`, `i64`, `f32`, `f64` and `v128`. Its result can be a non-null reference to that record or a single `i32`, `i64`, `f32`, `f64` or `v128` value. Both types must be final and have no parent. At least one field must refer to the callback. The field can be nullable or mutable, and the record can have other supported fields. Here is the corresponding dX shape.
 
 ```dx
 (struct Node [(visit (FnRef Node Node))])
@@ -206,6 +206,18 @@ A callback can read a field and return its value. The result type is part of the
 (test "a callback reads a number from its own record"
   (let node (new Node 42 (ref/func read-value))
     (= (apply (get node read) node) 42)))
+```
+
+Additional arguments follow the record in both the function type and the call. Their order and widths are part of the record’s identity. For example, changing the offset to `i64/T` changes which consumers can link to the record.
+
+```dx
+(struct Node [(value i32/T) (add (FnRef Node i32/T i32/T))])
+(fn add-offset [(node Node) (offset i32/T)] i32/T
+  (i32/+ (get node value) offset))
+
+(test "a recursive callback accepts an offset"
+  (let node (new Node 40 (ref/func add-offset))
+    (= (apply (get node add) node 2) 42)))
 ```
 
 The callback signature refers back to the record by name. The reader checks both directions of the cycle and compares the ordered field types before sharing a declaration across equivalent groups. A function declared outside the group with the same parameters and result has a different Wasm identity. Recovery rejects that declaration because dX would assign it the group’s function type.

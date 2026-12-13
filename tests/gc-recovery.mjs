@@ -1088,6 +1088,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compile(depth))).exports.depth(), 1)
   checkRecursiveCallbacks(compile, recover, recoverAll)
   checkCallbackResults(compile, recover, recoverAll)
+  checkCallbackInputs(compile, recover, recoverAll)
   checkRecursiveRecords(compile, recover, recoverAll)
   checkRecordGroups(compile, recover, recoverAll)
   checkMixedGroups(compile, recover, recoverAll)
@@ -1256,6 +1257,64 @@ function checkCallbackResults(compile, recover, recoverAll) {
     (func (export "wide") (param (ref $node_i32)) (result i64) i64.const 2))`)
   assert.equal(recover(separate, 'bad'), 'signature')
   assert.ok(WebAssembly.validate(compile(recover(separate, 'wide'))))
+}
+
+function checkCallbackInputs(compile, recover, recoverAll) {
+  const cases = [
+    ['offset', 'i32', 'i32.const 2', 'local.get 1', 42],
+    ['delta', 'i32 i32', 'i32.const 7 i32.const 3', 'local.get 1 local.get 2 i32.sub', 44],
+    ['wide', 'i32 i64', 'i32.const 7 i64.const 3', 'local.get 1 local.get 2 i32.wrap_i64 i32.sub', 44],
+    ['mixed', 'f32 f64 v128', 'f32.const 2 f64.const 3 v128.const i32x4 1 2 3 4',
+      'local.get 1 i32.trunc_f32_s local.get 2 i32.trunc_f64_s i32.add local.get 3 i32x4.extract_lane 3 i32.add', 49],
+  ]
+  const group = ([id, args]) => `(rec
+    (type $node_${id} (struct (field i32) (field (ref $cb_${id}))))
+    (type $cb_${id} (func (param (ref $node_${id}) ${args}) (result i32))))`
+  const original = assemble(`(module ${cases.map(group).join(' ')}
+    ${cases.map(([id, args, , compute]) => {
+      const inputs = ['node', ...args.split(' ')].map((_, i) => 'local.get ' + i).join(' ')
+      return `(func (export "check_${id}") (param (ref $node_${id})) (result i64) i64.const 1)
+        (func (export "compute_${id}") (type $cb_${id}) local.get 0 struct.get $node_${id} 0 ${compute} i32.add)
+        ${['call_ref', 'return_call_ref'].map(op => `
+          (func (export "${op}_${id}") (type $cb_${id})
+            ${inputs} local.get 0 struct.get $node_${id} 1 ${op} $cb_${id})`).join(' ')}`
+    }).join(' ')})`)
+  const source = recoverAll(original)
+  assert.equal(source.match(/\(struct /g).length, cases.length)
+  const rebuilt = compile(source)
+  const instances = [original, rebuilt, compile(recoverAll(rebuilt))].map(bytes =>
+    new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports)
+  for (const item of cases) {
+    const [id, , values, , expected] = item
+    const client = new WebAssembly.Module(assemble(`(module ${group(item)}
+      (import "lib" "compute" (func $compute (type $cb_${id})))
+      (import "lib" "apply" (func $apply (type $cb_${id})))
+      (elem declare func $compute)
+      (func (export "run") (result i32)
+        i32.const 40 ref.func $compute struct.new $node_${id} ${values} call $apply))`))
+    const selected = compile(recover(original, 'compute_' + id))
+    const single = new WebAssembly.Instance(new WebAssembly.Module(selected)).exports
+    for (const lib of [...instances, single]) {
+      const compute = lib['compute_' + id]
+      for (const op of ['call_ref_', 'return_call_ref_']) {
+        const apply = (lib === single ? instances[0] : lib)[op + id]
+        assert.equal(new WebAssembly.Instance(client, {lib: {compute, apply}}).exports.run(), expected)
+      }
+    }
+  }
+  // Only the last argument inside the record's callback changes width.
+  const check = new WebAssembly.Module(assemble(`(module ${group(cases[1])}
+    (import "lib" "check" (func (param (ref $node_delta)) (result i64))))`))
+  for (const lib of instances) {
+    new WebAssembly.Instance(check, {lib: {check: lib.check_delta}})
+    assert.throws(() => new WebAssembly.Instance(check, {lib: {check: lib.check_wide}}), WebAssembly.LinkError)
+  }
+  const separate = assemble(`(module ${group(cases[2])}
+    (type $outside (func (param (ref $node_wide) i32 i64) (result i32)))
+    (func (export "bad") (type $outside) i32.const 1)
+    (func (export "swapped") (param (ref $node_wide) i64 i32) (result i32) local.get 2))`)
+  assert.equal(recover(separate, 'bad'), 'signature')
+  assert.ok(WebAssembly.validate(compile(recover(separate, 'swapped'))))
 }
 
 function checkPackedRecords(compile, recover, recoverAll) {
