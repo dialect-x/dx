@@ -154,14 +154,17 @@
 (fn/private delimiter [(code i32/T)] text/T
   (text/from-code-units (array/literal i32/T code) 0 1))
 
+(fn diagnostic [(label text/T) (source text/T) (at i32/T) (message text/T)] text/T
+  (let where (advance source at 0 1 1)
+    (text/format label ":" (get where line) ":" (get where column) ": " message)))
+
 (fn format-error [(label text/T) (source text/T) (error Error)] text/T
   (let/* [(at (match error
     ((:or (UnexpectedClose offset _) (Unclosed offset _) (InvalidKeyword offset)
       (UnterminatedString offset) (InvalidString offset)) offset)))
-    (where (advance source at 0 1 1))
     (message (match error
       ((UnexpectedClose _ c) (text/format "unexpected closing delimiter " (delimiter c)))
       ((Unclosed _ c) (text/format "unclosed delimiter, expected " (delimiter c)))
       ((InvalidKeyword _) "expected a name after ':'")
       ((:or (UnterminatedString _) (InvalidString _)) "invalid string literal")))]
-    (text/format label ":" (get where line) ":" (get where column) ": " message)))
+    (diagnostic label source at message)))

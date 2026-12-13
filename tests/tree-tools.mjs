@@ -43,18 +43,68 @@ try {
   const invalid = spawnSync('./dx', ['run', 'tools/json-sexp.dx'], {cwd, input: '[', encoding: 'utf8'})
   assert.equal(invalid.status, 1)
   assert.match(invalid.stderr, /invalid JSON/)
-  const imports = cmd(['select', '--json', '(form import)', 'std'])
-  const help = cmd(['run', 'tools/imports.dx', '-h'])
-  assert.equal(help, cmd(['run', 'tools/imports.dx', '--help']))
+  const tool = 'compiler/deps.dx'
+  const help = cmd(['run', tool, '-h'])
+  assert.equal(help, cmd(['run', tool, '--help']))
   assert.match(help, /-r, --reverse/)
-  assert.equal(cmd(['run', 'tools/imports.dx', '--dx-complete', '--rev']), '--reverse\0')
-  const affected = cmd(['run', 'tools/imports.dx', '--reverse', 'std/json'], imports).trim().split('\n')
+  assert.equal(cmd(['run', tool, '--dx-complete', '--rev']), '--reverse\0')
+  const wasm = join(dir, 'deps.wasm')
+  cmd(['build', tool, '-o', wasm])
+  const graph = (root, ...args) => spawnSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y',
+    '--dir', root + '::.', wasm, ...args], {cwd, encoding: 'utf8'})
+  function report(root, ...args) {
+    const result = graph(root, ...args)
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout.trimEnd().split('\n')
+  }
+  const affected = report('std', '--prefix', 'std', '--reverse', 'std/json')
   assert.equal(affected[0], 'std/json')
   assert.ok(affected.includes('std/jsonrpc') && affected.includes('std/sexp'))
   assert.equal(affected.length, new Set(affected).size)
-  const deps = cmd(['run', 'tools/imports.dx', 'std/digraph'], imports).trim().split('\n')
+  const deps = report('std', '--prefix', 'std', 'std/digraph')
   assert.ok(deps.includes('std/iter') && deps.includes('std/queue'))
   assert.equal(deps.length, new Set(deps).size)
+
+  const root = join(dir, 'source')
+  mkdirSync(root)
+  const entry = join(root, 'app.dx')
+  const valid = '(import std/text :as t) (import std/text :as t) ' +
+    '(namespace view :as v (import model) (import std/json :as t)) (namespace model)'
+  session.compile(valid + ' (fn ok [] i32/T 1)', '{}')
+  writeFileSync(entry, valid)
+  writeFileSync(join(root, 'alone.dx'), '(fn f [] unit/T (import ignored))')
+  writeFileSync(join(root, '.hidden.dx'), '(')
+  symlinkSync(join(dir, 'bad.dx'), join(root, 'link.dx'))
+  assert.deepEqual(report(root, '-d', 'app'), ['std/text', 'view', 'model'])
+  assert.deepEqual(report(root, '-d', 'view'), ['model', 'std/json'])
+  assert.deepEqual(report(root, '-r', 'std/json'), ['std/json', 'view', 'app'])
+  assert.deepEqual(report(root, 'alone'), ['alone'])
+  writeFileSync(entry, '(import sub/b)')
+  mkdirSync(join(root, 'sub'))
+  writeFileSync(join(root, 'sub/b.dx'), '(import app)')
+  assert.deepEqual(report(root, 'app'), ['app', 'sub/b'])
+
+  for (const [source, expected, diagnostic] of [
+    ['(import x//y)', /InvalidImport/, 'invalid import'],
+    ['(import std/text :as a/b)', /InvalidImport/, 'invalid import'],
+    ['(import std/text :as)', /InvalidImport/, 'invalid import'],
+    ['(namespace std/x)', /InvalidImport/, 'invalid import'],
+    ['(namespace a) (namespace a)', /DuplicateName/, 'duplicate name a'],
+    ['(namespace a (namespace b))', /InvalidModule/, 'invalid import'],
+    ['(import std/text :as t)\n(import std/json :as t)', /DuplicateName/, '2:1: duplicate name t'],
+  ]) {
+    assert.throws(() => session.compile(source + ' (fn ok [] i32/T 1)', '{}'), expected)
+    writeFileSync(entry, source)
+    const result = graph(root, 'app')
+    assert.equal(result.status, 1, source)
+    assert.equal(result.stdout, '')
+    assert.ok(result.stderr.includes(diagnostic), result.stderr)
+  }
+  writeFileSync(entry, '(import std/text)\n(')
+  const broken = graph(root, 'app')
+  assert.equal(broken.status, 1)
+  assert.equal(broken.stdout, '')
+  assert.match(broken.stderr, /app.dx:2:1: unclosed delimiter/)
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }

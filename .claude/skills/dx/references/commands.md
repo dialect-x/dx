@@ -414,7 +414,7 @@ Use `cli/parse-as` to receive a typed value with no name lookup. A single field 
 
 Use `cli/rest`, `cli/rest-choices`, `cli/rest-durations`, `cli/rest-decimals` or `cli/rest-integers` for the last positional declaration. Each accepts zero or more values by default. Add `:required true` for one or more. Help shows `[byte...]` or `<byte...>` respectively. A required list cannot follow an optional positional. Options may appear between values. Put negative numbers after `--`.
 
-The compiler checks handler argument types. The existing `args` parser validates the entire command before running any handler. Help, completion and usage errors exit before decoding. Try `./dx run tools/imports.dx --help`. For a long `--version` option pass `:version "1.0"` after the parser in `cli/parse-as`. See [greet](../../../../examples/greet.dx).
+The compiler checks handler argument types. The existing `args` parser validates the entire command before running any handler. Help, completion and usage errors exit before decoding. Try `./dx run compiler/deps.dx --help`. For a long `--version` option pass `:version "1.0"` after the parser in `cli/parse-as`. See [greet](../../../../examples/greet.dx).
 
 For an optional positional argument, use `cli/optional` when the handler needs to distinguish omission. Use `cli/optional-or` to pass a concrete default and show it in generated help. An explicit empty string stays empty. In a pure parser, `(args/optional "root" :fallback ".")` gives the same behavior. Use `args/expect-value` to read the result. The default must be an allowed choice and does not count as an explicit occurrence in `args/has`, `args/count` or `args/values`.
 
@@ -811,8 +811,8 @@ Source queries never run the module. They do not check cell types or resolve imp
 ```sh
 ./dx select '(file)' std
 ./dx select '(inside (file "digraph.dx") (form import))' std
-./dx select --json '(form import)' std | ./dx run tools/imports.dx std/digraph
-./dx select --json '(form import)' std | ./dx run tools/imports.dx --reverse std/json
+./dx run --read-dir std compiler/deps.dx --prefix std std/digraph
+./dx run --read-dir std compiler/deps.dx --prefix std --reverse std/json
 ./dx select '(inside (file "package.json") (form field "name"))' .
 ```
 
@@ -820,7 +820,9 @@ A directory query walks entries in sorted depth-first order. It skips hidden ent
 
 Directly naming a `.json` file or using its exact basename in a directory query runs the [JSON adapter](../../../../tools/json-sexp.dx) on its contents. This view is read-only. A path ending in `#sexp` identifies positions in the generated S-expression. `(form field "name")` matches a quoted string as the second item. JSON keys remain data even when they contain syntax. Use the adapter directly to inspect its output.
 
-The JSON lines from `--json` include the written head and, when available, the name of a form. The [import report](../../../../tools/imports.dx) consumes import matches from the repository-relative `std` directory. It uses module spellings as IDs and includes the start node. This is a source-level view of edges. Modules with no incoming or outgoing edges are absent, and alternate path spellings are not resolved.
+The JSON lines from `--json` include the written head and, when available, the name of a form. The [import report](../../../../compiler/deps.dx) reads regular `.dx` files under the granted directory using the [dX reader](../../../../compiler/reader.dx). It skips links, hidden entries, `_build` and `node_modules`. File IDs are relative paths without the extension. The optional `--prefix` prepends a namespace to file IDs, so a grant for `std` can be limited to that directory. Targets keep their source paths. No manifest resolution or type checking occurs.
+
+A file imports its inline namespaces. Each namespace owns the imports in its body. The report traverses breadth first, including the starting module even when isolated. Use `--reverse` for dependents or `--direct` for immediate neighbors in either direction. Repeated imports contribute one edge. A read or import error stops the report before it prints any names.
 
 ### Literal search
 

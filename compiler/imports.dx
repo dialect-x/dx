@@ -1,0 +1,79 @@
+(import reader)
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Retain each occurrence, including the implicit import of an inline namespace.
+(struct Binding [(owner text/T) (target text/T) (alias text/T) (inline bool/T) (offset i32/T)])
+(enum Error (Invalid i32/T) (Duplicate i32/T text/T))
+(struct/private Scope [(owner text/T) (aliases (map/T text/T text/T))])
+(struct/private State [(namespaces (set/T text/T)) (bindings (vector/T Binding))])
+
+(fn/private valid [(name text/T) (inline bool/T)] bool/T
+  (and (! (text/starts-with name "/")) (! (text/ends-with name "/")) (! (text/contains name "//"))
+    (or (! inline)
+      (and (! (text/= name "std")) (! (text/starts-with name "std/"))
+        (! (text/contains name ":")) (! (text/contains name "\\")) (! (text/contains name "\u0000"))
+        (! (array/any (text/split name "/") (lambda [part] (or (text/= part ".") (text/= part "..")))))))))
+
+(fn/private bind [(state State) (scope Scope) (item reader/Form) (inline bool/T)
+  (name text/T) (alias text/T)] (result/T unit/T Error)
+  (let/* [(at (get item start)) (aliases (get scope aliases))]
+    (do
+      (if (or (! (valid name inline)) (text/= alias "") (text/contains alias "/"))
+        (raise (variant Error Invalid at)) ())
+      (if (and inline (! (set/insert (get state namespaces) name)))
+        (raise (variant Error Duplicate at name)) ())
+      (match (map/get aliases alias)
+        ((Some old) (if (text/= old name) () (raise (variant Error Duplicate at alias))))
+        ((None) (map/put aliases alias name)))
+      (variant _ Ok (vector/push (get state bindings)
+        (new Binding (get scope owner) name alias inline at))))))
+
+(struct/private Header [(target text/T) (alias text/T) (body i32/T)])
+
+(fn/private header [(items (array/T reader/Form)) (at i32/T)] (result/T Header Error)
+  (match items
+    ((:array _ {value (Symbol name)} {value (Keyword "as")} {value (Symbol alias)} :rest)
+      (variant _ Ok (new Header name alias 4)))
+    ((:array _ _ {value (Keyword _)} :rest) (raise (variant Error Invalid at)))
+    ((:array _ {value (Symbol name)} :rest)
+      (match (path/file-name name)
+        ((Some base) (variant _ Ok (new Header name base 2)))
+        ((None) (raise (variant Error Invalid at)))))
+    (_ (raise (variant Error Invalid at)))))
+
+(fn/private declaration [(state State) (scope Scope) (form reader/Form)
+  (items (array/T reader/Form)) (inline bool/T)] (result/T unit/T Error)
+  (let/* [(at (get form start)) (h (try-result (header items at))) (target (get h target))]
+    (do
+      (if (and (! inline) (!= (array/length items) (get h body)))
+        (raise (variant Error Invalid at)) ())
+      (try-result (bind state scope form inline target (get h alias)))
+      (if inline (visit state (new Scope target (map/create)) items (get h body) false)
+        (variant _ Ok ())))))
+
+; Only file and namespace bodies introduce imports. Do not descend into expressions.
+(fn/private visit [(state State) (scope Scope) (forms (array/T reader/Form))
+  (at i32/T) (root bool/T)] (result/T unit/T Error)
+  (if (= at (array/length forms)) (variant _ Ok ())
+    (let form (array/get forms at)
+      (do
+        (match (get form value)
+          ((Group _ (:as (:array {value (Symbol "import")} :rest) items))
+            (try-result (declaration state scope form items false)))
+          ((Group _ (:as (:array {value (Symbol "namespace")} :rest) items))
+            (if root (try-result (declaration state scope form items true))
+              (raise (variant Error Invalid (get form start)))))
+          (_ ()))
+        (visit state scope forms (+ at 1) root)))))
+
+(fn collect [(owner text/T) (doc reader/Document)] (result/T (array/T Binding) Error)
+  (let state (new State (set/create) (vector/create))
+    (do (try-result (visit state (new Scope owner (map/create)) (get doc roots) 0 true))
+      (variant _ Ok (array/of-vector (get state bindings))))))

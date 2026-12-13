@@ -86,10 +86,10 @@ Add `--write` before the patch to edit one file. For a missing closing delimiter
 
 ## Exploring dependencies and data
 
-Find the modules affected by a change to `std/json` or inspect just one file in a directory. The [import report](tools/imports.dx) uses a directed graph and visits each module once, including in cycles.
+Find the modules affected by a change to `std/json` or inspect just one file in a directory. The [import report](compiler/deps.dx) reads dX files under the granted directory and visits each module once, including in cycles. Use `--prefix std` to give those files their `std/` names and `--direct` to limit the report to immediate neighbors.
 
 ```sh
-./dx select --json '(form import)' std | ./dx run tools/imports.dx --reverse std/json
+./dx run --read-dir std compiler/deps.dx --prefix std --reverse std/json
 ./dx select '(inside (file "websocket.dx") (form fn advance))' std
 printf '%s\n' '{"build":{"target":"wasm-gc"}}' | ./dx run tools/json-sexp.dx | ./dx select '(form field "target")' -
 ```

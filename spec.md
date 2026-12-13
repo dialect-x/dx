@@ -308,7 +308,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Use the [dX reader](compiler/reader.dx) to extract import declarations for dependency tooling. Start with a pure function over a document and keep file access in a separate command. Check aliases, namespace bodies, comments, repeated imports, malformed input and lookalike expressions inside functions. Compare against the production import rules. Exercise [the dependency graph tool](tools/imports.dx) with the extracted edges before replacing its current input path.
+Build a pure source module representation on top of the [reader](compiler/reader.dx) and [import bindings](compiler/imports.dx). Separate module options, declarations and inline namespace bodies while preserving original form identities and source order. Compare `module/name`, `module/exports`, duplicate options and namespace isolation with [the bootstrap compiler](src/imports.mbt). Feed this representation to the dependency report before moving on to declaration indexing and name resolution.
 
 ## Design goals
 
@@ -412,6 +412,10 @@ The [dX reader](compiler/reader.dx) returns a document with two views. `written`
 Run `./dx run compiler/ranges.dx < compiler/reader.dx` to inspect half-open UTF-16 ranges. Add `--values` after the filename for the expanded tree in parent-first order. Each JSON row starts with the start offset, end offset and kind. Groups include the opening code unit and child count. Numbers include the lexeme and the signed decimal representation of the 64 bits as a string. Diagnostics count Unicode scalar columns from one and treat CRLF as one line break.
 
 Run `tests/commands.sh source-ranges` to compare written ranges, expanded forms, numeric bits and diagnostics against the MoonBit compiler. Reader acceptance alone does not establish that a program type checks.
+
+### Import bindings
+
+[Import collection](compiler/imports.dx) records each binding’s owner, target, alias, source offset and whether it came from an inline namespace. Repeated imports remain separate occurrences. The [dependency report](compiler/deps.dx) reads files directly and deduplicates graph edges. For example, `./dx run --read-dir compiler compiler/deps.dx --direct deps` lists the tool’s own imports. The graph uses source spellings and does not resolve external libraries. See [directory and data queries](.claude/skills/dx/references/commands.md#directory-and-data-queries).
 
 ### Migration stages
 

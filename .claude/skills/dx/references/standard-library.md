@@ -1275,7 +1275,7 @@ Import `std/digraph`. Use `((digraph/create text/T))` to create a mutable `(digr
 - `digraph/breadth-first` and `digraph/reverse-breadth-first` return iterators starting at the supplied node. A missing start yields nothing. The cursor marks nodes when enqueued, visiting each reachable key once even with cycles or shared children. Each pull reads the current adjacency of the returned node. Finish a traversal before mutating the graph for a consistent view.
 - `digraph/is-strongly-connected` checks whether every node can reach every other node. It returns false for an empty graph and true for a single node. It traverses outgoing and incoming edges from the same start in linear time. Run `tests/run-wasm.sh trees` to compare all 512 three-node graphs against transitive closure.
 
-The [import report](../../../../tools/imports.dx) uses outgoing edges for dependencies and incoming edges for affected modules.
+The [import report](../../../../compiler/deps.dx) uses outgoing edges for dependencies and incoming edges for affected modules.
 
 ## Processes
 

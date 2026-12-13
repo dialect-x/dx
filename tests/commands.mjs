@@ -15,7 +15,7 @@ for (const name of ['git-graph', 'git-libraries', 'libraries', 'search-cache', '
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
 groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
-groups.set('library', ['./dx', 'test', join(repo, 'tests')])
+groups.set('library', ['./dx', 'test', join(repo, 'tests'), join(repo, 'compiler')])
 for (const name of ['format-errors', 'select', 'test-report']) {
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
