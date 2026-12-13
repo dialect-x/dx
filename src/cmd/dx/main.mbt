@@ -47,12 +47,19 @@ fn main {
     i += 3
   }
   let check_only = args[i:] is ["--check-file", ..]
-  let manifest = args[i:] is ["--command-inputs", ..]
+  let binary = args[i:] is ["--command-binary-inputs", ..]
+  let manifest = binary || args[i:] is ["--command-inputs", ..]
   let command = manifest || args[i:] is ["--command-file", ..]
   let (input, root, inspect_forms) = match args[i:] {
-    ["--command-inputs", file, _]
-    | ["--file" | "--command-file" | "--command-inputs" | "--check-file", file] =>
-      (file, Some(@path.Path(file).dirname()), false)
+    ["--command-inputs" | "--command-binary-inputs", file, _]
+    | [
+      "--file"
+      | "--command-file"
+      | "--command-inputs"
+      | "--command-binary-inputs"
+      | "--check-file",
+      file,
+    ] => (file, Some(@path.Path(file).dirname()), false)
     [
       "--file"
       | "--command-file"
@@ -65,6 +72,7 @@ fn main {
     [source] if source != "--file" &&
       source != "--command-file" &&
       source != "--command-inputs" &&
+      source != "--command-binary-inputs" &&
       source != "--check-file" => (source, None, false)
     ["--read", source] => (source, None, true)
     ["--sources", .. parts] if !parts.is_empty() =>
@@ -97,7 +105,7 @@ fn main {
   }
   let store = @generic_store.Store::new()
   let session = if manifest {
-    if args[i:] is ["--command-inputs", _, previous] {
+    if args[i:] is ["--command-inputs" | "--command-binary-inputs", _, previous] {
       let snapshot : Array[(String, String)]? = try {
         let encoded = read_source(previous)
         Some(@json.from_json(@json.parse(encoded)))
@@ -113,7 +121,13 @@ fn main {
     None
   }
   let mapping : Array[Json] = []
-  let command_body = if manifest {
+  let mut wasm = None
+  let prefer_binary = if binary {
+    Some(fn(bytes : Bytes) { wasm = Some(@base64.encode(bytes)) })
+  } else {
+    None
+  }
+  let command_body = if manifest && !binary {
     Some(fn(index : Int32, path : String, offset : Int32) {
       mapping.push([
         Json::number(index.to_double()),
@@ -144,6 +158,7 @@ fn main {
       exists
     },
     command_body?,
+    prefer_binary?,
     session?,
     command~,
     emit_wat=!check_only,
@@ -152,7 +167,10 @@ fn main {
   }
   if manifest {
     let output : Json = [
-      Json::string(wat),
+      match wasm {
+        Some(encoded) => Json::string("wasm:" + encoded)
+        None => Json::string(wat)
+      },
       Json::object(inputs),
       match @generic_store.sources(store) {
         Some(sources) =>

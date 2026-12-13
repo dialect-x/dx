@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {promisify} from 'node:util'
@@ -17,6 +17,7 @@ const args = ['build', entry, '--format', 'wat', '-o', output]
 const launcher = join(root, 'dx')
 const key = createHash('sha256').update(entry).digest('hex')
 const record = join(root, '_build', 'dx-commands-v1', key + '.json')
+const buildRecord = join(root, '_build', 'dx-commands-v1', key + '.build.json')
 const freshArgs = ['run', 'src/cmd/dx', '--', '--command-file', entry]
 function fresh() {
   return execFileSync('moon', freshArgs, {cwd: root, encoding: 'utf8'})
@@ -100,7 +101,66 @@ try {
   assert.equal(build(), fresh())
   const regenerated = JSON.parse(JSON.parse(readFileSync(record)).snapshot)
   assert.ok(regenerated.some(([name, source]) => name === 'leaf' && source.includes('"last"')))
+
+  // Ordinary Wasm builds must not need the assembler on either cache path.
+  const binary = join(work, 'main.wasm')
+  const env = {...process.env, PATH: work + ':' + process.env.PATH}
+  const shim = (name, command) => writeFileSync(join(work, name), '#!/bin/sh\n' + command + '\n',
+    {flag: 'wx', mode: 0o755})
+  const wasm = () => {
+    execFileSync(launcher, ['build', entry, '--format', 'wasm', '-o', binary], {env, cwd: work})
+    return readFileSync(binary)
+  }
+  const reference = () => execFileSync('wasm-tools', ['strip', '-d', '^name$', '-'], {input: build()})
+  writeFileSync(entry, '(import leaf) (fn main [] unit/T (leaf/go))')
+  const simple = '(fn go [] unit/T ())'
+  writeFileSync(leaf, simple)
+  const expected = reference()
+  shim('wasm-tools', 'touch attempted; exit 70')
+  assert.deepEqual(wasm(), expected)
+  const direct = JSON.parse(readFileSync(buildRecord))
+  assert.equal(direct.kind, 'wasm')
+  assert.ok(direct.inputs[leaf])
+  utimesSync(buildRecord, 100, 100)
+  assert.deepEqual(wasm(), expected)
+  if (spawnSync('jq', ['-n', 'empty | stderr']).status === 0 &&
+      spawnSync('sha256sum', ['--version']).status === 0 &&
+      spawnSync('base64', ['--decode'], {input: 'AA=='}).status === 0) {
+    shim('node', 'exit 72')
+    assert.deepEqual(wasm(), expected)
+    unlinkSync(join(work, 'node'))
+  }
+  shim('jq', 'exit 71')
+  assert.deepEqual(wasm(), expected)
+  unlinkSync(join(work, 'jq'))
+  assert.equal(statSync(buildRecord).mtimeMs, 100000)
+  for (const damage of [{wasm: 'AAAA'}, {kind: 'wat'}, {compiler: '0'.repeat(64)}]) {
+    writeFileSync(buildRecord, JSON.stringify({...direct, ...damage}))
+    assert.deepEqual(wasm(), expected)
+    assert.deepEqual(JSON.parse(readFileSync(buildRecord)).wasm, direct.wasm)
+  }
+  assert.equal(existsSync(join(work, 'attempted')), false)
+  // Change only a dependency. A boolean parameter needs a host adapter.
+  writeFileSync(leaf, '(fn/private choose [(b bool/T)] unit/T (if b () (let _ (i32// 1 0) ()))) ' +
+    '(fn go [] unit/T (choose false))')
+  const fallback = reference()
+  assert.notDeepEqual(fallback, expected)
+  assert.throws(wasm, error => error.status === 70)
+  assert.deepEqual(readFileSync(binary), expected)
+  assert.equal(JSON.parse(readFileSync(buildRecord)).kind, 'fallback')
+  unlinkSync(join(work, 'attempted'))
+  unlinkSync(join(work, 'wasm-tools'))
+  assert.deepEqual(wasm(), fallback)
+  writeFileSync(leaf, simple)
+  shim('wasm-tools', 'touch attempted; exit 70')
+  assert.deepEqual(wasm(), expected)
+  assert.equal(existsSync(join(work, 'attempted')), false)
+  assert.deepEqual(reference(), expected)
+  execFileSync(launcher, ['build', entry, '--source-map', '-o', binary])
+  assert.ok(statSync(binary + '.map').size > 0)
+  assert.deepEqual(wasm(), expected)
 } finally {
   rmSync(work, {recursive: true, force: true})
   rmSync(record, {force: true})
+  rmSync(buildRecord, {force: true})
 }

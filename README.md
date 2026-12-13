@@ -135,6 +135,8 @@ wasmtime run -W gc=y,function-references=y,tail-call=y hello.wasm "hello 🙂"
 
 On Linux x86-64, [inspect and run a built Wasm command](.claude/skills/dx/references/commands.md#restricted-wasm-commands) with explicit WASI and native grants. The restricted linker currently accepts a monotonic clock read, a random-number operation and a SQLite version probe. Use the source runner above for Preview 1 scripts such as Hello World.
 
+For small integer programs, `./dx build` can [emit Wasm directly](bench/README.md#direct-command-builds). An empty `(fn main [] unit/T ())` compiles to 55 bytes. Programs with host imports such as the hello script above still need the Wasm assembler.
+
 With jq and GNU sha256sum available, `./dx run` and `./dx build` can verify an unchanged command without starting Node. Node handles cache misses, source maps, WAT output that needs trap markers removed and systems without those tools. See [warm command measurements](bench/README.md#warm-command-launches).
 
 Use `./dx run --source-map script.dx` to see dX source locations after a Wasmtime trap. The original backtrace stays on stderr. A mapped run leaves no sidecar on disk. Put the flag before the script name so it goes to the launcher.

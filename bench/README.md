@@ -590,4 +590,15 @@ Run `node bench/binary-emission.mjs 21` with `wasm-tools` on PATH. Both paths co
 | Empty command | 55 | 5.80 ms | 0.25 ms |
 | Empty command with 129 unused functions | 55 | 6.65 ms | 1.22 ms |
 
-These are medians of 21 samples on Linux with Node 26.15.0, Moon 0.1.20261207 and wasm-tools 1.264.0. Both WAT paths start the assembler. Libraries use temporary files and `wasm-tools parse`. Commands pipe the text through `wasm-tools strip -d '^name$' -` and check that the direct compiler returns a binary payload. Direct emission includes the base64 transfer from the compiler to JavaScript. These resident timings exclude compiler startup and CLI cache validation. The CLI still assembles WAT.
+These are medians of 21 samples on Linux with Node 26.15.0, Moon 0.1.20261207 and wasm-tools 1.264.0. Both WAT paths start the assembler. Libraries use temporary files and `wasm-tools parse`. Commands pipe the text through `wasm-tools strip -d '^name$' -` and check that the direct compiler returns a binary payload. Direct emission includes the base64 transfer from the compiler to JavaScript. These resident timings exclude compiler startup and CLI cache validation. Ordinary CLI builds use direct emission for supported commands.
+
+## Direct command builds
+
+For `(fn main [] unit/T ())`, compare the complete `./dx build FILE -o OUTPUT` invocation with the release compiler already built. Warm up once, then use 11 distinct entry paths and build each twice. The first invocation at each path misses the command cache and the second hits it. Verify the 55-byte output against `wasm-tools strip -d '^name$' -` applied to the WAT build.
+
+| Median wall time | Cache miss | Cache hit |
+|---|---:|---:|
+| Before direct CLI emission | 655 ms | 90 ms |
+| Direct CLI emission | 640 ms | 91 ms |
+
+The samples were collected in separate runs on Linux. The small differences do not establish a reliable end-to-end speedup. The [cache tests](../tests/command-cache.mjs) verify that supported cold and warm builds work with the assembler disabled, that a dependency edit can switch to fallback WAT and back, and that a failed assembly preserves the existing output.

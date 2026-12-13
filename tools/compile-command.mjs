@@ -1,4 +1,4 @@
-// Cache the compiler's WAT. Assembly, packaging, and execution use the caller's current options.
+// Plain Wasm builds can cache direct bytes or fallback WAT. Other modes share mapped WAT.
 import {execFileSync} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
@@ -8,10 +8,11 @@ import {fileURLToPath} from 'node:url'
 import {stripTrapMarkers} from './trap-markers.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const [entry, work, mapFlag, build] = process.argv.slice(2)
+const [entry, work, mapFlag, build, mode] = process.argv.slice(2)
+const preferBinary = !mapFlag && mode === 'wasm'
 const dir = join(root, '_build', 'dx-commands-v1')
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
-const cacheFile = join(dir, hash(entry) + '.json')
+const cacheFile = join(dir, hash(entry) + (preferBinary ? '.build.json' : '.json'))
 const options = {cwd: root, stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 256 * 1024 * 1024}
 
 function loadRecord(compiler) {
@@ -25,8 +26,10 @@ function loadRecord(compiler) {
 
 function current(record) {
   try {
-    return Object.entries(record.inputs).every(([path, digest]) => digest === null ? !existsSync(path) : hash(readFileSync(path)) === digest) &&
-      hash(record.wat) === record.digest && (!mapFlag || hash(JSON.stringify(record.mapping)) === record.mappingDigest)
+    if (preferBinary ? !['wasm', 'fallback'].includes(record.kind) : record.kind !== 'wat') return false
+    const payload = record.kind === 'wasm' ? record.wasm : record.wat
+    return typeof payload === 'string' && Object.entries(record.inputs).every(([path, digest]) => digest === null ? !existsSync(path) : hash(readFileSync(path)) === digest) &&
+      hash(payload) === record.digest && (!mapFlag || hash(JSON.stringify(record.mapping)) === record.mappingDigest)
   } catch {
     return false
   }
@@ -42,13 +45,16 @@ function compile() {
   // another process rebuilds the checkout after the lookup.
   const executable = join(work, 'compiler.wasm')
   writeFileSync(executable, binary)
-  const args = [executable, '--', '--command-inputs', entry]
+  const args = [executable, '--', preferBinary ? '--command-binary-inputs' : '--command-inputs', entry]
   if (typeof record?.snapshot === 'string' && hash(record.snapshot) === record.snapshotDigest) {
     const previous = join(work, 'generic-checks.json')
     writeFileSync(previous, record.snapshot)
     args.push(previous)
   }
-  const [wat, sources, checks, bodies] = JSON.parse(execFileSync('moonrun', args, options))
+  const [output, sources, checks, bodies] = JSON.parse(execFileSync('moonrun', args, options))
+  const artifactOutput = preferBinary && output.startsWith('wasm:')
+    ? {kind: 'wasm', wasm: output.slice(5), digest: hash(output.slice(5))}
+    : {kind: preferBinary ? 'fallback' : 'wat', wat: output, digest: hash(output)}
   // Resolve each offset against the exact revision read by the compiler.
   const lineStarts = new Map()
   const mapping = bodies.map(([ordinal, path, offset]) => {
@@ -75,14 +81,14 @@ function compile() {
     // Avoid replacing a newer compiler’s entry with an older result.
     if (hash(readFileSync(artifact)) === compiler) {
       mkdirSync(dir, {recursive: true})
-      writeFileSync(temp, JSON.stringify({compiler, inputs, wat, digest: hash(wat), mapping, mappingDigest: hash(JSON.stringify(mapping)), snapshot, snapshotDigest: hash(snapshot)}), {mode: 0o600})
+      writeFileSync(temp, JSON.stringify({compiler, inputs, ...artifactOutput, mapping, mappingDigest: hash(JSON.stringify(mapping)), snapshot, snapshotDigest: hash(snapshot)}), {mode: 0o600})
       renameSync(temp, cacheFile)
     }
   } catch {
     // Cache storage is optional. The compiler output is already available.
     try { rmSync(temp, {force: true}) } catch { /* The directory may be read-only. */ }
   }
-  return {wat, mapping, compiler}
+  return {...artifactOutput, mapping, compiler}
 }
 
 try {
@@ -91,8 +97,12 @@ try {
     if (!compiled.mapping.length) throw new Error('Could not locate any command functions for the source map')
     writeFileSync(join(work, 'mapping.json'), JSON.stringify({mapping: compiled.mapping, compiler: compiled.compiler}))
   }
-  const wat = mapFlag ? compiled.wat : stripTrapMarkers(compiled.wat)
-  process.stdout.write(wat + '\n')
+  if (compiled.kind === 'wasm') {
+    writeFileSync(join(work, 'command.wasm'), Buffer.from(compiled.wasm, 'base64'))
+  } else {
+    const wat = mapFlag ? compiled.wat : stripTrapMarkers(compiled.wat)
+    process.stdout.write(wat + '\n')
+  }
 } catch (error) {
   // moonrun's WasmGC console can route compiler diagnostics to stdout.
   if (error.status && error.stdout?.length) process.stderr.write(error.stdout)

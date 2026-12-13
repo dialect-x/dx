@@ -212,4 +212,5 @@ exit "$DX_TEST_STATUS"`)
   rmSync(work, {recursive: true, force: true})
   rmSync(assembly, {force: true})
   rmSync(record, {force: true})
+  rmSync(record.replace(/\.json$/, '.build.json'), {force: true})
 }

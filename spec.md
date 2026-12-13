@@ -2,7 +2,7 @@
 
 ## Current bootstrap
 
-The MoonBit compiler checks dX source and lowers it to WebAssembly text targeting WasmGC. The same compiler powers scripts, reusable command builds and the resident checker. The standard library is written in dX and embedded at build time.
+The MoonBit compiler checks dX source and targets WasmGC through direct binary emission or WebAssembly text. The same compiler powers scripts, reusable command builds and the resident checker. The standard library is written in dX and embedded at build time.
 
 Start with the [quick start](README.md#quick-start). The following references describe implemented behavior. Goals and milestones below describe work in progress.
 
@@ -170,7 +170,7 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 The resident compiler offers `compile_fixture` for libraries and `compile_command_fixture` for plain commands. Both opt into the MoonBit compiler’s `prefer_binary` callback. Commands reuse reachability and discard analysis, compact function and local indices, omit generated names and export a single `_start` wrapper. An empty command with 129 unused integer functions produces the same 55 bytes as an empty command alone.
 
-Unsupported live expressions, additional layouts, explicit command exports, named modules and source maps use WAT. This preserves branch metadata for `if/likely` and `if/unlikely`. The CLI still uses WAT.
+Unsupported live expressions, additional layouts, explicit command exports, named modules and source maps use WAT. This preserves branch metadata for `if/likely` and `if/unlikely`. Ordinary [`dx build --format wasm`](bench/README.md#direct-command-builds) uses the direct path when supported. It caches either the binary payload or fallback WAT separately from the mapped WAT used by `run`, native builds, WAT output and source maps.
 
 [Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation. Moon selects the [release compiler](bench/README.md#release-compiler-for-scripts) on every invocation. Ordinary Wasm builds may assemble verified cached WAT in parallel with compiler selection. Only a successful match releases the candidate bytes or diagnostics. In a repeat comparison, warm hello and report builds took 78.7 and 116.5 ms. Runs took 87.8 and 102.9 ms. The 50 ms startup target remains open.
 
@@ -306,7 +306,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Connect [direct command emission](#milestones) to ordinary `dx build --format wasm` for supported programs. Trace the release compiler, launcher and command cache first. Keep cache validation tied to the compiler, source graph and output kind. Compare cold and warm builds byte for byte against stripped WAT, including an edit that switches paths. Verify that supported commands build without starting the assembler. Keep WAT output, mapped builds, capabilities, run and native packaging working. Measure end-to-end time separately from resident fixture timings.
+Profile [uncached command builds](bench/README.md#direct-command-builds) for the empty command and a small imported script. Separate compiler selection, process startup, compiler loading, checking, emission and assembly where measurable. Use repeated end-to-end measurements to select the next optimization. Keep one compiler, current source and compiler validation, diagnostic parity, and coverage of both direct and fallback builds.
 
 ## Design goals
 
