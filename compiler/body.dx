@@ -50,7 +50,7 @@
 ; Dispatches on expression behavior.
 ; Distinguishes literals, resolved references, calls, constructors and control flow.
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Int64 i64/T) (Float32 i32/T) (Float64 i64/T) (Local reader/Form)
-  (TestEqual text/T Expr Expr)
+  (TestEqual Expr (option/T symbol/Definition))
   (Project i32/T (array/T Expr))
   (Cast bool/T signature/Type Expr)
   (Native symbol/Definition (array/T signature/Type)) (Function symbol/Definition (array/T signature/Type)) (Call Expr (array/T Argument)) (Primitive text/T (array/T Expr))

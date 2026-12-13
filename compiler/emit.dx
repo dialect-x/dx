@@ -1142,39 +1142,75 @@
       (variant _ Ok (vector/push out 11)))))
 
 ; Capture only a test's final comparison, through setup forms that forward its value.
-(fn/private observe [(expr body/Expr)] body/Expr
+(fn/private observe [(index symbol/T) (caller function/T) (expr body/Expr)] body/Expr
   (match (get expr op)
-    ((Let bindings value) (with expr {op (variant _ Let bindings (observe value))}))
+    ((Let bindings value) (with expr {op (variant _ Let bindings (observe index caller value))}))
     ((Do steps) :when (> (array/length steps) 0)
       (let/* [
         (copy (array/clone steps))
         (last (- (array/length copy) 1))]
-        (do (array/set copy last (observe (array/get copy last)))
+        (do (array/set copy last (observe index caller (array/get copy last)))
           (with expr {op (variant _ Do copy)}))))
-    ((Primitive (:as (:or "=" "i32/=" "i64/=" "f32/=" "f64/=" "text/=") name) (:array left right))
-      (with expr {op (variant _ TestEqual name left right)}))
+    ((Primitive (:or "=" "i32/=" "i64/=" "f32/=" "f64/=" "text/=") (:array _ _))
+      (with expr {op (variant _ TestEqual expr (variant _ None))}))
+    ((Call {op (Function {owner "std/equal" token {value (Symbol "same")}} (:as (:array type) types))} (:array _ _))
+      (match (signature/underlying type)
+        ({head (Builtin) name (:or "i32/T" "i64/T" "bool/T" "text/T")}
+          (with expr {op (variant _ TestEqual expr (variant _ None))}))
+        (_
+          ; Rendering is optional and must satisfy the same bounds as an explicit text/of call.
+          (let/* [
+            (target (match (symbol/lookup index "std/text" (variant _ Function) "of")
+              ((Ok item) item)
+              (_ (return expr))))
+            (sig (match (function/check index target)
+              ((Ok sig) sig)
+              (_ (return expr))))]
+            (match (trait/check index caller (get expr form) "text/of" sig types)
+              ((Ok _) (with expr {op (variant _ TestEqual expr (variant _ Some target))}))
+              (_ expr))))))
     (_ expr)))
 
-(fn/private compare-test [(state State) (name text/T) (left body/Expr) (right body/Expr)]
+; Save the two values in parameter order after evaluating arguments in source order.
+(fn/private compare-test [(state State) (expr body/Expr) (renderer (option/T symbol/Definition))]
   (result/T unit/T signature/Error)
   (let/* [
     (plan (get state plan))
     (out (get state out))
-    (type (try/result (layout state (get left type))))
-    (slot (binary/snapshot (get plan heap) (get plan globals) type))
-    (_ (try/result (expression state left false)))
+    (input (match (get expr op)
+      ((Primitive _ (:array left _)) (get left type))
+      ((Call {op (Function _ (:array type))} _) type)
+      (_ (trap))))
+    (type (try/result (layout state input)))
+    (render (match renderer
+      ((Some target) (variant (option/T Work) Some (try/result (instance state (get expr form) target (array/literal signature/Type input)))))
+      (_ (variant _ None))))
+    (storage (match render ((Some _) (variant binary/Value Ref (binary/text-type (get plan heap)))) (_ type)))
+    (slot (binary/snapshot (get plan heap) (get plan globals) storage (text/= (get (concrete state input) name) "bool/T")))
+    (_ (match (get expr op)
+      ((Primitive _ (:array left right))
+        (do (try/result (expression state left false)) (try/result (expression state right false))))
+      ((Call {type sig} args) (try/result (arguments state (get sig args) args)))
+      (_ (trap))))
+    (b (save state type))
     (a (save state type))
-    (_ (try/result (expression state right false)))
-    (b (save state type))]
-    (do (load out a) (load out b)
-      (if (text/= name "text/=") (call state (variant _ Equal) false)
-        (vector/push out (match (opcode name) ((Some op) op) (_ (trap)))))
+    (record (lambda [(local i32/T) (global i32/T)] unit/T
+      (do (load out local)
+        (match render ((Some work) (call state work false)) (_ ()))
+        (vector/push out 36) (binary/unsigned out global))))]
+    (do
+      (load out a) (load out b)
+      (match (get expr op)
+        ((Primitive "text/=" _) (call state (variant _ Equal) false))
+        ((Primitive name _) (vector/push out (match (opcode name) ((Some op) op) (_ (trap)))))
+        ((Call {op (Function target types)} _) (call state (try/result (instance state (get expr form) target types)) false))
+        (_ (trap)))
       (vector/push out 4) (vector/push out 127)
       (constant out 1)
       (vector/push out 5)
       (constant out 1) (vector/push out 36) (binary/unsigned out slot)
-      (load out a) (vector/push out 36) (binary/unsigned out (+ slot 1))
-      (load out b) (vector/push out 36) (binary/unsigned out (+ slot 2))
+      (apply record a (+ slot 1))
+      (apply record b (+ slot 2))
       (constant out 0)
       (variant _ Ok (vector/push out 11)))))
 
@@ -1187,7 +1223,7 @@
 (fn/private emit [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get expr op)
-      ((TestEqual name left right) (compare-test state name left right))
+      ((TestEqual comparison renderer) (compare-test state comparison renderer))
       ((Try body arm handler) (catch-arm state (get expr type) body arm handler tail))
       ((Throw tag args)
         (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
@@ -1583,7 +1619,7 @@
             ((Some body)
               (let test (and exported (get target private)
                 (match (get token value) ((Symbol name) (text/starts-with name "dx.test:")) (_ false)))
-                (try/result (expression state (if test (observe body) body) true))))
+                (try/result (expression state (if test (observe (get plan symbols) sig body) body) true))))
             ((None) (try/result (host-call state target parameters output (get sig result)))))))
       (variant _ Ok (new binary/Function parameters output (array/of-vector (get state locals))
         (array/of-vector (get state out)))))))

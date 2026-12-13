@@ -163,7 +163,9 @@ Keep `source/load` callable with the same three Wasm arguments when adding anoth
 A defaulted dX parameter still changes the exported Wasm signature.
 Use `checkSource` in `tests/signatures.mjs` to exercise the host calling convention.
 Trace the final test comparison from `emit/observe` through `compare-test` to `binary/snapshot`.
-Keep operand evaluation in source order and read the saved locals on failure.
+For `equal/same`, recognize the resolved standard function and preserve the call when checking for a renderer.
+Use `arguments` to evaluate operands in source order and save them in parameter order.
+Exercise reversed named arguments and a renderer that would trap if called before comparison or on success.
 For text, the globals start as nullable references and the runner reads code units only when the seen flag is set.
 Compare deliberately failing tests as well as passing ones to check operand values, source ranges and replay instructions.
 Assert expected output independently so a shared failure in both runners cannot pass as agreement.

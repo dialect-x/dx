@@ -835,10 +835,9 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Capture failed `equal/same` comparisons in standalone tests, including imports under an alias.
-Start with integers, booleans and text.
-Preserve the selected equality implementation and evaluate both operands once before invoking it.
-Then use `text/Display` for structured values when available.
+Check entry-file test declarations and their bodies with the standalone `check` command.
+Share declaration parsing with the test runner and verify one-shot and resident diagnostics.
+Ignore imported tests and keep ordinary builds independent of test-only code.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1095,7 +1094,10 @@ An unfinished test still reaches the parser.
 For a final primitive numeric or text equality, the generated module records both operands on failure without evaluating either twice.
 Text comparisons expose length and UTF-16 code unit readers so the runner can quote the differing excerpts.
 Only test modules with observed text comparisons need these readers.
-Capturing `equal/same` comparisons still requires the production compiler.
+Both compilers recognize a final `equal/same` comparison by its resolved definition, including aliased imports.
+They preserve argument evaluation order and call the selected equality implementation once.
+On failure they report integers, booleans and text directly and render other values through `text/of` when its bounds hold.
+A missing renderer leaves the test expression and source location intact.
 The standalone compiler checks explicit local annotations in `let` and `let/*` and passes the expected type into generic initializers.
 
 The [source range adapter](compiler/span.dx) reports written forms in closing order to the selector and bracket repair tool.

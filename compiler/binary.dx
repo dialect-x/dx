@@ -494,9 +494,9 @@
 
 ; Reserves a seen flag and two operands for each comparison kind in a test module.
 ; @returns the global index of the seen flag.
-(fn snapshot [(heap Heap) (globals (vector/T Global)) (type Value)] i32/T
+(fn snapshot [(heap Heap) (globals (vector/T Global)) (type Value) (boolean bool/T)] i32/T
   (let/* [
-    (name (match type ((I32) "i32") ((I64) "i64") ((F32) "f32") ((F64) "f64") ((Ref _) "text") (_ (trap))))
+    (name (match type ((I32) (if boolean "bool" "i32")) ((I64) "i64") ((F32) "f32") ((F64) "f64") ((Ref _) "text") (_ (trap))))
     (known (vector/fold (get heap snapshots) -1 (lambda [found item]
       (match (get item reader)
         ((Operands _ index) :when (text/= (get item name) name) index)

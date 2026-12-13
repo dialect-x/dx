@@ -175,10 +175,10 @@
       ((Variant token item args)
         (do (array/for-each args child) (constructor q token item type)))
       ((If condition yes no) (do (visit q condition) (visit q yes) (visit q no)))
-      ((:or (While a b) (TestEqual _ a b) (Try a _ b)) (do (visit q a) (visit q b)))
+      ((:or (While a b) (Try a _ b)) (do (visit q a) (visit q b)))
       ((:or (TryOption _ value handler) (TryResult _ value handler))
         (do (visit q value) (match handler ((Some other) (visit q other)) (_ ()))))
-      ((:or (Cast _ _ value) (Present value) (Rethrow value) (Block _ value) (Leave _ value)
+      ((:or (TestEqual value _) (Cast _ _ value) (Present value) (Rethrow value) (Block _ value) (Leave _ value)
         (Return value) (Raise _ value) (GlobalSet _ value)) (visit q value))
       ((Method item name _ _ inputs args)
         (do
