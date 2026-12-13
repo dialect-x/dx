@@ -35,6 +35,8 @@ For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx tes
 
 For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/bodies_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap. Include shadowed names and a call through an import alias. Check binder identity directly because a wrong reference can still produce the expected result type. For generic calls, compare resolved types with `signatures/same` and inspect the ordered type arguments on the `Function` node. The result token may still name the original type parameter after substitution.
 
+When deferring an argument or literal element, preserve its original position in the typed operands. Check both the result type and the operand order in `bodies_test.dx`. Use distinct caller and callee binders with the same spelling to catch accidental capture. For array literals, compare the one-based element number and the source position on a mismatch.
+
 For lambda annotations, reuse the enclosing signature’s `body-context`. Test a type parameter that shadows a named type and a private type inside a public function. Both should resolve locally. Keep the separate negative test for exposing a private type in a public signature.
 
 For record fields, check opacity before examining field names. Compare declaration tokens across repeated reads and use different type arguments on the same record. Exercise a field whose type mentions both a local declaration in the defining file and a caller type parameter of the same name. Check the checker itself with `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/bodies.dx body arrow`.

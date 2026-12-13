@@ -44,7 +44,9 @@ Direct calls and `apply` infer unconstrained type parameters through arrays, nam
 ./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body filter
 ```
 
-A lambda can use explicit annotations, as in `(lambda [(n i32/T)] bool/T (< n 2))`. The surrounding callback type supplies missing parameter types. If the result is unknown, the checker infers it from the body. Nested lambdas keep access to outer bindings. The checker also understands `array/length` and `array/get`. Try `./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map`.
+A lambda can use explicit annotations, as in `(lambda [(n i32/T)] bool/T (< n 2))`. The surrounding callback type supplies missing parameter types. If the result is unknown, the checker infers it from the body. Nested lambdas keep access to outer bindings. Try `./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map`.
+
+For array operations, check `body clone` and `body init-rest` in the same file. The checker handles `array/literal`, `array/repeat`, `array/length`, `array/get`, `array/set`, `array/fill` and `array/copy` with matching element types. The element can be explicit, as in `(array/literal T)`, or inferred with `_` from the surrounding type or a sibling value. A later element can supply a type for an empty nested literal or a lambda with untyped parameters. Nested type holes and copies that widen reference types still require the bootstrap.
 
 Field reads such as `(get box value)` resolve through record aliases and generic applications. An opaque record allows field access only inside its defining namespace. A misspelled field gets a suggestion when exactly one visible label matches.
 

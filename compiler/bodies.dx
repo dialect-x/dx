@@ -258,6 +258,8 @@
   (pattern signatures/Type) (result signatures/Type) (expected (option/T signatures/Type))]
   (result/T Expr signatures/Error)
   (match (get form value)
+    ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
+      (infer scope form (inference/hint (inference/with-result state result expected) pattern)))
     ((Group 40 (:array {value (Symbol "lambda")} :rest))
       (let context (inference/with-result state result expected)
         (match (signatures/underlying pattern)
@@ -265,10 +267,12 @@
           (_ (infer scope form (inference/hint context pattern))))))
     (_ (infer scope form (inference/hint state pattern)))))
 
-; A later sibling can determine an unannotated callback input. Defer only
+; A later sibling can determine a callback input or an empty array element. Defer only
 ; its checking and keep the resulting expressions in written order.
 (fn/private needs-input [(state inference/T) (form reader/Form) (pattern signatures/Type)] bool/T
   (match (get form value)
+    ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
+      (match (inference/hint state pattern) ((None) true) (_ false)))
     ((Group 40 (:array {value (Symbol "lambda")} {value (Group _ (:as (:array _ _ :rest) params))} :rest))
       (match (signatures/underlying pattern)
         ({head (Builtin) name "->" args types} :when (= (array/length params) (array/length types))
@@ -347,17 +351,65 @@
           (_ (raise (error scope (get arg form) "unsupported Display type in body check"))))))))
     (variant _ Ok (literal scope form "text/T" (variant Op Primitive "text/format" args)))))
 
-(fn/private array-read [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+(fn/private array-value [(scope Scope) (form reader/Form) (name text/T) (element signatures/Type)
+  (args (array/T Expr))] Expr
+  (new Expr form (arrays/of-element (get scope source) form element) (variant Op Primitive name args)))
+
+(fn/private literal-items [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (element signatures/Type) (seed (option/T Expr))] (result/T Expr signatures/Error)
+  (let args (try-result (array/try-init (- (array/length items) 2)
+    (lambda [(i i32/T)] (result/T Expr signatures/Error)
+      (let/* [(token (array/get items (+ 2 i)))
+        (arg (match seed
+          ((Some value) :when (ref/same (get value form) token) value)
+          (_ (try-result (infer scope token (variant _ Some element))))))]
+        (if (signatures/same element (get arg type)) (variant _ Ok arg)
+          (raise (error scope token
+            (text/format "in array element " (+ i 1) ", expected " (signatures/render-type element)
+              ", got " (signatures/render-type (get arg type))))))))))
+    (variant _ Ok (array-value scope form "array/literal" element args))))
+
+(fn/private array-literal [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (expected (option/T signatures/Type))] (result/T Expr signatures/Error)
+  (let/* [(annotation (array/get items 1))
+    (hint (try-result (arrays/literal-hint (get scope context) (get scope source) (array/get items 0) annotation expected)))]
+    (match hint
+      ((Some element) (literal-items scope form items element (variant _ None)))
+      ((None) :when (= (array/length items) 2)
+        (raise (error scope annotation "cannot infer array element type, replace '_' with an element type")))
+      ((None)
+        (let seed (try-result (infer scope (array/get items (arrays/seed items 2))))
+          (literal-items scope form items (get seed type) (variant _ Some seed)))))))
+
+(fn/private array-repeat [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (expected (option/T signatures/Type))] (result/T Expr signatures/Error)
+  (let/* [(_ (try-result (check-count scope items 1 "array/repeat" 2)))
+    (hint (match expected ((Some type) (arrays/element type)) ((None) (variant _ None))))
+    (value (try-result (infer scope (array/get items 1) hint)))
+    (int (builtin scope form "i32/T"))
+    (count (try-result (infer scope (array/get items 2) (variant _ Some int))))]
+    (do (try-result (check-argument scope "array/repeat" 1 int count))
+      (variant _ Ok (array-value scope form "array/repeat" (get value type) (array/literal Expr value count))))))
+
+; All operations take the receiver first. Only operand three can be
+; something other than an index or count after that.
+(fn/private array-operation [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
   (result/T Expr signatures/Error)
-  (let/* [(arity (if (text/= name "array/get") 2 1))
+  (let/* [(arity (match name ("array/length" 1) ("array/get" 2) ("array/set" 3) ("array/fill" 4) ("array/copy" 5) (_ (trap))))
     (_ (try-result (check-count scope items 1 name arity)))
     (input (try-result (infer scope (array/get items 1))))
-    (type (try-result (arrays/result-type name (get input type) (get scope source) (get input form))))
-    (args (if (= arity 1) (array/literal Expr input)
-      (let/* [(expected (builtin scope form "i32/T"))
-        (index (try-result (infer scope (array/get items 2) (variant _ Some expected))))]
-        (do (try-result (check-argument scope name 1 expected index))
-          (array/literal Expr input index)))))]
+    (element (try-result (arrays/require-element (get input type) (get scope source) (get input form))))
+    (int (builtin scope form "i32/T"))
+    (type (match name ("array/length" int) ("array/get" element) (_ (builtin scope form "unit/T"))))
+    (args (try-result (array/try-init arity
+      (lambda [(i i32/T)] (result/T Expr signatures/Error)
+        (if (= i 0) (variant _ Ok input)
+          (let/* [(copy (and (= i 2) (text/= name "array/copy")))
+            (hint (if copy (get input type) (if (= i 2) element int)))
+            (arg (try-result (infer scope (array/get items (+ i 1)) (variant _ Some hint))))]
+            (do (if copy (do (try-result (arrays/require-element (get arg type) (get scope source) (get arg form))) ()) ())
+              (try-result (check-argument scope name i hint arg))
+              (variant _ Ok arg))))))))]
     (variant _ Ok (new Expr form type (variant Op Primitive name args)))))
 
 (fn/private resolved-field [(state inference/T) (field records/Field)] records/Field
@@ -513,7 +565,10 @@
             (_ (call scope form items name 2 (try-result (infer scope callee)))))))
       (_ :when (symbols/imports (get scope index) (get scope owner) name "std/text" "format")
         (format-text scope form items))
-      ((:or "array/get" "array/length") (array-read scope form items name))
+      ("array/literal" :when (> (array/length items) 1) (array-literal scope form items expected))
+      ("array/repeat" (array-repeat scope form items expected))
+      ((:or "array/get" "array/length" "array/set" "array/fill" "array/copy")
+        (array-operation scope form items name))
       ((:or "and" "or") (primitive scope form items name (- (array/length items) 1) "bool/T" "bool/T"))
       ("!" (primitive scope form items name 1 "bool/T" "bool/T"))
       ((:or "i32/+" "i32/-" "i32/*") (primitive scope form items name 2 "i32/T" "i32/T"))

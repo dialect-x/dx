@@ -1,18 +1,52 @@
 (import reader)
 (import signatures)
 (import sources)
+(import std/option)
 (import std/result)
 (import std/text)
 
-; Keep the resolved element type, including its generic binder or declaration.
-(fn result-type [(name text/T) (input signatures/Type) (source sources/Source) (token reader/Form)]
-  (result/T signatures/Type signatures/Error)
+(fn of-element [(source sources/Source) (token reader/Form) (element signatures/Type)] signatures/Type
+  (new signatures/Type source token "array/T" (variant _ Builtin) (array/literal signatures/Type element)))
+
+(fn element [(input signatures/Type)] (option/T signatures/Type)
   (match (signatures/underlying input)
-    ({head (Builtin) name "array/T" args (:array element)}
-      (match name
-        ("array/get" (variant _ Ok element))
-        ("array/length" (variant _ Ok
-          (new signatures/Type source token "i32/T" (variant _ Builtin) (array/literal signatures/Type))))
-        (_ (raise (new signatures/Error source token (text/format "unsupported array operation '" name "'"))))))
-    (_ (raise (new signatures/Error source token
+    ({head (Builtin) name "array/T" args (:array item)} (variant _ Some item))
+    (_ (variant _ None))))
+
+(fn require-element [(input signatures/Type) (source sources/Source) (token reader/Form)]
+  (result/T signatures/Type signatures/Error)
+  (match (element input)
+    ((Some item) (variant _ Ok item))
+    ((None) (raise (new signatures/Error source token
       (text/format "expected an array, got " (signatures/render-type input)))))))
+
+(fn literal-hint [(ctx signatures/Context) (source sources/Source) (head reader/Form)
+  (annotation reader/Form) (expected (option/T signatures/Type))] (result/T (option/T signatures/Type) signatures/Error)
+  (match (get annotation value)
+    ((Symbol "_")
+      (match expected
+        ((None) (variant _ Ok (variant _ None)))
+        ((Some type)
+          (match (element type)
+            ((Some item) (variant _ Ok (variant _ Some item)))
+            ((None) (raise (new signatures/Error source head
+              (text/format "expected " (signatures/render-type type) ", got an array literal"))))))))
+    (_ (variant _ Ok (variant _ Some (try-result (signatures/annotation ctx annotation)))))))
+
+(fn/private untyped [(params (array/T reader/Form)) (i i32/T)] bool/T
+  (and (< i (array/length params))
+    (match (get (array/get params i) value)
+      ((Symbol _) true)
+      (_ (untyped params (+ i 1))))))
+
+; Without a contextual type, an empty nested literal or an unannotated
+; callback may need the type of a later item. Fall back to the first
+; item for its diagnostic when every item needs context.
+(fn seed [(items (array/T reader/Form)) (i i32/T)] i32/T
+  (if (= i (array/length items)) 2
+    (match (get (array/get items i) value)
+      ((Group 40 (:array {value (Symbol "array/literal")} {value (Symbol "_")}))
+        (seed items (+ i 1)))
+      ((Group 40 (:array {value (Symbol "lambda")} {value (Group _ params)} :rest))
+        :when (untyped params 1) (seed items (+ i 1)))
+      (_ i))))

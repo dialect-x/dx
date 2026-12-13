@@ -274,3 +274,23 @@
     (match (bodies/check index (signature index "f"))
       ((Ok {op (Primitive "text/format" (:array {op (Call _ _)} {op (Bool true)}))}) true)
       (_ false))))
+
+(test "an empty array literal keeps the caller binder and its argument position"
+  (let/* [(index (index-of "(fn (pick T) [(xs (array/T T)) (x T)] T x) (fn (f T) [(x T)] T (pick (array/literal _) x))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {op (Call {op (Function _ (:array element))} (:array
+        {type {args (:array stored)} op (Primitive "array/literal" (:array))}
+        {type value op (Local _)}))})
+        (and (signatures/same stored element) (signatures/same element value)
+          (signatures/same element (get sig result))
+          (! (signatures/same element (get (signature index "pick") result)))))
+      (_ false))))
+
+(test "array writes keep receiver index and stored value in source order"
+  (let index (index-of "(fn f [(x bool/T)] unit/T (array/set (array/repeat x 3) 1 false))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {type {name "unit/T"} op (Primitive "array/set" (:array
+        {type {args (:array {name "bool/T"})} op (Primitive "array/repeat" (:array {op (Local _)} {op (Int 3)}))}
+        {op (Int 1)} {op (Bool false)}))}) true)
+      (_ false))))
