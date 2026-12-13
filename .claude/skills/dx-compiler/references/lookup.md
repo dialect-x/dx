@@ -59,7 +59,7 @@ printf '%s\n' '(fn double [(x i32/T)] i32/T (* x 2))' |
     console.log(new WebAssembly.Instance(module).exports.double(21))'
 ```
 
-This prints `42`. Use `--entry` and a read grant as for graph checks. The selected name becomes the sole export. Select a monomorphic entry. Reachable generic helpers specialize at calls with `i32/T` or `bool/T` type arguments. Both use Wasm `i32` storage. The exported function accepts any nonzero integer as true.
+This prints `42`. Use `--entry` and a read grant as for graph checks. The selected name becomes the sole export. Select a monomorphic entry. Reachable generic helpers specialize at calls with `i32/T`, `bool/T`, `unit/T` or `text/T` type arguments. The first three use Wasm `i32` storage. Exported functions accept any nonzero integer as true and ignore the host value of a unit argument.
 
 To inspect the reader’s own private separator predicate, run the query in its defining namespace.
 
@@ -67,7 +67,9 @@ To inspect the reader’s own private separator predicate, run the query in its 
 ./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx emit separator | wasm-tools print -
 ```
 
-The result contains just the predicate. The other reader functions still need text and aggregate support. For diagnostics check stderr, a nonzero exit status and empty stdout. See [migration tests](migration.md#executable-output) for coverage.
+The result contains just the predicate. Replace `separator` with `atom-end` or `comment-end` to inspect text scanning. Supply text from another WasmGC module with a `(ref $text)` result and `(type $text (array (mut i16)))`. See `checkTextEmission` in [the comparison suite](../../../../tests/signatures.mjs) for a runnable adapter.
+
+For diagnostics check stderr, a nonzero exit status and empty stdout. See [migration tests](migration.md#executable-output) for coverage.
 
 ### Checking one function body
 

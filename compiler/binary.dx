@@ -1,5 +1,6 @@
 (import std/array)
 (import std/bytes)
+(import std/equal)
 (import std/iter)
 (import std/map)
 (import std/utf8)
@@ -33,60 +34,148 @@
 (fn/private section [(out (vector/T i32/T)) (id i32/T) (data (vector/T i32/T))] unit/T
   (do (vector/push out id) (sized out data)))
 
-(struct Function [(parameters i32/T) (locals i32/T) (instructions bytes/T)])
+(enum Value (I32) (Text) :derive [equal/Eq])
+(struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
+  (uses-text bool/T) (instructions bytes/T)])
 
-; All parameters and the single result are i32, so arity identifies a type.
-; Assign indices in first-use order, independent of hash table iteration.
-(fn/private type-index [(indices (map/T i32/T i32/T)) (arities (vector/T i32/T)) (count i32/T)] i32/T
-  (match (map/get indices count)
-    ((Some index) index)
-    ((None)
-      (let index (vector/length arities)
-        (do (map/put indices count index)
-          (vector/push arities count)
-          index)))))
+; Reference type zero is reserved only when a reachable signature, local
+; or instruction needs the packed UTF-16 array.
+(fn/private text-reference [(type Value)] bool/T
+  (match type ((Text) true) ((I32) false)))
 
-(fn/private function-type [(out (vector/T i32/T)) (parameters i32/T)] unit/T
-  (do (vector/push out 96)
-    (unsigned out parameters)
-    (iter/for-each (iter/range 0 parameters) (lambda [_] (vector/push out 127)))
-    (vector/push out 1)
-    (vector/push out 127)))
+(fn/private needs-text [(item Function)] bool/T
+  (or (get item uses-text) (text-reference (get item result))
+    (array/any (get item parameters) text-reference) (array/any (get item locals) text-reference)))
+
+(fn value [(out (vector/T i32/T)) (type Value)] unit/T
+  (match type
+    ((I32) (vector/push out 127))
+    ((Text) (do (vector/push out 100) (signed out 0)))))
+
+(fn/private function-type [(item Function)] (array/T i32/T)
+  (let/* [(out ((vector/create i32/T))) (params (get item parameters))]
+    (do (vector/push out 96)
+      (unsigned out (array/length params))
+      (array/for-each params (lambda [param] (value out param)))
+      (vector/push out 1)
+      (value out (get item result))
+      (array/of-vector out))))
+
+; Intern the exact wire layout, one byte per key code unit. The vector
+; keeps first-use order independent of hash table iteration.
+(fn/private type-index [(indices (map/T text/T i32/T)) (entries (vector/T (array/T i32/T)))
+  (layout (array/T i32/T))] i32/T
+  (let key (text/from-code-units layout 0 (array/length layout))
+    (match (map/get indices key)
+      ((Some index) index)
+      ((None)
+        (let index (vector/length entries)
+          (do (map/put indices key index)
+            (vector/push entries layout)
+            index))))))
+
+; Coalesce adjacent locals without changing local indices.
+(fn/private local-groups [(out (vector/T i32/T)) (locals (array/T Value))
+  (start i32/T) (end i32/T) (count i32/T)] i32/T
+  (if (= start (array/length locals)) count
+    (let type (array/get locals start)
+      (if (and (< end (array/length locals))
+        (equal/same type (array/get locals end)))
+        (local-groups out locals start (+ end 1) count)
+        (do (unsigned out (- end start))
+          (value out type)
+          (local-groups out locals end (+ end 1) (+ count 1)))))))
 
 (fn/private function-body [(out (vector/T i32/T)) (item Function)] unit/T
-  (let/* [(body ((vector/create i32/T))) (locals (get item locals))]
+  (let/* [(body ((vector/create i32/T))) (groups ((vector/create i32/T)))]
     (do
-      (if (= locals 0) (vector/push body 0)
-        (do (vector/push body 1)
-          (unsigned body locals)
-          (vector/push body 127)))
+      (unsigned body (local-groups groups (get item locals) 0 1 0))
+      (vector/fold groups () (lambda [_ b] (vector/push body b)))
       (append body (get item instructions))
       (vector/push body 11)
       (sized out body))))
 
+; Each literal owns one nullable global and one passive data segment.
+; The start function fills the globals once and drops the source bytes.
+(fn/private globals [(out (vector/T i32/T)) (count i32/T)] unit/T
+  (let fields ((vector/create i32/T))
+    (do (unsigned fields count)
+      (iter/for-each (iter/range 0 count) (lambda [_]
+        (array/for-each (array/literal i32/T 99 0 1 208 0 11) (lambda [b] (vector/push fields b)))))
+      (section out 6 fields))))
+
+(fn/private initializer [(code (vector/T i32/T)) (literals (array/T text/T))] unit/T
+  (let body ((vector/create i32/T))
+    (do (vector/push body 0)
+      (array/fold literals 0 (lambda [index literal]
+        (do
+          ; array.new_data 0 index takes a byte offset and an element count.
+          (vector/push body 65)
+          (signed body 0)
+          (vector/push body 65)
+          (signed body (text/code-unit-length literal))
+          (vector/push body 251)
+          (vector/push body 9)
+          (unsigned body 0)
+          (unsigned body index)
+          (vector/push body 36)
+          (unsigned body index)
+          (vector/push body 252)
+          (vector/push body 9)
+          (unsigned body index)
+          (+ index 1))))
+      (vector/push body 11)
+      (sized code body))))
+
+(fn/private data-section [(out (vector/T i32/T)) (literals (array/T text/T))] unit/T
+  (let data ((vector/create i32/T))
+    (do (unsigned data (array/length literals))
+      (array/for-each literals (lambda [literal]
+        (let count (text/code-unit-length literal)
+          (do (vector/push data 1)
+            (unsigned data (* 2 count))
+            (iter/for-each (iter/range 0 count) (lambda [i]
+              (let unit (text/code-unit-at literal i)
+                (do (vector/push data (i32/& unit 255))
+                  (vector/push data (i32/>>> unit 8))))))))))
+      (section out 11 data))))
+
+(fn/private index-section [(out (vector/T i32/T)) (id i32/T) (index i32/T)] unit/T
+  (let payload ((vector/create i32/T))
+    (do (unsigned payload index) (section out id payload))))
+
 ; Function indices are positions in the reachable array. The entry at
 ; index zero is the sole export. Calls in each body use those same indices.
-(fn module [(name text/T) (items (array/T Function))] bytes/T
+(fn module [(name text/T) (items (array/T Function))
+  (literals (array/T text/T) :default (array/literal _))] bytes/T
   (let/* [(out ((vector/create i32/T)))
-    (indices ((map/create i32/T i32/T)))
-    (arities ((vector/create i32/T)))
+    (indices ((map/create text/T i32/T)))
+    (entries ((vector/create (array/T i32/T))))
     (types ((vector/create i32/T)))
     (functions ((vector/create i32/T)))
     (label ((vector/create i32/T)))
     (exports ((vector/create i32/T)))
     (code ((vector/create i32/T)))
-    (count (array/length items))]
+    (count (array/length items))
+    (initialize (> (array/length literals) 0))
+    (total (if initialize (+ count 1) count))]
     (do
       (if (= count 0) (trap) ())
       (array/for-each (array/literal i32/T 0 97 115 109 1 0 0 0) (lambda [b] (vector/push out b)))
 
-      (unsigned functions count)
+      (if (or initialize (array/any items needs-text))
+        (vector/push entries (array/literal i32/T 94 119 1)) ())
+      (unsigned functions total)
       (array/for-each items (lambda [item]
-        (unsigned functions (type-index indices arities (get item parameters)))))
-      (unsigned types (vector/length arities))
-      (vector/fold arities () (lambda [_ n] (function-type types n)))
+        (unsigned functions (type-index indices entries (function-type item)))))
+      (if initialize
+        (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0))) ())
+      (unsigned types (vector/length entries))
+      (vector/fold entries () (lambda [_ entry]
+        (array/for-each entry (lambda [b] (vector/push types b)))))
       (section out 1 types)
       (section out 3 functions)
+      (if initialize (globals out (array/length literals)) ())
 
       (match (utf8/encode name)
         ((Ok data) (append label data))
@@ -97,7 +186,12 @@
       (unsigned exports 0)
       (section out 7 exports)
 
-      (unsigned code count)
+      (if initialize
+        (do (index-section out 8 count)
+          (index-section out 12 (array/length literals))) ())
+      (unsigned code total)
       (array/for-each items (lambda [item] (function-body code item)))
+      (if initialize (initializer code literals) ())
       (section out 10 code)
+      (if initialize (data-section out literals) ())
       (bytes out))))

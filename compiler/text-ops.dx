@@ -1,0 +1,46 @@
+(import binary)
+(import std/bytes)
+
+; Type index zero is the packed UTF-16 array. The module writer appends
+; the final end instruction. Each helper is shared by all its call sites.
+
+; Parameters 0..2 hold source, start, end. Locals 3..6 hold the result,
+; the source index, the current code unit and the pending high surrogate flag.
+(fn slice [] binary/Function
+  (let/* [(text (variant binary/Value Text)) (int (variant binary/Value I32))]
+    (new binary/Function (array/literal binary/Value text int int) text
+      (array/literal binary/Value text int int int) true
+      (bytes/of-array (array/literal i32/T
+        32 1 32 2 75                       ; start > end, unsigned
+        32 2 32 0 251 15 75 114            ; or end > array.len(source)
+        4 64 0 11                          ; trap before allocating
+        32 2 32 1 107 251 7 0 33 3        ; result = array.new_default(end - start)
+        32 1 33 4                          ; index = start
+        2 64 3 64                          ; block, loop
+        32 4 32 2 70 13 1                 ; exit at end
+        32 0 32 4 251 13 0 33 5           ; unit = array.get_u(source, index)
+        32 6 32 5 65 10 118 65 55 70 71   ; pending != (unit >>> 10 == 55)
+        4 64 0 11                          ; trap on missing or unexpected low surrogate
+        32 5 65 10 118 65 54 70 33 6      ; pending = (unit >>> 10 == 54)
+        32 3 32 4 32 1 107 32 5 251 14 0  ; result[index - start] = unit
+        32 4 65 1 106 33 4 12 0           ; increment index and repeat
+        11 11                              ; end loop and block
+        32 6 4 64 0 11                    ; trap on trailing high surrogate
+        32 3)))))                          ; return result
+
+; Parameters 0 and 1 hold the two arrays. Locals 2 and 3 hold length and index.
+(fn equal [] binary/Function
+  (let/* [(text (variant binary/Value Text)) (int (variant binary/Value I32))]
+    (new binary/Function (array/literal binary/Value text text) int
+      (array/literal binary/Value int int) true
+      (bytes/of-array (array/literal i32/T
+        32 0 32 1 211 4 64 65 1 15 11     ; return true on ref.eq
+        32 0 251 15 34 2 32 1 251 15 71   ; save length and compare lengths
+        4 64 65 0 15 11                    ; return false on mismatch
+        3 64                               ; loop
+        32 3 32 2 70 4 64 65 1 15 11      ; return true at end
+        32 0 32 3 251 13 0                ; array.get_u(left, index)
+        32 1 32 3 251 13 0 71             ; compare with array.get_u(right, index)
+        4 64 65 0 15 11                    ; return false on mismatch
+        32 3 65 1 106 33 3 12 0           ; increment index and repeat
+        11 0)))))                          ; end loop, unreachable

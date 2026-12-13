@@ -4,8 +4,8 @@ The bootstrap compiles the dX components into WasmGC commands. Run these command
 
 | Stage | Files under `compiler/` | First check |
 | --- | --- | --- |
-| Wasm sections, immediates and function bodies | `binary.dx` | `./dx test compiler/binary_test.dx` |
-| Lowering and reachable calls | `emit.dx`, `lookup.dx` | `node tests/signatures.mjs --emit` |
+| Wasm sections, mixed signatures, locals and literal data | `binary.dx` | `./dx test compiler/binary_test.dx` |
+| Lowering, reachable calls and text helpers | `emit.dx`, `lookup.dx`, `text-ops.dx` | `node tests/signatures.mjs --emit` |
 | Forms and spans | `reader.dx`, `ranges.dx` | `tests/commands.sh source-ranges` |
 | Files, imports, inline namespaces | `modules.dx`, `sources.dx`, `deps.dx` | `./dx test compiler/sources_test.dx` |
 | Names and visibility | `symbols.dx`, `lookup.dx` | `./dx test compiler/symbols_test.dx` |
@@ -86,3 +86,7 @@ Reserve function indices on discovery so recursive calls see a stable target. Te
 For specialization, compare declaration identity and resolved type arguments before reusing a function index. Equal Wasm storage types alone cannot establish dX type identity. Test two instantiations, a repeated one through another generic and a recursive call. Probe exported booleans with raw host values such as `-1` and `2`.
 
 For match lowering, check both the number of subject calls in the emitted code and a trap in a skipped guard. Test ranges spanning the signed boundary and the full integer domain. For a private compiler helper, append a public wrapper to the bootstrap input in memory and emit the original helper directly from its source file.
+
+When adding a Wasm value type, exercise a conditional, match result, local and reordered labeled argument of that type. Use the destination parameter layout for argument spills. A trapping expression has no normal value but Wasm still checks the types of local reloads. Preserve unreachable control flow after a nested block whose arms all exit. Check validation as well as the runtime trap.
+
+Pass the same foreign GC reference to the bootstrap and migrated functions to check interoperability and identity. Compare freshly allocated text results by reading code units. Include malformed input from a foreign array when testing UTF-16 validation.

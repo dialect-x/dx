@@ -24,14 +24,13 @@ function query(input, status = 0, {root, file, name = 'f', standard = false, kin
   return (status ? result.stderr : result.stdout).toString().trimEnd()
 }
 
-function bootstrapExport(input, name) {
-  const wat = compiler.compile(input, '{}')
+function assemble(wat) {
   const reference = execFileSync('wasm-tools', ['parse', '-'], {input: wat})
-  return new WebAssembly.Instance(new WebAssembly.Module(reference)).exports[name]
+  return new WebAssembly.Instance(new WebAssembly.Module(reference)).exports
 }
 
-function compareEmission(input, cases, {name = 'f', fromFile = false, traps = []} = {}) {
-  const expected = bootstrapExport(input, name)
+function compareEmission(input, cases, {name = 'f', fromFile = false, traps = [], read = x => x} = {}) {
+  const expected = assemble(compiler.compile(input, '{}'))[name]
   if (fromFile) writeFileSync(entry, input)
   const source = fromFile ? {root: dir, file: 'main.dx'} : {}
   const bytes = query(fromFile ? '' : input, 0, {...source, kind: 'emit', name})
@@ -41,8 +40,9 @@ function compareEmission(input, cases, {name = 'f', fromFile = false, traps = []
   assert.deepEqual(WebAssembly.Module.exports(module), [{name, kind: 'function'}])
   const actual = new WebAssembly.Instance(module).exports[name]
   assert.equal(actual.length, expected.length)
-  for (const args of cases) {
-    assert.equal(actual(...args), expected(...args), input + ' with ' + args)
+  for (const [i, args] of cases.entries()) {
+    // WasmGC references have no implicit string conversion.
+    assert.equal(read(actual(...args)), read(expected(...args)), input + ' case ' + i)
   }
   for (const args of traps) {
     assert.throws(() => expected(...args), WebAssembly.RuntimeError)
@@ -75,21 +75,108 @@ function checkScalarMatches(min, max) {
     '(fn f [(x i32/T)] i32/T (match (step x) ((:or 1 3) 7) ((:range 4 8) 9) (_ 0)))', boundaries)
   const wat = execFileSync('wasm-tools', ['print', '-'], {input: subject, encoding: 'utf8'})
   assert.equal(wat.match(/\bcall \d+/g)?.length, 1)
+  assert.doesNotMatch(wat, /\(array /)
   compareEmission('(fn f [(n i32/T)] i32/T (match n (0 7) ((:as _ k) (f (- k 1)))))', [[0], [1], [100000]])
+}
 
-  // Expose the private reader predicate to the bootstrap without duplicating its rules.
+function checkReader(min, max, pack) {
+  // Expose the private scanner functions without duplicating their rules.
   const file = 'compiler/reader.dx'
-  const expected = bootstrapExport(readFile(file) + '\n(fn probe [(c i32/T)] bool/T (separator c))', 'probe')
-  const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'separator'})
-  const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.separator
-  for (let c = 0; c <= 0xffff; c++) assert.equal(actual(c), expected(c), 'separator ' + c)
-  for (const c of [min, -1, 0x10000, max]) assert.equal(actual(c), expected(c), 'separator ' + c)
+  const expected = assemble(compiler.compile(readFile(file) + `
+(fn probe [(c i32/T)] bool/T (separator c))
+(fn scan-atom [(s text/T) (i i32/T)] i32/T (atom-end s i))
+(fn scan-comment [(s text/T) (i i32/T)] i32/T (comment-end s i))`, '{}'))
+  function emit(name) {
+    const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name})
+    return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
+  }
+  const separator = emit('separator')
+  for (let c = 0; c <= 0xffff; c++) assert.equal(separator(c), expected.probe(c), 'separator ' + c)
+  for (const c of [min, -1, 0x10000, max]) assert.equal(separator(c), expected.probe(c), 'separator ' + c)
+
+  const texts = ['', 'abc', '()[]{}";,', 'hi🙂a\u2003b\u00a0c', '\r\n; (🙂)\n', 'a'.repeat(100000) + '\n']
+  for (const kind of ['atom', 'comment']) {
+    const actual = emit(kind + '-end')
+    const reference = expected['scan-' + kind]
+    for (const s of texts) {
+      const value = pack(s)
+      const starts = s.length > 100 ? [0, 1, s.length - 1, s.length] : Array.from({length: s.length + 1}, (_, i) => i)
+      for (const at of starts) {
+        assert.equal(actual(value, at), reference(value, at), kind + ' at ' + at + ' of ' + s.length)
+      }
+      for (const at of [-1, s.length + 1, max]) {
+        assert.throws(() => reference(value, at), WebAssembly.RuntimeError)
+        assert.throws(() => actual(value, at), WebAssembly.RuntimeError)
+      }
+    }
+  }
+}
+
+function checkTextEmission(min, max) {
+  // Use the same independent packed array with both compiler outputs.
+  const text = assemble(`(module
+    (type $t (array (mut i16)))
+    (func (export "make") (param i32) (result (ref $t)) (array.new_default $t (local.get 0)))
+    (func (export "put") (param (ref $t) i32 i32) (array.set $t (local.get 0) (local.get 1) (local.get 2)))
+    (func (export "get") (param (ref $t) i32) (result i32) (array.get_u $t (local.get 0) (local.get 1)))
+    (func (export "len") (param (ref $t)) (result i32) (array.len (local.get 0))))`)
+  function pack(s) {
+    const value = text.make(s.length)
+    for (let i = 0; i < s.length; i++) text.put(value, i, s.charCodeAt(i))
+    return value
+  }
+  function read(value) {
+    return Array.from({length: text.len(value)}, (_, i) => String.fromCharCode(text.get(value, i))).join('')
+  }
+  checkReader(min, max, pack)
+  const a = pack('A🙂B')
+  const b = pack('A🙂B')
+  const c = pack('A🙂C')
+  const empty = pack('')
+  // Reordered labels need typed spills. The two id specializations and
+  // length have the same arity but distinct parameter or result layouts.
+  compareEmission([
+    '(fn/private (id A) [(v A)] A v)',
+    '(fn/private size [(s text/T)] i32/T (text/code-unit-length s))',
+    '(fn/private pick [(x text/T) (index i32/T)] i32/T (text/code-unit-at x index))',
+    '(fn f [(s text/T) (i i32/T)] i32/T',
+    '  (let/* [(t (id s)) (n (size t)) (u (if (< i n) t s))]',
+    '    (pick :index (id i) :x u)))',
+  ].join('\n'), [[a, 0], [a, 1], [a, 2], [a, 3]], {traps: [[a, -1], [a, 4], [empty, 0]]})
+  compareEmission('(fn f [(x text/T) (y text/T) (b bool/T)] text/T (if b x y))',
+    [[a, b, -1], [a, b, 0]])
+  // Bottom can inhabit text even in a reordered spill or an unreachable local.
+  for (const input of [
+    '(fn/private g [(s text/T) (n i32/T)] text/T s) (fn f [] text/T (g :n 1 :s (trap)))',
+    '(fn f [] text/T (let x (trap) x))',
+    '(fn f [] text/T (if true (trap) (trap)))',
+    '(fn f [] text/T (match true (true (trap)) (false (trap))))',
+  ]) compareEmission(input, [], {traps: [[]]})
+  compareEmission('(fn f [(x unit/T)] unit/T x)', [[-1], [0], [2]])
+  compareEmission('(fn/private g [(s text/T :default "abc")] text/T s) ' +
+    '(fn f [(i i32/T)] text/T (match i (0 (g)) (_ "xyz")))', [[0], [1]], {read})
+  const pairs = [[a, a], [a, b], [a, c], [a, empty], [empty, pack('')]]
+  for (const op of ['text/=', 'ref/same']) {
+    compareEmission(`(fn f [(x text/T) (y text/T)] bool/T (${op} x y))`, pairs)
+  }
+  compareEmission('(fn f [(s text/T)] i32/T (match s ("A🙂B" 1) ("" 2) (_ 3)))',
+    [[a], [b], [c], [empty]])
+  compareEmission('(fn f [(s text/T) (lo i32/T) (hi i32/T)] text/T (text/slice s lo hi))',
+    [[a, 0, 4], [a, 1, 3], [a, 2, 2], [empty, 0, 0]], {
+      read, traps: [[a, -1, 1], [a, 3, 1], [a, 0, 5], [a, 1, 2], [a, 2, 3], [pack('\udc00'), 0, 1]],
+    })
+  const literal = '🙂a'.repeat(4000)
+  const bytes = compareEmission(`(fn f [] text/T "${literal}")`, [[]], {read})
+  const f = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.f
+  assert.equal(f(), f())
+  compareEmission('(fn f [] bool/T (ref/same "🙂" "🙂"))', [[]])
 }
 
 function checkEmission() {
   const min = -2147483648
   const max = 2147483647
   checkScalarMatches(min, max)
+  checkTextEmission(min, max)
   for (const n of [min, -65, -64, -1, 0, 63, 64, max]) {
     compareEmission(`(fn f [] i32/T ${n})`, [[]])
   }
@@ -160,10 +247,10 @@ function checkEmission() {
   compareEmission('(fn/private (loop A) [(n i32/T) (v A)] A (if (= n 0) v (loop (- n 1) v))) ' +
     '(fn f [(b bool/T)] bool/T (loop 100000 b))', [[0], [1], [-1]])
   // A failure after writing the first operand must leave stdout empty.
-  assert.match(query('(fn (g A) [(x A)] i32/T 0)\n(fn f [] i32/T\n  (+ 1 (g "s")))', 1, {kind: 'emit'}),
+  assert.match(query('(fn (g A) [(x A)] i32/T 0)\n(fn f [] i32/T\n  (+ 1 (g (i64/literal "1"))))', 1, {kind: 'emit'}),
     /^<stdin>:3:8: .*unsupported/)
   assert.match(query('(fn (f A) [] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:6: .*unsupported generic/)
-  assert.match(query('(fn f [(x text/T)] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:11: .*unsupported/)
+  assert.match(query('(fn f [(x i64/T)] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:11: .*unsupported/)
 }
 
 function bootstrap(input) {

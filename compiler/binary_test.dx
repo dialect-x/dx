@@ -19,10 +19,14 @@
           (and (equal/same (array/of-vector signed) (octets (leb128/encode-s64 (i64/from-i32 n))))
             (equal/same (array/of-vector unsigned) (octets (leb128/encode-u32 n)))))))))
 
+(fn/private scalar [(params i32/T) (locals i32/T) (body bytes/T)] binary/Function
+  (let number (variant binary/Value I32)
+    (new binary/Function (array/repeat number params) number (array/repeat number locals) false body)))
+
 ; Compare complete modules with wasm-tools parse output for these functions.
 ; (func (export "f") (result i32) i32.const 42)
 (test "constant export has no locals or imports and one function end"
-  (let item (new binary/Function 0 0 (bytes/of-array (array/literal i32/T 65 42)))
+  (let item (scalar 0 0 (bytes/of-array (array/literal i32/T 65 42)))
     (equal/same (octets (binary/module "f" (array/literal binary/Function item)))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 5 1 96 0 1 127
@@ -32,7 +36,7 @@
 
 ; (func (export "倍") (param i32) (result i32) (local i32 ... x128) local.get 0)
 (test "export and body sizes count UTF-8 bytes and multibyte local counts"
-  (let item (new binary/Function 1 128 (bytes/of-array (array/literal i32/T 32 0)))
+  (let item (scalar 1 128 (bytes/of-array (array/literal i32/T 32 0)))
     (equal/same (octets (binary/module "倍" (array/literal binary/Function item)))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 6 1 96 1 127 1 127
@@ -45,9 +49,9 @@
 ; (func (result i32) i32.const 7)
 (test "functions keep call indices and share types across nonadjacent arities"
   (let items (array/literal binary/Function
-    (new binary/Function 0 0 (bytes/of-array (array/literal i32/T 16 2 16 1)))
-    (new binary/Function 1 0 (bytes/of-array (array/literal i32/T 32 0)))
-    (new binary/Function 0 0 (bytes/of-array (array/literal i32/T 65 7))))
+    (scalar 0 0 (bytes/of-array (array/literal i32/T 16 2 16 1)))
+    (scalar 1 0 (bytes/of-array (array/literal i32/T 32 0)))
+    (scalar 0 0 (bytes/of-array (array/literal i32/T 65 7))))
     (equal/same (octets (binary/module "f" items))
       (array/literal i32/T 0 97 115 109 1 0 0 0
         1 10 2 96 0 1 127 96 1 127 1 127
@@ -57,10 +61,66 @@
 
 (test "function and body counts and type indices cross the one-byte boundary"
   (let/* [(instructions (bytes/of-array (array/literal i32/T 65 0)))
-    (items (array/init 129 (lambda [n] (new binary/Function n 0 instructions))))]
+    (items (array/init 129 (lambda [n] (scalar n 0 instructions))))]
     (match (wasm/defined-functions (binary/module "f" items))
       ((Ok functions)
         (and (= (array/length functions) 129)
           (= (get (array/get functions 128) type-index) 128)
           (= (get (get (array/get functions 128) body) length) 4)))
       (_ false))))
+
+(test "mixed signatures distinguish parameter order and result while grouping consecutive locals"
+  (let/* [(i (variant binary/Value I32)) (s (variant binary/Value Text))
+    (forward (array/literal binary/Value s i)) (reverse (array/literal binary/Value i s))
+    (none (array/literal binary/Value))
+    (first (bytes/of-array (array/literal i32/T 32 0)))
+    (second (bytes/of-array (array/literal i32/T 32 1)))
+    (items (array/literal binary/Function
+      (new binary/Function forward s (array/literal binary/Value i i s s i) false first)
+      (new binary/Function reverse s none false second)
+      (new binary/Function forward i none false second)
+      (new binary/Function forward s none false first)))]
+    (equal/same (octets (binary/module "f" items))
+      (array/literal i32/T 0 97 115 109 1 0 0 0
+        1 27 4 94 119 1
+        96 2 100 0 127 1 100 0
+        96 2 127 100 0 1 100 0
+        96 2 100 0 127 1 127
+        3 5 4 1 2 3 1
+        7 5 1 1 102 0 0
+        10 28 4 11 3 2 127 2 100 0 1 127 32 0 11
+        4 0 32 1 11 4 0 32 1 11 4 0 32 0 11))))
+
+(test "text locals alone retain the packed array type"
+  (let item (scalar 0 0 (bytes/of-array (array/literal i32/T 65 42)))
+    (equal/same (octets (binary/module "f" (array/literal binary/Function
+      (with item {locals (array/literal binary/Value (variant _ Text))}))))
+      (array/literal i32/T 0 97 115 109 1 0 0 0
+        1 8 2 94 119 1 96 0 1 127
+        3 2 1 1
+        7 5 1 1 102 0 0
+        10 9 1 7 1 1 100 0 65 42 11))))
+
+; (func (export "f") (result i32) i32.const 0 array.new_default 0 array.len)
+(test "text instructions alone retain the packed array type"
+  (let item (scalar 0 0 (bytes/of-array (array/literal i32/T 65 0 251 7 0 251 15)))
+    (equal/same (octets (binary/module "f" (array/literal binary/Function (with item {uses-text true}))))
+      (array/literal i32/T 0 97 115 109 1 0 0 0
+        1 8 2 94 119 1 96 0 1 127
+        3 2 1 1
+        7 5 1 1 102 0 0
+        10 11 1 9 0 65 0 251 7 0 251 15 11))))
+
+(test "text literals initialize one global from passive little-endian UTF-16 data"
+  (let/* [(none (array/literal binary/Value))
+    (item (new binary/Function none (variant _ Text) none false (bytes/of-array (array/literal i32/T 35 0 212))))]
+    (equal/same (octets (binary/module "f" (array/literal binary/Function item) (array/literal text/T "A😀")))
+      (array/literal i32/T 0 97 115 109 1 0 0 0
+        1 12 3 94 119 1 96 0 1 100 0 96 0 0
+        3 3 2 1 2
+        6 7 1 99 0 1 208 0 11
+        7 5 1 1 102 0 0
+        8 1 1
+        12 1 1
+        10 23 2 5 0 35 0 212 11 15 0 65 0 65 3 251 9 0 0 36 0 252 9 0 11
+        11 9 1 1 6 65 0 61 216 0 222))))
