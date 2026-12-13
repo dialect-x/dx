@@ -353,3 +353,54 @@
     (numbers (apply twice (array/literal _ 42)))]
     (and (array/get flags 0)
       (= (array/get numbers 0) 42))))
+
+(fn/private (keep-callback A) [(f (-> A A)) (sample A)] (-> A A) f)
+
+(test "forwarding callbacks specialize independently through aliases"
+  (let/* [(twice (lambda [x] (choose x x)))
+    (alias twice)
+    (number (keep-callback twice 0))
+    (flag (keep-callback alias false))]
+    (do (global/set count 0)
+      (and (invoke twice true)
+        (= (apply invoke alias (next)) 1)
+        (= (global/get count) 1)
+        (apply flag true)
+        (= (number 42) 42)
+        (ref/same number (keep-callback alias 1))
+        (ref/same flag (keep-callback twice true))))))
+
+(test "forwarding callbacks preserve identity across captures and distinct bindings"
+  (let/* [(one (lambda [x] (first x x)))
+    (two (lambda [x] (first x x)))
+    (make (lambda [] (lambda [] (keep-callback one 1))))
+    (read (make))]
+    (and (ref/same (read) (keep-callback one 0))
+      (! (ref/same (read) (keep-callback two 0)))
+      (invoke two true)
+      (invoke one true))))
+
+(fn/private (run-two A B) [(f (-> A A B)) (left A) (right A)] B
+  (f left right))
+
+(test "forwarding callbacks keep different mappings to the same target"
+  (let/* [(left (lambda [a b] (first a b)))
+    (right (lambda [a b] (first :y a :x b)))]
+    (and (= (run-two left 42 0) 42)
+      (= (run-two right 0 42) 42)
+      (run-two right false true)
+      (run-two left true false))))
+
+(test "forwarding callbacks wrap optional payloads and omit a middle default"
+  (let choose-item (lambda [x y] (choose-optional :item x :fallback y))
+    (and (= (run-two choose-item 42 0) 42)
+      (apply run-two choose-item true false))))
+
+(fn/private (fresh A) [(sample A) (items (array/T A) :default (array/literal _))]
+  (array/T A)
+  items)
+
+(test "forwarding callbacks allocate default arrays per invocation"
+  (let make (lambda [x] (fresh x))
+    (and (! (ref/same (invoke make 1) (invoke make 2)))
+      (= (array/length (invoke make true)) 0))))

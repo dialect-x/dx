@@ -122,6 +122,7 @@ fn TypeEnv::callback_bindings(
       self.unify_argument(template.result, ty, template.type_params, bindings)
     }
   }
+  self.infer_forwarded_parameters(template, bindings)
   self.infer_item_parameters(template, bindings)
   bindings
 }
@@ -155,6 +156,29 @@ fn Scope::lookup(
     let ty = self.records.closure_type(parts)
     self.registry.observe_type(form, ty)
     return { ty, op: Plain(""), operands: [], }
+  }
+  // A forwarder may have a different arity or argument order from its
+  // target. Specialize the original declaration and cache the adapter on
+  // this binding so distinct permutations cannot share a call body.
+  if template.forwarding is Some(forwarding) &&
+    template.lambda_binding is Some({ source: Forwarder(cache), .. } as binding) {
+    let original = self.registry.templates[template.name]
+    let index = self.registry.specialize(original, types, self.records)
+    let adapter = match cache.get(index) {
+      Some(value) => value
+      None => {
+        let decl = template.instantiate(types, self.records)
+        let parts = decl.params.map(param => param.1)
+        parts.push(decl.result)
+        let args = adapter_inputs(parts)
+        let body = self.forward_call(original, index, forwarding, args)
+        let value = self.install_adapter(parts, None, body)
+        cache[index] = value
+        value
+      }
+    }
+    self.registry.observe_type(form, adapter.ty)
+    return self.local_lambda_value(binding, index, adapter)
   }
   let index = self.registry.specialize(template, types, self.records)
   let adapter = self.records.named_closures
@@ -237,22 +261,39 @@ fn Scope::closure_adapter(
   if self.checking_template {
     return { ty, op: Plain(""), operands: [], }
   }
+  let body = target.invoke(
+    self.registry,
+    parts[parts.length() - 1],
+    adapter_inputs(parts),
+  )
+  self.install_adapter(parts, Some(target), body)
+}
+
+///|
+/// Slot zero holds the closure environment.
+fn adapter_inputs(parts : Array[ValueType]) -> Array[CheckedExpr] {
   let args = []
   for i = 0; i + 1 < parts.length(); i = i + 1 {
     args.push({ ty: parts[i], op: LocalGet(i + 1), operands: [], })
   }
+  args
+}
+
+///|
+fn Scope::install_adapter(
+  self : Scope,
+  parts : Array[ValueType],
+  target : AdapterTarget?,
+  body : CheckedExpr,
+) -> CheckedExpr {
+  let ty = self.records.closure_type(parts)
   let adapter = self.records.lambdas.length()
   self.records.lambdas.push({
     source: None,
-    target: Some(target),
+    target,
     fields: [],
     locals: [],
-    code: Some(
-      (
-        self.records.signature_indices[parts],
-        target.invoke(self.registry, parts[parts.length() - 1], args),
-      ),
-    ),
+    code: Some((self.records.signature_indices[parts], body)),
   })
   {
     ty,

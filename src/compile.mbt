@@ -1963,6 +1963,7 @@ fn Scope::check_let_chain(
                     params,
                     target,
                     args,
+                    ops,
                     direct~,
                   )
               }

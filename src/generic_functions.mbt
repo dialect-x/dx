@@ -2393,7 +2393,7 @@ fn Scope::finish_call(
     )
   }
   let site = self.instruction_position(call.callee)
-  if template.forwarding is Some({ sources, wrap_payloads, .. }) {
+  if template.forwarding is Some(forwarding) {
     if query is Some(probe) {
       probe.signature(self.registry, template.instantiate(types, self.records))
     }
@@ -2413,7 +2413,7 @@ fn Scope::finish_call(
     }
     let mut cursor = 0
     let mut ordered = true
-    for source in sources {
+    for source in forwarding.sources {
       if source >= 0 {
         if cursor >= written.length() || written[cursor] != source {
           ordered = false
@@ -2436,26 +2436,13 @@ fn Scope::finish_call(
         operands[i] = { ty: value.ty, op: LocalGet(slot), operands: [], }
       }
     }
-    let first = original.params.length() - original.defaults.length()
-    let actual = []
-    for slot, source in sources {
-      let ty = self.registry.functions[idx].params[slot].1
-      if source < 0 {
-        actual.push(
-          match original.defaults[slot - first] {
-            Literal(form) => self.check(form, hint=Some(ty))
-            Variant(_, tag) => default_variant(ty, tag)
-            Optional(_) => self.check(omitted_option(), hint=Some(ty))
-          },
-        )
-      } else if wrap_payloads &&
-        original.supplied_payload(slot, None) is Some(_) {
-        actual.push(self.records.wrap_some(ty, operands[source]))
-      } else {
-        actual.push(operands[source])
-      }
-    }
-    let operation = self.registry.direct_call(idx, actual, site~)
+    let operation = self.forward_call(
+      original,
+      idx,
+      forwarding,
+      operands,
+      site~,
+    )
     return if stores.is_empty() {
       operation
     } else {
@@ -2498,18 +2485,47 @@ fn Scope::finish_call(
 }
 
 ///|
-fn Scope::function_type_arguments(
+/// Both direct calls and closure adapters supply already evaluated inputs.
+/// Construct omitted values and wrap optional payloads per invocation.
+fn Scope::forward_call(
   self : Scope,
+  original : FunctionTemplate,
+  idx : Int32,
+  forwarding : Forwarding,
+  operands : Array[CheckedExpr],
+  site~ : (Int32, Int32)? = None,
+) -> CheckedExpr raise CompileError {
+  let { sources, wrap_payloads, .. } = forwarding
+  let first = original.params.length() - original.defaults.length()
+  let actual = []
+  for slot, source in sources {
+    let ty = self.registry.functions[idx].params[slot].1
+    if source < 0 {
+      actual.push(
+        match original.defaults[slot - first] {
+          Literal(form) => self.check(form, hint=Some(ty))
+          Variant(_, tag) => default_variant(ty, tag)
+          Optional(_) => self.check(omitted_option(), hint=Some(ty))
+        },
+      )
+    } else if wrap_payloads && original.supplied_payload(slot, None) is Some(_) {
+      actual.push(self.records.wrap_some(ty, operands[source]))
+    } else {
+      actual.push(operands[source])
+    }
+  }
+  self.registry.direct_call(idx, actual, site~)
+}
+
+///|
+fn TypeEnv::infer_forwarded_parameters(
+  self : TypeEnv,
   template : FunctionTemplate,
   bindings : Map[String, ValueType],
-  callee : Form,
-  explicit~ : ArrayView[Form]? = None,
-  record_dependency~ : Bool = true,
-) -> Array[ValueType] raise CompileError {
+) -> Unit raise CompileError {
   if template.forwarding is Some({ links, .. }) {
     for name, pattern in links {
-      if self.records.argument_hint(pattern, template.type_params, bindings)
-        is Some(ty) {
+      if self.argument_hint(pattern, template.type_params, bindings) is Some(ty) {
         if bindings.get(name) is Some(existing) {
           require_type(existing, ty)
         } else {
@@ -2518,6 +2534,18 @@ fn Scope::function_type_arguments(
       }
     }
   }
+}
+
+///|
+fn Scope::function_type_arguments(
+  self : Scope,
+  template : FunctionTemplate,
+  bindings : Map[String, ValueType],
+  callee : Form,
+  explicit~ : ArrayView[Form]? = None,
+  record_dependency~ : Bool = true,
+) -> Array[ValueType] raise CompileError {
+  self.records.infer_forwarded_parameters(template, bindings)
   if !template.equalities.is_empty() {
     self.records.infer_item_parameters(
       template,

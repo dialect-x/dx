@@ -181,6 +181,7 @@ fn Scope::local_forwarder(
   inputs : ArrayView[Form],
   target : Form,
   args : ArrayView[Form],
+  ops : Array[CheckedExpr],
   direct~ : Bool,
 ) -> FunctionTemplate? raise CompileError {
   guard target is Symbol(name) &&
@@ -269,11 +270,20 @@ fn Scope::local_forwarder(
       }
     }
   }
-  Some(visible)
+  Some({
+    ..visible,
+    lambda_binding: Some({
+      source: Forwarder(Map([])),
+      frame: self.extra_locals,
+      ops,
+      slots: Map([]),
+    }),
+  })
 }
 
 ///|
 priv enum LocalTypeSource {
+  Forwarder(Map[Int32, CheckedExpr])
   LambdaInputs(ArrayView[Form])
   ConstructorOwner(ConstructorSlots)
 }
@@ -774,7 +784,6 @@ fn Scope::local_constructor(
 
 ///|
 priv struct LocalLambdaUse {
-  accepts_callbacks : Bool
   mut calls : Int32
   mut escapes : Bool
 }
@@ -876,7 +885,6 @@ fn Scope::local_lambda_uses(
       name => if active.get(name) is Some(usage) { usage.escapes = true },
       callback=fn(head, args, i, name, direct) {
         guard active.get(name) is Some(usage) &&
-          usage.accepts_callbacks &&
           head is Symbol(target) &&
           (!direct || self.valid_local_callee(target)) &&
           self.callback_receiver(target, bound) is Some(receiver) else {
@@ -914,11 +922,7 @@ fn Scope::local_lambda_uses(
       if candidate is Forward(_, _, _) {
         inspect(init)
       }
-      let usage = LocalLambdaUse::{
-        accepts_callbacks: !(candidate is Forward(_, _, _)),
-        calls: 0,
-        escapes: false,
-      }
+      let usage = LocalLambdaUse::{ calls: 0, escapes: false, }
       uses[position] = usage
       active[name] = usage
     } else if binder is Symbol(name) &&

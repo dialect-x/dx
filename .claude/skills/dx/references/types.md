@@ -1115,6 +1115,20 @@ A single input can fill several positions. Each occurrence uses the same value, 
       (apply twice true))))
 ```
 
+A named function can receive a forwarding lambda at several types when its parameter declares a function type. The receiver sees the lambda’s own parameters. In this example `invoke` takes a one-input callback even though `choose` takes two arguments.
+
+```dx
+(fn (choose A B) [(a A) (b B)] B b)
+(fn (invoke A B) [(f (-> A B)) (x A)] B (f x))
+
+(test "one forwarding callback handles flags and numbers"
+  (let twice (lambda [x] (choose x x))
+    (and (invoke twice true)
+      (= (apply invoke twice 42) 42))))
+```
+
+Aliases of a binding share one callback object per signature, including inside nested lambdas. Separately bound lambdas retain distinct identities. Each invocation evaluates omitted defaults afresh. Direct calls alone need no callback object.
+
 A direct call inside a forwarding lambda can omit [default or optional arguments](language.md#parameter-defaults), including a parameter before a later label. Defaults belong to the target. Here `first-of` takes two inputs and always uses the default flag. Each call to `select-by` must pass all three inputs. An `apply` inside the lambda must pass every argument to its target.
 
 ```dx
@@ -1156,7 +1170,7 @@ For an `:optional` parameter, the call **inside** the lambda determines its inpu
 
 Here `pack` has type `(-> A (o/T A))` and `pass` has type `(-> (o/T A) (o/T A))`. Both require one input.
 
-Both rules require plain unannotated parameters and repeated uses. A projection returns a bare parameter. A forwarder calls a generic declaration or generic alias and must itself be called positionally. Computing an argument, capturing a runtime value, adding an explicit annotation or using a forwarder as a value keeps one signature. Use a named generic function for more general polymorphism.
+Both rules require plain unannotated parameters and repeated uses. A projection returns a bare parameter. A forwarder calls a generic declaration or generic alias. Call it positionally or pass it to a declared function parameter. Computing an argument, capturing a runtime value, adding an explicit annotation or storing the forwarder in a collection keeps one signature. Use a named generic function for more general polymorphism.
 
 For ordinary local lambdas, direct calls, `apply` and uses as a callback argument to named functions share one signature. Literals, typed locals, built-in operations and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
 

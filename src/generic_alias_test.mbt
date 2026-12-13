@@ -563,3 +563,59 @@ test "repeated forwarding inputs distinguish target and local type queries" {
   )
   assert_eq(definitions, [(3, 22)])
 }
+
+///|
+test "forwarding callbacks use local signatures and allocate only for value uses" {
+  let source =
+    #|(fn (choose A B) [(a A) (b B)] B b)
+    #|(fn (invoke A B) [(f (-> A B)) (x A)] B (f x))
+    #|(fn answer [] i32/T
+    #|  (let pick (lambda [x] (choose x x))
+    #|    (if (invoke pick true) (invoke pick 42) 0)))
+    #|(export "probe" answer)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, ty) in [
+        (4, 8, "(-> A A)"),
+        (4, 26, "(-> A B B)"),
+        (5, 17, "(-> bool/T bool/T)"),
+        (5, 36, "(-> i32/T i32/T)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [ty], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+    let direct = source.replace_all(old="invoke pick", new="pick")
+    let wat = @dx.compile_source_with_loader(direct, _ => "", command~)
+    assert_false(wat.contains("struct.new $env"), msg=wat)
+    assert_false(wat.contains("ref.func"), msg=wat)
+  }
+}
+
+///|
+test "forwarding callbacks enforce bounds on repeated inputs" {
+  let source =
+    #|(import std/hash)
+    #|(struct Token [])
+    #|(fn (code A (B hash/Hash)) [(other A) (x B)] i32/T (hash/of x))
+    #|(fn (invoke A B) [(f (-> A B)) (x A)] B (f x))
+    #|(fn bad [(item Token)] i32/T
+    #|  (let f (lambda [x] (code x x))
+    #|    (do (invoke f 42) (invoke f item))))
+  let forms = @dx.read(source)
+  let err = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(err, Some(@dx.MissingImpl("std/hash/Hash", "Token")))
+}
