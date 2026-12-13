@@ -120,8 +120,62 @@
         (try/result (offset symbols owner file right true)))))
     (_ (raise (signature/problem file form "expected a constant memory offset")))))
 
+(fn/private integer-bits [(file source/Source) (form reader/Form) (width i32/T)]
+  (result/T i64/T signature/Error)
+  (match (get form value)
+    ((Text digits) :when (= width 8)
+      (let value (if (text/starts-with digits "-") (text/parse-i64 digits)
+        (text/parse-u64 (if (text/starts-with digits "+")
+          (text/slice digits 1 (text/code-unit-length digits)) digits)))
+        (match value
+          ((Some bits) (variant _ Ok bits))
+          (_ (raise (signature/problem file form "invalid decimal i64 data"))))))
+    ((Number _ n)
+      (let/* [
+        (limit (match width
+          (1 (f64/literal 256.0))
+          (2 (f64/literal 65536.0))
+          (4 (f64/literal 4294967296.0))
+          (_ (f64/literal 9007199254740992.0))))
+        (lower (if (= width 8) (f64/literal -9007199254740991.0)
+          (f64/* (f64/literal -0.5) limit)))]
+        (if (and (f64/>= n lower) (f64/< n limit) (f64/= n (f64/truncate n)))
+          (variant _ Ok (i64/truncate-f64 n))
+          (raise (signature/problem file form "integer data outside the literal range")))))
+    (_ (raise (signature/problem file form "expected an integer data literal")))))
+
+(fn/private little-endian [(out (vector/T i32/T)) (bits i64/T) (width i32/T)] unit/T
+  (if (= width 0) ()
+    (do (vector/push out (i32/& (i64/low-bits bits) 255))
+      (little-endian out (i64/>>> bits (i64/literal "8")) (- width 1)))))
+
+; Both lists and typed runs start with a head before their literal values.
+(fn/private values [(items (array/T reader/Form)) (visit (-> reader/Form (result/T unit/T signature/Error)))
+  (at i32/T :default 1)] (result/T unit/T signature/Error)
+  (if (>= at (array/length items)) (variant _ Ok ())
+    (do (try/result (apply visit (array/get items at)))
+      (values items visit (+ at 1)))))
+
+(fn/private integer-run [(out (vector/T i32/T)) (file source/Source) (form reader/Form)
+  (kind text/T) (items (array/T reader/Form))] (result/T unit/T signature/Error)
+  (let/* [
+    (width (match kind
+      ((:or "i8" "i8x16") 1)
+      ((:or "i16" "i16x8") 2)
+      ((:or "i32" "i32x4") 4)
+      ((:or "i64" "i64x2") 8)
+      (_ (raise (signature/problem file form "unsupported data run")))))
+    (_ (match kind
+      ((:or "i8" "i16" "i32" "i64") ())
+      (_ (if (= (* width (- (array/length items) 1)) 16) ()
+        (raise (signature/problem file form "wrong lane count for integer data"))))))]
+    (values items (lambda [(item reader/Form)] (result/T unit/T signature/Error)
+      (variant _ Ok (little-endian out (try/result (integer-bits file item width)) width))))))
+
 (fn/private append [(out (vector/T i32/T)) (file source/Source) (item reader/Form)] (result/T unit/T signature/Error)
   (match (get item value)
+    ((Group 40 (:as (:array {value (Keyword kind)} :rest) items))
+      (integer-run out file item kind items))
     ((Number _ n)
       (match (reader/maybe-i32 n)
         ((Some b) :when (and (>= b 0) (<= b 255)) (variant _ Ok (vector/push out b)))
@@ -130,14 +184,12 @@
       (match (utf8/encode value)
         ((Ok bytes) (variant _ Ok (iter/for-each (iter/of-byte-array bytes) (lambda [b] (vector/push out b)))))
         (_ (raise (signature/problem file item "invalid UTF-8 data")))))
-    (_ (raise (signature/problem file item "expected a byte or text literal")))))
+    (_ (raise (signature/problem file item "expected a byte, text literal or typed data run")))))
 
 (fn/private contents [(file source/Source) (items (array/T reader/Form))] (result/T byte-array/T signature/Error)
   (let bytes ((vector/create i32/T))
     (do
-      (try/result (array/try-fold items 0 (lambda [(i i32/T) (token reader/Form)] (result/T i32/T signature/Error)
-        (do (if (= i 0) () (try/result (append bytes file token)))
-          (variant _ Ok (+ i 1))))))
+      (try/result (values items (lambda [token] (append bytes file token))))
       (variant _ Ok (byte-array/of-array (array/of-vector bytes))))))
 
 (fn/private active [(symbols symbol/T) (owner text/T) (file source/Source) (token (option/T reader/Form))

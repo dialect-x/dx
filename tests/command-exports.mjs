@@ -1,3 +1,4 @@
+import {checkIntegerData} from './integer-data.mjs'
 import {checkScalarMemory} from './scalar-memory.mjs'
 import {checkArrayData} from './array-data.mjs'
 import {checkBulkMemory} from './bulk-memory.mjs'
@@ -509,6 +510,7 @@ const checks = new Map([
   ['memory', checkMemory],
   ['scalar-memory', () => checkScalarMemory(memoryBinaries)],
   ['data', checkData],
+  ['integer-data', () => checkIntegerData(memoryBinaries)],
   ['array-data', checkArrays],
   ['bindings', checkBindings],
   ['exports', checkExports],

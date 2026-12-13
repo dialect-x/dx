@@ -158,6 +158,15 @@
     "(fn f [] unit/T (memory/init m seed 0 true 1))")
     (lambda [form] (! (result/is-ok (check (text/format "(memory m 1) (passive-data seed []) " form) ""))))))
 
+(test "integer data rejects overflow, fractional values and incorrect lane counts"
+  (array/all (array/literal text/T
+    "(:i8 -129)" "(:i8 256)" "(:i16 -32769)" "(:i16 65536)"
+    "(:i32 -2147483649)" "(:i32 4294967296)" "(:i16 1.5)" "(:i32 x)" "(:other 3)"
+    "(:i64 \"-9223372036854775809\")" "(:i64 \"18446744073709551616\")"
+    "(:i64 9007199254740992)" "(:i64 -9007199254740992)" "(:i64 1.5)"
+    "(:i64 \"+-1\")" "(:i32 \"1\")" "(:i16x8 1 2)" "(:i64x2 1 2 3)")
+    (lambda [run] (! (result/is-ok (check (text/format "(passive-data seed [" run "])") ""))))))
+
 (test "scalar memory options and operands are checked even in unused functions"
   (array/all (array/literal text/T
     "(memory/load-i64 m :align 3 0)"

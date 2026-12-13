@@ -1,3 +1,4 @@
+import {checkIntegerData} from './integer-data.mjs'
 import {checkScalarMemory} from './scalar-memory.mjs'
 import {bulkFunctions, checkBulkMemory} from './bulk-memory.mjs'
 import {boundContinuationWat} from './continuation-recovery.mjs'
@@ -653,6 +654,7 @@ function checkDefinedMemories(moduleBinaries) {
 }
 
 export function checkWasmSections(moduleBinaries, compilers) {
+  checkIntegerData(input => moduleBinaries(input))
   checkScalarMemory(input => moduleBinaries(input))
   checkBulkMemory(input => moduleBinaries(input))
   checkActiveData(moduleBinaries)

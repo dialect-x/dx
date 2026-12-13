@@ -1064,6 +1064,8 @@ Import `std/text` to format a signed integer.
 For example, `(text/of-i32 -42)` returns `"-42"`.
 Use `text/parse-i32` or `text/parse-i64` to read signed decimal text into an option of that width.
 Both accept an optional minus followed by ASCII digits.
+Use `text/parse-u64` for digits without a sign through 18446744073709551615.
+It returns the corresponding bit pattern as an `i64/T`, so use unsigned comparisons when the high bit can be set.
 For example, `"-0042"` yields `Some -42`, while `"+42"` and `"2147483648"` yield `None`.
 `text/of-i64` formats the full signed i64 range using the same spelling.
 For example, `(text/of-i64 (i64/literal "9007199254740993"))` returns `"9007199254740993"`.

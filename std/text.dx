@@ -381,18 +381,24 @@
         (if (= start size) (variant (option/T i32/T) None)
           (parse-decimal-digits source start negative 0))))))
 
-(fn/private parse-i64-digits [(source text/T) (at i32/T) (negative bool/T) (value i64/T)] (option/T i64/T)
+(fn/private parse-i64-digits [(source text/T) (at i32/T) (negative bool/T) (value i64/T)
+  (cutoff i64/T) (last i32/T)] (option/T i64/T)
   (if (= at (text/code-unit-length source))
-    (variant (option/T i64/T) Some (if negative value (i64/- (i64/literal "0") value)))
+    (variant _ Some (if negative (i64/- (i64/literal "0") value) value))
     (let/* [
       (code (text/code-unit-at source at))
       (digit (- code 48))]
-      (let limit (i64/literal "-922337203685477580")
-        (if (or (! (ascii/is-digit code)) (i64/< value limit)
-          (and (i64/= value limit) (< (if negative 8 7) digit)))
-          (variant (option/T i64/T) None)
-          (parse-i64-digits source (+ at 1) negative
-            (i64/- (i64/* value (i64/literal "10")) (i64/from-i32 digit))))))))
+      (if (or (! (ascii/is-digit code)) (i64/greater-unsigned value cutoff)
+        (and (i64/= value cutoff) (> digit last)))
+        (variant _ None)
+        (parse-i64-digits source (+ at 1) negative
+          (i64/+ (i64/* value (i64/literal "10")) (i64/from-i32 digit)) cutoff last)))))
+
+; Reads unsigned decimal digits and preserves all 64 bits in an `i64/T`.
+; @returns `None` for empty input, a sign, nondecimal digits or unsigned overflow.
+(fn parse-u64 [(source text/T)] (option/T i64/T)
+  (if (= (text/code-unit-length source) 0) (variant _ None)
+    (parse-i64-digits source 0 false (i64/literal "0") (i64/literal "1844674407370955161") 5)))
 
 ; Reads a wide decimal integer from text.
 ; @returns `None` for malformed input or signed 64-bit overflow.
@@ -401,7 +407,8 @@
     (let negative (and (< 0 size) (= (text/code-unit-at source 0) 45))
       (let start (if negative 1 0)
         (if (= start size) (variant (option/T i64/T) None)
-          (parse-i64-digits source start negative (i64/literal "0")))))))
+          (parse-i64-digits source start negative (i64/literal "0")
+            (i64/literal "922337203685477580") (if negative 8 7)))))))
 
 ; Customizes how a value appears in text.
 ; Implements display to supply the value’s textual representation.
