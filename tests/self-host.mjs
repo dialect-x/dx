@@ -85,6 +85,9 @@ function checkScripts(command, cwd) {
   write('math.dx', '(fn + [(x i32/T) (y i32/T)] i32/T (i32/+ x y)) (fn get [] i32/T 40)')
   write('operator.dx', '(import math :as m) (m/+ (m/get) 2)')
   invoke('check', ['operator.dx'], 0)
+  write('bad-type.dx', '(struct (a/S A) [(value A)])')
+  write('uses-type.dx', '(import bad-type)')
+  assert.match(invoke('check', ['uses-type.dx'], 1).stderr, /bad-type\.dx:1:10: invalid declaration name 'a\/S'/)
   write('reserved.dx', '(fn main [] unit/T ())\n(fn/private (if A) [(x A)] A x)')
   for (const mode of ['check', 'build']) {
     assert.match(invoke(mode, ['reserved.dx'], 1).stderr, /reserved\.dx:2:14: invalid declaration name 'if'/)

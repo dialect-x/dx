@@ -89,3 +89,21 @@
     "(passive-data if [1])" "(data if m 0 [1])" "(passive-elements if [])" "(tag if [])"
     "(namespace n (global if i32/T 1))")
     (lambda [code] (rejects code "if"))))
+
+(test "built-in types cannot be shadowed by unused declarations"
+  (array/all (array/literal text/T "array/T" "i32/T" "unit/T" "Nullable" "cont/T" "FnRef" "->" "funcref")
+    (lambda [name]
+      (and (rejects (text/format "(type/alias " name " i32/T)") name)
+        (rejects (text/format "(struct (" name " A) [])") name)
+        (rejects (text/format "(enum/private " name " (Unit))") name)))))
+
+(test "qualified type and trait names are checked in the declaring namespace"
+  (let table (index "(struct a/S []) (enum a/E (A)) (trait a/Read (read [Self] i32/T))")
+    (and (result/is-ok (symbol/lookup table "" (variant _ Type) "a/S"))
+      (result/is-ok (symbol/lookup table "" (variant _ Type) "a/E"))
+      (result/is-ok (symbol/lookup table "" (variant _ Trait) "a/Read"))
+      (rejects "(namespace n (struct (a/S A) []))" "a/S")
+      (rejects "(namespace n (enum a/E (A)))" "a/E")
+      (rejects "(namespace n (trait a/Read (read [Self] i32/T)))" "a/Read")
+      (rejects "(trait/private a/Read (read [Self] i32/T))" "a/Read")
+      (rejects "(type/alias/private a/S i32/T)" "a/S"))))

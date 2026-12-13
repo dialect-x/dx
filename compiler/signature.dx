@@ -1,3 +1,4 @@
+(import name)
 (import reader)
 (import source)
 (import symbol)
@@ -73,12 +74,6 @@
 ; Prefixes its message with the file, line and column.
 (fn format-error [(problem Error)] text/T
   (text/format (source/location (get problem source) (get (get problem token) start)) ": " (get problem message)))
-
-(fn/private primitive [(name text/T)] bool/T
-  (match name
-    ((:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "text/T" "byte-array/T"
-      "i31/T" "extern/T" "eq/T" "funcref" "non-null-funcref" "arrayref" "structref" "exception") true)
-    (_ false)))
 
 (fn/private check-arity [(ctx Context) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)]
   (result/T unit/T Error)
@@ -208,7 +203,7 @@
               (variant _ Ok (variant Head Builtin))))
           ((:or "_" "type/of" "cont/T")
             (raise (error ctx token (text/format "unsupported annotation: " name))))
-          (_ (if (primitive name)
+          (_ (if (name/primitive name)
             (do (try/result (check-arity ctx token name 0 count))
               (variant _ Ok (variant Head Builtin)))
             (named ctx token name args))))))))
@@ -542,7 +537,7 @@
 ; Keeps inferable arguments open and validates explicit types.
 (fn constructor [(ctx Context) (form reader/Form)] (result/T Constructor Error)
   (match (get form value)
-    ((Symbol name) :when (! (primitive name))
+    ((Symbol name) :when (! (name/primitive name))
       (template ctx form name (array/literal reader/Form)))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items)) :when (array/any items hole)
       (template ctx token name items))

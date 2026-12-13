@@ -260,12 +260,16 @@ Keep it out of the symbol index so `(main)` cannot resolve to its own wrapper.
 Give synthetic tokens empty spans so type and definition queries only see written source.
 Exercise both raw emission and file loading with imports when changing this path.
 
-`symbol/collect` checks function and Wasm binding names before indexing them.
+`symbol/collect` checks function, type, trait and Wasm binding names before indexing them.
 Keep the identifier token from the generic header or mutable binder for diagnostics.
 When adding an instruction, check its reserved spelling in `compiler/name.dx` and test both a supported shape and a nearby unimplemented shape.
 Test symbolic operators through a public namespace as well as directly in the entry file.
 An invalid character in an entry name can hide a missing check on the qualified name of an operator.
 The scalar memory instruction table in `compiler/memory-op.dx` supplies both the validator and the body checker.
+
+Use `name/primitive` for built-in types without arguments.
+Check other built-in names at declaration time too.
+For example, an unused alias named `array/T` must fail even when no annotation attempts to instantiate the array constructor.
 
 Check unused types through `check-type` in `compiler/program.dx`.
 For declaration errors, include an unused imported declaration in `compiler/program.test.dx` and assert the defining file and token.

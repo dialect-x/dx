@@ -155,3 +155,25 @@
       (_ :when (and member (! private))
         (and (! (text/contains name "/")) (spelling name 0) (! (member-reserved owner name))))
       (_ (and (spelling name 0) (! (reserved name)))))))
+
+; Identifies built-in types with no type arguments.
+(fn primitive [(name text/T)] bool/T
+  (match name
+    ((:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T" "bool/T" "unit/T" "text/T" "byte-array/T"
+      "i31/T" "extern/T" "eq/T" "funcref" "non-null-funcref" "arrayref" "structref" "exception") true)
+    (_ false)))
+
+; Checks a type declaration before constructor resolution can hide a built-in name.
+(fn valid-type [(owner text/T) (entry text/T) (tag text/T) (name text/T)] bool/T
+  (match name
+    ((:or "array/T" "cont/T" "->" "FnRef" "Nullable") false)
+    (_ :when (primitive name) false)
+    (_ :when (! (text/contains name "/")) true)
+    (_ (match tag
+      ((:or "type/alias" "type/alias/private") false)
+      ((:or "struct/private" "enum/private") true)
+      (_ (! (member owner entry)))))))
+
+; Checks whether a trait can use a qualified spelling in its declaring scope.
+(fn valid-trait [(owner text/T) (entry text/T) (private bool/T) (name text/T)] bool/T
+  (or (! (text/contains name "/")) (and (! private) (! (member owner entry)))))

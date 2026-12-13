@@ -22,6 +22,9 @@ The standalone compiler checks local records, enums and type aliases even if no 
 The standalone compiler checks function names and named Wasm bindings during symbol collection, including unused imports and private declarations.
 Public namespace functions reserve their qualified names, so `get` and `+` can be exported as `math/get` and `math/+`.
 The same declarations in the entry scope would collide with built-ins.
+Type declarations cannot shadow built-in names such as `array/T` or `Nullable`.
+Type aliases and private traits take unqualified names.
+Public records, enums and traits in imported and inline namespaces also take unqualified names.
 
 Both compilers accept a single `i32/T` expression after optional imports in the entry file.
 Raw Wasm emission exposes its value through a zero-argument `main`.
@@ -849,10 +852,11 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Align standalone type and trait name validation with the bootstrap.
-Cover aliases that shadow built-in constructors such as `array/T` and public namespace members containing a slash.
-Distinguish root names, exported namespace names and private names.
-Exercise generic headers and unused declarations through both file imports and inline namespaces.
+Close the standalone compiler’s remaining scalar operation gaps.
+Start with `i32/is-zero`, `f32/from-f64` and `f64/from-f32`.
+Check `f64/from-bits`, `f64/high-bits` and `f64/low-bits` on signed zero and NaN payloads.
+Route named operations such as `i64/mul` through the same lowering as their symbolic equivalents.
+Compare both type checking and emitted Wasm behavior with the bootstrap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
