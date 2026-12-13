@@ -6,7 +6,7 @@ The MoonBit compiler checks dX source and targets WasmGC through direct binary e
 The same compiler powers scripts, reusable command builds and the resident checker.
 The standard library is written in dX and embedded at build time.
 
-Pass `--compiler FILE.wasm` immediately after `check`, `build`, `run`, `test`, `search`, `select` or `fix` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
+Pass `--compiler FILE.wasm` immediately after `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition` to select the [standalone dX compiler](README.md#bootstrap-the-standalone-compiler).
 This path reads local imports and standard library sources through separate WASI directory grants.
 It bypasses the MoonBit build and cache.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
@@ -764,12 +764,18 @@ Method and associated type labels lead to their declaring trait’s member, even
 Implementation and default function references lead to the function body.
 See the [four targets in one implementation](.claude/skills/dx/references/commands.md#querying-types).
 
+The standalone compiler supports position queries for functions, ordinary locals, record fields and enum cases.
+It preserves definition links for generic aliases and callbacks that disappear during specialization.
+On an inherited call, the trait name leads to the requested trait and the method name leads to its declaring parent.
+Implementation and default function references lead to the functions they name.
+A shorthand record label and its local can occupy the same source range.
+Definition queries on the shorthand select the field while later uses select the local binder.
+
 ## Next small milestone
 
-Start standalone definition queries with references to top-level functions.
-Resolve names through the existing symbol index and follow local imports and aliases.
-Compare paths and one-based positions with the production query, including Unicode and CRLF.
-Then cover local bindings and type queries from the checked function body.
+Extend standalone queries to associated types and specialized method signatures in implementations.
+Use the examples in `std/fold.dx` and `std/lookup.dx` to test concrete receivers and generic method parameters.
+Compare results against `tests/type-query.mjs` and cover inferred annotation holes next.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

@@ -2,13 +2,19 @@ import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 import {createCompilerSession, queryPosition} from '../tools/compiler-session.mjs'
 import {readFile} from '../tools/check-source.mjs'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
+const [, , flag, seed] = process.argv
+if (flag && (flag !== '--compiler' || !seed || process.argv.length !== 4)) {
+  throw new Error('Usage: node tests/type-query.mjs [--compiler FILE.wasm]')
+}
+const standalone = seed && resolve(seed)
+let compared = 0
 const cwd = mkdtempSync(join(tmpdir(), 'dx types '))
 function run(status, ...args) {
   const r = spawnSync(join(repo, 'dx'), args, {cwd, encoding: 'utf8'})
@@ -31,7 +37,18 @@ try {
   writeFileSync(join(cwd, file), source)
   const query = (status, line, column) => run(status, 'type', file, String(line), String(column))
   const compiler = createCompilerSession(readFile)
-  const typeAt = (line, column) => compiler.type_at(join(cwd, file), line, column)
+  // Reuse the same edited files, expected answers and coordinate assertions for both compilers.
+  function position(path, mode, line, column) {
+    const expected = queryPosition(compiler, path, mode, line, column)
+    if (standalone) {
+      const actual = run(expected ? 0 : 1, mode, '--compiler', standalone, path, String(line), String(column))
+      assert.equal(actual.stdout, expected ? expected + '\n' : '', path + ':' + line + ':' + column)
+      if (!expected) assert.ok(actual.stderr.includes('no ' + mode + ' at this position'), actual.stderr)
+      compared++
+    }
+    return expected
+  }
+  const typeAt = (line, column) => position(join(cwd, file), 'type', line, column)
   for (const [line, column, type] of [
     [2, 14, 'i32/T'], [3, 14, '(-> i32/T i32/T)'], [3, 41, 'i32/T'],
     [3, 48, 'i32/T'], [4, 7, '(p/T i32/T bool/T)'], [5, 8, '(-> i32/T i32/T)'],
@@ -47,15 +64,15 @@ try {
     '(import helper :as h)', local, invoke,
     '(fn shadow [(value (-> i32/T))] i32/T (value))',
   ].join('\r\n'), {flag: 'wx'})
-  const position = name => [...invoke.slice(0, invoke.indexOf(name))].length + 1
-  const imported = position('h/value')
+  const callColumn = name => [...invoke.slice(0, invoke.indexOf(name))].length + 1
+  const imported = callColumn('h/value')
   assert.equal(run(0, 'definition', 'calls.dx', '3', String(imported)).stdout, helper + ':1:5\n')
-  assert.equal(compiler.definition_at(calls, 3, position('value')), calls + ':2:13')
-  assert.equal(compiler.definition_at(calls, 3, imported), helper + ':1:5')
+  assert.equal(position(calls, 'definition', 3, callColumn('value')), calls + ':2:13')
+  assert.equal(position(calls, 'definition', 3, imported), helper + ':1:5')
   writeFileSync(helper, '\n  (fn value [] i32/T 2)')
-  assert.equal(compiler.definition_at(calls, 3, imported), helper + ':2:7')
+  assert.equal(position(calls, 'definition', 3, imported), helper + ':2:7')
   assert.equal(run(0, 'definition', 'calls.dx', '4', '41').stdout, calls + ':4:14\n')
-  const definitionAt = (line, column) => queryPosition(compiler, join(cwd, file), 'definition', line, column)
+  const definitionAt = (line, column) => position(join(cwd, file), 'definition', line, column)
   for (const [line, column, row, col] of [
     [3, 48, 2, 14], [3, 53, 3, 41], [5, 8, 3, 13], [5, 16, 4, 6],
     [6, 41, 6, 36], [7, 52, 7, 30],
@@ -107,7 +124,7 @@ try {
   const consumer = join(cwd, 'consumer.dx')
   const read = '(fn read [(x (m/T i32/T bool/T))] bool/T (match (m/get x 0) ((Some y) y) (_ false)))'
   writeFileSync(consumer, '(import std/map :as m)\n' + read)
-  assert.equal(compiler.type_at(consumer, 2, read.indexOf('m/get') + 1), '(-> (m/T i32/T bool/T) i32/T (option/T bool/T))')
+  assert.equal(position(consumer, 'type', 2, read.indexOf('m/get') + 1), '(-> (m/T i32/T bool/T) i32/T (option/T bool/T))')
   for (const column of ['0', '-1', '1.2', '2147483648']) assert.match(query(2, 1, column).stderr, /Usage/)
   assert.equal(run(0, 'type', '-h').stdout, run(0, 'type', '--help').stdout)
   for (const [line, column] of [[1, 2], [3, 17], [8, 1]]) {
@@ -347,7 +364,7 @@ try {
   ]) {
     const column = inline[line - 1].indexOf(name) + 1
     assert.ok(column > 0)
-    const target = compiler.definition_at(input, line, column)
+    const target = position(input, 'definition', line, column)
     assert.equal(lookup(0, program, ...(owner ? ['--from', owner] : []), kind, name),
       target.replace(input, '<stdin>'))
   }
@@ -373,7 +390,7 @@ try {
     ['--entry', 'src/app.dx', ...args])
   function checkProject(name) {
     const line = readFileSync(app, 'utf8').split('\n')[1]
-    const expected = compiler.definition_at(app, 2, line.indexOf(name) + 1)
+    const expected = position(app, 'definition', 2, line.indexOf(name) + 1)
     assert.ok(expected.startsWith(project + '/'))
     assert.equal(projectLookup(0, 'fn', name), expected.slice(project.length + 1))
   }
@@ -406,6 +423,7 @@ try {
   assert.equal(query(1, 2, 14).stderr, diagnostic)
   assert.equal(run(1, 'definition', file, '4', '13').stderr, diagnostic)
   assert.match(run(1, 'type', 'missing.dx', '1', '1').stderr, /missing.dx/)
+  if (standalone) console.log(`Standalone compiler matched ${compared} position queries`)
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

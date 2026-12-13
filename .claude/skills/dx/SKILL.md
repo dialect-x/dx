@@ -18,7 +18,7 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
   See [hello.dx](../../../examples/hello.dx).
 - Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.
   Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.
-- To work without MoonBit, put `--compiler FILE.wasm` immediately after `check`, `build`, `run`, `test`, `search`, `select` or `fix`.
+- To work without MoonBit, put `--compiler FILE.wasm` immediately after `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition`.
   Use a trusted [standalone compiler](../../../README.md#bootstrap-the-standalone-compiler) rebuilt from the current checkout.
 - Format with `node tools/indent-dx.mjs FILE`.
   Write named boolean tests in `*.test.dx` and run `./dx test --filter TEXT FILE`.

@@ -1,6 +1,7 @@
 (import body)
 (import emit)
 (import function)
+(import position)
 (import program :as graph)
 (import signature)
 (import source)
@@ -14,7 +15,7 @@
 (import std/set)
 (import std/text)
 
-(enum/private Query (Function) (Signature) (Body) (Check) (Emit) (Build) (Tests) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (Emit) (Build) (Tests) (TypeAt) (DefinitionAt) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -25,13 +26,15 @@
     ((Emit) "emit")
     ((Build) "build")
     ((Tests) "tests")
+    ((TypeAt) "type-at")
+    ((DefinitionAt) "definition-at")
     ((Type) "type")
     ((Trait) "trait")
     ((Global) "global")))
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Check) (Emit) (Build) (Tests)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check) (Emit) (Build) (Tests) (TypeAt) (DefinitionAt)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -153,6 +156,17 @@
     (index (get prepared index))
     (start (option/value-or owner (get input entry)))]
     (match query
+      ((:or (TypeAt) (DefinitionAt))
+        (match names
+          ((:array row col) :when (match owner ((None) true) (_ false))
+            (let/* [
+              (line (option/value-or (text/parse-i32 row) 0))
+              (column (option/value-or (text/parse-i32 col) 0))
+              (_ (if (or (< line 1) (< column 1)) (raise "expected a positive line and column") ()))
+              (answer (try/result (position/query input index line column (match query ((DefinitionAt) true) (_ false)))
+                :map-error signature/format-error))]
+              (variant _ Ok (variant _ Lines (array/literal text/T answer)))))
+          (_ (raise "position queries take a line and column without --from"))))
       ((Check)
         (variant _ Ok (variant _ Lines
           (array/map (try/result (graph/check input index) :map-error signature/format-error) describe))))
@@ -184,6 +198,6 @@
         (lambda [entry standard separate block] (new Input entry (or standard separate) separate block)))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Emit) (variant _ Build) (variant _ Tests) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Emit) (variant _ Build) (variant _ Tests) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
       (cli/rest "name" "Local or qualified names. Omit for check, build or tests. Give public functions for emit.")
       run)))

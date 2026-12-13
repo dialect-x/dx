@@ -31,6 +31,20 @@ The adapter returns written forms in closing order through a host callback after
 Keep the source and label lengths in UTF-16 code units and test a source larger than one memory page.
 Use [range.dx](../../../../compiler/range.dx) for the separate stdin inspection command.
 
+## Checking position queries
+
+Use `./dx test compiler/position.test.dx` for the focused checks.
+Run `node tests/type-query.mjs --compiler dx.wasm` for a broader comparison of types, source locations and missing answers across both compilers.
+Compare `./dx definition --compiler dx.wasm examples/hello.dx 6 6` with the same command without the compiler flag.
+The standalone command takes `definition-at LINE COLUMN` and `type-at LINE COLUMN`.
+The launcher resolves the returned path against the source directory or the checkout for standard library definitions.
+
+[Position queries](../../../../compiler/position.dx) traverse the checked body and use caller-visible type names.
+When specialization erases a local reference, record its original destination through `symbol/refer` during resolution.
+Keep the cursor on a query-specific copy of the index.
+Check a chain of aliases as well as the final call because each reference should lead to its immediate binder.
+The self-hosting test compares both launchers on renamed imports, shadowing and Unicode positions in CRLF files.
+
 ## Tracing trait views
 
 Start with `prepare` in `compiler/lookup.dx`.

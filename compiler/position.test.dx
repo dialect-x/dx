@@ -1,0 +1,57 @@
+(import position)
+(import source)
+(import symbol)
+(import std/result)
+(import std/text)
+
+(fn/private at [(code text/T) (line i32/T) (column i32/T) (expected text/T) (definition bool/T :default true)] bool/T
+  (match (source/single (new source/Source "sample.dx" code))
+    ((Err _) false)
+    ((Ok input)
+      (match (symbol/collect input)
+        ((Err _) false)
+        ((Ok index)
+          (match (position/query input index line column definition)
+            ((Ok answer) (text/= answer expected))
+            ((Err _) false)))))))
+
+(test "a callback projection retains its parameter and local aliases after specialization"
+  (let code "(fn chain [] i32/T\n  (let/* [(f (lambda [n] n))\n    (g f)\n    (h g)]\n    (h 42)))"
+    (and (at code 2 26 "sample.dx:2:23")
+      (at code 3 8 "sample.dx:2:12")
+      (at code 4 8 "sample.dx:3:6")
+      (at code 5 6 "sample.dx:4:6"))))
+
+(test "generic aliases navigate one step per reference"
+  (let code "(fn (id A) [(x A)] A x)\n(fn generic [] i32/T\n  (let/* [(first id) (second first)]\n    (second (second 42))))"
+    (and (at code 3 18 "sample.dx:1:6")
+      (at code 3 30 "sample.dx:3:12")
+      (at code 4 14 "sample.dx:3:23"))))
+
+(test "enum cases share the specialized constructor type across declarations and patterns"
+  (let code "(enum Answer (Yes) (No) (Both bool/T i32/T))\n(fn read [(a Answer)] i32/T (match a ((Both _ n) n) (_ 0)))\n(fn build [] (-> bool/T i32/T Answer) (variant/fn Answer Both))"
+    (and (at code 1 15 "(-> Answer)" false)
+      (at code 2 40 "(-> bool/T i32/T Answer)" false)
+      (at code 3 58 "sample.dx:1:26"))))
+
+(test "record shorthand selects the field while the projected variable selects its local"
+  (let code "(struct Entry [(count i32/T)])\n(fn read [(e Entry)] i32/T (let {:count} e count))"
+    (and (at code 2 35 "sample.dx:1:17")
+      (at code 2 45 "sample.dx:2:34")
+      (at code 2 45 "i32/T" false))))
+
+(test "an inherited call names the child trait and the parent method"
+  (let code "(trait Read (read [Self] i32/T))\n(trait Child :extends Read)\n(fn (run (T Child)) [(x T)] i32/T (method Child read x))"
+    (and (at code 1 20 "sample.dx:1:8")
+      (at code 2 23 "sample.dx:1:8")
+      (at code 3 13 "sample.dx:2:8")
+      (at code 3 43 "sample.dx:2:8")
+      (at code 3 49 "sample.dx:1:14")
+      (at code 3 49 "(-> T i32/T)" false))))
+
+(test "implementation and default function names keep their own destinations"
+  (let code "(trait Read (read [Self] i32/T))\n(fn identity [(x i32/T)] i32/T x)\n(impl Read i32/T (read identity))\n(fn (constant A) [(x A)] i32/T 1)\n(trait Fallback (value [Self] i32/T :default constant))"
+    (and (at code 3 7 "sample.dx:1:8")
+      (at code 3 19 "sample.dx:1:14")
+      (at code 3 24 "sample.dx:2:5")
+      (at code 5 46 "sample.dx:4:6"))))

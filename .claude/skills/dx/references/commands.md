@@ -1,6 +1,6 @@
 # Running and distributing scripts
 
-To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `check`, `build`, `run` or `test`.
+To try a [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `type` or `definition`.
 For example, `./dx run --compiler dx.wasm examples/hello.dx world` prints `world`.
 Use a trusted compiler because it receives the script directory and the launcher’s standard library directory.
 The script itself needs separate grants.
@@ -435,6 +435,13 @@ Use `./dx type FILE LINE COLUMN` to print a type.
 Lines and columns start at one.
 Columns count Unicode scalars.
 Place the cursor inside an identifier.
+
+With a trusted standalone compiler, try `./dx type --compiler dx.wasm examples/hello.dx 5 5` and `./dx definition --compiler dx.wasm examples/hello.dx 6 6`.
+This path supports function signatures, ordinary local bindings, record fields and enum constructors in checked functions.
+It also follows named type annotations and reports absolute paths for definitions in local files and the standard library.
+On a method call, the standalone compiler follows the requested trait separately from the method’s declaring trait.
+Use the default compiler for associated types, specialized implementation signatures, inferred annotation holes and complete diagnostics.
+
 For example, try these positions in [the file finder](../../../../tools/find-files.dx).
 
 | Line | Column | Identifier | Output |

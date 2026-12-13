@@ -474,7 +474,7 @@ function checkSource(pack, read) {
   }
 }
 
-const compilerEntries = ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx', 'compiler/adapter.dx']
+const compilerEntries = ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx', 'compiler/span.dx', 'compiler/adapter.dx']
 const compilerGraphs = new Map()
 
 function checkGeneratedChecker(pack, read, host, sources) {
@@ -511,6 +511,15 @@ function checkGeneratedChecker(pack, read, host, sources) {
     const expected = query('', 0, {kind: 'check', name: [], root: '.', file: path, standard: true})
     assert.equal(actual, expected, path)
     compilerGraphs.set(path, actual)
+  }
+  // Catch disconnected entry points before running the remaining emission fixtures.
+  const modules = new Set([...compilerGraphs.values()].flatMap(report =>
+    report.split('\n').map(line => line.split('/')[0])))
+  for (const path of Object.keys(sources)) {
+    const name = path.slice('compiler/'.length, -3)
+    if (/^\((?:fn|import\/fn)\s/m.test(sources[path])) {
+      assert.ok(modules.has(name), path + ' is outside the checked graphs, review compilerEntries')
+    }
   }
   for (const bad of ['(fn f [] bool/T 1)', '(fn f [] i32/T 0) (fn f [] i32/T 2)', '🙂 (]']) {
     host.put(table, pack('bad.dx'), pack(bad))
@@ -2538,7 +2547,7 @@ function checkCompilerGraphs() {
     const path = resolve('compiler', file)
     const lines = readFile(path).split('\n')
     for (const [row, line] of lines.entries()) {
-      const found = /^(\(fn(?:\/private)?\s+\(?)([^\s)]+)/.exec(line)
+      const found = /^(\((?:fn(?:\/private)?|import\/(?:fn|values))\s+\(?)([^\s)]+)/.exec(line)
       if (!found) continue
       const key = file.slice(0, -3) + '/' + found[2]
       assert.equal(checked.get(key), compiler.type_at(path, row + 1, found[1].length + 1), key)

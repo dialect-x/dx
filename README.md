@@ -449,6 +449,8 @@ node tools/bootstrap.mjs "$work/dx.wasm" /path/to/seed.wasm
 ./dx search --compiler "$work/dx.wasm" 'fn main' examples/hello.dx
 ./dx select --compiler "$work/dx.wasm" '(form fn main)' examples/hello.dx
 ./dx check --compiler "$work/dx.wasm" examples/hello.dx
+./dx type --compiler "$work/dx.wasm" examples/hello.dx 5 5
+./dx definition --compiler "$work/dx.wasm" examples/hello.dx 6 6
 ./dx run --compiler "$work/dx.wasm" examples/hello.dx "Hello from dX!"
 ./dx test --compiler "$work/dx.wasm"
 ```

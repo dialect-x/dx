@@ -1,0 +1,268 @@
+(import body)
+(import function)
+(import default)
+(import pattern)
+(import program)
+(import reader)
+(import record)
+(import signature)
+(import source)
+(import symbol)
+(import variant)
+(import trait)
+(import std/array)
+(import std/result)
+(import std/text)
+
+(struct/private Query [(index symbol/T) (mut owner text/T) (source source/Source) (at i32/T) (cursor symbol/Cursor)
+  (definition bool/T) (mut answer text/T)])
+
+; Skip both halves of a surrogate pair and both code units of a CRLF together.
+(fn/private offset [(s text/T) (at i32/T) (row i32/T) (column i32/T)] i32/T
+  (if (and (= row 1) (= column 1)) at
+    (if (>= at (text/code-unit-length s)) -1
+      (let/* [
+        (c (text/code-unit-at s at))
+        (next (if (< (+ at 1) (text/code-unit-length s)) (text/code-unit-at s (+ at 1)) -1))]
+        (if (or (= c 10) (= c 13))
+          (if (= row 1) -1
+            (offset s (+ at (if (and (= c 13) (= next 10)) 2 1)) (- row 1) column))
+          (offset s (+ at (if (and (>= c 55296) (<= c 56319) (>= next 56320) (<= next 57343)) 2 1))
+            row (if (= row 1) (- column 1) column)))))))
+
+(fn/private contains [(q Query) (token reader/Form)] bool/T
+  (and (<= (get token start) (get q at)) (< (get q at) (get token end))))
+
+(fn/private hit [(q Query) (token reader/Form)] bool/T
+  (and (contains q token) (match (get token value) ((:or (Symbol _) (Keyword _)) true) (_ false))))
+
+(fn/private render [(q Query) (type signature/Type)] text/T
+  (match (get type head)
+    ((:or (Substitution value) (Alias _ value)) (render q value))
+    (_
+      (let/* [
+        (name (match (get type head)
+          ((Named item)
+            (let name (symbol/spelling (get q index) (get q owner) item)
+              (if (text/starts-with name "std/") (text/slice name 4 (text/code-unit-length name)) name)))
+          (_ (get type name))))
+        (args (get type args))]
+        (if (= (array/length args) 0) name
+          (let parts (text/join (array/map args (lambda [arg] (render q arg))) " ")
+            (if (text/= name "[values]") (text/format "[" parts "]")
+              (text/format "(" name " " parts ")"))))))))
+
+(fn/private answer [(q Query) (file source/Source) (target reader/Form) (type signature/Type)] unit/T
+  (set q answer (if (get q definition) (source/location file (get target start)) (render q type))))
+
+(fn/private local [(q Query) (token reader/Form) (type signature/Type)] unit/T
+  (if (hit q token) (answer q (get q source) token type) ()))
+
+(fn/private field [(q Query) (token reader/Form) (item record/Field)] unit/T
+  (if (hit q token)
+    ; Shorthand labels also introduce or reference a local at the same span.
+    (if (get q definition)
+      (set (get q cursor) location (source/location (get (get item record) source) (get (get item token) start)))
+      (set q answer (render q (get item type)))) ()))
+
+(fn/private constructor [(q Query) (token reader/Form) (item variant/Case) (type signature/Type)] unit/T
+  (if (hit q token)
+    (set q answer (if (get q definition)
+      (source/location (get (get item definition) source) (get (get item token) start))
+      (let args (array/map (get item payload) (lambda [arg] (text/format (render q arg) " ")))
+        (text/format "(-> " (text/join args "") (render q type) ")")))) ()))
+
+(fn/private inspect-pattern [(q Query) (p pattern/T)] unit/T
+  (let visit (lambda [(child pattern/T)] unit/T (inspect-pattern q child))
+    (match (get p op)
+      ((Bind) (local q (get p form) (get p type)))
+      ((Alias child token) (do (local q token (get p type)) (apply visit child)))
+      ((:or (Present child) (Narrow child)) (apply visit child))
+      ((Array children _) (array/for-each children visit))
+      ((Record _ parts) (array/for-each parts (lambda [part]
+        (do (field q (get part label) (get part field)) (apply visit (get part pattern))))))
+      ((Case token item _ children)
+        (do (constructor q token item (get p type)) (array/for-each children visit)))
+      ((Or items) (array/for-each items (lambda [item] (apply visit (get item pattern)))))
+      (_ ()))))
+
+(fn/private default-value [(q Query) (presence default/Presence) (type signature/Type)] unit/T
+  (match presence
+    ((CaseDefault form token item)
+      (do
+        (match (get form value)
+          ((Group _ (:array _ head _)) :when (and (! (get q definition)) (hit q head))
+            (set q answer (render q type)))
+          (_ ()))
+        (constructor q token item type)))
+    (_ ())))
+
+(fn/private parameters [(q Query) (params (array/T function/Parameter))] unit/T
+  (array/for-each params (lambda [param]
+    (do (default-value q (get param presence) (get param type))
+      (match (get param projection)
+        ((Some plan) (inspect-pattern q (get plan pattern)))
+        ((None) (local q (get param token) (get param type))))))))
+
+(fn/private initializers [(q Query) (items (array/T body/Initializer))] unit/T
+  (array/for-each items (lambda [item]
+    (do
+      (match (get item label) ((Some label) (field q label (get item field))) (_ ()))
+      (visit q (get item value))))))
+
+(fn/private follow [(q Query) (token reader/Form) (kind symbol/Kind)] unit/T
+  (if (and (get q definition) (hit q token))
+    (match (get token value)
+      ((Symbol name)
+        (match (symbol/lookup (get q index) (get q owner) kind name)
+          ((Ok item) (set q answer (source/location (get item source) (get (get item token) start))))
+          (_ ())))
+      (_ ())) ()))
+
+(fn/private follow-method [(q Query) (token reader/Form) (item symbol/Definition) (name text/T)] unit/T
+  (if (and (get q definition) (hit q token))
+    (match (trait/method-token item name)
+      ((Some target) (set q answer (source/location (get item source) (get target start))))
+      (_ ())) ()))
+
+(fn/private self [(q Query) (token reader/Form) (head reader/Form)] unit/T
+  (if (contains q token)
+    (match (get token value)
+      ((Symbol "Self") (set q answer (source/location (get q source) (get head start))))
+      ((Group _ items) (array/for-each items (lambda [part] (self q part head))))
+      (_ ())) ()))
+
+(fn/private visit [(q Query) (expr body/Expr)] unit/T
+  (let/* [
+    (form (get expr form))
+    (type (get expr type))
+    (child (lambda [(value body/Expr)] unit/T (visit q value)))]
+    (match (get expr op)
+      ((Local binder) (if (hit q form) (answer q (get q source) binder type) ()))
+      ((:or (Function item _) (Native item _))
+        (let token (match (get form value)
+          ((Group 40 (:array {value (Symbol (:or "ref/func" "ref/values"))} name)) name)
+          (_ form))
+          (if (hit q token) (answer q (get item source) (get item token) type) ())))
+      ((Call target args)
+        (do (visit q target) (array/for-each args (lambda [arg] (visit q (get arg value))))))
+      ((Lambda params value) (do (parameters q params) (visit q value)))
+      ((Let bindings value)
+        (do (array/for-each bindings (lambda [binding]
+          (do (local q (get binding token) (get (get binding value) type)) (visit q (get binding value)))))
+          (visit q value)))
+      ((Match value arms)
+        (do (visit q value)
+          (array/for-each arms (lambda [arm]
+            (do (inspect-pattern q (get arm pattern))
+              (match (get arm guard) ((Some guard) (visit q guard)) (_ ()))
+              (visit q (get arm body)))))))
+      ((Get value label item) (do (visit q value) (field q label item)))
+      ((Set value label item rhs) (do (visit q value) (field q label item) (visit q rhs)))
+      ((New items) (initializers q items))
+      ((With value items) (do (visit q value) (initializers q items)))
+      ((Variant token item args)
+        (do (array/for-each args child) (constructor q token item type)))
+      ((If condition yes no) (do (visit q condition) (visit q yes) (visit q no)))
+      ((:or (While a b) (TestEqual _ a b) (Try a _ b)) (do (visit q a) (visit q b)))
+      ((:or (TryOption _ value handler) (TryResult _ value handler))
+        (do (visit q value) (match handler ((Some other) (visit q other)) (_ ()))))
+      ((:or (Cast _ _ value) (Present value) (Rethrow value) (Block _ value) (Leave _ value)
+        (Return value) (Raise _ value) (GlobalSet _ value)) (visit q value))
+      ((Method item name _ _ inputs args)
+        (do
+          (match (get form value)
+            ((Group 40 (:array {value (Symbol (:or "method" "method/static"))} label token :rest))
+              (do
+                (follow q label (variant _ Trait))
+                (if (and (! (get q definition)) (hit q token))
+                  (let parts (array/map inputs (lambda [arg] (text/format (render q arg) " ")))
+                    (set q answer (text/format "(-> " (text/join parts "") (render q type) ")")))
+                  (follow-method q token item name))))
+            (_ ()))
+          (array/for-each args child)))
+      ((Indirect _ value args) (do (visit q value) (array/for-each args child)))
+      ((:or (Do args) (Project _ args) (Primitive _ args) (Memory _ _ args)
+        (Interrupted _ args) (TableCopy _ _ args) (TableAccess _ _ args) (Throw _ args))
+        (array/for-each args child))
+      ((:or (Unit) (Bool _) (Text _) (Int _) (Int64 _) (Float32 _) (Float64 _) (GlobalGet _)
+        (Default) (Absent) (Trap)) ()))))
+
+(fn/private declaration [(q Query) (form reader/Form)] (result/T unit/T signature/Error)
+  (match (get form value)
+    ((Group 40 (:as (:array {value (Symbol "impl")} (:as {value (Symbol name)} head) receiver :rest) parts))
+      (do
+        (follow q head (variant _ Trait))
+        (match (symbol/lookup (get q index) (get q owner) (variant _ Trait) name)
+          ((Ok item)
+            (array/for-each parts (lambda [part]
+              (if (ref/same part receiver) ()
+                (match (get part value)
+                  ((Group 40 (:array (:as {value (Symbol label)} token) target))
+                    (do (follow-method q token item label) (follow q target (variant _ Function))))
+                  (_ ()))))))
+          (_ ()))
+        (variant _ Ok ())))
+    ((Group 40 (:as (:array {value (Symbol (:or "trait" "trait/private"))} head :rest) parts))
+      (do
+        (if (get q definition)
+          (array/for-each parts (lambda [part]
+            (match (get part value)
+              ((Group _ _) (self q part head))
+              ((Symbol _) :when (> (get part start) (get head start)) (follow q part (variant _ Trait)))
+              (_ ())))) ())
+        (variant _ Ok ())))
+    ((Group 40 (:array {value (Symbol (:as (:or "enum" "enum/private" "enum/opaque"
+      "struct" "struct/private" "struct/opaque" "type/alias" "type/alias/private") tag))} head :rest))
+      (let/* [
+        (token (match (get head value) ((Group _ (:array name :rest)) name) (_ head)))
+        (name (match (get token value) ((Symbol value) value) (_ (return (variant _ Ok ())))))
+        (item (match (symbol/lookup (get q index) (get q owner) (variant _ Type) name)
+          ((Ok item) item) (_ (return (variant _ Ok ())))))
+        (ctx (signature/for-body (signature/context (get q index) item (get q owner))))
+        (type (get (try/result (signature/constructor ctx token)) type))]
+        (do
+          (if (text/starts-with tag "enum")
+            (array/for-each (try/result (variant/cases ctx type (get q source) token))
+              (lambda [item] (constructor q (get item token) item type)))
+            (if (text/starts-with tag "struct")
+              (array/for-each (try/result (record/fields ctx (get q owner) type (get q source) token))
+                (lambda [item] (do (field q (get item token) item)
+                  (default-value q (get item presence) (get item type))))) ()))
+          (variant _ Ok ()))))
+    (_ (variant _ Ok ()))))
+
+; Queries a checked function at a one-based line and Unicode scalar column.
+; @returns The definition location or inferred type, or empty text outside a supported token.
+(fn query [(input source/Program) (index symbol/T)
+  (line i32/T) (column i32/T) (definition bool/T)] (result/T text/T signature/Error)
+  (let/* [
+    (file (get (array/get (get input units) 0) source))
+    (at (offset (get file text) 0 line column))
+    (cursor (new symbol/Cursor file at ""))
+    (index (if definition (symbol/watch index cursor) index))
+    (items (try/result (program/check input index)))
+    (q (new Query index (get input entry) file at cursor definition ""))]
+    (do
+      (try/result (array/try-for-each (get input units) (lambda [(unit source/Unit)] (result/T unit/T signature/Error)
+        (if (ref/same file (get unit source))
+          (array/try-for-each (get (get unit body) declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
+            (if (contains q form)
+              (do (set q owner (get (get unit body) owner)) (declaration q form))
+              (variant _ Ok ()))))
+          (variant _ Ok ())))))
+      (array/for-each items (lambda [item]
+        (let/* [
+          (sig (get item signature))
+          (decl (get sig definition))
+          (token (get decl token))]
+          (if (and (ref/same (get decl source) file) (contains q (get decl form)))
+            (do
+              (set q owner (get decl owner))
+              (if (hit q token)
+                (set q answer (if definition (source/location file (get token start))
+                  (let args (array/map (get sig parameters) (lambda [param] (text/format (render q (get param type)) " ")))
+                    (text/format "(-> " (text/join args "") (render q (get sig result)) ")"))))
+                (do (parameters q (get sig parameters))
+                  (match (get item body) ((Some expr) (visit q expr)) (_ ()))))) ()))))
+      (variant _ Ok (if (text/= (get cursor location) "") (get q answer) (get cursor location))))))

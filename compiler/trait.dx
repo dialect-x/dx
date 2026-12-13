@@ -425,6 +425,14 @@
           (_ false)))))
     (_ (variant _ None))))
 
+; Locates the written name of a method in its declaring trait.
+; @returns The identifier inside a generic method header or the ordinary method name.
+(fn method-token [(trait symbol/Definition) (name text/T)] (option/T reader/Form)
+  (match (member (get trait form) name)
+    ((Some {value (Group _ (:array {value (Group _ (:array token :rest))} :rest))}) (variant _ Some token))
+    ((Some {value (Group _ (:array token :rest))}) (variant _ Some token))
+    (_ (variant _ None))))
+
 (struct/private Modifiers [(static bool/T) (fallback (option/T reader/Form))])
 
 (fn/private modifiers [(source source/Source) (site reader/Form) (parts (array/T reader/Form))]
@@ -548,6 +556,7 @@
     (name (match (get target value) ((Symbol name) name) (_ (raise failure))))
     (definition (try/result (symbol/lookup index (get trait owner) (variant _ Function) name)
       :map-error (lambda [_] failure)))
+    (_ (symbol/refer index (get trait source) target (get definition source) (get definition token)))
     (sig (try/result (function/check index definition)))
     (parents (try/result (signature/parents index trait)))
     (_ (if (= (array/length (get sig variables)) 0) (raise failure) ()))

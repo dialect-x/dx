@@ -144,7 +144,8 @@
         (error ctx token (match problem
           ((MissingScope path) (text/format "namespace unavailable in input: " path))
           (_ (text/format "unknown type '" name "'")))))))]
-    (variant _ Ok item)))
+    (do (symbol/refer (get ctx index) (source ctx) token (get item source) (get item token))
+      (variant _ Ok item))))
 
 (fn/private named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))] (result/T Head Error)
   (let item (try/result (lookup-type ctx token name))
@@ -380,6 +381,7 @@
               :map-error (lambda [issue] (error ctx token (match issue
                 ((MissingScope path) (text/format "namespace unavailable in input: " path))
                 (_ (text/format "unknown trait '" name "'")))))))
+            (_ (symbol/refer (get ctx index) (source ctx) token (get item source) (get item token)))
             (_ (if (contains-definition direct item)
               (raise (error ctx token (text/format "duplicate trait bound '" name "'"))) ()))
             (_ (if (and (get ctx public-interface) (get item private))

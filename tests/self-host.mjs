@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
-import {createCompilerSession} from '../tools/compiler-session.mjs'
+import {createCompilerSession, queryPosition} from '../tools/compiler-session.mjs'
 import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -62,6 +62,21 @@ function checkScripts(command, cwd) {
     assert.equal(result.status, expected, result.stderr)
     return result
   }
+  const call = '(fn use [] i32/T (let _ "🙂" (m/code)))'
+  const shadow = '(fn shadow [(use (-> i32/T))] i32/T (use))'
+  const pair = '(fn pair [] (p/T i32/T bool/T) (p/make 1 true))'
+  write('query.dx', ['(import local :as m)', '(import std/pair :as p)', call, shadow, pair].join('\r\n'))
+  const reference = createCompilerSession(readFile)
+  for (const [line, source, name] of [[3, call, 'm/code'], [4, shadow, 'use'], [5, pair, 'p/make']]) {
+    const column = [...source.slice(0, source.lastIndexOf(name))].length + 1
+    for (const mode of ['definition', 'type']) {
+      const expected = queryPosition(reference, join(script, 'query.dx'), mode, line, column)
+      assert.ok(expected, name)
+      assert.equal(invoke(mode, ['query.dx', String(line), String(column)], 0).stdout, expected + '\n')
+    }
+  }
+  assert.match(invoke('definition', ['query.dx', '3', '1'], 1).stderr, /no definition at this position/)
+  invoke('type', ['query.dx', '0', '1'], 2)
   assert.equal(invoke('check', ['main.dx'], 0).stdout, '')
   invoke('build', ['main.dx'], 0)
   assert.ok(WebAssembly.validate(readFileSync(join(script, 'main.wasm'))))

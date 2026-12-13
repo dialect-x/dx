@@ -8,7 +8,8 @@ Start with the relevant stage.
 | --- | --- | --- |
 | Wasm sections, nominal markers, locals and literal data | `binary.dx`, `identity.dx`, `layout.dx` | `./dx test compiler/binary.test.dx` |
 | Lowering, reachable calls and text helpers | `emit.dx`, `lookup.dx`, `text-op.dx` | `node tests/signatures.mjs --emit` |
-| Forms and spans | `reader.dx`, `range.dx` | `tests/commands.sh source-ranges` |
+| Position queries | `position.dx`, `symbol.dx`, `lookup.dx` | `./dx test compiler/position.test.dx` |
+| Forms and spans | `reader.dx`, `range.dx`, `span.dx` | `tests/commands.sh source-ranges` |
 | Files, imports, inline namespaces | `module.dx`, `source.dx`, `dependency.dx` | `./dx test compiler/source.test.dx` |
 | Names and visibility | `symbol.dx`, `lookup.dx` | `./dx test compiler/symbol.test.dx` |
 | Written types, alias expansion and equality | `signature.dx` | `./dx test compiler/signature.test.dx` |
@@ -41,7 +42,8 @@ Keep an independent check that a failing batch emits no partial output.
 
 For [graph checks](lookup.md#checking-a-local-import-graph), compare the union of qualified names from the compiler commands against an independent scan of compiler sources.
 A passing command can silently miss a disconnected module.
-When adding an independent command, include its entry in `tests/signatures.mjs` and rerun `tests/commands.sh signatures`.
+Register each independent command or host adapter in `compilerEntries` in `tests/signatures.mjs` and rerun `tests/commands.sh signatures`.
+The graph comparison includes imported functions as well as dX bodies.
 For derived bounds, pair a stored parameter that requires a trait through recursion with a phantom parameter that must remain unconstrained.
 When an implementation constrains a container element, check that bound in the current derivation pass.
 Starting a fresh solver loses the enclosing record and can exhaust the stack for a record containing an array of itself.

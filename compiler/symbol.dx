@@ -25,10 +25,26 @@
 ; Indexes a trait implementation.
 ; Keeps the resolved trait with the receiver form and its namespace.
 (struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
+; Tracks one source position during resolution before specialization can erase a reference.
+(struct Cursor [(source source/Source) (at i32/T) (mut location text/T)])
+
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
 (struct/opaque T [(root text/T) (scopes (map/T text/T Scope)) (instances (vector/T Implementation))
-  (projections (array/T reader/Form))])
+  (projections (array/T reader/Form)) (cursor (option/T Cursor))])
+
+; Attaches a query to a copy of the index for one checking pass.
+(fn watch [(index T) (cursor Cursor)] T
+  (with index {cursor (variant _ Some cursor)}))
+
+; Records the original destination of a written name at the selected position.
+(fn refer [(index T) (file source/Source) (use reader/Form) (source source/Source) (target reader/Form)] unit/T
+  (match (get index cursor)
+    ((Some cursor) :when (and (ref/same (get cursor source) file)
+      (<= (get use start) (get cursor at)) (< (get cursor at) (get use end))
+      (match (get use value) ((Symbol _) true) (_ false)))
+      (set cursor location (source/location source (get target start))))
+    (_ ())))
 
 ; Follows a projection through implementation signatures.
 ; Shares the index and rejects recursive visits to the same annotation.
@@ -98,7 +114,7 @@
 ; Prepares a program for name resolution.
 ; Indexes declarations and implementations across its loaded namespaces.
 (fn collect [(program source/Program)] (result/T T Error)
-  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form))
+  (let index (new T (get program entry) (map/create) (vector/create) (array/literal reader/Form) (variant _ None))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
       ; Implementations may precede their trait or import it from a later unit.
