@@ -7,6 +7,7 @@
 (import std/option)
 (import suite)
 (import symbol)
+(import view)
 (import std/array)
 (import std/cli)
 (import std/result)
@@ -103,6 +104,17 @@
     (items (try/result (graph/check input index) :map-error signature/format-error))]
     (result/map-error (emit/module (get input entry) index items targets names command) signature/format-error)))
 
+(struct/private Prepared [(graph source/Program) (index symbol/T)])
+
+(fn/private prepare [(input source/Program) (query Query) (name text/T)] (result/T Prepared text/T)
+  (let/* [
+    (report (lambda [(error symbol/Error)] text/T (explain query name error)))
+    (index (try/result (symbol/collect input) :map-error report))
+    (expanded (try/result (view/expand index input) :map-error signature/format-error))
+    (resolved (if (ref/same expanded input) index
+      (try/result (symbol/collect expanded) :map-error report)))]
+    (variant _ Ok (new Prepared expanded resolved))))
+
 ;; Use to compile public functions from an in-memory source graph.
 ;; Load the entry and its imports through the supplied reader and return WasmGC bytes or a diagnostic.
 (fn compile [(entry text/T) (loader source/Loader) (names (array/T text/T)) (standard bool/T :default false)]
@@ -110,8 +122,9 @@
   (let/* [
     (_ (if (= (array/length names) 0) (raise "expected at least one name") ()))
     (input (try/result (source/load entry loader standard) :map-error source/format-error))
-    (index (try/result (symbol/collect input)
-      :map-error (lambda [error] (explain (variant Query Emit) (array/get names 0) error))))]
+    (prepared (try/result (prepare input (variant Query Emit) (array/get names 0))))
+    (input (get prepared graph))
+    (index (get prepared index))]
     (emit-entry input index (get input entry) names)))
 
 ; Share one source graph and declaration index.
@@ -125,8 +138,9 @@
         (raise (text/format (spelling query) " takes no names or --from")) ())
       (if (= (array/length names) 0) (raise "expected at least one name") ())))
     (input (try/result (program request)))
-    (index (try/result (symbol/collect input)
-      :map-error (lambda [error] (explain query (if all "" (array/get names 0)) error))))
+    (prepared (try/result (prepare input query (if all "" (array/get names 0)))))
+    (input (get prepared graph))
+    (index (get prepared index))
     (start (option/value-or owner (get input entry)))]
     (match query
       ((Check)

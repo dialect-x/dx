@@ -756,11 +756,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Implement `trait/view` in the dX compiler.
-Start with the single-method view in [std/display](std/display.dx) and the fixed `IntSource` in [the view tests](tests/trait_views.test.dx).
-Pack each receiver once and preserve its identity across calls.
-Then support the generic [lookup view](std/lookup.dx), inherited methods and private views.
-Resolve closed type names in the declaring trait’s namespace even when a view parameter has the same spelling.
+Support native result vectors in the dX compiler.
+Start with the empty result in [native implementations](tests/native_impl.test.dx) and the two-result callbacks in [native results](tests/native_results.test.dx).
+Keep the native Wasm signature distinct from the dX value returned by an ordinary call.
+Check both direct application and indirect calls through a table.
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1259,7 +1258,13 @@ Enums with no payloads decode from strings.
 Mixed enums check the tag and arity before decoding payloads at their original array indices.
 A case without payloads encodes as a string and a case with payloads encodes as an array starting with its name.
 General implementation validation and other derivations still require the bootstrap.
-Trait views still require the bootstrap.
+
+[Trait views](compiler/view.dx) lower to records of closures before ordinary type checking.
+The pack function binds the receiver once and all its methods capture that same value.
+Generated implementations cover the declared trait and each distinct ancestor.
+The declaring trait determines which names denote associated types.
+Fresh parameters prevent closed method types from being captured by a view parameter of the same name.
+The [view tests](tests/trait_views.test.dx) exercise fixed and generic bounds, callbacks, private views and diamond inheritance.
 
 Integer literals and inclusive ranges share an interval representation with signed 64-bit endpoints.
 The subject width determines both the exhaustiveness domain and the Wasm comparison instructions.

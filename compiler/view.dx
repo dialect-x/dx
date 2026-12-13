@@ -1,0 +1,212 @@
+(import reader)
+(import signature)
+(import source)
+(import symbol)
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Elaborate a view into an opaque record of closures and ordinary implementations.
+; Brackets keep synthetic identifiers outside the source identifier grammar.
+(type/alias/private Form reader/Form)
+(type/alias/private Forms (array/T Form))
+(type/alias/private Names (map/T text/T Form))
+
+(fn/private atom [(site Form) (name text/T)] Form
+  (with site {value (variant _ Symbol name)}))
+
+(fn/private join [(a Forms) (b Forms)] Forms
+  (let n (array/length a)
+    (array/init (+ n (array/length b)) (lambda [i]
+      (if (< i n) (array/get a i) (array/get b (- i n)))))))
+
+(fn/private call [(head Form) (args Forms)] Form
+  (with head {value (variant _ Group 40 (join (array/literal Form head) args))}))
+
+(fn/private header [(name Form) (params Forms)] Form
+  (if (= (array/length params) 0) name (call name params)))
+
+(fn/private bracket [(site Form) (args Forms)] Form
+  (with site {value (variant _ Group 91 (join (array/literal Form (atom site "list")) args))}))
+
+(fn/private members [(item symbol/Definition)] Forms
+  (match (get (get item form) value)
+    ((Group _ parts) (array/filter parts (lambda [part]
+      (match (get part value) ((Group 40 _) true) (_ false)))))
+    (_ (array/literal Form))))
+
+(struct/private View [(index symbol/T) (owner text/T) (file source/Source)
+  (name Form) (params Forms) (type Form) (fixed Names)
+  (fields (vector/T Form)) (closures (vector/T Form)) (out (vector/T Form))])
+
+(fn/private specialize [(v View) (trait symbol/Definition) (items Names) (part Form)]
+  (result/T Form signature/Error)
+  (match (get part value)
+    ((Symbol "Self") (raise (signature/problem (get v file) (get v name) "Self is only allowed as the view receiver")))
+    ((Symbol name)
+      (match (map/get items name)
+        ((Some value) (variant _ Ok value))
+        ((None)
+          (match (symbol/lookup (get v index) (get trait owner) (variant _ Type) name)
+            ((Ok def) (variant _ Ok (atom part (symbol/spelling (get v index) (get v owner) def))))
+            (_ (variant _ Ok part))))))
+    ((Group c parts)
+      (let args (try/result (array/try-map parts (lambda [p] (specialize v trait items p))))
+        (variant _ Ok (with part {value (variant _ Group c args)}))))
+    (_ (variant _ Ok part))))
+
+(fn/private forward [(v View) (trait symbol/Definition) (target Form) (items Names)
+  (label Form) (params Forms) (result Form)] (result/T Form signature/Error)
+  (let/* [
+    (s (lambda [(name text/T)] Form (atom label name)))
+    (suffix (text/of-i32 (vector/length (get v fields))))
+    (field (s (text/format "[slot]" suffix)))
+    (name (match (get (get v name) value) ((Symbol n) n) (_ (trap))))
+    (wrapper (s (text/format "[view]" name ":" suffix)))
+    (receiver (s "[receiver]"))
+    (types (try/result (array/try-init (- (array/length params) 2) (lambda [i]
+      (specialize v trait items (array/get params (+ 2 i)))))))
+    (ret (try/result (specialize v trait items result)))
+    (args (array/init (array/length types) (lambda [i] (s (text/format "[arg]" (text/of-i32 i))))))
+    (bindings (array/init (array/length types) (lambda [i]
+      (call (array/get args i) (array/literal Form (array/get types i))))))
+    (invoke (call (s "method") (join (array/literal Form target label receiver) args)))
+    (closure (call (s "lambda") (array/literal Form (bracket label bindings) ret invoke)))
+    (fn-type (call (s "->") (join types (array/literal Form ret))))
+    (self (call receiver (array/literal Form (get v type))))
+    (read (call (s "get") (array/literal Form receiver field)))
+    (body (call (s "apply") (join (array/literal Form read) args)))]
+    (do
+      (vector/push (get v fields) (call field (array/literal Form fn-type)))
+      (vector/push (get v closures) closure)
+      (vector/push (get v out) (call (s "fn/private") (array/literal Form
+        (header wrapper (get v params)) (bracket label (join (array/literal Form self) bindings)) ret body)))
+      (variant _ Ok (call label (array/literal Form wrapper))))))
+
+(fn/private implement [(v View) (trait symbol/Definition) (seen Names)] (result/T unit/T signature/Error)
+  (let/* [
+    (site (get v name))
+    (target (atom site (symbol/spelling (get v index) (get v owner) trait)))
+    (entries ((vector/create Form)))
+    (items ((map/create text/T Form)))
+    (parents (try/result (signature/parents (get v index) trait)))
+    (params (get v params))
+    (args (if (= (array/length params) 0) (array/literal Form)
+      (array/literal Form (with site {value (variant _ Keyword "params")}) (bracket site params))))]
+    (do
+      (try/result (array/try-for-each (join-traits trait parents) (lambda [decl]
+        (array/try-for-each (members decl) (lambda [part]
+          (match (get part value)
+            ((Group 40 (:array head {value (Symbol key)})) :when (match (get head value) ((Symbol "type") true) (_ false))
+              (let value (match (map/get (get v fixed) key) ((Some x) x) ((None) (raise (signature/problem (get v file) site (text/format "missing associated type " key)))))
+                (do
+                  (map/put items key value)
+                  (if (ref/same decl trait)
+                    (do
+                      (if (map/contains seen key) (raise (signature/problem (get v file) site (text/format "multiple traits declare the packed associated type '" key "'"))) ())
+                      (map/put seen key value)
+                      (vector/push entries (call head (array/literal Form (atom site key) value)))) ())
+                  (variant _ Ok ()))))
+            (_ (variant _ Ok ()))))))))
+      (try/result (array/try-for-each (members trait) (lambda [part]
+        (match (get part value)
+          ((Group 40 (:array {value (Symbol "type")} _)) (variant _ Ok ()))
+          ((Group 40 (:array (:as {value (Symbol _)} label) {value (Group 91 (:as (:array _ {value (Symbol "Self")} :rest) inputs))} ret :rest))
+            (let entry (try/result (forward v trait target items label inputs ret))
+              (variant _ Ok (vector/push entries entry))))
+          (_ (raise (signature/problem (get v file) site "a view method must take Self as its first argument")))))))
+      (variant _ Ok (vector/push (get v out) (call (atom site "impl")
+        (join (array/literal Form target site) (join args (array/of-vector entries)))))))))
+
+(fn/private join-traits [(trait symbol/Definition) (parents (array/T symbol/Definition))] (array/T symbol/Definition)
+  (array/init (+ 1 (array/length parents)) (lambda [i] (if (= i 0) trait (array/get parents (- i 1))))))
+
+(fn/private rename [(part Form) (names Names) (used Names)] Form
+  (match (get part value)
+    ((Symbol key)
+      (match (map/get names key)
+        ((Some value) (do (map/put used key value) value))
+        (_ part)))
+    ((Group c parts) (with part {value (variant _ Group c (array/map parts (lambda [p] (rename p names used))))}))
+    (_ part)))
+
+(fn/private expand-one [(index symbol/T) (unit source/Unit) (out (vector/T Form)) (private bool/T)
+  (head Form) (bound Form) (pack Form)] (result/T unit/T signature/Error)
+  (let/* [
+    (file (get unit source))
+    (owner (get (get unit body) owner))
+    (names ((map/create text/T Form)))
+    (used ((map/create text/T Form)))
+    (fixed ((map/create text/T Form)))
+    (seen ((map/create text/T Form)))
+    (parts (match (get head value) ((Group 40 (:as (:array _ _ :rest) parts)) parts) (_ (array/literal Form head))))
+    (name (array/get parts 0))
+    (_ (match (get name value) ((Symbol _) ()) (_ (raise (signature/problem file name "expected a view name")))))
+    (params (try/result (array/try-init (- (array/length parts) 1) (lambda [(i i32/T)] (result/T Form signature/Error)
+      (let token (array/get parts (+ i 1))
+        (match (get token value)
+          ((Symbol key) :when (! (map/contains names key))
+            (let fresh (atom token (text/format "[type]" key))
+              (do (map/put names key fresh) (variant _ Ok fresh))))
+          (_ (raise (signature/problem file token "expected a distinct view parameter")))))))))
+    (type (header name params))
+    (v (new View index owner file name params type fixed (vector/create) (vector/create) out))
+    (constraints (match (get bound value) ((Group 40 (:as (:array _ _ :rest) terms)) terms) (_ (array/literal Form bound))))
+    (target (array/get constraints 0))
+    (trait (match (get target value)
+      ((Symbol key) (try/result (symbol/lookup index owner (variant _ Trait) key)
+        :map-error (lambda [_] (signature/problem file target (text/format "unknown trait '" key "'")))))
+      (_ (raise (signature/problem file target "expected a trait name")))))
+    (parents (try/result (signature/parents index trait)))
+    (eqs (try/result (array/try-init (- (array/length constraints) 1) (lambda [(i i32/T)] (result/T Form signature/Error)
+      (let part (array/get constraints (+ i 1))
+        (match (get part value)
+          ((Group 40 (:array (:as {value (Symbol key)} item) value)) :when (! (map/contains fixed key))
+            (let ty (rename value names used)
+              (do (map/put fixed key ty) (variant _ Ok (call item (array/literal Form ty))))))
+          (_ (raise (signature/problem file part "expected a distinct (Item Type) in the view bound")))))))))
+    (_ (if (!= (map/size used) (map/size names)) (raise (signature/problem file head "unused view parameter")) ()))
+    (_ (try/result (array/try-for-each (join-traits trait parents) (lambda [decl] (implement v decl seen)))))
+    (_ (if (!= (map/size seen) (map/size fixed)) (raise (signature/problem file bound "unknown associated type in view")) ()))
+    (receiver (atom name "[concrete]"))
+    (requirement (call receiver (array/literal Form (header target eqs))))
+    (argument (call (atom name "[receiver]") (array/literal Form receiver)))
+    (body (call (atom name "new") (join (array/literal Form type) (array/of-vector (get v closures)))))]
+    (do
+      (vector/push out (call (atom name (if private "struct/private" "struct/opaque"))
+        (array/literal Form type (bracket name (array/of-vector (get v fields))))))
+      (vector/push out (call (atom pack (if private "fn/private" "fn"))
+        (array/literal Form (call pack (join params (array/literal Form requirement)))
+          (bracket pack (array/literal Form argument)) type body)))
+      (variant _ Ok ()))))
+
+(fn/private is-view [(form Form)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol (:or "trait/view" "trait/private&view"))} :rest)) true)
+    (_ false)))
+
+(fn/private expand-unit [(index symbol/T) (unit source/Unit)] (result/T source/Unit signature/Error)
+  (let/* [
+    (body (get unit body))
+    (forms (get body declarations))
+    (out ((vector/create Form)))]
+    (if (! (array/any forms is-view)) (variant _ Ok unit)
+      (do
+        (try/result (array/try-for-each forms (lambda [form]
+          (if (! (is-view form)) (variant _ Ok (vector/push out form))
+            (match (get form value)
+              ((Group 40 (:array {value (Symbol tag)} head {value (Keyword "of")} bound {value (Keyword "pack")} (:as {value (Symbol _)} pack)))
+                (expand-one index unit out (text/= tag "trait/private&view") head bound pack))
+              (_ (raise (signature/problem (get unit source) form "expected a packed type, :of trait and :pack function"))))))))
+        (variant _ Ok (with unit {body (with body {declarations (array/of-vector out)})}))))))
+
+;; Use to lower trait views after resolving the original declarations.
+;; Preserve the original graph when no namespace needs expansion.
+(fn expand [(index symbol/T) (input source/Program)] (result/T source/Program signature/Error)
+  (if (array/any (get input units) (lambda [unit] (array/any (get (get unit body) declarations) is-view)))
+    (let units (try/result (array/try-map (get input units) (lambda [unit] (expand-unit index unit))))
+      (variant _ Ok (with input {units units})))
+    (variant _ Ok input)))

@@ -15,6 +15,15 @@ It checks that `main` is public, takes no arguments and returns unit.
 The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
 Use `tests/commands.sh self-host` to exercise the command and the in-memory compiler together.
 
+## Tracing trait views
+
+Start with `prepare` in `compiler/lookup.dx`.
+The first index resolves the original trait declarations and their parents.
+When `compiler/view.dx` expands a view, rebuild the index and pass the expanded program to every subsequent stage.
+Keep item substitution local to the method’s declaring trait and its ancestors.
+Check both the closed type name and the view parameter named `E` in `tests/trait_views.test.dx`.
+Run that file alongside `tests/lookup.test.dx` and `tests/lazy_defaults.test.dx` with the rebuilt compiler.
+
 ## Tracing scalar globals
 
 Start in `compiler/global.dx` for name lookup, mutability and annotations in the defining namespace.

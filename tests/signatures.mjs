@@ -1575,6 +1575,38 @@ function checkPackedFields() {
   }
 }
 
+function checkViews() {
+  compareEmission(`
+(import std/display)
+(import std/text)
+(fn f [(n i32/T)] text/T
+  (let values (array/literal _ (display/of n) (display/of true))
+    (text/format (array/get values 0) (array/get values 1))))`,
+    [[0], [-42]], {standard: true, read: textAdapter().read})
+  compareEmission(`
+(trait Read (read [Self] i32/T) (again [Self] i32/T :default repeat))
+(fn/private (repeat (A Read)) [(x A)] i32/T (method Read read x))
+(fn/private identity [(n i32/T)] i32/T n)
+(impl Read i32/T (read identity))
+(trait/view Reader :of Read :pack pack)
+(fn f [(n i32/T)] i32/T
+  (let/* [
+    (count (array/literal _ 0))
+    (x (pack (do (array/set count 0 (+ 1 (array/get count 0))) n)))]
+    (+ (+ (method Read read x) (method Read again x)) (array/get count 0))))`, [[1], [40]])
+  for (const [trait, error] of [
+    ['(type Item) (read [Self] Item)', /missing associated type/],
+    ['(read [Self] Self)', /Self is only allowed/],
+    ['(read [i32/T] i32/T)', /must take Self/]
+  ]) {
+    const input = `(trait Read ${trait})
+(trait/view Reader :of Read :pack pack)
+(fn f [] i32/T 42)`
+    assert.throws(() => compiler.compile(input, '{}'))
+    assert.match(query(input, 1, {kind: 'emit'}), error)
+  }
+}
+
 function checkDerivedDisplay() {
   const {read} = textAdapter()
   compareEmission(`
@@ -2202,6 +2234,7 @@ function checkAssociated() {
   checkEnumValues()
   checkWidePatterns()
   checkPackedFields()
+  checkViews()
   checkDerivedDisplay()
   checkJsonDerivation()
   checkStaticMethods()
