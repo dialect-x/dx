@@ -3975,6 +3975,9 @@ pub fn compile_wat_with_loader(
 /// Compile source text with locations for name and call arity errors. The entry module uses
 /// the empty name. Imported modules use their logical import path. Set emit_wat=false
 /// to validate every body and declaration and return an empty string.
+/// With prefer_binary, a supported library module delivers its complete
+/// bytes to the callback and returns an empty string. Other modules return
+/// the normal WAT. Checks without emission never call the callback.
 /// A test_case callback includes entry-file tests. It receives the name,
 /// Wasm export, one-based line and column, and original expression.
 /// When emitting a command, command_body receives each emitted user function's defined-body
@@ -3985,6 +3988,7 @@ pub fn compile_source_with_loader(
   resolve_import? : (String, String, Bool) -> String raise CompileError,
   command~ : Bool = false,
   emit_wat~ : Bool = true,
+  prefer_binary? : (Bytes) -> Unit,
   test_case? : (String, String, Int32, Int32, String) -> Unit,
   command_body? : (Int32, String, Int32) -> Unit,
   session? : CompileSession,
@@ -4034,6 +4038,7 @@ pub fn compile_source_with_loader(
     Some(documents),
     resolve_import?,
     emit_wat~,
+    prefer_binary?,
     test_case?,
     command_body?,
     session?,
@@ -4060,6 +4065,7 @@ fn compile_with_sources(
   command : Bool,
   documents : Array[SourceDocument]?,
   emit_wat~ : Bool,
+  prefer_binary? : (Bytes) -> Unit,
   test_case? : (String, String, Int32, Int32, String) -> Unit,
   command_body? : (Int32, String, Int32) -> Unit,
   session? : CompileSession,
@@ -4295,6 +4301,16 @@ fn compile_with_sources(
   let candidates = Map([])
   let deferred : Array[(CheckedExpr, Array[ValueType])] = []
   let prune = registry.command_targets is Some(_)
+  let mut binary = prefer_binary is Some(_) &&
+    emit_wat &&
+    !command &&
+    test_case is None &&
+    probe is None &&
+    module_name is None &&
+    first_definition == 0 &&
+    start is None &&
+    symbolic_types is None &&
+    scalar_module_candidate(forms, registry)
   fn queue_body(
     i : Int32,
     body : CheckedExpr,
@@ -4357,7 +4373,22 @@ fn compile_with_sources(
       deferred.push(
         (body_registry.trim_command_exits(emitted), scope.extra_locals),
       )
+    } else if binary &&
+      decl.params.is_empty() &&
+      decl.result == I32 &&
+      emitted.op is I32Const(_) &&
+      emitted.operands.is_empty() &&
+      scope.extra_locals.is_empty() {
+      deferred.push((emitted, scope.extra_locals))
     } else {
+      // On the first unsupported body, resume ordinary emission in order.
+      if binary {
+        binary = false
+        for index, previous in deferred {
+          queue_body(index, previous.0, previous.1, None)
+        }
+        deferred.clear()
+      }
       queue_body(i, emitted, scope.extra_locals, None)
     }
   }
@@ -4376,6 +4407,16 @@ fn compile_with_sources(
       query.observe_member_declaration(forms, records, registry)
     }
     return ""
+  }
+  if binary && prefer_binary is Some(report) {
+    if encode_scalar_module(registry, deferred, explicit_exports, exports)
+      is Some(bytes) {
+      report(bytes)
+      return ""
+    }
+    for index, previous in deferred {
+      queue_body(index, previous.0, previous.1, None)
+    }
   }
   // Active data offsets can root local globals before layout is fixed.
   let data = if prune && !globals.is_empty() {
@@ -4701,10 +4742,9 @@ fn compile_with_sources(
       continue
     }
     let decl = registry.functions[i]
-    let implicit = !explicit_exports &&
-      i >= first_definition &&
-      decl.bindings.is_empty() &&
-      !privacy.original.contains(decl.name)
+    let implicit = registry.implicit_export(
+      i, first_definition, explicit_exports,
+    )
     // Keep the original export order even when the entry is defined later.
     let wrapped = implicit && decl.needs_host_entry()
     if wrapped {

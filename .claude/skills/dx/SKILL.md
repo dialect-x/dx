@@ -95,6 +95,8 @@ Run `node tests/check-session.mjs` to compare a resident checker against the unc
 
 Run `tests/run-wasm.sh cli-diagnostics` for source locations, `cli-imports` for project loading and launcher checks or `cli-recovery` for Wasm round trips. Pass several groups together to share one CLI build. The diagnostics group runs name resolution, traits and calls in separate projects under `tests/cli-diagnostics*.mjs`. Keep dependent file edits in the same fixture. Share project setup through `tests/cli-fixture.mjs`.
 
+For direct binary emission, run `tests/run-wasm.sh wasm-sections` and [measure warm fixtures](../../../bench/README.md#direct-binary-emission-for-fixtures). Assert that `compile_fixture` returns a `wasm:` payload before comparing its bytes with `compile(source, modules, 'wasm-tools')`. Otherwise an accidental fallback can compare the assembler with itself. Include a supported prefix followed by an unsupported body and check the complete WAT against ordinary compilation.
+
 After changing exports in `src/cmd/check_session`, run `moon info --target wasm-gc src/cmd/check_session` and copy `_build/wasm-gc/debug/check/cmd/check_session/check_session.mbti` to `src/cmd/check_session/pkg.generated.mbti` if it differs. Plain `moon info` skips that WasmGC-only package, and `moon check` can leave a stale interface. Verify the exported name in the copied file. Keep the compiler host target separate from the dX output target. When changing host backends, verify stdout, stderr and status on both success and failure with `tests/command-cache.mjs` and `tests/cli-files.mjs` through the integration suites.
 
 ## Source editing

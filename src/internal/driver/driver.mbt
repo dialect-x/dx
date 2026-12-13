@@ -18,6 +18,7 @@ pub fn compile(
   session? : @language.CompileSession,
   command~ : Bool = false,
   emit_wat~ : Bool = true,
+  prefer_binary? : (Bytes) -> Unit,
 ) -> String raise Diagnostic {
   let graph = if root is Some(dir) &&
     has_manifest is Some(exists) &&
@@ -80,6 +81,7 @@ pub fn compile(
     }),
     command~,
     emit_wat~,
+    prefer_binary?,
     check_namespace~,
     type_at?,
     definition_at?=definition_at.map(query => {

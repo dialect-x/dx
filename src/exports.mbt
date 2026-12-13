@@ -9,6 +9,20 @@ priv enum ExportTarget {
 }
 
 ///|
+fn FunctionRegistry::implicit_export(
+  self : FunctionRegistry,
+  index : Int32,
+  first_definition : Int32,
+  explicit : Bool,
+) -> Bool {
+  let decl = self.functions[index]
+  !explicit &&
+  index >= first_definition &&
+  decl.bindings.is_empty() &&
+  !self.privacy.original.contains(decl.name)
+}
+
+///|
 fn module_entry_points(
   forms : Array[Form],
   registry : FunctionRegistry,

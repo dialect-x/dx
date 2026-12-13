@@ -166,6 +166,8 @@ A [single-use local lambda](.claude/skills/dx/references/types.md#function-value
 
 The checker can use literals, typed locals, declared call results, nested generic calls, array elements, record fields and enum payloads. It also combines the value arms of `if`, `if/likely`, `if/unlikely`, `select` and `match`. The final expression of a `do`, `let` or `let/*` argument can supply the input. Each initializer sees the preceding bindings. Pattern bindings are local to the corresponding guard and body. Guards and exiting arms supply no callback input type. For example, `option/map` identifies the enum in both arms of `(if flag (variant _ Some 41) (variant _ None))`, and the payload supplies the callback input. [Callback tests](tests/callback_results_test.dx) cover type inference and evaluation order.
 
+[Direct binary emission for fixtures](bench/README.md#direct-binary-emission-for-fixtures) handles plain libraries of zero-argument functions returning checked `i32/T` constants. The MoonBit compiler can deliver a complete module through `prefer_binary`. The resident fixture runner opts in and skips the assembler on success. Unsupported modules return ordinary WAT, including when a later function needs a call. The CLI still uses WAT.
+
 [Cached runs and builds](bench/README.md#overlapping-wasm-assembly-with-compiler-selection) share source and compiler validation. Moon selects the [release compiler](bench/README.md#release-compiler-for-scripts) on every invocation. Ordinary Wasm builds may assemble verified cached WAT in parallel with compiler selection. Only a successful match releases the candidate bytes or diagnostics. In a repeat comparison, warm hello and report builds took 78.7 and 116.5 ms. Runs took 87.8 and 102.9 ms. The 50 ms startup target remains open.
 
 [Nested initializers](bench/README.md#callback-inputs-in-the-resident-checker) in plain and fully annotated bindings use an explicit checker stack for `let`, `let/*` and the final expression of `do`. Callback inference shares the unconditional exit scan across nested initializers. The [command tests](tests/command-reachability.mjs) check identical binaries for inferred and annotated callbacks, count effects at 1,024 levels and verify that early return skips later effects.
@@ -300,7 +302,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Start the [binary emission milestone](#milestones) with a small measured case. Trace where the MoonBit compiler hands a checked module to WAT emission. Reuse the same checks and export decisions to emit a valid Wasm binary for a scalar function returning an `i32/T` constant. Compare exported names, signed boundary values and execution with the current assembler. Cover unsupported constructs explicitly and preserve the existing CLI fallback. Measure the effect on fixture compilation before expanding coverage.
+Extend [direct binary emission](#milestones) to functions returning an `i32/T` parameter via `local.get`. Share identical signatures across functions and preserve function and export indices when signatures differ. Compare bytes and execution for constant and identity functions in both orders, including a parameter index above 127. Keep whole-module fallback for unsupported bodies.
 
 ## Design goals
 

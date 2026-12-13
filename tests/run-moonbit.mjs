@@ -16,6 +16,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {fixtureCompiler} from '../tools/moonbit.mjs'
 import {checkSimdArithmetic, checkSimdComparisons, checkSimdShifts, checkSimdBits, checkBytePermutations, checkRelaxedLaneSelect, checkSaturatingArithmetic, checkNarrowVectorLoads, checkVectorMemoryLanes, checkVectorWidening, checkVectorNarrowing, checkVectorPairSums, checkFloatUnary, checkFloatMinMax, checkRelaxedMultiplyAdd, checkIntegerUnary, checkVectorConversions, checkRelaxedTruncation, checkRelaxedProducts} from './simd-arithmetic.mjs'
 import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
+import {checkBinaryEmission} from './binary-emission.mjs'
 import {checkStreamingUtf8, checkUtf8} from './utf8.mjs'
 import {checkWide, checkNativeWide, checkModuleOperators} from './wide.mjs'
 import {checkPackedReferences} from './packed-references.mjs'
@@ -5389,6 +5390,7 @@ checkJsonRpc(compile, work)
 checkWebSocket(compile, work)
 checkJson(compile, work)
 checkModuleOperators(compile)
+checkBinaryEmission(compile)
 checkWasmSections((source, modules) => [compile(source, modules, 'moon-wasm-opt')], [])
 checkBase64(compile)
 checkStreamingUtf8(compile)

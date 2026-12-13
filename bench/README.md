@@ -572,3 +572,14 @@ Run `node bench/byte-size.mjs` with wasm-tools 1.264.0. Each command exports a f
 A byte can use a signed i32 constant between −128 and 127. Values between −64 and 63 take one immediate byte. Others take two. Each constant also needs an opcode. A passive segment stores one byte per element. For a single small segment with one-byte indices, the extra cost of `array.new_data`, the data count and the data section is 12 bytes relative to `array.new_fixed`. The compiler chooses a segment when the estimated saving exceeds that cost. The estimate ignores sharing and changes to section length encodings. For two or more copies of one byte, `array.new` needs only a value and a count.
 
 Run `tests/commands.sh command-reachability` for byte-by-byte checks across startup, mutation and user segment drops. The command also compares discarded literals, lengths and constant reads with the equivalent minimal binaries.
+
+## Direct binary emission for fixtures
+
+Run `node bench/binary-emission.mjs 21` with `wasm-tools` on PATH. Both paths compile identical source in the same resident session. The benchmark warms each path, checks that direct emission skips the WAT file, alternates timing order and compares every output byte outside the timed interval. Each exported function returns a negative integer.
+
+| Functions | Wasm bytes | WAT and assembly | Direct |
+|---|---:|---:|---:|
+| 1 | 35 | 7.09 ms | 0.36 ms |
+| 130 | 1,678 | 7.15 ms | 3.13 ms |
+
+These are medians of 21 samples on Linux with Node 26.15.0, Moon 0.1.20261207 and wasm-tools 1.264.0. The WAT path includes file I/O and starting the assembler. Direct emission includes the base64 transfer from the compiler to JavaScript. The measurements exclude compiler startup and apply only to resident library fixtures. The CLI still assembles WAT.

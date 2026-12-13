@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/buffer",
   "mirek/dx/internal/generic_checks" @generic_store,
   "moonbitlang/core/json",
   "moonbitlang/core/immut/hashset",

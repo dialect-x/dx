@@ -49,6 +49,27 @@ fn fail(message : String) -> String = "dx" "fail"
 ///|
 #export_name("compile")
 pub fn compile(source : String, dependencies : String) -> String {
+  compile_library(source, dependencies)
+}
+
+///|
+/// Fixture clients accept either ordinary WAT or a base64 Wasm payload.
+/// Keep compile's text-only contract for tools that inspect the WAT.
+#export_name("compile_fixture")
+pub fn compile_fixture(source : String, dependencies : String) -> String {
+  let mut result = None
+  let wat = compile_library(source, dependencies, prefer_binary=fn(bytes) {
+    result = Some("wasm:" + @base64.encode(bytes))
+  })
+  result.unwrap_or(wat)
+}
+
+///|
+fn compile_library(
+  source : String,
+  dependencies : String,
+  prefer_binary? : (Bytes) -> Unit,
+) -> String {
   let modules : Map[String, String] = @json.from_json(@json.parse(dependencies)) catch {
     _ => return fail("invalid dependencies")
   }
@@ -59,6 +80,7 @@ pub fn compile(source : String, dependencies : String) -> String {
     modules,
     path => read_file(path),
     has_manifest~,
+    prefer_binary?,
     session~,
   ) catch {
     @driver.Diagnostic(message) => fail(message)

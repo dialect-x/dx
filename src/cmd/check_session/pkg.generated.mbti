@@ -10,6 +10,8 @@ pub fn compile(String, String) -> String
 
 pub fn compile_command(String, String) -> String
 
+pub fn compile_fixture(String, String) -> String
+
 pub fn definition_at(String, Int32, Int32) -> String
 
 pub fn form_ranges(String, String) -> String

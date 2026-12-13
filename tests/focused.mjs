@@ -24,6 +24,7 @@ import {checkArgs} from './args.mjs'
 import {checkRandom} from './random.mjs'
 import {checkValuesRecovery, checkFloatRecovery, recoveryFixtures} from './recovery-fixtures.mjs'
 import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkWasmSections} from './wasm-sections.mjs'
+import {checkBinaryEmission} from './binary-emission.mjs'
 
 let sourceRecovery
 let recoveryFixture
@@ -61,7 +62,10 @@ const groups = {
   ])),
   'wasm-bodies': (work, compile) => checkFunctionSections(compile),
   'wasm-interface': (work, compile) => checkFunctionInterface(compile, work),
-  'wasm-sections': (work, compile) => checkWasmSections((source, modules) => [compile(source, modules, 'moon-wasm-opt')], []),
+  'wasm-sections': (work, compile) => {
+    checkBinaryEmission(compile)
+    checkWasmSections((source, modules) => [compile(source, modules, 'moon-wasm-opt')], [])
+  },
 }
 const available = [...Object.keys(groups), ...cliGroups]
 const names = process.argv.slice(2)

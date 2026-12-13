@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/encoding/base64",
   "mirek/dx" @language,
   "mirek/dx/internal/driver",
   "moonbitlang/core/path",

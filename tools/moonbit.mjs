@@ -24,7 +24,12 @@ export function fixtureCompiler(work) {
   let compiler
   return function compile(source, modules = new Map(), assembler) {
     compiler ??= createCompilerSession(path => { throw new Error('Unexpected file import: ' + path) })
-    const wat = compiler.compile(source, JSON.stringify(Object.fromEntries(modules)))
-    return assembleWat(work, wat, assembler)
+    const inputs = JSON.stringify(Object.fromEntries(modules))
+    // Explicit assembler comparisons must always exercise the selected tool.
+    const output = assembler === undefined
+      ? compiler.compile_fixture(source, inputs)
+      : compiler.compile(source, inputs)
+    if (output.startsWith('wasm:')) return Buffer.from(output.slice(5), 'base64')
+    return assembleWat(work, output, assembler)
   }
 }

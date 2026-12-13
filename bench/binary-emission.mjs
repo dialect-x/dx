@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict'
+import {existsSync, mkdtempSync, rmSync, unlinkSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fixtureCompiler} from '../tools/moonbit.mjs'
+
+const rounds = Number(process.argv[2] ?? 21)
+assert.ok(Number.isSafeInteger(rounds) && rounds > 0 && rounds % 2 === 1, 'Use an odd positive sample count')
+const work = mkdtempSync(join(tmpdir(), 'dx-binary-'))
+try {
+  const compile = fixtureCompiler(work)
+  const wat = join(work, 'client.wat')
+  for (const count of [1, 130]) {
+    const source = Array.from({length: count}, (_, i) => '(fn f' + i + ' [] i32/T ' + (-1 - i) + ')').join('\n')
+    const modules = new Map()
+    const paths = {
+      assembled: () => compile(source, modules, 'wasm-tools'),
+      direct: () => compile(source, modules),
+    }
+    const expected = paths.assembled()
+    unlinkSync(wat)
+    assert.deepEqual(paths.direct(), expected)
+    assert.ok(!existsSync(wat), 'Unexpected fallback to WAT')
+    const samples = {assembled: [], direct: []}
+    const order = Object.keys(paths)
+    for (let i = 0; i < rounds; i++) {
+      for (const key of order.reverse()) {
+        const start = performance.now()
+        const bytes = paths[key]()
+        samples[key].push(performance.now() - start)
+        assert.deepEqual(bytes, expected)
+      }
+    }
+    const median = times => times.sort((a, b) => a - b)[Math.floor(rounds / 2)]
+    console.log({count, rounds, bytes: expected.length,
+      assembledMs: median(samples.assembled), directMs: median(samples.direct)})
+  }
+} finally {
+  rmSync(work, {recursive: true, force: true})
+}
