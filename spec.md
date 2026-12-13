@@ -308,18 +308,20 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Start the [self-hosting evaluation](#self-hosting) with source ranges. Write a pure dX scanner for a small, explicitly documented subset of [the reader](src/reader.mbt). Compare half-open UTF-16 ranges in child-first order with `form_ranges` in the resident compiler. Include comments, commas, multiple top-level forms, nested delimiters, non-BMP symbols and malformed closing delimiters. Reject unsupported syntax explicitly. Use the build session to iterate. Keep the MoonBit reader authoritative while the comparison grows.
+Extend the [dX reader](compiler/reader.dx) to return decoded leaves with their written ranges. Start with strings, symbols, keywords, booleans and null. Compare values and occurrence order with the MoonBit reader, including repeated symbols, escaped quotes and surrogate pairs. Preserve numeric lexemes for the next step. Keep range collection and decoding on one scanning path.
 
 ## Design goals
 
+Prioritize [self-hosting](#self-hosting), language functionality and the standard library needed by working dX programs. Keep fast tests and guard against regressions. Defer dedicated optimization projects until after self-hosting unless a measured bottleneck blocks development or a bootstrap check.
+
 Make CLI authoring a first-class use of dX. A small script should declare inputs once, receive typed values and get useful help, errors and shell completion automatically. Keep parsing pure and testable. Exercise both scripts and packaged executables. Use real tools to identify boilerplate and prefer composable declarations as commands grow.
 
-Make dX a language we reach for both to write a short script and to maintain a compiler. Keep the S-expression grammar small, preserve sound static types and target WasmGC throughout. Develop one compiler in MoonBit until the [self-hosting criteria](#self-hosting) are met. Continue the [compiler coverage milestones](#milestones) alongside the following work.
+Make dX a language we reach for both to write a short script and to maintain a compiler. Keep the S-expression grammar small, preserve sound static types and target WasmGC throughout. Keep the MoonBit compiler authoritative while migrating components under conformance tests. Use the [compiler coverage milestones](#milestones) to identify gaps.
 
 ### Priorities for everyday use
 
-1. **Fast feedback.** Aim for a median under 50 ms to run a cached small script, measured from invocation through exit. Aim for the same budget from an edit to the next diagnostic in a warm checker. Measure cold startup, unchanged checks, valid and invalid dependency edits separately. Record the machine, toolchain, workload and sample count. Keep diagnostic accuracy and cache invalidation under test.
-2. **A useful standard library.** Cover routine text, collections, bytes, file traversal, data formats, time and command-line work in dX. Use familiar names, predictable iteration order where specified and typed errors with enough context to act on them.
+1. **A useful standard library.** Cover routine text, collections, bytes, file traversal, data formats, time and command-line work in dX. Use familiar names, predictable iteration order where specified and typed errors with enough context to act on them.
+2. **Fast feedback.** Long term, aim for a median under 50 ms to run a cached small script, measured from invocation through exit. Aim for the same budget from an edit to the next diagnostic in a warm checker. Measure cold startup, unchanged checks, valid and invalid dependency edits separately. Record the machine, toolchain, workload and sample count. Keep diagnostic accuracy and cache invalidation under test.
 3. **Concise scripts.** Reduce boilerplate in real examples. Start with typed formatting via `text/Display` and propagating errors with context. Evaluate interpolation, return type inference, record access, iteration forms, pipelines and derived codecs against concrete programs. These are design candidates. Check evaluation order, type errors and source positions before adopting syntax.
 4. **Testing and interactive work.** Build on replayable property tests and checked examples with type and documentation queries, editor support and an interactive evaluator sharing the compiler.
 5. **System access and distribution.** Extend explicit host grants to support processes, networking and concurrent work where feasible. Keep portable WasmGC commands usable without rebuilding. Measure startup and artifact size, and add standalone packaging one verified platform at a time.
@@ -401,7 +403,17 @@ Track each feature with its dX spelling, validation rules and executable tests. 
 
 Keep one production compiler. Use dX for pieces that can be tested independently and reused by tools. The first target is source inspection, which is useful for structural editing even before a compiler transition. The [data S-expression library](std/sexp.dx) has a restricted tag and string model. A source reader also needs numbers, keywords, symbols, sugar and precise source locations.
 
+The bootstrap baseline is commit `3a70758` on `bootstrap/moonbit`. Keep that branch available for independent bootstrap fixes. Develop on `main` and pin an exact tested revision for each bootstrap handoff. If new dX compiler sources require a newer language feature, verify the next seed compiler against those sources before advancing the pin.
+
+### Current reader
+
+Run `./dx run compiler/ranges.dx < compiler/reader.dx` to print half-open UTF-16 offsets for each written form, children before parents. The [scanner](compiler/reader.dx) handles comments, Unicode whitespace, comma separators, all three delimiter pairs and JSON strings. It reports delimiter errors, empty keywords and malformed strings. It treats other atoms as spans and leaves sugar expansion and context-sensitive checks such as valid field puns to the MoonBit reader. A successful scan alone does not establish valid dX syntax.
+
+Run `tests/commands.sh source-ranges` to compare against the resident compiler on repository files and edge cases. Preserve independent expected errors and check that failed scans emit no partial output.
+
+### Migration stages
+
 1. **Reader parity.** Compare written ranges, decoded forms and errors against the MoonBit reader across repository sources, generated inputs and malformed fixtures. Exercise deep nesting, numeric bit patterns, UTF-16 positions and repeated identical symbols. Preserve occurrence identity for later diagnostics.
 2. **Compiler workloads.** Use the reader in a real dX tool. Check large inputs, filesystem access, binary output, maps, recursive data structures and error reporting. Record time and memory for both small edits and clean builds. Resolve missing language and library support in the production compiler.
-3. **Migration decision.** Once the compiler-facing syntax and type rules are stable, migrate one component at a time behind conformance tests. Keep language feature development in one place. Cover imports and privacy, type checking and diagnostics, specialization, reachability, Wasm emission, scripts and developer tools. Use the same acceptance corpus for each stage.
+3. **Component migration.** Move each component behind conformance tests as its required syntax and type rules stabilize. Keep language feature development in one place. Cover imports and privacy, type checking and diagnostics, specialization, reachability, Wasm emission, scripts and developer tools. Use the same acceptance corpus for each stage.
 4. **Reproducible bootstrap.** Build the dX compiler with the last MoonBit compiler, rebuild it with that output, then rebuild again. Require byte-identical results from the two self-builds with pinned inputs. Run the full conformance suite with the self-built compiler, compare build times and sizes, and verify a clean bootstrap before switching development to dX.

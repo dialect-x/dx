@@ -1,0 +1,69 @@
+(import std/array)
+(import std/json)
+(import std/list)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Written forms in closing order. Offsets count UTF-16 code units.
+(struct Range [(start i32/T) (end i32/T)])
+(enum Error (UnexpectedClose i32/T) (Unclosed i32/T i32/T)
+  (EmptyKeyword i32/T) (UnterminatedString i32/T) (InvalidString i32/T))
+(struct/private Frame [(start i32/T) (close i32/T)])
+
+(fn/private separator [(c i32/T)] bool/T
+  ; Comma and Unicode White_Space.
+  (match c
+    ((:or 44 (:range 9 13) 32 133 160 5760 (:range 8192 8202) 8232 8233 8239 8287 12288) true)
+    (_ false)))
+
+(fn/private atom-end [(s text/T) (at i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) at
+    (let c (text/code-unit-at s at)
+      (match c
+        ((:or 40 41 91 93 123 125 34 59) at)
+        (_ (if (separator c) at (atom-end s (+ at 1))))))))
+
+(fn/private comment-end [(s text/T) (at i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) at
+    (match (text/code-unit-at s at)
+      ((:or 10 13) at)
+      (_ (comment-end s (+ at 1))))))
+
+(fn/private string-end [(s text/T) (start i32/T) (at i32/T)] (result/T i32/T Error)
+  (if (>= at (text/code-unit-length s)) (raise (variant Error UnterminatedString start))
+    (match (text/code-unit-at s at)
+      (92 (string-end s start (+ at 2)))
+      (34 (match (json/read-string (text/slice s start (+ at 1)))
+        ((Ok _) (variant _ Ok (+ at 1)))
+        ((Err offset) (raise (variant Error InvalidString (+ start offset))))))
+      (_ (string-end s start (+ at 1))))))
+
+(fn/private scan [(s text/T) (at i32/T) (parents (list/T Frame)) (out (vector/T Range))]
+  (result/T (array/T Range) Error)
+  (if (= at (text/code-unit-length s))
+    (match parents
+      ((Empty) (variant _ Ok (array/of-vector out)))
+      ((Link f _) (raise (variant Error Unclosed (get f start) (get f close)))))
+    (let c (text/code-unit-at s at)
+      (match c
+        (59 (scan s (comment-end s (+ at 1)) parents out))
+        ((:or 40 91 123)
+          (let close (match c (40 41) (91 93) (_ 125))
+            (scan s (+ at 1) (list/prepend (new Frame at close) parents) out)))
+        ((:or 41 93 125)
+          (match parents
+            ((Link f rest)
+              (if (= c (get f close))
+                (do (vector/push out (new Range (get f start) (+ at 1)))
+                  (scan s (+ at 1) rest out))
+                (raise (variant Error UnexpectedClose at))))
+            ((Empty) (raise (variant Error UnexpectedClose at)))))
+        (_ (if (separator c) (scan s (+ at 1) parents out)
+          (let end (if (= c 34) (try-result (string-end s at (+ at 1))) (atom-end s (+ at 1)))
+            (if (and (= c 58) (= end (+ at 1))) (raise (variant Error EmptyKeyword at))
+              (do (vector/push out (new Range at end))
+                (scan s end parents out))))))))))
+
+(fn ranges [(source text/T)] (result/T (array/T Range) Error)
+  (scan source 0 ((list/empty Frame)) ((vector/create Range))))

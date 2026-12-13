@@ -1,0 +1,23 @@
+(import reader)
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private report [(error reader/Error)] unit/T
+  (match error
+    ((UnexpectedClose at) (cli/eprintln (text/format "unexpected-close " at)))
+    ((Unclosed at close) (cli/eprintln (text/format "unclosed " at " " close)))
+    ((EmptyKeyword at) (cli/eprintln (text/format "empty-keyword " at)))
+    ((UnterminatedString at) (cli/eprintln (text/format "unterminated-string " at)))
+    ((InvalidString at) (cli/eprintln (text/format "invalid-string " at)))))
+
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Err _) (do (cli/eprintln "cannot read source") (cli/exit 1)))
+    ((Ok source)
+      (match (reader/ranges source)
+        ((Err error) (do (report error) (cli/exit 1)))
+        ((Ok items)
+          (let rows (array/map items (lambda [item]
+            (text/format "[" (get item start) "," (get item end) "]")))
+            (cli/println (text/format "[" (text/join rows ",") "]"))))))))
