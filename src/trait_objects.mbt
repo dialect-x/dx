@@ -241,7 +241,8 @@ fn bound_object_method(
     params.push(List([arg, ty]))
   }
   let callback_type = List([Symbol("->"), ..inputs, result])
-  let invoke = List([Symbol("method"), trait_name, label, value, ..args])
+  // A generated call and implementation must not claim the declaration token's query position.
+  let invoke = List([Symbol("method"), trait_name, Symbol(name), value, ..args])
   let callback = List([Symbol("lambda"), List([list, ..params]), result, invoke])
   let target = hidden.unwrap_or(label)
   let forward = List([
@@ -260,7 +261,7 @@ fn bound_object_method(
     field: List([target, callback_type]),
     callback,
     forward,
-    entry: List([label, target]),
+    entry: List([Symbol(name), target]),
   }
 }
 

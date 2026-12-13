@@ -1074,6 +1074,10 @@
           (instances (try/result (inference/instances app) :map-error (lambda [hole]
             (unresolved scope (variant _ Sibling) (get hole token) (text/format "cannot infer type argument '" (get hole name) "' for '" name "'")))))]
           (do (try/result (trait/check (get scope index) (get scope caller) token name signature instances))
+            (if (symbol/wants-type (get scope index))
+              (array/for-each (get app holes) (lambda [hole]
+                (signature/report (get scope context) (get hole token) (inference/substitute state hole))))
+              ())
             (function scope token signature (array/map types (lambda [type] (inference/substitute state type))) instances))))))]
     (do
       (if (= variables 0) ()
@@ -1681,7 +1685,15 @@
       (_ (variant _ None))))
     (_ (inference/collect-result state pattern outer item-guide))]
     (match (inference/hint state pattern)
-      ((Some element) (literal-items scope form items element (array/literal Branch)))
+      ((Some element)
+        (let _ (if (symbol/wants-type (get scope index))
+          (array/fold (get plan variables) 0 (lambda [i slot]
+            (do (match (inference/argument state i)
+              ((Some type) (signature/report ctx slot type))
+              (_ ()))
+              (+ i 1))))
+          0)
+          (literal-items scope form items element (array/literal Branch))))
       ((None)
         (let/* [
           (value (try/result (literal-prefix scope form items 2 (vector/create) (inference/partial state pattern))))

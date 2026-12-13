@@ -154,7 +154,7 @@
     (_ (if (signature/exits actual) () (inference/collect state pattern actual)))
     (_ (try/result (array/try-fold slots 0 (lambda [(i i32/T) (slot reader/Form)] (result/T i32/T signature/Error)
       (match (inference/argument state i)
-        ((Some _) (variant _ Ok (+ i 1)))
+        ((Some inferred) (do (signature/report ctx slot inferred) (variant _ Ok (+ i 1))))
         ((None) (raise (signature/error ctx slot (text/format "cannot infer " label " annotation")))))))))
     (type (inference/substitute state pattern))]
     (if (signature/accepts type actual) (variant _ Ok type)

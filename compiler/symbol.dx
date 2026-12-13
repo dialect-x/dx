@@ -26,7 +26,7 @@
 ; Keeps the resolved trait with the receiver form and its namespace.
 (struct Implementation [(source source/Source) (owner text/T) (trait Definition) (receiver reader/Form) (form reader/Form)])
 ; Tracks one source position during resolution before specialization can erase a reference.
-(struct Cursor [(source source/Source) (at i32/T) (mut location text/T)])
+(struct Cursor [(source source/Source) (at i32/T) (definition bool/T) (mut answer text/T)])
 
 ; Shares symbol resolution across a program.
 ; Indexes names, import aliases and trait implementations by scope.
@@ -37,13 +37,25 @@
 (fn watch [(index T) (cursor Cursor)] T
   (with index {cursor (variant _ Some cursor)}))
 
-; Records the original destination of a written name at the selected position.
-(fn refer [(index T) (file source/Source) (use reader/Form) (source source/Source) (target reader/Form)] unit/T
+; Checks whether the current pass needs inferred types for a cursor.
+(fn wants-type [(index T)] bool/T
   (match (get index cursor)
-    ((Some cursor) :when (and (ref/same (get cursor source) file)
+    ((Some cursor) (! (get cursor definition)))
+    (_ false)))
+
+; Finds the active query on a written name in its original source.
+(fn cursor-at [(index T) (file source/Source) (use reader/Form) (definition bool/T)] (option/T Cursor)
+  (match (get index cursor)
+    ((Some cursor) :when (and (equal/same (get cursor definition) definition) (ref/same (get cursor source) file)
       (<= (get use start) (get cursor at)) (< (get cursor at) (get use end))
       (match (get use value) ((Symbol _) true) (_ false)))
-      (set cursor location (source/location source (get target start))))
+      (get index cursor))
+    (_ (variant _ None))))
+
+; Records the original destination of a written name at the selected position.
+(fn refer [(index T) (file source/Source) (use reader/Form) (source source/Source) (target reader/Form)] unit/T
+  (match (cursor-at index file use true)
+    ((Some cursor) (set cursor answer (source/location source (get target start))))
     (_ ())))
 
 ; Follows a projection through implementation signatures.

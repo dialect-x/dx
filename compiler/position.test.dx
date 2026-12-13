@@ -55,3 +55,21 @@
       (at code 3 19 "sample.dx:1:14")
       (at code 3 24 "sample.dx:2:5")
       (at code 5 46 "sample.dx:4:6"))))
+
+(test "inherited projections navigate to the declaring trait"
+  (let code "(trait Read (type Item) (get [Self] Item))\n(trait Child :extends Read (copy [Self Item] Item))\n(fn (head (T Child)) [(xs T)] (type/of Child Item T) (method Child get xs))"
+    (and (at code 2 40 "sample.dx:1:19")
+      (at code 3 40 "sample.dx:2:8")
+      (at code 3 46 "sample.dx:1:19")
+      (at code 2 29 "(-> Self (type/of Read Item Self) (type/of Read Item Self))" false)
+      (at code 3 32 "(type/of Read Item T)" false)
+      (at code 3 46 "(type/of Read Item T)" false))))
+
+(test "inference preserves the written annotation positions"
+  (let code "(fn (id A) [(x A)] A x)\n(fn/private value [] _ ((id _) 42))\n(fn items [] (array/T i32/T) (array/literal _ (value)))\n(fn run [] i32/T (let (x _) (value) x))\n(fn inc [] (-> i32/T i32/T) (lambda [(x _)] _ (+ x 1)))"
+    (and (at code 2 22 "i32/T" false)
+      (at code 2 29 "i32/T" false)
+      (at code 3 45 "i32/T" false)
+      (at code 4 26 "i32/T" false)
+      (at code 5 41 "i32/T" false)
+      (at code 5 45 "i32/T" false))))

@@ -8,6 +8,7 @@
 (import std/set)
 (import std/equal)
 (import std/array)
+(import std/iter)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -514,12 +515,81 @@
           (_ (if (= (array/length params) (+ arity 1)) ()
             (raise (signature/problem source site (text/format "method " name " expects "
               (- (array/length params) 1) " arguments, got " arity)))))
-          (ctx (signature/method-context index trait receiver (try/result (method-items index caller site trait self)) resolve-item))
-          (bounds ((vector/create signature/Bound)))
-          (variables (try/result (signature/variables ctx head (variant _ Some bounds))))
-          (inputs (try/result (array/try-init arity (lambda [i] (signature/annotation ctx (array/get params (+ i 1)))))))]
-          (variant _ Ok (new Method trait variables (array/of-vector bounds) inputs (try/result (signature/annotation ctx result))))))
+          (items (try/result (method-items index caller site trait self)))]
+          (resolve-header index trait receiver items head params result)))
       (_ (raise (signature/problem source site "unknown or unsupported trait method"))))))
+
+(fn/private resolve-header [(index symbol/T) (trait symbol/Definition) (receiver signature/Type)
+  (items (array/T signature/Associated)) (head reader/Form) (params (array/T reader/Form)) (result reader/Form)]
+  (result/T Method signature/Error)
+  (let/* [
+    (ctx (signature/method-context index trait receiver items resolve-item))
+    (bounds ((vector/create signature/Bound)))
+    (variables (try/result (signature/variables ctx head (variant _ Some bounds))))
+    (inputs (try/result (array/try-init (- (array/length params) 1)
+      (lambda [i] (signature/annotation ctx (array/get params (+ i 1)))))))]
+    (variant _ Ok (new Method trait variables (array/of-vector bounds) inputs (try/result (signature/annotation ctx result))))))
+
+; Describes the receiver and associated types available at a trait or implementation.
+(struct Members [(receiver signature/Type) (items (array/T signature/Associated))])
+
+; Keeps Self abstract and projects associated types from their declaring traits.
+(fn abstract-members [(index symbol/T) (trait symbol/Definition)] (result/T Members signature/Error)
+  (let/* [
+    (token (get trait token))
+    (parents (try/result (signature/parents index trait)))
+    (traits (array/init (+ 1 (array/length parents)) (lambda [i] (if (= i 0) trait (array/get parents (- i 1))))))
+    (bounds (array/map traits (lambda [item]
+      (new signature/Bound 0 token token item (array/literal signature/Associated)))))
+    (self (new signature/Type (get trait source) token "Self" (variant _ Variable token bounds) (array/literal signature/Type)))
+    (out ((vector/create signature/Associated)))]
+    (do
+      (array/for-each traits (lambda [item]
+        (array/for-each (declared item) (lambda [part]
+          (match (get part value)
+            ((Group _ (:array _ {value (Symbol name)}))
+              (vector/push out (new signature/Associated name (signature/project index item name self))))
+            (_ (trap)))))))
+      (variant _ Ok (new Members self (array/of-vector out))))))
+
+; Resolves an implementation even when no call in the program selects it.
+(fn implementation-members [(index symbol/T) (impl symbol/Implementation)] (result/T Members signature/Error)
+  (let/* [
+    (item (declaration impl))
+    (ctx (signature/for-body (signature/context index item (get impl owner))))
+    (tokens (match (get (header impl) value)
+      ((Group _ (:array _)) (array/literal reader/Form))
+      (_ (try/result (signature/variables ctx (header impl) (variant _ None))))))
+    (args (try/result (array/try-map tokens (lambda [(token reader/Form)] (result/T signature/Type signature/Error)
+      (variant _ Ok (signature/underlying (try/result (signature/annotation ctx token))))))))
+    (site (get impl receiver))
+    (written (match (get site value)
+      ((Symbol _) :when (> (array/length tokens) 0)
+        (with site {value (variant _ Group 40 (array/init (+ 1 (array/length tokens)) (lambda [i]
+          (if (= i 0) site (array/get tokens (- i 1))))))}))
+      (_ site)))
+    (receiver (try/result (signature/annotation ctx written)))
+    (direct (try/result (definitions index impl args)))
+    (parents (try/result (signature/parents index (get impl trait))))
+    (out (vector/of-iter (iter/of-array direct)))]
+    (do
+      (array/for-each parents (lambda [parent]
+        (array/for-each (declared parent) (lambda [part]
+          (match (get part value)
+            ((Group _ (:array _ {value (Symbol name)}))
+              (match (concrete-item index parent name receiver)
+                ((Some type) (vector/push out (new signature/Associated name type)))
+                (_ ())))
+            (_ (trap)))))))
+      (variant _ Ok (new Members receiver (array/of-vector out))))))
+
+; Resolves a method declaration with the selected receiver and fresh method parameters.
+(fn inspect-method [(index symbol/T) (trait symbol/Definition) (members Members) (name text/T)]
+  (result/T Method signature/Error)
+  (match (member (get trait form) name)
+    ((Some {value (Group 40 (:array head {value (Group 91 params)} result :rest))})
+      (resolve-header index trait (get members receiver) (get members items) head params result))
+    (_ (raise (signature/problem (get trait source) (get trait token) "expected a trait method")))))
 
 ; Receiver arguments precede the method’s independently inferred arguments.
 (fn/private combined [(prefix (array/T signature/Type)) (suffix (array/T signature/Type))]

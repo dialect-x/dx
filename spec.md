@@ -768,14 +768,17 @@ The standalone compiler supports position queries for functions, ordinary locals
 It preserves definition links for generic aliases and callbacks that disappear during specialization.
 On an inherited call, the trait name leads to the requested trait and the method name leads to its declaring parent.
 Implementation and default function references lead to the functions they name.
+A method signature in a trait retains `Self` and its associated types.
+The same method in an implementation shows the receiver and associated types with the method’s own generic parameters still open.
+Type queries on written `_` annotations show the inferred type in private results, local bindings, lambdas and array literals.
 A shorthand record label and its local can occupy the same source range.
 Definition queries on the shorthand select the field while later uses select the local binder.
 
 ## Next small milestone
 
-Extend standalone queries to associated types and specialized method signatures in implementations.
-Use the examples in `std/fold.dx` and `std/lookup.dx` to test concrete receivers and generic method parameters.
-Compare results against `tests/type-query.mjs` and cover inferred annotation holes next.
+Start standalone dependency inspection with a pure reader for a single local `dx.lib` manifest.
+Compare accepted fields, repeated names and error locations with the existing `./dx deps` fixtures.
+Then resolve local dependencies with explicit directory grants and compare the printed graph before adding Git dependencies.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

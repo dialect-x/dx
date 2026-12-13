@@ -42,6 +42,8 @@ The launcher resolves the returned path against the source directory or the chec
 [Position queries](../../../../compiler/position.dx) traverse the checked body and use caller-visible type names.
 When specialization erases a local reference, record its original destination through `symbol/refer` during resolution.
 Keep the cursor on a query-specific copy of the index.
+Record inferred annotations with `signature/report` at each written slot before substitution can reorder or erase holes.
+Use `trait/inspect-method` to resolve a header with the same parameter scope as a call.
 Check a chain of aliases as well as the final call because each reference should lead to its immediate binder.
 The self-hosting test compares both launchers on renamed imports, shadowing and Unicode positions in CRLF files.
 
@@ -51,6 +53,9 @@ Start with `prepare` in `compiler/lookup.dx`.
 The first index resolves the original trait declarations and their parents.
 When `compiler/view.dx` expands a view, rebuild the index and pass the expanded program to every subsequent stage.
 Keep item substitution local to the method’s declaring trait and its ancestors.
+Give generated method labels a fresh identity and no selectable source range.
+Compare a fresh CLI query on the original declaration with a resident query after checking an implementation.
+Reusing the written token lets a generated call replace the abstract signature with its own receiver type.
 Check both the closed type name and the view parameter named `E` in `tests/trait_views.test.dx`.
 Run that file alongside `tests/lookup.test.dx` and `tests/lazy_defaults.test.dx` with the rebuilt compiler.
 

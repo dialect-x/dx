@@ -185,6 +185,12 @@
     (match (map/get (get ctx variables) name)
       ((Some bound)
         (do (try/result (check-arity ctx token name 0 count))
+          (match (get bound head)
+            ((Variable binder _) :when (and (! (ref/same binder token)) (text/= name (get bound name)))
+              (symbol/refer (get ctx index) (source ctx) token (get bound source) binder))
+            ((Projection _ item label)
+              (refer-member ctx token item label))
+            (_ ()))
           (variant _ Ok (variant Head Substitution bound))))
       ((None)
         (match name
@@ -250,19 +256,24 @@
         (_ (if (and (get ctx public-interface) (get decl private))
           (raise (error ctx target (text/format "private trait in public signature: " label))) ()))
         (item (try/result (declaring ctx decl member name)))
+        (_ (symbol/refer index (source ctx) target (get decl source) (get decl token)))
+        (_ (refer-member ctx member item name))
         (receiver (underlying (try/result (annotation ctx written))))
         (failure (error ctx member (text/format "'" name "' requires " (render-type receiver) " to implement " label)))]
-        (match (get receiver head)
+        (let resolved (match (get receiver head)
           ((Variable _ bounds)
             (if (array/any bounds (lambda [bound] (ref/same decl (get bound trait))))
-              (variant _ Ok (project index item name receiver))
+              (project index item name receiver)
               (raise failure)))
           (_ (let child (match (symbol/enter-projection index token)
             ((Some child) child)
             (_ (raise (error ctx token "recursive associated type projection"))))
             (match (try/result (resolve-item child (owner ctx) decl item name receiver))
-              ((Some value) (variant _ Ok value))
-              (_ (raise failure))))))))
+              ((Some value) value)
+              (_ (raise failure))))))
+          (do (report ctx token resolved)
+            (report ctx member resolved)
+            (variant _ Ok resolved)))))
     ((Group 40 (:array (:as {value (Symbol "type/of")} token) :rest))
       (raise (error ctx token "expected (type/of Trait Member Receiver)")))
     ((Group 40 (:array (:as {value (Symbol "cont/T")} token) :rest))
@@ -287,14 +298,24 @@
         (make-type ctx token name args)))
     (_ (raise (error ctx form "unsupported type annotation")))))
 
-(fn/private declares [(trait symbol/Definition) (name text/T)] bool/T
+; Locates a directly declared associated type in a trait.
+(fn associated-token [(trait symbol/Definition) (name text/T)] (option/T reader/Form)
   (match (get (get trait form) value)
     ((Group 40 forms)
-      (array/any forms (lambda [part]
+      (array/find-map forms (lambda [part]
         (match (get part value)
-          ((Group 40 (:array {value (Symbol "type")} {value (Symbol label)})) (text/= name label))
-          (_ false)))))
-    (_ false)))
+          ((Group 40 (:array {value (Symbol "type")} (:as {value (Symbol label)} token))) :when (text/= name label)
+            (variant option/T Some token))
+          (_ (variant _ None))))))
+    (_ (variant _ None))))
+
+(fn/private declares [(trait symbol/Definition) (name text/T)] bool/T
+  (match (associated-token trait name) ((Some _) true) (_ false)))
+
+(fn/private refer-member [(ctx Context) (token reader/Form) (item symbol/Definition) (name text/T)] unit/T
+  (match (associated-token item name)
+    ((Some target) (symbol/refer (get ctx index) (source ctx) token (get item source) target))
+    (_ ())))
 
 (fn/private check-order [(ctx Context) (form reader/Form)] (result/T unit/T Error)
   (match (get form value)
@@ -341,6 +362,7 @@
     ((Group 40 (:array (:as {value (Symbol name)} token) written))
       (let/* [
         (owner (try/result (declaring ctx trait token name)))
+        (_ (refer-member ctx token owner name))
         (bound (match (array/find (array/of-vector bounds) (lambda [b]
           (and (= slot (get b slot)) (ref/same (get b trait) owner))))
           ((Some b) b)
@@ -626,3 +648,27 @@
     ((:or (Alias _ value) (Substitution value)) (render-type value))
     (_ (if (= (array/length (get type args)) 0) (get type name)
       (text/format "(" (get type name) " " (text/join (array/map (get type args) render-type) " ") ")")))))
+
+; Formats a type with the import names visible in the querying namespace.
+(fn render-in [(index symbol/T) (owner text/T) (type Type)] text/T
+  (match (get type head)
+    ((:or (Substitution value) (Alias _ value)) (render-in index owner value))
+    (_
+      (let/* [
+        (name (match (get type head)
+          ((Named item)
+            (let name (symbol/spelling index owner item)
+              (if (text/starts-with name "std/") (text/slice name 4 (text/code-unit-length name)) name)))
+          ((Projection _ trait label) (text/format "type/of " (symbol/spelling index owner trait) " " label))
+          (_ (get type name))))
+        (args (get type args))]
+        (if (= (array/length args) 0) name
+          (let parts (text/join (array/map args (lambda [arg] (render-in index owner arg))) " ")
+            (if (text/= name "[values]") (text/format "[" parts "]")
+              (text/format "(" name " " parts ")"))))))))
+
+; Records an inferred type before checking erases its written placeholder.
+(fn report [(ctx Context) (token reader/Form) (type Type)] unit/T
+  (match (symbol/cursor-at (get ctx index) (source ctx) token false)
+    ((Some cursor) (set cursor answer (render-in (get ctx index) (owner ctx) type)))
+    (_ ())))

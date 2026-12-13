@@ -115,7 +115,8 @@
         (match (get part value)
           ((Group 40 (:array {value (Symbol "type")} _)) (variant _ Ok ()))
           ((Group 40 (:array (:as {value (Symbol _)} label) {value (Group 91 (:as (:array _ {value (Symbol "Self")} :rest) inputs))} ret :rest))
-            (let entry (try/result (forward v trait target items label inputs ret))
+            ; Generated calls and wrappers have no written span at the trait method.
+            (let entry (try/result (forward v trait target items (with label {end (get label start)}) inputs ret))
               (variant _ Ok (vector/push entries entry))))
           (_ (raise (signature/problem (get v file) site "a view method must take Self as its first argument")))))))
       (variant _ Ok (vector/push (get v out) (call (atom site "impl")

@@ -440,7 +440,19 @@ With a trusted standalone compiler, try `./dx type --compiler dx.wasm examples/h
 This path supports function signatures, ordinary local bindings, record fields and enum constructors in checked functions.
 It also follows named type annotations and reports absolute paths for definitions in local files and the standard library.
 On a method call, the standalone compiler follows the requested trait separately from the method’s declaring trait.
-Use the default compiler for associated types, specialized implementation signatures, inferred annotation holes and complete diagnostics.
+On a method declaration, `type` shows the signature with `Self`.
+On its implementation, it substitutes the receiver and associated types while preserving the method’s generic parameters.
+For example, try the two commands below with a current standalone build.
+
+```sh
+./dx type --compiler dx.wasm std/fold.dx 12 5
+# (-> Self Acc (-> Acc (type/of Foldable Item Self) Acc) Acc)
+./dx type --compiler dx.wasm std/fold.dx 14 51
+# (-> (array/T E) Acc (-> Acc E Acc) Acc)
+```
+
+Place the cursor on a written `_` in a private result, local binding, lambda annotation or array literal to inspect the inferred type.
+Use the default compiler for complete diagnostics.
 
 For example, try these positions in [the file finder](../../../../tools/find-files.dx).
 

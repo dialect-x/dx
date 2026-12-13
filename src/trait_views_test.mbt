@@ -195,3 +195,19 @@ test "generic trait views reject ambiguous receiver parameter names" {
     )
   }
 }
+
+///|
+test "a generated view keeps the original trait method query generic" {
+  let source =
+    #|(trait Read (type Item) (get [Self] Item))
+    #|(trait/view (View E) :of (Read (Item E)) :pack pack)
+  let answers = []
+  let wat = @dx.compile_source_with_loader(source, _ => "")
+  let queried = @dx.compile_source_with_loader(
+    source,
+    _ => "",
+    type_at=(1, 26, fn(ty) { answers.push(ty) }),
+  )
+  assert_eq(answers, ["(-> Self (type/of Read Item Self))"])
+  assert_eq(queried, wat)
+}

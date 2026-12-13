@@ -85,15 +85,20 @@ try {
   assert.equal(run(0, 'definition', file, '4', '13').stdout, pair + ':' + pairLine + ':6\n')
   // Anchor queries in live sources to the token under test.
   // Keep literal positions in the fixture above to check the coordinate convention.
-  function checkMember(path, fragment, token, expected, cli = true) {
+  function locate(path, fragment, token) {
     const target = join(repo, path)
     const lines = readFileSync(target, 'utf8').split('\n')
     const rows = lines.flatMap((line, i) => line.includes(fragment) ? [i] : [])
     assert.equal(rows.length, 1, fragment)
     const column = lines[rows[0]].indexOf(token, lines[rows[0]].indexOf(fragment))
     assert.ok(column >= 0, token)
-    if (cli) assert.equal(run(0, 'type', target, String(rows[0] + 1), String(column + 1)).stdout, expected + '\n')
-    else assert.equal(compiler.type_at(target, rows[0] + 1, column + 1), expected)
+    return [rows[0] + 1, column + 1]
+  }
+  function checkMember(path, fragment, token, expected, cli = true) {
+    const target = join(repo, path)
+    const [line, column] = locate(path, fragment, token)
+    if (cli) assert.equal(run(0, 'type', target, String(line), String(column)).stdout, expected + '\n')
+    assert.equal(position(target, 'type', line, column), expected)
   }
   checkMember('tools/find-files.dx', '(Err problem)', 'problem', 'directory/WalkError')
   checkMember('std/fold.dx', '((fold Acc)', 'fold',
@@ -106,9 +111,45 @@ try {
   checkMember('std/map.dx', 'i32/T (get table size))', 'size', 'i32/T', false)
   checkMember('std/lookup.dx', '(fn (get ', 'get', '(-> Source K (option/T V))', false)
   checkMember('std/lookup.dx', '(get [Self Key]', 'get',
-    '(-> Self (type/of Lookup Key Self) (option/T (type/of Lookup Value Self)))', false)
+    '(-> Self (type/of Lookup Key Self) (option/T (type/of Lookup Value Self)))')
   checkMember('std/lookup.dx', '(get get-array)', 'get',
     '(-> (array/T (pair/T K V)) K (option/T V))')
+  checkMember('std/fold.dx', '(type Item)', 'Item', '(type/of Foldable Item Self)')
+  checkMember('std/fold.dx', '(type Item E) (fold array/fold)', 'Item', 'E')
+  checkMember('std/lookup.dx', '(get map/get)', 'get', '(-> (map/T K V) K (option/T V))')
+  for (const [path, fragment, token, declaration, name] of [
+    ['std/fold.dx', '((fold Acc)', 'Self', '(trait Foldable', 'Foldable'],
+    ['std/fold.dx', '[Self Acc (-> Acc Item Acc', 'Acc', '((fold Acc)', 'Acc'],
+    ['std/fold.dx', '((fold Acc)', 'Item', '(type Item)', 'Item'],
+    ['std/fold.dx', '(type Item E) (fold array/fold)', 'E', '(impl Foldable array/T', 'E'],
+    ['std/fold.dx', '(impl Foldable (pair/T', 'E', ':params [E] (type Item E) (fold fold-pair)', 'E'],
+    ['std/lookup.dx', '(get [Self Key]', 'Value', '(type Value)', 'Value'],
+    ['std/lookup.dx', '(Source (Lookup', 'Key', '(type Key)', 'Key'],
+    ['std/fold.dx', '(type Item E) (fold array/fold)', 'Item', '(type Item)', 'Item'],
+  ]) {
+    const target = join(repo, path)
+    assert.equal(position(target, 'definition', ...locate(path, fragment, token)),
+      [target, ...locate(path, declaration, name)].join(':'))
+  }
+  const holeFile = join(cwd, 'holeFile.dx')
+  const code = [
+    '(import std/result :as r)',
+    '(type/alias (Flip E A) (r/T A E))',
+    '(fn/private split [(x i32/T)] (Flip _ _)',
+    '  (if (= x 0) (return (variant _ Err false)) (variant _ Ok x)))',
+    '(fn/private value [] _ 42)',
+    '(fn items [] (array/T i32/T) (array/literal _ (value)))',
+    '(fn run [] i32/T (let (x _) (value) x))',
+    '(fn inc [] (-> i32/T i32/T) (lambda [(x _)] _ (+ x 1)))',
+  ]
+  writeFileSync(holeFile, code.join('\n'))
+  for (const [line, column, type] of [
+    [3, 37, 'bool/T'], [3, 39, 'i32/T'], [5, 22, 'i32/T'], [6, 45, 'i32/T'],
+    [7, 26, 'i32/T'], [8, 41, 'i32/T'], [8, 45, 'i32/T'],
+  ]) {
+    assert.equal(code[line - 1][column - 1], '_')
+    assert.equal(position(holeFile, 'type', line, column), type)
+  }
   const edited = join(cwd, 'std', 'map.dx')
   mkdirSync(join(cwd, 'std'))
   writeFileSync(edited, '(fn get [] i32/T missing)')
