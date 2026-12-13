@@ -4373,16 +4373,7 @@ fn compile_with_sources(
       deferred.push(
         (body_registry.trim_command_exits(emitted), scope.extra_locals),
       )
-    } else if binary &&
-      decl.result == I32 &&
-      decl.params.all(param => param.1 == I32) &&
-      emitted.op
-      is (I32Const(_)
-      | LocalGet(_)
-      | Plain(_)
-      | DirectCall(_, _)
-      | Conditional(None, ..)) &&
-      scope.extra_locals.is_empty() {
+    } else if binary && scalar_body_candidate(decl, emitted, scope.extra_locals) {
       deferred.push((emitted, scope.extra_locals))
     } else {
       // Reject unsupported roots early. The encoder checks nested operands.

@@ -12,6 +12,26 @@ fn scalar_module_candidate(
 }
 
 ///|
+/// Local booleans have the same Wasm storage as integers. Keep public
+/// signatures restricted to i32 until host adapters are supported.
+fn scalar_body_candidate(
+  decl : Function,
+  body : CheckedExpr,
+  locals : Array[ValueType],
+) -> Bool {
+  decl.result == I32 &&
+  decl.params.all(param => param.1 == I32) &&
+  locals.all(ty => ty is (I32 | BoolType)) &&
+  body.op
+  is (I32Const(_)
+  | LocalGet(_)
+  | Plain(_)
+  | DirectCall(_, _)
+  | Conditional(None, ..)
+  | ResultBlock)
+}
+
+///|
 fn binary_section(
   out : @buffer.Buffer,
   id : Byte,
@@ -26,6 +46,7 @@ fn binary_section(
 priv enum ScalarStep {
   Visit(CheckedExpr, tail~ : Bool)
   Call(Int32, tail~ : Bool)
+  Store(Int32)
   Emit(Byte)
 }
 
@@ -37,6 +58,10 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
   while pending.pop() is Some(step) {
     match step {
       Emit(opcode) => out.write_byte(opcode)
+      Store(slot) => {
+        out.write_byte(0x21)
+        out.write_leb128(slot.reinterpret_as_uint())
+      }
       Call(index, tail~) => {
         out.write_byte(if tail { 0x12 } else { 0x10 })
         out.write_leb128(index.reinterpret_as_uint())
@@ -57,6 +82,21 @@ fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
           (Plain("i32.eqz"), [value]) => {
             pending.push(Emit(0x45))
             pending.push(Visit(value, tail=false))
+          }
+          (ResultBlock, [.. prefix, last]) => {
+            out.write_bytesview(b"\x02\x7f") // block (result i32)
+            pending.push(Emit(0x0b))
+            pending.push(Visit(last, tail~))
+            for i = prefix.length() - 1; i >= 0; i = i - 1 {
+              let statement = prefix[i]
+              guard statement.operands is [value] else { return false }
+              match statement.op {
+                LocalSet(slot) => pending.push(Store(slot))
+                Plain("drop") => pending.push(Emit(0x1a))
+                _ => return false
+              }
+              pending.push(Visit(value, tail=false))
+            }
           }
           (Conditional(None, ..), [condition, yes, no]) => {
             guard yes.op is ThenArm &&
@@ -159,7 +199,15 @@ fn encode_scalar_module(
       labels.push((registry.functions[index].name, index))
     }
     body.reset()
-    body.write_byte(0) // No local declarations.
+    // A single run of i32 locals follows the parameters.
+    let locals = checked.1.length()
+    if locals == 0 {
+      body.write_byte(0)
+    } else {
+      body.write_byte(1)
+      body.write_leb128(locals.reinterpret_as_uint())
+      body.write_byte(0x7f)
+    }
     guard encode_i32_expr(body, checked.0) else { return None }
     body.write_byte(0x0b)
     code.write_leb128(body.length().reinterpret_as_uint())

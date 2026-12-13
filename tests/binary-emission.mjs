@@ -100,8 +100,27 @@ export function checkBinaryEmission(compile) {
   assert.equal(branches.invert(0), 2)
   assert.throws(() => branches.choose(0), WebAssembly.RuntimeError)
 
+  const locals = check([
+    '(fn/private inc [(x i32/T)] i32/T (+ x 1))',
+    '(fn dependent [(n i32/T)] i32/T (let/* [(x (inc n)) (y (- x 3)) (positive (> y 0))] (if positive (* x y) 0)))',
+    '(fn shadow [(n i32/T)] i32/T (let x n (- (let x (+ x 2) (* x x)) x)))',
+    '(fn unused [(n i32/T)] i32/T (let unused (i32// 12 n) 7))',
+    '(fn discard [(n i32/T)] i32/T (let _ (i32// 12 n) 8))',
+    '(fn countdown [(n i32/T)] i32/T (let next (- n 1) (if (= n 0) 1 (countdown next))))',
+    '(fn operand [(n i32/T)] i32/T (- 30 (let x (inc n) (inc x))))',
+  ].join('\n'), {dependent: 10, shadow: 32, unused: 7, discard: 8, countdown: 1, operand: 24}, [4])
+  assert.equal(locals.dependent(1), 0)
+  assert.equal(locals.countdown(100_000), 1)
+  assert.throws(() => locals.unused(0), WebAssembly.RuntimeError)
+  assert.throws(() => locals.discard(0), WebAssembly.RuntimeError)
+
+  // Both the local run length and the final store/load indices require two bytes.
+  const bindings = Array.from({length: 129}, (_, i) =>
+    '(v' + i + ' (+ ' + (i ? 'v' + (i - 1) : 'n') + ' 1))')
+  check('(fn many [(n i32/T)] i32/T (let/* [' + bindings.join(' ') + '] v128))', {many: 131}, [2])
+
   const conditional = '(if/likely true (x) 0)'
-  for (const expr of [conditional, '(i32/- ' + conditional + ' 1)',
+  for (const expr of ['(let label "abc" 42)', conditional, '(i32/- ' + conditional + ' 1)',
     '(i32/+ 1 (i32/* 2 ' + conditional + '))', '(id ' + conditional + ')']) {
     const mixed = '(fn x [] i32/T 42) (fn y [] i32/T ' + expr + ') (fn id [(v i32/T)] i32/T v)'
     assert.equal(compiler.compile_fixture(mixed, '{}'), compiler.compile(mixed, '{}'))
