@@ -1603,10 +1603,18 @@ async function checkAll() {
   const signature = () => request('type 2 27')
   writeFileSync(dep, '(struct T []) (fn make [] T (new T))')
   assert.deepEqual(await signature(), {ok: true, type: '(-> model/T)'})
+  const definition = () => request('definition 2 27')
+  assert.deepEqual(await definition(), {ok: true, definition: dep + ':1:19'})
+  assert.deepEqual(await signature(), {ok: true, type: '(-> model/T)'})
+  assert.deepEqual(await request('definition 2 1'), {ok: true, definition: null})
+  writeFileSync(dep, '(struct T [])\n(fn make [] T (new T))')
+  assert.deepEqual(await definition(), {ok: true, definition: dep + ':2:5'})
+  assert.deepEqual(await definition(), {ok: true, definition: dep + ':2:5'})
   writeFileSync(dep, '(fn make [] bool/T true)')
   assert.deepEqual(await signature(), {ok: true, type: '(-> bool/T)'})
   writeFileSync(dep, '(fn make [] bool/T 1)')
   await compare(false)
+  assert.deepEqual(await definition(), await request())
   assert.deepEqual(await signature(), await request())
   writeFileSync(dep, '(fn make [] i32/T 42)')
   assert.deepEqual(await signature(), {ok: true, type: '(-> i32/T)'})
@@ -2199,7 +2207,7 @@ async function checkAll() {
   proc.stdin.end('check\r\ninvalid\ncheck')
   const remaining = []
   for await (const line of lines) remaining.push(JSON.parse(line))
-  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check or type LINE COLUMN'}, {ok: true}])
+  assert.deepEqual(remaining, [{ok: true}, {ok: false, diagnostic: 'expected check, type LINE COLUMN or definition LINE COLUMN'}, {ok: true}])
 }
 try {
   const callbacks = process.argv.includes('--callbacks')

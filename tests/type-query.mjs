@@ -38,6 +38,29 @@ try {
     [6, 14, 'bool/T'], [6, 36, 'i32/T'], [6, 41, 'i32/T'],
     [7, 28, 'i32/T'], [7, 30, 'bool/T'],
   ]) assert.equal(typeAt(line, column), type, line + ':' + column)
+  const calls = join(cwd, 'calls.dx')
+  const helper = join(cwd, 'helper.dx')
+  const local = '(fn/private value [] i32/T 1)'
+  const invoke = '(fn use [] i32/T (let _ "😀" (+ (value) (h/value))))'
+  writeFileSync(helper, '(fn value [] i32/T 2)', {flag: 'wx'})
+  writeFileSync(calls, [
+    '(import helper :as h)', local, invoke,
+    '(fn shadow [(value (-> i32/T))] i32/T (value))',
+  ].join('\r\n'), {flag: 'wx'})
+  const position = name => [...invoke.slice(0, invoke.indexOf(name))].length + 1
+  const imported = position('h/value')
+  assert.equal(run(0, 'definition', 'calls.dx', '3', String(imported)).stdout, helper + ':1:5\n')
+  assert.equal(compiler.definition_at(calls, 3, position('value')), calls + ':2:13')
+  assert.equal(compiler.definition_at(calls, 3, imported), helper + ':1:5')
+  writeFileSync(helper, '\n  (fn value [] i32/T 2)')
+  assert.equal(compiler.definition_at(calls, 3, imported), helper + ':2:7')
+  assert.equal(compiler.definition_at(calls, 4, 41), '')
+  assert.match(run(1, 'definition', 'calls.dx', '3', '1').stderr, /no definition at this position/)
+  assert.match(run(2, 'definition', 'calls.dx', '0', '1').stderr, /Usage: dx definition/)
+  assert.match(run(0, 'definition', '--help').stdout, /Usage: dx definition/)
+  const pair = join(repo, 'std/pair.dx')
+  const pairLine = readFileSync(pair, 'utf8').split('\n').findIndex(line => line.startsWith('(fn (make ')) + 1
+  assert.equal(run(0, 'definition', file, '4', '13').stdout, pair + ':' + pairLine + ':6\n')
   // Anchor queries in live sources to the token under test. Keep literal
   // positions in the fixture above to check the coordinate convention.
   function checkMember(path, fragment, token, expected, cli = true) {
@@ -152,7 +175,9 @@ try {
     [11, 9, '(o/T bool/T)'], [11, 14, '(o/T bool/T)'], [11, 20, 'i32/T'],
   ]) assert.equal(typeAt(line, column), type, line + ':' + column)
   writeFileSync(join(cwd, file), source + '\n(fn broken [] bool/T 1)')
-  assert.equal(query(1, 2, 14).stderr, run(1, 'check', file).stderr)
+  const diagnostic = run(1, 'check', file).stderr
+  assert.equal(query(1, 2, 14).stderr, diagnostic)
+  assert.equal(run(1, 'definition', file, '4', '13').stderr, diagnostic)
   assert.match(run(1, 'type', 'missing.dx', '1', '1').stderr, /missing.dx/)
 } finally {
   rmSync(cwd, {recursive: true, force: true})

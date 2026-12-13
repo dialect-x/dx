@@ -1,8 +1,16 @@
 import {spawnSync} from 'node:child_process'
 import {closeSync, existsSync, readFileSync} from 'node:fs'
+import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
+
+export function queryPosition(compiler, entry, kind, line, column) {
+  if (kind === 'type') return compiler.type_at(entry, line, column)
+  const location = compiler.definition_at(entry, line, column)
+  // Embedded standard library names are relative to this checkout.
+  return location && resolve(root, location)
+}
 
 function buildSession() {
   if (process.env.DX_SESSION_BUILD_FD === '3') {

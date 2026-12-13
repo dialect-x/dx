@@ -21,7 +21,12 @@ pub fn check_fresh(entry : String) -> String {
 }
 
 ///|
-fn check_entry(entry : String, session? : @language.CompileSession) -> String {
+fn check_entry(
+  entry : String,
+  session? : @language.CompileSession,
+  type_at? : (Int32, Int32, (String) -> Unit),
+  definition_at? : (Int32, Int32, (String, Int32, Int32) -> Unit),
+) -> String {
   @driver.compile(
     read_file(entry),
     entry,
@@ -31,6 +36,8 @@ fn check_entry(entry : String, session? : @language.CompileSession) -> String {
     has_manifest~,
     emit_wat=false,
     session?,
+    type_at?,
+    definition_at?,
   ) catch {
     @driver.Diagnostic(message) => message
   }
@@ -125,20 +132,34 @@ fn compile_tests(entry : String, source : String, list_only : Bool) -> String {
 #export_name("type_at")
 pub fn type_at(entry : String, line : Int32, column : Int32) -> String {
   let mut answer = ""
-  ignore(
-    @driver.compile(
-      read_file(entry),
-      entry,
-      Some(@path.Path(entry).dirname()),
-      Map([]),
-      path => read_file(path),
-      has_manifest~,
-      emit_wat=false,
-      session~,
-      type_at=(line, column, fn(ty) { answer = ty }),
-    ),
-  ) catch {
-    @driver.Diagnostic(message) => return fail(message)
+  let diagnostic = check_entry(
+    entry,
+    session~,
+    type_at=(line, column, fn(ty) { answer = ty }),
+  )
+  if diagnostic == "" {
+    answer
+  } else {
+    fail(diagnostic)
   }
-  answer
+}
+
+///|
+#export_name("definition_at")
+pub fn definition_at(entry : String, line : Int32, column : Int32) -> String {
+  let mut answer = ""
+  let diagnostic = check_entry(
+    entry,
+    session~,
+    definition_at=(
+      line,
+      column,
+      fn(path, row, col) { answer = "\{path}:\{row}:\{col}" },
+    ),
+  )
+  if diagnostic == "" {
+    answer
+  } else {
+    fail(diagnostic)
+  }
 }

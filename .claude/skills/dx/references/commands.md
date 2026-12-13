@@ -159,7 +159,9 @@ Query the `_` in `(array/literal _)` to inspect the inferred element type. For a
 
 The whole module must check successfully. A source error or a position with no type exits with status 1. Invalid arguments exit with status 2. Literals and arbitrary expressions are outside this query.
 
-For repeated queries, send `type LINE COLUMN` lines to `./dx check --stdio FILE`. Replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss. Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`. The checker rereads the entry and dependencies before reusing any of the 64 most recent positions. This includes misses. Edits invalidate the whole set. A subsequent edit can recover in the same process. Test with `tests/commands.sh type-query check-session`.
+Use `./dx definition FILE LINE COLUMN` on the name in a direct call to a top-level function. It prints the absolute path, line and column of the declared name as `PATH:LINE:COLUMN`. For example, `./dx definition tools/find-files.dx 14 20` follows `repository/files` to `tools/repository.dx:17:5`. The same one-based coordinates apply to both commands. Imported aliases, generic functions, inline namespaces and source-backed standard library functions work. A call through a local function parameter, a primitive instruction or a position without a target exits with status 1.
+
+For repeated queries, send `type LINE COLUMN` or `definition LINE COLUMN` lines to `./dx check --stdio FILE`. A definition reply contains `{"ok":true,"definition":"/path/to/file.dx:17:5"}` or a null definition for a miss. Type replies have the form `{"ok":true,"type":"i32/T"}` or `{"ok":true,"type":null}` for a miss. Invalid requests and compiler errors return `{"ok":false,"diagnostic":"..."}`. The checker rereads the entry and dependencies before reusing any of the 64 most recent queries. This includes misses. Edits invalidate the whole set. A subsequent edit can recover in the same process. Test with `tests/commands.sh type-query check-session`.
 
 ## Running tests
 

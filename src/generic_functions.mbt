@@ -1734,6 +1734,12 @@ fn Scope::begin_call(
       },
     )
   }
+  if self.registry.probe is Some(probe) &&
+    probe.definition_token is Some(token) &&
+    physical_equal(token, callee) &&
+    template.keyword is Symbol("fn" | "fn/private") {
+    probe.definition = Some(template.keyword)
+  }
   let (args, positions, evaluation_order) = self.registry.call_operands(
     template,
     callee,

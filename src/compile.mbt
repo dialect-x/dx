@@ -3867,6 +3867,7 @@ pub fn compile_source_with_loader(
   session? : CompileSession,
   check_namespace~ : String = "",
   type_at? : (Int32, Int32, (String) -> Unit),
+  definition_at? : (Int32, Int32, (String, Int32, Int32) -> Unit),
 ) -> String raise CompileError {
   let documents = []
   let pass = session.map(CompileSession::begin_parse)
@@ -3880,10 +3881,22 @@ pub fn compile_source_with_loader(
     ""
   }
   let forms = read_module_source(owner, source, Some(documents), pass?)
-  let probe = match type_at {
+  let type_query = match type_at {
     Some((line, column, _)) =>
       documents[0].type_probe(forms, line, column, owner)
     None => None
+  }
+  // Both callbacks can be requested in one check at independent positions.
+  let probe = match definition_at {
+    Some((line, column, _)) if documents[0].type_probe(
+        forms, line, column, owner,
+      )
+      is Some(target) => {
+      let query = type_query.unwrap_or(target)
+      query.definition_token = Some(target.token)
+      Some(query)
+    }
+    _ => type_query
   }
   let output = compile_with_sources(
     forms,
@@ -3900,9 +3913,12 @@ pub fn compile_source_with_loader(
     entry_owner=owner,
   )
   if type_at is Some((_, _, report)) &&
-    probe is Some(query) &&
+    type_query is Some(query) &&
     query.answer is Some(answer) {
     report(answer)
+  }
+  if definition_at is Some((_, _, report)) && probe is Some(query) {
+    query.report_definition(documents, report)
   }
   output
 }

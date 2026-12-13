@@ -31,8 +31,6 @@ For byte literal changes, run `node bench/byte-size.mjs`. Compare constant reads
 
 For enum layout changes, run `node verify/nominal-enums.mjs` before and after editing the emitter. Compare matching aliases with mismatched owners, names, case counts and phantom arguments. Check linking, casts and fresh allocations independently.
 
-When changing exports of the WasmGC-only compiler session, run `moon info --target wasm-gc` and compare `_build/wasm-gc/debug/check/cmd/check_session/check_session.mbti` with `src/cmd/check_session/pkg.generated.mbti`. Copy the generated interface over the latter if they differ. The default backend skips this package and `--target` only reports the difference.
-
 For sorted user-facing output in MoonBit use `sort_by(String::lexical_compare)` and test names of unequal lengths such as `common` and `left`. Default string ordering compares lengths first.
 
 For [pinned Git libraries](references/commands.md#fetching-pinned-git-libraries), run `tests/commands.sh git-libraries git-graph` and `moon test --filter '*Git library*'`. Verify a locked reinstall with an empty cache, keep providers unavailable during offline assertions, and check warm cache hits after editing the snapshot.
@@ -94,6 +92,8 @@ Run `tests/run-wasm.sh cli-diagnostics` for source locations, `cli-imports` for 
 After changing exports in `src/cmd/check_session`, run `moon info --target wasm-gc src/cmd/check_session` and copy `_build/wasm-gc/debug/check/cmd/check_session/check_session.mbti` to `src/cmd/check_session/pkg.generated.mbti` if it differs. Plain `moon info` skips that WasmGC-only package, and `moon check` can leave a stale interface. Verify the exported name in the copied file. Keep the compiler host target separate from the dX output target. When changing host backends, verify stdout, stderr and status on both success and failure with `tests/command-cache.mjs` and `tests/cli-files.mjs` through the integration suites.
 
 ## Source editing
+
+Use `./dx definition FILE LINE COLUMN` to follow direct calls across imports. When changing the resident checker, alternate type and definition requests at the same position, move the imported declaration, then introduce an error and compare both replies with `dx check`. Include the query kind in cache keys.
 
 Use [type queries](references/commands.md#querying-types) for inferred bindings, functions, fields, enum cases and trait members. For trait changes, query the declaration, an unused implementation and a concrete call separately. Each resolves a different set of type parameters. Querying a type must preserve emitted WAT. Compare it byte for byte with an ordinary build, especially for generic types that may allocate layouts. Preserve the reader's original identifier object when rewriting binders. For cached queries, select two tokens in the same file in one compiler session. Include an inline namespace or a standard library entry, since a function with a namespace can still belong to the edited document. Test shadowed names and warm generic queries with `tests/commands.sh type-query check-session`. For launcher paths that can exit before loading the compiler, validate arguments before starting a background build. Exercise help under parallel command checks to catch broken pipes.
 

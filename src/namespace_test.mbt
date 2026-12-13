@@ -119,3 +119,34 @@ test "warm queries replay generic functions in inline namespaces" {
   }
   assert_eq(answers, ["(-> A A)", "(-> A A)", "A"])
 }
+
+///|
+test "definition queries resolve generic calls across inline and imported namespaces" {
+  let source =
+    #|(import lib/math :as a)
+    #|(namespace local :as b
+    #|  (fn (id A) [(n A)] A n))
+    #|(fn (use A) [(n A)] A
+    #|  (a/id (b/id n)))
+  let session = @dx.CompileSession::new()
+  let answers = []
+  for column in [5, 10, 15, 4] {
+    ignore(
+      @dx.compile_source_with_loader(
+        source,
+        _ => "(fn (id A) [(n A)] A n)",
+        session~,
+        emit_wat=false,
+        type_at=(4, 6, fn(ty) { answers.push(ty) }),
+        definition_at=(
+          5,
+          column,
+          fn(owner, line, col) { answers.push("\{owner}:\{line}:\{col}") },
+        ),
+      ),
+    )
+  }
+  assert_eq(answers, [
+    "(-> A A)", "lib/math:1:6", "(-> A A)", ":3:8", "(-> A A)", "(-> A A)", "lib/math:1:6",
+  ])
+}

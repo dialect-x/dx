@@ -1,5 +1,5 @@
 import {coordinate} from './coordinate.mjs'
-import {CompilerError, createCompilerSession} from './compiler-session.mjs'
+import {CompilerError, createCompilerSession, queryPosition} from './compiler-session.mjs'
 import {existsSync} from 'node:fs'
 import {once} from 'node:events'
 import {readFile, SourceError} from './check-source.mjs'
@@ -24,7 +24,7 @@ const compiler = createCompilerSession(path => {
 const answers = new Map()
 const capacity = 64
 function check(position) {
-  const key = position && position.line + ':' + position.column
+  const key = position && position.kind + ':' + position.line + ':' + position.column
   reads = new Map()
   try {
     if (snapshot) {
@@ -56,8 +56,8 @@ function check(position) {
     }
     snapshot = undefined
     if (position) {
-      const type = compiler.type_at(entry, position.line, position.column)
-      const reply = {ok: true, type: type || null}
+      const value = queryPosition(compiler, entry, position.kind, position.line, position.column)
+      const reply = {ok: true, [position.kind]: value || null}
       snapshot = {inputs: reads, reply: {ok: true}}
       if (answers.size === capacity) answers.delete(answers.keys().next().value)
       answers.set(key, reply)
@@ -79,9 +79,9 @@ for await (const request of createInterface({input: process.stdin, crlfDelay: In
   try {
     const parts = request.split(/\s+/)
     if (request === 'check') reply = check()
-    else if (parts.length === 3 && parts[0] === 'type' && coordinate(parts[1]) && coordinate(parts[2])) {
-      reply = check({line: Number(parts[1]), column: Number(parts[2])})
-    } else reply = {ok: false, diagnostic: 'expected check or type LINE COLUMN'}
+    else if (parts.length === 3 && ['type', 'definition'].includes(parts[0]) && coordinate(parts[1]) && coordinate(parts[2])) {
+      reply = check({kind: parts[0], line: Number(parts[1]), column: Number(parts[2])})
+    } else reply = {ok: false, diagnostic: 'expected check, type LINE COLUMN or definition LINE COLUMN'}
   } catch (error) {
     if (!(error instanceof SourceError || error instanceof CompilerError)) throw error
     reply = {ok: false, diagnostic: error.message}

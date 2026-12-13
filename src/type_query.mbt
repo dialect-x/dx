@@ -6,6 +6,8 @@ priv struct TypeProbe {
   owner : String
   declaration : String?
   mut generic_alias : (FunctionTemplate, Int32?)?
+  mut definition_token : Form?
+  mut definition : Form?
   mut answer : String?
 }
 
@@ -38,12 +40,34 @@ fn SourceDocument::type_probe(
           owner,
           declaration: queried_declaration(forms, token, owner~),
           generic_alias: None,
+          definition_token: None,
+          definition: None,
           answer: None,
         })
       }
     }
   }
   None
+}
+
+///|
+fn TypeProbe::report_definition(
+  self : TypeProbe,
+  documents : Array[SourceDocument],
+  report : (String, Int32, Int32) -> Unit,
+) -> Unit {
+  guard self.definition is Some(keyword) else { return }
+  // Resolution can rewrite the binder. The original fn keyword survives,
+  // and the next anchored identifier names both plain and generic functions.
+  for doc in documents {
+    for i, (token, _) in doc.anchors {
+      if physical_equal(token, keyword) {
+        let (line, column) = source_position(doc.source, doc.anchors[i + 1].1)
+        report(doc.name, line, column)
+        return
+      }
+    }
+  }
 }
 
 ///|

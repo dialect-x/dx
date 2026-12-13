@@ -12,6 +12,7 @@ pub fn compile(
   read_source : (String) -> String raise @language.CompileError,
   has_manifest? : (String) -> Bool,
   type_at? : (Int32, Int32, (String) -> Unit),
+  definition_at? : (Int32, Int32, (String, Int32, Int32) -> Unit),
   test_case? : (String, String, Int32, Int32, String) -> Unit,
   command_body? : (Int32, String, Int32) -> Unit,
   session? : @language.CompileSession,
@@ -81,6 +82,16 @@ pub fn compile(
     emit_wat~,
     check_namespace~,
     type_at?,
+    definition_at?=definition_at.map(query => {
+      let (line, column, report) = query
+      (
+        line,
+        column,
+        fn(owner, row, col) {
+          report(file_paths.get(owner).unwrap_or(owner + ".dx"), row, col)
+        },
+      )
+    }),
     test_case?,
     command_body?=command_body.map(report => {
       fn(index, owner, offset) {
