@@ -29,6 +29,29 @@ export function checkBinaryEmission(compile) {
   check([identity, second, constant, ignored, alias].join(' '),
     {id: -41, constant: -1, ignored: 7, second: 99}, [-41, 99])
 
+  check('(fn nested [(x i32/T) (y i32/T)] i32/T (i32/- (i32/* x 2) (i32/+ y 3)))',
+    {nested: -12}, [2147483647, 7])
+  check('(fn wrap [(x i32/T)] i32/T (+ x 1))', {wrap: -2147483648}, [2147483647])
+  const operators = {
+    add: ['+', -14], sub: ['-', -20], mul: ['*', -51],
+    div: ['/', -5], divU: ['div-unsigned', 1431655759], rem: ['%', -2], remU: ['rem-unsigned', 2],
+    bitAnd: ['&', 3], bitOr: ['|', -17], xor: ['^', -20],
+    shl: ['<<', -136], shr: ['>>', -3], shrU: ['>>>', 536870909],
+    rotl: ['rotate-left', -129], rotr: ['rotate-right', -3],
+  }
+  const math = check(Object.entries(operators).map(([name, [op]]) =>
+    '(fn ' + name + ' [(x i32/T) (y i32/T)] i32/T (i32/' + op + ' x y))').join('\n'),
+    Object.fromEntries(Object.entries(operators).map(([name, [, value]]) => [name, value])), [-17, 3])
+  for (const fn of [math.div, math.divU, math.rem, math.remU]) {
+    assert.throws(() => fn(1, 0), WebAssembly.RuntimeError)
+  }
+  assert.throws(() => math.div(-2147483648, -1), WebAssembly.RuntimeError)
+  assert.equal(math.rem(-2147483648, -1), 0)
+
+  const depth = 12_000
+  check('(fn deep [(x i32/T)] i32/T ' + '(i32/+ '.repeat(depth) + 'x' + ' 1)'.repeat(depth) + ')',
+    {deep: depth + 2}, [2])
+
   // Cross the unsigned LEB128 boundary for both type and parameter indices.
   const args = Array.from({length: 129}, (_, i) => 1000 + i)
   const params = args.map((_, i) => '(p' + i + ' i32/T)')
@@ -38,9 +61,11 @@ export function checkBinaryEmission(compile) {
 
   const label = 'δ'.repeat(75)
   check('(module/exports explicit) (fn x [] i32/T 9) (export "' + label + '" x)', {[label]: 9})
-  const mixed = '(fn x [] i32/T 42) (fn y [] i32/T (x))'
-  assert.equal(compiler.compile_fixture(mixed, '{}'), compiler.compile(mixed, '{}'))
-  assert.deepEqual(compile(mixed), compile(mixed, new Map(), 'wasm-tools'))
+  for (const expr of ['(x)', '(i32/- (x) 1)', '(i32/+ 1 (i32/* 2 (x)))']) {
+    const mixed = '(fn x [] i32/T 42) (fn y [] i32/T ' + expr + ') (fn z [] i32/T 7)'
+    assert.equal(compiler.compile_fixture(mixed, '{}'), compiler.compile(mixed, '{}'))
+    assert.deepEqual(compile(mixed), compile(mixed, new Map(), 'wasm-tools'))
+  }
   const invalid = '(fn x [] i32/T 42) (fn y [] i32/T true)'
   assert.throws(() => compiler.compile(invalid, '{}'), error => {
     assert.throws(() => compiler.compile_fixture(invalid, '{}'), {message: error.message})

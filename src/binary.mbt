@@ -23,6 +23,62 @@ fn binary_section(
 }
 
 ///|
+priv enum ScalarStep {
+  Visit(CheckedExpr)
+  Emit(Byte)
+}
+
+///|
+/// Write checked operands left to right before their operator. A failed
+/// visit discards the whole binary, including any previously written bodies.
+fn encode_i32_expr(out : @buffer.Buffer, root : CheckedExpr) -> Bool {
+  let pending = [ScalarStep::Visit(root)]
+  while pending.pop() is Some(step) {
+    match step {
+      Emit(opcode) => out.write_byte(opcode)
+      Visit(expr) => {
+        guard expr.ty == I32 else { return false }
+        match (expr.op, expr.operands) {
+          (I32Const(value), []) => {
+            out.write_byte(0x41)
+            out.write_leb128(value)
+          }
+          (LocalGet(slot), []) => {
+            out.write_byte(0x20)
+            out.write_leb128(slot.reinterpret_as_uint())
+          }
+          (Plain(op), [left, right]) => {
+            let opcode : Byte = match op {
+              "i32.add" => 0x6a
+              "i32.sub" => 0x6b
+              "i32.mul" => 0x6c
+              "i32.div_s" => 0x6d
+              "i32.div_u" => 0x6e
+              "i32.rem_s" => 0x6f
+              "i32.rem_u" => 0x70
+              "i32.and" => 0x71
+              "i32.or" => 0x72
+              "i32.xor" => 0x73
+              "i32.shl" => 0x74
+              "i32.shr_s" => 0x75
+              "i32.shr_u" => 0x76
+              "i32.rotl" => 0x77
+              "i32.rotr" => 0x78
+              _ => return false
+            }
+            pending.push(Emit(opcode))
+            pending.push(Visit(right))
+            pending.push(Visit(left))
+          }
+          _ => return false
+        }
+      }
+    }
+  }
+  true
+}
+
+///|
 fn encode_scalar_module(
   registry : FunctionRegistry,
   bodies : Array[(CheckedExpr, Array[ValueType])],
@@ -58,17 +114,7 @@ fn encode_scalar_module(
     }
     body.reset()
     body.write_byte(0) // No local declarations.
-    match checked.0.op {
-      I32Const(value) => {
-        body.write_byte(0x41)
-        body.write_leb128(value)
-      }
-      LocalGet(slot) => {
-        body.write_byte(0x20)
-        body.write_leb128(slot.reinterpret_as_uint())
-      }
-      _ => return None
-    }
+    guard encode_i32_expr(body, checked.0) else { return None }
     body.write_byte(0x0b)
     code.write_leb128(body.length().reinterpret_as_uint())
     code.write_bytesview(body.to_bytes())

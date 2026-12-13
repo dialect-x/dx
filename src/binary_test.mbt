@@ -19,7 +19,7 @@ test "binary emission preserves WAT fallback and check-only behavior" {
   let prefer_binary = bytes => outputs.push(bytes)
   for
     source in [
-      "(fn x [(a i64/T)] i32/T 42)", "(fn x [(a i32/T)] i32/T a) (fn y [(b i32/T)] i32/T (i32/+ b 1))",
+      "(fn x [(a i64/T)] i32/T 42)", "(fn x [(a i32/T)] i32/T a) (fn y [(b i32/T)] i32/T (i32/+ b (i32/* 2 (x b))))",
       "(fn x [] i32/T 42) (fn y [] i32/T (x))", "(fn x [] bool/T true)", "(module/name \"example\") (fn x [] i32/T 42)",
     ] {
     let expected = @dx.compile_source_with_loader(source, _ => "")
@@ -67,5 +67,20 @@ test "binary emission shares signatures and selects the second parameter" {
   assert_eq(
     outputs[0],
     b"\x00asm\x01\x00\x00\x00\x01\x07\x01\x60\x02\x7f\x7f\x01\x7f\x03\x03\x02\x00\x00\x07\x12\x02\x05first\x00\x00\x06second\x00\x01\x0a\x0b\x02\x04\x00\x20\x00\x0b\x04\x00\x20\x01\x0b",
+  )
+}
+
+///|
+test "binary emission places arithmetic after both operands" {
+  let source = "(fn f [(x i32/T)] i32/T (i32/- (i32/* x 2) (i32/+ 1 x)))"
+  let outputs = []
+  let text = @dx.compile_source_with_loader(source, _ => "", prefer_binary=bytes => {
+    outputs.push(bytes)
+  })
+  assert_eq(text, "")
+  assert_eq(outputs.length(), 1)
+  assert_eq(
+    outputs[0],
+    b"\x00asm\x01\x00\x00\x00\x01\x06\x01\x60\x01\x7f\x01\x7f\x03\x02\x01\x00\x07\x05\x01\x01f\x00\x00\x0a\x0f\x01\x0d\x00\x20\x00\x41\x02\x6c\x41\x01\x20\x00\x6a\x6b\x0b",
   )
 }

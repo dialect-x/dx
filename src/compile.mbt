@@ -4376,12 +4376,11 @@ fn compile_with_sources(
     } else if binary &&
       decl.result == I32 &&
       decl.params.all(param => param.1 == I32) &&
-      emitted.op is (I32Const(_) | LocalGet(_)) &&
-      emitted.operands.is_empty() &&
+      emitted.op is (I32Const(_) | LocalGet(_) | Plain(_)) &&
       scope.extra_locals.is_empty() {
       deferred.push((emitted, scope.extra_locals))
     } else {
-      // On the first unsupported body, resume ordinary emission in order.
+      // Reject unsupported roots early. The encoder checks nested operands.
       if binary {
         binary = false
         for index, previous in deferred {
