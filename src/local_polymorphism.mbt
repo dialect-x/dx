@@ -14,6 +14,19 @@ priv struct SetterValue {
 }
 
 ///|
+priv enum ArrayLambdaSlot {
+  Input(Int32)
+  FixedIndex(Int32)
+}
+
+///|
+fn array_index_slot(op : String, slot : Int32) -> Bool {
+  slot == 1 ||
+  (slot == 3 && op is ("array/fill" | "array/copy")) ||
+  (slot == 4 && op == "array/copy")
+}
+
+///|
 priv enum LocalLambdaBody {
   Projection(Int32)
   ArrayOperation(
@@ -22,11 +35,77 @@ priv enum LocalLambdaBody {
     Array[Form],
     Form,
     Form?,
-    Array[Int32],
+    Array[ArrayLambdaSlot],
   )
   FieldAccess(Form, Form, Form, Form, SetterValue?)
   ConstructorLambda(Form, LambdaConstructor, ArrayView[Form], Array[Int32])
   Forward(Form, ArrayView[Form], Bool)
+}
+
+///|
+fn array_lambda_body(
+  op : String,
+  inputs : ArrayView[Form],
+  args : ArrayView[Form],
+) -> LocalLambdaBody? {
+  let names = []
+  let mut receiver = None
+  let mut source = None
+  for param in inputs {
+    match param {
+      List([Symbol(_) as name, annotation]) if name == args[0] &&
+        annotation.first_type_hole() is Some(_) => {
+        receiver = Some(annotation)
+        names.push(name)
+      }
+      List([Symbol(_) as name, List([Symbol("array/T"), element])]) if op ==
+        "array/copy" &&
+        name == args[2] &&
+        name != args[0] => {
+        source = Some(element)
+        names.push(name)
+      }
+      List([Symbol(_) as name, Symbol("i32/T")]) if args.search_by(arg => {
+          arg == name
+        })
+        is Some(slot) &&
+        array_index_slot(op, slot) => names.push(name)
+      Symbol(_) => names.push(param)
+      _ => return None
+    }
+  }
+  // Repeat takes a seed, so its annotation describes the element.
+  // Only length can also accept an abstract array reference.
+  let annotation = match (op, receiver) {
+    ("array/repeat", seed) =>
+      List([Symbol("array/T"), seed.unwrap_or(Symbol("_"))])
+    (_, Some(pattern)) => pattern
+    ("array/length", None) => return None
+    _ => List([Symbol("array/T"), Symbol("_")])
+  }
+  // Fixed indices and counts are part of the body, never callback inputs.
+  // Only an in-place copy may use the same input for two operands.
+  let order = []
+  let used = Set([])
+  for slot, arg in args {
+    match arg {
+      Number(n) if array_index_slot(op, slot) => {
+        let index = i32_literal(n) catch { _ => return None }
+        order.push(FixedIndex(index))
+      }
+      Symbol(_) if names.search_by(name => name == arg) is Some(i) => {
+        guard !used.contains(i) ||
+          (op == "array/copy" && slot == 2 && arg == args[0]) else {
+          return None
+        }
+        used.insert(i)
+        order.push(Input(i))
+      }
+      _ => return None
+    }
+  }
+  guard used.length() == names.length() else { return None }
+  Some(ArrayOperation(op, args, names, annotation, source, order))
 }
 
 ///|
@@ -47,46 +126,13 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
   if body is List([Symbol(op), .. args]) &&
     op
     is ("array/length"
+    | "array/repeat"
     | "array/get"
     | "array/set"
     | "array/fill"
     | "array/copy") &&
-    array_arity(op) == Some(args.length()) &&
-    (
-      inputs.length() == args.length() ||
-      (op == "array/copy" && args[0] == args[2] && inputs.length() == 4)
-    ) {
-    let names = []
-    let mut receiver = None
-    let mut source = None
-    for param in inputs {
-      match param {
-        List([Symbol(_) as name, annotation]) if name == args[0] &&
-          annotation.first_type_hole() is Some(_) => {
-          receiver = Some(annotation)
-          names.push(name)
-        }
-        List([Symbol(_) as name, List([Symbol("array/T"), element])]) if op ==
-          "array/copy" &&
-          name == args[2] &&
-          name != args[0] => {
-          source = Some(element)
-          names.push(name)
-        }
-        List([Symbol(_) as name, Symbol("i32/T")]) if (
-            args.length() >= 2 && args[1] == name
-          ) ||
-          (op == "array/fill" && args[3] == name) ||
-          (op == "array/copy" && (args[3] == name || args[4] == name)) =>
-          names.push(name)
-        Symbol(_) => names.push(param)
-        _ => return None
-      }
-    }
-    if receiver is Some(annotation) &&
-      lambda_sources(names[:], args) is Some(order) {
-      return Some(ArrayOperation(op, args, names, annotation, source, order))
-    }
+    array_arity(op) == Some(args.length()) {
+    return array_lambda_body(op, inputs, args)
   }
   match (inputs, body) {
     (
@@ -146,7 +192,7 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
           inputs.to_owned(),
           array,
           None,
-          order,
+          order.map(i => Input(i)),
         )
       })
     List([Symbol("variant"), _, Symbol(_) as token, .. args]) =>
@@ -618,7 +664,7 @@ fn Scope::local_array_operation(
   inputs : Array[Form],
   annotation : Form,
   source_pattern : Form?,
-  order : Array[Int32],
+  order : Array[ArrayLambdaSlot],
   ops : Array[CheckedExpr],
 ) -> FunctionTemplate? raise CompileError {
   guard annotation is List([Symbol(name), .. written]) else { return None }
@@ -638,7 +684,8 @@ fn Scope::local_array_operation(
   }
   // An independent source can be narrower than the destination. Give
   // its element a fresh parameter without widening the mutable array.
-  let separate = op == "array/copy" && order[0] != order[2]
+  guard order[0] is Input(first) else { return None }
+  let separate = op == "array/copy" && args[0] != args[2]
   let patterns = if separate {
     [..written, source_pattern.unwrap_or(Symbol("_"))][:]
   } else {
@@ -646,7 +693,7 @@ fn Scope::local_array_operation(
   }
   let view = self.partial_owner(
     {
-      head: inputs[order[0]],
+      head: inputs[first],
       params: if separate {
         [..labels, "Source"]
       } else {
@@ -663,7 +710,14 @@ fn Scope::local_array_operation(
     return None
   }
   let source = if separate { view.args[written.length()] } else { element }
-  let slots = order.map(i => i.to_string()).join(" ")
+  let slots = order
+    .map(slot => {
+      match slot {
+        Input(i) => "p\{i}"
+        FixedIndex(i) => "i\{i}"
+      }
+    })
+    .join(" ")
   let source_key = if separate { " " + item_pattern(source) } else { "" }
   let key = "[" +
     op +
@@ -683,10 +737,15 @@ fn Scope::local_array_operation(
       if op == "array/literal" {
         body.push(element)
       }
-      for slot, i in order {
+      for slot, operand in order {
+        guard operand is Input(i) else {
+          body.push(args[slot])
+          continue
+        }
         let param : Form = Symbol("p\{i}")
         let ty = match slot {
           _ if op == "array/literal" => element
+          0 if op == "array/repeat" => element
           0 => receiver
           2 if separate => List([Symbol("array/T"), source])
           2 if op == "array/copy" => receiver
@@ -697,7 +756,7 @@ fn Scope::local_array_operation(
         body.push(param)
       }
       let result = match op {
-        "array/literal" => receiver
+        "array/literal" | "array/repeat" => receiver
         "array/length" => Symbol("i32/T")
         "array/get" => element
         _ => Symbol("unit/T")
@@ -716,7 +775,8 @@ fn Scope::local_array_operation(
     if physical_equal(probe.token, binder) || physical_equal(probe.token, head) {
       probe.local_signature(self, template)
     }
-    for slot, i in order {
+    for slot, operand in order {
+      guard operand is Input(i) else { continue }
       probe.observe_binder(args[slot], inputs[i])
       if physical_equal(probe.token, inputs[i]) ||
         physical_equal(probe.token, args[slot]) {

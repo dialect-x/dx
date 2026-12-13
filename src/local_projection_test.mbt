@@ -1356,3 +1356,92 @@ test "local array literals reject mixed elements in unused generic bodies" {
     Some(@dx.ArgumentTypeAt("", 3, 29, "both", 2, "i32/T", "bool/T")),
   )
 }
+
+///|
+test "local array repeat keeps counts concrete and seed types independent" {
+  let source =
+    #|(fn run [] bool/T
+    #|  (let copies (lambda [n x] (array/repeat x n))
+    #|    (do (copies 2 42) (array/get (apply copies 1 true) 0))))
+    #|(export "probe" run)
+    #|(fn main [] unit/T ())
+  let plain = @dx.compile_source_with_loader(source, _ => "")
+  for
+    (line, column, expected) in [
+      (2, 8, "(-> i32/T T0 (array/T T0))"),
+      (2, 24, "i32/T"),
+      (2, 26, "T0"),
+      (2, 43, "T0"),
+      (2, 45, "i32/T"),
+      (3, 10, "(-> i32/T i32/T (array/T i32/T))"),
+      (3, 41, "(-> i32/T bool/T (array/T bool/T))"),
+    ] {
+    let answers = []
+    let wat = @dx.compile_source_with_loader(
+      source,
+      _ => "",
+      type_at=(line, column, fn(t) { answers.push(t) }),
+    )
+    assert_eq(answers, [expected], msg="\{line}:\{column}")
+    assert_eq(wat, plain)
+  }
+}
+
+///|
+test "local array repeat rejects a boolean count in an unused generic body" {
+  let source =
+    #|(fn (bad T) [(x T)] unit/T
+    #|  (let copies (lambda [x n] (array/repeat x n))
+    #|    (do (copies x 1) (apply copies 42 true) ())))
+  let err = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(
+    err,
+    Some(@dx.ArgumentTypeAt("", 3, 39, "copies", 2, "i32/T", "bool/T")),
+  )
+}
+
+///|
+test "local array fixed indices stay outside the inferred callback signature" {
+  let source =
+    #|(fn run [] bool/T
+    #|  (let head (lambda [xs] (array/get xs 0))
+    #|    (do (head (array/literal _ 42)) (head (array/literal _ true)))))
+  for
+    (line, column, expected) in [
+      (2, 8, "(-> (array/T T0) T0)"),
+      (2, 22, "(array/T T0)"),
+      (2, 37, "(array/T T0)"),
+      (3, 10, "(-> (array/T i32/T) i32/T)"),
+    ] {
+    let answers = []
+    ignore(
+      @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      ),
+    )
+    assert_eq(answers, [expected], msg="\{column}")
+  }
+}
+
+///|
+test "local array fixed copy checks the source even at zero length" {
+  let source =
+    #|(fn (bad T) [(xs (array/T T)) (dst (array/T bool/T)) (src (array/T i32/T))] unit/T
+    #|  (let copy (lambda [a b] (array/copy a 0 b 0 0))
+    #|    (do (copy xs xs) (copy dst src))))
+  let forms = @dx.read(source)
+  let err = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(err, Some(@dx.TypeMismatch("bool/T", "i32/T")))
+}

@@ -208,3 +208,65 @@
     (do (array/set (array/get a 0) 0 42)
       (and (= (array/get (array/get a 1) 0) 42)
         (array/get (array/get b 1) 0)))))
+
+(fn/private (repeat-twice A) [(make (-> i32/T A (array/T A))) (x A)] (array/T A)
+  (make 2 x))
+
+(test "local repeat uses the declared argument order for calls and callbacks"
+  (let/* [(copies (lambda [(n i32/T) x] (array/repeat x n)))
+    (log (array/literal _ 0))
+    (xs (copies (log-argument log 1 3) (log-argument log 2 42)))
+    (flags (repeat-twice copies true))
+    (empty (apply copies 0 (log-argument log 3 false)))]
+    (and (= (array/get log 0) 123)
+      (= (array/length xs) 3)
+      (= (array/get xs 2) 42)
+      (= (array/length flags) 2)
+      (array/get flags 1)
+      (= (array/length empty) 0))))
+
+(test "local repeat shares its seed across slots and allocates fresh outer arrays"
+  (let/* [(copies (lambda [(seed (array/T _)) count] (array/repeat seed count)))
+    (seed (array/literal _ 0))
+    (a (copies seed 2))
+    (b (copies seed 2))
+    (flags (apply copies (array/literal _ true) 1))]
+    (do (array/set (array/get a 0) 0 42)
+      (array/set a 0 (array/literal _ 7))
+      (and (= (array/get seed 0) 42)
+        (= (array/get (array/get a 1) 0) 42)
+        (= (array/get (array/get b 0) 0) 42)
+        (array/get (array/get flags 0) 0)))))
+
+(test "fixed lengths and indices distinguish otherwise identical local helpers"
+  (let/* [(two (lambda [x] (array/repeat x 2)))
+    (three (lambda [x] (array/repeat x 3)))
+    (head (lambda [xs] (array/get xs 0)))
+    (second (lambda [xs] (array/get xs 1)))
+    (put (lambda [xs x] (array/set xs 1 x)))
+    (xs (construct two 42))
+    (ys (three false))]
+    (do (put xs 7)
+      (put ys true)
+      (and (= (array/length (two true)) 2)
+        (= (array/length (three 42)) 3)
+        (= (head xs) 42)
+        (= (second xs) 7)
+        (! (head ys))
+        (second ys)))))
+
+(test "fixed copy offsets and fill counts preserve overlapping mutations"
+  (let/* [(fill (lambda [x xs] (array/fill xs 0 x 2)))
+    (move (lambda [xs] (array/copy xs 1 xs 0 2)))
+    (copy (lambda [src dst] (array/copy dst 0 src 2 1)))
+    (xs (array/repeat 0 3))
+    (ys (array/repeat false 3))]
+    (do (fill 42 xs)
+      (fill true ys)
+      (move xs)
+      (move ys)
+      (array/set xs 0 0)
+      (array/set ys 0 false)
+      (copy xs xs)
+      (copy ys ys)
+      (and (= (array/get xs 0) 42) (array/get ys 0)))))

@@ -1000,7 +1000,9 @@ A **field setter** takes the same partially annotated receiver and one unannotat
 
 Here `put` has type `(-> T0 (Cell T0) unit/T)`. Passing it as a callback preserves that parameter order.
 
-A local lambda can also wrap **array operations**. Annotate the array parameter with `(array/T _)`, a nested pattern such as `(array/T (array/T _))`, or a partial alias for an array. Use each input once in a single `array/length`, `array/get`, `array/set` or `array/fill` expression. Indices and counts have type `i32/T` and can be annotated explicitly. Leave the value parameter unannotated so it takes the element type at each call.
+A local lambda can also wrap **array operations**. In a single `array/get`, `array/set`, `array/fill` or `array/copy` expression, the operation supplies the array shape. To constrain it further, use a nested pattern such as `(array/T (array/T _))` or a partial array alias. For `array/length`, write `(array/T _)` to request specialization because length also accepts an abstract array reference. Use each input once, except for the in-place copy below. Leave a value parameter unannotated so it takes the element type at each call.
+
+Indices and counts can be `i32/T` literals or parameters. You can annotate those parameters explicitly. Fixed indices and counts stay in the function body and do not appear in the callback signature. Bounds checks still apply.
 
 ```dx
 (test "one set of array helpers handles numbers and flags"
@@ -1032,7 +1034,18 @@ A local **array constructor** can use `array/literal` with a partial element typ
 
 A repeated call through a forwarding lambda supplies uses of the original binding even if it appears only once in the forwarder. This also works through a chain of forwarders. Passing the constructor to a typed callback parameter supplies its input and result types.
 
-For `array/copy`, annotate the destination and either leave the source unannotated or write its array type. Each call checks whether a source element can be stored in the destination. This permits copying records to an array of nullable structure references. The source array keeps its original type. An empty source literal can take its element type from the destination.
+Use `array/repeat` to allocate a fresh array with the same seed in every slot. The compiler infers the seed type separately for each call. A reference seed is evaluated once, so updates to the referenced object are visible through all slots. A zero count still evaluates the seed.
+
+```dx
+(test "local repeat and head share helpers across element types"
+  (let/* [(copies (lambda [n x] (array/repeat x n)))
+    (head (lambda [xs] (array/get xs 0)))
+    (numbers (copies 2 42))
+    (flags (copies 3 true))]
+    (and (= (head numbers) 42) (head flags))))
+```
+
+For `array/copy`, you can omit both array annotations or constrain the source and destination separately. Each call checks whether a source element can be stored in the destination. This permits copying records to an array of nullable structure references. The source array keeps its original type. An empty source literal can take its element type from the destination.
 
 ```dx
 (test "copy numbers and flags with one helper"

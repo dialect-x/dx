@@ -32,6 +32,10 @@ export function checkProjectedArrays(compile) {
   // A discarded result still performs the bounds check. The second
   // specialization uses a different element type in each function.
   const accesses = compile(`
+(fn second [(n i32/T)] i32/T
+  (let/* [(copies (lambda [seed count] (array/repeat seed count)))
+    (at (lambda [xs] (array/get xs 1)))]
+    (do (at (copies true n)) (at (copies 42 2)))))
 (fn read [(i i32/T)] i32/T
   (let at (lambda [index (xs (array/T _))] (array/get xs index))
     (do (at i (array/literal _ true)) (apply at 0 (array/literal _ 42)))))
@@ -48,6 +52,8 @@ export function checkProjectedArrays(compile) {
       (replace count xs 0 42)
       (array/get xs 0))))`)
   const access = new WebAssembly.Instance(new WebAssembly.Module(accesses)).exports
+  assert.equal(access.second(2), 42)
+  assert.throws(() => access.second(1), WebAssembly.RuntimeError)
   for (const run of [access.read, access.write]) {
     assert.equal(run(0), 42)
     for (const i of [-1, 1]) assert.throws(() => run(i), WebAssembly.RuntimeError)

@@ -262,9 +262,9 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local field setters](.claude/skills/dx/references/types.md#function-values) such as `(lambda [(item (Cell _)) x] (set item value x))` infer the value type from the mutable field and return `unit/T`. The value can precede the receiver. Direct calls, `apply` and typed callback arguments specialize independently and preserve caller evaluation order.
 
-[Local array operations](.claude/skills/dx/references/types.md#function-values) can specialize `array/length`, `array/get`, `array/set` and `array/fill` at multiple element types. Annotate the array parameter with `(array/T _)` or a partial array alias. Each parameter supplies one operand. Calls and callbacks follow the lambda’s parameter order and preserve Wasm bounds traps.
+[Local array operations](.claude/skills/dx/references/types.md#function-values) can specialize `array/length`, `array/get`, `array/set` and `array/fill` at multiple element types. Only `array/length` needs a partial array annotation to distinguish it from abstract reference length. Indices and counts may be fixed `i32/T` literals or parameters. Calls and callbacks follow the lambda’s parameter order and preserve Wasm bounds traps.
 
-[Local array constructors](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (array/literal _ x))` can build arrays of several element types in one scope. A literal may reorder and repeat inputs. Each call creates a fresh array. Repeated calls through a chain of local forwarding lambdas also specialize the original helper.
+[Local array constructors](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (array/literal _ x))` and `(lambda [n x] (array/repeat x n))` can build arrays of several element types in one scope. A literal may reorder and repeat inputs. Each call creates a fresh array. Repeating a reference shares the seed object across all slots. Repeated calls through a chain of local forwarding lambdas also specialize the original helper.
 
 [Local array copies](.claude/skills/dx/references/types.md#function-values) infer source and destination elements independently. A reference may widen during the copy while both arrays retain their original types. The same array parameter can supply both operands for an overlapping copy. Direct calls, forwarding lambdas and callbacks check the element types even in unused generic bodies.
 
@@ -294,7 +294,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend [local array constructors](.claude/skills/dx/references/types.md#function-values) to `(lambda [value n] (array/repeat value n))`. Infer an independent element type per call and require an `i32/T` count. Check reordered parameters, a typed callback, and a reference seed whose slots must all share the original object. Verify an invalid count in an unused generic body.
+Infer a local callback invocation such as `(lambda [f x] (apply f x))` at multiple types. Start with a unary callback and infer its input and result independently. Check two named functions with different signatures, reordered lambda inputs, a captured closure and a mismatched argument inside an unused generic body. Verify type queries and ordinary Wasm execution.
 
 ## Design goals
 
