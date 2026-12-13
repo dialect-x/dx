@@ -1019,6 +1019,21 @@ A local lambda can also wrap **array operations**. Annotate the array parameter 
 
 The lambda’s argument order also determines its callback type. Here `put` has type `(-> T0 (array/T T0) i32/T unit/T)`. The caller evaluates the value before the array and index. Out-of-bounds accesses still trap, including reads whose result is discarded.
 
+For `array/copy`, annotate the destination and either leave the source unannotated or write its array type. Each call checks whether a source element can be stored in the destination. This permits copying records to an array of nullable structure references. The source array keeps its original type. An empty source literal can take its element type from the destination.
+
+```dx
+(test "copy numbers and flags with one helper"
+  (let/* [(copy (lambda [(dst (array/T _)) i src j count]
+      (array/copy dst i src j count)))
+    (xs (array/literal _ 1 2 3))
+    (flags (array/literal _ false))]
+    (do (copy xs 1 xs 0 2)
+      (apply copy flags 0 (array/literal _ true) 0 1)
+      (and (= (array/get xs 2) 2) (array/get flags 0)))))
+```
+
+For an in-place move, the same parameter may appear twice, as in `(lambda [(xs (array/T _)) i j n] (array/copy xs i xs j n))`. Overlapping ranges use the original source values. A zero-length copy may start at the end of either array. An offset beyond the end still traps.
+
 A local **enum constructor lambda** can specialize under the same use rules as a projection. Name the generic enum or a generic alias for it. Pass each unannotated input at least once as a payload, in any order. The arguments and expected result together must determine every open type parameter. For example, `Some` determines the entire option type from its input. For `Ok`, a result annotation at the call can supply the error type. Fixing the error type in `(lambda [x] (variant (result/T _ text/T) Ok x))` lets the success type vary at each call.
 
 ```dx

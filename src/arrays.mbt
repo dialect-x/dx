@@ -137,6 +137,16 @@ fn ValueType::can_copy_into(self : ValueType, target : ValueType) -> Bool {
 }
 
 ///|
+fn ValueType::check_copy_into(
+  self : ValueType,
+  target : ValueType,
+) -> Unit raise CompileError {
+  if !self.can_copy_into(target) {
+    require_type(self, target)
+  }
+}
+
+///|
 fn Scope::array_write(
   self : Scope,
   name : String,
@@ -153,9 +163,7 @@ fn Scope::array_write(
     if destination is Some(dst) && source is Some(src) {
       let from = self.records.array_elements[src]
       let to = self.records.array_elements[dst]
-      if !from.can_copy_into(to) {
-        require_type(from, to)
-      }
+      from.check_copy_into(to)
     }
     operands.push(other)
     operands.push(self.strict_operand(args[3], I32))

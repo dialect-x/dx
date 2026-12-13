@@ -50,3 +50,20 @@
       (! (install plain 1))
       (install view 2)
       (= (apply (ref/require-non-null (array/get (ref/cast Slots view) 0)) 40) 42))))
+
+(fn/private (copy-one A B) [(copy (-> (array/T A) i32/T (array/T B) i32/T i32/T unit/T))
+  (dst (array/T A)) (src (array/T B))] unit/T
+  (copy dst 0 src 0 1))
+
+(test "local array copy widens references without widening the source array"
+  (let/* [(copy (lambda [(dst (array/T _)) i (src (array/T _)) j n]
+    (array/copy dst i src j n)))
+    (box (new Box 42))
+    (src (array/literal _ box))
+    (dst (array/new-default (Nullable structref) 1))
+    (refs (array/new-default (Nullable eq/T) 1))]
+    (do (copy-one copy dst src)
+      (apply copy-one copy refs dst)
+      (array/set dst 0 (ref/null structref))
+      (and (ref/same (array/get src 0) box)
+        (ref/same (ref/require-non-null (array/get refs 0)) (eq/of-ref box))))))

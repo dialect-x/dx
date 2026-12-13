@@ -264,6 +264,8 @@ The [Wasm reader](.claude/skills/dx/references/wasm-reader.md#external-reference
 
 [Local array operations](.claude/skills/dx/references/types.md#function-values) can specialize `array/length`, `array/get`, `array/set` and `array/fill` at multiple element types. Annotate the array parameter with `(array/T _)` or a partial array alias. Each parameter supplies one operand. Calls and callbacks follow the lambda’s parameter order and preserve Wasm bounds traps.
 
+[Local array copies](.claude/skills/dx/references/types.md#function-values) infer source and destination elements independently. A reference may widen during the copy while both arrays retain their original types. The same array parameter can supply both operands for an overlapping copy. Direct calls, forwarding lambdas and callbacks check the element types even in unused generic bodies.
+
 [Local constructor references](.claude/skills/dx/references/types.md#constructor-functions) such as `(let wrap (variant/fn o/T Some) ...)` can specialize independently at direct calls, `apply` sites and callback arguments. A partial owner such as `(variant/fn (r/T _ text/T) Ok)` fixes the error type and infers the success type at each use. An expected result can supply missing type arguments for a case with no payload. Direct calls avoid closure allocation. Callback identity is shared across aliases of one binding at the same concrete signature.
 
 [Local enum constructor lambdas](.claude/skills/dx/references/types.md#function-values) such as `(lambda [x] (variant o/T Some x))` can specialize independently at direct calls, `apply` sites and callback arguments. Each input must occur at least once as a payload. Repeated positions share the same type and value. Each call can use its expected result to supply type arguments absent from the payloads, such as the error type of `Ok`. For example, `(lambda [x] (variant (result/T _ text/T) Ok x))` fixes the error type and infers the success type. Reordering inputs preserves caller evaluation order.
@@ -290,7 +292,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Extend local array specialization to `array/copy`. Start with `(lambda [(dst (array/T _)) i src j count] (array/copy dst i src j count))`. Check direct calls and callbacks at multiple element types, including reordered operands, overlapping ranges, zero-length copies and bounds traps. Preserve the ordinary operation’s rules for copying references into a wider destination without allowing writes through a widened array alias.
+Revisit the [warm script launch budget](bench/README.md#warm-command-launches). On Linux x64 with a 4,493,417-byte compiler, `node bench/warm-run.mjs --runs-only 11` measured medians of 92.2 ms for hello and 108.4 ms for completion. Compiler lookup and hashing took 58.8 ms and 41.9 ms in isolation and can overlap. Identify the largest remaining fixed cost, reduce it and compare paired samples. Preserve compiler and dependency invalidation, cache integrity and host grant checks. Verify with the focused cache tests before full integration.
 
 ## Design goals
 

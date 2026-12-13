@@ -1384,6 +1384,18 @@ fn Scope::call_operand(
     )
     return Done(default_variant(ty, tag))
   }
+  // An empty copy source has no element evidence. As with array/copy,
+  // borrow the destination only when the source still has no type.
+  if call.args[i] is List([Symbol("array/literal"), Symbol("_")]) &&
+    call.template.lambda_binding
+    is Some({ copy_elements: Some((source, dest)), .. }) &&
+    call.argument_pattern(i) is List([Symbol("array/T"), element]) &&
+    element == source &&
+    !source.parameters_bound(call.template.type_params, call.contextual) &&
+    self.records.argument_hint(dest, call.template.type_params, call.contextual)
+    is Some(ty) {
+    return Expression(call.args[i], Some(self.records.array_type(ty)))
+  }
   self.generic_operand_step(
     call.args[i],
     call.argument_pattern(i),
@@ -2592,6 +2604,13 @@ fn Scope::function_type_arguments(
       }
     }
     types.push(ty)
+  }
+  // Check at use sites too. A symbolic body can be checked without ever
+  // emitting the specialized array.copy instruction.
+  if template.lambda_binding
+    is Some({ copy_elements: Some((source, dest)), .. }) {
+    let from = self.records.resolve_type(source, bindings)
+    from.check_copy_into(self.records.resolve_type(dest, bindings))
   }
   self.records.require_equalities(template.equalities, bindings, callee)
   if self.checking_template && record_dependency {

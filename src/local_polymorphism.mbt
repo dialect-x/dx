@@ -16,7 +16,7 @@ priv struct SetterValue {
 ///|
 priv enum LocalLambdaBody {
   Projection(Int32)
-  ArrayAccess(String, ArrayView[Form], Array[Form], Form, Array[Int32])
+  ArrayAccess(String, ArrayView[Form], Array[Form], Form, Form?, Array[Int32])
   FieldAccess(Form, Form, Form, Form, SetterValue?)
   ConstructorLambda(Form, LambdaConstructor, ArrayView[Form], Array[Int32])
   Forward(Form, ArrayView[Form], Bool)
@@ -38,11 +38,20 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
     return None
   }
   if body is List([Symbol(op), .. args]) &&
-    op is ("array/length" | "array/get" | "array/set" | "array/fill") &&
+    op
+    is ("array/length"
+    | "array/get"
+    | "array/set"
+    | "array/fill"
+    | "array/copy") &&
     array_arity(op) == Some(args.length()) &&
-    inputs.length() == args.length() {
+    (
+      inputs.length() == args.length() ||
+      (op == "array/copy" && args[0] == args[2] && inputs.length() == 4)
+    ) {
     let names = []
     let mut receiver = None
+    let mut source = None
     for param in inputs {
       match param {
         List([Symbol(_) as name, annotation]) if name == args[0] &&
@@ -50,17 +59,26 @@ fn Form::local_lambda_body(init : Form) -> LocalLambdaBody? {
           receiver = Some(annotation)
           names.push(name)
         }
+        List([Symbol(_) as name, List([Symbol("array/T"), element])]) if op ==
+          "array/copy" &&
+          name == args[2] &&
+          name != args[0] => {
+          source = Some(element)
+          names.push(name)
+        }
         List([Symbol(_) as name, Symbol("i32/T")]) if (
             args.length() >= 2 && args[1] == name
           ) ||
-          (op == "array/fill" && args[3] == name) => names.push(name)
+          (op == "array/fill" && args[3] == name) ||
+          (op == "array/copy" && (args[3] == name || args[4] == name)) =>
+          names.push(name)
         Symbol(_) => names.push(param)
         _ => return None
       }
     }
     if receiver is Some(annotation) &&
       lambda_sources(names[:], args) is Some(order) {
-      return Some(ArrayAccess(op, args, names, annotation, order))
+      return Some(ArrayAccess(op, args, names, annotation, source, order))
     }
   }
   match (inputs, body) {
@@ -350,6 +368,9 @@ fn Scope::local_forwarder(
   Some({
     ..visible,
     lambda_binding: Some({
+      copy_elements: visible.lambda_binding.bind(binding => {
+        binding.copy_elements
+      }),
       source: Forwarder(Map([])),
       frame: self.extra_locals,
       ops,
@@ -369,6 +390,9 @@ priv enum LocalTypeSource {
 /// The generic template shares code. Function values belong to the
 /// individual let binding and are initialized once per concrete signature.
 priv struct LocalLambdaBinding {
+  // Source and destination element patterns retain the original type
+  // parameters through forwarding, even when the inputs are reordered.
+  copy_elements : (Form, Form)?
   source : LocalTypeSource
   frame : Array[ValueType]
   ops : Array[CheckedExpr]
@@ -430,6 +454,7 @@ fn Scope::local_projection(
   {
     ..template,
     lambda_binding: Some({
+      copy_elements: None,
       source: LambdaInputs(inputs),
       frame: self.extra_locals,
       ops,
@@ -542,6 +567,7 @@ fn Scope::bind_partial_lambda(
   template : FunctionTemplate,
   view : PartialOwner,
   ops : Array[CheckedExpr],
+  copy_elements~ : (Form, Form)? = None,
 ) -> FunctionTemplate {
   if self.registry.probe is Some(_) && view.site.written is Some(holes) {
     for i, hole in holes {
@@ -551,6 +577,7 @@ fn Scope::bind_partial_lambda(
   {
     ..template,
     lambda_binding: Some({
+      copy_elements,
       source: NominalOwner(view.site),
       frame: self.extra_locals,
       ops,
@@ -570,6 +597,7 @@ fn Scope::local_array_access(
   args : ArrayView[Form],
   inputs : Array[Form],
   annotation : Form,
+  source_pattern : Form?,
   order : Array[Int32],
   ops : Array[CheckedExpr],
 ) -> FunctionTemplate? raise CompileError {
@@ -588,22 +616,43 @@ fn Scope::local_array_access(
   for input in inputs {
     check_parameter_binder(input, names, self.registry.documents)
   }
+  // An independent source can be narrower than the destination. Give
+  // its element a fresh parameter without widening the mutable array.
+  let separate = op == "array/copy" && order[0] != order[2]
+  let patterns = if separate {
+    [..written, source_pattern.unwrap_or(Symbol("_"))][:]
+  } else {
+    written
+  }
   let view = self.partial_owner(
     {
       head: inputs[order[0]],
-      params: labels,
-      written: Some(written),
+      params: if separate {
+        [..labels, "Source"]
+      } else {
+        labels
+      },
+      written: Some(patterns),
       projection: None,
     },
-    written,
+    patterns,
   )
-  let receiver : Form = List([Symbol(name), ..view.args])
+  let receiver : Form = List([Symbol(name), ..view.args[:written.length()]])
   guard self.records.expand_outer_aliases(receiver, view.params)
     is List([Symbol("array/T"), element]) else {
     return None
   }
+  let source = if separate { view.args[written.length()] } else { element }
   let slots = order.map(i => i.to_string()).join(" ")
-  let key = "[" + op + " " + item_pattern(receiver) + " " + slots + "]"
+  let source_key = if separate { " " + item_pattern(source) } else { "" }
+  let key = "[" +
+    op +
+    " " +
+    item_pattern(receiver) +
+    source_key +
+    " " +
+    slots +
+    "]"
   let template = match self.registry.templates.get(key) {
     Some(t) => t
     None => {
@@ -613,6 +662,8 @@ fn Scope::local_array_access(
         let param : Form = Symbol("p\{i}")
         let ty = match slot {
           0 => receiver
+          2 if separate => List([Symbol("array/T"), source])
+          2 if op == "array/copy" => receiver
           2 => element
           _ => Symbol("i32/T")
         }
@@ -646,7 +697,8 @@ fn Scope::local_array_access(
       }
     }
   }
-  Some(self.bind_partial_lambda(template, view, ops))
+  let copy_elements = if separate { Some((source, element)) } else { None }
+  Some(self.bind_partial_lambda(template, view, ops, copy_elements~))
 }
 
 ///|
@@ -1112,6 +1164,7 @@ fn Scope::local_constructor(
   Some({
     ..template,
     lambda_binding: Some({
+      copy_elements: None,
       source: NominalOwner(anchor),
       frame: self.extra_locals,
       ops,

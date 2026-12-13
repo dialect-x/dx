@@ -43,6 +43,23 @@ export function checkProjectedArrays(compile) {
   assert.equal(access.fill(0), 0)
   assert.equal(access.fill(1), 42)
   assert.throws(() => access.fill(2), WebAssembly.RuntimeError)
+  const copies = compile(`
+(fn move [(i i32/T) (j i32/T) (n i32/T)] i32/T
+  (let/* [(copy (lambda [count src from (dst (array/T _)) to]
+      (array/copy dst to src from count)))
+    (xs (array/literal _ 0 0))
+    (ys (array/literal _ 7 42 3))
+    (flags (array/literal _ true))]
+    (do (copy 0 flags 1 flags 1)
+      (apply copy n ys j xs i)
+      (array/get xs 1))))`)
+  const {move} = new WebAssembly.Instance(new WebAssembly.Module(copies)).exports
+  assert.equal(move(0, 0, 2), 42)
+  assert.equal(move(1, 2, 1), 3)
+  assert.equal(move(2, 3, 0), 0)
+  for (const args of [[3, 0, 0], [0, 4, 0], [1, 0, 2], [0, 2, 2], [-1, 0, 0], [0, 0, -1]]) {
+    assert.throws(() => move(...args), WebAssembly.RuntimeError)
+  }
   const binary = compile(`
 (import std/array :as a)
 (import std/bytes)

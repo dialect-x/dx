@@ -1248,3 +1248,52 @@ test "local array operations enforce index and element types" {
     )
   }
 }
+
+///|
+test "local array copy checks independent element types even in unused generic bodies" {
+  for
+    (dst, src) in [
+      ("i32/T", "bool/T"),
+      ("eq/T", "(Nullable i31/T)"),
+      ("i31/T", "eq/T"),
+      ("(array/T eq/T)", "(array/T i31/T)"),
+      ("T", "bool/T"),
+    ] {
+    for
+      call in [
+        "(copy dst 0 src 0 0)", "(apply copy dst 0 src 0 0)", "(invoke copy dst src)",
+      ] {
+      let source =
+        $|(fn (invoke A B) [(f (-> (array/T A) i32/T (array/T B) i32/T i32/T unit/T))
+        $|  (a (array/T A)) (b (array/T B))] unit/T (f a 0 b 0 0))
+        $|(fn (bad T) [(xs (array/T T)) (dst (array/T \{dst})) (src (array/T \{src}))] unit/T
+        $|  (let copy (lambda [(d (array/T _)) i s j n] (array/copy d i s j n))
+        $|    (do (copy xs 0 xs 0 0) \{call})))
+      let forms = @dx.read(source)
+      let err = try {
+        ignore(@dx.compile_wat(forms))
+        None
+      } catch {
+        e => Some(e)
+      }
+      assert_eq(err, Some(@dx.TypeMismatch(dst, src)), msg=source)
+    }
+  }
+}
+
+///|
+test "local array copy checks a forwarded source before code generation" {
+  let source =
+    #|(fn (bad T) [(xs (array/T T)) (d (array/T i31/T)) (s (array/T eq/T))] unit/T
+    #|  (let/* [(copy (lambda [(dst (array/T _)) i src j n] (array/copy dst i src j n)))
+    #|    (reverse (lambda [x a y b n] (copy y b x a n)))]
+    #|    (do (copy xs 0 xs 0 0) (reverse xs 0 xs 0 0) (reverse s 0 d 0 0))))
+  let forms = @dx.read(source)
+  let err = try {
+    ignore(@dx.compile_wat(forms))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(err, Some(@dx.TypeMismatch("i31/T", "eq/T")))
+}

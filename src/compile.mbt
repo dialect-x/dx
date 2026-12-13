@@ -1942,9 +1942,9 @@ fn Scope::check_let_chain(
               usage.calls > 1 &&
               !usage.escapes {
               let template = match candidate {
-                ArrayAccess(op, args, inputs, annotation, order) =>
+                ArrayAccess(op, args, inputs, annotation, source, order) =>
                   inner.local_array_access(
-                    binder, head, op, args, inputs, annotation, order, ops,
+                    binder, head, op, args, inputs, annotation, source, order, ops,
                   )
                 FieldAccess(input, annotation, obj, field, setter) =>
                   inner.local_field_access(
