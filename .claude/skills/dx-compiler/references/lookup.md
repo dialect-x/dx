@@ -312,9 +312,12 @@ See `checkPropagation` in the comparison suite for executable examples.
 
 To exercise derived bounds, run the graph query with `--entry compiler/symbol.dx`.
 The index uses derived equality and hashing on its key.
-See `derive.dx` for field requirements on standard `Eq`, `Hash`, `Ord` and record `json/Decode`.
-For `json/Decode`, follow `body/decoder` to the generated calls in the JSON namespace and `emit.dx` to the specialized decoder in the work queue.
-Run `node tests/signatures.mjs --items` for recursive arrays, empty records and nested generic fields.
+See `derive.dx` for field and payload requirements on standard `Eq`, `Hash`, `Ord`, `json/Decode` and `json/Encode`.
+Follow `body/json-method` to the record decoder or to `json-derive.dx` for enum decoding and both encoders.
+The record decoder resolves helpers inside `std/json`.
+Generated forms that access opaque fields or cases use the declaration's import alias.
+When adding a second method for the same type, test both methods in a single export to catch collisions in the work queue.
+Run `node tests/signatures.mjs --items` for round trips, recursive payloads, error paths and opaque records.
 Use `tests/commands.sh self-host` to compare the rebuilt location command with the production version.
 
 This query covers a subset of dX.

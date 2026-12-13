@@ -146,7 +146,9 @@
                 ((Some imported) (find imported kind (get parts second) true))))))))))
 
 ; Prefer the ordinary import label, then the first alias in lexical order.
-(fn/private prefix [(index T) (owner text/T) (target text/T)] text/T
+;; Use to qualify generated names in the declaring namespace.
+;; Choose a visible alias for the target namespace when available.
+(fn prefix [(index T) (owner text/T) (target text/T)] text/T
   (match (map/get (get index scopes) owner)
     ((None) target)
     ((Some scope)

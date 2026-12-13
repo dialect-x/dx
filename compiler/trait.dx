@@ -279,7 +279,7 @@
 
 ;; Use to choose how to emit a concrete method.
 ;; Distinguish an explicit function from a generated implementation.
-(enum Dispatch (Direct symbol/Definition (array/T signature/Type)) (Equality) (Hash) (Decode))
+(enum Dispatch (Direct symbol/Definition (array/T signature/Type)) (Equality) (Hash) (Json bool/T))
 
 ;; Use to specialize a method call after substituting the receiver type.
 ;; Verify the explicit signature or confirm the receiver’s derivation requirements.
@@ -319,7 +319,9 @@
                     ({owner "std/hash" token {value (Symbol "Hash")}} :when (text/= name "hash")
                       (variant _ Ok (variant _ Hash)))
                     ({owner "std/json" token {value (Symbol "Decode")}} :when (text/= name "decode")
-                      (variant _ Ok (variant _ Decode)))
+                      (variant _ Ok (variant _ Json false)))
+                    ({owner "std/json" token {value (Symbol "Encode")}} :when (text/= name "encode")
+                      (variant _ Ok (variant _ Json true)))
                     (_ (raise failure))))
                 (_ (raise failure)))))
           (_ (raise failure))))

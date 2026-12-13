@@ -3,6 +3,7 @@
 (import array-type)
 (import coverage)
 (import inference)
+(import json-derive)
 (import pattern)
 (import propagation)
 (import reader)
@@ -1361,9 +1362,7 @@
       (_ ()))
       (variant _ Ok value))))
 
-;; Use to derive a record decoder from the standard JSON functions.
-;; Validate fields in declaration order and return the first decoding failure.
-(fn decoder [(index symbol/T) (input signature/Type) (receiver signature/Type) (output signature/Type)
+(fn/private decoder [(index symbol/T) (input signature/Type) (receiver signature/Type) (output signature/Type)
   (fields (array/T record/Field))] (result/T Expr signature/Error)
   (let/* [
     (site (get receiver token))
@@ -1385,6 +1384,32 @@
     (if (> (array/length fields) 0) (variant _ Ok success)
       (let check (try/result (decode-member scope arg (variant _ None)))
         (variant _ Ok (new Expr site output (variant Op Do (array/literal Expr check success))))))))
+
+;; Use to specialize a derived JSON method for a concrete receiver.
+;; Resolve generated calls and patterns in the type's declaring namespace.
+(fn json-method [(index symbol/T) (input signature/Type) (receiver signature/Type) (output signature/Type)
+  (fields (array/T record/Field)) (cases (array/T variant/Case)) (encode bool/T)] (result/T Expr signature/Error)
+  (if (and (! encode) (! (variant/is-enum receiver)))
+    (decoder index input receiver output fields)
+    (let/* [
+      (item (match (get receiver head) ((Named item) item) (_ (trap))))
+      (owner (get item owner))
+      (site (get item token))
+      (source (get item source))
+      (helper (if encode "of" "decode"))
+      (definition (try/result (symbol/lookup index "std/json" (variant _ Function) helper)
+        :map-error (lambda [_] (signature/problem source site (text/format "missing std/json function " helper)))))
+      (sig (try/result (function/check index definition)))
+      (ctx (signature/for-body (signature/context index item owner)))
+      (scope (new Scope sig index owner source ctx
+        (list/prepend (new Local "value" (get receiver token) input) (list/empty)) (variant _ Some output) false))
+      (prefix (if (text/= owner "std/json") "" (text/format (symbol/prefix index owner "std/json") "/")))
+      (form (if (! encode) (json-derive/decode-enum site prefix cases)
+        (if (variant/is-enum receiver) (json-derive/encode-enum site prefix cases)
+          (json-derive/encode-record site prefix fields))))
+      (value (try/result (infer scope form (variant _ Some output))))]
+      (do (try/result (require-type scope output value "derived JSON method"))
+        (variant _ Ok value)))))
 
 ;; Use to validate a function against its signature.
 ;; Resolve the body in its declaration scope and return a typed tree or a located error.

@@ -1427,7 +1427,39 @@ function checkStaticMethods() {
     ['{}', '{"extra":42}', '[]', 'null'].map(s => [pack(s)]), standard)
 }
 
+function checkJsonDerivation() {
+  const {pack, read} = textAdapter()
+  function roundTrip(schema, type, inputs) {
+    compareEmission(`
+(import std/json :as j)
+(import std/result)
+(import std/text)
+${schema}
+(fn f [(s text/T)] text/T
+  (match ((j/read-as ${type}) s)
+    ((Ok value) (result/value-or (j/write value) "encode error"))
+    ((Err error) (text/of error))))`, inputs.map(s => [pack(s)]), {fromFile: true, standard: true, read})
+  }
+  roundTrip('(enum Color (Red) (Blue) :derive [j/Encode j/Decode])', 'Color',
+    ['"Red"', '"Blue"', '"blue"', '["Red"]', 'null'])
+  roundTrip(`
+(enum (Binary A) (Empty) (Leaf A) (Branch (Binary A) (Binary A)) :derive [j/Decode j/Encode])`,
+    '(Binary i32/T)', [
+      '"Empty"', '["Empty"]', '["Leaf",42]', '["Branch",["Leaf",1],["Branch","Empty",["Leaf",2]]]',
+      '"Leaf"', '["Unknown",0]', '["Leaf",1,2]', '["Branch","Empty",["Leaf",false]]', '[]', '[0]', '{}',
+    ])
+  roundTrip(`
+(namespace model
+  (import std/json :as wire)
+  (struct/opaque (T A) [(mut id i32/T) (name A)] :derive [wire/Encode wire/Decode]))
+(enum Item (Missing) (Found (model/T text/T)) :derive [j/Decode j/Encode])`, 'Item', [
+    '["Found",{"name":"yes","id":1}]', '["Found",{"id":2}]', '["Found",{"id":false,"name":"no"}]',
+  ])
+  roundTrip('(struct Empty [] :derive [j/Encode j/Decode])', 'Empty', ['{}', '{"extra":1}', 'null'])
+}
+
 function checkAssociated() {
+  checkJsonDerivation()
   checkStaticMethods()
   const base = `(trait Source (type Item) (read [Self] Item))
 (fn first [(x i32/T)] i32/T x)

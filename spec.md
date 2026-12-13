@@ -749,12 +749,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Extend derived JSON decoding to enums in the dX backend.
-Start with exact string names for enums without payloads.
-For mixed enums use the tag, arity and index helpers from [std/json](std/json.dx).
-Preserve error paths for malformed tags and nested payloads and verify recursive generic enums.
-Compare against the examples in [the JSON derivation tests](tests/json_derive_test.dx).
-Then add `json/Encode` so records and enums can request both traits together.
+Implement derived `enum/Values` for payload-free enums in the dX backend.
+Return a fresh array in declaration order and reject records and cases with payloads.
+Exercise the static method alongside derived equality through `enum/alternatives`.
+Use the [measure command](examples/measure.dx) to identify the next gap in compiling ordinary CLI programs.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1123,17 +1121,22 @@ The emitter selects a unique explicit implementation and checks its specialized 
 Generic implementations bind their variables in receiver argument order and must satisfy the bounds on their implementation functions.
 This handles equality and hashing of text keys in the namespace collector.
 
-The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord` and record `json/Decode` in the declaring namespace on demand.
+The [derivation checker](compiler/derive.dx) resolves standard `Eq`, `Hash`, `Ord`, `json/Encode` and `json/Decode` in the declaring namespace on demand.
 It propagates field and payload requirements across recursive types until the required type parameters stabilize.
 Phantom parameters need no bound.
 Mutable fields preclude derived hashing and ordering.
 The emitter generates equality and hashing for records and enums, including recursive payloads.
 It compares tags before reading payloads and stops at the first unequal field.
 Hashing starts at the variant tag or zero for a record and combines field hashes in declaration order with a multiplier of 31.
-For a derived JSON decoder the checker builds ordinary calls to `json/decode-field` in declaration order.
+For a derived JSON record decoder the checker builds ordinary calls to `json/decode-field` in declaration order.
 The first failed field stops construction and keeps its path in the diagnostic.
 An empty record still requires a JSON object.
 A recursive record can contain an array of itself because element bounds participate in the same derivation pass.
+The [JSON generator](compiler/json-derive.dx) encodes records in field order and uses the declaring namespace to access opaque fields.
+Enums with no payloads decode from strings.
+Mixed enums check the tag and arity before decoding payloads at their original array indices.
+A case without payloads encodes as a string and a case with payloads encodes as an array starting with its name.
+The work queue keeps encoding and decoding separate for each concrete type.
 General implementation validation, derived ordering and other derivations still require the bootstrap.
 The bootstrap also handles explicit `type/of` projections, inherited associated members, structural receiver patterns and trait views.
 
