@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 usage() {
-  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm] FILE LINE COLUMN | dx definition [--compiler FILE.wasm] FILE LINE COLUMN | dx check [--stdio | --compiler FILE.wasm] FILE | dx run [--compiler FILE.wasm] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
+  echo 'Usage: dx fetch [--locked] [DIR] | dx deps [--compiler FILE.wasm [--read-dir WORKSPACE]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...] | dx locate OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-l] TERM [PATH ...] | dx fix [--compiler FILE.wasm] [--write] FILE | dx select [--compiler FILE.wasm] [--json] [--write] QUERY FILE... | dx fmt [--check] FILE | dx type [--compiler FILE.wasm] FILE LINE COLUMN | dx definition [--compiler FILE.wasm] FILE LINE COLUMN | dx check [--stdio | --compiler FILE.wasm] FILE | dx run [--compiler FILE.wasm] [--source-map] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm] [--allow-clock] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
 }
 if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
 [[ $# -ge 2 || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
@@ -36,9 +36,39 @@ if [[ $mode == fetch ]]; then
 fi
 if [[ $mode == deps ]]; then
   if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
-    echo 'Usage: dx deps [--json] [DIR]'
+    echo 'Usage: dx deps [--compiler FILE.wasm [--read-dir WORKSPACE]] [--json] [DIR]'
     echo 'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).'
     exit 0
+  fi
+  if [[ ${1-} == --compiler ]]; then
+    [[ -n ${2-} ]] || { usage; exit 2; }
+    case $2 in /*) compiler=$2 ;; *) compiler=$PWD/$2 ;; esac
+    shift 2
+    workspace=
+    if [[ ${1-} == --read-dir ]]; then
+      [[ -n ${2-} ]] || { usage; exit 2; }
+      workspace=$2
+      shift 2
+    fi
+    query=deps
+    if [[ ${1-} == --json ]]; then query=deps-json; shift; fi
+    [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
+    # Resolve explicit grants from the caller without searching CDPATH.
+    unset CDPATH
+    dir=$(cd -P -- "${1-.}" && pwd -P)
+    root=$(cd -P -- "${workspace:-$dir}" && pwd -P)
+    if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
+      echo 'Expected a library inside the granted workspace without :: in its path.' >&2
+      exit 1
+    fi
+    if [[ -e $dir/dx.lock ]]; then
+      echo 'dx.lock requires the default compiler' >&2
+      exit 1
+    fi
+    entry=.
+    if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
+    exec wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y \
+      --dir "$root::." "$compiler" --entry "$entry" "$query"
   fi
   flags=()
   if [[ ${1-} == --json ]]; then flags+=(--json); shift; fi

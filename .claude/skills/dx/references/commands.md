@@ -253,6 +253,19 @@ It also verifies any [pinned snapshots](#fetching-pinned-git-libraries) against 
 It includes unused dependencies and does not require an entry program or check that exposed source files exist.
 Use `./dx check FILE` to check a program.
 
+For a local graph, `./dx deps --compiler dx.wasm [--read-dir WORKSPACE] [--json] [DIR]` runs the standalone compiler.
+It grants access to `DIR` by default.
+If the calculator and its dependencies are siblings under the current directory, use the following command.
+
+```sh
+./dx deps --compiler dx.wasm --read-dir . --json calculator
+```
+
+Choose the smallest shared workspace containing the root library and all of its dependencies.
+Paths in the report stay relative to the root library.
+The standalone launcher rejects a root lockfile and the standalone reader rejects Git declarations.
+Use the default compiler for pinned libraries and to resolve library imports in a program.
+
 For the calculator example, `./dx deps calculator` prints one S-expression.
 
 ```lisp

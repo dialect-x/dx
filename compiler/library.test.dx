@@ -1,0 +1,43 @@
+(import library)
+(import std/array)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(test "a diamond reads each manifest once in declaration order and reports sorted paths"
+  (let/* [
+    (reads ((vector/create text/T)))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (do (vector/push reads file)
+        (match file
+          ("app/dx.lib" (variant _ Ok "(library \"app\" (depend z (path \"../right\")) (depend a (path \"../left\")))"))
+          ("left/dx.lib" (variant _ Ok "(library \"left\" (depend data (path \"../common/\")))"))
+          ("right/dx.lib" (variant _ Ok "(library \"right\" (depend model (path \"../common\")))"))
+          ("common/dx.lib" (variant _ Ok "(library \"shared\" (source \"src\") (expose item))"))
+          (_ (raise file))))))]
+    (match (library/resolve "app/." load)
+      ((Ok graph)
+        (and (match (array/of-vector reads)
+          ((:array "app/dx.lib" "right/dx.lib" "common/dx.lib" "left/dx.lib") true)
+          (_ false))
+          (text/contains (library/report graph false) "(depend \"a\" \"left\")\n    (depend \"z\" \"right\")")
+          (text/contains (library/report graph true) "\"source\":\"../common/src\"")))
+      (_ false))))
+
+(fn/private fails [(input text/T) (message text/T)] bool/T
+  (let load (lambda [(path text/T)] (result/T text/T text/T)
+    (match path
+      ("dx.lib" (variant _ Ok input))
+      ("child/dx.lib" (variant _ Ok "(library \"sub\")"))
+      ("other/dx.lib" (variant _ Ok "(library \"sub\")"))
+      ("back/dx.lib" (variant _ Ok "(library \"back\" (depend root (path \"..\")))"))
+      (_ (raise "unexpected read"))))
+    (match (library/resolve "." load)
+      ((Err error) (text/contains error message))
+      (_ false))))
+
+(test "cycles, conflicting identities and duplicate directories have distinct errors"
+  (and (fails "(library \"a\" (depend c (path \"back\")))" "library dependency cycle: a -> back -> a")
+    (fails "(library \"a\" (depend c (path \"child\")) (depend d (path \"other\")))" "conflicting library 'sub'")
+    (fails "(library \"a\" (depend c (path \"child\")) (depend d (path \"./child/\")))" "duplicate dependency directory")
+    (fails "(library \"a\" (depend c (path \"../secret\")))" "outside the granted directory")))

@@ -207,7 +207,7 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
   const command = rebuildCommand(cwd)
   checkScripts(command, cwd)
-  for (const tool of ['search', 'select']) {
+  for (const tool of ['search', 'select', 'deps']) {
     execFileSync(process.execPath, [`tests/${tool}.mjs`, '--compiler', command], {stdio: 'inherit'})
   }
   checkSuites(command, cwd)

@@ -470,7 +470,9 @@ To try the experimental test compiler, run `./dx test --compiler "$work/dx.wasm"
 Use a trusted compiler because Wasmtime gives it access to the entry file’s directory and this checkout’s `std/` directory.
 Scripts receive their own runtime grants separately.
 This experimental path supports local imports and the standard library.
-Use the production compiler for library manifests, source maps, WAT output and full diagnostics.
+Use `./dx deps --compiler "$work/dx.wasm" DIR` to inspect local manifests.
+Grant a shared parent directory explicitly for [sibling libraries](.claude/skills/dx/references/commands.md#inspecting-library-dependencies).
+Use the production compiler for building programs with library dependencies, Git pins, source maps, WAT output and full diagnostics.
 The standalone compiler runs all discovered `*.test.dx` suites in this checkout.
 Pass a Markdown path explicitly to run its named examples, as in `./dx test --compiler "$work/dx.wasm" README.md`.
 The default command interface still uses MoonBit.

@@ -11,6 +11,10 @@ This path reads local imports and standard library sources through separate WASI
 It bypasses the MoonBit build and cache.
 The launcher inspects the emitted imports before choosing a runtime and applies the script’s own grants.
 
+Use [`./dx deps --compiler FILE.wasm`](.claude/skills/dx/references/commands.md#inspecting-library-dependencies) to inspect local libraries as S-expressions or JSON.
+The command grants the project directory by default and accepts `--read-dir WORKSPACE` for sibling libraries.
+Program imports through manifests and Git dependencies still require the default compiler.
+
 Name modules in the singular.
 For example, `(import std/byte-array)` brings `byte-array/T` and `byte-array/get` into scope.
 
@@ -776,9 +780,11 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Start standalone dependency inspection with a pure reader for a single local `dx.lib` manifest.
-Compare accepted fields, repeated names and error locations with the existing `./dx deps` fixtures.
-Then resolve local dependencies with explicit directory grants and compare the printed graph before adding Git dependencies.
+Resolve imports in the standalone compiler through the local graph in `compiler/library.dx`.
+Start with the namespace and source path rules in `src/internal/driver/libraries.mbt`.
+Check exposure at each import site before reusing a loaded module.
+Use the diamond in `tests/libraries.mjs` to verify that both arms share one opaque type while internal namespaces stay private.
+Then connect checking and building to the same workspace grant as dependency inspection.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

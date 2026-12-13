@@ -1,0 +1,36 @@
+(import manifest)
+(import std/array)
+(import std/result)
+(import std/text)
+
+(fn/private rejects [(input text/T) (message text/T)] bool/T
+  (match (manifest/read input)
+    ((Err problem) (text/contains problem message))
+    (_ false)))
+
+(test "source paths trim trailing slashes and sibling dependencies keep relative parents"
+  (match (manifest/read "(library \"app\" (source \"src///\") (expose z api/a) (expose b) (depend x (path \"../lib/./\")))")
+    ((Ok {name "app" source "src" exposed (:array "api/a" "b" "z")
+      dependencies (:array {nickname "x" directory "../lib"})}) true)
+    (_ false)))
+
+(test "manifest shape and syntax errors keep their distinct diagnostics"
+  (and (rejects "(library \"std\")" "expected (library")
+    (rejects "(library \"a/b\")" "expected (library")
+    (rejects "(library \"a\") (library \"b\")" "expected (library")
+    (rejects "; header\n(library \"a\"" "manifest:2:1: unclosed delimiter")
+    (rejects "(library \"🙂\") ]" "manifest:1:15: unexpected closing delimiter")))
+
+(test "source roots must stay local and be declared once"
+  (array/all (array/literal text/T "../src" "a/../b" "" "a//b" "/src" "a/." "C:/src")
+    (lambda [dir] (rejects (text/format "(library \"a\" (source \"" dir "\"))") "invalid or repeated"))))
+
+(test "reserved prefixes and duplicate namespace paths are rejected across fields"
+  (and (rejects "(library \"a\" (expose std/a))" "unique namespace")
+    (rejects "(library \"a\" (expose x) (expose x))" "unique namespace")
+    (rejects "(library \"a\" (source \".\") (source \"src\"))" "invalid or repeated")
+    (rejects "(library \"a\" (expose x/api) (depend x (path \"lib\")))" "overlaps")
+    (rejects "(library \"a\" (depend x (path \"a\")) (depend x (path \"b\")))" "invalid or repeated")
+    (rejects "(library \"a\" (depend std (path \"lib\")))" "invalid or repeated")
+    (rejects "(library \"a\" (depend x (path \"/lib\")))" "invalid or repeated")
+    (rejects "(library \"a\" (allow-git \"lib\"))" "default compiler")))

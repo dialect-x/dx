@@ -31,6 +31,14 @@ The adapter returns written forms in closing order through a host callback after
 Keep the source and label lengths in UTF-16 code units and test a source larger than one memory page.
 Use [range.dx](../../../../compiler/range.dx) for the separate stdin inspection command.
 
+## Checking local library graphs
+
+Run `node tests/deps.mjs --compiler dx.wasm` to compare local reports and diagnostics with the default launcher.
+Use `deps` or `deps-json` on the standalone command with the library directory in `--entry` relative to the workspace preopen.
+Keep [manifest parsing](../../../../compiler/manifest.dx) independent of file access.
+The [library graph](../../../../compiler/library.dx) takes a loader and checks workspace boundaries before requesting a manifest.
+Verify both a shared dependency reached through two branches and an edge back to an active ancestor.
+
 ## Checking position queries
 
 Use `./dx test compiler/position.test.dx` for the focused checks.

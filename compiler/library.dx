@@ -1,0 +1,139 @@
+(import manifest)
+(import source)
+(import std/array)
+(import std/json)
+(import std/list)
+(import std/map)
+(import std/path)
+(import std/result)
+(import std/set)
+(import std/text)
+
+; Associates a validated manifest with its directory inside the workspace.
+(struct T [(directory text/T) (file text/T) (manifest manifest/T) (chain (list/T text/T))])
+
+; Shares a single library for every normalized path reached from the root.
+(struct/opaque Graph [(root T) (names (map/T text/T T)) (directories (map/T text/T T))])
+
+(struct/private Frame [(owner T) (index i32/T) (seen (set/T text/T))])
+
+(fn/private join [(dir text/T) (name text/T)] text/T
+  (path/normalize (path/join dir name)))
+
+(fn/private read [(load source/Loader) (dir text/T) (parents (list/T text/T))] (result/T T text/T)
+  (let/* [
+    (file (join dir "dx.lib"))
+    (why (lambda [(message text/T)] text/T (text/format file ": " message)))
+    (_ (if (or (text/= dir "..") (text/starts-with dir "../") (text/starts-with dir "/"))
+      (raise (why "outside the granted directory")) ()))
+    (input (try/result (load file) :map-error why))
+    (data (try/result (manifest/read input) :map-error why))]
+    (variant _ Ok (new T dir file data (list/prepend (get data name) parents)))))
+
+(fn/private frame [(owner T)] Frame
+  (new Frame owner 0 (set/create)))
+
+(fn/private chain [(lib T)] text/T
+  (text/join (array/of-list (list/reverse (get lib chain))) " -> "))
+
+(fn/private register [(graph Graph) (active (set/T text/T)) (child T)] (result/T Frame text/T)
+  (let/* [
+    (name (get (get child manifest) name))
+    (dir (get child directory))]
+    (match (map/get (get graph names) name)
+      ((Some prior)
+        (raise (text/format (get child file) ": conflicting library '" name "': "
+          (chain prior) " (" (get prior file) ") and " (chain child) " (" (get child file) ")")))
+      ((None)
+        (do (map/put (get graph names) name child)
+          (map/put (get graph directories) dir child)
+          (set/insert active dir)
+          (variant _ Ok (frame child)))))))
+
+; A completed directory can be shared by several parents.
+; A repeated directory on the active path closes a cycle.
+(fn/private visit [(graph Graph) (load source/Loader) (active (set/T text/T)) (stack (list/T Frame))]
+  (result/T Graph text/T)
+  (match stack
+    ((Empty) (variant _ Ok graph))
+    ((Link current rest)
+      (let/* [
+        (owner (get current owner))
+        (edges (get (get owner manifest) dependencies))
+        (i (get current index))]
+        (if (= i (array/length edges))
+          (do (set/remove active (get owner directory)) (visit graph load active rest))
+          (let/* [
+            (dir (join (get owner directory) (get (array/get edges i) directory)))
+            (next (list/prepend (with current {index (+ i 1)}) rest))
+            (file (get owner file))
+            (_ (if (set/insert (get current seen) dir) ()
+              (raise (text/format file ": duplicate dependency directory '" dir "'"))))]
+            (match (map/get (get graph directories) dir)
+              ((Some prior)
+                (if (set/contains active dir)
+                  (raise (text/format file ": library dependency cycle: " (chain owner) " -> " (get (get prior manifest) name)))
+                  (visit graph load active next)))
+              ((None)
+                (let/* [
+                  (child (try/result (read load dir (get owner chain))))
+                  (start (try/result (register graph active child)))]
+                  (visit graph load active (list/prepend start next)))))))))))
+
+; Follows local dependencies in declaration order without opening source files.
+; @param directory Root library directory relative to the granted workspace.
+(fn resolve [(directory text/T) (load source/Loader)] (result/T Graph text/T)
+  (let/* [
+    (dir (path/normalize directory))
+    (root (try/result (read load dir (list/empty))))
+    (graph (new Graph root (map/create) (map/create)))
+    (active ((set/create text/T)))
+    (start (try/result (register graph active root)))]
+    (visit graph load active (list/prepend start (list/empty)))))
+
+(fn/private parts [(path text/T)] (array/T text/T)
+  (if (text/= path ".") (array/literal text/T) (text/split path "/")))
+
+(fn/private relative [(base (array/T text/T)) (target (array/T text/T)) (i i32/T)] text/T
+  (if (and (< i (array/length base)) (< i (array/length target)) (text/= (array/get base i) (array/get target i)))
+    (relative base target (+ i 1))
+    (let/* [
+      (up (- (array/length base) i))
+      (size (+ up (- (array/length target) i)))]
+      (if (= size 0) "."
+        (text/join (array/init size (lambda [n]
+          (if (< n up) ".." (array/get target (+ i (- n up)))))) "/")))))
+
+(fn/private lookup [(items (map/T text/T T)) (key text/T)] T
+  (match (map/get items key) ((Some item) item) (_ (trap))))
+
+(fn/private entry [(graph Graph) (base (array/T text/T)) (name text/T) (json bool/T)] text/T
+  (let/* [
+    (lib (lookup (get graph names) name))
+    (data (get lib manifest))
+    (file (json/quote (relative base (parts (get lib file)) 0)))
+    (source (json/quote (relative base (parts (join (get lib directory) (get data source))) 0)))
+    (exports (array/map (get data exposed) json/quote))
+    (edges (array/sorted-by (get data dependencies) (lambda [edge] (get edge nickname))))
+    (dependencies (array/map edges (lambda [edge]
+      (let/* [
+        (key (json/quote (get edge nickname)))
+        (dir (join (get lib directory) (get edge directory)))
+        (target (json/quote (get (get (lookup (get graph directories) dir) manifest) name)))]
+        (if json (text/format key ":" target) (text/format "\n    (depend " key " " target ")"))))))]
+    (if json
+      (text/format "{\"name\":" (json/quote name) ",\"manifest\":" file ",\"source\":" source
+        ",\"expose\":[" (text/join exports ",") "],\"dependencies\":{" (text/join dependencies ",") "}}")
+      (text/format "\n  (library " (json/quote name) "\n    (manifest " file ")\n    (source " source ")"
+        (if (= (array/length exports) 0) "" (text/format "\n    (expose " (text/join exports " ") ")"))
+        (text/join dependencies "") ")"))))
+
+; Prints the complete graph with paths relative to the root library.
+(fn report [(graph Graph) (json bool/T)] text/T
+  (let/* [
+    (root (get graph root))
+    (name (json/quote (get (get root manifest) name)))
+    (base (parts (get root directory)))
+    (entries (array/map (map/keys (get graph names)) (lambda [key] (entry graph base key json))))]
+    (if json (text/format "{\"root\":" name ",\"libraries\":[" (text/join entries ",") "]}")
+      (text/format "(dependencies " name (text/join entries "") ")"))))
