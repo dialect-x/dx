@@ -1,0 +1,34 @@
+# Migrating the compiler to dX
+
+The bootstrap compiles the dX components into WasmGC commands. Run these commands on real inputs and compare their answers with the bootstrap on the same source. Start with the relevant stage.
+
+| Stage | Files under `compiler/` | First check |
+| --- | --- | --- |
+| Forms and spans | `reader.dx`, `ranges.dx` | `tests/commands.sh source-ranges` |
+| Files, imports, inline namespaces | `modules.dx`, `sources.dx`, `deps.dx` | `./dx test compiler/sources_test.dx` |
+| Names and visibility | `symbols.dx`, `lookup.dx` | `./dx test compiler/symbols_test.dx` |
+| Written types, alias expansion and equality | `signatures.dx` | `./dx test compiler/signatures_test.dx` |
+| Expressions, scope and generic calls | `bodies.dx`, `inference.dx`, `arrays.dx` | `./dx test compiler/bodies_test.dx` |
+
+Run `./dx test compiler` across stages. [tests/signatures.mjs](../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files. Keep header queries independent of the body. A body query checks one function against its declared result and only inspects callees’ signatures. Compare both success and failure, including source positions when available. For example, check a generic function whose callback captures two outer parameters.
+
+```sh
+./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map
+tests/commands.sh signatures
+```
+
+## Reading forms
+
+During [self-hosting](../../../../spec.md#self-hosting), run `tests/commands.sh source-ranges` after scanner or reader changes. Compare both views of the [dX reader](../../../../compiler/reader.dx). Use `form_ranges` for child-first written spans and the bootstrap CLI’s `--read` on **whole top-level forms** for expanded trees. Testing atoms separately misses context-dependent field shorthand. Compare numeric bits including signed zero. Keep synthetic heads out of the range stream. For malformed input, put a non-BMP character before a bad delimiter to distinguish UTF-16 offsets from scalar diagnostic columns. Check the failure status and empty stdout as well as the error.
+
+## Imports, dependency graphs and declarations
+
+For a declaration by name, use [dX lookup](../../dx/references/commands.md#looking-up-declarations) on stdin or with a local entry and read grant. Test the source loader with a counting callback, a diamond that closes a cycle and an inline namespace whose imports need a first visit after registration. Compare the original name token with the bootstrap compiler’s `definition_at` on a use site. Include generic heads and a forward import in a sibling namespace.
+
+For dependency impact, use `./dx run --read-dir std compiler/deps.dx --prefix std --reverse std/MODULE`. For a known file, pass it directly or scope a directory query with `(inside (file "NAME.dx") SELECTOR)` to skip parsing unrelated files. See [directory and data queries](../../dx/references/commands.md#directory-and-data-queries).
+
+## Checking signatures and bodies
+
+For [dX signature checks](../../dx/references/commands.md#checking-a-written-signature), run `./dx test compiler/signatures_test.dx` and `tests/commands.sh signatures`. Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling. Resolve the alias body in the defining scope and display its expansion in the function’s scope. Compare declaration identity separately from rendered text.
+
+For [body checks](../../dx/references/commands.md#checking-one-function-body), use `./dx test compiler/bodies_test.dx` to verify the typed tree and `tests/commands.sh signatures` to compare diagnostics with the bootstrap. Include shadowed names and a call through an import alias. Check binder identity directly because a wrong reference can still produce the expected result type. For generic calls, compare resolved types with `signatures/same` and inspect the ordered type arguments on the `Function` node. The result token may still name the original type parameter after substitution.

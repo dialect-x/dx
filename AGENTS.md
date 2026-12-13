@@ -4,7 +4,7 @@ At the start of every conversation, read `.local/README.md` if it exists.
 
 Indent dX source with two spaces per level. Put each continued child form one level deeper than its parent’s line. Run `node tools/indent-dx.mjs` to format dX files or add `--check` to check them.
 
-Read the bootstrap section at the top of `spec.md` for current behavior and the next small milestone. Update that section alongside language changes. Use the [dx skill](.claude/skills/dx/SKILL.md) for implemented behavior.
+Read the bootstrap section at the top of `spec.md` for current behavior and the next small milestone. Update that section alongside language changes. Use [dx](.claude/skills/dx/SKILL.md) for writing and using dX and [dx-compiler](.claude/skills/dx-compiler/SKILL.md) for compiler development and self-hosting. Follow the links relevant to the task.
 
 If a launcher unexpectedly loses execute permission, inspect its contents and compare it with a known working copy before changing permissions or running it. Preserve any replacement content separately.
 
