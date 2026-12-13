@@ -144,29 +144,34 @@
 
 (struct/private Draft [(pattern pattern/T) (guard (option/T Expr)) (body Branch)])
 
+(struct/private Coverage [(mut rows (vector/T coverage/Pattern))])
+
 (fn/private check-arm [(scope Scope) (subject signature/Type) (form reader/Form)
-  (expected (option/T signature/Type)) (covered (vector/T coverage/Pattern))
+  (expected (option/T signature/Type)) (covered Coverage)
   (guide (option/T signature/Constructor))] (result/T Draft signature/Error)
   (let/* [
     (arm (try/result (pattern/arm (get scope context) (get scope source) subject form)))
     (pattern (get arm pattern))
     (shape (pattern/shape pattern))
-    (_ (try/result (pattern/reachable (get scope source) pattern (array/of-vector covered))))
+    (_ (try/result (pattern/reachable (get scope source) pattern (array/of-vector (get covered rows)))))
     (local (enter scope (get arm parameters)))
     (guard (try/result (check-guard local (get arm guard))))
     (value (try/result (branch local (get arm body) expected guide)))]
-    (do (match guard ((None) (vector/push covered shape)) (_ ()))
+    (do (match guard
+      ((None) (vector/push (get covered rows) shape))
+      (_ (set covered rows (vector/of-iter (iter/of-array
+        (coverage/after-guard (array/of-vector (get covered rows)) shape))))))
       (variant _ Ok (new Draft pattern guard value)))))
 
 (fn/private collect-arms [(scope Scope) (subject signature/Type) (items (array/T reader/Form))
   (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))] (result/T (array/T Arm) signature/Error)
   (let/* [
-    (covered ((vector/create coverage/Pattern)))
+    (covered (new Coverage (vector/create)))
     (drafts (try/result (array/try-init (- (array/length items) 2)
       (lambda [i] (check-arm scope subject (array/get items (+ i 2)) expected covered guide)))))
     (_ (try/result (pattern/exhaustive (get scope context) (get scope source) subject
-      (array/get items 0) (array/of-vector covered))))
+      (array/get items 0) (array/of-vector (get covered rows)))))
     (hint (array/find-map drafts (lambda [arm] (evidence (get arm body)))))]
     (array/try-map drafts (lambda [(arm Draft)] (result/T Arm signature/Error)
       (let body (try/result (resolve-branch (get arm body) hint))

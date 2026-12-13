@@ -341,7 +341,8 @@
   (result/T unit/T signature/Error)
   (let/* [
     (out (get state out))
-    (type (try/result (array-index state subject)))]
+    (type (try/result (array-index state subject)))
+    (load (if (text/= (get (signature/underlying subject) name) "byte-array/T") 13 11))]
     (do (read-slot state index)
       (vector/push out 251)
       (vector/push out 15)
@@ -352,11 +353,13 @@
       (constant out 1)
       (try/result (array/try-fold parts 0
         (lambda [(i i32/T) (part pattern/T)] (result/T i32/T signature/Error)
-          (do (read-slot state index)
-            (constant out i)
-            (gc out 11 type)
-            (try/result (project state part))
-            (vector/push out 113)
+          (do (match (get part op)
+            ((Wildcard) ())
+            (_ (do (read-slot state index)
+              (constant out i)
+              (gc out load type)
+              (try/result (project state part))
+              (vector/push out 113))))
             (variant _ Ok (+ i 1))))))
       (vector/push out 5)
       (constant out 0)

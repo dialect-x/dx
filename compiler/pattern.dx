@@ -36,7 +36,7 @@
   (guard (option/T reader/Form)) (body reader/Form)])
 
 (struct/private Scope [(ctx signature/Context) (source source/Source)
-  (seen (set/T text/T)) (parameters (vector/T Binding))])
+  (seen (set/T text/T)) (parameters (vector/T Binding)) (byte bool/T)])
 
 (fn/private error [(scope Scope) (site reader/Form) (message text/T)] signature/Error
   (signature/problem (get scope source) site message))
@@ -71,22 +71,23 @@
 (fn/private binding-name [(param Binding)] text/T
   (match (get (get param token) value) ((Symbol name) name) (_ (trap))))
 
-(fn/private choice [(scope Scope) (type signature/Type) (form reader/Form)]
+(fn/private choice [(scope Scope) (type signature/Type) (form reader/Form) (nested bool/T)]
   (result/T Alternative signature/Error)
   (let/* [
-    (local (new Scope (get scope ctx) (get scope source) (set/create) (vector/create)))
-    (pattern (try/result (check local type form false)))]
+    (local (with scope {seen (set/create) parameters (vector/create)}))
+    (pattern (try/result (check local type form nested)))]
     (match (get pattern op)
-      ((:or (Wildcard) (Or _)) (raise (error scope form "unsupported match pattern")))
+      ((Wildcard) :when (! nested) (raise (error scope form "unsupported match pattern")))
+      ((Or _) (raise (error scope form "unsupported match pattern")))
       (_ (variant _ Ok (new Alternative pattern (array/of-vector (get local parameters))))))))
 
 ; Keep each occurrence for lowering.
 ; The guard and body use the first alternative's tokens, even when later cases bind in a different order.
 (fn/private alternatives [(scope Scope) (type signature/Type) (form reader/Form)
-  (parts (array/T reader/Form))] (result/T T signature/Error)
+  (parts (array/T reader/Form)) (nested bool/T)] (result/T T signature/Error)
   (if (< (array/length parts) 3) (raise (error scope form "expected at least two alternatives"))
     (let choices (try/result (array/try-init (- (array/length parts) 1)
-      (lambda [i] (choice scope type (array/get parts (+ i 1))))))
+      (lambda [i] (choice scope type (array/get parts (+ i 1)) nested))))
       (do (try/result (array/try-for-each (get (array/get choices 0) parameters)
         (lambda [param] (bind scope (get param token) (binding-name param) (get param type)))))
         (variant _ Ok (new T form type (variant Op Or choices)))))))
@@ -95,8 +96,9 @@
   (match (get form value)
     ((Number _ n)
       (match (reader/maybe-i32 n)
-        ((Some value) (variant _ Ok value))
-        ((None) (raise (error scope form "expected an i32/T literal")))))
+        ((Some value) :when (or (! (get scope byte)) (and (>= value 0) (<= value 255))) (variant _ Ok value))
+        (_ :when (get scope byte) (raise (error scope form "expected a byte pattern from 0 through 255")))
+        (_ (raise (error scope form "expected an i32/T literal")))))
     (_ (raise (error scope form "expected an i32/T literal")))))
 
 ; Brace patterns have a synthetic map head.
@@ -166,14 +168,20 @@
   (seen (set/T text/T))]
   (result/T Alternative signature/Error)
   (let/* [
-    (scope (new Scope ctx source seen (vector/create)))
+    (scope (new Scope ctx source seen (vector/create) false))
     (pattern (try/result (binder scope type form)))]
     (variant _ Ok (new Alternative pattern (array/of-vector (get scope parameters))))))
 
-(fn/private sequence [(scope Scope) (type signature/Type) (form reader/Form) (items (array/T reader/Form))]
+(fn/private sequence [(scope Scope) (bytes bool/T) (type signature/Type) (form reader/Form) (items (array/T reader/Form))]
   (result/T T signature/Error)
   (let/* [
-    (element (try/result (array-type/require-element type (get scope source) form)))
+    (element (if bytes
+      (match (signature/underlying type)
+        ({head (Builtin) name "byte-array/T"}
+          (new signature/Type (get scope source) form "i32/T" (variant _ Builtin) (array/literal signature/Type)))
+        (_ (raise (error scope form "expected byte-array/T"))))
+      (try/result (array-type/require-element type (get scope source) form))))
+    (local (with scope {byte bytes}))
     (last (- (array/length items) 1))
     (prefix (match (get (array/get items last) value) ((Keyword "rest") true) (_ false)))
     (count (if prefix (- last 1) last))
@@ -181,8 +189,9 @@
       (lambda [(i i32/T)] (result/T T signature/Error)
         (let child (array/get items (+ i 1))
           (match (get child value)
-            ((Keyword "rest") (raise (error scope child "put :rest once at the end of an array pattern")))
-            (_ (check scope element child true))))))))]
+            ((Keyword "rest") (raise (error scope child
+              (if bytes "put :rest once at the end of a byte pattern" "put :rest once at the end of an array pattern"))))
+            (_ (check local element child true))))))))]
     (variant _ Ok (new T form type (variant Op Array children prefix)))))
 
 (fn/private check [(scope Scope) (type signature/Type) (form reader/Form) (nested bool/T)]
@@ -213,9 +222,11 @@
     ((Group 91 items) (pair scope type form items false))
     ((Group 123 items) (record scope type form items false))
     ((Group 40 (:as (:array {value (Keyword "array")} :rest) items))
-      (sequence scope type form items))
+      (sequence scope false type form items))
+    ((Group 40 (:as (:array {value (Keyword "bytes")} :rest) items))
+      (sequence scope true type form items))
     ((Group 40 (:as (:array {value (Keyword "or")} :rest) parts))
-      (alternatives scope type form parts))
+      (alternatives scope type form parts nested))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) parts))
       (constructor scope type form parts token name))
     (_ (raise (error scope form "unsupported match pattern")))))
@@ -224,7 +235,7 @@
 ;; Resolve its pattern and collect the bindings visible in the guard and body.
 (fn arm [(ctx signature/Context) (source source/Source) (type signature/Type)
   (form reader/Form)] (result/T Arm signature/Error)
-  (let scope (new Scope ctx source (set/create) (vector/create))
+  (let scope (new Scope ctx source (set/create) (vector/create) false)
     (match (get form value)
       ((Group 40 (:array pattern body))
         (let checked (try/result (check scope type pattern false))
@@ -242,7 +253,7 @@
       ((Case _ item labels _) (variant _ Case type labels (get item index) parts))
       ((Array _ prefix)
         (if (and prefix (= (array/length parts) 0)) (variant _ Any)
-          (variant _ Array type parts prefix)))
+          (variant _ Array (signature/render-type (signature/underlying (get pattern type))) parts prefix)))
       ((Record labels members)
         (let fields (array/repeat (variant coverage/Pattern Any) (array/length labels))
           (do (array/fold members 0 (lambda [i member]

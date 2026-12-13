@@ -753,10 +753,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Implement byte-array patterns in the dX compiler.
-Start with the literal prefixes, wildcards and trailing `:rest` used by [the Wasm section reader](std/wasm.dx).
-Check length before loading bytes and compare the standalone compiler’s results on [the binary tests](compiler/binary_test.dx) with the production compiler.
-Extend coverage to exact lengths, unsigned ranges and bindings in [the byte-array tests](tests/byte-array_test.dx).
+Improve array element inference in the dX compiler.
+Start with [the early exit in an array literal](tests/array_literals_test.dx).
+An expression that always exits cannot supply the element type of the array.
+Use later evidence for earlier elements that need context while preserving evaluation order and early exits.
+Check deferred generic calls, anonymous records, callback references and enum constructors against the production compiler.
+Allow different result constructors to supply complementary type arguments even when neither determines the full element type alone.
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1217,6 +1219,12 @@ Both widths preserve signed zero.
 Numeric defaults for these widths still require the bootstrap.
 It supports `array/new-default` for numeric, boolean and unit elements.
 Packed byte arrays support literals, repetition, length, signed and unsigned reads, writes, fill and overlapping copies.
+The dX compiler checks [byte-array patterns](tests/byte-array_test.dx) over the unsigned range from 0 through 255.
+It checks the length before reading any elements, skips wildcard loads and binds each captured byte as an ordinary `i32/T`.
+A failed guard can mutate the contents of an ordinary or packed array through an alias.
+The checker preserves length-only exclusions and conservatively discards earlier element constraints that the guard might invalidate.
+This can lose precision for nested patterns or overlapping prefixes.
+
 The reader’s `maybe-i32` returns a standard option that a bootstrap consumer can inspect directly.
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
 Unlabeled `while` loops require a boolean condition and a unit body.

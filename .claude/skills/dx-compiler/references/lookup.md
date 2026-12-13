@@ -22,9 +22,13 @@ Follow `body/global-initializer` for type and constant checks and `program.dx` f
 Trace `emit/global-slot` for dependency order and `binary.dx` for the shared index space of scalars and text literals.
 Resolve aliases with `signature/underlying` before choosing a Wasm storage type.
 Run `node tests/signatures.mjs --items` to exercise aliased declarations, interleaved text literals and unreachable globals.
-Compare complete file results across standalone sweeps because clearing one diagnostic can expose another in the same file.
 
 ## Compiling tests
+
+Compare complete file results across standalone sweeps because clearing one diagnostic can expose another in the same file.
+To investigate blocked tests independently, split a temporary copy into single-test files with the required declarations.
+Remove unrelated failing helpers from those copies because the compiler checks unused declarations too.
+Rerun the original file to verify the fix.
 
 Run `./dx test --compiler FILE.wasm tests/enum_values_test.dx tests/random_test.dx` from the repository root with a freshly rebuilt compiler.
 Compare against the same command without `--compiler FILE.wasm`.
@@ -298,7 +302,11 @@ Check a recursive payload with `./dx run --read-dir . compiler/lookup.dx --std -
 
 For `match`, the checker supports enum cases, nested payload patterns, boolean, text and i32 literals, inclusive i32 ranges, `:or` alternatives, `_`, `:as` aliases and `:when` guards.
 Each guard and body can use the bindings of its own pattern.
-A guarded arm leaves the same cases available to later arms.
+A guarded arm contributes no coverage because the guard may fail.
+For array patterns, trace `pattern.dx` for element types, `coverage/after-guard` for mutation through aliases and `emit.dx` for length checks before projection.
+Keep packed byte bounds local to the pattern so that a bound byte has the full integer domain when matched again in its body.
+Check the behavior with `./dx test --compiler FILE.wasm compiler/binary_test.dx tests/byte-array_test.dx tests/array_patterns_test.dx`.
+Use `node tests/signatures.mjs --items` to compare rejected byte patterns and count unsigned loads in the emitted Wasm.
 To check nested patterns in the checker itself, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body specialize`.
 
 Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/module.dx body header module-name visit` to check nested record and array patterns in one batch.

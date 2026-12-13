@@ -144,7 +144,7 @@
           (_ (variant _ Some (gap "text/T" "_")))))
         (_ (variant _ None)))))))
 
-(fn/private render-product [(labels (option/T (array/T text/T))) (count i32/T)
+(fn/private render-product [(type text/T) (labels (option/T (array/T text/T))) (count i32/T)
   (path (list/T text/T))] text/T
   (let values (array/of-list (list/take path count))
     (match labels
@@ -157,13 +157,29 @@
         (let fields (array/init count (lambda [i]
           (if (and (< i (array/length values)) (! (text/= (array/get values i) "")))
             (array/get values i) "_")))
-          (if (= count 0) "(:array)" (text/format "(:array " (text/join fields " ") ")")))))))
+          (let head (if (text/= type "byte-array/T") "(:bytes" "(:array")
+            (text/format head (if (= count 0) "" " ") (text/join fields " ") ")")))))))
 
 ; Pad a prefix to the length being examined.
 ; All remaining columns (including constraints on sibling payloads) stay attached to the row.
 (fn/private pad [(items (array/T Pattern)) (count i32/T) (rest (list/T Pattern))] (list/T Pattern)
   (if (= count (array/length items)) (push items count rest)
     (pad items (- count 1) (list/prepend (variant Pattern Any) rest))))
+
+; Limit wildcard candidates to the values an unsigned packed load can produce.
+(fn/private byte-domain [(item Pattern)] Pattern
+  (match item
+    ((Any) (variant _ Interval 0 255))
+    ((Or choices) (variant _ Or (array/map choices byte-domain)))
+    (_ item)))
+
+(fn/private candidate [(type text/T) (parts (array/T Pattern)) (count i32/T) (rest (list/T Pattern))]
+  (list/T Pattern)
+  (if (text/= type "byte-array/T")
+    (push (array/init count (lambda [i]
+      (if (< i (array/length parts)) (byte-domain (array/get parts i)) (variant Pattern Interval 0 255))))
+      count rest)
+    (pad parts count rest)))
 
 (fn/private product [(rows (list/T (list/T Pattern))) (rest (list/T Pattern))
   (type text/T) (labels (option/T (array/T text/T))) (parts (array/T Pattern)) (count i32/T)]
@@ -177,13 +193,13 @@
         (variant _ Some (pad fields count tail)))
       (_ (variant _ None)))))
     (match active
-      ((Empty) (variant _ Some (gap type (render-product labels count (list/empty)))))
-      (_ (match (search active (pad parts count rest))
+      ((Empty) (variant _ Some (gap type (render-product type labels count (list/empty)))))
+      (_ (match (search active (candidate type parts count rest))
         ((None) (variant _ None))
         ((Some found)
           (let/* [
             (path (get found path))
-            (name (render-product labels count path))
+            (name (render-product type labels count path))
             (tail (list/drop path count))]
             (variant _ Some (new Missing type name (list/prepend name tail))))))))))
 
@@ -198,7 +214,7 @@
       ((Link (Array _ fields more) _) (or (= size (array/length fields)) (and more (> size (array/length fields)))))
       (_ false))))
     (match present
-      ((None) (variant _ Some (gap type (render-product (variant _ None) size (list/empty)))))
+      ((None) (variant _ Some (gap type (render-product type (variant _ None) size (list/empty)))))
       (_ (let answer (match first
         ((Some _) first)
         (_ (product rows rest type (variant _ None) parts size)))
@@ -242,6 +258,37 @@
 
 (fn/private matrix [(previous (array/T Pattern))] (list/T (list/T Pattern))
   (list/map (list/of-array previous) (lambda [pattern] (row pattern))))
+
+(fn/private tests-elements [(item Pattern)] bool/T
+  (match item
+    ((Array _ parts _) (array/any parts (lambda [p] (match p ((Any) false) (_ true)))))
+    ((:or (Case _ _ _ parts) (Record _ _ parts) (Or parts)) (array/any parts tests-elements))
+    (_ false)))
+
+; A failed guard can change elements through aliases but cannot change lengths or enum tags.
+(fn/private affected [(item Pattern) (guard Pattern)] bool/T
+  (match item
+    ((Or choices) (array/any choices (lambda [choice] (affected choice guard))))
+    (_ (match guard
+      ((Or choices) (array/any choices (lambda [choice] (affected item choice))))
+      (_ (match item
+        ((Array _ fields more)
+          (match guard
+            ((Array _ parts prefix)
+              (let/* [
+                (n (array/length fields))
+                (m (array/length parts))]
+                (and (or more (>= n m)) (or prefix (>= m n)) (tests-elements item))))
+            (_ (tests-elements item))))
+        ((Case _ _ tag _) (match guard
+          ((Case _ _ other _) (and (= tag other) (tests-elements item)))
+          (_ (tests-elements item))))
+        (_ (tests-elements item))))))))
+
+;; Use to track match coverage across a possibly effectful guard.
+;; Retain earlier exclusions that do not depend on mutable array contents the guard could change.
+(fn after-guard [(previous (array/T Pattern)) (guard Pattern)] (array/T Pattern)
+  (array/filter previous (lambda [item] (! (affected item guard)))))
 
 ;; Use to detect unreachable branches.
 ;; Check whether the candidate matches a value left uncovered by earlier patterns.

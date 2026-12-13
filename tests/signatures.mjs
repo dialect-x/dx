@@ -1496,6 +1496,36 @@ ${definition}
   }
 }
 
+function checkBytePatterns() {
+  const bytes = compareEmission(`
+(type/alias Data byte-array/T)
+(fn read [(data Data)] i32/T
+  (match data
+    ((:bytes _ n :rest) n)
+    (_ -1)))
+(fn f [(x i32/T)] i32/T
+  (read (byte-array/repeat 255 x)))`, [[0], [1], [2], [5]])
+  const listing = execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
+  assert.equal(listing.match(/array\.get_u/g)?.length, 1)
+  const prefix = '(fn f [(xs byte-array/T)] i32/T (match xs '
+  for (const [arms, diagnostic] of [
+    ['((:bytes) 0) ((:bytes (:range 0 254) :rest) 1)', /missing case \(:bytes 255\)/],
+    ['((:bytes (:or (:range 0 255) _)) 1) (_ 0)', /unreachable match pattern/],
+    ['((:bytes (:or 1 (:range 2 256))) 1) (_ 0)', /byte pattern from 0 through 255/],
+    ['((:bytes (:as -1 n)) n) (_ 0)', /byte pattern from 0 through 255/],
+    ['((:bytes 2.5) 1) (_ 0)', /byte pattern from 0 through 255/],
+    ['((:bytes :rest x) x) (_ 0)', /end of a byte pattern/],
+    ['((:array x) x) (_ 0)', /expected an array/],
+    ['((:bytes 1) 0) ((:bytes) :when false 0) ((:bytes 1) 1) (_ 0)', /unreachable match pattern/],
+    ['((:bytes) 0) ((:bytes 1 :rest) 0) ((:bytes x :rest) :when false x) ' +
+      '((:bytes (:or 0 (:range 2 255)) :rest) 1)', /missing case/],
+  ]) {
+    const input = prefix + arms + '))'
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+}
+
 function checkGlobals() {
   const counter = `
 (type/alias Count i32/T)
@@ -1585,6 +1615,7 @@ function checkFloatingPoint() {
 }
 
 function checkAssociated() {
+  checkBytePatterns()
   checkGlobals()
   checkFloatingPoint()
   checkEnumValues()
