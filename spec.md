@@ -208,11 +208,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Enum diagnostics](.claude/skills/dx/references/types.md#enums-and-matching) suggest a visible case of the resolved enum for a unique one-edit match. The optional suggestion is the final field of `UnknownCaseAt`. Parameter and record defaults consider only cases without payloads.
 
-[Local lambda inference](.claude/skills/dx/references/types.md#function-values) can use one direct call or `apply` inside a larger expression or nested lambda. Plain aliases and captures share a signature. Inner parameters and local bindings hide outer names within their scope. A single final use still qualifies for command inlining.
+[Local lambda inference](.claude/skills/dx/references/types.md#function-values) can use one direct call, `apply` or a named function’s callback parameter inside a larger expression or nested lambda. Either candidate or the condition of `select` can supply type information. Plain aliases and captures share a signature. Inner parameters and local bindings hide outer names within their scope. A single final use still qualifies for command inlining.
 
 ## Next small milestone
 
-Infer a captured lambda’s inputs when a nested function passes it once to a named receiver. With `(fn invoke [(f (-> i32/T i32/T))] i32/T (f 41))`, check that `(let step (lambda [n] (+ n 1)) (let run (lambda [] (invoke step)) (run)))` returns 42. Cover a generic receiver with independent argument evidence, shadowed receivers and a change to the receiver signature in a resident checker.
+Use a local receiver’s declared callback parameter to infer a lambda input. Start with `(let step (lambda [n] (+ n 1)) (let run (lambda [(f (-> i32/T i32/T))] (f 41)) (run step)))`, which should return 42. Cover a receiver bound before the callback and one bound after it. When the receiver shadows a top-level declaration, use only the local signature. Check direct calls, `apply`, argument diagnostics and resident edits to the annotation.
 
 ## Design goals
 

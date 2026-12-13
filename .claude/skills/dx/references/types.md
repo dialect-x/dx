@@ -778,7 +778,7 @@ Direct calls, `apply` and uses as a callback argument to named functions share o
     (= (+ (add 19) (apply add 21)) 42)))
 ```
 
-The checker looks through ordinary arithmetic, conditions, sequences, local bindings and match arms. It skips calls hidden by a new binding of the same name. A nested call such as `(add (add 40))` can use the inner argument. Calls inside a nested lambda count toward the same total. An inner parameter hides any outer binding with that name. A fully annotated parameter such as `(value i32/T)` can supply an argument type. Repeated calls use the ordinary closure rules for captured values and argument evaluation order.
+The checker looks through ordinary arithmetic, conditions, all three operands of `select`, sequences, local bindings and match arms. It skips calls hidden by a new binding of the same name. A nested call such as `(add (add 40))` can use the inner argument. Calls inside a nested lambda count toward the same total. An inner parameter hides any outer binding with that name. A fully annotated parameter such as `(value i32/T)` can supply an argument type. Repeated calls use the ordinary closure rules for captured values and argument evaluation order.
 
 ```dx
 (test "a captured function takes its input type from two nested calls"
@@ -800,7 +800,7 @@ Plain immutable aliases of the same lambda share that signature. A new binding h
 
 A local lambda passed once to a named function, directly or through plain aliases, can infer its inputs from the callback parameter. Positional and labeled arguments work. For a generic function, the checker uses literal arguments and already typed locals to resolve the parameter types. The lambda body can supply an independent result type. The call still evaluates its arguments in written order.
 
-This inference applies to an unannotated binding and a final call to a named function or a previously bound generic function alias. A local binding that shadows the receiving function hides the declaration’s callback signature. For a computation whose type the checker cannot see at the call site, bind it before the lambda or give the later binding a complete type. The annotation can refer to the enclosing function’s type parameters. The initializer runs once in written order.
+The receiving call can appear in a nested lambda or a larger expression. The checker can use the declared signature of a named function or a previously bound generic function alias. For a final call, it can also use the expected result of the enclosing expression. A local binding that shadows the receiving function hides the declaration’s callback signature. For a computation whose type the checker cannot see at the call site, bind it before the lambda or give the later binding a complete type. The annotation can refer to the enclosing function’s type parameters. The initializer runs once in written order.
 
 ```dx
 (fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))
@@ -808,6 +808,11 @@ This inference applies to an unannotated binding and a final call to a named fun
 (test "a named function supplies a local callback signature"
   (= (let add (lambda [x] (+ x 1))
     (invoke add 41)) 42))
+
+(test "one nested receiver supplies a captured input"
+  (let step (lambda [n] (+ n 1))
+    (let run (lambda [] (invoke step 41))
+      (= (run) 42))))
 ```
 
 When several named calls receive the same lambda, they must agree on its input types. A generic function can supply a concrete input from another argument or an explicit type argument. Each call resolves its own type parameters. The callback keeps one signature across all uses, including calls through aliases. A conflicting call reports the incompatible argument. A known callback result also guides the lambda body, even if its inputs are already annotated. When no call supplies a concrete result, the body can determine it independently.

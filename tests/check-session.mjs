@@ -93,6 +93,25 @@ async function checkNameSuggestions() {
   }
 }
 async function checkCallbacks() {
+  // Only the imported receiver changes. Removing its callback parameter
+  // must not leave the previous callback input in the resident session.
+  {
+    writeFileSync(file, `(import dep :as d)
+(fn answer [] i32/T
+  (let step (lambda [n] 42)
+    (let run (lambda [] (d/invoke step)) (run))))`)
+    for (const [type, value] of [['i32/T', '41'], ['bool/T', 'false'], [null, null], ['text/T', '"ok"']]) {
+      writeFileSync(dep, type
+        ? `(fn invoke [(f (-> ${type} i32/T))] i32/T (f ${value}))`
+        : '(fn invoke [(f i32/T)] i32/T f)')
+      await compare(type !== null, true)
+      if (type) {
+        assert.deepEqual(await request('type 3 8'), {ok: true, type: `(-> ${type} i32/T)`})
+      } else {
+        assert.match((await request()).diagnostic, /cannot infer the type of lambda parameter 'n'/)
+      }
+    }
+  }
   // Drop all independent evidence, then restore it with a different input.
   for (const [arg, type] of [['41', 'i32/T'], ['step', null], ['true', 'bool/T']]) {
     writeFileSync(file, `(fn answer [] i32/T

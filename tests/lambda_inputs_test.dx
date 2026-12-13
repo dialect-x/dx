@@ -249,6 +249,33 @@
 (fn/private unwrap [(wrap (-> i32/T (option/T i32/T))) (n i32/T)] i32/T
   (option/value-or (wrap n) 0))
 
+(fn/private at-41 [(f (-> i32/T i32/T))] i32/T (f 41))
+
+(test "one named receiver supplies a captured input"
+  (let step (lambda [n] (+ n 1))
+    (let run (lambda [] (at-41 step))
+      (= (run) 42))))
+
+(test "a callback in the unselected candidate still runs before the condition"
+  (let/* [(state (array/literal _ 0))
+    (step (lambda [n]
+      (do
+        (array/set state 0 (+ (array/get state 0) n))
+        n)))
+    (answer (select 42 (at-41 step) (= (array/get state 0) 41)))]
+    (and (= answer 42) (= (array/get state 0) 41))))
+
+(test "one generic receiver uses a nested parameter through an alias"
+  (let/* [(step (lambda [n] (+ n 1)))
+    (next step)
+    (run (lambda [(n i32/T)] (invoke next n)))]
+    (= (run 41) 42)))
+
+(test "one named receiver supplies a captured result constructor"
+  (let wrap (lambda [(n i32/T)] (variant _ Some n))
+    (let run (lambda [] (unwrap wrap 42))
+      (= (run) 42))))
+
 (test "a later receiver supplies the result after two direct calls"
   (let/* [(wrap (lambda [x] (variant _ Some x)))
     (first (wrap 10))

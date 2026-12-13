@@ -543,11 +543,67 @@ test "a fixed callback parameter supplies a local lambda signature" {
 }
 
 ///|
+test "one named receiver determines a captured callback signature" {
+  for
+    body in [
+      "(let run (lambda [] (invoke step)) (run))", "(let run (lambda [(n i32/T)] (through step n)) (run 41))",
+      "(let other step (invoke step))", "(select (invoke step) 0 true)", "(select 0 (invoke step) false)",
+      "(select 42 0 (= (invoke step) 42))", "(let next step (let run (lambda [] (through next 41)) (run)))",
+    ] {
+    let source =
+      $|(fn invoke [(f (-> i32/T i32/T))] i32/T (f 41))
+      $|(fn (through A) [(f (-> A A)) (n A)] A (f n))
+      $|(fn answer [] i32/T
+      $|  (let step (lambda [x] (+ x 1))
+      $|    \{body}))
+      $|(export "run" answer)
+      $|(fn main [] unit/T ())
+    let explicit = source.replace(old="[x]", new="[(x i32/T)]")
+    for command in [false, true] {
+      let types = []
+      let got = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(4, 8, fn(t) { types.push(t) }),
+      )
+      assert_eq(types, ["(-> i32/T i32/T)"], msg=body)
+      assert_eq(
+        got,
+        @dx.compile_source_with_loader(explicit, _ => "", command~),
+        msg=body,
+      )
+    }
+  }
+}
+
+///|
+test "a known callback input exposes the conflicting second argument" {
+  let source =
+    #|(fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))
+    #|(fn answer [] i32/T (let f (lambda [x] x)
+    #|    (invoke f f)))
+  let error = try {
+    ignore(@dx.compile_source_with_loader(source, _ => "", emit_wat=false))
+    None
+  } catch {
+    err => Some(err)
+  }
+  assert_eq(
+    error,
+    Some(
+      @dx.ArgumentTypeAt("", 3, 15, "invoke", 2, "i32/T", "(-> i32/T i32/T)"),
+    ),
+  )
+}
+
+///|
 test "a fixed callback needs a visible callee and independent evidence" {
   for
     body in [
-      "(invoke f f)", "(let other f (invoke f 2))", "(let invoke (lambda [(n i32/T)] n) (invoke f 2))",
-      "(let f 42 (invoke f 2))", "(let invoke (lambda [(action (-> bool/T bool/T)) (n bool/T)] 42) (+ (invoke f true) (invoke f false)))",
+      "(let run (lambda [(invoke i32/T)] (invoke f 2)) (run 1))", "(let run (lambda [] (let invoke 0 (invoke f 2))) (run))",
+      "(let invoke (lambda [(n i32/T)] n) (invoke f 2))", "(let f 42 (invoke f 2))",
+      "(let invoke (lambda [(action (-> bool/T bool/T)) (n bool/T)] 42) (+ (invoke f true) (invoke f false)))",
     ] {
     let source =
       $|(fn invoke [(action (-> i32/T i32/T)) (n i32/T)] i32/T (action n))

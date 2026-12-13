@@ -1329,7 +1329,6 @@ fn Scope::local_lambda_signature(
     true
   }
   let slots : Array[ValueType?] = Array::make(params.length() + 1, None)
-  let mut receivers = 0
   let mut has_call = false
   let mut missing = 0
   for param in params {
@@ -1341,13 +1340,8 @@ fn Scope::local_lambda_signature(
   // the result. With no such use the body still infers its own result.
   let output = params.length()
   let mut partial = None
-  // One direct call can pin the inputs. A lone callback receiver uses
-  // single_callback_hints, which also sees the expected result.
-  fn inputs_ready() -> Bool {
-    missing == 0 && (has_call || receivers >= 2)
-  }
   fn complete() -> Bool {
-    inputs_ready() && (!infer_result || slots[output] is Some(_))
+    missing == 0 && (!infer_result || slots[output] is Some(_))
   }
   let pending : Array[LambdaUseTask] = [Inspect(body)]
   fn named_call(
@@ -1443,7 +1437,7 @@ fn Scope::local_lambda_signature(
   while pending.pop() is Some(task) {
     match task {
       Callback(parts, result) => {
-        receivers += 1
+        has_call = true
         for i, param in params {
           if slots[i] is None &&
             param.needs_lambda_input() &&
@@ -1558,6 +1552,7 @@ fn Scope::local_lambda_signature(
             | "if"
             | "if/likely"
             | "if/unlikely"
+            | "select"
             | "and"
             | "or"
             | "!"
@@ -1586,7 +1581,7 @@ fn Scope::local_lambda_signature(
       _ => ()
     }
   }
-  if inputs_ready() {
+  if has_call && missing == 0 {
     Some((slots, partial))
   } else {
     None
