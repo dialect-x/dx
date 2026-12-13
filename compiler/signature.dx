@@ -301,6 +301,17 @@
         ((Group _ _) :when (match stack ((Link _ _) true) (_ false)) (variant _ Ok ()))
         (_ (raise (error ctx token "expected a trait name")))))))
 
+;; Use to find inherited method declarations and check default function bounds.
+;; Resolve the transitive parents once in declaration order and reject cycles.
+(fn parents [(index symbol/T) (trait symbol/Definition)] (result/T (array/T symbol/Definition) Error)
+  (match (get (get trait form) value)
+    ((Group _ (:as (:array _ _ {value (Keyword "extends")} _ :rest) parts))
+      (let out ((vector/create Bound))
+        (do (try/result (requirements (context index trait (get trait owner)) 0 (get trait token)
+          parts 3 (list/prepend trait (list/empty)) (list/empty) out))
+          (variant _ Ok (array/map (array/of-vector out) (lambda [bound] (get bound trait)))))))
+    (_ (variant _ Ok (array/literal symbol/Definition)))))
+
 (fn/private variable [(ctx Context) (token reader/Form)] (result/T reader/Form Error)
   (match (get token value)
     ((Symbol name)

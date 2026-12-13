@@ -1742,7 +1742,41 @@ function checkFloatingPoint() {
     pairs, {fromFile: true, standard: true, read})
 }
 
+function checkDefaultMethods() {
+  const header = `
+(trait Measure (read [Self] i32/T :default fallback))
+(fn number [(n i32/T)] i32/T n)
+(impl Measure i32/T (read number))
+(fn f [(n i32/T)] i32/T (method Measure read n))`
+  compareEmission(header + '\n(fn (fallback T) [(x T)] i32/T 0)', [[42], [-1]])
+  for (const [definition, diagnostic] of [
+    ['', /invalid default method/],
+    ['(fn fallback [(n i32/T)] i32/T n)', /invalid default method/],
+    ['(trait Other) (fn (fallback (T Other)) [(x T)] i32/T 0)', /invalid default method/],
+    ['(fn (fallback T) [(x T)] bool/T true)', /incompatible default method/],
+    ['(fn (fallback T) [(x T) (y T)] i32/T 0)', /incompatible default method/],
+  ]) {
+    const input = header + '\n' + definition
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), diagnostic)
+  }
+
+  const missing = header.replace('(read number)', '').replace(' :default fallback', '')
+  assert.throws(() => compiler.compile(missing, '{}'))
+  assert.match(query(missing, 1, {kind: 'emit'}), /missing method 'read'/)
+
+  const ambiguous = `
+(trait Left (read [Self] i32/T))
+(trait Right (read [Self] i32/T))
+(trait Both :extends Left Right)
+(fn (value (T Both)) [(x T)] i32/T (method Both read x))
+(fn f [] i32/T 0)`
+  assert.throws(() => compiler.compile(ambiguous, '{}'))
+  assert.match(query(ambiguous, 1, {kind: 'emit'}), /ambiguous inherited method/)
+}
+
 function checkAssociated() {
+  checkDefaultMethods()
   checkAppliedLambdas()
   checkLocalProjections()
   checkSiblingInference()

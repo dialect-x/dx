@@ -27,7 +27,9 @@
 ; Distinct binder tokens keep shadowed names and sibling branches apart.
 (struct/private Binding [(token reader/Form) (index i32/T)])
 (struct/private Instance [(target symbol/Definition) (types (array/T signature/Type)) (parent (option/T Instance))])
-(struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (hash bool/T)])
+(struct/private Order [(group binary/Enum) (less i32/T) (equal i32/T) (greater i32/T)])
+(enum/private Operation (Hash) (Equality) (Ordering Order))
+(struct/private Derivation [(origin Instance) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
 (enum/private Work (Entry Instance) (User Instance) (Derived Derivation) (Values Instance signature/Type signature/Type) (Json Instance signature/Type signature/Type signature/Type bool/T) (Callback binary/Function) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private Plan [(memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (items (vector/T program/Function))
@@ -1180,8 +1182,16 @@
         (variant _ Ok (variant _ User (new Instance target args (variant _ Some origin))))))
     ((Values) (variant _ Ok (variant _ Values origin receiver output)))
     ((Json encode) (variant _ Ok (variant _ Json origin receiver (array/get inputs 0) output encode)))
-    ((Equality) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output false))))
-    ((Hash) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output true))))))
+    ((Equality) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output (variant _ Equality)))))
+    ((Hash) (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output (variant _ Hash)))))
+    ((Ordering)
+      (let/* [
+        (group (try/result (storage/enum-layout (get plan types) output)))
+        (cases (try/result (storage/enum-cases (get plan types) output)))
+        (tag (lambda [(name text/T)] (result/T i32/T signature/Error)
+          (variant _ Ok (get (try/result (variant/lookup cases (get output source) (get output token) name "ordering")) index))))
+        (order (new Order group (try/result (tag "Less")) (try/result (tag "Equal")) (try/result (tag "Greater"))))]
+        (variant _ Ok (variant _ Derived (new Derivation origin decl receiver output (variant _ Ordering order))))))))
 
 (fn/private read-field [(out (vector/T i32/T)) (param i32/T) (index i32/T) (field i32/T) (cast bool/T)] unit/T
   (do (load out param)
@@ -1197,24 +1207,53 @@
     (constant out 0) (vector/push out 15)
     (vector/push out 11)))
 
+(fn/private order-value [(out (vector/T i32/T)) (order Order) (tag i32/T)] unit/T
+  (do (constant out tag) (gc out 0 (binary/case-type (get order group) tag))))
+
+; Keep the original comparison result and stop before any later field can run.
+(fn/private return-difference [(out (vector/T i32/T)) (order Order)] unit/T
+  (do (vector/push out 34) (binary/unsigned out 2)
+    (gc out 2 (get (get order group) base)) (binary/unsigned out 0)
+    (constant out (get order equal)) (vector/push out 71)
+    (vector/push out 4) (vector/push out 64)
+    (load out 2) (vector/push out 15)
+    (vector/push out 11)))
+
 ; A record starts at zero and an enum starts at its tag.
-; Hash each field in declaration order with wrapping i32 arithmetic.
+; Visit fields in declaration order and delegate to their concrete implementations.
 (fn/private derived-fields [(plan Plan) (item Derivation) (out (vector/T i32/T)) (index i32/T)
   (fields (array/T signature/Type)) (payload bool/T)] (result/T unit/T signature/Error)
-  (let hash (get item hash)
+  (let/* [
+    (op (get item operation))
+    (hash (match op ((Hash) true) (_ false)))
+    (name (match op ((Hash) "hash") ((Equality) "equal") ((Ordering _) "compare")))]
     (do (try/result (array/try-fold fields (if payload 1 0)
       (lambda [(i i32/T) (field signature/Type)] (result/T i32/T signature/Error)
         (let/* [
-          (work (try/result (method-work plan (get item origin) (get item trait) (if hash "hash" "equal")
+          (work (try/result (method-work plan (get item origin) (get item trait) name
             (signature/underlying field) (array/repeat field (if hash 1 2)) (get item output))))
           (target (enqueue (get plan queue) work 0))]
           (do (if hash (do (constant out 31) (vector/push out 108)) ())
             (read-field out 0 index i payload)
             (if hash () (read-field out 1 index i payload))
             (vector/push out 16) (binary/function-index out target)
-            (if hash (vector/push out 106) (reject-mismatch out))
+            (match op
+              ((Hash) (vector/push out 106))
+              ((Equality) (reject-mismatch out))
+              ((Ordering order) (return-difference out order)))
             (variant _ Ok (+ i 1)))))))
-      (variant _ Ok (if hash () (constant out 1))))))
+      (variant _ Ok (match op
+        ((Hash) ())
+        ((Equality) (constant out 1))
+        ((Ordering order) (order-value out order (get order equal))))))))
+
+; Compare discriminants before downcasting either payload.
+(fn/private order-tags [(out (vector/T i32/T)) (base i32/T) (order Order) (left i32/T) (result i32/T)] unit/T
+  (do (read-field out left base 0 false) (read-field out (- 1 left) base 0 false)
+    (vector/push out 73)
+    (vector/push out 4) (vector/push out 64)
+    (order-value out order result) (vector/push out 15)
+    (vector/push out 11)))
 
 (fn/private derived-enum [(plan Plan) (item Derivation) (out (vector/T i32/T))]
   (result/T unit/T signature/Error)
@@ -1223,23 +1262,28 @@
     (type (get item receiver))
     (group (try/result (storage/enum-layout types type)))
     (base (get group base))
-    (hash (get item hash))]
-    (do (if (and hash (get group payload)) () (read-field out 0 base 0 false))
-      (if hash ()
-        (do (read-field out 1 base 0 false)
-          (vector/push out 70)))
+    (op (get item operation))]
+    (do (match op
+      ((Hash) (if (get group payload) () (read-field out 0 base 0 false)))
+      ((Equality)
+        (do (read-field out 0 base 0 false) (read-field out 1 base 0 false)
+          (vector/push out 70)
+          (if (get group payload) (reject-mismatch out) ())))
+      ((Ordering order)
+        (do (order-tags out base order 0 (get order less))
+          (order-tags out base order 1 (get order greater))
+          (if (get group payload) () (order-value out order (get order equal))))))
       (if (! (get group payload)) (variant _ Ok ())
-        (do (if hash () (reject-mismatch out))
-          (try/result (array/try-for-each (try/result (storage/enum-cases types type))
-            (lambda [(entry variant/Case)] (result/T unit/T signature/Error)
-              (let tag (get entry index)
-                (do (read-field out 0 base 0 false)
-                  (constant out tag) (vector/push out 70)
-                  (vector/push out 4) (vector/push out 64)
-                  (if hash (constant out tag) ())
-                  (try/result (derived-fields plan item out (binary/case-type group tag) (get entry payload) true))
-                  (vector/push out 15)
-                  (variant _ Ok (vector/push out 11)))))))
+        (do (try/result (array/try-for-each (try/result (storage/enum-cases types type))
+          (lambda [(entry variant/Case)] (result/T unit/T signature/Error)
+            (let tag (get entry index)
+              (do (read-field out 0 base 0 false)
+                (constant out tag) (vector/push out 70)
+                (vector/push out 4) (vector/push out 64)
+                (match op ((Hash) (constant out tag)) (_ ()))
+                (try/result (derived-fields plan item out (binary/case-type group tag) (get entry payload) true))
+                (vector/push out 15)
+                (variant _ Ok (vector/push out 11)))))))
           (variant _ Ok (vector/push out 0)))))))
 
 (fn/private derived-function [(plan Plan) (item Derivation)] (result/T binary/Function signature/Error)
@@ -1247,13 +1291,16 @@
     (type (get item receiver))
     (value (try/result (storage/value (get plan types) type)))
     (out ((vector/create i32/T)))
-    (params (array/repeat value (if (get item hash) 1 2)))]
+    (hash (match (get item operation) ((Hash) true) (_ false)))
+    (params (array/repeat value (if hash 1 2)))
+    (result (try/result (storage/value (get plan types) (get item output))))
+    (locals (match (get item operation) ((Ordering _) (array/literal binary/Value result)) (_ (array/literal binary/Value))))]
     (do (if (variant/is-enum type) (try/result (derived-enum plan item out))
       (let record (try/result (storage/record-layout (get plan types) type))
-        (do (if (get item hash) (constant out 0) ())
+        (do (if hash (constant out 0) ())
           (try/result (derived-fields plan item out (get record index)
             (array/map (get record fields) (lambda [field] (get field type))) false)))))
-      (variant _ Ok (new binary/Function params (variant _ I32) (array/literal binary/Value) (array/of-vector out))))))
+      (variant _ Ok (new binary/Function params result locals (array/of-vector out))))))
 
 (fn/private generated-method [(plan Plan) (origin Instance) (receiver signature/Type)
   (input (option/T signature/Type)) (expr body/Expr)] (result/T binary/Function signature/Error)

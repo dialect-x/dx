@@ -119,7 +119,13 @@
     (name (symbol/spelling index owner trait))
     (args (get type args))]
     (match (get type head)
-      ((Variable binder) :when (match target ((Some value) (ref/same trait (get (get value rule) trait))) (_ false))
+      ; The implementation of a container may require both a bound and its parents.
+      ((Variable binder) :when (match target
+        ((Some value)
+          (let bound (get (get value rule) trait)
+            (or (ref/same trait bound)
+              (array/any (try/result (signature/parents index bound)) (lambda [parent] (ref/same trait parent))))))
+        (_ false))
         (do (match target ((Some value) (mark state value binder)) (_ ()))
           (variant _ Ok (variant _ None))))
       ; A container bound can lead back to this schema through its element type.

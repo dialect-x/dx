@@ -1,0 +1,88 @@
+(import std/equal)
+(import std/order)
+(import std/vector)
+
+(struct/private Key [(rank i32/T)] :derive [equal/Eq order/Ord])
+
+(test "default min and max return the left object on ties"
+  (let/* [
+    (left (new Key 1))
+    (right (new Key 1))]
+    (and (! (ref/same left right))
+      (ref/same left (order/min left right))
+      (ref/same left (order/max left right)))))
+
+(namespace metric
+  ;; Use to give values a score with an optional adjustment.
+  ;; Read the base score before applying the default adjustment.
+  (trait Score
+    (base [Self] i32/T)
+    (score [Self] i32/T :default adjusted))
+
+  (fn/private (adjusted (T Score)) [(x T)] i32/T
+    (+ 1 (method Score base x))))
+
+(fn/private adjusted [(n i32/T)] i32/T 0)
+(fn/private number [(n i32/T)] i32/T n)
+(fn/private flag [(b bool/T)] i32/T (if b 1 0))
+(fn/private override [(b bool/T)] i32/T (if b 42 0))
+(impl metric/Score i32/T (base number))
+(impl metric/Score bool/T (base flag) (score override))
+
+(trait/private Child :extends metric/Score)
+(impl Child i32/T)
+(impl Child bool/T)
+
+(test "inherited methods use private defaults and explicit overrides from the defining trait"
+  (and (= (method Child score 41) 42)
+    (= (method Child score true) 42)))
+
+(trait/private Root (value [Self] i32/T))
+(trait/private Left :extends Root (value [Self] i32/T))
+(trait/private Right :extends Root)
+(trait/private Both :extends Left Right)
+(impl Root i32/T (value adjusted))
+(impl Left i32/T (value number))
+(impl Right i32/T)
+(impl Both i32/T)
+
+(test "a more specific declaration shadows its ancestor through a diamond"
+  (and (= (method Root value 42) 0)
+    (= (method Both value 42) 42)))
+
+(struct/private Probe [(key i32/T)] :derive [equal/Eq])
+(fn/private compare [(left Probe) (right Probe)] order/T
+  (if (= (get left key) 0) (trap)
+    (order/compare (get left key) (get right key))))
+(impl order/Ord Probe (compare compare))
+
+(enum/private Ranked (First) (Next i32/T Probe) :derive [equal/Eq order/Ord])
+
+(test "derived ordering stops at the first unequal tag or field"
+  (let/* [
+    (danger (new Probe 0))
+    (left (variant Ranked Next 1 danger))
+    (right (variant Ranked Next 2 danger))]
+    (and (match (order/compare left (variant Ranked First)) ((Greater) true) (_ false))
+      (match (order/compare left right) ((Less) true) (_ false)))))
+
+(struct/private (Row A) [(items (vector/T A))] :derive [equal/Eq order/Ord])
+
+(test "derived container comparisons inherit equality through ordering"
+  (let/* [
+    (items ((vector/create i32/T)))
+    (left (new Row items))
+    (right (new Row ((vector/create i32/T))))]
+    (do (vector/push items 42)
+      (ref/same left (order/max left right)))))
+
+(trait/private Copy (copy [Self] Self :default identity))
+(fn/private (identity A) [(item A)] A item)
+(impl Copy array/T)
+
+(test "an empty constructor implementation can use a default at several element types"
+  (let/* [
+    (xs (array/literal _ 42))
+    (ys (array/literal _ true))]
+    (and (ref/same xs (method Copy copy xs))
+      (ref/same ys (method Copy copy ys)))))

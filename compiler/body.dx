@@ -1057,7 +1057,7 @@
       :map-error (lambda [_] (error scope site "missing std/text Display trait"))))
     (sig (try/result (trait/method-signature index (get scope caller) site decl "display" receiver 1 false)))]
     (variant _ Ok (new Expr site (get sig result)
-      (variant Op Method decl "display" receiver (get sig parameters) (array/literal Expr arg))))))
+      (variant Op Method (get sig trait) "display" receiver (get sig parameters) (array/literal Expr arg))))))
 
 (fn/private format-text [(scope Scope) (form reader/Form) (items (array/T reader/Form))]
   (result/T Expr signature/Error)
@@ -1541,7 +1541,7 @@
                     (value (try/result (infer scope (array/get items (+ i start)) (variant _ Some type))))]
                     (do (try/result (check-argument scope method i type value))
                       (variant _ Ok value)))))))))]
-              (variant _ Ok (new Expr form (get sig result) (variant Op Method decl method receiver inputs args)))))
+              (variant _ Ok (new Expr form (get sig result) (variant Op Method (get sig trait) method receiver inputs args)))))
           (_ (raise (error scope token (if (text/= name "method/static")
             "expected a trait, method and type" "expected a trait, method and receiver"))))))
       ("return"

@@ -753,13 +753,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Support default trait methods in the dX compiler.
-Start with `Ord.min` and `Ord.max` in [std/order](std/order.dx).
-Resolve the default in the trait’s defining namespace and specialize it for the concrete receiver.
-Exercise both defaults through [boolean ordering](tests/bool_order_test.dx).
-Add focused cases for explicit overrides and left-biased ties between distinct objects.
-Exercise static defaults through [the factory namespace](tests/static_methods_test.dx).
-Then return to generic function aliases and local field getters in [the lambda input tests](tests/lambda_inputs_test.dx).
+Support plain local aliases of named generic functions in the dX compiler.
+Start with the alias of `cursor/of-vector` in [the vector tests](tests/vector_test.dx).
+Resolve the declaration once at the binding site and specialize each direct call, `apply` or callback use independently.
+Keep the callee’s argument labels and check its trait bounds at each specialization.
+Test shadowing and callback identity through chained aliases.
+Then extend local specialization to field getters with partial annotations in [the lambda input tests](tests/lambda_inputs_test.dx).
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1164,11 +1163,15 @@ The checker also uses the expected result to guide callback inputs and compares 
 A generic caller can forward evidence from a constraint on its own receiver.
 The checker diagnoses duplicate associated declarations, missing or repeated definitions and unknown or conflicting constraints.
 
-A `method` call can use a directly declared trait member with a `Self` receiver and associated types in subsequent parameters or the result.
-A `method/static` call selects a directly declared static method using a written type or a bounded type parameter.
+A `method` call can use a declared or inherited trait member with a `Self` receiver and associated types in subsequent parameters or the result.
+A `method/static` call selects a declared or inherited static method using a written type or a bounded type parameter.
 The type selects the implementation without occupying an argument slot.
 The checker distinguishes the two call forms even when a static method takes no arguments.
-Default methods still require the bootstrap.
+For [inherited methods](tests/default_method_test.dx), the most specific declaration determines which implementation supplies the method.
+Unrelated declarations of the same name are ambiguous.
+The checker validates a non-generic method’s default function against an abstract receiver even if the implementation overrides it.
+An omitted receiver or [static method](tests/static_methods_test.dx) specializes the declaring trait’s helper at the entire concrete receiver type.
+Defaults whose signatures depend on associated types and methods with their own type parameters still require the bootstrap.
 The [UTF-8 stream](std/utf8.dx) supplies the result of `iter/Cursor.next`.
 The [map implementation of Lookup](std/lookup.dx) uses separate key and value types.
 The emitter selects a unique explicit implementation and checks its specialized signature before calling it.
@@ -1180,7 +1183,10 @@ It propagates field and payload requirements across recursive types until the re
 Phantom parameters need no bound.
 Mutable fields preclude derived hashing and ordering.
 Derived `enum/Values` requires a payload-free enum and returns a fresh array in declaration order.
-The emitter generates equality and hashing for records and enums, including recursive payloads.
+The emitter generates equality, hashing and ordering for records and enums, including recursive payloads.
+[Derived ordering](tests/enum_hash_test.dx) compares cases in declaration order and fields from left to right.
+It returns the first non-equal comparison result and skips the remaining fields.
+The defaults for `order/min` and `order/max` preserve the left object on ties.
 It compares tags before reading payloads and stops at the first unequal field.
 Hashing starts at the variant tag or zero for a record and combines field hashes in declaration order with a multiplier of 31.
 For a derived JSON record decoder the checker builds ordinary calls to `json/decode-field` in declaration order.
@@ -1192,7 +1198,7 @@ Enums with no payloads decode from strings.
 Mixed enums check the tag and arity before decoding payloads at their original array indices.
 A case without payloads encodes as a string and a case with payloads encodes as an array starting with its name.
 The work queue keeps encoding and decoding separate for each concrete type.
-General implementation validation, derived ordering and other derivations still require the bootstrap.
+General implementation validation and other derivations still require the bootstrap.
 The bootstrap also handles explicit `type/of` projections, inherited associated members, structural receiver patterns and trait views.
 
 Integer literals and inclusive ranges share an interval representation.

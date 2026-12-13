@@ -364,9 +364,20 @@ Use `try/option` for a missing option or supply `:error` inside a function retur
 The backend emits named and inline lambda mappers and evaluates fallback expressions only on absence.
 See `checkPropagation` in the comparison suite for executable examples.
 
+For receiver and static methods, follow `declaring-trait`, `method-signature` and `resolve-method` in `trait.dx`.
+Keep the requested trait for checking receiver evidence and the declaring trait for dispatch.
+Validate the default against an abstract receiver in `check-default` even when every implementation overrides it.
+Specialize a default with the entire receiver and an explicit constructor implementation with the receiver’s arguments.
+Check namespace resolution with a private default and a same-named caller function.
+Run `./dx test --compiler FILE.wasm tests/default_method_test.dx tests/static_methods_test.dx` and `node tests/signatures.mjs --items`.
+
 To exercise derived bounds, run the graph query with `--entry compiler/symbol.dx`.
 The index uses derived equality and hashing on its key.
 See `derive.dx` for field and payload requirements on standard `Eq`, `Hash`, `Ord`, `enum/Values`, `json/Decode` and `json/Encode`.
+When a generic container needs both a trait and its parents, follow `signature/parents` in `derive/require`.
+For ordering, follow `method-work`, `derived-enum` and `derived-fields` in `emit.dx`.
+Check short-circuiting with a trapping comparison in a later field and check tie handling with distinct equal references.
+Run `./dx test --compiler FILE.wasm tests/bool_order_test.dx tests/duration_test.dx tests/enum_hash_test.dx`.
 For `enum/Values`, follow `check-values` in `derive.dx` and `enum-values` in `emit.dx` through ordinary array lowering.
 Follow `body/json-method` to the record decoder or to `json-derive.dx` for enum decoding and both encoders.
 The record decoder resolves helpers inside `std/json`.
