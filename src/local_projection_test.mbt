@@ -1634,3 +1634,113 @@ test "local composition checks the intermediate in an unused generic final call"
     ),
   )
 }
+
+///|
+test "repeated callbacks share the seed and result type at every occurrence" {
+  let source =
+    #|(fn inc [(x i32/T)] i32/T (+ x 1))
+    #|(fn flip [(b bool/T)] bool/T (! b))
+    #|(fn run [] bool/T
+    #|  (let twice (lambda [f x] (f (apply f x)))
+    #|    (and (= (twice inc 40) 42)
+    #|      (twice flip true))))
+    #|(export "probe" run)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (line, column, expected) in [
+        (4, 8, "(-> (-> T0 T0) T0 T0)"),
+        (4, 23, "(-> T0 T0)"),
+        (4, 29, "(-> T0 T0)"),
+        (4, 38, "(-> T0 T0)"),
+        (4, 40, "T0"),
+        (5, 14, "(-> (-> i32/T i32/T) i32/T i32/T)"),
+        (6, 8, "(-> (-> bool/T bool/T) bool/T bool/T)"),
+      ] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(line, column, fn(t) { answers.push(t) }),
+      )
+      assert_eq(answers, [expected], msg="\{line}:\{column}")
+      assert_eq(wat, plain)
+    }
+    for column in [29, 38] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        definition_at=(
+          4,
+          column,
+          fn(_, line, col) { answers.push((line, col)) },
+        ),
+      )
+      assert_eq(answers, [(4, 23)])
+      assert_eq(wat, plain)
+    }
+  }
+}
+
+///|
+test "repeated callbacks reject inconsistent signatures and recursive inputs" {
+  let nested =
+    #|(fn (bad T) [(f (-> T bool/T)) (x T)] bool/T
+    #|  (let twice (lambda [f x] (f (f x)))
+    #|    (twice f x)))
+  let sibling =
+    #|(fn (bad T) [(f (-> T i32/T)) (join (-> i32/T i32/T i32/T)) (x T)] i32/T
+    #|  (let both (lambda [f g a b] (g (f a) (f b)))
+    #|    (both f join x false)))
+  let arity =
+    #|(fn run [(f (-> i32/T i32/T))] i32/T
+    #|  (let twice (lambda [f x] (f (f x) x))
+    #|    (twice f 42)))
+  let recursive =
+    #|(fn run [(f (-> i32/T i32/T))] i32/T
+    #|  (let recur (lambda [f] (f f))
+    #|    (recur f)))
+  for
+    (source, expected) in [
+      (
+        nested,
+        @dx.ArgumentTypeAt("", 3, 12, "twice", 1, "(-> T T)", "(-> T bool/T)"),
+      ),
+      (sibling, @dx.ArgumentTypeAt("", 3, 20, "both", 4, "T", "bool/T")),
+      (arity, @dx.CallArityAt("", 2, 29, "f", 1, 2, type_arguments=false)),
+      (
+        recursive,
+        @dx.ArgumentTypeAt("", 2, 29, "f", 1, "i32/T", "(-> i32/T i32/T)"),
+      ),
+    ] {
+    let err = try {
+      ignore(@dx.compile_source_with_loader(source, _ => ""))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(err, Some(expected), msg=source)
+  }
+}
+
+///|
+test "repeated callbacks plan deep invocations on the work stack" {
+  let source = StringBuilder()
+  source.write_string(
+    "(fn inc [(n i32/T)] i32/T (+ n 1)) (fn run [] i32/T (let many (lambda [f x] ",
+  )
+  for _ in 0..<2000 {
+    source.write_string("(f (apply f ")
+  }
+  source.write_char('x')
+  for _ in 0..<4000 {
+    source.write_char(')')
+  }
+  source.write_string(") (many inc 0)))")
+  let wat = @dx.compile_wat(@dx.read(source.to_string()))
+  assert_true(wat.contains("call_ref"))
+}

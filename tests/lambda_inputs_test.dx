@@ -1036,3 +1036,45 @@
 
 (test "local composition guides inline callbacks in a single final call"
   (= (composed-once) 42))
+
+(fn/private inc [(x i32/T)] i32/T (+ x 1))
+(fn/private flip [(x bool/T)] bool/T (! x))
+
+(test "repeated callback calls specialize at independent types"
+  (let twice (lambda [f x] (f (apply f x)))
+    (and (= (twice inc 40) 42)
+      (apply twice flip true))))
+
+(test "repeated callback calls evaluate the seed once and the body twice"
+  (let/* [(log (new (Cell i32/T) 0))
+    (twice (lambda [x f] (apply f (f x))))
+    (step (lambda [(n i32/T)] (note log n (+ n 1))))
+    (value (twice (note log 1 2) step))]
+    (and (= value 4) (= (get log value) 123))))
+
+(test "repeated callback siblings preserve distinct results and effect order"
+  (let/* [(log (new (Cell i32/T) 0))
+    (combine (lambda [join f x y] (join (f x) (f y))))
+    (step (lambda [(n i32/T)] (note log n n)))]
+    (and (= (combine subtract step 5 2) 3)
+      (= (get log value) 52)
+      (= (combine subtract score true false) 42))))
+
+(test "repeated callback calls with no inputs run separately"
+  (let/* [(counter (new (Cell i32/T) 0))
+    (next (lambda [] (do (set counter value (+ 1 (get counter value))) (get counter value))))
+    (sample (lambda [f join] (join (f) (apply f))))]
+    (and (= (sample next subtract) -1)
+      (= (get counter value) 2))))
+
+(test "repeated callback calls constrain corresponding positions only"
+  (let/* [(fold (lambda [f x b c] (f (f x b) c)))
+    (add-if (lambda [(n i32/T) (flag bool/T)] (if flag (+ n 1) n)))]
+    (and (= (fold add-if 41 true false) 42)
+      (= (fold subtract 50 3 5) 42))))
+
+(test "repeated callback calls support an inline callback through a forwarder"
+  (let/* [(twice (lambda [f x] (f (f x))))
+    (forward (lambda [x f] (twice f x)))]
+    (and (= (forward 40 (lambda [n] (+ n 1))) 42)
+      (forward true (lambda [flag] (! flag))))))

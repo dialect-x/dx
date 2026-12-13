@@ -515,13 +515,15 @@ fn Scope::local_projection(
 }
 
 ///|
-/// Each callback parameter is called once. Its slot then names the result
-/// passed to its parent. Calls are recorded from the leaves to the root.
+/// Calls are recorded from the leaves to the root. Operand indices name
+/// the inputs first, then each call result in evaluation order. Repeated
+/// calls share a signature but always have distinct result expressions.
 priv struct LocalInvocation {
   callbacks : Array[Bool]
+  classes : Array[Int32]
   calls : Array[(Int32, Array[Int32])]
   references : Array[(Form, Int32)]
-  direct : Array[String]
+  direct : Set[String]
 }
 
 ///|
@@ -537,44 +539,94 @@ fn local_invocation_plan(
   let callbacks = Array::make(inputs.length(), false)
   let values = Set([])
   let references = []
-  let direct = []
-  let calls = []
-  fn visit(expr : Form) -> Int32? {
-    match expr {
+  let direct = Set([])
+  let calls : Array[(Int32, Array[Int32])] = []
+  let signatures : Array[Array[Int32]?] = Array::make(inputs.length(), None)
+  // An input slot stands for its value type or its callback result type,
+  // never both. Repeated calls equate corresponding argument types.
+  let classes = Array::makei(inputs.length(), i => i)
+  fn root(slot : Int32) -> Int32 {
+    let mut i = slot
+    while classes[i] != i {
+      classes[i] = classes[classes[i]]
+      i = classes[i]
+    }
+    i
+  }
+  fn argument_class(index : Int32) -> Int32 {
+    if index < inputs.length() {
+      root(index)
+    } else {
+      root(calls[index - inputs.length()].0)
+    }
+  }
+  fn finish(i : Int32, slots : Array[Int32]) -> Int32? {
+    if signatures[i] is Some(first) {
+      guard first.length() == slots.length() else { return None }
+      for j, arg in slots {
+        classes[argument_class(arg)] = argument_class(first[j])
+      }
+    } else {
+      signatures[i] = Some(slots)
+    }
+    let index = inputs.length() + calls.length()
+    calls.push((i, slots))
+    Some(index)
+  }
+  // A repeated callback can form an arbitrarily deep chain. Keep pending
+  // calls on the work stack and finish each after its last argument.
+  let pending : Array[(Int32, ArrayView[Form], Array[Int32])] = []
+  let mut expr = body
+  while true {
+    let mut result = match expr {
       Symbol(id) => {
         guard positions.get(id) is Some(i) && !callbacks[i] else { return None }
         values.insert(i)
         references.push((expr, i))
-        Some(i)
+        i
       }
       List([Symbol("apply"), Symbol(id) as target, .. args])
       | List([Symbol(id) as target, .. args]) => {
-        guard positions.get(id) is Some(i) &&
-          !callbacks[i] &&
-          !values.contains(i) else {
+        guard positions.get(id) is Some(i) && !values.contains(i) else {
           return None
         }
         callbacks[i] = true
         references.push((target, i))
         if !(expr is List([Symbol("apply"), ..])) {
-          direct.push(id)
+          direct.insert(id)
         }
-        let slots = []
-        for arg in args {
-          guard visit(arg) is Some(slot) else { return None }
-          slots.push(slot)
+        if !args.is_empty() {
+          pending.push((i, args, []))
+          expr = args[0]
+          continue
         }
-        calls.push((i, slots))
-        Some(i)
+        guard finish(i, []) is Some(index) else { return None }
+        index
       }
-      _ => None
+      _ => return None
+    }
+    while pending.pop() is Some((callback, args, slots)) {
+      slots.push(result)
+      if slots.length() < args.length() {
+        pending.push((callback, args, slots))
+        expr = args[slots.length()]
+        break
+      }
+      guard finish(callback, slots) is Some(index) else { return None }
+      result = index
+    }
+    if pending.is_empty() {
+      break
     }
   }
-  guard visit(body) is Some(_) &&
-    calls.length() + values.length() == inputs.length() else {
+  guard callbacks.iter().filter(x => x).count() + values.length() ==
+    inputs.length() else {
     return None
   }
-  Some({ callbacks, calls, references, direct, })
+  for i in 0..<inputs.length() {
+    classes[i] = root(i)
+  }
+  Some({ callbacks, classes, calls, references, direct, })
 }
 
 ///|
@@ -588,19 +640,29 @@ fn Scope::local_invocation(
   plan : LocalInvocation,
   ops : Array[CheckedExpr],
 ) -> FunctionTemplate? raise CompileError {
-  guard plan.direct.all(id => self.valid_local_callee(id)) else { return None }
+  guard plan.direct.iter().all(id => self.valid_local_callee(id)) else {
+    return None
+  }
   let names = Set([])
-  let variable_order = []
+  let origins = []
+  let variables = Array::make(inputs.length(), -1)
+  fn assign(slot : Int32) -> Unit {
+    let group = plan.classes[slot]
+    if variables[group] < 0 {
+      variables[group] = origins.length()
+      origins.push(inputs[slot])
+    }
+  }
   let key = StringBuilder()
-  key.write_string("[invoke")
+  key.write_string("[invoke \{inputs.length()}")
   for i, input in inputs {
     check_parameter_binder(input, names, self.registry.documents)
     if !plan.callbacks[i] {
-      variable_order.push(i)
+      assign(i)
     }
   }
   for (callback, args) in plan.calls {
-    variable_order.push(callback)
+    assign(callback)
     key.write_string(" (\{callback}")
     for i in args {
       key.write_string(" \{i}")
@@ -612,31 +674,30 @@ fn Scope::local_invocation(
   let template = match self.registry.templates.get(key) {
     Some(t) => t
     None => {
-      let vars = Array::makei(inputs.length(), i => "T\{i}")
-      let types = Array::make(inputs.length(), Null)
-      for i, slot in variable_order {
-        types[slot] = Symbol(vars[i])
-      }
+      let vars = Array::makei(origins.length(), i => "T\{i}")
+      let types = plan.classes.map(group => Symbol(vars[variables[group]]))
       let expressions = Array::makei(inputs.length(), i => Symbol("p\{i}"))
       let params = Array::makei(inputs.length(), i => (expressions[i], types[i]))
       for (callback, args) in plan.calls {
         let param = expressions[callback]
-        let signature = List(
-          [Symbol("->"), ..args.map(i => types[i]), types[callback]],
-        )
-        params[callback] = (param, signature)
-        expressions[callback] = List(
-          [Symbol("apply"), param, ..args.map(i => expressions[i])],
+        if params[callback].1 is Symbol(_) {
+          let signature = List(
+            [Symbol("->"), ..args.map(i => types[i]), types[callback]],
+          )
+          params[callback] = (param, signature)
+        }
+        types.push(types[callback])
+        expressions.push(
+          List([Symbol("apply"), param, ..args.map(i => expressions[i])]),
         )
       }
-      let (root, _) = plan.calls.last().unwrap()
       self.register_local_lambda(
         None,
         key,
         vars,
         params,
-        types[root],
-        expressions[root],
+        types.last().unwrap(),
+        expressions.last().unwrap(),
       )
     }
   }
@@ -652,7 +713,6 @@ fn Scope::local_invocation(
       }
     }
   }
-  let origins = variable_order.map(i => inputs[i])
   Some(self.bind_lambda_inputs(template, origins[:], ops))
 }
 
@@ -1551,7 +1611,7 @@ fn Scope::local_lambda_uses(
       // Count the call to an earlier binding before its name can be hidden.
       let usage = LocalLambdaUse::{ calls: 0, escapes: false, }
       if candidate is Invocation(plan) &&
-        plan.direct.all(id => self.valid_local_callee(id)) {
+        plan.direct.iter().all(id => self.valid_local_callee(id)) {
         receiver = Some(LocalInvoker(plan.callbacks))
       } else if candidate is Forward(target, args, direct) {
         inspect(init)

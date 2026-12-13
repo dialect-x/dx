@@ -972,7 +972,18 @@ For **callback composition**, the result of each inner call supplies the corresp
       (pipe true score positive))))
 ```
 
-Leave the inputs unannotated for this rule. Use every parameter in the body. Call each callback parameter once, with zero or more arguments. The remaining parameters can appear in any order and may repeat. A body can branch, as in `(join (f x) (g x))`. The caller evaluates its arguments once in written order. The body then evaluates sibling calls from left to right. Only called parameters supply callback contexts. Calling the same parameter twice or passing it to itself falls outside this rule.
+Leave the inputs unannotated for this rule. Use every parameter in the body. Each parameter either supplies a value or is called as a function. Passing a callback to itself falls outside this rule. The caller evaluates its arguments once in written order. The body then evaluates sibling calls from left to right.
+
+**Repeated callback calls** share one signature within each use of the helper. In `(f (f x))`, the result of the inner call must fit the input of the outer call. This gives `twice` the type `(-> (-> T0 T0) T0 T0)`.
+
+```dx
+(test "repeat a callback at two different types"
+  (let twice (lambda [f x] (f (f x)))
+    (and (= (twice (lambda [n] (+ n 1)) 40) 42)
+      (twice (lambda [flag] (! flag)) true))))
+```
+
+A callback can also appear in separate branches of an expression. In `(join (f x) (f y))`, the two calls to `f` run separately. The types of `x` and `y` must agree, and the result type of `f` can differ from its input type. For callbacks with several arguments, corresponding positions must agree across calls.
 
 A receiver alias keeps the signature it had when bound. In this example, `check` still expects a boolean callback after the local name `flag` starts referring to `number`.
 
