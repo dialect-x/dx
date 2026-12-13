@@ -42,6 +42,7 @@ try {
     '(fn f [] unit/T ())',
     '(fn f [(_ bool/T) (_ i32/T)] unit/T ())',
     '(fn (f A B) [(x A) (g (-> A B))] B (apply g x))',
+    '(trait Key (value [Self] i32/T)) (fn (f (A Key)) [(x A)] A x)',
     '(fn (f T) [(x (array/T (array/T T)))] (array/T (array/T T)) x)',
     '(struct (Box T) [(value T)]) (fn f [(x (Box i64/T))] (Box i64/T) x)',
     '(enum E (X)) (fn f [(x E)] E x)',
@@ -65,6 +66,9 @@ try {
   }
   for (const [input, expected, diagnostic] of [
     ['(fn (f T T) [(x T)] T x)', /DuplicateName/, /duplicate type parameter 'T'/],
+    ['(trait A (a [Self] bool/T)) (fn (f (X A A)) [(x X)] X x)', /DuplicateName/, /duplicate trait bound 'A'/],
+    ['(trait/private A (a [Self] bool/T)) (fn (f (X A)) [(x X)] X x)', /PrivateTraitInInterface/, /private trait in public signature/],
+    ['(fn (f (A Missing)) [(x A)] A x)', /UnknownTrait/, /unknown trait 'Missing'/],
     ['(struct (Box A) [(v A)]) (fn f [(x Box)] unit/T ())', /WrongArity/, /expects 1 type argument, got 0/],
     ['(fn f [(x (array/T bool/T i32/T))] unit/T ())', /WrongArity/, /expects 1 type argument, got 2/],
     ['(struct/private T []) (fn f [(x T)] T x)', /PrivateTypeInInterface/, /private type in public signature/],
@@ -119,6 +123,10 @@ try {
   const optional = '(import std/option :as o)\n(type/alias (Maybe A) (o/T A))\n' +
     '(struct (Row A) [(mut item (Maybe A) :optional) (count i32/T :default 0)])\n'
   for (const input of [
+    '(import std/map)\n(fn f [] (map/T text/T bool/T) (map/create))',
+    '(import std/set)\n(fn f [] (set/T text/T) ((set/create text/T)))',
+    '(import std/hash :as h)\n(import std/map)\n(fn (f (K h/Hash) V) [] (map/T K V) (map/create))',
+    '(import std/hash)\n(import std/equal)\n(fn (f (K hash/Hash)) [(x K)] bool/T (equal/same x x))',
     result + '(fn f [] (result/T i32/T bool/T) (raise true))',
     result + '(fn f [] (result/T bool/T i32/T) (let x (try-result (variant _ Ok 2)) (variant _ Ok (< x 4))))',
     result + '(fn f [] (result/T i32/T bool/T) (if true (raise false) (raise true)))',
@@ -141,6 +149,9 @@ try {
     assert.equal(query('', 0, standardBody), expected, input)
   }
   for (const input of [
+    '(import std/map)\n(fn (f K) [] (map/T K bool/T) (map/create))',
+    '(import std/set)\n(fn f [] (set/T unit/T) ((set/create unit/T)))',
+    '(import std/hash :as h)\n(import std/equal)\n(fn (f (K equal/Eq)) [(x K)] i32/T (h/of x))',
     result + '(fn f [] i32/T (raise 1))',
     result + '(fn f [(x (result/T bool/T i32/T))] (result/T bool/T text/T) (variant _ Ok (try-result x :map-error)))',
     result + '(fn f [(x (result/T bool/T i32/T))] (result/T bool/T text/T) (variant _ Ok (try-result x :bad 0)))',
@@ -161,17 +172,20 @@ try {
     assert.throws(() => bootstrap(input), {message}, input)
   }
 
-  // Include every reader body, including new private helpers. Resolve each
-  // group against one index and compare the answers in request order.
-  const reader = 'compiler/reader.dx'
-  const declarations = /^\(fn(?:\/private)?\s+\(?([^\s)]+)/gm
-  const functions = [...readFile(resolve(reader)).matchAll(declarations)].map(m => m[1])
-  assert.ok(functions.includes('read') && functions.includes('scan'))
+  // Include new private helpers in each fully migrated group. Resolve all
+  // bodies against one index and compare the answers in request order.
+  function bodies(file, required) {
+    const declarations = /^\(fn(?:\/private)?\s+\(?([^\s)]+)/gm
+    const names = [...readFile(resolve(file)).matchAll(declarations)].map(m => m[1])
+    for (const name of required) assert.ok(names.includes(name), file + ' ' + name)
+    return names.map(name => [file, name, 'body'])
+  }
   const groups = new Map()
   for (const [file, name, kind = 'signature'] of [
-    ...functions.map(name => [reader, name, 'body']),
-    ...['valid-path', 'valid', 'finish', 'header', 'declaration', 'module-name', 'visit', 'format-error']
-      .map(name => ['compiler/modules.dx', name, 'body']),
+    ...bodies('compiler/reader.dx', ['read', 'scan']),
+    ...bodies('compiler/traits.dx', ['concrete', 'satisfies', 'check']),
+    ...['create', 'add', 'register', 'format-error', 'dependency', 'walk'].map(name => ['compiler/sources.dx', name, 'body']),
+    ...bodies('compiler/modules.dx', ['begin-scope', 'bind', 'collect']),
     ['compiler/coverage.dx', 'segment-end', 'body'],
     ['std/array.dx', 'init-rest', 'body'], ['std/array.dx', 'clone', 'body'],
     ['compiler/inference.dx', 'of-binders', 'body'],
@@ -211,6 +225,8 @@ try {
     /namespace unavailable in input: std\/result/)
 
   const body = (input, status = 0) => query(input, status, {kind: 'body'})
+  const keyTrait = '(trait Key (value [Self] i32/T)) '
+  const bounded = keyTrait + '(fn (id (A Key)) [(x A)] A x) '
   const match = arms => '(enum E (Empty) (Pair i32/T bool/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
   const string = arms => '(fn f [(s text/T)] i32/T (match s ' + arms + '))'
   const tagged = arms => '(enum E (A text/T bool/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
@@ -219,6 +235,11 @@ try {
   const arrayMatch = arms => '(fn f [(xs (array/T bool/T))] i32/T (match xs ' + arms + '))'
   const reordered = arms => '(enum E (A i32/T bool/T) (B bool/T i32/T)) (fn f [(e E)] i32/T (match e ' + arms + '))'
   for (const input of [
+    '(enum E (End)) (fn f [(x E)] bool/T (ref/same x (variant _ End)))',
+    '(fn f [(x (array/T bool/T))] bool/T (ref/same x (array/literal _)))',
+    bounded + '(struct K []) (fn v [(x K)] i32/T 0) (impl Key K (value v)) (fn f [(x K)] K (id x))',
+    bounded + '(fn v [(x i32/T)] i32/T x) (impl Key i32/T (value v)) (fn f [] i32/T (id 1))',
+    bounded + '(trait Child :extends Key (label [Self] text/T)) (fn (f (T Child)) [(x T)] T ((id T) x))',
     rowMatch('({n value ok true} value) ({ok false} 0)'),
     rowMatch('({:ok :n} :when ok n) ({} 0)'),
     rowMatch('((:as {ok true} row) (get row n)) ({n value} value)'),
@@ -364,6 +385,10 @@ try {
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
+    bounded + '(fn f [] i32/T (id 1))',
+    bounded + '(fn f [] (-> bool/T bool/T) id)',
+    bounded + '(fn (f T) [(x T)] T ((id T) x))',
+    '(namespace n ' + bounded + ') ' + keyTrait + '(fn (f (K Key)) [(x K)] K (n/id x))',
     rowMatch('({ok true n _} 1) ({n _ ok true} 2) (_ 0)'),
     rowMatch('({ok a ok b} 1)'),
     rowMatch('({n a ok a} 1)'),
@@ -587,6 +612,9 @@ try {
     ['(fn f [] i32/T (array/get false 0))', /ExpectedArray/, /expected an array, got bool\/T/],
     ['(fn f [(xs (array/T bool/T))] bool/T (array/get xs true))', /TypeMismatch/, /argument 2 of 'array\/get' expects i32\/T, got bool\/T/],
     ['(fn f [(xs (array/T bool/T))] bool/T (array/get xs))', /WrongArity/, /'array\/get' expects 2 arguments, got 1/],
+    ['(fn f [] bool/T (ref/same 1 1))', /ExpectedGCReference/, /expected a GC reference, got i32\/T/],
+    ['(fn (f A) [(x A)] bool/T (ref/same x x))', /ExpectedGCReference/, /expected a GC reference, got A/],
+    ['(struct A []) (struct B []) (fn f [(x A) (y B)] bool/T (ref/same x y))', /TypeMismatch/, /expects A, got B/],
     ['(fn f [] i32/T (array/length))', /WrongArity/, /'array\/length' expects 1 argument, got 0/],
   ]) {
     assert.throws(() => bootstrap(input), expected)
@@ -605,7 +633,6 @@ try {
   assert.equal(query('(fn f [] bool/T 1)'), '(-> bool/T)')
   assert.match(query('(fn/private f [] 1)', 1), /written result type/)
   assert.match(query('(fn f [(x (type/of Trait Item A))] A x)', 1), /unsupported type constructor/)
-  assert.match(query('(fn (f (A Trait)) [(x A)] A x)', 1), /unsupported generic parameter/)
   assert.match(query('(fn f [(x i32/T :default 1)] i32/T x)', 1), /unsupported parameter/)
 } finally {
   rmSync(work, {recursive: true, force: true})

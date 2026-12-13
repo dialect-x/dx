@@ -53,3 +53,17 @@
   (match (check "(type/alias A B) (type/alias B A) (fn f [(x A)] A x)")
     ((Err {token {start 31} message "cyclic type alias"}) true)
     (_ false)))
+
+(test "a diamond shares its ancestor only within the same generic slot"
+  (match (check "(trait Base (b [Self] bool/T)) (trait Left :extends Base (l [Self] bool/T)) (trait Right :extends Base (r [Self] bool/T)) (fn (f (A Left Right) (B Base)) [(x A) (y B)] A x)")
+    ((Ok {variables (:array a b) bounds (:array
+      {slot 0 binder left} {slot 0 binder inherited trait base}
+      {slot 0 binder right} {slot 1 binder direct trait other})})
+      (and (ref/same left a) (ref/same right a) (ref/same inherited a)
+        (ref/same direct b) (ref/same base other) (! (ref/same a b))))
+    (_ false)))
+
+(test "a cyclic trait requirement cannot authorize a generic call"
+  (match (check "(trait A :extends B (a [Self] bool/T)) (trait B :extends A (b [Self] bool/T)) (fn (f (X A)) [(x X)] X x)")
+    ((Err {message message}) (text/contains message "cyclic trait requirement"))
+    (_ false)))

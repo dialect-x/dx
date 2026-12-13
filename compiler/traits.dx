@@ -1,0 +1,41 @@
+(import reader)
+(import signatures)
+(import symbols)
+(import std/array)
+(import std/result)
+(import std/text)
+
+; Only a closed receiver can use a monomorphic implementation. Constructor
+; implementations require separate checks on the receiver's arguments.
+(fn/private concrete [(index symbols/T) (trait symbols/Definition) (type signatures/Type)] bool/T
+  (and (= (array/length (get type args)) 0)
+    (symbols/implements index trait (lambda [owner receiver]
+      (match (get receiver value)
+        ((Symbol name)
+          (match (get type head)
+            ((Builtin) (text/= name (get type name)))
+            ((Named item)
+              (match (symbols/lookup index owner (variant _ Type) name)
+                ((Ok target) (ref/same target item))
+                (_ false)))
+            (_ false)))
+        (_ false))))))
+
+(fn/private satisfies [(index symbols/T) (available (array/T signatures/Bound))
+  (trait symbols/Definition) (type signatures/Type)] bool/T
+  (match (get type head)
+    ((Variable binder)
+      (array/any available (lambda [bound]
+        (and (ref/same binder (get bound binder)) (ref/same trait (get bound trait))))))
+    (_ (concrete index trait type))))
+
+; Both explicit and inferred arguments have their final types here.
+(fn check [(index symbols/T) (caller signatures/T) (site reader/Form) (name text/T)
+  (callee signatures/T) (instances (array/T signatures/Type))] (result/T unit/T signatures/Error)
+  (array/try-for-each (get callee bounds) (lambda [(bound signatures/Bound)] (result/T unit/T signatures/Error)
+    (let/* [(type (signatures/underlying (array/get instances (get bound slot))))
+      (trait (get bound trait)) (item (get caller definition))]
+      (if (satisfies index (get caller bounds) trait type) (variant _ Ok ())
+        (raise (new signatures/Error (get item source) site
+          (text/format "'" name "' requires " (signatures/render-type type) " to implement "
+            (symbols/spelling index (get item owner) trait)))))))))

@@ -32,7 +32,7 @@ Use `signature` in place of `fn` to check one header and print its arrow type in
 ./dx run --read-dir . compiler/lookup.dx --std --entry compiler/signatures.dx signature check
 ```
 
-The first prints `(-> (array/T A) (-> A B) (array/T B))`. The second prints `(-> symbols/T symbols/Definition (result/T T Error))`. A signature query checks ordinary parameter names, type arguments, visibility and alias expansion. It accepts repeated discard parameters. It requires explicit annotations, simple binders and unconstrained type parameters. It does not check the function body. Run `./dx check FILE` for full validation.
+The first prints `(-> (array/T A) (-> A B) (array/T B))`. The second prints `(-> symbols/T symbols/Definition (result/T T Error))`. A signature query checks ordinary parameter names, type arguments, visibility and alias expansion. It accepts repeated discard parameters. It requires explicit annotations and simple binders. It resolves function type parameter bounds such as `(K hash/Hash)` and inherited requirements. The printed arrow omits the bounds. It does not check the function body. Run `./dx check FILE` for full validation.
 
 ### Checking one function body
 
@@ -44,9 +44,11 @@ printf '%s\n' '(fn abs [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))' | ./dx run com
 
 The dX checker accepts unit, booleans, text, integral i32 literals, parameter and local references, simple `let` and `let/*` bindings, `do`, `if`, boolean operators, i32 addition, subtraction, multiplication and comparisons. It checks both branches, even for constant conditions. Calls can be recursive because only the selected function’s body is checked.
 
+Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/modules.dx body begin-scope bind collect` to exercise map and set constraints. Inspect `signatures/T` for the resolved bounds and `traits/check` for the check after argument inference. A type parameter can use the bounds of its own binder. A concrete key needs an implementation of each required trait, including parents. The checker uses `ref/same` to compare declaration identities.
+
 Explicit calls put the type arguments in the call head. For example, `((list/empty Frame))` has one type argument and no value arguments. Use `_` for individual unknowns, as in `((pick i32/T _) 1 true)`. Nested holes such as `(-> _ _)` can resolve independently. The numeric subset includes `i64/literal` with signed decimal text, `f64/reinterpret-i64`, `f64/from-i32`, `i32/truncate-saturating-f64` and `f64/=`.
 
-Direct calls and `apply` infer unconstrained type parameters through arrays, named types, aliases and callback signatures. An earlier argument can supply the expected type of a later one. An expected result can fill in missing type arguments. A generic function used as a value needs a known callback type. For example, this checks a call in which the list and predicate determine the type of the empty accumulator.
+Direct calls and `apply` infer type arguments through arrays, named types, aliases and callback signatures. An earlier argument can supply the expected type of a later one. An expected result can fill in missing type arguments. A generic function used as a value needs a known callback type. For example, this checks a call in which the list and predicate determine the type of the empty accumulator.
 
 ```sh
 ./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body filter
@@ -76,4 +78,4 @@ For a check that combines alternatives with shared bindings and text formatting,
 
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body scan` for `raise` and `try-result`. The enclosing function or lambda must have a known result type. The successful value can differ from the enclosing success type. A `:map-error` callback translates the operand’s error into the error expected at the return site. Inference from a mapper back into an unresolved operand still needs the bootstrap.
 
-This query covers a subset of dX. Wider numeric defaults, trait constraints and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
+This query covers a subset of dX. Wider numeric defaults, derived and whole-constructor trait implementations, and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.

@@ -15,7 +15,8 @@
   (Alias symbols/Definition Type) (Substitution Type))
 (struct Type [(source sources/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))])
 (struct Parameter [(token reader/Form) (type Type)])
-(struct T [(definition symbols/Definition) (variables (array/T reader/Form))
+(struct Bound [(slot i32/T) (binder reader/Form) (token reader/Form) (trait symbols/Definition)])
+(struct T [(bounds (array/T Bound)) (definition symbols/Definition) (variables (array/T reader/Form))
   (parameters (array/T Parameter)) (result Type) (body reader/Form) (body-context Context)])
 (struct Error [(source sources/Source) (token reader/Form) (message text/T)])
 
@@ -39,10 +40,10 @@
   (if (= wanted actual) (variant _ Ok ())
     (raise (error ctx token (text/format "type '" name "' expects " wanted (if (= wanted 1) " type argument, got " " type arguments, got ") actual)))))
 
-(fn/private recursive [(stack (list/T symbols/Definition)) (item symbols/Definition)] bool/T
+(fn/private contains-definition [(stack (list/T symbols/Definition)) (item symbols/Definition)] bool/T
   (match stack
     ((Empty) false)
-    ((Link first rest) (or (ref/same first item) (recursive rest item)))))
+    ((Link first rest) (or (ref/same first item) (contains-definition rest item)))))
 
 ; Aliases and record fields see the defining module and its own parameters.
 (fn/private instantiate [(ctx Context) (item symbols/Definition) (params (array/T reader/Form))
@@ -63,7 +64,7 @@
 
 (fn/private expand [(ctx Context) (token reader/Form) (item symbols/Definition)
   (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)] (result/T Head Error)
-  (if (recursive (get ctx aliases) item) (raise (error ctx token "cyclic type alias"))
+  (if (contains-definition (get ctx aliases) item) (raise (error ctx token "cyclic type alias"))
     (let/* [(child (try-result (instantiate ctx item params args (list/prepend item (get ctx aliases)) (! (get item private)))))
       (value (try-result (annotation child body)))]
       (variant _ Ok (variant Head Alias item value)))))
@@ -160,7 +161,50 @@
         (make-type ctx token name args)))
     (_ (raise (error ctx form "unsupported type annotation")))))
 
-(fn/private variables [(ctx Context) (header reader/Form)] (result/T (array/T reader/Form) Error)
+; Keep the resolved parent closure with each binder. Inherited names
+; belong to the trait's namespace, even when its caller uses an alias.
+(fn/private requirements [(ctx Context) (slot i32/T) (binder reader/Form)
+  (items (array/T reader/Form)) (at i32/T) (stack (list/T symbols/Definition))
+  (direct (list/T symbols/Definition)) (out (vector/T Bound))] (result/T unit/T Error)
+  (if (= at (array/length items)) (variant _ Ok ())
+    (let token (array/get items at)
+      (match (get token value)
+        ((Symbol name)
+          (let/* [(item (try-result (symbols/lookup (get ctx index) (owner ctx) (variant _ Trait) name)
+            :map-error (lambda [issue] (error ctx token (match issue
+              ((MissingScope path) (text/format "namespace unavailable in input: " path))
+              (_ (text/format "unknown trait '" name "'")))))))
+            (_ (if (contains-definition direct item)
+              (raise (error ctx token (text/format "duplicate trait bound '" name "'"))) ()))
+            (_ (if (and (get ctx public-interface) (get item private))
+              (raise (error ctx token (text/format "private trait in public signature: " name))) ()))
+            (_ (if (contains-definition stack item) (raise (error ctx token (text/format "cyclic trait requirement: " name))) ()))
+            (seen (vector/fold out false (lambda [found bound]
+              (or found (and (= slot (get bound slot)) (ref/same item (get bound trait)))))))]
+            (do
+              (if seen ()
+                (do (vector/push out (new Bound slot binder token item))
+                  (match (get (get item form) value)
+                    ((Group _ (:as (:array _ _ {value (Keyword "extends")} _ :rest) parents))
+                      (try-result (requirements (with ctx {item item}) slot binder parents 3 (list/prepend item stack) (list/empty) out)))
+                    (_ ()))))
+              (requirements ctx slot binder items (+ at 1) stack (list/prepend item direct) out))))
+        ((Group _ _) :when (match stack ((Link _ _) true) (_ false)) (variant _ Ok ()))
+        (_ (raise (error ctx token "expected a trait name")))))))
+
+(fn/private variable [(ctx Context) (token reader/Form)] (result/T reader/Form Error)
+  (match (get token value)
+    ((Symbol name)
+      (if (map/contains (get ctx variables) name)
+        (raise (error ctx token (text/format "duplicate type parameter '" name "'")))
+        (do
+          (map/put (get ctx variables) name (new Type (get (get ctx item) source) token name
+            (variant Head Variable token) (array/literal Type)))
+          (variant _ Ok token))))
+    (_ (raise (error ctx token "unsupported generic parameter")))))
+
+(fn/private variables [(ctx Context) (header reader/Form) (bounds (option/T (vector/T Bound)))]
+  (result/T (array/T reader/Form) Error)
   (match (get header value)
     ((Symbol _) (variant _ Ok (array/literal reader/Form)))
     ((Group 40 (:as (:array _ _ :rest) items))
@@ -168,20 +212,20 @@
         (lambda [(i i32/T)] (result/T reader/Form Error)
           (let token (array/get items (+ i 1))
             (match (get token value)
-              ((Symbol name)
-                (if (map/contains (get ctx variables) name)
-                  (raise (error ctx token (text/format "duplicate type parameter '" name "'")))
-                  (do
-                    (map/put (get ctx variables) name (new Type (get (get ctx item) source) token name
-                      (variant Head Variable token) (array/literal Type)))
-                    (variant _ Ok token))))
-              (_ (raise (error ctx token "unsupported generic parameter"))))))))
+              ((Group 40 (:as (:array binder _ :rest) parts))
+                (match bounds
+                  ((Some out)
+                    (do (try-result (variable ctx binder))
+                      (try-result (requirements ctx i binder parts 1 (list/empty) (list/empty) out))
+                      (variant _ Ok binder)))
+                  (_ (raise (error ctx token "unsupported generic parameter")))))
+              (_ (variable ctx token)))))))
     (_ (raise (error ctx header "invalid function header")))))
 
 (fn declaration-context [(ctx Context) (item symbols/Definition) (head reader/Form)
   (public-interface bool/T)] (result/T Context Error)
   (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) public-interface)
-    (do (try-result (variables child head))
+    (do (try-result (variables child head (variant _ None)))
       (variant _ Ok child))))
 
 (struct Constructor [(type Type) (variables (array/T reader/Form))])
@@ -197,7 +241,7 @@
     (match (get (get item form) value)
       ((Group 40 (:array _ head :rest))
         (let/* [(child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false))
-          (vars (try-result (variables child head)))
+          (vars (try-result (variables child head (variant _ None))))
           (bare (= (array/length written) 0))
           (_ (if bare () (try-result (check-arity ctx token name (array/length vars) (- (array/length written) 1)))))
           (open ((vector/create reader/Form)))
@@ -242,12 +286,13 @@
     (match (get (get item form) value)
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result body))
-        (let/* [(vars (try-result (variables ctx header))) (seen ((set/create text/T)))
+        (let/* [(bounds ((vector/create Bound)))
+          (vars (try-result (variables ctx header (variant _ Some bounds)))) (seen ((set/create text/T)))
           (inputs (try-result (array/try-init (- (array/length params) 1)
             (lambda [i] (parameter ctx seen (array/get params (+ i 1)))))))
           (output (try-result (annotation ctx result)))
           (body-context (new Context index owner item (get ctx variables) (list/empty) false))]
-          (variant _ Ok (new T item vars inputs output body body-context))))
+          (variant _ Ok (new T (array/of-vector bounds) item vars inputs output body body-context))))
       (_ (raise (error ctx (get item token) "expected a function with a written result type"))))))
 
 (fn underlying [(type Type)] Type

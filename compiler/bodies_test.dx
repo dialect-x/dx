@@ -372,3 +372,15 @@
         (and (ref/same n value) (ref/same ok condition)
           (! (ref/same label n)) (! (ref/same label decl)) (! (ref/same n decl))))
       (_ false))))
+
+(test "a concrete implementation must also supply the inherited trait"
+  (let index (index-of "(trait Parent (p [Self] bool/T)) (trait Child :extends Parent (c [Self] bool/T)) (fn test-child [(x i32/T)] bool/T true) (impl Child i32/T (c test-child)) (fn (id (A Child)) [(x A)] A x) (fn f [] i32/T (id 1))")
+    (match (bodies/check index (signature index "f"))
+      ((Err {message message}) (text/contains message "implement Parent"))
+      (_ false))))
+
+(test "a bound on a different caller parameter cannot satisfy a call"
+  (let index (index-of "(trait A (a [Self] bool/T)) (fn (id (X A)) [(x X)] X x) (fn (f (X A) Y) [(x X) (y Y)] Y (id y))")
+    (match (bodies/check index (signature index "f"))
+      ((Err {message message}) (text/contains message "requires Y to implement A"))
+      (_ false))))

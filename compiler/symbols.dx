@@ -9,6 +9,7 @@
 (import std/path)
 (import std/result)
 (import std/text)
+(import std/vector)
 
 ; Different kinds can share a spelling. Keep the token for definition queries
 ; and the enclosing declaration for later signature and body checks.
@@ -16,7 +17,8 @@
 (struct/private Key [(kind Kind) (name text/T)] :derive [equal/Eq hash/Hash])
 (struct Definition [(source sources/Source) (owner text/T) (token reader/Form) (form reader/Form) (private bool/T)])
 (struct/private Scope [(aliases (map/T text/T text/T)) (definitions (map/T Key Definition))])
-(struct/opaque T [(scopes (map/T text/T Scope))])
+(struct Implementation [(owner text/T) (trait Definition) (receiver reader/Form)])
+(struct/opaque T [(scopes (map/T text/T Scope)) (instances (vector/T Implementation))])
 (enum Error (Duplicate sources/Source i32/T text/T) (MissingScope text/T) (Unknown text/T) (Private text/T))
 
 (fn/private category [(tag text/T)] (option/T Kind)
@@ -61,10 +63,24 @@
       (variant _ Ok (map/put (get index scopes) owner scope)))))
 
 (fn collect [(program sources/Program)] (result/T T Error)
-  (let index (new T (map/create))
+  (let index (new T (map/create) (vector/create))
     (do
       (try-result (array/try-for-each (get program units) (lambda [unit] (register index unit))))
+      ; Implementations may precede their trait or import it from a later unit.
+      (array/for-each (get program units) (lambda [unit]
+        (let/* [(body (get unit body)) (owner (get body owner))]
+          (array/for-each (get body declarations) (lambda [form]
+            (match (get form value)
+              ((Group 40 (:array {value (Symbol "impl")} {value (Symbol name)} receiver :rest))
+                (match (lookup index owner (variant _ Trait) name)
+                  ((Ok item) (vector/push (get index instances) (new Implementation owner item receiver)))
+                  (_ ())))
+              (_ ())))))))
       (variant _ Ok index))))
+
+(fn implements [(index T) (trait Definition) (accept (-> text/T reader/Form bool/T))] bool/T
+  (vector/fold (get index instances) false (lambda [found entry]
+    (or found (and (ref/same trait (get entry trait)) (apply accept (get entry owner) (get entry receiver)))))))
 
 (fn/private find [(scope Scope) (kind Kind) (name text/T) (external bool/T)] (result/T Definition Error)
   (match (map/get (get scope definitions) (new Key kind name))

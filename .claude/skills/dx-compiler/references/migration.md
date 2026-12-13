@@ -8,6 +8,7 @@ The bootstrap compiles the dX components into WasmGC commands. Run these command
 | Files, imports, inline namespaces | `modules.dx`, `sources.dx`, `deps.dx` | `./dx test compiler/sources_test.dx` |
 | Names and visibility | `symbols.dx`, `lookup.dx` | `./dx test compiler/symbols_test.dx` |
 | Written types, alias expansion and equality | `signatures.dx` | `./dx test compiler/signatures_test.dx` |
+| Generic bounds and inherited traits | `signatures.dx`, `symbols.dx`, `traits.dx` | `./dx test compiler/signatures_test.dx compiler/bodies_test.dx` |
 | Records, enums and spelling suggestions | `records.dx`, `variants.dx`, `defaults.dx`, `suggestions.dx` | `./dx test compiler/bodies_test.dx compiler/suggestions_test.dx` |
 | Match bindings and exhaustiveness | `patterns.dx`, `coverage.dx` | `./dx test compiler/coverage_test.dx compiler/bodies_test.dx` |
 | Early exits and result propagation | `propagation.dx`, `bodies.dx` | `./dx test --filter propagation compiler/bodies_test.dx` |
@@ -61,3 +62,5 @@ For text coverage, test equal literals with different source escapes. Use an enu
 For integer coverage, exercise both signed endpoints and a gap of one value. Compare missing cases at the top level and inside a payload. The bootstrap reports `_` for the former and a concrete uncovered integer for the latter. Keep a test where overlapping ranges cover different values of a sibling field.
 
 For record and array patterns, distinguish binding order from coverage order. Reverse the labels in a duplicate arm and check the original binder identities separately. Compare exact lengths and prefixes through one element beyond the longest pattern. Include an unconstrained product before a constrained sibling, such as `(P (:array :rest) true)`. The missing case should identify the sibling’s `false` value.
+
+For generic calls, check the same bound on an inferred call, an explicit call and a function reference. Resolve the bound in the callee’s namespace, each parent in its declaring namespace and diagnostic names in the caller’s namespace. Use two unrelated traits with the same name and a caller with two distinct type parameters to catch accidental matches. A diamond must share the common parent within each parameter while keeping the parameters separate.
