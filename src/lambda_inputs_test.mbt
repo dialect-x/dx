@@ -123,9 +123,10 @@ test "immediate local lambda conflicts point at the supplied argument" {
 test "local lambda needs independent input evidence" {
   for
     body in [
-      "(let f (lambda [(x bool/T)] x) (do (f true) (f false)))", "(apply f f)", "(f (new Box {:f}))",
-      "(let f 1 f)", "(f (trap))", "(f (lambda [] f))", "(let g f (apply f 1))",
-      "(let f (lambda [(n i32/T)] n) (f 1))", "(let g f (let g (lambda [(x i32/T)] x) (do (g 1) (g 2))))",
+      "(let run (lambda [(f (-> bool/T bool/T))] (do (f true) (f false))) 0)", "(let run (lambda [] (let f (lambda [(x bool/T)] x) (do (f true) (f false)))) 0)",
+      "(let v 1 (let run (lambda [v] (do (f v) (f v))) 0))", "(let f (lambda [(x bool/T)] x) (do (f true) (f false)))",
+      "(apply f f)", "(f (new Box {:f}))", "(let f 1 f)", "(f (trap))", "(f (lambda [] f))",
+      "(let g f (apply f 1))", "(let f (lambda [(n i32/T)] n) (f 1))", "(let g f (let g (lambda [(x i32/T)] x) (do (g 1) (g 2))))",
       "(let g f (let h (lambda [] f) (g 1)))", "(let g f (let g (lambda [(x i32/T)] x) (g 1)))",
       "(let g f (let h g (h (new Box {:f}))))", "(let if f (if true 1 0))",
     ] {
@@ -1402,6 +1403,31 @@ test "repeated local lambda calls infer the same signature and code as an annota
       assert_eq(answers, ["(-> i32/T i32/T)"])
       assert_eq(got, wat)
     }
+  }
+}
+
+///|
+test "repeated captured calls use typed parameters and restore shadowed names" {
+  let source =
+    #|(fn answer [] i32/T
+    #|  (let step (lambda [n] (+ n 1))
+    #|    (let run (lambda [(value i32/T)] i32/T
+    #|      (let hidden (lambda [(step (-> bool/T bool/T))] (do (step true) (step false)))
+    #|        (+ (step value) (apply step value))))
+    #|      (run 20))))
+    #|(export "run" answer)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let explicit = source.replace(old="[n]", new="[(n i32/T)]")
+    let types = []
+    let got = @dx.compile_source_with_loader(
+      source,
+      _ => "",
+      command~,
+      type_at=(2, 8, fn(t) { types.push(t) }),
+    )
+    assert_eq(types, ["(-> i32/T i32/T)"])
+    assert_eq(got, @dx.compile_source_with_loader(explicit, _ => "", command~))
   }
 }
 

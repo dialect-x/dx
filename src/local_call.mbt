@@ -1259,7 +1259,8 @@ fn callback_candidates(chain : Form) -> Set[String] {
         pending.push(init)
         pending.push(body)
       }
-      List([Symbol("lambda"), ..]) => ()
+      List([Symbol("lambda"), _, body] | [Symbol("lambda"), _, _, body]) =>
+        pending.push(body)
       List([Symbol("apply"), Symbol(_), .. args]) | List([_, .. args]) =>
         for arg in args {
           pending.push(arg)
@@ -1469,6 +1470,29 @@ fn Scope::repeated_lambda_signature(
       Bind(id, value) => later[id] = value
       Restore(id, Some(value)) => later[id] = value
       Restore(id, None) => later.remove(id)
+      Inspect(
+        List([Symbol("lambda"), List([Symbol("list"), .. inputs]), .. rest]),
+      ) => {
+        let tail = match rest {
+          [body] | [_, body] => body
+          _ => continue
+        }
+        // This body is next on the work stack. Hide every parameter,
+        // including those without evidence, until its last use is visited.
+        for input in inputs {
+          let (pattern, annotation) = input.binding_target()
+          let evidence = match annotation {
+            Some(ty) if pattern is Symbol(_) && ty.first_type_hole() is None =>
+              Some(Annotation(ty))
+            _ => None
+          }
+          pattern_names(pattern, id => {
+            pending.push(Restore(id, later.get(id)))
+            later[id] = evidence
+          })
+        }
+        pending.push(Inspect(tail))
+      }
       Inspect(List([Symbol("let/*") as head, .. args])) => {
         let nested = expand_let_sequence(head, args, None) catch {
           _ => continue
@@ -1521,8 +1545,7 @@ fn Scope::repeated_lambda_signature(
             }
           }
         } else {
-          // Descend only through expression operands. A pattern, a type
-          // annotation or a nested lambda may use the same spelling.
+          // A pattern or a type annotation may use the same spelling.
           match head {
             "do"
             | "apply"

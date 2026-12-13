@@ -208,9 +208,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Enum diagnostics](.claude/skills/dx/references/types.md#enums-and-matching) suggest a visible case of the resolved enum for a unique one-edit match. The optional suggestion is the final field of `UnknownCaseAt`. Parameter and record defaults consider only cases without payloads.
 
+[Local lambda inference](.claude/skills/dx/references/types.md#function-values) counts repeated calls inside nested lambdas. Direct calls, `apply` and callback arguments share a signature across captures and plain aliases. Inner parameters and local bindings hide outer names within their scope.
+
 ## Next small milestone
 
-Infer a captured local lambda’s inputs from repeated calls inside a nested lambda. Start with `(let step (lambda [n] (+ n 1)) (let run (lambda [] (+ (step 19) (step 21))) (run)))`, which should return 42. Cover direct calls and `apply`, shadowing by inner parameters and bindings, conflicting arguments, and agreement between fresh and resident checks. Keep evaluation order and capture semantics unchanged.
+Infer a captured local lambda’s inputs from a single direct call or `apply` inside a nested lambda. Start with `(let step (lambda [n] (+ n 1)) (let run (lambda [] (step 41)) (run)))`, which should return 42. Keep the existing optimization for immediate final calls. Check that a shadowed call or a circular dependency cannot supply a type, and compare fresh and resident checks after editing the argument.
 
 ## Design goals
 

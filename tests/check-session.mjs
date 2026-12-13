@@ -93,6 +93,19 @@ async function checkNameSuggestions() {
   }
 }
 async function checkCallbacks() {
+  // Only the nested body changes the inferred type of the captured function.
+  for (const [first, last, type] of [['1', '2', 'i32/T'], ['1', 'false', null], ['true', 'false', 'bool/T']]) {
+    writeFileSync(file, `(fn answer [] unit/T
+  (let step (lambda [n] n)
+    (let run (lambda [] (do (step ${first})
+      (apply step ${last}))) (do (run) ()))))`)
+    await compare(type !== null, true)
+    if (type) {
+      assert.deepEqual(await request('type 2 8'), {ok: true, type: `(-> ${type} ${type})`})
+    } else {
+      assert.match((await request()).diagnostic, /:4:19: .*i32\/T.*bool\/T/)
+    }
+  }
   // Resuming an annotated binding must preserve the initializer location.
   {
     const nested = '(fn answer [] i32/T\n  (let x (let (y i32/T) (let/* [(z false)] z) y) x))'

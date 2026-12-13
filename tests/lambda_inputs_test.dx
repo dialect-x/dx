@@ -132,6 +132,23 @@
         (apply record 3)) 5)
       (= (array/get state 0) 123))))
 
+(test "a nested lambda infers the input of a captured function"
+  (let step (lambda [n] (+ n 1))
+    (let run (lambda [] (+ (step 19) (step 21)))
+      (= (run) 42))))
+
+(test "captured aliases preserve argument order and shared state"
+  (let/* [(state (array/literal _ 0))
+    (record (lambda [n]
+      (do
+        (array/set state 0 (+ (* 10 (array/get state 0)) n))
+        n)))
+    (run (lambda []
+      (let next record
+        (+ (record (do (array/set state 0 (+ 1 (array/get state 0))) 2))
+          (apply next 3)))))]
+    (and (= (run) 5) (= (array/get state 0) 123))))
+
 (test "nested calls and later bindings infer a shared local lambda input"
   (let/* [(add (lambda [x] (+ x 1)))
     (n 39)
@@ -227,6 +244,11 @@
   (let/* [(wrap (lambda [(x i32/T)] (if (> x 0) (variant _ Some x) (variant _ None))))
     (next wrap)]
     (= (+ (unwrap wrap 42) (unwrap next 0)) 42)))
+
+(test "nested receivers supply a captured callback result"
+  (let wrap (lambda [(x i32/T)] (variant _ Some x))
+    (let run (lambda [] (+ (unwrap wrap 20) (unwrap wrap 22)))
+      (= (run) 42))))
 
 (test "a later fixed result fills the hole left by a generic receiver"
   (let/* [(wrap (lambda [x] (option/T _) (variant _ Some x)))

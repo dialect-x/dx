@@ -769,7 +769,14 @@ When you call the same unannotated local lambda at least twice, the checker can 
     (= (+ (add 19) (apply add 21)) 42)))
 ```
 
-The checker looks through ordinary arithmetic, conditions, sequences, local bindings and match arms. It skips calls hidden by a new binding of the same name. A nested call such as `(add (add 40))` can use the inner argument. Calls inside another lambda do not supply evidence. Repeated calls use the ordinary closure rules, including for captured values and argument evaluation order.
+The checker looks through ordinary arithmetic, conditions, sequences, local bindings and match arms. It skips calls hidden by a new binding of the same name. A nested call such as `(add (add 40))` can use the inner argument. Calls inside a nested lambda count toward the same total. An inner parameter hides any outer binding with that name. A fully annotated parameter such as `(value i32/T)` can supply an argument type. Repeated calls use the ordinary closure rules for captured values and argument evaluation order.
+
+```dx
+(test "a captured function takes its input type from two nested calls"
+  (let step (lambda [n] (+ n 1))
+    (let run (lambda [] (+ (step 19) (apply step 21)))
+      (= (run) 42))))
+```
 
 Plain immutable aliases of the same lambda share that signature. A new binding hides only the name it replaces. In this example the earlier `step` is still available as `next` and `advance`. The boolean argument belongs to the new `step`.
 
