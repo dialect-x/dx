@@ -269,3 +269,32 @@
 (test "optional forwarding lambdas preserve early exits before reordering"
   (do (global/set count 0)
     (and (= (exit-optional) 42) (= (global/get count) 0))))
+
+(test "forwarding lambdas omit trailing defaults through a chain of aliases"
+  (let/* [(source selection/pick)
+    (pick (lambda [a b] (source :y a :x b)))
+    (again (lambda [a b] (apply pick b a)))]
+    (do (global/set count 0)
+      (and (= (pick (next) (next)) 2)
+        (apply pick false true)
+        (= (again (next) (next)) 3)
+        (again true false)
+        (= (global/get count) 4)))))
+
+(test "forwarding lambdas can skip a flag before an optional payload"
+  (let/* [(pick (lambda [x y] (choose-optional :item y :fallback x)))
+    (fallback (lambda [x] (choose-optional x)))]
+    (and (pick false true)
+      (= (apply pick 0 42) 42)
+      (fallback true)
+      (= (apply fallback 42) 42))))
+
+(namespace policy
+  (enum/opaque Mode (Last) (First))
+  (fn (pick A) [(x A) (y A) (mode Mode :default (variant _ First))] A
+    (match mode ((First) x) ((Last) y))))
+
+(test "forwarding lambdas use the declared opaque case after reordering"
+  (let pick (lambda [x y] (policy/pick y x))
+    (and (pick false true)
+      (= (apply pick 0 42) (policy/pick 42 0)))))

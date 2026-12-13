@@ -445,3 +445,62 @@ test "optional forwarding lambdas distinguish payloads from option values throug
     }
   }
 }
+
+///|
+test "forwarding lambdas use imported opaque defaults at each specialization" {
+  let lib =
+    #|(enum/opaque Mode (Last) (First))
+    #|(fn (pick A) [(x A) (y A) (mode Mode :default (variant _ First))] A
+    #|  (match mode ((First) x) ((Last) y)))
+  let source =
+    #|(import selection :as s)
+    #|(fn answer [] i32/T
+    #|  (let pick (lambda [x y] (s/pick x y))
+    #|    (if (pick true false) (apply pick 42 0) 0)))
+    #|(export "probe" answer)
+    #|(fn main [] unit/T ())
+  let named = source
+    .replace(old="(lambda [x y] (s/pick x y))", new="s/pick")
+    .replace(old="apply pick", new="pick")
+  for command in [false, true] {
+    let types = []
+    let wat = @dx.compile_source_with_loader(
+      source,
+      _ => lib,
+      command~,
+      type_at=(3, 8, fn(t) { types.push(t) }),
+    )
+    assert_eq(types, ["(-> A A A)"])
+    assert_eq(wat, @dx.compile_source_with_loader(named, _ => lib, command~))
+    let missing = source.replace(old="apply pick 42 0", new="apply pick 42")
+    let err = try {
+      ignore(@dx.compile_source_with_loader(missing, _ => lib, command~))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_eq(
+      err,
+      Some(@dx.CallArityAt("", 4, 28, "apply", 2, 1, type_arguments=false)),
+    )
+  }
+}
+
+///|
+test "forwarding lambdas cannot omit a default inside apply" {
+  let source =
+    #|(fn (pick A) [(x A) (y A) (first bool/T :default true)] A (if first x y))
+    #|(fn main [] unit/T
+    #|  (let f (lambda [x y] (apply pick x y))
+    #|    (do (f true false) (f 42 0) ())))
+  let err = try {
+    ignore(@dx.compile_source_with_loader(source, _ => ""))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_eq(
+    err,
+    Some(@dx.CallArityAt("", 3, 25, "apply", 3, 2, type_arguments=false)),
+  )
+}

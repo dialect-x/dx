@@ -924,11 +924,16 @@ Here `:fallback` and `:value` name parameters of `o/value-or`. The body is equiv
 
 A later binding named `unwrap` or a new binding that shadows the target leaves earlier aliases intact. A type query on the lambda shows its inputs in local order. A query on the target shows the declaration’s order. For example, the first input of `unwrap` is the fallback value and the first input of `o/value-or` is an option. Duplicating or omitting a parameter keeps the lambda at one signature.
 
-A forwarding lambda can target a generic function with [parameter defaults](language.md#parameter-defaults) when it supplies every argument. Defaults belong to the target. In the example below, `(pick 42 0)` uses the default flag. Each call to `select-by` must pass all three arguments.
+A direct call inside a forwarding lambda can omit [default or optional arguments](language.md#parameter-defaults), including a parameter before a later label. Defaults belong to the target. Here `first-of` takes two inputs and always uses the default flag. Each call to `select-by` must pass all three inputs. An `apply` inside the lambda must pass every argument to its target.
 
 ```dx
 (fn (pick A) [(x A) (y A) (first bool/T :default true)] A
   (if first x y))
+
+(test "a forwarding lambda leaves the flag at its default"
+  (let first-of (lambda [a b] (pick a b))
+    (and (= (first-of 42 0) 42)
+      (apply first-of true false))))
 
 (test "a forwarding lambda supplies the flag at two result types"
   (let select-by (lambda [flag a b]
@@ -960,7 +965,7 @@ For an `:optional` parameter, the call **inside** the lambda determines its inpu
 
 Here `pack` has type `(-> A (o/T A))` and `pass` has type `(-> (o/T A) (o/T A))`. Both require one input.
 
-Both rules require plain unannotated parameters and repeated positional calls. A projection returns a bare parameter. A forwarder calls a generic declaration or generic alias. Omitting a default or optional argument inside the lambda, computing an argument, capturing a runtime value, adding an explicit annotation or using the lambda as a value keeps one signature. Use a named generic function for more general polymorphism.
+Both rules require plain unannotated parameters and repeated positional calls. A projection returns a bare parameter. A forwarder calls a generic declaration or generic alias. Computing an argument, capturing a runtime value, adding an explicit annotation or using the lambda as a value keeps one signature. Use a named generic function for more general polymorphism.
 
 For ordinary local lambdas, direct calls, `apply` and uses as a callback argument to named functions share one signature. Literals, typed locals, built-in operations and calls with declared results can supply the types. The first known type for each parameter fixes that input for all calls. A later conflict points to the incompatible argument.
 

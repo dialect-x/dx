@@ -11,6 +11,7 @@ priv enum ParameterDefault {
 priv struct Forwarding {
   // Each lambda input names a slot in the original declaration.
   order : Array[Int32]
+  omitted : Array[Int32]
   wrap_payloads : Bool
 }
 
@@ -1380,7 +1381,7 @@ fn Scope::call_operand(
       call.argument_pattern(i),
       call.contextual,
     )
-    return default_variant(ty, tag)
+    return Done(default_variant(ty, tag))
   }
   self.generic_operand_step(
     call.args[i],
@@ -1405,9 +1406,12 @@ fn parameter_error(
 }
 
 ///|
-fn default_variant(ty : ValueType, tag : Int32) -> CheckStep raise CompileError {
+fn default_variant(
+  ty : ValueType,
+  tag : Int32,
+) -> CheckedExpr raise CompileError {
   guard ty is EnumType(index, _) else { raise ExpectedEnum(ty.name()) }
-  Done(construct_variant(ty, index, tag, []))
+  construct_variant(ty, index, tag, [])
 }
 
 ///|
@@ -2388,7 +2392,7 @@ fn Scope::finish_call(
     )
   }
   let site = self.instruction_position(call.callee)
-  if template.forwarding is Some({ order, wrap_payloads, }) {
+  if template.forwarding is Some({ order, omitted, wrap_payloads, }) {
     // Check in lambda order, then call the original specialization. Composing
     // the slot maps keeps argument evaluation in the caller's written order.
     if query is Some(probe) {
@@ -2410,6 +2414,23 @@ fn Scope::finish_call(
       None => (operands, order)
       Some(indices) =>
         (indices.map(i => operands[i]), indices.map(i => order[i]))
+    }
+    // The slot map is shared across uses. Append defaults only to a
+    // per-call copy and construct them at this specialization's types.
+    let slots = if omitted.is_empty() {
+      slots
+    } else {
+      let first = original.params.length() - original.defaults.length()
+      for slot in omitted {
+        let ty = self.registry.functions[idx].params[slot].1
+        let value = match original.defaults[slot - first] {
+          Literal(form) => self.check(form, hint=Some(ty))
+          Variant(_, tag) => default_variant(ty, tag)
+          Optional(_) => self.check(omitted_option(), hint=Some(ty))
+        }
+        written.push(value)
+      }
+      slots + omitted
     }
     let operation = self.registry.direct_call(idx, written, site~)
     for i, slot in slots {

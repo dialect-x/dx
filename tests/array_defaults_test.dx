@@ -49,3 +49,8 @@
 
 (test "two defaults in one call allocate independently"
   (and (distinct) (distinct :right (array/literal _))))
+
+(test "forwarding lambdas allocate omitted arrays at each call"
+  (let fresh (lambda [x] (for-item x))
+    (and (! (ref/same (fresh 1) (apply fresh 2)))
+      (= (array/length (fresh true)) 0))))

@@ -68,7 +68,7 @@ fn FunctionTemplate::forwarded(
     slots.push(slot)
   }
   let forwarding : Forwarding = match self.forwarding {
-    None => { order: slots, wrap_payloads: false, }
+    None => { order: slots, omitted: [], wrap_payloads: false, }
     Some(previous) =>
       { ..previous, order: slots.map(slot => previous.order[slot]), }
   }
@@ -94,8 +94,13 @@ fn Scope::local_forwarder(
   guard target is Symbol(name) &&
     self.valid_local_callee(name) &&
     self.local_binding(name) is (None | Some(GenericAlias(_, _))) &&
-    self.generic_callback(name) is Some(template) &&
-    template.params.length() == inputs.length() else {
+    self.generic_callback(name) is Some(template) else {
+    return None
+  }
+  let missing = template.params.length() - inputs.length()
+  if missing < 0 ||
+    missing > template.defaults.length() ||
+    (!direct && missing != 0) {
     return None
   }
   let names = Set([])
@@ -107,27 +112,38 @@ fn Scope::local_forwarder(
   let (args, positions, _) = self.registry.call_operands(
     template, target, false, args,
   )
-  // call_operands fills omitted defaults. Only written operands can stand
-  // for lambda parameters, and the lambda itself always has fixed arity.
-  if positions is Some(slots) && slots.any(slot => slot is None) {
-    return None
-  }
-  let fixed = if template.defaults.is_empty() {
-    template
-  } else if direct && template.defaults.any(value => value is Optional(_)) {
-    // Check the caller against payload types. Even an identity permutation
-    // must specialize the original option-taking function and wrap at the call.
-    let order = Array::makei(inputs.length(), i => i)
-    {
+  // call_operands expands defaults. Only written slots belong to the
+  // lambda signature, even if a later label skips a default in the middle.
+  guard args.length() == template.params.length() else { return None }
+  let (fixed, args) = if template.defaults.is_empty() {
+    (template, args)
+  } else if direct &&
+    (missing > 0 || template.defaults.any(value => value is Optional(_))) {
+    let order = []
+    let omitted = []
+    let written = []
+    for i, arg in args {
+      if positions is Some(slots) && slots[i] is None {
+        omitted.push(i)
+      } else {
+        order.push(i)
+        written.push(arg)
+      }
+    }
+    let fixed = {
       ..template,
       defaults: [],
       params: order.map(i => {
         (template.params[i].0, template.argument_pattern(i, positions))
       }),
-      forwarding: Some({ order, wrap_payloads: true, }),
+      forwarding: Some({ order, omitted, wrap_payloads: true, }),
     }
+    (fixed, written[:])
   } else {
-    { ..template, defaults: [], }
+    if positions is Some(slots) && slots.any(slot => slot is None) {
+      return None
+    }
+    ({ ..template, defaults: [], }, args)
   }
   guard args.length() == inputs.length() &&
     fixed.forwarded(inputs, args) is Some(visible) else {

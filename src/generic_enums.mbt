@@ -778,7 +778,7 @@ fn Scope::constructor_operand(
       Infer(pattern, _, bindings) =>
         self.records.resolve_type(pattern, bindings)
     }
-    return default_variant(ty, tag)
+    return Done(default_variant(ty, tag))
   }
   match context {
     Known(ty) => Expression(ctor.args[i], Some(ty))
