@@ -50,6 +50,18 @@
       ((Err {token {start 18} message "duplicate binding 'x'"}) true)
       (_ false))))
 
+(test "a destructured parameter preserves one input and projects fields in written order"
+  (match (check "(struct R [(x i32/T) (y bool/T)]) (fn f [({:y x n} R)] i32/T n)")
+    ((Ok {parameters (:array {type {name "R"} projection (Some {parameters (:array
+      {token {value (Symbol "y")} type {name "bool/T"}}
+      {token {value (Symbol "n")} type {name "i32/T"}})})})}) true)
+    (_ false)))
+
+(test "projection names share the enclosing parameter list"
+  (match (check "(struct R [(x i32/T)]) (fn f [(n bool/T) ({x n} R)] i32/T n)")
+    ((Err {message "duplicate binding 'n'"}) true)
+    (_ false)))
+
 (test "an alias cycle points to the reference closing the cycle"
   (match (check "(type/alias A B) (type/alias B A) (fn f [(x A)] A x)")
     ((Err {token {start 31} message "cyclic type alias"}) true)

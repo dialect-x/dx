@@ -235,6 +235,11 @@ A lambda can use explicit annotations, as in `(lambda [(n i32/T)] bool/T (< n 2)
 The surrounding callback type supplies missing parameter types.
 If the result is unknown, the checker infers it from the body.
 Nested lambdas keep access to outer bindings.
+
+Use `./dx run --read-dir . compiler/lookup.dx --std --entry tools/test-report.dx body print-row` for a destructured function parameter.
+The header retains one argument with a checked projection plan.
+The body checker uses the same irrefutable match as a `let` binding.
+Run `node tests/signatures.mjs --exports` for nested pairs, field visibility, closure capture and duplicate bindings.
 Try `./dx run --read-dir . compiler/lookup.dx --std --entry std/array.dx body map`.
 
 For array operations, check `body clone` and `body init-rest` in the same file.
@@ -292,6 +297,8 @@ General `Display` resolution still requires the bootstrap.
 Use `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body scan` for `raise` and `try/result`.
 The enclosing function or lambda must have a known result type.
 The successful value can differ from the enclosing success type.
+Use `./dx run --read-dir . compiler/lookup.dx --std --entry std/argument.dx body prepare-commands` for a callback that needs only the enclosing error type.
+The call to `array/try-for-each` returns a unit success while the enclosing function returns a map.
 A `:map-error` callback translates the operand’s error into the error expected at the return site.
 Inference from a mapper back into an unresolved operand still needs the bootstrap.
 Use `try/option` for a missing option or supply `:error` inside a function returning a result.

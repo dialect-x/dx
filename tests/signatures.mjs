@@ -1114,6 +1114,53 @@ function checkConstructors() {
   }
 }
 
+function checkParameterPatterns() {
+  const standard = {fromFile: true, standard: true}
+  compareEmission(`
+(import std/pair)
+(fn/private (first A B) [([value _] (pair/T A B))] A value)
+(fn f [(x i32/T)] i32/T (first (pair/make x true)))`, [[41], [-1]], standard)
+  compareEmission(`
+(import std/pair :as p)
+(struct Row [(key i32/T) (value (p/T i32/T (p/T bool/T i32/T)))])
+(fn/private unpack [({:key value [x [_ y]]} Row) (offset i32/T)] i32/T
+  (+ (+ key x) (- y offset)))
+(fn f [(n i32/T)] i32/T (unpack (new Row n (p/make 3 (p/make false 7))) :offset 2))`,
+    [[-1], [34]], standard)
+  compareEmission(`
+(import std/pair)
+(fn/private (invoke A B) [(g (-> A B)) (x A)] B (g x))
+(fn f [(n i32/T)] i32/T
+  (invoke (lambda [[a b]] (+ a b)) (pair/make n 2)))`, [[-3], [40]], standard)
+  compareEmission(`
+(struct Box [(mut value i32/T)])
+(fn/private capture [({:value} Box)] (-> i32/T) (lambda [] value))
+(fn f [(x i32/T)] i32/T
+  (let/* [
+    (box (new Box x))
+    (saved (capture box))
+    (read (lambda [({:value} Box)] value))]
+    (do (set box value 5) (- (saved) (read box)))))`, [[0], [47]])
+  for (const [input, error] of [
+    ['(struct R [(x i32/T)]) (fn f [({:x} R) (x i32/T)] i32/T x)', /duplicate binding 'x'/],
+    ['(struct R [(x i32/T)]) (fn f [(x i32/T) ({:x} R)] i32/T x)', /duplicate binding 'x'/],
+    ['(struct R [(x i32/T)]) (fn f [({:x} R) ({:x} R)] i32/T x)', /duplicate binding 'x'/],
+    ['(namespace n (struct/opaque R [(x i32/T)])) (fn f [({:x} n/R)] i32/T x)', /opaque record/],
+    ['(fn f [([x y] i32/T)] i32/T x)', /expected pair/],
+  ]) {
+    assert.throws(() => compiler.compile(input, '{}'))
+    assert.match(query(input, 1, {kind: 'emit'}), error)
+  }
+  compareEmission(`
+(import std/array)
+(import std/result)
+(fn/private check [(x i32/T)] (result/T i32/T bool/T)
+  (do (try/result (array/try-for-each (array/literal i32/T x)
+    (lambda [n] (if (< n 0) (raise true) (variant result/T Ok ())))))
+    (variant _ Ok x)))
+(fn f [(x i32/T)] i32/T (match (check x) ((Ok n) n) ((Err _) 0)))`, [[-1], [42]], standard)
+}
+
 function checkBindings() {
   const source = `
 (import std/pair :as p)
@@ -1393,6 +1440,7 @@ function checkEmission() {
   checkConstructors()
   checkNativeReferences()
   checkExports()
+  checkParameterPatterns()
   checkBindings()
   checkHostImports()
   checkMemory()

@@ -1,6 +1,5 @@
 (import binary)
 (import body)
-(import function)
 (import layout :as storage)
 (import inference)
 (import memory)
@@ -334,7 +333,7 @@
   (let/* [
     (out (get state out))
     (params (get (array/get choices 0) parameters))
-    (targets (try/result (array/try-map params (lambda [(param function/Parameter)] (result/T Binding signature/Error)
+    (targets (try/result (array/try-map params (lambda [(param pattern/Binding)] (result/T Binding signature/Error)
       (let/* [
         (locals (get state locals))
         (slot (+ (get state parameters) (vector/length locals)))

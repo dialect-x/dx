@@ -2,7 +2,6 @@
 (import coverage)
 (import record)
 (import reader)
-(import function)
 (import signature)
 (import source)
 (import variant)
@@ -25,16 +24,19 @@
 ;; Use to match a named record field.
 ;; Keep its label, resolved field and nested pattern together.
 (struct Projection [(label reader/Form) (field record/Field) (pattern T)])
+;; Use to introduce a name from a checked pattern.
+;; Keep the binder token and the type of its projected value.
+(struct Binding [(token reader/Form) (type signature/Type)])
 ;; Use to inspect one choice of a disjunction.
 ;; Record the pattern and the parameters it binds.
-(struct Alternative [(pattern T) (parameters (array/T function/Parameter))])
+(struct Alternative [(pattern T) (parameters (array/T Binding))])
 ;; Use to prepare a branch for expression checking.
 ;; Collect the pattern bindings, optional guard and body form.
-(struct Arm [(pattern T) (parameters (array/T function/Parameter))
+(struct Arm [(pattern T) (parameters (array/T Binding))
   (guard (option/T reader/Form)) (body reader/Form)])
 
 (struct/private Scope [(ctx signature/Context) (source source/Source)
-  (seen (set/T text/T)) (parameters (vector/T function/Parameter))])
+  (seen (set/T text/T)) (parameters (vector/T Binding))])
 
 (fn/private error [(scope Scope) (site reader/Form) (message text/T)] signature/Error
   (signature/problem (get scope source) site message))
@@ -43,7 +45,7 @@
   (result/T unit/T signature/Error)
   (if (text/= name "_") (variant _ Ok ())
     (if (set/insert (get scope seen) name)
-      (do (vector/push (get scope parameters) (new function/Parameter token type (variant _ Required)))
+      (do (vector/push (get scope parameters) (new Binding token type))
         (variant _ Ok ()))
       (raise (error scope token (text/format "duplicate binding '" name "'"))))))
 
@@ -66,7 +68,7 @@
       (lambda [i] (check scope (array/get types i) (array/get parts (+ i 1)) true)))))]
     (variant _ Ok (new T form type (variant Op Case token item (names cases) payload)))))
 
-(fn/private binding-name [(param function/Parameter)] text/T
+(fn/private binding-name [(param Binding)] text/T
   (match (get (get param token) value) ((Symbol name) name) (_ (trap))))
 
 (fn/private choice [(scope Scope) (type signature/Type) (form reader/Form)]
@@ -158,12 +160,13 @@
     ((Group 91 items) (pair scope type form items true))
     (_ (raise (error scope form "expected a name, _ or a nested binding")))))
 
-;; Use to introduce names from an irrefutable let pattern.
-;; Resolve record and pair projections and reject duplicate names across nested bindings.
-(fn binding [(ctx signature/Context) (source source/Source) (type signature/Type) (form reader/Form)]
+;; Use to introduce names from an irrefutable parameter or let pattern.
+;; Resolve projections and reject duplicate names across bindings that share a scope.
+(fn binding [(ctx signature/Context) (source source/Source) (type signature/Type) (form reader/Form)
+  (seen (set/T text/T))]
   (result/T Alternative signature/Error)
   (let/* [
-    (scope (new Scope ctx source (set/create) (vector/create)))
+    (scope (new Scope ctx source seen (vector/create)))
     (pattern (try/result (binder scope type form)))]
     (variant _ Ok (new Alternative pattern (array/of-vector (get scope parameters))))))
 
@@ -268,7 +271,7 @@
     ((:as (:or (Case _ _ _ _) (Record _ _) (Array _ _)) op)
       (product pattern (array/map (children op) shape)))))
 
-(fn/private lookup [(params (array/T function/Parameter)) (name text/T)] (option/T function/Parameter)
+(fn/private lookup [(params (array/T Binding)) (name text/T)] (option/T Binding)
   (array/find params (lambda [p] (text/= (binding-name p) name))))
 
 ; The checker validates the same names in every alternative.
@@ -290,7 +293,7 @@
     (expected (get first parameters))
     (actual (get item parameters))]
     (do (try/result (array/try-for-each expected
-      (lambda [(param function/Parameter)] (result/T unit/T signature/Error)
+      (lambda [(param Binding)] (result/T unit/T signature/Error)
         (let name (binding-name param)
           (match (lookup actual name)
             ((None) (raise (signature/problem source site (text/format "alternative does not bind '" name "'"))))

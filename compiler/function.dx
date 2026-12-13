@@ -1,4 +1,5 @@
 (import default)
+(import pattern)
 (import reader)
 (import signature)
 (import symbol)
@@ -10,24 +11,33 @@
 (import std/vector)
 
 ;; Use to track a function input.
-;; Preserve the binder, resolved type and omission rule.
-(struct Parameter [(token reader/Form) (type signature/Type) (presence default/Presence)])
+;; Preserve the binder, resolved type, omission rule and any checked destructuring pattern.
+(struct Parameter [(token reader/Form) (type signature/Type) (presence default/Presence) (projection (option/T pattern/Alternative))])
 ;; Use to inspect a function before checking its body.
 ;; Group the declaration with its bounds, parameters and result.
 (struct T [(bounds (array/T signature/Bound)) (definition symbol/Definition) (variables (array/T reader/Form))
   (parameters (array/T Parameter)) (result signature/Type) (body (option/T reader/Form)) (body-context signature/Context)])
 
+;; Use to destructure one required parameter.
+;; Check its projections against the input type and reserve the names for the whole parameter list.
+(fn destructure [(ctx signature/Context) (seen (set/T text/T)) (token reader/Form) (type signature/Type)]
+  (result/T Parameter signature/Error)
+  (let plan (try/result (pattern/binding (signature/for-body ctx) (signature/source ctx) type token seen))
+    (variant _ Ok (new Parameter token type (variant _ Required) (variant _ Some plan)))))
+
 ;; Use to validate a written parameter.
 ;; Resolve its annotation and reject duplicate names except for discards.
 (fn parameter [(ctx signature/Context) (seen (set/T text/T)) (form reader/Form)] (result/T Parameter signature/Error)
   (match (get form value)
+    ((Group 40 (:array (:as {value (Group (:or 91 123) _)} token) written))
+      (destructure ctx seen token (try/result (signature/annotation ctx written))))
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) written :rest) parts))
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
         (raise (signature/error ctx token (text/format "duplicate binding '" name "'")))
         (let/* [
           (type (try/result (signature/annotation ctx written)))
           (mode (try/result (default/presence ctx (signature/source ctx) name type parts 2 false)))]
-          (variant _ Ok (new Parameter token type mode)))))
+          (variant _ Ok (new Parameter token type mode (variant _ None))))))
     (_ (raise (signature/error ctx form "unsupported parameter declaration")))))
 
 ;; Use to resolve a function header in its own namespace.
@@ -71,7 +81,7 @@
                 (written (array/get params (+ i 1)))
                 (type (try/result (host-type ctx written false)))
                 (token (with written {value (variant _ Symbol "_")}))]
-                (variant _ Ok (new Parameter token type (variant _ Required))))))))]
+                (variant _ Ok (new Parameter token type (variant _ Required) (variant _ None))))))))]
           (variant _ Ok (new T (array/literal signature/Bound) item (array/literal reader/Form)
             inputs output (variant _ None) ctx))))
       ((Group 40 (:array {value (Symbol "import/fn")} :rest))

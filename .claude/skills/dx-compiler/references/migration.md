@@ -92,6 +92,8 @@ Compare a direct call with `apply` and a stored function.
 After changing compiler imports, check each affected module as an entry file as well as through `compiler/lookup.dx`.
 A cycle back to the entry can give one declaration two identities.
 Keep function header checks above the shared type resolver so default validation can use enum lookup without a cycle.
+Use `pattern/Binding` for projected names and `function/Parameter` for incoming arguments.
+Importing the function checker from the pattern checker would introduce a cycle through destructuring.
 
 For explicit calls, compare the caller’s written type token separately from the callee’s declaration.
 Test two holes in one annotation with distinct inferred types.
@@ -103,6 +105,8 @@ Use distinct caller and callee binders with the same spelling to catch accidenta
 For array literals, compare the one-based element number and the source position on a mismatch.
 
 For propagation, compare a successful operand with a different enclosing success type.
+Include a generic operand in a discarded position so no success hint can mask missing error inference.
+Check that an unresolved outer type variable never becomes evidence for a concrete inner specialization.
 Check the return target on the typed node inside a lambda and verify that a mismatched error names the lambda.
 Check an early exit in the first arm with no contextual type.
 The first arm that can produce a value should determine the type.

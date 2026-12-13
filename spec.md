@@ -749,12 +749,12 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile [the test catalog command](tools/test-report.dx) with the standalone dX compiler.
-Start with the record parameter pattern in `print-row`.
-Reuse the irrefutable binding checks for `let` and keep the incoming argument in one Wasm parameter slot.
-Test nested pairs, duplicate bindings and field visibility.
-Compare the generated command’s CSV, names and descriptions with the production command.
-Then address `json/Decode` derivation for [the location tool](tools/locate.dx).
+Compile static trait methods in the dX backend so [json/decode](std/json.dx) can select an implementation from a written type.
+Start with `((json/decode i32/T) node)` and an explicit implementation.
+Resolve the receiver type separately from the runtime arguments.
+Test a zero-argument static method, a generic caller and attempts to use the wrong method form.
+Then support `json/Decode` derivation for records with integer, text and array fields.
+Compare [the location command](tools/locate.dx) with the production command on valid sidecars and invalid JSON.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -970,6 +970,8 @@ The parent process runs it in Wasmtime and compares output, error messages and e
 The inputs include a four-byte UTF-8 scalar spanning two 4096-byte reads.
 The standalone compiler also builds the JSON command with `_start` and [find-files](tools/find-files.dx) with real directory access.
 The directory check exercises suffix filtering, nested paths and hidden files.
+The rebuilt command compiles [the test catalog](tools/test-report.dx) from its actual source graph.
+The test compares CSV output, filtered names, a group description and a failed lookup with the production command.
 
 The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
 Only the hit callback survives when the host requests scanning and path transfer.
@@ -1133,6 +1135,8 @@ It checks the reader’s `separator`, `atom-end`, `comment-end`, `atom`, `field-
 The [propagation checker](compiler/propagation.dx) resolves the standard result declaration through aliases.
 The typed tree records the nearest function or lambda return type for `raise`, `try/result` and `try/option`.
 It keeps any `:map-error` callback or `:error` fallback on the failure path.
+Without a mapper, `try/result` can supply the destination error type to a generic call even when its success type is unknown.
+This lets a callback passed to `array/try-for-each` raise an error while the containing function returns a different success type.
 An early exit from `return`, `raise` or `trap` does not determine the type of a sibling branch.
 Comparisons include the reader’s `string-form`, `leaf`, `add-leaf` and `scan`.
 They also cover `array/try-init` and its recursive helper.
@@ -1174,6 +1178,12 @@ A single `catch/all` handler can recover from a Wasm exception or bind the origi
 Calls inside the protected expression retain their exception handler even in an explicit return.
 Wasm traps bypass the handler.
 The backend also supports `i64/from-bits` with high and low words in that order.
+
+Named functions and lambdas can destructure nested pairs and records in their parameter lists.
+Each pattern takes one Wasm parameter and projects its fields at function entry.
+Names must be unique across the parameter list except for `_`.
+The surrounding call can supply a destructured lambda input type through a later argument.
+A closure that captures a projected field keeps the value from function entry even if the field is reassigned.
 
 Pair and record patterns in `let` and `let/*` evaluate their initializer once.
 Pair patterns also work in `match`, including inside enum payloads.

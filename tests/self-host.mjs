@@ -86,6 +86,16 @@ try {
   const listed = execFileSync('wasmtime', [...features, '--dir', '.', 'find.wasm', '--suffix', '.dx', 'tree'],
     {cwd, encoding: 'utf8'})
   assert.equal(listed, 'tree/one.dx\ntree/sub/two.dx\n')
+  const report = 'tools/test-report.dx'
+  buildTool(report, 'report.wasm')
+  for (const args of [['list'], ['list', '-fnames', 'protocols'], ['show', 'csv'], ['show', 'missing']]) {
+    const expected = spawnSync('./dx', ['run', report, ...args], {encoding: 'utf8'})
+    const actual = spawnSync('wasmtime', [...features, 'report.wasm', ...args], {cwd, encoding: 'utf8'})
+    assert.equal(expected.status, args.includes('missing') ? 2 : 0, expected.stderr)
+    assert.equal(actual.status, expected.status, actual.stderr)
+    assert.equal(actual.stdout, expected.stdout)
+    assert.equal(actual.stderr, expected.stderr)
+  }
   buildTool(tool, 'command.wasm')
   for (const {input, output, status} of cases) {
     const cli = spawnSync('wasmtime', [...features, 'command.wasm'], {cwd, input, encoding: 'utf8'})

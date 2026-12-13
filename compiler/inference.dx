@@ -33,28 +33,29 @@
     (if (ref/same token (array/get (get state binders) i)) i
       (slot state token (+ i 1)))))
 
-(fn/private collect-args [(state T) (params (array/T signature/Type)) (args (array/T signature/Type)) (i i32/T)] unit/T
+(fn/private collect-args [(state T) (params (array/T signature/Type)) (args (array/T signature/Type)) (i i32/T) (open (option/T T))] unit/T
   (if (= i (array/length params)) ()
-    (do (collect state (array/get params i) (array/get args i))
-      (collect-args state params args (+ i 1)))))
+    (do (collect state (array/get params i) (array/get args i) open)
+      (collect-args state params args (+ i 1) open))))
 
 ; Keep the first binding.
 ; The caller checks every argument against the specialized signature, so conflicts use the ordinary argument diagnostic.
 ;; Use to learn type arguments from an operand.
 ;; Match its type against the declared shape and keep the first evidence for each variable.
-(fn collect [(state T) (pattern signature/Type) (actual signature/Type)] unit/T
+(fn collect [(state T) (pattern signature/Type) (actual signature/Type) (open (option/T T) :default (variant _ None))] unit/T
   (let/* [
     (p (signature/underlying pattern))
     (a (signature/underlying actual))]
     (match (get p head)
       ((Variable token)
         (let i (slot state token 0)
-          (if (< i 0) ()
+          ; A partially known result must never introduce one of its unresolved variables into this call.
+          (if (or (< i 0) (match open ((Some outer) (! (known outer actual))) (_ false))) ()
             (match (array/get (get state values) i)
               ((None) (array/set (get state values) i (variant _ Some actual)))
               (_ ())))))
       (_ (if (and (signature/same-head p a) (= (array/length (get p args)) (array/length (get a args))))
-        (collect-args state (get p args) (get a args) 0)
+        (collect-args state (get p args) (get a args) 0 open)
         ())))))
 
 ; Slots are filled once.
@@ -134,16 +135,24 @@
           (variant _ Some (new signature/Constructor (substitute state pattern) open)))))
     (_ (variant _ None))))
 
-; The expected result can guide a callback without committing any new bindings before the remaining positional arguments have been checked.
-;; Use to incorporate an expected call result.
-;; Collect extra evidence in a copy when an expected type is available.
-(fn with-result [(state T) (result signature/Type) (expected (option/T signature/Type))] T
+;; Use to guide a call from the surrounding result type.
+;; Collect the known parts of a complete or partially inferred result.
+(fn collect-result [(state T) (result signature/Type) (expected (option/T signature/Type))
+  (guide (option/T signature/Constructor))] unit/T
   (match expected
-    ((None) state)
-    ((Some type)
-      (let copy (new T (get state binders) (array/clone (get state values)))
-        (do (collect copy result type) copy)))))
+    ((Some type) (collect state result type))
+    ((None)
+      (match guide
+        ((Some ctor) (collect state result (get ctor type) (variant _ Some (of-binders (get ctor variables)))))
+        (_ ())))))
 
+;; Use to guide a callback before checking the remaining positional arguments.
+;; Collect result evidence in a copy so argument types retain priority.
+(fn with-result [(state T) (result signature/Type) (expected (option/T signature/Type))
+  (guide (option/T signature/Constructor))] T
+  (if (and (match expected ((None) true) (_ false)) (match guide ((None) true) (_ false))) state
+    (let copy (new T (get state binders) (array/clone (get state values)))
+      (do (collect-result copy result expected guide) copy))))
 
 ; Substitute the written arguments once before ordinary call inference.
 ; Only their holes are open, never the caller's own generic variables.
