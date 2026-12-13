@@ -3,9 +3,10 @@
 import {execFileSync} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
-import {join, resolve} from 'node:path'
+import {join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {Worker} from 'node:worker_threads'
+import {readFile} from './check-source.mjs'
 import {compilerBinary, compilerModule, createCompilerSession} from './compiler-session.mjs'
 
 const cacheDir = fileURLToPath(new URL('../_build/dx-tests-v1/', import.meta.url))
@@ -40,11 +41,50 @@ function save(path, suite) {
   }
 }
 
+// The compiler records UTF-16 expression ranges in function export order.
+// Report columns in Unicode scalars and treat CRLF as a single line break.
+function standaloneSuite(compiler, {file, block, entry}) {
+  if (block) throw new Error('The standalone compiler requires a .dx test file')
+  const path = relative(process.cwd(), entry)
+  if (path.startsWith('../')) throw new Error('Test file is outside the working directory')
+  const source = readFile(file)
+  let bytes
+  try {
+    bytes = execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
+      '--dir', '.', compiler, '--std', '--entry', path, 'tests'], {stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
+  } catch (error) {
+    throw new Error(error.stderr?.toString().trimEnd() || error.message)
+  }
+  const module = new WebAssembly.Module(bytes)
+  const exports = WebAssembly.Module.exports(module).filter(e => e.kind === 'function' && e.name.startsWith('dx.test:'))
+  const sections = WebAssembly.Module.customSections(module, 'dx.tests')
+  if (sections.length !== 1 || sections[0].byteLength !== exports.length * 8) {
+    throw new Error('Invalid dx.tests section')
+  }
+  const ranges = new DataView(sections[0])
+  let offset = 0, line = 1, column = 1
+  const tests = exports.map(({name}, i) => {
+    const start = ranges.getUint32(i * 8, true)
+    const end = ranges.getUint32(i * 8 + 4, true)
+    if (start < offset || end <= start || end > source.length) throw new Error('Invalid test range')
+    while (offset < start) {
+      const point = source.codePointAt(offset)
+      if (point === 13 || point === 10) {
+        if (point !== 10 || source.charCodeAt(offset - 1) !== 13) line++
+        column = 1
+      } else column++
+      offset += point > 0xffff ? 2 : 1
+    }
+    return [name.slice('dx.test:'.length), name, line, column, source.slice(start, end)]
+  })
+  return {module, tests}
+}
+
 /**
  * Use to reuse a compiler session across test suites.
  * Return a compilation function that tracks input hashes for cache validation.
  */
-export function suiteCompiler({binary, compiler}) {
+export function suiteCompiler({binary, compiler, standalone}) {
   let session, inputs
   function read(file) {
     const bytes = readFileSync(file)
@@ -69,7 +109,7 @@ export function suiteCompiler({binary, compiler}) {
     return {tests, module}
   }
   return job => {
-    try { return compile(job) }
+    try { return standalone ? standaloneSuite(standalone, job) : compile(job) }
     catch (error) { return {error: error.message} }
   }
 }
@@ -124,9 +164,9 @@ function startWorker(data) {
  * Use to compile test entries with bounded parallelism.
  * Reuse cached results and yield individual results in input order.
  */
-export async function* compileTests(entries, list, jobs) {
-  const binary = compilerBinary()
-  const compiler = hash(binary)
+export async function* compileTests(entries, list, jobs, standalone) {
+  const binary = standalone ? null : compilerBinary()
+  const compiler = standalone ? null : hash(binary)
   const workers = []
   let shared, serial
   try {
@@ -136,6 +176,12 @@ export async function* compileTests(entries, list, jobs) {
         if (item.error !== undefined) continue
         const {file, block} = item
         const entry = resolve(file)
+        // Standalone test modules do not report the dependency hashes needed by the cache.
+        if (standalone) {
+          item.entry = entry
+          queue.push(item)
+          continue
+        }
         const key = block ? entry + '\0' + block.index : entry
         const path = join(cacheDir, hash(key) + '.json')
         item.result = cached(path, entry, compiler, list, block)
@@ -145,10 +191,10 @@ export async function* compileTests(entries, list, jobs) {
         }
       }
       if (queue.length === 1 && !workers.length) {
-        serial ??= suiteCompiler({binary, compiler})
+        serial ??= suiteCompiler({binary, compiler, standalone})
         queue[0].result = serial(queue[0])
       } else if (queue.length) {
-        shared ??= {binary: compilerModule(binary), compiler}
+        shared ??= standalone ? {standalone} : {binary: compilerModule(binary), compiler}
         while (workers.length < Math.min(jobs, queue.length)) workers.push(startWorker(shared))
         const tasks = []
         for (const item of queue) {

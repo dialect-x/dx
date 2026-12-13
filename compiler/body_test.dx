@@ -511,3 +511,16 @@
         {slot 1 value {type b op (Primitive "array/literal" _)}}))}}) _)})
         (signature/same a b))
       (_ false))))
+
+(test "typed let and let/* supply the expected type to generic initializers"
+  (let index (index-of "(fn (empty A) [] (array/T A) (array/literal _)) (fn f [] i32/T (let (xs (array/T i32/T)) (empty) (let/* [((ys (array/T bool/T)) (empty))] (+ (array/length xs) (array/length ys)))))")
+    (match (body/check index (signature index "f"))
+      ((Ok {op (Let (:array {value {type a}}) {op (Let (:array {value {type b}}) _)})})
+        (and (text/= (signature/render-type a) "(array/T i32/T)") (text/= (signature/render-type b) "(array/T bool/T)")))
+      (_ false))))
+
+(test "a typed discard still checks its initializer"
+  (let index (index-of "(fn f [] bool/T (let (_ i32/T) true false))")
+    (match (body/check index (signature index "f"))
+      ((Err _) true)
+      (_ false))))

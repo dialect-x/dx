@@ -5,6 +5,7 @@
 (import signature)
 (import source)
 (import std/option)
+(import suite)
 (import symbol)
 (import std/array)
 (import std/cli)
@@ -12,7 +13,7 @@
 (import std/set)
 (import std/text)
 
-(enum/private Query (Function) (Signature) (Body) (Check) (Emit) (Build) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Check) (Emit) (Build) (Tests) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -22,13 +23,14 @@
     ((Check) "check")
     ((Emit) "emit")
     ((Build) "build")
+    ((Tests) "tests")
     ((Type) "type")
     ((Trait) "trait")
     ((Global) "global")))
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Check) (Emit) (Build)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Check) (Emit) (Build) (Tests)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -117,7 +119,7 @@
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (let/* [
-    (all (match query ((:or (Check) (Build)) true) (_ false)))
+    (all (match query ((:or (Check) (Build) (Tests)) true) (_ false)))
     (_ (if all
       (if (or (!= (array/length names) 0) (match owner ((Some _) true) (_ false)))
         (raise (text/format (spelling query) " takes no names or --from")) ())
@@ -130,6 +132,8 @@
       ((Check)
         (variant _ Ok (variant _ Lines
           (array/map (try/result (graph/check input index) :map-error signature/format-error) describe))))
+      ((Tests)
+        (variant _ Ok (variant _ Module (try/result (suite/compile input index) :map-error signature/format-error))))
       ((Build)
         (variant _ Ok (variant _ Module (try/result (emit-entry input index start (array/literal text/T "main") true)))))
       ((Emit)
@@ -154,6 +158,6 @@
         (lambda [entry standard] (new Input entry standard)))
       (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (cli/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Emit) (variant _ Build) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (cli/rest "name" "Local or qualified names. Omit for check or build. Give public functions for emit.")
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Check) (variant _ Emit) (variant _ Build) (variant _ Tests) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+      (cli/rest "name" "Local or qualified names. Omit for check, build or tests. Give public functions for emit.")
       run)))

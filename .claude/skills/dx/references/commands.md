@@ -558,7 +558,13 @@ Use `--` before a path starting with a dash.
   (= (+ 20 22) 42))
 ```
 
-The runner compiles uncached files and Markdown blocks in parallel.
+For migration checks, put `--compiler FILE.wasm` immediately after `./dx test` to use a trusted [standalone compiler](../../../../README.md#bootstrap-the-standalone-compiler).
+Run from the repository root with source files under that directory.
+Wasmtime grants the compiler access to the working directory and resolves `std/` from there.
+This mode compiles complete files even for `--list`, bypasses the compilation cache and reports the failing expression without captured comparison values.
+Use the default compiler for Markdown and for language features outside the self-hosting subset.
+
+The default runner compiles uncached files and Markdown blocks in parallel.
 The default limit is four workers or the available CPU count, whichever is lower.
 Use `--jobs 1` for serial compilation or `--jobs N` for a positive limit.
 The runner prepares at most 32 suites at a time.

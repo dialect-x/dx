@@ -5,7 +5,7 @@ import {codeBlocks} from './markdown.mjs'
 import {availableParallelism} from 'node:os'
 import {compileTests} from './test-compiler.mjs'
 
-const usage = 'Usage: dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]'
+const usage = 'Usage: dx test [--compiler FILE.wasm] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]'
 let list = false
 let filter = ''
 let firstSeed = 0
@@ -13,6 +13,11 @@ let cases = 100
 let jobs = Math.min(4, availableParallelism())
 const paths = []
 const args = process.argv.slice(2)
+let standalone
+if (args[0] === '--compiler' && args[1]) {
+  standalone = resolve(args[1])
+  args.splice(0, 2)
+}
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]
   if (arg === '--list') list = true
@@ -187,7 +192,7 @@ try {
   for (const path of paths.length ? paths : ['.']) discover(path)
   if (files.size) {
     const broken = new Set()
-    for await (const {file, result, error} of compileTests(suites(), list, jobs)) {
+    for await (const {file, result, error} of compileTests(suites(), list, jobs, standalone)) {
       let message = error ?? result.error
       if (message === undefined) {
         try { await run(file, result) }

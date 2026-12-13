@@ -451,6 +451,10 @@ wasmtime "$work/measure.wasm" --unit bytes '🙂'
 ```
 
 The example prints `4`.
+To try the experimental test compiler, run `./dx test --compiler "$work/dx.wasm" tests/enum_values_test.dx tests/random_test.dx` from the same shell.
+Use a trusted compiler because the runner grants it access to the working directory.
+Some test files still require language features available only in the production compiler.
+
 Keep `dx.wasm` as the seed for the next build.
 The bootstrap helper uses Node.js and Wasmtime to compile the checkout once and requires a new output path.
 

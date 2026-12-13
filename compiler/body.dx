@@ -190,11 +190,21 @@
   (let arm (new Arm (get binding pattern) (variant _ None) result)
     (new Expr form (get result type) (variant Op Match value (array/literal Arm arm)))))
 
-(fn/private destructure [(scope Scope) (form reader/Form) (token reader/Form) (init reader/Form)
+(fn/private initializer [(scope Scope) (binder reader/Form) (init reader/Form)] (result/T Binding signature/Error)
+  (match (get binder value)
+    ((Group 40 (:array token annotation))
+      (let/* [
+        (type (try/result (signature/annotation (get scope context) annotation)))
+        (value (try/result (infer scope init (variant _ Some type))))]
+        (do (try/result (require-type scope type value "binding"))
+          (variant _ Ok (new Binding token value)))))
+    (_ (variant _ Ok (new Binding binder (try/result (infer scope init)))))))
+
+(fn/private destructure [(scope Scope) (form reader/Form) (item Binding)
   (rest (-> Scope (result/T Expr signature/Error)))] (result/T Expr signature/Error)
   (let/* [
-    (value (try/result (infer scope init)))
-    (binding (try/result (pattern/binding (get scope context) (get scope source) (get value type) token (set/create))))
+    (value (get item value))
+    (binding (try/result (pattern/binding (get scope context) (get scope source) (get value type) (get item token) (set/create))))
     (result (try/result (apply rest (enter scope (get binding parameters)))))]
     (variant _ Ok (projected form value binding result))))
 
@@ -206,14 +216,18 @@
       (variant _ Ok (new Expr form (get value type) (variant Op Let (array/of-vector out) value))))
     (let item (array/get items i)
       (match (get item value)
-        ((Group 40 (:array (:as {value (Symbol _)} token) init))
-          (let value (try/result (infer scope init))
-            (do (vector/push out (new Binding token value))
-              (bindings (bind scope token (get value type)) form items (+ i 1) out body expected guide))))
-        ((Group 40 (:array (:as {value (Group (:or 91 123) _)} token) init))
-          (let result (try/result (destructure scope item token init
-            (lambda [local] (bindings local form items (+ i 1) (vector/create) body expected guide))))
-            (variant _ Ok (new Expr form (get result type) (variant Op Let (array/of-vector out) result)))))
+        ((Group 40 (:array binder init))
+          (let entry (try/result (initializer scope binder init))
+            (match (get (get entry token) value)
+              ((Symbol _)
+                (do (vector/push out entry)
+                  (bindings (bind scope (get entry token) (get (get entry value) type))
+                    form items (+ i 1) out body expected guide)))
+              ((Group (:or 91 123) _)
+                (let result (try/result (destructure scope item entry
+                  (lambda [local] (bindings local form items (+ i 1) (vector/create) body expected guide))))
+                  (variant _ Ok (new Expr form (get result type) (variant Op Let (array/of-vector out) result)))))
+              (_ (raise (error scope binder "unsupported let/* binding"))))))
         (_ (raise (error scope item "unsupported let/* binding")))))))
 
 (fn/private local [(scope Scope) (name text/T)] (option/T Local)
@@ -1353,14 +1367,15 @@
       (conditional scope form condition yes no expected guide))
     ((Group 40 (:as (:array (:as {value (Symbol "if")} token) :rest) items))
       (raise (error scope token (text/format "'if' expects 3 arguments, got " (- (array/length items) 1)))))
-    ((Group 40 (:array {value (Symbol "let")} (:as {value (Symbol _)} token) init body))
-      (let/* [
-        (value (try/result (infer scope init)))
-        (result (try/result (infer (bind scope token (get value type)) body expected :guide guide)))]
-        (variant _ Ok (new Expr form (get result type)
-          (variant Op Let (array/literal Binding (new Binding token value)) result)))))
-    ((Group 40 (:array {value (Symbol "let")} (:as {value (Group (:or 91 123) _)} token) init body))
-      (destructure scope form token init (lambda [local] (infer local body expected :guide guide))))
+    ((Group 40 (:array {value (Symbol "let")} binder init body))
+      (let entry (try/result (initializer scope binder init))
+        (match (get (get entry token) value)
+          ((Symbol _)
+            (let result (try/result (infer (bind scope (get entry token) (get (get entry value) type)) body expected :guide guide))
+              (variant _ Ok (new Expr form (get result type) (variant Op Let (array/literal Binding entry) result)))))
+          ((Group (:or 91 123) _)
+            (destructure scope form entry (lambda [local] (infer local body expected :guide guide))))
+          (_ (raise (error scope binder "unsupported let binding"))))))
     ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} body))
       (bindings scope form items 1 (vector/create) body expected guide))
     ((Group 40 (:as (:array {value (Symbol "do")} :rest) items))

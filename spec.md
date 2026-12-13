@@ -527,6 +527,10 @@ Only uncached suites need compilation.
 The runner executes the selected cases in discovery order with a fresh instance per case.
 Use `./dx test --jobs 1` for a serial comparison.
 
+Use `./dx test --compiler FILE.wasm` to compile source tests with a [standalone compiler](README.md#bootstrap-the-standalone-compiler).
+The same runner handles filtering, ordered reporting and property replay.
+This experimental path recompiles files and supports only the language subset implemented in dX.
+
 [Wasm debug names](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) now cover types, struct fields, control labels, element segments and data segments.
 The reader checks nested maps independently for each owner and reports malformed metadata at its byte offset.
 
@@ -749,12 +753,11 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Compile named boolean tests in the dX backend.
-Start with [the enumeration tests](tests/enum_values_test.dx) and expose each body as a nullary function returning `bool/T` under the production `dx.test:` export name.
-Compare names, outcomes, failure locations and isolation with `./dx test`.
-Preserve private helpers and source ranges, skip imported tests and diagnose duplicate names.
-Then add seeded tests and run the repository suite to identify remaining gaps.
-Prioritize mutable globals for tests that track order and side effects, such as [the discard tests](tests/discards_test.dx).
+Implement mutable scalar globals in the dX compiler.
+Start with `(global (mut seen) i32/T 0)`, `global/get` and `global/set` in [the discard tests](tests/discards_test.dx).
+Check initializer types, mutability, ordering of effects and isolation across test instances.
+Share the Wasm global index space with text literals and omit unreachable globals.
+Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -988,6 +991,14 @@ The [time command](examples/time.dx) runs against deterministic clock and proces
 The release check compiles every example command with the same rebuilt compiler and validates its WasmGC output.
 The rebuilt [location command](tools/locate.dx) reads source maps through a derived record decoder.
 Its comparisons include Unicode filenames, invalid JSON, an invalid array member, a missing field and an integer outside the signed 32-bit range.
+
+The [test compiler](compiler/suite.dx) turns entry-file tests into private function definitions with their original body forms.
+Each exported `dx.test:NAME` returns a boolean and optionally accepts one signed 32-bit seed.
+The `dx.tests` custom section stores a pair of little-endian 32-bit UTF-16 offsets per test in export order.
+The first offset includes the beginning of the body and the second points just past its end.
+The runner recovers the expression and Unicode scalar location from the source.
+Imported tests stay out of the suite.
+The standalone compiler checks explicit local annotations in `let` and `let/*` and passes the expected type into generic initializers.
 
 The same compiler builds the [repository search scanner](tools/search.dx) and compares its hits with `./dx search` on the scanner source.
 Only the hit callback survives when the host requests scanning and path transfer.

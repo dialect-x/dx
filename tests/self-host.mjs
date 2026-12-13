@@ -36,6 +36,51 @@ function rebuildCommand(cwd) {
   return rebuilt
 }
 
+function checkSuites(command, cwd) {
+  const launcher = fileURLToPath(new URL('../dx', import.meta.url))
+  function compare(args, status, dir = process.cwd()) {
+    const options = {cwd: dir, encoding: 'utf8'}
+    const reference = spawnSync(launcher, ['test', ...args], options)
+    const actual = spawnSync(launcher, ['test', '--compiler', command, ...args], options)
+    assert.equal(reference.status, status, reference.stderr)
+    assert.equal(actual.status, status, actual.stderr)
+    assert.equal(actual.stdout, reference.stdout)
+    assert.equal(actual.stderr, reference.stderr)
+  }
+  const files = ['tests/enum_values_test.dx', 'tests/random_test.dx', 'compiler/body_test.dx']
+  compare(['--list', ...files], 0)
+  compare(['--jobs', '2', '--seed', '-2', '--cases', '5', ...files], 0)
+  writeFileSync(join(cwd, 'helper.dx'), '(fn ok [] bool/T true) (test "imported" false)', {flag: 'wx'})
+  writeFileSync(join(cwd, 'suite.dx'), `(import helper)
+(memory scratch 1)
+(fn/private fresh [] bool/T
+  (let n (memory/load-i32 scratch 0)
+    (do (memory/store-i32 scratch 0 1) (= n 0))))
+(test "isolated" (and (fresh) (helper/ok)))
+(test "fresh cases" [seed] (fresh))
+(test "false 🙂" false)
+(test "replay" [n]
+  (! (= n 2)))`.replaceAll('\n', '\r\n'), {flag: 'wx'})
+  compare(['--cases', '4', 'suite.dx'], 1, cwd)
+  compare(['--filter', 'fresh', 'suite.dx'], 0, cwd)
+  compare(['--seed', '2', '--cases', '1', '--filter', 'replay', 'suite.dx'], 1, cwd)
+  const compile = input => spawnSync('wasmtime', [...features, command, 'tests'], {input})
+  const empty = compile('(fn unused [] bool/T true)')
+  assert.equal(empty.status, 0, empty.stderr.toString())
+  assert.deepEqual(WebAssembly.Module.exports(new WebAssembly.Module(empty.stdout)), [])
+  for (const [source, diagnostic] of [
+    ['(test "dup" true)\n(test "dup" false)', /2:2: duplicate test 'dup'/],
+    ['(test "bad" 1)', /1:13: function result expects bool\/T/],
+    ['(test "bad" [a b] true)', /expected .*seed/],
+    ['(test "   " true)', /expected .*boolean-expression/],
+  ]) {
+    const result = compile(source)
+    assert.equal(result.status, 1)
+    assert.equal(result.stdout.length, 0)
+    assert.match(result.stderr.toString(), diagnostic)
+  }
+}
+
 const bootstrap = createCompilerSession(readFile)
 const diagnostics = []
 for (const invalid of [
@@ -72,6 +117,7 @@ const hits = execFileSync('./dx', ['search', term, 'tools/search.dx'], {encoding
 const cwd = mkdtempSync(join(tmpdir(), 'dx seed '))
 try {
   const command = rebuildCommand(cwd)
+  checkSuites(command, cwd)
   const {seed, sources, standardLibrary} = prepare((file, names) =>
     execFileSync('wasmtime', [...features, '--dir', '.', command, '--std', '--entry', file, 'emit', ...names]))
   writeFileSync(join(cwd, 'seed.wasm'), seed, {flag: 'wx'})

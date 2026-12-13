@@ -15,6 +15,18 @@ It checks that `main` is public, takes no arguments and returns unit.
 The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
 Use `tests/commands.sh self-host` to exercise the command and the in-memory compiler together.
 
+## Compiling tests
+
+Run `./dx test --compiler FILE.wasm tests/enum_values_test.dx tests/random_test.dx` from the repository root with a freshly rebuilt compiler.
+Compare against the same command without `--compiler FILE.wasm`.
+For a full migration sweep, omit the file names and count passed tests separately from files that fail to compile.
+A file error prevents all its tests from running.
+
+Use the standalone query `--std --entry tests/random_test.dx tests` to inspect the Wasm directly.
+Follow `suite/compile` for test definitions, `binary/with-custom` for source ranges and `standaloneSuite` in `tools/test-compiler.mjs` for runner integration.
+An entry with no tests emits a valid module with no function exports.
+Exercise this boundary alongside duplicate names, private helpers, Unicode columns and seeded replay with `tests/commands.sh self-host`.
+
 ## Looking up declarations
 
 Run `./dx run compiler/lookup.dx fn map < std/array.dx` to locate the name token of a generic function.
