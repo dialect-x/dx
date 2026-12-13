@@ -620,7 +620,7 @@ fn function_template(
       type_params: [],
       params,
       forwarding: None,
-      projection_inputs: None,
+      projection_binding: None,
       defaults: [],
       result: Symbol("bool/T"),
       body,
@@ -714,7 +714,7 @@ fn function_template(
     type_params,
     params,
     forwarding: None,
-    projection_inputs: None,
+    projection_binding: None,
     defaults,
     result,
     body,
@@ -1918,6 +1918,7 @@ fn Scope::check_let_chain(
                       params,
                       forms[1],
                       index,
+                      ops,
                     ),
                   )
                 Forward(target, args, direct) =>

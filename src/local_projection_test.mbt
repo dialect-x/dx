@@ -150,3 +150,59 @@ test "local projection callback errors point to the current lambda" {
   }
   assert_eq(err, Some(@dx.CannotInferLambdaParameterAt("", 5, 20, "item")))
 }
+
+///|
+test "local projection callbacks resolve fixed receiver aliases before shadowing" {
+  let source =
+    #|(fn flag [(f (-> bool/T bool/T))] bool/T (f true))
+    #|(fn number [(f (-> i32/T i32/T))] i32/T (f 42))
+    #|(fn answer [] i32/T
+    #|  (let/* [(id (lambda [x] x))
+    #|    (run flag)
+    #|    (flag number)]
+    #|    (if (run id) (flag id) 0)))
+    #|(export "probe" answer)
+    #|(fn main [] unit/T ())
+  for command in [false, true] {
+    let plain = @dx.compile_source_with_loader(source, _ => "", command~)
+    for
+      (col, expected) in [(14, "(-> bool/T bool/T)"), (24, "(-> i32/T i32/T)")] {
+      let answers = []
+      let wat = @dx.compile_source_with_loader(
+        source,
+        _ => "",
+        command~,
+        type_at=(7, col, fn(ty) { answers.push(ty) }),
+      )
+      assert_eq(answers, [expected])
+      assert_eq(wat, plain)
+    }
+    for
+      (annotation, col, name, wanted, got) in [
+        ("bool/T", 24, "flag", "i32/T", "bool/T"),
+        ("i32/T", 14, "run", "bool/T", "i32/T"),
+      ] {
+      let fixed = source.replace(old="[x]", new="[(x \{annotation})]")
+      let err = try {
+        ignore(@dx.compile_source_with_loader(fixed, _ => "", command~))
+        None
+      } catch {
+        err => Some(err)
+      }
+      assert_eq(
+        err,
+        Some(
+          @dx.ArgumentTypeAt(
+            "",
+            7,
+            col,
+            name,
+            1,
+            "(-> \{wanted} \{wanted})",
+            "(-> \{got} \{got})",
+          ),
+        ),
+      )
+    }
+  }
+}

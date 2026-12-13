@@ -65,7 +65,7 @@ fn visit_mentions(
   forms : Array[Form],
   visit : (String) -> Unit,
   called? : (String, Bool) -> Unit,
-  callback? : (Form, ArrayView[Form], Int32, String) -> Bool,
+  callback? : (Form, ArrayView[Form], Int32, String, Bool) -> Bool,
 ) -> Unit {
   let tasks : Array[MentionTask] = []
   let hidden : Map[String, Int32] = Map([])
@@ -122,22 +122,17 @@ fn visit_mentions(
           tasks.push(Enter(input.binding_target().0))
         }
       }
-      Scan(List([Symbol("apply"), Symbol(id), .. args])) if called is Some(call) => {
-        if hidden.get(id).unwrap_or(0) == 0 {
-          call(id, false)
-        }
-        for arg in args {
-          tasks.push(Scan(arg))
-        }
-      }
-      Scan(List([Symbol(id) as head, .. args])) if called is Some(call) => {
+      Scan(List([Symbol("apply"), Symbol(id) as head, .. args]) as expr)
+      | Scan(List([Symbol(id) as head, .. args]) as expr) if called
+        is Some(call) => {
+        let direct = !(expr is List([Symbol("apply"), Symbol(_), ..]))
         let visible = hidden.get(id).unwrap_or(0) == 0
         if visible {
           // A positional wrapper cannot expose its target's argument labels.
-          if args.any(arg => arg is Keyword(_)) {
+          if direct && args.any(arg => arg is Keyword(_)) {
             visit(id)
           } else {
-            call(id, true)
+            call(id, direct)
           }
         }
         for i, arg in args {
@@ -145,7 +140,7 @@ fn visit_mentions(
             callback is Some(accept) &&
             arg is Symbol(name) &&
             hidden.get(name).unwrap_or(0) == 0 &&
-            accept(head, args, i, name) {
+            accept(head, args, i, name, direct) {
             continue
           }
           tasks.push(Scan(arg))

@@ -893,7 +893,7 @@ A lambda bound by `let` or `let/*` can infer its inputs from one direct call suc
 
 When the call is the final expression and each name in the alias chain appears only in the next alias or the call, the compiler can optimize it like a direct application. Other mentions, including field shorthand, can prevent that optimization.
 
-A **projection** is a lambda that returns one of its parameters directly. An unannotated local projection can specialize independently at each use. The checker counts direct calls, `apply` and arguments passed to a generic function’s declared callback parameter. Plain aliases in the same binding chain share the projection. Other value uses such as storing or comparing the function keep one signature.
+A **projection** is a lambda that returns one of its parameters directly. An unannotated local projection can specialize independently at each use. The checker counts direct calls, `apply` and arguments passed to a declared callback parameter. Both concrete and generic functions can receive a projection, as can function parameters with a known signature. Plain aliases in the same binding chain share the projection. Other value uses such as storing or comparing the function keep one signature.
 
 ```dx
 (test "a local identity works at two types"
@@ -917,6 +917,24 @@ For example, `invoke` declares its first parameter as a function. The type of `i
     (and (invoke keep true)
       (= (invoke :item 42 :f keep) 42))))
 ```
+
+A receiver alias keeps the signature it had when bound. In this example, `check` still expects a boolean callback after the local name `flag` starts referring to `number`.
+
+```dx
+(fn flag [(f (-> bool/T bool/T))] bool/T (f true))
+(fn number [(f (-> i32/T i32/T))] i32/T (f 42))
+(fn receive [(f (-> bool/T bool/T))] (-> bool/T bool/T) f)
+
+(test "a receiver alias keeps its original callback signature"
+  (let/* [(keep (lambda [x] x))
+    (check flag)
+    (flag number)]
+    (and (check keep)
+      (= (apply flag keep) 42)
+      (ref/same (receive keep) (receive keep)))))
+```
+
+When a receiver returns the callback, repeated uses of one projection at the same signature return the same function object. Aliases share that object. Separately bound lambdas have distinct identities even when the compiler shares their code.
 
 A **forwarding lambda** can also specialize at repeated calls. Pass every input exactly once to a generic function, in any order. The caller’s expressions run once each from left to right before the function receives the reordered values. A named target can take [argument labels](language.md#argument-labels) inside the lambda. The checker resolves the target at the binding and checks its trait bounds independently at each use.
 

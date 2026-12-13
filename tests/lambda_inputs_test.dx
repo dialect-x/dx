@@ -517,3 +517,70 @@
     (and (invoke keep true)
       (= (invoke keep 42) 42)
       (= (run (lambda [n] (+ n 1))) 42))))
+
+(fn/private read-flag [(f (-> bool/T bool/T))] bool/T (f true))
+(fn/private read-number [(f (-> i32/T i32/T))] i32/T (f 42))
+
+(test "fixed receivers specialize a projection at each argument"
+  (let keep (lambda [x] x)
+    (and (read-flag keep) (= (read-number keep) 42))))
+
+(test "receiver aliases keep their targets after shadowing"
+  (let/* [(flag read-flag)
+    (keep (lambda [x] x))
+    (read-flag read-number)
+    (number read-flag)
+    (call invoke)
+    (invoke 0)]
+    (and (flag keep)
+      (= (number keep) 42)
+      (call :x true :f keep)
+      (= (apply call keep 42) 42))))
+
+(test "receiver aliases after the projection preserve positional calls"
+  (let/* [(keep (lambda [x] x))
+    (flag read-flag)
+    (again flag)
+    (flag read-number)]
+    (and (apply again keep) (= (apply flag keep) 42))))
+
+(fn/private run-both [(left (-> (-> bool/T bool/T) bool/T))
+  (right (-> (-> i32/T i32/T) i32/T))] bool/T
+  (let keep (lambda [x] x)
+    (and (left keep) (= (right keep) 42))))
+
+(test "function parameters can receive the same projection at different types"
+  (run-both read-flag read-number))
+
+(test "storing a projection used with a fixed receiver preserves identity"
+  (let/* [(keep (lambda [x] x))
+    (stored (array/literal (-> bool/T bool/T) keep))]
+    (and (read-flag keep)
+      (read-flag keep)
+      (ref/same keep (array/get stored 0)))))
+
+(fn/private receive [(f (-> bool/T bool/T))] (-> bool/T bool/T) f)
+
+(test "returning a projection preserves identity per binding and signature"
+  (let/* [(keep (lambda [x] x))
+    (alias keep)
+    (other (lambda [x] x))]
+    (and (ref/same (receive keep) (receive alias))
+      (! (ref/same (receive keep) (receive other)))
+      (ref/same (receive other) (apply receive other))
+      (= (read-number keep) 42))))
+
+(test "nested callbacks capture the projection from its defining frame"
+  (let/* [(keep (lambda [x] x))
+    (make (lambda [] (lambda [] (receive keep))))
+    (read (make))]
+    (and (ref/same (read) (receive keep))
+      (ref/same (read) (apply (make)))
+      (= (read-number keep) 42))))
+
+(test "projection initializers dominate uses in both branches"
+  (let/* [(keep (lambda [x] x))
+    (pick (lambda [(flag bool/T)]
+      (if flag (receive keep) (apply receive keep))))]
+    (and (ref/same (pick false) (pick true))
+      (ref/same (pick true) (receive keep)))))

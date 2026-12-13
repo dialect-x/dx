@@ -177,6 +177,16 @@ fn Scope::local_forwarder(
 }
 
 ///|
+/// The generic template shares code. Function values belong to the
+/// individual let binding and are initialized once per concrete signature.
+priv struct ProjectionBinding {
+  inputs : ArrayView[Form]
+  frame : Array[ValueType]
+  ops : Array[CheckedExpr]
+  slots : Map[Int32, Int32]
+}
+
+///|
 fn Scope::local_projection(
   self : Scope,
   binder : Form,
@@ -184,6 +194,7 @@ fn Scope::local_projection(
   inputs : ArrayView[Form],
   body : Form,
   result : Int32,
+  ops : Array[CheckedExpr],
 ) -> FunctionTemplate raise CompileError {
   let names = Set([])
   for input in inputs {
@@ -207,7 +218,7 @@ fn Scope::local_projection(
         type_params: vars,
         params,
         forwarding: None,
-        projection_inputs: None,
+        projection_binding: None,
         defaults: [],
         result: params[result].1,
         body: params[result].0,
@@ -227,7 +238,15 @@ fn Scope::local_projection(
     self.registry.observe_type(body, Rigid(template.type_params[result]))
   }
   // Keep source names on the binding, never on the shared specialization.
-  { ..template, projection_inputs: Some(inputs), }
+  {
+    ..template,
+    projection_binding: Some({
+      inputs,
+      frame: self.extra_locals,
+      ops,
+      slots: Map([]),
+    }),
+  }
 }
 
 ///|
@@ -238,33 +257,63 @@ priv struct LocalLambdaUse {
 }
 
 ///|
+priv enum CallbackReceiver {
+  Declared(FunctionTemplate)
+  Closure(Int32)
+}
+
+///|
+/// Resolve a receiver without creating captures or requesting specialization.
+/// An unknown local still shadows a declaration of the same name.
+fn Scope::callback_receiver(
+  self : Scope,
+  name : String,
+  bound : Map[String, CallbackReceiver?],
+) -> CallbackReceiver? {
+  if bound.get(name) is Some(receiver) {
+    return receiver
+  }
+  match self.local_binding(name) {
+    Some(GenericAlias(t, _)) => Some(Declared(t))
+    Some(RuntimeLocal(_, ClosureType(index, _), _)) => Some(Closure(index))
+    Some(_) => None
+    None => {
+      guard self.visible_call_name(name) is Some(resolved) &&
+        self.registry.templates.get(self.declaration_key(resolved)) is Some(t) else {
+        return None
+      }
+      Some(Declared(t))
+    }
+  }
+}
+
+///|
 /// Only an explicit function parameter supplies a callback context. A bare
 /// generic parameter may store or compare the value instead. Leave invalid
 /// calls to the ordinary checker so this scan never changes error order.
 fn Scope::projection_callback(
   self : Scope,
+  receiver : CallbackReceiver,
   head : Form,
   args : ArrayView[Form],
   index : Int32,
+  direct~ : Bool,
 ) -> Bool raise CompileError {
-  guard head is Symbol(name) &&
-    self.valid_local_callee(name) &&
-    self.visible_call_name(name) is Some(resolved) else {
-    return false
-  }
-  let target = match self.local_binding(name) {
-    Some(GenericAlias(t, _)) => t
-    None => {
-      guard self.registry.templates.get(self.declaration_key(resolved))
-        is Some(t) else {
-        return false
-      }
-      t
+  let target = match receiver {
+    Closure(id) => {
+      let signature = self.records.signatures[id]
+      return signature.length() == args.length() + 1 &&
+        signature[index] is ClosureType(_, _)
     }
-    _ => return false
+    Declared(t) => t
   }
-  if target.type_params.is_empty() {
-    return false
+  if !direct {
+    return args.length() == target.params.length() &&
+      self.records.expand_outer_aliases(
+        target.params[index].1,
+        target.type_params,
+      )
+      is List([Symbol("->"), ..])
   }
   let (ordered, positions, _) = self.registry.call_operands(
     target, head, false, args,
@@ -294,7 +343,7 @@ fn Scope::local_lambda_uses(
 ) -> Map[Int32, LocalLambdaUse] {
   let uses = Map([])
   let active : Map[String, LocalLambdaUse] = Map([])
-  let bound = Set([])
+  let bound : Map[String, CallbackReceiver?] = Map([])
   fn inspect(expr : Form) -> Unit {
     if active.is_empty() {
       return
@@ -302,14 +351,21 @@ fn Scope::local_lambda_uses(
     visit_mentions(
       [expr],
       name => if active.get(name) is Some(usage) { usage.escapes = true },
-      callback=fn(head, args, i, name) {
+      callback=fn(head, args, i, name, direct) {
         guard active.get(name) is Some(usage) &&
           usage.projection &&
           head is Symbol(target) &&
-          !bound.contains(target) else {
+          (!direct || self.valid_local_callee(target)) &&
+          self.callback_receiver(target, bound) is Some(receiver) else {
           return false
         }
-        let accepted = self.projection_callback(head, args, i) catch {
+        let accepted = self.projection_callback(
+          receiver,
+          head,
+          args,
+          i,
+          direct~,
+        ) catch {
           _ => false
         }
         if accepted {
@@ -351,7 +407,13 @@ fn Scope::local_lambda_uses(
       inspect(init)
       pattern_names(binder.binding_target().0, name => active.remove(name))
     }
-    pattern_names(binder.binding_target().0, name => bound.insert(name))
+    // Snapshot the target before installing the binder, including for
+    // self-shadowing aliases. Later rebindings must not redirect an alias.
+    if binder is Symbol(name) && name != "_" && init is Symbol(source) {
+      bound[name] = self.callback_receiver(source, bound)
+    } else {
+      pattern_names(binder.binding_target().0, name => bound[name] = None)
+    }
     position += 1
     tail = body
   }

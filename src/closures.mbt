@@ -157,16 +157,71 @@ fn Scope::lookup(
     return { ty, op: Plain(""), operands: [], }
   }
   let index = self.registry.specialize(template, types, self.records)
-  if self.records.named_closures.get(index) is Some(value) {
-    self.registry.observe_type(form, value.ty)
-    return value
+  let adapter = self.records.named_closures
+    .get(index)
+    .unwrap_or_else(() => {
+      let decl = self.registry.functions[index]
+      let parts = decl.params.map(param => param.1)
+      parts.push(decl.result)
+      let value = self.closure_adapter(parts, NamedFunction(index))
+      self.records.named_closures[index] = value
+      value
+    })
+  self.registry.observe_type(form, adapter.ty)
+  match template.projection_binding {
+    None => adapter
+    Some(binding) => self.projection_value(binding, index, adapter)
   }
-  let decl = self.registry.functions[index]
-  let parts = decl.params.map(param => param.1)
-  parts.push(decl.result)
-  let value = self.closure_adapter(parts, NamedFunction(index))
-  self.registry.observe_type(form, value.ty)
-  self.records.named_closures[index] = value
+}
+
+///|
+/// A returned callback can be compared by reference. Allocate the adapter
+/// in the defining frame even if its first use occurs in a branch or lambda.
+fn Scope::projection_value(
+  self : Scope,
+  binding : ProjectionBinding,
+  index : Int32,
+  adapter : CheckedExpr,
+) -> CheckedExpr {
+  let captures = []
+  let owner = for scope = self {
+    if physical_equal(scope.extra_locals, binding.frame) {
+      break scope
+    }
+    let ctx = scope.capture.unwrap()
+    if ctx.lambda_index is Some(id) {
+      captures.push((ctx, id))
+    }
+    continue ctx.parent
+  }
+  let slot = binding.slots
+    .get(index)
+    .unwrap_or_else(() => {
+      let slot = owner.allocate_slot(adapter.ty)
+      owner.bind_callee(slot, adapter)
+      binding.ops.push({
+        ty: UnitType,
+        op: LocalSet(slot),
+        operands: [adapter],
+      })
+      binding.slots[index] = slot
+      slot
+    })
+  let mut value : CheckedExpr = {
+    ty: adapter.ty,
+    op: LocalGet(slot),
+    operands: [],
+  }
+  let mut depth = 0
+  while captures.pop() is Some((ctx, id)) {
+    // Frame distance and local slot identify the value even through aliases.
+    let key = "[projection \{depth} \{slot}]"
+    let field = ctx.names
+      .get(key)
+      .unwrap_or_else(() => ctx.add_capture(key, value))
+    value = field.read_capture(id)
+    depth += 1
+  }
   value
 }
 
@@ -322,19 +377,33 @@ fn Scope::lexical_value(self : Scope, name : String) -> CheckedExpr? {
       guard ctx.parent.lexical_value(name) is Some(initializer) else {
         return None
       }
-      let slot : CaptureSlot = {
-        initializer,
-        target: ctx.parent.known_target(initializer),
-        used: false,
-        field: 0,
-      }
-      ctx.names[name] = slot
-      ctx.fields.push(slot)
-      slot
+      ctx.add_capture(name, initializer)
     }
   }
+  Some(slot.read_capture(index))
+}
+
+///|
+fn CaptureContext::add_capture(
+  self : CaptureContext,
+  name : String,
+  initializer : CheckedExpr,
+) -> CaptureSlot {
+  let slot : CaptureSlot = {
+    initializer,
+    target: self.parent.known_target(initializer),
+    used: false,
+    field: 0,
+  }
+  self.names[name] = slot
+  self.fields.push(slot)
+  slot
+}
+
+///|
+fn CaptureSlot::read_capture(slot : CaptureSlot, index : Int32) -> CheckedExpr {
   let ty = slot.initializer.ty
-  Some({
+  {
     ty,
     op: CaptureGet(index, slot),
     operands: [
@@ -344,7 +413,7 @@ fn Scope::lexical_value(self : Scope, name : String) -> CheckedExpr? {
         operands: [{ ty, op: LocalGet(0), operands: [], }],
       },
     ],
-  })
+  }
 }
 
 ///|

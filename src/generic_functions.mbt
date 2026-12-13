@@ -24,7 +24,7 @@ priv struct FunctionTemplate {
   type_params : Array[String]
   params : Array[(Form, Form)]
   forwarding : Forwarding?
-  projection_inputs : ArrayView[Form]?
+  projection_binding : ProjectionBinding?
   // Trailing parameters with defaults or optional payloads.
   defaults : Array[ParameterDefault]
   result : Form
@@ -2501,7 +2501,7 @@ fn Scope::function_type_arguments(
     }
     guard inferred is Some(ty) && hole is None else {
       if hole is None &&
-        template.projection_inputs is Some(inputs) &&
+        template.projection_binding is Some({ inputs, .. }) &&
         inputs[i] is Symbol(label) {
         if self.registry.token_location(inputs[i]) is Some((file, row, col, _)) {
           raise CannotInferLambdaParameterAt(file, row, col, label)
