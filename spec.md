@@ -214,6 +214,8 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Struct field recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) shares field labels across equivalent Wasm types. Debug names affect declarations and field accesses only after the reader determines structural identity.
 
+[Records with recursive callbacks](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) can be recovered from a two-member WasmGC recursion group with the record first and a function taking and returning that record second. The reader supports mutable and nullable callback fields, ordinary and tail calls through those fields, and equivalent groups at different type indices.
+
 [Wasm record names](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) survive recovery for singleton groups. GC slot equality and recursive array checks use typed references independently of their source names. Booleans can now be map keys and participate in derived hashes.
 
 [64-bit keys](tests/i64_hash_test.dx) work in maps, sets and records deriving `hash/Hash`. The hash uses both halves of the integer, and `duration/T` keys retain nanosecond precision.
@@ -282,7 +284,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Recover a [recursive record and callback](.claude/skills/dx/references/wasm-interop.md) from WasmGC. Start with a two-member recursion group containing a struct with one immutable non-null callback field and a function type taking and returning that struct. Recover an identity export of the group’s function type. Check the rebuilt module against an independently assembled consumer and reject a provider with a different group layout. Preserve positional type identity. Keep unrelated multi-member groups unsupported until they can be reproduced faithfully.
+Extend [recursive callback recovery](.claude/skills/dx/references/wasm-reader.md#records-with-recursive-callbacks) to a callback taking a record and returning a scalar. Start with `(struct Node [(value i32/T) (read (FnRef Node i32/T))])`. Use the declared result in the structural key, callback calls and standalone signature conflict checks. Verify a reader returning the stored value with an independent consumer. Reject an otherwise identical group with the wrong result width at link time.
 
 ## Design goals
 

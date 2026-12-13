@@ -1086,6 +1086,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   const depth = recover(deep, 'depth')
   assert.equal((depth.match(/\(struct\/private /g) ?? []).length, 133)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(compile(depth))).exports.depth(), 1)
+  checkRecursiveCallbacks(compile, recover, recoverAll)
   checkRecursiveRecords(compile, recover, recoverAll)
   checkRecordGroups(compile, recover, recoverAll)
   checkMixedGroups(compile, recover, recoverAll)
@@ -1103,6 +1104,95 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
       (func (export "run") (result i32) struct.new_default 0 ref.is_null))`)
     assert.ok(WebAssembly.validate(unsupported), type)
     assert.equal(recover(unsupported, 'run'), 'invalid')
+  }
+}
+
+function checkRecursiveCallbacks(compile, recover, recoverAll) {
+  const record = '(type $node (struct (field $visit (ref $callback))))'
+  const callback = '(type $callback (func (param (ref $node)) (result (ref $node))))'
+  const group = `(rec ${record} ${callback})`
+  const identity = '(func (export "identity") (type $callback) local.get 0)'
+  const consumer = new WebAssembly.Module(assemble(`(module ${group}
+    (import "lib" "identity" (func $identity (type $callback)))
+    (elem declare func $identity)
+    (func (export "run") (result i32) (local $item (ref $node))
+      ref.func $identity struct.new $node local.tee $item
+      local.get $item struct.get $node $visit call_ref $callback
+      local.get $item ref.eq))`))
+  const link = bytes => {
+    const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    return new WebAssembly.Instance(consumer, {lib}).exports
+  }
+  // Offset both indices and repeat the group with different debug names.
+  const duplicate = group.replaceAll('$node', '$other').replaceAll('$callback', '$second')
+  const prefix = '(type (func)) '.repeat(9)
+  const raw = assemble(`(module ${prefix} ${group} ${duplicate} ${identity}
+    (func (export "other") (type $second) local.get 0))`)
+  for (const source of [recover(raw, 'identity'), recoverAll(raw)]) {
+    assert.match(source, /\(visit \(FnRef (R\d+) \1\)\)/)
+    assert.equal(source.match(/\(struct /g).length, 1)
+    const rebuilt = compile(source)
+    for (const bytes of [raw, rebuilt, compile(recoverAll(rebuilt))]) {
+      assert.equal(link(bytes).run(), 1)
+    }
+  }
+  // Field mutability, nullability and position all contribute to the type.
+  const rich = `(rec (type $node (struct (field i32)
+    (field $visit (mut (ref null $callback))) (field (ref $callback)))) ${callback})`
+  const module = assemble(`(module ${rich} ${identity}
+    (func (export "read") (param (ref $node)) (result i32)
+      local.get 0 struct.get $node 0))`)
+  const caller = new WebAssembly.Module(assemble(`(module ${rich}
+    (import "lib" "identity" (func $id (type $callback)))
+    (import "lib" "read" (func $read (param (ref $node)) (result i32)))
+    (elem declare func $id)
+    (func (export "run") (result i32) (local $item (ref $node))
+      i32.const 42 ref.null $callback ref.func $id struct.new $node local.tee $item
+      ref.func $id struct.set $node $visit
+      local.get $item local.get $item struct.get $node $visit call_ref $callback call $read))`))
+  for (const bytes of [module, compile(recoverAll(module))]) {
+    const lib = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    assert.equal(new WebAssembly.Instance(caller, {lib}).exports.run(), 42)
+    assert.throws(() => link(bytes), WebAssembly.LinkError)
+  }
+  // The second group's field is canonicalized to the first callback type.
+  // A null field must still trap before the callback increments the counter.
+  const dispatch = assemble(`(module ${rich} ${rich.replaceAll('$node', '$other').replaceAll('$callback', '$second')}
+    ${identity}
+    (func (export "dispatch") (type $second)
+      local.get 0 local.get 0 struct.get $other $visit call_ref $second)
+    (func (export "tail") (type $callback)
+      local.get 0 local.get 0 struct.get $node $visit return_call_ref $callback))`)
+  const client = new WebAssembly.Module(assemble(`(module ${rich}
+    (import "lib" "apply" (func $apply (type $callback)))
+    (global $calls (export "calls") (mut i32) i32.const 0)
+    (func $step (type $callback)
+      global.get $calls i32.const 1 i32.add global.set $calls local.get 0)
+    (elem declare func $step)
+    (func (export "run") (result i32)
+      i32.const 42 ref.func $step ref.func $step struct.new $node
+      call $apply struct.get $node 0)
+    (func (export "missing") i32.const 0 ref.null $callback ref.func $step
+      struct.new $node call $apply drop))`))
+  for (const name of ['dispatch', 'tail']) {
+    for (const bytes of [dispatch, compile(recover(dispatch, name)), compile(recoverAll(dispatch))]) {
+      const apply = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
+      const api = new WebAssembly.Instance(client, {lib: {apply}}).exports
+      assert.equal(api.run(), 42)
+      assert.throws(api.missing, WebAssembly.RuntimeError)
+      assert.equal(api.calls.value, 1)
+    }
+  }
+  for (const body of [
+    `(rec ${callback} ${record}) ${identity}`,
+    `(rec (type $node (struct (field i32))) ${callback}) ${identity}`,
+    `(rec ${record} (type $callback (sub (func (param (ref $node)) (result (ref $node)))))) ${identity}`,
+    `${group} (func (export "identity") (param (ref $node)) (result (ref $node)) local.get 0)`,
+    `(rec ${record} ${callback} (type (struct))) ${identity}`,
+  ]) {
+    const wrong = assemble(`(module ${body})`)
+    assert.throws(() => link(wrong), WebAssembly.LinkError)
+    assert.equal(recover(wrong, 'identity'), 'signature')
   }
 }
 

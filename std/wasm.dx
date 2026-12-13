@@ -2469,10 +2469,11 @@
     (text/append (get ctx output) ")")
     (reconstruct (get join rest) (get join parent) (+ (get join position) 1) (get join stack))))
 
+(fn/private root-type [(ty Subtype)] bool/T
+  (and (get ty final) (match (get ty supertype) ((None) true) (_ false))))
+
 (fn/private final-root-type [(types TypeSection) (index i32/T)] bool/T
-  (and (singleton-group types index)
-    (let ty (array/get (get types types) index)
-      (and (get ty final) (match (get ty supertype) ((None) true) (_ false))))))
+  (and (singleton-group types index) (root-type (array/get (get types types) index))))
 
 ; The compiler sorts members of a recursive component by name. Preserve
 ; Wasm's positional identity even across decimal boundaries like 9 and 10.
@@ -2491,7 +2492,7 @@
 
 ; Resolve earlier groups first. References inside a group use relative
 ; positions until the entire ordered group has been compared.
-(enum/private AggregateTask (Visit i32/T bool/T) (Emit RecGroup i32/T))
+(enum/private AggregateTask (Visit i32/T bool/T) (Emit RecGroup i32/T i32/T))
 
 (fn/private in-group [(group RecGroup) (index i32/T)] bool/T
   (i32/less-unsigned (- index (get group first)) (get group count)))
@@ -2524,7 +2525,7 @@
 (fn/private member-fields [(types TypeSection) (index i32/T) (is-array bool/T) (fail ExpressionError)]
   (result/T (list/T FieldType) ExpressionError)
   (let ty (array/get (get types types) index)
-    (if (and (get ty final) (match (get ty supertype) ((None) true) (_ false)))
+    (if (root-type ty)
       (match (get ty composite)
         ((Struct fields) :when (! is-array) (variant _ Ok fields))
         ((Array field) :when (and is-array (get field mutable)) (variant _ Ok (list/prepend field (list/empty))))
@@ -2567,17 +2568,24 @@
   (rest (list/T AggregateTask)) (fail ExpressionError)] (result/T (list/T AggregateTask) ExpressionError)
   (let/* [(group (try-result (result/of-option (type-group types index) fail)))
     (first (get group first)) (count (get group count))
-    (end (+ first count))
+    ; Only aggregate members get declarations. The record field emits the
+    ; callback type, but both members participate in the connectivity check.
+    (has-callback (record-callback-group types group))
+    (members (if has-callback 1 count))
+    (end (+ first members))
     (array-start (first-array types first end))
-    (_ (if (bool/= is-array (>= index array-start)) () (return (variant _ Err fail))))
+    (_ (if (and (< index end) (bool/= is-array (>= index array-start))) () (return (variant _ Err fail))))
     (arrays (- end array-start))
     (_ (if (and (> arrays 1)
       (! (ordered-arrays types group array-start (array/repeat 0 arrays) 0 -1 false)))
       (return (variant _ Err fail)) ()))
     (graph (if (= count 1) (variant (option/T (digraph/T i32/T)) None)
       (variant option/T Some ((digraph/create i32/T)))))
-    (pending (try-result (iter/try-fold (iter/range first (+ first count))
-      (list/prepend (variant AggregateTask Emit group array-start) rest)
+    (_ (match graph
+      ((Some edges) :when has-callback (digraph/connect edges (+ first 1) first))
+      (_ false)))
+    (pending (try-result (iter/try-fold (iter/range first end)
+      (list/prepend (variant AggregateTask Emit group array-start members) rest)
       (lambda [(tasks (list/T AggregateTask)) (i i32/T)] (result/T (list/T AggregateTask) ExpressionError)
         (aggregate-dependencies types group i graph (try-result (member-fields types i (>= i array-start) fail)) tasks fail)))))]
     ; A group that would split into multiple compiler components would
@@ -2588,14 +2596,65 @@
           (variant _ Ok pending) (variant _ Err fail)))
       ((None) (variant _ Ok pending)))))
 
+; dX emits the record first and its native callback second. Both edges
+; must point inside this group. A matching signature outside it is distinct.
+(fn/private single-record-index [(values (list/T ValueType))] (option/T i32/T)
+  (match values
+    ((Link (Reference ref) (Empty)) :when (! (get ref nullable))
+      (match (get ref heap) ((TypeIndex i) (variant option/T Some i)) (_ (variant option/T None))))
+    (_ (variant option/T None))))
+
+(fn/private record-callback-group [(types TypeSection) (group RecGroup)] bool/T
+  (if (!= (get group count) 2) false
+    (let/* [(first (get group first))
+      (record (array/get (get types types) first))
+      (callback (array/get (get types types) (+ first 1)))]
+      (and (root-type record) (root-type callback)
+        (match (get record composite) ((Struct _) true) (_ false))
+        (match (get callback composite)
+          ((Function sig)
+            (and (match (single-record-index (get sig parameters)) ((Some i) (= first i)) (_ false))
+              (match (single-record-index (get sig results)) ((Some i) (= first i)) (_ false))))
+          (_ false))))))
+
+(fn/private record-callback-member [(types TypeSection) (index i32/T)] bool/T
+  (match (type-group types index)
+    ((Some group) (record-callback-group types group))
+    (_ false)))
+
+; A separate function with the same canonical slots would become the
+; record's callback, changing which consumers can link to it.
+(fn/private conflicts-with-record-callback [(types TypeSection) (index i32/T) (shape CallSignature)] bool/T
+  (let/* [(params (get shape parameters)) (result (get shape result))]
+    (and (= (get params count) 1) (= (get result count) 1)
+      (match (get result first)
+        ((Gc ref _) :when (! (get ref nullable))
+          (match (get ref heap)
+            ((TypeIndex i) (and (same-slot (parameter-type params 0) (get result first))
+              (record-callback-member types i) (! (record-callback-member types index))))
+            (_ false)))
+        (_ false)))))
+
+; Stop at the nominal record slot instead of expanding its fields again.
+(fn/private record-callback-signature [(record SlotType)] CallSignature
+  (let/* [(slots ((map/create i32/T SlotType)))
+    (_ (map/put slots 0 record))
+    (params (new ParameterLayout 1 slots (variant option/T None)))]
+    (new CallSignature params (uniform-results 1 record))))
+
+(fn/private record-callback-slot [(bindings DeclarationBindings) (group RecGroup) (ref RefType)] SlotType
+  (let/* [(index (get group first))
+    (record (variant SlotType Gc (new RefType false (variant HeapType TypeIndex index)) (source-aggregate bindings index)))]
+    (variant SlotType Callback (new CallbackType ref (record-callback-signature record)))))
+
 (fn/private resolve-aggregates [(bindings DeclarationBindings) (pending (list/T AggregateTask)) (fail ExpressionError)]
   (result/T unit/T ExpressionError)
   (match pending
     ((Empty) (variant _ Ok ()))
     ((Link task rest)
       (let next (match task
-        ((Emit group array-start)
-          (do (try-result (resolve-group bindings group array-start fail)) rest))
+        ((Emit group array-start members)
+          (do (try-result (resolve-group bindings group array-start members fail)) rest))
         ((Visit index is-array)
           (match (map/get (get bindings aggregates) index)
             ((Some layout)
@@ -2612,10 +2671,10 @@
         (result/of-option (map/get (get bindings aggregates) index) fail)))))
 
 (fn/private resolve-group [(bindings DeclarationBindings) (group RecGroup) (array-start i32/T)
-  (fail ExpressionError)] (result/T unit/T ExpressionError)
+  (count i32/T) (fail ExpressionError)] (result/T unit/T ExpressionError)
   (let/* [(types (get (get bindings interface) types))
     (visibility (new Visibility false))
-    (indices (array/init (get group count) (lambda [i] (+ (get group first) i))))
+    (indices (array/init count (lambda [i] (+ (get group first) i))))
     (members (try-result (array/try-map indices
       (lambda [(index i32/T)] (result/T AggregateLayout ExpressionError)
         (let is-array (>= index array-start)
@@ -2630,7 +2689,7 @@
           (array/for-each members
             (lambda [member] (set bindings layouts (list/prepend member (get bindings layouts)))))
           members))))]
-    (do (iter/for-each (iter/range 0 (get group count))
+    (do (iter/for-each (iter/range 0 count)
       (lambda [i] (map/put (get bindings aggregates) (array/get indices i) (array/get canonical i))))
       (variant _ Ok ()))))
 
@@ -2716,7 +2775,9 @@
           (let types (get (get bindings interface) types)
             (match (get ref heap)
               ((TypeIndex child) :when (in-group group child)
-                (variant SlotType Gc ref (source-aggregate bindings child)))
+                (match (indexed-heap-kind types child)
+                  ((Some (Func)) (record-callback-slot bindings group ref))
+                  (_ (variant SlotType Gc ref (source-aggregate bindings child)))))
               ((TypeIndex child)
                 (match (map/get (get bindings aggregates) child)
                   ((Some layout) (aggregate-slot layout (get ref nullable)))
@@ -2732,6 +2793,9 @@
 (fn/private write-aggregate-slot [(out text/Builder) (slot SlotType) (key (option/T RecGroup))] unit/T
   (match key
     ((Some group) (match slot
+      ((Callback cb) :when (match (get (get cb type) heap)
+        ((TypeIndex i) (in-group group i)) (_ false))
+        (text/append out (if (get (get cb type) nullable) "(Nullable (FnRef @0 @0))" "(FnRef @0 @0)")))
       ((Gc ref _) (match (get ref heap)
         ((TypeIndex child) :when (in-group group child)
           (do (text/append out (if (get ref nullable) "(Nullable @" "@"))
@@ -4264,13 +4328,20 @@
   (let/* [(failure (variant ExpressionError UnsupportedCall target))
     (types (try-result (recovery-types ctx failure)))
     (sig (try-result (function-type-at types target) :map-error (lambda [e] failure)))
-    (shape (try-result (callback-layout types target sig)))
+    ; A field read uses the canonical group's callback index. Check the
+    ; complete group, including the record's edge back to the callback.
+    ([field-target shape] (match (type-group types target)
+      ((Some group) :when (record-callback-group types group)
+        (let/* [(bindings (try-result (result/of-option (get ctx bindings) failure)))
+          (layout (try-result (declare-aggregate bindings (get group first) false failure)))]
+          (pair/make (+ (get layout index) 1) (record-callback-signature (aggregate-slot layout false)))))
+      (_ (pair/make target (try-result (callback-layout types target sig))))))
     (params (get shape parameters)) (arity (get params count)) (results (get shape result))]
     (if (and tail (! (same-results results (get ctx result)))) (variant result/T Err (variant ExpressionError UnsupportedSignature))
       (match stack
         ((Empty) (variant result/T Err (variant ExpressionError MissingOperand position)))
         ((Link (Reference (Dynamic ref value)) args) :when (match (get ref heap)
-          ((TypeIndex ty) (function-subtype types ty target shape)) (_ false))
+          ((TypeIndex ty) (function-subtype types ty field-target shape)) (_ false))
           (let callee (if (get ref nullable) (variant Expression Unary (variant Operator Numeric "(ref/require-non-null ") value) value)
             (reconstruct-call (variant CallTarget Indirect callee) rest ctx position args arity results tail (variant option/T Some params))))
         ((Link (Reference (Function index ref)) args) :when (match (get ref heap)
@@ -6342,10 +6413,14 @@
     ((Empty) (variant result/T Ok ()))
     ((Link target rest)
       (let/* [([index sig] target)
-        (position (- index (vector/length (get (get bindings interface) imports))))
+        (interface (get bindings interface))
+        (position (- index (vector/length (get interface imports))))
+        (ty (array/get (get interface local-types) position))
         (out (get bindings source))]
         (do (set bindings pending rest)
           (let/* [(shape (try-result (signature-layout sig (variant SignatureScope Direct bindings false))))
+            (_ (if (conflicts-with-record-callback (get interface types) ty shape)
+              (return (variant _ Err (variant ExpressionError UnsupportedSignature))) ()))
             (layout (named-layout (get bindings names) index (get shape parameters))) (result-type (get shape result))
             (expression (try-result (recover-expression bytes (array/get bodies position) result-type layout (variant option/T Some bindings))))]
             (do (text/append out "(fn/private ") (text/append out (source-function bindings index))
@@ -6552,7 +6627,9 @@
     (let/* [(local (- count 1)) (index (+ base local)) (ty (array/get locals local))
       (types (get (get bindings interface) types))
       (sig (try-result (function-type-at types ty) :map-error (lambda [e] (variant DeclarationError Interface (variant InterfaceError Signature e)))))]
-      (if (final-root-type types ty)
+      ; Whole-module recovery must retain every function's type. A selected
+      ; body can instead lower a private subtype target to a direct call.
+      (if (or (final-root-type types ty) (record-callback-member types ty))
         (do (schedule-definition bindings index sig) (schedule-local-functions bindings locals base local))
         (variant result/T Err (variant DeclarationError Expression (variant ExpressionError UnsupportedSignature)))))))
 
