@@ -85,8 +85,13 @@ try {
   const message = query('', 1, {...local, kind: 'body'}).replace('main.dx', entry)
   assert.throws(() => bootstrap(wrong), {message})
 
-  // Compare signatures in live source trees, including the checker itself.
-  for (const [file, name] of [
+  writeFileSync(dep, '(struct T []) (type/alias (Vec A) (array/T A)) (fn (copy A) [(x (Vec A))] (Vec A) x)')
+  const generic = bootstrap('(import dep :as d)\n(fn f [(x (array/T d/T))] (d/Vec d/T) (d/copy x))')
+  assert.equal(query('', 0, {...local, kind: 'body'}), generic)
+
+  // Compare live declarations and bodies, including the checker itself.
+  for (const [file, name, kind = 'signature'] of [
+    ['std/array.dx', 'any', 'body'], ['std/array.dx', 'of-iter', 'body'], ['std/list.dx', 'filter', 'body'],
     ['compiler/signatures.dx', 'check'], ['compiler/symbols.dx', 'lookup'],
     ['std/result.dx', 'map'], ['std/array.dx', 'try-map'], ['std/array.dx', 'map'],
   ]) {
@@ -95,7 +100,7 @@ try {
     const row = lines.findIndex(line => line.startsWith('(fn ' + name + ' ') || line.startsWith('(fn (' + name + ' '))
     assert.notEqual(row, -1, name)
     const signature = compiler.type_at(path, row + 1, lines[row].indexOf(name) + 1)
-    assert.equal(query('', 0, {root: '.', file, name, standard: true}), signature, file + ' ' + name)
+    assert.equal(query('', 0, {root: '.', file, name, kind, standard: true}), signature, file + ' ' + name)
   }
   assert.match(query('', 1, {standard: true}), /--std requires --entry/)
   assert.match(query('', 1, {root: '.', file: 'compiler/signatures.dx', name: 'check'}),
@@ -125,9 +130,29 @@ try {
     '(fn g [] bool/T true) (fn f [] bool/T (let h g (h)))',
     '(fn (f A B) [(x A) (g (-> A B))] B (apply g x))',
     '(type/alias F (-> bool/T bool/T)) (fn f [(g F)] bool/T (g true))',
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T (do (id 1) (id true)))',
+    '(fn (id A) [(x A)] A x) (fn (f A) [(v A)] A (id (id v)))',
+    '(fn (choose A) [(x A) (y A)] A x) (fn f [] text/T (choose "a" "b"))',
+    '(fn (g A B) [(h (-> A B)) (v A)] B (h v)) (fn f [(p (-> i32/T bool/T))] bool/T (g p 1))',
+    '(struct (Box A) [(x A)]) (fn (open A) [(b (Box A))] A (get b x)) (fn f [(v (Box bool/T))] bool/T (open v))',
+    '(fn (g A) [] A (trap)) (fn f [] i32/T (g))',
+    '(fn (g A) [] A (trap)) (fn f [] i32/T (+ (g) 1))',
+    '(fn (f A) [(x A)] A (if true x (f x)))',
+    '(fn (g A) [] A (trap)) (fn f [] i32/T (let x 1 (do x (if true (g) (g)))))',
+    '(fn (id A) [(x A)] A x) (fn f [] (-> bool/T bool/T) id)',
+    '(fn (id A) [(x A)] A x) (fn f [] bool/T (apply id true))',
+    '(fn (id A) [(x A)] A x) (fn (use T) [(x T) (h (-> T T))] T (h x)) (fn f [] bool/T (use true id))',
   ]) assert.equal(body(input), bootstrap(input), input)
 
   for (const input of [
+    '(fn (g A) [(x A) (y A)] A x) (fn f [] i32/T (g 1 true))',
+    '(fn (g A) [(x A)] A x) (fn f [] bool/T (g 1))',
+    '(fn (g A) [(x A)] A x) (fn f [] bool/T (g))',
+    '(fn (g A) [] i32/T 1) (fn f [] i32/T (g))',
+    '(fn (g A) [(x (array/T A))] A (trap)) (fn f [] i32/T (g 1))',
+    '(fn (g A) [(x A) (y (array/T A))] A x) (fn f [(v (array/T bool/T))] i32/T (g 1 v))',
+    '(fn (g A) [(x A)] A x) (fn f [] i32/T (apply g))',
+    '(fn (g A) [(x A) (y A)] A x) (fn f [] i32/T (apply g 1 true))',
     '(fn f [] i32/T (+ 1 false))',
     '(fn f [] i32/T (unknown 1))',
     '(fn g [(x i32/T)] i32/T x) (fn f [] i32/T (g true))',
@@ -162,7 +187,7 @@ try {
     assert.match(body(input, 1), /expected an i32\/T literal/)
   }
   assert.equal(body('(fn g [] i32/T false) (fn f [] i32/T (g))'), '(-> i32/T)')
-  assert.match(body('(fn (id A) [(x A)] A x) (fn f [] bool/T (id true))', 1), /unsupported generic/)
+  assert.match(body('(fn (id A) [(x A)] A x) (fn f [] i32/T (let h id (h 1)))', 1), /unsupported generic/)
   assert.match(body('(fn g [] bool/T true) (fn f [(g bool/T)] bool/T (g))', 1), /expected a function/)
   assert.match(body('(fn f [] unit/T (while false ()))', 1), /unsupported expression/)
   // Header inspection deliberately does not check the function body.

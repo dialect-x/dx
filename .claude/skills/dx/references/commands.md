@@ -222,9 +222,15 @@ Use `body` with the same inputs and options as `signature`. This example prints 
 printf '%s\n' '(fn abs [(x i32/T)] i32/T (if (< x 0) (- 0 x) x))' | ./dx run compiler/lookup.dx body abs
 ```
 
-The dX checker accepts unit, booleans, text, integral i32 literals, parameter and local references, simple `let` and `let/*` bindings, `do`, `if`, boolean operators, i32 addition, subtraction, multiplication and comparisons. It checks both branches, even for constant conditions. A function can have type parameters and call a callback with those types. Direct calls and function values for named functions require a non-generic signature. Calls can be recursive because only the selected function’s body is checked.
+The dX checker accepts unit, booleans, text, integral i32 literals, parameter and local references, simple `let` and `let/*` bindings, `do`, `if`, boolean operators, i32 addition, subtraction, multiplication and comparisons. It checks both branches, even for constant conditions. Calls can be recursive because only the selected function’s body is checked.
 
-This query covers a subset of dX. Generic function instantiation, lambdas, constructors and pattern matching still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
+Direct calls and `apply` infer unconstrained type parameters through arrays, named types, aliases and callback signatures. An earlier argument can supply the expected type of a later one. An expected result can fill in missing type arguments. A generic function used as a value needs a known callback type. For example, this checks a call in which the list and predicate determine the type of the empty accumulator.
+
+```sh
+./dx run --read-dir . compiler/lookup.dx --std --entry std/list.dx body filter
+```
+
+This query covers a subset of dX. Lambdas, constructors, pattern matching and inference from later uses of a local function still require the bootstrap checker. Use `./dx check FILE` to validate the whole program.
 
 ## Querying types
 

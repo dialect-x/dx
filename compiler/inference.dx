@@ -1,0 +1,74 @@
+(import reader)
+(import signatures)
+(import std/array)
+(import std/option)
+(import std/result)
+(import std/text)
+
+; One independent set of slots per call, in declaration order.
+(struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signatures/Type)))])
+
+(fn create [(signature signatures/T)] T
+  (let binders (get signature variables)
+    (new T binders (array/repeat (variant (option/T signatures/Type) None) (array/length binders)))))
+
+(fn/private slot [(state T) (token reader/Form) (i i32/T)] i32/T
+  (if (= i (array/length (get state binders))) -1
+    (if (ref/same token (array/get (get state binders) i)) i
+      (slot state token (+ i 1)))))
+
+(fn/private collect-args [(state T) (params (array/T signatures/Type)) (args (array/T signatures/Type)) (i i32/T)] unit/T
+  (if (= i (array/length params)) ()
+    (do (collect state (array/get params i) (array/get args i))
+      (collect-args state params args (+ i 1)))))
+
+; Keep the first binding. The caller checks every argument against the
+; specialized signature, so conflicts use the ordinary argument diagnostic.
+(fn collect [(state T) (pattern signatures/Type) (actual signatures/Type)] unit/T
+  (let/* [(p (signatures/underlying pattern)) (a (signatures/underlying actual))]
+    (match (get p head)
+      ((Variable token)
+        (let i (slot state token 0)
+          (if (< i 0) ()
+            (match (array/get (get state values) i)
+              ((None) (array/set (get state values) i (variant _ Some actual)))
+              (_ ())))))
+      (_ (if (and (signatures/same-head p a) (= (array/length (get p args)) (array/length (get a args))))
+        (collect-args state (get p args) (get a args) 0)
+        ())))))
+
+(fn finish [(state T)] (result/T (array/T signatures/Type) text/T)
+  (array/try-init (array/length (get state binders))
+    (lambda [(i i32/T)] (result/T signatures/Type text/T)
+      (match (array/get (get state values) i)
+        ((Some value) (variant _ Ok value))
+        ((None) (match (get (array/get (get state binders) i) value)
+          ((Symbol name) (raise name))
+          (_ (trap))))))))
+
+; Substitute once. A recursive call can bind A to a caller type containing A.
+(fn substitute [(state T) (type signatures/Type)] signatures/Type
+  (match (get type head)
+    ((Variable token)
+      (let i (slot state token 0)
+        (if (< i 0) type
+          (option/value-or (array/get (get state values) i) type))))
+    (_
+      (let/* [(head (match (get type head)
+        ((Alias item value) (variant signatures/Head Alias item (substitute state value)))
+        ((Substitution value) (variant signatures/Head Substitution (substitute state value)))
+        (_ (get type head))))
+        (args (array/map (get type args) (lambda [arg] (substitute state arg))))]
+        (new signatures/Type (get type source) (get type token) (get type name) head args)))))
+
+(fn/private known [(state T) (pattern signatures/Type)] bool/T
+  (let type (signatures/underlying pattern)
+    (match (get type head)
+      ((Variable token)
+        (let i (slot state token 0)
+          (or (< i 0) (match (array/get (get state values) i) ((Some _) true) (_ false)))))
+      (_ (array/all (get type args) (lambda [arg] (known state arg)))))))
+
+; Earlier arguments can fix the type of a later callback or empty collection.
+(fn hint [(state T) (pattern signatures/Type)] (option/T signatures/Type)
+  (if (known state pattern) (variant _ Some (substitute state pattern)) (variant _ None)))

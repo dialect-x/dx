@@ -36,10 +36,31 @@
   (let/* [(index (index-of "(fn f [(x i32/T)] i32/T (if true x (f 42)))"))
     (sig (signature index "f"))]
     (match (bodies/check index sig)
-      ((Ok {op (If {op (Bool true)} {type left} {type right op (Call {op (Function item)} (:array {op (Int 42) type arg}))})})
+      ((Ok {op (If {op (Bool true)} {type left} {type right op (Call {op (Function item (:array))} (:array {op (Int 42) type arg}))})})
         (and (ref/same item (get sig definition)) (signatures/same left right) (signatures/same left arg)))
       (_ false))))
 
 (test "equally spelled generic variables in different functions have distinct identities"
   (let index (index-of "(fn (f T) [(x T)] T x) (fn (g T) [(x T)] T x)")
     (! (signatures/same (get (signature index "f") result) (get (signature index "g") result)))))
+
+(test "two calls share a declaration and retain independent specializations"
+  (let index (index-of "(fn (id A) [(x A)] A x) (fn f [] bool/T (do (id 1) (id true)))")
+    (match (bodies/check index (signature index "f"))
+      ((Ok {op (Do (:array
+        {type left op (Call {op (Function a (:array {name "i32/T"}))} _)}
+        {type right op (Call {op (Function b (:array {name "bool/T"}))} _)}))})
+        (and (ref/same a b)
+          (text/= (signatures/render-type left) "i32/T")
+          (text/= (signatures/render-type right) "bool/T")))
+      (_ false))))
+
+(test "substitution keeps the caller binder when names coincide"
+  (let/* [(index (index-of "(fn (id T) [(x T)] T x) (fn (f T) [(x T)] T (id x))"))
+    (sig (signature index "f"))]
+    (match (bodies/check index sig)
+      ((Ok {op (Call {type {args (:array param result)} op (Function _ (:array arg))} _)})
+        (and (signatures/same param arg) (signatures/same result arg)
+          (signatures/same arg (get sig result))
+          (! (signatures/same arg (get (signature index "id") result)))))
+      (_ false))))

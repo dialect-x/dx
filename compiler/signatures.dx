@@ -170,7 +170,7 @@
     (_ type)))
 
 ; Spelling depends on the caller and cannot establish nominal identity.
-(fn/private same-head [(a Type) (b Type)] bool/T
+(fn same-head [(a Type) (b Type)] bool/T
   (match (get a head)
     ((Builtin) (match (get b head) ((Builtin) (text/= (get a name) (get b name))) (_ false)))
     ((Named item) (match (get b head) ((Named other) (ref/same item other)) (_ false)))

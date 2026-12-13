@@ -1,3 +1,4 @@
+(import inference)
 (import reader)
 (import signatures)
 (import sources)
@@ -12,7 +13,7 @@
 ; References carry the original binder token, including through shadowing.
 (struct Expr [(form reader/Form) (type signatures/Type) (op Op)])
 (enum Op (Unit) (Bool bool/T) (Text text/T) (Int i32/T) (Local reader/Form)
-  (Function symbols/Definition) (Call Expr (array/T Expr)) (Primitive text/T (array/T Expr))
+  (Function symbols/Definition (array/T signatures/Type)) (Call Expr (array/T Expr)) (Primitive text/T (array/T Expr))
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)))
 (struct Binding [(token reader/Form) (value Expr)])
 (struct/private Local [(name text/T) (token reader/Form) (type signatures/Type)])
@@ -41,65 +42,122 @@
     (_ (trap))))
 
 (fn/private conditional [(scope Scope) (form reader/Form) (condition reader/Form)
-  (yes reader/Form) (no reader/Form)] (result/T Expr signatures/Error)
-  (let/* [(test (try-result (infer scope condition)))
-    (_ (try-result (require-type scope (builtin scope condition "bool/T") test "argument 1 of 'if'")))
-    (left (try-result (infer scope yes)))
-    (right (try-result (infer scope no)))]
+  (yes reader/Form) (no reader/Form) (expected (option/T signatures/Type))] (result/T Expr signatures/Error)
+  (let/* [(bool-type (builtin scope condition "bool/T"))
+    (test (try-result (infer scope condition (variant _ Some bool-type))))
+    (_ (try-result (require-type scope bool-type test "argument 1 of 'if'")))
+    (left (try-result (infer scope yes expected)))
+    (right (try-result (infer scope no (variant _ Some (get left type)))))]
     (do (try-result (require-type scope (get left type) right "argument 3 of 'if'"))
       (variant _ Ok (new Expr form (get left type) (variant Op If test left right))))))
 
 (fn/private bindings [(scope Scope) (form reader/Form) (items (array/T reader/Form))
-  (i i32/T) (out (vector/T Binding)) (body reader/Form)] (result/T Expr signatures/Error)
+  (i i32/T) (out (vector/T Binding)) (body reader/Form) (expected (option/T signatures/Type))] (result/T Expr signatures/Error)
   (if (= i (array/length items))
-    (let value (try-result (infer scope body))
+    (let value (try-result (infer scope body expected))
       (variant _ Ok (new Expr form (get value type) (variant Op Let (array/of-vector out) value))))
     (let item (array/get items i)
       (match (get item value)
         ((Group 40 (:array (:as {value (Symbol _)} token) init))
           (let value (try-result (infer scope init))
             (do (vector/push out (new Binding token value))
-              (bindings (bind scope token (get value type)) form items (+ i 1) out body))))
+              (bindings (bind scope token (get value type)) form items (+ i 1) out body expected))))
         (_ (raise (error scope item "unsupported let/* binding")))))))
 
 (fn/private local [(scope Scope) (name text/T)] (option/T Local)
   (list/find (get scope locals) (lambda [item] (text/= (get item name) name))))
 
 ; Calls depend on the callee's signature, never on recursively checking its body.
-(fn/private function [(scope Scope) (token reader/Form) (item symbols/Definition)] (result/T Expr signatures/Error)
-  (let/* [(signature (try-result (signatures/check-in (get scope index) item (get scope owner))))
-    (params (get signature parameters)) (count (array/length params))]
-    (if (!= (array/length (get signature variables)) 0)
-      (raise (error scope token "unsupported generic function reference"))
-      (let/* [(args (array/init (+ count 1) (lambda [i]
-        (if (= i count) (get signature result) (get (array/get params i) type)))))
-        (type (new signatures/Type (get scope source) token "->" (variant _ Builtin) args))]
-        (variant _ Ok (new Expr token type (variant Op Function item)))))))
+(enum/private Target (Bound Expr) (Declared signatures/T) (Missing))
+
+(fn/private function [(scope Scope) (token reader/Form) (signature signatures/T)
+  (types (array/T signatures/Type)) (instances (array/T signatures/Type))] Expr
+  (let type (new signatures/Type (get scope source) token "->" (variant _ Builtin) types)
+    (new Expr token type (variant Op Function (get signature definition) instances))))
+
+(fn/private arrow [(signature signatures/T)] (array/T signatures/Type)
+  (let/* [(params (get signature parameters)) (count (array/length params))]
+    (array/init (+ count 1) (lambda [i]
+      (if (= i count) (get signature result) (get (array/get params i) type))))))
 
 (fn/private unbound [(scope Scope) (token reader/Form) (name text/T)] signatures/Error
   (error scope token (text/format "unbound name '" name "'")))
 
-(fn/private target [(scope Scope) (token reader/Form) (name text/T)] (result/T (option/T Expr) signatures/Error)
+(fn/private target [(scope Scope) (token reader/Form) (name text/T)] (result/T Target signatures/Error)
   (match (local scope name)
-    ((Some entry) (variant _ Ok (variant _ Some (new Expr token (get entry type) (variant Op Local (get entry token))))))
+    ((Some entry) (variant _ Ok (variant _ Bound (new Expr token (get entry type) (variant Op Local (get entry token))))))
     ((None)
       (match (symbols/lookup (get scope index) (get scope owner) (variant _ Function) name)
-        ((Ok item) (variant _ Ok (variant _ Some (try-result (function scope token item)))))
-        ((Err (Unknown _)) (variant _ Ok (variant _ None)))
+        ((Ok item) (variant _ Ok (variant _ Declared (try-result (signatures/check-in (get scope index) item (get scope owner))))))
+        ((Err (Unknown _)) (variant _ Ok (variant _ Missing)))
         ((Err (MissingScope path)) (raise (error scope token (text/format "namespace unavailable in input: " path))))
         (_ (raise (unbound scope token name)))))))
 
+(fn/private check-count [(scope Scope) (items (array/T reader/Form)) (start i32/T) (name text/T) (count i32/T)]
+  (result/T unit/T signatures/Error)
+  (let given (- (array/length items) start)
+    (if (= given count) (variant _ Ok ())
+      (raise (error scope (array/get items 0) (text/format "'" (if (= start 2) "apply" name) "' expects " count
+        (if (= count 1) " argument, got " " arguments, got ") given))))))
+
+(fn/private check-argument [(scope Scope) (name text/T) (i i32/T) (expected signatures/Type) (arg Expr)]
+  (result/T unit/T signatures/Error)
+  (require-type scope expected arg (text/format "argument " (+ i 1) " of '" name "'")))
+
 (fn/private arguments [(scope Scope) (items (array/T reader/Form)) (start i32/T) (name text/T)
   (count i32/T) (expected (-> i32/T signatures/Type))] (result/T (array/T Expr) signatures/Error)
-  (let given (- (array/length items) start)
-    (if (!= given count)
-      (raise (error scope (array/get items 0) (text/format "'" name "' expects " count
-        (if (= count 1) " argument, got " " arguments, got ") given)))
-      (array/try-init count (lambda [(i i32/T)] (result/T Expr signatures/Error)
-        (let arg (try-result (infer scope (array/get items (+ start i))))
-          (do (try-result (require-type scope (apply expected i) arg
-            (text/format "argument " (+ i 1) " of '" name "'")))
-            (variant _ Ok arg))))))))
+  (do (try-result (check-count scope items start name count))
+    (array/try-init count (lambda [(i i32/T)] (result/T Expr signatures/Error)
+      (let/* [(type (apply expected i))
+        (arg (try-result (infer scope (array/get items (+ start i)) (variant _ Some type))))]
+        (do (try-result (check-argument scope name i type arg))
+          (variant _ Ok arg)))))))
+
+(fn/private validate [(scope Scope) (name text/T) (types (array/T signatures/Type)) (args (array/T Expr)) (i i32/T)]
+  (result/T unit/T signatures/Error)
+  (if (= i (array/length args)) (variant _ Ok ())
+    (do (try-result (check-argument scope name i (array/get types i) (array/get args i)))
+      (validate scope name types args (+ i 1)))))
+
+(fn/private specialize [(scope Scope) (token reader/Form) (name text/T) (signature signatures/T)
+  (types (array/T signatures/Type)) (state inference/T)] (result/T Expr signatures/Error)
+  (let/* [(instances (try-result (inference/finish state) :map-error (lambda [variable]
+    (error scope token (text/format "cannot infer type argument '" variable "' for '" name "'")))))
+    (resolved (array/map types (lambda [type] (inference/substitute state type))))]
+    (variant _ Ok (function scope token signature resolved instances))))
+
+(fn/private reference [(scope Scope) (form reader/Form) (name text/T) (sig signatures/T)
+  (expected (option/T signatures/Type))] (result/T Expr signatures/Error)
+  (let types (arrow sig)
+    (if (= (array/length (get sig variables)) 0)
+      (variant _ Ok (function scope form sig types (array/literal signatures/Type)))
+      (match expected
+        ((Some hint)
+          (let/* [(state (inference/create sig))
+            (pattern (new signatures/Type (get scope source) form "->" (variant _ Builtin) types))]
+            (do (inference/collect state pattern hint)
+              (specialize scope form name sig types state))))
+        ((None) (raise (error scope form "unsupported generic function reference without an expected type")))))))
+
+(fn/private named-call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+  (name text/T) (start i32/T) (signature signatures/T) (expected (option/T signatures/Type))] (result/T Expr signatures/Error)
+  (let/* [(token (array/get items (- start 1))) (types (arrow signature)) (count (- (array/length types) 1))]
+    (if (= (array/length (get signature variables)) 0)
+      (call scope form items name start (function scope token signature types (array/literal signatures/Type)))
+      (let/* [(_ (try-result (check-count scope items start name count)))
+        (state (inference/create signature))
+        (args (try-result (array/try-init count (lambda [(i i32/T)] (result/T Expr signatures/Error)
+          (let/* [(pattern (array/get types i))
+            (arg (try-result (infer scope (array/get items (+ i start)) (inference/hint state pattern))))]
+            (do (inference/collect state pattern (get arg type))
+              (variant _ Ok arg)))))))
+        (_ (match expected
+          ((Some hint) (inference/collect state (get signature result) hint))
+          ((None) ())))
+        (callee (try-result (specialize scope token name signature types state)))
+        (resolved (get (get callee type) args))]
+        (do (try-result (validate scope name resolved args 0))
+          (variant _ Ok (new Expr form (array/get resolved count) (variant Op Call callee args))))))))
 
 (fn/private call [(scope Scope) (form reader/Form) (items (array/T reader/Form))
   (name text/T) (start i32/T) (target Expr)] (result/T Expr signatures/Error)
@@ -117,12 +175,19 @@
     (args (try-result (arguments scope items 1 name arity (lambda [_] type))))]
     (variant _ Ok (literal scope form output (variant Op Primitive name args)))))
 
-(fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T)]
+(fn/private invoke [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (name text/T) (expected (option/T signatures/Type))]
   (result/T Expr signatures/Error)
   (let token (array/get items 0)
     (match name
       ("apply" :when (> (array/length items) 1)
-        (call scope form items name 2 (try-result (infer scope (array/get items 1)))))
+        (let callee (array/get items 1)
+          (match (get callee value)
+            ((Symbol id)
+              (match (try-result (target scope callee id))
+                ((Bound expr) (call scope form items name 2 expr))
+                ((Declared sig) (named-call scope form items id 2 sig expected))
+                ((Missing) (raise (unbound scope callee id)))))
+            (_ (call scope form items name 2 (try-result (infer scope callee)))))))
       ((:or "and" "or") (primitive scope form items name (- (array/length items) 1) "bool/T" "bool/T"))
       ("!" (primitive scope form items name 1 "bool/T" "bool/T"))
       ((:or "i32/+" "i32/-" "i32/*") (primitive scope form items name 2 "i32/T" "i32/T"))
@@ -132,14 +197,15 @@
         (raise (error scope form "unsupported expression in body check")))
       (_
         (match (try-result (target scope token name))
-          ((Some expr) (call scope form items name 1 expr))
-          ((None)
+          ((Bound expr) (call scope form items name 1 expr))
+          ((Declared sig) (named-call scope form items name 1 sig expected))
+          ((Missing)
             (match name
               ((:or "+" "-" "*") (primitive scope form items name 2 "i32/T" "i32/T"))
               ((:or "=" "!=" "<" ">" "<=" ">=") (primitive scope form items name 2 "i32/T" "bool/T"))
               (_ (raise (unbound scope token name))))))))))
 
-(fn/private infer [(scope Scope) (form reader/Form)] (result/T Expr signatures/Error)
+(fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signatures/Type) :default (variant _ None))] (result/T Expr signatures/Error)
   (match (get form value)
     ((Boolean b) (variant _ Ok (literal scope form "bool/T" (variant Op Bool b))))
     ((Text s) (variant _ Ok (literal scope form "text/T" (variant Op Text s))))
@@ -151,26 +217,28 @@
     ((Group 40 (:array)) (variant _ Ok (literal scope form "unit/T" (variant Op Unit))))
     ((Symbol name)
       (match (try-result (target scope form name))
-        ((Some expr) (variant _ Ok expr))
-        ((None) (raise (unbound scope form name)))))
+        ((Bound expr) (variant _ Ok expr))
+        ((Declared sig) (reference scope form name sig expected))
+        ((Missing) (raise (unbound scope form name)))))
     ((Group 40 (:array {value (Symbol "if")} condition yes no))
-      (conditional scope form condition yes no))
+      (conditional scope form condition yes no expected))
     ((Group 40 (:as (:array (:as {value (Symbol "if")} token) :rest) items))
       (raise (error scope token (text/format "'if' expects 3 arguments, got " (- (array/length items) 1)))))
     ((Group 40 (:array {value (Symbol "let")} (:as {value (Symbol _)} token) init body))
       (let/* [(value (try-result (infer scope init)))
-        (result (try-result (infer (bind scope token (get value type)) body)))]
+        (result (try-result (infer (bind scope token (get value type)) body expected)))]
         (variant _ Ok (new Expr form (get result type)
           (variant Op Let (array/literal Binding (new Binding token value)) result)))))
     ((Group 40 (:array {value (Symbol "let/*")} {value (Group _ (:as (:array {value (Symbol "list")} :rest) items))} body))
-      (bindings scope form items 1 (vector/create) body))
+      (bindings scope form items 1 (vector/create) body expected))
     ((Group 40 (:as (:array {value (Symbol "do")} :rest) items))
       (let/* [(count (- (array/length items) 1))
-        (steps (try-result (array/try-init count (lambda [i] (infer scope (array/get items (+ i 1)))))))
+        (steps (try-result (array/try-init count (lambda [i]
+          (infer scope (array/get items (+ i 1)) (if (= (+ i 1) count) expected (variant _ None)))))))
         (type (if (= count 0) (builtin scope form "unit/T") (get (array/get steps (- count 1)) type)))]
         (variant _ Ok (new Expr form type (variant Op Do steps)))))
     ((Group 40 (:as (:array {value (Symbol name)} :rest) items))
-      (invoke scope form items name))
+      (invoke scope form items name expected))
     (_ (raise (error scope form "unsupported expression in body check")))))
 
 (fn check [(index symbols/T) (signature signatures/T)] (result/T Expr signatures/Error)
@@ -178,6 +246,6 @@
     (empty (new Scope index (get item owner) (get item source) (list/empty)))
     (scope (array/fold (get signature parameters) empty
       (lambda [env param] (bind env (get param token) (get param type)))))
-    (value (try-result (infer scope (get signature body))))]
+    (value (try-result (infer scope (get signature body) (variant _ Some (get signature result)))))]
     (do (try-result (require-type scope (get signature result) value "function result"))
       (variant _ Ok value))))
