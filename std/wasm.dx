@@ -228,12 +228,13 @@
   (result/map-error (read-u32 bytes at end) name-section-read-error))
 
 (type/alias/private NameEntry (pair/T i32/T text/T))
-(struct/private RecoveryNames [(mut locals (map/T i32/T (array/T NameEntry)))
+(struct/private NestedNames [(mut entries (map/T i32/T (array/T NameEntry)))])
+(struct/private RecoveryNames [(locals NestedNames) (fields NestedNames)
   (functions (map/T i32/T text/T)) (memories (map/T i32/T text/T)) (tables (map/T i32/T text/T)) (globals (map/T i32/T text/T)) (tags (map/T i32/T text/T))
   (data (map/T i32/T text/T)) (elements (map/T i32/T text/T)) (taken (set/T text/T))])
 (struct/private ModuleNameEntries [(mut entries (vector/T NameEntry))])
 (enum/private NameMapLookup (Index i32/T) (Within i32/T NameMapLookup)
-  (SaveLocalMaps RecoveryNames) (SaveModuleNames ModuleNameEntries) (SaveLocals (vector/T NameEntry)))
+  (SaveNestedMaps NestedNames) (SaveModuleNames ModuleNameEntries) (SaveEntries (vector/T NameEntry)))
 
 (fn/private lookup-name-entries [(bytes bytes/T) (at i32/T) (end i32/T) (remaining i32/T)
   (lookup NameMapLookup) (previous (option/T i32/T)) (found (option/T text/T))]
@@ -251,10 +252,10 @@
             (if (= index wanted) inner (variant NameMapLookup Index 0))))
             (lookup-name-entries bytes next end (- remaining 1) lookup (variant option/T Some index)
               (if (= index wanted) name found))))
-        ((SaveLocalMaps functions)
+        ((SaveNestedMaps owners)
           (let/* [(names ((vector/create NameEntry)))
-            ([_ next] (try-result (read-name-map bytes (get entry end) end (variant NameMapLookup SaveLocals names))))]
-            (do (if (= (vector/length names) 0) () (map/put (get functions locals) index (array/of-vector names)))
+            ([_ next] (try-result (read-name-map bytes (get entry end) end (variant NameMapLookup SaveEntries names))))]
+            (do (if (= (vector/length names) 0) () (map/put (get owners entries) index (array/of-vector names)))
               (lookup-name-entries bytes next end (- remaining 1) lookup (variant option/T Some index) found))))
         (_
           (let/* [(n (try-result (name-section-string bytes (get entry end) end))) (label (get n value))
@@ -263,7 +264,7 @@
                 (variant option/T Some label))
               ((SaveModuleNames names) :when (function-identifier label)
                 (do (vector/push (get names entries) (pair/make index label)) found))
-              ((SaveLocals names) :when (!= (text/code-unit-length label) 0)
+              ((SaveEntries names) :when (!= (text/code-unit-length label) 0)
                 (do (vector/push names (pair/make index label)) found))
               (_ found)))]
             (lookup-name-entries bytes (get n end) end (- remaining 1) lookup (variant option/T Some index) updated)))))))
@@ -298,7 +299,7 @@
               (if (text/= (get n value) "") found (variant option/T Some (get n value))))))
         ((Indexed section lookup) :when (= id section)
           (do (match lookup
-            ((SaveLocalMaps functions) (set functions locals (map/create)))
+            ((SaveNestedMaps owners) (set owners entries (map/create)))
             ((SaveModuleNames names) (set names entries (vector/create)))
             (_ ()))
             (try-result (name-map-result bytes start next lookup))))
@@ -1977,7 +1978,7 @@
 (enum/private BranchTarget (Function ResultLayout) (Block i32/T ResultLayout) (Loop i32/T InputLayout))
 (enum/private CallTarget (Direct text/T) (Suspend text/T) (Indirect Expression) (TableSlot text/T Expression CallSignature))
 (enum/private ReferenceValue (Dynamic RefType Expression) (Null HeapType) (Function i32/T RefType))
-(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression i32/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes bytes/T i32/T) (ShuffleMask bytes/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T BranchTarget) BranchTarget (list/T Expression)) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallSignature) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
+(enum/private Expression (Construct text/T (list/T Expression)) (Field Expression text/T (option/T Expression)) (Throw text/T (list/T Expression)) (Vector Expression) (VectorBytes bytes/T i32/T) (ShuffleMask bytes/T) (Wide Expression) (Float bool/T Expression) (WideLiteral i64/T) (Reference ReferenceValue) (TableLength text/T) (PageCount text/T) (Bulk text/T (list/T Expression)) (DropData text/T) (DropElement text/T) (Dispatch Expression (list/T BranchTarget) BranchTarget (list/T Expression)) (Transfer BranchTarget (list/T Expression)) (LoopInput i32/T i32/T) (BranchWhen text/T Expression Expression) (ReadCell text/T) (WriteCell text/T Expression) (Invoke CallTarget (list/T Expression)) (GlobalName i32/T text/T) (NamedCallback text/T) (NamedValues text/T) (NullContinuation CallSignature) (NullCallback CallSignature) (StoreGlobal text/T Expression) (Temporary i32/T) (Parameter i32/T) (Constant i32/T) (Unary Operator Expression)
   (Binary Operator Expression Expression) (Choice Expression Expression Expression)
   (Keep Expression Expression) (Fragment text/T) (CallbackAnnotation RefType CallSignature))
 
@@ -2023,13 +2024,13 @@
         ((Construct name args)
           (do (text/append out "(new ") (text/append out name)
             (write-arguments args out) (write-expression rest out)))
-        ((Field record index update)
+        ((Field record label update)
           (let/* [(tail (list/prepend (variant Expression Fragment ")") rest))
             (args (match update
               ((None) (do (text/append out "(get ") tail))
               ((Some value) (do (text/append out "(set ")
                 (list/prepend (variant Expression Fragment " ") (list/prepend value tail))))))
-            (field (variant Expression Fragment (text/join (array/literal text/T " field" (text/of-i32 index)) "")))]
+            (field (variant Expression Fragment (text/format " " label)))]
             (write-expression (list/prepend record (list/prepend field args)) out)))
         ((Unary op operand)
           (write-expression (list/prepend operand (open-operator op out rest)) out))
@@ -2653,6 +2654,8 @@
         (write-array-type key params (variant option/T Some group))
         (write-record-fields key params writable widths 0 (variant option/T Some group)))))
     (shape (text/of-builder key))
+    ; Attach metadata only after computing the structural key.
+    (slots (if is-array params (named-fields (get bindings names) index params)))
     ; A standalone record has no package identity for an import or a native result pair.
     (abi-stable (and is-array
       (match (parameter-type params 0)
@@ -2667,7 +2670,7 @@
                 (get (try-result (result/of-option (map/get layouts child) fail)) abi-stable))))
           (_ true)))
         (_ true))))]
-    (variant _ Ok (new AggregateLayout index is-array packed shape abi-stable visibility params writable widths))))
+    (variant _ Ok (new AggregateLayout index is-array packed shape abi-stable visibility slots writable widths))))
 
 ; A later signature can expose a layout seen earlier in a body. Propagate
 ; visibility from parents to children before writing declarations in reverse.
@@ -2745,12 +2748,31 @@
     (write-aggregate-slot out (parameter-type layout 0) key)
     (text/append out ")")))
 
+(fn/private named-fields [(names RecoveryNames) (index i32/T) (layout ParameterLayout)] ParameterLayout
+  (match (map/get (get (get names fields) entries) index)
+    ((None) layout)
+    ((Some entries)
+      (let/* [(used ((set/create text/T))) (labels ((map/create i32/T text/T)))]
+        (do (array/fold entries () (lambda [_ [i label]]
+          (if (and (i32/less-unsigned i (get layout count)) (identifier-units label 0)
+            (match label ((:or "mut" "true" "false" "null") false) (_ true))
+            (! (and (text/starts-with label "field") (> (text/code-unit-length label) 5)
+              (= (digits-end label 5) (text/code-unit-length label))))
+            (set/insert used label))
+            (map/put labels i label) ())))
+          (with layout {names (variant option/T Some labels)}))))))
+
+(fn/private field-label [(layout ParameterLayout) (index i32/T)] text/T
+  (match (slot-debug-name layout index)
+    ((Some label) label)
+    (_ (text/format "field" index))))
+
 (fn/private write-record-fields [(out text/Builder) (layout ParameterLayout) (writable (set/T i32/T))
   (widths (map/T i32/T i32/T)) (i i32/T) (key (option/T RecGroup))] unit/T
   (if (= i (get layout count)) ()
     (do (if (= i 0) () (text/append out " "))
-      (text/append out (if (set/contains writable i) "(mut field" "(field"))
-      (text/append out (text/of-i32 i)) (text/append out " ")
+      (text/append out (if (set/contains writable i) "(mut " "("))
+      (text/append out (field-label layout i)) (text/append out " ")
       (write-aggregate-slot out (parameter-type layout i) key)
       (match (map/get widths i)
         ((Some bits) (text/append out (text/format " :packed " bits)))
@@ -5279,7 +5301,7 @@
               ((Empty) (variant _ Err (variant _ MissingOperand position)))
               ((Link operand remaining)
                 (let/* [(record (try-result (aggregate-operand ctx (aggregate-ref layout false) operand position)))
-                  (read (variant Expression Field record field update))
+                  (read (variant Expression Field record (field-label params field) update))
                   (value (capture ctx position (match op
                     ((StructGetS _ _)
                       (variant Expression Unary (variant Operator Numeric
@@ -5958,11 +5980,17 @@
         (if (set/insert taken label) (map/put labels index label) ()))))
       (_ ()))))
 
+(fn/private nested-names [(bytes bytes/T) (directory (list/T Section)) (id i32/T)] NestedNames
+  (let owners (new NestedNames (map/create))
+    (match (find-debug-name bytes directory
+      (variant NameQuery Indexed id (variant NameMapLookup SaveNestedMaps owners)) (variant option/T None))
+      ((Err _) (new NestedNames (map/create)))
+      (_ owners))))
+
 (fn/private recovery-names [(bytes bytes/T) (directory (list/T Section))] RecoveryNames
-  (let names (new RecoveryNames (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (set/create))
-    (do (match (find-debug-name bytes directory
-      (variant NameQuery Indexed 2 (variant NameMapLookup SaveLocalMaps names)) (variant option/T None))
-      ((Err _) (set names locals (map/create))) (_ ()))
+  (let names (new RecoveryNames (nested-names bytes directory 2) (nested-names bytes directory 10)
+    (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (map/create) (set/create))
+    (do
       (reserve-module-names bytes directory 1 (get names functions) (get names taken))
       (reserve-module-names bytes directory 6 (get names memories) (get names taken))
       (reserve-module-names bytes directory 5 (get names tables) (get names taken))
@@ -6008,7 +6036,7 @@
   (indexed-name (get (get bindings names) tags) "tag" index))
 
 (fn/private named-layout [(functions RecoveryNames) (index i32/T) (layout ParameterLayout)] ParameterLayout
-  (match (map/get (get functions locals) index)
+  (match (map/get (get (get functions locals) entries) index)
     ((None) layout)
     ((Some locals)
       (let/* [(used ((set/create text/T))) (names ((map/create i32/T text/T)))]

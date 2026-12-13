@@ -192,9 +192,11 @@ The checker can use literals, typed locals, declared call results, nested generi
 
 [Segment recovery](.claude/skills/dx/references/wasm-reader.md#sections-and-imports) preserves eligible data and passive element names across declarations, bulk operations, array construction and initialization, and drops. Positional fallback labels retain the original segment indices.
 
+[Struct field recovery](.claude/skills/dx/references/wasm-reader.md#struct-and-array-instructions) shares field labels across equivalent Wasm types. Debug names affect declarations and field accesses only after the reader determines structural identity.
+
 ## Next small milestone
 
-Recover struct field names from Wasm metadata. Resolve names per record layout, use the same names for declarations, reads and writes, and keep positional fallbacks for conflicts and malformed maps. Check equivalent Wasm types with different field names so metadata cannot change type identity or break cross-type access.
+Separate GC reference equality from source rendering during Wasm recovery. Compare nullability, heap kinds and canonical type indices directly. Then preserve eligible type names for standalone records while keeping generated ordering for recursive groups. Test equivalent types with different names, distinct types with duplicate names, casts and nullable references.
 
 ## Design goals
 
