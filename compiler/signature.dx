@@ -604,25 +604,33 @@
       (do (vector/push slots first) (flatten-results rest slots)))
     (_ (vector/push slots type))))
 
-; Converts a dX function signature to the native result convention of `ref/values`.
-; Only the right spine of a pair contributes additional result slots.
-(fn native-parts [(parts (array/T Type)) (operation text/T :default "ref/values")] (result/T (array/T Type) Error)
+; Collects the native results along the right spine of a pair.
+(fn pair-results [(output Type) (diagnostic text/T)] (result/T (array/T Type) Error)
   (let/* [
-    (last (- (array/length parts) 1))
-    (result (underlying (array/get parts last)))
-    (slots ((vector/create Type)))
-    (native (array/clone parts))]
+    (result (underlying output))
+    (slots ((vector/create Type)))]
     (do
       (match result
-        ({head (Builtin) name "unit/T"} ())
         ({head (Named {owner "std/pair" token {value (Symbol "T")}})} (flatten-results result slots))
-        (_ (raise (problem (get result source) (get result token) (text/format operation " requires unit/T or a result pair")))))
+        (_ (raise (problem (get result source) (get result token) diagnostic))))
       (try/result (vector/try-fold slots () (lambda [acc slot]
         (match (underlying slot)
           ({head (Builtin) name (:or "unit/T" "->")} (raise (problem (get slot source) (get slot token)
             "invalid native result slot")))
           (_ (variant _ Ok acc))))))
-      (array/set native last (with result {name "[values]" head (variant _ Builtin) args (array/of-vector slots)}))
+      (variant _ Ok (array/of-vector slots)))))
+
+; Converts a dX function signature to the native result convention of `ref/values`.
+(fn native-parts [(parts (array/T Type)) (operation text/T :default "ref/values")] (result/T (array/T Type) Error)
+  (let/* [
+    (last (- (array/length parts) 1))
+    (result (underlying (array/get parts last)))
+    (slots (match result
+      ({head (Builtin) name "unit/T"} (array/literal Type))
+      (_ (try/result (pair-results result (text/format operation " requires unit/T or a result pair"))))))
+    (native (array/clone parts))]
+    (do
+      (array/set native last (with result {name "[values]" head (variant _ Builtin) args slots}))
       (variant _ Ok native))))
 
 (fn/private nest [(pair Type) (slots (array/T Type)) (i i32/T)] Type

@@ -2349,6 +2349,9 @@
         (match items
           ((:array _ (:as {value (Symbol id)} token))
             (match (try/result (target scope token id :declared-only true))
+              ((Declared sig) :when (and (text/= name "ref/func") (function/imports-values (get sig definition)))
+                (variant _ Ok (literal scope form "non-null-funcref"
+                  (variant Op Native (get sig definition) (array/literal signature/Type)))))
               ((Declared sig) (reference scope form id sig expected guide true (text/= name "ref/values")))
               (_ (raise (unbound scope token id)))))
           (_ (raise (error scope form "expected a function name")))))
@@ -2360,6 +2363,8 @@
                 (try/result (enum-constructor scope head expected guide)) expected guide))
             ((Group 40 (:array {value (Symbol (:as (:or "ref/func" "ref/values") kind))} (:as {value (Symbol id)} token)))
               (match (try/result (target scope token id :declared-only true))
+                ((Declared sig) :when (and (text/= kind "ref/func") (function/imports-values (get sig definition)))
+                  (raise (error scope callee "expected a function, got non-null-funcref")))
                 ((Declared sig) (named-call scope form items id 2 sig expected guide true (text/= kind "ref/values")))
                 (_ (raise (unbound scope token id)))))
             ((Symbol id)

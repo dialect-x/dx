@@ -1,5 +1,6 @@
 (import binary)
 (import body)
+(import function)
 (import global :as cell)
 (import layout :as storage)
 (import inference)
@@ -1288,6 +1289,11 @@
         (let work (try/result (instance state (get expr form) target types))
           (do (try/result (arguments state (get signature args) args))
             (variant _ Ok (call state work tail)))))
+      ; An erased host reference and its typed version share the native adapter.
+      ((Native target _) :when (function/imports-values target)
+        (let index (try/result (export-slot (get state plan) target true))
+          (do (vector/push out 210)
+            (variant _ Ok (binary/function-index out index)))))
       ((Native target types)
         (let/* [
           (plan (get state plan))
@@ -1369,25 +1375,42 @@
         (do (vector/push (get plan items) item)
           (variant _ Ok item))))))
 
-; Host unit returns no Wasm value and host booleans can be any nonzero integer.
-; Adapt both at the boundary so internal calls and function values share the dX signature.
+; Spill only the results above the first boolean and restore them in order.
+(fn/private normalize-results [(state State) (slots (array/T signature/Type)) (types (array/T binary/Value))
+  (first i32/T) (top i32/T)] unit/T
+  (if (> first top) ()
+    (let out (get state out)
+      (if (! (text/= (get (signature/underlying (array/get slots first)) name) "bool/T"))
+        (normalize-results state slots types (+ first 1) top)
+        (do
+          (if (text/= (get (signature/underlying (array/get slots top)) name) "bool/T")
+            (do (vector/push out 69) (vector/push out 69)) ())
+          (if (= first top) ()
+            (let local (save state (array/get types top))
+              (do (normalize-results state slots types first (- top 1))
+                (load out local)))))))))
+
+; Keep the native results on the stack for re-exports and pack them for ordinary calls.
 (fn/private host-call [(state State) (target symbol/Definition) (params (array/T binary/Value))
-  (output binary/Value) (type signature/Type)] unit/T
+  (output binary/Value) (type signature/Type) (native bool/T :default false)] (result/T unit/T signature/Error)
   (match (get (get target form) value)
     ((Group 40 (:array _ _ {value (Text owner)} {value (Text name)} _ _))
       (let/* [
         (out (get state out))
-        (result (get (signature/underlying type) name))
-        (void (text/= result "unit/T"))
-        (index (binary/import-function (get (get state plan) heap) owner name params output void))]
+        (multiple (function/imports-values target))
+        (void (text/= (get (signature/underlying type) name) "unit/T"))
+        (slots (if multiple (try/result (function/import-results type))
+          (if void (array/literal signature/Type) (array/literal signature/Type type))))
+        (results (if multiple (try/result (array/try-map slots (lambda [slot] (layout state slot))))
+          (if void (array/literal binary/Value) (array/literal binary/Value output))))
+        (index (binary/import-function (get (get state plan) heap) owner name params results))]
         (do
           (iter/for-each (iter/range 0 (array/length params)) (lambda [i] (load out i)))
           (vector/push out 16)
           (binary/unsigned out index)
-          (match result
-            ("unit/T" (constant out 0))
-            ("bool/T" (do (vector/push out 69) (vector/push out 69)))
-            (_ ())))))
+          (normalize-results state slots results 0 (- (array/length slots) 1))
+          (if (and multiple (! native)) (pack-results state type (array/length slots))
+            (variant _ Ok (if void (constant out 0) ()))))))
     (_ (trap))))
 
 ; Invoke the ordinary body once before exposing its right-nested fields as Wasm results.
@@ -1433,6 +1456,8 @@
                   (binary/unsigned (get state out) index)))
               (_ ()))))))
       (match unpack
+        ((Some _) :when (function/imports-values target)
+          (try/result (host-call state target parameters output (get sig result) true)))
         ((Some expected)
           ; Specialization can reveal another pair in the final result slot.
           (let/* [
@@ -1450,7 +1475,7 @@
               (let test (and exported (get target private)
                 (match (get token value) ((Symbol name) (text/starts-with name "dx.test:")) (_ false)))
                 (try/result (expression state (if test (observe body) body) true))))
-            ((None) (host-call state target parameters output (get sig result))))))
+            ((None) (try/result (host-call state target parameters output (get sig result)))))))
       (variant _ Ok (new binary/Function parameters output (array/of-vector (get state locals))
         (array/of-vector (get state out)))))))
 
@@ -1651,7 +1676,7 @@
   (let/* [
     (instance (new Instance target (array/literal signature/Type) (variant _ None)))
     (queue (get plan queue))]
-    (if (! native) (variant _ Ok (enqueue queue (variant _ Entry instance) 0))
+    (if (! (or native (function/imports-values target))) (variant _ Ok (enqueue queue (variant _ Entry instance) 0))
       (let/* [
         (sig (get (try/result (checked plan target 0)) signature))
         (source (get target source))

@@ -66,7 +66,18 @@
     (if valid (variant _ Ok type)
       (raise (signature/error ctx written "invalid host function type")))))
 
-; Resolve names at the definition but render types in the caller's scope.
+; Identifies a host function with multiple native result slots.
+(fn imports-values [(item symbol/Definition)] bool/T
+  (match (get (get item form) value)
+    ((Group 40 (:array {value (Symbol "import/values")} :rest)) true)
+    (_ false)))
+
+; Resolves the ordered Wasm results of a host import.
+(fn import-results [(output signature/Type)] (result/T (array/T signature/Type) signature/Error)
+  (let slots (try/result (signature/pair-results output "import/values requires a result pair"))
+    (if (array/all slots stable)
+      (variant _ Ok slots)
+      (raise (signature/problem (get output source) (get output token) "import/values requires a pair of host values")))))
 
 ; Inspects an imported function.
 ; Resolves its declaration in the defining scope and displays types in the requested scope.
@@ -75,10 +86,11 @@
   (result/T T signature/Error)
   (let ctx (signature/context index item owner (variant _ Some trait/resolve-item))
     (match (get (get item form) value)
-      ((Group 40 (:array {value (Symbol "import/fn")} {value (Symbol _)} {value (Text _)} {value (Text _)}
+      ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} {value (Symbol _)} {value (Text _)} {value (Text _)}
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result))
         (let/* [
           (output (try/result (host-type ctx result true)))
+          (_ (if (imports-values item) (do (try/result (import-results output)) ()) ()))
           (inputs (try/result (array/try-init (- (array/length params) 1)
             (lambda [(i i32/T)] (result/T Parameter signature/Error)
               (let/* [
@@ -88,7 +100,7 @@
                 (variant _ Ok (new Parameter token type (variant _ Required) (variant _ None))))))))]
           (variant _ Ok (new T (array/literal signature/Bound) item (array/literal reader/Form)
             inputs output (variant _ None) ctx))))
-      ((Group 40 (:array {value (Symbol "import/fn")} :rest))
+      ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
         (raise (signature/error ctx (get item token) "invalid host function import")))
       ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} header
         {value (Group _ (:as (:array {value (Symbol "list")} :rest) params))} result body))

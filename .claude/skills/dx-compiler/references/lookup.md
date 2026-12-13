@@ -194,7 +194,10 @@ Run `./dx check FILE` for full validation.
 A single-result `import/fn` has a signature with positional parameters.
 Asking for its body is an error.
 Emitting a function that calls it includes the host import and adapts boolean and unit results.
-Use the bootstrap for `import/values`.
+For `import/values`, trace `function/import-results` through `signature/pair-results` and `host-call` in `compiler/emit.dx`.
+The host adapter normalizes booleans before packing results or returning them through the native entry.
+Check reference identity across re-exports and both reference forms in `tests/command-exports.mjs`.
+Also check their static types because `ref/func` erases the native signature and `ref/values` preserves it.
 
 ### Checking a local import graph
 

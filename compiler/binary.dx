@@ -62,8 +62,7 @@
 (fn function-index [(out (vector/T i32/T)) (index i32/T)] unit/T
   (vector/push out (- -1 index)))
 
-(struct/private Import [(owner text/T) (name text/T) (parameters (array/T Value)) (result Value)
-  (void bool/T)] :derive [equal/Eq])
+(struct/private Import [(owner text/T) (name text/T) (parameters (array/T Value)) (results (array/T Value))] :derive [equal/Eq])
 
 ; Lowering requests heap types in first-use order.
 ; Their indices remain stable when function signatures are added after lowering.
@@ -84,8 +83,8 @@
 
 ; Binds a reachable host function.
 ; @returns the shared import index for this module name, field and signature.
-(fn import-function [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (result Value) (void bool/T)] i32/T
-  (intern-import (get heap imports) (new Import owner name params result void) 0))
+(fn import-function [(heap Heap) (owner text/T) (name text/T) (params (array/T Value)) (results (array/T Value))] i32/T
+  (intern-import (get heap imports) (new Import owner name params results) 0))
 
 ; Encodes a text reference.
 ; Reserves or reuses the packed 16-bit array type and returns its index.
@@ -330,19 +329,19 @@
     (do (group heap (array/literal Member (new Member (variant _ Cases cases) marker)))
       (new Enum base (has-payload cases)))))
 
-(fn/private function-type [(params (array/T Value)) (result Value) (void bool/T)] (array/T i32/T)
+(fn/private function-type [(params (array/T Value)) (results (array/T Value))] (array/T i32/T)
   (let out ((vector/create i32/T))
     (do (vector/push out 96)
       (unsigned out (array/length params))
       (array/for-each params (lambda [param] (value out param)))
-      (if void (vector/push out 0)
-        (do (vector/push out 1) (value out result)))
+      (unsigned out (array/length results))
+      (array/for-each results (lambda [result] (value out result)))
       (array/of-vector out))))
 
 ; Registers a tag with its own identity even when another tag carries the same types.
 (fn add-tag [(heap Heap) (params (array/T Value))] unit/T
   (vector/push (get heap tags) (type-index (get heap indices) (get heap entries)
-    (function-type params (variant _ I32) true))))
+    (function-type params (array/literal Value)))))
 
 ; Encodes the result types of a handler block with no inputs.
 (fn block-results [(heap Heap) (out (vector/T i32/T)) (types (array/T Value))] unit/T
@@ -633,7 +632,7 @@
           (label imports (get item name))
           (vector/push imports 0)
           (unsigned imports (type-index indices entries
-            (function-type (get item parameters) (get item result) (get item void)))))))
+            (function-type (get item parameters) (get item results)))))))
       (unsigned functions total)
       (iter/for-each (iter/range 0 first-reader) (lambda [i]
         (match (map/get (get heap callbacks) i)
@@ -641,7 +640,7 @@
           ((None)
             (let item (array/get items i)
               (unsigned functions (type-index indices entries
-                (function-type (get item parameters) (get item result) false))))))))
+                (function-type (get item parameters) (array/literal Value (get item result))))))))))
       (vector/fold snapshots () (lambda [_ item]
         (let sig ((vector/create i32/T))
           (do (vector/push sig 96) (unsigned sig 0) (unsigned sig 3)

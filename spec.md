@@ -21,7 +21,9 @@ Multiple host names for one function share its Wasm index.
 The builder reserves `_start` and checks duplicate names across function and memory exports.
 Use `export/values` to expose a unit result as zero Wasm results or a right-nested pair as multiple results.
 Native export labels and `ref/values` share a function while ordinary dX calls preserve their original result.
-Use the default compiler for `import/values` and explicit global, table or tag exports.
+Use `import/values` for a host function with at least two results.
+Ordinary dX calls receive a right-nested pair and re-exports preserve the native result order.
+Use the default compiler for explicit global, table or tag exports.
 
 The standalone compiler reads local imports and standard library sources through separate WASI directory grants.
 It bypasses the MoonBit build and cache.
@@ -801,10 +803,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Support `import/values` in standalone commands.
-Lower native host results into the same dX pairs used by typed indirect calls.
-Test that the host runs once per call, boolean slots are normalized and an unused import disappears.
-Exercise direct calls and re-exports with `tests/command-exports.mjs`.
+Run an explicit `(start initialize)` when instantiating a standalone command.
+Treat the initializer as a reachability root and run it once after text literals are initialized.
+Verify that calling `_start` repeatedly runs only `main` and that invalid initializers fail before emission.
+Compare local and imported initializers with `tests/command-reachability.mjs`.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1343,7 +1345,7 @@ They also cover `array/try-init` and its recursive helper.
 The [program checker](compiler/program.dx) checks functions across a local import graph, including private functions and inline namespaces.
 Each typed body retains the signature that supplied its binders.
 Single-result `import/fn` declarations have positional parameters and no body.
-Multi-result `import/values` still requires the bootstrap.
+Multi-result `import/values` declarations require a pair and validate every native result slot even when the function is unused.
 Standard imports supply declarations and signatures.
 Graph checks skip standard bodies outside the entry namespace.
 
@@ -1426,10 +1428,12 @@ Pair patterns also work in `match`, including inside enum payloads.
 Nested bindings may discard values with `_` and use record field shorthand.
 Square brackets require the standard pair type, including through a namespace alias.
 
-Only reachable `import/fn` declarations introduce host imports.
+Only reachable `import/fn` and `import/values` declarations introduce host function imports.
 The writer shares imports with the same module name, field and Wasm signature.
 Host functions returning `unit/T` have no Wasm result and their dX callers receive zero.
 The adapter converts any nonzero host boolean result to one.
+For multiple results the standalone compiler packs the normalized slots into a dX pair for ordinary calls.
+Native re-exports and references share an adapter that leaves the results on the Wasm stack.
 Local function indices follow the import section, including targets of `call`, `return_call` and `ref.func`.
 
 The [memory lowering stage](compiler/memory.dx) supports reachable local Wasm32 memories with minimum and optional maximum page counts.
@@ -1478,7 +1482,7 @@ The slot expression runs before the arguments and the indirect call reads the en
 Local tables support nullable reference slots, constant reference initializers and active element segments.
 `table/fill`, `table/grow` and `table/copy` use the corresponding Wasm instructions.
 Copies can widen reference types and preserve the identity of stored values.
-Imported tables, passive element segments and native multi-result imports remain migration work.
+Imported tables and passive element segments remain migration work.
 
 A `variant/fn` constructor lowers to a lambda with one parameter per payload field.
 A callback signature can supply generic arguments or the enum owner for `_`.

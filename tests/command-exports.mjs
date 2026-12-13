@@ -14,6 +14,24 @@ const cwd = mkdtempSync(join(tmpdir(), 'dx exports '))
 const entry = join(cwd, 'main.dx')
 const source = `(import helper :as h)
 (import std/pair)
+(type/alias Reply (pair/T bool/T (pair/T i64/T (pair/T bool/T i32/T))))
+(import/values dormant "unreachable" "many" [] Reply)
+(import/values read "host" "read" [bool/T i32/T] Reply)
+(fn read-fn [] non-null-funcref (ref/func read))
+(fn read-values [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/values read))
+(fn direct [(n i32/T)] i32/T
+  (let [first [wide [ok value]]] (read true n)
+    (if (and first ok) (+ (i64/low-bits wide) value) -1)))
+(fn retained [(n i32/T)] Reply (read false n))
+(export/values "retained" retained)
+(fn inline [] i32/T
+  (let [_ [_ [_ value]]] (apply (ref/values read) false 9) value))
+(export "read" read)
+(export/values "read-again" read)
+(export "read-fn" read-fn)
+(export "read-values" read-values)
+(export "direct" direct)
+(export "inline" inline)
 (import/fn lost "unreachable" "lost" [] i32/T)
 (import/fn mark "host" "mark" [] unit/T)
 (import/fn flag "host" "flag" [bool/T] bool/T)
@@ -43,6 +61,10 @@ function exercise(bytes) {
   const events = []
   const api = new WebAssembly.Instance(module, {host: {
     mark() { events.push('main') },
+    read(flag, n) {
+      events.push([flag, n])
+      return [-7, 40n, n ? 9 : 0, n]
+    },
     flag(x) { events.push(x); return x ? -5 : 0 },
   }}).exports
   assert.equal(api.alias, api.倍)
@@ -63,8 +85,19 @@ function exercise(bytes) {
   assert.equal(api.void(), undefined)
   assert.equal(api.host(), undefined)
   assert.deepEqual(events, Array(5).fill('main'))
+  events.length = 0
+  assert.equal(api.read, api['read-again'])
+  assert.equal(api.read, api['read-fn']())
+  assert.equal(api.read, api['read-values']())
+  assert.deepEqual(api.read(-12, 8), [1, 40n, 1, 8])
+  assert.deepEqual(api.read(0, 0), [1, 40n, 0, 0])
+  assert.equal(api.direct(2), 42)
+  assert.equal(api.direct(0), -1)
+  assert.deepEqual(api.retained(6), [1, 40n, 1, 6])
+  assert.equal(api.inline(), 9)
+  assert.deepEqual(events, [[1, 8], [0, 0], [1, 2], [1, 0], [0, 6], [0, 9]])
   const imports = WebAssembly.Module.imports(module).map(i => [i.module, i.name, i.kind]).sort()
-  assert.deepEqual(imports, [['host', 'flag', 'function'], ['host', 'mark', 'function']])
+  assert.deepEqual(imports, [['host', 'flag', 'function'], ['host', 'mark', 'function'], ['host', 'read', 'function']])
   return WebAssembly.Module.exports(module).map(e => [e.name, e.kind]).sort()
 }
 
@@ -86,6 +119,11 @@ try {
   assert.deepEqual(build(selected, 'session.wasm', true), actual)
 
   for (const [extra, problem] of [
+    ['(fn bad [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/func read))', /non-null-funcref/],
+    ['(fn bad [] Reply (apply (ref/func read) true 0))', /non-null-funcref/],
+    ['(import/values bad "host" "bad" [] i32/T)', /import\/values requires/],
+    ['(import/values bad "host" "bad" [] unit/T)', /import\/values requires/],
+    ['(import/values bad "host" "bad" [] (pair/T unit/T i32/T))', /invalid native result slot/],
     ['(export "" twice)', /empty export name/],
     ['(export "_start" twice)', /duplicate export _start/],
     ['(export/values "bad" twice)', /export\/values requires unit/],

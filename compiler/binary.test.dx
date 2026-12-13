@@ -31,9 +31,9 @@
     (heap (binary/heap))
     (int (variant binary/Value I32))
     (params (array/literal binary/Value int))
-    (first (binary/import-function heap "env" "f" params int false))
-    (same (binary/import-function heap "env" "f" (array/literal binary/Value int) int false))
-    (second (binary/import-function heap "env" "f" params int true))
+    (first (binary/import-function heap "env" "f" params (array/literal binary/Value int)))
+    (same (binary/import-function heap "env" "f" (array/literal binary/Value int) (array/literal binary/Value int)))
+    (second (binary/import-function heap "env" "f" params (array/literal binary/Value)))
     (item (scalar 0 0 (array/literal i32/T 65 42)))
     (bytes (binary/module (array/literal text/T "answer") (array/literal binary/Function item) heap))]
     (and (= first 0) (= same first) (= second 1)
@@ -41,10 +41,23 @@
         ((Ok exports) (= (get (array/get (array/of-list exports) 0) index) 2))
         (_ false)))))
 
+(test "host import identity includes the order and arity of native results"
+  (let/* [
+    (heap (binary/heap))
+    (params (array/literal binary/Value))
+    (a (variant binary/Value I32))
+    (b (variant binary/Value I64))
+    (slot (lambda [(results (array/T binary/Value))] i32/T
+      (binary/import-function heap "host" "read" params results)))]
+    (and (= (apply slot (array/literal binary/Value a b)) 0)
+      (= (apply slot (array/literal binary/Value b a)) 1)
+      (= (apply slot (array/literal binary/Value a)) 2)
+      (= (apply slot (array/literal binary/Value a b)) 0))))
+
 (test "command aliases share a slot and the WASI wrapper follows the literal initializer"
   (let/* [
     (heap (binary/heap))
-    (_ (binary/import-function heap "host" "f" (array/literal binary/Value) (variant _ I32) false))
+    (_ (binary/import-function heap "host" "f" (array/literal binary/Value) (array/literal binary/Value (variant _ I32))))
     (items (array/repeat (scalar 0 0 (array/literal i32/T 65 0)) 2))
     (names (array/literal text/T "a" "b" "run" "_start"))
     (bytes (binary/module names items heap (array/literal binary/Global (variant _ Literal "hi"))

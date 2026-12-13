@@ -381,13 +381,17 @@ Parameters and both results share the single-result value rules.
 They accept bool, i32, i64, f32, f64, v128, erased and typed functions, abstract GC references, exception references, text, bytes, typed arrays and package records and enums with stable identity.
 A result field cannot be unit.
 Calling `(split n)` evaluates the provider once.
-Use `(let [a b] (split n) body)` to bind the two native results directly without allocating a pair.
+Use `(let [a b] (split n) body)` to bind the two native results.
+The default compiler can skip allocating the pair for immediate destructuring.
+The standalone compiler packs ordinary calls into pairs before binding the fields.
 A wildcard drops that result.
 Even `[_ _]` preserves the call and any trap.
 Boolean results are normalized before binding.
 A client that keeps the pair can use `get` or pass it to a generic function.
 Both `(export "alias" split)` and `(export/values "alias" split)` expose the two-result entry.
 With boolean parameters or results they share the same normalizing entry as `ref/func` and `ref/values`.
+For an `import/values` target, `ref/func` has the erased type `non-null-funcref`.
+Use `ref/values` for a typed `FnRef` that you can call with `apply`.
 
 For three or more native results, nest pairs on the right.
 The same convention applies to `import/values`, `export/values`, `ref/values` and `table/call-values`.
