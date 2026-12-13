@@ -1,6 +1,7 @@
 (import body)
 (import emit)
 (import function)
+(import global :as cell)
 (import library)
 (import manifest)
 (import position)
@@ -149,41 +150,90 @@
     (items (try/result (graph/check input index) :map-error signature/format-error))]
     (result/map-error (emit/module (get input entry) index items exports) signature/format-error)))
 
-; The final target supplies the generated WASI wrapper.
-(fn/private command [(input source/Program) (index symbol/T)] (result/T byte-array/T text/T)
+(struct/private Exports [(functions (vector/T emit/Export)) (externals (array/T emit/External))])
+
+(fn/private function-export [(index symbol/T) (start text/T) (name text/T) (label text/T) (op text/T)]
+  (result/T emit/Export text/T)
+  (let/* [
+    (item (try/result (symbol/lookup index start (variant _ Function) name)
+      :map-error (lambda [error] (explain (variant Query Build) name error))))
+    (sig (try/result (body/resolve index item) :map-error signature/format-error))
+    (native (text/= op "export/values"))]
+    (do
+      (if (> (array/length (get sig variables)) 0)
+        (raise (text/format "cannot export generic function " name)) ())
+      (if native (do (try/result (signature/native-parts (body/arrow sig) op)
+        :map-error signature/format-error) ()) ())
+      (variant _ Ok (new emit/Export label item native)))))
+
+(fn/private external-target [(index symbol/T) (owner text/T) (file source/Source) (kind text/T) (token reader/Form)]
+  (result/T emit/ExternalTarget signature/Error)
+  (variant _ Ok (match kind
+    ("table" (variant _ Table (try/result (body/resolve-table index owner file token))))
+    ("global" (variant _ Global (try/result (cell/lookup index owner file token))))
+    ("tag" (variant _ Tag (try/result (body/resolve-tag index owner file token))))
+    (_ (trap)))))
+
+(fn/private reserved-exports [(unit source/Unit) (command bool/T)] (set/T text/T)
+  (let/* [
+    (seen ((set/create text/T)))
+    (body (get unit body))]
+    (do
+      (if command (do (set/insert seen "_start") ())
+        (array/for-each (get body declarations) (lambda [form]
+          (match (get form value)
+            ((Group 40 (:array {value (Symbol "fn")} {value (Symbol name)} :rest)) :when (! (get body explicit))
+              (do (set/insert seen name) ()))
+            ((Group 40 (:array {value (Symbol "test")} {value (Text label)} :rest))
+              (do (set/insert seen (text/format "dx.test:" label)) ()))
+            (_ ())))))
+      seen)))
+
+; A plain module can export _start or an empty label without a generated command wrapper.
+(fn/private explicit-exports [(input source/Program) (index symbol/T) (command bool/T)] (result/T Exports text/T)
   (let/* [
     (start (get input entry))
-    (seen ((set/create text/T)))
-    (main (try/result (export-target index start "main")))
-    (_ (match (get (get main form) value)
-      ((Group _ (:array {value (Symbol "fn")} :rest)) ())
-      (_ (raise "expected a local (fn main [] unit/T ...)"))))
+    (unit (array/get (get input units) 0))
+    (file (get unit source))
+    (seen (reserved-exports unit command))
     (exports ((vector/create emit/Export)))
     (externals ((vector/create emit/External)))
-    (_ (set/insert seen "_start"))
-    (_ (try/result (array/try-for-each (symbol/declarations index main)
+    (_ (try/result (array/try-for-each (get (get unit body) declarations)
       (lambda [(form reader/Form)] (result/T unit/T text/T)
         (match (get form value)
           ((Group 40 (:array {value (Symbol (:as (:or "export" "export/values") op))} {value (Text label)} target))
             (do
-              (if (text/= label "") (raise "empty export name") ())
+              (if (and command (text/= label "")) (raise "empty export name") ())
               (if (set/insert seen label) () (raise (text/format "duplicate export " label)))
               (match (get target value)
                 ((Symbol name)
-                  (let item (try/result (symbol/lookup index start (variant _ Function) name)
-                    :map-error (lambda [error] (explain (variant Query Build) name error)))
-                    (variant _ Ok (vector/push exports (new emit/Export label item (text/= op "export/values"))))))
+                  (variant _ Ok (vector/push exports (try/result (function-export index start name label op)))))
                 ((Group 40 (:array {value (Symbol (:as (:or "table" "global" "tag") kind))} token)) :when (text/= op "export")
-                  (variant _ Ok (vector/push externals (new emit/External label
-                    (match kind ("table" (variant _ Table)) ("global" (variant _ Global)) (_ (variant _ Tag))) token))))
-                ((Group 40 (:array {value (Symbol "memory")} {value (Symbol _)})) :when (text/= op "export") (variant _ Ok ()))
+                  (let resolved (try/result (external-target index start file kind token) :map-error signature/format-error)
+                    (variant _ Ok (vector/push externals (new emit/External label resolved)))))
+                ((Group 40 (:array {value (Symbol "memory")} {value (Symbol name)})) :when (text/= op "export")
+                  (do (try/result (symbol/lookup index start (variant _ Memory) name)
+                    :map-error (lambda [_] (text/format "unknown memory " name)))
+                    (variant _ Ok ())))
                 (_ (raise "invalid export")))))
           ((Group 40 (:array {value (Symbol (:or "export" "export/values"))} :rest)) (raise "invalid export"))
-          (_ (variant _ Ok ())))))))
+          (_ (variant _ Ok ())))))))]
+    (variant _ Ok (new Exports exports (array/of-vector externals)))))
+
+; The final target supplies the generated WASI wrapper.
+(fn/private command [(input source/Program) (index symbol/T)] (result/T byte-array/T text/T)
+  (let/* [
+    (start (get input entry))
+    (main (try/result (export-target index start "main")))
+    (_ (match (get (get main form) value)
+      ((Group _ (:array {value (Symbol "fn")} :rest)) ())
+      (_ (raise "expected a local (fn main [] unit/T ...)"))))
+    (declared (try/result (explicit-exports input index true)))
+    (exports (get declared functions))
     (items (try/result (graph/check input index) :map-error signature/format-error))]
     (do
       (vector/push exports (new emit/Export "_start" main false))
-      (result/map-error (emit/module start index items (array/of-vector exports) true (array/of-vector externals))
+      (result/map-error (emit/module start index items (array/of-vector exports) true (get declared externals))
         signature/format-error))))
 
 (struct/private Prepared [(graph source/Program) (index symbol/T)])
@@ -264,6 +314,7 @@
       ((Check)
         (let/* [
           (checked (try/result (graph/check input index) :map-error signature/format-error))
+          (_ (try/result (explicit-exports input index false)))
           (_ (try/result (test-case/check input index) :map-error signature/format-error))]
           (variant _ Ok (variant _ Lines (array/map (get checked functions) describe)))))
       ((Tests)

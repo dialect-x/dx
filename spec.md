@@ -21,7 +21,11 @@ The standalone compiler checks local records, enums and type aliases even if no 
 
 Standalone commands export a generated `_start` wrapper and honor explicit function exports such as `(export "answer" answer)`.
 Multiple host names for one function share its Wasm index.
-The builder reserves `_start` and checks duplicate names across function, memory, global, table and tag exports.
+Both checkers validate explicit exports even without a `main` function.
+Export labels share a namespace across functions, memories, globals, tables and tags.
+A plain module check includes generated test names and implicitly exported functions in that namespace.
+Use `(module/exports explicit)` to suppress implicit function exports.
+Command builds instead reserve `_start` and reject empty export labels.
 Use `export/values` to expose a unit result as zero Wasm results or a right-nested pair as multiple results.
 Native export labels and `ref/values` share a function while ordinary dX calls preserve their original result.
 Use `import/values` for a host function with at least two results.
@@ -835,10 +839,10 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Validate explicit exports in standalone `check` even when the file has no command entry point.
-Share label and target validation with command builds.
-Reject missing or generic targets and conflicting names across all export kinds.
-Reserve the generated `_start` name only when building a command.
+Close the standalone checker’s gap for top-level expressions.
+Check the single-expression shorthand against the same result type as the bootstrap.
+Reject stray expressions in a file of declarations instead of silently skipping them.
+Cover unbound names, invalid expression types and malformed declarations.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals

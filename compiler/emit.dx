@@ -1837,8 +1837,11 @@
           (binary/declare-function (get plan heap) index base)
           (variant _ Ok index))))))
 
-; Selects a declaration for export in the entry namespace.
-(struct External [(label text/T) (kind binary/ExternalKind) (token reader/Form)])
+; Retains the resolved declaration so export validation and lowering use the same target.
+(enum ExternalTarget (Global cell/T) (Table body/Table) (Tag body/Tag))
+
+; Associates a host label with a resolved global, table or exception tag.
+(struct External [(label text/T) (target ExternalTarget)])
 
 (fn/private module-state [(plan Plan) (item symbol/Definition)] State
   (let origin (new Instance item (array/literal signature/Type) (variant _ None))
@@ -1894,20 +1897,13 @@
 ; Retain initializer dependencies before draining the function queue.
 (fn/private retain-externals [(plan Plan) (main symbol/Definition) (items (array/T External))]
   (result/T (array/T binary/External) signature/Error)
-  (let/* [
-    (symbols (get plan symbols))
-    (owner (get main owner))
-    (file (get main source))
-    (state (module-state plan main))]
+  (let state (module-state plan main)
     (array/try-map items (lambda [(item External)] (result/T binary/External signature/Error)
-      (let/* [
-        (token (get item token))
-        (kind (get item kind))
-        (index (try/result (match kind
-          ((Global) (global-slot state (try/result (cell/lookup symbols owner file token)) 0))
-          ((Table) (table-slot state (try/result (body/resolve-table symbols owner file token)) 0))
-          ((Tag) (tag-slot state (try/result (body/resolve-tag symbols owner file token)) 0)))))]
-        (variant _ Ok (new binary/External (get item label) kind index)))))))
+      (let label (get item label)
+        (variant _ Ok (match (get item target)
+          ((Global cell) (new binary/External label (variant _ Global) (try/result (global-slot state cell 0))))
+          ((Table table) (new binary/External label (variant _ Table) (try/result (table-slot state table 0))))
+          ((Tag tag) (new binary/External label (variant _ Tag) (try/result (tag-slot state tag 0)))))))))))
 
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 (fn module [(entry text/T) (index symbol/T) (checked-graph program/Checked)

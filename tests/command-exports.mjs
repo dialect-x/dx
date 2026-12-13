@@ -507,6 +507,42 @@ function checkText() {
   }
 }
 
+function checkDeclarations() {
+  const forms = `(import helper :as h)
+(fn/private value [] i32/T 42)
+(memory buffer 1)
+(export "_start" value)
+(export "" value)
+(export "count" (global h/wide))
+(export "handler" (tag h/problem))
+(export "callbacks" (table h/slots))
+(export "bytes" (memory buffer))`
+  for (const [extra, problem] of [
+    ['', null],
+    ['(export "answer" h/value)', null],
+    ['(fn public [] i32/T 42) (export "public" value)', /duplicate export public/],
+    ['(fn/private local [] i32/T 42) (export "local" local)', null],
+    ['(module/exports explicit) (fn local [] i32/T 42) (export "local" local)', null],
+    ['(test "case" true) (export "dx.test:case" value)', /duplicate export dx.test:case/],
+    ['(export "unknown" missing)', /unknown function missing/],
+    ['(fn (id A) [(x A)] A x) (export "identity" id)', /generic function id/],
+    ['(export "bytes" value)', /duplicate export bytes/],
+    ['(export "callbacks" (global h/wide))', /duplicate export callbacks/],
+    ['(export "x" (memory missing))', /unknown memory missing/],
+    ['(export "x" (global missing))', /unknown global missing/],
+    ['(export "x" (table missing))', /unknown table missing/],
+    ['(export "x" (tag missing))', /unknown tag missing/],
+    ['(export/values "x" value)', /export\/values requires unit/],
+  ]) {
+    writeFileSync(entry, forms + '\n' + extra)
+    for (const args of [[], selected]) {
+      const result = spawnSync(dx, ['check', ...args, entry], {cwd, encoding: 'utf8'})
+      assert.equal(result.status, problem ? 1 : 0, extra + '\n' + result.stderr)
+      if (problem && args.length) assert.match(result.stderr, problem)
+    }
+  }
+}
+
 function checkErrors() {
   for (const [extra, problem] of [
     ['(fn bad [] (FnRef bool/T i32/T [bool/T i64/T bool/T i32/T]) (ref/func read))', /non-null-funcref/],
@@ -625,6 +661,7 @@ const checks = new Map([
   ['exports', checkExports],
   ['globals', checkGlobals],
   ['text', checkText],
+  ['declarations', checkDeclarations],
   ['errors', checkErrors],
   ['startup', checkStartup],
 ])

@@ -245,7 +245,10 @@ A public dX function is available to dX importers.
 To call it from the host, declare a Wasm export such as `(export "answer" answer)`.
 The standalone builder accepts local functions, functions reached through an import alias and host imports.
 Explicitly exporting a private function exposes it to the host while keeping it private to dX imports.
-Export names must be nonempty, unique and distinct from `_start`.
+Command export names must be nonempty, unique and distinct from `_start`.
+`./dx check FILE` validates a plain module even without a command entry point.
+It permits `_start` and empty labels but rejects duplicates across export kinds.
+To reuse a public function’s name as an explicit export, add `(module/exports explicit)` to disable implicit function exports.
 Use [`export/values`](wasm-interop.md#native-results) for zero or multiple Wasm results with either compiler.
 Both compilers accept `import/values` for host functions that return multiple values.
 Use `(export "count" (global count))` to expose a local or imported global to the host.
