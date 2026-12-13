@@ -835,9 +835,9 @@ Definition queries on the shorthand select the field while later uses select the
 
 ## Next small milestone
 
-Check parent trait requirements for unused standalone implementations.
-Allow a parent implementation to follow its child.
-For a generic receiver verify that its own bounds suffice for every parent, including when a parent uses a more specialized pattern.
+Validate unused trait declarations in the standalone compiler even when no implementation or default exists.
+Resolve method types against abstract `Self`, reject duplicate method names and check receiver placement.
+Diagnose inheritance cycles before any method is called.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
 ## Design goals
@@ -1319,6 +1319,9 @@ The [map implementation of Lookup](std/lookup.dx) uses separate key and value ty
 The [program checker](compiler/program.test.dx) rejects unknown traits, unknown or repeated method labels and missing target functions.
 The standalone compiler checks target signatures at the implementation using the receiver, associated types and method parameters.
 A mismatch points to the written target name.
+The standalone checker verifies each parent on the full receiver even for an unused implementation.
+Parent implementations can appear later.
+Only bounds on receiver parameters can establish a parent requirement.
 A closed type alias selects only its underlying specialization.
 The emitter selects a unique explicit implementation and checks its specialized signature before calling it.
 A structured receiver such as `(array/T (array/T A))` binds variables in first occurrence order as declared by `:params`.
@@ -1352,7 +1355,7 @@ The [method generator](compiler/derive-form.dx) encodes records in field order a
 Enums with no payloads decode from strings.
 Mixed enums check the tag and arity before decoding payloads at their original array indices.
 A case without payloads encodes as a string and a case with payloads encodes as an array starting with its name.
-Full parent trait validation and other derivations still require the bootstrap.
+Validation of unused trait headers and other derivations still requires the bootstrap.
 
 [Trait views](compiler/view.dx) lower to records of closures before ordinary type checking.
 The pack function binds the receiver once and all its methods capture that same value.

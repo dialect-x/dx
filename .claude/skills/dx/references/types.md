@@ -3221,7 +3221,8 @@ The parent can appear later in the module or come from an import.
 Every receiver implementing Ordered must also implement Equal.
 A generic function bounded by Ordered can call a function bounded by Equal or call an Equal method directly.
 A whole-constructor implementation must guarantee the parent for every type argument its own bounds admit.
-The compiler checks parents after collecting implementations, so an implementation of Equal can follow one of Ordered.
+A bound on a method’s own type parameter applies only at calls to that method.
+Both compilers check parents after collecting implementations, so an implementation of Equal can follow one of Ordered even if no code uses either trait.
 If Equal is missing, the diagnostic points to Ordered in the `impl` declaration.
 If the Equal implementation requires a stronger bound, the diagnostic names the unsatisfied bound and its type parameter first, then the parent requirement.
 

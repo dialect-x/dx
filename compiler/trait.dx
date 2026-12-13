@@ -236,7 +236,8 @@
           (_ (trap))))))))
 
 ; Only methods declared on this trait belong in its implementation.
-(fn/private check-required [(index symbol/T) (impl symbol/Implementation) (members Members)]
+(fn/private check-required [(index symbol/T) (impl symbol/Implementation) (members Members)
+  (bounds (vector/T signature/Bound))]
   (result/T unit/T signature/Error)
   (match (get (get (get impl trait) form) value)
     ((Group 40 parts)
@@ -246,7 +247,7 @@
             {value (Group 40 (:array {value (Symbol name)} :rest))}) site) {value (Group 91 _)} _ :rest) method))
             (match (member (get impl form) name)
               ((Some {value (Group 40 (:array _ (:as {value (Symbol target)} token)))})
-                (check-target index impl members name token target))
+                (check-target index impl members name token target bounds))
               (_ (match (get (try/result (modifiers (get (get impl trait) source) site method)) fallback)
                 ((Some _) (variant _ Ok ()))
                 (_ (raise (signature/problem (get impl source) (get impl form) (text/format "missing method '" name "'"))))))))
@@ -261,7 +262,7 @@
     (ctx (signature/for-body (signature/context index item (get impl owner))))]
     (match (get site value)
       ((Symbol "array/T")
-        (let param (new signature/Type (get impl source) site "_" (variant _ Variable site (array/literal signature/Bound))
+        (let param (new signature/Type (get impl source) site "Item" (variant _ Variable site (array/literal signature/Bound))
           (array/literal signature/Type))
           (variant _ Ok (new signature/Type (get impl source) site "array/T" (variant _ Builtin) (array/literal signature/Type param)))))
       ((Symbol _)
@@ -292,7 +293,8 @@
 
 ; Resolve both signatures with the same receiver and method binders.
 (fn/private check-target [(index symbol/T) (impl symbol/Implementation) (members Members)
-  (name text/T) (token reader/Form) (target text/T)] (result/T unit/T signature/Error)
+  (name text/T) (token reader/Form) (target text/T) (bounds (vector/T signature/Bound))]
+  (result/T unit/T signature/Error)
   (let/* [
     (owner (get impl owner))
     (trait (get impl trait))
@@ -326,7 +328,15 @@
       (try/result (iter/try-for-each (iter/range 0 count) (lambda [i]
         (apply compare (if (= i 0) "receiver" (text/format "parameter " (+ i 1) " of type"))
           (array/get inputs i) (get (array/get params i) type)))))
-      (apply compare "result" (get method result) (get sig result)))))
+      (try/result (apply compare "result" (get method result) (get sig result)))
+      ; Only bounds on receiver parameters constrain the implementation as a whole.
+      (variant _ Ok (array/for-each (get sig bounds) (lambda [bound]
+        (let slot (get bound slot)
+          (if (< slot (array/length prefix))
+            (match (get (signature/underlying (array/get prefix slot)) head)
+              ((Variable token _) (vector/push bounds (with bound {binder token})))
+              (_ (trap)))
+            ()))))))))
 
 (fn/private check-labels [(impl symbol/Implementation) (parts (array/T reader/Form))]
   (result/T unit/T signature/Error)
@@ -348,6 +358,34 @@
               (_ (variant _ Ok ()))))
           (_ (raise (signature/problem file part "expected a method name and target function")))))))))
 
+; Check the entire receiver pattern against each ancestor, including later implementations.
+(fn/private check-parents [(index symbol/T) (impl symbol/Implementation) (members Members)
+  (token reader/Form) (name text/T) (bounds (array/T signature/Bound))] (result/T unit/T signature/Error)
+  (let/* [
+    (owner (get impl owner))
+    (receiver (get members receiver))]
+    (array/try-for-each (get members parents) (lambda [(parent symbol/Definition)] (result/T unit/T signature/Error)
+      (let/* [
+        (missing ((vector/create text/T)))
+        (gap (try/result (derive/check index owner parent receiver (lambda [required type check]
+          (satisfies index bounds required type (lambda [bound arg]
+            (let ok (apply check bound arg)
+              (do
+                (if (and (! ok) (= (vector/length missing) 0))
+                  (vector/push missing (text/format (signature/render-in index owner arg)
+                    " to implement " (symbol/spelling index owner bound))) ())
+                ok))))))))]
+        (match gap
+          ((None) (variant _ Ok ()))
+          ((Some why)
+            (let detail (match (vector/maybe-get missing 0)
+              ((Some cause) (text/format cause "\n  required by " (symbol/spelling index owner parent)
+                " for " (match (get (get impl receiver) value)
+                  ((Symbol label) label)
+                  (_ (signature/render-type receiver)))))
+              (_ why))
+              (raise (signature/problem (get impl source) token (text/format "'" name "' requires " detail)))))))))))
+
 ; Checks trait declarations and implementations before any method is called.
 ; Validates associated members, default signatures and required methods.
 (fn check-declaration [(index symbol/T) (owner text/T) (source source/Source) (form reader/Form)
@@ -363,11 +401,14 @@
       (let/* [
         (trait (try/result (symbol/lookup index owner (variant _ Trait) name)
           :map-error (lambda [_] (signature/problem source token (text/format "unknown trait '" name "'")))))
-        (impl (new symbol/Implementation source owner trait receiver form))]
+        (impl (new symbol/Implementation source owner trait receiver form))
+        (_ (try/result (check-overlap index trait checked-traits)))
+        (_ (try/result (check-labels impl parts)))
+        (members (try/result (implementation-members index impl)))
+        (bounds ((vector/create signature/Bound)))]
         (do
-          (try/result (check-overlap index trait checked-traits))
-          (try/result (check-labels impl parts))
-          (check-required index impl (try/result (implementation-members index impl))))))
+          (try/result (check-required index impl members bounds))
+          (check-parents index impl members token name (array/of-vector bounds)))))
     ((Group 40 (:array {value (Symbol "impl")} :rest))
       (raise (signature/problem source form "expected a trait and an implementation receiver")))
     (_ (variant _ Ok ()))))
@@ -651,7 +692,8 @@
     (variant _ Ok (new Method trait variables (array/of-vector bounds) inputs (try/result (signature/annotation ctx result))))))
 
 ; Describes the receiver and associated types available at a trait or implementation.
-(struct Members [(receiver signature/Type) (items (array/T signature/Associated)) (prefix (array/T signature/Type))])
+(struct Members [(receiver signature/Type) (items (array/T signature/Associated))
+  (prefix (array/T signature/Type)) (parents (array/T symbol/Definition))])
 
 ; Keeps Self abstract and projects associated types from their declaring traits.
 (fn abstract-members [(index symbol/T) (trait symbol/Definition)] (result/T Members signature/Error)
@@ -670,7 +712,7 @@
             ((Group _ (:array _ {value (Symbol name)}))
               (vector/push out (new signature/Associated name (signature/project index item name self))))
             (_ (trap)))))))
-      (variant _ Ok (new Members self (array/of-vector out) (array/literal signature/Type))))))
+      (variant _ Ok (new Members self (array/of-vector out) (array/literal signature/Type) parents)))))
 
 ; Resolves an implementation even when no call in the program selects it.
 (fn implementation-members [(index symbol/T) (impl symbol/Implementation)] (result/T Members signature/Error)
@@ -703,7 +745,7 @@
                 ((Some type) (vector/push out (new signature/Associated name type)))
                 (_ ())))
             (_ (trap)))))))
-      (variant _ Ok (new Members receiver (array/of-vector out) prefix)))))
+      (variant _ Ok (new Members receiver (array/of-vector out) prefix parents)))))
 
 ; Resolves a method declaration with the selected receiver and fresh method parameters.
 (fn inspect-method [(index symbol/T) (trait symbol/Definition) (members Members) (name text/T)]

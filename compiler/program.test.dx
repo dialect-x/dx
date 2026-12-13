@@ -124,6 +124,33 @@
     (and (result/is-ok (check (text/format base "(fn (target X Y) [(b (Box X)) (y Y)] Y y)") ""))
       (rejects-impl (text/format base "(fn (target X Y) [(b (Box X)) (y X)] X y)") "target" "expected parameter 2"))))
 
+(test "an unused child implementation requires a parent even across imports"
+  (let child "(trait Read (read [Self] i32/T)) (trait Access :extends Read) (impl Access i32/T) "
+    (and (rejects-impl child "Access" "'Access' requires i32/T to implement Read")
+      (result/is-ok (check "(import dep) (fn f [] unit/T ())"
+        (text/format child "(fn value [(x i32/T)] i32/T x) (impl Read i32/T (read value))"))))))
+
+(test "a generic child must guarantee all bounds of its parent"
+  (let base (text/format "(trait Read (read [Self] i32/T)) (trait Access :extends Read (use [Self] i32/T)) "
+    "(struct (Box A) [(x A)]) (impl Access Box (use consume)) "
+    "(fn (get-val (T Read)) [(x (Box T))] i32/T 1) (impl Read Box (read get-val)) ")
+    (and (rejects-impl (text/format base "(fn (consume T) [(x (Box T))] i32/T 1)")
+      "Access" "A to implement Read")
+      (result/is-ok (check (text/format base "(fn (consume (T Read)) [(x (Box T))] i32/T 1)") "")))))
+
+(test "a method parameter cannot supply evidence for a receiver parameter"
+  (let base (text/format "(trait Read (read [Self] i32/T)) (trait Access :extends Read ((use (A Read)) [Self A] A)) "
+    "(struct (Box A) [(x A)]) (impl Access Box (use consume)) "
+    "(fn (get-val (T Read)) [(x (Box T))] i32/T 1) (impl Read Box (read get-val)) "
+    "(fn (consume V (A Read)) [(x (Box V)) (a A)] A a)")
+    (rejects-impl base "Access" "A to implement Read")))
+
+(test "a specialized parent cannot satisfy a whole constructor"
+  (let base (text/format "(trait Read (read [Self] i32/T)) (trait Access :extends Read) "
+    "(fn value [(x (array/T i32/T))] i32/T 1) (impl Read (array/T i32/T) (read value)) ")
+    (and (rejects-impl (text/format base "(impl Access array/T)") "Access" "to implement Read")
+      (result/is-ok (check (text/format base "(impl Access (array/T i32/T))") "")))))
+
 (test "a graph has at most one initializer across its imports"
   (match (check "(import dep) (fn boot [] unit/T ()) (start boot)"
     "(fn/private init [] unit/T ()) (start init)")

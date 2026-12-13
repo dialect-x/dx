@@ -2481,7 +2481,33 @@ function checkMethodTargets() {
   }
 }
 
+function checkParentRequirements() {
+  const traits = `(trait Read (read [Self] i32/T))
+(trait Access :extends Read)
+(fn f [] i32/T 42)`
+  const child = '(impl Access i32/T)'
+  const parent = '(impl Read i32/T (read identity)) (fn identity [(x i32/T)] i32/T x)'
+  for (const order of [[child, parent], [parent, child]]) {
+    compareEmission([traits, ...order].join('\n'), [[]])
+  }
+  for (const declaration of [
+    child,
+    `(struct (Box A) [(value A)])
+(impl Access Box)
+(fn (read-box (X Read)) [(box (Box X))] i32/T 0)
+(impl Read Box (read read-box))`,
+  ]) {
+    const input = traits + '\n' + declaration
+    const message = query(input, 1, {kind: 'emit'})
+    assert.throws(() => compiler.compile(input, '{}'), error => {
+      assert.equal(message, error.message.replace(/^<input>:/, '<stdin>:'), input)
+      return true
+    })
+  }
+}
+
 function checkUnusedImplementations() {
+  checkParentRequirements()
   checkMethodTargets()
   const prefix = `(struct (Box K V) [(key K) (value V)])
 (trait Read (type Item))
@@ -2709,7 +2735,7 @@ try {
   if (process.argv[2] !== '--types') {
     rebuilt = rebuild(prepare((file, name) =>
       bootstrapQuery('', 0, {root: '.', file, standard: true, kind: 'emit', name})))
-    if (process.argv[2] === '--overlap') {
+    if (process.argv[2] === '--implementations') {
       checkUnusedImplementations()
     } else if (process.argv[2] === '--numeric') {
       checkNumericConversions()
@@ -2722,7 +2748,7 @@ try {
     }
     console.log(`dX self-built compiler matched ${emitted} emission requests`)
   }
-  if (!['--emit', '--exports', '--items', '--numeric', '--tables', '--overlap'].includes(process.argv[2])) checkSignatures()
+  if (!['--emit', '--exports', '--items', '--numeric', '--tables', '--implementations'].includes(process.argv[2])) checkSignatures()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

@@ -383,10 +383,13 @@ Trace method labels through `check-labels` and target signatures through `check-
 Keep the receiver parameters before method variables and compare their binder identities even if their names coincide.
 Inspect the target header alone when checking receiver bounds so private result inference cannot reenter the same method call.
 Use `body/resolve` when comparing the result itself.
-Exercise target diagnostics without a call and verify actual dispatch through a closed alias with `node tests/signatures.mjs --overlap`.
+Trace inherited requirements through `check-parents` and `derive/check`.
+Map only target bounds in receiver slots back to the receiver binders.
+A method variable with the same name cannot supply evidence for the whole receiver.
+Exercise declaration diagnostics without a call and verify dispatch through a closed alias with `node tests/signatures.mjs --implementations`.
 Use declaration tokens to distinguish variables and reject a binding when the proposed type contains the same variable through earlier bindings.
 Keep the internal `[values]` result vector distinct from a single type parameter, including when it has zero slots.
-Run `./dx test compiler/overlap.test.dx tests/native_impl.test.dx` and `node tests/signatures.mjs --overlap` to cover both declaration orders and the diagnostic at the second receiver.
+Run `./dx test compiler/overlap.test.dx tests/native_impl.test.dx` to cover both declaration orders and the diagnostic at the second receiver.
 Keep a symbol token on synthetic definitions because `symbol/spelling` expects a symbol even when the receiver is a group.
 Use the receiver form separately for type annotations and diagnostics.
 Check `trait/method-bounds` when a method adds its own parameters after the receiver variables.
@@ -678,5 +681,5 @@ A successful check of a `*.test.dx` file says nothing about the outcome of its t
 Run `./dx test FILE` for those results.
 
 This query covers a subset of dX.
-Vector defaults, full parent trait validation and inference from later uses of a local function still require the bootstrap checker.
+Vector defaults, full validation of unused trait headers and inference from later uses of a local function still require the bootstrap checker.
 Use `./dx check FILE` to validate the whole program.
