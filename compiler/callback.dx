@@ -50,7 +50,7 @@
 
 ;; Use to decide whether a local callback can have independent call signatures.
 ;; Identify projections and capture-free constructors or calls to generic declarations.
-(enum Shape (Ordinary) (Projection i32/T) (Constructor) (Forward text/T))
+(enum Shape (Ordinary) (Field) (Projection i32/T) (Constructor) (Forward text/T))
 
 (fn/private forward [(tokens (array/T reader/Form)) (items (array/T reader/Form))
   (name text/T) (start i32/T)] Shape
@@ -58,14 +58,41 @@
     (forwards tokens items start 1 (= start 1)))
     (variant _ Forward name) (variant _ Ordinary)))
 
+(fn/private has-hole [(form reader/Form)] bool/T
+  (match (get form value)
+    ((Symbol "_") true)
+    ((Group 40 args) (array/any args has-hole))
+    (_ false)))
+
+(fn/private receiver [(param reader/Form) (name text/T)] bool/T
+  (match (get param value)
+    ((Group 40 (:array {value (Symbol binder)} annotation))
+      (and (! (text/= name "_")) (text/= name binder) (has-hole annotation)))
+    (_ false)))
+
+; Only a direct field access may specialize the annotated receiver independently.
+; A setter must take the stored value from its other parameter.
+(fn/private field [(tokens (array/T reader/Form)) (body reader/Form)] bool/T
+  (match (get body value)
+    ((Group 40 (:array {value (Symbol "get")} {value (Symbol name)} {value (Symbol _)}))
+      (and (= (array/length tokens) 2) (receiver (array/get tokens 1) name)))
+    ((Group 40 (:array {value (Symbol "set")} {value (Symbol name)} {value (Symbol _)} {value (Symbol value)}))
+      (match tokens
+        ((:or (:array _ obj {value (Symbol input)}) (:array _ {value (Symbol input)} obj))
+          (and (! (text/= input "_")) (text/= input value) (receiver obj name)))
+        (_ false)))
+    (_ false)))
+
 ;; Use to classify an unannotated lambda before resolving the target of a forwarding call.
-;; Reject computed arguments, captures and annotated parameters.
+;; Allow a partial receiver annotation only for a field getter or setter.
 (fn shape [(input T)] Shape
   (let tokens (get input tokens)
-    (if (or (match (get input result) ((Some _) true) (_ false))
-      (! (array/all tokens (lambda [token] (match (get token value) ((Symbol _) true) (_ false))))))
-      (variant _ Ordinary)
-      (match (get (get input body) value)
+    (match (get input result)
+      ((Some _) (variant _ Ordinary))
+      (_ :when (field tokens (get input body)) (variant _ Field))
+      (_ :when (! (array/all tokens (lambda [token] (match (get token value) ((Symbol _) true) (_ false)))))
+        (variant _ Ordinary))
+      (_ (match (get (get input body) value)
         ((Symbol name) :when (! (text/= name "_"))
           (let i (position tokens name 1)
             (if (< i 0) (variant _ Ordinary) (variant _ Projection i))))
@@ -79,7 +106,7 @@
         ((Group 40 (:as (:array {value (Symbol "apply")} {value (Symbol name)} :rest) items))
           (forward tokens items name 2))
         ((Group 40 (:as (:array {value (Symbol name)} :rest) items)) (forward tokens items name 1))
-        (_ (variant _ Ordinary))))))
+        (_ (variant _ Ordinary)))))))
 
 ;; Use to check a written annotation against a concrete type.
 ;; Fill independent holes and reject conflicts or missing evidence at the written site.

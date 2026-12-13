@@ -253,6 +253,12 @@ Check the form identity in `partial-result` so an unresolved nested argument can
 Follow `signature/open-type` and `annotated` for holes in local annotations and `as` expressions.
 Each written hole has its own token even when an alias reorders or discards arguments.
 
+An immediate `apply` of `variant/fn` uses `make-variant` with the payload starting at slot two.
+Direct `variant` starts at slot three.
+Keep both spellings in `learn-payload` so an omitted owner can learn from a sibling and supply the missing payload type in return.
+For a delayed local case reference, follow `local-callback` into ordinary lambda specialization.
+Run `./dx test --compiler FILE.wasm tests/variant_functions_test.dx` and `node tests/signatures.mjs --exports` to compare immediate and direct construction byte for byte.
+
 Direct calls and `apply` infer type arguments through arrays, named types, aliases and callback signatures.
 An earlier argument can supply the expected type of a later one.
 An expected result can fill in missing type arguments.
@@ -286,7 +292,9 @@ For local inference, trace `delay`, `delayed-call` and `delayed-reference`.
 The delayed binding retains its original scope and plain aliases share the inferred closure.
 Test shadowing with different types or values at the definition and call sites so a mistaken capture is observable.
 
-Use `callback/shape` to identify projections, constructors and potential forwarding calls.
+Use `callback/shape` to identify projections, field access, constructors and potential forwarding calls.
+For field access, check the receiver binder and the value binder of a setter before permitting specialization.
+Test both setter argument orders and read a changed field through an earlier callback.
 Resolve the forwarding target in the defining scope before allowing independent signatures.
 Trace `specialize-local` for signature matching and `specialized-body` for the bindings emitted around all uses.
 Keep direct projections allocation-free and exercise argument effects on both sides of the selected slot.

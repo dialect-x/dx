@@ -753,12 +753,16 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Specialize [enum constructor functions](tests/variant_functions_test.dx) in the dX compiler.
-Start with `(apply (variant/fn _ Some) 42)` in a function returning `(option/T i32/T)`.
-Reuse ordinary constructor inference for the owner, payloads and expected result.
-Then support bare local case references at independent call and callback signatures.
-Check that aliases share a function object per specialization while separate bindings stay distinct.
-Extend local specialization to field getters and setters with partial receiver annotations in [the lambda input tests](tests/lambda_inputs_test.dx).
+Keep unreachable expressions out of local type inference in the dX compiler.
+Start with `stop-in-arm` in [the partial local tests](tests/partial_locals_test.dx).
+When retrying a sequence with a known result, check the unreachable tail independently of that result.
+Propagate unconditional exits through strict operations while preserving earlier effects.
+Next infer [private function results](tests/private_results_test.dx) from complete bodies and explicit returns.
+Start with generic identity, forward calls and a written result that breaks a cycle.
+Require complete public signatures and diagnose a recursive inference cycle at the declaration.
+Extend the same result evidence to [lambda annotations with holes](tests/lambda_results_test.dx) and [propagated errors](tests/propagation_test.dx).
+Then use `composed-once` in [the lambda input tests](tests/lambda_inputs_test.dx) to guide inline callbacks through intermediate results.
+Test a repeated callback with the same input and output type before tackling returned closures.
 Run the standalone test sweep after each migration step to prioritize the next gap.
 Keep the production CLI on MoonBit while extending conformance coverage.
 
@@ -1121,7 +1125,9 @@ Storing or comparing the callback requires a single signature.
 The same specialization machinery handles simple parameter forwarding to generic functions and constructors, including [array defaults](tests/array_defaults_test.dx) and [omitted fields](tests/optional_fields_test.dx).
 Captured callbacks retain one signature.
 Forwarding lambdas use the target’s labels and optional payload types to guide arguments in caller order.
-Local field getters with partial annotations still need the production compiler for independent specializations.
+A direct field getter or setter can specialize a partially annotated receiver at each use.
+A setter takes its value from the other parameter and evaluates arguments in written order.
+Each use still checks the concrete field type, visibility and mutability.
 
 The [argument planner](compiler/call.dx) resolves direct calls with positional and labeled arguments.
 Inference and diagnostics follow parameter order.
@@ -1328,7 +1334,11 @@ Native result vectors still require the bootstrap compiler.
 
 A `variant/fn` constructor lowers to a lambda with one parameter per payload field.
 A callback signature can supply generic arguments or the enum owner for `_`.
-Polymorphic local bindings of constructor callbacks still require the bootstrap compiler.
+An [immediately applied constructor](tests/variant_functions_test.dx) uses ordinary variant construction with positional arguments.
+An empty case can supply the enum owner while a sibling case supplies a payload type.
+A local binding of a generic case reference can specialize independently at calls and callback arguments.
+Partial owner annotations fix the written types and open fresh slots for the holes.
+Aliases share the same closure at a given signature while separate bindings remain distinct.
 
 Lambdas and ordinary named function values share a closure representation.
 A recursion group pairs the code signature with an open struct containing the function reference.

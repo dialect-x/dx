@@ -131,7 +131,9 @@
 (fn/private learn-payload [(state inference/T) (pattern signature/Type) (part Branch)]
   (result/T unit/T signature/Error)
   (match part
-    ((Pending scope (:as {value (Group 40 (:array {value (Symbol "variant")} {value (Symbol "_")} :rest))} form) _)
+    ((Pending scope (:as {value (Group 40 (:or
+      (:array {value (Symbol "variant")} {value (Symbol "_")} :rest)
+      (:array {value (Symbol "apply")} {value (Group 40 (:array {value (Symbol "variant/fn")} {value (Symbol "_")} _))} :rest)))} form) _)
       (match (inference/partial state pattern)
         ((Some guide)
           (let retry (try/result (branch scope form (variant _ None) (variant _ Some guide)))
@@ -360,7 +362,7 @@
       (_ (variant option/T None))))
     (pending (match alias
       ((Some {type (Await earlier)}) :when (match annotation ((None) true) (_ false)) earlier)
-      (_ (match (lambda-type/parse init)
+      (_ (match (try/result (local-callback scope init))
         ((Some input) (new Delayed (family scope input annotation) scope input annotation problem false (variant _ None)))
         (_ (raise problem))))))
     (entry (new Local name token (variant _ Await pending)))
@@ -1340,7 +1342,12 @@
             (raise (error scope head (text/format "expected an enum type for '_', got " (signature/render-type type))))))))
     (_ (signature/constructor (get scope context) head))))
 
-(fn/private make-variant [(scope Scope) (form reader/Form) (items (array/T reader/Form))
+(fn/private case-at [(scope Scope) (head reader/Form) (token reader/Form)
+  (name text/T) (pattern signature/Type) (label text/T)] (result/T variant/Case signature/Error)
+  (let cases (try/result (variant/cases (get scope context) pattern (get scope source) head))
+    (variant/lookup cases (get scope source) token name (text/format "for " label))))
+
+(fn/private make-variant [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (start i32/T)
   (head reader/Form) (token reader/Form) (name text/T) (ctor signature/Constructor)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Expr signature/Error)
@@ -1351,13 +1358,13 @@
     (label (match (inference/hint state pattern)
       ((Some known) (signature/render-type known))
       ((None) (get pattern name))))
-    (all (try/result (variant/cases (get scope context) pattern (get scope source) head)))
-    (item (try/result (variant/lookup all (get scope source) token name (text/format "for " label))))
+    (item (try/result (case-at scope head token name pattern label)))
     (types (get item payload))
     (count (array/length types))
-    (_ (try/result (arity scope token name count (- (array/length items) 3))))
+    (_ (if (= start 2) (try/result (check-count scope items start "apply" count))
+      (try/result (arity scope token name count (- (array/length items) start)))))
     (args (try/result (infer-inputs scope state pattern (variant _ None) count
-      (lambda [i] (array/get items (+ i 3))) (lambda [i] (array/get types i)))))
+      (lambda [i] (array/get items (+ i start))) (lambda [i] (array/get types i)))))
     (_ (try/result (inference/finish state) :map-error (lambda [variable]
       (let problem (missing-type scope pattern head label variable)
         (match (inference/partial state pattern)
@@ -1368,6 +1375,28 @@
     (resolved (new variant/Case (get item definition) (get item token) name (get item index) payload))
     (result (inference/substitute state (get ctor type)))]
     (variant _ Ok (new Expr form result (variant Op Variant token resolved args)))))
+
+; Preserve the case site and let each payload position have its own binder.
+(fn/private local-callback [(scope Scope) (form reader/Form)] (result/T (option/T lambda-type/T) signature/Error)
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol name)} token)))
+      (let/* [
+        (ctor (try/result (signature/constructor (get scope context) head)))
+        (pattern (signature/underlying (get ctor type)))
+        (item (try/result (case-at scope head token name pattern (get pattern name))))
+        (count (array/length (get item payload)))
+        (tokens (array/init (+ 1 count) (lambda [i]
+          (with token {value (variant _ Symbol (if (= i 0) "list" (text/format "$payload" i)))}))))
+        (header (with form {value (variant _ Group 91 tokens)}))
+        (parts (array/init (+ 3 count) (lambda [i]
+          (match i
+            (0 (with token {value (variant _ Symbol "variant")}))
+            (1 head)
+            (2 token)
+            (_ (array/get tokens (- i 2)))))))
+        (body (with form {value (variant _ Group 40 parts)}))]
+        (variant _ Ok (variant _ Some (new lambda-type/T form header tokens (variant _ None) body)))))
+    (_ (variant _ Ok (lambda-type/parse form)))))
 
 ; A constructor callback is a lambda whose parameters are the payload slots.
 ; Give each slot a distinct binder even when two slots have the same type and source span.
@@ -1381,8 +1410,7 @@
     (pattern (signature/underlying (get ctor type)))
     (state (inference/of-binders (get ctor variables)))
     (_ (match output ((Some type) (inference/collect state pattern type)) (_ ())))
-    (all (try/result (variant/cases (get scope context) pattern (get scope source) head)))
-    (item (try/result (variant/lookup all (get scope source) token name (text/format "for " (get pattern name)))))
+    (item (try/result (case-at scope head token name pattern (get pattern name))))
     (types (get item payload))
     (count (array/length types))
     (_ (if (= count last)
@@ -1643,6 +1671,9 @@
       ("apply" :when (> (array/length items) 1)
         (let callee (array/get items 1)
           (match (get callee value)
+            ((Group 40 (:array {value (Symbol "variant/fn")} head (:as {value (Symbol label)} token)))
+              (make-variant scope form items 2 head token label
+                (try/result (enum-constructor scope head expected guide)) expected guide))
             ((Group 40 (:array {value (Symbol "ref/func")} (:as {value (Symbol id)} token)))
               (match (try/result (target scope token id :declared-only true))
                 ((Declared sig) (named-call scope form items id 2 sig expected guide true))
@@ -1795,7 +1826,7 @@
     ((Group 40 (:array {value (Symbol "variant/fn")} :rest))
       (raise (error scope form "expected an enum type and a case name")))
     ((Group 40 (:as (:array {value (Symbol "variant")} head (:as {value (Symbol name)} token) :rest) items))
-      (make-variant scope form items head token name (try/result (enum-constructor scope head expected guide)) expected guide))
+      (make-variant scope form items 3 head token name (try/result (enum-constructor scope head expected guide)) expected guide))
     ((Group 40 (:array {value (Symbol "get")} input (:as {value (Symbol name)} label)))
       (access scope form input label name (variant _ None)))
     ((Group 40 (:array {value (Symbol "set")} input (:as {value (Symbol name)} label) value))

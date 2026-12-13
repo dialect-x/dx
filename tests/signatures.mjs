@@ -1086,6 +1086,29 @@ function checkWideIntegers() {
 
 function checkConstructors() {
   const source = '(enum (Choice A) (Empty) (One A) (Two A A)) '
+  for (const [owner, arm] of [['_', 'Empty'], ['Choice', 'One'], ['(Choice _)', 'Two']]) {
+    const args = {Empty: '', One: ' n', Two: ' n 42'}[arm]
+    const emit = expr => query(source + '(fn f [(n i32/T)] (Choice i32/T) ' + expr + ')', 0, {kind: 'emit'})
+    assert.deepEqual(emit(`(apply (variant/fn ${owner} ${arm})${args})`), emit(`(variant ${owner} ${arm}${args})`))
+  }
+  for (const expr of ['(apply (variant/fn Choice One))', '(apply (variant/fn _ Empty) 42)',
+    '(apply (variant/fn Choice One) :item 42)']) {
+    const input = source + '(fn f [] (Choice i32/T) ' + expr + ')'
+    assert.throws(() => compiler.compile(input, '{}'), input)
+    assert.match(query(input, 1, {kind: 'emit'}), /'apply' expects/)
+  }
+  compareEmission(`
+(struct (Cell A) [(mut value A)])
+(fn (read A B) [(getter (-> A B)) (item A)] B (getter item))
+(fn f [(n i32/T)] i32/T
+  (let/* [
+    (get-value (lambda [(box (Cell _))] (get box value)))
+    (put (lambda [x (box (Cell _))] (set box value x)))
+    (number (new Cell 0))
+    (flag (new Cell false))]
+    (do (put n number)
+      (apply put true flag)
+      (if (read get-value flag) (get-value number) 0))))`, [[42], [-1]])
   compareEmission(source + `
 (fn/private (wrap A B) [(x A) (g (-> A B))] B (g x))
 (fn f [(x i32/T)] i32/T
