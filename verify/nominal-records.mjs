@@ -95,8 +95,8 @@ try {
   }
   const declaration = '(struct Point [(x i32/T)])'
   const library = new Map([['app/a', declaration], ['app/b', declaration]])
-  const dxProducer = path => build(`(import ${path} :as p)
-    (fn make [] p/Point (new p/Point 42))
+  const dxProducer = (path, x = 42) => build(`(import ${path} :as p)
+    (fn make [] p/Point (new p/Point ${x}))
     (fn factory [] (FnRef p/Point) (ref/func make))`, library)
   const firstBytes = dxProducer('app/a')
   const own = new WebAssembly.Instance(new WebAssembly.Module(firstBytes)).exports
@@ -109,13 +109,18 @@ try {
     (fn classify [(value (Nullable eq/T))] i32/T
       (match value
         ((:is a/Point p) :when (< (get p x) 0) -2)
-        ((:is a/Point p) (get p x))
-        ((:is b/Point p) (+ (get p x) 1))
+        ((:is a/Point {x 0}) -3)
+        ((:is a/Point {x n}) n)
+        ((:is b/Point {x n}) (+ n 1))
         (null -1)
         (_ 0)))`, library)
   const {classify} = new WebAssembly.Instance(new WebAssembly.Module(classifier)).exports
   assert.equal(classify(own.make()), 42)
   assert.equal(classify(other.make()), 43)
+  for (const [path, expected] of [['app/a', -3], ['app/b', 1]]) {
+    const zero = new WebAssembly.Instance(new WebAssembly.Module(dxProducer(path, 0))).exports
+    assert.equal(classify(zero.make()), expected)
+  }
   assert.equal(classify(null), -1)
   assert.equal(classify(a()), 0)
   const nested = build(`

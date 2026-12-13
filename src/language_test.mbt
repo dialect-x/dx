@@ -11908,6 +11908,47 @@ test "an imported record factory returns one reference for a concrete cast" {
 }
 
 ///|
+test "checked record patterns partition one heap type and leave other structs open" {
+  let decl = "(struct Row [(ok bool/T)]) (type/alias Alias Row)"
+  let prefix = "(import app/model :as m) (fn read [(v eq/T)] i32/T (match v "
+  let yes = "((:is m/Row {ok true}) 1) "
+  let no = "((:is m/Alias {ok false}) 2) "
+  for
+    arms in [
+      yes + no + "((:is m/Row _) 3) (_ 4)",
+      yes + "((:is m/Alias {ok (:or true false)}) 2) (_ 3)",
+      "((struct _) 1) " + yes + "(_ 2)",
+      "((:is m/Row {}) 1) " + no + "(_ 2)",
+    ] {
+    let err = try {
+      ignore(@dx.compile_source_with_loader(prefix + arms + "))", _ => decl))
+      None
+    } catch {
+      e => Some(e)
+    }
+    assert_true(err is Some(@dx.UnreachablePatternAt(_, _, _)), msg=arms)
+  }
+  let err = try {
+    ignore(
+      @dx.compile_source_with_loader(
+        prefix + yes + no + "((array _) 3) ((i31 _) 4)))",
+        _ => decl,
+      ),
+    )
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_true(err is Some(@dx.MissingCaseAt("", _, _, "eq/T", "struct")))
+  let wat = @dx.compile_source_with_loader(
+    prefix + yes + no + "((struct _) 3) ((non-null _) 4)))",
+    _ => decl,
+  )
+  assert_true(wat.contains("ref.test (ref $r0)"))
+  assert_true(wat.contains("struct.get $r0"))
+}
+
+///|
 test "record type patterns respect nominal identity and abstract struct coverage" {
   let decl = "(struct Point [(x i32/T)]) (type/alias P Point)"
   let prefix = "(import app/geometry :as g) (fn read [(v eq/T)] i32/T (match v "

@@ -1093,23 +1093,27 @@ async function checkArrayCoverage() {
 async function checkPatterns() {
   await checkArrayCoverage()
   // Narrowing an imported record preserves both field and local source locations.
-  const arm = '    ((non-null {value item}) item)))'
   const row = '(struct (Row A) [(value A)])'
-  writeFileSync(file, '(import dep :as d)\n(fn read [(x (Nullable (d/Row i32/T)))] i32/T\n' +
-    '  (match x\n    (null 0)\n' + arm)
-  for (const opaque of [false, true, false]) {
-    writeFileSync(dep, opaque ? row.replace('struct', 'struct/opaque') : row)
-    await compare(!opaque)
-    if (opaque) {
-      assert.match((await request()).diagnostic, /opaque/i)
-      continue
+  for (const [subject, pattern, fallback] of [
+    ['(Nullable (d/Row i32/T))', 'non-null', ''],
+    ['(Nullable eq/T)', ':is (d/Row i32/T)', ' (_ -1)'],
+  ]) {
+    const arm = `    ((${pattern} {value item}) item)${fallback}))`
+    writeFileSync(file, `(import dep :as d)\n(fn read [(x ${subject})] i32/T\n  (match x\n    (null 0)\n` + arm)
+    for (const opaque of [false, true, false]) {
+      writeFileSync(dep, opaque ? row.replace('struct', 'struct/opaque') : row)
+      await compare(!opaque)
+      if (opaque) {
+        assert.match((await request()).diagnostic, /opaque/i)
+        continue
+      }
+      const body = '5 ' + (arm.lastIndexOf('item') + 1)
+      assert.deepEqual(await request('type ' + body), {ok: true, type: 'i32/T'})
+      assert.deepEqual(await request('definition ' + body),
+        {ok: true, definition: file + ':5:' + (arm.indexOf('item') + 1)})
+      assert.deepEqual(await request('definition 5 ' + (arm.indexOf('value') + 1)),
+        {ok: true, definition: dep + ':1:' + (row.indexOf('value') + 1)})
     }
-    const body = '5 ' + (arm.lastIndexOf('item') + 1)
-    assert.deepEqual(await request('type ' + body), {ok: true, type: 'i32/T'})
-    assert.deepEqual(await request('definition ' + body),
-      {ok: true, definition: file + ':5:' + (arm.indexOf('item') + 1)})
-    assert.deepEqual(await request('definition 5 ' + (arm.indexOf('value') + 1)),
-      {ok: true, definition: dep + ':1:' + (row.indexOf('value') + 1)})
   }
   // The imported field type stays i32/T while its storage width changes.
   const match = '  (match x ({tag (:as (:range 0 255) code)} code)))'

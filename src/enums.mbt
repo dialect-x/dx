@@ -398,7 +398,7 @@ priv enum PatternSpace {
   NullCase(ValueType)
   Present(ValueType, PatternSpace)
   ReferenceCases(ValueType, Int32)
-  ConcreteHeap(ValueType, Int32, ValueType)
+  ConcreteHeap(ValueType, Int32, ValueType, PatternSpace)
   OtherHeapTypes(ValueType, Int32, @hashset.HashSet[ValueType])
   TextValue(String)
   TextExcept(@hashset.HashSet[String])
@@ -447,6 +447,22 @@ fn reference_cases(ty : ValueType) -> Int32 {
     EqRef => eq_present_kinds
     _ => ReferenceNull | eq_present_kinds
   }
+}
+
+///|
+fn remaining_reference_kinds(
+  regions : Array[PatternSpace],
+) -> Int32 raise CompileError {
+  let mut remaining = 0
+  for region in regions {
+    match region {
+      ReferenceCases(_, kinds)
+      | ConcreteHeap(_, kinds, _, _)
+      | OtherHeapTypes(_, kinds, _) => remaining = remaining | kinds
+      _ => raise InvalidPattern
+    }
+  }
+  remaining
 }
 
 ///|
@@ -513,13 +529,17 @@ fn TypeEnv::split_pattern(
     }
     return (pattern_union(inside), pending)
   }
-  if pattern is ConcreteHeap(ty, kind, target) {
+  if pattern is ConcreteHeap(ty, kind, target, child) {
+    // Keep other heap types separate from unmatched values of this type.
     let rest = []
-    let excluded = match region {
-      ConcreteHeap(_, category, previous) if category == kind &&
-        previous == target => return (Some(region), [])
+    let inner = match region {
+      ConcreteHeap(_, category, previous, inner) if category == kind &&
+        previous == target => inner
       OtherHeapTypes(_, category, excluded) if category == kind &&
-        !excluded.contains(target) => excluded
+        !excluded.contains(target) => {
+        rest.push(OtherHeapTypes(ty, kind, excluded.insert(target)))
+        AnyValue
+      }
       AnyValue | ReferenceCases(_, _) => {
         let cases = match region {
           ReferenceCases(_, cases) => cases
@@ -531,15 +551,22 @@ fn TypeEnv::split_pattern(
         if cases != kind {
           rest.push(ReferenceCases(ty, cases ^ kind))
         }
-        @hashset.HashSet::empty()
+        rest.push(
+          OtherHeapTypes(ty, kind, @hashset.HashSet::empty().insert(target)),
+        )
+        AnyValue
       }
       _ => return (None, [region])
     }
-    rest.push(OtherHeapTypes(ty, kind, excluded.insert(target)))
-    return (Some(pattern), rest)
+    let (both, unmatched) = self.split_pattern(inner, child)
+    guard both is Some(overlap) else { return (None, [region]) }
+    for part in unmatched {
+      rest.push(ConcreteHeap(ty, kind, target, part))
+    }
+    return (Some(ConcreteHeap(ty, kind, target, overlap)), rest)
   }
   if pattern is ReferenceCases(ty, selected) {
-    if region is (ConcreteHeap(_, kind, _) | OtherHeapTypes(_, kind, _)) {
+    if region is (ConcreteHeap(_, kind, _, _) | OtherHeapTypes(_, kind, _)) {
       return if (selected & kind) != 0 {
         (Some(region), [])
       } else {
@@ -722,6 +749,11 @@ fn TypeEnv::after_pattern_guard(
     })
     return if changed { Some(Alternatives(updated, None)) } else { None }
   }
+  if region is ConcreteHeap(ty, kind, target, child) {
+    return self
+      .after_pattern_guard(child)
+      .map(next => ConcreteHeap(ty, kind, target, next))
+  }
   if region is Present(ty, inner) {
     return self.after_pattern_guard(inner).map(next => Present(ty, next))
   }
@@ -810,6 +842,12 @@ fn TypeEnv::check_nested_choices(
       }
       return
     }
+    ConcreteHeap(ty, kind, target, child) => {
+      self.check_nested_choices(registry, regions, child, part => {
+        enclosing(ConcreteHeap(ty, kind, target, part))
+      })
+      return
+    }
     Present(ty, child) => {
       self.check_nested_choices(registry, regions, child, part => {
         enclosing(Present(ty, part))
@@ -841,7 +879,7 @@ fn TypeEnv::missing_pattern(
 ) -> CompileError {
   match region {
     Alternatives(parts, _) => self.missing_pattern(parts[0], owner, label)
-    ConcreteHeap(ty, kind, _) | OtherHeapTypes(ty, kind, _) =>
+    ConcreteHeap(ty, kind, _, _) | OtherHeapTypes(ty, kind, _) =>
       MissingCase(ty.name(), missing_reference_kind(kind))
     ReferenceCases(ty, remaining) =>
       MissingCase(ty.name(), missing_reference_kind(remaining))
@@ -1333,14 +1371,15 @@ fn Scope::check_pattern(
   }
   if value.ty is (EqRef | Nullable(EqRef) | FuncRef | NonNullFuncRef) {
     match form {
-      List([Keyword("is"), annotation, Symbol(binder) as token]) => {
+      List([Keyword("is"), annotation, child]) => {
         let (ty, kind) = self.concrete_pattern_type(annotation, value.ty)
-        self.record_pattern_binding(
-          binder,
-          { token, value: narrow_reference_pattern(value, ty, tests), },
-          projections,
+        let narrowed = narrow_reference_pattern(value, ty, tests)
+        return ConcreteHeap(
+          value.ty,
+          kind,
+          ty,
+          self.check_pattern(child, narrowed, projections, tests),
         )
-        return ConcreteHeap(value.ty, kind, ty)
       }
       List([Symbol(kind), Symbol(binder) as token]) if value.ty
         is (EqRef | Nullable(EqRef)) &&
@@ -2066,17 +2105,17 @@ fn Scope::check_match(
   }
   let slot = self.allocate_slot(value.ty)
   let saved : CheckedExpr = { ty: value.ty, op: LocalGet(slot), operands: [], }
-  let element = value.ty.non_null_type().unwrap_or(value.ty)
-  if element is (EqRef | NonNullFuncRef) {
-    return self.check_reference_match(
-      head, value, element, saved, slot, arms, bodies,
-    )
-  }
+  let erased = value.ty is (EqRef | Nullable(EqRef) | FuncRef | NonNullFuncRef)
   let (enum_index, name, cases) = match value.ty {
     EnumType(index, name) =>
       (Some(index), name, self.records.enums[index].cases)
-    Record(_, _) | ArrayType(_, _) | BytesType | Nullable(_) =>
-      (None, value.ty.name(), [])
+    Record(_, _)
+    | ArrayType(_, _)
+    | BytesType
+    | Nullable(_)
+    | EqRef
+    | FuncRef
+    | NonNullFuncRef => (None, value.ty.name(), [])
     _ => {
       let fallback = ExpectedEnum(value.ty.name())
       if arms is [List([pattern, ..]), ..] {
@@ -2103,7 +2142,9 @@ fn Scope::check_match(
     })
   let seen : Map[String, Int32] = Map([])
   // Only enums can start with the tag-only fast path.
-  let mut remaining : Array[PatternSpace]? = if value.ty is Nullable(_) {
+  let mut remaining : Array[PatternSpace]? = if erased {
+    Some([ReferenceCases(value.ty, reference_cases(value.ty))])
+  } else if value.ty is Nullable(_) {
     Some([NullCase(value.ty), Present(value.ty, AnyValue)])
   } else if enum_index is None {
     Some([AnyValue])
@@ -2153,6 +2194,8 @@ fn Scope::check_match(
             has_default = true
           }
         }
+        Null | List([Keyword("is"), _, _]) | List([Symbol(_), _]) if erased =>
+          ()
         Null | List([Symbol("non-null"), _]) if value.ty is Nullable(_) => ()
         List([Keyword("array" | "bytes"), ..]) => ()
         _ if enum_index is None && !pattern.is_binding_pattern() =>
@@ -2170,12 +2213,20 @@ fn Scope::check_match(
       }
       // Once earlier arms exclude null (or every present value), the
       // remaining arm can inspect the saved subject without a second test.
-      let presence_known = value.ty is Nullable(_) &&
+      let presence_known = if !(pattern
+        is (Null | List([Symbol("non-null"), _]))) {
+        false
+      } else if erased && arm_remaining is Some(regions) {
+        let kinds = remaining_reference_kinds(regions)
+        kinds == ReferenceNull || (kinds & ReferenceNull) == 0
+      } else {
+        value.ty is Nullable(_) &&
         arm_remaining is Some(regions) &&
         (
           regions is [NullCase(_)] ||
           regions.iter().all(r => r is Present(_, _))
         )
+      }
       let space = inner.check_pattern(
         pattern,
         saved,
@@ -2308,6 +2359,12 @@ fn Scope::check_match(
   match remaining {
     Some(regions) =>
       if !regions.is_empty() {
+        if erased {
+          raise MissingCase(
+            name,
+            missing_reference_kind(remaining_reference_kinds(regions)),
+          )
+        }
         let fallback = if cases is [variant, ..] { variant.label } else { "_" }
         raise self.records.missing_pattern(regions[0], name, fallback)
       }

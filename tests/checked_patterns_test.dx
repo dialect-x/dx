@@ -1,0 +1,70 @@
+(namespace model
+  (struct Row [(mut active bool/T) (value i32/T)])
+  (struct Other [(mut active bool/T) (value i32/T)])
+  (enum Flag (On i32/T) (Off)))
+
+(fn/private read [(x (Nullable eq/T))] i32/T
+  (match x
+    ((:is model/Row {active true value n}) n)
+    ((:is model/Row {active false}) -1)
+    ((:is model/Other {value n}) (+ 1 n))
+    (null 0)
+    ((non-null _) -2)))
+
+(test "checked fields distinguish identical layouts before projecting"
+  (and (= (read (ref/null eq/T)) 0)
+    (= (read (ref/nullable (eq/of-ref (new model/Row true 42)))) 42)
+    (= (read (ref/nullable (eq/of-ref (new model/Row false 42)))) -1)
+    (= (read (ref/nullable (eq/of-ref (new model/Other true 42)))) 43)
+    (= (read (ref/nullable (eq/of-ref "hello"))) -2)))
+
+(test "a failed guard can mutate a narrowed reference"
+  (match (eq/of-ref (new model/Row false 42))
+    ((:is model/Row {active true}) false)
+    ((:is model/Row (:as {active false} row)) :when (do (set row active true) false) false)
+    ((:is model/Row {active true value n}) (= n 42))
+    (_ false)))
+
+(enum/private Packet (Item eq/T))
+
+(fn/private payload [(x Packet)] i32/T
+  (match x
+    ((Item (:is model/Row {active true value n})) n)
+    ((Item (:is model/Row {active false})) 0)
+    ((Item (struct _)) 1)
+    ((Item (array _)) 2)
+    ((Item (i31 _)) 3)))
+
+(test "an erased field retains the other heap types"
+  (and (= (payload (variant Packet Item (eq/of-ref (new model/Row true 42)))) 42)
+    (= (payload (variant Packet Item (eq/of-ref (new model/Other true 42)))) 1)))
+
+(fn/private extract [(x eq/T)] i32/T
+  (match x
+    ((:or (:is model/Flag (On n)) (:is (array/T i32/T) (:array n))) n)
+    ((:is model/Flag (Off)) 0)
+    ((:is bytes/T (:bytes n :rest)) n)
+    ((:is text/T "ready") 1)
+    (_ -1)))
+
+(test "a checked alternative binds only the selected payload"
+  (and (= (extract (eq/of-ref (variant model/Flag On 42))) 42)
+    (= (extract (eq/of-ref (variant model/Flag Off))) 0)
+    (= (extract (eq/of-ref (array/literal _ 43))) 43)
+    (= (extract (eq/of-ref (array/literal i32/T))) -1)
+    (= (extract (eq/of-ref (bytes/literal 44 45))) 44)
+    (= (extract (eq/of-ref "ready")) 1)))
+
+(namespace entries
+  (struct Entry [(data eq/T)]))
+
+(fn/private nested [(x eq/T)] i32/T
+  (match x
+    ((:is entries/Entry {data (:is model/Row {value n})}) n)
+    ((:is entries/Entry _) 0)
+    (_ -1)))
+
+(test "nested type tests resolve each namespace independently"
+  (and (= (nested (eq/of-ref (new entries/Entry (eq/of-ref (new model/Row true 42))))) 42)
+    (= (nested (eq/of-ref (new entries/Entry (eq/of-ref "other")))) 0)
+    (= (nested (eq/of-ref "other")) -1)))

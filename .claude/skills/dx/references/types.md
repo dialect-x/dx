@@ -451,6 +451,28 @@ The cast checker recognizes types with a stable Wasm identity. When extending it
 
 Use `(eq/of-ref obj)` to give a record, enum, array, text, `bytes/T`, closure or i31 the common type `eq/T`. A nullable reference widens to `(Nullable eq/T)`. Widen both sides to compare different source types with `ref/same`, or widen each element in `(array/literal eq/T (eq/of-ref box) (eq/of-ref items))`. An imported function can accept and return `eq/T`. dX closure objects support widening. Native Wasm function references have a separate heap hierarchy.
 
+Use `(:is Type pattern)` to inspect a value after a successful runtime type test. The subject can have type `eq/T` or `(Nullable eq/T)`. The target follows the same identity rules as `ref/cast`. A null or a different type skips the inner pattern. A failed field test leaves the rest of that type available to subsequent arms.
+
+```dx
+(namespace events
+  (struct Count [(valid bool/T) (value i32/T)]))
+
+(fn count [(event eq/T)] i32/T
+  (match event
+    ((:is events/Count {valid true value n}) n)
+    ((:is events/Count {valid false}) 0)
+    (_ -1)))
+
+(test "a checked record pattern leaves room for other event types"
+  (and (= (count (eq/of-ref (new events/Count true 42))) 42)
+    (= (count (eq/of-ref (new events/Count false 42))) 0)
+    (= (count (eq/of-ref "unknown")) -1)))
+```
+
+Use `(:is events/Count (:as {valid true} row))` to bind the record itself. A guard can mutate a field through this binding. Later arms see the updated fields if the guard fails. Field access still respects the defining namespace’s visibility rules. Even after covering every `events/Count`, the match must handle other structs and the remaining heap kinds.
+
+[More examples](../../../../tests/checked_patterns_test.dx) combine checked types with enum constructors, array lengths, packed bytes, text literals and alternatives.
+
 Use `(struct s)` for a WasmGC struct. Records, enum values and closure objects can bind as `structref`. The binding supports identity comparison and widening to `eq/T`. An unguarded arm for each of `(struct _)`, `(array _)`, and `(i31 _)` covers a non-null `eq/T`. Include `null` for `(Nullable eq/T)`. A guard only selects an arm when its predicate succeeds, so its kind remains available to subsequent arms.
 
 Match an unknown WasmGC array with `((array a) (array/length a))` on an `eq/T` or `(Nullable eq/T)` subject, including inside enum fields. The name has type `arrayref`. Its length counts Wasm elements, so `"A🙂"` has length three and a two-byte `bytes/T` buffer has length two. Use `(array _)` to check the heap kind alone.
@@ -528,7 +550,7 @@ Text and bytes have distinct packed array types. Both patterns below narrow the 
 
 A cast tests the Wasm type. The host must still supply well-formed UTF-16 for text. See [packed references across modules](wasm-interop.md#packed-references-across-modules).
 
-To bind an array with a known element type, use `((:is (array/T bool/T) flags) (array/get flags 0))`. The pattern works on equality references at the top level and inside an enum constructor. A remaining `(array a)` arm covers other Wasm arrays, including packed bytes and text.
+To read the first flag only when the array has one, use `((:is (array/T bool/T) (:array first :rest)) first)`. The pattern works on equality references at the top level and inside an enum constructor. A remaining `(array a)` arm covers other Wasm arrays, including packed bytes and text.
 
 An empty array still has its declared type. This example checks both the callback signature and element nullability before writing through the original reference.
 

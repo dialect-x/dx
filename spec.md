@@ -68,6 +68,8 @@ Immediate pair bindings on `import-values` and `table/call-values` also use nati
 
 [Array patterns](.claude/skills/dx/references/types.md#array-patterns) match exact lengths or a prefix ending in `:rest`. The [hello script](examples/hello.dx) handles empty and nonempty arrays exhaustively without copying the remaining arguments. The checker tracks coverage by length and element, checks the length before any element read and accounts for mutations in guards. The [copy command](examples/copy.dx) handles zero, one and excess arguments this way.
 
+[Checked type patterns](.claude/skills/dx/references/types.md#reference-patterns-and-checked-casts) test runtime identity before inspecting the contents of an erased reference. In `(:is events/Count {valid true value n})`, an invalid count remains available to later arms, as do references of other types. [Executable tests](tests/checked_patterns_test.dx) cover aliases through mutable guards, identical record layouts and nested type tests.
+
 [Nullable patterns](.claude/skills/dx/references/types.md#nullable-values-and-reference-patterns) check the contents of present references separately from null. For example, `(non-null {valid true value n})` binds a field only after the record passes both tests. [Executable examples](tests/nullable_patterns_test.dx) cover nested arrays, enum payloads and mutable guards.
 
 [Packed record patterns](.claude/skills/dx/references/types.md#packed-fields) check exhaustiveness and reachability over the field’s unsigned 8-bit or 16-bit range, including after guard mutations. Extracted values retain type `i32/T`.
@@ -258,7 +260,7 @@ Trait references lead to the named trait. Method and associated type labels lead
 
 ## Next small milestone
 
-Allow `(:is Record {field pattern})` on an erased `eq/T` reference for records already eligible for checked casts. Test the heap type before projecting fields. Keep uncovered values of the same record type available to later arms. Check null, a different record type, a failed guard and an opaque imported record.
+Extend [source maps](.claude/skills/dx/references/commands.md) from explicit traps to integer division and remainder instructions. Map each potentially trapping opcode to its own expression, including nested operands. Check zero divisors and signed overflow against actual Wasm offsets. Restore the surrounding location after the instruction and keep ordinary builds byte-identical.
 
 ## Design goals
 

@@ -360,8 +360,11 @@ fn NominalScope::arm_pattern(
   let pending = [(root, 0)]
   while pending.pop() is Some((parent, index)) {
     match parent[index] {
-      List([Keyword("is") as head, annotation, binder]) =>
-        parent[index] = List([head, self.annotation(annotation, false), binder])
+      List([Keyword("is") as head, annotation, child]) => {
+        let children = [head, self.annotation(annotation, false), child]
+        parent[index] = List(children)
+        pending.push((children, 2))
+      }
       List(parts) => {
         let children = parts.copy()
         let rewritten = List(children)
