@@ -70,7 +70,7 @@ For example, `tests/commands.sh check-session command-cache` covers checker and 
 Use `tests/commands.sh --native --timings` for full integration with native packaging.
 See the [command test guide](.claude/skills/dx-compiler/references/tooling.md#command-integration-tests) for serial execution and test isolation.
 
-Write pure library examples as named boolean tests in `tests/*_test.dx` where practical.
+Write pure library examples as named boolean tests in `tests/*.test.dx` where practical.
 Use `./dx test --filter TEXT FILE` while editing and `./dx test` for discovery.
 Run `./dx test FILE.md` explicitly after editing documentation examples with named tests.
 Keep host-level checks for CLI output, process status, foreign interfaces and independent comparisons.

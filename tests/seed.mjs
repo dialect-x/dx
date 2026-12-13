@@ -1,9 +1,9 @@
 import {readdirSync} from 'node:fs'
-import {readFile} from '../tools/check-source.mjs'
+import {isModuleFile, readFile} from '../tools/check-source.mjs'
 
 function snapshot(dir) {
   return Object.fromEntries(readdirSync(dir)
-    .filter(file => file.endsWith('.dx') && !file.endsWith('_test.dx'))
+    .filter(isModuleFile)
     .map(file => [dir + '/' + file, readFile(dir + '/' + file)]))
 }
 

@@ -5,20 +5,20 @@
 For [associated types](../../dx/references/types.md#associated-types), check a method with its own type parameter and one whose signature depends only on the receiver.
 Query both labels in an imported implementation.
 In an unused generic function, try passing an item between two independently bounded receivers and require a type error.
-Run `moon test --filter '*associated types*'` and `./dx test tests/associated_types_test.dx`.
+Run `moon test --filter '*associated types*'` and `./dx test tests/associated_types.test.dx`.
 
 For [packed views](../../dx/references/types.md#packing-a-view-with-fixed-associated-types), substitute only the associated types visible to the trait that declares each method.
 Test a parent whose method returns a nominal type with the same spelling as a child's item.
 Also shadow a closed method argument with a generic view parameter.
-Run `./dx test tests/trait_views_test.dx` and `moon test --filter '*trait views*'`.
+Run `./dx test tests/trait_views.test.dx` and `moon test --filter '*trait views*'`.
 
 For [type projections](../../dx/references/types.md#naming-an-associated-type), check a projected argument before its receiver and a callback that supplies the receiver in its own result.
 Early unification can leave a nested projection unchecked.
-Require a mismatched callback input to fail after substitution and check source order with `./dx test tests/projections_test.dx`.
+Require a mismatched callback input to fail after substitution and check source order with `./dx test tests/projections.test.dx`.
 
 For [generic trait methods](../../dx/references/types.md#generic-trait-methods), reuse the same parameter spelling on the receiver constructor and method, then instantiate them with different types.
 Include an unused target that swaps the two.
-Check both directions of bound enforcement with `moon test --filter '*generic trait methods*'` and `./dx test tests/generic_methods_test.dx`.
+Check both directions of bound enforcement with `moon test --filter '*generic trait methods*'` and `./dx test tests/generic_methods.test.dx`.
 
 For [receiver patterns](../../dx/references/types.md#array-patterns-in-trait-implementations), compare overlap decisions with [independently enumerated substitutions](../../../../src/receiver_patterns_wbtest.mbt).
 Test both declaration orders and a cycle through more than one parameter.
@@ -40,10 +40,10 @@ See [receiver diagnostics](../../../../src/repeated_impl_test.mbt).
 ## Patterns and fields
 
 For [checked type patterns](../../dx/references/types.md#reference-patterns-and-checked-casts), track uncovered values of the tested type separately from all other types of its heap kind.
-Run `./dx test tests/checked_patterns_test.dx` for same-layout records and `node tests/check-session.mjs --patterns --verify-cli` for imported field visibility and locations.
+Run `./dx test tests/checked_patterns.test.dx` for same-layout records and `node tests/check-session.mjs --patterns --verify-cli` for imported field visibility and locations.
 
 For [nullable matches](../../dx/references/types.md#nullable-values-and-reference-patterns), reuse a presence check only for the saved subject.
-Run `./dx test tests/nullable_patterns_test.dx` with a null element inside a present array.
+Run `./dx test tests/nullable_patterns.test.dx` with a null element inside a present array.
 Use `moon test --filter '*nullable*'` to check both arm orders and the emitted null tests.
 
 For [array patterns](../../dx/references/types.md#array-patterns), test shorter and longer subjects, including an empty nested array.
@@ -52,7 +52,7 @@ Compare coverage with independent enumeration in `node tests/check-session.mjs -
 For prefixes up to length N, include length N + 1 to distinguish an exact arm from an open one.
 Inspect the emitted Wasm for unnecessary reads or a copy of the ignored remainder.
 On guard failure keep the length fact and forget mutable contents.
-Check both a guard that replaces a reference and one that falls through after mutation with `./dx test tests/array_patterns_test.dx`.
+Check both a guard that replaces a reference and one that falls through after mutation with `./dx test tests/array_patterns.test.dx`.
 
 For [packed record fields](../../dx/references/types.md#packed-fields), use `RecordDef::packed_max` for both the truncation mask and pattern bounds.
 Reapply the bounds after a failed guard clears a mutable field’s value constraints.
@@ -104,18 +104,18 @@ The Wasm suite checks 12,000 nested annotations around one observable call.
 
 When testing inference from a partial result, compare a function whose return type spells out a nested record with one that forwards the entire record through a single type parameter.
 Use an empty array inside the record so a lost hint is observable.
-Run `./dx test tests/partial_locals_test.dx` and `moon test --filter '*forwarded partial results*'`.
+Run `./dx test tests/partial_locals.test.dx` and `moon test --filter '*forwarded partial results*'`.
 Also test a compound operand such as `(pair/T A B)` with only `A` known.
 
 When changing result inference, run the same body with a bare hole and a partially written result.
 Move the only concrete evidence between an early return and the final expression.
 Check that removing it points back to the written result hole.
-See `moon test --filter '*private array exits*'` and `tests/partial_locals_test.dx`.
+See `moon test --filter '*private array exits*'` and `tests/partial_locals.test.dx`.
 
 For branch inference, collect evidence from checked results.
 A typed expression after an unconditional exit can look like a valid sibling when inspecting syntax alone.
 Test a sequence that returns before an incompatible tail and verify that the surviving arm keeps its own type.
-Run `moon test --filter '*array branch hints*'` and `./dx test tests/partial_locals_test.dx`.
+Run `moon test --filter '*array branch hints*'` and `./dx test tests/partial_locals.test.dx`.
 
 For partial annotations, preserve the reader’s underscore tokens through module resolution with `NominalScope::expression_type`.
 Test a missing payload through the CLI and query two distinct holes in a generic body after multiple specializations.
@@ -146,7 +146,7 @@ Check the captured value and the call argument separately, then substitute a dep
 For [generic callbacks](../../dx/references/types.md#partially-known-callback-results), place the argument supplying a result type before and after a lambda whose input types are already known.
 Check a callback choice on its own and inside a generic call or constructor.
 Try both a known input and an open input that only a sibling can supply.
-Check [complementary results](../../../../tests/callback_results_test.dx) across two deferred operands so finishing the first body too early cannot go unnoticed.
+Check [complementary results](../../../../tests/callback_results.test.dx) across two deferred operands so finishing the first body too early cannot go unnoticed.
 Check a failing import through an alias and assert the original token’s spelling and position.
 Keep that token intact until lookup when the checker needs it for diagnostics.
 
@@ -165,7 +165,7 @@ Test a pattern variable shadowing a global and verify that checking order preser
 
 When deferring [array elements](../../dx/references/standard-library.md#arrays) or generic operands, check which parameters the pattern uses.
 Counting bindings can mistake an unrelated enclosing type parameter for evidence.
-Run `./dx test tests/partial_arrays_test.dx` for a generic function whose first lambda needs a later callback.
+Run `./dx test tests/partial_arrays.test.dx` for a generic function whose first lambda needs a later callback.
 
 For deferred calls, test two nested calls that each supply a missing type for the other.
 Compare runtime behavior with explicitly typed code.
@@ -182,7 +182,7 @@ Check both a standalone file and one with imports.
 The checker can see either a written `let/*` or its expansion into nested `let` forms.
 See [lambda input tests](../../../../src/lambda_inputs_test.mbt).
 
-For local projections, run `moon test --filter '*local projection*'` and `./dx test tests/lambda_inputs_test.dx`.
+For local projections, run `moon test --filter '*local projection*'` and `./dx test tests/lambda_inputs.test.dx`.
 Include a call without enough type evidence after another projection of the same shape.
 Shared code must still report the current parameter’s name and location.
 Test closure identity by returning the callback twice and comparing the results with `ref/same`.
@@ -194,7 +194,7 @@ For the single call, use an inline lambda whose input comes from a later argumen
 Make the call the entire final expression of the binding to exercise the immediate-call optimization.
 Wrapping it in an assertion can bypass that path.
 For the repeated calls, move the callback slot through a forwarder and pass a local identity function.
-Run `./dx test tests/lambda_inputs_test.dx`.
+Run `./dx test tests/lambda_inputs.test.dx`.
 
 For forwarding chains, test a helper whose only written call is inside the next lambda.
 Call only the last forwarder at two types.
@@ -207,7 +207,7 @@ Check that shorthand navigates to the field and explicit values to the input.
 Test two fields or payloads of the same type parameter so incompatible arguments fail at the call.
 For missing evidence, check both the arguments and the expected result.
 Remove the annotation from just one call and verify the other call cannot fill its gap.
-Run `moon test src/local_projection_test.mbt` and `./dx test tests/lambda_inputs_test.dx`.
+Run `moon test src/local_projection_test.mbt` and `./dx test tests/lambda_inputs.test.dx`.
 
 When a local binding depends on an enclosing type parameter, query the binding and its uses after two different specializations of the enclosing function.
 The binding should still show the declared parameter.
@@ -216,18 +216,18 @@ Check library and command queries in `src/local_projection_test.mbt` and edits w
 When specializing named record construction, test two constructors of the same type and arity that omit different fields.
 Include a positional constructor in the same module.
 Their specializations must distinguish both the field selection and the optional payload convention.
-Check `tests/optional_fields_test.dx`, `tests/array_defaults_test.dx` and `tests/enum_defaults_test.dx`.
+Check `tests/optional_fields.test.dx`, `tests/array_defaults.test.dx` and `tests/enum_defaults.test.dx`.
 
 For forwarding lambdas, compare labeled and positional bodies in library and command mode with `moon test --filter '*forwarding*'`.
 Compare generated code against a named alias with the same binding structure so grouping blocks match.
 Check direct calls and `apply` independently inside and outside the lambda.
 Even an in-order call may need to wrap optional payloads.
 Use distinct input types to check type and definition queries after reordering.
-Test caller effects and early exits with `./dx test tests/generic_apply_test.dx`.
+Test caller effects and early exits with `./dx test tests/generic_apply.test.dx`.
 For an early return, give the exiting slot a known type or infer it from another argument.
 A return alone supplies no input type.
 Use the positions from `call_operands` to distinguish written arguments from inserted defaults.
-Check opaque enum tags with a nonzero case and array freshness across repeated calls in `tests/array_defaults_test.dx`.
+Check opaque enum tags with a nonzero case and array freshness across repeated calls in `tests/array_defaults.test.dx`.
 
 For callback caching, pass two lambdas with the same signature and target but different argument order to the same receiver.
 Verify both results, shared identity through an alias and distinct identity across bindings.

@@ -19,11 +19,11 @@ For example, define `get` in `std/byte-array.dx` and call `byte-array/get` after
 - Use `./dx type FILE LINE COLUMN` and `./dx definition FILE LINE COLUMN` on an identifier.
   Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for structure.
 - Format with `node tools/indent-dx.mjs FILE`.
-  Write named boolean tests in `*_test.dx` and run `./dx test --filter TEXT FILE`.
+  Write named boolean tests in `*.test.dx` and run `./dx test --filter TEXT FILE`.
 - For repository work follow [AGENTS.md](../../../AGENTS.md).
   See [adding a library module](../dx-compiler/references/frontend.md#libraries-and-resolution) when embedding a new module.
 
-For example, save this as `map_test.dx` and run `./dx test map_test.dx`.
+For example, save this as `map.test.dx` and run `./dx test map.test.dx`.
 
 ```dx
 (import std/array)

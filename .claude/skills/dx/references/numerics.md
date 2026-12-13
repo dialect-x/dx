@@ -50,7 +50,7 @@ Use `Binary64` for the full 64 bits.
 For JSON numbers use [`json/decode-f32` or `json/decode-f64`](standard-library.md#typed-json-decoding).
 Both check JSON syntax before conversion.
 
-To check changes to [the shared parser](../../../../std/decimal.dx), run `tests/run-wasm.sh text` for bitwise comparisons and `./dx test tests/f32_test.dx tests/f64_test.dx` for syntax and boundary cases.
+To check changes to [the shared parser](../../../../std/decimal.dx), run `tests/run-wasm.sh text` for bitwise comparisons and `./dx test tests/f32.test.dx tests/f64.test.dx` for syntax and boundary cases.
 For binary32, compare against exact decimal midpoints.
 A binary64 intermediate can round a nearby input onto a midpoint and change the final result.
 Include both sides of a halfway value with the deciding digit beyond the retained prefix.

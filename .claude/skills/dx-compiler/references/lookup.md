@@ -30,12 +30,12 @@ To investigate blocked tests independently, split a temporary copy into single-t
 Remove unrelated failing helpers from those copies because the compiler checks unused declarations too.
 Rerun the original file to verify the fix.
 
-Run `./dx test --compiler FILE.wasm tests/enum_values_test.dx tests/random_test.dx` from the repository root with a freshly rebuilt compiler.
+Run `./dx test --compiler FILE.wasm tests/enum_values.test.dx tests/random.test.dx` from the repository root with a freshly rebuilt compiler.
 Compare against the same command without `--compiler FILE.wasm`.
 For a full migration sweep, omit the file names and count passed tests separately from files that fail to compile.
 A file error prevents all its tests from running.
 
-Use the standalone query `--std --entry tests/random_test.dx tests` to inspect the Wasm directly.
+Use the standalone query `--std --entry tests/random.test.dx tests` to inspect the Wasm directly.
 Follow `suite/compile` for test definitions, `binary/with-custom` for source ranges and `standaloneSuite` in `tools/test-compiler.mjs` for runner integration.
 An entry with no tests emits a valid module with no function exports.
 Exercise this boundary alongside duplicate names, private helpers, Unicode columns and seeded replay with `tests/commands.sh self-host`.
@@ -225,7 +225,7 @@ Follow `trait/receiver-template` for parameter order and `trait/structured` for 
 Keep a symbol token on synthetic definitions because `symbol/spelling` expects a symbol even when the receiver is a group.
 Use the receiver form separately for type annotations and diagnostics.
 Check `trait/method-bounds` when a method adds its own parameters after the receiver variables.
-Exercise both paths with `tests/nested_impl_test.dx` and `tests/generic_methods_test.dx`.
+Exercise both paths with `tests/nested_impl.test.dx` and `tests/generic_methods.test.dx`.
 Derived equality and hashing use the same work queue as named functions so recursive payloads can refer to a method being emitted.
 
 Run `node tests/signatures.mjs --items` for associated type inference and method dispatch.
@@ -240,9 +240,9 @@ After changing imports, run `./dx check` on the affected files as entry points a
 A cycle back to the entry file can give a nominal type two identities in the bootstrap.
 For `type/of` follow `signature/project`, `inference/substitute` and `trait/concrete-item`.
 When forwarding a projection, look up equalities on the replacement binder before retaining a symbolic projection.
-Use `tests/projections_test.dx` for delayed callbacks and source order and `tests/transfer_test.dx` for constraints across receivers.
+Use `tests/projections.test.dx` for delayed callbacks and source order and `tests/transfer.test.dx` for constraints across receivers.
 When an item determines another bounded parameter, inspect `trait/learn-bounds` in reverse parameter order.
-The `deep` call in `tests/item_inference_test.dx` needs two steps from one operand.
+The `deep` call in `tests/item_inference.test.dx` needs two steps from one operand.
 Check both positive and negative emission cases in `checkProjections` in `tests/signatures.mjs`.
 
 For defaults, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/source.dx body load`.
@@ -272,7 +272,7 @@ An immediate `apply` of `variant/fn` uses `make-variant` with the payload starti
 Direct `variant` starts at slot three.
 Keep both spellings in `learn-payload` so an omitted owner can learn from a sibling and supply the missing payload type in return.
 For a delayed local case reference, follow `local-callback` into ordinary lambda specialization.
-Run `./dx test --compiler FILE.wasm tests/variant_functions_test.dx` and `node tests/signatures.mjs --exports` to compare immediate and direct construction byte for byte.
+Run `./dx test --compiler FILE.wasm tests/variant_functions.test.dx` and `node tests/signatures.mjs --exports` to compare immediate and direct construction byte for byte.
 
 Direct calls and `apply` infer type arguments through arrays, named types, aliases and callback signatures.
 An earlier argument can supply the expected type of a later one.
@@ -288,7 +288,7 @@ For example, this checks a call in which the list and predicate determine the ty
 Trace `delay` and `target` in `compiler/body.dx` for a plain alias of a generic declaration.
 A `Generic` local retains the declaration and each use runs ordinary specialization.
 For forwarding lambdas, follow `forwarding` and `applied-lambda` to see how the declared slots guide the caller’s arguments.
-Run `./dx test --compiler FILE.wasm tests/vector_test.dx tests/generic_apply_test.dx tests/parameters_test.dx tests/enum_defaults_test.dx`.
+Run `./dx test --compiler FILE.wasm tests/vector.test.dx tests/generic_apply.test.dx tests/parameters.test.dx tests/enum_defaults.test.dx`.
 
 For native references, trace `native-reference` and the `Native` arm in `compiler/emit.dx`.
 Match both the target and its concrete type arguments before reusing an entry.
@@ -299,7 +299,7 @@ Follow `body/resolve` for private signature inference and `body/check` for the f
 Track recursion only across open results and stop at a complete declaration.
 Keep the active definition path when entering a lambda but give the lambda its own return evidence.
 Discard provisional exits before emission and validate the completed result against every return and fallthrough.
-Run `./dx test --compiler FILE.wasm tests/private_results_test.dx tests/array_traversal_test.dx` for executable coverage.
+Run `./dx test --compiler FILE.wasm tests/private_results.test.dx tests/array_traversal.test.dx` for executable coverage.
 
 For `do` after an unconditional exit, try the tail without a hint first.
 Retry a missing type with the surrounding hint and preserve invalid expressions as errors.
@@ -331,21 +331,21 @@ Each parameter represents either a value or the result of calling that parameter
 Merge corresponding input positions of repeated calls before building the parameter types.
 For `(f (f x))`, this gives `x` and the result of `f` the same type.
 Keep the original calls in the checked body so each effect runs once per invocation.
-Run `./dx test --compiler FILE.wasm tests/lambda_inputs_test.dx` to check argument order, aliases and returned closures.
+Run `./dx test --compiler FILE.wasm tests/lambda_inputs.test.dx` to check argument order, aliases and returned closures.
 When checking nested uses of one delayed callback, allow the inner argument to determine its signature and check the outer use against it.
 Test circular references separately with `(apply f f)` in `tests/signatures.mjs`.
 
 Use `callback/shape` to identify projections, field access, array operations, constructors and potential forwarding calls.
 For `array/copy`, trace `copy-inputs` to see how a later destination can determine an empty source's element type.
 For interrupted named calls check the declared result used for inference separately from the prefix evaluated at runtime.
-Run `./dx test --compiler FILE.wasm tests/lambda_results_test.dx tests/partial_locals_test.dx tests/partial_arrays_test.dx` for these cases.
+Run `./dx test --compiler FILE.wasm tests/lambda_results.test.dx tests/partial_locals.test.dx tests/partial_arrays.test.dx` for these cases.
 For field access, check the receiver binder and the value binder of a setter before permitting specialization.
 Test both setter argument orders and read a changed field through an earlier callback.
 Resolve the forwarding target in the defining scope before allowing independent signatures.
 Trace `specialize-local` for signature matching and `specialized-body` for the bindings emitted around all uses.
 Keep direct projections allocation-free and exercise argument effects on both sides of the selected slot.
 Check reference identity separately with aliases of one binding and distinct declarations at the same signature.
-Run `./dx test --compiler FILE.wasm tests/immediate_apply_test.dx tests/partial_ascriptions_test.dx tests/namespace_test.dx tests/array_defaults_test.dx tests/optional_fields_test.dx` and `node tests/signatures.mjs --items`.
+Run `./dx test --compiler FILE.wasm tests/immediate_apply.test.dx tests/partial_ascriptions.test.dx tests/namespace.test.dx tests/array_defaults.test.dx tests/optional_fields.test.dx` and `node tests/signatures.mjs --items`.
 The comparison checks circular evidence, incompatible uses and discarded arguments.
 Run `node tests/signatures.mjs --types` after changing diagnostics to compare source locations and wording with the production compiler.
 
@@ -359,7 +359,7 @@ For array operations, check `body clone` and `body init-rest` in the same file.
 The checker handles `array/literal`, `array/repeat`, `array/length`, `array/get`, `array/set`, `array/fill` and `array/copy` with matching element types.
 The element can be explicit, as in `(array/literal T)`, or inferred with `_` from the surrounding type or a sibling value.
 Trace `literal-prefix` for delayed elements and `literal-items` for the final expressions in source order.
-Use `./dx test --compiler FILE.wasm tests/array_literals_test.dx tests/contextual_variants_test.dx tests/partial_calls_test.dx` for complementary constructors, early exits and delayed calls.
+Use `./dx test --compiler FILE.wasm tests/array_literals.test.dx tests/contextual_variants.test.dx tests/partial_calls.test.dx` for complementary constructors, early exits and delayed calls.
 Nested holes in an array literal’s own element annotation and copies that widen reference types still require the bootstrap.
 
 Field reads such as `(get box value)` resolve through record aliases and generic applications.
@@ -378,7 +378,7 @@ The checker supports boolean, text, unit, i32 and empty-array defaults.
 A named optional field takes a payload and wraps it once.
 Positional construction and `with` updates take the stored option directly.
 A later field or call argument can determine the input of an earlier lambda.
-To check a real optional field through aliases, run `./dx run --read-dir . compiler/lookup.dx --std --entry tests/optional_fields_test.dx body missing`.
+To check a real optional field through aliases, run `./dx run --read-dir . compiler/lookup.dx --std --entry tests/optional_fields.test.dx body missing`.
 
 Use `(variant Color Red)` for an explicit case or `(variant _ Some x)` when the surrounding expression supplies the enum type.
 Generic constructors can infer parameters from payloads and fill in individual holes, as in `(variant (Choice _ bool/T) Left 1)`.
@@ -396,7 +396,7 @@ A concrete `:is` arm covers one type in an open class, so retain a witness for t
 Check the missing case with `checkReferenceCasts` in `tests/signatures.mjs`.
 Emit a signed heap index for a cast, including negative indices for abstract heap types.
 Use both source and destination indices for `array.copy` when element types differ.
-Run `./dx test --compiler FILE.wasm tests/reference_cast_test.dx tests/closure_casts_test.dx tests/checked_patterns_test.dx tests/reference_arrays_test.dx`.
+Run `./dx test --compiler FILE.wasm tests/reference_cast.test.dx tests/closure_casts.test.dx tests/checked_patterns.test.dx tests/reference_arrays.test.dx`.
 
 For nullable patterns, look for the reader’s `Null` value and the `non-null` form in `pattern/check`.
 Treat null and presence as two cases in coverage.
@@ -407,18 +407,18 @@ An ordinary round trip inside one module can hide an incompatible marker.
 
 In `emit.dx`, a nullable local can represent a source value or temporary storage for a non-null pattern binding.
 Only narrow the latter when reading it, including when forwarding a capture through a closure.
-Check both paths with `./dx test --compiler FILE.wasm tests/nullable_value_test.dx tests/nullable_patterns_test.dx`.
+Check both paths with `./dx test --compiler FILE.wasm tests/nullable_value.test.dx tests/nullable_patterns.test.dx`.
 Use `node tests/signatures.mjs --items` for missing cases, redundant arms and the explicit null trap.
 
 For packed record fields, follow `record/width` through `layout.dx` to `binary/write-struct`.
-Verify unsigned loads on direct reads, copies, patterns and derived operations with `tests/fields_test.dx`.
+Verify unsigned loads on direct reads, copies, patterns and derived operations with `tests/fields.test.dx`.
 An omitted packed field still constrains the domain of a wildcard during exhaustiveness checking.
 Keep the full declaration in the coverage matrix so `coverage/candidate` can recover each field’s limit.
 Check `checkPackedFields` in `tests/signatures.mjs` for Wasm storage widths and diagnostics.
 
 For array patterns, trace `pattern.dx` for element types, `coverage/after-guard` for mutation through aliases and `emit.dx` for length checks before projection.
 Keep packed byte bounds local to the pattern so that a bound byte has the full integer domain when matched again in its body.
-Check the behavior with `./dx test --compiler FILE.wasm compiler/binary_test.dx tests/byte-array_test.dx tests/array_patterns_test.dx`.
+Check the behavior with `./dx test --compiler FILE.wasm compiler/binary.test.dx tests/byte-array.test.dx tests/array_patterns.test.dx`.
 Use `node tests/signatures.mjs --items` to compare rejected byte patterns and count unsigned loads in the emitted Wasm.
 To check nested patterns in the checker itself, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body specialize`.
 
@@ -433,7 +433,7 @@ Distinct spellings of the same decoded string cover the same values.
 Run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body separator` for a mix of integer literals and ranges inside one alternative group.
 Use `body advance` to include text indexing and recursive calls.
 For 64-bit patterns, trace `reader/maybe-i64` through `pattern/endpoint`, `coverage/segment-end` and `emit/predicate`.
-Exercise the exact endpoints and a gap above the binary64 precision limit in `checkWidePatterns` and `compiler/coverage_test.dx`.
+Exercise the exact endpoints and a gap above the binary64 precision limit in `checkWidePatterns` and `compiler/coverage.test.dx`.
 Text operations include `text/=`, `text/code-unit-length`, `text/code-unit-at`, `text/slice` and `text/from-code-units`.
 
 For a check that combines alternatives with shared bindings and text formatting, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/reader.dx body format-error`.
@@ -456,7 +456,7 @@ The expected success type can guide the operand even when the mapper changes the
 See `json/read-as` for a call to `decode` that needs this evidence.
 When the operand itself has a partial result type, `try-value` can recover its missing error type from a typed mapper input.
 Check the origin of the partial type before retrying so a nested argument cannot supply the operand’s type.
-Use [the propagation tests](../../../../tests/propagation_test.dx) to check that deferred errors retain their lexical scope.
+Use [the propagation tests](../../../../tests/propagation.test.dx) to check that deferred errors retain their lexical scope.
 Join the branches in `probe.errors` separately from successful returns before checking the lambda again.
 Use `try/option` for a missing option or supply `:error` inside a function returning a result.
 The backend emits named and inline lambda mappers and evaluates fallback expressions only on absence.
@@ -472,7 +472,7 @@ Keep the requested trait for checking receiver evidence and the declaring trait 
 Validate the default against an abstract receiver in `check-default` even when every implementation overrides it.
 Specialize a default with the entire receiver and an explicit constructor implementation with the receiver’s arguments.
 Check namespace resolution with a private default and a same-named caller function.
-Run `./dx test --compiler FILE.wasm tests/default_method_test.dx tests/static_methods_test.dx` and `node tests/signatures.mjs --items`.
+Run `./dx test --compiler FILE.wasm tests/default_method.test.dx tests/static_methods.test.dx` and `node tests/signatures.mjs --items`.
 
 To exercise derived bounds, run the graph query with `--entry compiler/symbol.dx`.
 The index uses derived equality and hashing on its key.
@@ -480,11 +480,11 @@ See `derive.dx` for field and payload requirements on standard `Eq`, `Hash`, `Or
 When a generic container needs both a trait and its parents, follow `signature/parents` in `derive/require`.
 For ordering, follow `method-work`, `derived-enum` and `derived-fields` in `emit.dx`.
 Check short-circuiting with a trapping comparison in a later field and check tie handling with distinct equal references.
-Run `./dx test --compiler FILE.wasm tests/bool_order_test.dx tests/duration_test.dx tests/enum_hash_test.dx`.
+Run `./dx test --compiler FILE.wasm tests/bool_order.test.dx tests/duration.test.dx tests/enum_hash.test.dx`.
 For `enum/Values`, follow `check-values` in `derive.dx` and `enum-values` in `emit.dx` through ordinary array lowering.
 Follow `body/derive-method` to the record decoder or to `derive-form.dx` for display, enum decoding and both encoders.
 When adding a generated method, include its operation in `emit/can-reuse` so different traits on one receiver get distinct bodies.
-Run `tests/derived_display_test.dx` for field read order and `tests/json_encode_test.dx` for a receiver with multiple derivations.
+Run `tests/derived_display.test.dx` for field read order and `tests/json_encode.test.dx` for a receiver with multiple derivations.
 The record decoder resolves helpers inside `std/json`.
 Generated forms that access opaque fields or cases use the declaration's import alias.
 When adding a second method for the same type, test both methods in a single export to catch collisions in the work queue.
@@ -492,7 +492,7 @@ Run `node tests/signatures.mjs --items` for round trips, recursive payloads, err
 Use `tests/commands.sh self-host` to compare the rebuilt location command with the production version.
 
 The `check` query validates local functions and skips test bodies.
-A successful check of a `*_test.dx` file says nothing about the outcome of its tests.
+A successful check of a `*.test.dx` file says nothing about the outcome of its tests.
 Run `./dx test FILE` for those results.
 
 This query covers a subset of dX.

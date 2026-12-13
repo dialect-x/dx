@@ -1,6 +1,6 @@
 import {readdirSync, statSync} from 'node:fs'
 import {join, resolve} from 'node:path'
-import {readFile} from './check-source.mjs'
+import {isTestFile, readFile} from './check-source.mjs'
 import {codeBlocks} from './markdown.mjs'
 import {availableParallelism} from 'node:os'
 import {compileTests} from './test-compiler.mjs'
@@ -56,7 +56,7 @@ function discover(path) {
   for (const entry of entries) {
     const name = entry.name
     if (name.startsWith('.') || name === '_build' || name === 'node_modules') continue
-    if (entry.isDirectory() || (entry.isFile() && name.endsWith('_test.dx'))) {
+    if (entry.isDirectory() || (entry.isFile() && isTestFile(name))) {
       discover(join(path, name))
     }
   }

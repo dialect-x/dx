@@ -64,7 +64,7 @@ With the snapshots installed, dX can check, build and run the program offline.
 ## Writing tests
 
 A named test contains a boolean expression.
-Save this as `math_test.dx`.
+Save this as `math.test.dx`.
 
 ```dx
 (fn/private next [(n i32/T)] i32/T (+ n 1))
@@ -77,7 +77,7 @@ Save this as `math_test.dx`.
 ./dx test
 ./dx test --list
 ./dx test README.md
-./dx test --filter integer tests/argument_test.dx
+./dx test --filter integer tests/argument.test.dx
 ```
 
 By default, `./dx test` compiles uncached suites with up to four workers.
@@ -87,17 +87,17 @@ Use `./dx test --jobs 1` to limit compilation to one thread.
 Add a seed binder to run a property over 100 cases with fresh Wasm state.
 For example, `(test "double negation" [n] (= (- 0 (- 0 n)) n))`.
 Use `--seed` and `--cases` to replay or expand a run.
-The [generated array test](tests/random_test.dx) uses [std/gen](.claude/skills/dx/references/standard-library.md#typed-generators) to check binary search against a linear count.
+The [generated array test](tests/random.test.dx) uses [std/gen](.claude/skills/dx/references/standard-library.md#typed-generators) to check binary search against a linear count.
 
 Pass a Markdown file explicitly to run [documentation tests](.claude/skills/dx/references/commands.md#testing-markdown).
 Each fenced `dx` example with a named test runs independently.
-Directory runs discover `*_test.dx` recursively.
+Directory runs discover `*.test.dx` recursively.
 Pass a file explicitly to run tests alongside library code.
 A failed test reports the file, line, column and original expression.
 Write the actual value first and the expected value second.
 Numeric and text equality report both.
 Use `equal/same` for collections and custom types with `text/Display` to see their values on failure.
-See the [test reference](.claude/skills/dx/references/commands.md#running-tests) and the [CLI parser tests](tests/argument_test.dx).
+See the [test reference](.claude/skills/dx/references/commands.md#running-tests) and the [CLI parser tests](tests/argument.test.dx).
 
 ## Finding and editing code
 
@@ -460,7 +460,7 @@ wasmtime "$work/measure.wasm" --unit bytes '🙂'
 ```
 
 The example prints `4`.
-To try the experimental test compiler, run `./dx test --compiler "$work/dx.wasm" tests/enum_values_test.dx tests/random_test.dx` from the same shell.
+To try the experimental test compiler, run `./dx test --compiler "$work/dx.wasm" tests/enum_values.test.dx tests/random.test.dx` from the same shell.
 Use a trusted compiler because the runner grants it access to the working directory.
 Some test files still require language features available only in the production compiler.
 

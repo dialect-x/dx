@@ -109,7 +109,7 @@ The trait has one static method, `values`.
 A generic enum can derive it without a bound on unused type parameters.
 Deriving it on an opaque enum lets callers obtain every case even when the constructors are hidden.
 Use a handwritten list when only some cases should be public.
-See the [executable tests](../../../../tests/enum_values_test.dx) and [typed CLI choices](commands.md#typed-choices).
+See the [executable tests](../../../../tests/enum_values.test.dx) and [typed CLI choices](commands.md#typed-choices).
 
 ## Booleans
 
@@ -267,7 +267,7 @@ Invalid generators run no callbacks.
 `gen/sample` traps for invalid configurations, so reserve it for known valid bounds.
 Array lengths must fit in available memory.
 
-See the [state and replay tests](../../../../tests/gen_test.dx) and the [binary search property](../../../../tests/random_test.dx).
+See the [state and replay tests](../../../../tests/gen.test.dx) and the [binary search property](../../../../tests/random.test.dx).
 
 ## Arrays
 
@@ -307,7 +307,7 @@ A range copy can widen each reference.
 For example, copy `byte-array/T` entries into `arrayref` slots or `i31/T` entries into nullable `eq/T` slots.
 A nullable source requires a nullable destination.
 Mutable arrays keep their original types, including when an entry is itself an array.
-The [reference copy tests](../../../../tests/reference_arrays_test.dx) check object identity after replacing a source entry.
+The [reference copy tests](../../../../tests/reference_arrays.test.dx) check object identity after replacing a source entry.
 
 ```dx
 (test "copying an i31 into nullable equality slots"
@@ -356,7 +356,7 @@ Each endpoint search calls the projection once per probe, at most ⌈log₂(n + 
 Booleans implement `order/Ord` with `false` before `true`.
 For example, `(array/sorted-by jobs (lambda [job] (get job done)))` puts unfinished jobs first and preserves input order within each group.
 A derived record comparison instead uses the next field to break a tie.
-See the [boolean ordering tests](../../../../tests/bool_order_test.dx).
+See the [boolean ordering tests](../../../../tests/bool_order.test.dx).
 
 Text implements `order/Ord` by comparing unsigned UTF-16 code units from left to right.
 The first differing unit determines the order, and a proper prefix comes first.
@@ -379,7 +379,7 @@ It also works with `as` and explicit generic arguments.
 A complete expected array type can supply the missing parts of an empty literal.
 Written components must agree.
 When an item conflicts with the inferred element type, the diagnostic counts items from one.
-See the [partial array tests](../../../../tests/partial_arrays_test.dx).
+See the [partial array tests](../../../../tests/partial_arrays.test.dx).
 
 An earlier item can depend on a later one.
 These examples infer the array types without a result annotation.
@@ -398,7 +398,7 @@ These examples infer the array types without a result annotation.
 The same rule handles complementary `Ok` and `Err` payloads, anonymous records, generic function values and unannotated lambdas.
 The expected type still takes precedence.
 Evaluation stays left to right, including when an earlier item returns or traps.
-See the [executable examples](../../../../tests/array_literals_test.dx).
+See the [executable examples](../../../../tests/array_literals.test.dx).
 An empty literal can use the type of another argument in a generic call or another field of a record.
 Supply an explicit element type if no item or enclosing expression determines it.
 
@@ -434,7 +434,7 @@ Both fallible operations stop at the first error and return it unchanged.
 `array/any` stops on the first true predicate.
 `array/all` stops on the first false predicate.
 For empty input they return false and true respectively, without calling the predicate.
-See the [traversal tests](../../../../tests/array_traversal_test.dx) and [array callback inference](types.md#partially-known-callback-results).
+See the [traversal tests](../../../../tests/array_traversal.test.dx) and [array callback inference](types.md#partially-known-callback-results).
 
 ```dx
 (import std/array)
@@ -476,7 +476,7 @@ A fallible fold skips the second visit if the first fails.
 
 To support your own collection, implement `fold/Foldable` with an associated `Item` and a generic `fold` method.
 Visit each item once in order, threading the accumulator through the callback.
-The [custom pair example](../../../../tests/fold_test.dx) uses boolean items with an integer accumulator.
+The [custom pair example](../../../../tests/fold.test.dx) uses boolean items with an integer accumulator.
 
 For early termination, use `fold/try-left` or `fold/try-for-each`.
 Both require `fold/TryFold`, which extends `fold/Foldable` and uses its `Item`.
@@ -605,7 +605,7 @@ Both `iter/T` and `lookahead/T` implement `iter/Cursor`.
 Adapting a lookahead cursor preserves a previously peeked item.
 CSV rows, text lines and words use this interface to avoid returning the same mutable cursor in a pair on every pull.
 Use `iter/unfold` when each step computes a new state.
-See the [cursor tests](../../../../tests/cursor_test.dx).
+See the [cursor tests](../../../../tests/cursor.test.dx).
 
 ### Lookahead
 
@@ -771,7 +771,7 @@ All three leave the collection intact.
 
 The outer option records whether the key exists.
 With optional values, `(Some (None))` means the key exists and stores `None`.
-See the [lookup tests](../../../../tests/lookup_test.dx) for custom keys and nested options.
+See the [lookup tests](../../../../tests/lookup.test.dx) for custom keys and nested options.
 
 ### Layered lookup
 
@@ -814,7 +814,7 @@ Booleans hash to zero for `false` and one for `true`.
 Text hashes its UTF-16 code units, and i32 uses its own bits.
 The i64 hash mixes both halves of the integer and folds high bits into the bucket index.
 Use `i64/T` keys directly for file offsets or timestamps, including values beyond the exact integer range of f64.
-See the [collision and growth tests](../../../../tests/i64_hash_test.dx).
+See the [collision and growth tests](../../../../tests/i64_hash.test.dx).
 Pairs hash their fields in order when both field types implement `hash/Hash`.
 For example, `(pair/T text/T i32/T)` can be a map key or a set member.
 A custom key supplies equality and a `hash` method.
@@ -1326,7 +1326,7 @@ Missing input or output space returns `UnexpectedEnd limit`.
       (_ false))))
 ```
 
-See the [consecutive fields example](../../../../tests/leb128_test.dx) and [independent byte vectors](../../../../tests/leb128.mjs).
+See the [consecutive fields example](../../../../tests/leb128.test.dx) and [independent byte vectors](../../../../tests/leb128.mjs).
 
 ### UTF-8
 
@@ -1366,7 +1366,7 @@ A malformed sequence yields any valid prefix first, then one `InvalidUtf8` with 
 A truncated final scalar reports its starting offset.
 A source failure yields `Io` with the original error, even during a split scalar.
 After an error or EOF, further pulls return `None` without reading.
-See the [stream tests](../../../../tests/utf8_stream_test.dx).
+See the [stream tests](../../../../tests/utf8_stream.test.dx).
 
 ## Option and result
 
@@ -1750,7 +1750,7 @@ Decoding visits members in source order.
 A repeated decoded key fails at that field with `(Validation "duplicate key")`.
 Value errors also carry the field name.
 Use `json/read` to preserve repeated members and the original order.
-See [map codec tests](../../../../tests/json_map_test.dx).
+See [map codec tests](../../../../tests/json_map.test.dx).
 
 ### JSON for enums
 
@@ -1806,7 +1806,7 @@ A wrong array length produces a `Validation` error.
 Use `(json/decode-index value index decoder)` to decode one element.
 Missing elements and decoder failures carry `AtIndex` with the original zero-based index.
 In the example above the flag is at `$[2]`.
-See the [executable codec tests](../../../../tests/json_derive_test.dx) for nested errors and independent encoding and decoding.
+See the [executable codec tests](../../../../tests/json_derive.test.dx) for nested errors and independent encoding and decoding.
 
 ### Custom JSON decoders
 

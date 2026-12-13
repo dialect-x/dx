@@ -74,7 +74,7 @@ try {
   const output = join(app, 'app.wasm')
   command(0, 'build', entry, '--source-map', '-o', output)
   assert.ok(JSON.parse(readFileSync(output + '.map')).sources.includes('../second/src/detail.dx'))
-  const suite = join(app, 'client_test.dx')
+  const suite = join(app, 'client.test.dx')
   writeFileSync(suite, '(import numbers/math :as m) (test "message" (text/= (m/message) "second"))')
   command(0, 'test', suite)
   writeFileSync(entry, program.replace('m/message', 'm/secret'))

@@ -6,7 +6,7 @@ Use [contextual variants](types.md#inferring-the-enum-name) when the enum is cle
 Pass a [constructor function](types.md#constructor-functions) directly when a callback only wraps its input.
 When changing inference, test both branch orders and payload evaluation order.
 Keep the original case token through deferred checking so type queries and diagnostics agree.
-Run `./dx test tests/contextual_variants_test.dx tests/variant_functions_test.dx` and `tests/commands.sh check-session type-query`.
+Run `./dx test tests/contextual_variants.test.dx tests/variant_functions.test.dx` and `tests/commands.sh check-session type-query`.
 
 Use [try/option](types.md#option-propagation) to propagate absence and [try/result](types.md#result-propagation-and-inference) to propagate errors.
 When testing an early return, vary the enclosing payload type, count operand evaluations and observe that the next operation was skipped.
@@ -31,7 +31,7 @@ A partially specified call needs both explicit-call source offsets and ordinary 
 
 Use [checked argument labels](language.md#argument-labels) for ambiguous adjacent values such as integer bounds.
 Prefer a positional prefix followed by labels in the most readable order.
-When changing call lowering, check reordered side effects and early exits with `./dx test tests/parameters_test.dx`.
+When changing call lowering, check reordered side effects and early exits with `./dx test tests/parameters.test.dx`.
 Use [parameter defaults](language.md#parameter-defaults) for trailing parameters and [field defaults](types.md#field-defaults) for named record construction.
 Check that ordered omissions lower to the same Wasm as explicit literals.
 For opaque enum defaults, check that omission succeeds across a namespace boundary while an explicit use of the hidden case fails.
@@ -48,7 +48,7 @@ When changing the call checker, test diagnostic columns on both implicit and exp
 ## Iteration and data
 
 For [mutable cursors](standard-library.md#adapting-a-mutable-cursor), check lazy construction, shared position and repeated exhaustion after both success and error.
-Run `./dx test tests/cursor_test.dx tests/utf8_stream_test.dx` and `tests/run-wasm.sh iterators csv text stdin utf8`.
+Run `./dx test tests/cursor.test.dx tests/utf8_stream.test.dx` and `tests/run-wasm.sh iterators csv text stdin utf8`.
 Check empty buffers separately from EOF when adapting a reader to an iterator.
 When changing iterator dispatch, compare a simple range fold and a real stream consumer for code size.
 
@@ -70,7 +70,7 @@ Check loader activity for denied and incompatible modules as well as the allowed
 
 For [directory traversal](commands.md#walking-a-directory), inject a reader that counts calls.
 Verify that stopping on a directory and pruning it both avoid opening it.
-Run `./dx test tests/directory_walk_test.dx` and compare the finder with `dx search -l` on the controlled fixture in `tests/commands/directory.sh`.
+Run `./dx test tests/directory_walk.test.dx` and compare the finder with `dx search -l` on the controlled fixture in `tests/commands/directory.sh`.
 
 For [directory listing](commands.md#listing-a-directory), run `tests/run-wasm.sh directory` for page boundaries and descriptor cleanup and `tests/commands.sh --native directory` for real grants.
 When adding a WASI import to a shared module, check host fixtures that instantiate unrelated commands using that module.
@@ -101,7 +101,7 @@ Include `(argument/version "1.0")` there to enable `--version` for every command
 Check omitted, empty and repeated values.
 Test both argument orders and the `--` boundary.
 Use `(array/literal _ ...)` where the surrounding type or sibling items supply the element type.
-When deferring an operand, test source-order effects and an early exit with `./dx test tests/array_literals_test.dx`.
+When deferring an operand, test source-order effects and an early exit with `./dx test tests/array_literals.test.dx`.
 Keep parsing, help generation and [completion](commands.md#shell-completion) pure in `std/argument`.
 Verify the Bash adapter with `bash tests/completion.bash` including split equals signs and an empty final word.
 Test with `tests/run-wasm.sh args` and check actual help, error streams and exit codes with `node tests/test-report.mjs`.
@@ -117,10 +117,10 @@ The [command reference](commands.md) covers streams, arguments, directory grants
 
 ## Tests in dX
 
-Write `(test "name" boolean-expression)` in a `*_test.dx` file.
+Write `(test "name" boolean-expression)` in a `*.test.dx` file.
 Use [dx test](commands.md#running-tests) for library behavior, `./dx check FILE` for type errors and `node tests/dx-test.mjs` for runner changes.
 Use `(= actual expected)`, `(text/= actual expected)` or `(equal/same actual expected)` as the final expression after setup for automatic value diagnostics.
-Follow [the argument tests](../../../../tests/argument_test.dx).
+Follow [the argument tests](../../../../tests/argument.test.dx).
 Keep host integration tests for behavior that needs an external observer.
 When changing discovery or caching, verify a filtered run after a dependency edit as well as a cold run.
 

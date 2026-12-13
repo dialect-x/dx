@@ -4,6 +4,22 @@ import {getSystemErrorMessage} from 'node:util'
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 
 /**
+ * Use to discover test suites in a directory.
+ * Match the dedicated dX test suffix.
+ */
+export function isTestFile(name) {
+  return name.endsWith('.test.dx')
+}
+
+/**
+ * Use to collect dX modules for compilation or documentation.
+ * Exclude dedicated test suites from the source inventory.
+ */
+export function isModuleFile(name) {
+  return name.endsWith('.dx') && !isTestFile(name)
+}
+
+/**
  * Use to distinguish source loading failures from compiler failures.
  * Catch this error to display a file read or decoding diagnostic.
  */

@@ -45,7 +45,7 @@ try {
       writeFileSync(checker, source.replace(marker, marker + ' ' + jobs + '-' + i))
       compiler.push(measure(jobs))
       warm.push(measure(jobs))
-      appendFileSync(join(work, 'tests/argument_test.dx'), '\n; benchmark edit\n')
+      appendFileSync(join(work, 'tests/argument.test.dx'), '\n; benchmark edit\n')
       edit.push(measure(jobs))
     }
     configurations.reverse()

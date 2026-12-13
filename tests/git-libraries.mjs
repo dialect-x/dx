@@ -45,7 +45,7 @@ function exercise(format) {
   const second = commit()
   writeFileSync(file, 'broken worktree')
   writeFileSync(entry, '(import std/cli) (import n/api) (fn main [] unit/T (cli/println (api/message)))')
-  writeFileSync(join(app, 'app_test.dx'), '(import n/api) (test "pin" (text/= (api/message) "pinned 🙂"))')
+  writeFileSync(join(app, 'app.test.dx'), '(import n/api) (test "pin" (text/= (api/message) "pinned 🙂"))')
   plan('HEAD')
   assert.match(cmd(1, 'fetch'), /full lowercase commit ID/)
   plan(first)
@@ -74,13 +74,13 @@ function exercise(format) {
   cmd(0, 'build', entry, '-o', 'app.wasm', '--source-map')
   assert.ok(JSON.parse(readFileSync(join(app, 'app.wasm.map'))).sources.some(s => s.endsWith('src/value.dx')))
   assert.equal(cmd(0, 'run', entry), 'pinned 🙂\n')
-  assert.match(cmd(0, 'test', 'app_test.dx'), /1 passed/)
+  assert.match(cmd(0, 'test', 'app.test.dx'), /1 passed/)
   assert.match(cmd(0, 'deps'), new RegExp(first))
   assert.deepEqual(JSON.parse(cmd(0, 'deps', '--json')).libraries[1].git,
     {repository: pin.repository, commit: first, digest: pin.digest})
   writeFileSync(cachedFile, 'broken')
   assert.match(session.check(entry), /differs from dx.lock/)
-  for (const args of [['deps'], ['run', entry], ['check', entry], ['test', 'app_test.dx']]) {
+  for (const args of [['deps'], ['run', entry], ['check', entry], ['test', 'app.test.dx']]) {
     assert.match(cmd(1, ...args), /differs from dx.lock/)
   }
   unlinkSync(cachedFile)

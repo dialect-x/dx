@@ -296,7 +296,7 @@ Replace the path dependency in the calculator manifest with a Git dependency, su
 ```sh
 ./dx fetch calculator
 ./dx deps calculator
-./dx test calculator/math_test.dx
+./dx test calculator/math.test.dx
 ```
 
 A repository can be a relative path from the manifest directory or a public HTTPS URL.
@@ -548,7 +548,7 @@ Test with `tests/commands.sh type-query check-session`.
 
 Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ...]`.
 With no paths the runner searches the working directory.
-It walks directories in sorted order for `*_test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal.
+It walks directories in sorted order for `*.test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal.
 An explicit source file can have any name.
 A `.md` path selects [documentation tests](#testing-markdown).
 Use `--` before a path starting with a dash.
@@ -643,7 +643,7 @@ See [runner checks](../../../../tests/dx-test.mjs).
 
 Run `./dx test README.md` to check the introductory example.
 For all the dX guides, run `./dx test README.md .claude/skills/dx/references/*.md`.
-Directory discovery continues to look only for `*_test.dx` files.
+Directory discovery continues to look only for `*.test.dx` files.
 
 Use a closed code fence of at least three backticks or tildes with `dx` as its first info word.
 The opening and closing lines can have up to three leading spaces.
@@ -700,9 +700,9 @@ Each case gets a fresh module instance.
 A false result or trap stops that property at its first failure and reports the case number and replay flags.
 Other tests continue.
 To rerun just one seed, use the reported flags with the file and a name filter.
-For example, `./dx test --filter equal-range --seed -7 --cases 1 tests/random_test.dx`.
+For example, `./dx test --filter equal-range --seed -7 --cases 1 tests/random.test.dx`.
 Reproduction assumes the same code and deterministic inputs.
-See the [generated array property](../../../../tests/random_test.dx).
+See the [generated array property](../../../../tests/random.test.dx).
 
 ## Declaring a CLI
 
@@ -1421,7 +1421,7 @@ Pull again to continue with siblings.
 A root failure ends the walk after the error.
 Inject a `directory/Reader` for virtual trees and tests.
 It takes a path and returns the same result as `cli/read-directory` with entry names that are single path components.
-The [walk tests](../../../../tests/directory_walk_test.dx) count reads and pruning decisions.
+The [walk tests](../../../../tests/directory_walk.test.dx) count reads and pruning decisions.
 
 ## Packaging
 

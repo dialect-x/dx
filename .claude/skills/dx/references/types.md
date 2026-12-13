@@ -247,7 +247,7 @@ Use `:field` inside the field braces of `new` or `with` when the value has the s
 For example, `(new Job {:item retries 2})` expands to `(new Job {item item retries 2})`.
 A contextual constructor can use `(new {:item})`.
 In a copy, `(with job {:item})` replaces just the item.
-See the [option declarations](../../../../std/argument.dx) and [executable cases](../../../../tests/fields_test.dx).
+See the [option declarations](../../../../std/argument.dx) and [executable cases](../../../../tests/fields.test.dx).
 
 The value follows ordinary name lookup, including shadowing and closure capture.
 Shorthand can mix with explicit fields in any order.
@@ -266,7 +266,7 @@ Record pattern shorthand is interpreted during pattern checking.
 The reader leaves ordinary maps intact.
 In a pair, write `[x y]` to bind by position.
 To unpack records nested in a pair, use `[{:x} {:y}]`.
-See [field tests](../../../../tests/fields_test.dx) and the [report printer](../../../../tools/test-report.dx).
+See [field tests](../../../../tests/fields.test.dx) and the [report printer](../../../../tools/test-report.dx).
 
 ### Packed fields
 
@@ -289,7 +289,7 @@ These checks also run for unused generic records.
 An alias for `i32/T` works.
 A generic record may have packed fields whose types are known at declaration time.
 An unconstrained type parameter cannot be packed.
-See [field tests](../../../../tests/fields_test.dx).
+See [field tests](../../../../tests/fields.test.dx).
 
 A pattern on a packed field checks only the values that can be stored.
 The bounds are 0 through 255 for `:packed 8` and 0 through 65535 for `:packed 16`.
@@ -336,7 +336,7 @@ For an array field such as `(items (array/T A) :default (array/literal _))`, eac
 A `with` update retains the existing array unless you replace it.
 The compiler checks [defaults](language.md#parameter-defaults) at declaration time, even for unused records in imported modules.
 Each instance has its own mutable fields.
-See the [executable cases](../../../../tests/fields_test.dx) and [positional option builder](../../../../std/argument.dx).
+See the [executable cases](../../../../tests/fields.test.dx) and [positional option builder](../../../../std/argument.dx).
 
 Use `(variant _ Case)` for a case without a payload.
 The field type determines the enum, even through an alias or a later declaration.
@@ -355,7 +355,7 @@ A generic default needs its type arguments from supplied fields, the expected re
 Constructor access for the default is checked in the record’s namespace.
 Other namespaces can omit the field without gaining permission to construct an opaque case.
 A `with` update keeps the current value unless it supplies a replacement.
-See the [enum default tests](../../../../tests/enum_defaults_test.dx).
+See the [enum default tests](../../../../tests/enum_defaults.test.dx).
 
 ### Optional fields
 
@@ -382,7 +382,7 @@ A generic parameter that occurs only in an omitted field needs another source of
 Positional constructors, copies and setters use the stored option.
 Write `(with entry {value (variant option/T None)})` to clear a value in a copy.
 An unmentioned field in a copy keeps its current value.
-See [optional field tests](../../../../tests/optional_fields_test.dx).
+See [optional field tests](../../../../tests/optional_fields.test.dx).
 
 ## Enums and matching
 
@@ -739,7 +739,7 @@ With `std/pair` imported as `p` and `std/result` as `r`, these expressions each 
 The expected type can supply a missing slot even when the selected variant or an omitted optional field provides no value for it.
 Branches with the same nominal type share evidence.
 Written slots must agree across branches, including slots that have no effect on the stored fields.
-See [constructor tests](../../../../tests/partial_constructors_test.dx).
+See [constructor tests](../../../../tests/partial_constructors.test.dx).
 
 ### Inferring the enum name
 
@@ -870,7 +870,7 @@ For example, `(type/alias (Both A) (p/T A A))` requires both fields to have the 
 The first field can supply a type for the second or vice versa.
 An unresolved type points to the written underscore or, for a bare constructor, the name as spelled in the caller.
 An alias preserves the original record or enum’s visibility.
-See [alias constructor tests](../../../../tests/alias_constructors_test.dx).
+See [alias constructor tests](../../../../tests/alias_constructors.test.dx).
 
 For unguarded i32 match lowering, start at `Scope::check_i32_match` in [enums.mbt](../../../../src/enums.mbt).
 Dense cases index a Wasm `br_table` after subtracting the lowest label.
@@ -960,7 +960,7 @@ Later arms see the updated fields if the guard fails.
 Field access still respects the defining namespace’s visibility rules.
 Even after covering every `events/Count`, the match must handle other structs and the remaining heap kinds.
 
-[More examples](../../../../tests/checked_patterns_test.dx) combine checked types with enum constructors, array lengths, packed bytes, text literals and alternatives.
+[More examples](../../../../tests/checked_patterns.test.dx) combine checked types with enum constructors, array lengths, packed bytes, text literals and alternatives.
 
 Use `(struct s)` for a WasmGC struct.
 Records, enum values and closure objects can bind as `structref`.
@@ -1032,7 +1032,7 @@ The captured values stay inside the returned closure.
 The same rule covers a native function taking a closure and an array of closures.
 An `(array/T (-> bool/T i32/T))` cannot pass as an `(array/T (-> i32/T i32/T))`, even when empty.
 Element nullability also matters.
-See the [array tests](../../../../tests/reference_arrays_test.dx).
+See the [array tests](../../../../tests/reference_arrays.test.dx).
 
 Use `(:is Step step)` on an `eq/T` value to recover a closure with a known signature.
 The binding refers to the original closure, including its captured environment.
@@ -1060,7 +1060,7 @@ A closure belongs to the struct hierarchy, so put the specific arm before a gene
 A non-null cast traps on null or a different signature.
 An entry-local record in a parameter or result lacks stable runtime identity and makes the cast invalid.
 Use `FnRef` for native function references in the separate `funcref` hierarchy.
-See [closure cast tests](../../../../tests/closure_casts_test.dx).
+See [closure cast tests](../../../../tests/closure_casts.test.dx).
 
 Text and bytes have distinct packed array types.
 Both patterns below narrow the original reference.
@@ -1244,7 +1244,7 @@ A hole in an unused alias parameter has no evidence, even when the other paramet
 The diagnostic points at that underscore.
 Named function parameters require complete annotations.
 See [inferred private results](language.md#inferred-private-results) for the result position.
-See the [call tests](../../../../tests/partial_calls_test.dx) and [constructor tests](../../../../tests/partial_constructors_test.dx).
+See the [call tests](../../../../tests/partial_calls.test.dx) and [constructor tests](../../../../tests/partial_constructors.test.dx).
 
 ### Partial local annotations
 
@@ -1296,7 +1296,7 @@ That guides the inner call while `42` and `true` fill separate holes.
 When a result repeats a parameter, as in `(pair/T A A)`, both positions can supply information about `A`.
 A partial explicit type argument can supply further components.
 All fixed components must agree.
-See the [binding tests](../../../../tests/partial_locals_test.dx) for reordered aliases and named arguments.
+See the [binding tests](../../../../tests/partial_locals.test.dx) for reordered aliases and named arguments.
 
 A compound parameter can guide a generic call even when some of its components are unknown.
 In `empty`, the result type fixes `A` to `(array/T i32/T)`.
@@ -1373,7 +1373,7 @@ Here `left` gives the second component its element type and `right` gives the fi
 
 Named fields and arguments run once in written order.
 An early return skips later expressions even when their types guided inference.
-See the [evaluation order tests](../../../../tests/partial_locals_test.dx).
+See the [evaluation order tests](../../../../tests/partial_locals.test.dx).
 
 Each initializer runs once in the scope of the preceding bindings.
 The new name becomes visible after its type is complete.
@@ -1406,7 +1406,7 @@ If a call argument mentions the function itself, or the body uses it more than o
 Each hole is independent, including in reordered aliases.
 An unused alias parameter cannot be inferred.
 The same rule applies to [partial private results](language.md#inferred-private-results).
-See the [local binding tests](../../../../tests/partial_locals_test.dx).
+See the [local binding tests](../../../../tests/partial_locals.test.dx).
 
 ### Partial type ascriptions
 
@@ -1435,7 +1435,7 @@ Choose a complete annotation in those cases.
 Global and segment constant expressions also need complete types.
 A partial [array type](standard-library.md#arrays) guides the elements too.
 For example, `(as (array/T (r/T _ text/T)) (array/literal _ (variant r/T Ok 42)))` supplies the absent error type.
-See the [executable tests](../../../../tests/partial_ascriptions_test.dx).
+See the [executable tests](../../../../tests/partial_ascriptions.test.dx).
 
 ## Function values
 
@@ -2335,7 +2335,7 @@ When different receivers constrain the same enum or record, the checker combines
 The receivers can use unrelated parameter names.
 A concrete result takes precedence over partial information.
 Each call still checks the resulting signature.
-See [callback result tests](../../../../tests/callback_results_test.dx) for complementary slots and record fields.
+See [callback result tests](../../../../tests/callback_results.test.dx) for complementary slots and record fields.
 
 A supplied `:optional` argument contributes its payload type.
 In this example `step` receives a function and dX wraps it in `Some` at the call.
@@ -2930,7 +2930,7 @@ A bare `(U Sink)` leaves its item independent of the source.
 An array of booleans fails the equality when the source is an integer.
 References can chain through earlier parameters.
 Self references and forward references are rejected.
-See [the transfer tests](../../../../tests/transfer_test.dx) for forwarding and generic method examples.
+See [the transfer tests](../../../../tests/transfer.test.dx) for forwarding and generic method examples.
 
 ### Using the receiver’s item in a method bound
 
@@ -3017,7 +3017,7 @@ For example, `(Item (-> A B))` can infer both parameters, while `(Item (-> A A))
 An alias can only infer arguments used by its target.
 A nested projection such as `(Item (array/T (type/of Source Item X)))` checks the element against a known receiver `X`.
 It cannot infer `X` from the element.
-See the [transfer tests](../../../../tests/transfer_test.dx).
+See the [transfer tests](../../../../tests/transfer.test.dx).
 
 ### Static trait methods
 
@@ -3176,7 +3176,7 @@ Two paths to one declaration share a binding.
 Separate declarations with the same name cannot share one view.
 Methods may use the fixed types inside other types, including callbacks.
 Generic and static methods remain unsupported, and `Self` is allowed only as the first parameter.
-See [view tests](../../../../tests/trait_views_test.dx).
+See [view tests](../../../../tests/trait_views.test.dx).
 
 ### Generic trait views
 
@@ -3205,7 +3205,7 @@ Here `n` has type `(SourceOf i32/T)` and `flag` has type `(SourceOf bool/T)`.
 Putting them in one homogeneous array is a type error.
 The view can declare multiple parameters and use them in different item bindings.
 Each method still has a fixed signature for a given application of the view.
-See [view tests](../../../../tests/trait_views_test.dx) for private views, inheritance and callbacks.
+See [view tests](../../../../tests/trait_views.test.dx) for private views, inheritance and callbacks.
 
 ### Trait declarations and implementations
 
@@ -3317,7 +3317,7 @@ They never break ties between overlapping rules.
 
 Ordinary and static methods use the same receiver matching.
 Associated types, inherited methods and derived field bounds use the same remaining arguments.
-See [executable examples](../../../../tests/fixed_impl_test.dx) and [text-keyed JSON maps](standard-library.md#json-objects-as-maps).
+See [executable examples](../../../../tests/fixed_impl.test.dx) and [text-keyed JSON maps](standard-library.md#json-objects-as-maps).
 
 ### Repeated receiver arguments
 
@@ -3347,7 +3347,7 @@ It overlaps with `(pair/T text/T V)` because both match `(pair/T text/T text/T)`
 
 Parameter names belong to their own implementation.
 Overlap checks combine the equality constraints on positions from both declarations.
-See [receiver tests](../../../../tests/repeated_impl_test.dx) and [shared folds](standard-library.md#shared-folds).
+See [receiver tests](../../../../tests/repeated_impl.test.dx) and [shared folds](standard-library.md#shared-folds).
 
 ### Array patterns in trait implementations
 
@@ -3382,7 +3382,7 @@ For example, `(pair/T A A)` and `(pair/T X (array/T X))` can coexist.
 Matching both would require `X` to equal an array of itself.
 In contrast, `(pair/T A A)` and `(pair/T X (array/T i32/T))` overlap when both elements are integer arrays.
 
-See [array receiver tests](../../../../tests/nested_impl_test.dx) for callback inference, static methods and inheritance.
+See [array receiver tests](../../../../tests/nested_impl.test.dx) for callback inference, static methods and inheritance.
 
 ### Struct and enum patterns in trait implementations
 
@@ -3426,7 +3426,7 @@ A second one for `(array/T (p/T A A))` overlaps with it whenever the key and val
 Type aliases expand before matching.
 For example, `(type/alias (Duo A) (p/T A A))` makes `(array/T (Duo A))` require equal element types in every pair.
 An alias cannot hide an unused receiver parameter.
-See the [executable examples](../../../../tests/nominal_impl_test.dx).
+See the [executable examples](../../../../tests/nominal_impl.test.dx).
 
 ### Function patterns in trait implementations
 
@@ -3527,7 +3527,7 @@ The same trait can have implementations for `(-> R)`, `(FnRef I O)` and `(cont/T
 A declaration for `(-> I I)` would overlap with the unary implementation above.
 The compiler rejects the overlap in either declaration order.
 Native and continuation methods can project individual results from a signature such as `(FnRef A [A B])`.
-See the [ordinary](../../../../tests/callback_impl_test.dx) and [native](../../../../tests/native_impl_test.dx) callback tests.
+See the [ordinary](../../../../tests/callback_impl.test.dx) and [native](../../../../tests/native_impl.test.dx) callback tests.
 
 ### Nullable reference patterns
 
@@ -3573,7 +3573,7 @@ A separate implementation for `(array/T A)` can handle non-null arrays without a
 The compiler checks the argument of `Nullable` when it reads the implementation.
 It must be a non-null reference type after alias expansion.
 A bare parameter `A` could be a scalar, so `(Nullable A)` is invalid.
-See [dispatch on nullable arrays, structs and enums](../../../../tests/nullable_impl_test.dx).
+See [dispatch on nullable arrays, structs and enums](../../../../tests/nullable_impl.test.dx).
 
 ### Option propagation
 
@@ -3881,7 +3881,7 @@ A later argument can supply a shared type parameter.
 Argument expressions still run in source order.
 Callback and result aliases can supply a constructor owner.
 For a record, use `(new {value expression})` when the callback result identifies the record.
-See [callback result tests](../../../../tests/callback_results_test.dx).
+See [callback result tests](../../../../tests/callback_results.test.dx).
 
 Two callbacks in one generic call can contribute different arguments of the same result type.
 In this example the first callback supplies `A` and the second supplies `E`.
@@ -3953,7 +3953,7 @@ A named function with a concrete signature can also complete an earlier callback
 
 ### Propagation diagnostics
 
-See [the executable propagation examples](../../../../tests/propagation_test.dx).
+See [the executable propagation examples](../../../../tests/propagation.test.dx).
 
 The one-argument form of `try/result` forwards errors unchanged.
 Its operand and the enclosing function or lambda must have the same error type.

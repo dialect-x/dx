@@ -4,7 +4,7 @@ import {cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {createCompilerSession} from '../tools/compiler-session.mjs'
-import {readFile} from '../tools/check-source.mjs'
+import {isModuleFile, readFile} from '../tools/check-source.mjs'
 import {prepare} from './seed.mjs'
 import {rebuild} from './rebuild.mjs'
 
@@ -446,7 +446,7 @@ function checkSource(pack, read) {
     return result
   }
   const sources = Object.fromEntries(readdirSync('compiler')
-    .filter(name => name.endsWith('.dx') && !name.endsWith('_test.dx'))
+    .filter(isModuleFile)
     .map(name => ['compiler/' + name, readFile('compiler/' + name)]))
   checkGeneratedChecker(pack, read, host, sources)
   checkSymbolIndex(pack, read, host, sources)
@@ -822,7 +822,7 @@ function checkCallbacks(pack, read) {
 function checkTypeParams(pack) {
   // Load the same module graph for both compilers without maintaining a separate import list.
   const modules = Object.fromEntries(readdirSync('compiler')
-    .filter(name => name.endsWith('.dx') && !name.endsWith('_test.dx'))
+    .filter(isModuleFile)
     .map(name => [name.slice(0, -3), readFile('compiler/' + name)]))
   modules.signature = modules.signature.replace('(fn/private type-params ', '(fn type-params ')
   const host = assemble(compiler.compile(`(import signature)
@@ -2411,7 +2411,7 @@ function checkCompilerGraphs() {
       checked.set(key, type)
     }
   }
-  const files = readdirSync('compiler').sort().filter(f => f.endsWith('.dx') && !f.endsWith('_test.dx'))
+  const files = readdirSync('compiler').sort().filter(isModuleFile)
   for (const file of files) {
     const path = resolve('compiler', file)
     const lines = readFile(path).split('\n')
@@ -2635,7 +2635,7 @@ function checkSignatures() {
     ['std/list.dx', 'empty', 'body'], ['std/list.dx', 'prepend', 'body'],
     ['std/option.dx', 'filter', 'body'], ['std/list.dx', 'fold', 'body'],
     ['std/list.dx', 'head', 'body'], ['std/option.dx', 'value-or', 'body'], ['std/result.dx', 'map', 'body'],
-    ['tests/fields_test.dx', 'config', 'body'], ['tests/optional_fields_test.dx', 'missing', 'body'],
+    ['tests/fields.test.dx', 'config', 'body'], ['tests/optional_fields.test.dx', 'missing', 'body'],
     ['std/array.dx', 'try-init-rest', 'body'], ['std/array.dx', 'try-init', 'body'],
     ['std/pair.dx', 'make', 'body'],
     ['compiler/signature.dx', 'underlying'], ['compiler/function.dx', 'check'], ['compiler/symbol.dx', 'lookup'],

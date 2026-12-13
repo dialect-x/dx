@@ -6,22 +6,22 @@ Start with the relevant stage.
 
 | Stage | Files under `compiler/` | First check |
 | --- | --- | --- |
-| Wasm sections, nominal markers, locals and literal data | `binary.dx`, `identity.dx`, `layout.dx` | `./dx test compiler/binary_test.dx` |
+| Wasm sections, nominal markers, locals and literal data | `binary.dx`, `identity.dx`, `layout.dx` | `./dx test compiler/binary.test.dx` |
 | Lowering, reachable calls and text helpers | `emit.dx`, `lookup.dx`, `text-op.dx` | `node tests/signatures.mjs --emit` |
 | Forms and spans | `reader.dx`, `range.dx` | `tests/commands.sh source-ranges` |
-| Files, imports, inline namespaces | `module.dx`, `source.dx`, `dependency.dx` | `./dx test compiler/source_test.dx` |
-| Names and visibility | `symbol.dx`, `lookup.dx` | `./dx test compiler/symbol_test.dx` |
-| Written types, alias expansion and equality | `signature.dx` | `./dx test compiler/signature_test.dx` |
-| Function headers, defaults and labeled calls | `function.dx`, `default.dx`, `call.dx`, `body.dx` | `./dx test compiler/signature_test.dx compiler/body_test.dx` |
+| Files, imports, inline namespaces | `module.dx`, `source.dx`, `dependency.dx` | `./dx test compiler/source.test.dx` |
+| Names and visibility | `symbol.dx`, `lookup.dx` | `./dx test compiler/symbol.test.dx` |
+| Written types, alias expansion and equality | `signature.dx` | `./dx test compiler/signature.test.dx` |
+| Function headers, defaults and labeled calls | `function.dx`, `default.dx`, `call.dx`, `body.dx` | `./dx test compiler/signature.test.dx compiler/body.test.dx` |
 | Linear memory and host calls | `memory.dx`, `emit.dx`, `binary.dx` | `node tests/signatures.mjs --exports` |
-| Local function graph and host imports | `program.dx`, `lookup.dx`, `function.dx` | `./dx test compiler/program_test.dx` |
-| Generic bounds, inherited and derived traits | `signature.dx`, `symbol.dx`, `trait.dx`, `derive.dx` | `./dx test compiler/signature_test.dx compiler/body_test.dx` |
+| Local function graph and host imports | `program.dx`, `lookup.dx`, `function.dx` | `./dx test compiler/program.test.dx` |
+| Generic bounds, inherited and derived traits | `signature.dx`, `symbol.dx`, `trait.dx`, `derive.dx` | `./dx test compiler/signature.test.dx compiler/body.test.dx` |
 | Associated type constraints and dispatch | `signature.dx`, `trait.dx`, `inference.dx`, `body.dx`, `emit.dx` | `node tests/signatures.mjs --items` |
-| Records, enums and spelling suggestions | `record.dx`, `variant.dx`, `default.dx`, `suggestion.dx` | `./dx test compiler/body_test.dx compiler/suggestion_test.dx` |
-| Match bindings and exhaustiveness | `pattern.dx`, `coverage.dx` | `./dx test compiler/coverage_test.dx compiler/body_test.dx` |
-| Early exits and propagation | `propagation.dx`, `body.dx`, `emit.dx` | `./dx test --filter propagation compiler/body_test.dx` |
+| Records, enums and spelling suggestions | `record.dx`, `variant.dx`, `default.dx`, `suggestion.dx` | `./dx test compiler/body.test.dx compiler/suggestion.test.dx` |
+| Match bindings and exhaustiveness | `pattern.dx`, `coverage.dx` | `./dx test compiler/coverage.test.dx compiler/body.test.dx` |
+| Early exits and propagation | `propagation.dx`, `body.dx`, `emit.dx` | `./dx test --filter propagation compiler/body.test.dx` |
 | Lambda inputs and delayed bindings | `callback.dx`, `body.dx` | `node tests/signatures.mjs --items` |
-| Expressions, scope and generic calls | `body.dx`, `inference.dx`, `array-type.dx` | `./dx test compiler/body_test.dx` |
+| Expressions, scope and generic calls | `body.dx`, `inference.dx`, `array-type.dx` | `./dx test compiler/body.test.dx` |
 
 Run `./dx test compiler` across stages.
 [tests/signatures.mjs](../../../../tests/signatures.mjs) drives `lookup.dx` on fixtures and real files.
@@ -71,12 +71,12 @@ See [directory and data queries](../../dx/references/commands.md#directory-and-d
 
 ## Checking signatures and bodies
 
-For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signature_test.dx` and `tests/commands.sh signatures`.
+For [dX signature checks](lookup.md#checking-a-written-signature), run `./dx test compiler/signature.test.dx` and `tests/commands.sh signatures`.
 Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling.
 Resolve the alias body in the defining scope and display its expansion in the function’s scope.
 Compare declaration identity separately from rendered text.
 
-For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body_test.dx` to verify the typed tree.
+For [body checks](lookup.md#checking-one-function-body), use `./dx test compiler/body.test.dx` to verify the typed tree.
 Run `node tests/signatures.mjs --types` for exact diagnostic comparisons and signature and body queries.
 This skips rebuilding the compiler in dX, emission comparisons and the independent scan of every compiler function.
 Run `tests/commands.sh signatures` for all of those checks before integration.
@@ -107,7 +107,7 @@ Test two holes in one annotation with distinct inferred types.
 When both value and type arguments are wrong, check value arity first, then type arity, then resolve the written types.
 
 When deferring an argument or literal element, preserve its original position in the typed operands.
-Check both the result type and the operand order in `body_test.dx`.
+Check both the result type and the operand order in `body.test.dx`.
 Use distinct caller and callee binders with the same spelling to catch accidental capture.
 For array literals, compare the one-based element number and the source position on a mismatch.
 
@@ -145,7 +145,7 @@ For enum cases, check that a nullary default can construct a case opaque to the 
 A direct call outside that namespace must fail without exposing candidate names.
 Compare the position of the `:default` marker separately from the case token of an explicit constructor.
 
-For match changes, compare usefulness and missing cases with the independent boolean truth tables and integer enumeration in `compiler/coverage_test.dx`.
+For match changes, compare usefulness and missing cases with the independent boolean truth tables and integer enumeration in `compiler/coverage.test.dx`.
 Include an overlapping pair of patterns that covers each column separately but leaves a particular combination unmatched.
 Guarded arms must be reachable but add no coverage.
 Within one `:or`, earlier alternatives still cover later ones.

@@ -86,7 +86,7 @@ JSON-RPC uses explicit implementations to preserve omitted keys.
 Bare constructors use their exact names as strings.
 Constructors with payloads use arrays starting with the constructor name.
 A decoder checks the field count before decoding the payload and reports errors at the original JSON indices.
-[Round trips](tests/json_derive_test.dx) cover mixed, generic and recursive enums.
+[Round trips](tests/json_derive.test.dx) cover mixed, generic and recursive enums.
 
 [Runtime decimal parsing](.claude/skills/dx/references/numerics.md#floating-point-values) uses `f32/of-text` and `f64/of-text` for finite values.
 Both widths share the scanner and bounded integer arithmetic in `std/decimal`.
@@ -96,7 +96,7 @@ Typed JSON decoders enforce JSON number syntax and retain the width and original
 [Float formatting](.claude/skills/dx/references/numerics.md#floating-point-values) supplies `text/of-f32`, `text/of-f64`, `text/Display` and `json/Encode`.
 Finite values round trip through their shortest significant digits, including the sign of zero.
 The JSON writer rejects nonfinite tokens.
-Run `tests/run-wasm.sh text json` and `./dx test tests/f32_test.dx tests/f64_test.dx tests/json_decode_test.dx tests/json_encode_test.dx`.
+Run `tests/run-wasm.sh text json` and `./dx test tests/f32.test.dx tests/f64.test.dx tests/json_decode.test.dx tests/json_encode.test.dx`.
 
 [Decimal options](.claude/skills/dx/references/commands.md#declaring-a-cli) support optional, required, defaulted and repeated finite `f64/T` values.
 The [scale command](examples/scale.dx) uses `cli/decimal-or` to supply a typed factor and display it in help.
@@ -199,11 +199,11 @@ The [copy command](examples/copy.dx) handles zero, one and excess arguments this
 
 [Checked type patterns](.claude/skills/dx/references/types.md#reference-patterns-and-checked-casts) test runtime identity before inspecting the contents of an erased reference.
 In `(:is events/Count {valid true value n})`, an invalid count remains available to later arms, as do references of other types.
-[Executable tests](tests/checked_patterns_test.dx) cover aliases through mutable guards, identical record layouts and nested type tests.
+[Executable tests](tests/checked_patterns.test.dx) cover aliases through mutable guards, identical record layouts and nested type tests.
 
 [Nullable patterns](.claude/skills/dx/references/types.md#nullable-values-and-reference-patterns) check the contents of present references separately from null.
 For example, `(non-null {valid true value n})` binds a field only after the record passes both tests.
-[Executable examples](tests/nullable_patterns_test.dx) cover nested arrays, enum payloads and mutable guards.
+[Executable examples](tests/nullable_patterns.test.dx) cover nested arrays, enum payloads and mutable guards.
 
 [Packed record patterns](.claude/skills/dx/references/types.md#packed-fields) check exhaustiveness and reachability over the field’s unsigned 8-bit or 16-bit range, including after guard mutations.
 Extracted values retain type `i32/T`.
@@ -216,7 +216,7 @@ The [Wasm reader](std/wasm.dx) and [WebSocket reader](std/websocket.dx) check he
 The [resident checker tests](tests/check-session.mjs) compare repeated patterns after edits with fresh checks.
 
 [Duplicate pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) distinguish a repeated field from a repeated variable and point to the second occurrence.
-The [discard tests](tests/discards_test.dx) cover repeated `_` and shadowing across separate bindings.
+The [discard tests](tests/discards.test.dx) cover repeated `_` and shadowing across separate bindings.
 
 [Malformed pattern diagnostics](.claude/skills/dx/references/language.md#bindings-and-conditionals) point to the incorrect pair or entry, including inside nested patterns in imported files.
 A missing record binding shows both shorthand and explicit renaming.
@@ -385,7 +385,7 @@ Each initializer sees the preceding bindings.
 Pattern bindings are local to the corresponding guard and body.
 Guards and exiting arms supply no callback input type.
 For example, `option/map` identifies the enum in both arms of `(if flag (variant _ Some 41) (variant _ None))`, and the payload supplies the callback input.
-[Callback tests](tests/callback_results_test.dx) cover type inference and evaluation order.
+[Callback tests](tests/callback_results.test.dx) cover type inference and evaluation order.
 
 [Direct binary emission for fixtures](bench/README.md#direct-binary-emission-for-fixtures) handles plain libraries whose functions take zero or more `i32/T` parameters and return `i32/T`, `bool/T` or `unit/T`.
 Supported expressions include constants, parameters, binary arithmetic, bitwise operations, shifts, rotations, direct local calls and plain `if` with integer comparisons.
@@ -521,6 +521,9 @@ A receiver can fix the error type of `result/T` while the callback determines th
 Receivers may also constrain complementary slots of a shared enum or record.
 Each call retains its own generic bindings.
 
+Run `./dx test` to discover `*.test.dx` files recursively from the working directory.
+Pass a file explicitly to run tests in any dX source or Markdown document.
+
 [Test compilation](bench/README.md#test-runner-feedback) shares the checker module across workers.
 Each worker owns a separate compiler session.
 Only uncached suites need compilation.
@@ -550,10 +553,10 @@ The reader supports mutable and nullable callback fields, typed callback locals,
 GC slot equality and recursive array checks use typed references independently of their source names.
 Booleans can now be map keys and participate in derived hashes.
 
-[64-bit keys](tests/i64_hash_test.dx) work in maps, sets and records deriving `hash/Hash`.
+[64-bit keys](tests/i64_hash.test.dx) work in maps, sets and records deriving `hash/Hash`.
 The hash uses both halves of the integer, and `duration/T` keys retain nanosecond precision.
 
-[Boolean ordering](tests/bool_order_test.dx) places `false` before `true` in ordered collections, derived comparisons and stable projection sorts.
+[Boolean ordering](tests/bool_order.test.dx) places `false` before `true` in ordered collections, derived comparisons and stable projection sorts.
 
 [File-based CLI checks](bench/README.md#cli-file-fixtures) run independently through `tests/run-wasm.sh cli-diagnostics`, `cli-imports` and `cli-recovery`.
 Diagnostics share one compiler build across three isolated projects.
@@ -754,7 +757,7 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 ## Next small milestone
 
 Implement `trait/view` in the dX compiler.
-Start with the single-method view in [std/display](std/display.dx) and the fixed `IntSource` in [the view tests](tests/trait_views_test.dx).
+Start with the single-method view in [std/display](std/display.dx) and the fixed `IntSource` in [the view tests](tests/trait_views.test.dx).
 Pack each receiver once and preserve its identity across calls.
 Then support the generic [lookup view](std/lookup.dx), inherited methods and private views.
 Resolve closed type names in the declaring trait’s namespace even when a view parameter has the same spelling.
@@ -1085,8 +1088,8 @@ Explicit calls such as `((vector/create Form))` resolve written types in the cal
 Each `_` introduces a separate inference slot, including inside a larger type.
 Each function reference in the typed tree stores its definition and ordered type arguments.
 A plain unannotated binding of a generic function retains its declaration through alias chains and shadowing.
-Each [call or callback use](tests/generic_apply_test.dx) specializes the declaration independently and checks the resulting trait requirements.
-A partially known callback signature can supply enough information to infer the remaining types, as in [the vector cursor test](tests/vector_test.dx).
+Each [call or callback use](tests/generic_apply.test.dx) specializes the declaration independently and checks the resulting trait requirements.
+A partially known callback signature can supply enough information to infer the remaining types, as in [the vector cursor test](tests/vector.test.dx).
 An unused alias requires no concrete instance.
 A written function type fixes one signature.
 Lambdas can capture outer bindings, mix explicitly typed and inferred parameters and declare or infer the callback result.
@@ -1104,18 +1107,18 @@ An unhinted `if`, `match` or `catch/all` can defer a constructor, callback, empt
 Enum cases can supply complementary type arguments even when no single case determines the full result.
 A generic call without explicit type arguments in a branch still needs independent evidence.
 
-An [array literal](tests/array_literals_test.dx) can delay a generic factory, anonymous record, callback or nested literal while looking for an element type.
+An [array literal](tests/array_literals.test.dx) can delay a generic factory, anonymous record, callback or nested literal while looking for an element type.
 An exit cannot determine the element type of a literal.
 The checker retains the written order of the elements so an exit prevents later side effects.
 A `do` sequence with an unconditional exit supplies no input type to a later callback.
 The checker first checks an unreachable tail independently and retries with a hint only when it needs more type information.
-See `stop-in-prefix` and `stop-in-arm` in [the partial local tests](tests/partial_locals_test.dx).
+See `stop-in-prefix` and `stop-in-arm` in [the partial local tests](tests/partial_locals.test.dx).
 A strict scalar operation or eager `select` evaluates its operands in order up to the first exit.
 Short-circuit `and` and `or` can skip a later exit.
 When an argument exits before a named call, the declared result can still type a local binding or constrain an enclosing argument.
 The backend evaluates arguments up to the exit in written order and omits the call.
 
-A [private function](tests/private_results_test.dx) can leave its result type or individual result arguments open with `_`.
+A [private function](tests/private_results.test.dx) can leave its result type or individual result arguments open with `_`.
 The checker combines explicit returns and fallthrough in the defining scope before specializing generic calls.
 A written result breaks a cycle of forward calls.
 Public signatures still require complete results.
@@ -1124,33 +1127,33 @@ A concrete `raise` or unmapped `try/result` can supply the missing error type of
 
 Local annotations and `as` expressions can infer independent holes from the value and provide known parts of a callback, record or enum type to it.
 The checker follows reordered aliases and checks the resolved type before erasing the ascription.
-A [partial local annotation](tests/partial_locals_test.dx) can supply a nested argument of a generic call.
+A [partial local annotation](tests/partial_locals.test.dx) can supply a nested argument of a generic call.
 Repeated parameters can combine complementary fields through a reordered alias.
 Global initializers require complete ascriptions.
 
-[Sibling lambdas](tests/lambda_results_test.dx) can exchange parameter and result information.
+[Sibling lambdas](tests/lambda_results.test.dx) can exchange parameter and result information.
 For example, one branch can name a parameter type while the other uses that parameter to determine the element type of an empty array.
-[Nested choices](tests/callback_results_test.dx) can pass a partial callback result to an enclosing conditional, match or exception handler.
+[Nested choices](tests/callback_results.test.dx) can pass a partial callback result to an enclosing conditional, match or exception handler.
 For example, one choice can determine the success type of a result while another determines its error type.
 Named calls in later `let/*` initializers or the final expression can also constrain an earlier callback through a visible alias.
 The checker looks through simple arithmetic, conditionals and sequences for this evidence.
 The dX backend currently emits `if/likely` and `if/unlikely` as ordinary conditionals without branch metadata.
-An [array literal](tests/partial_arrays_test.dx) can combine a partially written element type with information from the enclosing array type and its elements.
+An [array literal](tests/partial_arrays.test.dx) can combine a partially written element type with information from the enclosing array type and its elements.
 
-An [immediately applied lambda](tests/immediate_apply_test.dx) infers inputs from its arguments, including discarded values and destructuring patterns.
+An [immediately applied lambda](tests/immediate_apply.test.dx) infers inputs from its arguments, including discarded values and destructuring patterns.
 Explicit inputs can guide those arguments while the enclosing result guides the body.
-A [partial callback ascription](tests/partial_ascriptions_test.dx) can supply further constraints through an alias.
+A [partial callback ascription](tests/partial_ascriptions.test.dx) can supply further constraints through an alias.
 The checker can defer a local lambda until a call or callback parameter supplies its missing inputs.
 It checks arguments in the caller’s scope and keeps the original lexical scope for the lambda.
 Unannotated local parameter projections can specialize at direct calls, through `apply` and as callback arguments.
 A direct projection evaluates every argument once in source order and keeps the selected value on the Wasm stack.
-[Local compositions](tests/lambda_inputs_test.dx) can connect the result of one callback to the input of another.
+[Local compositions](tests/lambda_inputs.test.dx) can connect the result of one callback to the input of another.
 For example, `(lambda [x f g] (g (f x)))` can infer the input of `g` from the result of `f` even when both callbacks are inline.
 Repeated calls to the same parameter share a signature and each call evaluates separately.
 A returned lambda can delay one or more stages while capturing earlier arguments.
 A callback and its plain aliases share one closure per binding and concrete signature.
 Storing or comparing the callback requires a single signature.
-The same specialization machinery handles simple parameter forwarding to generic functions and constructors, including [array defaults](tests/array_defaults_test.dx) and [omitted fields](tests/optional_fields_test.dx).
+The same specialization machinery handles simple parameter forwarding to generic functions and constructors, including [array defaults](tests/array_defaults.test.dx) and [omitted fields](tests/optional_fields.test.dx).
 Captured callbacks retain one signature.
 Forwarding lambdas use the target’s labels and optional payload types to guide arguments in caller order.
 Local helpers that forward parameters to array primitives can specialize across element types.
@@ -1207,7 +1210,7 @@ The checker also uses the expected result to guide callback inputs and compares 
 A generic caller can forward evidence from a constraint on its own receiver.
 The checker diagnoses duplicate associated declarations, missing or repeated definitions and unknown or conflicting constraints.
 
-A [projection](tests/projections_test.dx) such as `(type/of Read Item T)` keeps the declaring trait and receiver binder until the item is known.
+A [projection](tests/projections.test.dx) such as `(type/of Read Item T)` keeps the declaring trait and receiver binder until the item is known.
 A fixed equality supplies the item immediately, including when a generic function forwards its receiver to another function.
 A concrete projection checks the implementation’s bounds before resolving the member in its defining namespace.
 The receiver determines the item, while an item alone cannot identify the receiver.
@@ -1218,12 +1221,12 @@ A `method` call can use a declared or inherited trait member with a `Self` recei
 A `method/static` call selects a declared or inherited static method using a written type or a bounded type parameter.
 The type selects the implementation without occupying an argument slot.
 The checker distinguishes the two call forms even when a static method takes no arguments.
-For [inherited methods](tests/default_method_test.dx), the most specific declaration determines which implementation supplies the method.
+For [inherited methods](tests/default_method.test.dx), the most specific declaration determines which implementation supplies the method.
 Unrelated declarations of the same name are ambiguous.
 The checker validates a method’s default function against an abstract receiver even if the implementation overrides it.
-An omitted receiver or [static method](tests/static_methods_test.dx) specializes the declaring trait’s helper at the entire concrete receiver type.
-[Generic methods](tests/generic_methods_test.dx) infer their own type arguments after the receiver and check their bounds independently.
-A [default method](tests/transfer_test.dx) can use a parent’s associated type in a method parameter’s bound.
+An omitted receiver or [static method](tests/static_methods.test.dx) specializes the declaring trait’s helper at the entire concrete receiver type.
+[Generic methods](tests/generic_methods.test.dx) infer their own type arguments after the receiver and check their bounds independently.
+A [default method](tests/transfer.test.dx) can use a parent’s associated type in a method parameter’s bound.
 The [UTF-8 stream](std/utf8.dx) supplies the result of `iter/Cursor.next`.
 The [map implementation of Lookup](std/lookup.dx) uses separate key and value types.
 The emitter selects a unique explicit implementation and checks its specialized signature before calling it.
@@ -1239,7 +1242,7 @@ Phantom parameters need no bound.
 Mutable fields preclude derived hashing and ordering.
 Derived `enum/Values` requires a payload-free enum and returns a fresh array in declaration order.
 The emitter generates equality, hashing and ordering for records and enums, including recursive payloads.
-[Derived ordering](tests/enum_hash_test.dx) compares cases in declaration order and fields from left to right.
+[Derived ordering](tests/enum_hash.test.dx) compares cases in declaration order and fields from left to right.
 It returns the first non-equal comparison result and skips the remaining fields.
 The defaults for `order/min` and `order/max` preserve the left object on ties.
 It compares tags before reading payloads and stops at the first unequal field.
@@ -1248,7 +1251,7 @@ For a derived JSON record decoder the checker builds ordinary calls to `json/dec
 The first failed field stops construction and keeps its path in the diagnostic.
 An empty record still requires a JSON object.
 A recursive record can contain an array of itself because element bounds participate in the same derivation pass.
-[Derived display](tests/derived_display_test.dx) reads each field just before formatting its value in declaration order.
+[Derived display](tests/derived_display.test.dx) reads each field just before formatting its value in declaration order.
 Enum cases without payloads render as their name and other cases render as a parenthesized name followed by their payloads.
 The work queue keeps display, encoding and decoding distinct for each concrete receiver.
 The [method generator](compiler/derive-form.dx) encodes records in field order and uses the declaring namespace to access opaque fields.
@@ -1311,26 +1314,26 @@ Both widths preserve signed zero.
 Numeric defaults for these widths still require the bootstrap.
 It supports `array/new-default` for numeric, boolean, unit and nullable reference elements.
 
-[Nullable references](tests/nullable_value_test.dx) use the same heap type as their non-null counterparts.
+[Nullable references](tests/nullable_value.test.dx) use the same heap type as their non-null counterparts.
 Use `ref/null` to construct an absent value or `ref/nullable` to widen a present reference without copying it.
 Use `ref/is-null` to test for absence.
 The operation `ref/require-non-null` traps on null.
-A [non-null pattern](tests/nullable_patterns_test.dx) checks for absence before reading fields, inspecting enum payloads or indexing arrays.
+A [non-null pattern](tests/nullable_patterns.test.dx) checks for absence before reading fields, inspecting enum payloads or indexing arrays.
 After a failed guard, the checker discards exclusions that depend on mutable fields the guard could have changed.
 
-[Runtime type checks](tests/reference_cast_test.dx) can distinguish named records from other namespaces even when they have identical fields.
+[Runtime type checks](tests/reference_cast.test.dx) can distinguish named records from other namespaces even when they have identical fields.
 Use `eq/of-ref` to widen a GC reference without changing identity or nullability.
 Use `ref/test` to check the target type and `ref/cast` to narrow the value or trap.
 Casts require runtime identity for the concrete target, including the components of array and function types.
 The entry namespace’s own unmarked records and enums cannot serve as cast targets.
-[Checked patterns](tests/checked_patterns_test.dx) test the type before projecting a payload or field.
+[Checked patterns](tests/checked_patterns.test.dx) test the type before projecting a payload or field.
 A concrete record pattern covers only that type, while `(struct _)` covers the entire struct class.
 The other equality reference classes are `array` and `i31`.
-[Closures](tests/closure_casts_test.dx) retain their captures when narrowed from `eq/T`.
+[Closures](tests/closure_casts.test.dx) retain their captures when narrowed from `eq/T`.
 Native function references use `funcref` and can be narrowed to a concrete `FnRef` signature.
 
 Packed byte arrays support literals, repetition, length, signed and unsigned reads, writes, fill and overlapping copies.
-The dX compiler checks [byte-array patterns](tests/byte-array_test.dx) over the unsigned range from 0 through 255.
+The dX compiler checks [byte-array patterns](tests/byte-array.test.dx) over the unsigned range from 0 through 255.
 It checks the length before reading any elements, skips wildcard loads and binds each captured byte as an ordinary `i32/T`.
 A failed guard can mutate the contents of an ordinary or packed array through an alias.
 The checker preserves length-only exclusions and conservatively discards earlier element constraints that the guard might invalidate.
@@ -1342,7 +1345,7 @@ Unlabeled `while` loops require a boolean condition and a unit body.
 A `return` exits the nearest function or lambda.
 A `leave` targets the nearest matching `block` in the same function or lambda.
 Its value and the ordinary fallthrough must agree with the block result type.
-[Propagated errors](tests/propagation_test.dx) from `raise` and `try/option :error` share type information independently of successful returns.
+[Propagated errors](tests/propagation.test.dx) from `raise` and `try/option :error` share type information independently of successful returns.
 A typed `:map-error` callback can supply a missing error type for an `Ok` operand.
 A single `catch/all` handler can recover from a Wasm exception or bind the original `exception` for `rethrow`.
 Calls inside the protected expression retain their exception handler even in an explicit return.
@@ -1405,7 +1408,7 @@ Native result vectors still require the bootstrap compiler.
 
 A `variant/fn` constructor lowers to a lambda with one parameter per payload field.
 A callback signature can supply generic arguments or the enum owner for `_`.
-An [immediately applied constructor](tests/variant_functions_test.dx) uses ordinary variant construction with positional arguments.
+An [immediately applied constructor](tests/variant_functions.test.dx) uses ordinary variant construction with positional arguments.
 An empty case can supply the enum owner while a sibling case supplies a payload type.
 A local binding of a generic case reference can specialize independently at calls and callback arguments.
 Partial owner annotations fix the written types and open fresh slots for the holes.
@@ -1431,7 +1434,7 @@ The comparison suite passes the same five error cases to the [reader’s](compil
 
 Records use WasmGC structs with fields in declaration order.
 The backend resolves generic field types before interning layouts and preserves field mutability.
-[Packed fields](tests/fields_test.dx) use 8-bit or 16-bit WasmGC storage and unsigned loads.
+[Packed fields](tests/fields.test.dx) use 8-bit or 16-bit WasmGC storage and unsigned loads.
 Construction and assignment truncate automatically.
 Pattern coverage uses the unsigned storage range while a bound field value has the ordinary `i32/T` type.
 Packed fields need a custom JSON decoder to check the input range.
@@ -1459,7 +1462,7 @@ Equal literals share one global initialized at startup from passive little-endia
 The writer omits unused helpers, literal storage and GC types.
 
 Mutable WasmGC arrays support integer, boolean, unit, double and reference elements with either nullability.
-[Reference array copies](tests/reference_arrays_test.dx) allow elements to widen as they move into the destination.
+[Reference array copies](tests/reference_arrays.test.dx) allow elements to widen as they move into the destination.
 Both arrays retain their original element types.
 Boolean and unit arrays have different group markers from integer arrays even though all three use 32-bit storage.
 The backend handles literals, repetition, length, indexed reads and writes, fill and overlapping copy.

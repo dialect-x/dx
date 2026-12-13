@@ -347,7 +347,7 @@ Type queries on a discard show the type of that position.
   (= (keep-last 7 true :value 42) 42))
 ```
 
-See the [discard tests](../../../../tests/discards_test.dx) for captured values, sequential bindings and early exits.
+See the [discard tests](../../../../tests/discards.test.dx) for captured values, sequential bindings and early exits.
 
 Annotate an entire pattern with `(let (pattern type) value body)`.
 The annotation guides the initializer before the new names enter scope.
@@ -565,7 +565,7 @@ A caller can omit an opaque default even when it cannot construct the case itsel
 
 A generic case default supplies no type arguments.
 The compiler needs those from other arguments, the expected result or explicit type arguments.
-See the [enum default tests](../../../../tests/enum_defaults_test.dx).
+See the [enum default tests](../../../../tests/enum_defaults.test.dx).
 
 Use `(array/literal _)` to allocate a fresh empty array on every omission.
 The parameter type must be an array or an alias for one.
@@ -580,7 +580,7 @@ In this example, `(for-item 42)` gets the element type from the seed.
 An empty default supplies no evidence for `A`.
 If other arguments and the expected result leave it unknown, supply the type explicitly.
 Passing an array preserves its identity.
-See the [array default tests](../../../../tests/array_defaults_test.dx).
+See the [array default tests](../../../../tests/array_defaults.test.dx).
 
 The compiler inserts defaults at direct calls.
 Imports and explicit generic calls work the same way.
@@ -612,7 +612,7 @@ The compiler checks it against the item type and wraps it in `Some` once.
 Omission supplies `None`.
 Keep all required parameters before the first optional or defaulted parameter.
 A function value or Wasm export still takes the full option argument.
-See [parameter tests](../../../../tests/parameters_test.dx).
+See [parameter tests](../../../../tests/parameters.test.dx).
 
 ## Namespaces
 
@@ -694,7 +694,7 @@ In `calculator/dx.lib`, choose the prefix `numbers` and point it at the director
   (depend numbers (path "../numbers")))
 ```
 
-Save the client as `calculator/math_test.dx` and run `./dx test calculator/math_test.dx` from the directory containing both checkouts.
+Save the client as `calculator/math.test.dx` and run `./dx test calculator/math.test.dx` from the directory containing both checkouts.
 
 ```lisp
 (import numbers/math :as m)

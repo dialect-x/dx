@@ -2,6 +2,7 @@
 import {readdirSync, readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {relative} from 'node:path'
+import {isModuleFile} from './check-source.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 let checked = 0
@@ -13,7 +14,7 @@ function check(dir) {
       check(new URL(entry.name + '/', dir))
       continue
     }
-    if (!entry.name.endsWith('.dx') || entry.name.endsWith('_test.dx')) continue
+    if (!isModuleFile(entry.name)) continue
     const lines = readFileSync(path, 'utf8').split(/\r?\n/)
     for (const [row, line] of lines.entries()) {
       const head = /^\(([^\s()]+)/.exec(line)?.[1]
