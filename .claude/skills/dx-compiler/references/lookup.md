@@ -308,7 +308,8 @@ To inspect the scanner with just one callback, run the following command.
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm scalar-memory` for all scalar access widths against host memory.
 Keep opcode, value type, natural alignment exponent and operand count together in `memory/maybe-operation`.
-Use `tests/signatures.mjs --exports` to check the encoded alignment on a second memory since valid alignment hints can produce identical runtime results.
+Use `node tests/signatures.mjs --numeric` to check numeric conversions and the encoded alignment on a second memory since valid alignment hints can produce identical runtime results.
+Before using a new primitive in compiler source, build a seed that can emit it and verify the seed with a fresh rebuild.
 
 Trace `memory/segment` for active and passive declarations and `emit/data-segment` for offset dependencies.
 Keep declared segments in source order before pooled text so that lowering knows every named index.

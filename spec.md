@@ -36,6 +36,7 @@ Active `data` segments accept byte and UTF-8 text literals and apply in declarat
 Both compilers accept named `passive-data` segments and the bulk operations `memory/init`, `data/drop`, `memory/copy` and `memory/fill`.
 Both compilers can construct and update packed byte arrays and numeric arrays from those segments.
 The standalone compiler supports i32, i64, f32 and f64 elements.
+It supports all signed and unsigned integer conversions to and from f32 and f64, including trapping and saturating truncation.
 Use the default compiler for v128 elements, packed data runs, shared memory and Memory64.
 
 A standalone module can declare one `(start initialize)` across the local import graph.

@@ -1052,6 +1052,40 @@ function checkTextEmission(min, max, pack, read) {
   compareEmission('(fn f [] bool/T (ref/same "🙂" "🙂"))', [[]])
 }
 
+function checkNumericConversions() {
+  const functions = []
+  const cases = new Map()
+  function add(name, from, to, inputs, traps = []) {
+    const key = name.replace('/', '-')
+    functions.push(`(fn ${key} [(x ${from}/T)] ${to}/T (${name} x))`)
+    cases.set(key, {inputs, traps})
+  }
+  for (const integer of ['i32', 'i64']) {
+    const values = integer === 'i32' ? [0, 1, -1, -2147483648, 16777217] :
+      [0n, 1n, -1n, -(1n << 63n), 9007199254740993n]
+    for (const float of ['f32', 'f64']) {
+      for (const suffix of ['', '-unsigned']) {
+        add(`${float}/from-${integer}${suffix}`, integer, float, values)
+        const valid = [-0.75, 0, 42.9, suffix ? 2 ** 31 : -42.9]
+        const invalid = [NaN, Infinity, -Infinity, 2 ** 64, suffix ? -1 : -(2 ** 64)]
+        add(`${integer}/truncate-${float}${suffix}`, float, integer, valid, invalid)
+        add(`${integer}/truncate-saturating-${float}${suffix}`, float, integer, [...valid, ...invalid])
+      }
+    }
+  }
+  const input = functions.join('\n')
+  const expected = assemble(compiler.compile(input, '{}'))
+  const bytes = query(input, 0, {kind: 'emit', name: [...cases.keys()]})
+  const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  for (const [name, {inputs, traps}] of cases) {
+    for (const x of inputs) assert.equal(actual[name](x), expected[name](x), name)
+    for (const x of traps) {
+      assert.throws(() => expected[name](x), WebAssembly.RuntimeError, name)
+      assert.throws(() => actual[name](x), WebAssembly.RuntimeError, name)
+    }
+  }
+}
+
 function checkWideIntegers() {
   const min = -(1n << 63n)
   const max = (1n << 63n) - 1n
@@ -2441,6 +2475,7 @@ function checkEmission() {
   checkReader(min, max, pack, read)
   if (process.argv[2] === '--exports') return
   checkWideIntegers()
+  checkNumericConversions()
   checkScalarMatches(min, max)
   checkTextEmission(min, max, pack, read)
   for (const n of [min, -65, -64, -1, 0, 63, 64, max]) {
@@ -2543,11 +2578,16 @@ try {
   if (process.argv[2] !== '--types') {
     rebuilt = rebuild(prepare((file, name) =>
       bootstrapQuery('', 0, {root: '.', file, standard: true, kind: 'emit', name})))
-    if (process.argv[2] !== '--exports') checkAssociated()
-    if (process.argv[2] !== '--items') checkEmission()
+    if (process.argv[2] === '--numeric') {
+      checkNumericConversions()
+      checkMemory()
+    } else {
+      if (process.argv[2] !== '--exports') checkAssociated()
+      if (process.argv[2] !== '--items') checkEmission()
+    }
     console.log(`dX self-built compiler matched ${emitted} emission requests`)
   }
-  if (!['--emit', '--exports', '--items'].includes(process.argv[2])) checkSignatures()
+  if (!['--emit', '--exports', '--items', '--numeric'].includes(process.argv[2])) checkSignatures()
 } finally {
   rmSync(work, {recursive: true, force: true})
 }
