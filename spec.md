@@ -749,10 +749,10 @@ See the [four targets in one implementation](.claude/skills/dx/references/comman
 
 ## Next small milestone
 
-Add `i64/T` storage, signed literals and bit reinterpretation between `i64/T` and `f64/T` to the dX backend.
-Exercise the [reader’s](compiler/reader.dx) positive and negative infinity bit patterns and the [range reporter’s](compiler/range.dx) reverse conversion.
-Check signed limits, negative zero and NaN payloads by round-tripping bits inside Wasm.
-Then follow the remaining calls from `numeric` before attempting `add-leaf`.
+Compile the [module collector’s](compiler/module.dx) `valid-path` predicate.
+Start by comparing `text/contains` and `text/split` with the bootstrap.
+Support passing the predicate lambda through `array/any` to its recursive helper and resolve the helper’s boolean equality call.
+Test empty components, relative components, separators, Unicode names and a short-circuited predicate with a trap.
 
 ## Design goals
 
@@ -1072,7 +1072,7 @@ It checks the reader’s `separator`, `atom-end`, `comment-end`, `atom`, `field-
 The [propagation checker](compiler/propagation.dx) resolves the standard result declaration through aliases.
 The typed tree records the nearest function or lambda return type for `raise`, `try/result` and `try/option`.
 It keeps any `:map-error` callback or `:error` fallback on the failure path.
-An early exit from `raise` or `trap` does not determine the type of a sibling branch.
+An early exit from `return`, `raise` or `trap` does not determine the type of a sibling branch.
 Comparisons include the reader’s `string-form`, `leaf`, `add-leaf` and `scan`.
 They also cover `array/try-init` and its recursive helper.
 
@@ -1081,10 +1081,10 @@ Each typed body retains the signature that supplied its binders.
 Single-result `import/fn` declarations have positional parameters and no body.
 Multi-result `import/values` still requires the bootstrap.
 Standard imports supply declarations and signatures.
-Their bodies are checked only when the standard module itself is the entry.
+Graph checks skip standard bodies outside the entry namespace.
 
 The [comparison suite](tests/signatures.mjs) runs the [graph query](.claude/skills/dx-compiler/references/lookup.md#checking-a-local-import-graph) from `lookup.dx`, `dependency.dx` and `range.dx`.
-Together these cover 431 function bodies across all 28 non-test dX modules directly under `compiler/`.
+Together these cover 432 function bodies across all 28 non-test dX modules directly under `compiler/`.
 Each body must satisfy its signature and each signature must match the bootstrap.
 This includes `i64/reinterpret-f64` in the range reporter.
 MoonBit still builds the compiler commands and remains the production compiler.
@@ -1098,11 +1098,19 @@ The comparison suite passes bootstrap frames into the generated code and reads t
 The [binary writer](compiler/binary.dx) shares function types by the ordered Wasm layouts of parameters and results.
 `i32/T`, `bool/T` and `unit/T` use Wasm `i32`.
 The export boundary normalizes nonzero booleans to one and unit arguments to zero.
-The backend supports `f64/T` values, equality, conversion from `i32/T` and saturating truncation to `i32/T`.
+The backend stores `i64/T`, `f32/T` and `f64/T` in their corresponding Wasm types.
+It emits signed 64-bit literals, integer arithmetic, bit operations, signed and unsigned comparisons and the floating-point operations used by the decimal parser.
+It supports `array/new-default` for numeric, boolean and unit elements.
 The reader’s `maybe-i32` returns a standard option that a bootstrap consumer can inspect directly.
 The subset includes integer operations, local bindings, conditionals, short-circuit logic, sequencing, traps, labeled arguments, defaults and tail calls.
+Unlabeled `while` loops require a boolean condition and a unit body.
+A `return` exits the nearest function or inline mapper with a known result type.
 The output needs no host imports.
 Host functions and general closures still require the bootstrap.
+
+The dX backend compiles the full [reader](compiler/reader.dx) entry `read`, including JSON strings and correctly rounded decimal conversion.
+The [comparison suite](tests/signatures.mjs) runs both readers on the reader’s own source and on valid and malformed inputs.
+It compares nested groups, written occurrence order, shared form identities, UTF-16 spans, numeric bits and error messages.
 
 The [layout planner](compiler/layout.dx) groups mutually recursive records, enums and arrays by strongly connected component.
 It orders each component by the UTF-16 length of the type name and then by code unit.

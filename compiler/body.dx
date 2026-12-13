@@ -34,7 +34,7 @@
   (New (array/T Initializer)) (With Expr (array/T Initializer))
   (Variant reader/Form variant/Case (array/T Expr))
   (Default) (Absent) (Present Expr)
-  (Trap) (Raise signature/Type Expr) (TryResult signature/Type Expr (option/T Expr))
+  (Trap) (Return Expr) (While Expr Expr) (Raise signature/Type Expr) (TryResult signature/Type Expr (option/T Expr))
   (TryOption signature/Type Expr (option/T Expr))
   (Match Expr (array/T Arm))
   (If Expr Expr Expr) (Let (array/T Binding) Expr) (Do (array/T Expr)))
@@ -954,6 +954,19 @@
       ("trap"
         (do (try/result (check-count scope items 1 "trap" 0))
           (variant _ Ok (new Expr form (exit-type scope form) (variant Op Trap)))))
+      ("return"
+        (match (get scope output)
+          ((None) (raise (error scope token "return needs a known lambda result type")))
+          ((Some output)
+            (let args (try/result (arguments scope items 1 name 1 (lambda [_] output)))
+              (variant _ Ok (new Expr form (exit-type scope form) (variant Op Return (array/get args 0))))))))
+      ("while"
+        (let/* [
+          (args (try/result (arguments scope items 1 name 2 (lambda [i]
+            (builtin scope form (if (= i 0) "bool/T" "unit/T"))))))
+          (condition (array/get args 0))
+          (type (if (signature/exits (get condition type)) (exit-type scope form) (builtin scope form "unit/T")))]
+          (variant _ Ok (new Expr form type (variant Op While condition (array/get args 1))))))
       ("raise" (raise-error scope form items))
       ("try/option" (try-option scope form items expected))
       ("try/result" (try-value scope form items expected))
@@ -975,8 +988,27 @@
             (_ (call scope form items name 2 (try/result (infer scope callee)))))))
       ("ref/same" (same-reference scope form items))
       ("i64/literal" (int64 scope form items))
+      ((:or "i64/from-i32" "i64/from-i32-unsigned") (primitive scope form items name 1 "i32/T" "i64/T"))
+      ("i64/low-bits" (primitive scope form items name 1 "i64/T" "i32/T"))
+      ("i64/is-zero" (primitive scope form items name 1 "i64/T" "bool/T"))
+      ((:or "i64/count-leading-zeros" "i64/count-trailing-zeros" "i64/count-ones"
+        "i64/sign-extend-8" "i64/sign-extend-16" "i64/sign-extend-32")
+        (primitive scope form items name 1 "i64/T" "i64/T"))
+      ((:or "i64/+" "i64/-" "i64/*" "i64//" "i64/%" "i64/&" "i64/|" "i64/^"
+        "i64/<<" "i64/>>" "i64/>>>" "i64/rotate-left" "i64/rotate-right" "i64/div-unsigned" "i64/rem-unsigned")
+        (primitive scope form items name 2 "i64/T" "i64/T"))
+      ((:or "i64/=" "i64/!=" "i64/<" "i64/>" "i64/<=" "i64/>="
+        "i64/less-unsigned" "i64/greater-unsigned" "i64/less-equal-unsigned" "i64/greater-equal-unsigned")
+        (primitive scope form items name 2 "i64/T" "bool/T"))
       ("i64/reinterpret-f64" (primitive scope form items name 1 "f64/T" "i64/T"))
       ("f64/reinterpret-i64" (primitive scope form items name 1 "i64/T" "f64/T"))
+      ("i32/count-leading-zeros" (primitive scope form items name 1 "i32/T" "i32/T"))
+      ("f32/from-i32" (primitive scope form items name 1 "i32/T" "f32/T"))
+      ("f32/from-bits" (primitive scope form items name 1 "i32/T" "f32/T"))
+      ("i32/reinterpret-f32" (primitive scope form items name 1 "f32/T" "i32/T"))
+      ((:or "f32/*" "f32//") (primitive scope form items name 2 "f32/T" "f32/T"))
+      ((:or "f64/*" "f64//") (primitive scope form items name 2 "f64/T" "f64/T"))
+      ("f64/from-i64" (primitive scope form items name 1 "i64/T" "f64/T"))
       ("f64/from-i32" (primitive scope form items name 1 "i32/T" "f64/T"))
       ("i32/truncate-saturating-f64" (primitive scope form items name 1 "f64/T" "i32/T"))
       ("f64/=" (primitive scope form items name 2 "f64/T" "bool/T"))
@@ -986,18 +1018,30 @@
       (_ :when (symbol/imports (get scope index) (get scope owner) name "std/text" "format")
         (format-text scope form items))
       ("array/literal" :when (> (array/length items) 1) (array-literal scope form items expected))
+      ("array/new-default"
+        (let/* [
+          (_ (try/result (check-count scope items 1 name 2)))
+          (annotation (array/get items 1))
+          (element (try/result (signature/annotation (get scope context) annotation)))
+          (_ (match (signature/underlying element)
+            ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "bool/T" "unit/T")} ())
+            (_ (raise (error scope annotation "expected a defaultable scalar element type")))))
+          (int (builtin scope form "i32/T"))
+          (count (try/result (infer scope (array/get items 2) (variant _ Some int))))]
+          (do (try/result (check-argument scope name 1 int count))
+            (variant _ Ok (array-value scope form name element (array/literal Expr count))))))
       ("array/repeat" (array-repeat scope form items expected))
       ((:or "array/get" "array/length" "array/set" "array/fill" "array/copy")
         (array-operation scope form items name))
       ((:or "and" "or") (primitive scope form items name (- (array/length items) 1) "bool/T" "bool/T"))
-      ("!" (primitive scope form items name 1 "bool/T" "bool/T"))
+      ((:or "!" "bool/!") (primitive scope form items name 1 "bool/T" "bool/T"))
       ((:or "i32/+" "i32/-" "i32/*" "i32//" "i32/%" "i32/&" "i32/|" "i32/^"
         "i32/<<" "i32/>>" "i32/>>>" "i32/rotate-left" "i32/rotate-right" "i32/div-unsigned" "i32/rem-unsigned")
         (primitive scope form items name 2 "i32/T" "i32/T"))
       ((:or "i32/=" "i32/!=" "i32/<" "i32/>" "i32/<=" "i32/>="
         "i32/less-unsigned" "i32/greater-unsigned" "i32/less-equal-unsigned" "i32/greater-equal-unsigned")
         (primitive scope form items name 2 "i32/T" "bool/T"))
-      ((:or "let" "let/*" "lambda" "match" "apply" "while" "return" "new" "variant")
+      ((:or "let" "let/*" "lambda" "match" "apply" "new" "variant")
         (raise (error scope form "unsupported expression in body check")))
       (_
         (match (try/result (target scope token name))

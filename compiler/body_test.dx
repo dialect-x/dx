@@ -374,6 +374,13 @@
       ((Ok {op (Call {op (Function _ (:array {name "->" args (:array {name "bool/T"} {name "i32/T"})}))} _)}) true)
       (_ false))))
 
+(test "an early loop exit uses the function result and leaves no value in the loop body"
+  (let index (index-of "(fn f [(b bool/T)] i64/T (do (while b (return (i64/from-i32 7))) (i64/from-i32 0)))")
+    (match (body/check index (signature index "f"))
+      ((Ok {op (Do (:array {type {name "unit/T"} op (While {type {name "bool/T"}}
+        {type {head (Exit)} op (Return {type {name "i64/T"}})})} _))}) true)
+      (_ false))))
+
 (test "signed i64 constants retain all 64 bits"
   (let index (index-of "(fn f [] i64/T (i64/literal \"+9223372036854775807\"))")
     (match (body/check index (signature index "f"))

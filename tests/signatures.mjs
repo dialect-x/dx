@@ -84,6 +84,24 @@ function checkReader(min, max, pack, read) {
   const file = 'compiler/reader.dx'
   const source = readFile(file).replace('(struct/private Frame', '(struct Frame')
   const expected = assemble(compiler.compile(source + `
+(fn error-message [(s text/T) (r (result/T Document Error))] text/T
+  (match r ((Ok _) "") ((Err e) (format-error "input" s e))))
+(fn forms [(r (result/T Document Error)) (written bool/T)] (array/T Form)
+  (match r ((Ok doc) (if written (get doc written) (get doc roots))) (_ (trap))))
+(fn count [(xs (array/T Form))] i32/T (array/length xs))
+(fn child [(xs (array/T Form)) (i i32/T)] Form (array/get xs i))
+(fn children [(x Form)] (array/T Form)
+  (match (get x value) ((Group _ xs) xs) (_ (array/literal Form))))
+(fn describe-form [(x Form)] text/T
+  (text/format (get x start) "/" (get x end) "/"
+    (match (get x value)
+      ((Group c _) (text/format "group " c))
+      ((Keyword s) (text/format "keyword " s))
+      ((Symbol s) (text/format "symbol " s))
+      ((Text s) (text/format "text " s))
+      ((Boolean b) (text/format "boolean " b))
+      ((Number token n) (text/format "number " token " " (i64/reinterpret-f64 n)))
+      ((Null) "null"))))
 (fn parent [(s text/T)] Frame
   (match (read s)
     ((Ok doc)
@@ -115,6 +133,28 @@ function checkReader(min, max, pack, read) {
   function emit(name) {
     const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name})
     return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports[name]
+  }
+  const parse = emit('read')
+  function snapshot(input, result) {
+    const error = read(expected['error-message'](input, result))
+    if (error) return error
+    const forms = xs => Array.from({length: expected.count(xs)}, (_, i) => expected.child(xs, i))
+    const written = forms(expected.forms(result, 1))
+    const ids = new Map(written.map((form, i) => [form, i]))
+    const visit = form => [ids.get(form), read(expected['describe-form'](form)),
+      forms(expected.children(form)).map(visit)]
+    return [forms(expected.forms(result, 0)).map(visit), written.map(x => read(expected['describe-form'](x)))]
+  }
+  for (const source of [
+    '', ' ; comment\r\n(foo [1 2] {a true b null} :label false)', '(new Pair {:left :right})',
+    '(with x {:a b :c}) (new {:true})', '🙂 :', '(foo [x)', '(x', '}', '"unterminated',
+    String.raw`"🙂\t\uD83D\uDE00\n\u0042"`, String.raw`"\uD800"`, String.raw`"\q"`,
+    '0 -0 -0.0 01 +1 3.5e-2 1e 1e+ 1. 1e400 -1e400 1e-500 5e-324 1.7976931348623157e308',
+    '9007199254740993 2.2250738585072014e-308 1.00000000000000011102230246251565404236316680908203125',
+    readFile(file),
+  ]) {
+    const input = pack(source)
+    assert.deepEqual(snapshot(input, parse(input)), snapshot(input, expected.read(input)), source.slice(0, 80))
   }
   const fields = emit('field-context')
   const group = emit('open-group')
@@ -274,6 +314,11 @@ function checkPropagation() {
     (fn f [(ok bool/T)] i32/T
       (let log (new Log 0)
         (let v (run ok log) (+ (* 100 (get log n)) (match v ((Ok x) x) ((Err e) e))))))`)
+  compare(source + `(fn/private run [(ok bool/T)] (r/T i32/T i32/T)
+      (variant _ Ok (try/result (source ok)
+        :map-error (lambda [e] (do (while true (if ok () (return (+ e 1)))) 0)))))
+    (fn f [(ok bool/T)] i32/T
+      (match (run ok) ((Ok x) x) ((Err e) (+ 100 e))))`)
   // A raise in a mapper exits the mapper and becomes the outer error payload.
   compare(source + `(fn/private run [(ok bool/T)] (r/T i32/T (r/T bool/T i32/T))
       (variant _ Ok (try/result (source ok)
@@ -609,6 +654,10 @@ function checkTextEmission(min, max) {
   checkEnums(read)
   checkRecords(read)
   checkReader(min, max, pack, read)
+  compareEmission(`(import std/f32) (fn f [(s text/T)] i32/T
+    (match (f32/of-text s) ((Some n) (i32/reinterpret-f32 n)) ((None) -1)))`,
+    ['-0', '1.5', '5e-10', '1e38', '3.4028234663852886e38', '1e39', '1e-45', 'bad'].map(s => [pack(s)]),
+    {standard: true, fromFile: true})
   const library = {fromFile: true, standard: true}
   assert.deepEqual(compareEmission('(import std/vector) (fn f [] i32/T 42)', [[]], library),
     compareEmission('(fn f [] i32/T 42)', [[]]))
@@ -666,7 +715,58 @@ function checkTextEmission(min, max) {
   compareEmission('(fn f [] bool/T (ref/same "🙂" "🙂"))', [[]])
 }
 
+function checkWideIntegers() {
+  const min = -(1n << 63n)
+  const max = (1n << 63n) - 1n
+  const numbers = [min, min + 1n, -8193n, -65n, -64n, -1n, 0n, 1n, 63n, 64n, 8192n, max]
+  const unary = numbers.map(n => [n])
+  for (const n of numbers) {
+    compareEmission(`(fn f [] i64/T (i64/literal "${n === max ? '+' : ''}${n}"))`, [[]])
+  }
+  for (const op of ['is-zero', 'low-bits', 'count-leading-zeros', 'count-trailing-zeros', 'count-ones',
+    'sign-extend-8', 'sign-extend-16', 'sign-extend-32']) {
+    const type = op === 'low-bits' ? 'i32/T' : op === 'is-zero' ? 'bool/T' : 'i64/T'
+    compareEmission(`(fn f [(x i64/T)] ${type} (i64/${op} x))`, unary)
+  }
+  for (const op of ['from-i32', 'from-i32-unsigned']) {
+    compareEmission(`(fn f [(x i32/T)] i64/T (i64/${op} x))`, [[-2147483648], [-1], [0], [2147483647]])
+  }
+  const pairs = [[min, max], [max, 1n], [-7n, 3n], [0n, -1n], [min, min], [1n, 64n], [-1n, 65n]]
+  const predicates = ['=', '!=', '<', '>', '<=', '>=', 'less-unsigned', 'greater-unsigned',
+    'less-equal-unsigned', 'greater-equal-unsigned']
+  for (const op of [...predicates, '+', '-', '*', '&', '|', '^', '<<', '>>', '>>>', 'rotate-left',
+    'rotate-right', '/', '%', 'div-unsigned', 'rem-unsigned']) {
+    const type = predicates.includes(op) ? 'bool/T' : 'i64/T'
+    const traps = ['/', '%', 'div-unsigned', 'rem-unsigned'].includes(op) ? [[1n, 0n]] : []
+    if (op === '/') traps.push([min, -1n])
+    compareEmission(`(fn f [(x i64/T) (y i64/T)] ${type} (i64/${op} x y))`, pairs, {traps})
+  }
+
+  compareEmission('(fn f [(x i32/T)] i32/T (i32/reinterpret-f32 (f32/from-bits x)))',
+    [[0], [-2147483648], [0x7fc00001], [0x7f800001]])
+  compareEmission(`(fn f [(n i32/T)] i64/T
+    (let xs (array/new-default i64/T n) (array/get xs 0)))`, [[1], [256]], {traps: [[0]]})
+  compareEmission(`(fn f [(x i32/T)] i32/T
+    (if (= x 0) 42 (+ 1 (return (f (- x 1))))))`, [[0], [1], [100000]])
+
+  // Keep NaN payloads inside Wasm across both conversions.
+  compareEmission(`(struct Box [(bits i64/T)])
+    (fn/private (id A) [(x A)] A x)
+    (fn f [(bits i64/T)] i64/T
+      (let/* [
+        (xs (array/literal i64/T (id bits)))
+        (box (new Box (array/get xs 0)))]
+        (i64/reinterpret-f64 (f64/reinterpret-i64 (get box bits)))))`,
+    [...unary, [0x7ff8000000000042n], [0x7ff0000000000001n], [-0x7fffffffffffen]])
+  compareEmission(`(fn f [(negative bool/T)] f64/T
+    (f64/reinterpret-i64 (if negative
+      (i64/literal "-4503599627370496") (i64/literal "9218868437227405312"))))`, [[0], [1]])
+  compareEmission('(import std/f64) (fn f [(x f64/T)] bool/T (f64/is-finite x))',
+    [[0], [-0], [Number.MAX_VALUE], [Infinity], [-Infinity], [NaN]], {standard: true, fromFile: true})
+}
+
 function checkEmission() {
+  checkWideIntegers()
   const min = -2147483648
   const max = 2147483647
   checkScalarMatches(min, max)
@@ -742,10 +842,10 @@ function checkEmission() {
   compareEmission('(fn/private (loop A) [(n i32/T) (v A)] A (if (= n 0) v (loop (- n 1) v))) ' +
     '(fn f [(b bool/T)] bool/T (loop 100000 b))', [[0], [1], [-1]])
   // A failure after writing the first operand must leave stdout empty.
-  assert.match(query('(fn (g A) [(x A)] i32/T 0)\n(fn f [] i32/T\n  (+ 1 (g (i64/literal "1"))))', 1, {kind: 'emit'}),
+  assert.match(query('(fn (g A) [(x A)] i32/T 0)\n(fn f [] i32/T\n  (+ 1 (g (array/literal bool/T true))))', 1, {kind: 'emit'}),
     /^<stdin>:3:8: .*unsupported/)
   assert.match(query('(fn (f A) [] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:6: .*unsupported generic/)
-  assert.match(query('(fn f [(x i64/T)] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:11: .*unsupported/)
+  assert.match(query('(fn f [(x i31/T)] i32/T 0)', 1, {kind: 'emit'}), /^<stdin>:1:11: .*unsupported/)
 }
 
 function bootstrap(input) {
@@ -1499,7 +1599,11 @@ function checkSignatures() {
   assert.equal(body('(fn g [] i32/T false) (fn f [] i32/T (g))'), '(-> i32/T)')
   assert.match(body('(fn (id A) [(x A)] A x) (fn f [] i32/T (let h id (h 1)))', 1), /unsupported generic/)
   assert.match(body('(fn g [] bool/T true) (fn f [(g bool/T)] bool/T (g))', 1), /expected a function/)
-  assert.match(body('(fn f [] unit/T (while false ()))', 1), /unsupported expression/)
+  assert.equal(body('(fn f [] unit/T (while false ()))'), '(-> unit/T)')
+  assert.match(body('(fn f [] unit/T (while 0 ()))', 1), /argument 1 of 'while'/)
+  assert.match(body('(fn f [] unit/T (while false 1))', 1), /argument 2 of 'while'/)
+  assert.match(body('(fn f [] unit/T (return false))', 1), /argument 1 of 'return'/)
+  assert.match(body('(fn f [] (array/T text/T) (array/new-default text/T 2))', 1), /defaultable/)
   // Header inspection deliberately does not check the function body.
   assert.equal(query('(fn f [] bool/T 1)'), '(-> bool/T)')
   assert.match(query('(fn/private f [] 1)', 1), /written result type/)

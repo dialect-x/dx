@@ -37,6 +37,8 @@
 (fn/private scalar [(state T) (type signature/Type)] (option/T binary/Value)
   (match type
     ({head (Builtin) name "text/T"} (variant _ Some (variant _ Ref (binary/text-type (get state heap)))))
+    ({head (Builtin) name "i64/T"} (variant _ Some (variant _ I64)))
+    ({head (Builtin) name "f32/T"} (variant _ Some (variant _ F32)))
     ({head (Builtin) name "f64/T"} (variant _ Some (variant _ F64)))
     ({head (Builtin) name (:or "i32/T" "bool/T" "unit/T")} (variant _ Some (variant _ I32)))
     ({head (Exit)} (variant _ Some (variant _ I32)))

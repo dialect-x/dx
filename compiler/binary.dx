@@ -2,6 +2,7 @@
 (import std/byte-array)
 (import std/equal)
 (import std/iter)
+(import std/leb128)
 (import std/map)
 (import std/utf8)
 (import std/vector)
@@ -34,6 +35,11 @@
 (fn/private append [(out (vector/T i32/T)) (data byte-array/T)] unit/T
   (iter/for-each (iter/of-byte-array data) (lambda [b] (vector/push out b))))
 
+;; Use to encode a full-width i64.const operand.
+;; Append its canonical signed LEB128 representation.
+(fn signed64 [(out (vector/T i32/T)) (value i64/T)] unit/T
+  (append out (leb128/encode-s64 value)))
+
 (fn/private sized [(out (vector/T i32/T)) (data (vector/T i32/T))] unit/T
   (do (unsigned out (vector/length data))
     (vector/fold data () (lambda [_ b] (vector/push out b)))))
@@ -43,7 +49,7 @@
 
 ;; Use to describe Wasm storage.
 ;; Distinguish integer, floating-point and reference storage.
-(enum Value (I32) (F64) (Ref i32/T) (Nullable i32/T) :derive [equal/Eq])
+(enum Value (I32) (I64) (F32) (F64) (Ref i32/T) (Nullable i32/T) :derive [equal/Eq])
 ;; Use to submit a lowered function to the writer.
 ;; Group parameters, result and ordered locals with instructions that omit the final end opcode.
 (struct Function [(parameters (array/T Value)) (result Value) (locals (array/T Value))
@@ -75,6 +81,8 @@
 (fn value [(out (vector/T i32/T)) (type Value)] unit/T
   (match type
     ((I32) (vector/push out 127))
+    ((I64) (vector/push out 126))
+    ((F32) (vector/push out 125))
     ((F64) (vector/push out 124))
     ((Nullable index) (do (vector/push out 99) (signed out index)))
     ((Ref index) (do (vector/push out 100) (signed out index)))))

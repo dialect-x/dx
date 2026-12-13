@@ -103,7 +103,7 @@ This prints `42`.
 Use `--entry` and a read grant as for graph checks.
 The selected name becomes the sole export.
 Select a monomorphic entry.
-Reachable generic helpers specialize at calls with `i32/T`, `bool/T`, `unit/T`, `f64/T`, `text/T`, `(array/T i32/T)` or named types without type arguments.
+Reachable generic helpers specialize at calls with `i32/T`, `bool/T`, `unit/T`, `i64/T`, `f32/T`, `f64/T`, `text/T`, `(array/T i32/T)` or named types without type arguments.
 The first three use Wasm `i32` storage.
 Exported functions accept any nonzero integer as true and ignore the host value of a unit argument.
 
@@ -114,6 +114,9 @@ To inspect the reader’s own private separator predicate, run the query in its 
 ```
 
 The result contains just the predicate.
+Replace `separator` with `read` to compile the full reader without host imports.
+Use `checkReader` in the comparison suite to pass packed UTF-16 input and inspect the result through bootstrap accessors.
+For a failure in number or string handling, emit `numeric` or `string-form` separately.
 Replace `separator` with `atom-end` or `comment-end` to inspect text scanning.
 Use `delimiter` to see integer array construction and UTF-16 conversion.
 Use `maybe-i32` to inspect a floating-point input and the nominal marker for the returned option.

@@ -180,6 +180,11 @@ Then exercise a call that reaches a private helper in the imported namespace.
 Use `checkReader` to verify that the bootstrap can both supply and inspect values containing a specialized vector.
 Probe exported booleans with raw host values such as `-1` and `2`.
 
+For floating-point reinterpretation, pass integer bits into Wasm and return integer bits after both conversions.
+Keep NaN payloads inside Wasm so host number conversion cannot change them.
+For early returns, test both a direct tail call and a return inside a loop in an inline error mapper.
+Count both the loop and its enclosing block when computing the branch depth to the mapper result.
+
 For match lowering, check both the number of subject calls in the emitted code and a trap in a skipped guard.
 Test ranges spanning the signed boundary and the full integer domain.
 For a private compiler helper, append a public wrapper to the bootstrap input in memory and emit the original helper directly from its source file.
